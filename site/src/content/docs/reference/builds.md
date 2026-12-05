@@ -3,55 +3,48 @@ title: Builds and renderers
 description: "The one scoot package, how the renderer is chosen, and the CPU-only minimal build."
 ---
 
-There is one build: `scoot`. It runs everywhere: on real hardware it
-scans out from the GPU, and in a VM or container it renders on the CPU.
-Its default (`auto`) picks the renderer per session. This page covers
-how that choice works, how to override it, and the special cases: X11
-apps and the CPU-only minimal build.
+There is one build: `scoot`. On real hardware it renders on the GPU,
+and in a VM or container on the CPU; the default (`auto`) picks per
+session. This page covers that choice, X11 apps, and the CPU-only
+minimal build.
 
 ## Which build do I need?
 
 Just `scoot`, from the binary cache
-([Use the binary cache](../start/binary-cache.md)). The GPU scanout
-tier is compiled in and loads the GPU libraries at run time, so the
-same binary starts with and without a GPU stack installed.
+([Use the binary cache](../start/binary-cache.md)). It loads the GPU
+libraries at run time, so the same binary starts with or without a GPU
+stack installed.
 
-For X11 apps the choice is **whether you turn them on**, not which
-package you install: every `scoot` already carries the `xwayland` build
-feature. Turn them on only if you run X11 apps, because Xwayland adds
-~344 MiB of closure (all but ~12 MiB of it Xwayland's own, which links
-Mesa) and a trust decision: any X client can read other X clients' keys
-by design. To run X11 apps, install the `Xwayland` binary beside scoot
-(the Nix package already has it on `PATH` via its wrapper) and turn the
-knob on (`--xwayland` or `[xwayland] enabled`). More in
+For X11 apps you **turn them on**; you don't pick another package.
+Turn them on only if you run X11 apps: Xwayland adds about 344 MiB,
+and any X client can read other X clients' keystrokes by design. Install
+the `Xwayland` binary beside scoot (the Nix package already has it on
+`PATH`) and set `--xwayland` or `[xwayland] enabled`. More in
 [XWayland](../scoot/xwayland.md).
 
-The wrapper leaves the process name as `.scoot-wrapped`, not `scoot`, so
-`pgrep -x scoot` finds nothing there; use `pgrep -x .scoot-wrapped`.
+The Nix package's process is named `.scoot-wrapped`, so `pgrep -x
+scoot` finds nothing; use `pgrep -x .scoot-wrapped`.
 
 ### Do I have a GPU?
 
-You do not need the answer to pick a build, but `auto` behaves
-differently with and without a GPU, so check with one command:
+`auto` behaves differently with and without a GPU. Check with:
 
 ```sh
 ls /dev/dri/renderD*
 ```
 
-- **No output (no such directory, no matches)** → no GPU to use.
-  `auto` resolves to the CPU renderer. Running with no GPU is fully
-  supported, not a degraded fallback.
-- **A render node listed (for example `renderD128`)** → a GPU exists.
-  On real hardware, `auto` picks the GPU renderer under `--tty`. On a
-  VM the node is usually software (llvmpipe), and there the GPU renderer
-  runs several times *slower* than the CPU renderer, so `auto` stays on
-  the CPU renderer. Pass `--renderer gpu` to override it.
+- **No output** → no GPU. `auto` uses the CPU renderer, which is fully
+  supported.
+- **A render node (for example `renderD128`)** → a GPU exists. On real
+  hardware, `auto` uses the GPU renderer under `--tty`. In a VM the
+  node is usually software (llvmpipe), several times *slower* than the
+  CPU renderer, so `auto` stays on the CPU; `--renderer gpu`
+  overrides it.
 
 ### Say it in the config
 
 The package option is `programs.scoot.package` (home-manager and NixOS
-alike; the desktop profile never sets it). Leave the default (omit
-`package`): there is only one package.
+alike). Leave it at the default:
 
 ```nix title="configuration.nix"
 programs.scoot = {
@@ -60,11 +53,7 @@ programs.scoot = {
 };
 ```
 
-`inputs` and `pkgs` need `{ inputs, pkgs, ... }:` at the top of
-`configuration.nix` (the Install page's `flake.nix` passes `inputs`
-down through `specialArgs`).
-
-The same name works with `nix profile add` and `nix run`.
+The same package name works with `nix profile add` and `nix run`.
 
 ## Which renderer draws the frames
 
@@ -74,32 +63,24 @@ The same name works with `nix profile add` and `nix run`.
 renderer in VMs, containers, nested and headless sessions. An
 explicit `--renderer cpu` or `--renderer gpu` always wins over `auto`.
 
-Every session logs one `renderer chosen` line saying what was decided
-and why: `requested=… source=… tier=… reason=…`. When the tier is not
-what you expected, read `reason=` there first.
-Full rules, per-session table and symptoms:
+Every session logs one `renderer chosen` line:
+`requested=… source=… tier=… reason=…`. When the tier is not what you
+expected, read `reason=` first. Full rules and symptoms:
 [Backends and rendering](../scoot/backends.md#which-renderer-draws-the-frames).
 
-`--renderer gpu` on a box with no GPU stack does not degrade silently:
-the session warns, naming what was missing, and keeps the CPU renderer
-with dumb buffers. `auto` on the same box resolves to the CPU renderer
-with the reason in the log line — it never fails startup.
-
-On real hardware the GPU renderer uses about a quarter of the
-compositor CPU of the CPU renderer under damage (measured on Apple
-Silicon; method and numbers in
-[Backends and rendering](../scoot/backends.md#which-renderer-draws-the-frames)).
+`--renderer gpu` on a box with no GPU stack warns, naming what is
+missing, and keeps the CPU renderer. `auto` there picks the CPU
+renderer; it never fails startup. On real hardware the GPU renderer
+uses about a quarter of the CPU time.
 
 ## The smallest build: CPU only
 
 `cargo build --release -p scoot --no-default-features` builds the CPU
-renderer with no GPU code at all: no GBM calls, no C stub, no libgbm
-reference, and no X11 code. Building it needs no C compiler. In such a
-build `--renderer gpu` warns and keeps the CPU renderer, and `auto`
-resolves to cpu with reason `no-scanout-tier`. There is no published
-minimal Nix package: the minimal build is a documented cargo command
-only.
+renderer alone, with no GPU or X11 code, no libgbm, and no C compiler
+needed. There `--renderer gpu` warns and keeps the CPU renderer, and
+`auto` picks cpu with reason `no-scanout-tier`. There is no Nix package
+for it.
 
-The default features are the GPU scanout tier and `xwayland`, both on
-by default. System libraries per feature, the toolchain floor and the
-offline build: [Package scoot offline](./packaging.md).
+The default features are the GPU tier and `xwayland`. System libraries
+per feature, the toolchain floor and the offline build: [Package scoot
+offline](./packaging.md).

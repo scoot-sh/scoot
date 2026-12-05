@@ -5,86 +5,70 @@ description: "Pick a look, theme every app from it, and fetch a wallpaper from a
 
 ## Pick a look
 
-`look` names the declared default: one entry of `programs.scoot.looks`
-(default: every shipped look; list paths to your own source look
-directories beside the names to add them). Each look renders at build
-time into the catalog (`~/.local/share/scoot/looks` sources beside
-`~/.local/share/scoot/rendered` renders); each activation runs
-`scoot look sync`, which starts a fresh state on the declared
-default, switches when it changed, falls back when the live choice
-left the catalog, and otherwise keeps the live choice. A swap
-(`scoot look apply`, the look-cycle key, the IPC request) repoints
-the state link and reloads each running app's look layer at once; the
-declaration only wins when it changes. The default is `afterglow`: a
-profile with no `look` choice renders it.
+`look` names the declared default, one entry of `programs.scoot.looks`
+(default: every shipped look; add paths to your own look directories
+beside the names). The default is `afterglow`. Each look renders into
+the catalog at build time, and each activation runs `scoot look sync`:
+the declared default wins when it changed, otherwise the live choice
+stays. A swap (`scoot look apply`, the look-cycle key, the IPC
+request) reloads each running app's look at once.
 
 `programs.scoot.lookPackage` is the `scoot-look` binary that renders
-the catalog at build time: a package or null (default:
-`pkgs.scoot-look`, which the flake's overlay and module wrappers
-provide; without them, point it at
+the catalog: a package or null (default `pkgs.scoot-look`, from the
+flake's overlay; without it, use
 `inputs.scoot.packages.${system}.scoot-look`). Null installs no
-catalog: no sources, no renders, no declared default, no sync step.
-It takes effect on the next build.
+catalog and no sync step.
 
-| Look | Compositor ring / background | Bar | Wallpaper |
-|---|---|---|---|
-| `afterglow` (default) | coral ring `#fd8c60`, charcoal `#141615` | charcoal, white and coral (80 % opaque) | ships (copied to the store) |
-| `hearth` | clay ring `#d97a54`, warm graphite `#1c1b1a` | graphite, warm white and clay | ships (copied to the store) |
-| `linen` | ink-blue ring `#2f5596`, paper `#f7f2ea` | paper, ink and blue | ships (copied to the store) |
-| `nocturne` | periwinkle ring `#7da6ff`, indigo `#16161f` | indigo, lavender and periwinkle | ships (copied to the store) |
-| `sumi` | paper ring `#dcd7ba`, ink `#1f1f28` | ink, paper and gold | ships (copied to the store) |
-| `frostline` | rose-peach ring `#ffb199`, navy `#151b2e` | navy, white and rose-peach (55 % opaque) | ships (copied to the store) |
-| `graphite` | indigo ring `#7170ff`, near-black `#0f1011` | near-black, white and indigo | ships (copied to the store) |
-| `matte-ink` | amber ring `#e68e0d`, black `#121212`, square | black, grey and amber | ships (copied to the store) |
+| Look | Compositor ring / background | Bar |
+|---|---|---|
+| `afterglow` (default) | coral ring `#fd8c60`, charcoal `#141615` | charcoal, white and coral (80 % opaque) |
+| `hearth` | clay ring `#d97a54`, warm graphite `#1c1b1a` | graphite, warm white and clay |
+| `linen` | ink-blue ring `#2f5596`, paper `#f7f2ea` | paper, ink and blue |
+| `nocturne` | periwinkle ring `#7da6ff`, indigo `#16161f` | indigo, lavender and periwinkle |
+| `sumi` | paper ring `#dcd7ba`, ink `#1f1f28` | ink, paper and gold |
+| `frostline` | rose-peach ring `#ffb199`, navy `#151b2e` | navy, white and rose-peach (55 % opaque) |
+| `graphite` | indigo ring `#7170ff`, near-black `#0f1011` | near-black, white and indigo |
+| `matte-ink` | amber ring `#e68e0d`, black `#121212`, square | black, grey and amber |
 
-A look retired in 0.8 (`ginger-night`, `moonrise`, `music-desk`,
-`radial-burst`, `vinyl-sunset`) still evaluates: it becomes the look
-that replaced it, with a warning naming the new name (see
+Every look ships its wallpaper. An old look name (`ginger-night`,
+`moonrise`, `music-desk`, `radial-burst`, `vinyl-sunset`) still
+evaluates as the look that replaced it, with a warning (see
 [Theming](../scoot/theming.md#looks-from-before-08)).
 
-With the profile on and no `look` set, the look is `afterglow`.
-`null` themes nothing and is only reached by setting `look = null`
-explicitly (the opt-out), or by not enabling the profile at all. A look
-is presentation only (colors, fonts, opacity, shape, cursor, the
-wallpaper): layout stays yours (gaps, column widths, module lists,
-binds). The shipped looks carry their shape (rounded windows, ring
-widths, bar padding and spacing; afterglow's and frostline's bars are
-translucent). To keep
-square windows, set `settings.appearance.corner_radius = 0`: your
-file wins per key.
+`look = null` themes nothing. A look is presentation only (colors,
+fonts, opacity, shape, cursor, wallpaper); layout (gaps, column
+widths, module lists, binds) stays yours. Most shipped looks round
+window corners; to keep them square, set
+`settings.appearance.corner_radius = 0`.
 
-**Precedence**, highest first, per key: a value you set in `settings`,
-then the active look's layer, then the app default. So
+**Precedence**, highest first, per key: a value you set (in
+`settings`, in `theme.settings`, or in an app's own module), then the
+active look, then the app default. So
 `settings.appearance.background_color = "#123456"` beside
-`look = "linen"` replaces that one color and keeps the rest of the
-look. What Stylix sets in `settings` (where present) sits above the
-layer, so a live swap cannot change those keys. One combination is
-invalid the same way the Stylix one is: a `wallpaper.color` you set
-yourself beside a look's shipped `image` (scoot refuses the two
-together and the session carries on with `background_color`).
-Set your own `image` instead (it wins per key: a `[wallpaper]` key of
-yours keeps your whole section), or drop to `look = null`.
+`look = "linen"` replaces that one color and keeps the rest. Keys that
+Stylix sets in `settings` also sit above the look, so a live swap
+cannot change them. A `[wallpaper]` key of yours replaces the look's
+whole `[wallpaper]` section, and a `wallpaper.color` beside a look's
+shipped `image` is refused: set your own `image`, or use
+`look = null`.
 
 Every look is previewed in [Theming](../scoot/theming.md), which also
 covers making your own.
 
 ## Look targets (any app)
 
-`programs.scoot.lookTargets.<name>` themes an app scoot never
-hard-codes, from a template you give: each entry links as a directory
-symlink `scoot/look-targets/<name>` to a store directory of regular
-files (`target.toml` plus the template). It reads exactly like a
-hand-written target (see [Look
-targets](../reference/look-targets.md)) and needs no catalog and no
-profile. The declared look still wins: targets only add rendered
-files, never look tokens.
+`programs.scoot.lookTargets.<name>` themes any app from a template you
+give, rendered with the active look's tokens on every apply. It works
+like a hand-written target (see [Look
+targets](../reference/look-targets.md)) and needs neither the catalog
+nor the profile.
 
-| Option | Type / default | Target reloads |
+| Option | Type / default | Effect |
 |---|---|---|
-| `lookTargets.<name>.template` | path or text, required | the template, rendered with the active look's tokens on every apply |
-| `lookTargets.<name>.output` | string, required | where the rendered file lands, relative to the config home (`kitty/colors.conf`); ASCII only, no `..`, no absolute path, no hidden segments, no control characters (anything else fails the evaluation); staying under the config home through symlinks stays checked by `scoot look validate` |
-| `lookTargets.<name>.reload.argv` | list of string, default `null` (no reload) | the program plus its arguments, run directly after a successful swap, never through a shell; a bare name on `PATH` or an absolute path (checked by `scoot look validate`, not at evaluation) |
-| `lookTargets.<name>.reload.timeout_secs` | 1 to 300, default `null` (the tool's 30 s) | how long to wait before the hung child is killed; a failing reload is a note, never a rollback |
+| `lookTargets.<name>.template` | path or text, required | the template |
+| `lookTargets.<name>.output` | string, required | where the rendered file lands, relative to the config home (`kitty/colors.conf`); ASCII only, no `..`, no absolute path, no hidden segments |
+| `lookTargets.<name>.reload.argv` | list of string, default `null` (no reload) | the program and arguments run after a successful swap, never through a shell; a bare name on `PATH` or an absolute path |
+| `lookTargets.<name>.reload.timeout_secs` | 1 to 300, default `null` (30 s) | when a hung reload is killed; a failed reload is a note, never a rollback |
 
 ```nix title="home.nix"
 programs.scoot.lookTargets.kitty-colors = {
@@ -95,158 +79,109 @@ programs.scoot.lookTargets.kitty-colors = {
 };
 ```
 
-A name outside `[a-z0-9-]{1,32}` or an output outside the grammar fails
-the evaluation naming the entry; staying under the config home through
-symlinks (and the reload program shape) stays checked by
-`scoot look validate`. A sync with any target configured (declared or
-hand-written) renders fresh instead of pointing at the catalog render,
-because the catalog is built without the templates (templates render
-per user at apply time).
+A name outside `[a-z0-9-]{1,32}` or a bad output fails evaluation.
+`scoot look validate` checks the rest (symlinks out of the config
+home, the reload program).
 
 ## App theme
 
-One look themes every app together: picking `linen` sets the
-GTK theme, the Qt style, the cursor, the fonts and the dark-mode
-preference from that look in one pass. Every
-value is an option, applied on rebuild/switch (newly started apps
-pick the theme up; running apps re-read GTK's `settings.ini` where
-the toolkit watches it, the rest on restart; the greeter takes it
-at the next login). The theme is files, packages and session variables
-only, with no daemon, so it costs no wakeups.
+One look themes every app: picking `linen` sets the GTK theme, the Qt
+style, the cursor, the fonts and dark mode together. It applies on
+rebuild/switch: new apps pick it up, running GTK apps re-read
+`settings.ini` where the toolkit watches it, the rest on restart, the
+greeter at the next login. The theme is files and session variables
+only, with no daemon.
 
 | Piece | Option | Type | Default | Notes |
 |---|---|---|---|---|
-| GTK apps | `desktop.theme.targets.gtk.enable` | bool | `true` | `settings.ini` (GTK 3 + 4): Adwaita, or Adwaita-dark for a dark look, with the look's proportional sans, cursor and dark preference, plus `gtk.css` carrying the look's accent and surfaces (named colors and the `:root` vars libadwaita paints with); the dark-mode signal is `color-scheme`, written by `scoot look sync` from the active look (no `GTK_THEME` force: it would make libadwaita skip its own providers) |
-| Qt apps | `desktop.theme.targets.qt.enable` | bool | `true` | `qt6ct.conf` through `QT_QPA_PLATFORMTHEME=qt6ct` (plus `QT_PLUGIN_PATH` for its platformtheme and style): the Adwaita Qt style in the look's polarity, Adwaita icons, and a generated color scheme from the look's palette — dark looks get a dark palette, the light look a light one |
-| Cursor | `desktop.theme.targets.cursor.enable` | bool | `true` | Mocu at its native 24 px: the look layer names it for the compositor plus `XCURSOR_THEME`/`XCURSOR_SIZE` for X11 apps — the same art as the built-in fallback, as real theme files; the managed sync renders no cursor keys while the target is off |
-| Fonts | `desktop.theme.targets.fonts.enable` | bool | `true` | the look's sans for sans-serif and system-ui (proportional UI text in GTK/Qt apps and the greeter) and its mono for monospace, through fontconfig (Inter and JetBrains Mono on the shipped looks), and the look layer carries the bar's UI face file; the managed sync renders no bar font while the target is off. The profile installs the faces the look names (NixOS system-wide, home-manager per user with `fonts.fontconfig.enable` on by default) so `scoot look apply` resolves them; a family still missing falls back with a note instead of refusing |
-| Web-page fonts | `desktop.theme.fonts.compatPackages` | list of package | `[ pkgs.liberation_ttf pkgs.gyre-fonts ]` (about 9 MB; `[ ]` off Linux) | Installed with the fonts target. Liberation answers Arial, Times New Roman and Courier New, TeX Gyre answers Helvetica, Times and Courier, through fontconfig's metric aliases, so a page that names them keeps the sizes and line breaks it was written for. Set `[ ]` to skip them; every such name then falls back to fontconfig's default |
-| Login screen | `desktop.theme.targets.greeter.enable` | bool | `true` | the session wallpaper behind the login card, the dark setting, the look's ReGreet CSS and font — needs `greeter.enable` too |
-| Terminal | `desktop.theme.targets.terminal.enable` | bool | `true` | the look's `foot.ini` from the flake |
+| GTK apps | `desktop.theme.targets.gtk.enable` | bool | `true` | `settings.ini` (GTK 3 and 4): Adwaita or Adwaita-dark with the look's sans, cursor and dark preference, plus `gtk.css` with the look's accent and surfaces; dark mode reaches libadwaita through dconf `color-scheme` |
+| Qt apps | `desktop.theme.targets.qt.enable` | bool | `true` | `qt6ct.conf` through `QT_QPA_PLATFORMTHEME=qt6ct`: the Adwaita Qt style in the look's polarity, Adwaita icons, and a color scheme from the look's palette |
+| Cursor | `desktop.theme.targets.cursor.enable` | bool | `true` | Mocu at 24 px, for the compositor and, through `XCURSOR_THEME`/`XCURSOR_SIZE`, for X11 apps |
+| Fonts | `desktop.theme.targets.fonts.enable` | bool | `true` | the look's sans for sans-serif and system-ui and its mono for monospace, through fontconfig; installs the faces the look names. A family still missing falls back with a note |
+| Web-page fonts | `desktop.theme.fonts.compatPackages` | list of package | `[ pkgs.liberation_ttf pkgs.gyre-fonts ]` (`[ ]` off Linux) | metric-compatible stand-ins for Arial, Helvetica, Times and Courier, so pages that name them keep their layout; `[ ]` skips them (about 9 MB) |
+| Login screen | `desktop.theme.targets.greeter.enable` | bool | `true` | the session wallpaper, dark setting, CSS and font on the login screen; needs `greeter.enable` |
+| Terminal | `desktop.theme.targets.terminal.enable` | bool | `true` | the look's `foot.ini` |
 | Prompt | `desktop.theme.targets.shell.enable` | bool | `true` | the look's `starship.toml` |
-| Editor | `desktop.theme.targets.editor.enable` | bool | `true` | the look's Helix config beside its theme, plus the look's Neovim colorscheme, linked under its fixed name and loaded on demand, never selected |
-| Editor select | `desktop.theme.targets.editor.nvim.enable` | bool | `false` | select the linked Neovim colorscheme at startup (a `plugin/` file running `colorscheme scoot-look`); off leaves the scheme loaded but unselected, and home-manager's `programs.neovim` skips the selection (select the scheme in your own init) |
-| Monitor | `desktop.theme.targets.monitor.enable` | bool | `true` | the look's btop config beside its theme |
-| Input method | `desktop.theme.targets.inputMethod.enable` | bool | `true` | a generated `scoot-look` classic-UI theme (background and text, selection and border from the look's palette) plus the `classicui.conf` naming it — needs `inputMethod.enable` too |
-| Extra GTK keys | `desktop.theme.settings` | attrs of str | `{ }` | merged over the generated `settings.ini`: a value here wins per key |
+| Editor | `desktop.theme.targets.editor.enable` | bool | `true` | the look's Helix config and theme, plus a Neovim colorscheme named `scoot-look`, installed but not selected |
+| Editor select | `desktop.theme.targets.editor.nvim.enable` | bool | `false` | select `scoot-look` in Neovim at startup; with home-manager's `programs.neovim`, select it in your own init instead |
+| Monitor | `desktop.theme.targets.monitor.enable` | bool | `true` | the look's btop config and theme |
+| Input method | `desktop.theme.targets.inputMethod.enable` | bool | `true` | an fcitx5 classic-UI theme from the look's palette; needs `inputMethod.enable` |
+| Extra GTK keys | `desktop.theme.settings` | attrs of str | `{ }` | merged over the generated `settings.ini`, winning per key |
 
-The look's fontconfig rules apply only when a client asks for the
-generic family *first* (`sans-serif`, `system-ui` or `monospace` ahead of
-any named family), which is what toolkits and terminals do. A web page's
-`font-family: Helvetica, sans-serif`, or an app that names "Arial" or
-"DejaVu Sans", gets that family, or fontconfig's metric substitute for
-it, not the look's face. A request that names a family the system lacks
-before the generic (`Foo, sans-serif` or `Foo, monospace`) gets the
-system's default for that generic, not the look's face.
+The look's fonts apply only when an app asks for a generic family
+first (`sans-serif`, `system-ui`, `monospace`), as toolkits and
+terminals do. A page or app that names a family (`Helvetica`,
+`DejaVu Sans`) gets that family or its metric substitute. One that
+names a missing family before the generic gets the system default for
+that generic, not the look's face.
 
-On NixOS the profile also turns on `programs.dconf.enable` (as a
-default, so your own `false` wins): `scoot look sync` writes the
-dark-mode signal into dconf after the links land, and its activation
-needs the system's dconf service to do that. With the profile on only
-in your home config, set `programs.dconf.enable = true;` in the
-system config yourself.
+On NixOS the profile turns on `programs.dconf.enable` (your `false`
+wins), which the dark-mode signal needs. With the profile only in your
+home config, set `programs.dconf.enable = true;` in the system config.
 
-Set any target to `false` to keep that piece's own style while the
-rest follows the look, for example to leave alone an app you already
-themed:
+Set a target to `false` to keep that app's own style while the rest
+follows the look:
 
 ```nix title="home.nix"
 programs.scoot.desktop.theme.targets.gtk.enable = false;  # my GTK is hand-tuned
 ```
 
-The cursor is [Mocu](https://github.com/sevmeyer/mocu-xcursor): the profile
-installs it as real XCursor files (`Mocu`, white at its native 24 px, with
-`Mocu-Black` beside it in the same package), the look layer names it for
-the compositor, and the theme exports it for X11/XWayland apps through
-`XCURSOR_THEME`/`XCURSOR_SIZE`. It is the same art scoot draws as its
-built-in fallback cursors (see
-[Appearance](../scoot/appearance.md#the-built-in-cursors)). The busy
-cursors are static first frames in both, since Mocu's animation frames
-are not vendored. To use
-another theme, point `desktop.theme.cursor.package` at it and name it in
-`settings.appearance.cursor_theme` (a value there wins per key); set
-`targets.cursor.enable = false` to leave the cursor alone entirely.
+The cursor is [Mocu](https://github.com/sevmeyer/mocu-xcursor), the
+same art scoot draws as its [built-in
+cursors](../scoot/appearance.md#the-built-in-cursors); busy cursors do
+not animate. For another theme, set `desktop.theme.cursor.package` and
+name it in `settings.appearance.cursor_theme`; set
+`targets.cursor.enable = false` to leave the cursor alone.
 
-If you theme an app through its own home-manager module instead
+If you theme an app through its own home-manager module
 (`programs.foot`, `programs.starship`, `programs.helix`,
-`programs.btop`), that module owns the same file and wins: the
-look's file stays out, so the two never conflict. The same holds for
-GTK and Qt, whose modules live at the top level rather than under
-`programs`: `gtk.enable` owns both `settings.ini` files, and only
-what it actually writes besides them (its `extraCss` or theme owns
-`gtk.css`, its `colorScheme` the dconf `color-scheme` leaf), while
-`qt.enable` with `qt6ctSettings` owns `qt6ct.conf`. The look's file
-stays out of each owned path while the rest stays themed, so enabling
-the upstream module beside the profile evaluates cleanly with your file
-winning.
+`programs.btop`, `gtk.enable`, `qt.enable` with `qt6ctSettings`), that
+module owns its files and wins; the look stays out of them and themes
+the rest.
 
-**Precedence**, highest first, per key: a value you set (in
-`settings`, in `theme.settings`, or in the app's own module), then the
-active look's layer, then the toolkit default. What Stylix sets in
-`settings` (where present) sits above the layer, so a live swap cannot
-change those keys. So `theme.settings.gtk-theme-name
-= "HighContrast"` beside `look = "linen"` replaces that one key
-and keeps the rest of the look.
-
-`QT_PLUGIN_PATH` composes instead of replacing: the systemd user
-session (`environment.d`) holds one string per variable, so a value
-you set there wins whole, as with home-manager's own Qt module for its
-profile dirs. Shells get both: the theme
-publishes its plugin dirs through `home.sessionSearchVariables`,
-which home-manager prepends before your own `$QT_PLUGIN_PATH` at
-login, so an input-method path you export keeps working beside the
-theme's qt6ct and style dirs. Put extra plugin dirs in
-`home.sessionSearchVariables` to compose everywhere shells reach.
+`QT_PLUGIN_PATH`: a value you set in the systemd user environment
+replaces the theme's whole. Put extra plugin directories in
+`home.sessionSearchVariables` instead, so they compose with the
+theme's.
 
 > **Symptom:** a Qt app ignores the theme (default fusion look, wrong
 > colors).
 >
 > Check `QT_QPA_PLATFORMTHEME` in the app's environment
 > (`systemctl --user show-environment | grep QT_QPA`) and that
-> `qt6ct` plus `adwaita-qt6` are installed (`nix-store -q --requisites`
-> will not list them if `targets.qt` is off or its packages are
-> null). A light palette inside a dark look means the scheme did not
-> apply: check `custom_palette=true` and `color_scheme_path` in
-> `~/.config/qt6ct/qt6ct.conf` point at the generated
-> `colors/scoot-look.conf`. If you export your own `QT_PLUGIN_PATH`
-> (an input method, say) and Qt apps lose the theme in some launcher
-> but not in a terminal, your manager-level value is winning whole
-> over the theme's dirs there. Move it to
-> `home.sessionSearchVariables` so shells compose both. Apps started
-> before the switch keep the old theme; restart them.
+> `targets.qt` is on. A light palette in a dark look means the scheme
+> did not apply: `custom_palette=true` and `color_scheme_path` in
+> `~/.config/qt6ct/qt6ct.conf` should point at
+> `colors/scoot-look.conf`. If Qt apps lose the theme from a launcher
+> but not from a terminal, your own `QT_PLUGIN_PATH` is replacing the
+> theme's; move it to `home.sessionSearchVariables`. Apps started
+> before the switch keep the old theme until restarted.
 
 > **Symptom:** a libadwaita app stays light under a dark look (or dark
 > under the light one).
 >
-> The look's dark mode reaches libadwaita through dconf
-> (`org.gnome.desktop.interface color-scheme`), not through
-> `settings.ini` alone. Read it back with `dconf read
-> /org/gnome/desktop/interface/color-scheme` (dark looks say
-> `'prefer-dark'`, the light look `'prefer-light'`). If the key is
-> right and the app is still wrong, it started before the switch;
-> restart it. `gtk-application-prefer-dark-theme` in `settings.ini`
-> stays for plain GTK and older libadwaita; the pinned libadwaita only
-> warns on it.
+> Read the dconf key: `dconf read
+> /org/gnome/desktop/interface/color-scheme` says `'prefer-dark'` for a
+> dark look and `'prefer-light'` for the light one. If it is right, the
+> app started before the switch; restart it.
 
 > **Symptom:** a Flatpak app ignores the theme.
 >
-> The sandbox hides your config: give it the files with
-> `flatpak override --filesystem=xdg-config/gtk-3.0:ro
-> --filesystem=xdg-config/gtk-4.0:ro <app-id>` (and the theme
-> packages with `--filesystem=/nix/store:ro` on NixOS), or install
-> the matching `org.gtk.Gtk3theme.*` extension. The look's
-> fontconfig and cursor need the same treatment.
+> The sandbox hides your config: `flatpak override
+> --filesystem=xdg-config/gtk-3.0:ro --filesystem=xdg-config/gtk-4.0:ro
+> <app-id>` (plus `--filesystem=/nix/store:ro` on NixOS), or install the
+> matching `org.gtk.Gtk3theme.*` extension. Fonts and cursor need the
+> same.
 
-X11 apps (XWayland) read the same `settings.ini` and `qt6ct.conf`; no
-settings daemon runs for them. The theme sets no `Xft.dpi`, because the
-compositor publishes the output scale and XWayland follows it.
+X11 apps read the same `settings.ini` and `qt6ct.conf` and follow the
+output scale; the theme sets no `Xft.dpi`.
 
 ## Look-independent effects
 
-Effects (shadow, fill, motion, card style, title weight) belong to the look,
-and the daemons also take them from their own files, where they win per key
-over any look. `desktop.theme.overrides` writes those file tables for you, so
-one setting applies to every look, shipped or your own:
+Effects (shadow, fill, motion, card style, title weight) come from the
+look, but the notifier's and launcher's own files win per key.
+`desktop.theme.overrides` writes those keys for you, so one setting
+applies to every look:
 
 ```nix title="home.nix"
 programs.scoot.desktop.theme.overrides = {
@@ -262,34 +197,27 @@ programs.scoot.desktop.theme.overrides = {
 | `desktop.theme.overrides.card` | same | `[card]` of `notify.toml` |
 | `desktop.theme.overrides.title` | same | `[title]` of `notify.toml` |
 
-The keys and values are the ones in the notifier's
+The keys are listed in the notifier's
 [Effects over any look](../scootnotify/configure.md#effects-over-any-look)
 and the launcher's
-[Effects over any look](../scootlaunch/panel.md#effects-over-any-look); the
-daemons check them, and a bad value is ignored with a log line. A table left
-empty writes nothing, so a profile that sets none renders the same files as
-without this option. Each key is set at `mkDefault`, so `programs.scootnotify.settings.effects.motion`
-(or `programs.scootlaunch.settings`) still wins for that key. Changing an
-option reloads the running notifier in place; the launcher reads it at its
-next open.
-
-The launcher's file is written only when `programs.scootlaunch` is imported
-(`homeModules.scootlaunch` or `nixosModules.scootlaunch`) and enabled; the
-profile does not import it. `card` and `title` never reach `launch.toml`.
+[Effects over any look](../scootlaunch/panel.md#effects-over-any-look);
+a bad value is ignored with a log line. `programs.scootnotify.settings`
+and `programs.scootlaunch.settings` still win per key. A change reloads
+the notifier in place; the launcher reads it at its next open.
 
 > **Symptom:** the overrides are set and the launcher ignores them.
 >
-> `programs.scootlaunch.enable` is off, or its module is not imported, so no
-> `launch.toml` is generated. Import the module and enable it (the profile
-> enables it for you when `desktop.launcher.daemon = "scootlaunch"`).
+> `launch.toml` is only written when `programs.scootlaunch` is
+> imported and enabled. The profile enables it when
+> `desktop.launcher.daemon = "scootlaunch"`; otherwise import
+> `homeModules.scootlaunch` and enable it.
 
 ## Wallpaper from a link
 
-The session wallpaper ([scootbg](../scootbg/index.md)) can be a link:
-point `set` (or scoot's `[wallpaper] image`) at an `http(s)` URL and
-the daemon downloads it once, caches it under `~/.cache/scootbg/`, and
-shows it like any other image. Pin it with `sha256` so a changed byte
-fails loudly instead of landing on screen:
+The session wallpaper ([scootbg](../scootbg/index.md)) can be an
+`http(s)` URL: it downloads once, caches under `~/.cache/scootbg/`,
+and shows like any image. Pin it with `sha256` so a changed file fails
+instead of showing:
 
 ```nix title="home.nix"
 programs.scoot.settings.wallpaper = {
@@ -299,7 +227,6 @@ programs.scoot.settings.wallpaper = {
 };
 ```
 
-Until the download lands, and when it fails, the compositor's
-background shows and the error says why. Nothing blocks and nothing
-retries in a loop. Full detail (cache layout, the retry rules, every
-failure mode) is in [Wallpaper from a link](../scootbg/from-url.md).
+Until the download lands, or when it fails, the background color
+shows and the log says why. Details are in [Wallpaper from a
+link](../scootbg/from-url.md).

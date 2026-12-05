@@ -19,9 +19,8 @@ Packages (`packages.<system>.*` on `x86_64-linux`):
 | `scootbar-demo` | the bar with a bundled font as its default | trying the bar on a box with no fonts |
 | `default` | `scoot` on every system (client-only on macOS) | `nix run` without choosing |
 
-The CPU-only minimal build is cargo-only
-(`cargo build --no-default-features`: no GBM code, no libgbm, no X11
-code); there is no published minimal Nix package.
+The CPU-only [minimal build](./builds.md#the-smallest-build-cpu-only)
+has no Nix package.
 
 Apps (`nix run` mirrors three of them: `default`, `scootbar` and
 `scootbar-demo`; there is no `scootbg` or docs-site app):
@@ -47,13 +46,10 @@ Linux, `pkgs.scootbg` and `pkgs.scootbar`:
 nixpkgs.overlays = [ inputs.scoot.overlays.default ];
 ```
 
-They are the flake's own builds, the same derivations as
-`packages.<system>.*`, not rebuilt against your nixpkgs, so nothing is
-built twice. With the overlay applied, the modules' `package` and
-`wallpaper.package` default to these, so the pure modules work without
-the flake's wrappers. On macOS the overlay adds
-the client-only `scoot` and no `scootbg` or `scootbar`. It never adds
-`scootbar-demo`: a demo to run, not a package to build on.
+They are the flake's own builds, not rebuilt against your nixpkgs, so
+they come from the binary cache. With the overlay applied, the modules'
+`package` and `wallpaper.package` default to them. On macOS it adds only
+the client-only `scoot`. It never adds `scootbar-demo`.
 
 Keep the flake's inputs following your nixpkgs, or the modules build
 against a second nixpkgs:
@@ -69,22 +65,16 @@ dependency tree.
 
 On macOS, `scoot` is client-only: `scoot msg` drives a compositor
 running on Linux. The home-manager module manages the config file on
-any system (on macOS it also installs the client-only `scoot`, and the
-config you edit there deploys to a Linux box), while the NixOS module's
-session entry only means anything on NixOS. `scoot-look` builds on
-macOS beside the client (it renders the catalog the Linux box
-installs). `scootbg` and `scootbar` are Linux-only: no macOS package,
-and on macOS a `[wallpaper]` section renders as written and installs
-nothing.
+any system, so a config edited on a Mac can deploy to a Linux box.
+`scoot-look` builds on macOS too. `scootbg` and `scootbar` are
+Linux-only; on macOS a `[wallpaper]` section is written as is and
+installs nothing.
 
 ## Symptoms
 
 > **Symptom:** rebuild fails with `not of type 'TOML value'` naming
 > `programs.scoot.settings`.
-> A value in `settings` has no TOML representation (a Nix function).
-> The option type-check fails at evaluation time, before anything
-> builds.
-> A value with the wrong scoot type (a string for `layout.gap`)
-> still builds. scoot refuses it at session start.
-> The loader fails safe — see [Failure
+> A value in `settings` has no TOML form (a Nix function, say).
+> A value of the wrong scoot type (a string for `layout.gap`) still
+> builds, and scoot refuses it at session start — see [Failure
 > semantics](../scoot/configure.md#failure-semantics).
