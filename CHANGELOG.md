@@ -17,6 +17,15 @@ release, entries were dated.
 
 ## Unreleased
 
+### lab
+
+The [design lab](https://www.scoot.sh/lab/) can now build a whole custom look, and every tool it offers an agent is also a control on the page. No binary changed since 0.8.0.
+
+- added: a Generate tab that generates, compares and keeps wallpapers, and an agent-browser flow from seeds to an exported look ([#1088](https://github.com/scoot-sh/scoot/pull/1088))
+- added: WebMCP tools reported in the page and checked in a real Chromium ([#1087](https://github.com/scoot-sh/scoot/pull/1087))
+- added: a control for every WebMCP tool: a Reference view, a Scene JSON editor, a Bar tab, lock, notification and auth-kit controls, and editing slot B ([#1092](https://github.com/scoot-sh/scoot/pull/1092), [#1093](https://github.com/scoot-sh/scoot/pull/1093))
+- fixed: the editor is usable by keyboard and screen reader: visible focus everywhere, announced errors, readable contrast, and keyboard-reachable file pickers ([#1091](https://github.com/scoot-sh/scoot/pull/1091))
+
 ## [0.8.0](https://github.com/scoot-sh/scoot/compare/v0.7.24...v0.8.0) - 2026-12-03
 
 ### deps
