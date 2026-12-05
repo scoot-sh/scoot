@@ -332,7 +332,7 @@ pub fn bar_reload_outcome_with_timeout(
     // answers `unknown request`, with nothing applied. Never `reload` with
     // a `scope` field: an old bar ignores the unknown field and runs a
     // plain reload first. The fade rides as two more fields, which an
-    // older bar ignores (it lands the look at once, as it always did).
+    // older bar ignores (it lands the look at once).
     stream
         .write_all(bar_reload_request(fade).as_bytes())
         .map_err(|error| {

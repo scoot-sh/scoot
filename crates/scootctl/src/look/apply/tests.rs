@@ -491,11 +491,10 @@ fn an_offline_apply_records_repoints_and_renders() {
 
 #[test]
 fn the_render_carries_the_greeter_fragment() {
-    // Ticket `look-greeter`: every render carries the login-screen
-    // fragment scootgreet will read at system build time (never live).
-    // The fixture look's defaults resolve surface to the background and
-    // hover/focus/selection to the accent; the app size defaults to 12
-    // pt (16 px by the bar's rule).
+    // Every render carries the login-screen fragment scootgreet reads at
+    // system build time (never live). The fixture look's defaults resolve
+    // surface to the background and hover/focus/selection to the accent; the
+    // app size defaults to 12 pt (16 px by the bar's rule).
     let fixture = fixture("greeter-fragment");
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
@@ -537,11 +536,10 @@ fn the_render_carries_the_greeter_fragment() {
 
 #[test]
 fn the_render_carries_the_launcher_fragment() {
-    // Ticket `launch-ui`: every render carries the panel fragment
-    // scootlaunch reads at every open. The fixture look's defaults
-    // resolve surface to the background and hover/focus/selection to the
-    // accent; the popup size defaults to the 10 pt size (13 px); the UI
-    // font is the look's `fonts.ui`.
+    // Every render carries the panel fragment scootlaunch reads at every open.
+    // The fixture look's defaults resolve surface to the background and
+    // hover/focus/selection to the accent; the popup size defaults to the 10 pt
+    // size (13 px); the UI font is the look's `fonts.ui`.
     let fixture = fixture("launcher-fragment");
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
@@ -599,16 +597,12 @@ fn the_render_carries_the_launcher_fragment() {
 
 #[test]
 fn a_live_swap_never_reaches_the_greeter() {
-    // Ticket `look-greeter`: the login screen reads the greeter's look
-    // at system build time only. A swap runs entirely inside the
-    // session's own roots (state, cache, config home): the catalog
-    // sources below — the manifests and the `apps/regreet.css` leaf
-    // the greeter's build-time resolution reads — are byte-identical
-    // across two swaps, and no swap writes anything outside the roots
-    // at all. The other half of the pin is Nix-side: `nix/tests.nix`
-    // asserts the explicit-greeter evaluation equals the
-    // session-default one file for file, so with build-time inputs
-    // fixed the login screen cannot move under a live swap.
+    // The login screen reads the greeter's look at system build time only. A
+    // swap runs entirely inside the session's own roots (state, cache, config
+    // home): the catalog sources the greeter's build-time resolution reads stay
+    // byte-identical across two swaps, and no swap writes outside the roots.
+    // The Nix half of this pin is `nix/tests.nix`, which asserts the
+    // explicit-greeter evaluation equals the session-default one file for file.
     let fixture = fixture("greeter-isolation");
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
@@ -647,16 +641,13 @@ fn a_live_swap_never_reaches_the_greeter() {
         .expect("a swap succeeds");
     }
     assert_eq!(record_of(&fixture.state).name, "look-b");
-    // The greeter's build-time inputs survive two swaps byte for byte.
     assert_eq!(
         dir_file_contents(&fixture._root.join("looks")),
         before_sources,
         "a live swap rewrote the greeter's build-time inputs"
     );
-    // Nothing outside the session's own roots: the only new entries
-    // are under the cache, the state dir, the config home and the
-    // fonts stub. In particular the catalog sources (`looks/`, the
-    // build-time inputs the greeter also reads) gain nothing: a live
+    // Only the cache, the state dir, the config home and the fonts stub gain
+    // entries: the catalog sources the greeter reads gain nothing, so a live
     // swap writes no build-time location.
     let after = tree_snapshot(&fixture._root);
     let fresh: Vec<&String> = after
@@ -1114,7 +1105,6 @@ fn a_corrupt_record_refuses_and_keeps_the_link() {
 fn an_unwritable_state_dir_refuses_loudly() {
     let fixture = fixture("unwritable");
     std::fs::create_dir_all(&fixture._root).expect("the root");
-    // A file where the state dir should be: creating it fails loudly.
     std::fs::write(&fixture.state, b"not a dir").expect("a blocking file");
     let checks = FakeChecks::default();
     let mut compositor = FakeCompositor::not_running();
@@ -1163,7 +1153,6 @@ fn a_compositor_refusal_rolls_back_to_the_previous_look() {
     )
     .expect("the first apply succeeds");
     let first_rendered = link_of(&fixture.state);
-    // The swap to look-b applies, then the compositor refuses it.
     let mut compositor = FakeCompositor::with_script(vec![
         Ok(Reloaded {
             applied: vec!["appearance.background_color".to_owned()],
@@ -1254,8 +1243,6 @@ fn an_older_compositor_is_a_refusal_never_a_plain_retry() {
         "{}",
         failure.message
     );
-    // Only the swap runs: the peer never accepted the request, so the
-    // rollback skips re-running it, and nothing retries as a plain reload.
     assert_eq!(compositor.calls.get(), 1);
 }
 
@@ -1308,7 +1295,6 @@ fn a_rollback_that_also_refuses_reports_both_errors() {
         &[],
     )
     .expect_err("a double refusal fails");
-    // The link stays at the previous look; both errors are reported.
     assert_eq!(failure.rolled_back_to.as_deref(), Some("look-a"));
     assert_eq!(failure.rollback_errors.len(), 1);
     assert!(
@@ -1340,11 +1326,9 @@ fn a_failed_first_apply_removes_what_it_wrote() {
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
-    // Nothing to restore to and nothing positively reloaded (the
-    // compositor refused, never accepted): what the failed swap wrote is
-    // removed, no rollback reload runs, and the message is the refusal
-    // alone — with no compositor and nothing reloaded, nothing reloaded,
-    // so no split-brain note either.
+    // Nothing to restore to and nothing positively reloaded (the compositor
+    // refused): what the failed swap wrote is removed, no rollback reload runs,
+    // and the message is the refusal alone, with no split-brain note.
     let mut compositor =
         FakeCompositor::with_script(vec![Err(ReloadError::Refused("nope".to_owned()))]);
     let failure = apply_with_live(
@@ -1426,12 +1410,10 @@ fn a_failed_first_apply_names_only_what_actually_reloaded() {
 
 #[test]
 fn a_partially_applied_compositor_is_re_run_on_rollback() {
-    // A `Reloaded` reply with a non-empty `refused` is partially applied,
-    // not never-sent: per-field refusals do not hold back the applied
-    // fields, so the peer may hold the new layer and the rollback re-runs
-    // it (two calls: the swap and its rollback), restoring the previous
-    // look. (Regression: one round never re-ran any refused peer; the
-    // round before treated every refusal as may-hold.)
+    // A `Reloaded` reply with a non-empty `refused` is partially applied:
+    // per-field refusals do not hold back the applied fields, so the peer may
+    // hold the new layer and the rollback re-runs it (two calls: the swap and
+    // its rollback), restoring the previous look.
     let fixture = fixture("partial-rerun");
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
@@ -1694,11 +1676,10 @@ fn a_bar_refusal_rolls_back_the_compositor_too() {
 #[test]
 fn a_sent_but_unanswered_bar_is_re_run_on_rollback() {
     // A bar that closes without a reply after a successful write is
-    // sent-but-unanswered: it may hold the new layer, so the rollback
-    // re-runs it (two calls: the swap and its rollback), like a positive
-    // receipt. Only an explicit error reply, the "predates" wall or a
-    // never-sent request means "never accepted" (one call: no re-run).
-    // (Regression: the bar loop treated every error as never accepted.)
+    // sent-but-unanswered: it may hold the new layer, so the rollback re-runs
+    // it (two calls: the swap and its rollback), like a positive receipt. Only
+    // an explicit error reply, the "predates" wall or a never-sent request
+    // means "never accepted" (one call: no re-run).
     let fixture = fixture("bar-unanswered-rerun");
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
@@ -2276,7 +2257,6 @@ fn build_refuses_a_symlinked_out_and_a_symlinked_fragment() {
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
-    // A symlinked `out` itself refuses.
     let target = fixture._root.join("real-out");
     std::fs::create_dir_all(&target).expect("a target");
     let link = fixture._root.join("link-out");
@@ -2291,8 +2271,6 @@ fn build_refuses_a_symlinked_out_and_a_symlinked_fragment() {
     )
     .expect_err("a symlinked out refuses");
     assert!(error.contains("symlink"), "{error}");
-    // A symlinked fragment inside an otherwise-ours out refuses instead
-    // of writing through it.
     let out = fixture._root.join("out-symfrag");
     std::fs::create_dir_all(&out).expect("an out");
     std::os::unix::fs::symlink("/etc/hostname", out.join("scoot.toml")).expect("a link");
@@ -2362,9 +2340,6 @@ fn build_leaves_a_sibling_build_tmp_alone() {
 
 #[test]
 fn validate_names_a_bad_wallpaper_instead_of_blank() {
-    // A wallpaper symlink escaping the look, a FIFO, and a missing file
-    // all land in `errors` (never a blank refusal), and `validate_entry`
-    // reports invalid (not valid:true).
     for (tag, setup) in [
         ("symlink", "symlink"),
         ("fifo", "fifo"),
@@ -2375,8 +2350,6 @@ fn validate_names_a_bad_wallpaper_instead_of_blank() {
         let sources = root.join("looks");
         std::fs::create_dir_all(sources.join("badlook")).expect("a look dir");
         let base = look_toml("badlook");
-        // Swap the color wallpaper for an image one pointing at
-        // `wallpaper.png`.
         let with_wall = base.replace("color = \"#2B3648\"", "image = \"wallpaper.png\"");
         assert_ne!(with_wall, base, "the fixture carries a wallpaper color");
         std::fs::write(sources.join("badlook").join("look.toml"), with_wall).expect("a manifest");
@@ -2392,17 +2365,13 @@ fn validate_names_a_bad_wallpaper_instead_of_blank() {
                     .expect("mkfifo runs");
                 assert!(rc.success());
             }
-            _ => {
-                // Missing: nothing created.
-            }
+            _ => {}
         }
         let catalog = discover_ordered(&[(sources, Origin::User)]);
         let checks = FakeChecks::default();
         // The look may be skipped from the catalog (invalid); validate the
         // dir directly so the wallpaper check runs.
         let dir = root.join("looks").join("badlook");
-        // `validate_dir` reads look.toml first; the wallpaper failure must
-        // appear in errors, never as an empty command error.
         match validate_dir(&dir, Origin::User, &catalog, &checks, false, None) {
             Ok(validation) => {
                 assert!(
@@ -2417,7 +2386,6 @@ fn validate_names_a_bad_wallpaper_instead_of_blank() {
                 assert!(!message.trim().is_empty(), "{tag}: blank refusal");
             }
         }
-        // And an apply never prints an empty message either.
         if catalog.find("badlook").is_some() {
             let cache = root.join("cache");
             let state = root.join("state");
@@ -2474,10 +2442,7 @@ fn a_missing_font_family_refuses_despite_a_fallback_file() {
         std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     }
     let checks = ProdChecks::with_fc_match(stub);
-    // The fallback family itself resolves.
     let _ = checks;
-    // Direct unit coverage lives in the family comparison: a stubbed
-    // end-to-end refusal is asserted here.
     let refusal = checks
         .font_file("ZZNoSuchFontFamilyQ")
         .expect_err("a missing family refuses");
@@ -2563,8 +2528,8 @@ fn a_font_the_look_carries_reaches_launch_and_notify() {
 
 #[test]
 fn without_a_resolver_launch_and_notify_carry_no_font_file() {
-    // No `fc-match`: the look applies with a note and the apps keep
-    // walking the font directories, as before.
+    // No `fc-match`: the look applies with a note and the apps keep walking
+    // the font directories.
     let fixture = fixture("font-none");
     let checks = FakeChecks::default();
     let out = fixture._root.join("out");
@@ -2621,7 +2586,6 @@ fn validate_and_build_cover_a_directory_and_a_name() {
     ] {
         assert!(out.join(file).is_file(), "{file} builds");
     }
-    // Nothing was recorded or linked by validating or building.
     assert!(!fixture.state.join("look.json").exists());
 }
 
@@ -2888,8 +2852,6 @@ fn relative_dirs_resolve_absolute_before_anything_is_recorded() {
 
 #[test]
 fn a_directory_builds_itself_never_the_catalog_collision() {
-    // A tweaked copy under a colliding name builds the copy: the
-    // directory's entry wins over the catalog's.
     let fixture = fixture("collision");
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
@@ -3017,7 +2979,6 @@ fn validate_inside_a_symlinked_look_prefers_the_entry_name() {
         super::pwd_basename_for(Some(pwd.as_os_str()), &canonical, &catalog).as_deref(),
         Some("linked")
     );
-    // A `$PWD` naming nothing falls back.
     assert!(
         super::pwd_basename_for(
             Some(std::ffi::OsStr::new("/elsewhere/nosuch")),
@@ -3026,7 +2987,6 @@ fn validate_inside_a_symlinked_look_prefers_the_entry_name() {
         )
         .is_none()
     );
-    // A `$PWD` naming an entry that resolves elsewhere falls back too.
     let elsewhere = std::fs::canonicalize(&looks).expect("a canonical looks dir");
     assert_ne!(elsewhere, canonical);
     assert!(super::pwd_basename_for(Some(pwd.as_os_str()), &elsewhere, &catalog).is_none());
@@ -3179,7 +3139,6 @@ fn a_minimal_bar_drops_module_tokens_with_a_note() {
         old_foot: false,
         foot_seen: RefCell::new(Vec::new()),
     };
-    // Validate drops both and says so.
     let checks = new_checks();
     let validation =
         validate_entry(&catalog, "look-ws", &checks, false, None).expect("validatable");
@@ -3211,8 +3170,6 @@ fn a_minimal_bar_drops_module_tokens_with_a_note() {
         "{:?}",
         validation.notes
     );
-    // Apply agrees: the look applies, and the fragment carries no
-    // `[workspaces]` table.
     let checks = new_checks();
     let cache = root.join("cache");
     let state = root.join("state");
@@ -3245,8 +3202,6 @@ fn a_minimal_bar_drops_module_tokens_with_a_note() {
     let bar = std::fs::read_to_string(&rendered_bar).expect("a rendered bar fragment");
     assert!(!bar.contains("[workspaces]"), "{bar}");
     assert!(!bar.contains("popup-radius"), "{bar}");
-    // Build agrees too: the `--out` fragment parses and carries no
-    // `[workspaces]` table.
     let checks = new_checks();
     let out = root.join("out");
     std::fs::create_dir_all(&out).expect("an out dir");
@@ -3398,10 +3353,9 @@ fn symlinked_user_configs_still_report_shadowed_keys() {
 
 #[test]
 fn build_into_an_empty_out_writes_five_files_and_leaves_no_litter() {
-    // The old stage lived in `out`'s parent, so `--out .` refused citing
-    // the tool's own stage file; the stage now lives in a tool-owned temp
-    // dir, gone on every exit path. An empty dir (what `--out .` is from
-    // a clean cwd) builds, and neither success nor failure litters.
+    // The stage lives in a tool-owned temp dir, not `out`'s parent, so an
+    // empty dir (what `--out .` is from a clean cwd) builds, and neither
+    // success nor failure litters.
     let fixture = fixture("build-clean");
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
@@ -3625,15 +3579,13 @@ fn real_toolkit_snapshot() -> Vec<(String, FileStamp)> {
 
 #[test]
 fn toolkit_files_follow_the_injected_config_home() {
-    // The regression guard for the real-`~/.config` writes: `apply_with`
-    // must honor its injected config home and never consult the
-    // environment for the toolkit files. The child process below runs one
-    // apply per path under a sandboxed HOME (a nonexistent path, so any
-    // consult of it fails loudly) and XDG_CONFIG_HOME; the parent asserts
-    // the sandbox contains exactly those files and the developer's real
-    // `~/.config` is unchanged across the run. A child process (not
-    // in-process `set_var`, which is `unsafe` under the shared test
-    // process) keeps this hermetic under both test runners.
+    // `apply_with` must honor its injected config home and never consult the
+    // environment for the toolkit files. The child runs one apply per path
+    // under a sandboxed HOME (a nonexistent path, so any consult fails loudly)
+    // and XDG_CONFIG_HOME; the parent asserts the sandbox holds exactly those
+    // files and the real `~/.config` is unchanged. A child process, not
+    // in-process `set_var` (`unsafe` in a shared test process), keeps this
+    // hermetic under both test runners.
     let sandbox = scratch("guard-sandbox");
     let root = sandbox.path().to_owned();
     let missing_home = root.join("missing-home");
@@ -4123,7 +4075,6 @@ fn validate_downgrades_for_an_older_foot() {
 
 #[test]
 fn foot_version_shapes() {
-    // `foot --version` answers `foot version: 1.28.0 +pgo ...`.
     assert_eq!(
         parse_foot_version("foot version: 1.28.0 +pgo +ime +graphemes"),
         Some((1, 28, 0))
@@ -4329,9 +4280,6 @@ fn a_second_apply_reuses_the_cached_foot_ini() {
     assert_eq!(std::fs::read_to_string(linked).ok(), Some(default));
 }
 
-// Static terminal leaves through the transaction: rendering, the trust
-// drop, inheritance, opt-outs, and refusal before anything is touched.
-
 const HELIX_LEAF: &str =
     "\"ui.background\" = {}\n\"ui.text\" = \"#FF0000\"\n\"ui.selection\" = \"#FF0000\"\n";
 const BTOP_LEAF: &str = "# a theme\ntheme[main_fg]=\"#FF0000\"\n";
@@ -4514,8 +4462,6 @@ fn trusted_installed_look_keeps_and_prints_static_leaves() {
 
 #[test]
 fn trusted_non_installed_look_prints_no_trust_notes() {
-    // `--trust` on a look that needs no trusting changes nothing and
-    // prints nothing: the leaves render like any trusted look's.
     let fixture = static_fixture("static-notrust", Origin::User, ALL_LEAVES);
     let leaves = ScriptedLeaves::ok();
     let report = offline_apply(&fixture, "look-a", &trust_options(), &leaves);
@@ -4649,8 +4595,6 @@ fn opt_outs_skip_signals_but_keep_leaves_and_notes() {
 
 #[test]
 fn look_without_static_leaves_signals_nothing() {
-    // A look with no `apps/` files runs no editor step at all: no
-    // signal, no note, no silence broken.
     let fixture = fixture("static-absent");
     let leaves = ScriptedLeaves::ok();
     let report = offline_apply(&fixture, "look-a", &options(), &leaves);
@@ -4997,8 +4941,6 @@ fn user_targets_render_into_the_swap_validate_and_build() {
     let text = std::fs::read_to_string(&colors).expect("target contents");
     assert!(text.contains("background #2B3648"), "{text}");
     assert!(text.contains("accent FFA45C"), "{text}");
-    // `build --out` covers them the same way: the same file lands under
-    // `targets/` there.
     let out = fixture._root.join("out");
     let report = build_to_out(
         &BuildTarget::Name("look-a".to_owned()),
@@ -5549,10 +5491,8 @@ fn duplicate_outputs_refuse_case_insensitively() {
 
 #[test]
 fn forking_reload_is_bounded_by_its_timeout() {
-    // Security review of PR #871, finding 1: the exact breaking input.
-    // `sleep 8 & exec sleep 0` forks a grandchild holding the pipes, and
-    // the old `try_wait` + `wait_with_output` runner waited for pipe EOF
-    // past the 2 s deadline, blocking `run_reloads` for 8 s.
+    // `sleep 8 & exec sleep 0` forks a grandchild holding the pipes: a runner
+    // that waits for pipe EOF would block past the 2 s deadline for 8 s.
     let fixture = fixture("targets-fork-timeout");
     write_target(
         &fixture.config,
@@ -5580,12 +5520,10 @@ fn forking_reload_is_bounded_by_its_timeout() {
 
 #[test]
 fn lurking_grandchild_is_killed_with_its_group() {
-    // Finding 1, second half: a fix that merely stops waiting at the
-    // deadline would return fast and orphan the grandchild. The wrapper
-    // script's path is a unique marker, so a `ps` scan proves the whole
-    // process group died instead of lingering past the timeout. The script
-    // does NOT `exec` into `sleep`: an exec would replace the process image
-    // and erase the marker from `ps` within milliseconds, making the scan
+    // A fix that merely stopped waiting at the deadline would return fast and
+    // orphan the grandchild. The script's path is a unique marker, so a `ps`
+    // scan proves the whole process group died. The script must not `exec`
+    // into `sleep`: that would erase the marker from `ps` and make the scan
     // pass whether or not anything was killed.
     let fixture = fixture("targets-group-kill");
     let marker = format!("scoot-reload-probe-{}-group.sh", std::process::id());
@@ -5637,9 +5575,8 @@ fn lurking_grandchild_is_killed_with_its_group() {
 
 #[test]
 fn chatty_reload_output_is_capped_and_noted() {
-    // Finding 2: a `yes`-style reload captured stdout without a bound
-    // (only the displayed excerpt was truncated). The run keeps at most
-    // one cap of bytes per stream, then kills the child and says the
+    // A `yes`-style reload must not be captured without bound: the run keeps
+    // at most one cap of bytes per stream, then kills the child and says the
     // output was truncated.
     let fixture = fixture("targets-chatty");
     write_target(
@@ -5675,9 +5612,8 @@ fn chatty_reload_output_is_capped_and_noted() {
 
 #[test]
 fn helper_output_past_the_cap_is_killed_and_reported() {
-    // Finding 1/2 through the pre-existing `run_with_timeout` shape: it
-    // runs on the same bounded runner, so a helper flooding stdout is
-    // killed at the cap instead of buffered without bound.
+    // `run_with_timeout` uses the same bounded runner, so a helper flooding
+    // stdout is killed at the cap instead of buffered without bound.
     let error = super::run_with_timeout(Path::new("/bin/sh"), &["-c", "yes | head -c 1000000"])
         .expect_err("a flooding helper refuses");
     assert!(
@@ -5719,10 +5655,10 @@ fn joinable_output_rejects_absolute_and_dotdot() {
 
 #[test]
 fn write_render_dir_refuses_escaping_outputs() {
-    // Finding 4: a hand-built target bypasses `discover` validation, so
-    // the join itself refuses absolute and `..` outputs (defense in
-    // depth). The absolute path sits inside scratch: a vulnerable join
-    // writes it (failing this test) instead of erroring on permissions.
+    // A hand-built target bypasses `discover` validation, so the join itself
+    // refuses absolute and `..` outputs. The absolute path sits inside
+    // scratch, so a vulnerable join writes it (failing this test) instead of
+    // erroring on permissions.
     let scratch = scratch("targets-join-guard");
     let tmp = scratch.path().join("render");
     std::fs::create_dir_all(&tmp).expect("a tmp dir");
@@ -5745,8 +5681,8 @@ fn write_render_dir_refuses_escaping_outputs() {
 
 #[test]
 fn cached_complete_distrusts_escaping_outputs() {
-    // Finding 4 at the cache check: an absolute output naming a file
-    // that really is in the render still never counts as complete.
+    // An absolute output naming a file that really is in the render still
+    // never counts as complete.
     let fixture = fixture("targets-join-cache");
     write_target(
         &fixture.config,
@@ -5875,8 +5811,6 @@ fn symlinked_template_refuses() {
 
 #[test]
 fn edited_template_renders_fresh_instead_of_a_stale_cache() {
-    // The template bytes ride the render cache key: editing the template
-    // re-renders instead of reusing the stale directory.
     let fixture = fixture("targets-cache");
     write_target(
         &fixture.config,
@@ -6038,7 +5972,6 @@ fn the_in_tree_starter_targets_render_against_a_terminal_look() {
                 }
             }
             "ghostty" => {
-                // `key = value` lines, one palette entry per index.
                 for line in rendered.lines() {
                     let line = line.trim();
                     assert!(
@@ -6125,9 +6058,8 @@ fn symlinked_target_dir_renders_like_a_plain_one() {
 fn nix_dir_symlink_shape_succeeds_but_per_file_symlinks_refuse() {
     // The Nix module exposes one directory symlink per target
     // (`scoot/look-targets/<name>` -> a store dir of regular files
-    // `target.toml` + `template`): that shape validates and applies.
-    // The old per-file shape (each file a symlink into the store, what
-    // `xdg.configFile` per-file entries produce) still refuses via
+    // `target.toml` + `template`): that shape validates and applies. Per-file
+    // symlinks (what `xdg.configFile` per-file entries produce) refuse via
     // `O_NOFOLLOW`.
     let ok = fixture("targets-nix-dir");
     let store = ok._root.join("store/kitty-colors");
@@ -6172,8 +6104,8 @@ fn nix_dir_symlink_shape_succeeds_but_per_file_symlinks_refuse() {
         "the directory-symlinked target renders"
     );
 
-    // Per-file symlinks (the pre-fix Nix emission) refuse: the manifest
-    // symlink refuses before the template is even read.
+    // Per-file symlinks refuse: the manifest symlink refuses before the
+    // template is even read.
     let bad = fixture("targets-nix-per-file");
     let dir = bad.config.join("scoot/look-targets/kitty-colors");
     std::fs::create_dir_all(&dir).expect("a target dir");

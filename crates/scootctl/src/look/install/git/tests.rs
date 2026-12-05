@@ -654,8 +654,6 @@ fn the_listing_gate_refuses_each_unsafe_entry_shape() {
     );
 }
 
-// --- escapes, stderr, process groups, version, caps ---
-
 /// Every dangerous character a repository path or git's stderr can carry.
 const HOSTILE: &str = "\u{1b}]0;PWNED\u{7}\u{1b}[2J";
 

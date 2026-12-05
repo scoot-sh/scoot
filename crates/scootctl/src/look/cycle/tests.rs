@@ -383,10 +383,9 @@ fn ordered_candidates_skip_nothing_but_order_everything() {
 
 #[test]
 fn a_refusing_neighbor_is_skipped_not_stuck() {
-    // The stuck state, reproduced: look-b's fonts refuse, so plain
-    // `cycle_target` from look-a names a look that cannot apply — every
-    // press lands on the same refusal. `ordered_candidates` plus the
-    // run_cycle loop instead land on look-c.
+    // look-b's fonts refuse, so plain `cycle_target` from look-a names a look
+    // that cannot apply and every press lands on the same refusal.
+    // `ordered_candidates` plus the run_cycle loop land on look-c instead.
     let scratch = scratch("cycle-skip");
     let root: PathBuf = scratch.path().to_owned();
     let sources = root.join("looks");
@@ -406,18 +405,14 @@ fn a_refusing_neighbor_is_skipped_not_stuck() {
     std::fs::write(cdir.join("look.toml"), c).expect("a look.toml");
     let catalog = discover_ordered(&[(sources, Origin::User)]);
     assert_eq!(catalog.entries.len(), 3, "notes: {:?}", catalog.notes);
-    // The neighbor from look-a is the refusing look-b: the stuck press.
     assert_eq!(
         cycle_target(&catalog, Some("look-a"), Step::Next),
         Some("look-b".to_owned())
     );
-    // The skip order tries look-b first, then look-c.
     assert_eq!(
         ordered_candidates(&catalog, Some("look-a"), Step::Next),
         vec!["look-b".to_owned(), "look-c".to_owned()]
     );
-    // look-b refuses through the checks (no sibling cover, no generic),
-    // while look-a and look-c apply.
     let cache = root.join("cache");
     let state = root.join("state");
     let config = root.join("config");
@@ -464,7 +459,6 @@ fn a_refusing_neighbor_is_skipped_not_stuck() {
         err.message.contains("no fallback font file exists"),
         "{err}"
     );
-    // Skipping it lands on look-c.
     let mut compositor = FakeCompositor::not_running();
     let report = apply_with(
         "look-c",
@@ -825,7 +819,6 @@ fn the_generation_guard_refuses_atomically() {
         "the refusal names itself: {}",
         failure.message
     );
-    // Nothing moved: the choice is still the first one.
     assert_eq!(record_name(&fixture.state), Some("look-a".to_owned()));
     assert_eq!(record_generation(&fixture.state), Some(1));
 }
@@ -1222,15 +1215,13 @@ fn real_toolkit_snapshot() -> Vec<(String, FileStamp)> {
 
 #[test]
 fn revert_writes_toolkit_files_inside_the_pinned_config_home() {
-    // The regression guard for the real-`~/.config` writes: the revert
-    // runs the full transaction (its toolkit step is always on), so it
-    // must honor its pinned config home with no home in the environment
-    // at all. The child process below reverts under a removed HOME and
-    // XDG_CONFIG_HOME; the parent asserts the child wrote exactly the
-    // owned files into its pinned dir and the developer's real `~/.config`
-    // is unchanged across the run. A child process (not in-process
-    // `set_var`, which is `unsafe` under the shared test process) keeps
-    // this hermetic under both test runners.
+    // The revert runs the full transaction (its toolkit step is always on), so
+    // it must honor its pinned config home with no home in the environment at
+    // all. The child process below reverts with HOME and XDG_CONFIG_HOME
+    // removed; the parent asserts the child wrote exactly the owned files into
+    // its pinned dir and the real `~/.config` is unchanged. A child process
+    // (not in-process `set_var`, which is `unsafe` under the shared test
+    // process) keeps this hermetic under both test runners.
     let sandbox = scratch("cycle-guard-sandbox");
     let root = sandbox.path().to_owned();
     let before = real_toolkit_snapshot();
@@ -1290,10 +1281,9 @@ fn guard_child_reverts_inside_a_sandboxed_home() {
         std::env::var_os("XDG_CONFIG_HOME").is_none(),
         "the sandbox must remove XDG_CONFIG_HOME"
     );
-    // The previously leaking path: a preview revert through the
-    // transaction, whose toolkit step must land in the pinned config home
-    // with no home resolvable at all (a `None` regression would skip the
-    // files with "no home", and fail below).
+    // A preview revert through the transaction, whose toolkit step must land
+    // in the pinned config home with no home resolvable at all (skipping the
+    // files with "no home" fails below).
     let fixture = fixture("cycle-guard-revert");
     apply(&fixture, "look-a", false);
     apply(&fixture, "look-b", true);

@@ -299,8 +299,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
         }
         "output-scale" => {
             let target = args.next().ok_or(Error::Missing("an output id or name"))?;
-            // A number is an id; anything else a connector name (`DP-1`,
-            // `headless-2`). The server refuses an unknown one of either.
+            // Unknown ids and names are the server's to refuse.
             let output = match target.parse::<u64>() {
                 Ok(id) => scoot_ipc::OutputTarget::Id(id),
                 Err(_) => scoot_ipc::OutputTarget::Name(target),
@@ -309,10 +308,8 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
             let scale = if raw == "reset" {
                 None
             } else {
-                // Finite here because the wire cannot spell nan or inf: a
-                // refusal now names the value, where a failed encode later
-                // would not. The range is the server's call (it refuses
-                // outside 0.5 to 4 with the reason).
+                // Checked finite here because the wire cannot encode nan or inf, so the
+                // refusal can name the value. The range (0.5 to 4) is the server's to refuse.
                 match raw.parse::<f64>() {
                     Ok(scale) if scale.is_finite() => Some(scale),
                     _ => {
@@ -438,10 +435,8 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
         }
         "look-apply" => {
             let name = args.next().ok_or(Error::Missing("a look name"))?;
-            // Refused at parse (exit 2), like `key`'s combo and
-            // `output-scale`'s range: a path is never a look, so it never
-            // reaches the socket. The compositor re-checks before
-            // spawning, never trusting this side.
+            // Refused at parse so a path never reaches the socket. The compositor
+            // re-checks before spawning; it never trusts this side.
             if !scoot_look::grammar::is_name(&name) {
                 return Err(Error::Invalid {
                     what: "look name",
@@ -621,9 +616,8 @@ pub fn action(args: &mut impl Iterator<Item = String>) -> Result<Action, Error> 
                     });
                 }
             };
-            // Only `commit` takes a window, and only optionally: what a
-            // click on a card sends. Peeked through `by_ref` so a bind's
-            // trailing-text check still sees anything after a bare step.
+            // Only `commit` takes a window, optionally. Peeked through `by_ref` so a
+            // bind's trailing-text check still sees anything after a bare step.
             let window = if step == scoot_ipc::SwitcherStep::Commit {
                 let mut rest = args.by_ref().peekable();
                 match rest.peek() {
@@ -637,11 +631,8 @@ pub fn action(args: &mut impl Iterator<Item = String>) -> Result<Action, Error> 
         }
         "focus-workspace-index" => {
             let index = number("a workspace index", args.next())?;
-            // The only flag an action takes: without it this names the
-            // focused output's list, with it one specific output's. Anything
-            // else trailing is a loud refusal, the way `screenshot`'s flag
-            // loop answers an unknown flag (binds and autostart reject
-            // trailing text either way).
+            // `--output` is the only flag: without it this names the focused output's
+            // list. Anything else trailing is refused loudly.
             let mut output: Option<u64> = None;
             let rest: Vec<String> = args.by_ref().collect();
             let mut rest = rest.into_iter();
@@ -678,10 +669,7 @@ pub fn action(args: &mut impl Iterator<Item = String>) -> Result<Action, Error> 
         "move-window-to-output-index" => Action::MoveFocusedWindowToOutputIndex {
             index: number("an output index", args.next())?,
         },
-        // The stepping halves: one verb per side (niri's
-        // `focus-monitor-left` shape), so `focus-output` keeps meaning
-        // exactly one thing -- an output id -- and neither verb overloads
-        // the other's argument.
+        // One verb per side so `focus-output` only ever takes an output id.
         "focus-output-left" => Action::FocusOutputDirection {
             direction: Horizontal::Left,
         },
@@ -879,8 +867,6 @@ mod tests {
 
     #[test]
     fn usage_errors_name_the_nearest_valid_choice() {
-        // The agent test: a typo'd verb is answered with the verb it meant
-        // and the topic that lists them, not just "unknown argument".
         assert_eq!(
             parse_msg_args(&["windwos"]),
             Err(Error::Hinted {
@@ -917,8 +903,6 @@ mod tests {
 
     #[test]
     fn look_apply_refuses_a_path_at_parse() {
-        // A path is never a look: refused at parse (exit 2), never sent.
-        // The compositor re-checks before spawning, never trusting this.
         for bad in [
             "../evil",
             "/abs",
@@ -941,11 +925,9 @@ mod tests {
 
     #[test]
     fn a_bare_version_word_is_the_ipc_request_and_the_flag_is_not() {
-        // The spelling decision, pinned: `version` (bare) is the remote
-        // request answered by the compositor over the socket -- `scoot msg
-        // version` with no session running fails there, it never answers
-        // locally. And `--version` is not a request at all: it is close
-        // enough to `version` to earn a guess naming it.
+        // Bare `version` is the remote request: with no session running it fails,
+        // never answering locally. `--version` is not a request, only close enough
+        // to earn a hint.
         assert_eq!(
             parse_msg_args(&["version"]),
             Ok(Msg {
@@ -967,12 +949,8 @@ mod tests {
 
     #[test]
     fn version_string_tracks_the_protocol_constant() {
-        // The no-drift pin: the expected line is recomputed from the
-        // constant the helper derives from, so moving PROTOCOL_VERSION
-        // without the string fails here. A hardcoded `"4"` surviving a
-        // `PROTOCOL_VERSION` 4 -> 5 is exactly what this catches. And the
-        // shape: `scoot 0.2.0 (ipc protocol 10)`, one line, no trailing
-        // newline (`print_line` adds it).
+        // Recomputed from PROTOCOL_VERSION so bumping the constant without the
+        // string fails here.
         let line = version_string_for("0.2.0");
         assert_eq!(
             line,
@@ -983,8 +961,6 @@ mod tests {
 
     #[test]
     fn version_string_for_names_the_version_it_is_given() {
-        // A labeled build passes its whole label; the helper prints it as
-        // given rather than reading a version of its own.
         let line = version_string_for("0.2.0+14.g615608c");
         assert_eq!(
             line,
@@ -1100,7 +1076,6 @@ mod tests {
                 json: false,
             })
         );
-        // An id is a number, the state is on/off, nothing trails.
         assert!(parse_msg_args(&["output-power", "down", "off"]).is_err());
         assert!(parse_msg_args(&["output-power", "2"]).is_err());
         assert!(parse_msg_args(&["output-power", "2", "yes"]).is_err());
@@ -1125,7 +1100,6 @@ mod tests {
                 scale: Some(1.5),
             })
         );
-        // `reset` drops the live scale: the wire's `null`.
         assert_eq!(
             request(&["output-scale", "headless-2", "reset"]),
             Ok(Request::OutputScale {
@@ -1133,8 +1107,6 @@ mod tests {
                 scale: None,
             })
         );
-        // The target, then a scale; the scale must be finite here (the
-        // wire cannot spell nan or inf), while range is the server's call.
         assert_eq!(
             request(&["output-scale"]),
             Err(Error::Missing("an output id or name"))
@@ -1439,7 +1411,6 @@ mod tests {
                 json: false,
             })
         );
-        // A combo that cannot parse is refused at parse, like `key`'s.
         assert!(parse_msg_args(&["shortcut-bind", "org.example", "toggle", "hyper+r"]).is_err());
         assert!(parse_msg_args(&["shortcut-bind", "org.example"]).is_err());
     }
@@ -1468,15 +1439,13 @@ mod tests {
                 json: false,
             })
         );
-        // ...which is a number, not a direction: sharing the
-        // `focus-workspace` name would make `up`/`down` and `2` ambiguous.
+        // A number, not a direction: sharing the `focus-workspace` name would
+        // make `up`/`down` and `2` ambiguous.
         assert!(parse_msg_args(&["action", "focus-workspace-index", "down"]).is_err());
     }
 
     #[test]
     fn focus_workspace_index_names_an_output_with_the_flag() {
-        // With `--output` this is the targeted switch: one specific
-        // output's list, and focus follows it there.
         assert_eq!(
             parse_msg_args(&["action", "focus-workspace-index", "2", "--output", "5"]),
             Ok(Msg {
@@ -1488,8 +1457,6 @@ mod tests {
                 json: false,
             })
         );
-        // A flag with no id, a non-numeric id, and anything but the flag
-        // are all loud refusals rather than a silent focus-output switch.
         assert!(parse_msg_args(&["action", "focus-workspace-index", "2", "--output"]).is_err());
         assert!(
             parse_msg_args(&["action", "focus-workspace-index", "2", "--output", "x"]).is_err()
@@ -1511,9 +1478,8 @@ mod tests {
                 json: false,
             })
         );
-        // A number, not a direction -- mirroring `focus-workspace-index`:
-        // sharing the `move-window-to-workspace` name would make `up`/`down`
-        // and `3` ambiguous.
+        // A number, not a direction: sharing the `move-window-to-workspace` name
+        // would make `up`/`down` and `3` ambiguous.
         assert!(parse_msg_args(&["action", "move-window-to-workspace-index", "down"]).is_err());
         assert!(parse_msg_args(&["action", "move-window-to-workspace-index"]).is_err());
     }
@@ -1528,9 +1494,8 @@ mod tests {
                 json: false,
             })
         );
-        // A number, not a direction -- mirroring the workspace-index pair:
-        // sharing the `cycle-column-width` name would make `2` ambiguous
-        // against a bare cycle.
+        // A number, not a direction: sharing the `cycle-column-width` name would
+        // make `2` ambiguous against a bare cycle.
         assert!(parse_msg_args(&["action", "set-column-width", "down"]).is_err());
         assert!(parse_msg_args(&["action", "set-column-width"]).is_err());
     }
@@ -1732,9 +1697,6 @@ mod tests {
 
     #[test]
     fn the_relative_output_actions_take_no_argument() {
-        // One verb per side, no argument: stepping is relative to the
-        // focused output, so there is nothing to name -- and `focus-output`
-        // keeps taking exactly an output id, never a direction.
         for (verb, action) in [
             (
                 "focus-output-left",
@@ -1771,8 +1733,6 @@ mod tests {
                 "{verb}"
             );
         }
-        // ...and neither old verb learned a direction: an id is still an
-        // id.
         assert!(parse_msg_args(&["action", "focus-output", "left"]).is_err());
         assert!(parse_msg_args(&["action", "move-window-to-output", "right"]).is_err());
     }
@@ -1821,8 +1781,8 @@ mod tests {
 
     #[test]
     fn screenshot_no_cursor_asks_for_the_pointer_left_out() {
-        // Only the opt-out is a flag: leaving it off sends no field at all,
-        // which the server reads as its documented default (drawn in).
+        // Without the flag no field is sent, and the server's default draws the
+        // cursor in.
         assert_eq!(
             parse_msg_args(&["screenshot", "--no-cursor", "--out", "/tmp/shot.png"]),
             Ok(Msg {

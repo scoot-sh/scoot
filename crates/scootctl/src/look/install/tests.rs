@@ -902,10 +902,8 @@ fn save_refuses_with_no_live_look() {
 #[test]
 fn save_extends_the_live_look_and_copies_its_wallpaper_file() {
     let root = tempfile::tempdir().expect("a scratch tree");
-    // The live base in the catalog.
     let user = root.path().join("user-looks");
     source_look(&user, "live-base", &[("wallpaper.png", PNG)]);
-    // A live choice recorded on it.
     let state = root.path().join("state");
     std::fs::create_dir_all(&state).expect("a state dir");
     std::fs::write(
@@ -918,7 +916,6 @@ fn save_extends_the_live_look_and_copies_its_wallpaper_file() {
         &root.path().join("installed-looks"),
         &root.path().join("shipped"),
     );
-    // The user's files carry one role and an image beside the config.
     let config = root.path().join("config");
     std::fs::create_dir_all(config.join("scoot")).expect("a config tree");
     std::fs::write(config.join("scoot").join("wall.png"), PNG).expect("a wallpaper");
@@ -1452,11 +1449,9 @@ fn permitted_places_hold() {
 
 #[test]
 fn install_dir_and_tar_accept_large_image_and_font() {
-    // A real-sized wallpaper (past the old 64 KiB `read_regular` cap) and
-    // a font-sized file install from a directory AND from a tarball: the
-    // directory path reads with the same per-kind caps the tarball path
-    // has. Regression for the 64 KiB directory refusal of every shipped
-    // look.
+    // A real-sized wallpaper and a font-sized file install from a directory
+    // and from a tarball: the directory path reads with the same per-kind caps
+    // the tarball path has.
     let root = tempfile::tempdir().expect("a scratch tree");
     let with_wallpaper =
         manifest("big-look").replace("[fonts]", "[wallpaper]\nimage = \"wallpaper.png\"\n[fonts]");

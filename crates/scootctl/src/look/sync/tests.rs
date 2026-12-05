@@ -772,10 +772,10 @@ fn old_and_new(root: &Path) -> (scoot_look::catalog::Catalog, scoot_look::catalo
 
 #[test]
 fn a_new_default_after_a_retired_one_keeps_a_live_choice_the_user_made() {
-    // The review's repro: the old default was ginger-night, the user
-    // picked moonrise by hand, and the upgrade's default is another look.
-    // The declaration moved only because ginger-night retired: the user's
-    // choice stands, migrated to sumi, never replaced by the new default.
+    // The old default was ginger-night, the user picked moonrise by hand, and
+    // the upgrade's default is another look. The declaration moved only
+    // because ginger-night retired: the user's choice stands, migrated to
+    // sumi, never replaced by the new default.
     let scratch = scratch("retired-repro");
     let root = scratch.path();
     let fonts = root.join("fonts");
@@ -1382,9 +1382,9 @@ fn sync_with_skips(
 
 #[test]
 fn cursor_skip_renders_fresh_without_cursor_keys() {
-    // The bug shape: a catalog render exists carrying the cursor keys,
-    // and the cursor target is off. Sync must not point the link at
-    // it: it renders fresh without the triple instead.
+    // A catalog render exists carrying the cursor keys, and the cursor target
+    // is off: sync must render fresh without the triple instead of pointing
+    // the link at it.
     let fixture = fixture("cursor-skip");
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
