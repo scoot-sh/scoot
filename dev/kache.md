@@ -59,9 +59,9 @@ wrong type makes it ignore the whole file, which turns every cleanup back
 on. The flake check `kache-config` (`nix/kache-config-check.nix`) fails on
 either: each key must be one the pinned kache reads, with a value of the
 type it reads, and the pinned `kache doctor` must accept the file. The pin
-is nixpkgs' kache (2.3.1 as of the 2026-11-27 nixpkgs); a bump that brings a
-new kache needs its new `[cache]` keys read for jobs that touch other
-targets, and any such job turned off here.
+is nixpkgs' kache: a bump that brings a new kache needs its new `[cache]`
+keys read for jobs that touch other targets, and any such job turned off
+here.
 
 **Never run `kache init`.** It writes `rustc-wrapper` and an `[env]` table
 into `~/.cargo/config.toml` and PATH shims into `~/.bashrc` and
@@ -90,9 +90,8 @@ target directories). The dev shell needs none of it.
   uses it, so deleting either alone frees nothing.
 - **The first edit of a restored crate is a full compile.** A restored
   unit comes without rustc's incremental state, so the first change to it
-  in a new worktree recompiles the whole crate (measured with kache 1.2.2:
-  `scoot` 43 s, against 9 s with a warm incremental build). Later edits are incremental
-  again.
+  in a new worktree recompiles the whole crate (`scoot` took 43 s against
+  9 s for a warm incremental build). Later edits are incremental again.
 
 ## What hits, and what misses
 

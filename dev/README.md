@@ -1,16 +1,13 @@
 # Contributor tree (unpublished)
 
-You are a contributor; start here. This `dev/` tree holds the material
-that is written for maintainers and reviewers, not users: how to build
-and test (below), the dependency forks ([forks.md](forks.md)), dated
-measurement prose ([benches/](benches/benchmarks.md)) and the scootbar and
-scootbg testing guides ([scootbar](../crates/scootbar/TESTING.md),
-[scootbg](../crates/scootbg/TESTING.md)). It is
-never deployed (no link from the site nav, excluded from every `llms*.txt`
-bundle) and a dev-only push starts no workflow. Planning lives in Linear,
-team YAC: the backlog as issues with the App label `scoot`, and the roadmap,
-milestone write-ups, designs, research and spike records as docs under
-[scoot](https://linear.app/yackey-labs/document/scoot-c973b50a80c4). The user reference lives on the site (https://www.scoot.sh/).
+Material for maintainers and reviewers, not users: how to build and test
+(below), CI's shape ([ci.md](ci.md)), the dependency forks
+([forks.md](forks.md)), measurements ([benches/](benches/benchmarks.md)) and
+the scootbar and scootbg testing guides
+([scootbar](../crates/scootbar/TESTING.md),
+[scootbg](../crates/scootbg/TESTING.md)). It is never deployed, and a
+dev-only push starts no workflow. Planning lives in Linear (see
+`CLAUDE.md`); the user reference is the site, https://www.scoot.sh/.
 
 # Developing scoot
 
@@ -25,16 +22,15 @@ cargo test --workspace          # Linux only: a Mac needs the excludes below
 cargo nextest run --workspace   # Linux only; one process per test -- the required runner
 ```
 
-On a Mac, leave out the crates that only run on Linux, the wallpaper
-daemon and the bar (a build of either stops at scootbg-mem's "run on
-Linux only"):
+On a Mac, leave out the crates that only run on Linux (the list is the
+macOS job's in `ci.yml`):
 
 ```sh
-cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlaunch --all-targets
+cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlaunch --exclude scootgreet --exclude scootlock --exclude scoot-globalshortcuts-portal --all-targets
 ```
 
 That is what the macOS CI job runs: the compositor crate with its Linux
-halves cfg'd out (a Mac version is planned), the `scootctl` client library, `scoot-ipc` and
+halves cfg'd out, the `scootctl` client library, `scoot-ipc` and
 `scoot-core`. The same applies to anything else that walks the whole
 workspace on a Mac: rust-analyzer's `check.overrideCommand` (or its
 `cargo.extraArgs`) takes the same `--exclude` flags, and so does
@@ -67,64 +63,25 @@ rustc through kache, a compiler cache shared by every worktree on the box:
 
 ## The crates
 
-| Crate | What it is |
-|---|---|
-| `crates/scoot-core` | the platform-independent layout engine (no Wayland, no I/O) |
-| `crates/scoot-ipc` | the wire protocol and a client over it |
-| `crates/scootctl` | the client library behind `scoot msg` |
-| `crates/scoot` | the CLI and the Smithay-based compositor |
-| `crates/scoot-version` | the version label `scoot`, `scootbg` and `scootbar` print (`0.7.24+5.g5c340a4`) |
-| `crates/scootbg` | the wallpaper daemon |
-| `crates/scootbg-mem` | the only `unsafe` code scootbg has (scootbar's `wl_shm` buffers too), plus, behind off-by-default features, the secret wipe and the locked secret region scootui's password entry uses |
-| `crates/scootbar` | the status bar ([docs/scootbar/](../docs/scootbar/README.md)) |
-
-[`vm/README.md`](../vm/README.md) sets up a Mac-native NixOS VM to run the
-Linux-only half in.
+Each crate's `Cargo.toml` `description` says what it is. `scoot` is the
+compositor and its CLI, `scoot-core` the platform-independent layout engine,
+`scoot-ipc` the wire protocol and `scootctl` the client library behind
+`scoot msg`; the rest are the shell apps and what they share
+([scootui](scootui.md)).
 
 ## CI
 
-Every pull request runs `.github/workflows/ci.yml`. It checks:
+Every pull request runs `.github/workflows/ci.yml`: nextest, `cargo fmt`,
+`cargo clippy -D warnings`, the headless smoke test, an `ldd` check that the
+default build links no GPU stack, `nix fmt` and `nix flake check`, and the
+macOS `cargo check` above. Jobs are split by path, so a change to one app
+runs that app's jobs and its integration tests on headless scoot and sway;
+shared files (`Cargo.*`, `flake.*`, `nix/`, `.github/`, anything unlisted)
+run everything. [ci.md](ci.md) says why the jobs are shaped as they are.
+Build and test steps run through `nix develop`, so the flake stays the only
+dependency list. Packages (`nix build`) build on merge to main in
+`nix-build.yml`, not per PR.
 
-- the tests above (`cargo nextest`; `cargo test` runs on main, nightly
-  and dispatch only, see [ci.md](ci.md)), `cargo fmt` and
-  `cargo clippy -D warnings`;
-- `scripts/smoke-test.sh` under `--headless`;
-- an `ldd` check that the default build links no GPU stack
-  (`libgbm`/`libdrm` are the live assertions; `libEGL`/`libGLESv2` are
-  belt-and-braces, since both are `dlopen`ed and never appear in `ldd`
-  either way);
-- `nix fmt` over all tracked `.nix` files, and `nix flake check -L` (the
-  Linux and macOS jobs each cover their own systems' outputs, modules and
-  checks);
-- a macOS `cargo check` of the workspace less scootbg, scootbg-mem and
-  scootbar (above): the `scoot msg` client plus the compositor crate with
-  its Linux halves cfg'd out. It runs on a change to those crates or to
-  shared files, not on a scootbg- or scootbar-only one.
-
-Build and test steps run through `nix develop` (the smoke test's own
-tools come via `nix shell` pinned to the same lockfile), so the flake
-stays the only dependency list.
-
-**Jobs are split by path.** A change under `crates/scootbg/` or
-`crates/scootbg-mem/` alone runs only scootbg's own job (fmt, clippy,
-tests, a no-`libc`-crate check, the release size) plus scootbg's
-integration tests: on a headless scoot, and on a headless sway from the
-pinned nixpkgs for outputs coming and going, with colors and images
-checked by real pixels on both, fractional scales included. A
-compositor-only change skips scootbg's job. A change under
-`crates/scootbar/` alone runs scootbar's own job (the same checks) plus
-its integration tests on a headless scoot and sway
-([TESTING.md](../crates/scootbar/TESTING.md)); a `crates/scootbg-mem/`
-change runs scootbar's too, since its buffers are scootbar's. Shared files
-(`Cargo.*`, `flake.*`, `nix/`, `.github/`, and anything unlisted) run
-everything.
-
-**Packages build on merge, not per PR.** `nix build .#scoot .#scootbg` runs on every merge to main via
-`.github/workflows/nix-build.yml`: it is a full release Smithay build the
-cargo cache cannot reuse, so it would tax every push, and the every-PR
-`flake check` already evaluates every output and runs the module suite.
-
-**A green check is not full coverage.** A GitHub runner has no seat, no
-VT, no `/dev/dri` and no GPU, so `--tty`, `--nested`, every GPU path and
-all performance work stay manual on the dev VM. The workflow's header
-says so in full.
+A green check is not full coverage: a GitHub runner has no seat, VT,
+`/dev/dri` or GPU, so `--tty`, `--nested`, every GPU path and performance
+work stay manual on the dev VM ([`vm/README.md`](../vm/README.md)).
