@@ -5,12 +5,9 @@ description: "Bar symptoms and their fixes — placement, fonts, modules, the da
 
 ## Symptoms
 
-- *Bar missing on the second monitor.* Check `--outputs` (default
-  `all`; a name no output has is refused at start). Then check the
-  exclusive zone: with `--exclusive true` (default) the bar reserves
-  its height per output — a bar that reserved nothing floats over
-  windows instead. Then `scootbar msg layout`: where each module is,
-  per output.
+- *Bar missing on the second monitor.* Check `--outputs` and the file's
+  `outputs` (default `all`) against `scoot msg outputs`. Then
+  `scootbar msg layout`: where each module is, per output.
 - *Bar won't start: font.* With modules placed the bar needs a font:
   `--font` a path, or the first well-known file found; with neither it
   refuses, saying how to give one. A bar with no modules needs none.
@@ -37,15 +34,10 @@ description: "Bar symptoms and their fixes — placement, fonts, modules, the da
 - *Out of memory: the bar says `out of memory: cannot allocate N bytes`
   naming an icon image or a font, or an icon is blank.* The bar runs under
   an address-space limit (`ulimit -v`, systemd's `LimitAS=`) or strict
-  overcommit (`vm.overcommit_memory=2`), and the allocator refused a block.
-  A refusal does not end the bar: a font or `icon-image`
-  PNG that does not fit is refused with that error, naming the file; a
-  tray icon is left out; an icon or glyph
-  that cannot be drawn this frame is blank and tried again on the next
-  one. The PNG decoder's and the glyph rasterizer's own working memory is
-  not fallible, so a limit tighter than they
-  need still ends the bar. Give it
-  address space rather than shrinking the config:
+  overcommit (`vm.overcommit_memory=2`). A font or icon that does not fit
+  is refused naming the file, a tray icon is left out, and a glyph that
+  cannot be drawn is blank and tried again; a tighter limit can still end
+  the bar. Give it address space rather than shrinking the config:
 
 ```sh
 prlimit --as --pid "$(pidof scootbar)"   # the bar's address-space limit
