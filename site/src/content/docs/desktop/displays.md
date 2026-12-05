@@ -3,11 +3,9 @@ title: Displays
 description: "Scale and power that follow the connected set when you dock and undock."
 ---
 
-A laptop moving between a desk monitor and no monitor gets scale and
-power that follow the connected set: dock, and the external
-panel comes up at its own scale (and, with `disabled`, the lid panel
-goes dark); undock, and the laptop panel takes over again, lit even
-if the docked profile turned it off:
+Scale and power can follow the monitors you have connected: dock, and
+the external panel comes up at its own scale (and the lid panel can go
+dark); undock, and the laptop panel takes over, lit again:
 
 ```nix title="home.nix"
 programs.scoot.desktop.displays.profiles = [
@@ -27,68 +25,35 @@ programs.scoot.desktop.displays.profiles = [
 ];
 ```
 
-A profile sets **scale and power, at hotplug.** It
-names the exact connected set it answers (connector names, as
-`scoot msg outputs` lists them: `eDP-1`, `DP-1` on real hardware) and,
-per output, a scale and whether the panel stays off. It does not place
-outputs (they pack left to right in connection order), does not set
-modes, and cannot match on make or model (scoot's IPC reports
-connector names only). The watcher (`scoot-displays`, a user unit
-bound to `scoot-session.target`) re-matches once at session start
-and on every output event: each plug (`output_added`, which fires for
-a monitor's first plug and every replug), each unplug, and each mode
-change, settling 2 s after the first of a burst. First match wins, in
-list order. With the [idle policy](./idle-lock.md) on, it also
-re-applies when the screens come back from idle.
+A profile names the exact set of connected outputs it answers
+(connector names, as `scoot msg outputs` lists them) and sets, per
+output, a scale and whether it stays off. It does not place outputs
+(they pack left to right in connection order), set modes, or match on
+make and model. The `scoot-displays` user unit matches at session
+start, on every plug, unplug and mode change (2 s after the first of a
+burst), and, with the [idle policy](./idle-lock.md), when the screens
+wake. The first matching profile wins. kanshi does not work with
+scoot, which refuses output changes over that protocol; use these
+profiles instead.
 
-How a match applies, all over scoot's own IPC, with no config file
-written:
+A match applies live, without writing your config:
 
-- **Scale.** Each output of the set runs at the profile's scale
-  (`scoot msg output-scale NAME SCALE`). An output the profile gives
-  no scale goes back to your config's scale
-  (`scoot msg output-scale NAME reset`), so one profile's scale never
-  lingers into the next.
-- **Power off.** Each output the profile's `disabled` names is
-  powered off (`scoot msg output-power ID off`), and the watcher
-  records that it did.
-- **Power back on.** An output the watcher itself turned off comes
-  back on as soon as the matched profile stops disabling it, or no
-  profile matches at all. Undocking from a clamshell
-  profile: `docked` darkens `eDP-1`, the monitor leaves, and `eDP-1`
-  lights again whether or not an `undocked` profile exists.
-- **Every other power state is left alone.** An output the watcher
-  did not turn off is never turned on: screens the idle policy
-  blanked stay dark through a monitor's standby unplug, and so does
-  one you turned off by hand.
-- **No match.** Every connected output goes back to your config's
-  scale, and the watcher's own offs come back on.
+- **Scale.** Each output runs at the profile's scale; an output the
+  profile gives no scale goes back to your config's scale.
+- **Power off.** Outputs in `disabled` power off.
+- **Power on.** An output the watcher turned off comes back on as soon
+  as no matching profile disables it, so undocking always lights the
+  laptop panel, with or without an `undocked` profile.
+- **Other power states are left alone.** Screens that idle or you
+  turned off stay off.
+- **No match.** Every output goes back to your config's scale, and the
+  watcher's own offs come back on.
 
-The record of its own offs is `$XDG_RUNTIME_DIR/scoot-displays.off`.
-It goes when your last session logs out (unless lingering is on), but
-it survives a compositor restart inside one login. Until the watcher's
-first apply in that session, an entry whose name and id match a live
-output can turn that output on once. It only ever lights a screen,
-never darkens one. Everything else is live runtime state, not config:
-your config file (under home-manager, a read-only link into the Nix
-store) is never touched. A successful
-`scoot msg reload` or a restart goes back to the config's scales until
-the watcher applies again (at the next output event, idle resume or
-login). A home-manager rebuild never reloads the session, so it never
-drops an applied scale. The apply reports `applied` only when every
-call succeeded. Otherwise it exits non-zero and names each failed
-call, and the unit's journal shows the line.
-
-The watcher is scoot-native because stock kanshi does not work here:
-kanshi runs its hooks only after the compositor answers an output
-configuration with success, and scoot's output-management write half
-answers every configuration with failure, so kanshi matches the profile
-and then fails it on every hotplug, applying nothing. The watcher uses
-scoot's own IPC (`subscribe` for events, `outputs` for matching,
-`output-scale` and `output-power` for applying). It blocks on events,
-with no polling and no idle wakeups. It is a stopgap until a writable
-output-management protocol lets kanshi (and positions and modes) work
-as-is; that work is tracked in [the output-management reconfiguration entry](https://linear.app/yackey-labs/issue/YAC-774).
+`scoot msg reload` or a restart returns to your config's scales until
+the next apply (next plug, idle wake, or `scoot-displays apply`). A
+home-manager switch does not. The watcher remembers which outputs it
+turned off in `$XDG_RUNTIME_DIR/scoot-displays.off`, across compositor
+restarts within one login.
 
 ```sh
 scoot-displays status
@@ -97,76 +62,50 @@ scoot msg outputs
 systemctl --user status scoot-displays
 ```
 
-Every value is an option, applied on rebuild/switch (new profiles
-restart the watcher, which re-applies at start):
+Changes apply on rebuild/switch; the watcher restarts and re-applies:
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `desktop.displays.enable` | bool | `true` with the profile | match the connected set and apply scale and power (with no profiles the watcher sets no scale and turns nothing off; it only turns back on an output it turned off itself under an earlier profile list) |
-| `desktop.displays.profiles` | list of profiles | `[]` | arrangement profiles, first match wins in list order |
+| `desktop.displays.enable` | bool | `true` with the profile | run the watcher (with no profiles it sets no scale and turns nothing off) |
+| `desktop.displays.profiles` | list of profiles | `[]` | profiles, first match wins in list order |
 | `profiles[].name` | string (unique) | — | the profile's name, as `status` prints it |
-| `profiles[].outputs` | list of strings (non-empty, unique set) | — | the exact connected connector-name set this profile answers |
-| `profiles[].scale` | attrset of number (0.5–4.0) | `{ }` | per-output scale, applied live; an output in `outputs` with no entry runs at your config's scale (every key names an output in `outputs`) |
-| `profiles[].disabled` | list of strings | `[ ]` | outputs to power off under this profile, live, and back on once it no longer applies (empty disables nothing; every entry names an output in `outputs`, and at least one output of `outputs` stays out of it) |
+| `profiles[].outputs` | list of strings (non-empty, unique set) | — | the exact set of connected outputs this profile answers |
+| `profiles[].scale` | attrset of number (0.5–4.0) | `{ }` | per-output scale; an output with no entry runs at your config's scale (every key names an output in `outputs`) |
+| `profiles[].disabled` | list of strings | `[ ]` | outputs powered off under this profile, back on once it no longer applies (each names an output in `outputs`; at least one output stays on) |
 
-A mode is not a profile field: a mode cannot change live, and a
-profile that sets `mode` fails evaluation. Set one per connector in
-`programs.scoot.settings.outputs` (`{ name = "DP-1"; mode =
-"3840x2160"; }`): it applies at session start, beside the watcher. A
-static `scale` there is fine too. It is what an output runs at when no
-profile scales it.
+Modes cannot change live, so a profile with `mode` fails evaluation.
+Set a mode per output in `programs.scoot.settings.outputs` (`{ name =
+"DP-1"; mode = "3840x2160"; }`); a static `scale` there is what an
+output runs at when no profile scales it.
 
-Troubleshooting, by symptom:
+## Troubleshooting
 
-- *Nothing applies on plug.* Names first: `scoot msg outputs`
-  lists the connected connectors, and the profile matches only the
-  exact set. One extra monitor (or one missing letter) falls
-  through. `scoot-displays status` prints the match (`none` plus
-  the connected set) without changing anything.
-- *The scale reverted after a reload.* A successful reload goes back
-  to your config's scales, and no event tells the watcher about it.
-  Run `scoot-displays apply` to converge now, or wait for the next
-  plug.
-- *A scale I set by hand reverted.* With profiles configured, every
-  apply (each plug and unplug, and each idle resume) sets every
-  connected output's scale: the profile's, or your config's when the
-  profile gives none or nothing matches. A hand
-  `scoot msg output-scale` lasts until the next apply; put the scale
-  in a profile (or in `programs.scoot.settings.outputs`) instead.
-- *`apply` exits non-zero.* Its stderr (and the unit's journal) names
-  the call that failed and scoot's reason. An output unplugged
-  mid-apply is the common one; the next output event applies again.
+- *Nothing applies on plug.* `scoot msg outputs` lists the connected
+  names; a profile matches only that exact set. `scoot-displays status`
+  prints the match (`none` plus the connected set) without changing
+  anything.
+- *The scale reverted after a reload.* Run `scoot-displays apply`, or
+  wait for the next plug.
+- *A scale I set by hand reverted.* With profiles, every apply sets
+  every output's scale. Put the scale in a profile or in
+  `programs.scoot.settings.outputs`.
+- *`apply` exits non-zero.* Its stderr and the unit's journal name the
+  failed call. An output unplugged mid-apply is common; the next event
+  applies again.
 - *An output stays dark.* Either the matched profile disables it
-  (`disabled`; `status` names the profile), or something other than
-  the watcher turned it off (the idle policy, `wlopm`, a hand
-  `output-power`), which the watcher deliberately leaves alone: the
-  next input after idle lights it, or `scoot msg output-power <id> on`
-  does (ids come from `scoot msg outputs`, stable for the session,
-  fresh after every unplug). An off the watcher made itself always
-  comes back on when its profile stops matching. Turning the slot
-  off (`enable = false`) stops the watcher where it stands, so an
-  output it had off stays off until that `output-power` call or the
-  next login.
+  (`status` names the profile), or something else turned it off (idle,
+  `wlopm`, a hand `output-power`), which the watcher leaves alone. Wake
+  it with input or `scoot msg output-power <id> on` (ids from `scoot
+  msg outputs`). Setting `enable = false` stops the watcher as is, so
+  an output it turned off stays off until then or the next login.
 - *The laptop panel lit up while idle, docked.* A monitor that drops
-  its connection in standby is an unplug to scoot, so with the
-  docked profile no longer matching, the watcher lights the panel it
-  darkened rather than risk leaving no screen on (it cannot tell that
-  unplug from a real undock). The panel goes dark again when the
-  monitor reconnects and the docked profile matches. The idle
-  policy does not darken it again on its own: its screens-off fires
-  once per idle stretch, so the panel stays lit until the monitor
-  comes back or you return.
+  its connection in standby looks like an unplug, so the panel lights.
+  It goes dark again when the monitor reconnects.
 - *A disabled panel lit up after idle.* Without the idle policy,
-  something else ran `wlopm --on '*'` (or `output-power all on`):
-  `scoot-displays apply` turns it back off. With the idle policy on,
-  its resume re-applies by itself.
+  something ran `wlopm --on '*'`; `scoot-displays apply` turns it back
+  off.
 - *Evaluation refuses a profile that "disables every output it
-  matches".* Its `disabled` names every output of its own `outputs`,
-  which would leave no screen on whenever it matched. Keep at least
-  one out.
-- *Two profiles could match.* The first in list order wins; two
-  profiles for one set fail evaluation instead of shadowing.
-- *The watcher is not running.* It starts with the session scope:
-  `systemctl --user status scoot-displays` (and
-  `scoot-session.target` beside it). With the slot on but no
-  session yet, it retries.
+  matches".* Keep at least one output out of `disabled`.
+- *Two profiles could match.* Two profiles for one set fail evaluation.
+- *The watcher is not running.* Check `systemctl --user status
+  scoot-displays` and `scoot-session.target`.

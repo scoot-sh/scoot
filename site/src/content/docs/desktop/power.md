@@ -3,10 +3,9 @@ title: Power
 description: "Power profiles, lid and low-battery suspend, and a charge limit (opt-in)."
 ---
 
-Power policy is opt-in: unlike the [idle policy](./idle-lock.md),
-nothing here runs with the profile. Lid-close suspend and an 80% charge
-cap change what the machine does, with real consequences on a box you
-drive remotely, so enabling the profile does not turn them on:
+Power policy is opt-in, even with the profile: lid-close suspend and
+an 80% charge cap change what the machine does, which matters on a box
+you drive remotely.
 
 ```nix title="configuration.nix and home.nix"
 programs.scoot.desktop.power.enable = true;
@@ -16,24 +15,20 @@ What each default does for your battery:
 
 | Default | Battery effect |
 |---|---|
-| `balanced` profile (PPD's boot state) | none on Apple silicon: there is no PPD driver there (no `platform_profile`, no EPP; the cores already run `schedutil` with the deep idle state), so the daemon owns the bus name for widgets and changes nothing. On Intel/AMD with a driver, the middle ground between the other two. On Apple silicon the charge cap and the lid suspend below are what save battery, not profiles |
-| lid close → `suspend` | stops all draw (s2idle on Apple silicon), at the cost of the session, SSH included, sleeping under you |
-| docked lid close → `lock` | keeps drawing for the external screen, behind the lock |
-| low battery (2%) → `suspend` | RAM stays powered on a dying battery: data safety, not savings |
-| charge cap 80% | longevity, not runtime: sitting at 100% on the charger is what wears the cell most |
+| `balanced` profile | on Intel/AMD with a driver, the middle ground; none on Apple silicon, which has no profile driver |
+| lid close → `suspend` | stops all draw, but the session, SSH included, sleeps |
+| docked lid close → `lock` | keeps driving the external screen, behind the lock |
+| low battery (2%) → `suspend` | keeps RAM powered on a dying battery, so nothing is lost |
+| charge cap 80% | longer battery life; sitting at 100% on the charger wears the cell most |
 
-To stretch a flight on driver hardware: switch to `power-saver`
-(`Super+p`, below), dim earlier (`idle.dimTimeout = 60`), and let
-the lid suspend as it already does. On Apple silicon there is no
-driver for profiles to steer (below), so the charge cap and the lid
-suspend here are what save battery. To
-hold a charge longer on the shelf, the 80% cap is the whole trick.
+To stretch a flight on Intel/AMD, switch to `power-saver` (`Super+p`)
+and dim earlier (`idle.dimTimeout = 60`). On Apple silicon the charge
+cap and lid suspend are what save battery.
 
 ## Profiles
 
-`power-profiles-daemon` runs as a system service, owning
-`org.freedesktop.UPower.PowerProfiles` on the system bus, which is what
-applets and shells read, driver or not. Switch one keypress at a time:
+`power-profiles-daemon` runs as a system service, which applets and
+shells read. Cycle it with one key:
 
 | Press | Does |
 |---|---|
@@ -45,14 +40,10 @@ scoot-power-profile set power-saver
 powerprofilesctl list
 ```
 
-On Apple silicon the daemon runs a placeholder driver offering
-`power-saver` + `balanced`. Both are no-ops there, so `set` to either
-succeeds while changing no CPU behavior, and only `performance` is
-refused (with the daemon's own error). `Super+p` (`cycle`) steps only
-between the profiles the daemon lists, so the bind never fails silently
-from the keymap; `set` to an unlisted profile fails with an error for
-terminal use. Where no driver honors the daemon at all, drop
-it and its bind entirely:
+`cycle` steps only through the profiles the daemon offers. On Apple
+silicon that is `power-saver` and `balanced`, both changing nothing,
+and `set performance` fails. Where no driver honors the daemon, drop it
+and its key:
 
 ```nix title="configuration.nix and home.nix"
 programs.scoot.desktop.power = {
@@ -61,13 +52,11 @@ programs.scoot.desktop.power = {
 };
 ```
 
-TLP and `auto-cpufreq` stay out: both conflict with the daemon (its
-module refuses them at eval), and neither has an Apple-silicon
-backend.
+TLP and `auto-cpufreq` conflict with the daemon and are refused at
+evaluation.
 
-Holding a profile across plug events is opt-in. The daemon itself
-holds whatever is set, treating a profile as your intent rather
-than power state:
+The daemon keeps whatever profile you set. To switch on plugging and
+unplugging:
 
 ```nix title="configuration.nix and home.nix"
 programs.scoot.desktop.power = {
@@ -77,22 +66,18 @@ programs.scoot.desktop.power = {
 };
 ```
 
-Either half alone works (`null` keeps the current profile); the
-switch applies on boot too (udev coldplug fires for the present
-state), while a manual switch mid-session stays until the next plug
-event.
+Either half works alone (`null` keeps the current profile). It also
+applies at boot; a manual switch lasts until the next plug event.
 
 ## Lid, power key, low battery
 
-The exact rule, with the profile's docked twin beside it:
-
 | Event | Default | Meaning |
 |---|---|---|
-| lid close | `suspend` | the laptop sleeps (s2idle on Apple silicon) |
-| lid close while docked or multi-output | `lock` | the session stays up behind the external screen; never suspends |
+| lid close | `suspend` | the laptop sleeps |
+| lid close while docked or multi-output | `lock` | the session stays up on the external screen; never suspends |
 | lid close on external power, no dock | `suspend` | a charger is not a screen |
-| power key | `suspend` | short press (long press is the firmware's) |
-| battery at 2% | `suspend` | through UPower, which already sees the battery |
+| power key | `suspend` | short press (a long press is the firmware's) |
+| battery at 2% | `suspend` | through UPower |
 
 ```nix title="configuration.nix and home.nix"
 programs.scoot.desktop.power = {
@@ -104,36 +89,25 @@ programs.scoot.desktop.power = {
 };
 ```
 
-Lock-before-sleep ordering: the idle policy's `before-sleep` runs
-the locker first. swayidle holds logind's delay inhibitor and
-waits (`-w`), so `systemd-suspend.service` starts only once the lock
-is up. Every sleep path here (lid, power key, low battery) goes
-through logind suspend, which that inhibitor covers. Suspend keeps the
-user manager (no logout; `KillUserProcesses` stays false), so agents
-and multiplexers survive it, but an SSH session sleeping under you does
-not resume by itself. Working remotely through a lid close: hold it off
-for the session, or make the rule permanent:
+With the [idle policy](./idle-lock.md), every sleep path locks the
+session first. Suspend does not log you out, so agents and multiplexers
+survive it, but an SSH session does not resume on its own. To keep a
+remote session alive through a lid close:
 
 ```sh
 systemd-inhibit --what=handle-lid-switch sleep 1d
 ```
 
-Hibernate is not wired. s2idle is the only sleep state the reference
-hardware has, and its swap is zram (no persistent image to hibernate
-into), so the UPower default (`HybridSleep`) would fail there instead
-of sleeping; the default is suspend. `Hibernate` and `HybridSleep`
-stay accepted values for hardware with persistent swap and a deeper
-sleep state. No idle timer ever suspends (see
-[Idle and lock](./idle-lock.md)); only the battery percentage trips
-here.
+The default low-battery action is suspend because hibernate needs
+persistent swap and a deeper sleep state; `Hibernate` and
+`HybridSleep` are accepted where the hardware has them. No idle timer
+ever suspends.
 
 ## Charge limit
 
-The battery normally stops at 80%: `charge_control_end_threshold`
-on `macsmc-battery` (Apple silicon) or the first supply that owns
-the node (`BAT0` on most laptops, so one config travels). Sitting at
-100% on the charger is what wears the cell; 80% is the day-to-day
-default, and the rest covers the exceptions:
+The battery normally stops at 80%, through
+`charge_control_end_threshold` on `macsmc-battery` (Apple silicon) or
+the first battery that has it (`BAT0` on most laptops).
 
 ```sh
 scoot-charge status
@@ -142,10 +116,9 @@ scoot-charge full-once
 scoot-charge limit
 ```
 
-A full charge once (`toggle`, until the next unplug), and an
-automatic refill to 100% after thirty minutes on battery (a trip
-needs the range), dropping back after a day straight on the
-charger:
+`toggle` charges to 100% once, until the next unplug. After thirty
+minutes on battery (a trip), it refills to 100% automatically, and
+drops back to the cap after a day straight on the charger:
 
 ```nix title="configuration.nix and home.nix"
 programs.scoot.desktop.power = {
@@ -160,17 +133,11 @@ programs.scoot.desktop.power = {
 };
 ```
 
-Root re-syncs on every AC change and every five minutes (a missed
-event is caught within one interval). Where the hardware has no
-charge-control node the service logs one line and exits cleanly,
-so one shared config deploys to machines with and without the node.
-A limit outside 1–100, or a blank
-battery name, fails evaluation instead.
+The cap is re-applied on every AC change and every five minutes. On
+hardware without the control, the service logs one line and exits, so
+one config works on every machine.
 
-The state reaches the bar through its `push` module. Place the
-cell and give it the toggle, and the fill unit (which runs when the
-bar starts, so a fresh login does not wait for the next sync) does
-the rest:
+To show and toggle the state on the bar, place its `charge` module:
 
 ```nix title="home.nix"
 programs.scootbar.settings = {
@@ -179,61 +146,45 @@ programs.scootbar.settings = {
 };
 ```
 
-The button reads `80`, `full` or `trip` (text, which renders in the
-bar's default font), with the explanation in its tooltip. Every change
-is pushed; nothing polls. Without a look the button inherits the bar's
-own colors.
+The button reads `80`, `full` or `trip`, with an explanation in its
+tooltip.
 
-Every value is an option, applied on rebuild/switch (the services
-restart; no re-login):
+Changes apply on rebuild/switch, without logging out:
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `desktop.power.enable` | bool | `false` (never with the profile) | run the daemon, the lid/power-key/low-battery policy and the charge service |
-| `desktop.power.profiles.enable` | bool | `true` | run the profiles daemon behind `Super+p` (`false` drops the daemon and its bind — for driverless hardware, where the charge limit and the lid policy are what save battery) |
+| `desktop.power.enable` | bool | `false` (even with the profile) | run the profiles daemon, the lid, power-key and low-battery policy, and the charge limit |
+| `desktop.power.profiles.enable` | bool | `true` | run the profiles daemon and bind `Super+p` |
 | `desktop.power.profileOnAC` / `.profileOnBattery` | enum or null | `null` (hold) | profile to select on that power state (`"performance"`, `"balanced"`, `"power-saver"`); needs `profiles.enable` |
 | `desktop.power.lidSwitch` | logind action | `"suspend"` | lid close (`"lock"` needs the idle policy's locker) |
-| `desktop.power.lidSwitchDocked` | logind action | `"lock"` | lid close while docked or multi-output; never suspends |
+| `desktop.power.lidSwitchDocked` | logind action | `"lock"` | lid close while docked or multi-output |
 | `desktop.power.lidSwitchExternalPower` | logind action | `"suspend"` | lid close on external power without a dock |
 | `desktop.power.powerKey` | logind action | `"suspend"` | power key |
-| `desktop.power.lowBattery.percentage` | int (0–5) | `2` | battery percent tripping the action (above 5 UPower silently uses its own triple) |
-| `desktop.power.lowBattery.action` | enum | `"Suspend"` | the trip (`"PowerOff"`, `"Hibernate"`, `"HybridSleep"`, `"Ignore"`) |
-| `desktop.power.chargeLimit.enable` | bool | `true` with the policy | cap the charge (inert without the sysfs node) |
-| `desktop.power.chargeLimit.limit` | int (percent, 1–100) | `80` | the percent the battery normally stops at |
-| `desktop.power.chargeLimit.battery` | string or null | `null` (first node found) | which battery (`"BAT0"`, `"macsmc-battery"`) |
-| `desktop.power.chargeLimit.fullAfter` | int (seconds) | `1800` | on-battery time tripping the refill (`0` disables the trip) |
-| `desktop.power.chargeLimit.tripEndsAfter` | int (seconds) | `86400` | on-charger time ending the trip (`0` keeps it until unplug) |
-| `desktop.keys.binds.powerProfile.enable` | bool | `true` | bind the cycle (`false` leaves `Super+p` unbound) |
+| `desktop.power.lowBattery.percentage` | int (0–5) | `2` | battery percent that triggers the action |
+| `desktop.power.lowBattery.action` | enum | `"Suspend"` | the action (`"PowerOff"`, `"Hibernate"`, `"HybridSleep"`, `"Ignore"`) |
+| `desktop.power.chargeLimit.enable` | bool | `true` with the policy | cap the charge (does nothing without the hardware control) |
+| `desktop.power.chargeLimit.limit` | int (percent, 1–100) | `80` | where the battery normally stops |
+| `desktop.power.chargeLimit.battery` | string or null | `null` (first found) | which battery (`"BAT0"`, `"macsmc-battery"`) |
+| `desktop.power.chargeLimit.fullAfter` | int (seconds) | `1800` | time on battery before the refill to 100% (`0` disables it) |
+| `desktop.power.chargeLimit.tripEndsAfter` | int (seconds) | `86400` | time on the charger before the cap returns (`0` keeps 100% until unplug) |
+| `desktop.keys.binds.powerProfile.enable` | bool | `true` | bind `Super+p` |
 
-Troubleshooting, by symptom:
+## Troubleshooting
 
-- *`Super+p` does nothing.* The slot renders that bind only with
-  `power.enable` beside the keymap (opt-in, never with the
-  profile), and not with `power.profiles.enable = false`; any of
-  those leaves the combo unbound. Then check the
-  daemon: `powerprofilesctl` from a terminal. Outside the session
-  it still lists profiles, so a failure there names the daemon's
-  own cause.
-- *`performance` is refused on Apple silicon.* The
-  placeholder driver offers `power-saver` + `balanced` only, both
-  no-ops there. The daemon still owns the bus name for widgets and
-  changes no CPU behavior. (To drop the daemon and its bind entirely, set
-  `profiles.enable = false`.)
-- *Closing the lid suspends over SSH.* That is the default. Hold it off per session (`systemd-inhibit`, above) or
-  set `lidSwitch = "lock"` (needs the idle policy's locker) or
-  `"ignore"`.
-- *Closing the docked lid suspends.* Something beat both docked
-  rules to logind: your own logind setting wins over the profile's
-  (both children default to `lock`).
-- *Low battery never suspends.* The trip needs UPower awake and
-  the percentage reached: `systemctl status upower` plus
-  `upower -d` (the battery must list with a percentage).
-- *The charge never passes 80%.* `scoot-charge
-  status` names the mode (`trip` refills on its own; `toggle`
-  fills once). Past 80 with the mode already `limit`, the sysfs
-  node stopped answering: read it
-  (`/sys/class/power_supply/BAT0/charge_control_end_threshold`)
-  and the service log (`systemctl status scoot-charge-sync`).
-- *The bar button is empty.* The cell needs placing (the two
-  lines above) and the fill unit needs running:
+- *`Super+p` does nothing.* It needs `power.enable`, the keymap, and
+  `power.profiles.enable`. Then try `powerprofilesctl` from a terminal.
+- *`performance` is refused on Apple silicon.* Expected (above); set
+  `profiles.enable = false` to drop the daemon and its key.
+- *Closing the lid suspends over SSH.* That is the default. Use
+  `systemd-inhibit` (above), or set `lidSwitch = "lock"` (needs the
+  idle policy) or `"ignore"`.
+- *Closing the docked lid suspends.* Your own logind setting overrides
+  the profile's.
+- *Low battery never suspends.* Check `systemctl status upower` and
+  that `upower -d` lists the battery with a percentage.
+- *The charge never passes 80%.* `scoot-charge status` names the mode.
+  If it is past the cap while in `limit`, read
+  `/sys/class/power_supply/BAT0/charge_control_end_threshold` and
+  `systemctl status scoot-charge-sync`.
+- *The bar button is empty.* Place the module (above) and check
   `systemctl --user status scoot-charge-push`.
