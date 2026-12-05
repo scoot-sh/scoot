@@ -126,7 +126,6 @@ fn without_a_backdrop_or_a_place_the_flat_fill_stands() {
         frost.fill(&mut canvas, RECT, 4, Some("DP-1"), None, 230, (INK, INK)),
         flat
     );
-    // An opaque flat fill is opaque.
     assert!(
         frost
             .fill(&mut canvas, RECT, 4, None, None, 255, (INK, INK))
@@ -338,7 +337,6 @@ fn the_link_follows_scoot_and_lets_go_when_it_goes() {
     assert!(frost.service());
     assert!(frost.reduce_transparency());
     assert!(!frost.service(), "the same value again is no change");
-    // Scoot goes: the setting is off again and the link is dropped.
     drop(scoot);
     assert!(frost.service());
     assert!(!frost.reduce_transparency());

@@ -108,9 +108,6 @@ fn the_corner_table_is_a_quarter_circle_of_analytic_coverage() {
     assert_eq!(Corners::new(0), Corners::NONE);
     assert_eq!(Corners::NONE.radius(), 0);
     let corners = Corners::new(8);
-    // The far corner pixel is outside, the one at the circle's center is
-    // inside, and coverage never drops moving inward along a row or down a
-    // column.
     assert_eq!(corners.at(0, 0), 0);
     assert_eq!(corners.at(7, 7), 255);
     for y in 0..8 {
@@ -122,7 +119,6 @@ fn the_corner_table_is_a_quarter_circle_of_analytic_coverage() {
             );
         }
     }
-    // Symmetric about the diagonal.
     for y in 0..8 {
         for x in 0..8 {
             assert_eq!(corners.at(x, y), corners.at(y, x));
@@ -130,7 +126,6 @@ fn the_corner_table_is_a_quarter_circle_of_analytic_coverage() {
     }
     // Some pixels are partly covered: an antialiased edge, not a stair.
     assert!((0..8).any(|x| (1..255).contains(&corners.at(x, 1))));
-    // Past the table is inside.
     assert_eq!(corners.at(8, 0), 255);
     assert_eq!(corners.at(0, 99), 255);
 }
@@ -156,7 +151,6 @@ fn a_shaped_fill_cuts_all_four_corners_alike() {
 
 #[test]
 fn a_shaped_fill_of_a_span_only_cuts_where_it_meets_a_corner() {
-    // A span inside: no cut. A span at the left: cut at its left end only.
     let middle = shaped(20, 12, 5, 255, Span { x: 6, width: 8 });
     assert!(middle[0][6..14].iter().all(|&a| a == 255));
     assert!(middle[0][..6].iter().all(|&a| a == 0), "untouched stays 0");
@@ -185,7 +179,6 @@ fn a_shaped_fill_is_premultiplied_and_scales_the_corners_by_it() {
     assert_eq!(c.at(mid, 6), [128, 128, 128], "premultiplied, not 255");
     assert_eq!(c.alpha_at(edge, 0), 0);
     assert_eq!(c.at(edge, 0), [0, 0, 0]);
-    // A partly covered pixel is dimmer than the bar's own alpha.
     let rim = (0..5)
         .map(|x| c.alpha_at(x, 1))
         .find(|a| (1..128).contains(a));
@@ -197,7 +190,6 @@ fn corners_that_do_not_fit_leave_a_plain_fill_and_odd_spans_do_not_panic() {
     // Twice the radius is past the height: square, whatever the table.
     let plane = shaped(20, 8, 5, 255, Span { x: 0, width: 20 });
     assert!(plane.iter().flatten().all(|&a| a == 255));
-    // Past the edge, empty, and a zero-sized canvas.
     let _ = shaped(20, 12, 5, 255, Span { x: 30, width: 4 });
     let _ = shaped(20, 12, 5, 255, Span { x: 0, width: 0 });
     let _ = shaped(
@@ -224,8 +216,6 @@ fn a_blend_over_a_translucent_pixel_is_a_premultiplied_over() {
     c.blend(0, 0, 128, WHITE, whole);
     assert_eq!(c.alpha_at(0, 0), 192);
     assert_eq!(c.at(0, 0), [128, 128, 128]);
-    // Over an opaque pixel it stays opaque, and full coverage is opaque
-    // whatever was under it.
     c.fill_span(whole, COLOR);
     c.blend(0, 0, 77, WHITE, whole);
     assert_eq!(c.alpha_at(0, 0), 255);
@@ -247,7 +237,6 @@ fn a_rect_fill_is_opaque_clipped_and_leaves_the_rest() {
     }
     assert_eq!(c.alpha_at(1, 1), 0xff);
     assert_eq!(c.alpha_at(0, 0), 0);
-    // Past the edges, empty, and reversed rows are clipped or nothing.
     c.fill_rect(
         Span {
             x: 3,
@@ -269,21 +258,17 @@ fn a_pill_is_round_and_opaque_inside_and_antialiased_at_the_edge() {
     let mut pixels = vec![0u8; (w * h * 4) as usize];
     let mut c = canvas(&mut pixels, w, h);
     c.fill_pill(Span { x: 0, width: w }, 0, h, r, WHITE);
-    // The middle and the straight edges are fully covered.
     assert_eq!(c.at(10, 6), [255, 255, 255]);
     assert_eq!(c.at(10, 0), [255, 255, 255]);
     assert_eq!(c.at(0, 6), [255, 255, 255]);
-    // The corner pixel is untouched, and the four corners mirror.
     let corner = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)];
     for (x, y) in corner {
         assert_eq!(c.at(x, y), [0, 0, 0], "corner ({x},{y})");
     }
-    // Some pixel on the arc is partly covered: neither 0 nor 255.
     let partial = (0..r)
         .flat_map(|y| (0..r).map(move |x| (x, y)))
         .any(|(x, y)| !matches!(c.at(x, y)[0], 0 | 255));
     assert!(partial, "no antialiased edge");
-    // The mirror of every corner pixel matches it exactly.
     for y in 0..r {
         for x in 0..r {
             let a = c.at(x, y);
@@ -317,9 +302,8 @@ fn a_pill_of_any_size_or_radius_never_panics_and_stays_in_its_rows() {
 
 #[test]
 fn corner_tables_at_fractional_scales_cover_the_center_and_cut_the_corner() {
-    // `density::Scale` moved here with `scootui-extract-wayland`, so this
-    // pins the real scale arithmetic; `device` stays local, standing in
-    // for `render::device`, which stays in scootbar.
+    // The scale arithmetic is the real `density::Scale`; `device` stands in
+    // for scootbar's `render::device`.
     fn device(length: u32, scale: Scale) -> u32 {
         if length == 0 {
             return 0;
@@ -329,7 +313,6 @@ fn corner_tables_at_fractional_scales_cover_the_center_and_cut_the_corner() {
             Scale::Fractional(v) => crate::density::scaled_length(length, v).unwrap_or(u32::MAX),
         }
     }
-    // A 12 px popup radius at each scale the bar draws at.
     for (scale, radius) in [
         (Scale::Integer(1), 12),
         (Scale::Integer(2), 24),
@@ -344,8 +327,6 @@ fn corner_tables_at_fractional_scales_cover_the_center_and_cut_the_corner() {
         let corners = Corners::new(radius);
         let r = radius as usize;
         assert_eq!(corners.at(0, 0), 0, "the corner pixel is cut at {scale:?}");
-        // Coverage never drops moving inward, and the far pixel of the
-        // square is all inside.
         for y in 0..r {
             for x in 0..r - 1 {
                 assert!(
@@ -378,7 +359,6 @@ fn a_rounded_fill_is_opaque_inside_and_transparent_in_the_corners() {
     assert_eq!(c.alpha_at(w / 2, 0), 255, "the top edge's middle is not");
     assert_eq!(c.alpha_at(0, h / 2), 255, "the left edge's middle is not");
     assert_eq!(c.at(w / 2, h / 2), [0x12, 0x34, 0x56]);
-    // Square corners are a plain fill.
     let mut pixels = vec![0u8; (w * h * 4) as usize];
     let mut c = canvas(&mut pixels, w, h);
     c.clear();
@@ -434,7 +414,6 @@ fn restore_clips_a_square_fill_to_the_rounded_frame() {
     c.clear();
     c.fill_rounded(0, 0, w, h, COLOR, &outer);
     c.fill_rounded(f, f, w - f, h - f, WHITE, &inner);
-    // A square hover fill over the first rows, past the inner arc.
     c.fill_rect(
         Span {
             x: f,
@@ -445,11 +424,9 @@ fn restore_clips_a_square_fill_to_the_rounded_frame() {
         HOVER,
     );
     c.restore_frame_edge(0, 0, w, h, f, COLOR, WHITE, &outer, &inner);
-    // The corners are the frame's own edge, not the hover.
     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(c.alpha_at(x, y), 0, "corner ({x},{y}) is cut");
     }
-    // The top edge's middle is the frame, the hover below it is kept.
     assert_eq!(c.at(w / 2, 0), [0x12, 0x34, 0x56]);
     assert_eq!(c.at(w / 2, 6), [0xe0, 0x70, 0x20]);
     // A pixel of the corner square the hover reached returns to the
@@ -467,7 +444,6 @@ fn a_row_copy_moves_its_span_alone_and_clips_at_the_canvas() {
     let before = pixels.clone();
     let mut c = canvas(&mut pixels, 6, 3);
     c.copy_row(0, 2, Span { x: 1, width: 3 });
-    // Out of range, empty or the same row: nothing.
     c.copy_row(3, 0, Span { x: 0, width: 6 });
     c.copy_row(0, 9, Span { x: 0, width: 6 });
     c.copy_row(1, 1, Span { x: 0, width: 6 });

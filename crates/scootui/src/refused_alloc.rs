@@ -54,7 +54,6 @@ refused!(
             other => panic!("{other:?}"),
         }
         assert!(decode(&small).is_ok(), "the control did not decode");
-        // The error says what happened.
         assert!(
             Error::NoMemory(4096)
                 .to_string()
@@ -200,7 +199,6 @@ refused!(a_glyph_the_allocator_refuses_is_not_drawn, |refusing| {
         Span { x: 0, width },
     );
     assert_eq!(text.cached(), (0, 0), "the refused glyph was cached");
-    // The control: a small glyph still draws after the refusal.
     let baseline = text.metrics(20.0).baseline(height);
     text.draw(
         &mut canvas,

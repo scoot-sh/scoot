@@ -530,8 +530,6 @@ impl FieldPainter {
                     PasswordFieldState::Failed | PasswordFieldState::Checking
                 ));
 
-        // Where the field sits this frame: lifted while active, shaken
-        // after a failure.
         let lift = if active && !view.reduced_motion {
             g.px(REVEAL_LIFT)
         } else {

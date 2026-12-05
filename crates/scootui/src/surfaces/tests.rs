@@ -29,7 +29,6 @@ fn repeated_create_and_hide_within_one_dispatch_are_one() {
     assert_eq!(demand.show(), Effect::Create);
     assert_eq!(demand.show(), Effect::None);
     assert_eq!(demand.show(), Effect::None);
-    // And hiding what is already gone destroys nothing.
     assert_eq!(demand.hide(), Effect::Destroy);
     assert_eq!(demand.hide(), Effect::None);
     assert_eq!(demand.hide(), Effect::None);
@@ -46,7 +45,6 @@ fn a_configure_is_remembered_and_acked() {
 #[test]
 fn a_configure_after_destroy_is_stale() {
     let mut demand = Demand::new();
-    // No surface at all: nothing to ack.
     assert_eq!(demand.configure(1, 100, 100), Effect::None);
     assert_eq!(demand.show(), Effect::Create);
     assert_eq!(demand.configure(2, 100, 100), Effect::Ack(2));
@@ -75,7 +73,6 @@ fn the_compositor_closing_retries_once_then_gives_up() {
     assert_eq!(demand.closed(), Effect::DestroyAndGiveUp);
     assert_eq!(demand.retry(), Effect::None);
     assert_eq!(demand.show(), Effect::None);
-    // Clearing the content is a fresh start with one chance.
     assert_eq!(demand.hide(), Effect::None);
     assert_eq!(demand.show(), Effect::Create);
     assert_eq!(demand.closed(), Effect::DestroyAndRetry);
@@ -88,9 +85,7 @@ fn an_output_removed_while_mapped_destroys_with_no_retry() {
     assert_eq!(demand.configure(1, 800, 600), Effect::Ack(1));
     assert_eq!(demand.output_removed(), Effect::Destroy);
     assert!(!demand.is_live());
-    // The retry callback landing after the output went does nothing.
     assert_eq!(demand.retry(), Effect::None);
-    // A new output is a fresh start.
     assert_eq!(demand.show(), Effect::Create);
 }
 
@@ -110,7 +105,6 @@ fn a_past_int32_configure_side_is_taken_as_zero() {
     assert_eq!(demand.show(), Effect::Create);
     assert_eq!(demand.configure(9, u32::MAX, 100), Effect::Ack(9));
     assert_eq!(demand.configured_size(), Some(size(0, 100)));
-    // What fits stays.
     assert_eq!(demand.configure(10, i32::MAX as u32, 100), Effect::Ack(10));
     assert_eq!(demand.configured_size(), Some(size(i32::MAX as u32, 100)));
 }
@@ -136,7 +130,6 @@ fn broken_output_scales_are_ignored() {
 #[test]
 fn plan_draws_commits_and_rests() {
     let mut demand = Demand::new();
-    // Not configured: nothing to do, however stale.
     assert_eq!(demand.plan(None, true), Plan::Nothing);
     assert_eq!(demand.show(), Effect::Create);
     assert_eq!(demand.plan(None, true), Plan::Nothing);
@@ -145,12 +138,9 @@ fn plan_draws_commits_and_rests() {
         size: size(400, 200),
         scale: Scale::Integer(1),
     };
-    // First draw at a new frame.
     assert_eq!(demand.plan(Some(size(400, 200)), false), Plan::Draw(frame));
     demand.drew(frame);
-    // The same pixels: nothing.
     assert_eq!(demand.plan(Some(size(400, 200)), false), Plan::Nothing);
-    // New content at the same frame draws again.
     assert_eq!(demand.plan(Some(size(400, 200)), true), Plan::Draw(frame));
     demand.drew(frame);
     // A configure that changes nothing still needs a commit for the ack.
@@ -177,7 +167,6 @@ fn a_failed_draw_retries_then_goes_quiet_until_the_frame_changes() {
     assert_eq!(demand.plan(Some(size(400, 200)), false), Plan::Draw(frame));
     assert!(!demand.draw_failed(frame));
     assert_eq!(demand.plan(Some(size(400, 200)), false), Plan::Nothing);
-    // A new frame (or size) is a new chance.
     let moved = Frame {
         size: size(400, 201),
         scale: Scale::Integer(1),

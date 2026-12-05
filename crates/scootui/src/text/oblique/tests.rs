@@ -12,7 +12,6 @@ fn a_glyph_above_the_baseline_leans_right_and_grows() {
     let (column, share) = sheared.place(-40, 0, 0);
     assert_eq!(column, 9);
     assert!((share - 0.125).abs() < 1e-4, "{share}");
-    // The bottom row barely moves.
     let (column, share) = sheared.place(-40, 0, 39);
     assert_eq!(column, 0);
     assert!((share - 0.875).abs() < 1e-4, "{share}");

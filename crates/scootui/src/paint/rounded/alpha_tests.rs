@@ -61,9 +61,8 @@ fn flat(w: u32, h: u32, color: Color) -> Vec<u8> {
 
 #[test]
 fn an_opaque_stroke_and_edge_paint_the_bytes_main_did() {
-    // Fingerprints recorded on `main` at 2542a060e (before `alpha`
-    // existed) with this exact loop over a patterned canvas: at 255 the
-    // new parameter changes no byte.
+    // Fingerprints recorded at 2542a060e, before `alpha` existed, with this
+    // exact loop over a patterned canvas: at 255 the parameter changes no byte.
     let mut stroke = 0u64;
     let mut edge = 0u64;
     for radius in [0, 1, 3, 8, 10, 30] {
@@ -162,7 +161,6 @@ fn a_translucent_accent_edge_blends_over_the_card() {
     Canvas::new(&mut pixels, 24, 16)
         .unwrap()
         .fill_rounded_edge(rect(2, 1, 20, 14), 6, 3, RED, 128);
-    // A straight row of the edge: the half mix; past the edge: untouched.
     assert_eq!(pixel(&pixels, 24, 3, 8), opaque(SURFACE.mix(RED, 128)));
     assert_eq!(pixel(&pixels, 24, 5, 8), opaque(SURFACE));
 }
@@ -181,11 +179,9 @@ fn lit(w: u32, h: u32, r: Rect, radius: u32, alpha: u8) -> Vec<u8> {
 fn the_lit_edge_is_one_row_at_the_premixed_color_between_the_corners() {
     let pixels = lit(40, 20, rect(2, 3, 36, 14), 6, 15);
     let want = opaque(SURFACE.mix(WHITE, 15));
-    // The straight run of the top row: the premixed color.
     for x in 8..32 {
         assert_eq!(pixel(&pixels, 40, x, 3), want, "({x}, 3)");
     }
-    // No other row is touched, and nothing outside the rectangle.
     for y in (0..20).filter(|&y| y != 3) {
         for x in 0..40 {
             assert_eq!(pixel(&pixels, 40, x, y), opaque(SURFACE), "({x}, {y})");
@@ -201,8 +197,6 @@ fn the_lit_edge_fades_to_nothing_across_the_corner_arcs() {
     // Tall enough that the radius is not cut back (half of 20 is 10).
     let (w, r) = (40, rect(2, 3, 36, 20));
     let pixels = lit(w, 24, r, 8, 255);
-    // Brightness along the row: never more toward the side, symmetric,
-    // and whole from the end of the arc inward.
     let level = |x: u32| pixel(&pixels, w, x, 3)[2];
     for x in 2..10 {
         assert!(level(x) <= level(x + 1), "left ramp at {x}");
@@ -210,7 +204,6 @@ fn the_lit_edge_fades_to_nothing_across_the_corner_arcs() {
     }
     assert_eq!(level(10), 255, "whole past the arc");
     assert_eq!(level(2), SURFACE.r, "the outermost pixel is cut by the arc");
-    // Strictly dimmer than the run inside the corner square.
     assert!(level(9) < 255);
 }
 
@@ -237,7 +230,6 @@ fn a_lit_edge_on_a_stadium_or_a_sliver_does_not_panic() {
         (rect(3, 2, 1, 9), 4),
     ] {
         let pixels = lit(12, 12, r, radius, 200);
-        // Nothing lands outside the rectangle's top row.
         for y in 0..12 {
             for x in 0..12 {
                 let inside = y == r.y && x >= r.x && x < r.x + r.width;
@@ -283,14 +275,10 @@ fn a_lit_edge_clipped_by_the_canvas_draws_its_visible_part() {
 
 #[test]
 fn the_sixteen_bit_division_is_exact_over_every_blend_sum() {
-    // `blend_run`'s `(x + 1 + (x >> 8)) >> 8` against `x / 255` for every
-    // sum a blend can reach (rounding bias included).
     for x in 0u32..=255 * 255 + 127 {
         let fast = (x + 1 + (x >> 8)) >> 8;
         assert_eq!(fast, x / 255, "{x}");
     }
-    // And a run blended at every alpha over every byte is the per-pixel
-    // blend's bytes.
     for alpha in 1u8..255 {
         let mut run: Vec<u8> = (0..=255u8).flat_map(|v| [v, 255 - v, v / 2, v]).collect();
         let mut each = run.clone();

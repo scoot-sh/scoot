@@ -216,8 +216,6 @@ fn a_glyph_too_big_to_rasterize_is_skipped() {
     assert_eq!(super::raster_size(4096.0, 1025.0), None);
 }
 
-// ---- fallback fonts ----
-
 /// A fallback with `chars`, drawn as bars (`testfont::BAR`).
 fn symbols(chars: impl IntoIterator<Item = char>) -> ab_glyph::FontArc {
     ab_glyph::FontArc::new(FontVec::try_from_vec(testfont::build_symbols(chars)).unwrap())
@@ -289,7 +287,6 @@ fn a_title_of_latin_and_cjk_draws_with_no_blank() {
     // Every character is 30 pixels wide, whichever font it is from.
     assert_eq!(width, 30 * title.chars().count() as u32);
     let pixels = draw(&mut text, title, 50.0, width + 20, 60);
-    // Every non-space character left ink in its own cell.
     for (n, c) in title.chars().enumerate() {
         if c == ' ' {
             continue;

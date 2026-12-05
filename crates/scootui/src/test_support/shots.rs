@@ -274,7 +274,6 @@ impl Dispatch<ZwlrScreencopyFrameV1, ()> for Copy {
                 height,
                 stride,
             } => {
-                // The first shm offer.
                 state.offer.get_or_insert((format, width, height, stride));
             }
             zwlr_screencopy_frame_v1::Event::Flags { flags } => {

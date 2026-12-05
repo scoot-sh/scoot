@@ -206,8 +206,8 @@ impl Drop for SecretBuf {
 }
 
 // A secret buffer and the entry over it may live in state a worker thread
-// owns, under every feature set: the locked region is `Send + Sync` like the
-// `Box<[u8]>` it replaces, and this fails to compile the day it is not.
+// owns, under every feature set: this fails to compile the day the locked
+// region is not `Send + Sync`.
 const _: () = {
     const fn send_sync<T: Send + Sync>() {}
     send_sync::<SecretBuf>();

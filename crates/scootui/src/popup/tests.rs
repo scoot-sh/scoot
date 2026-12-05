@@ -99,7 +99,6 @@ fn widgets_and_text_are_bounded() {
     let mut content = Content::default();
     let long = "é".repeat(MAX_TEXT);
     assert!(content.text(format_args!("{long}")));
-    // Cut on a character boundary, at the bound, never past it.
     assert!(content.label(&content.widgets()[0]).len() <= MAX_TEXT);
     assert!(
         content
@@ -107,7 +106,6 @@ fn widgets_and_text_are_bounded() {
             .chars()
             .all(|c| c == 'é')
     );
-    // The text is full: nothing more is taken.
     assert!(!content.text(format_args!("more")));
 }
 
@@ -133,7 +131,6 @@ fn a_longer_label_widens_the_popup_and_is_capped() {
     let mut content = Content::default();
     content.text(format_args!("{}", "0".repeat(10_000)));
     let layout = laid(&content);
-    // 40 ems of label, padding and frame at most.
     assert!(layout.width <= (EM * 40.0) as u32 + 2 * PAD + 2 * FRAME);
     let mut short = Content::default();
     short.text(format_args!("1"));
@@ -185,12 +182,10 @@ fn a_slider_maps_x_to_a_value_both_ways_and_clamps_to_the_track() {
     assert_eq!(at(-1000), 0);
     assert_eq!(at(1_000_000), 100);
     assert_eq!(at(i64::from(track.x + track.width / 2)), 50);
-    // The knob's pixel for a value maps back to it.
     for value in [0, 1, 37, 99, 100] {
         let x = layout.knob_x(1, value, 100);
         assert_eq!(at(i64::from(x)), value, "value {value}");
     }
-    // A huge max does not overflow.
     assert_eq!(
         layout.value_at(1, i64::from(track.end()), u32::MAX),
         u32::MAX
@@ -230,7 +225,6 @@ fn a_press_on_a_slider_acts_and_each_new_value_acts_once() {
     );
     assert_eq!(state.dragging(), Some((1, 25)));
 
-    // The same value again: nothing is asked of the module.
     let same = state.motion(&content, &layout, x(25), y);
     assert_eq!(same.activate, None);
     assert!(!same.redraw);
@@ -240,7 +234,6 @@ fn a_press_on_a_slider_acts_and_each_new_value_acts_once() {
     let moved = state.motion(&content, &layout, x(80), -500);
     assert_eq!(moved.activate.map(|a| a.arg), Some(Some(80)));
     assert_eq!(state.dragging(), Some((1, 80)));
-    // Far past the end clamps to the maximum.
     let end = state.motion(&content, &layout, 99_999, y);
     assert_eq!(end.activate.map(|a| a.arg), Some(Some(100)));
 
@@ -269,14 +262,11 @@ fn a_button_fires_on_release_over_the_button_it_was_pressed_on() {
         })
     );
 
-    // Pressed on one, released on another: nothing.
     state.press(&content, &layout, x, mid(&layout, 2));
     let off = state.release(&content, &layout, x, mid(&layout, 3));
     assert_eq!(off.activate, None);
-    // Released outside the popup: nothing.
     state.press(&content, &layout, x, mid(&layout, 2));
     assert_eq!(state.release(&content, &layout, -4, -4).activate, None);
-    // A release with nothing pressed is nothing, and does not redraw.
     let idle = state.release(&content, &layout, x, mid(&layout, 2));
     assert_eq!((idle.activate, idle.redraw), (None, false));
 }
@@ -294,7 +284,6 @@ fn a_press_on_text_or_outside_does_nothing_and_a_second_press_is_not_a_click() {
     assert_eq!(state.press(&content, &layout, -1, 0), Default::default());
     assert!(!state.is_held());
     state.press(&content, &layout, x, mid(&layout, 2));
-    // A second button while one is held: ignored, the first still armed.
     assert_eq!(
         state.press(&content, &layout, x, mid(&layout, 3)),
         Default::default()
@@ -338,13 +327,11 @@ fn content_that_changes_under_a_drag_or_a_hover_drops_what_no_longer_fits() {
     let mut state = Interaction::default();
     state.press(&content, &layout, x, mid(&layout, 1));
     state.motion(&content, &layout, x, mid(&layout, 1));
-    // The slider became text: the drag is over.
     let mut changed = Content::default();
     changed.text(format_args!("gone"));
     changed.text(format_args!("gone"));
     state.retain(&changed, &layout);
     assert!(!state.is_held());
-    // A hover on a row that is gone.
     let mut state = Interaction::default();
     state.motion(
         &content,
@@ -356,7 +343,6 @@ fn content_that_changes_under_a_drag_or_a_hover_drops_what_no_longer_fits() {
     short.button(format_args!("a"), "toggle", None, false, false);
     state.retain(&short, &layout);
     assert_eq!(state.hover(), None);
-    // And a motion with a drag whose widget is gone mid-flight is safe.
     let mut state = Interaction::default();
     state.press(&content, &layout, x, mid(&layout, 1));
     let out = state.motion(&changed, &layout, x + 30, mid(&layout, 1));
@@ -412,10 +398,8 @@ fn scrolling_moves_a_row_a_notch_and_holds_to_what_fits() {
     let x = i64::from(layout.width / 2);
     let mut state = Interaction::default();
     assert_eq!(state.scroll(), 0);
-    // One notch down: one row.
     assert!(state.scroll_by(&layout, 1));
     assert_eq!(state.scroll(), row_h);
-    // Past the end clamps to the last row; back past the start to zero.
     assert!(state.scroll_by(&layout, 100));
     assert_eq!(state.scroll(), row_h * 8);
     assert!(!state.scroll_by(&layout, 1));
@@ -433,7 +417,6 @@ fn scrolling_moves_a_row_a_notch_and_holds_to_what_fits() {
         up.activate.map(|a| (a.action, a.arg)),
         Some(("connect", Some(1)))
     );
-    // What fits needs no scroll.
     let mut state = Interaction::default();
     let uncut = laid(&content);
     assert_eq!(uncut.max_scroll(), 0);
@@ -451,7 +434,6 @@ fn a_scrolled_away_press_is_dropped_and_a_new_content_holds_the_scroll() {
     assert!(state.scroll_by(&layout, 2));
     let up = state.release(&content, &layout, x, mid(&layout, 0));
     assert_eq!(up.activate, None);
-    // A shorter content holds a scroll past its end to what fits.
     let mut short = Content::default();
     short.button(format_args!("only"), "connect", Some(0), false, true);
     let mut shrunk = Layout::default();
@@ -460,7 +442,6 @@ fn a_scrolled_away_press_is_dropped_and_a_new_content_holds_the_scroll() {
     assert_eq!(shrunk.max_scroll(), 0);
     state.retain(&short, &shrunk);
     assert_eq!(state.scroll(), 0);
-    // Leaving clears the scroll with the rest.
     assert!(state.scroll_by(&layout, 1));
     assert!(state.clear());
     assert_eq!(state.scroll(), 0);
@@ -472,29 +453,22 @@ fn arrows_move_the_hover_among_buttons_only_and_clamp_at_the_ends() {
     let content = sample();
     let layout = laid(&content);
     let mut state = Interaction::default();
-    // Down with no hover takes the first button; text and slider rows are
-    // never hover targets.
     assert!(state.move_selection(&content, &layout, 1).redraw);
     assert_eq!(state.hover(), Some(2));
     assert!(state.move_selection(&content, &layout, 1).redraw);
     assert_eq!(state.hover(), Some(3));
-    // Clamped at the end: no movement, no redraw.
     assert!(!state.move_selection(&content, &layout, 1).redraw);
     assert_eq!(state.hover(), Some(3));
     assert!(!state.move_selection(&content, &layout, 5).redraw);
     assert_eq!(state.hover(), Some(3));
-    // Back up, clamped at the first button the same way.
     assert!(state.move_selection(&content, &layout, -1).redraw);
     assert_eq!(state.hover(), Some(2));
     assert!(!state.move_selection(&content, &layout, -1).redraw);
     assert_eq!(state.hover(), Some(2));
-    // Up with no hover takes the last button.
     let mut fresh = Interaction::default();
     assert!(fresh.move_selection(&content, &layout, -1).redraw);
     assert_eq!(fresh.hover(), Some(3));
-    // Zero is nothing.
     assert!(!fresh.move_selection(&content, &layout, 0).redraw);
-    // No buttons at all: nothing.
     let mut text_only = Content::default();
     text_only.text(format_args!("line"));
     let uncut = laid(&text_only);
@@ -508,13 +482,11 @@ fn arrows_follow_the_scroll_so_the_hovered_row_stays_visible() {
     let (content, layout, row_h) = tall();
     assert_eq!(layout.max_scroll(), row_h * 8);
     let mut state = Interaction::default();
-    // Down to the last row: the scroll followed all the way down.
     for _ in 0..10 {
         state.move_selection(&content, &layout, 1);
     }
     assert_eq!(state.hover(), Some(9));
     assert_eq!(state.scroll(), row_h * 8);
-    // And back to the first: the scroll followed all the way up.
     for _ in 0..10 {
         state.move_selection(&content, &layout, -1);
     }
@@ -543,7 +515,6 @@ fn enter_activates_the_hovered_button_with_its_closes_flag() {
     content.button(format_args!("go"), "connect", Some(2), false, true);
     let layout = laid(&content);
     let mut state = Interaction::default();
-    // No hover: nothing.
     assert_eq!(state.keyboard_enter(&content), None);
     state.move_selection(&content, &layout, 1);
     assert_eq!(
@@ -598,7 +569,6 @@ fn a_wheel_groups_a_frame_into_rows() {
     assert_eq!(wheel.frame(), 1);
     wheel.axis_discrete(2);
     assert_eq!(wheel.frame(), 2);
-    // Hostile input is nothing.
     wheel.axis(f64::NAN);
     wheel.axis(f64::INFINITY);
     assert_eq!(wheel.frame(), 0);
@@ -616,7 +586,6 @@ fn a_long_label_is_cut_with_an_ellipsis() {
     let shown = cut(&text, &wide, EM, 100, &mut kept);
     assert!(shown.ends_with('…'), "{shown}");
     assert!(text.measure(None, shown, EM) <= 100);
-    // Even the ellipsis does not fit: nothing.
     assert_eq!(cut(&text, &wide, EM, 0, &mut kept), "");
 }
 
@@ -697,7 +666,6 @@ fn the_slider_fills_to_its_value_and_a_drag_shows_the_pointers() {
     let (layout, pixels, w) = render(&content, &Interaction::default());
     let y = mid(&layout, 1) as u32;
     let track = layout.track(1);
-    // Left of the knob the rail is the accent, right of it dim.
     let knob = layout.knob_x(1, 40, 100);
     let left = rgb(&pixels, w, track.x + 2, y);
     let right = rgb(&pixels, w, track.end() - 2, y);
@@ -705,7 +673,6 @@ fn the_slider_fills_to_its_value_and_a_drag_shows_the_pointers() {
     assert_eq!(right, color(theme.dim));
     assert_eq!(rgb(&pixels, w, knob, y), color(theme.foreground));
 
-    // Dragged to 90: the rail's accent reaches past where 40 ended.
     let mut state = Interaction::default();
     state.press(
         &content,
@@ -735,7 +702,6 @@ fn a_hovered_button_is_filled_and_a_selected_one_is_in_the_accent() {
     let (layout, pixels, w) = render(&content, &state);
     let row = layout.rows()[2];
     assert_eq!(rgb(&pixels, w, w - 3, row.y0 + 1), color(theme.dim));
-    // The unhovered second button's row is the background.
     let other = layout.rows()[3];
     assert_eq!(
         rgb(&pixels, w, w - 3, other.y0 + 1),
@@ -867,7 +833,6 @@ fn a_huge_radius_is_cut_back_to_what_the_popup_holds() {
     assert_eq!(big.frame(), 1);
     let sharp = Round::new(0, 1, 30, 20);
     assert!(!sharp.rounded());
-    // A border wider than the radius leaves a square inside.
     let eaten = Round::new(4, 9, 40, 24);
     assert!(eaten.rounded());
     assert_eq!((eaten.outer().radius(), eaten.inner().radius()), (4, 0));
@@ -897,7 +862,6 @@ fn rounded_corners_are_transparent_and_the_middle_is_opaque() {
     ] {
         assert_eq!(alpha(&pixels, w, x, y), 0, "corner ({x},{y}) is cut");
     }
-    // The border runs unbroken between them, all four sides.
     for (x, y) in [
         (w / 2, 0),
         (w / 2, layout.height - 1),
@@ -943,9 +907,8 @@ fn all_four_corners_round_even_the_edge_flush_with_the_bar() {
 
 #[test]
 fn the_rounded_border_is_one_frame_wide_at_every_scale() {
-    // `density::Scale` moved here with `scootui-extract-wayland`, so this
-    // pins the real scale arithmetic; `device` stays local, standing in
-    // for `render::device`, which stays in scootbar.
+    // The scale arithmetic is the real `density::Scale`; `device` stands in
+    // for scootbar's `render::device`.
     fn device(length: u32, scale: Scale) -> u32 {
         if length == 0 {
             return 0;
@@ -956,7 +919,6 @@ fn the_rounded_border_is_one_frame_wide_at_every_scale() {
         }
     }
     let mut font = text();
-    // One logical pixel of border at each scale the bar draws at.
     for scale in [
         Scale::Integer(1),
         Scale::Integer(2),
@@ -985,8 +947,6 @@ fn the_rounded_border_is_one_frame_wide_at_every_scale() {
             em,
             &round,
         );
-        // The left edge at half height is straight: exactly one frame of
-        // border, then the background.
         let y = h / 2;
         let border = (0..w)
             .take_while(|&x| rgb(&pixels, w, x, y) == color(Theme::default().dim))
@@ -1018,7 +978,6 @@ fn a_hovered_last_row_does_not_square_the_corners() {
     ] {
         assert_eq!(alpha(&pixels, w, x, y), 0, "corner ({x},{y}) stays cut");
     }
-    // The hover itself still fills the row's middle.
     let row = layout.rows()[3];
     assert_eq!(
         rgb(&pixels, w, w / 2, (row.y0 + row.y1) / 2),

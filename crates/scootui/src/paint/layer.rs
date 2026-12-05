@@ -158,8 +158,8 @@ impl Layer {
         let src_stride = self.width as usize * 4;
         let dst_stride = dst.width as usize * 4;
         // The scaled path's per-row state, hoisted out of the row loop: one
-        // division per axis for the whole composite (the old code divided
-        // per row), and one pooled scratch row for the vertical blend.
+        // division per axis for the whole composite, and one pooled scratch row for
+        // the vertical blend.
         let (step_x, step_y) = if unscaled {
             (0, 0)
         } else {
@@ -207,23 +207,17 @@ impl Layer {
                     over(d, *s, g);
                 }
             } else {
-                // Bilinear in 16.16 fixed point: the source position of a
-                // destination pixel center, minus half a source pixel.
-                // Two passes with exactly the old integer arithmetic,
-                // reordered: the two source rows blend vertically once per
-                // destination row into the pooled scratch row (the weights
-                // are the same for every pixel of the row), then each
-                // destination pixel blends horizontally out of the scratch.
-                // The old per-pixel value was
-                //   ((a*(256-wx)+b*wx)*(256-wy)+(c*(256-wx)+e*wx)*wy+0x8000)>>16
-                // per channel; the scratch holds
+                // Bilinear in 16.16 fixed point: the source position of a destination
+                // pixel center, minus half a source pixel. Two passes: the two source rows
+                // blend vertically once per destination row into the scratch row (the
+                // weights are the same across the row), then each destination pixel blends
+                // horizontally out of it. Per channel the scratch holds
                 //   v0 = a*(256-wy)+c*wy, v1 = b*(256-wy)+e*wy
-                // and the horizontal pass computes
-                //   (v0*(256-wx)+v1*wx+0x8000)>>16,
-                // the same integer (addition and multiplication reorder
-                // exactly). Both passes run over contiguous slices, which
-                // is what vectorizes; the per-column taps stay computed
-                // on the fly (one multiply each, no division, no table).
+                // and the horizontal pass computes (v0*(256-wx)+v1*wx+0x8000)>>16, the
+                // same integer as the one-pass
+                //   ((a*(256-wx)+b*wx)*(256-wy)+(c*(256-wx)+e*wx)*wy+0x8000)>>16
+                // since addition and multiplication reorder exactly. Both passes run over
+                // contiguous slices, which is what vectorizes.
                 let fy = (row - top) * step_y + step_y / 2 - 0x8000;
                 let (ty0, ty1, wy) = taps(fy, h);
                 let source_row = |ty: i64| {

@@ -58,7 +58,6 @@ impl Corners {
         let edge = radius as f32;
         for y in 0..r {
             for x in 0..r {
-                // The pixel's center, from the circle's center.
                 let dx = edge - (x as f32 + 0.5);
                 let dy = edge - (y as f32 + 0.5);
                 coverage.push(corner_coverage(edge, dx, dy));
@@ -307,7 +306,6 @@ impl<'a> Canvas<'a> {
                 );
                 continue;
             }
-            // Between the corners the row is whole.
             self.fill_rect(
                 Span {
                     x: (x0 + radius) as u32,
@@ -438,7 +436,6 @@ impl<'a> Canvas<'a> {
             self.fill_rect(span, y0, y1, color);
             return;
         }
-        // The straight rows between the corners, in one fill.
         self.fill_rect(
             span,
             y0.saturating_add(radius),
@@ -456,13 +453,11 @@ impl<'a> Canvas<'a> {
             if y >= self.height {
                 break;
             }
-            // The row's distance from the arcs' center row.
             let dy = if ly < radius {
                 r - (ly as f32 + 0.5)
             } else {
                 (ly as f32 + 0.5) - (h - radius) as f32
             };
-            // Between the corners the row is whole.
             self.fill_rect(
                 Span {
                     x: span.x.saturating_add(radius),
@@ -583,8 +578,6 @@ impl<'a> Canvas<'a> {
         let pixel = color.argb8888(alpha).to_le_bytes();
         let (width, height) = (self.width as usize, self.height as usize);
         let radius = corners.radius as usize;
-        // Rows within `radius` of the top or bottom, and only if the
-        // corners fit.
         let cut = if radius > 0 && radius * 2 <= width.min(height) {
             radius
         } else {

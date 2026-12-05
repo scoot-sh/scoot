@@ -12,8 +12,7 @@ fn each_class_maps_to_its_token() {
 
 #[test]
 fn hover_is_the_old_tint_until_set() {
-    // The hover tint was the accent before it had a token of its own, so
-    // the default keeps it: setting `[colors] hover` is what changes it.
+    // Looks without a `[colors] hover` keep the accent as their hover tint.
     assert_eq!(Theme::default().hover, Theme::default().accent);
 }
 

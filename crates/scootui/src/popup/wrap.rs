@@ -63,7 +63,6 @@ impl Content {
             if fits || end <= last.start {
                 break;
             }
-            // Drop one character, on a boundary.
             end -= 1;
             while !self.text.is_char_boundary(end) {
                 end -= 1;
@@ -96,7 +95,6 @@ fn line_end(line: &str, max: u32, measure: &impl Fn(&str) -> u32) -> usize {
         }
     }
     match last_space {
-        // A break at a space that is not the very start of the line.
         Some(at) if at > 0 => at,
         _ if last_fit > 0 => last_fit,
         _ => line.chars().next().map_or(line.len(), char::len_utf8),

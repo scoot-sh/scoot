@@ -422,7 +422,6 @@ fn toplevel_maps_fullscreen_under_scoot() {
         "the toplevel did not map fullscreen"
     );
     assert!(client.top_acked, "the configure was never acked");
-    // Draws once, like a greeter paints its screen.
     let frame = match client.demand.plan(Some(size(1600, 1000)), true) {
         Plan::Draw(frame) => frame,
         Plan::Commit | Plan::Nothing => panic!("no draw planned for the mapped toplevel"),
@@ -504,7 +503,6 @@ fn surfaces_map_under_sway() {
     for _ in 0..5 {
         cycle_layer(&mut queue, &qh, &mut client, &panel, (600, 300), false);
     }
-    // The greeter variant: a full-screen toplevel.
     let spec = FullscreenSpec {
         app_id: "scootui-test",
         title: "test",

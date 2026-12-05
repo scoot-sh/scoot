@@ -932,7 +932,6 @@ impl Buffers {
         let Some(entry) = self.slots.get_mut(index) else {
             return Ok(None);
         };
-        // A free slot of the wrong size or format is replaced.
         if entry
             .as_ref()
             .is_some_and(|slot| slot.state.dims != dims || slot.state.format != format)

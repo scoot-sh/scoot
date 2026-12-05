@@ -52,10 +52,8 @@ fn a_solid_fill_is_the_gradient_with_equal_stops() {
     let mut pixels = vec![0u8; 20 * 12 * 4];
     let mut canvas = Canvas::new(&mut pixels, 20, 12).unwrap();
     canvas.fill_rounded_gradient(rect(2, 1, 16, 10), 4, RED, RED, 255);
-    // Straight run: the color, opaque; the cut corner: untouched.
     assert_eq!(pixel(&pixels, 20, 10, 5), [0, 0, 200, 255]);
     assert_eq!(pixel(&pixels, 20, 2, 1), [0, 0, 0, 0]);
-    // The corner's anti-aliased edge blends in between.
     let edge = pixel(&pixels, 20, 3, 1);
     assert!(edge[3] > 0 && edge[3] < 255, "{edge:?}");
 }
@@ -220,7 +218,6 @@ fn an_edge_stripe_covers_only_its_columns_and_follows_the_corners() {
     let mut pixels = vec![0u8; 24 * 16 * 4];
     let mut canvas = Canvas::new(&mut pixels, 24, 16).unwrap();
     canvas.fill_rounded_edge(rect(2, 1, 20, 14), 6, 3, RED, 255);
-    // The straight rows: three opaque columns and nothing past them.
     for x in 2..5 {
         assert_eq!(pixel(&pixels, 24, x, 8), [0, 0, 200, 255], "x {x}");
     }
@@ -231,7 +228,6 @@ fn an_edge_stripe_covers_only_its_columns_and_follows_the_corners() {
     assert_eq!(pixel(&pixels, 24, 2, 1), [0, 0, 0, 0]);
     let edge = pixel(&pixels, 24, 3, 1);
     assert!(edge[3] < 255, "{edge:?}");
-    // Every stripe pixel lies inside the shape the fill itself would draw.
     let mut fill = vec![0u8; 24 * 16 * 4];
     let mut canvas = Canvas::new(&mut fill, 24, 16).unwrap();
     canvas.fill_rounded_gradient(rect(2, 1, 20, 14), 6, RED, RED, 255);
@@ -273,7 +269,6 @@ fn an_edge_stripe_is_clipped_to_the_canvas_and_ignores_empty_input() {
             .iter()
             .all(|p| p[3] != 255 || p[2] == 200)
     );
-    // Nothing from the empty calls landed at the origin.
     assert_eq!(pixel(&pixels, 8, 0, 0), [0, 0, 0, 0]);
 }
 
@@ -356,8 +351,6 @@ fn stroked(canvas_w: u32, canvas_h: u32, rect: Rect, radius: u32, width: u32) ->
 #[test]
 fn a_stroke_with_square_corners_is_the_four_bar_ring() {
     let pixels = stroked(20, 12, rect(2, 1, 16, 10), 0, 2);
-    // Every pixel of the 2-wide ring is the opaque color, and nothing
-    // inside or outside it is touched.
     for y in 0..12 {
         for x in 0..20 {
             let on_ring = (2..18).contains(&x)
@@ -372,8 +365,6 @@ fn a_stroke_with_square_corners_is_the_four_bar_ring() {
 #[test]
 fn a_rounded_stroke_leaves_the_cut_corner_and_the_inside_untouched() {
     let pixels = stroked(40, 24, rect(2, 2, 36, 20), 8, 2);
-    // The corner square's outer pixel is cut; the straight sides are
-    // whole; the interior is not touched.
     assert_eq!(pixel(&pixels, 40, 2, 2), [0; 4]);
     assert_eq!(pixel(&pixels, 40, 37, 21), [0; 4]);
     assert_eq!(pixel(&pixels, 40, 20, 2), opaque(RED));
@@ -383,7 +374,6 @@ fn a_rounded_stroke_leaves_the_cut_corner_and_the_inside_untouched() {
     assert_eq!(pixel(&pixels, 40, 3, 12), opaque(RED));
     assert_eq!(pixel(&pixels, 40, 4, 12), [0; 4]);
     assert_eq!(pixel(&pixels, 40, 20, 12), [0; 4]);
-    // The corner arc blends: partial alpha somewhere along it.
     let blended = (2..10)
         .flat_map(|y| (2..10).map(move |x| (x, y)))
         .any(|(x, y)| (1..255).contains(&pixel(&pixels, 40, x, y)[3]));
@@ -392,8 +382,6 @@ fn a_rounded_stroke_leaves_the_cut_corner_and_the_inside_untouched() {
 
 #[test]
 fn a_stroke_stays_inside_the_filled_shape_it_outlines() {
-    // Every ringed pixel is covered by the same rectangle filled, at
-    // every radius and width: the outline never leaves the shape.
     for radius in [0, 1, 3, 8, 10, 30] {
         for width in [1, 2, 3, 9] {
             let r = rect(1, 1, 30, 20);
@@ -430,8 +418,6 @@ fn a_stroke_as_thick_as_half_the_rectangle_fills_it() {
 fn a_stroke_off_the_canvas_or_empty_draws_nothing_and_does_not_panic() {
     let mut pixels = vec![0u8; 10 * 6 * 4];
     let mut canvas = Canvas::new(&mut pixels, 10, 6).unwrap();
-    // Empty rectangle, zero width, entirely off the canvas, and one at
-    // the edge of `u32`.
     canvas.stroke_rounded(rect(1, 1, 0, 4), 3, 2, RED, 255);
     canvas.stroke_rounded(rect(1, 1, 4, 0), 3, 2, RED, 255);
     canvas.stroke_rounded(rect(1, 1, 4, 4), 3, 0, RED, 255);
@@ -473,15 +459,12 @@ fn a_rounded_blit_cuts_its_corners_and_keeps_its_middle() {
     let mut canvas = Canvas::new(&mut pixels, 24, 24).unwrap();
     canvas.blit_rounded(2, 2, side, &image, 6, Span { x: 0, width: 24 });
     let alpha = |x: usize, y: usize| pixels[(y * 24 + x) * 4 + 3];
-    // The very corner is outside the arc, the middle and the edge midpoints opaque.
     assert_eq!(alpha(2, 2), 0);
     assert_eq!(alpha(12, 12), 255);
     assert_eq!(alpha(2, 12), 255);
     assert_eq!(alpha(12, 2), 255);
-    // A pixel on the arc is partly covered.
     let arc = alpha(3, 4);
     assert!(arc > 0 && arc < 255, "{arc}");
-    // Outside the square nothing is drawn.
     assert_eq!(alpha(1, 12), 0);
     assert_eq!(alpha(22, 12), 0);
 }
@@ -492,7 +475,6 @@ fn a_rounded_blit_of_too_few_pixels_or_no_side_draws_nothing() {
     let mut canvas = Canvas::new(&mut pixels, 8, 8).unwrap();
     canvas.blit_rounded(0, 0, 4, &[255; 12], 2, Span { x: 0, width: 8 });
     canvas.blit_rounded(0, 0, 0, &[], 2, Span { x: 0, width: 8 });
-    // Clipped at the canvas edge, never a panic.
     canvas.blit_rounded(6, 6, 4, &[255; 64], 2, Span { x: 0, width: 8 });
     canvas.blit_rounded(u32::MAX - 1, 0, 4, &[255; 64], 2, Span { x: 0, width: 8 });
     assert!(pixels[..6 * 8 * 4].iter().all(|b| *b == 0));
@@ -514,7 +496,6 @@ fn a_horizontal_fade_is_strongest_at_the_left_and_stops_at_its_reach() {
     assert!(alpha(1, 6) <= 200);
     assert_eq!(alpha(25, 6), 0, "nothing past the reach");
     assert_eq!(alpha(0, 0), 0, "the rounded corner stays clear");
-    // Degenerate input draws nothing, never a panic.
     let mut tiny = vec![0u8; 4 * 4 * 4];
     let mut canvas = Canvas::new(&mut tiny, 4, 4).unwrap();
     canvas.fill_rounded_hfade(

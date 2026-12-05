@@ -330,7 +330,6 @@ impl Interaction {
             return true;
         }
         if current.y0 < self.scroll.saturating_add(edge) && self.scroll > 0 {
-            // Above the view: put it at the top, grid-aligned.
             let aligned = current.y0.saturating_sub(edge).min(layout.max_scroll());
             if aligned == self.scroll {
                 return false;
@@ -416,7 +415,6 @@ impl Interaction {
 
     /// The left button went down at `(x, y)`.
     pub fn press(&mut self, content: &Content, layout: &Layout, x: i64, y: i64) -> Outcome {
-        // A second press while one is held is not a click.
         if self.held.is_some() {
             return Outcome::default();
         }

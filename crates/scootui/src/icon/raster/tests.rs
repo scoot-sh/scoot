@@ -124,10 +124,8 @@ fn a_path_is_fitted_in_the_square_centered_at_its_aspect_ratio() {
 
 #[test]
 fn geometry_outside_the_square_is_clipped_not_an_error() {
-    // Covering everything and far past it.
     let all = fill("M-1000 -1000H1000V1000H-1000z", "0 0 24 24", 8);
     assert!(all.iter().all(|&c| c == 255), "{all:?}");
-    // Wholly outside: nothing.
     let none = fill("M100 100h5v5h-5z", "0 0 24 24", 8);
     assert!(none.iter().all(|&c| c == 0));
     // Straddling the left and top edges: only the inside counts.
@@ -155,13 +153,10 @@ fn a_curve_is_flattened_within_a_tenth_of_a_pixel() {
 fn degenerate_sizes_and_buffers_are_left_alone() {
     let vector = Vector::parse("M0 0H24V24H0z", ViewBox::default()).unwrap();
     let mut raster = Rasterizer::default();
-    // Side 0: nothing to write.
     raster.fill(&vector, 0, &mut []);
-    // A buffer too short is untouched.
     let mut short = [7u8; 10];
     raster.fill(&vector, 4, &mut short);
     assert_eq!(short, [7u8; 10]);
-    // A buffer longer than the square: only the square is written.
     let mut long = [7u8; 20];
     raster.fill(&vector, 4, &mut long);
     assert_eq!(&long[..16], &[255u8; 16]);

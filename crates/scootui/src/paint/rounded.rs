@@ -56,7 +56,6 @@ impl Canvas<'_> {
         if rect.width == 0 || rect.height == 0 {
             return;
         }
-        // Each stretch below, cut to the clip's columns.
         let (lo, hi) = (clip.x, clip.end());
         let cut = |from: u32, to: u32| (from.max(lo), to.min(hi));
         let radius = effective_radius(radius, rect.width, rect.height);
@@ -72,8 +71,6 @@ impl Canvas<'_> {
             let color = row_color(top, bottom, y - rect.y, rows);
             let from_top = y - rect.y;
             let in_corner_band = radius > 0 && (from_top < radius || from_top >= rows - radius);
-            // The straight run of this row: the whole row between the
-            // corners, or all of it outside the corner bands.
             let (mut run_from, mut run_to) = (rect.x, x_end);
             if in_corner_band {
                 // Each corner square of the row is three stretches: clear
@@ -186,7 +183,6 @@ impl Canvas<'_> {
             return;
         }
         let right = rect.x.saturating_add(rect.width);
-        // The ring's coverage at one pixel: outer minus inner.
         let ring = |x: u32, y: u32| {
             let inside = inner.width > 0
                 && inner.height > 0
@@ -207,8 +203,6 @@ impl Canvas<'_> {
             let edge_row = from_top < width || from_bottom < width;
             let corner_row = radius > 0 && (from_top < radius || from_bottom < radius);
             if !corner_row {
-                // Straight rows: the whole row on the top and bottom
-                // sides, else the two side columns.
                 if edge_row {
                     self.blend_run(rect.x, x_end, y, alpha, color);
                 } else {
@@ -229,9 +223,6 @@ impl Canvas<'_> {
                 }
                 continue;
             }
-            // A corner row: the two corner squares (at least `width`
-            // wide) per pixel, and between them the whole row on the
-            // top and bottom sides.
             let zone = radius.max(width).min(rect.width.div_ceil(2));
             let left_end = rect.x.saturating_add(zone).min(x_end);
             let right_start = right.saturating_sub(zone).max(left_end).min(x_end);
@@ -682,7 +673,6 @@ pub(super) fn rounded_coverage(x: u32, y: u32, rect: Rect, radius: u32) -> u8 {
     let (right, bottom) = (left + i64::from(rect.width), top + i64::from(rect.height));
     let (x, y, edge) = (i64::from(x), i64::from(y), i64::from(radius));
     let r = f64::from(radius);
-    // Distances to the near corner center, when inside a corner square.
     let cx = if x < left + edge {
         (left + edge) as f64 - (x as f64 + 0.5)
     } else if x >= right - edge {

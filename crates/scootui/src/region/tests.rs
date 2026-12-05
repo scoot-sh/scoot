@@ -81,7 +81,6 @@ fn the_rectangles_do_not_overlap_and_stay_few() {
 
 #[test]
 fn a_radius_too_big_for_the_bar_is_cut_back_and_nothing_underflows() {
-    // A 10 x 6 bar can hold a radius of 3.
     assert_eq!(effective_radius(1000, 10, 6), 3);
     let shape = rects(10, 6, 1000);
     assert!(hit(&shape, 5, 3));

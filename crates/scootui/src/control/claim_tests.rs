@@ -167,8 +167,6 @@ fn the_socket_is_owner_only_from_the_moment_its_name_exists() {
         let ((), seen) = watching(&paths.socket, |sightings| {
             let started = Instant::now();
             let mut rounds = 0;
-            // At least 400 rounds, and until the watcher has looked 50
-            // times (but never past 10 s).
             while rounds < 400
                 || (sightings.load(Ordering::Acquire) < 50
                     && started.elapsed() < Duration::from_secs(10))
@@ -238,7 +236,6 @@ fn a_loser_leaves_the_winners_socket_and_lock_alone() {
             Err(ClaimError::AlreadyRunning { .. })
         ));
     }
-    // Same file, still connectable, still the winner's.
     assert_eq!(std::fs::metadata(&paths.socket).unwrap().ino(), inode);
     assert!(UnixStream::connect(&paths.socket).is_ok());
     drop(winner);

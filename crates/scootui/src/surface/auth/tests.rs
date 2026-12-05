@@ -6,8 +6,8 @@ use super::*;
 
 #[test]
 fn the_clock_follows_the_output_height_on_the_step() {
-    // (output height, clock px): the brief's 1080 → 160, 800 → 120,
-    // 1440 → capped at 200, and the small-output scale below 720.
+    // (output height, clock px): 1440 is capped at 200, and outputs under
+    // 720 take the small-output scale.
     for (height, clock) in [
         (1080, 160),
         (800, 120),
@@ -22,7 +22,6 @@ fn the_clock_follows_the_output_height_on_the_step() {
     ] {
         assert_eq!(clock_px(height), clock, "output {height}");
     }
-    // Never past the cap, never under the floor, never a panic.
     assert_eq!(clock_px(u32::MAX), CLOCK_MAX);
     for h in (0..4000).step_by(7) {
         let c = clock_px(h);
@@ -77,7 +76,6 @@ fn the_shake_starts_and_ends_at_rest_and_never_passes_its_amplitude() {
     }
     // Three oscillations cross zero five times between the ends.
     assert_eq!(sign_changes, 2 * SHAKE.oscillations - 1);
-    // The first swing goes right and is the largest.
     let first = shake_offset(SHAKE.ms / 12);
     assert!(first > 7.0 && first < 8.0, "{first}");
     // The same samples the lab's test pins.

@@ -214,7 +214,6 @@ fn the_geometry_is_the_labs() {
     assert_eq!((chip.right, chip.fit), (280, 19));
     let compact = FieldGeometry::new(1.0, true, false);
     assert_eq!((compact.width, compact.height), (320, 44));
-    // Garbage scales are 1x, huge ones are capped.
     assert_eq!(FieldGeometry::new(f32::NAN, false, false), g);
     assert_eq!(FieldGeometry::new(0.0, false, false), g);
     assert_eq!(FieldGeometry::new(1e9, false, false).width, FIELD_WIDTH * 4);
@@ -245,7 +244,6 @@ fn the_focused_ring_is_two_pixels_at_a_two_pixel_offset_with_a_halo() {
     let want = f32::from(RING.halo_alpha) / 255.0;
     assert!((halo - want).abs() < 0.1, "{halo}");
     assert!(toward(at(&px, X - 7, cy), BACKDROP, s.accent) < 0.05);
-    // The right edge too.
     let right = X + FIELD_WIDTH;
     assert!(
         near(at(&px, right + 2, cy), s.accent, 4),
@@ -279,7 +277,7 @@ fn at_rest_there_is_no_ring_and_no_lift() {
 fn a_failure_turns_the_ring_urgent_and_checking_turns_it_dim() {
     let s = linen();
     let mut v = view(PasswordFieldState::Failed);
-    v.elapsed_ms = SHAKE.ms; // The shake is over.
+    v.elapsed_ms = SHAKE.ms;
     let px = render(s, 4, &v);
     assert!(
         near(at(&px, X - 3, LIFTED_CY), s.urgent, 4),
@@ -401,7 +399,6 @@ fn caps_lock_draws_its_mark_in_the_slot_only_while_focused() {
     assert!(strongest(&reduced, still, base, s.foreground) > 0.8);
     v = view(PasswordFieldState::Typing);
     v.caps_lock = true;
-    // Unfocused: no mark.
     v.focused = false;
     let px = render(s, 2, &v);
     assert!(strongest(&px, slot, base, s.foreground) < 0.05);
@@ -617,7 +614,6 @@ fn a_single_key_damages_only_its_dot_and_the_caret() {
     // The caret moving one step: its two places.
     let d = g.keystroke_damage(X, Y, state(5, 5), state(5, 4));
     assert!(d.width <= DOT_STEP + 8, "{d:?}");
-    // Nothing changed: nothing to repaint.
     assert_eq!(g.keystroke_damage(X, Y, state(5, 5), state(5, 5)).width, 0);
     // A paste, a selection: the field's interior.
     let interior = g.keystroke_damage(X, Y, state(2, 2), state(8, 8));

@@ -109,12 +109,10 @@ impl Hover {
             return Step::Nothing;
         };
         let was_shown = self.is_shown();
-        // What the state is about: the key it holds, if it holds one.
         let held = match self.state {
             State::Idle => None,
             State::Waiting { key, .. } | State::Shown(key) | State::Dismissed(key) => Some(key),
         };
-        // Moved to another module, or off every one: start over from there.
         if held != hovered {
             self.state = State::Idle;
         }

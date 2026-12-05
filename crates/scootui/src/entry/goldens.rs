@@ -113,7 +113,6 @@ fn golden_entry_empty_focused() {
     let entry = Entry::new(64);
     let geo = entry_geo();
     paint_entry(&mut canvas, &mut text, &theme, &entry, &geo, true, "Search");
-    // The placeholder draws dim ink somewhere in the line.
     assert!(any_in(
         &canvas,
         geo.x,
@@ -124,7 +123,6 @@ fn golden_entry_empty_focused() {
     ));
     // The ring's left edge is accent (an empty line draws no caret).
     assert_eq!(canvas.at(geo.x + 1, geo.y + ROW_H / 2), rgb(theme.accent));
-    // The focus ring runs the top edge in accent.
     assert_eq!(canvas.at(geo.x + 4, geo.y), rgb(theme.accent));
     assert_eq!(hash(&canvas, WIDTH, ROW_H + 16), GOLDEN_ENTRY_EMPTY_FOCUSED);
 }
@@ -169,7 +167,6 @@ fn golden_entry_text_caret_mid() {
     entry.move_left();
     let geo = entry_geo();
     paint_entry(&mut canvas, &mut text, &theme, &entry, &geo, true, "");
-    // Text ink in foreground, caret bar in accent right after "a1:m".
     assert!(any_in(
         &canvas,
         geo.x,
@@ -197,7 +194,6 @@ fn golden_entry_selected_all() {
     entry.select_all();
     let geo = entry_geo();
     paint_entry(&mut canvas, &mut text, &theme, &entry, &geo, true, "");
-    // The selection fill sits under the text in accent.
     assert_eq!(canvas.at(geo.x + INSET + 1, geo.y + 1), rgb(theme.accent));
     assert_eq!(hash(&canvas, WIDTH, ROW_H + 16), GOLDEN_ENTRY_SELECTED_ALL);
 }
@@ -212,9 +208,7 @@ fn golden_entry_unfocused() {
     assert_eq!(entry.insert_text("09"), InsertOutcome::Inserted);
     let geo = entry_geo();
     paint_entry(&mut canvas, &mut text, &theme, &entry, &geo, false, "");
-    // No ring: the top edge stays background.
     assert_eq!(canvas.at(geo.x + 4, geo.y), rgb(theme.background));
-    // No caret: past the text end sits background, not accent.
     let end = geo.x + INSET + text.measure(None, "09", EM);
     assert_eq!(canvas.at(end + 4, geo.y + ROW_H / 2), rgb(theme.background));
     assert_eq!(hash(&canvas, WIDTH, ROW_H + 16), GOLDEN_ENTRY_UNFOCUSED);
@@ -359,7 +353,6 @@ fn golden_selector_collapsed_and_expanded() {
         em: EM,
         radius: 0,
     };
-    // Collapsed: one line with the choice.
     let height = 8 + ROW_H + 8;
     let mut pixels = vec![0u8; (WIDTH * height) as usize * 4];
     let mut canvas = washed_canvas(&mut pixels, WIDTH, height);
@@ -386,7 +379,6 @@ fn golden_selector_collapsed_and_expanded() {
         rgb(theme.foreground)
     ));
     assert_eq!(hash(&canvas, WIDTH, height), GOLDEN_SELECTOR_COLLAPSED);
-    // Expanded: the line plus the rows below it.
     let height = 8 + ROW_H * (1 + 4) + 8;
     let mut pixels = vec![0u8; (WIDTH * height) as usize * 4];
     let mut canvas = washed_canvas(&mut pixels, WIDTH, height);
@@ -401,7 +393,6 @@ fn golden_selector_collapsed_and_expanded() {
         "no user",
         true,
     );
-    // The selected row below the line fills accent.
     assert_eq!(canvas.at(10, 8 + ROW_H * 3 + 2), rgb(theme.accent));
     assert_eq!(hash(&canvas, WIDTH, height), GOLDEN_SELECTOR_EXPANDED);
 }
@@ -446,7 +437,6 @@ fn the_list_draw_reads_only_its_visible_window() {
         },
         true,
     );
-    // Exactly the ten visible rows, in order, out of 65,536.
     assert_eq!(count.get(), 10);
     assert_eq!(
         seen.get(),

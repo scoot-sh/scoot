@@ -123,7 +123,6 @@ fn a_rgba_png_is_held_premultiplied_in_bgra_order() {
 
 #[test]
 fn other_color_types_and_depths_become_eight_bit_rgba() {
-    // Grayscale, 8 bits.
     let png = encode(
         2,
         1,
@@ -135,7 +134,6 @@ fn other_color_types_and_depths_become_eight_bit_rgba() {
     let image = decode(&png).unwrap();
     assert_eq!(pixel(&image, 0, 0), [0, 0, 0, 255]);
     assert_eq!(pixel(&image, 1, 0), [255, 255, 255, 255]);
-    // Grayscale with alpha.
     let png = encode(
         1,
         1,
@@ -145,7 +143,6 @@ fn other_color_types_and_depths_become_eight_bit_rgba() {
         |_| {},
     );
     assert_eq!(pixel(&decode(&png).unwrap(), 0, 0), [100, 100, 100, 128]);
-    // RGB.
     let png = encode(
         1,
         1,

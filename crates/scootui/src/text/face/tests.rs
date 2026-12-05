@@ -46,7 +46,6 @@ fn below_400_looks_down_then_up() {
 
 #[test]
 fn a_missing_weight_is_the_nearest_face_and_none_is_none() {
-    // Only the regular face: every weight draws it.
     for want in [MIN_WEIGHT, 100, 400, 500, 550, 700, 900, MAX_WEIGHT] {
         assert_eq!(pick(want, &[REGULAR]), Some(REGULAR), "{want}");
     }
