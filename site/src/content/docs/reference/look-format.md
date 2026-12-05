@@ -390,3 +390,85 @@ grammar, non-allowlisted `[apps.*]` keys, per-key value mismatches, a
 origin. `validate .` checks the real directory name. A Nix store path
 (`<hash>-<name>`) drops its hash prefix; `--name NAME` checks against
 that name instead. `--trust` keeps an installed look's `apps/` leaves.
+
+`contrast` prints every contrast pair of a look without `extends` (name,
+foreground, background, ratio, bar, whether it refuses, and the fix for a
+pair under its bar) and the least bar, popup and terminal opacity that
+keeps the translucent surfaces' text legible over any wallpaper (`null`
+where the look's own is enough), as one JSON document.
+
+`validate` skips contrast for a look with `extends`: without the catalog
+only single-file looks resolve here. `build` takes a single source
+without `extends` and refuses one with it; resolve the catalog first.
+`--no-popup` renders the bar fragment without the `popup` feature's keys
+(for minimal bar builds); `--catalog DIR` resolves font files and the
+wallpaper against that tree instead of the live directories. `build`
+writes every [rendered fragment](#rendered-fragments) into the output
+dir, never through a symlink and never beside files it did not write.
+Both read `look.toml` only as a regular file: symlinks, directories,
+devices, FIFOs and sockets refuse. A nonzero exit names the field and
+the reason.
+
+> **Symptom:** `build` says an image wallpaper needs its resolved absolute path.
+>
+> Pass `--wallpaper-abs` with the image's absolute path. A color
+> wallpaper needs no flag.
+
+## Generate from pixels
+
+```sh
+scootbg sample-image wallpaper.jpg > wallpaper.ppm
+scoot-look from-pixels wallpaper.ppm                 # the generation as JSON
+scoot-look from-pixels wallpaper.ppm --light --toml --name dusk > look.toml
+```
+
+`from-pixels` runs the generator behind `scoot look new --from-image`
+(see [From your own wallpaper](../looks/index.md#from-your-own-wallpaper))
+over a binary pixel map: `P6`, at most 256 pixels a side, maxval 255, no
+comments, which is what `scootbg sample-image` writes. It prints the
+palette, terminal colors, clusters and bar-band measurement as JSON, or
+with `--toml` the `look.toml` (named `--name`, default `from-pixels`,
+with a color wallpaper since it has no image to copy). It reads no
+catalog, so the look is always complete and extends nothing. `--dark`
+and `--light` force the polarity. The same pixels always give the same
+output.
+
+## Import from base16
+
+```sh
+scoot-look import-base16 scheme.yaml --out ~/.local/share/scoot/user-looks/solarized-dark
+scoot-look import-base16 scheme.yaml --extends hearth --out ~/.local/share/scoot/user-looks/solarized-green
+scoot-look import-base16 scheme.yaml --name my-look --out /tmp/my-look
+```
+
+Turns any base16 scheme (or the base24 superset) into a source look, as
+Stylix does for a Nix user. It reads base16 YAML or JSON, with or
+without a leading `#`, any case, nested under `palette:` or flat, up to
+64 KiB.
+
+| Token | Slot |
+|---|---|
+| `background`, `surface` | `base00` |
+| `foreground` | `base05` |
+| `dim`, `border` | `base03` |
+| `accent`, `hover`, `focus` | `base0D` |
+| `urgent` | `base08` |
+| `accent-fg` | `base00` |
+| `selection`, `selection-text` | `base02`, `base05` |
+| `match` | `base0A` |
+| `[terminal]` | ANSI 0-15 as `base00, base08, base0B, base0A, base0D, base0E, base0C, base05, base03, base08, base0B, base0A, base0D, base0E, base0C, base07`, only without `--extends` |
+
+Companion data applies when present: `variant` (or `polarity`) sets dark
+or light, else `base00` against `base05` decides. `fonts` maps
+`sansSerif` to `sans` and `ui`, `monospace` to `mono`; `sizes` maps
+`desktop`, `popups`, `applications` and `terminal`; `opacity` maps
+`popups` and `terminal`; `cursor` maps `name` and `size`.
+
+Without `--extends` the output is a complete look. With it the output is
+a child: the palette plus any companion fonts, sizes, opacity and
+cursor, inheriting the rest from the base (the name is not checked
+against a catalog). A contrast shortfall warns on stderr and never
+refuses, since the look is your own choice. A missing or malformed slot
+refuses, naming it. `--name` wins over the scheme's slug; `--origin`
+defaults to `user`. Without `--out` the `look.toml` goes to stdout. With
+`--out DIR` the directory must match the look name.
