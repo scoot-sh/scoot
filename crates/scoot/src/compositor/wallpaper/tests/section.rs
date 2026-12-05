@@ -236,7 +236,6 @@ fn a_relative_image_resolves_against_the_config_files_directory() {
         json("[wallpaper]\nimage = \"~alice/a.png\"\n")["image"],
         "/home/me/.config/scoot/~alice/a.png"
     );
-    // An absolute path is left alone.
     assert_eq!(
         json("[wallpaper]\nimage = \"/srv/a.png\"\n")["image"],
         "/srv/a.png"
@@ -499,8 +498,6 @@ fn an_oversized_section_is_refused_before_scootbg_sees_it() {
     assert_eq!(section.json.len(), MAX_JSON);
 }
 
-// -- Through the real loader --------------------------------------------------
-
 fn write_config(dir: &Path, text: &str) -> PathBuf {
     let path = dir.join("config.toml");
     fs::write(&path, text).expect("a config file");
@@ -589,8 +586,6 @@ fn the_default_config_leaves_the_section_commented_out() {
         "no live [wallpaper] in the emission"
     );
 }
-
-// -- Nesting: the stack ---------------------------------------------------------
 
 /// The deepest tree `toml`'s limits allow (see `config.rs`'s
 /// `the_deepest_tree_tomls_limits_allow_falls_back_to_defaults_too` and

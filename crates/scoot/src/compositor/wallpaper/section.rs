@@ -498,8 +498,6 @@ impl<'a> Paths<'a> {
     }
 }
 
-// -- The lenient `Deserialize` ------------------------------------------------
-
 impl<'de> Deserialize<'de> for WallpaperConfig {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(SectionVisitor)

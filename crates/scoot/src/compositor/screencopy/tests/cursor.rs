@@ -153,8 +153,6 @@ fn leaving_the_pointer_out_takes_it_out_of_a_frame_that_composited_it() {
 
 #[test]
 fn a_frame_already_matching_the_request_costs_no_region() {
-    // The two cheap cases, pinned on the decision itself rather than on
-    // timing: nothing is rendered when the frame already is the answer.
     let mut fixture = start();
     fixture.render();
     let id = primary(&fixture);
@@ -638,8 +636,6 @@ fn a_cursor_only_redraw_re_serves_only_the_sessions_that_asked_for_the_pointer()
 
 #[test]
 fn a_stream_reuses_one_region_target_and_one_pixel_buffer() {
-    // A capture stream that has its region re-rendered every frame must not
-    // build a target, or a pixel buffer, per frame.
     let mut fixture = start();
     fixture.run(Step::MapWindow(WINDOW_BGRA));
     fixture.render();
@@ -757,8 +753,6 @@ fn a_scene_change_whose_draw_failed_is_counted_by_the_next_frame_that_draws() {
 
 #[test]
 fn a_no_cursor_session_is_served_a_scene_change_whose_first_draw_failed() {
-    // The same, end to end through a capture client that did not ask for
-    // the pointer.
     let mut fixture = start();
     fixture.state.frame_cursor_for_test = Some(true);
     fixture.render();
@@ -774,12 +768,10 @@ fn a_no_cursor_session_is_served_a_scene_change_whose_first_draw_failed() {
         .frame();
     assert_eq!(outcome, Outcome::Ready);
     fixture.run(Step::CaptureWithoutWaiting);
-    // A scene change whose draw fails.
     fixture.state.appearance.background_color = Color::new(0.5, 0.1, 0.1, 1.0);
     fixture.state.fail_next_draw_for_test = true;
     fixture.state.request_render();
     fixture.state.render();
-    // Only the pointer moves after it.
     fixture.state.pointer_move(30.0, 30.0);
     let (outcome, captured) = fixture.run(Step::PollFrame).frame();
     assert_eq!(outcome, Outcome::Ready, "the new scene is served");

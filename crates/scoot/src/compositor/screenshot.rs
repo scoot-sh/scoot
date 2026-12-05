@@ -304,22 +304,17 @@ impl State {
     ) -> Result<RawCapture, String> {
         self.render();
         // Scanout-tier only: force one composite frame when the recording is
-        // stale-or-missing, so the read below serves current pixels rather
-        // than a pre-direct composite. No-op on every other tier (persistent
-        // framebuffer, current by construction) and when the recording is
-        // already a fresh composite.
+        // stale or missing, so the read below serves current pixels. No-op on
+        // every other tier (persistent framebuffer, current by construction) and
+        // when the recording is already a fresh composite.
         //
-        // *After* the outstanding render, never before it, and the order is
-        // the correctness half, not a tidy-up. Forcing first let the render
-        // above run unforced after the check: outstanding damage from a
-        // client that goes direct -- a fullscreen video's next frame -- would
-        // then land primary-direct, re-mark the recording the check had just
-        // found fresh, and fail the capture on the mark. This way the last
-        // frame before the read is either a composite the check saw or the
-        // forced one. `service_captures` already has this shape (it runs
-        // after `frame_tick`'s render). It also drops the second render the
-        // old order paid on the stale path, though that one was usually an
-        // early return (`needs_render` cleared by the forced frame).
+        // This must run *after* the outstanding render. Forced first, the render
+        // would run unforced after the check: damage from a client that goes
+        // direct (a fullscreen video's next frame) would land primary-direct,
+        // re-mark the recording the check just found fresh, and fail the capture.
+        // This way the last frame before the read is either a composite the check
+        // saw or the forced one, the same shape as `service_captures` (which runs
+        // after `frame_tick`'s render).
         #[cfg(feature = "gpu-scanout")]
         if let Some(id) = id {
             self.ensure_scanout_capture_current(id);
@@ -408,9 +403,8 @@ impl State {
             Err(message) => return ShotStart::Failed(message),
         };
         if self.ensure_encoder().is_err() {
-            // Thread spawn or event-loop insert failed: refuse rather than
-            // encode inline, which would stall every other client for the
-            // full ~12ms this change exists to remove. Loud, because a
+            // Thread spawn or event-loop insert failed: refuse rather than encode
+            // inline, which would stall every other client for ~12ms. Loud, because a
             // machine that cannot spawn one thread is in serious trouble.
             tracing::warn!("could not start the screenshot encoder; refusing the capture");
             recycle_returned(&mut self.backends, id, capture.bgra);
@@ -816,10 +810,9 @@ pub fn encode_png(width: i32, height: i32, bgra: &[u8]) -> Result<Screenshot, St
         ));
     }
 
-    // Argb8888 is little-endian BGRA in memory; PNG wants RGBA. A copy
-    // rather than an in-place swap, as before: the input is the worker's
-    // only copy, but aliasing it through `chunks_exact` while writing it
-    // back would still be wrong if the lengths ever disagreed -- and the
+    // Argb8888 is little-endian BGRA in memory; PNG wants RGBA. A copy rather
+    // than an in-place swap: aliasing the input through `chunks_exact` while
+    // writing it back would be wrong if the lengths ever disagreed, and the
     // check above is what makes `chunks_exact` yield exactly `len` bytes.
     let mut rgba = Vec::with_capacity(len);
     for pixel in bgra.as_chunks::<4>().0.iter() {
@@ -1055,7 +1048,6 @@ mod tests {
             )
             .expect("a backend"),
         );
-        // Home to a live output: kept.
         recycle_returned(&mut backends, Some(id), vec![0u8; 8]);
         assert_eq!(
             backends

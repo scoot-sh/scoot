@@ -89,12 +89,9 @@ pub(super) fn udev_event(event: UdevEvent, _: &mut UdevDevices, state: &mut Stat
         match event {
             UdevEvent::Changed { device_id } if device_id == tty.device_id => tty.reconfigure(tier),
             UdevEvent::Removed { device_id } if device_id == tty.device_id => {
-                // error!, not warn!: the device this session's display lives
-                // on is gone, every subsequent flip will fail, and there is
-                // no recovery path in this backend -- adopting another device
-                // is multi-GPU support. Saying so once is the difference
-                // between a diagnosable log and a stream of "drm commit
-                // failed" warnings with no cause attached.
+                // error!, not warn!: the display's device is gone, every later flip will
+                // fail, and this backend cannot recover. Saying so once gives the stream
+                // of commit failures a cause.
                 tracing::error!(
                     "drm: the device this session is driving was removed; the \
                      screen will stay as it is -- scoot drives one DRM device, \
@@ -210,15 +207,10 @@ pub(super) fn apply(state: &mut State, changes: Vec<Change>) {
                     height,
                     "drm: a display was connected; added an output for it"
                 );
-                // The full connector identity (name plus EDID), replacing
-                // the name-only one `add_output_with` registered: a later
-                // unplug must record this, and the restore after it must
-                // match on it. Then the restore itself -- `add_output_with`
-                // already tried with the name-only identity and missed (a
-                // name-only lookup never hits an EDID-carrying record, and
-                // hits a name-only record correctly), so this second attempt
-                // is the one that can bring the monitor's workspaces back.
-                // Safe to run twice: a hit consumes the record.
+                // Replace the name-only identity `add_output_with` registered with the full
+                // one (name plus EDID): a later unplug records it and the restore matches on
+                // it. Then restore again: the name-only lookup in `add_output_with` never
+                // hits an EDID-carrying record. Safe twice: a hit consumes the record.
                 state.note_output_identity(id, identity);
                 super::attach_where(state, |head| head.connector == connector, id);
                 state.restore_displaced(id);
@@ -235,15 +227,11 @@ pub(super) fn apply(state: &mut State, changes: Vec<Change>) {
     // A head whose output could not be created is dropped here rather than
     // left driving a CRTC with nothing to show.
     super::retain_attached(state);
-    // An output no head presents shows nothing: a rebuild that re-added
-    // its connector under a fresh id (the empty-restore retry, on either
-    // tier) would otherwise leave it lingering headless beside the new
-    // one -- still laid out, still reporting `live`, showing nothing.
-    // Remove it the way a hotplug would, so its windows are adopted
-    // elsewhere. A no-op wherever every output presents; the last output
-    // is never removed (`remove_output` refuses it -- a single dark output
-    // staying put is the survival shape, not a duplicate). Skipped with no
-    // backend: headless outputs are not this module's to judge.
+    // An output no head presents shows nothing: a rebuild that re-added its
+    // connector under a fresh id would otherwise leave it laid out and reporting
+    // `live` beside the new one. Remove it the way a hotplug would, so its
+    // windows are adopted elsewhere; `remove_output` never removes the last
+    // output. Skipped with no backend: headless outputs are not this module's to judge.
     if state.tty.is_some() {
         let headless: Vec<OutputId> = state
             .outputs
@@ -340,20 +328,10 @@ impl Reconfigured {
 /// SwitchedCrtc}`'s size-changing arms.
 fn apply_resize(state: &mut State, id: OutputId, width: i32, height: i32) {
     if !state.resize_output_of(id, width, height) {
-        // error!, not warn!: the DRM side has already been told
-        // to change mode, so the render target is now a
-        // different size from what `Tty::present` will accept
-        // and every frame from here on is dropped by its size
-        // guard. `resize_output` has logged what actually
-        // failed; this says what it costs.
-        //
-        // The wording is careful not to promise a retry that
-        // cannot happen: `Tty::width`/`height` were updated
-        // before this call, so as far as the next probe is
-        // concerned this backend is *already* on the new mode.
-        // Plugging the same display back in re-probes to the same
-        // size, plans `Unchanged`, and never reaches here again.
-        // Only a move to a genuinely different mode retries.
+        // error!, not warn!: DRM has already changed mode, so the render target no
+        // longer matches what `Tty::present` accepts and every frame is dropped.
+        // No retry is promised: `Tty::width`/`height` were already updated, so
+        // re-plugging the same display plans `Unchanged`; only a different mode retries.
         tracing::error!(
             output = id.0,
             width,
@@ -442,13 +420,9 @@ impl Tty {
     /// a new head must join it, and after an empty restore there is no head
     /// to read it from (the first head would misread empty as the CPU tier).
     pub(super) fn reconfigure(&mut self, tier: RendererKind) -> Vec<Change> {
-        // Gated on `active` (DRM master held), not `session_paused`: every
-        // step below past the probe is a modeset, and a modeset needs
-        // master. These two are not the same question -- see `active`'s own
-        // doc -- and the one that matters here is specifically "is the DRM
-        // device ours to reconfigure", which is what `active` means. Nothing
-        // is lost by skipping: `session_event` re-runs this after the next
-        // successful `reactivate()`.
+        // Gated on `active` (DRM master held), not `session_paused`: every step past
+        // the probe is a modeset, which needs master (see `active`'s doc). Nothing
+        // is lost: `session_event` re-runs this after the next `reactivate()`.
         if !self.active {
             tracing::debug!(
                 "drm: ignoring a hotplug while this session does not hold drm \
@@ -577,12 +551,8 @@ impl Tty {
                     // events in a row, and this is a state the session can
                     // sit in for hours.
                     if !std::mem::replace(nothing_connected, true) {
-                        // warn!, not error!: nothing is broken and nothing is
-                        // lost -- there is simply no display to drive.
-                        // Plugging one back in recovers on its own, which is
-                        // exactly what the message has to say, because the old
-                        // behaviour here (a black screen until restart) taught
-                        // the opposite.
+                        // warn!, not error!: nothing is broken, there is just no display to drive,
+                        // and plugging one back in recovers on its own, which the message must say.
                         tracing::warn!(
                             "drm: nothing is connected to this device any more; \
                              holding the last frame. The session keeps running -- \
@@ -804,16 +774,10 @@ impl Head {
         // and `finish` runs immediately after it, with no event-loop dispatch
         // (and so no frame) between the two.
         if !self.presenter.adopt_mode(mode) {
-            // Scanout tier only, and all but unreachable: `set_pending` has
-            // just put this exact mode on this exact surface, so the repeat
-            // inside `DrmCompositor::use_mode` is asking a question that was
-            // answered `Ok` a line ago. error!, not warn!, because if it ever
-            // does happen the surface is on the new mode while the swapchain
-            // is still sized for the old one, and every frame from then on
-            // would be the wrong size. Returning `Nothing` leaves
-            // `self.width`/`height` untouched, so the next uevent plans
-            // `NewMode` again and retries rather than believing the move
-            // landed.
+            // Scanout tier only, and all but unreachable: `set_pending` just accepted
+            // this mode. error! because the surface would be on the new mode with a
+            // swapchain sized for the old. Returning `Nothing` leaves `self.width`/
+            // `height` untouched, so the next uevent retries.
             tracing::error!(
                 connector = %name, width, height,
                 "drm: the surface took the new mode but the scanout compositor \
@@ -828,12 +792,9 @@ impl Head {
         // active. `None` (the size did not change, or the scanout tier, which
         // has no pool) keeps whatever is there.
         self.presenter.adopt_buffers(buffers);
-        // Unconditionally, not inside `adopt_buffers`: these two are
-        // `present`'s size guard and must equal the size the buffers were
-        // built at, whichever branch got here. Writing them only where a new
-        // pool was built would make that a fact about that `if`, which is
-        // exactly the kind of coupling that survives one refactor and not
-        // two. When the size did not change they are already these values.
+        // Unconditionally, not inside `adopt_buffers`: these are `present`'s size
+        // guard and must equal the size the buffers were built at, whichever branch
+        // got here.
         self.width = width;
         self.height = height;
         self.presenter.invalidate_scanout();
@@ -1096,17 +1057,11 @@ fn set_pending(
     if mode_moved && let Err(error) = surface.use_mode(previous_mode) {
         tracing::warn!(%error, "drm: could not put the previous mode back either");
     }
-    // Through `move_connector`, not a raw `set_connectors`, for the same
-    // reason the two attempts above are: on Smithay's legacy (non-atomic)
-    // surface, `set_connectors` can answer `Ok` for a connector it did not
-    // actually move to (see that function's doc) -- and the restore target
-    // here is exactly the shape that triggers it, a connector that has just
-    // disconnected and so offers an empty mode list. Without this, a legacy
-    // restore failure would be silent: `pending_connectors()` would still
-    // name whichever connector attempt 1 or 2 left it on, `Tty::connector`
-    // would say `previous_connector`, and the two would disagree from here
-    // on -- the exact fact-in-two-places split `move_connector` exists to
-    // catch.
+    // Through `move_connector`, not raw `set_connectors`: on Smithay's legacy
+    // surface `set_connectors` can answer `Ok` for a connector it did not move
+    // to, and a just-disconnected connector (empty mode list) is that shape.
+    // Otherwise a failed restore leaves `pending_connectors()` and
+    // `Tty::connector` silently disagreeing.
     if connectors_moved && !move_connector(surface, previous_connector) {
         tracing::warn!("drm: could not put the previous connector back either");
     }

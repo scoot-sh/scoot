@@ -38,9 +38,8 @@ impl State {
         // Only an xdg window's: an X window decides at its map request (see
         // `xwayland/manage.rs`) and never waits here.
         self.awaiting_map.push(id);
-        // An xdg window always takes focus when it opens -- the rule
-        // `activation.rs` documents; the X focus gate is the one place that
-        // passes `false`.
+        // An xdg window always takes focus when it opens (see `activation.rs`);
+        // only the X focus gate passes `false`.
         self.open_window(id, true);
         self.apply();
     }
@@ -52,25 +51,17 @@ impl State {
     /// have more to tell the core first.
     pub(super) fn open_window(&mut self, id: WindowId, focus: bool) {
         let info = self.info_of(id);
-        // Before the core hears about it, though nothing depends on the order:
-        // these are the other two lists of windows scoot publishes (see
-        // `foreign_toplevel.rs` for `ext-foreign-toplevel-list-v1` and
-        // `foreign_toplevel_management.rs` for the wlr protocol every
-        // Quickshell-based shell actually binds), and both cover the same
-        // lifetime as this one -- from here to `remove_window`, not from first
-        // buffer to last. Announced together so the two can never disagree
-        // about when a window came into existence.
+        // The other two window lists scoot publishes (`foreign_toplevel.rs`,
+        // `foreign_toplevel_management.rs`) cover the same lifetime as this one,
+        // from here to `remove_window`, so they never disagree about when a
+        // window came into existence.
         self.open_foreign_toplevel(id, &info);
         self.open_wlr_toplevel(id, &info);
         // Into the focus history at the back; one that opens focused moves
         // to the front in `set_focus` (see `switcher.rs`).
         self.switcher_window_opened(id);
-        // The pointer's output, falling back to the primary when the pointer
-        // names no output (or, before any output exists, to nothing -- the
-        // core parks the window until one appears). The milestone-19 focus
-        // doctrine: the pointer position picks the output. With one output
-        // this reads as the first id either way, which is what the
-        // single-output session has always filed.
+        // The pointer's output, falling back to the primary; before any output
+        // exists, nothing, and the core parks the window until one appears.
         let output = self
             .pointer_output()
             .and_then(|output| self.outputs.id_of(&output))
@@ -84,11 +75,9 @@ impl State {
     }
 
     pub fn remove_window(&mut self, id: WindowId) {
-        // Releases both caps' claims first, so each count follows its
-        // window on every path here -- an xdg destroy, a disconnect, an X
-        // window's death (which holds only the X claim), an X refusal
-        // (which holds neither). Both releases are idempotent by their
-        // owner maps.
+        // Release both caps' claims first so each count follows its window on
+        // every path here (xdg destroy, disconnect, X window death, X refusal).
+        // Both releases are idempotent.
         self.toplevel_cap.release(&id);
         #[cfg(feature = "xwayland")]
         self.x11_toplevel_cap.release(&id);
@@ -136,7 +125,6 @@ impl State {
     /// with the `done` that closes it.
     pub fn refresh_window(&mut self, id: WindowId) {
         let info = self.info_of(id);
-        // Before `info` moves into the event below.
         self.publish_foreign_toplevel(id, &info);
         self.publish_wlr_toplevel(id, &info);
         self.world.handle_event(Event::WindowChanged { id, info });
@@ -445,17 +433,12 @@ impl State {
             }
         }
         self.set_focus(arrangement.focused);
-        // The one place cross-output moves reach `wlr-foreign-toplevel-management-v1`:
-        // every event and action that can move a window ends here, so diffing
-        // the arrangement just published against what each handle was last
-        // told sends `output_leave` + `output_enter` for exactly the windows
-        // that changed screens -- and nothing for the ones that didn't.
+        // Every event and action that can move a window ends here, so diffing
+        // against what each wlr handle was last told sends `output_leave` +
+        // `output_enter` for exactly the windows that changed outputs.
         self.refresh_wlr_output_membership(&arrangement);
-        // ...and the scale a window is told, from the same arrangement: a
-        // window that changed outputs is re-told its new output's scale (see
-        // `output_scale.rs`). Only while the outputs disagree on a scale --
-        // one `bool` read otherwise, which is every session without
-        // `[[outputs]]` entries.
+        // A window that changed outputs is re-told its new output's scale (see
+        // `output_scale.rs`); only needed while the outputs disagree on a scale.
         if self.mixed_scales {
             self.refresh_window_scales(&arrangement);
         }
@@ -489,14 +472,10 @@ impl State {
         // may have): re-derive the cursor hide, which arms over a new cover
         // and disarms off an old one. Cheap while the feature is off.
         self.update_cursor_hide(std::time::Instant::now());
-        // Last, once every placement above is published: a parent that moved
-        // (or an output/usable area that changed) re-constrains the reactive
-        // popups hanging off it -- see `popup_reconstrain.rs`. Here rather
-        // than at each caller so layout actions, resizes, output add/remove
-        // and layer commits all reach it, and after the deferred commit
-        // flush's own `apply()` for the same reason: the target walk reads
-        // where the parent is, never mid-batch. Gated on any popup being
-        // open, so the common path pays one length check.
+        // Last, once every placement is published: a moved parent (or a changed
+        // output or usable area) re-constrains its reactive popups (see
+        // `popup_reconstrain.rs`). Here so every path reaches it, and never
+        // mid-batch. Gated on any popup being open.
         self.reconstrain_reactive_popups();
         self.request_render();
     }
@@ -532,16 +511,9 @@ impl State {
             // user is using.
             #[cfg(feature = "xwayland")]
             self.raise_focused_x11();
-            // The third reader of the same `focus`, alongside `set_activated`
-            // above and the focus ring the render path draws from
-            // `State::focus`: `wlr-foreign-toplevel-management-v1`'s
-            // `activated` state bit (see
-            // `foreign_toplevel_management.rs`). Deliberately re-derived from
-            // `self.focus` there rather than handed the two ids that moved --
-            // `remove_window` writes that field directly without coming
-            // through here, so the field is the only thing always current.
-            // Sends nothing for the windows whose bit did not move, which is
-            // every window but at most two.
+            // Re-derived from `self.focus` rather than handed the ids that moved:
+            // `remove_window` writes that field without coming through here, so the
+            // field is the only thing always current.
             self.refresh_wlr_activation();
         }
         self.refresh_keyboard_focus();
@@ -610,30 +582,15 @@ impl State {
                 .or_else(|| self.window_keyboard_focus())
         };
         let serial = SERIAL_COUNTER.next_serial();
-        // The keyboard half of the popup-grab history (`popup.rs`): when
-        // this `set_focus` below actually delivers an `enter`, that serial
-        // is what a toolkit passes to `xdg_popup.grab` if the menu was
-        // opened without a newer button or key event. Recorded under the
-        // entered client, like everything else in `interaction_serials`.
-        //
-        // Two guards, each load-bearing:
-        // - the focus must really move. A redundant derivation mints a
-        //   serial but sends nothing, and filing it would put a serial the
-        //   client never saw under its name -- guessable from the one it
-        //   did see, which is exactly the hole the client half of each
-        //   entry exists to close.
-        // - no popup grab may be live. Smithay's `PopupKeyboardGrab`
-        //   swallows a `set_focus` while it holds the seat, so nothing is
-        //   delivered -- and the install path in `popup.rs` deliberately
-        //   sets focus to the popup with the *grab's own* serial, which must
-        //   never be filed as fresh evidence for the grabbing client.
-        //   (`has_ended` without a preceding `cleanup` can over-report a
-        //   grab as live; that only skips recording, the safe direction.)
-        //   An input-method grab, by contrast, forwards `set_focus`, so an
-        //   enter delivered through one is recorded normally.
-        //
-        // Costs one seat lock and a surface-handle clone per focus
-        // derivation -- not per event or per frame, so no hot-path concern.
+        // The keyboard half of the popup-grab history (`popup.rs`): a delivered
+        // `enter` serial is what a toolkit may pass to `xdg_popup.grab`. Two guards:
+        // - the focus must really move, or this files a serial the client never
+        //   saw (guessable from one it did see).
+        // - no popup grab may be live: Smithay's `PopupKeyboardGrab` swallows
+        //   `set_focus`, and the install path sets focus with the grab's own
+        //   serial, which must never count as fresh evidence. (`has_ended`
+        //   without `cleanup` can over-report a live grab; that only skips
+        //   recording, the safe direction.)
         if self.popup_grab.as_ref().is_none_or(|grab| grab.has_ended())
             && keyboard.current_focus().as_ref() != surface.as_ref()
             && let Some(entered) = surface.as_ref().and_then(WaylandFocus::wl_surface)
@@ -726,14 +683,9 @@ impl State {
         let Some(toplevel) = self.window(id).and_then(Window::toplevel) else {
             return WindowInfo::default();
         };
-        // Computed before the `with_states` closure rather than inside it:
-        // that guard is a plain non-reentrant mutex (see `cursor.rs`'s
-        // hotspot lookup for the same rule), and there is no reason to hold
-        // it while walking the core's outputs.
-        //
-        // The gap read here is already `Config::validated`'s (`World::new`
-        // runs it), so it is in `0..=Config::MAX_GAP` and `Rect::inset`'s
-        // `2 * gap` cannot overflow.
+        // Outside the `with_states` closure: that guard is a non-reentrant mutex
+        // (see `cursor.rs`). The gap is already validated to `0..=Config::MAX_GAP`,
+        // so `Rect::inset`'s `2 * gap` cannot overflow.
         let limit = hint_limit(
             self.world.usable_areas().into_iter(),
             self.world.config().gap,
@@ -825,8 +777,7 @@ pub(super) fn hint_limit(areas: impl Iterator<Item = Rect>, gap: i32) -> Size {
 /// (`set_min_size` accepts negatives too, and a negative minimum is not a
 /// minimum).
 pub(super) fn clamp_hint(min: Size, limit: Size) -> Size {
-    // Deliberately not `i32::clamp`, which panics when its own `min > max`:
-    // `hint_limit` cannot return a negative limit today, but a clamp with a
-    // panic in it is not worth the symmetry inside a compositor.
+    // Not `i32::clamp`, which panics when `min > max`; a panic is not worth
+    // the symmetry inside a compositor.
     Size::new(min.w.max(0).min(limit.w), min.h.max(0).min(limit.h))
 }

@@ -147,7 +147,6 @@ fn the_glow_follows_focus() {
     let pixels = fixture.render();
     let background = background(&pixels);
     let my = left.y + left.h / 2;
-    // The newly focused window glows on its outer side...
     for step in RING..left.x.min(13) {
         assert_near(
             &pixels,
@@ -157,7 +156,6 @@ fn the_glow_follows_focus() {
             &format!("left of the focused window, {step} px out"),
         );
     }
-    // ...and the old one's outer side is background again.
     for step in 0..(CANVAS - (right.x + right.w)) {
         assert_eq!(
             pixel(&pixels, CANVAS, right.x + right.w + step, my),

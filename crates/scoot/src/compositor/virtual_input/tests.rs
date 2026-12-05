@@ -1421,7 +1421,6 @@ fn back_button_reaches_focused_client() {
             },
         ]
     );
-    // And the compositor names the new buttons on its own paths too.
     assert_eq!(super::super::input::button_code(PointerButton::Back), 0x115);
     assert_eq!(
         super::super::input::button_code(PointerButton::Forward),
@@ -2115,12 +2114,9 @@ fn virtual_bind_off_forwards_the_chord_whole() {
 
 #[test]
 fn virtual_alt_return_fires_through_a_mismatched_remote_keymap() {
-    // The brief's chord (`Alt+Return`) against a German remote on a US
-    // seat: bind matching runs on the translated seat keysym, so `Return`
-    // -- the same keysym at every position carrying it -- still fires even
-    // though the positions disagree. The held Alt is what proves the
-    // seat-side modifier state: the bind sees Alt held because the
-    // translated Alt press updated it, not because the remote mask leaked.
+    // Alt+Return against a German remote on a US seat: bind matching runs on the
+    // translated seat keysym, so `Return` fires though the positions disagree. The
+    // held Alt proves the seat-side modifier state, not a leaked remote mask.
     let mut fixture = Fixture::with_binds();
     bind(
         &mut fixture,
@@ -2274,13 +2270,10 @@ fn assert_global_silent(reader: &mut BufReader<UnixStream>) {
 
 #[test]
 fn virtual_global_shortcut_fires_when_binds_on_and_survives_a_focus_change() {
-    // The mirror of `virtual_bind_fires_when_binds_on` for stage-1 global
-    // shortcuts: a virtual Super+Ctrl+r press emits `Activated` and its
-    // release `Deactivated`, the client never sees the `r` key, and a
-    // compositor focus move between press and release (Super+h, which the
-    // client never sees either) still routes the release to the pair --
-    // even across the focus change the press did not cause but another
-    // chord did.
+    // Stage-1 global shortcuts: a virtual Super+Ctrl+r press emits `Activated` and
+    // its release `Deactivated`, the client never sees `r`, and a compositor focus
+    // move between press and release (Super+h) still routes the release to the
+    // pair.
     let mut fixture = Fixture::with_binds();
     register_global(&mut fixture, 7, "org.example", "toggle", "super+ctrl+r");
     fixture.run(Step::Bind);

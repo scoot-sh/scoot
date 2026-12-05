@@ -69,22 +69,17 @@ fn run() -> Result<(), Failure> {
     // `Failure::Runtime` (exit 1).
     match cli::parse(std::env::args().skip(1)).map_err(Failure::Usage)? {
         cli::Command::Help(page) => {
-            // Help text already ends in a newline, so `write_str`, not
-            // `print_line` -- and the same EPIPE contract as before: a closed
-            // pipe (`scoot --help | head -c0`) is a quiet success, not a
-            // panic, because the truncated consumer got what it wanted.
+            // Help text already ends in a newline, so `write_str`, not `print_line`.
+            // A closed pipe (`scoot --help | head -c0`) is a quiet success, not a
+            // panic: the truncated consumer got what it wanted.
             scootctl::output::write_str(&page.text())
                 .map_err(|error| Failure::Runtime(error.to_string()))?;
             Ok(())
         }
         cli::Command::Version => {
-            // One `\n`-terminated line, so `print_line`, not `write_str`.
-            // A closed pipe is a quiet success here too:
-            // `scoot --version | head -c0` exits 0. Needs no compositor --
-            // identifying a build without starting it is the whole point --
-            // so this arm runs on every platform, like `--help`.
-            // The repository version, labeled with the commit for a build
-            // that is not a release (crates/scoot-version/build_label.rs).
+            // One `\n`-terminated line, so `print_line`, not `write_str`; a closed
+            // pipe is a quiet success here too. Needs no compositor, so this arm runs
+            // on every platform, like `--help`.
             scootctl::output::print_line(&scootctl::version_string_for(scoot_version::VERSION))
                 .map_err(|error| Failure::Runtime(error.to_string()))?;
             Ok(())

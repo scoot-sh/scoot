@@ -1653,14 +1653,9 @@ impl State {
             bind_repeat: None,
             bind_repeat_timer_live: false,
             switcher: Default::default(),
-            // true without going through request_render(), so nothing has
-            // armed the frame timer yet. That's only safe because
-            // headless::init() unconditionally and synchronously calls
-            // state.apply() -- which does call request_render() -- before
-            // the event loop ever runs. If init ever stopped doing that
-            // unconditionally, this would silently reintroduce "first frame
-            // never draws, timer never arms" with no test failure pointing
-            // here.
+            // `true` without `request_render()`, so the frame timer is not armed yet.
+            // Safe only because `headless::init()` always calls `state.apply()` (which
+            // does) before the event loop runs; otherwise the first frame never draws.
             needs_render: true,
             frame_serial: 0,
             scene_dirty: true,
@@ -1759,13 +1754,9 @@ impl State {
                     // dirty, drops the surfaces it left behind or moves the
                     // focus off them. See `session_lock.rs`.
                     state.refresh_lock_state();
-                    // Same reasoning, one object down: a client destroying
-                    // the popup it was grabbing with -- which is how a menu
-                    // closes -- is seen here and nowhere else, and nothing
-                    // about a destroyed role object hands the keyboard back
-                    // or marks the screen dirty. See `popup.rs`. Costs one
-                    // `Option` check when no menu is open, which is always,
-                    // except when one is.
+                    // Same for a client destroying the popup it was grabbing with (how a menu
+                    // closes): seen only here, and nothing else hands the keyboard back or
+                    // marks the screen dirty. See `popup.rs`.
                     state.settle_popup_grab();
                     // Once per dispatch, not once per commit: the bbox
                     // recomputes `commit()` deferred (see
@@ -1776,15 +1767,10 @@ impl State {
                     // recomputes showed it, just without the N-1 redundant
                     // ones in between.
                     state.flush_window_commits();
-                    // Replies (e.g. the initial registry globals) should reach
-                    // the socket now rather than wait for `mod.rs`'s
-                    // `post_dispatch` (which also flushes every client, once
-                    // per dispatch cycle, strictly after this source runs) --
-                    // a client with no surface yet, like `wayland-info` or
-                    // `foot` before its first frame, has nothing else that
-                    // would prompt a flush before its own next read, and this
-                    // one costs nothing extra when there's nothing queued (see
-                    // `post_dispatch`'s doc).
+                    // Flush replies (e.g. the initial registry globals) now rather than in
+                    // `post_dispatch`: a client with no surface yet, like `wayland-info`, has
+                    // nothing else to prompt a flush before its next read. Free when nothing
+                    // is queued.
                     let _ = state.display_handle.flush_clients();
                     Ok(PostAction::Continue)
                 },
@@ -1864,10 +1850,8 @@ impl State {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(PointerFocus, Point<f64, Logical>)> {
-        //
-        // An X window -- managed (`window_under`) or override-redirect
-        // (`x11_unmanaged_under`) -- is answered as the X variant, the one
-        // a drop onto it needs (see `pointer_focus.rs`); every other hit is
+        // An X window, managed or override-redirect, is answered as the X variant,
+        // which a drop onto it needs (see `pointer_focus.rs`); every other hit is
         // a plain surface.
         let surface = |(surface, origin)| (PointerFocus::Surface(surface), origin);
         // Before every other candidate, and returning whatever it finds --
@@ -1949,11 +1933,10 @@ impl State {
         if let Some(token) = &token {
             child.env(State::ACTIVATION_TOKEN_ENV, token.as_str());
         }
-        // While XWayland is live, the same token again as the X toolkits'
-        // startup id -- the chain the X focus gate redeems (see
-        // `xwayland/focus.rs`). `session_command` removed any inherited one:
-        // it is a receipt for someone else's action. Only while live, so a
-        // session without XWayland spawns exactly as it always has.
+        // While XWayland is live, the same token again as the X toolkits' startup
+        // id, the chain the X focus gate redeems (see `xwayland/focus.rs`).
+        // `session_command` removed any inherited one: it is a receipt for someone
+        // else's action.
         if self.xdisplay.is_some()
             && let Some(token) = &token
         {
@@ -2019,25 +2002,18 @@ impl State {
         if let Some(path) = &self.ipc_path {
             child.env(scoot_ipc::SOCKET_ENV, path);
         }
-        // The X display while our server is believed live, and nothing
-        // otherwise: `None` inherits, so enabling nothing clobbers nothing
-        // (a host `DISPLAY` under `--nested` survives). Set explicitly --
-        // like `WAYLAND_DISPLAY` above -- rather than relying on the
-        // process environment, so the contract reads at this site and a
-        // test-harness `State` (whose process environment was never
-        // settled) still gets it right. Unconditional: without the Cargo
-        // feature `xdisplay` stays `None` and this is a no-op.
+        // The X display while our server is believed live, nothing otherwise:
+        // `None` inherits, so a host `DISPLAY` under `--nested` survives. Set
+        // explicitly so a test-harness `State`, whose process environment was
+        // never settled, still gets it right.
         if let Some(display) = self.xdisplay {
             child.env(
                 super::xwayland::DISPLAY_ENV,
                 super::xwayland::display_value(display),
             );
         }
-        // The same `resolve` `run` applied to the process environment (see
-        // `session_env`): re-resolving here is idempotent there, and keeps a
-        // child correct even where the process environment was never settled.
-        // Set explicitly rather than inherited so the contract reads at this
-        // site, the way `WAYLAND_DISPLAY` does above.
+        // Re-resolved here (idempotent with `run`'s resolve, see `session_env`) so
+        // a child is correct even where the process environment was never settled.
         let current_desktop = std::env::var(session_env::CURRENT_DESKTOP).ok();
         let session_type = std::env::var(session_env::SESSION_TYPE).ok();
         let session_desktop = std::env::var(session_env::SESSION_DESKTOP).ok();
@@ -2049,27 +2025,16 @@ impl State {
         child.env(session_env::CURRENT_DESKTOP, session_env.current_desktop);
         child.env(session_env::SESSION_TYPE, session_env.session_type);
         child.env(session_env::SESSION_DESKTOP, session_env.session_desktop);
-        // The cursor theme this reload cycle resolved, read live rather than
-        // inherited: a `cursor_theme`/`cursor_size` reload rebuilds `Cursor`
-        // after `run`'s process-wide export ran, and every compositor child
-        // is spawned here, so this is what keeps a future child drawing the
-        // same theme the compositor draws. Set explicitly (like
-        // `WAYLAND_DISPLAY` above) rather than by mutating the process
-        // environment on the loop thread, which no other thread can be
-        // proven not to read.
+        // Read live rather than inherited: a `cursor_theme`/`cursor_size` reload
+        // rebuilds `Cursor` after `run`'s process-wide export, so this keeps new
+        // children on the compositor's theme. Set per child rather than by mutating
+        // the process environment, which other threads may read.
         child.env("XCURSOR_THEME", self.cursor.theme().name());
         child.env("XCURSOR_SIZE", self.cursor.theme().size().to_string());
-        // The look state this session reads, beside `XCURSOR_*` above: only
-        // a private session exports `SCOOT_LOOK_STATE`, to its direct
-        // children (which is also how their bar resolves the private dir).
-        // Set explicitly -- like `WAYLAND_DISPLAY` above -- rather than
-        // relying on the process environment, so the contract reads at this
-        // site and a test-harness `State` (whose process environment was
-        // never settled) still gets it right. A session on the user state
-        // strips an inherited one instead, so a nested session started
-        // inside a private one does not follow its parent's private dir;
-        // systemd user units never see either, so they always act on the
-        // user state.
+        // Only a private session exports `SCOOT_LOOK_STATE`, to its direct children
+        // (which is how their bar finds the private dir). A session on the user
+        // state strips an inherited one, so a nested session inside a private one
+        // does not follow its parent's private dir.
         if let Some(dir) = &self.private_look_dir {
             child.env(scoot_look::state::STATE_ENV, dir);
         } else {
@@ -2161,14 +2126,9 @@ impl ClientData for ClientState {
     fn disconnected(&self, id: ClientId, reason: DisconnectReason) {
         match &reason {
             DisconnectReason::ConnectionClosed => {
-                // `debug!`, not `info!`: a client closing its own connection
-                // is the uninteresting half of this, and it is the only half
-                // that repeats. Under Selkies (every webtop deployment) the
-                // clipboard monitor shells out to `wl-paste --list-types`
-                // every 500 ms, and each poll is a whole fresh connection --
-                // so an *idle* session logged two lines a second forever,
-                // burying everything else. See
-                // `https://linear.app/yackey-labs/issue/YAC-566`.
+                // `debug!`, not `info!`: a client closing its own connection is the half
+                // that repeats. Selkies' clipboard monitor runs `wl-paste --list-types`
+                // every 500 ms as a fresh connection, which would flood an idle session's log.
                 tracing::debug!(?id, "wayland client disconnected");
             }
             DisconnectReason::ProtocolError(error) => {

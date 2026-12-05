@@ -95,7 +95,6 @@ fn x_wire_limits_shrink_by_the_x_scale() {
         assert_eq!(x_dimension(u32::MAX, scale) * s, w, "{scale}");
         assert_eq!(x_dimension(0, scale), 1, "{scale}");
         assert_eq!(x_dimension(100, scale), 100, "{scale}");
-        // Inside the limits, nothing moves.
         let near = x_rect(-10, 20, 300, 400, scale);
         assert_eq!(
             (near.loc.x, near.loc.y, near.size.w, near.size.h),
@@ -152,8 +151,8 @@ fn the_x_scale_is_the_integer_above_and_toolkits_hear_it() {
 
 #[test]
 fn display_value_is_the_local_colon_form() {
-    // What X clients expect for a local server (the spike measured
-    // `DISPLAY=:6`); the abstract socket makes it reachable.
+    // What X clients expect for a local server; the abstract socket makes it
+    // reachable.
     assert_eq!(display_value(6), ":6");
     assert_eq!(display_value(0), ":0");
 }
@@ -303,7 +302,6 @@ fn ordinary_clients_see_no_xwayland_globals() {
 /// the child is `sh`, which exists everywhere.
 #[test]
 fn display_reaches_spawned_children_only_while_live() {
-    // Live: the child sees exactly the session's display.
     let mut fixture = Fixture::unstarted();
     fixture.state.xdisplay = Some(9);
     let marker = crate::compositor::test_support::marker_path("xwayland-display");
@@ -323,10 +321,9 @@ fn display_reaches_spawned_children_only_while_live() {
         "the spawned child did not see the session's DISPLAY"
     );
 
-    // Not live: the child inherits whatever the process has -- which is
-    // what "no clobber" means, pinned without touching the process-global
-    // environment (a read, never a write, so this stays safe under `cargo
-    // test`'s shared process too).
+    // Not live: the child inherits whatever the process has ("no clobber"),
+    // checked by a read, never a write, of the process-global environment, so
+    // this stays safe under `cargo test`'s shared process.
     let mut fixture = Fixture::unstarted();
     assert!(fixture.state.xdisplay.is_none());
     let marker = crate::compositor::test_support::marker_path("xwayland-noclobber");
@@ -365,11 +362,8 @@ fn display_reaches_spawned_children_only_while_live() {
 #[cfg(feature = "xwayland")]
 #[test]
 fn a_disabled_session_spawns_nothing_and_opens_no_x_socket() {
-    // The knob defaults off: neither the flag nor the config asks.
     assert!(!resolve(false, false));
     let mut fixture = Fixture::unstarted();
-    // ... and the harness builds that way: `Config::default` asks for no
-    // server, `State::new` snapshots the same.
     assert!(!fixture.state.startup_xwayland);
     // Nothing started: no display number for `State::spawn` to export, no
     // window manager to map through, no grab, and no event-loop source
@@ -388,8 +382,6 @@ fn a_disabled_session_spawns_nothing_and_opens_no_x_socket() {
     assert!(fixture.state.xwm.is_none());
     assert!(fixture.state.xwayland_tokens_for_test.is_empty());
 }
-
-// -- Live half (xwayland-feature builds with the binary on PATH) ----------
 
 /// Whether the `Xwayland` binary resolves on this machine's `PATH` -- a
 /// walk, never an exec, so probing has no side effects.
@@ -485,8 +477,8 @@ fn server_starts_or_falls_back_loudly() {
     // number -- a rapid restart landing elsewhere would show here).
     assert_eq!(fixture.state.xdisplay, Some(display));
     assert!(fixture.state.xwayland_grab.is_some());
-    // ... and the session underneath is a working compositor, not just a
-    // process that did not crash: it still spawns.
+    // The session underneath is a working compositor, not just a process that
+    // did not crash: it still spawns.
     assert!(fixture.state.spawn(&["true".to_owned()]));
 }
 
@@ -661,7 +653,6 @@ fn the_server_survives_session_lock() {
         fixture.state.session_lock.is_locked(),
         "the test locker should hold the session locked"
     );
-    // Still there, still believed live, still serving the loop.
     assert!(fixture.state.xwm.is_some());
     assert_eq!(fixture.state.xdisplay, Some(display));
     assert!(fixture.state.spawn(&["true".to_owned()]));
@@ -687,10 +678,9 @@ fn a_dead_server_is_loud_and_the_session_survives() {
     if !tool_on_path("a_dead_server_is_loud_and_the_session_survives", "pkill") {
         return;
     }
-    // Present is not enough: a pkill that cannot run (CI once handed the
-    // host's pkill a Nix `libsystemd` through `LD_LIBRARY_PATH`, and it died
-    // on `GLIBC_ABI_GNU2_TLS not found`) must fail here, loudly, not as a
-    // mystifying "pkill should find the test's server" later.
+    // Present is not enough: a pkill that cannot run (say, handed an
+    // incompatible `libsystemd` through `LD_LIBRARY_PATH`) must fail here,
+    // loudly, not as a mystifying "pkill should find the test's server" later.
     let probe = std::process::Command::new("pkill")
         .arg("--version")
         .output()
@@ -732,11 +722,9 @@ fn a_dead_server_is_loud_and_the_session_survives() {
             },
         );
 
-        // The bracket keeps `pkill -f` from matching this very command:
-        // the pattern text contains `[X]wayland`, which the regex does
-        // not match, while the server's `Xwayland :N` does. (Learned the
-        // hard way: an un-bracketed pattern suicided the invoking shell
-        // during manual verification.)
+        // The bracket keeps `pkill -f` from matching this very command (and the
+        // invoking shell): the pattern text contains `[X]wayland`, which the regex
+        // does not match, while the server's `Xwayland :N` does.
         let killed = std::process::Command::new("pkill")
             .args(["-f", &format!("[X]wayland :{display}( |$)")])
             .status()
@@ -889,7 +877,6 @@ fn a_window_manager_that_cannot_attach_withdraws_the_display() {
         logs.contains("withdrawing DISPLAY"),
         "the failed attach was not logged loudly: {logs}"
     );
-    // Wayland-only, and still serving.
     assert!(fixture.state.spawn(&["true".to_owned()]));
     fixture.settle();
 }

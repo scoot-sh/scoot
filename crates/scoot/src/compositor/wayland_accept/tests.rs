@@ -88,8 +88,6 @@ fn drain_all(socket: &ListeningSocket, spare: &Spare) -> (PostAction, usize) {
     (end, taken)
 }
 
-// --- the loop against a live listener --------------------------------------
-
 #[test]
 fn an_idle_listener_ends_cleanly_without_taking_anything() {
     let _serial = serial();
@@ -121,9 +119,8 @@ fn pending_connections_are_served_then_the_loop_ends() {
 #[test]
 fn a_shed_that_finds_no_backlog_re_arms_the_spare() {
     let _serial = serial();
-    // Same disarm as the IPC loop's review finding: the outer EMFILE spends
-    // the spare, then the inner accept finds the backlog raced away, and
-    // without a re-arm the mitigation stays silently disarmed.
+    // The outer EMFILE spends the spare, then the inner accept finds the backlog
+    // raced away; without a re-arm the mitigation stays silently disarmed.
     let (socket, _path) = bound(); // idle: nothing pending
     let spare = Spare::new();
     assert!(spare.is_armed(), "setup: the spare starts armed");
@@ -136,8 +133,6 @@ fn a_shed_that_finds_no_backlog_re_arms_the_spare() {
         "a BacklogEmpty shed must re-arm the spare it spent"
     );
 }
-
-// --- fd exhaustion, in a forked child --------------------------------------
 
 /// What the child exits with.
 const CHILD_PASS: libc::c_int = 0;
@@ -204,14 +199,10 @@ fn exhausted_child(
         child_fail(b"child: table did not fill with EMFILE\n");
     }
 
-    // The failure this module replaces, pinned at the `accept` boundary:
-    // with a connection pending and no fd to spend, `accept` fails EMFILE.
-    // Smithay's source propagates that `Err` (`socket.accept()?`) out of
-    // `process_events`, and calloop carries it out of `dispatch` and `run`
-    // (both `?`), so `compositor::run` returns `Err` and the process exits
-    // FAILURE -- the compositor-killing chain in `super`'s module doc. A
-    // live pre-fix kill is also on record there (prlimit on a dev-VM
-    // compositor); this pins the mechanism in the suite.
+    // With a connection pending and no fd to spend, `accept` fails EMFILE.
+    // Smithay's source propagates that out of `process_events`, and calloop carries
+    // it out of `dispatch` and `run`, so the compositor exits (see `super`'s module
+    // doc).
     match listener.accept() {
         Err(error) if error.raw_os_error() == Some(libc::EMFILE) => {}
         _ => child_fail(b"child: accept did not fail EMFILE while exhausted\n"),
@@ -223,10 +214,9 @@ fn exhausted_child(
         _ => child_fail(b"child: backlog not still pending with EMFILE\n"),
     }
 
-    // The fixed loop: every turn either consumes a backlog entry or leaves,
-    // so this returns -- it cannot spin and cannot propagate -- having shed
-    // both pending clients. Nothing is served (serving means inserting the
-    // client, which needs fds this table does not have); everything sheds.
+    // Every turn either consumes a backlog entry or leaves, so this returns (it
+    // cannot spin or propagate) having shed both clients; serving needs fds this
+    // table does not have.
     let mut served = 0;
     let end = drain(listener, spare, &mut |stream: UnixStream| {
         served += 1;
@@ -319,8 +309,6 @@ fn an_exhausted_listener_sheds_and_clears_the_backlog() {
     assert!(matches!(end, PostAction::Continue));
     assert_eq!(served, 1, "a post-recovery connection is served, not shed");
 }
-
-// --- pressure shed, through `admit` -----------------------------------------
 
 /// A real compositor state to admit into (or shed before), with no backend:
 /// nothing here renders, and nothing is dispatched either -- the peer
@@ -422,8 +410,6 @@ fn a_newcomer_in_the_ipc_served_window_still_gets_eof() {
 
 #[test]
 fn a_calm_table_admits() {
-    // An observed table with headroom: the newcomer is inserted, and its
-    // peer stays open.
     let _serial = serial();
     let (_event_loop, mut state) = admit_state();
     let (server, peer) = UnixStream::pair().expect("a socket pair");
@@ -449,20 +435,14 @@ fn an_unknown_table_admits() {
     expect_held(peer);
 }
 
-// --- never stealing the host's socket ----------------------------------------
+// wayland-server unlinks an existing socket file once it holds the `.lock`, and
+// a host that never takes an exclusive flock (pixelflux in webtop) leaves that
+// lock free, so lock evidence alone would unlink a live server's socket. These
+// pin the two guards: the `$WAYLAND_DISPLAY` exclusion and the pre-bind
+// liveness probe.
 //
-// Regression net for `https://linear.app/yackey-labs/issue/YAC-757`:
-// scoot's own bind took the host's name (`wayland-1` under pixelflux in
-// webtop) because wayland-server unlinks an existing socket file once it
-// holds the `.lock`, and a host that never takes an exclusive flock leaves
-// that lock free -- so the bind unlinked a LIVE server, `nested::init` then
-// connected to itself, and `Drop` deleted the host socket on exit. These pin
-// the two guards that replace lock-only evidence: the `$WAYLAND_DISPLAY`
-// exclusion and the pre-bind liveness probe.
-//
-// All hermetic: [`bind_in`] takes the runtime dir explicitly, so no test
-// here touches the process-global environment that every `State::new` in
-// this binary depends on.
+// All hermetic: [`bind_in`] takes the runtime dir explicitly, so no test here
+// touches the process-global environment that every `State::new` depends on.
 
 /// The pixelflux shape: a live socket whose lock file exists but is held by
 /// nobody. Lock evidence alone calls this name "free", which is exactly what
@@ -494,8 +474,8 @@ fn an_excluded_host_socket_is_never_bound() {
 
 #[test]
 fn a_live_socket_without_a_lock_is_skipped_in_any_mode() {
-    // No exclusion at all: the liveness probe alone must skip a live server
-    // that never held a lock (this is the headless/tty half of the fix).
+    // No exclusion at all: the liveness probe alone must skip a live server that
+    // never held a lock (the headless and tty case).
     let _serial = serial();
     let dir = tempfile::tempdir().expect("a temp runtime dir");
     let (_host, host_path) = fake_host_without_flock(dir.path(), "wayland-1");
@@ -548,10 +528,9 @@ fn a_flock_held_name_is_skipped() {
 
 #[test]
 fn a_lock_held_live_sibling_sees_no_probe_connection() {
-    // The F1 regression: every `State::new` connect-probed each live sibling
-    // in a shared `$XDG_RUNTIME_DIR`, injecting transient zero-byte clients
-    // into running fixtures. A lock-held name must now be skipped with no
-    // `connect` at all, so the sibling's backlog stays empty.
+    // A lock-held name must be skipped with no `connect` at all, or every
+    // `State::new` injects zero-byte probe clients into siblings sharing
+    // `$XDG_RUNTIME_DIR`.
     let _serial = serial();
     let dir = tempfile::tempdir().expect("a temp runtime dir");
     let lock_path = dir.path().join("wayland-1.lock");

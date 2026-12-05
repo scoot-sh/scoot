@@ -388,8 +388,7 @@ fn a_spawned_child_sees_default_sighup_and_an_empty_mask() {
             NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         let _ = fs::remove_file(&path);
-        // The path travels as `$1`, so no filename ever goes through shell
-        // quoting -- the same shape the reaper's suite uses.
+        // The path travels as `$1`, so no filename goes through shell quoting.
         state.spawn(&[
             "sh".to_string(),
             "-c".to_string(),

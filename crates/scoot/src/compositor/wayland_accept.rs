@@ -483,11 +483,9 @@ pub(super) fn admit(state: &mut State, stream: UnixStream, table: Option<Table>)
 /// becomes the spare via [`Spare::put`], and only the backlog-empty path
 /// reopens, as a raw `libc::open` on a static path.
 fn shed_one(socket: &ListeningSocket, spare: &Spare) -> ShedOutcome {
-    // The whole trick, as in `ipc::accept`: this close frees exactly one fd,
-    // which is what the accept below spends. The table is process-global, so
-    // another thread can still steal it in the window (since the screenshot
-    // worker, anything doing `open`); narrow and self-resolving, but the shape
-    // the `Stuck` corner has.
+    // This close frees exactly one fd, which the accept below spends (as in
+    // `ipc::accept`). The fd table is process-global, so another thread can steal it
+    // in the window; that narrow, self-resolving case is the `Stuck` outcome.
     drop(spare.take());
     match socket.accept() {
         Ok(Some(pending)) => {

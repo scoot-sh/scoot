@@ -210,11 +210,10 @@ fn new_output(name: &str) -> Output {
 
 #[test]
 fn a_queued_client_message_goes_out_at_the_end_of_the_dispatch_cycle() {
-    // The fix, in the shape the bug had: something queued a wayland message
-    // for a client, nothing else on the way out flushed it (no render, because
-    // nothing marked the screen dirty; no IPC request, because the input came
-    // from libinput), and the client is entitled to it now rather than
-    // whenever an unrelated wakeup next happens to flush.
+    // Something queued a message for a client and nothing else on the way
+    // out flushed it (no render, since nothing marked the screen dirty; no IPC
+    // request, since the input came from libinput). It is owed at the end of
+    // this cycle, not at some unrelated later wakeup.
     let mut probe = Probe::new();
     probe.run_one_cycle();
     assert!(
@@ -225,11 +224,9 @@ fn a_queued_client_message_goes_out_at_the_end_of_the_dispatch_cycle() {
 
 #[test]
 fn a_dispatch_cycle_on_its_own_leaves_a_queued_message_unsent() {
-    // The bug as it shipped, and what keeps the test above honest: without the
-    // end-of-wakeup flush, dispatching does not deliver this message however
-    // long the loop turns, because no source it wakes for is the one that
-    // queued it. If this ever starts failing, something else began flushing
-    // and the test above would pass whether `post_dispatch` ran or not.
+    // Keeps the test above honest: without the end-of-wakeup flush, dispatching
+    // never delivers this message, since no source it wakes for queued it. If
+    // this starts failing, something else flushes and the test above proves nothing.
     let mut probe = Probe::new();
     for _ in 0..SILENCE_ROUNDS {
         probe.pump();

@@ -56,9 +56,8 @@ use crate::compositor::decorations::{Appearance, Color};
 use crate::compositor::test_support::{self, Harness, assert_pixel, contains, wait_for};
 
 // The tests themselves, split by concern; everything below is the harness
-// they share. See `https://linear.app/yackey-labs/issue/YAC-688`
-// for why, and `crate::compositor::test_support` for the half of the harness
-// that is shared with the other real-client suites.
+// they share. `crate::compositor::test_support` holds the half shared with
+// the other real-client suites.
 mod abandoned;
 mod blanking;
 mod first_click;

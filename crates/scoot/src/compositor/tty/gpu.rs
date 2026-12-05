@@ -374,15 +374,10 @@ pub fn open(
     path: &Path,
     requested: &ModeRequests,
 ) -> Result<OpenGpu, Rejection> {
-    // No `OFlags::CLOEXEC`: the pinned Smithay's `LibSeatSession::open`
-    // takes `_flags` and never reads it (`backend/session/libseat.rs` at the
-    // pinned rev forwards only the path to libseat), so requesting the flag
-    // here was dead code. The close-on-exec it appeared to ask for still
-    // holds for every seatd-obtained fd, from libseat's own receive path
-    // (`recvmsg(..., MSG_CMSG_CLOEXEC)`; measured live 2026-09-13: the DRM
-    // and input fds all carry the bit) -- and the bit is load-bearing, not
-    // belt-and-braces: `State::spawn` provably inherits any fd lacking it,
-    // pinned by `a_spawned_child_inherits_no_close_on_exec_fd`.
+    // No `OFlags::CLOEXEC`: the pinned Smithay's `LibSeatSession::open` ignores
+    // its flags. The fds still get close-on-exec from libseat's own receive path
+    // (`MSG_CMSG_CLOEXEC`), and that bit is load-bearing: `State::spawn` inherits
+    // any fd lacking it (pinned by `a_spawned_child_inherits_no_close_on_exec_fd`).
     let fd = session.open(path, OFlags::RDWR).map_err(|error| {
         Rejection::SessionOpen(format!("could not be opened through the session ({error})"))
     })?;
@@ -411,26 +406,17 @@ pub fn open(
 /// the check happens before anything takes ownership of it.
 fn probe(fd: BorrowedFd<'_>, requested: &ModeRequests) -> Result<Vec<Connected>, String> {
     let device = Probe(fd);
-    // The wording stops at what the kernel actually said, and says nothing
-    // about *why*: the errno varies with the cause (`ENOTSUP` from a driver
-    // built without `DRIVER_MODESET`, which is the Apple Silicon report;
-    // `EACCES` when the path is a render node, which is what the dev VM's
-    // `renderD128` returns; `EINVAL` when `--gpu` names something that is
-    // not a DRM device at all, which is what an evdev node returns there),
-    // so any one diagnosis appended here would be a lie for the others --
-    // and a user who mistyped a path is worse off being told their GPU
-    // only computes.
-    // The shared, provable part is that this device cannot mode-set; what
-    // the split-GPU case looks like is in `site/src/content/docs/scoot/backends.md`, where it can be
-    // explained rather than asserted.
+    // Say only what the kernel said, not why: the errno varies by cause
+    // (`ENOTSUP` for a driver without `DRIVER_MODESET`, `EACCES` for a render
+    // node, `EINVAL` for a non-DRM path), so any one diagnosis would be wrong
+    // for the others. The split-GPU case is explained in
+    // `site/src/content/docs/scoot/backends.md`.
     let resources = device.resource_handles().map_err(|error| {
         format!("has no usable KMS pipeline -- loading its DRM resources failed ({error})")
     })?;
-    // `Cached`, deliberately -- see [`Freshness`] for why a startup probe
-    // does not need to force one and a hotplug re-probe absolutely does.
-    // Every connector, not the first: `--tty` drives each one it can (the
-    // caller matches them to CRTCs). With one connector the list is exactly
-    // the one entry the old first-wins search returned.
+    // `Cached`, deliberately: see [`Freshness`] for why a startup probe needn't
+    // force one and a hotplug re-probe must. Every connector, not the first:
+    // `--tty` drives each one it can.
     let connected = find_all(&device, &resources, requested, Freshness::Cached);
     if connected.is_empty() {
         return Err("has no connected connector with a usable mode".to_owned());
@@ -720,14 +706,9 @@ pub fn unusable_device_error(
             .iter()
             .find(|(failed, _)| *failed == named.path())
             .map_or("is not usable", |(_, reason)| reason.reason());
-        // Quoted, unlike the list form below where the path starts its own
-        // indented line: here it sits mid-sentence, where a path with a
-        // space in it -- or the empty string, which an explicit path could
-        // once reach the session as -- would otherwise dissolve into the
-        // prose around it. (`resolve` refuses empty paths before any
-        // session is opened, so the empty case below is defensive, kept so
-        // a `map_or` that produced an empty tail would still read as a
-        // sentence rather than a truncated one.)
+        // Quoted because the path sits mid-sentence, where a path with a space, or
+        // an empty one, would dissolve into the prose. (`resolve` refuses empty
+        // paths first, so the empty case is defensive.)
         return match named {
             ExplicitGpu::Flag(_) => format!("the device given by {} {reason}", named.describe()),
             ExplicitGpu::Config(_) => {
@@ -838,10 +819,8 @@ mod tests {
 
     #[test]
     fn a_failed_fallback_listing_still_tries_the_primary() {
-        // The regression this guards: before the fallback existed, only
-        // `primary_gpu` had to succeed. A machine whose primary device is
-        // found and works must not fail to start because the *tail*
-        // enumeration -- which exists only to be tried afterwards --
+        // A machine whose primary device is found and works must not fail to start
+        // because the tail enumeration, which only exists to be tried afterwards,
         // hiccuped.
         assert_eq!(
             assemble(
@@ -986,8 +965,8 @@ mod tests {
 
     #[test]
     fn a_failing_first_device_falls_through_to_the_next_one() {
-        // The whole point of the item: `primary_gpu`'s pick is a compute-only
-        // GPU, and the display controller is the device after it.
+        // `primary_gpu`'s pick is a compute-only GPU, and the display controller is
+        // the device after it.
         let mut tried = Vec::new();
         let found = first_usable(
             paths(&["/dev/dri/card0", "/dev/dri/card1", "/dev/dri/card2"]),
@@ -1200,9 +1179,8 @@ mod tests {
 
     #[test]
     fn every_usable_connector_is_kept_in_kernel_order() {
-        // The E1 generalisation: first-wins became collect-all, and the order
-        // is still the kernel's -- so the first entry is exactly what the old
-        // single-output search returned.
+        // Kernel order is kept, so the first entry is the connector a
+        // single-output search would pick.
         let found = search_all([conn(52), conn(60), conn(70)].into_iter(), |c| {
             (c != conn(60)).then_some(c)
         });

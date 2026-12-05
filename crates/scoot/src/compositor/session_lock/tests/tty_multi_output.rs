@@ -61,9 +61,9 @@ fn put_back(fixture: &mut Fixture, taken: Vec<(OutputId, Backend)>) {
 fn one_screens_vblank_does_not_confirm_a_two_screen_lock() {
     let (mut fixture, taken) = pending_two_output_lock();
     let now = Instant::now();
-    // Head 2 recorded first, so a completion matched by number alone (the
-    // review's mutation M2) spends head 2's entry for head 1's vblank --
-    // which the outstanding-flip check below catches.
+    // Head 2 recorded first, so a completion matched by number alone would
+    // spend head 2's entry for head 1's vblank, which the outstanding-flip
+    // check below catches.
     let _ = fixture
         .state
         .session_lock

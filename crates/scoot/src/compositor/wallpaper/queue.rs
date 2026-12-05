@@ -311,7 +311,6 @@ impl Queue {
         };
         let newest_seq = newest.seq;
         if abandoned {
-            // A trigger: a held section is retried now.
             self.trigger();
             if run.seq != newest_seq {
                 // An older section may have landed after the newest: run

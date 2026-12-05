@@ -298,10 +298,6 @@ impl Fixture {
 /// answer, not that it had no chance to.
 const POLL_PATIENCE: Duration = Duration::from_millis(300);
 
-// ---------------------------------------------------------------------------
-// The tests
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_session_is_told_the_framebuffer_size_and_both_formats() {
     let mut fixture = Fixture::start();
@@ -419,12 +415,9 @@ fn forcing_fires_below_opaque_and_only_there() {
 
 #[test]
 fn an_xrgb_capture_over_an_opaque_background_is_the_framebuffer_byte_for_byte() {
-    // The byte-identity half of the conditional-forcing change: with an
-    // opaque background the forcing pass is skipped, and the capture must be
-    // exactly what a plain row copy hands over -- which is also exactly what
-    // the old unconditional pass produced, since it OR'd `0xff` onto bytes
-    // that already were `0xff`. A window is mapped so this pins content, not
-    // just a blank background.
+    // With an opaque background the forcing pass is skipped, so the capture
+    // must be exactly a plain row copy. A window is mapped so this pins
+    // content, not just a blank background.
     let mut fixture = Fixture::start_opaque();
     fixture.run(Step::MapWindow(WINDOW_BGRA));
     fixture.run(Step::StartSession {
@@ -743,43 +736,23 @@ fn powering_on_under_lock_presents_the_lock_screen_first() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// A parked capture across a vblank-deferred lock confirmation (PR #84)
-// ---------------------------------------------------------------------------
+// Under `--tty` lock confirmation happens on the DRM vblank, not in
+// `render()`. The tick that rendered the blank drops its timer (a parked
+// screencopy frame is none of `frame_tick`'s re-arm conditions), so the
+// confirm paths must re-arm it or a capture parked across the wait is
+// never delivered.
 //
-// PR #84 moved lock confirmation out of `render()` and onto the DRM vblank
-// under `--tty`. The tick that rendered the blank then drops its timer -- a
-// parked screencopy frame is none of `frame_tick`'s re-arm conditions -- and
-// neither confirm path re-armed it, so a capture parked across the wait was
-// never delivered unless some later commit happened to restart the ticker.
+// These tests drive that shape without DRM: the render target is taken
+// away so the lock's own render draws and confirms nothing, the wait
+// `render()` would record is recorded by hand, and the blank tick dropping
+// the timer is `needs_render = false` plus a real tick.
 //
-// These tests drive that shape without DRM hardware: the render target is
-// taken away so the lock's own render draws nothing and confirms nothing
-// (the headless stand-in for `--tty` deferring confirmation to the flip's
-// vblank), the wait `render()` would have recorded is recorded by hand, and
-// the blank tick consuming the dirty flag -- which drops the timer -- is a
-// `needs_render = false` plus a real tick.
-//
-// Two things a headless harness cannot reproduce, and how these tests stay
-// honest about both:
-//
-// - The blank is never drawn here (any successful locked render would
-//   confirm headless-style and clear `pending`), so the parked frame is not
-//   even due at confirm time and the backdrop stays stale. On `--tty` the
-//   blank tick both paints the backdrop and bumps `frame_serial` (making the
-//   parked frame due), and the re-armed tick delivers straight from that
-//   framebuffer -- its `render()` early-outs on the consumed dirty flag, and
-//   no post-confirm render is needed. Here the delivering render is
-//   `refresh_lock_state`'s catch-up (`session_lock.rs`): the stale backdrop
-//   re-arms on the first display dispatch after the restore, and that tick
-//   draws the lock screen the capture is then served from.
-// - Because of that second re-arm, delivery alone cannot discriminate the
-//   fix headless: it happens pre-fix too. What fails pre-fix is the pin each
-//   test takes first -- `timer_armed` immediately after the confirm call,
-//   with zero dispatches in between, so nothing but the confirm path itself
-//   could have armed it. That pin is the regression test; the delivery and
-//   pixel assertions after it prove the re-armed ticker actually serves a
-//   parked frame, with post-blank content, and then goes idle again.
+// Headless, delivery alone cannot show the re-arm: `refresh_lock_state`'s
+// catch-up (`session_lock.rs`) re-arms on the first display dispatch
+// anyway and draws the lock screen the capture is served from. So each
+// test first pins `timer_armed` right after the confirm call, with zero
+// dispatches in between; the delivery and pixel assertions after it prove
+// the re-armed tick serves the parked frame and then goes idle.
 
 /// Parks a capture, locks with confirmation deferred the way `--tty` defers
 /// it, and leaves the compositor exactly where the blank tick left it: the
@@ -867,8 +840,8 @@ fn park_across_deferred_lock(fixture: &mut Fixture) -> Instant {
 
 #[test]
 fn a_parked_capture_is_delivered_once_a_vblank_confirms_the_lock() {
-    // The regression itself: pending capture + lock + vblank confirm, with
-    // zero further client commits anywhere after the confirm.
+    // Pending capture + lock + vblank confirm, with zero further client
+    // commits anywhere after the confirm.
     let mut fixture = Fixture::start();
     park_across_deferred_lock(&mut fixture);
 
@@ -880,11 +853,9 @@ fn a_parked_capture_is_delivered_once_a_vblank_confirms_the_lock() {
         !fixture.state.session_lock.awaiting_blank(),
         "the tracked flip's vblank confirms the lock"
     );
-    // The pin that fails pre-fix: nothing has been dispatched since the
-    // confirm call, so an armed ticker is the confirm path's own doing.
-    // (`PollFrame` below cannot discriminate headless -- the stale backdrop
-    // re-arms through `refresh_lock_state` on its display dispatch either
-    // way, as the module doc above explains.)
+    // Nothing has been dispatched since the confirm call, so an armed ticker
+    // is the confirm path's own doing. (`PollFrame` below cannot tell headless:
+    // the stale backdrop re-arms through `refresh_lock_state` either way.)
     assert!(
         fixture.state.timer_armed,
         "confirming the lock must re-arm the frame ticker, or nothing runs \
@@ -976,8 +947,6 @@ fn a_parked_capture_is_delivered_once_the_fallback_confirms_the_lock() {
 
 #[test]
 fn a_confirm_with_no_parked_capture_costs_one_tick() {
-    // The re-arm buys exactly one tick, even with nothing waiting on it: a
-    // confirm with no parked capture must not keep the timer alive.
     let mut fixture = Fixture::start();
     fixture.run(Step::MapWindow(WINDOW_BGRA));
 
@@ -1001,9 +970,8 @@ fn a_confirm_with_no_parked_capture_costs_one_tick() {
         !fixture.state.session_lock.awaiting_blank(),
         "the tracked flip's vblank confirms the lock"
     );
-    // The one re-armed tick runs -- a render nobody asked for -- and then
-    // the timer is dropped again rather than ticking on idle. That single
-    // wakeup per lock is the whole steady-state cost of the fix.
+    // The one re-armed tick runs, then the timer is dropped again rather than
+    // ticking on idle: one wakeup per lock is the whole steady-state cost.
     assert!(
         fixture.state.timer_armed,
         "the confirm path re-arms unconditionally; the re-arm set decides \
@@ -1072,23 +1040,13 @@ fn parked_captures_on_two_sessions_are_all_delivered_by_one_confirm() {
          `Waiting` on"
     );
     for client in [0, other] {
-        // Synchronize the session to the current screen, then assert it
-        // parks. A re-parked capture is due -- and correctly served --
-        // whenever its session's last delivery predates the current
-        // `frame_serial`: under full-suite parallel load the pre-map parked
-        // frame can be consumed by an earlier tick than the map's own,
-        // leaving `delivered` behind the serial the re-park observes. The
-        // measured shape is `Ready` at an unmoving serial (park, settle and
-        // poll all read the same value), *not* an advance between park and
-        // poll -- serving that due capture is correct production behavior,
-        // so the test re-syncs instead of asserting against it. The first
-        // poll drains the lag, which re-syncs `delivered` to the current
-        // serial; the re-park off it then waits deterministically, because
-        // nothing after quiescence can advance the serial again. One retry
-        // is the proven max; the loop is bounded at three so a genuinely
-        // advancing screen fails loudly instead of polling forever. The
-        // delivered-frames assertions after the confirm stay exact -- only
-        // this intermediate poll learns to re-sync.
+        // Sync the session to the current screen, then assert it parks. Under
+        // full-suite parallel load the pre-map parked frame can be consumed by an
+        // earlier tick, leaving `delivered` behind the serial; serving that due
+        // capture is correct, so the first poll drains the lag and the re-park
+        // then waits deterministically. One retry is the observed max; the bound
+        // of three makes a genuinely advancing screen fail instead of polling
+        // forever.
         let mut outcome = Outcome::Waiting;
         for attempt in 0..3 {
             fixture.run_on(client, Step::CaptureWithoutWaiting);
@@ -1273,7 +1231,6 @@ fn a_later_capture_waits_for_the_screen_to_change() {
         "a repeat capture of an unchanged screen must not be copied again"
     );
 
-    // ...and the moment something actually changes, it is served.
     fixture.run(Step::MapWindow(SECOND_WINDOW_BGRA));
     let (outcome, captured) = fixture.run(Step::PollFrame).frame();
     assert_eq!(
@@ -1798,10 +1755,6 @@ fn captures_of_a_static_screen_on_gles_leave_no_gl_objects_behind() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------
 
 /// A client's own buffer, kept alongside the memfd it lives in so the test can
 /// read back whatever the compositor wrote into it.
@@ -2471,10 +2424,6 @@ impl CaptureBuffer {
         &self.buffer
     }
 }
-
-// ---------------------------------------------------------------------------
-// Client-side dispatch
-// ---------------------------------------------------------------------------
 
 impl Dispatch<wl_registry::WlRegistry, ()> for TestClient {
     fn event(

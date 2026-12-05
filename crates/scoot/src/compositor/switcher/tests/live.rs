@@ -771,7 +771,6 @@ fn the_ui_starts_once_and_a_missing_one_warns_once() {
     switcher(&mut fixture, SwitcherStep::Next, None);
     assert_eq!(fixture.state.switcher.ui.pid(), Some(pid), "not twice");
     switcher(&mut fixture, SwitcherStep::Cancel, None);
-    // SAFETY-free cleanup: the child is ours; end it.
     let _ = std::process::Command::new("kill")
         .arg(pid.to_string())
         .status();
@@ -988,7 +987,6 @@ fn a_ui_that_keeps_dying_young_stops_being_restarted() {
             && Some(pid) != before
         {
             starts += 1;
-            // Wait for `true` to exit and be reaped.
             let deadline = Instant::now() + Duration::from_secs(10);
             while fixture.state.spawned_children.contains(&pid) {
                 assert!(Instant::now() < deadline, "the child never exited");

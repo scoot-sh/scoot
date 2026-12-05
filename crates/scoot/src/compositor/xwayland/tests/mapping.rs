@@ -45,7 +45,6 @@ fn an_x_window_maps_as_a_tiled_column_and_is_listed() {
     assert_eq!(info.app_id, "XProbe");
     assert_eq!(info.title, "probe");
 
-    // X-side: the window is where scoot placed it and the size it asked.
     live.drain();
     let geometry = live
         .x
@@ -75,14 +74,12 @@ fn an_x_window_maps_as_a_tiled_column_and_is_listed() {
         "the X window's root position is not its placement (menus would open in the wrong place)"
     );
 
-    // Drawn where it is placed.
     let centre = (
         placement.rect.x + placement.rect.w / 2,
         placement.rect.y + placement.rect.h / 2,
     );
     assert_eq!(live.pixel_at(centre.0, centre.1), RED_BGRA);
 
-    // Listed.
     let snapshot = live
         .fixture
         .state
@@ -180,7 +177,6 @@ fn a_transient_dialog_floats_centred_on_its_x_parent() {
         placement.rect,
         parent_rect
     );
-    // Drawn over its parent.
     let (x, y) = (
         centre(placement.rect.x, placement.rect.w),
         centre(placement.rect.y, placement.rect.h),
@@ -258,7 +254,6 @@ fn a_window_rule_matches_an_x_window_by_class() {
         .expect("the geometry");
     assert_eq!((geometry.width, geometry.height), (150, 100));
 
-    // A different class is untouched by the rule.
     let mut other = Props::new(RED);
     other.class = Some(("other", "Other"));
     let other = live.x.map(&other);
@@ -351,7 +346,6 @@ fn an_override_redirect_window_is_drawn_but_never_a_column() {
         .surface_under((45.0, 40.0).into())
         .map(|(found, _)| found.into_surface());
     assert_eq!(under_pointer, Some(surface), "the pointer does not find it");
-    // A click on it focuses nothing new.
     let focus = live.fixture.state.focus;
     live.fixture.state.pointer_move(45.0, 40.0);
     live.fixture
@@ -361,7 +355,6 @@ fn an_override_redirect_window_is_drawn_but_never_a_column() {
         .state
         .pointer_button(scoot_ipc::PointerButton::Left, false);
     assert_eq!(live.fixture.state.focus, focus);
-    // Gone when it unmaps.
     live.x.unmap(overlay);
     eventually(
         &mut live.fixture,
@@ -569,7 +562,6 @@ fn a_nul_in_an_x_title_is_cut_not_a_crash() {
             .contains(&("evil".to_owned(), "Evil".to_owned())),
         "the taskbar was not told the cut title"
     );
-    // And a retitle carrying one, after the window is listed.
     live.x.retitle(xid, "still\0evil");
     eventually(&mut live.fixture, "the cut retitle", |fixture| {
         fixture
@@ -597,7 +589,6 @@ fn absurd_frame_extents_do_not_take_the_session_down() {
     let Some(mut live) = live("absurd_frame_extents_do_not_take_the_session_down") else {
         return;
     };
-    // Shadow-sized extents: managed as usual.
     let shadowed = live.x.map(&Props::new(RED));
     live.x.set_frame_extents(shadowed, [8, 8, 8, 8]);
     let shadowed_id = live.managed(shadowed);
@@ -622,7 +613,6 @@ fn absurd_frame_extents_do_not_take_the_session_down() {
     live.fixture.state.apply();
     live.drain();
 
-    // Mapping with them already set: refused.
     let mut props = Props::new(RED);
     props.frame_extents = Some([0x7fff_ffff, 0x7fff_ffff, 0, 0]);
     let preset = live.x.map(&props);

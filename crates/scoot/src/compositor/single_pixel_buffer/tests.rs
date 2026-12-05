@@ -275,10 +275,6 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// The tests
-// ---------------------------------------------------------------------------
-
 #[test]
 fn the_manager_global_is_advertised() {
     let mut fixture = Fixture::start();

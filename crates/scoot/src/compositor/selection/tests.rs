@@ -690,8 +690,6 @@ fn primary_selection_round_trip() {
         if !conn.client.primary_offers.is_empty() {
             return Err("an unfocused set_selection reached a device".into());
         }
-        // Map a window: a surface, a toplevel, a configure ack and a real
-        // buffer, the way any toolkit maps one.
         let surface = compositor.create_surface(&qh, ());
         let xdg = wm_base.get_xdg_surface(&surface, &qh, ());
         let _toplevel = xdg.get_toplevel(&qh, ());

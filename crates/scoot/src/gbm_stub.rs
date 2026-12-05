@@ -116,7 +116,6 @@ mod tests {
             // Forwarded: mesa answered (Ok or Err, both are its answer).
             eprintln!("forwarded answer: {}", answer.is_ok());
         } else {
-            // Fail-closed: the stub refused loudly.
             let error = answer.expect_err("/dev/null must be refused fail-closed");
             assert!(!error.to_string().is_empty(), "{error:?}");
         }

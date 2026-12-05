@@ -57,7 +57,6 @@ fn the_boundaries_are_the_named_constants() {
 
 #[test]
 fn the_session_at_the_cap_is_served_in_full() {
-    // The regression half: the cap-th session behaves exactly as the first.
     let mut fixture = Fixture::start();
     fixture.run(Step::HoldSessions {
         count: MAX_SESSIONS_PER_CLIENT - 1,
@@ -91,7 +90,6 @@ fn a_session_past_the_cap_is_stopped_and_the_client_stays_connected() {
         "a stopped session never enters either list"
     );
 
-    // The client was not disconnected, and its served session still works.
     capture_works(&mut fixture, None);
 }
 
@@ -152,7 +150,6 @@ fn another_client_is_admitted_while_one_is_at_the_cap() {
     assert!(!told.stopped, "the cap is per client");
     capture_works(&mut fixture, Some(other));
 
-    // And the other client has a full cap of its own.
     assert_eq!(
         fixture
             .run_on(

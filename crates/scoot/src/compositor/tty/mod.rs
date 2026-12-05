@@ -335,14 +335,10 @@ pub fn init(
     let (mut session, notifier) = LibSeatSession::new()?;
     let seat_name = session.seat();
 
-    // Every candidate is tried before giving up, and *why* each one failed
-    // is carried into the error rather than counted -- the whole point of
-    // the fallback is that the first device is sometimes the wrong one, and
-    // a user staring at a black screen needs to know which devices exist
-    // and what each of them said, not just that something went wrong.
+    // Try every candidate and carry each one's failure into the error: the first
+    // device is sometimes the wrong one, and a user facing a black screen needs to
+    // know which devices exist and what each of them said.
     let candidates = gpu::candidates(&seat_name, gpu)?;
-    // `--mode` as the default, and each `[[outputs]]` entry's mode for its
-    // own connector -- the entries `compositor::run` stored before this.
     let modes = ModeRequests::new(mode, &state.output_entries);
     let (path, device) = gpu::first_usable(candidates, |path| {
         open_device(&mut session, path, &modes, request)
@@ -358,18 +354,12 @@ pub fn init(
         gl_renderer,
     } = device;
     let device_id = drm.device_id();
-    // The tier this device actually came up on, which is not always the one
-    // that was asked for: `open_device` falls back to the dumb tier when the
-    // scanout one cannot be built, because refusing to start a `--tty`
-    // session is a lockout. `State::renderer` is what `resize_output`
-    // rebuilds from, so the correction has to land there and not merely in a
-    // log line.
+    // `open_device` may fall back to the dumb tier, and `resize_output` rebuilds
+    // from `State::renderer`, so the tier actually used must land there, not
+    // merely in a log line.
     state.renderer = renderer;
-    // Exactly one INFO line per session, saying what was decided and why.
-    // Absent fields read as `-`: the KMS driver name is empty when its
-    // ioctl failed, the GL string when the session never built a GLES
-    // renderer (or it could not be read). Candidate devices that fell
-    // through on the way here logged at `debug!` inside `open_device`.
+    // Absent fields read as `-`: the KMS driver name is empty when its ioctl
+    // failed, the GL string when no GLES renderer was built.
     tracing::info!(
         requested = %request,
         source = %source,
@@ -382,13 +372,8 @@ pub fn init(
     let mut heads = Vec::with_capacity(built.len());
     let mut startup = Vec::with_capacity(built.len());
     for (head, scanout) in built {
-        // info!, not debug!: which device and connectors `--tty` ended up on
-        // is the first question to ask when a screen stays black, and on
-        // hardware where the automatic pick is wrong it is the only thing
-        // separating "the fallback worked" from "it happened to work
-        // anyway". `scanout` is on the same line because "which tier is this
-        // session actually on" is the same kind of question and has the same
-        // one answer. One line per driven connector.
+        // info!, not debug!: which device, connectors and tier `--tty` ended up on is
+        // the first question to ask when a screen stays black.
         tracing::info!(
             path = %path.display(),
             connector = %head.name,
@@ -443,13 +428,10 @@ pub fn init(
         reconnect_armed: None,
     });
 
-    // Explicit sync is offered only on the GPU scanout tier, and only where
-    // a device passes Smithay's syncobj-eventfd probe -- decided here,
-    // before the event loop starts, so no client can bind a global that is
-    // not honoured, and no surface is created before the acquire hook it
-    // needs (see `drm_syncobj.rs`). The session's own DRM fd first; the
-    // render nodes only if that fails (a split render/display machine), each
-    // opened only when the one before it failed.
+    // Decided before the event loop starts, so no client can bind a global that is
+    // not honored and no surface exists before the acquire hook it needs (see
+    // `drm_syncobj.rs`). The session's own DRM fd first; render nodes only if that
+    // fails (split render/display machines).
     #[cfg(feature = "gpu-scanout")]
     if let Some(tty) = state.tty.as_ref()
         && tty.scanout_tier()
@@ -468,17 +450,9 @@ pub fn init(
 
     watch_for_hotplug(&loop_handle, &seat_name, device_id);
 
-    // `--tty`-only: Ctrl+Alt+F1..F12. Kept out of `Keybindings::default()`
-    // so the headless/nested tables stay exactly what they were before this
-    // backend existed -- see `Keybindings::extend`'s doc. Runs after the
-    // config file's binds are already loaded into `state.keybindings`, and
-    // deliberately overrides rather than defers to any of them: Ctrl+Alt+Fn
-    // is the one recovery path when the display is wedged on hardware with
-    // no other window manager and no easy remote access (see
-    // `config.rs`'s module doc), so it must always win, not silently lose
-    // to a config-file typo or a well-meaning-but-dangerous rebind. One
-    // shared function with the reload path (`config::enforce_vt_binds`), so
-    // a reloaded file cannot strip what startup layered on.
+    // Ctrl+Alt+Fn is the one recovery path when the display is wedged, so it
+    // overrides any config-file bind rather than deferring to it. Shared with the
+    // reload path so a reloaded file cannot strip it.
     super::config::enforce_vt_binds(&mut state.keybindings);
 
     Ok(startup)
@@ -603,10 +577,9 @@ fn watch_for_hotplug(loop_handle: &LoopHandle<'static, State>, seat: &str, devic
     let udev = match UdevBackend::new(seat) {
         Ok(udev) => udev,
         Err(error) => {
-            // warn!, not debug!: the session that follows looks completely
-            // normal right up until a display is plugged in or the host
-            // window is resized, and this is the only explanation for why
-            // nothing happened then.
+            // warn!, not debug!: the session looks normal until a display is plugged in or
+            // the host window is resized, and this is the only explanation for why nothing
+            // happens then.
             tracing::warn!(
                 %error,
                 "drm: could not watch udev for display changes; this session \
@@ -615,16 +588,10 @@ fn watch_for_hotplug(loop_handle: &LoopHandle<'static, State>, seat: &str, devic
             return;
         }
     };
-    // `UdevBackend` only reports `Changed` for devices in the snapshot it
-    // took at construction, which is `all_gpus(seat)`'s list (verified in
-    // `backend/udev.rs` at the pinned rev: the `EventType::Change` arm is
-    // gated on `self.devices.contains_key(&devnum)`). `--gpu PATH` can name
-    // a device that list does not contain -- a node on another seat, or one
-    // udev does not tag as a GPU -- and then hotplug events for it are
-    // dropped by Smithay before this module ever sees them. Saying so here
-    // costs one pass over a list of at most a handful of devices, at
-    // startup, and is the difference between a diagnosable limitation and
-    // silence.
+    // `UdevBackend` only reports `Changed` for devices in the snapshot it took at
+    // construction (`all_gpus(seat)`; see the `EventType::Change` arm in
+    // `backend/udev.rs`). A `--gpu PATH` outside that list has its hotplug events
+    // dropped by Smithay, so say so.
     if !udev.device_list().any(|(id, _)| id == device_id) {
         tracing::warn!(
             "drm: the chosen device is not in udev's list for this seat, so \
@@ -717,61 +684,30 @@ fn open_device(
     // until the modeset call, which then fails with EACCES with no obvious
     // link back to "forgot the session".
     let gpu::OpenGpu { fd, connected } = gpu::open(session, path, requested)?;
-    // Smithay logs `Unable to become drm master, assuming unprivileged mode`
-    // from inside `DrmDeviceFd::new` on every run here. It is expected, and it
-    // does *not* mean master wasn't acquired: master goes to whichever open
-    // file is first to open the device while nothing else holds it (root has
-    // nothing to do with the grant itself -- it's what lets seatd open the
-    // node and manage VTs at all), and seatd's own explicit `SET_MASTER` call
-    // secures it. Master is per-open-file, not per-process, and we inherit
-    // that already-master file along with the fd seatd hands us. Our own
-    // `SET_MASTER` is refused with `EACCES` because the kernel only permits it
-    // from the process that owns the file -- `drm_master_check_perm` wants
-    // `was_master && file->pid == current->tgid`, and `drm_file_update_pid`
-    // deliberately never re-owns a file that was master. Smithay's resulting
-    // `privileged = false` is the state this backend wants: it stops Smithay
-    // issuing `SET_MASTER`/`DROP_MASTER` itself on pause/activate, which seatd
-    // already does as root on every VT switch. (The identical warning also
-    // fires when master genuinely isn't held -- if something else already
-    // has it, seatd's own `SET_MASTER` gets `EBUSY` too, only logs it, and
-    // hands the fd over anyway; that case fails loudly at modeset instead.
-    // "Opened by seatd" doesn't distinguish the two; being first to open does.)
-    // Measured end to end on the dev
-    // VM (clients/state debugfs, a root `SET_MASTER` probe, a full VT-switch
-    // cycle) -- see `vm/README.md`'s DRM-master troubleshooting entry and the
-    // resolved backlog entry in
-    // `https://linear.app/yackey-labs/issue/YAC-618`.
+    // Smithay's `Unable to become drm master, assuming unprivileged mode` warning
+    // is expected here: seatd's fd is already master (master is per open file), and
+    // the kernel refuses our own `SET_MASTER` with `EACCES` because only the file's
+    // owning process may issue it (`drm_master_check_perm`). The resulting
+    // `privileged = false` is what this backend wants: Smithay then leaves
+    // `SET_MASTER`/`DROP_MASTER` on VT switches to seatd. The same warning fires when
+    // another process really holds master; that case fails loudly at modeset.
+    // See `vm/README.md`'s DRM-master troubleshooting entry.
     let drm_fd = DrmDeviceFd::new(DeviceFd::from(fd));
-    // Ask the kernel to stop hiding paravirtualized cursor planes from this
-    // client (`CURSOR_PLANE_HOTSPOT`). Since kernel 6.x the DRM core hides a
-    // paravirt cursor plane (virtio-gpu, vmwgfx) from any client without this
-    // cap, on the grounds that such planes carry hotspot semantics a legacy
-    // client gets wrong -- and Smithay's `DrmDevice::new` (pinned rev) sets
-    // only `UNIVERSAL_PLANES` + `ATOMIC`, so without this the surface's plane
-    // inventory never contains the cursor plane even where one exists, and
-    // the scanout tier silently keeps compositing the cursor. Measured on the
-    // dev VM: plane 34 is present per `drm_info` yet absent from
-    // `surface.planes()` until this call, after which it enumerates.
+    // Set `CURSOR_PLANE_HOTSPOT` so the kernel stops hiding paravirtualized cursor
+    // planes (virtio-gpu, vmwgfx). Smithay's `DrmDevice::new` sets only
+    // `UNIVERSAL_PLANES` + `ATOMIC`, so without it the scanout tier never sees the
+    // cursor plane and keeps compositing the cursor.
     //
-    // This sits *before* `DrmDevice::new`, not after, and the position is
-    // load-bearing rather than tidy: `AtomicDrmDevice::new` snapshots
-    // `plane_handles()` into its property mapping exactly once, at
-    // construction (`device/atomic.rs`). A cursor plane revealed only later
-    // (via `surface.planes()`, which re-queries fresh) makes every commit
-    // fail with `UnknownPlane` -- a black screen, since the primary never
-    // flips either. And `ATOMIC` is set first because the kernel refuses
-    // `CURSOR_PLANE_HOTSPOT` until `ATOMIC` is set (measured: `EINVAL`
-    // otherwise); re-setting both inside `DrmDevice::new` is idempotent, so
-    // setting them early cannot disturb Smithay's own cap setup.
+    // This must run before `DrmDevice::new`: `AtomicDrmDevice::new` snapshots
+    // `plane_handles()` once, and a plane revealed later makes every commit fail
+    // with `UnknownPlane` (a black screen). `ATOMIC` goes first because the kernel
+    // refuses `CURSOR_PLANE_HOTSPOT` without it (`EINVAL`); Smithay setting both
+    // again is idempotent.
     //
-    // The promise the cap makes -- treating the plane like a mouse cursor
-    // with a correctly-managed hotspot -- is one this backend already keeps:
-    // cursor elements arrive hotspot-subtracted
-    // (`cursor::element_location`), and Smithay never writes `HOTSPOT_X/Y`,
-    // so they stay zero and the image's top-left lands where the element
-    // says. A kernel without the cap answers `EINVAL` and has no hiding to
-    // lift, so that is debug-logged rather than warned: the cursor simply
-    // stays composited, today's behavior.
+    // The hotspot promise holds: cursor elements arrive hotspot-subtracted
+    // (`cursor::element_location`) and Smithay never writes `HOTSPOT_X/Y`. A kernel
+    // without the cap answers `EINVAL` and hides nothing, so that is only
+    // debug-logged.
     for cap in [
         ClientCapability::Atomic,
         ClientCapability::CursorPlaneHotspot,
@@ -790,46 +726,24 @@ fn open_device(
         ))
     })?;
 
-    // The `auto` policy's device-time inputs, read once per candidate
-    // device at startup -- never on a hot path. The KMS driver name comes
-    // from `DRM_IOCTL_VERSION`; an ioctl failure answers `""`, which the
-    // policy classifies `Other` (an unknown name must never refuse the GPU
-    // tier on its own -- the `GL_RENDERER` check is what proves the stack
-    // is real).
+    // An ioctl failure yields `""`, which the policy classifies `Other`: an unknown
+    // driver name must never refuse the GPU tier on its own.
     let kms_driver = DrmControl::get_driver(&drm_fd)
         .map(|version| version.name().to_string_lossy().into_owned())
         .unwrap_or_default();
-    // Which loader probes the request needs, if any. A forced `cpu` request
-    // never consults the device, so it never touches EGL or GBM on the way
-    // to the dumb tier (by construction here, not by assertion --
-    // `on_device` is not called for it at all). A forced `gpu` request
-    // skips the probes too: `on_device` ignores the loader answers for it
-    // (always `TryGpu`), so probing would only buy a hang window and a fork
-    // for no decision -- real failures surface later, through `lib_loadable`
-    // (a startup error off `--tty`, a warned dumb-buffer fallback on it).
-    // Under `auto`, a driver class that already decides the CPU tier skips
-    // them as well: a display-only or virtual device stays on pixman however
-    // the loaders answer, so loading two libraries to be told what the
-    // driver name already says would only widen the hang surface (and cost a
-    // fork per device). Only `auto` on anything else probes -- and then in
-    // `loader`'s forked helper with a deadline, so a present-but-hanging
-    // library costs a warning and a CPU-renderer session, never a hung
-    // startup (see `render::loader` for why the helper is a process).
+    // Loader probes run only under `auto`, and only for a driver class that does
+    // not already decide the tier. A forced `cpu` never touches EGL or GBM; a forced
+    // `gpu` ignores the probe answers, so probing would only add a hang window and
+    // a fork. Probes run in `loader`'s forked helper with a deadline, so a hanging
+    // library costs a CPU-renderer session, never a hung startup.
     //
-    // Reason precedence note: a display-only/virtual device that is *also*
-    // missing a loader reports the driver class (`DisplayOnly`), not the
-    // loader (`NoGbm`). The driver is the stable cause -- fixing the library
-    // would still leave the CPU tier -- while a missing loader on real
-    // hardware still reports `NoGbm`/`NoEgl` exactly as before.
+    // A display-only or virtual device that also lacks a loader reports
+    // `DisplayOnly`, not `NoGbm`: the driver is the stable cause.
     let plan = match request {
         RendererRequest::Cpu => DevicePlan::Pixman(policy::Reason::Requested),
-        // Without the scanout tier compiled in, no request reaches past
-        // the policy table's `no-scanout-tier` row: probing GBM/EGL and
-        // attempting the tier here would only re-fail with a misleading
-        // `gpu-build-failed` (and a scary warn line) for what is really a
-        // build without the tier. `render::resolve` has already warned a
-        // forced `--renderer gpu` naming the missing feature; `auto` stays
-        // silent via `before_device`, as before.
+        // Without the scanout tier compiled in, probing and attempting it would only
+        // fail with a misleading `gpu-build-failed`; `render::resolve` has already
+        // warned a forced `--renderer gpu`.
         RendererRequest::Auto | RendererRequest::Gpu if !cfg!(feature = "gpu-scanout") => {
             DevicePlan::Pixman(policy::Reason::NoScanoutTier)
         }
@@ -840,11 +754,9 @@ fn open_device(
             policy::KmsClass::DisplayOnly => DevicePlan::Pixman(policy::Reason::DisplayOnly),
             policy::KmsClass::VirtualGpu => DevicePlan::Pixman(policy::Reason::VirtualGpu),
             policy::KmsClass::Other => {
-                // The `gpu-scanout` stub probe where the stub is linked (in
-                // the helper, so a hanging libgbm cannot wedge startup).
-                // Without the feature the guard above already returned, so
-                // the `not` branch below is unreachable at runtime but keeps
-                // the minimal build compiling (no `gbm_stub` there).
+                // Probed in the helper so a hanging libgbm cannot wedge startup. The `not`
+                // branch below is unreachable at runtime but keeps the minimal build compiling
+                // (no `gbm_stub` there).
                 #[cfg(feature = "gpu-scanout")]
                 let gbm_loadable = match crate::gbm_stub::probe_real_loaded(
                     super::render::loader::PROBE_TIMEOUT,
@@ -897,20 +809,11 @@ fn open_device(
 
     let (heads, tier, failures, trying) =
         build_heads(&mut drm, &drm_fd, connected, None, plan, request);
-    // Read-only HDR-readiness report, startup only (a VT-switch rebuild goes
-    // through `build_heads` directly and does not repeat it). Changes nothing.
     for (head, _) in &heads {
         hdr_probe::report(&drm, &head.name, head.connector, head.presenter.crtc());
     }
-    // Without the `gpu-scanout` feature there is no second tier to choose:
-    // `render::resolve` has already turned `--renderer gpu` under `--tty`
-    // into the CPU renderer with a warning naming the missing feature, and
-    // `auto` into the same silently, so the trying plan above always lands
-    // on the dumb tier here and nothing is silently lost.
 
     let Some(renderer) = tier else {
-        // Not one connector built. The wording keeps the single-connector
-        // phrase this rejection has always had where there was only one.
         let reason = match failures.as_slice() {
             [] => "has no crtc usable with the chosen connector".to_owned(),
             [one] if one.ends_with("no crtc usable with it") => {
@@ -920,9 +823,6 @@ fn open_device(
         };
         return Err(gpu::Rejection::Unusable(reason));
     };
-    // The session's reason and detail strings for the `renderer chosen`
-    // line. An unattempted GPU tier reports the plan's reason; a tried one
-    // reports the first head's outcome.
     let (reason, gl_renderer) = match plan {
         DevicePlan::Pixman(reason) => (reason, "-".to_owned()),
         DevicePlan::TryGpu { .. } => {
@@ -980,11 +880,9 @@ fn build_heads(
     Vec<String>,
     Option<(policy::Reason, String)>,
 ) {
-    // Which CRTC each connector goes through, decided from the encoders'
-    // `possible_crtcs` up front rather than by whichever CRTC first accepts
-    // a surface (see `crtcs.rs` for why that only works by luck of order).
-    // A connector whose encoders could not be read offers every CRTC, which
-    // is exactly the search this backend ran before the matching existed.
+    // CRTCs are assigned from the encoders' `possible_crtcs` up front, not by
+    // whichever CRTC first accepts a surface (see `crtcs.rs`). A connector whose
+    // encoders could not be read offers every CRTC.
     let possible: Vec<Vec<crtc::Handle>> = connected
         .iter()
         .map(|found| {
@@ -998,10 +896,7 @@ fn build_heads(
     let assigned = crtcs::assign(&possible, &[]);
 
     let mut heads: Vec<(Head, ScanoutHandoff)> = Vec::new();
-    // The session's tier, decided by the first head that builds (see
-    // `open_device`'s doc). `None` until then.
     let mut tier = tier;
-    // The first trying head's outcome, for the `renderer chosen` line.
     let mut trying: Option<(policy::Reason, String)> = None;
     let mut failures: Vec<String> = Vec::new();
     for ((found, crtc), reachable) in connected.into_iter().zip(assigned).zip(possible.iter()) {
@@ -1021,9 +916,6 @@ fn build_heads(
             failures.push(format!("{}: no free crtc can drive it", found.name));
             continue;
         };
-        // The matched CRTC first; then, should it refuse a surface after all
-        // (its primary plane unavailable), the connector's other reachable
-        // CRTCs no head has claimed yet.
         let busy: Vec<crtc::Handle> = heads
             .iter()
             .map(|(head, _)| head.presenter.crtc())
@@ -1042,10 +934,8 @@ fn build_heads(
             failures.push(format!("{}: no crtc usable with it", found.name));
             continue;
         };
-        // The plan for this head: the trying plan while no head has
-        // decided the tier, the decided tier's plan afterwards (same
-        // device, same renderer string -- see `policy::after_renderer`'s
-        // callers and the one-tier-per-session rule).
+        // One tier per session: once a head decides it, later heads use that tier's
+        // plan.
         let plan = match tier {
             None => HeadPlan::from(first),
             Some(decided) => policy::plan_for_resolved_tier(decided),
@@ -1116,9 +1006,8 @@ fn build_head(
         height,
     };
 
-    // The GPU scanout tier, if this build has it and this head's plan tries
-    // it. Tried before the dumb buffers are allocated, so a head that gets
-    // it never pays for two full-screen dumb buffers it will never write to.
+    // Tried before the dumb buffers are allocated, so a head on the scanout tier
+    // never pays for two full-screen dumb buffers.
     #[cfg(feature = "gpu-scanout")]
     let (surface, deciding_note): (
         smithay::backend::drm::DrmSurface,
@@ -1137,10 +1026,6 @@ fn build_head(
                         .to_owned(),
                 );
             }
-            // Refused before the surface was handed over, or after it was
-            // consumed: carry on with the same surface, or a fresh one. A
-            // refused trying head that decides the tier records its outcome
-            // for the `renderer chosen` line.
             Err(failure) => {
                 let note = tier.is_none().then(|| {
                     (
@@ -1181,12 +1066,9 @@ fn build_head(
 
     let buffers = BufferPool::new(drm_fd, width, height)
         .map_err(|error| format!("could not allocate scanout buffers ({error})"))?;
-    // Not `plan`: reaching here means either the dumb tier was what was
-    // asked for, or the scanout tier was asked for and refused. Both are a
-    // CPU-renderer session, and `init` writes this back to `State::renderer` so a
-    // later `resize_output` rebuilds the pipeline this session is actually
-    // running rather than the one it hoped for. A deciding head carries its
-    // trying outcome for the `renderer chosen` line.
+    // Not `plan`: reaching here means a CPU-renderer session either way, and `init`
+    // writes this back to `State::renderer` so `resize_output` rebuilds what is
+    // actually running.
     Ok((
         head(Presenter::Dumb(Box::new(DumbPresenter::new(
             surface, buffers,
@@ -1286,16 +1168,10 @@ fn try_scanout(
             });
         }
     };
-    // The software check: a GPU stack that turns out to be llvmpipe (or any
-    // other software rasteriser) composites slower than the CPU renderer,
-    // so under `auto` the tier is refused here. A forced `gpu` request
-    // never rejects software -- the plan carries `reject_software: false`
-    // there -- and an unreadable string never refuses either, since that is
-    // not proof of software. The refusal reuses the same surface for the
-    // dumb tier, and dropping `backend` frees the EGL context (which is
-    // exactly what the other refusal arms do -- see `scanout.rs`'s
-    // `EGLDisplay::new` contract note -- so no new EGL lifetime is
-    // introduced).
+    // A software rasterizer (such as llvmpipe) composites slower than the CPU
+    // renderer, so `auto` refuses it here; a forced `gpu` never does, and an
+    // unreadable string is not proof of software. Dropping `backend` frees the EGL
+    // context, as in the other refusal arms.
     let gl_name = backend.gl_renderer();
     match policy::after_renderer(plan.reject_software, gl_name.as_deref()) {
         Err(reason) => {
@@ -1314,22 +1190,13 @@ fn try_scanout(
         Ok(reason) => {
             let gl = gl_name.clone().unwrap_or_else(|| "-".to_owned());
             let formats = backend.renderer_formats();
-            // The device's own hardware cursor size, read here because this is the
-            // one place that holds the `DrmDevice`: the presenter keeps it for CRTC
-            // switches, which cannot change it (a property of the device, not the
-            // CRTC), and hands it to `DrmCompositor` as the cursor plane's buffer
-            // bound.
+            // Read here because this is the one place holding the `DrmDevice`. It is a
+            // device property, so CRTC switches cannot change it.
             let cursor_size = drm.cursor_size();
             match scanout::ScanoutPresenter::new(surface, gbm, formats, cursor_size, size) {
                 Ok(presenter) => {
-                    // info!, not debug!: whether the cursor rides its own KMS plane
-                    // or stays composited decides what the swapchain slot a capture
-                    // reads holds of it (and so whether a capture that asks for the
-                    // pointer pays for re-rendering its region -- see
-                    // `render::capture_cursor`), so it belongs next to the tier line
-                    // above, not buried where only a bug hunt looks. The overlay
-                    // count rides on the same line for the same reason: a
-                    // plane-assigned element of any kind is absent from that slot.
+                    // info!, not debug!: whether the cursor and overlays ride their own KMS planes
+                    // decides what a capture's swapchain slot holds (see `render::capture_cursor`).
                     tracing::info!(
                         cursor_planes = presenter.cursor_planes(),
                         overlay_planes = presenter.overlay_planes(),
@@ -1557,11 +1424,8 @@ impl Tty {
     pub fn next_buffer_age(&self, id: OutputId) -> usize {
         match self.head(id).map(|head| &head.presenter) {
             Some(Presenter::Dumb(dumb)) => dumb.next_buffer_age(),
-            // Unreachable: this is read only by `render::draw_frame_with`,
-            // which the scanout tier never goes through (`DrmCompositor` owns
-            // its own damage tracker and buffer ages -- see `scanout.rs`).
-            // `0` is the always-full-redraw answer, which is the safe one if
-            // a future path ever does reach here.
+            // Unreachable: only `render::draw_frame_with` reads this, and the scanout tier
+            // never goes through it. `0` (full redraw) is the safe answer if that changes.
             #[cfg(feature = "gpu-scanout")]
             Some(Presenter::Gpu(_)) => 0,
             None => 0,
@@ -1803,23 +1667,11 @@ impl Tty {
         if self.libinput.resume().is_err() {
             tracing::warn!("could not resume libinput after reactivation");
         }
-        // Unconditional, not gated on `drm_active`. `activate(true)` already
-        // resets state on the device (and every surface on it) if it had been
-        // inactive -- see `DrmDevice::activate`'s doc -- so this is cheap
-        // belt-and-braces when `drm_active`, but still worth attempting when
-        // it isn't: without DRM master these are harmless no-ops/reads rather
-        // than something that needs gating, and if the device does come back
-        // on some later reactivation there is no reason for stale surface
-        // state to have gone unreset in the meantime.
-        //
-        // What it throws away is everything this process believed about what
-        // the CRTC is showing -- which is nothing it can vouch for after
-        // another VT may have reconfigured it -- so the next frame is a full
-        // redraw through a full modeset. Each tier has its own version of
-        // that (dumb buffer slots and their ages; a swapchain and a pending
-        // frame), which is why this is one call and not a list here; see
-        // `Presenter::reactivate`. Every head: a VT switch took every screen
-        // away at once, and gives them back the same way.
+        // Unconditional, not gated on `drm_active`: without DRM master these calls are
+        // harmless, and stale surface state should not wait for a later reactivation.
+        // Nothing this process believed about the CRTC holds after another VT, so every
+        // head's next frame is a full redraw through a full modeset (see
+        // `Presenter::reactivate`).
         for head in &mut self.heads {
             head.presenter.reactivate();
         }
@@ -1870,10 +1722,8 @@ impl Tty {
     /// its own shape and stays on today's path.
     fn reacquire_master(&mut self, first: DrmError) -> Reactivation {
         if !is_master_loss(&first) {
-            // A privileged `acquire` failure still names its holder: a
-            // privileged fd takes vacant master (measured live), so
-            // `DrmMasterFailed` can only mean genuinely held. Anything
-            // else keeps the old terse line.
+            // A privileged fd takes vacant master, so `DrmMasterFailed` here means another
+            // process really holds it.
             if matches!(first, DrmError::DrmMasterFailed) {
                 tracing::error!(%first, "{}", master_loss_guidance(true));
                 return Reactivation::LostHeld;
@@ -1892,10 +1742,8 @@ impl Tty {
                     Reactivation::Recovered
                 }
                 Err(error) => {
-                    // The probe just took master, so no holder to blame:
-                    // this is a modeset or commit failure on our own master
-                    // fd. Both errors are logged -- the master-loss failure
-                    // that entered the probe, and the retry's own.
+                    // The probe just took master, so no holder to blame: this is a modeset or
+                    // commit failure on our own master fd.
                     tracing::error!(%first, %error, "{}", reactivation_retry_guidance());
                     Reactivation::Failed
                 }
@@ -2115,14 +1963,10 @@ fn session_event(event: SessionEvent, _: &mut (), state: &mut State) {
     // release is delivered to whatever session is active then, never here,
     // so the drag would follow the pointer after the switch back.
     let paused = matches!(event, SessionEvent::PauseSession);
-    // Scoped so the mutable borrow of `state.tty` ends before the
-    // `Reconfigured::finish` call below needs `state` whole again -- same
-    // shape as `nested_dispatch.rs`'s `Dispatch<HostBuffer>` handler. The
-    // seat-reconnect arm needs `state` whole too (it inserts an idle), so
-    // it reports back through `arm_diagnosis` rather than acting inline.
-    // Every non-recovered activation reports its diagnosis, even when no
-    // new idle is needed: an already-armed idle records the latest one so
-    // a superseded diagnosis never proceeds (see `reconnect::arm`).
+    // Scoped so the borrow of `state.tty` ends before `Reconfigured::finish` needs
+    // `state` whole. The seat-reconnect arm needs `state` too, so it reports through
+    // `arm_diagnosis`; every non-recovered activation reports, so a superseded
+    // diagnosis never proceeds (see `reconnect::arm`).
     let (outcomes, arm_diagnosis) = {
         let Some(tty) = &mut state.tty else {
             return;
@@ -2137,12 +1981,9 @@ fn session_event(event: SessionEvent, _: &mut (), state: &mut State) {
                 tty.session_paused = true;
                 tty.drm.pause();
                 tty.libinput.suspend();
-                // The device is gone with the session: no completion will
-                // arrive for whatever was out, so its number must not linger
-                // to match a lock wait recorded after it (see
-                // `flip_tracker.rs`). The wait itself stays, owned by the
-                // fallback deadline until the switch back re-renders. Every
-                // head: the switch took every screen at once.
+                // No completion will arrive for what was in flight, so its number must not
+                // match a later lock wait (see `flip_tracker.rs`); the wait itself stays, owned
+                // by the fallback deadline.
                 for head in &mut tty.heads {
                     head.presenter.pause();
                 }
@@ -2150,45 +1991,20 @@ fn session_event(event: SessionEvent, _: &mut (), state: &mut State) {
             }
             SessionEvent::ActivateSession => {
                 tracing::info!("session activated");
-                // Cleared here, unconditionally, before `reactivate()` runs
-                // -- not folded into its result. The session *is* active
-                // again the moment this event fires, regardless of whether
-                // `reactivate`'s own `drm.activate` call goes on to succeed;
-                // tying this to that outcome would leave `change_vt` gated
-                // shut by a DRM-only failure, exactly the "dead DRM device,
-                // working keyboard, retry the VT switch" case `reactivate`'s
-                // doc calls out as the one meant to stay recoverable.
+                // Cleared before `reactivate()`, not tied to its result: the session is active
+                // once this fires, and a DRM-only failure must not keep `change_vt` gated shut
+                // (the recoverable case `reactivate`'s doc describes).
                 tty.session_paused = false;
                 match tty.reactivate() {
                     Reactivation::Recovered => {
-                        // A display plugged in (or the host window resized)
-                        // while this session was on another VT fired its udev
-                        // event then, with no DRM master to act on it, and
-                        // `Tty::reconfigure` correctly declined. Nothing else
-                        // will ever deliver that event again, so the switch back
-                        // has to ask the device what it says *now* rather than
-                        // assume the mode it left on is still the right one.
-                        //
-                        // `reactivate` has already armed a full modeset, so the
-                        // do-nothing answer this returns in the overwhelmingly
-                        // common case (nothing changed while away) must still
-                        // ask for the frame that modeset rides on -- which the
-                        // render request below does, whatever the hotplug path
-                        // found.
+                        // A hotplug while on another VT was declined for lack of DRM master and will
+                        // not be delivered again, so ask the device what it says now. `reactivate` has
+                        // already armed a full modeset, so the render request below is needed even when
+                        // nothing changed.
                         let outcomes = tty.reconfigure(tier);
-                        // No head presenting after the rebuild is a dark
-                        // device, not a live one: an empty restore leaves
-                        // zero heads, and a winning race reactivates with no
-                        // surfaces to fail on -- so without this the session
-                        // would report `live: true` over IPC while showing
-                        // nothing, and a display plugged in later would wait
-                        // for a losing race before anything rebuilt it (the
-                        // reconfigure above now builds from nothing, so the
-                        // plug heals on its own uevent instead). A pending
-                        // `Added` still counts as presenting: its head is
-                        // built but its output is created by `apply` below,
-                        // after this borrow ends. Hold the same darkness the
-                        // restore already reports until a head really presents.
+                        // No head presenting after the rebuild is a dark device: without this the
+                        // session would report `live: true` over IPC while showing nothing. A pending
+                        // `Added` still counts, since its output is created by `apply` below.
                         let will_present = tty.heads.iter().any(|head| head.output.is_some())
                             || outcomes
                                 .iter()
@@ -2245,9 +2061,6 @@ fn drm_event(event: DrmEvent, _: &mut Option<DrmEventMetadata>, state: &mut Stat
                 // with a flip still out): nothing to settle, nothing owed.
                 return;
             };
-            // The session-lock vblank wait, if any, matches on the finished
-            // flip *of this output* (see `State::note_flip_completed`): a
-            // no-op with no wait recorded.
             state.note_flip_completed(id, completed);
             if needs_render {
                 state.request_render();
@@ -2255,31 +2068,16 @@ fn drm_event(event: DrmEvent, _: &mut Option<DrmEventMetadata>, state: &mut Stat
         }
         DrmEvent::Error(error) => {
             tracing::warn!(%error, "drm event error");
-            // Same buffer bookkeeping as a VBlank (see `flip_settled`): an
-            // error means a flip's completion is no longer trackable, but
-            // whatever slot it was about to free is still safe, and
-            // necessary, to free -- otherwise it leaks forever (there are only
-            // 2 slots per head; see `Tty::present`'s own log for what happens
-            // once both are stuck busy). Not forcing `needs_modeset` here: a
-            // `DrmEvent::Error` is Smithay reporting a fault reading the DRM
-            // event fd itself, not evidence a CRTC was reconfigured behind us
-            // the way a VT switch is -- the surfaces' cached state is no more
-            // suspect than it was a moment ago, and a gratuitous modeset
-            // visibly blanks the screen. If the device really is wedged, the
-            // next page_flip fails synchronously and is already logged at its
-            // own call site.
+            // Free the slot this flip held even though its completion is untrackable, or it
+            // leaks for good (two slots per head). No `needs_modeset`: `DrmEvent::Error` is a
+            // fault reading the event fd, not a CRTC reconfigured behind us, and a needless
+            // modeset blanks the screen; a wedged device fails the next page_flip anyway.
             //
-            // The error is device-wide -- it names no CRTC -- so every head is
-            // settled: the same asymmetry `invalidate_scanout` argues (leaving
-            // a flip armed whose completion never comes freezes that screen
-            // for good; settling one that really is still out costs at most
-            // one refused flip, which retries). A head with nothing in flight
-            // settles to a no-op.
+            // The error names no CRTC, so settle every head: a flip left armed forever
+            // freezes that screen, while settling one still out costs one refused flip.
             //
-            // Every finished flip's number is deliberately dropped with it: an
-            // untrackable completion must not confirm a session lock (see
-            // `flip_settled` and `session_lock.rs`) -- the fallback deadline
-            // owns that wait.
+            // Finished flip numbers are dropped: an untrackable completion must not confirm
+            // a session lock (see `session_lock.rs`).
             let mut needs_render = false;
             for head in &mut tty.heads {
                 let (again, _) = head.presenter.settle_flip();
@@ -2304,9 +2102,8 @@ fn libinput_event(event: InputEvent<LibinputInputBackend>, _: &mut (), state: &m
     match event {
         InputEvent::DeviceAdded { device } => {
             tracing::info!(name = %device.name(), "libinput device added");
-            // A tablet-tool device announces its tablet now; its tools
-            // announce themselves on first proximity (see below). The
-            // anvil shape at the pinned rev.
+            // The tablet is announced now; its tools announce themselves on first
+            // proximity (see below).
             if device.has_capability(LibinputCapability::TabletTool) {
                 state.tablet_added(&TabletDescriptor::from(&device));
             }
@@ -2331,20 +2128,14 @@ fn libinput_event(event: InputEvent<LibinputInputBackend>, _: &mut (), state: &m
                 event.delta_y_unaccel(),
             );
         }
-        // Absolute pointing devices -- a USB tablet, or the "Virtual USB
-        // Digitizer" that Apple's Virtualization.framework (vfkit) exposes,
-        // which has ABS_X/ABS_Y and no REL_X/REL_Y at all -- never produce
-        // `PointerMotion`; libinput reports their position through this event
-        // instead. Without this arm the pointer sat at 0,0 forever under
-        // vfkit while clicks and scrolling still arrived, all at the corner.
-        // `position_transformed` maps the device's own coordinate range onto
-        // the output's *logical* size, the same space `pointer_move` and the
-        // relative path's clamp use.
+        // Absolute devices (a USB tablet, vfkit's "Virtual USB Digitizer" with ABS_X/ABS_Y
+        // and no REL axes) never produce `PointerMotion`; libinput reports their
+        // position here instead. `position_transformed` maps onto the output's logical
+        // size, the space `pointer_move` uses.
         InputEvent::PointerMotionAbsolute { event } => {
-            // Onto the bounding box of every output's logical geometry, not
-            // the primary's: an absolute device covers the whole desktop, the
-            // way sway and niri map one by default. With one output the box
-            // is that output at the origin -- exactly the old mapping.
+            // Onto the bounding box of every output's logical geometry, not the primary's:
+            // an absolute device covers the whole desktop, as sway and niri map one by
+            // default.
             let (x, y) = absolute_position(state, |size| event.position_transformed(size));
             state.pointer_move(x, y);
         }
@@ -2663,12 +2454,8 @@ impl State {
             return VtSwitchOutcome::Ignored;
         };
         if tty.session_paused {
-            // info!, not debug!: this is an explicitly requested action
-            // (a real keybind or an IPC `key` request) being discarded, not
-            // routine internal bookkeeping -- at the default log level it
-            // must leave a trace, or a user/agent whose switch-back request
-            // silently does nothing has no way to tell "ignored" apart from
-            // "lost".
+            // info!, not debug!: an explicitly requested switch is being discarded, and at
+            // the default log level the user must be able to tell "ignored" from "lost".
             tracing::info!(
                 vt,
                 "change_vt requested while the session is paused; ignoring \
@@ -2677,10 +2464,8 @@ impl State {
             return VtSwitchOutcome::IgnoredPaused;
         }
         if same_vt_noop(tty.session_paused, vt, displayed_vt()) {
-            // debug!, not info!: unlike the paused skip above, nothing the
-            // caller asked for is being lost -- the kernel is already
-            // showing exactly what was requested, so there is no action to
-            // trace, only a syscall spared and a warning not sent.
+            // debug!, not info!: nothing the caller asked for is lost; the kernel already
+            // shows the requested VT.
             tracing::debug!(
                 vt,
                 "change_vt requested for the VT already displayed; skipping \
@@ -2760,10 +2545,9 @@ mod tests {
 
     #[test]
     fn non_vt_consoles_are_unknown_not_zero() {
-        // A serial console (`ttyS0`) is not a switchable VT at all: this
-        // must be "unknown, ask libseat", never a number that could compare
-        // equal to a request. The fail-first pin for the strict parse --
-        // accept a bare numeric suffix and this returns `Some(0)`.
+        // A serial console is not a switchable VT: it must read as unknown, never a
+        // number that could equal a request. A bare-numeric-suffix parse returns
+        // `Some(0)` here.
         assert_eq!(parse_active_vt("ttyS0\n"), None);
         assert_eq!(parse_active_vt("tty0\n"), None);
     }
@@ -2779,8 +2563,6 @@ mod tests {
 
     #[test]
     fn an_active_session_requesting_the_displayed_vt_is_a_noop() {
-        // The fail-first pin for the gate -- drop either conjunct and this
-        // fails.
         assert!(same_vt_noop(false, 1, Some(1)));
     }
 
@@ -2799,43 +2581,33 @@ mod tests {
 
     #[test]
     fn a_paused_session_never_noops_even_when_the_numbers_match() {
-        // While paused the displayed VT belongs to another session, so an
-        // equality here can only be a stale read -- and skipping the call
-        // on that basis would be the one-way-door silence `IgnoredPaused`
-        // exists to prevent. The paused gate in `change_vt` owns this case.
+        // While paused the displayed VT belongs to another session, so equality is a
+        // stale read; the paused gate in `change_vt` owns this case.
         assert!(!same_vt_noop(true, 1, Some(1)));
     }
 
     #[test]
     fn only_a_permission_denied_access_error_is_a_stealable_master_loss() {
-        // The fail-first pin for the probe gate: `DrmMasterFailed` (Smithay
-        // could not acquire master itself) and `DeviceInactive` must never
-        // route into the probe -- retrying an explicit `SET_MASTER` there
-        // is either meaningless or aimed at a device that is gone. An `Access` error
-        // needs a real DRM fd to construct, so its arm is proven live on
-        // hardware (see the ticket); these arms prove the gate says no.
+        // `DrmMasterFailed` and `DeviceInactive` must never route into the probe: an
+        // explicit `SET_MASTER` there is meaningless or aimed at a device that is gone.
+        // An `Access` error needs a real DRM fd, so that arm is only proven on hardware.
         assert!(!is_master_loss(&DrmError::DrmMasterFailed));
         assert!(!is_master_loss(&DrmError::DeviceInactive));
     }
 
     #[test]
     fn the_master_loss_guidance_names_the_holder_and_the_way_back() {
-        // The loud-error half must not rot into vagueness: a user staring
-        // at a dead display needs the likely holder, proof the session is
-        // alive, where to see the dead state, and the retry. Drop any of
-        // those phrases and this fails. Both variants: master genuinely
-        // held, and master vacant but untakeable without privilege.
+        // A user at a dead display needs the likely holder, proof the session is
+        // alive, where to see the dead state, and the retry, in both the held and the
+        // vacant variant.
         for held in [true, false] {
             let guidance = master_loss_guidance(held);
             assert!(guidance.contains("keyboard"), "{guidance}");
             assert!(guidance.contains("scoot msg"), "{guidance}");
             assert!(guidance.contains("live=false"), "{guidance}");
             assert!(guidance.contains("Ctrl+Alt"), "{guidance}");
-            // The pointer must exist in the merged tree: this string once
-            // cited `https://linear.app/yackey-labs/issue/YAC-908`,
-            // which the same PR moved to `resolved/`, so the log pointed
-            // at thin air. The user reading a log has the docs site, not
-            // the repo, so both variants cite the site section.
+            // Log readers have the docs site, not the repo, so both variants cite the site
+            // section.
             assert!(
                 guidance.contains("backends.md#hotplug-vt-switching-captures"),
                 "{guidance}"
@@ -2875,11 +2647,8 @@ mod tests {
 
     #[test]
     fn only_a_busy_probe_means_held_everything_else_is_vacant() {
-        // The fail-first pin for the held-vs-vacant discrimination the
-        // re-acquire path hinges on: `EBUSY` is the kernel saying another
-        // open file holds master right now, while `EACCES` is the
-        // vacant-but-untakeable shape. Treat any non-busy refusal as
-        // vacant and this fails.
+        // `EBUSY` means another open file holds master now; `EACCES` is vacant but
+        // untakeable.
         assert!(probe_held(&io::Error::from(io::ErrorKind::ResourceBusy)));
         assert!(!probe_held(&io::Error::from(
             io::ErrorKind::PermissionDenied
@@ -2889,12 +2658,8 @@ mod tests {
 
     #[test]
     fn the_post_probe_retry_failure_names_no_holder() {
-        // The fail-first pin for the retry arm: once the probe's
-        // `SET_MASTER` has succeeded this fd holds master, so a second
-        // `activate(true)` failure is a modeset or commit failure on our
-        // own master -- blaming "another session is still holding it"
-        // there misdiagnoses. Point the arm back at
-        // `master_loss_guidance(true)` and this fails.
+        // After the probe's `SET_MASTER` succeeds this fd holds master, so a retry
+        // failure is our own modeset or commit failure, not another session holding it.
         let guidance = reactivation_retry_guidance();
         assert!(
             !guidance.contains("another session is still holding it"),

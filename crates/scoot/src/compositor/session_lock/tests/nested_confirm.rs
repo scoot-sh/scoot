@@ -309,14 +309,11 @@ fn unlock_cancels_the_nested_wait_without_a_stale_confirm() {
     assert!(!fixture.state.session_lock.is_locked());
     assert!(fixture.state.session_lock.pending.is_none());
 
-    // A commit that lands after the unlock...
     let _ = fixture
         .state
         .note_nested_frame(id, &output, 1, true, t0 + Duration::from_millis(10));
-    // ...a hand-over of the frame it drew while pending (dma-buf only)...
     #[cfg(feature = "gpu-scanout")]
     fixture.state.note_nested_handed_over(id, &output);
-    // ...and the fallback bound passing long after...
     fixture
         .state
         .note_blank_timeout(t0 + LOCK_VBLANK_TIMEOUT + Duration::from_secs(60));

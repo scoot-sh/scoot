@@ -512,12 +512,11 @@ pub struct SessionLock {
 impl SessionLock {
     pub(super) fn new(display: &DisplayHandle) -> Self {
         Self {
-            // No client filter: this compositor has no privilege primitive
-            // to distinguish a locker from any other client (peer creds
-            // are spoofable and same-uid anyway; security-context marks
-            // sandboxes, not lockers), so restricting the global by
-            // client would only be theatre. See `site/src/content/docs/scoot/protocols.md` and
-            // `https://linear.app/yackey-labs/issue/YAC-857`.
+            // No client filter: this compositor has no privilege primitive to
+            // distinguish a locker from any other client (peer creds are spoofable and
+            // same-uid anyway; security-context marks sandboxes, not lockers), so
+            // restricting the global by client would only be theatre. See
+            // `site/src/content/docs/scoot/protocols.md`.
             manager: SessionLockManagerState::new::<State, _>(display, |_| true),
             owner: None,
             pending: None,
@@ -1402,15 +1401,14 @@ impl SessionLockHandler for State {
             tracing::warn!("ignoring a lock surface from a lock this compositor did not accept");
             return;
         }
-        // The output the client named. No fallback: with more than one
-        // output a surface that names nothing resolvable has no size to be
-        // configured to and no screen to be drawn on, so it is ignored rather
-        // than shown somewhere the locker did not ask for. Reachable since
-        // `--tty` hotplug: a locker naming the `wl_output` of a monitor that
-        // was just unplugged (its resource outlives the output) -- and
-        // written as a fallthrough rather than an `expect` either way,
-        // because a panic on the commit path would take every client's
-        // unsaved state with it.
+        // The output the client named. No fallback: with more than one output a
+        // surface that names nothing resolvable has no size to be configured to
+        // and no screen to be drawn on, so it is ignored rather than shown
+        // somewhere the locker did not ask for. Reachable under `--tty` hotplug: a
+        // locker naming the `wl_output` of a monitor that was just unplugged (its
+        // resource outlives the output). A fallthrough rather than an `expect`,
+        // because a panic on the commit path would take every client's unsaved
+        // state with it.
         let Some(output) = Output::from_resource(&output) else {
             tracing::warn!("no output for a lock surface");
             return;

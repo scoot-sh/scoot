@@ -247,16 +247,11 @@ impl BufferPool {
             tracing::warn!("drm: could not map dumb buffer for writing");
             return None;
         };
-        // Never assume `mapping.len() == pitch * height`: the kernel rounds
-        // a dumb buffer's total allocation up to a page boundary, so the
-        // mapping is typically a little *longer* than that even when
-        // `pitch == width * 4` -- this bit real hardware in this VM (pitch
-        // exactly `width * 4`, mapping still padded to the next 4096) the
-        // first time this ran, where nested's wl_shm buffers (self-sized,
-        // never padded like this) could never have caught it. Indexing by
-        // an explicit byte offset (`y * pitch + x_offset`) rather than
-        // `chunks_exact_mut(pitch)` sidesteps the same question while also
-        // letting each row land at `region`'s offset instead of row 0.
+        // Never assume `mapping.len() == pitch * height`: the kernel rounds a dumb
+        // buffer's allocation up to a page, so the mapping is often longer even
+        // when `pitch == width * 4` (seen on real hardware). Indexing by byte offset
+        // (`y * pitch + x_offset`) rather than `chunks_exact_mut(pitch)` sidesteps
+        // that and lets each row land at `region`'s offset.
         let x_offset = region.loc.x as usize * 4;
         let y0 = region.loc.y as usize;
         copy_region_rows(&mut mapping, pitch, x_offset, y0, row_len, pixels);
@@ -405,28 +400,18 @@ mod tests {
 
     #[test]
     fn age_of_a_slot_written_by_the_immediately_preceding_render_is_one() {
-        // Regression for the two-slot alternation this module's doc
-        // describes: slot0 is written during render 1 (generation becomes 1
-        // *before* the write, per `render::draw_frame_with`'s call order, so
-        // `last_written = 1`). Peeking again immediately -- as if render 1
-        // were about to be repeated with no other render in between -- must
-        // report age 1 (this render's own fresh damage is enough), not 0
-        // (which would force a needless full redraw) or 2.
+        // slot0 is written during render 1 (generation becomes 1 before the write,
+        // per `render::draw_frame_with`, so `last_written = 1`). Peeking again with
+        // no render in between must report age 1, not 0 (a needless full redraw) or 2.
         assert_eq!(age(1, Some(1)), 1);
     }
 
     #[test]
     fn age_reflects_a_render_that_landed_on_the_other_slot_in_between() {
-        // The exact scenario from this module's doc: slot A was last
-        // written after render 1 (`last_written = 1`), slot B took render
-        // 2, and we're now peeking before render 3 (`generation = 2`, i.e.
-        // 2 renders completed so far). Slot A needs both render 2's damage
-        // (which it missed) and render 3's own (about to happen) -- age 2,
-        // not 1. Getting this wrong by one is exactly the silent
-        // stale-pixel bug this project's standards call out as the worst
-        // kind: `OutputDamageTracker` would hand back only render 3's own
-        // damage, leaving render 2's changes (e.g. the cursor's previous
-        // position, which must be erased) never copied into slot A.
+        // Slot A was last written after render 1, slot B took render 2, and we peek
+        // before render 3 (`generation = 2`). Slot A also needs render 2's damage,
+        // so age 2, not 1; off by one leaves render 2's changes (e.g. the cursor's
+        // old position) never copied into slot A.
         assert_eq!(age(2, Some(1)), 2);
     }
 
@@ -439,10 +424,8 @@ mod tests {
 
     #[test]
     fn slot_ages_track_writes_and_advances_like_the_pool_did() {
-        // Parity pin for pulling the counters out of `BufferPool`: one
-        // render (advance) plus one write, and the next pick reads as age 1
-        // -- the same arithmetic `age()` pins above, now through the struct
-        // `next_age`/`advance_generation`/`write_region` delegate to.
+        // One render (advance) plus one write, and the next pick reads as age 1:
+        // the arithmetic `age()` pins above, through `SlotAges`.
         let mut ages = SlotAges {
             generation: 0,
             last_written: [None; COUNT],
@@ -455,14 +438,10 @@ mod tests {
 
     #[test]
     fn a_write_that_never_reached_scanout_reads_as_age_zero() {
-        // Fail-first pin for the present-skip damage loss: the copy stored a
-        // fresh `last_written`, but the flip never went out, so the retry
-        // must fully redraw (age 0). Merely freeing the slot -- what the
-        // commit-failure arm did before this fix -- leaves age 1, and an
-        // unchanged frame at age 1 reports no damage at all (see
-        // `render/tests.rs`'s contract test), so nothing is ever re-presented.
-        // Neuter check: make `write_failed` a no-op and the final assertion
-        // reads 1, not 0.
+        // The copy stored a fresh `last_written` but the flip never went out, so
+        // the retry must fully redraw (age 0). Merely freeing the slot leaves age 1,
+        // and an unchanged frame at age 1 reports no damage (see `render/tests.rs`),
+        // so nothing would ever be re-presented.
         let mut ages = SlotAges {
             generation: 0,
             last_written: [None; COUNT],
@@ -522,7 +501,6 @@ mod tests {
 
         copy_region_rows(&mut dest, PITCH, x_offset, y0, row_len, &pixels);
 
-        // Row 0 of the region lands at byte (y0 + 0) * pitch + x_offset.
         let row0_start = y0 * PITCH + x_offset;
         assert_eq!(&dest[row0_start..row0_start + row_len], &pixels[0..8]);
         // Row 1 of the region lands one full pitch further on, not one

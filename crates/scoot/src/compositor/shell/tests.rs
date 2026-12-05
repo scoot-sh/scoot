@@ -42,10 +42,6 @@ const GAP: i32 = 12;
 /// `OUTPUT.inset(GAP)`, i.e. the cap a client's `min_size` gets clamped to.
 const USABLE: Size = Size::new(1576, 976);
 
-// -------------------------------------------------------------------------
-// Pure arithmetic
-// -------------------------------------------------------------------------
-
 #[test]
 fn the_limit_is_one_outputs_area_inset_by_the_gap() {
     assert_eq!(hint_limit([OUTPUT].into_iter(), GAP), USABLE);
@@ -131,9 +127,8 @@ fn one_absurd_axis_does_not_affect_the_other() {
 /// lives one layer up, in the CLI's `--width`/`--height` range check.
 #[test]
 fn the_limit_follows_the_output_so_only_the_flag_bound_bounds_it() {
-    // A 2e9-wide area yields a ~2e9 limit that bounds nothing real. This is
-    // the vacuous clamp the ticket diagnoses: reachable before the CLI
-    // bound, unreachable after (anything past 65535 is refused at parse).
+    // A 2e9-wide area yields a ~2e9 limit that bounds nothing real; only
+    // reachable without the CLI bound, which refuses anything past 65535.
     assert_eq!(
         hint_limit(
             [Rect::new(0, 0, 2_000_000_000, 2_000_000_000)].into_iter(),
@@ -153,10 +148,6 @@ fn the_limit_follows_the_output_so_only_the_flag_bound_bounds_it() {
         Size::new(65511, 65511)
     );
 }
-
-// -------------------------------------------------------------------------
-// A live compositor and a live client
-// -------------------------------------------------------------------------
 
 /// The client end of one test connection: just enough of a toolkit to map a
 /// toplevel and declare a minimum size.
@@ -383,10 +374,6 @@ fn an_enormous_minimum_size_cannot_overflow_the_focus_ring_arithmetic() {
         "a window filling the usable area should still have side rings: {rects:?}"
     );
 }
-
-// -------------------------------------------------------------------------
-// New-window placement: the pointer's output (milestone 19, phase G)
-// -------------------------------------------------------------------------
 
 /// One instruction for the placement client: it waits to be told before it
 /// maps, so the test -- not a thread race -- decides where the pointer is

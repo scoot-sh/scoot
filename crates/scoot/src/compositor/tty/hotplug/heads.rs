@@ -79,15 +79,10 @@ pub(super) fn replan<C: Copy + PartialEq>(
     holding: bool,
 ) -> Replan<C> {
     if heads.is_empty() {
-        // Reachable since the empty restore: a seat-reconnect fallback can
-        // leave the session with zero heads (see `reconnect::restore`), and
-        // the next winning switch back reactivates with nothing to replan
-        // for. Every connected connector no head drives still needs a head
-        // -- built below through the same add-head path a physical replug
-        // runs -- or the session would report live with nothing presenting
-        // and never pick a display up again. With nothing connected there
-        // is nothing to build, and the empty plan is still the answer that
-        // cannot strand anyone.
+        // A seat-reconnect fallback can leave zero heads (see `reconnect::restore`).
+        // Every connected connector still needs a head, built through the same
+        // add-head path a replug runs, or the session would report live with nothing
+        // presenting. With nothing connected, the empty plan cannot strand anyone.
         return Replan {
             heads: Vec::new(),
             add: undriven.to_vec(),
@@ -159,9 +154,8 @@ mod tests {
 
     #[test]
     fn plugging_a_second_monitor_adds_an_output_and_leaves_the_panel_alone() {
-        // The E2 change and its regression pin in one: the panel's head is
-        // `Keep` (the old "stay on the panel" rule), and the monitor gets a
-        // head of its own rather than being ignored.
+        // The panel's head stays `Keep`, and the monitor gets a head of its own
+        // rather than being ignored.
         assert_eq!(
             replan(&[alive(EDP, PANEL)], &[(DP, FHD)], false),
             Replan {
@@ -196,8 +190,7 @@ mod tests {
 
     #[test]
     fn the_only_screen_unplugged_with_another_connected_moves_onto_it() {
-        // Issue #48's fallback, unchanged for one head: the session follows
-        // the display rather than going black.
+        // The session follows the display rather than going black.
         assert_eq!(
             replan(&[gone(HDMI, FHD)], &[(EDP, PANEL)], false),
             Replan {
@@ -304,10 +297,8 @@ mod tests {
 
     #[test]
     fn no_heads_builds_every_connected_connector() {
-        // The empty-restore retry shape: a session with zero heads whose
-        // device still has connected connectors must build them, through
-        // the same add path a replug runs -- returning nothing here is what
-        // stranded a winning switch back headless (live with dark screens).
+        // Zero heads with connected connectors must build them through the replug
+        // add path; returning nothing would leave a switch back live with dark screens.
         assert_eq!(
             replan::<u32>(&[], &[(DP, FHD)], false),
             Replan {

@@ -545,7 +545,7 @@ fn pastes_waiting_on_a_silent_x_owner_are_bounded() {
     );
     assert!(ends[..8].iter().all(|&(ended, _)| !ended), "{ends:?}");
     // A new owner (taking the selection while the X window is focused, so it
-    // crosses) ends the pastes still waiting on the old one...
+    // crosses) ends the pastes still waiting on the old one.
     focus(&mut live, x);
     let payload = patterned(100);
     let _answering = Owner::start(
@@ -561,7 +561,6 @@ fn pastes_waiting_on_a_silent_x_owner_are_bounded() {
         ended(&mut live).iter().all(|&(ended, _)| ended),
         "pastes waiting on an owner that lost the selection were never ended"
     );
-    // ... and pasting works again.
     focus(&mut live, wayland);
     assert_eq!(
         receive(&mut live, Which::Clipboard).as_deref(),
@@ -944,10 +943,9 @@ fn stalled_pastes_do_not_hold_the_bound_for_good() {
         (true, 0),
         "a paste past the owner's share should read nothing at once"
     );
-    // The readers go away; their slots come back.
     assert!(matches!(clip(&mut live, ClipStep::DropLater), Ack::Done));
     let fresh = a_paste_is_admitted_once_the_readers_are_gone(&mut live);
-    // A new owner: the paste still stalled on the old one is ended...
+    // A new owner ends the paste still stalled on the old one.
     outlast_the_owner_change_grace(&mut live);
     focus(&mut live, x);
     let payload = patterned(100);
@@ -963,7 +961,6 @@ fn stalled_pastes_do_not_hold_the_bound_for_good() {
         ended(&mut live)[fresh].0,
         "a paste stalled on the previous owner outlived the change of owner"
     );
-    // ... and pasting works.
     focus(&mut live, wayland);
     assert_eq!(
         receive(&mut live, Which::Clipboard).as_deref(),

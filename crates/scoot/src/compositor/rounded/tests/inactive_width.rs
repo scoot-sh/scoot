@@ -290,7 +290,6 @@ fn only_a_ringed_window_gets_smooth_corners_and_focus_moves_them() {
                 "round {round}, {} window",
                 if focused { "focused" } else { "unfocused" }
             );
-            // The top-left corner square, row by row.
             let blended = (0..RADIUS)
                 .flat_map(|row| (0..RADIUS).map(move |col| (col, row)))
                 .filter(|&(col, row)| {

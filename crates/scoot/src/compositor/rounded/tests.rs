@@ -210,7 +210,6 @@ impl Dispatch<wl_registry::WlRegistry, ()> for TestClient {
             return;
         };
         if interface == wl_compositor::WlCompositor::interface().name {
-            // Version 4: `surface.attach`/`commit` are v1, but
             // `damage_buffer` needs v4.
             client.compositor = Some(registry.bind(name, version.min(4), qh, ()));
         } else if interface == wl_shm::WlShm::interface().name {
@@ -882,10 +881,6 @@ fn census(pixels: &[u8]) -> HashMap<[u8; 4], usize> {
     counts
 }
 
-// ---------------------------------------------------------------------------
-// radius 0: the byte-identical baseline
-// ---------------------------------------------------------------------------
-
 /// `corner_radius = 0` renders exactly what the square path always has: one
 /// window's-worth of red, four ring bars' worth of ring color, background
 /// everywhere else -- pinned as exact counts, so any future change to the
@@ -940,10 +935,6 @@ fn radius_zero_renders_the_square_baseline_exactly() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// rounding: corners reveal what is below, the ring follows
-// ---------------------------------------------------------------------------
-
 /// The headline: with `corner_radius = 12`, the window's extreme corner
 /// pixels are background, the corner is anti-aliased against the ring, and
 /// the ring hugs the rounded shape -- no square remnants on the diagonal,
@@ -990,7 +981,6 @@ fn rounded_corners_reveal_the_background_and_the_ring_follows() {
         "inside the window",
     );
     assert_pixel(&pixels, CANVAS, cx - 13, cy - 13, bg, "outside the ring");
-    // The extreme corners: past the ring's outer arc on all four.
     for (px, py) in [
         (x - 3, y - 3),
         (x + w + 2, y - 3),
@@ -1151,7 +1141,6 @@ fn a_huge_radius_clamps_to_a_stadium() {
         WINDOW_BGRA,
         "the middle survives the clamp",
     );
-    // And the physical radius the frame used really is the clamped one.
     assert_eq!(
         physical_radius(
             10_000,
@@ -1163,10 +1152,6 @@ fn a_huge_radius_clamps_to_a_stadium() {
         "physical_radius must clamp before anything draws"
     );
 }
-
-// ---------------------------------------------------------------------------
-// gh #205: ring vs content alignment across output scales (separation test)
-// ---------------------------------------------------------------------------
 
 /// The separation test for gh #205 ("ring and window content corners do not
 /// line up at fractional output scale"): the same fractional-aware client
@@ -1610,10 +1595,6 @@ fn assert_near(pixels: &[u8], x: i32, y: i32, expected: [u8; 4], what: &str) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// popups stay square
-// ---------------------------------------------------------------------------
-
 /// A no-grab popup over the parent's rounded corner keeps its own square
 /// corners: every corner of the popup's bbox is popup color, while the
 /// parent's uncovered rounded corner is background. Locates the popup by
@@ -1633,7 +1614,6 @@ fn popups_stay_square_over_rounded_corners() {
     let placement = fixture.placement();
     let pixels = fixture.render();
 
-    // The popup's bbox, from its own pixels.
     let mut min_x = CANVAS;
     let mut max_x = 0;
     let mut min_y = CANVAS;
@@ -1675,7 +1655,6 @@ fn popups_stay_square_over_rounded_corners() {
     ] {
         assert_pixel(&pixels, CANVAS, px, py, POPUP_BGRA, what);
     }
-    // And the parent's own far corner still rounds.
     let bg: [u8; 4] = pixels[0..4].try_into().expect("canvas corner");
     assert_pixel(
         &pixels,
@@ -1707,7 +1686,6 @@ fn a_wallpaper_shows_through_rounded_corners() {
     let pixels = fixture.render();
 
     let (x, y, w, h) = (placement.x, placement.y, placement.w, placement.h);
-    // The wallpaper covers the clear color everywhere it shows...
     assert_pixel(
         &pixels,
         CANVAS,
@@ -1716,7 +1694,6 @@ fn a_wallpaper_shows_through_rounded_corners() {
         WALLPAPER_BGRA,
         "the frame corner is wallpaper",
     );
-    // ...including the window's cut corners.
     for (px, py, what) in [
         (x, y, "wallpaper through the top-left cut"),
         (x + w - 1, y, "wallpaper through the top-right cut"),
@@ -1729,7 +1706,6 @@ fn a_wallpaper_shows_through_rounded_corners() {
     ] {
         assert_pixel(&pixels, CANVAS, px, py, WALLPAPER_BGRA, what);
     }
-    // ...but the ring still draws on top of it.
     let thickness = Appearance::default().focus_ring_width;
     let ring: [u8; 4] = pixels[((y - thickness / 2 - 1) * CANVAS + x + w / 2) as usize * 4..][..4]
         .try_into()
@@ -1750,7 +1726,6 @@ fn a_wallpaper_shows_through_rounded_corners() {
         ring,
         "the top straight run over wallpaper",
     );
-    // And the window middle is untouched by any of it.
     assert_pixel(
         &pixels,
         CANVAS,
@@ -1852,8 +1827,8 @@ fn moving_a_painted_window_moves_its_ring() {
         .collect();
     fixture.render(); // paints (and caches) both rings
 
-    // Move the focused window toward the other column. Focus follows the
-    // moved column, so its color -- and both windows' sizes -- stay fixed.
+    // Focus follows the moved column, so its color and both windows' sizes
+    // stay fixed.
     let focused = before.focused.expect("a focused window");
     let focused_rect = before
         .placements
@@ -1892,13 +1867,10 @@ fn moving_a_painted_window_moves_its_ring() {
     );
 
     let pixels = fixture.render();
-    // Every window that moved with its size fixed: its ring color, sampled
-    // from its own left side bar (solid bars rebuild from the live rect
-    // every frame, so this sample is correct with or without the bug), must
-    // match its top straight run (a cached strip). Pre-fix the strips still
-    // draw at the old origins, so the run pixel is whatever was already
-    // there -- the other window's stale strip, or background -- and this
-    // fails.
+    // Solid bars rebuild from the live rect every frame, so the left bar's
+    // color is right either way; the top straight run is a cached strip and
+    // must match it. A strip drawn at a stale origin would leave the other
+    // window's strip or background there.
     let mut moved_any = false;
     for placement in &after.placements {
         let (rect, old) = (
@@ -1936,15 +1908,9 @@ fn moving_a_painted_window_moves_its_ring() {
     assert!(moved_any, "the move must actually relocate a window");
 }
 
-// ---------------------------------------------------------------------------
-// Pure geometry: radius, staircase, clip and paint arithmetic
-// ---------------------------------------------------------------------------
-
 use super::*;
 use smithay::utils::Rectangle;
 use smithay::utils::{Logical, Physical, Point, Scale, Size};
-
-// -- effective_radius ---------------------------------------------------
 
 #[test]
 fn a_zero_config_stays_zero() {
@@ -1982,8 +1948,6 @@ fn a_zero_size_window_rounds_nothing() {
     assert_eq!(effective_radius(12, 800, 0), 0);
     assert_eq!(effective_radius(12, 0, 0), 0);
 }
-
-// -- cut_width ----------------------------------------------------------
 
 /// The independent oracle: pixel `(px, py)` of the top-left `radius`
 /// square draws iff its center is inside the quarter circle around
@@ -2046,8 +2010,6 @@ fn radius_two_cuts_one_pixel_off_the_first_row_only() {
     assert_eq!(cut_width(2, 1), 0);
 }
 
-// -- row_cut ------------------------------------------------------------
-
 #[test]
 fn middle_rows_cut_nothing() {
     assert_eq!(row_cut(12, 12, 100), 0);
@@ -2079,8 +2041,6 @@ fn a_zero_radius_cuts_no_row() {
     assert_eq!(row_cut(0, 0, 100), 0);
 }
 
-// -- clip_rect ----------------------------------------------------------
-
 #[test]
 fn clip_rect_is_the_identity_at_scale_one() {
     let placement = Rect::new(100, 80, 800, 600);
@@ -2098,8 +2058,6 @@ fn clip_rect_doubles_cleanly_at_scale_two() {
         Rectangle::new((200, 160).into(), (1600, 1200).into())
     );
 }
-
-// -- physical_radius ----------------------------------------------------
 
 #[test]
 fn physical_radius_is_the_identity_at_scale_one() {
@@ -2128,8 +2086,6 @@ fn physical_radius_saturates_rather_than_overflowing() {
     );
 }
 
-// -- Rounded::new clamping ----------------------------------------------
-
 struct Stub;
 
 #[test]
@@ -2145,8 +2101,6 @@ fn the_constructor_keeps_a_fitting_radius() {
     let wrapped = Rounded::new(Stub, clip, 12);
     assert_eq!(wrapped.radius(), 12);
 }
-
-// -- ring_layout ----------------------------------------------------------
 
 #[test]
 fn ring_layout_is_exact_at_scale_one() {
@@ -2180,8 +2134,6 @@ fn ring_layout_at_a_fractional_scale_stays_sane() {
         "canvas {canvas:?} disagrees with the scaled size by more than rounding"
     );
 }
-
-// -- paint_ring -------------------------------------------------------------
 
 const RING: [u8; 4] = [0x61, 0x59, 0x59, 0xff];
 const CLEAR: [u8; 4] = [0, 0, 0, 0];
@@ -2220,16 +2172,12 @@ fn at(pixels: &[u8], canvas_w: i32, x: i32, y: i32) -> [u8; 4] {
 /// `ring_rects` uses, so a zero inner radius agrees with the rect path.
 #[test]
 fn a_square_ring_paints_the_four_bars() {
-    // Window 200x150 at offset (4, 4) in a 208x158 canvas, thickness 4.
     let inner = Rectangle::new((4, 4).into(), (200, 150).into());
     let pixels = painted((208, 158), inner, 0, 4);
-    // Top bar, bottom bar, left bar, right bar.
     assert_eq!(at(&pixels, 208, 100, 0), RING);
     assert_eq!(at(&pixels, 208, 100, 157), RING);
     assert_eq!(at(&pixels, 208, 0, 80), RING);
     assert_eq!(at(&pixels, 208, 207, 80), RING);
-    // Just inside the window: transparent. Just outside the ring: canvas
-    // edge, but the bars cover the full width here.
     assert_eq!(at(&pixels, 208, 100, 80), CLEAR);
     assert_eq!(at(&pixels, 208, 100, 3), RING);
     assert_eq!(at(&pixels, 208, 3, 80), RING);
@@ -2247,13 +2195,9 @@ fn a_rounded_ring_cuts_both_corner_sets() {
     let inner = Rectangle::new((12, 12).into(), (200, 150).into());
     // thickness 12, inner radius 8, outer radius 20.
     let pixels = painted((224, 174), inner, 8, 20);
-    // Straight runs still paint.
     assert_eq!(at(&pixels, 224, 112, 0), RING, "top straight run");
     assert_eq!(at(&pixels, 224, 0, 87), RING, "left straight run");
-    // Extreme outer corner pixel: outside the outer circle.
     assert_eq!(at(&pixels, 224, 0, 0), CLEAR, "outer corner");
-    // Every pixel of the outer top-left corner square that lies outside the
-    // window's rect is the ring at the outer arc's coverage.
     let outer = CornerMask::new(20, CornerProfile::Circular);
     for y in 0..20 {
         for x in 0..20 {
@@ -2369,8 +2313,6 @@ fn the_backdrop_follows_the_anti_aliased_outer_arc() {
         }
     }
 }
-
-// -- Rounded::opaque_regions --------------------------------------------------
 
 /// A window element claiming its whole rect opaque -- what a client surface
 /// reports before [`Rounded`] cuts it.

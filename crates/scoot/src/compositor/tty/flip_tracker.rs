@@ -93,11 +93,9 @@ mod tests {
 
     #[test]
     fn issued_numbers_count_issued_flips_from_zero() {
-        // Newly load-bearing: these are the `seq` values presentation-time
-        // reports on `--tty` (see `presentation_time.rs`). They count flips
-        // handed to DRM from zero -- not kernel MSC, not every vblank --
-        // which is why the doc there states the limit instead of claiming
-        // kernel truth.
+        // These are the `seq` values presentation-time reports on `--tty` (see
+        // `presentation_time.rs`): flips handed to DRM counted from zero, not kernel
+        // MSC, which is why that doc states the limit.
         let mut tracker = FlipTracker::new();
         for expected in 0..3u64 {
             assert_eq!(tracker.issued(), expected);

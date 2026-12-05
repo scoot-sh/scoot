@@ -152,8 +152,8 @@ fn an_x_drag_drops_onto_another_x_clients_window() {
         live.x.name_of(under)
     );
 
-    // What the source sends the window it found -- leaving the proxy for it
-    // -- reaches the target...
+    // What the source sends the window it found, leaving the proxy for it,
+    // reaches the target.
     let utf8 = live.x.atom("UTF8_STRING");
     let copy = live.x.atom("XdndActionCopy");
     #[allow(clippy::cast_possible_truncation)]
@@ -171,7 +171,6 @@ fn an_x_drag_drops_onto_another_x_clients_window() {
     assert_eq!(enter.data.as_data32()[0], owner);
     inbox.message(&mut live.fixture, "XdndPosition");
 
-    // ...the release ends scoot's side of the drag...
     live.fixture
         .state
         .pointer_button(PointerButton::Left, false);
@@ -186,7 +185,6 @@ fn an_x_drag_drops_onto_another_x_clients_window() {
         "the release put the proxy back over the target"
     );
 
-    // ...and the drop lands.
     live.x.xdnd_send(
         target_xid,
         "XdndDrop",

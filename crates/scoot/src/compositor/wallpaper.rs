@@ -359,7 +359,6 @@ impl State {
             .queue
             .reap(super::child_reaper::wait, log_ended);
         if self.wallpaper.queue.running_pid() != before {
-            // The run in flight ended: its timer goes with it.
             if let Some(token) = self.wallpaper.timer.take() {
                 self.loop_handle.remove(token);
             }

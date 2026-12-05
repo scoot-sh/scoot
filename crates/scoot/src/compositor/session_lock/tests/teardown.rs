@@ -40,7 +40,6 @@ fn committing_a_lock_surface_after_its_role_was_destroyed_survives() {
         "the session is still locked"
     );
     fixture.render();
-    // ...and the lock still unlocks afterwards.
     fixture.run(Step::Unlock { lock: 0 });
     assert!(!fixture.state.session_lock.is_locked());
     let pixels = fixture.render();

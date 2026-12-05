@@ -116,7 +116,6 @@ fn closing_answers_the_selection_once() {
     assert_eq!(cycle.close(), None);
     assert!(cycle.windows().is_empty());
     assert_eq!(cycle.output(), None);
-    // Steps and selects on a closed cycle do nothing.
     cycle.step(Direction::Next);
     assert!(!cycle.select(WindowId(2)));
     assert_eq!(cycle.selected(), None);
