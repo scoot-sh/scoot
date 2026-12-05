@@ -14,37 +14,21 @@ Every look is designed native-first: the "scoot-native only" render is what
 ships today, and it has to stand on its own. Gap effects (listed in
 [`src/fidelity.ts`](src/fidelity.ts) with their CPU cost) are polish on top.
 
-The screenshots behind the verdicts use one scene for every look: a terminal
-over a music player, a browser showing an article, one notification, the
-bar, and the right third of the output left to the wallpaper. The apps take
-the look's palette (GTK-style), so every look dresses the same desktop.
+## Judging a look
 
-## Verdict: what replaced the five looks before 0.8
+A look is judged in one scene shared by every look: a terminal over a
+music player, a browser showing an article, one notification, the bar, and
+the right third of the output left to the wallpaper. The apps take the
+look's palette (GTK-style), so every look dresses the same desktop. Looks
+are compared side by side in that scene, native against native, at full
+size and at contact-sheet thumbnail size. A look, or a new wallpaper for
+one, that is not clearly better than what it would replace does not make
+the cut.
 
-Judged side by side in that scene, native against native, at full size and
-at contact-sheet thumbnail size. The rule: a look that is not clearly better
-does not make the cut.
-
-| Shipped look | Replaced by | Verdict | Why |
-|---|---|---|---|
-| Ginger Night | **Hearth** | Clearly better | Sandstone spires against a banded ember sun: an illustration with a real subject where the cat's halftone was texture. The same warm-dark mood, one clay accent, a calm bar band. |
-| Music Desk | **Linen** | Clearly better | A risograph landscape in ink blue and coral on warm paper (hills, a white house, cypresses, a halftone sun) against Music Desk's isometric clip-art. The light flagship now wins at thumbnail size, which it did not in round 1. |
-| Radial Burst | **Afterglow** | Clearly better | Just as loud at thumbnail size, without the noise: one gradient, a banded poster sun ringed with ripples, swells darkening to the bottom. The accent is still computed from the gradient. |
-| Vinyl Sunset | **Frostline** | Better | A rose-lit snow peak, a crescent moon and a cabin with lit windows: as warm a mood as Vinyl Sunset's room, crisper at thumbnail size, and original. Vinyl Sunset's photo-illustration through translucent terminals is still the richer texture up close. |
-| Moonrise | **Sumi** | **Not clearly better** | A hanko-red sun, misty ink ridges, a pagoda and a gnarled pine. Cleaner and more its own than round 1, but Moonrise's orange sky behind a big tree silhouette still grabs more attention at thumbnail size. Keep Moonrise until Sumi's scene carries more color or a stronger foreground. |
-
-The maintainer retired all five, Moonrise included, when these shipped
-(0.8): a retired name applies its replacement (Moonrise's is Sumi). See the
-site's Theming page.
-
-**Afterglow is scoot's default look** (the maintainer's pick), and the
-base `scoot look new --from-image` extends for a dark image; Linen is the
-base for a light one. Ginger Night, the old default, still maps to Hearth.
-
-**Nocturne** is new and replaces nothing: the r/unixporn tiled look (see
-below). **Matte Ink** stays as the cheap-hardware alternate and **Graphite**
-as the cool neutral. Cut since round 1: Mint Slate, Ember Paper, Ember Paper
-Light, Monolith and Daylight (none was clearly better than a look above).
+**Afterglow is scoot's default look**, and the base
+`scoot look new --from-image` extends for a dark image; Linen is the base
+for a light one. A retired look's name applies its replacement (see the
+site's Theming page).
 
 Range: dark (Hearth, Nocturne, Afterglow, Sumi, Frostline) and light
 (Linen); calm (Hearth, Linen, Sumi) and expressive (Afterglow, Nocturne,
@@ -55,17 +39,11 @@ shadow, no translucency, mono text).
 ## Composition
 
 Each scene names the third of the output its subject sits in
-(`composition`: `right` by default, `left` or `center`). scoot opens new
-columns from the left edge at 1/2 width, so the side decides when the
-subject shows: `right` with one window open, `left` only on an empty
-workspace (the first window covers it), `center` half covered by the first
-window. `lab.critique()` reports each subject against those layouts
-(`wallpaper.layouts`), and `lab.validateWallpaper` warns about a subject
-the one-window layout covers before anything renders. Crisp layers stay out
-of the bar band and 0.03 of the height below it (the validator's
-`keepClear` rule). A counterweight can follow the subject with
-`x: { "mirror": "subject" }`. The shipped looks use both outer sides, so the set
-does not read as one picture recolored:
+(`composition`); how that decides when the subject shows, and the
+keep-clear rules around the bar, are in the README's
+[Designing with an agent](README.md#designing-with-an-agent). The shipped
+looks use both outer sides, so the set does not read as one picture
+recolored:
 
 | Look | Side | Why |
 |---|---|---|
@@ -115,8 +93,8 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   rounded rect grown 1 px and blurred 12 px, at 0.55 × the strength, drawn
   under every window so it lights the gaps and never a neighbor. Every
   shipped look but Matte Ink sets it: 0.35 in Afterglow, Linen, Hearth and
-  Frostline, 0.3 in Graphite, Nocturne and Sumi. The lab's earlier 1 px
-  inner line is dropped: it painted over the client's own edge pixels.
+  Frostline, 0.3 in Graphite, Nocturne and Sumi. No inner line: it would
+  paint over the client's own edge pixels.
 - **Window glass** (`gap:window-glass`, cheap). Translucent terminals and
   app panels show the pre-blurred wallpaper. Exact for tiled windows, which
   never overlap; the blur is baked once per wallpaper set. Natively the same
@@ -126,27 +104,23 @@ logo. Each is cheap because it touches few pixels, or none per frame.
 - **Agent presence** (`gap:agent-presence`, cheap). An agent-colored ring
   and "Agent" tag on the window an AI agent acts on, a second cursor, and a
   bar chip saying what it is doing.
-- **One app, one color** (native since design-push 2u). One OKLCH hue per
-  app name (`scoot_look::app_color`, twin `src/tokens/app-color.ts`),
-  searched per look to a readable lightness: the notification tile, halo,
-  wash and first button, the notification center's group tile, halo and
-  block wash, the launcher's letter tiles and its selected row's wash, and chat
-  avatars in the lab, and (since design-push 2w) the focused window's ring:
-  its OKLCH hue turns toward the app's hue along the shorter way round, at
-  the accent's own lightness and chroma (`shape.ring-tint`, twins
-  `rotate_toward_hue` / `rotateTowardHue`), so it never passes through gray
-  and its contrast holds: across the twelve hues, against the inactive
-  hairline, the window and the background, it stays within 4% of the
-  accent's in Afterglow (1.5% below to 3.7% above) and within 5.4% in
-  Linen (4.8% below to 5.4% above; against the hairline 5.00-5.53:1 where
-  the accent has 5.25:1). Chosen on the
-  twelve-hue sweep as the strongest tint where every hue still reads as a
-  variant of the look: Afterglow 0.25 (coral to amber, gold or pink; at
-  0.35 the teal-side hues reach an olive gold the gradient does not have),
-  Linen 0.35 (ink blue to violet or teal; at 0.5 the warm-side hues turn
-  plum). The bar's active workspace and the launcher caret keep the plain
-  accent.
-- **One surface language** (native since design-push 2u). Every floating
+- **One app, one color** (native). One OKLCH hue per app name
+  (`scoot_look::app_color`, twin `src/tokens/app-color.ts`), searched per
+  look to a readable lightness: the notification tile, halo, wash and
+  first button, the notification center's group tile, halo and block
+  wash, the launcher's letter tiles and its selected row's wash, chat
+  avatars in the lab, and the focused window's ring. The ring's OKLCH hue
+  turns toward the app's hue along the shorter way round, at the accent's
+  own lightness and chroma (`shape.ring-tint`, twins `rotate_toward_hue` /
+  `rotateTowardHue`), so it never passes through gray and its contrast
+  stays within a few percent of the accent's. Each look takes the
+  strongest tint where every hue still reads as a variant of the look,
+  chosen on the twelve-hue sweep: Afterglow 0.25 (coral to amber, gold or
+  pink; stronger, the teal-side hues reach an olive gold the gradient does
+  not have), Linen 0.35 (ink blue to violet or teal; stronger, the
+  warm-side hues turn plum). The bar's active workspace and the launcher
+  caret keep the plain accent.
+- **One surface language** (native). Every floating
   surface takes its spacing and radii from `scootui::surface` (twin
   `src/tokens/surface.ts`): an 8 px step, 16 px pad on cards and the
   center, 8 px on bar popups and dmenu, radius 8 when the look names none,
@@ -164,9 +138,8 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   4.5:1 over the worst wallpaper: the quiet ink is settled against the
   frosted fill over white (dark looks) or black (light ones), plain and
   hovered, and a card's body falls back to the foreground where the wash
-  or the lift would take `dim` under; measured over the photo set, every
-  card and center ink reads 4.5:1 or more at its worst pixel (record in
-  `dev/benches/frosted-backdrops/`). `[accessibility] reduce-transparency`
+  or the lift would take `dim` under (measured over the photo set; record
+  in `dev/benches/frosted-backdrops/`). `[accessibility] reduce-transparency`
   in scoot's config makes every one opaque.
 - **One shape language.** Status and inputs are capsules (bar, launcher
   field, notification pill, agent chip); content is a rounded rectangle with
@@ -179,13 +152,12 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   `foreground` reads 4.5:1, and a faint bloom of the accent behind the
   clock. The field is the only filled surface; a capsule of dots with a
   solid caret and the lit two-tone ring. No ring indicator, no banner.
-- **One gap** (native since design-push 2w). The desktop sits on one
+- **One gap** (native). The desktop sits on one
   space, scoot's `[layout] gap` (12 by default): between windows, around
   them, under the bar, the bar's own inset (`margin = "gap"`) and the
   notification stack's (an unset `margin_px`), so the cards' top and right
   edges line up with the windows'. Setting `gap` once moves all of them;
-  `0` is a flush desktop. Inspired by Hokum's calm spacing; scoot's own
-  part is that one setting drives every surface, measured
+  `0` is a flush desktop. One setting drives every surface, measured
   (`scripts/gap-measure.mjs`), not matched by hand.
 
 ## Flagships
@@ -196,9 +168,8 @@ recognize, and what they would gain.
 ### Hearth
 
 Warm graphite (`#1c1b1a`, text `#ece8e1`), one clay accent (`#d97a54`) for
-the focus ring and the active workspace, Inter in the shell, a capsule bar
-(islands proposed: `bar.shape` is native now, and the generated bar design
-picks the shipped shape). Wallpaper: desert spires against a banded ember sun, the first
+the focus ring and the active workspace, Inter in the shell, a capsule bar.
+Wallpaper: desert spires against a banded ember sun, the first
 stars, dunes with print dots. Native: the one 12 px gap, 2 px clay ring and 1 px
 inactive rings, foot at 0.9 alpha.
 
@@ -237,9 +208,8 @@ Wallpaper: an invented harbor city at night (`skyline`, archetype
 green-to-magenta aurora curtains (columns of light again). Its landmark
 tower stands in the right third, set back from one side under a slanted top,
 lit in whole floors with a cyan rim. A crescent moon sits beside it, and the
-water breaks every lit window into streaks. The `rain` archetype was tried
-here too; its dense layers buried the aurora and the moon. Aspirational adds a periwinkle-to-violet gradient ring
-and window glass.
+water breaks every lit window into streaks. Aspirational adds a
+periwinkle-to-violet gradient ring and window glass.
 
 - Mac: recognizes little (on purpose); it is the look for people who rice.
 - Hyprland/Omarchy: recognizes the grammar at once (gaps, borders, Tokyo
@@ -268,7 +238,6 @@ Notification cards and the center are frosted (tint 0.82, 30 px blur).
 Kanagawa ink (`#1f1f28`, paper `#dcd7ba`, gold `#c0a36e`), a hanko-red sun,
 misty ridges receding into gold light, a pagoda and a gnarled pine framing
 the right edge. A paper-colored ring, a floating capsule bar, foot at 0.9.
-It replaced Moonrise (see the verdict).
 
 - Mac: recognizes a quiet, painterly desktop. Gains the strip and the
   signature.
@@ -282,8 +251,7 @@ pill bar. Wallpaper: a snow peak lit rose by the last light, a crescent moon
 and stars, two rows of pines, and one cabin with its windows lit. Natively
 foot is opaque (the look sets no `terminal` opacity, so 1.0) and the bar
 is at 0.68, the least that keeps its
-text and inactive workspaces legible over any wallpaper (it was 0.55,
-which a bright photo washed out to 3.5:1). The cards and the center are
+text and inactive workspaces legible over any wallpaper. The cards and the center are
 frosted natively, the most of any look (tint 0.74, 28 px blur);
 aspirational adds baked glass under the bar and the windows.
 
@@ -316,37 +284,16 @@ made. It is original work under the repository's MIT license.
 The lab renders scenes live as SVG (aspirational mode, `gap:procedural-wallpaper`),
 so palette edits repaint the wallpaper. Natively a look loads the WebP that
 `scripts/wallpapers.cjs` rasterizes from the same spec; the shipped file
-is the 2560×1440 column. Sizes from that script (WebP quality 0.9, with
-grain):
+is the 2560×1440 one (`--sizes` prints the sizes at 1080p, 1440p and 4K).
 
-| Look | SVG | 1920×1080 | 2560×1440 | 3840×2160 |
-|---|---|---|---|---|
-| Hearth | 90 KiB | 172 KiB | 277 KiB | 590 KiB |
-| Linen | 52 KiB | 163 KiB | 252 KiB | 521 KiB |
-| Nocturne | 237 KiB | 174 KiB | 246 KiB | 423 KiB |
-| Afterglow | 71 KiB | 409 KiB | 721 KiB | 1599 KiB |
-| Sumi | 50 KiB | 220 KiB | 382 KiB | 843 KiB |
-| Frostline | 190 KiB | 180 KiB | 290 KiB | 576 KiB |
-| Matte Ink | 168 KiB | 210 KiB | 298 KiB | 492 KiB |
-| Graphite | 1 KiB | 75 KiB | 127 KiB | 271 KiB |
-
-A future scootbg could render a spec itself at wallpaper-set time instead of
-loading a WebP (`gap:procedural-wallpaper`): per output, once, on its worker.
-In Chromium's rasterizer the flagship scenes take 0.3 to 0.6 s at 1080p and
-1 to 2 s at 4K, dominated by the Gaussian blurs and turbulence filters.
-The spec bounds that cost: every layer costs the share of the canvas each
-of its fills, gradients, patterns, masks and filters covers, a water mirror
-doubles everything before it, and the total may not pass 8.5 full-canvas
-passes. Calibrated against 300 random valid specs, no valid spec
-rasterizes slower than eight canvas-sized blurs (about 0.6 s at 1080p, 2.5 s
-at 4K in software), within 1.08x (`lab/scripts/raster-fuzz.cjs`). It also
-caps filtered layers at 12, water layers at 2 and estimated elements at
-40,000. A CPU vector
-rasterizer (tiny-skia or resvg) would be the same order; after that it costs
-nothing per frame. What it buys: one small text file per look instead of a
-WebP per resolution, exact pixels at any output size, and a wallpaper that
-follows the palette. What it costs: a vector rasterizer in scootbg and a
-second or two of CPU on a 4K wallpaper change.
+`gap:procedural-wallpaper` is a future scootbg that renders a spec itself
+at wallpaper-set time, per output, once, on its worker. The raster budget
+(README, [Designing with an agent](README.md#designing-with-an-agent))
+bounds that cost to about eight canvas-sized blurs. What it buys: one small
+text file per look instead of a WebP per resolution, exact pixels at any
+output size, and a wallpaper that follows the palette. What it costs: a
+vector rasterizer in scootbg (tiny-skia or resvg) and a second or two of
+CPU on a 4K wallpaper change.
 
 ## The scene library
 
@@ -382,133 +329,58 @@ coral.
 | **Glitter sea** | A low sun over an open sea in perspective (`shader`, `sea`), its light broken into a path of glitter under it, the far water fading into the horizon's glow | a coral path on lavender water | a peach path on pale blue water under a red sun | 4.86 |
 | **Rooftop dusk** | A city roof in the foreground (`rooftop`) at the edge beyond the focus: a wooden water tower, a vent stack, two AC boxes and a string of warm bulbs between two poles, a thin lit rim on the parapet; the sun going down behind three misty ridges; afterglow's four-stop sky | a black roof and a warm bulb string against the coral sky | an ink-blue roof on a blush sky, the bulbs faint | 0.83 |
 
-Cost is the raster budget's full-canvas passes (the budget is 8.5). The
-WebP each bakes to at 2560x1440 (`scripts/wallpapers.cjs --scenes`): Ember
-range 278 / 283 KiB, Alpenglow 267 / 187 KiB, Gridline 344 / 319 KiB, Dune
-sea 274 / 278 KiB, Mesa dusk 275 / 277 KiB, Snowfield 261 / 262 KiB, Silk
-261 / 182 KiB, Glitter sea 216 / 173 KiB, Side A 376 / 370 KiB (afterglow / linen), Side B 420 / 428 KiB (416 KiB
-under hearth); Observatory 257 / 252 KiB (and 248 KiB under Nocturne, 267 KiB under Frostline). Harbor 273 / 247 KiB, Rain city 394 / 302, Desert city 153 / 152, Riverside 216 / 209, Alpine town 160 / 138, Harbor bridge 238 / 222, Rooftop dusk 146 / 146.
+Cost is the raster budget's full-canvas passes (the budget is 8.5).
+`node scripts/wallpapers.cjs --scenes DIR` bakes each one.
 
-Side B is the first `scene3d` scene: a record player on a desk, framed so
-the deck fills the subject third and reads at thumbnail size, with the
-window's light falling across the wood in long bars. It stays a library
-scene. Judged at thumbnail and full size against each look's wallpaper by
-the bar above, it does not clearly beat any of them: the left two thirds,
-where the first windows open, are the room's wall and desk, darker than a
-look's sky, so a dark look's windows sit on a darker wallpaper than today,
-and the sky, each look's strongest color, is the window's share of the
-canvas. It is a convincing lit still (real depth, contact shading, one
-strong light), which Music Desk's isometric clip-art was not, and the
-candidate for an alternate wallpaper (Afterglow or Hearth) if a look wants
-a room instead of a landscape.
+No library scene is a look's wallpaper: each was judged against the looks
+it suits and was not clearly better. What those comparisons taught, for
+the next scene:
 
-Night desk is the second `scene3d` scene and the first with two light
-temperatures: the window's cool fill and ambient (`sky-mid`) against a
-lamp bound to its prop (`light.lamp.on`), which sits at the bulb, points
-along the shade with a 60-degree cone and a warm color (`yellow` mixed
-toward `sun-low`, since a dark look's `glow` can be cool: nocturne's is
-periwinkle). The light is clamped before its poster bands, so the pool
-never burns out. The lamp is the subject in the right third with the
-window behind it; the left two thirds are a dark, plain wall over the
-desk, calm behind windows. The rain is drawn before the scene3d layer,
-so the wall around the opening hides it outside the glass. Its rectangle
-is the glass's box at the default composition, widened to cover the box at
-16:9, 16:10 and 21:9 (16:10 reaches furthest left). Under a left or center composition the camera
-trucks and the glass moves off that box; use the `set:window.tl` and
-`set:window.br` anchors there, which price the rain as full-canvas and
-need a cheaper scene3d layer. It stays a library scene: judged against
-nocturne's, graphite's and hearth's wallpapers it is a convincing still,
-but the room is darker than each look's own sky, so a dark look's windows
-would sit on a darker wallpaper than today (Side B's finding), and it was
-not judged on full-desktop shots.
+- **A room is darker than a sky.** Side B and Night desk are convincing lit
+  stills, but their left two thirds, where the first windows open, are a
+  wall and a desk darker than any look's sky, so a dark look's windows sit
+  on a darker wallpaper, and the sky, each look's strongest color, shrinks
+  to a window. A room suits an alternate wallpaper, not a look's own.
+- **A subject carries the picture by being bright and simple.** Side A's
+  record reads as a record first and a sun second: its grooves and label
+  darken the disc, where Afterglow's banded poster sun carries the whole
+  picture at thumbnail size.
+- **A flat, graphic look stays graphic.** Hearth's crisp poster spires beat
+  3D mesas on its own sky, and Dune sea is a lit, photographic picture
+  where Afterglow is a graphic one. A 3D scene suits a look whose own
+  wallpaper is already a landscape: Alpenglow under Frostline, the golden
+  Ember range under Hearth, Snowfield as a minimal winter alternate.
+- **A shipped look's scene keeps half the budget free** (4.25), so a remix
+  has room, and the default look's scene has no GL layer, since
+  `lab.generateLook` starts from it and refuses a GL scene in a page
+  without WebGL2. That keeps Glitter sea out of Afterglow.
+- **Skies come from the look's sky roles, not its raw derived roles**:
+  under Afterglow the raw roles are near black, so dark windows sit on a
+  dark wallpaper.
 
-**Side A against Afterglow's own wallpaper** (2026-12-01): not clearly
-better, so Afterglow keeps its poster sun. The record reads as a record
-first and a sun second: its grooves and label pull the eye inward and darken
-the disc, where the banded poster sun is the brightest thing on the desktop
-and carries the whole picture at thumbnail size. Side A is the calmer
-picture and the music-inspired one; it ships as a library scene.
+Night desk's lamp is bound to its prop (`light.lamp.on`), warm (`yellow`
+mixed toward `sun-low`, since a dark look's `glow` can be cool) and clamped
+before its poster bands, so the pool never burns out. Its rain is drawn
+before the scene3d layer, clipped to the glass's box at the default
+composition, widened to cover 16:9, 16:10 and 21:9. Under a left or center
+composition the camera trucks and the glass moves off that box; use the
+`set:window.tl` and `set:window.br` anchors there, which price the rain as
+full-canvas and need a cheaper scene3d layer.
 
-Observatory was also tried under Nocturne and Frostline, the looks whose
-night skies suit it. On the full default desktop it holds the open third
-well, but it is not clearly stronger than either look's own wallpaper
-(Nocturne's aurora and lake, since replaced by the harbor city, and
-Frostline's lit cabin), so it ships as a
-library scene and no look changes.
+The city scenes are SVG only, one per skyline archetype: five cities of
+scoot's own, none a real place, none of their towers modeled on a real
+building. Each keeps its landmark in the right third, beside the browser
+on the default desktop. Harbor's night twin is Nocturne's own wallpaper.
 
-The city scenes are SVG only (no WebGL), one per skyline archetype: five
-cities of scoot's own, none a real place, none of their towers modeled on a
-real building. Harbor and Riverside use the WebGL scenes' sky roles, so
-under afterglow they sit on the look's own gradient. Each keeps its
-landmark in the right third, the side the first windows leave open; on the
-default desktop it shows beside the browser. Harbor's night twin is
-Nocturne's own wallpaper (above), which replaced Nocturne's low-poly peaks:
-on the full default desktop the lit city under the aurora carries the open
-third far better than the peaks did, where only the aurora showed beside
-the windows.
-
-Harbor bridge is SVG only too: a suspension bridge (`bridge`) with its main
-tower in the right third. In the default desktop the main tower, the sun and
-the side span show to the right of the windows; the second tower is under
-them. `lab.critique()` reports the same issues as each look's own wallpaper
-(afterglow's bar-over-wallpaper APCA notes improve from Lc 35.6 to 39.8: the
-bar sits over the darker sky top). `lab_sweep` keeps it calm under the
-windows: 48 hangers hold afterglow's busiest layout (two columns) at a Sobel
-mean of 57 against the advisory 60, where 72 measured 65 (the comb and its
-reflection are the edges there). It ships as a library scene, not a look's
-wallpaper.
-
-Rooftop dusk is SVG only: a roof in the foreground (`rooftop`) at the edge
-beyond the focus. In the default desktop the roof, the water tower and the
-bulbs show to the right of the windows, under the sun. `lab.critique()`
-reports the same issues as each look's own wallpaper, and `lab_sweep` keeps
-its Sobel mean under the windows at 6 to 22 (advisory 60) across `props`,
-`top` and seeds. It ships as a library scene, not a look's wallpaper.
-
-Candidates rendered and left out: a full-canvas gradient mesh with a ringed
-sun (`mesh`; pleasant but generic next to afterglow's own poster sun), a 3D
-valley in contour lines (the lines read as noise at desktop size), a sky of
-the look's raw derived roles (near black under afterglow, so the dark
-windows sat on a dark wallpaper) and water caustics below the horizon (the
-caustic field clipped to a white band; the `caustics` program has since been
-removed for its license). A library scene reaches scoot as the WebP of a
-look that composes it. The lit hours suit two looks' next wallpapers: Alpenglow
-under frostline (a 3D successor to its SVG peak: navy sky, pink peaks) and
-the golden Ember range under hearth (warm umber land under its ember sky).
-
-The terrain shapes (2026-12-01) were judged against the looks they suit,
-and none replaces a look's wallpaper. Hearth was the natural candidate for
-mesas: Mesa dusk was recomposed on hearth's own sky, glow and banded sun
-and compared with its spires. The 3D mesas read softer and muddier at
-desktop size than the crisp silhouettes, and the flat poster with print
-dots is hearth's identity, so hearth keeps it. Dune sea is the strongest
-of the three, a candidate for an afterglow alternate, but it is a lit,
-photographic picture where afterglow's banded sun and flat ridges are a
-graphic one. Snowfield is too empty to replace frostline's peak and cabin;
-it suits a minimal winter alternate. Rejected while tuning: dunes taller
-than their spacing allows (their slip faces stood near vertical and the
-grid striped them; the slip face now keeps sand's angle of repose), mesas
-from sharp ridged noise (jagged spikes in front of the caps) and a
-snowfield whose hollows took `low` outright (the flattened ground near the
-camera turned one flat blue). Mesa dusk's cliffs are kept at least three
-grid steps wide (a narrower one pleats along its rim), which softens them
-at the detail the budget allows; broader features (scale 14) keep its
-buttes clean. Dune sea keeps its wavelength 5 times its height, so its
-tallest crests still have slip faces.
-
-The glitter sea was also tried in two looks' own scenes, and neither
-switched. In afterglow it replaced the sine swells under the banded sun (a
-coral path on lavender water, `sea` at 4 octaves): the strongest
-afterglow render so far, but its scene costs 7.93 against the 4.25 a
-shipped look may spend (half the budget, so a remix has room; the layers
-besides the swells already cost 3.45, and a GL layer adds at least 1.4),
-and a GL layer in the default look's scene would make `lab.generateLook`,
-which starts from it, refuse in a page without WebGL2. In nocturne a moon
-path replaced the mirrored lake under the peaks: the moon had to drop
-toward the horizon to cast a path (at its own height the path falls below
-the screen), which pulls it off the centered composition, and the mirror of
-the peaks is the look's own. A look can still compose Glitter sea, or a sea
-of its own, as its wallpaper.
+Left out while tuning, and why: a full-canvas gradient mesh (generic next
+to Afterglow's poster sun); a 3D valley in contour lines (noise at desktop
+size); dunes taller than their spacing allows (the slip faces stood near
+vertical and the grid striped them); mesas from sharp ridged noise
+(jagged spikes in front of the caps); a snowfield whose hollows took `low`
+outright (the near ground went one flat blue). Mesa dusk keeps its cliffs
+at least three grid steps wide (a narrower one pleats along its rim), and
+Dune sea its wavelength 5 times its height, so its tallest crests still
+have slip faces.
 
 ### Flat, duotone, line-art and pixel-art scenes
 
@@ -528,24 +400,14 @@ look, and only the filter's ramp takes the look's roles.
 | **Engraving** | line art | Six ridgelines as `linework` strokes with six fading hatch lines each, nearer land hiding the hatching behind it, a small `accent` sun above | an etching in light lines | an etching in ink blue | 0.69 |
 | **Pixel dusk** | pixel | A sunset over four ridges in grays, then `pixelate` (10 px cells) to a ramp from `ground` through `glow` to `sun` with a Bayer dither, stars over it | black, rust and coral dithered bands, a peach sun | blue, mauve and salmon bands | 4.66 |
 
-The WebP each bakes to at 2560x1440 (afterglow / linen): Flat planet 60 /
-49 KiB, Pixel planet 11 / 12 KiB, Duotone range 465 / 279 KiB, Ink range
-87 / 80 KiB, Engraving 216 / 209 KiB, Pixel dusk 172 / 222 KiB.
-
-Candidates rendered and left out: a flat peak and a flat wave (the peak
-read heavy under afterglow's near-black ground and washed out under linen;
-the wave's curl reads as a hook at desktop size), a duotone of dunes drawn
-in the look's own roles (under linen every tone sat in the light half of
-the ramp, so the duotone was nearly white: drawing the source in grays fixed
-it), a tritone of the duotone range (`ground`, `glow`, `paper`: the white
-sun was the loudest thing on the desktop), a pixel sunset quantized from the
-look's raw roles (near black under afterglow, a blank blush under linen),
-the same sunset with a dither under the bar (`lab.critique()` flagged the
-bar band as busy; Pixel dusk's sky now holds a flat level there), a
-duotone of Ember range (it composes with the GL layer, but under afterglow
-the range went to black: dark windows on a dark wallpaper) and a hatched
-range with a ringed sun crossing the ridgelines (the hatching read as
-railway tracks).
+Left out, and why: a flat peak (heavy under afterglow, washed out under
+linen) and a flat wave (its curl reads as a hook at desktop size); a
+duotone drawn in the look's own roles (under linen every tone sat in the
+light half of the ramp, so it was nearly white: draw the source in grays);
+a tritone ending in `paper` (the white sun was the loudest thing on the
+desktop); a dither under the bar (critique flags the band as busy: keep a
+flat level there); a duotone of Ember range (black under afterglow); and
+hatching crossed by a ringed sun (it read as railway tracks).
 
 ### Style-chain scenes
 
@@ -555,9 +417,9 @@ Scenes that end with a [style chain](README.md#the-style-chain).
 |---|---|---|---|---|---|
 | **Stipple dusk** | `quantize` | A sunset over four misty ridges, then `quantize` to four roles (`ground`, a lavender sky mix, `glow`, a light `sun` mix) with a blue-noise dither at 2 design px cells, spread 0.8 | a lavender and coral stipple print, near-black ridges, a pale sun | a dusty-blue and salmon print, ink-blue ridges, a coral sun | 2.76 |
 
-Its WebP at 2560x1440 is 1206 / 508 KiB (afterglow / linen): a dither
-compresses worse than smooth gradients. The bar band keeps the flat sky
-color (`quiet` 0.6). Left out: three roles only (under afterglow the sky
+A dither compresses worse than smooth gradients, so its WebP is several
+times a smooth scene's. The bar band keeps the flat sky color (`quiet`
+0.6). Left out: three roles only (under afterglow the sky
 went one flat mauve), a fifth `far` role (a brown band took over the
 ridges under afterglow), and `mix(yellow, white)` for the sun (under linen
 it matched the glow and the sun vanished).
@@ -584,8 +446,7 @@ Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in
 the decision is in `https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9`): no header row and
 no rule; a 36 px app tile with a soft halo of the app's OKLCH accent at the
 left; the accent washed faintly across the card's left; the summary at
-`title.weight` 600 (a real SemiBold face, the one every Inter install and the
-lab's web fonts have) over a regular body; a 44 px image in its own column at the right; a rounded progress bar; quiet buttons, the
+`title.weight` 600 (a real SemiBold face) over a regular body; a 44 px image in its own column at the right; a rounded progress bar; quiet buttons, the
 first tinted; a meta line last ("foot · now", said once for a burst); a lit
 top edge on dark looks; a 1 px ring (urgent, with a `!` tile, for critical);
 and a "N more · Clear all" pill. `lab.setNotifyHover(0)` rests the pointer
@@ -637,25 +498,22 @@ vivid and no panel is drawn. Power sits in the subject's corner, 24 px in,
 far from the field. A centered composition (no shipped look has one) and an output
 narrower than 1.25:1 fall back to the hero direction.
 
-Why it wins over the alternates, judged on the full screen in Afterglow and
-Linen: it is the one layout no reference uses (macOS, GNOME, Windows and
-hyprlock all center), it keeps the look's wallpaper as the hero beside the
-type the way every scoot scene is composed around the strip, and it costs the
-least natively (no panel, no blur; per keystroke only the field repaints).
-A Mac user still finds a big clock and an obvious field focused at once; a
-Hyprland or Omarchy user sees a composed screen rather than a stack of
-widgets.
+Why it is the default: it is the one layout no reference uses (macOS,
+GNOME, Windows and hyprlock all center), it keeps the look's wallpaper as
+the hero beside the type the way every scoot scene is composed around the
+strip, and it costs the least natively (no panel, no blur; per keystroke
+only the field repaints). A Mac user still finds a big clock and an
+obvious field focused at once.
 
-**The alternates** (`variant`): `hero` (B: centered, the clock first, the
-avatar, name and field below, a flat scrim), `card` (A: the clock over a
-frosted card holding the user and field) and `column` (the form in a frosted
-1/3 column on the one gap at the left edge, where the session's first column
-opens). Hero is the most Mac-like and the editorial direction's fallback;
-card reads as a polished GDM; column was this pass's own idea, strong on any
+**The alternates** (`variant`): `hero` (centered, the clock first, the
+avatar, name and field below, a flat scrim), `card` (the clock over a
+frosted card holding the user and field) and `column` (the form in a
+frosted 1/3 column on the one gap at the left edge, where the session's
+first column opens). Hero is the most Mac-like and the editorial
+direction's fallback; card reads as a polished GDM; column is strong on any
 photo since its panel carries the contrast, but it covers a third of the
-wallpaper and costs a baked blur. A fifth, a bar-like capsule on top with the
-form as one capsule at the bottom, was tried and dropped: it read as a
-desktop already running.
+wallpaper and costs a baked blur. A bar-like capsule layout is out: it
+reads as a desktop already running.
 
 What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
 
@@ -692,10 +550,11 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   in every case, so it never tells whether an account exists. With a typed
   name, pam_faillock's own "account locked" wording would confirm the account,
   so the greeter's text shows in its place. Once the time is up the line goes
-  and the field is live again: never "Try again in 0 seconds". (This replaces
-  `https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a`'s "Lockout and rate limits are PAM's job", which
-  the scootgreet crate PR updates, and, for a typed name, the input-components
-  UX brief's verbatim pam_faillock lockout text in §1.5 and §4.)
+  and the field is live again: never "Try again in 0 seconds". (This
+  overrides the
+  [scootgreet design](https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a)'s
+  "Lockout and rate limits are PAM's job" and, for a typed name, the UX
+  brief's pam_faillock lockout text.)
 - **Untrusted text.** PAM messages, GECOS names and session names are
   stripped of control characters (C0, DEL, C1, and the bidi embedding,
   override and isolate controls) and cut at a character boundary with "…":
@@ -710,13 +569,8 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   now?" [Cancel] [Shut down], Cancel focused, no countdown, reverting after
   10 s without input.
 
-Tokens (`src/tokens/greet.ts`): `GREET` (clock scale and clamp, kicker, field,
-avatar, rows, chip, power, ring, shake, busy timings, editorial x), `SCRIM`
-per polarity, `GLOW_ALPHA`, and `greetColors` (field fill: the surface lifted
-half a hover step at FROSTED's tint; selected: the ladder's selected step;
-hairline; the text on an `urgent` fill). The component sizes are the ones the
-brief proposes for `surface.ts`; they move there with the scootui input
-components.
+Its sizes and colors are in `src/tokens/greet.ts`; the component sizes
+move to `surface.ts` with the scootui input components.
 
 Native cost: the wallpaper, scrim, glow and (for the panel alternates) the
 blur are baked once per output size into one buffer; per keystroke only the
@@ -785,9 +639,8 @@ look and wallpaper it opened on.
 ## Honest gaps to the bar
 
 - No shipped look sets `bar.shape` or `bar.chrome` yet: every look keeps
-  the full-width bar. Capsules and chips are native now (scootbar
-  `render/shape.rs`); the generated bar design (`bar-design-generator`,
-  the editor's Bar tab) picks per look.
+  the full-width bar. Capsules and chips are native (scootbar
+  `render/shape.rs`); the editor's Bar tab generates a design per look.
 - Window glass in the lab blurs the sharp wallpaper live; it ignores the
   parallax offset, so a scrolled strip would show the glass slightly off.
   scootbg's baked product would carry the same offset as the wallpaper.
@@ -796,5 +649,3 @@ look and wallpaper it opened on.
   GTK theme only as far as they honor it (Firefox's content does not).
 - Launcher icons are letter tiles in the lab; real scootlaunch draws icon
   theme icons.
-- The capture machine has no color emoji font, so emoji render as small
-  monochrome glyphs in the screenshots.

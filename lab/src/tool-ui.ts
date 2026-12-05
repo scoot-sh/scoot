@@ -1,6 +1,6 @@
 // Every WebMCP tool the lab registers (agent.ts LAB_TOOLS, and ui-sdk's
 // three) and the control in the page that does the same thing. The rule
-// (lab/README.md, "Every tool has a control"): a tool lands with its
+// (lab/README.md, "Every tool gets a control"): a tool lands with its
 // control and its entry here, in the same PR.
 //
 // - ui: the control, by ARIA role and accessible name (exact), after the
