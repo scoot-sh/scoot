@@ -385,13 +385,13 @@ fn a_reload_reports_the_section() {
     settle(&mut fixture);
 
     write(&format!(
-        "[layout]\ngap = 20\n[wallpaper]\ncommand = \"{command}\"\ncolour = \"#000002\"\n"
+        "[layout]\ngap = 20\n[wallpaper]\ncommand = \"{command}\"\ncolr = \"#000002\"\n"
     ));
     let (applied, refused) = reload(&mut fixture);
     assert_eq!(applied, ["layout.gap"], "the rest of the file applies");
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].starts_with("wallpaper ("), "{refused:?}");
-    assert!(refused[0].contains("wallpaper.colour"), "{refused:?}");
+    assert!(refused[0].contains("wallpaper.colr"), "{refused:?}");
     assert!(
         refused[0].contains("kept the running section"),
         "{refused:?}"

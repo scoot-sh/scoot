@@ -183,7 +183,7 @@ fn with_body(body: &str) -> Parsed {
 fn malformed_lines_are_skipped_and_the_rest_still_counts() {
     let bad = [
         "all",
-        "all colour #000000",
+        "all colr #000000",
         "all color",
         "all color #00000",
         "all color #00000g",

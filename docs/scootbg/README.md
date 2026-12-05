@@ -139,7 +139,7 @@ safety are not traded against each other:
   their RustSec record. Where a dependency is not fuzzed upstream,
   scootbg fuzzes the path through it: a `cargo fuzz` target over decode,
   crop, scale and pack, on the stable toolchain
-  ([testing.md](../../dev/research/scootbg-testing.md)).
+  ([TESTING.md](../../crates/scootbg/TESTING.md)).
 
 The audit behind these rules, and the one measured cost they carry (CPU
 per change from the safe scaler), is in
