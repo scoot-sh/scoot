@@ -529,7 +529,8 @@ fn via_sh(greetd: &FakeGreetd, data: &Path, setup: &str, extra: &str) -> Command
 
 #[test]
 fn pam_refusing_without_a_prompt_ends_the_run() {
-    // `auth requisite pam_deny.so`: the reviewed build looped forever.
+    // `auth requisite pam_deny.so`: a refusal with no prompt must end the
+    // run, not loop.
     let greetd = FakeGreetd::start(&[("alice", vec![Pam::Deny])]);
     let data = sessions();
     let started = Instant::now();
@@ -790,7 +791,6 @@ fn no_attempt_is_opened_without_a_usable_answer_source() {
         assert_eq!(greetd.creates(), 0, "{name}: no create_session");
     }
 
-    // A closed, empty pipe.
     let (reader, writer) = std::io::pipe().expect("pipe");
     drop(writer);
     let output = command(&greetd, data.path(), "alice")

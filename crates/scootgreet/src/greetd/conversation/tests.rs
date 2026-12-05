@@ -168,7 +168,6 @@ fn an_auth_error_cancels_then_rejects_then_waits_then_cancels_again() {
         Step::Rejected(t0 + RETRY_BASE, true)
     );
     assert_eq!(c.failures(), 1);
-    // Too soon: wait, and nothing is sent.
     assert_eq!(step(c.begin(t0)), Step::Wait(t0 + RETRY_BASE));
     let almost = t0 + RETRY_BASE - Duration::from_millis(1);
     assert_eq!(step(c.begin(almost)), Step::Wait(t0 + RETRY_BASE));

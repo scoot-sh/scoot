@@ -305,7 +305,6 @@ fn a_nonblocking_pipe_waits_for_an_answer_written_later() {
         writer.write_all(b"sec").expect("writes");
         std::thread::sleep(std::time::Duration::from_millis(200));
         writer.write_all(b"ond\n").expect("writes");
-        // Dropped: end of input.
     });
     assert_eq!(answers.next_answer().expect("waits"), Some("second"));
     late.join().expect("writer thread");
