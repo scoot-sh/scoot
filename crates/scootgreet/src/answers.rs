@@ -63,7 +63,6 @@ pub trait Source: Read {
 impl Source for File {
     fn drained(&self) -> bool {
         match self.metadata() {
-            // A regular file: the offset at (or past) its size.
             Ok(meta) if meta.is_file() => {
                 let mut file = self;
                 file.stream_position().is_ok_and(|at| at >= meta.len())

@@ -81,7 +81,7 @@ fn a_frame_that_exactly_fits_is_written() {
 
 #[test]
 fn a_caller_slice_can_hold_the_frame_anywhere() {
-    // The next ticket writes into a locked page: any `&mut [u8]` works.
+    // Any `&mut [u8]` works, a locked page included.
     let mut page = [0u8; 4096];
     let len = write_answer_frame(b"pw", &mut page[..]).expect("fits");
     assert_eq!(decoded(&page[..len])["response"], "pw");

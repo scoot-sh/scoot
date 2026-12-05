@@ -384,7 +384,6 @@ pub fn drive<S: Read + Write, R: Source, W: Write>(
                 // last one included: nothing here says whether the account
                 // exists or why PAM said no.
                 let now = clock.now();
-                // The screen's "locked until T", as a countdown.
                 let wait = conversation
                     .locked_until(now)
                     .map_or(Duration::ZERO, |at| at - now);
