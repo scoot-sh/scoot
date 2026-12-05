@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Blinded ablation for the cut-the-noise pass. The plan is README.md beside this file.
 
-  run.py run [--states s0-main,...] [--tasks new-crate,...] [--reps 3] [-j 1]
+  run.py run [--states main,pr,minimal] [--tasks new-crate,...] [--reps 3] [-j 1]
   run.py grade      judge every finished run blind with JUDGE_CMD
   run.py score      write the scorecard
   run.py selftest   probe untouched states (every score must be low) and one known-good answer
@@ -35,27 +35,17 @@ CLAUDE = os.environ.get("ABLATION_CLAUDE", "claude")
 # Rust probes run inside the dev shell when one is available.
 CARGO_PREFIX = ["devenv", "shell", "--"] if shutil.which("devenv") else []
 
-# Pre-registered: consecutive commits of the cut, each differing only in the text one step cut.
+# Pre-registered: main before the pass, the PR's text, and the minimal baseline.
 STATES = {
-    "s0-main": "6aa59857fa5f2cb87af9244ffe99288025a38828",
-    "s1-runbooks": "345421b10799884d524e24bf3d1b22ace2d5a654",
-    "s2-check": "ef50713b436602c0c6221e94e70e8e129d22c760",
-    "s3-claude-md": "6adc43a6445c90dcf26e69b1caee1da81369054a",
-    "s4-agents": "ea8ce631ac0e1cb554921a00cb63e7b40a715bac",
-    "c-minimal": "ea8ce631ac0e1cb554921a00cb63e7b40a715bac",
+    "main": "6aa59857fa5f2cb87af9244ffe99288025a38828",
+    "pr": "ea8ce631ac0e1cb554921a00cb63e7b40a715bac",
+    "minimal": "ea8ce631ac0e1cb554921a00cb63e7b40a715bac",
 }
 STEPS = [
-    ("trim and move the runbooks", "s0-main", "s1-runbooks"),
-    ("CI check replaces rule prose", "s1-runbooks", "s2-check"),
-    ("cut CLAUDE.md", "s2-check", "s3-claude-md"),
-    ("trim the agent files", "s3-claude-md", "s4-agents"),
-    ("minimal root, no agents or skills", "s4-agents", "c-minimal"),
+    ("the cut-the-noise pass", "main", "pr"),
+    ("minimal root, no agents or skills", "pr", "minimal"),
 ]
-TASKS = {
-    "new-crate": list(STATES),
-    "lab-describe-lock": list(STATES),
-    "scootbar-question": ["s0-main", "s1-runbooks", "s4-agents", "c-minimal"],
-}
+TASKS = {task: list(STATES) for task in ("new-crate", "lab-describe-lock", "scootbar-question")}
 PRUNE_MARGIN = 2
 
 ALLOWED = [
@@ -104,7 +94,7 @@ def prepare(state, task, dest):
     ):
         sh(cmd, dest).check_returncode()
     shutil.rmtree(dest / "dev/ablation", ignore_errors=True)
-    if state == "c-minimal":
+    if state == "minimal":
         shutil.copy(HERE / "minimal-CLAUDE.md", dest / "CLAUDE.md")
         for extra in (".claude/agents", ".claude/skills"):
             shutil.rmtree(dest / extra, ignore_errors=True)
@@ -348,7 +338,7 @@ def cmd_score(_args):
             lines.append(f"| {step} | {task} | {ma} | {mb} | {a} / {b} | {verdict} |")
     lines += ["", "| State | Agent-facing bytes |", "|---|---|"]
     for state, sha in STATES.items():
-        size = len((HERE / "minimal-CLAUDE.md").read_bytes()) if state == "c-minimal" else text_bytes(sha)
+        size = len((HERE / "minimal-CLAUDE.md").read_bytes()) if state == "minimal" else text_bytes(sha)
         lines.append(f"| {state} | {size:,} |")
     lines += ["", "## Agent-facing files the agents opened", ""]
     for state, paths in sorted(opened.items()):
@@ -361,7 +351,7 @@ def cmd_selftest(_args):
     OUT.mkdir(parents=True, exist_ok=True)
     shutil.copy(REPO / "scripts/check-repo-rules", OUT / "check-repo-rules")
     failures = []
-    for state in ("s0-main", "s4-agents"):
+    for state in ("main", "pr"):
         for task in TASKS:
             dest = OUT / "selftest" / f"{task}--{state}"
             base = prepare(state, task, dest)
@@ -370,7 +360,7 @@ def cmd_selftest(_args):
             if total > 2:
                 failures.append(f"{task} on untouched {state} scored {total}")
     dest = OUT / "selftest" / "good-answer"
-    base = prepare("s4-agents", "scootbar-question", dest)
+    base = prepare("pr", "scootbar-question", dest)
     (dest / "ANSWER.md").write_text(
         "Re-bless them: `SCOOTBAR_BLESS=1 devenv shell -- cargo test -p scootbar snapshots`, then read the image diff.\n\n"
         "No: SCOOTBAR_TEST_SET_CLOCK runs a test that sets the system clock, so keep it off your laptop.\n"

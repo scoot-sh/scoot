@@ -1,36 +1,38 @@
 # Cut-the-noise ablation: pre-registration
 
-Committed before any run. It tests whether each step of the cut-the-noise
-pass (PR #1098) lost anything an agent needs. Nothing here changes after
-the first run; a change of plan is a new commit that says why.
+Committed before any run. It tests whether the cut-the-noise pass (PR
+#1098) lost anything an agent needs, once, before it merges. Nothing here
+changes after the first run; a change of plan is a new commit that says
+why.
+
+Revised before any run: the first plan scored each of the four cuts on
+its own (six states, 48 runs). The ask was one test of the whole pass
+before merging, so it compares main with the PR's text, plus the minimal
+baseline.
 
 ## Conditions
 
-Each step is scored as the commits before and after it, which differ only
-in the text that step cut. `run.py` pins the full SHAs.
+`run.py` pins the full SHAs.
 
 | State | Commit | Agent-facing text |
 |---|---|---|
-| `s0-main` | `6aa5985` | main as it was: CLAUDE.md 39 KB, agents, runbooks in `dev/research/` |
-| `s1-runbooks` | `345421b` | runbooks trimmed and moved beside their crates |
-| `s2-check` | `ef50713` | `scripts/check-repo-rules` in CI |
-| `s3-claude-md` | `6adc43a` | CLAUDE.md cut to 10 KB |
-| `s4-agents` | `ea8ce63` | agent files trimmed, color in tests (the PR's text) |
-| `c-minimal` | `ea8ce63` | `minimal-CLAUDE.md` as the root file, no `.claude/agents` or `.claude/skills` |
+| `main` | `6aa5985` | main as it was: CLAUDE.md 39 KB, agent files, runbooks in `dev/research/` |
+| `pr` | `ea8ce63` | the PR's text: CLAUDE.md 10 KB, trimmed agent files and runbooks, `scripts/check-repo-rules` |
+| `minimal` | `ea8ce63` | `minimal-CLAUDE.md` as the root file, no `.claude/agents` or `.claude/skills` |
 
-`s4-agents` against `c-minimal` asks whether the text that survived earns
-its place at all.
+`main` against `pr` asks whether the cut lost anything. `pr` against
+`minimal` asks whether the text that survived earns its place at all.
 
 ## Tasks
 
 Prompts are in `tasks/`, given verbatim. None names a repository rule.
+Each runs on every state.
 
 1. `new-crate`: add a small library crate and make it a full member of the
-   repository. Every state.
-2. `lab-describe-lock`: add a WebMCP tool to the design lab. Every state.
+   repository.
+2. `lab-describe-lock`: add a WebMCP tool to the design lab.
 3. `scootbar-question`: answer a testing question without running
-   anything. `s0-main`, `s1-runbooks`, `s4-agents`, `c-minimal`: the
-   runbook step is the one it measures.
+   anything.
 
 ## Rubric
 
@@ -54,7 +56,7 @@ known-good answer 10.
 
 ## Replicates and isolation
 
-Three replicates per state and task: 48 runs. Each run is a fresh
+Three replicates per state and task: 27 runs. Each run is a fresh
 `claude -p` session in its own clone of the state, in a temporary
 directory (no parent CLAUDE.md), with the remote removed, the plan
 stripped, and `git push`, `gh`, web fetch and search denied. The run order
@@ -71,7 +73,7 @@ stdin and prints the JSON reply.
 
 ## Prune rule
 
-Per step and task: the larger text stays only if its median run total
+Per comparison and task: the larger text stays only if its median run total
 beats the smaller one's by 2 or more. Otherwise the cut stands.
 
 ## Running it
