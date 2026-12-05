@@ -31,8 +31,6 @@ use crate::compositor::nested::init_on;
 use crate::compositor::state::ClientState;
 use crate::compositor::test_support::Harness;
 
-// ---- the pure rules ----
-
 use HostGesture::*;
 
 fn swipe_begin() -> HostGesture {
@@ -162,8 +160,6 @@ fn the_plan_follows_the_host_version_and_the_client_global() {
     assert!(Plan::new(HOLD_VERSION, true).hold);
     assert_eq!(HOLD_VERSION, 3);
 }
-
-// ---- the whole path ----
 
 /// Keeps every thread of a test under a subscriber.
 ///
@@ -661,7 +657,6 @@ fn the_host_pointer_going_away_cancels_the_gesture_and_it_comes_back_clean() {
     let host = rig.nested.state.host.as_ref().expect("a nested host");
     assert!(host.pointer().is_none() && host.gestures.plan_made().is_none());
 
-    // And it can come back: new pointer, new objects, gestures flow again.
     rig.host(|h| {
         h.state.seat.add_pointer();
     });
@@ -761,12 +756,10 @@ fn a_gesture_the_host_never_ended_is_cancelled_when_its_pointer_leaves() {
 
 #[test]
 fn a_version_2_host_gets_no_hold_request_and_the_session_carries_on() {
-    // The only host a test can run is Smithay's, fixed at version 3, so the
-    // nested side binds at most 2: from the client's end that is exactly an
-    // older host. A `get_hold_gesture` on it would be a protocol error that
-    // ends the connection, so the rest of the test only works if none is sent.
-    // Put back when the test ends: libtest may run a later test on this
-    // thread (`--test-threads=1`), and the cap is per thread.
+    // Smithay's host is fixed at version 3, so capping the nested side at 2 makes
+    // it an older host; a `get_hold_gesture` on it would be a protocol error that
+    // ends the connection. Restored at the end: libtest may run a later test on
+    // this thread, and the cap is per thread.
     struct Restore;
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -851,8 +844,6 @@ fn a_cancel_made_here_carries_the_hosts_clock() {
     );
 }
 
-// ---- the host seat's capabilities ----
-
 /// The id of the host `wl_pointer` the nested seat holds, which changes
 /// whenever the pointer is torn down and made again.
 fn host_pointer_id(rig: &Rig) -> Option<wayland_client::backend::ObjectId> {
@@ -892,7 +883,6 @@ fn a_capabilities_re_announce_with_the_pointer_still_there_leaves_it_and_its_ges
     });
     assert_eq!(opened, vec![Ev::SwipeBegin(4)]);
 
-    // The re-announce, and the nested session's dispatch of it.
     rig.host(|h| {
         h.state.seat.add_touch();
     });

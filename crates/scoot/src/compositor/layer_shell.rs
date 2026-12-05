@@ -260,21 +260,14 @@ impl WlrLayerShellHandler for State {
         namespace: String,
     ) {
         let requested = output.as_ref().and_then(Output::from_resource);
-        // Cold path (once per layer surface), so the geometry scan costs
-        // nothing beside the map and configure beside it. No allocation:
-        // each leg hands back an `Output` (`Arc` bump) or nothing.
         let Some(output) = requested
             .or_else(|| self.pointer_output())
             .or_else(|| self.outputs.primary().cloned())
         else {
-            // No output at all. Unreachable in this compositor (`headless::init`
-            // creates one before the event loop starts and nothing removes
-            // it), but it is a client-facing path, so it closes the surface
-            // rather than panicking or leaving it mapped nowhere: `closed` is
-            // exactly what the protocol says a compositor sends when a layer
-            // surface can no longer be shown, and every layer-shell client
-            // already handles it (that is how they survive an unplugged
-            // monitor).
+            // No output at all: unreachable here (`headless::init` creates one and
+            // nothing removes it), but this is client-facing, so close the surface rather
+            // than panic. `closed` is what the protocol sends when a layer surface can no
+            // longer be shown, and every layer-shell client handles it.
             tracing::warn!(%namespace, "no output for a layer surface; closing it");
             surface.send_close();
             return;
@@ -282,25 +275,20 @@ impl WlrLayerShellHandler for State {
         tracing::debug!(%namespace, ?layer, "layer surface created");
         let layer_surface = LayerSurface::new(surface, namespace);
         if let Err(error) = layer_map_for_output(&output).map_layer(&layer_surface) {
-            // `AlreadyMapped` is the only variant, and it cannot happen for a
-            // surface this handler just created: Smithay refuses a second
-            // role on the same `wl_surface` before ever reaching here. Logged
-            // rather than unwrapped (anvil unwraps) because a panic in a
-            // compositor takes every client's session with it.
+            // Cannot fail for a surface just created (Smithay refuses a second role
+            // first). Logged rather than unwrapped: a compositor panic ends every
+            // client's session.
             tracing::warn!(%error, "could not map a layer surface");
         }
-        // Its own output's scale, now that its output is known: until here
-        // it had only `new_surface`'s guess, the pointer's output -- and a
-        // bar started per output at login is exactly the surface whose
-        // output the pointer is not on. Before the first configure, so the
-        // first buffer is drawn at the right scale.
+        // Send its own output's scale before the first configure, so the first
+        // buffer is drawn right: until now it had only `new_surface`'s guess (the
+        // pointer's output), which is wrong for a bar started per output at login.
         super::output_scale::tell_scale(
             layer_surface.wl_surface(),
             super::output_scale::scale_of(&output),
         );
-        // Nothing is drawn yet -- there is no buffer -- but `map_layer` has
-        // already arranged, and an arrangement is what the first configure
-        // will be built from.
+        // `map_layer` has already arranged, and the first configure is built from
+        // that arrangement.
         self.refresh_layer_zone();
     }
 
@@ -326,21 +314,15 @@ impl WlrLayerShellHandler for State {
     /// implicit destruction whose callback order leaves the `wl_surface`
     /// already dead.
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
-        // First, before anything that can return early: the surface outlives
-        // its role (the client keeps the `wl_surface` -- it may even commit
-        // to it again), and Smithay answers that later commit from the reset
-        // state its own destruction handler leaves behind. See
-        // [`State::neutralize_destroyed_layers`].
+        // First, before any early return: the client keeps the `wl_surface` and may
+        // commit to it again, and Smithay answers that commit from the reset state
+        // its destruction handler leaves. See [`State::neutralize_destroyed_layers`].
         self.layers_awaiting_neutralize
             .push(surface.wl_surface().clone());
         self.mapped_layers.remove(surface.wl_surface());
-        // The output whose map actually holds it, not the primary one: a
-        // client may name any output in `get_layer_surface`, and unmapping
-        // from the wrong map would leave the dead surface arranged forever --
-        // holding an `Arc` to it, and leaving `clicked_layer` pointing at a
-        // surface nobody can reach. `render()`'s per-output `cleanup()` is no
-        // safety net for that: it sweeps every output's own map, so a surface
-        // arranged on the wrong one is never even visited.
+        // The output whose map actually holds it, not the primary: a client may name
+        // any output, and unmapping from the wrong map would leave the dead surface
+        // arranged forever (`render()`'s per-output `cleanup()` never visits it).
         let Some(output) = self.output_of_layer_role(&surface) else {
             return;
         };
@@ -358,13 +340,10 @@ impl WlrLayerShellHandler for State {
                 self.clicked_layer = None;
             }
         }
-        // Whatever it was reserving is free again, and the screen still shows
-        // it until something redraws.
         self.refresh_layer_zone();
-        // Explicitly, not via `refresh_layer_zone`: that one returns early
-        // when the zone did not move, which is exactly what a launcher
-        // reserving nothing does on its way out -- and it is the surface
-        // most likely to have been holding the keyboard.
+        // Explicitly, not via `refresh_layer_zone`: that returns early when the zone
+        // did not move, as for a launcher reserving nothing, which is the surface
+        // most likely to have held the keyboard.
         self.refresh_keyboard_focus();
         self.request_render();
     }
@@ -382,11 +361,9 @@ impl State {
     /// what makes it carry a size that respects what the client just asked
     /// for -- and only then tell the core what is left over.
     pub(super) fn commit_layer_surface(&mut self, surface: &WlSurface) -> bool {
-        // Which output's map this surface is in, not the primary one: a
-        // client may name any output in `get_layer_surface`, and a commit on
-        // a surface the primary's map does not hold would otherwise be read
-        // as "not a layer surface at all" -- so its initial configure would
-        // never be sent and the client would wait for one forever.
+        // The output whose map holds it, not the primary: otherwise a commit on a
+        // surface on another output reads as "not a layer surface", and its initial
+        // configure is never sent.
         let Some(output) = self.output_of_layer(surface) else {
             return false;
         };
@@ -400,44 +377,22 @@ impl State {
             };
             map.arrange();
             if layer.layer_surface().has_pending_changes() {
-                // Covers both the initial configure (which
-                // `has_pending_changes` reports until it has been sent) and
-                // any size `arrange` just changed. `send_pending_configure`
-                // is a no-op otherwise, so a bar redrawing at its own frame
-                // rate does not get configured on every frame.
+                // Covers the initial configure and any size `arrange` changed. A no-op
+                // otherwise, so a bar redrawing every frame is not configured every frame.
                 layer.layer_surface().send_pending_configure();
             }
             let focus = layer_focus(&layer);
-            // A click is spent the moment the surface it landed on stops
-            // wanting the keyboard -- it committed `none`, or attached a
-            // null buffer to unmap itself. Forgotten here rather than left
-            // for [`State::layer_keyboard_focus`] to keep ignoring, because
-            // that check is re-derived on every refresh while this field is
-            // remembered: a surface going `on_demand` -> `none` ->
-            // `on_demand` (a bar collapsing and re-opening a search field, a
-            // notification daemon closing and re-opening an inline reply)
-            // would otherwise take the keyboard straight back on the second
-            // transition, with no new click, while the focus ring and
-            // `scoot msg windows` still name the window.
-            //
-            // This commit is the only place that transition can be seen:
-            // `layer_focus` reads committed state, so it changes only when
-            // this surface commits -- destruction is `layer_destroyed`'s job
-            // and a dead client is `forget_dead_clicked_layer`'s. The
-            // `Exclusive` -> `OnDemand` relaxation deliberately *keeps* the
-            // click (see [`State::click_layer`]); it never passes through
-            // `Never`, so it does not come through here.
+            // A click is spent once its surface stops wanting the keyboard (commits
+            // `none` or unmaps). Forgotten here, not left for
+            // [`State::layer_keyboard_focus`] to ignore: otherwise `on_demand` -> `none`
+            // -> `on_demand` would retake the keyboard with no new click. This commit is
+            // the only place that transition is seen. `Exclusive` -> `OnDemand`
+            // deliberately keeps the click (see [`State::click_layer`]).
             if focus == LayerFocus::Never && self.clicked_layer.as_ref() == Some(&layer) {
                 self.clicked_layer = None;
             }
-            // Both halves are needed, and the second is the easy one to
-            // miss: a surface that *stops* wanting the keyboard reads as
-            // `Never` here, and without `keyboard_on_layer` nothing would
-            // ever take the focus back off it. That second half is also what
-            // makes the clear above reach a refresh: whenever
-            // `clicked_layer` is set, the last refresh found *something* on
-            // a layer (that surface, or an exclusive one in front of it), so
-            // `keyboard_on_layer` is true.
+            // Both halves are needed: a surface that stops wanting the keyboard reads
+            // `Never`, and without `keyboard_on_layer` nothing would take focus back off it.
             let mapped = layer.cached_state().last_acked.is_some();
             (
                 true,
@@ -448,22 +403,16 @@ impl State {
         if mapped {
             self.mapped_layers.insert(surface.clone());
         } else if self.mapped_layers.remove(surface) {
-            // Was mapped, now isn't: Smithay's unmap reset has just put the
-            // default back into pending, and whatever commits next -- a
-            // second null commit on an already-hidden surface, which wlroots
-            // treats as a no-op -- would trip the size validation on it.
-            // Neutralized now, while this commit's own validation already
-            // passed on the real description. Never fires for a surface that
-            // was never mapped, so an initial commit with no description at
-            // all still fails loudly with `invalid_size`.
+            // Smithay's unmap reset put the default back into pending, and a following
+            // null commit (a no-op in wlroots) would fail size validation on it. Never
+            // fires for a never-mapped surface, so an initial commit with no description
+            // still fails with `invalid_size`.
             neutralize_pending_anchor(surface);
         }
         self.refresh_layer_zone();
         if touches_keyboard {
-            // Gated so the overwhelmingly common commit -- a bar with
-            // `keyboard_interactivity: none` redrawing its clock -- costs
-            // one already-loaded `Copy` snapshot and a bool, not a second
-            // walk of the layer map.
+            // Gated so the common commit (a bar with no keyboard interactivity redrawing)
+            // skips a second walk of the layer map.
             self.refresh_keyboard_focus();
         }
         found
@@ -569,30 +518,17 @@ impl State {
                 continue;
             };
             let geometry = self.space.output_geometry(&output);
-            // The zone is output-local; the core's rectangles are global. The
-            // translation is what makes "one output at (0, 0)" a fact about
-            // the setup rather than an assumption baked into the arithmetic.
+            // The zone is output-local; the core's rectangles are global.
             let origin = geometry.map(|geometry| geometry.loc).unwrap_or_default();
-            // The guard is gone by the end of the statement (both answer by
-            // value), so the `handle_event` below never runs under a
-            // layer-map lock.
+            // Dropped before `handle_event` below, so it never runs under a layer-map lock.
             let map = layer_map_for_output(&output);
             let zone = map.non_exclusive_zone();
             let reserved = map.layers().any(Self::reserves_space);
             drop(map);
-            // With nothing reserved, the usable area is the whole output --
-            // the `Space` geometry, not the layer map's zone. The two round
-            // `physical / scale` differently at fractional scales (the
-            // `Space` takes `ceil`, the layer map `round`, both verified
-            // against the pinned Smithay's `desktop/space/mod.rs` and
-            // `desktop/wayland/layer.rs`): at 1.5 a 1280-wide output is 854
-            // logical pixels to one and 853 to the other. Filing the zone
-            // made every reload onto such a scale (and every map or commit
-            // of a reservation-free layer surface) shrink `usable` one pixel
-            // below `rect`, while a session started at that scale -- which
-            // files the geometry through `OutputAdded` before any zone
-            // exists -- reported the two equal. With a bar mapped the zone
-            // stands: it is the reservation, legitimately smaller.
+            // With nothing reserved, use the `Space` output geometry, not the layer map's
+            // zone: at fractional scales they round differently (`Space` ceils, the layer
+            // map rounds), which would leave `usable` a pixel short of `rect`. With a
+            // reservation the zone is legitimately smaller.
             let area = if reserved {
                 Rect::new(
                     origin.x.saturating_add(zone.loc.x),
@@ -613,9 +549,6 @@ impl State {
                     },
                 )
             };
-            // Nothing to do when it hasn't moved -- and this is the common
-            // case, since every commit a bar makes comes through here while
-            // its exclusive zone stays exactly the same.
             if self.world.usable_area(id) == Some(area) {
                 continue;
             }
@@ -656,9 +589,8 @@ impl State {
         if data.exclusive_edge.is_some() {
             return true;
         }
-        // The anchor-implied edge (`implied_exclusive_edge_for_anchor` at
-        // the pinned rev): one anchored side names its own edge, three name
-        // the missing side's, and anything else names none.
+        // Mirrors Smithay's `implied_exclusive_edge_for_anchor`: one anchored side
+        // names its own edge, three name the missing side's, anything else none.
         matches!(data.anchor.bits().count_ones(), 1 | 3)
     }
 
@@ -689,8 +621,6 @@ impl State {
         position: Point<f64, Logical>,
     ) -> Option<(Output, Point<i32, Logical>)> {
         self.outputs.iter().find_map(|output| {
-            // The shared-edge rule the window hit test uses too (see
-            // `output_clip::output_holds_point`).
             self.space.output_geometry(output).and_then(|geometry| {
                 output_holds_point(geometry, position).then(|| (output.clone(), geometry.loc))
             })
@@ -780,9 +710,6 @@ impl State {
             let Some(found) = map.layer_under(layer, local) else {
                 continue;
             };
-            // A layer surface the map holds always has a geometry; the
-            // `Option` is `layer_geometry`'s answer for one that was never
-            // mapped here, which `layer_under` cannot return.
             let Some(geometry) = map.layer_geometry(found) else {
                 continue;
             };
@@ -830,10 +757,6 @@ impl State {
     /// map in creation order, which is what the single-output session reads
     /// as the primary's map.
     pub(super) fn layer_keyboard_focus(&self) -> Option<LayerKeyboardFocus> {
-        // Owned, so no borrow of `self.outputs` outlives the pointer read --
-        // and an `Output` clone is an `Arc` bump, not a copy of anything
-        // drawn. `None` where the pointer is over no output (see
-        // `output_under`), which simply skips the preferred-output pass.
         let preferred = self.seat.get_pointer().and_then(|pointer| {
             self.output_under(pointer.current_location())
                 .map(|(output, _)| output)
@@ -852,24 +775,11 @@ impl State {
             }
         }
         let clicked = self.clicked_layer.as_ref()?;
-        // Membership in a map, not just liveness: `layer_destroyed`
-        // unmaps, and a surface that is no longer arranged is no longer on
-        // screen to be typed into. Any output's map, since a click is a
-        // click wherever the pointer has since moved.
-        //
-        // The `Never` half is the derived safety net, not the mechanism:
-        // `commit_layer_surface` forgets the click on the commit that stops
-        // wanting the keyboard, so this only has to answer for the window
-        // between that commit and this call. Keeping it means this function
-        // still states the whole policy on its own rather than depending on
-        // that clear having run first.
-        //
-        // And not hidden: a clicked top-layer surface on an output a
-        // fullscreen window now covers is no longer drawn (see
-        // `above_windows`), so it gives the keyboard back to the window
-        // rather than taking keys nobody can see go in. The guard is dropped
-        // before `covered_by_fullscreen`, which takes no layer-map lock but
-        // need not run under one either.
+        // Membership in any output's map, not just liveness: `layer_destroyed` unmaps,
+        // and an unarranged surface is not on screen to be typed into. The `Never`
+        // check is a safety net (`commit_layer_surface` already forgets the click) so
+        // this function states the whole policy on its own. A top-layer surface hidden
+        // by a fullscreen window gives the keyboard back to the window.
         let still_mapped = self.outputs.iter().any(|output| {
             let on_output = layer_map_for_output(output)
                 .layers()
@@ -944,10 +854,8 @@ impl State {
     pub(super) fn click_layer(&mut self, layer: &LayerSurface) {
         self.clicked_layer = match layer_focus(layer) {
             LayerFocus::Never => None,
-            // Recorded for `exclusive` too, harmlessly: that case is already
-            // answered before `clicked_layer` is consulted, but a surface
-            // that later relaxes to `on_demand` then keeps the focus its
-            // click earned rather than silently dropping it.
+            // Recorded for `exclusive` too, so a surface that later relaxes to
+            // `on_demand` keeps the focus its click earned.
             LayerFocus::OnDemand | LayerFocus::Exclusive => Some(layer.clone()),
         };
         self.refresh_keyboard_focus();
@@ -1053,7 +961,6 @@ mod reserves_space_tests {
             bar,
             Some(Anchor::BOTTOM)
         )));
-        // No exclusive zone, no reservation.
         assert!(!State::reserves_space_state(&state(Neutral, bar, None)));
         assert!(!State::reserves_space_state(&state(DontCare, bar, None)));
         // An exclusive zone Smithay demotes to `Neutral` -- no edge, and

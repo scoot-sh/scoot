@@ -266,7 +266,6 @@ fn map(
         client.window_serial
     })?;
     xdg.ack_configure(serial);
-    // Buffer size and viewport per step, against the configured size.
     let (bw, bh, format, viewport) = match step {
         Step::ViewportedTiny => (1, 1, wl_shm::Format::Xrgb8888, true),
         Step::LogicalSize => (w, h, wl_shm::Format::Argb8888, false),
@@ -312,10 +311,6 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     }
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// The tests
-// ---------------------------------------------------------------------------
 
 /// The window's physical rect on the frame, derived from the live placement
 /// -- never hard-coded -- through the same logical-to-physical conversion

@@ -7,10 +7,6 @@
 
 use super::*;
 
-// -------------------------------------------------------------------------
-// Input
-// -------------------------------------------------------------------------
-
 /// The pointer reaches a bar rather than the window behind it, and still
 /// reaches the window everywhere else. Without this a bar draws but cannot
 /// be clicked, which is most of what a bar is for.
@@ -168,11 +164,8 @@ fn a_click_reaches_the_bar_press_and_release() {
         "moving over the bar should enter the bar's surface (gh #182)"
     );
 
-    // The button half, each edge separately, every button the report names
-    // and the middle one for completeness: a client that only ever sees
-    // presses, or only releases, still can't work its icons — so the press
-    // and the release each get their own assertion rather than one
-    // before/after compare across the pair.
+    // Press and release each get their own assertion: a client that only ever
+    // sees one of them still can't work its icons.
     for button in [
         scoot_ipc::PointerButton::Left,
         scoot_ipc::PointerButton::Right,
@@ -195,7 +188,6 @@ fn a_click_reaches_the_bar_press_and_release() {
         );
     }
 
-    // ...and the launcher overlay the report names takes a click too.
     fixture.state.pointer_move(ON_LAUNCHER.0, ON_LAUNCHER.1);
     fixture.settle();
     assert_eq!(
@@ -224,20 +216,13 @@ fn a_click_reaches_the_bar_press_and_release() {
     );
 }
 
-// -------------------------------------------------------------------------
-// Keyboard interactivity
+// Assertions below check what the client's `wl_keyboard` was told (`enter`,
+// `leave`, `key`), not a compositor-side field: focus is a claim about what
+// reached a client.
 //
-// Every assertion below is on what the *client's* `wl_keyboard` was told --
-// `enter`, `leave`, `key` -- rather than on a compositor-side field. "Who
-// holds keyboard focus" is a claim about what reached a client, and a test
-// that reads `State::clicked_layer` would pass just as happily with nothing
-// ever sent over the wire.
-//
-// The coordinates: the launcher is [`LayerSpec::launcher`]'s 60-square box in
-// the bottom-right corner (140..200 on both axes), a window's own buffer is
-// [`WINDOW_BUFFER`] square at (12, 12), and (100, 100) is bare desktop --
-// no window, no layer surface, nothing.
-// -------------------------------------------------------------------------
+// Coordinates: the launcher is [`LayerSpec::launcher`]'s 60-square box in the
+// bottom-right corner (140..200 on both axes), a window's buffer is
+// [`WINDOW_BUFFER`] square at (12, 12), and (100, 100) is bare desktop.
 
 /// The headline: an `exclusive` surface on `overlay` takes the keyboard the
 /// moment it maps, the window is told it lost it, and typed keys really
@@ -322,7 +307,6 @@ fn a_bar_that_wants_no_keyboard_never_takes_it() {
     assert_eq!(typed.keys, before.keys + 2, "keys should reach the window");
     assert_eq!(typed.focused, Some(Focused::Window(0)));
 
-    // ...and clicking it still doesn't, which is the pointer-side half.
     fixture.click(100.0, 15.0);
     assert_eq!(fixture.keyboard().focused, Some(Focused::Window(0)));
 }
@@ -419,7 +403,6 @@ fn an_on_demand_surface_is_focused_and_unfocused_by_clicking() {
         "clicking bare desktop should release an on_demand surface"
     );
 
-    // ...and so is a window.
     fixture.click(ON_LAUNCHER.0, ON_LAUNCHER.1);
     assert_eq!(fixture.keyboard().focused, Some(Focused::Layer(0)));
     fixture.click(ON_WINDOW.0, ON_WINDOW.1);
@@ -624,9 +607,8 @@ fn an_on_demand_surface_does_not_recapture_the_keyboard_when_it_maps_again() {
     fixture.settle();
     assert_eq!(fixture.keyboard().keys, back.keys + 2);
 
-    // It really did map again -- its pixels are back in the corner, so the
-    // assertion above is about focus, not about a surface that never
-    // returned.
+    // Its pixels are back, so the assertion above is about focus, not about a
+    // surface that never returned.
     let pixels = fixture.render();
     assert_pixel(
         &pixels,
@@ -839,7 +821,6 @@ fn alt_tab_under_an_exclusive_surface_leaves_it_the_keyboard() {
         "the exclusive surface keeps the keyboard through the switch"
     );
 
-    // Typing still reaches the picker.
     let typed = fixture.keyboard().keys;
     fixture.state.type_text("a").expect("a typed character");
     fixture.settle();
@@ -870,7 +851,6 @@ fn an_exclusive_surface_with_no_windows_at_all_is_handled() {
     assert_eq!(after.focused, None, "nothing left to hold the keyboard");
     assert!(!fixture.state.keyboard_on_layer);
     assert!(fixture.state.clicked_layer.is_none());
-    // The frame after all that still renders.
     assert_eq!(fixture.render().len(), (CANVAS * CANVAS * 4) as usize);
 }
 

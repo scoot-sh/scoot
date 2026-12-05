@@ -161,9 +161,9 @@ fn a_forced_composite_whose_export_fails_keeps_the_mark() {
 
 #[test]
 fn a_failed_export_without_a_mark_keeps_serving_the_previous_frame() {
-    // The documented lesser wrong, unchanged: no direct frame is involved,
-    // so a failed export leaves the previous composite readable (stale by
-    // one frame) rather than failing the capture outright.
+    // With no direct frame involved, a failed export leaves the previous
+    // composite readable (stale by one frame) rather than failing the capture
+    // outright.
     let mut captures = Captures::default();
     let old = fake_dmabuf();
     composite(&mut captures, 0xa, &old);

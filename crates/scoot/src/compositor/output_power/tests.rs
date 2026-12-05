@@ -370,12 +370,9 @@ fn the_initial_mode_event_is_on() {
 #[test]
 fn set_mode_off_reaches_every_holder() {
     let mut harness = Harness::new();
-    // Two clients hold a control for the same output; the first one turns
-    // it off. Both must hear it -- the broadcast, not just the asker. That
-    // both hear it also proves there is no exclusivity transfer: had the
-    // second creation failed the first (gamma's shape), the first's
-    // `set_mode` would have landed on a stale object and nobody would hear
-    // anything.
+    // Both clients must hear the first one's off, not just the asker. That also
+    // proves there is no exclusivity transfer: had the second creation failed the
+    // first (gamma's shape), nobody would hear anything.
     let first = harness.run_client(|mut conn| {
         let (manager, output) = manager_and_output(&conn)?;
         let control = create_control(&mut conn, &manager, &output)?;
@@ -509,8 +506,6 @@ fn removing_the_output_fails_its_controls_and_forgets_the_state() {
         wait_for_event(&mut conn, "failed", |client| client.failed[0])?;
         Ok("failed".into())
     });
-    // Wait for the control to exist, then power the output off and remove
-    // it from the test thread.
     let deadline = Instant::now() + PATIENCE;
     loop {
         harness
@@ -573,13 +568,11 @@ fn ipc_output_power_drives_the_same_state() {
         wait_for_event(&mut conn, "the IPC off mode", |client| {
             client.modes[0].iter().any(is_off)
         })?;
-        // ...and back on again.
         wait_for_event(&mut conn, "the IPC on mode", |client| {
             client.modes[0].iter().any(is_on)
         })?;
         Ok("heard both".into())
     });
-    // Pump until the client has its initial mode, then drive IPC.
     let deadline = Instant::now() + PATIENCE;
     loop {
         harness
@@ -599,7 +592,6 @@ fn ipc_output_power_drives_the_same_state() {
         powered: false,
     });
     assert!(matches!(response, Response::Ok { .. }), "{response:?}");
-    // While off, the outputs snapshot says so and screenshots refuse.
     let response = harness.state.handle_request(Request::Outputs);
     let Response::Outputs { outputs } = response else {
         panic!("outputs must answer: {response:?}");
@@ -721,7 +713,6 @@ fn power_control_works_under_lock_and_survives_unlock() {
         let lock_manager = conn.client.lock_manager.clone().ok_or("no lock manager")?;
         let lock = lock_manager.lock(&qh, ());
         conn.roundtrip()?;
-        // Hold the lock until the test thread has driven its half.
         for _ in 0..100 {
             conn.roundtrip()?;
             if conn.client.locked {
@@ -732,9 +723,8 @@ fn power_control_works_under_lock_and_survives_unlock() {
         if !conn.client.locked {
             return Err("the compositor never sent locked".into());
         }
-        // Stay parked on the lock until the main thread says the IPC half
-        // ran (two extra modes: off under lock, still off after unlock is
-        // asserted server-side; here just wait for the on-broadcast).
+        // Stay parked on the lock until the test thread's IPC half ran; off-under-lock
+        // is asserted server-side, so here just wait for the on broadcast.
         wait_for_event(&mut conn, "the on mode after unlock", |client| {
             client.modes[0].iter().any(is_on) && client.modes[0].len() >= 3
         })?;
@@ -745,8 +735,7 @@ fn power_control_works_under_lock_and_survives_unlock() {
         conn.roundtrip()?;
         Ok("locked, heard off, heard on".into())
     });
-    // Wait for the lock to confirm (zero surfaces: the first blanked frame
-    // confirms), rendering until it does.
+    // With zero lock surfaces, the first blanked frame confirms the lock.
     let deadline = Instant::now() + PATIENCE;
     while !harness.state.session_lock.is_locked() {
         assert!(Instant::now() < deadline, "the lock never confirmed");
@@ -767,9 +756,9 @@ fn power_control_works_under_lock_and_survives_unlock() {
     );
     harness.state.render();
     harness.settle();
-    // Unlock: destroy the client's lock object by ending its script half is
-    // racy, so power back on first (still locked -- allowed), then let the
-    // client destroy its lock and check the state survived.
+    // Ending the client's script half to destroy its lock would race, so power
+    // back on first (allowed while locked), then let the client destroy its lock
+    // and check the state survived.
     let response = harness.state.handle_request(Request::OutputPower {
         output: Some(1),
         powered: true,

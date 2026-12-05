@@ -43,10 +43,6 @@ fn output_named(name: &str) -> Output {
     )
 }
 
-// -------------------------------------------------------------------------
-// The collection on its own
-// -------------------------------------------------------------------------
-
 #[test]
 fn an_empty_collection_has_no_primary_and_nothing_to_find() {
     let outputs = Outputs::default();
@@ -61,7 +57,7 @@ fn an_empty_collection_has_no_primary_and_nothing_to_find() {
 #[test]
 fn ids_start_at_one_and_never_repeat() {
     // One, because a single-output session has always reported `OutputId(1)`
-    // over IPC and to the core -- the const this replaced was `OutputId(1)`.
+    // over IPC and to the core.
     let mut outputs = Outputs::default();
     let first = outputs.add(output_named("headless"));
     let second = outputs.add(output_named("headless-2"));
@@ -112,10 +108,6 @@ fn iteration_follows_creation_order() {
     let seen: Vec<String> = outputs.iter().map(|output| output.name()).collect();
     assert_eq!(seen, names);
 }
-
-// -------------------------------------------------------------------------
-// The session `--headless --outputs N` builds
-// -------------------------------------------------------------------------
 
 /// One instruction for the client thread.
 enum Step {
@@ -359,9 +351,9 @@ fn outputs_of(harness: &mut Harness<Step, Ack>) -> Vec<Screen> {
 
 #[test]
 fn one_output_is_exactly_the_session_that_shipped_before() {
-    // The `N == 1` half of the deliverable: nothing about the default session
-    // may have moved. One output, the id every single-output session has
-    // always reported, at the origin, at the size it was created with.
+    // The `N == 1` case: nothing about the default session may change. One
+    // output, the id every single-output session reports, at the origin, at the
+    // size it was created with.
     let mut harness = session(1);
     assert_eq!(harness.state.outputs.iter().count(), 1);
     assert_eq!(harness.state.outputs.primary_id(), Some(OutputId(1)));
@@ -385,8 +377,6 @@ fn one_output_is_exactly_the_session_that_shipped_before() {
 fn a_second_output_gets_its_own_id_its_own_place_and_its_own_wl_output() {
     let mut harness = session(2);
 
-    // The compositor's own side: two outputs, distinct ids, the second one
-    // mapped into the `Space` immediately right of the first.
     assert_eq!(harness.state.outputs.iter().count(), 2);
     let names: Vec<String> = harness.state.outputs.iter().map(Output::name).collect();
     assert_eq!(names, vec!["headless", "headless-2"]);
@@ -414,9 +404,8 @@ fn a_second_output_gets_its_own_id_its_own_place_and_its_own_wl_output() {
         ]
     );
 
-    // The client's side, which is the half that matters for everything
-    // per-output that comes next: two `wl_output` globals, distinguishable by
-    // name, each reporting its own position.
+    // The client's side: two `wl_output` globals, distinguishable by name, each
+    // reporting its own position.
     let screens = outputs_of(&mut harness);
     assert_eq!(
         screens,
@@ -468,12 +457,9 @@ fn an_extra_output_is_refused_before_the_primary_one_exists() {
 
 #[test]
 fn every_output_can_be_screenshotted_and_no_other_id_can() {
-    // The wrong-pixels guard, per output: each output has a render target of
-    // its own, so a capture of the second one is answered from its own
-    // framebuffer -- never refused, and never answered from the first one's.
-    // (Before per-output render targets this asserted the opposite: output 2
-    // refused with "composites one output".) An id naming no output at all
-    // is still refused, with one output or with two.
+    // Each output has its own render target, so a capture of the second one is
+    // answered from its own framebuffer: never refused, and never answered from
+    // the first one's. An id naming no output is still refused.
     let harness = session(2);
     assert_eq!(harness.state.screenshot_refusal(None), None);
     assert_eq!(harness.state.screenshot_refusal(Some(1)), None);
@@ -494,9 +480,8 @@ fn every_output_can_be_screenshotted_and_no_other_id_can() {
 
 #[test]
 fn each_output_reports_its_own_name_over_ipc() {
-    // `outputs` used to stamp the single output's name on every entry the
-    // core reported. With a real second output that would name the wrong
-    // screen, which is what an agent picks a target from.
+    // Each entry must carry its own output's name: an agent picks a target
+    // screen from it.
     let harness = session(2);
     let snapshots = harness.state.output_snapshots();
     let named: Vec<(u64, String)> = snapshots
@@ -512,14 +497,10 @@ fn each_output_reports_its_own_name_over_ipc() {
 
 #[test]
 fn a_layer_surface_on_a_secondary_output_is_configured_and_then_unmapped() {
-    // The one step here that is more than a lookup swap, and the reason it
-    // is: `commit_layer_surface` and `layer_destroyed` used to reach for the
-    // single output unconditionally. With a real second output that is two
-    // client-facing faults, not an incompleteness -- a commit on a surface
-    // the primary's map does not hold reads as "not a layer surface", so no
-    // initial configure is ever sent and the client waits forever; and the
-    // destruction never unmaps it, leaving a dead surface arranged on an
-    // output whose map `render()`'s `cleanup()` does not walk.
+    // `commit_layer_surface` and `layer_destroyed` must find the surface on its
+    // own output's map. On the primary's map alone, a second-output commit reads
+    // as "not a layer surface" so no initial configure is sent and the client
+    // waits forever, and destruction never unmaps it.
     let mut harness = session(2);
     let second = harness
         .state

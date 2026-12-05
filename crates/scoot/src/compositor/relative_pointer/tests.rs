@@ -992,12 +992,9 @@ fn run_locker(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
             Step::ReleaseSessionLock => {
                 let lock = client.lock.take().ok_or("no session lock to release")?;
                 lock.unlock_and_destroy();
-                // Flush the request before acknowledging: wayland-client
-                // buffers it until a roundtrip, and the ack below is sent
-                // over a channel, not the wire -- without this the
-                // compositor would only see the unlock when some later
-                // step happens to roundtrip (the shape the old round-trip
-                // test relied on implicitly via its re-lock proof).
+                // Flush the request before acknowledging: wayland-client buffers it until a
+                // roundtrip, and the ack below goes over a channel, not the wire, so otherwise
+                // the compositor only sees the unlock when some later step roundtrips.
                 queue.roundtrip(&mut client).map_err(|e| e.to_string())?;
                 // Event-silent by protocol (see `Ack::SessionReleased`):
                 // the ack below means requested-and-flushed, and the test
@@ -1046,10 +1043,6 @@ fn run_locker(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     Ok(())
 }
 
-// -------------------------------------------------------------------------
-// The tests
-// -------------------------------------------------------------------------
-
 /// Moves the pointer by `(dx, dy)` from client `index`'s window point and
 /// hands back what that client observed, so each motion test pins its own
 /// numbers without re-deriving the aim.
@@ -1089,10 +1082,9 @@ fn a_teleport_onto_a_surface_reports_no_relative_motion() {
 
 #[test]
 fn a_focused_client_receives_exact_deltas_with_no_lock_involved() {
-    // The gating correction, pinned: no constraint is ever created here, and
-    // relative motion still flows. Delivery is about pointer focus, not lock
-    // state (see `super`) -- a test that locked first would prove nothing
-    // about the distinction.
+    // No constraint is ever created here, and relative motion still flows:
+    // delivery is about pointer focus, not lock state (see `super`). A test that
+    // locked first would prove nothing about the distinction.
     let (mut fixture, run) = Fixture::start();
     fixture.focus(0, run.surface);
     let report = move_by(&mut fixture, 0, run.surface, 20.0, 20.0);
@@ -1293,7 +1285,6 @@ fn a_confined_pointer_is_held_past_its_surface_and_clamped_inside_it() {
         (x, y),
         "a confinement let the pointer leave its surface"
     );
-    // Back inside: the move lands, both halves flowing.
     let report = move_by(&mut fixture, 0, run.surface, 5.0, 5.0);
     assert_eq!(
         report.relatives,
@@ -1594,8 +1585,6 @@ fn a_constraint_whose_region_misses_the_pointer_does_not_apply() {
         reentry.confined,
         "re-entering inside the region did not re-arm the confinement"
     );
-    // And the re-armed confinement holds: the full vector reports while
-    // the absolute position stays put.
     fixture
         .state
         .pointer_move(f64::from(ox + 505), f64::from(oy + 5));
@@ -1636,7 +1625,6 @@ fn engage_respects_the_region_on_arrival_and_reentry() {
         !armed.confined,
         "an unfocused confinement activated at creation time"
     );
-    // Arrival outside the region: still disarmed.
     let arrival = fixture.focus(0, run.surface);
     assert!(
         !arrival.confined,
@@ -1662,7 +1650,6 @@ fn engage_respects_the_region_on_arrival_and_reentry() {
         (f64::from(ox + 55), f64::from(oy + 55)),
         "a move outside an inapplicable region did not land"
     );
-    // Leave and re-enter inside the region: engages.
     fixture.state.pointer_move(1500.0, 900.0);
     let _ = fixture.state.display_handle.flush_clients();
     assert!(
@@ -1689,8 +1676,6 @@ fn engage_respects_the_region_on_arrival_and_reentry() {
         reentry.confined,
         "re-entering inside the region did not engage the confinement"
     );
-    // And it holds from there: the full vector still reports while the
-    // absolute position stays put.
     fixture
         .state
         .pointer_move(f64::from(ox + 555), f64::from(oy + 55));
@@ -1710,25 +1695,15 @@ fn engage_respects_the_region_on_arrival_and_reentry() {
 
 #[test]
 fn a_session_lock_deactivates_a_held_pointer_lock() {
-    // BEHAVIOR CORRECTION. This replaces
-    // `a_persistent_lock_survives_a_session_lock_round_trip`, which pinned
-    // the buggy behavior as intended: no `unlocked` to the game, no `enter`
-    // to the lock surface, the stream continuing across the lock. That
-    // assertion was wrong, and its stated basis was false: the module doc
-    // justified the freeze with "closing the offending window frees the
-    // pointer with one chord", but while the session is locked every
-    // keybinding except `ChangeVt` is forwarded to the locker
-    // (`input.rs`), so the chord never executes and a VT switch was the
-    // only recovery -- while deltas, buttons and axis kept streaming to
-    // the game underneath, the password-leak class `session_lock.rs`
-    // rejects for the keyboard. The fixed behavior: locking deactivates
-    // the held constraint (the game sees `unlocked`), the lock
-    // transition's focus refresh lands on the lock surface, and nothing
-    // pointer-shaped reaches the game until unlock re-derives focus onto
-    // it and the still-registered persistent lock re-arms through the
-    // ordinary arrival path (the game sees `locked` with no new request --
-    // the protocol's own leave/re-enter story, the same one the
-    // regional-confinement test pins).
+    // While the session is locked every keybinding except `ChangeVt` goes to the
+    // locker (`input.rs`), so closing the window can't free a held pointer, and
+    // deltas, buttons and axis streaming to the game underneath would be the
+    // password-leak class `session_lock.rs` rejects for the keyboard. So locking
+    // deactivates the held constraint (the game sees `unlocked`), the lock's focus
+    // refresh lands on the lock surface, and nothing pointer-shaped reaches the
+    // game until unlock re-derives focus onto it and the still-registered
+    // persistent lock re-arms through the ordinary arrival path (the game sees
+    // `locked` with no new request).
     let (mut fixture, run) = Fixture::start();
     fixture.focus(0, run.surface);
     let (fx, fy) = window_point(&fixture, 0, run.surface);
@@ -1745,7 +1720,6 @@ fn a_session_lock_deactivates_a_held_pointer_lock() {
         panic!("the session lock answered with something other than `locked`");
     };
     fixture.settle();
-    // The lock surface the locked session's pointer focus must land on.
     fixture.run_on(locker, Step::MapLockSurface);
     // Locking deactivated the held constraint: the game saw `unlocked`,
     // and focus left it (a `leave`, so no new `enter` here).
@@ -1758,7 +1732,6 @@ fn a_session_lock_deactivates_a_held_pointer_lock() {
         during.enters, 0,
         "pointer focus re-entered the game surface under session lock"
     );
-    // ...and landed on the lock surface at map-commit time.
     let locker_during = fixture.locker_report(locker);
     assert!(
         locker_during.enters >= 1,
@@ -1885,17 +1858,12 @@ fn unlock_session(fixture: &mut Fixture, locker: usize) {
 
 #[test]
 fn a_session_lock_deactivates_a_held_confinement() {
-    // The ticket's confine question, answered NO and pinned: a held
-    // confine does *not* freeze focus at lock, so it needs no new
-    // treatment. The lock-time refresh is a zero-delta move whose origin
-    // re-derivation runs under the locked hit test, which finds nothing
-    // (no lock surface mapped yet) -- so `absolute_target` takes its
-    // fail-open (`Free`) rather than `Held`, the refresh delivers a `leave`
-    // to the game, and Smithay's own leave path deactivates the
-    // confinement. The game therefore already sees `unconfined` and the
-    // lock surface already takes focus; unlock re-arms through the
-    // ordinary arrival path. This test pins that correct behavior so the
-    // lock fix cannot regress it.
+    // A held confine needs no lock-time treatment: the lock-time refresh is a
+    // zero-delta move whose origin re-derivation runs under the locked hit test,
+    // which finds nothing (no lock surface mapped yet), so `absolute_target` fails
+    // open (`Free`), the refresh delivers a `leave` to the game, and Smithay's own
+    // leave path deactivates the confinement. Unlock re-arms through the ordinary
+    // arrival path.
     let (mut fixture, run) = Fixture::start();
     fixture.focus(0, run.surface);
     let (fx, fy) = window_point(&fixture, 0, run.surface);
@@ -1931,8 +1899,6 @@ fn a_session_lock_deactivates_a_held_confinement() {
         back.enters >= 1,
         "pointer focus did not return to the game surface on unlock"
     );
-    // And it confines from there: a move far off the surface reports the
-    // full vector while absolute stays put.
     fixture.state.pointer_move(1500.0, 900.0);
     let _ = fixture.state.display_handle.flush_clients();
     let held = fixture.report(0);
@@ -1951,10 +1917,8 @@ fn a_session_lock_deactivates_a_held_confinement() {
 
 #[test]
 fn locking_with_no_active_constraint_changes_nothing() {
-    // The fix must not move what was never frozen: a focused game with no
-    // lock or confinement takes the ordinary lock path -- focus to the
-    // lock surface, silence for the game, focus back on unlock -- exactly
-    // as before this change.
+    // A focused game with no lock or confinement takes the ordinary lock path:
+    // focus to the lock surface, silence for the game, focus back on unlock.
     let (mut fixture, run) = Fixture::start();
     fixture.focus(0, run.surface);
     let (fx, fy) = window_point(&fixture, 0, run.surface);

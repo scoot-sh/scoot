@@ -195,38 +195,25 @@ impl State {
     /// the windows that actually overhang (or sit wholly off) their output.
     pub(super) fn reconcile_surface_membership(&self) {
         for window in self.space.elements() {
-            // `None` while unmapped -- and unmapped windows are not in the
-            // space, so this only fires across an output being removed: the
-            // `refresh` above already sent that output's leaves, and there is
-            // no live output to enter. Filtered to live outputs for the
-            // same reason: entering one being retired would announce an
-            // output whose global is already withdrawn.
+            // `None` only across an output being removed (unmapped windows are not in the
+            // space), whose leaves `refresh` already sent. Filtered to live outputs so no
+            // enter announces an output whose global is withdrawn.
             let want = placed_on(window).filter(|id| self.outputs.get(*id).is_some());
             let Some(bbox) = self.space.element_bbox(window) else {
                 continue;
             };
             for (id, output) in self.outputs.iter_with_ids() {
-                // No geometry: the output is not in the space (an output on
-                // its way out -- see `remove_output`, whose refresh runs
-                // between `unmap_output` and `outputs.remove`). `refresh`
-                // already sent those leaves through its unmapped-output
-                // branch, and there is nothing to enter on an output with
-                // nowhere to overlap.
+                // No geometry: an output on its way out (see `remove_output`), whose leaves
+                // `refresh` already sent.
                 let Some(geometry) = self.space.output_geometry(output) else {
                     continue;
                 };
                 let overlap = geometry.intersection(bbox);
                 if want == Some(id) {
-                    // The window's own output: `refresh` entered it whenever
-                    // the box touches the output, so only the wholly-off
-                    // case needs a send -- a fullscreen window its column
-                    // is focused away from, whose box sits beside its own
-                    // screen. The overlap it stores is then the window's own
-                    // element-local geometry: "all of this window is this
-                    // output's", which is what placement means where no
-                    // pixels overlap. Element-relative like `refresh`'s own
-                    // (which subtracts the box's location) -- this one
-                    // already is.
+                    // The window's own output: `refresh` entered it whenever the box touches it,
+                    // so only the wholly-off case needs a send (a fullscreen window its column is
+                    // focused away from). The overlap is then the window's own element-local
+                    // geometry.
                     if overlap.is_none() {
                         window.output_enter(output, SpaceElement::geometry(window));
                     }

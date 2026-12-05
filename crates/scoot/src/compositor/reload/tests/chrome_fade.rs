@@ -76,7 +76,6 @@ fn a_look_swap_fades_the_ring_from_what_shows_and_names_its_timing() {
         "the session runs the new look"
     );
 
-    // A frame mid-way shows neither end; the landing frame shows the target.
     let start = Instant::now();
     fixture
         .state
@@ -108,7 +107,6 @@ fn frames_run_only_while_the_fade_does() {
         fixture.state.needs_render,
         "a running fade asks for the next frame"
     );
-    // Past its end the next frame lands it, and the one after is idle.
     fixture.state.chrome_fade = fixture.state.chrome_fade.take().map(|fade| {
         crate::compositor::chrome_fade::ChromeFade::new(
             Chrome::of(&fixture.state.appearance),
@@ -164,8 +162,6 @@ fn a_reload_mid_fade_diffs_against_the_target_and_restarts_from_what_shows() {
         .advance_chrome_fade(Instant::now() + Duration::from_millis(100));
     let shown = Chrome::of(&fixture.state.appearance);
 
-    // The same look again: nothing differs from what the session runs, so
-    // nothing reports and the running fade keeps running untouched.
     let again = reload_scoped_with_look(&mut fixture, &fading(LOOK_FOCUS_B, "fade"), "b", "b");
     assert!(applied(&again).is_empty(), "{again:?}");
     assert_eq!(Chrome::of(&fixture.state.appearance), shown);
@@ -204,7 +200,7 @@ fn a_plain_reload_fades_only_when_the_look_itself_changed() {
         .state
         .advance_chrome_fade(Instant::now() + Duration::from_secs(5));
 
-    // The user's own edit, same look: lands at once, as it always did.
+    // The user's own edit under the same look lands at once.
     fixture.rewrite("[appearance]\nfocus_ring_active_color = \"#00FF00\"\n");
     let edit = fixture
         .state

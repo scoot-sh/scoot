@@ -145,9 +145,8 @@ fn link_rendered_to(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 fn load_on_thread(state_dir: std::path::PathBuf) -> super::LoadOutcome {
-    // A FIFO with no writer blocks a plain `read_to_string` forever, which
-    // would hang the test suite itself on the pre-fix code: read on a
-    // thread with a timeout, so the failure is a failed test, never a wedge.
+    // A FIFO with no writer blocks `read_to_string` forever: read on a thread
+    // with a timeout, so a hang is a failed test, never a wedged suite.
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = done_tx.send(load(&state_dir));

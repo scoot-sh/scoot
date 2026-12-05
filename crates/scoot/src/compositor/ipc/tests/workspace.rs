@@ -320,7 +320,6 @@ fn churn_across_two_outputs_coalesces_to_one_event_each() {
     let mut reader = subscribed(&mut fixture.state, vec![EventKind::Workspace]);
 
     for id in 1..=6 {
-        // Odd windows open on the first output, even ones on the second.
         let output = if id % 2 == 1 { None } else { Some(OutputId(2)) };
         fixture.open(id, output);
         assert_silent(&mut reader);
@@ -612,8 +611,8 @@ fn an_output_only_subscriber_gets_no_occupancy_events() {
     fixture.tick();
     assert_silent(&mut reader);
 
-    // Subscribing to workspace now syncs instead of replaying the two
-    // opens as one change: the next real change emits exactly once.
+    // Subscribing syncs instead of replaying the two opens as one change, so the
+    // next real change emits exactly once.
     let mut occupancy = subscribed(&mut fixture.state, vec![EventKind::Workspace]);
     assert_silent(&mut occupancy);
     fixture.open(3, None);

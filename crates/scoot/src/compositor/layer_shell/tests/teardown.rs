@@ -12,10 +12,6 @@
 use super::*;
 use smithay::utils::IsAlive;
 
-// -------------------------------------------------------------------------
-// `mapped_layers` across teardown
-// -------------------------------------------------------------------------
-
 /// The explicit form of the unlucky order: the `wl_surface` is destroyed
 /// while its layer role object (and the connection) stays alive, so
 /// `layer_destroyed` never runs for it. Without the `retain(alive)` sweep in

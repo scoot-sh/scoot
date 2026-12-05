@@ -139,23 +139,16 @@ impl State {
             progress: 0,
             last_progress: now,
         });
-        // The layout change detector compares against
-        // `last_keyboard_layout` and
-        // skips its keymap read entirely while unsubscribed, so a stretch
-        // with no keyboard subscriber leaves that record behind the live
-        // group. Refresh it on the way in -- without emitting -- so the
-        // first real change after this emits exactly once instead of
-        // reporting the whole unsubscribed interval as one change.
+        // The layout change detector skips its keymap read while unsubscribed, so
+        // `last_keyboard_layout` can lag the live group. Refresh it on the way in,
+        // without emitting, so the first real change after this emits exactly once.
         if events.contains(&EventKind::Keyboard) {
             self.refresh_keyboard_layout();
         }
-        // The occupancy check skips its core reads entirely while
-        // unsubscribed, so a stretch with no workspace subscriber leaves
-        // that record behind the live counts. Sync it on the way in --
-        // without emitting -- so the first real change after this marks
-        // exactly once instead of reporting the whole unsubscribed interval
-        // as one change. A fresh subscription starts silent: read `windows`
-        // once for the baseline.
+        // The occupancy check skips its core reads while unsubscribed, so the record
+        // can lag the live counts. Sync it on the way in, without emitting, so the
+        // first real change after this marks exactly once. A fresh subscription
+        // starts silent: read `windows` once for the baseline.
         if events.contains(&EventKind::Workspace) {
             self.sync_workspace_snapshots();
         }

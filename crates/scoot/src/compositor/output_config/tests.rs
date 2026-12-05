@@ -52,7 +52,6 @@ fn an_entry_overrides_its_own_output_only() {
     // DP-1 sets only a mode, so its scale is the default.
     assert_eq!(resolved.scale_for("DP-1", 1.5), 1.5);
     assert_eq!(resolved.mode_for("DP-1"), Some((1280, 720)));
-    // An output with no entry is untouched.
     assert_eq!(resolved.scale_for("HDMI-A-1", 1.5), 1.5);
     assert_eq!(resolved.mode_for("HDMI-A-1"), None);
     assert_eq!(resolved.position_for("HDMI-A-1"), None);
@@ -115,7 +114,6 @@ fn a_mode_that_is_not_wxh_is_dropped_from_its_entry() {
             "[[outputs]]\nname = \"a\"\nscale = 2\nmode = \"{bad}\"\n"
         ));
         assert_eq!(resolved.mode_for("a"), None, "{bad:?} parsed as a mode");
-        // The rest of the entry stands.
         assert_eq!(resolved.scale_for("a", 1.0), 2.0, "{bad:?} cost the scale");
     }
     // The largest size a u16 axis holds is accepted, like `--mode`.
@@ -150,7 +148,7 @@ fn an_entry_needs_a_name_and_knows_its_keys() {
     // -- the whole file's parse fails, the same rule as every other table.
     assert!(toml::from_str::<File>("[[outputs]]\nscale = 2\n").is_err());
     assert!(toml::from_str::<File>("[[outputs]]\nname = \"a\"\nscales = 2\n").is_err());
-    // `match` was the design sketch's illustrative key; it is not the key.
+    // `match` is not a key; entries match on `name`.
     assert!(toml::from_str::<File>("[[outputs]]\nmatch = \"a\"\nscale = 2\n").is_err());
 }
 
@@ -170,7 +168,7 @@ fn mode_requests_prefer_the_entry_then_the_flag() {
     assert_eq!(without_flag.for_output("DP-1"), Some((1280, 720)));
     assert_eq!(without_flag.for_output("eDP-1"), None);
 
-    // No entries and no flag: exactly the old "preferred everywhere".
+    // No entries and no flag: the preferred mode everywhere.
     let nothing = ModeRequests::new(None, &OutputEntries::default());
     assert_eq!(nothing, ModeRequests::default());
     assert_eq!(nothing.for_output("DP-1"), None);
@@ -182,7 +180,6 @@ fn the_reload_diff_names_each_changed_field_once() {
         "[[outputs]]\nname = \"eDP-1\"\nscale = 2\n\
          [[outputs]]\nname = \"DP-1\"\nscale = 1\nmode = \"1280x720\"\n",
     );
-    // Unchanged: nothing.
     assert_eq!(live.diff(&live.clone()), EntriesDiff::default());
 
     let fresh = entries(
@@ -203,7 +200,6 @@ fn the_reload_diff_names_a_changed_position() {
         "[[outputs]]\nname = \"DP-1\"\nposition = [-1920, 0]\n\
           [[outputs]]\nname = \"eDP-1\"\nscale = 2\n",
     );
-    // Unchanged: nothing, in no list.
     assert_eq!(live.diff(&live.clone()), EntriesDiff::default());
 
     // Only the position moves: only it reports.
@@ -254,7 +250,6 @@ fn a_mistyped_position_costs_only_the_position() {
             None,
             "{bad:?} parsed as a position"
         );
-        // The rest of the entry stands.
         assert_eq!(resolved.scale_for("a", 1.0), 2.0, "{bad:?} cost the scale");
     }
     // The widest pair an i32 axis holds is accepted.
@@ -272,9 +267,8 @@ fn an_entry_that_sets_only_a_position_is_kept() {
 
 #[test]
 fn a_reload_stores_the_fresh_entries_whole_modes_included() {
-    // Modes apply live now, so there is nothing to hold back: what a
-    // reload stores is the fresh list itself, and a second reload of the
-    // same file diffs nothing against it.
+    // Modes apply live, so a reload stores the fresh list itself, and a second
+    // reload of the same file diffs nothing against it.
     let live = entries(
         "[[outputs]]\nname = \"DP-1\"\nscale = 1\nmode = \"1280x720\"\n\
          [[outputs]]\nname = \"HDMI-A-1\"\nmode = \"800x600\"\n",
@@ -291,7 +285,6 @@ fn a_reload_stores_the_fresh_entries_whole_modes_included() {
         ]
     );
     assert_eq!(fresh.diff(&fresh.clone()), EntriesDiff::default());
-    // Against the live list every field that moved reports, once.
     let diff = live.diff(&fresh);
     assert_eq!(diff.scales, ["DP-1"]);
     assert_eq!(diff.modes, ["DP-1", "HDMI-A-1"]);
@@ -313,10 +306,8 @@ fn mode_requests_follow_a_reload_while_the_flag_default_stays() {
     requests.update(&fresh);
     assert_eq!(requests.for_output("DP-1"), Some((1920, 1080)));
     assert_eq!(requests.for_output("eDP-1"), Some((2560, 1600)));
-    // The flag still covers the output with no entry.
     assert_eq!(requests.for_output("HDMI-A-1"), Some((1920, 1080)));
 
-    // Dropping every entry returns to the flag everywhere.
     requests.update(&OutputEntries::default());
     assert_eq!(requests.for_output("DP-1"), Some((1920, 1080)));
 }

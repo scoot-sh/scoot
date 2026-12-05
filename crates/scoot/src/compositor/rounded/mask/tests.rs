@@ -343,8 +343,6 @@ fn the_cache_is_bounded_and_keeps_what_is_in_use() {
     assert_eq!(cache.len(), MASK_CACHE_ENTRIES);
 }
 
-// -- offset curves (a ring's outer edge) -------------------------------------
-
 /// The distance from `(u, v)` (pixels from the curve's center) to the
 /// superellipse quarter of extent `e`, by brute force over a dense sampling
 /// of the curve: the oracle `offset_distance`'s bisection is checked

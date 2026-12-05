@@ -121,17 +121,12 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     // (see `nofile.rs`).
     nofile::raise();
 
-    // Loaded before `State::new` so its `Config`/`Keybindings` can be handed
-    // in directly rather than built as defaults and patched after the fact.
-    // The only error this can return is an explicit `--config PATH` that
-    // couldn't be read -- every other config problem already resolved
-    // itself to defaults inside `load` (see `config`'s module doc). The
-    // user's own look state seeds what this session reads: an inherited
-    // `$SCOOT_LOOK_STATE` is ignored here, so a `--nested` session started
-    // inside a private session's terminal still starts on the user state,
-    // and a private session seeds its own dir from this one below. The
-    // active look layer merges under the user's file when one is in force;
-    // a refused layer logs and runs without it, never failing startup.
+    // Loaded before `State::new` so its `Config`/`Keybindings` are handed in
+    // directly. The only error is an unreadable explicit `--config PATH`; every
+    // other config problem resolves to defaults inside `load`. An inherited
+    // `$SCOOT_LOOK_STATE` is ignored here, so a `--nested` session started from a
+    // private session's terminal still starts on the user state. A refused look
+    // layer logs and runs without it, never failing startup.
     let user_look_dir = look_layer::state_dir(
         None,
         None,
@@ -141,11 +136,10 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     let private_session =
         scoot_look::state::wants_private_session(options.nested, options.tty, options.private_look);
     if !private_session {
-        // A session on the user state repairs its link from its record
-        // before reading it, so a crash between the two renames heals here
-        // rather than loading a stale layer. A private session never touches
-        // the user dir, not even to repair it: its own repair runs on the
-        // private dir after the seed below.
+        // Repair the link from its record before reading, so a crash between the two
+        // renames heals here rather than loading a stale layer. A private session
+        // never touches the user dir; its repair runs on the private dir after the
+        // seed below.
         if let Some(dir) = user_look_dir.as_deref() {
             log_link_repair(scoot_look::state::ensure_link(dir));
         }
@@ -174,14 +168,10 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     }
     let loaded = startup.loaded;
 
-    // `--nested` cannot honour a non-1.0 output scale: the host compositor
-    // owns the scale of the window scoot is drawn in, so a scaled output
-    // here would double-count it (render at 2x, then the host scales the
-    // 2x-sized window again), and host-forwarded pointer coordinates arrive
-    // in the host's logical space, which this compositor would then divide by
-    // the configured scale a second time. Warn rather than silently accept a
-    // broken session -- and rather than fail startup, which this project never
-    // does over config (see `config.rs`'s module doc).
+    // `--nested` cannot honor a non-1.0 scale: the host owns the window's scale,
+    // so it would be applied twice, and host-forwarded pointer coordinates would
+    // be divided by it again. Warn rather than fail startup, which this project
+    // never does over config.
     let scale = if options.nested && loaded.scale != 1.0 {
         tracing::warn!(
             configured = loaded.scale,
@@ -192,10 +182,8 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     } else {
         loaded.scale
     };
-    // `[[outputs]]` entries, for the same reason and more: under `--nested`
-    // the one output is named `headless` like `--headless`'s first, so an
-    // entry for it would otherwise quietly apply to a window whose size and
-    // scale the host owns. One warning per entry, naming it.
+    // Under `--nested` the one output is named `headless`, so an entry for it
+    // would quietly apply to a window whose size and scale the host owns.
     let output_entries = if options.nested {
         for entry in loaded.outputs.iter() {
             tracing::warn!(
@@ -209,23 +197,16 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         loaded.outputs.clone()
     };
 
-    // Resolved before `State::new` for the same reason the config is: the
-    // renderer is fixed for the process's life, and `State` carries it so a
-    // later resize rebuilds the pipeline this session started with.
+    // Resolved before `State::new`: the renderer is fixed for the process's life,
+    // and `State` carries it so a resize rebuilds the same pipeline.
     //
-    // The request is flag > `SCOOT_RENDERER` > file > the `auto` default, read
-    // exactly once here and passed in as `Option<&str>` (tests never mutate
-    // the process environment, which is unsafe under `cargo test`'s shared
-    // process). A bad env value warns and falls through to the file -- never
-    // a refusal, because `--tty` must never be locked out -- while a bad
-    // flag value stays a refusal at the parser. The variable is inherited
-    // by children, including a nested `scoot`: that is the user's env, so
-    // it is documented, not stripped (see `backends.md`).
+    // Precedence is flag > `SCOOT_RENDERER` > file > `auto`, read once here (tests
+    // never mutate the process environment, which is unsafe under `cargo test`).
+    // A bad env value warns and falls through to the file, never refuses, so
+    // `--tty` is never locked out.
     //
-    // `--tty` + `auto` in a build with the scanout tier defers to the DRM
-    // device (`tty::init` decides per device); every other combination
-    // resolves here. The provisional tier below is what `State::new` holds
-    // until `tty::init` overwrites it with the decided one.
+    // `--tty` + `auto` with the scanout tier defers to the DRM device
+    // (`tty::init`); the provisional tier below is overwritten there.
     let session = if options.tty {
         render::policy::Session::Tty
     } else if options.nested {
@@ -277,13 +258,9 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         renderer,
     )?;
 
-    // What `Request::Reload` re-reads: the same path startup used (the
-    // explicit `--config` when one was given, else the resolved XDG default
-    // -- even when no file existed there, so a file created later still
-    // reloads). Plus the values a reload diffs against: the `[tty] gpu`
-    // snapshot (never advanced), and the `[autostart]` snapshot seeding the
-    // spawn delta (advanced by every unlocked reload; see `reload.rs`).
-    // Both come off `loaded` before the autostart drain below moves it.
+    // What `Request::Reload` re-reads: the same path startup used, even when no
+    // file existed there, so a file created later still reloads. Both snapshots
+    // come off `loaded` before the autostart drain below moves it.
     state.config_path = config::startup_path(
         options.config.as_deref(),
         std::env::var_os("XDG_CONFIG_HOME"),
@@ -293,14 +270,11 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     // against, set without emitting (see `reload.rs`). The user file's raw
     // bytes beside it: the baseline a look-scoped reload merges under.
     state.look_identity = look_identity;
-    // Per-session look state (design section 4.2): `--headless` is private
-    // by default and any backend opts in with `--private-look`, so an
-    // agent's test session can swap looks without repointing the user's
-    // desktop. The display names the dir, so this waits for `State::new`
-    // (which binds the Wayland socket). The seed copies the user state the
-    // config load read above, byte for byte, which is why the load needs
-    // no re-merge: the fragment it merged is the fragment the private dir
-    // now holds.
+    // Per-session look state: `--headless` is private by default and any backend
+    // opts in with `--private-look`, so a test session can swap looks without
+    // touching the user's desktop. Waits for `State::new` because the display
+    // names the dir. The seed copies the user state byte for byte, so the config
+    // load above needs no re-merge.
     state.private_look_dir = if private_session {
         let settled = settle_private_look(&state.socket_name, user_look_dir.as_deref());
         // The seed copies the user's record and link; the repair heals what
@@ -317,14 +291,9 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     state.startup_gpu = loaded.gpu.clone();
     state.startup_renderer_request = loaded.renderer;
     state.startup_autostart = loaded.autostart.clone();
-    // Which windows float when they map: what a reload diffs against too.
     state.floating_rules = loaded.floating.clone();
     state.floating_modifier = loaded.floating_modifier;
-    // Which config binds were skipped, with their reasons: what `scoot msg
-    // binds` lists beside the live rows (see `binds.rs`).
     state.skipped_binds = loaded.skipped_binds;
-    // `[global_shortcuts]`: the user-assigned chords; entries bind as apps
-    // register their ids (see `global_shortcuts.rs`).
     state.global_shortcuts = loaded.global_shortcuts;
     state.global_shortcuts.apply_config();
     // Before any output exists: `headless::create_output` decides each
@@ -336,23 +305,12 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     // never reads it: there the connector's probe decides.
     state.default_size = (!options.tty).then_some((options.width, options.height));
 
-    // `--tty` picks its own size from the connector's preferred mode (or
-    // the `--mode` the user named) -- there's no host to negotiate a size
-    // with the way `--nested` does, and no `--width`/`--height` to honor
-    // the way `--headless` does -- so it has to run before
-    // `headless::init`, which needs a concrete size to create the render
-    // target at. Neither `--nested` nor plain `--headless` touch
-    // `options.width`/`options.height` here.
-    // `--tty` also names the output after its connector; the other two
-    // backends have no connector, and keep the name clients have always
-    // seen from them.
+    // `--tty` takes its size from the connector's preferred mode (or `--mode`),
+    // so it must run before `headless::init`, which needs a concrete size.
     //
-    // The explicitly named DRM device, if any: `--gpu PATH` wins over
-    // `[tty] gpu` when both name one, and an explicitly-set-but-empty path
-    // in either is a hard startup error here rather than something the
-    // session is asked to open (see `tty::resolve`). Resolved once so
-    // both the `--tty` init below and the not-`--tty` warnings read the
-    // same answer.
+    // `--gpu PATH` wins over `[tty] gpu`; an explicitly empty path in either is a
+    // hard startup error (see `tty::resolve`). Resolved once so the `--tty` init
+    // and the other backends' warnings read the same answer.
     let gpu = tty::resolve(options.gpu.as_deref(), loaded.gpu.as_deref())?;
     // One entry per output to create, in order (the first becomes the
     // primary): every connector `--tty` drives, each carrying the GPU scanout
@@ -440,14 +398,9 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     }
     tty::retain_attached(&mut state);
 
-    // The extra `--headless --outputs N` outputs, after the primary one --
-    // `add_output` refuses to run before it, so this order is checked rather
-    // than assumed. Warned about and ignored on the other two backends:
-    // `--nested` presents one window in its host, and `--tty` already drives
-    // every connected monitor, so a virtual output there would be a session
-    // quietly different from the one that was asked for. Each is named after
-    // the first (`headless-2`, `headless-3`, ...), which is what a client
-    // sees as `wl_output.name`.
+    // Extra `--headless --outputs N` outputs, after the primary (`add_output`
+    // refuses to run before it). Ignored with a warning elsewhere: `--nested`
+    // presents one window and `--tty` already drives every connected monitor.
     if options.tty || options.nested {
         if options.outputs != 1 {
             tracing::warn!(
@@ -462,26 +415,15 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         }
     }
 
-    // Opt-in XWayland: after the outputs exist (X windows map into the
-    // layout like any other, and the server is session-scoped, so it
-    // starts once the session does) and before the `WAYLAND_DISPLAY` export
-    // below, so the `DISPLAY` export joins it and both reach every spawned
-    // child. `resolve` ORs the flag with the config key -- a flag can only
-    // say yes -- and records the answer in `startup_xwayland` for reload to
-    // diff against. A spawn failure is a loud log plus a Wayland-only
-    // session, never a crash (see `xwayland/mod.rs`); without the Cargo feature
-    // the knob warns once and does the same.
+    // After the outputs exist and before the `WAYLAND_DISPLAY` export below, so
+    // the `DISPLAY` export joins it and both reach every spawned child. A spawn
+    // failure is a loud log and a Wayland-only session, never a crash.
     let xwayland = xwayland::resolve(options.xwayland, loaded.xwayland);
     state.startup_xwayland = xwayland;
     state.xwayland_fractional = loaded.xwayland_fractional;
-    // Virtual pointer and keyboard for remote control (wayvnc): after the
-    // outputs exist (absolute motion maps onto them) and before the
-    // `WAYLAND_DISPLAY` export below, so no client can bind before the
-    // globals it should see exist. Records `enabled` in
-    // `startup_virtual_input` for reload to diff against -- the globals are
-    // advertised once here, never mid-session -- and `binds` in
-    // `virtual_input_binds`, which every virtual key reads (see
-    // `virtual_input.rs`); both are restart-only (see `reload.rs`).
+    // Virtual input: after the outputs exist (absolute motion maps onto them) and
+    // before the `WAYLAND_DISPLAY` export below, so no client binds before these
+    // globals exist. Restart-only (see `reload.rs`).
     state.startup_virtual_input = loaded.virtual_input;
     state.virtual_input_binds = loaded.virtual_input_binds;
     state.animation = loaded.animation;
@@ -523,16 +465,10 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         );
     }
 
-    // Order matters, and it's load-bearing, not incidental: `--nested`
-    // connects to the *host* compositor via the caller's own WAYLAND_DISPLAY
-    // (nested::init reads it via Connection::connect_to_env). That has to
-    // happen before the set_var below replaces it with scoot's own socket
-    // name for its own children -- reorder these and nested::init would
-    // silently connect scoot to itself instead of its host, with no error
-    // anywhere (this project has a documented history of exactly this shape
-    // of bug: something quietly wrong because of missing flush or missing
-    // ordering, not a crash). ipc::init has no such constraint; it's grouped
-    // here only because it's the other one-time setup step.
+    // Order matters: `--nested` connects to the host through the caller's
+    // `WAYLAND_DISPLAY` (`nested::init` reads it), which the `set_var` below
+    // replaces with scoot's own socket. Reordered, scoot would silently connect
+    // to itself.
     if options.nested {
         // Defense in depth behind the bind-time exclusion (`State::new`
         // never binds the host's own name, and skips every other live
@@ -579,17 +515,11 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         if let Some(path) = &state.ipc_path {
             std::env::set_var(scoot_ipc::SOCKET_ENV, path);
         }
-        // Who this session is, for the programs inside it: the portal
-        // backend lookup (`XDG_CURRENT_DESKTOP` against `scoot-portals.conf`)
-        // and the session-type/desktop readers (Qt, xdg-autostart) that no
-        // protocol carries. Settled once here -- see `session_env` for the
-        // ownership rules (unconditional vs fill-the-vacuum) -- and again
-        // per child in `State::spawn`, which applies the same `resolve`
-        // explicitly rather than relying on this inheritance.
-        //
-        // Read before `resolve` (not inline in its arguments): `var` returns
-        // owned strings, and `resolve` borrows the kept values, so the
-        // owners have to live somewhere past the call.
+        // Who this session is, for programs inside it: the portal backend lookup and
+        // the session-type readers (Qt, xdg-autostart) that no protocol carries. See
+        // `session_env` for the ownership rules; `State::spawn` applies the same
+        // `resolve` per child.
+        // Read before `resolve`, which borrows the owned strings `var` returns.
         let current_desktop = std::env::var(session_env::CURRENT_DESKTOP).ok();
         let session_type = std::env::var(session_env::SESSION_TYPE).ok();
         let session_desktop = std::env::var(session_env::SESSION_DESKTOP).ok();
@@ -601,39 +531,25 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         std::env::set_var(session_env::CURRENT_DESKTOP, session_env.current_desktop);
         std::env::set_var(session_env::SESSION_TYPE, session_env.session_type);
         std::env::set_var(session_env::SESSION_DESKTOP, session_env.session_desktop);
-        // The cursor theme this compositor resolved, so a client that loads a
-        // theme *itself* picks the same one. `wp-cursor-shape-v1` covers the
-        // clients that ask the compositor to draw for them (see
-        // `cursor/theme.rs`), but GTK3 and anything predating that protocol
-        // still load their own -- and would otherwise take the session's
-        // default while scoot drew a different theme's shapes, which is the
-        // inconsistency the protocol exists to remove.
-        //
-        // Exported unconditionally rather than only when a theme was found:
-        // `XCURSOR_THEME` names the theme scoot *would* use, and a client
-        // that has one installed where scoot found none should still use it
-        // rather than fall back to something else again.
+        // So a client that loads a cursor theme itself (GTK3, anything predating
+        // `wp-cursor-shape-v1`) picks the one scoot draws. Exported even when no theme
+        // was found: a client that has it installed should still use it.
         std::env::set_var("XCURSOR_THEME", state.cursor.theme().name());
         std::env::set_var("XCURSOR_SIZE", state.cursor.theme().size().to_string());
-        // The look state this session reads, beside `XCURSOR_*`: only a
-        // private session exports `SCOOT_LOOK_STATE`, to its direct children
-        // (which is also how reloads resolve it, reading this same
-        // environment). Systemd user units never see it -- it is not among
-        // the variables `resources/scoot-session` imports -- so they always
-        // act on the user state. A session on the user state strips an
-        // inherited one instead, so a `--nested` session started inside a
-        // private session's terminal does not follow its parent's private
-        // dir.
+        // Only a private session exports `SCOOT_LOOK_STATE`, to its direct children
+        // (reloads read it from this same environment). Systemd user units never see
+        // it, so they act on the user state. A session on the user state strips an
+        // inherited one, so a `--nested` session started from a private session's
+        // terminal does not follow its parent's private dir.
         if let Some(dir) = &state.private_look_dir {
             std::env::set_var(scoot_look::state::STATE_ENV, dir);
         } else {
             std::env::remove_var(scoot_look::state::STATE_ENV);
         }
-        // The look's default app configs (foot's colors, font and
-        // padding) for the programs in this session, through the state
-        // link so every apply reaches the next terminal: first in
-        // `XDG_CONFIG_DIRS`, which an app searches only after the user's
-        // own `XDG_CONFIG_HOME`, so a config of the user's still wins.
+        // The look's default app configs (foot's colors, font, padding), through the
+        // state link so every apply reaches the next terminal. First in
+        // `XDG_CONFIG_DIRS`, which apps search after `XDG_CONFIG_HOME`, so the user's
+        // own config still wins.
         let look_dir = state
             .private_look_dir
             .as_deref()
@@ -650,12 +566,9 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         }
     }
 
-    // The SIGCHLD reaper, before the first spawn below: an exit between the
-    // install and the first drain leaves no pending wakeup (its signal was
-    // discarded or went elsewhere), and `install`'s synchronous drain is
-    // what closes that race -- so the startup command must not run first.
-    // Every later spawn (keybinding and IPC `spawn`) flows through the same
-    // `State::spawn`, which is what tracks the pids this reaps.
+    // The SIGCHLD reaper, before the first spawn: `install`'s synchronous drain
+    // closes the race of a child exiting before the first drain, so the startup
+    // command must not run first.
     child_reaper::install(&event_loop.handle(), &mut state)?;
 
     // The SIGHUP reload trigger, next to the reaper: a HUP arriving before
@@ -664,24 +577,15 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     // installs it -- `scoot msg` keeps the default meaning of HUP.
     sighup::install(&event_loop.handle())?;
 
-    // The `[wallpaper]` section, handed to `scootbg apply-config` (see
-    // `wallpaper.rs`): spawned, never waited on, so it costs startup one
-    // fork/exec. Before `[autostart]`, so the wallpaper daemon starts as
-    // early as anything else; spawn order promises nothing about which
-    // client draws first.
+    // Spawned, never waited on. Before `[autostart]` so the wallpaper daemon
+    // starts early; spawn order promises nothing about which client draws first.
     state.start_wallpaper(
         &loaded.wallpaper,
         wallpaper::profile_for(options.tty, options.nested),
     );
 
-    // `[autostart]` first (the declared session baseline), then `--` (the
-    // session script): both run through actions the session already knows
-    // (`act` for the config entries, `spawn` for the one command), in the
-    // same environment `--` has always had. The session starts unlocked, so
-    // `act`'s lock gate passes here by construction; a non-`spawn` entry is
-    // the user's choice (documented as such), and a config autostart plus a
-    // script spawning the same bar yields two bars -- the same class as two
-    // `spawn` binds, the user's composition to fix.
+    // `[autostart]` first (the declared baseline), then `--` (the session
+    // script). The session starts unlocked, so `act`'s lock gate passes here.
     for action in loaded.autostart {
         state.act(action);
     }
@@ -698,11 +602,10 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         "scoot is up"
     );
     let loop_outcome = event_loop.run(None, &mut state, post_dispatch);
-    // A clean return removes the private state, so per-display dirs never
-    // accumulate: only a panic or a kill leaves one behind, and the next
-    // session with that display name wipes and reseeds it at startup. This
-    // runs whatever the loop reports, before the host-loss check below: a
-    // nested session that lost its host still owns no state worth keeping.
+    // A clean return removes the private state; only a panic or a kill leaves one,
+    // and the next session with that display name wipes and reseeds it. Runs
+    // before the host-loss check below: a nested session that lost its host still
+    // owns nothing worth keeping.
     if let Some(dir) = state.private_look_dir.as_deref()
         && let Err(error) = scoot_look::state::remove_private_dir(dir)
     {
@@ -880,14 +783,10 @@ fn post_dispatch(state: &mut State) {
 fn init_logging() {
     use std::io::IsTerminal;
 
-    // The Smithay drm-compositor target is capped at `warn`: its only
-    // `info!` at the pinned rev is the per-frame "failed to test cursor
-    // plane state" on hardware whose kernel refuses the cursor TEST
-    // (virtio-gpu does, every frame with damage), which would otherwise log
-    // a line per frame indefinitely. Nothing else in that target logs at
-    // `info`, so nothing else is lost -- and `RUST_LOG` still overrides all
-    // of this per the usual `EnvFilter` rules when bringup needs the line
-    // back (`RUST_LOG=info,smithay::backend::drm::compositor=info`).
+    // Smithay's drm-compositor target is capped at `warn`: its only `info!` is a
+    // per-frame "failed to test cursor plane state" on kernels that refuse the
+    // cursor TEST (virtio-gpu, every frame with damage). `RUST_LOG` still
+    // overrides this.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         tracing_subscriber::EnvFilter::new("info,smithay::backend::drm::compositor=warn")
     });

@@ -74,7 +74,6 @@ fn a_subscription_starts_with_the_setting_and_hears_each_change_once() {
     fixture.state.flush_accessibility_events();
     assert_eq!(next(&mut reader), Some(event(false)));
 
-    // A reload that changes nothing sends nothing and reports nothing.
     fixture.rewrite("");
     let Response::Reloaded { applied, .. } = fixture.reload() else {
         panic!("the reload applies");

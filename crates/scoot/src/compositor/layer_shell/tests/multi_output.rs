@@ -72,10 +72,6 @@ fn map_bar(fixture: &mut Fixture, index: usize, output: Option<usize>, height: u
     });
 }
 
-// ---------------------------------------------------------------------------
-// Exclusive zones: one output's bar shrinks one output's usable area
-// ---------------------------------------------------------------------------
-
 /// A bar on the second output shrinks the second output's usable area and
 /// leaves the first output's alone -- the zone-leak harm, fail-first: before
 /// per-output zones nothing on output 2 reserved anything anywhere.
@@ -95,7 +91,6 @@ fn a_bar_on_the_second_output_shrinks_only_the_second_output() {
         "output 2's usable area shrinks by its own bar's height"
     );
 
-    // ...and the pixels agree: the bar draws on output 2, not output 1.
     let first = draw(&mut fixture, 1);
     let second = draw(&mut fixture, 2);
     assert!(
@@ -173,7 +168,6 @@ fn an_output_less_layer_surface_maps_on_the_pointer_output() {
         "an unrequested bar with the pointer on output 2 reserves output 2's edge"
     );
 
-    // ...and the pixels agree: the bar draws on output 2, not output 1.
     let first = draw(&mut fixture, 1);
     let second = draw(&mut fixture, 2);
     assert!(
@@ -263,10 +257,6 @@ fn disconnecting_a_second_output_bar_releases_its_zone() {
         "output 1's usable area is unaffected throughout"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Input and keyboard focus follow the output under the pointer
-// ---------------------------------------------------------------------------
 
 /// Clicking a bar on the second output focuses it -- pointer and keyboard
 /// both follow the pointer's output. Fail-first: hit-testing the primary's

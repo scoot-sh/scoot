@@ -305,7 +305,6 @@ fn a_reload_reports_exactly_the_runtime_scales_it_moved() {
     assert_eq!(fixture.scale_of(2), 1.0);
     assert_eq!(fixture.scale_of(3), 1.5);
     assert!(fixture.state.runtime_scales.is_empty());
-    // And a second reload agrees silently: nothing live is left to drop.
     let response = fixture.state.handle_request(Request::Reload);
     assert_eq!(
         response,
@@ -341,7 +340,6 @@ fn a_replugged_monitor_comes_back_at_its_runtime_scale() {
 
 #[test]
 fn resolve_ipc_scale_validates_like_the_loader_and_resolves_to_120ths() {
-    // Valid values resolve exactly like the loader's `clamp_scale`.
     for (scale, expected_120ths) in [(0.5, 60), (1.33, 160), (1.5, 180), (2.0, 240), (4.0, 480)] {
         assert_eq!(
             State::resolve_ipc_scale(scale),
@@ -395,7 +393,6 @@ fn a_reset_goes_back_to_the_config_files_scale() {
     );
     assert!(fixture.state.needs_render, "a reset that moves renders");
     assert!(fixture.state.runtime_scales.is_empty());
-    // A reset with no live scale left moves and renders nothing.
     fixture.state.needs_render = false;
     ok(&fixture.state.handle_request(Request::OutputScale {
         output: OutputTarget::Id(1),

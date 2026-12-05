@@ -728,10 +728,6 @@ fn assert_absent(pixels: &[u8], color: [u8; 4], what: &str) {
     assert!(!test_support::contains(pixels, color), "{what}");
 }
 
-// ---------------------------------------------------------------------------
-// A tiled column hanging over the shared edge
-// ---------------------------------------------------------------------------
-
 #[test]
 fn an_overhanging_column_is_not_drawn_on_the_neighbouring_output() {
     let mut fixture = Fixture::two_outputs();
@@ -801,15 +797,10 @@ fn a_click_on_the_overhang_reaches_the_first_outputs_own_window() {
         Some(fixture.id(1)),
         "a click on the first output's window focused the other output's"
     );
-    // ...and the overhanging window still takes its own output's clicks.
     fixture.click(CANVAS + 4, ROW);
     assert_eq!(fixture.pointer(), Some(Entered::Window(left)));
     assert_eq!(fixture.state.focus, Some(fixture.id(left)));
 }
-
-// ---------------------------------------------------------------------------
-// A fullscreen window its column is focused away from
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_focused_away_fullscreen_window_stays_on_its_own_output() {
@@ -861,7 +852,6 @@ fn a_focused_away_fullscreen_window_stays_on_its_own_output() {
         "a click on the first output's window focused the fullscreen window"
     );
 
-    // On its own output it is drawn and pointed at as before.
     let second = fixture.frame(2);
     assert_eq!(pixel(&second, 0, ROW), LEFT_BGRA);
     assert_eq!(
@@ -880,10 +870,6 @@ fn a_focused_away_fullscreen_window_stays_on_its_own_output() {
         "every neighbouring enter must be paired with a corrective leave: {wire:?}"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Output membership by placement, not by bounding box
-// ---------------------------------------------------------------------------
 
 /// A window hanging over the shared edge is paced by the output it is
 /// placed on, not by whichever output renders: with only the neighbouring
@@ -947,7 +933,6 @@ fn an_overhanging_window_enters_only_its_own_output() {
     let left = fixture.second_output_overhang();
     assert_eq!(fixture.output_of(left), OutputId(2));
 
-    // Run the frames that carry the `enter`/`leave` traffic.
     fixture.frame(1);
     fixture.frame(2);
     let wire = fixture.surfaces();
@@ -971,10 +956,6 @@ fn an_overhanging_window_enters_only_its_own_output() {
     assert_eq!(wire[left + 1].enters, 1);
     assert_eq!(wire[left + 1].leaves, 0);
 }
-
-// ---------------------------------------------------------------------------
-// Popups belong to their parent's output
-// ---------------------------------------------------------------------------
 
 /// A menu opened near the shared edge that asked for no constraint
 /// adjustment is cut at that edge -- exactly as it is at the outer edge of a
@@ -1037,10 +1018,6 @@ fn a_popup_crossing_the_shared_edge_is_cut_there() {
     );
     assert_eq!(fixture.point_at(on_gap.0, on_gap.1), None);
 }
-
-// ---------------------------------------------------------------------------
-// Decorations on outputs other than the first
-// ---------------------------------------------------------------------------
 
 /// The same lone window, mapped on the first output in one session and on
 /// the second in another, composites the same pixels on the output it is
@@ -1132,10 +1109,6 @@ fn the_second_output_draws_like_the_first_at_a_fractional_scale() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Past every output
-// ---------------------------------------------------------------------------
-
 /// A column hanging off the far edge of the last output is drawn nowhere
 /// there, so it takes no input there either -- the pointer can be moved
 /// past the outputs (absolute motion is not clamped), and over no output
@@ -1162,10 +1135,6 @@ fn a_column_hanging_past_the_last_output_takes_no_input_there() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Moving between outputs
-// ---------------------------------------------------------------------------
-
 /// A window moved to the other output is drawn and pointed at there, and
 /// nowhere it used to be.
 #[test]
@@ -1190,10 +1159,6 @@ fn a_window_moved_to_the_other_output_follows_there() {
     assert_eq!(fixture.point_at(before.x + 4, ROW), None);
     assert_eq!(fixture.point_at(after.x + 4, ROW), Some(Entered::Window(0)));
 }
-
-// ---------------------------------------------------------------------------
-// The output record follows the space
-// ---------------------------------------------------------------------------
 
 /// The per-window output record describes a window only while the `Space`
 /// holds it: cleared when the window goes invisible (and so unmapped),
@@ -1247,10 +1212,6 @@ fn the_output_record_is_cleared_on_unmap_and_close() {
         "a closed window still names an output"
     );
 }
-
-// ---------------------------------------------------------------------------
-// `to_output_local`
-// ---------------------------------------------------------------------------
 
 #[test]
 fn local_coordinates_are_the_identity_on_an_output_at_the_origin() {

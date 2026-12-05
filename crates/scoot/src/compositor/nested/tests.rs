@@ -36,7 +36,6 @@ fn the_first_configure_at_a_different_size_is_still_the_first_configure() {
 
 #[test]
 fn a_later_configure_at_a_new_size_resizes() {
-    // Issue #144: this is the case that used to return early.
     assert_eq!(
         configure_action(true, (1920, 1080), STARTED_AT),
         ConfigureAction::Resize
@@ -80,9 +79,8 @@ fn an_ordinary_size_is_usable() {
 
 #[test]
 fn a_zero_axis_is_the_hosts_you_choose_and_is_not_usable() {
-    // xdg-shell's way of saying "pick that dimension yourself". Dropping the
-    // whole proposal keeps the size scoot is already at; the alternative
-    // (half-applying it) is not what this has ever done.
+    // xdg-shell's "pick that dimension yourself". Dropping the whole proposal
+    // keeps the current size rather than half-applying it.
     assert_eq!(usable_size(0, 0), None);
     assert_eq!(usable_size(0, 800), None);
     assert_eq!(usable_size(1280, 0), None);
@@ -108,8 +106,6 @@ fn an_axis_past_the_output_bound_is_not_usable() {
     assert_eq!(usable_size(i32::MAX, i32::MAX), None);
 }
 
-// -- the coalescing queue -------------------------------------------------
-
 #[test]
 fn an_empty_queue_drains_to_nothing() {
     let mut queued = PendingResize::default();
@@ -118,8 +114,6 @@ fn an_empty_queue_drains_to_nothing() {
 
 #[test]
 fn a_queued_resize_drains_once_at_its_size() {
-    // The drain half of the coalescing: one queued configure becomes one
-    // applied resize, and the queue is consumed whether or not it differed.
     let mut queued = PendingResize::default();
     queued.queue((1920, 1080));
     assert_eq!(queued.take_if_changed(STARTED_AT), Some((1920, 1080)));
@@ -140,17 +134,11 @@ fn queueing_overwrites_so_only_the_latest_size_is_ever_applied() {
 
 #[test]
 fn a_queue_that_comes_back_to_the_current_size_drains_to_nothing() {
-    // A drag that returns to where it started within one frame must not
-    // rebuild anything: the size on screen is already the queued one.
     let mut queued = PendingResize::default();
     queued.queue((1900, 800));
     queued.queue(STARTED_AT);
     assert_eq!(queued.take_if_changed(STARTED_AT), None);
 }
-
-// -------------------------------------------------------------------------
-// Host loss (`HostSource`)
-// -------------------------------------------------------------------------
 
 use std::io::Read as _;
 use std::io::Write as _;
@@ -249,8 +237,6 @@ fn losing_the_host_stops_the_session_without_failing_the_loop() {
         nested.state.render();
 
         // Every dispatch stays `Ok`: the loss is mapped, never loop-fatal.
-        // (Before the mapping, the first dispatch surfacing the dead
-        // connection returned `Err`, which is what this asserts against.)
         let deadline = Instant::now() + HOST_PATIENCE;
         loop {
             let dispatched = nested
@@ -296,10 +282,6 @@ fn host_loss_marks_once_and_stays() {
     assert!(!loss.mark(), "a second death must not log again");
     assert!(loss.lost());
 }
-
-// -------------------------------------------------------------------------
-// Startup bound (a host that accepts but never answers)
-// -------------------------------------------------------------------------
 
 /// Starting against a host that accepts the connection but never answers
 /// fails loud within `STARTUP_TIMEOUT` instead of wedging before `scoot is
@@ -452,10 +434,6 @@ fn silent_child_entry() {
         }
     }
 }
-
-// -------------------------------------------------------------------------
-// Scroll buffering (`PendingAxis`)
-// -------------------------------------------------------------------------
 
 use super::PendingAxis;
 use smithay::backend::input::{AxisRelativeDirection, AxisSource, InputTime};

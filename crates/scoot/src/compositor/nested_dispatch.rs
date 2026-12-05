@@ -65,11 +65,9 @@ impl Dispatch<HostRegistry, GlobalListContents> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // Globals arriving/leaving after startup (a host compositor
-        // restarting a service) aren't handled -- scoot connects once, to
-        // whatever globals exist at startup. A scope boundary about the
-        // host's *globals* only: a host resizing scoot's window afterwards
-        // is followed, through `xdg_surface::Configure` below.
+        // Globals arriving or leaving after startup aren't handled: scoot binds once
+        // to what exists at startup. A host resizing the window is still followed,
+        // through `xdg_surface::Configure` below.
     }
 }
 
@@ -174,14 +172,10 @@ impl Dispatch<HostXdgSurface, ()> for State {
         // whichever way the comparison went.
         let (width, height) = host.take_pending_size();
         let action = configure_action(host.is_configured(), (width, height), host.size());
-        // Which failure policy applies is the entry point, not a flag read in
-        // here: a first configure that cannot be built is fatal, a resize
-        // that cannot be built keeps the session at its old size. See each
-        // function's doc for why they differ. A resize is queued for the
-        // next render tick rather than applied here: a drag sends a
-        // configure per pixel step, and rebuilding the pool and the render
-        // target per step is what `Host::drain_pending_resize` exists to
-        // avoid. The render request is what gets it drained.
+        // A first configure that cannot be built is fatal; a resize that cannot be
+        // built keeps the old size (see each function's doc). A resize is queued for
+        // the next render tick, not applied here: a drag sends a configure per pixel
+        // step. The render request is what drains it.
         match action {
             ConfigureAction::FirstConfigure => Host::apply_first_configure(state, width, height),
             ConfigureAction::Resize => {
@@ -206,11 +200,8 @@ impl Dispatch<HostToplevel, ()> for State {
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } => {
-                // Recorded, not acted on: the paired `xdg_surface::Configure`
-                // above carries the serial to ack and is where the size is
-                // applied -- xdg-shell delivers the two separately by design.
-                // Which proposals are usable at all (0x0's "you choose", a
-                // size out of range) is `set_pending_size`'s own decision.
+                // Recorded, not acted on: the paired `xdg_surface::Configure` carries the
+                // serial to ack and applies the size; xdg-shell delivers the two separately.
                 if let Some(host) = &mut state.host {
                     host.set_pending_size(width, height);
                 }
@@ -275,32 +266,15 @@ impl Dispatch<HostKeyboard, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // Modifiers and the host's keymap are both out of v1 scope: modifier
-        // state isn't tracked separately from whatever the raw key events
-        // themselves carry (fine for plain typing; a host-side modifier
-        // held before scoot's window gained focus wouldn't be reflected),
-        // and the keyboard this compositor sets up (state.rs) always uses
-        // the default US layout rather than adopting the host's (this
-        // `Keymap` event, ignored below, is how the host would offer one).
+        // The host's keymap is out of scope: scoot always uses its default US layout
+        // and ignores the host's `Keymap`. Tools like `wtype` upload their own ad hoc
+        // keymap through a virtual keyboard, so their keycodes come out as garbage
+        // here; a physical keyboard never uploads one.
         //
-        // That last point matters for how real input was bug-bashed: tools
-        // like `wtype` don't use the seat's regular keyboard at all -- they
-        // create a `zwp_virtual_keyboard_v1` and upload their own ad hoc xkb
-        // keymap, so the host relays a real `Keymap` event carrying keycodes
-        // that mean whatever that tool made up, not evdev positions. Since
-        // that event is ignored here, scoot interprets the raw keycodes
-        // that follow against its own default US layout instead -- garbage
-        // in, garbage out, by design, not a bug in the forwarding below. A
-        // real physical keyboard never uploads a keymap, so this doesn't
-        // affect it; it only affects synthetic input tools until host
-        // keymap adoption is implemented (still out of scope).
-        // Focus, though, is tracked: the host delivers no release for a key
-        // let go while its window is unfocused (an Alt+Tab keeps Alt's
-        // release), so leaving releases everything scoot believes held and
-        // entering presses the modifiers the host says are down. A stuck
-        // modifier would otherwise stay held -- with `[floating] modifier =
-        // "alt"`, every click on a floating window a drag. An open window
-        // switcher is cancelled first, so that release does not commit it.
+        // Focus is tracked: the host sends no release for a key let go while
+        // unfocused (Alt+Tab keeps Alt's), so leaving releases everything scoot
+        // believes held and entering presses the modifiers the host reports down. An
+        // open window switcher is cancelled first so that release does not commit it.
         let event = match event {
             wl_keyboard::Event::Leave { .. } => {
                 state.keyboard_focus_lost();

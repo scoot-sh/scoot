@@ -6,10 +6,6 @@
 
 use super::*;
 
-// -------------------------------------------------------------------------
-// Frame callbacks across layer-surface teardown
-// -------------------------------------------------------------------------
-
 /// The control the test below is read against: a frame callback requested
 /// on a mapped layer surface is completed by the next frame. Without this,
 /// "no `done` arrived" below could pass because `done` never works at all
@@ -55,8 +51,6 @@ fn dismissing_a_layer_surface_with_a_frame_callback_in_flight_sends_no_done() {
     fixture.run(Step::RequestLayerFrame { index: 0 });
     fixture.run(Step::DismissLayer { index: 0 });
     let before = fixture.frames();
-    // Several frames after the teardown was dispatched: none of them may
-    // complete the dead surface's callback.
     fixture.render();
     fixture.render();
     fixture.render();
@@ -116,7 +110,6 @@ fn unmapping_twice_without_remap_does_not_kill_the_client() {
     fixture.run(Step::UnmapLayer { index: 0 });
     assert_eq!(fixture.keyboard().focused, Some(Focused::Window(0)));
 
-    // ...and the surface still works afterwards: re-showing it maps again.
     fixture.run(Step::RemapLayer {
         index: 0,
         color: BAR_BGRA,
@@ -136,7 +129,6 @@ fn rapid_map_and_destroy_cycles_leave_the_compositor_serving() {
             panic!("every step should acknowledge");
         };
     }
-    // Map and destroy each of them in turn (indices 0..5 in creation order).
     for index in 0..5 {
         fixture.run(Step::MapLayer {
             index,

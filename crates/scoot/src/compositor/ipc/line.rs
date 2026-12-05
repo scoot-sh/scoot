@@ -168,14 +168,10 @@ impl<R: Read> Lines<R> {
             }
             let available = match self.reader.fill_buf() {
                 Ok(available) => available,
-                // Retried rather than reported, like `read_line` does: a signal
-                // interrupting the read is not the client's doing and is not an
-                // error. The retry goes back through the budget check above,
-                // which has already charged for this attempt -- so a storm of
-                // signals spends the budget and yields instead of spinning
-                // here, at the cost of a wakeup that read nothing. That costs
-                // nothing to correct: readiness is level-triggered, so the same
-                // bytes are reported again.
+                // Retried rather than reported: a signal is not the client's doing. The
+                // retry goes back through the budget check, which already charged for this
+                // attempt, so a signal storm spends the budget and yields instead of
+                // spinning. Level-triggered readiness reports the same bytes again.
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 // The socket is non-blocking, so this is the ordinary "that
                 // is all there is for now" answer, not a failure. Whatever

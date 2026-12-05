@@ -66,7 +66,6 @@ fn an_xdg_popup_configures_maps_draws_and_tears_down() {
     );
 
     fixture.run(Step::DestroyPopup);
-    // ...and the compositor survived the whole lifecycle, still serving.
     assert_eq!(fixture.usable(), WHOLE);
     let after = fixture.render();
     assert_eq!(after.len(), (CANVAS * CANVAS * 4) as usize);
@@ -76,10 +75,6 @@ fn an_xdg_popup_configures_maps_draws_and_tears_down() {
     );
     fixture.disconnect_client();
 }
-
-// -------------------------------------------------------------------------
-// Input: grabs, and where the keyboard goes while a menu is up
-// -------------------------------------------------------------------------
 
 /// Maps a grabbing popup on the first window, and hands back the point to
 /// click to land on the popup itself.
@@ -428,10 +423,6 @@ fn a_dismissed_popup_is_not_reconstrained() {
     fixture.disconnect_client();
 }
 
-// -------------------------------------------------------------------------
-// Precedence: what a popup grab loses to
-// -------------------------------------------------------------------------
-
 /// An `exclusive` layer surface mapping while a menu is open takes the
 /// keyboard, and the menu is dismissed rather than left holding input it
 /// cannot use.
@@ -466,7 +457,6 @@ fn an_exclusive_layer_surface_pre_empts_an_open_popup_grab() {
     );
     assert!(fixture.state.popup_grab.is_none());
 
-    // ...and it is really typeable, which is the thing that was at risk.
     let before = fixture.keyboard().keys;
     fixture.press_a_key();
     assert_eq!(
@@ -686,8 +676,7 @@ fn an_ime_grab_while_a_popup_grabs_dismisses_the_menu() {
     );
 
     // Keys reach the IME, not the dismissed menu: the client's own keyboard
-    // object hears nothing. (That both halves of the diversion actually land
-    // in the IME's grab object is pinned by `activation/tests/ime_grab.rs`.)
+    // object hears nothing.
     let before = fixture.keyboard().keys;
     fixture.press_a_key();
     assert_eq!(
@@ -696,8 +685,6 @@ fn an_ime_grab_while_a_popup_grabs_dismisses_the_menu() {
         "keys under an IME grab must not reach the window's menu"
     );
 
-    // ...and when the IME lets go nothing is stuck: the window keeps the
-    // keyboard and is typeable again.
     fixture.run(Step::ImeUngrabKeyboard);
     fixture.settle();
     assert!(
@@ -849,7 +836,6 @@ fn an_exclusive_layer_surfaces_own_popup_grab_is_accepted() {
         "the launcher's menu should hold the keyboard"
     );
 
-    // ...and typed keys really arrive there, which is the point of the menu.
     let before = fixture.keyboard().keys;
     fixture.press_a_key();
     assert_eq!(
@@ -1044,7 +1030,6 @@ fn locking_the_session_takes_the_keyboard_off_a_popup_grab() {
         "nothing but a lock surface may hold the keyboard while locked"
     );
 
-    // And no keystroke reaches the client that had the menu.
     let before = fixture.keyboard().keys;
     fixture.press_a_key();
     assert_eq!(
@@ -1244,8 +1229,6 @@ fn a_nested_popup_grab_unwinds_to_its_parent() {
     );
     assert_eq!(fixture.popup_dones(), 0, "neither has been dismissed");
 
-    // Closing the submenu: the parent menu is still grabbing, so the grab is
-    // not over and must not be reaped.
     fixture.run(Step::DestroyPopup);
     assert!(
         fixture.state.popup_grab.is_some(),
@@ -1260,10 +1243,6 @@ fn a_nested_popup_grab_unwinds_to_its_parent() {
     assert!(fixture.state.popup_grab.is_none());
     fixture.disconnect_client();
 }
-
-// -------------------------------------------------------------------------
-// Teardown edge cases
-// -------------------------------------------------------------------------
 
 /// A client that dies while its popup is grabbing the seat leaves nothing
 /// behind: no held grab, no keyboard stuck on a dead surface, and a
@@ -1329,13 +1308,10 @@ fn a_layer_parented_popup_configures_maps_and_draws() {
         1,
         "exactly one configure, as for a window's popup"
     );
-    // The reason `WlrLayerShellHandler::new_popup` only checks and never
-    // tracks, and the assertion that catches it if someone "fixes" that: the popup is
-    // already tracked once, through `XdgShellHandler::new_popup`. Tracking it
-    // again there puts a second node for the same surface in the layer
-    // surface's `PopupTree`, and `LayerSurface::send_frame` walks that tree
-    // -- so one requested callback would complete twice. Measured, not
-    // assumed; see the resolution doc.
+    // `WlrLayerShellHandler::new_popup` only checks and never tracks: the popup
+    // is already tracked through `XdgShellHandler::new_popup`, and a second node
+    // in the layer surface's `PopupTree` would make `LayerSurface::send_frame`
+    // complete one callback twice.
     assert_eq!(
         fixture.popups_on_first_layer(),
         1,
@@ -1394,10 +1370,6 @@ fn destroying_a_popup_that_never_grabbed_redraws_what_it_covered() {
     fixture.disconnect_client();
 }
 
-// -------------------------------------------------------------------------
-// IPC visibility: which window's popup holds the keyboard
-// -------------------------------------------------------------------------
-
 /// `scoot msg windows` reports the popup-grab holder alongside `focused`.
 ///
 /// The divergence
@@ -1418,10 +1390,8 @@ fn windows_reports_the_popup_grab_holder_alongside_focus() {
         .expect("mapping the only window focuses it");
     window_with_grabbing_popup(&mut fixture);
 
-    // The ticket's trigger in miniature: window focus moves elsewhere while
-    // the grab lives on. An explicit focus action here; a `Super+h`-style
-    // keybinding does the same -- see
-    // `keybindings_still_fire_while_a_popup_grabs_the_keyboard`.
+    // Window focus moves elsewhere while the grab lives on. A keybinding does the
+    // same: see `keybindings_still_fire_while_a_popup_grabs_the_keyboard`.
     fixture.run(Step::MapWindow);
     let other = *fixture
         .state
@@ -1437,7 +1407,6 @@ fn windows_reports_the_popup_grab_holder_alongside_focus() {
         "compositor focus should have moved to the other window"
     );
 
-    // ...while the real keyboard never left the menu.
     assert_eq!(
         fixture.keyboard().focused,
         Some(Focused::Popup(0)),

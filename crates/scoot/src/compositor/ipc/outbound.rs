@@ -100,14 +100,10 @@ pub(crate) struct Outbound {
 impl Outbound {
     /// How many bytes are still waiting to go out.
     pub(crate) fn pending(&self) -> usize {
-        // Saturating, not a plain subtraction, even though `sent` is never
-        // greater than `buffer.len()` at any of the three sites that touch
-        // either. That is an invariant spread across methods, and the cost of
-        // it being broken by some future edit is not a wrong number: it is a
-        // wrapped `usize` here, a `self.buffer[self.sent..]` slice panic in
-        // `flush`, and -- because `panic = "abort"` -- every connected client's
-        // unsaved work. A `debug_assert` keeps the tests honest about it
-        // without making release builds crash over it.
+        // Saturating even though `sent <= buffer.len()` holds at every site: that
+        // invariant spans methods, and breaking it would mean a slice panic in
+        // `flush` and, with `panic = "abort"`, every client's unsaved work. The
+        // `debug_assert` keeps the tests honest about it.
         debug_assert!(self.sent <= self.buffer.len());
         self.buffer.len().saturating_sub(self.sent)
     }
@@ -142,32 +138,21 @@ impl Outbound {
     /// the event-loop thread is exactly the cost this module exists to avoid.
     pub(crate) fn send<W: Write>(&mut self, socket: &mut W, line: String) -> io::Result<()> {
         if !self.is_empty() {
-            // Something is still queued, so this reply has to go behind it --
-            // writing it now would interleave two responses on the wire. Drop
-            // the part already sent first, so a connection that queues reply
-            // after reply doesn't carry a growing dead prefix around. The
-            // memmove that costs is proportional to what is still *owed*
-            // (bounded by `HIGH_WATER_BYTES`), never to what has already gone
-            // out, and it only happens at all once the kernel has taken part
-            // of the queue -- never on the common path, where the queue is
-            // empty and this branch is not taken.
+            // Queue behind what is still owed, or two responses would interleave on the
+            // wire. Drop the sent prefix first so repeated queueing doesn't carry a
+            // growing dead prefix. The memmove is bounded by what is owed
+            // (`HIGH_WATER_BYTES`) and never happens on the common, empty-queue path.
             self.buffer.drain(..self.sent);
             self.sent = 0;
             self.buffer.extend_from_slice(line.as_bytes());
             return self.flush(socket);
         }
         // Nothing queued: write straight from the encoded line, and free the
-        // previous reply's buffer rather than keeping its capacity. A drained
-        // screenshot would otherwise leave megabytes held per connection for
-        // the rest of its life, and the only thing reuse would save is the
-        // one allocation a *newly blocked* reply needs -- which the move
-        // below hands over for free anyway.
+        // previous buffer rather than keep its capacity, or a drained screenshot
+        // would hold megabytes per connection for its lifetime.
         //
-        // `sent` goes with it. Emptying the buffer without it would be correct
-        // only as long as nothing can reach here with `sent > 0` -- true today
-        // (`is_empty()` means `sent == buffer.len()`, and `flush` clears both
-        // together), but an invariant held in another method is not one to lean
-        // on for memory safety: it would make `pending()` underflow.
+        // Reset `sent` too: that `flush` already cleared it is an invariant held in
+        // another method, and `pending()` would underflow if it ever broke.
         self.buffer = Vec::new();
         self.sent = 0;
         let written = write_some(socket, line.as_bytes())?;

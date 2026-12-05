@@ -698,10 +698,9 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 queue.roundtrip(&mut client).map_err(|e| e.to_string())?;
                 let bare_popup =
                     bare_xdg.get_popup(Some(&child_xdg), &positioner, &qh, Role::Popup(usize::MAX));
-                // In the same flush, on both popups of the loop: each
-                // reposition walks up the chain. (Unreached now that `A` is
-                // refused at the round trip above; kept so the step still
-                // tries the whole loop if that refusal ever goes.)
+                // In the same flush, on both popups of the loop: each reposition walks up
+                // the chain. Normally unreached, since `A` is refused at the round trip
+                // above; kept so the step still tries the whole loop if that refusal goes.
                 bare_popup.reposition(&positioner, 1);
                 child_popup.reposition(&positioner, 2);
                 queue.roundtrip(&mut client).map_err(|e| e.to_string())?;

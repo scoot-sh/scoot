@@ -379,8 +379,6 @@ fn tty_with_a_scanout_tier_honours_gpu_and_defers_auto() {
         Early::Resolved(RendererKind::Gles, Reason::Requested)
     );
     assert!(warnings.is_empty());
-    // An explicit `--renderer cpu` still beats a file asking for gpu,
-    // under `--tty` exactly as anywhere else.
     let (_, _, early, _) = resolve_with(
         Some(RendererRequest::Cpu),
         None,
@@ -400,7 +398,6 @@ fn tty_with_a_scanout_tier_honours_gpu_and_defers_auto() {
     assert_eq!(source, crate::cli::RequestSource::Default);
     assert_eq!(early, Early::DecideOnDevice(RendererRequest::Auto));
     assert!(warnings.is_empty());
-    // `auto` defers to the device.
     let (request, source, early, warnings) =
         resolve_with(Some(RendererRequest::Auto), None, None, Session::Tty, true);
     assert_eq!(request, RendererRequest::Auto);
@@ -568,13 +565,12 @@ fn an_empty_damage_frame_freezes_history_so_the_next_identical_frame_is_still_em
     let mut tracker = OutputDamageTracker::new((64, 64), 1.0, Transform::Normal);
     let buffer = SolidColorBuffer::new((64, 64), [1.0, 0.0, 1.0, 1.0]);
     // scoot's own generation, advanced only through the gate the frame path
-    // uses; `last_written` mirrors one slot written by every damaging
-    // render, the way `write_region` records it. The two are deliberately
-    // separate arms, as they are in production: the advance models
-    // `draw_frame_with`'s gate (the fix under test), while the record
-    // models `present`/`write_region` running only for a damaging render --
-    // a `None` frame advances nothing anywhere, but an unconditional advance
-    // (the bug) moves the generation while leaving `last_written` behind.
+    // uses; `last_written` mirrors one slot written by every damaging render,
+    // the way `write_region` records it. They are separate arms, as in
+    // production: the advance models `draw_frame_with`'s gate, the record
+    // models `present`/`write_region` running only for a damaging render. A
+    // `None` frame advances nothing anywhere; an unconditional advance would
+    // move the generation while leaving `last_written` behind.
     let mut generation = 0u64;
     let mut last_written = None;
     for (frame, expect_damage) in [true, false, false].into_iter().enumerate() {

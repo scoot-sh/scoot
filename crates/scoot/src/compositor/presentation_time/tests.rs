@@ -607,10 +607,6 @@ fn run_locker(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     Ok(())
 }
 
-// -------------------------------------------------------------------------
-// `presented_frame`: which backend stamps what (unit level)
-// -------------------------------------------------------------------------
-
 // A committed nested frame stamps zero: nested output is self-refreshing
 // with no queryable count, so the protocol requires zero.
 #[test]
@@ -622,13 +618,10 @@ fn a_committed_nested_frame_stamps_zero() {
     );
 }
 
-// A nested frame the host never accepted stamps nothing at all -- dropped
-// for lack of a free buffer, a size mismatch, or a flush a dead host
-// refused (see `Host::present`): a time nothing was shown at must not go
-// out. A live host connection is unconstructible in-harness (its surface,
-// shm and buffers are registry-bound against a real host compositor), so
-// this arm -- the bool plumbing `Host::present`'s return feeds -- is the
-// unit-level pin for that path, verified in code at its single call site.
+// A nested frame the host never accepted stamps nothing (no free buffer, a
+// size mismatch, or a flush a dead host refused; see `Host::present`): a time
+// nothing was shown at must not go out. A live host connection can't be built
+// in-harness, so this arm is the unit-level pin for that path.
 #[test]
 fn a_dropped_nested_frame_stamps_nothing() {
     assert_eq!(
@@ -675,10 +668,6 @@ fn headless_stamps_zero_for_a_drawn_frame_and_nothing_otherwise() {
         "an undrawn headless frame must leave feedback queued"
     );
 }
-
-// -------------------------------------------------------------------------
-// The tests
-// -------------------------------------------------------------------------
 
 /// The compositor's `CLOCK_MONOTONIC` id, which is what the bind handshake
 /// must report: the timestamps below are only interpretable in that clock.
@@ -754,17 +743,15 @@ fn timestamps_increase_and_seq_is_zero_on_headless() {
 
 #[test]
 fn an_explicit_seq_reaches_the_wire_verbatim() {
-    // Pins that the caller's seq -- the tty flip number, or zero elsewhere
-    // per `presented_frame` -- is what the `presented` event carries, rather
-    // than anything the take path invents (it used to be the damaged-frame
-    // counter). Calls `present_feedback` directly instead of rendering so
-    // the asserted number can be one no frame would produce.
+    // Pins that the caller's seq (the tty flip number, or zero elsewhere per
+    // `presented_frame`) is what the `presented` event carries, not anything the
+    // take path invents. Calls `present_feedback` directly so the asserted number
+    // can be one no frame would produce.
     //
-    // Sequenced deterministically against the frame timer: the first
-    // feedback is consumed and reported (slate clean), then the harness
-    // idles past the timer's own deadline so it fires and drops itself --
-    // after that no auto-render can interleave before the direct call,
-    // which runs with no settle between the ack and the take.
+    // Sequenced against the frame timer: the first feedback is consumed and
+    // reported, then the harness idles past the timer's deadline so it fires and
+    // drops itself; after that no auto-render can interleave before the direct
+    // call, which runs with no settle between the ack and the take.
     use std::time::Duration;
 
     let mut fixture = Fixture::start();
@@ -856,8 +843,7 @@ fn the_directly_scanned_out_surface_is_told_zero_copy() {
 #[test]
 fn a_composited_frame_and_another_surface_are_not_zero_copy() {
     // No direct element (every composited frame, every other tier), or a
-    // direct element that is some other surface: no `zero_copy`. This is
-    // also what every frame reported before the flag existed.
+    // direct element that is some other surface: no `zero_copy`.
     use smithay::backend::renderer::element::Id;
 
     let mut fixture = Fixture::start();
@@ -1071,7 +1057,6 @@ fn an_overhanging_window_is_presented_by_its_own_output() {
         "the neighbouring output's frame stamped a window placed on the other screen"
     );
 
-    // ...while its own output's frame presents it, exactly once.
     let first = fixture
         .state
         .take_backend(OutputId(1))

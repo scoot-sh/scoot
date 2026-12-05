@@ -81,10 +81,8 @@ pub(crate) fn probe_library(soname: &str, timeout: Duration) -> Probe {
         Err(_) => return Probe::Missing("invalid library name".to_owned()),
     };
     let Some(pid) = spawn_helper() else {
-        // No helper (pid/fd pressure): today's behavior -- probe inline.
-        // Strictly no worse than before this module existed, and a debug
-        // line rather than a warning: the fallback below already says what
-        // the session is doing.
+        // No helper (pid/fd pressure): probe inline. A debug line rather than a
+        // warning: the fallback below already says what the session is doing.
         tracing::debug!(
             error = %std::io::Error::last_os_error(),
             "loader probe could not fork; probing inline"

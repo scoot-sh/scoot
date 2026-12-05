@@ -610,9 +610,6 @@ impl State {
     /// changed, and sends nothing at all in that case -- no `done`, no
     /// serial bump.
     pub(super) fn refresh_output_heads(&mut self) {
-        // One head per output, in creation order: a display-configuration
-        // client is offered every screen this compositor drives, each
-        // described from its own output's mode and position.
         let current: Vec<(OutputId, HeadState)> = self
             .outputs
             .iter_with_ids()
@@ -623,15 +620,11 @@ impl State {
         }
         let dh = self.display_handle.clone();
         let management = &mut self.output_management;
-        // Wrapping: the protocol's serial is a `uint` with no ordering
-        // requirement beyond "a new one per change", and scoot refuses every
-        // configuration whatever serial it names, so a wrap after 4 billion
-        // mode changes costs nothing. It must not panic in a debug build,
-        // which a plain `+= 1` eventually would.
+        // Wrapping: the serial needs no ordering beyond "a new one per change", and
+        // scoot refuses every configuration whatever serial it names. A plain `+= 1`
+        // would eventually panic in a debug build.
         management.serial = management.serial.wrapping_add(1);
         let serial = management.serial;
-        // Borrowed, not moved out: `apply` only reads both snapshots, so the
-        // per-manager loop needs no ownership shuffle.
         let published = &management.published;
         management
             .managers
@@ -658,12 +651,9 @@ impl State {
             manager,
             heads: Vec::new(),
         };
-        // No output yet -- only reachable before `headless::init_named`
-        // has run. A bare `done` is the honest answer: the client is up to
-        // date, there is simply nothing to be up to date about, and each head
-        // arrives in its own batch once its output exists. Borrowed, not
-        // cloned: `entry` is a local, so holding `published` across the loop
-        // borrows nothing `announce` needs mutably.
+        // No output yet (only before `headless::init_named` has run): a bare `done` is
+        // the honest answer, and each head arrives in its own batch once its output
+        // exists.
         let mut announced = true;
         for (id, state) in &self.output_management.published {
             announced = entry.announce(dh, client, *id, state, serial);
@@ -711,13 +701,10 @@ impl GlobalDispatch2<ZwlrOutputManagerV1, State> for ManagerGlobalData {
     ) {
         let manager = data_init.init(resource, ManagerData);
         if state.bind_budget.refuse_bind(client, &manager.id()) {
-            // Over the shared per-client budget (see `bind_budget.rs`):
-            // deferred, not sent here -- `finished` is a destructor event,
-            // and sending one inside `bind` panics wayland-backend's bind
-            // epilogue. Not counted, not registered, so no later refresh
-            // walks it. The serial is the current one, unwound by no refresh:
-            // this manager will never build a configuration, so it is purely
-            // informational.
+            // Over the shared per-client budget (see `bind_budget.rs`): deferred, because
+            // `finished` is a destructor event and sending one inside `bind` panics
+            // wayland-backend's bind epilogue. Not counted or registered, so no refresh
+            // walks it.
             let serial = state.output_management.serial;
             state.defer_bind_refusal(super::bind_budget::RefusedBind::OutputManager(
                 manager, serial,

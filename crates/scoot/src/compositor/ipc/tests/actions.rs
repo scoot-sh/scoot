@@ -441,10 +441,9 @@ fn focusing_over_ipc_takes_the_keyboard_back_from_a_clicked_taskbar() {
             direction: scoot_ipc::Vertical::Down,
         },
         scoot_ipc::Action::FocusWorkspaceIndex { index: 0 },
-        // The output-targeted half, same already-there shape on this
-        // fixture (output 1's workspace 0 is active) -- its spend is
-        // pinned here rather than trusted to match the plain index
-        // form's, and the cross-output switch is `targeted.rs`.
+        // Already there on this fixture (output 1's workspace 0 is active), pinned
+        // here rather than trusted to match the plain index form. The cross-output
+        // switch is in `targeted.rs`.
         scoot_ipc::Action::FocusOutputWorkspaceIndex {
             output: 1,
             index: 0,
@@ -458,10 +457,9 @@ fn focusing_over_ipc_takes_the_keyboard_back_from_a_clicked_taskbar() {
         // and the form the default binds actually send, so its spend is
         // pinned here rather than trusted to match the id form's.
         scoot_ipc::Action::FocusOutputIndex { index: 0 },
-        // The stepping half, same already-there shape on this fixture (a
-        // lone output steps nowhere) -- and the form the default binds send
-        // now, so its spend is pinned here rather than trusted to match the
-        // other two forms'.
+        // The stepping half, already there on this fixture (a lone output steps
+        // nowhere), and the form the default binds send, so pinned here rather than
+        // trusted to match the other two forms.
         scoot_ipc::Action::FocusOutputDirection {
             direction: scoot_ipc::Horizontal::Left,
         },
@@ -485,15 +483,10 @@ fn focusing_over_ipc_takes_the_keyboard_back_from_a_clicked_taskbar() {
 fn already_focused_actions_spend_the_click_without_an_apply() {
     // The no-op half of the fast path `handle_request` shares with
     // `ext_workspace.rs` and `wlr_toplevel_activate`: the target is already
-    // there, so there is no `act` -- no arrange, no configure per window, no
-    // render -- but the click is still spent and the keyboard half still
-    // runs. `needs_render` is the deterministic witness, the way
-    // `activating_the_window_that_is_already_focused_does_no_work_at_all`
-    // uses it: it is set by `apply`'s `request_render` and by nothing else
-    // on this path, and nothing dispatches between the reset and the
-    // assertion. Without the fast path each of these runs a full apply and
-    // the `!needs_render` below fails -- which is the fail-first pin for
-    // this half.
+    // there, so there is no `act` (no arrange, configure or render), but the
+    // click is still spent and the keyboard half still runs. `needs_render` is
+    // the witness: only `apply`'s `request_render` sets it on this path, so
+    // without the fast path the `!needs_render` below fails.
     let mut fixture = Fixture::drive();
     let focused = fixture.state.focus.expect("a focused window");
     let output = fixture
@@ -652,14 +645,11 @@ fn real_focus_moves_over_ipc_still_apply() {
 
 #[test]
 fn an_unknown_window_id_leaves_focus_state_alone() {
-    // The miss half of the focus family: an id that names no window is no
-    // focus change at all, so it must not spend the click a real pointer
-    // click left on the taskbar. It used to: every `focus-window-id`,
-    // the desktop clipboard's `u64::MAX` lock probe included, cleared
-    // `clicked_layer`, dropping the keyboard focus an open bar dropdown
-    // had on every copy. Focus does not move, the click survives, and the
-    // keyboard stays on the taskbar it was clicked onto -- while the
-    // `apply` the core's handling runs still runs, as it always has.
+    // An id that names no window is no focus change, so it must not spend the
+    // click a pointer click left on the taskbar. The desktop clipboard's
+    // `u64::MAX` lock probe sends exactly this on every copy, and spending the
+    // click would drop an open bar dropdown's keyboard focus. The core's `apply`
+    // still runs.
     let mut fixture = Fixture::drive();
     let focused = fixture.state.focus.expect("a focused window");
 
@@ -738,11 +728,8 @@ fn out_of_range_workspace_index_is_not_a_noop() {
 #[test]
 fn unknown_output_and_stale_index_are_not_noops() {
     // The targeted action's two refusals stay on the full path, like the
-    // out-of-range plain index above: an unknown output id and a stale
-    // index keep whatever handling `act` gives them today (which is
-    // nothing -- the core ignores both, not even moving focus),
-    // `apply` included. Focus does not move, but the click -- this is
-    // still a focus-family action -- is spent, and the keyboard is
+    // out-of-range plain index above: the core ignores an unknown output id and
+    // a stale index, `apply` still runs, the click is spent, and the keyboard is
     // re-derived onto the window that kept focus.
     let mut fixture = Fixture::drive();
     let focused = fixture.state.focus.expect("a focused window");
@@ -892,12 +879,10 @@ fn a_layout_action_over_ipc_leaves_a_clicked_taskbars_keyboard_alone() {
 
 #[test]
 fn move_window_to_workspace_index_carries_the_focused_window_there() {
-    // The new action through the whole `State` path: conversion, `act`,
-    // `apply`. `drive` maps two windows onto workspace 0 (focus is the
-    // second), so naming index 1 must carry exactly the focused window to
-    // the trailing empty workspace and follow it there -- active moves
-    // *with* focus still naming the same window, which no focus action
-    // could produce (an empty workspace has nothing to focus).
+    // Through the whole `State` path: conversion, `act`, `apply`. `drive` maps
+    // two windows onto workspace 0 (focus is the second), so naming index 1 must
+    // carry exactly the focused window to the trailing empty workspace and
+    // follow it there, which no focus action could produce.
     let mut fixture = Fixture::drive();
     let focused = fixture.state.focus.expect("a focused window");
     let output = fixture
@@ -961,12 +946,10 @@ fn move_window_to_workspace_index_carries_the_focused_window_there() {
 
 #[test]
 fn set_column_width_lands_through_the_whole_state_path() {
-    // The new action through conversion, `act`, `apply`: the focused
-    // window's column takes the named preset's width, focus stays put, and a
-    // render is requested. `drive` maps two windows, each its own column at
-    // the default (middle) preset, so naming index 0 narrows the focused
-    // one -- a relative width comparison, not a pixel pin, so no canvas
-    // geometry is baked in.
+    // Through conversion, `act` and `apply`: the focused window's column takes
+    // the named preset's width, focus stays put, and a render is requested. Both
+    // windows start at the default (middle) preset, so index 0 narrows the
+    // focused one; compared relatively so no canvas geometry is baked in.
     let mut fixture = Fixture::drive();
     let focused = fixture.state.focus.expect("a focused window");
     let before = fixture
@@ -1011,9 +994,8 @@ fn set_column_width_lands_through_the_whole_state_path() {
         "a real set-column-width laid nothing out"
     );
 
-    // Out of range over the same path: no width 99 exists, so the
-    // arrangement is byte-identical and focus is untouched -- the stale-list
-    // shape workspace-index already promises, now for widths.
+    // Out of range: no width 99 exists, so the arrangement is byte-identical and
+    // focus is untouched, the same stale-list promise workspace-index keeps.
     let arrangement = fixture.state.world.arrange();
     let response =
         fixture
@@ -1075,11 +1057,9 @@ fn scroll_view_to_column_focuses_and_aligns_over_ipc() {
 
 #[test]
 fn a_move_to_index_over_ipc_leaves_a_clicked_taskbars_keyboard_alone() {
-    // The same boundary the layout-action test above pins, for the new
-    // action: carrying a window changes arrangement, not where focus is
-    // reported to be, so it must not spend a deliberate keyboard placement
-    // -- it stays out of the focus-family click-spend match in
-    // `handle_request`, and this test fails if it ever lands in it.
+    // Carrying a window changes arrangement, not where focus is reported, so it
+    // must not spend a deliberate keyboard placement: it stays out of the
+    // focus-family click-spend match in `handle_request`.
     let mut fixture = Fixture::drive();
     let focus_before = fixture.state.focus;
 
@@ -1106,8 +1086,6 @@ fn a_move_to_index_over_ipc_leaves_a_clicked_taskbars_keyboard_alone() {
         "a move-to-index spent the taskbar's click"
     );
 }
-
-// -- cross-output moves + output focus (milestone 19, phase F) -------------
 
 /// [`Fixture::drive`] with a second headless output beside the first: both
 /// windows still open on output 1, so every cross-output assertion starts
@@ -1143,11 +1121,10 @@ fn snapshot_output(fixture: &Fixture, id: WindowId) -> u64 {
 
 #[test]
 fn move_window_to_output_carries_the_window_and_follows_over_ipc() {
-    // The new action through the whole `State` path: IPC conversion, the
-    // lock gate (open session here), `act`, `apply`. `drive` maps two
-    // windows onto output 1 with window 2 focused, so naming output 2 must
-    // carry exactly the focused window there and follow it -- focus still
-    // naming the same window, now reported on the other screen.
+    // Through the whole `State` path: IPC conversion, the lock gate (open
+    // session here), `act`, `apply`. `drive` maps two windows onto output 1 with
+    // window 2 focused, so naming output 2 must carry exactly that window there
+    // and follow it.
     let mut fixture = drive_two_outputs();
     let focused = fixture.state.focus.expect("a focused window");
 
@@ -1471,13 +1448,10 @@ fn carrying_the_window_steps_and_wraps_over_ipc() {
 
 #[test]
 fn cycling_focus_leaves_the_pointer_where_it_is() {
-    // The ticket's check-and-pin: `focus-output-index` never moved the
-    // pointer (`apply` re-derives pointer focus only when a cover moved),
-    // and the stepping actions ride that same path -- so the pointer stays
-    // on whatever surface it was over, at the same spot, while keyboard
-    // focus steps across. The taskbar is the surface the pointer can hold:
-    // the fixture's windows map bare (no buffers, so the hit test can never
-    // find them), while the taskbar commits real pixels.
+    // `apply` re-derives pointer focus only when a cover moved, and the stepping
+    // actions ride that path, so the pointer stays where it was while keyboard
+    // focus steps across. The taskbar is the surface the pointer can hold: the
+    // fixture's windows map without buffers, so the hit test never finds them.
     let mut fixture = drive_two_outputs();
     fixture.state.pointer_move(TASKBAR_POINT.0, TASKBAR_POINT.1);
     fixture.settle();
@@ -1515,11 +1489,9 @@ fn cycling_focus_leaves_the_pointer_where_it_is() {
 
 #[test]
 fn a_cross_output_move_over_ipc_leaves_a_clicked_taskbars_keyboard_alone() {
-    // The click-spend boundary for the new move, mirroring the
-    // move-to-index pin above it: carrying a window changes arrangement, so
-    // it stays out of the focus-family spend match -- this test fails if it
-    // ever lands in it. (FocusOutput *is* in that match; the `covered` test
-    // at the top pins its spend.)
+    // Carrying a window changes arrangement, so it stays out of the focus-family
+    // spend match; this test fails if it ever lands in it. (`FocusOutput` is in
+    // that match; the `covered` test at the top pins its spend.)
     let mut fixture = drive_two_outputs();
     let focus_before = fixture.state.focus;
 

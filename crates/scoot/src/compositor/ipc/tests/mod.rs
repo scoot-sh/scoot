@@ -66,8 +66,6 @@ fn drain(stream: &UnixStream) -> usize {
     total
 }
 
-// --- wait-idle -----------------------------------------------------------
-
 fn pending(now: Instant, quiet_ms: u64, timeout_ms: u64) -> PendingIdle {
     // A real stream is required by the struct but never touched by
     // idle_outcome; a socket pair is a cheap, sandboxed stand-in.
@@ -91,9 +89,9 @@ fn pending(now: Instant, quiet_ms: u64, timeout_ms: u64) -> PendingIdle {
 fn already_quiet_client_still_waits_out_the_quiet_period() {
     let started = Instant::now();
     let wait = pending(started, 200, 5_000);
-    // last_commit is long before `started` -- the client was already
-    // idle when the request arrived. Immediately after registering,
-    // this must NOT report idle: that was the race.
+    // `last_commit` is long before `started`: the client was already idle when
+    // the request arrived. Reporting idle right after registering is the race
+    // this guards against.
     let long_ago = started - Duration::from_secs(10);
     assert!(matches!(
         idle_outcome(started, long_ago, &wait),
@@ -156,14 +154,10 @@ fn waited_ms_is_measured_from_the_request_not_the_commit() {
     }
 }
 
-// --- wait-idle: getting the answer out -----------------------------------
-//
-// The happy path (an answer the socket takes straight away) is covered by
-// `connection/tests.rs` end to end. What needs exercising here is the part that
-// only happens when it *doesn't*: the answer is retried per frame tick, and
-// given up on only after the client's own `timeout_ms` has passed with no write
-// progress at all. Both halves of that are load-bearing and neither is
-// observable from outside, so these drive `PendingIdle` directly.
+// The happy path is covered end to end in `connection/tests.rs`. These drive
+// `PendingIdle` directly for what isn't observable from outside: an answer
+// the socket won't take is retried per frame tick, and given up on only
+// after the client's own `timeout_ms` passes with no write progress at all.
 
 /// A waiter whose socket is already stuffed full, so nothing it queues can go
 /// out -- the state a client that pipelined requests and never read the replies
@@ -269,12 +263,11 @@ fn the_no_progress_window_runs_from_the_last_byte_written_not_from_the_answer() 
 
 #[test]
 fn a_timed_out_answer_gets_its_own_window_rather_than_none() {
-    // `TimedOut` is the branch where the window used to be zero by
-    // construction: `idle_outcome` only reports it once `timeout` has already
-    // elapsed since the request arrived, so a window measured from *there* was
-    // spent before the answer existed. Reachable only with an empty queue -- a
-    // waiter carrying a tail that cannot drain is given up on by `push` first --
-    // so the socket is stuffed from outside instead.
+    // `idle_outcome` reports `TimedOut` only once `timeout` has elapsed since
+    // the request arrived, so a window measured from there would be spent before
+    // the answer existed. Reachable only with an empty queue (a waiter with a
+    // tail that can't drain is given up on by `push` first), so the socket is
+    // stuffed from outside.
     let started = Instant::now();
     let (server, _client) = UnixStream::pair().expect("socket pair");
     set_sndbuf(&server, 1024);
@@ -344,8 +337,6 @@ fn a_waiter_whose_peer_is_gone_is_dropped_rather_than_retried_forever() {
     );
 }
 
-// --- screenshot rate limiting --------------------------------------------
-
 #[test]
 fn a_connections_first_screenshot_is_never_throttled() {
     assert!(!screenshot_throttled(None, Instant::now()));
@@ -392,8 +383,6 @@ fn throttling_never_outlives_a_frame_however_long_the_gap() {
     let long_ago = Instant::now() - Duration::from_secs(3600);
     assert!(!screenshot_throttled(Some(long_ago), Instant::now()));
 }
-
-// --- the socket itself ---------------------------------------------------
 
 #[test]
 fn staging_names_are_marked_as_scoots_and_do_not_repeat() {
@@ -450,9 +439,8 @@ fn a_bound_socket_is_owner_only_and_leaves_no_temporary_behind() {
 
 #[test]
 fn the_socket_is_owner_only_even_in_a_world_writable_directory() {
-    // The configuration the whole item is about: `$SCOOT_SOCKET` pointing
-    // somewhere anyone can write, where `$XDG_RUNTIME_DIR`'s own `0700` is
-    // not doing the work any more.
+    // `$SCOOT_SOCKET` pointing somewhere anyone can write, where
+    // `$XDG_RUNTIME_DIR`'s own `0700` doesn't protect it.
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o777))
         .expect("opens the directory up");
@@ -521,17 +509,15 @@ fn listing(dir: &std::path::Path) -> Vec<std::ffi::OsString> {
 
 #[test]
 fn a_symlink_where_the_staging_directory_goes_is_refused_and_its_target_untouched() {
-    // The attack both earlier versions of `bind` lost to: the name scoot is
-    // about to stage at, replaced with a symlink to something somebody else
-    // wants deleted, chmodded, or bound over. Nothing may follow it, nothing
-    // may be removed to get it out of the way, and nothing may be published.
+    // The attack: the name scoot is about to stage at, replaced with a symlink
+    // to something someone wants deleted, chmodded or bound over. Nothing may
+    // follow it, nothing may be removed to clear it, and nothing may be
+    // published.
     //
-    // Driven through `publish` rather than `bind` deliberately: `bind`'s
-    // staging name is unpredictable, which is most of why this is hard to
-    // attack at all, and a test cannot plant a link at a name it cannot
-    // guess. So this exercises the defence that does not depend on the name
-    // being secret -- the `O_NOFOLLOW` open -- by handing it the name
-    // directly.
+    // Driven through `publish` rather than `bind`: `bind`'s staging name is
+    // unpredictable, so a test can't plant a link at it. This exercises the
+    // defense that doesn't depend on the name being secret, the `O_NOFOLLOW`
+    // open.
     for target_is_a_directory in [false, true] {
         let dir = tempfile::tempdir().expect("a temp dir");
         let victim = dir.path().join("victim");
@@ -637,10 +623,8 @@ fn binding_leaves_everything_else_in_the_directory_alone() {
 
 #[test]
 fn a_path_at_the_full_sun_path_length_still_binds() {
-    // The other regression this replaced: staging used to add 17 bytes to the
-    // path it bound at, so a path that fits `sun_path` on its own stopped
-    // fitting once staged. 107 bytes is the longest a unix socket path can
-    // be, so it is the one length that proves staging costs nothing.
+    // 107 bytes is the longest a unix socket path can be, so it is the one
+    // length that proves staging adds nothing to the path that is bound.
     let dir = tempfile::tempdir().expect("a temp dir");
     let room = 107 - (dir.path().as_os_str().len() + 1);
     assert!(room > 0, "the temp directory is too long for this test");
@@ -659,10 +643,9 @@ fn a_path_at_the_full_sun_path_length_still_binds() {
     assert!(UnixStream::connect(&path).is_ok());
     assert_eq!(entries(dir.path()), 1, "and nothing staged is left behind");
 
-    // One byte further is past what any unix socket can hold. It has to fail
-    // at startup, the way it did before staging existed -- staging at a name
-    // *shorter* than the published one would otherwise bind and rename
-    // happily and leave a socket no client could ever connect to.
+    // One byte further is past what any unix socket can hold and must fail at
+    // startup: staging at a shorter name would otherwise bind and rename fine
+    // and leave a socket no client could connect to.
     let too_long = dir.path().join("s".repeat(room + 1));
     let error = listener::bind(&too_long).expect_err("107 bytes is the limit");
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
