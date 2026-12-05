@@ -47,7 +47,7 @@
 //!
 //! # What a capture sees when the cursor rides its own plane
 //!
-//! Steps 1+2 of `docs/backlog/resolved/gpu-scanout-planes-done.md` let Smithay
+//! Steps 1+2 of `https://linear.app/yackey-labs/issue/YAC-658` let Smithay
 //! assign the cursor element to a KMS cursor plane and (where the CRTC has
 //! overlays but no cursor plane) to an overlay plane (the cursor/overlay
 //! frame flags in `tty/scanout.rs`). A plane-assigned element is *not*

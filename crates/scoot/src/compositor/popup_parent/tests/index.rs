@@ -1,7 +1,7 @@
 //! The configure lookup's index (`popup_index.rs`): every tracked popup
 //! is filed, every destroy forgets it, and a burst of clients each under
 //! the per-client cap is served end to end -- the aggregate shape from
-//! `docs/backlog/core/popup-aggregate-pressure-cap.md`.
+//! `https://linear.app/yackey-labs/issue/YAC-790`.
 //!
 //! Every test drives a real `wayland-client` against a real headless
 //! compositor. Each popup a test maps proves its first commit found it

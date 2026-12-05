@@ -1127,7 +1127,7 @@ fn set_pending(
 /// that `Ok` at face value would leave `Tty::connector` naming a connector
 /// the surface is not driving -- one fact recorded in two places that
 /// disagree, which is the failure mode this project has a whole roadmap
-/// entry about (`docs/roadmap/05b-vt-switch-eperm.md`) and the one
+/// entry about (`https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673`) and the one
 /// `set_pending`'s caller relies on being true to pick a starting point for
 /// the next probe.
 ///

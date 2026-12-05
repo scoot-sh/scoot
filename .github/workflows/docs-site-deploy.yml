@@ -12,7 +12,7 @@
 # (nix/design-lab.nix's fileset): lab/
 # (not its Markdown), the shipped looks, scootbar's built-in bar and the five
 # example-desktop files per look under docs/examples/ (keep those in step
-# with that fileset). The rest of docs/ (backlog claims, mostly) and dev/
+# with that fileset). The rest of docs/ and dev/
 # are not read, so a push touching only them deploys nothing; it would
 # rebuild an identical site. Add a path here in the same change that makes
 # the build read it. A toolchain-only change (flake.nix, flake.lock) does not

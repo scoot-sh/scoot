@@ -594,7 +594,7 @@ fn the_default_config_leaves_the_section_commented_out() {
 
 /// The deepest tree `toml`'s limits allow (see `config.rs`'s
 /// `the_deepest_tree_tomls_limits_allow_falls_back_to_defaults_too` and
-/// `docs/backlog/resolved/config-recursion-depth-resolved.md`), rooted
+/// `https://linear.app/yackey-labs/issue/YAC-575`), rooted
 /// under `[wallpaper]`: an 80-segment array-of-tables header whose first
 /// segment is `wallpaper`, 80 nested inline tables each keyed by an
 /// 80-segment dotted key, and an 80-segment dotted leaf. 13,456 bytes.

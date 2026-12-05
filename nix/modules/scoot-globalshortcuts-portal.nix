@@ -5,7 +5,7 @@
 # their side has (the unit, the D-Bus activation file, the `.portal`
 # file). The backend reads no config file of its own: assignment lives
 # in the compositor's `[global_shortcuts]` (see
-# dev/design/global-shortcuts.md), so there is no `settings` here.
+# https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b), so there is no `settings` here.
 {
   config,
   lib,

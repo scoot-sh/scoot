@@ -229,7 +229,7 @@ impl GlesBackend {
                     // failed; the latter could otherwise repeat for every
                     // size a `--nested` drag passes through, which is exactly
                     // the flood
-                    // `docs/backlog/resolved/clean-disconnect-log-flood-done.md`
+                    // `https://linear.app/yackey-labs/issue/YAC-566`
                     // is about. It would also be *wrong* after the first:
                     // "the GLES renderer is up" is news once, and the device
                     // it names cannot change within a session (see
@@ -478,7 +478,7 @@ fn target(
 /// Without this, on a screen nothing redraws, which is exactly what an agent
 /// polling screenshots looks at, every capture kept a whole frame of memory
 /// for as long as the screen stayed still: 6.25 MB per capture at 1600x1000
-/// on the dev VM (`docs/backlog/resolved/gles-capture-leaks-a-frame-per-shot-done.md`).
+/// on the dev VM (`https://linear.app/yackey-labs/issue/YAC-649`).
 ///
 /// Call it after the capture has returned, whether it succeeded or not, once
 /// its mapping and its framebuffer have dropped. Before that, their objects

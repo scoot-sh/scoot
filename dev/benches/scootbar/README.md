@@ -2,7 +2,7 @@
 
 Each milestone's run of [`scripts/scootbar-bench`](../../../scripts/scootbar-bench/bench.py),
 kept as it came out, so the next milestone has a baseline for the resource
-ratchet's no-regression rule ([lightest](../../../docs/scootbar/backlog/lightest.md)):
+ratchet's no-regression rule ([lightest](https://linear.app/yackey-labs/issue/YAC-515)):
 
 ```sh
 python3 scripts/scootbar-bench/bench.py report dev/benches/scootbar/m1-clock
@@ -21,7 +21,7 @@ its own. The method is in [testing.md](../../research/scootbar-testing.md#benchm
 
 | Run | Scope | Commit | Where |
 |---|---|---|---|
-| [`m1-clock`](m1-clock/table.md) | the clock | `3801c12` | [testing-and-ci](../../../docs/scootbar/backlog/resolved/testing-and-ci-done.md#evidence): a Claude Code cloud sandbox VM (4-vCPU, not hardware the maintainer owns), headless scoot (debug build) and sway 1.12 |
+| [`m1-clock`](m1-clock/table.md) | the clock | `3801c12` | [testing-and-ci](https://linear.app/yackey-labs/issue/YAC-1070): a Claude Code cloud sandbox VM (4-vCPU, not hardware the maintainer owns), headless scoot (debug build) and sway 1.12 |
 | [`m3-asahi-m1-baseline-clock`](m3-asahi-m1-baseline-clock/table.md) | the clock | M1 `3801c12` rebuilt | the Asahi M2 (8 CPUs aarch64, Linux 7.1.13), release scootbar, headless scoot (release) and sway 1.12; scootbar only; the like-for-like baseline for M3; `meta.json`'s `commit` is the harness tree (`1beece52`, since amended to `7e8a8b5`, same tree) and `bars.scootbar.source` the tree the binary was built from |
 | [`m3-asahi-m1-baseline-clock-rerun`](m3-asahi-m1-baseline-clock-rerun/table.md) | the clock | M1 `3801c12` rebuilt | the same, second run, for the noise |
 | [`m3-asahi-clock`](m3-asahi-clock/table.md) | the clock | M3 `3211551` | the same machine and harness; scootbar only |

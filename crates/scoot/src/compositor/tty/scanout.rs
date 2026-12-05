@@ -32,7 +32,7 @@
 //! [`frame_submitted`](DrmCompositor::frame_submitted) hands that exact value
 //! back when the vblank for *that* frame arrives. So the session-lock blank
 //! confirmation (`session_lock.rs`, and
-//! `docs/backlog/resolved/session-lock-vblank-confirm-done.md`) rides on the
+//! `https://linear.app/yackey-labs/issue/YAC-861`) rides on the
 //! kernel's own pairing rather than on "at most one flip is out" -- which is
 //! not true here, since `queue_frame` may queue behind a pending flip instead
 //! of refusing it.
@@ -94,7 +94,7 @@ type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, LayoutKeepingExporter
 /// [`COMPOSITE_FLAGS`], with no primary bit at all -- so `ANY` never reaches
 /// an arbitrary bottom window, and not even the format-matching
 /// `ALLOW_PRIMARY_PLANE_SCANOUT` does (it used to, on every frame, lock
-/// frames included; see `docs/backlog/resolved/gpu-primary-direct-format-gate-done.md`).
+/// frames included; see `https://linear.app/yackey-labs/issue/YAC-656`).
 ///
 /// # Why `ANY`, and why it is safe on an eligible frame
 ///
@@ -402,7 +402,7 @@ impl ForceComposite {
 /// This also settles the split render/display topology without a special
 /// case (Apple Silicon: AGX's `renderD128` renders, `apple,dcp`'s `card2`
 /// scans out, one GBM device on the display card serves allocator, exporter
-/// and EGL -- `06-gpu-pipeline.md`). There `Backend::render_node()` can only
+/// and EGL -- `https://linear.app/yackey-labs/document/milestone-6-real-gpu-rendering-pipeline-19a41dec848c`). There `Backend::render_node()` can only
 /// answer AGX's `renderD128` -- `card2` has no render node of its own, so
 /// the GBM rung is `None`, and whether the EGL device or `dmabuf.rs`'s path
 /// ladder answers, `renderD128` is the only render node on the machine --
@@ -433,7 +433,7 @@ impl ForceComposite {
 /// (`render::capture_cursor`) -- so no capture shows the hole. It needs an
 /// opaque dma-buf cursor surface and underlay-capable hardware, neither seen
 /// here (virtio has no overlay plane; pinned with a synthetic record); see
-/// `docs/backlog/resolved/capture-cursor-parity-done.md`.
+/// `https://linear.app/yackey-labs/issue/YAC-562`.
 const EXPORTER_FILTER: NodeFilter = NodeFilter::All;
 
 /// Color formats offered to `DrmCompositor::new`, in order. `Argb8888` first
@@ -1193,7 +1193,7 @@ impl ScanoutPresenter {
     /// kernel then never delivers, would leave every subsequent frame queued
     /// and never submitted: a permanently black screen after a VT switch
     /// back, with no error anywhere. That is precisely the failure class
-    /// `docs/roadmap/05b-vt-switch-eperm.md` is about, so the drain is not
+    /// `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673` is about, so the drain is not
     /// belt-and-braces.
     ///
     /// The drained frame's number is discarded rather than reported: its

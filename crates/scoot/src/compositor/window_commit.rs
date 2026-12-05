@@ -9,7 +9,7 @@
 //! handler used to recompute the window on every one -- so a client mapping
 //! a window and then committing `N` 1-deep desynchronized siblings in one
 //! batch paid linear per commit, quadratic per batch (see
-//! `docs/backlog/core/subsurface-count-quadratic.md`: 1000 for 28 ms, 3000
+//! `https://linear.app/yackey-labs/issue/YAC-882`: 1000 for 28 ms, 3000
 //! for 84 ms, 10000 for 1.15 s in release on the dev VM, 30000 past the
 //! harness timeout). A synchronized child's commit is only cached until its
 //! parent's, which is why that case was always cheap. A per-client count cap

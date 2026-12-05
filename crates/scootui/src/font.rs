@@ -38,7 +38,7 @@
 //! showed ends in `SIGBUS`. **Everywhere else it is read into the heap**,
 //! at most [`MAX_FONT`] bytes, and no later write to the file can reach the
 //! bar, at the price of the file's size in memory. The measured cost of
-//! each is in `docs/scootbar/backlog/resolved/dependencies-done.md` §8.
+//! each is in `https://linear.app/yackey-labs/issue/YAC-966` §8.
 //!
 //! Opened `O_NONBLOCK` and checked to be a regular file first, so a FIFO or
 //! a device cannot hang or balloon start-up.

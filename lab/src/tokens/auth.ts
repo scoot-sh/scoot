@@ -1,8 +1,8 @@
 // The lock screen's and greeter's tokens (the auth kit, src/scene/auth/):
 // the twin of crates/scootui/src/surface/auth.rs. tests/auth.test.ts reads
 // the Rust file to keep the numbers equal. Sizes in logical px, alphas out
-// of 255, durations in ms. Source: dev/research/input-components-2026-12/
-// ux-brief.md.
+// of 255, durations in ms. Source:
+// https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf.
 
 import { STEP } from "./surface"
 

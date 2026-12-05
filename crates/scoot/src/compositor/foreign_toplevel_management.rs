@@ -17,7 +17,7 @@
 //! a real window open it reports `count = 0`. The full measurement, and the
 //! decision to implement the wlr protocol alongside rather than instead of the
 //! `ext-` one, is in
-//! `docs/backlog/resolved/wlr-foreign-toplevel-management-done.md`.
+//! `https://linear.app/yackey-labs/issue/YAC-923`.
 //!
 //! So the `ext-` list stays, unchanged, and is still what a
 //! standards-following client gets. This is the compatibility half, and the

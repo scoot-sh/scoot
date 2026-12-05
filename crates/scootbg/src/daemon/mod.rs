@@ -34,7 +34,7 @@
 //! `ECONNREFUSED` on the dead socket and report "not running", and the next
 //! `scootbg daemon` sees the free lock and replaces the stale file. (Catching
 //! signals would need `unsafe` rustix APIs that are hidden and unstable, as
-//! rustix has no `signalfd`; see crate-and-daemon-done.md.)
+//! rustix has no `signalfd`; see https://linear.app/yackey-labs/issue/YAC-1094.)
 
 mod backdrop;
 mod canvas;

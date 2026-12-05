@@ -5,7 +5,7 @@
 //!
 //! Integer throughout. `fill`'s crop and `fit`'s scaled size are rounded
 //! to the nearest pixel, so the aspect ratio is kept to within half a
-//! pixel (the scaler takes no fractional crop; see dependencies-done.md
+//! pixel (the scaler takes no fractional crop; see https://linear.app/yackey-labs/issue/YAC-1095
 //! §3b), and both are at least one pixel, so an extreme aspect ratio (a
 //! 10000×1 panorama on a 1920×1080 output) still has something to scale.
 

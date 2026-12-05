@@ -1,7 +1,7 @@
 #!/bin/sh
 # vendor-release.sh: stage (and tar) a vendored-sources release tree that
 # builds with no network, for distro packagers and for the tag-triggered
-# release job ([release-artifacts](../docs/backlog/resolved/release-artifacts-done.md),
+# release job ([release-artifacts](https://linear.app/yackey-labs/issue/YAC-812),
 # which calls this script rather than reimplementing it).
 #
 # What it produces, in --out (default ./target/vendor-release), where

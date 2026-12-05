@@ -59,7 +59,7 @@
 //! drops what XWayland would have handed its X clients as one raw
 //! (`XI_RawMotion`) crossing delta, the same delta a teleport *onto* a surface
 //! already does not report; Wayland clients keep the rule above, which is
-//! what they are owed (`docs/backlog/resolved/xwayland-press-after-crossing-done.md`).
+//! what they are owed (`https://linear.app/yackey-labs/issue/YAC-936`).
 //!
 //! ## What "unaccelerated" means on each motion source
 //!

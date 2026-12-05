@@ -4,7 +4,7 @@
 //! the Wayland loop.
 //!
 //! The pipeline, as decided by measurement in
-//! `docs/scootbg/backlog/resolved/dependencies-done.md` (§2, §3b, §6b):
+//! `https://linear.app/yackey-labs/issue/YAC-1095` (§2, §3b, §6b):
 //!
 //! 1. [`decode`]: PNG, JPEG, GIF (first frame) or WebP, sniffed from the
 //!    first bytes, straight through `png`, `zune-jpeg`, `gif` and

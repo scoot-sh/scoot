@@ -9,7 +9,7 @@
 //! already owns the name, the bar runs as a host against it instead —
 //! items still appear, clicks still work — and takes over when the owner
 //! leaves. Item menus (`ContextMenu`, the DBusMenu protocol) open through
-//! [popups](../../../../docs/scootbar/backlog/resolved/popups-done.md):
+//! [popups](https://linear.app/yackey-labs/issue/YAC-1046):
 //! a right click (or the `menu` action) reads the item's layout with the
 //! DBusMenu client (`GetLayout`, `Event clicked`, `AboutToShow`, the
 //! update signals, bounded like the rest) and draws it as popup rows

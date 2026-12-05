@@ -1,6 +1,6 @@
 //! An X drag's first motion onto another X window, and a drag crossing
 //! from one X window onto another. See
-//! `docs/backlog/resolved/xwayland-x-drag-first-motion-race-done.md`.
+//! `https://linear.app/yackey-labs/issue/YAC-949`.
 //!
 //! GTK and Qt start an X drag by taking `XdndSelection` and at once looking
 //! for the window under the pointer -- before the window manager has made
@@ -266,7 +266,7 @@ fn an_x_drag_over_a_window_that_remaps_keeps_the_proxy_away() {
 /// client (two windows of one single-instance app, which run on one X
 /// connection) finds that window, not the proxy: the drag waits for the
 /// source's types only over the window it started on
-/// (`xwayland-same-client-quick-drag-done.md`). Fails at `7e18b661`, where
+/// (`https://linear.app/yackey-labs/issue/YAC-940`). Fails at `7e18b661`, where
 /// every window of the owner's client waited.
 #[test]
 fn an_x_drags_first_motion_onto_its_own_clients_other_window_finds_that_window() {

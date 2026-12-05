@@ -3,7 +3,7 @@
 //!
 //! A pick in the panel (or `Ctrl+Enter` on typed text) lands here, after
 //! the panel minted an activation token for it
-//! (`dev/design/scootlaunch.md`, Launching correctly):
+//! (`https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274`, Launching correctly):
 //!
 //! 1. **Environment.** From the launcher's own environment: the
 //!    launcher's own `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`

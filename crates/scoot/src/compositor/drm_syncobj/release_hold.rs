@@ -38,7 +38,7 @@
 //!   composite is never shown (or, as a VT hands over, for at most one
 //!   vblank). Waiting there would put a blocking GPU-fence wait -- unbounded
 //!   if the GPU hangs -- on the session pause and activate handlers, which
-//!   are the recovery path `docs/roadmap/05b-vt-switch-eperm.md` protects.
+//!   are the recovery path `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673` protects.
 //! - **a completion errored** ([`release_all`](ReleaseHold::release_all)):
 //!   the frame that just flipped *is* on screen, and its number was lost
 //!   with the error, so everything held is released after waiting out its

@@ -2,7 +2,7 @@
 //! another X window -- `scoot msg pointer click` onto the other of two X
 //! apps, or a `pointer move` and then a `pointer button`.
 //!
-//! What went wrong (`docs/backlog/resolved/xwayland-press-after-crossing-done.md`):
+//! What went wrong (`https://linear.app/yackey-labs/issue/YAC-936`):
 //! scoot credits a crossing move's relative motion to the surface the
 //! pointer is leaving (see `relative_pointer.rs`), so XWayland got
 //! `relative_motion`, `leave`, `frame`, `enter`, `frame`. XWayland 24.1's

@@ -3,7 +3,7 @@
 Run on the **dev VM** (aarch64 NixOS, 6 vCPU, kernel 6.18.50), not the
 Asahi M2 the ticket named: the M2 did not answer
 (`ssh steve@192.168.1.64`: connection timed out). Do not set these
-numbers against the M2 numbers in `dev/design/scootnotify.md` (mako
+numbers against the M2 numbers in `https://linear.app/yackey-labs/document/scootnotify-design-39cab4b0ff06` (mako
 7,332 kB PSS idle there) or against the launcher bench; different
 machine, different library mappings.
 

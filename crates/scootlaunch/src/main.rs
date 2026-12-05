@@ -13,10 +13,10 @@
 //! fallback, `DBusActivatable`), the dmenu mode (stdin lines in, the
 //! pick on stdout, `--dmenu`), run mode (executables on `$PATH`,
 //! `--run`) and windows mode (the open windows through
-//! `wlr-foreign-toplevel-management`, the pick activated, `--windows`). The plan is `dev/design/scootlaunch.md`.
+//! `wlr-foreign-toplevel-management`, the pick activated, `--windows`). The plan is `https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274`.
 //!
 //! No `unsafe` here. The keyboard links libxkbcommon through `scootui`
-//! (decided in `dev/design/shell-apps.md`); nothing else here links
+//! (decided in `https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff`); nothing else here links
 //! beyond what `std` links.
 
 #![forbid(unsafe_code)]
@@ -308,7 +308,7 @@ fn cmd_query(args: &cli::Args) -> i32 {
 
 /// `--list`: every visible entry, or with `--all` the hidden ones too
 /// with their reason. Human-readable lines by default, the agent JSON
-/// schema with `--json` (`dev/design/scootlaunch.md`, The agent
+/// schema with `--json` (`https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274`, The agent
 /// interface).
 fn cmd_list(args: &cli::Args) -> i32 {
     let env = index::Env::from_env();

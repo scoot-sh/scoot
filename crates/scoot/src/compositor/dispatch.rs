@@ -84,7 +84,7 @@
 //! frees neither while its buffers live, so that quantity is bounded
 //! separately by the per-client fd ledger, which counts each pool's fd until
 //! it really closes (see `shm_pools.rs` and `client_fds.rs`). See
-//! `docs/backlog/resolved/shm-pool-count-cap-done.md` for the byte
+//! `https://linear.app/yackey-labs/issue/YAC-867` for the byte
 //! half rather than treating either fix as closing that case too.
 //!
 //! [`MAX_SHM_POOL_BYTES`] is the bound, and a request past it is **rejected,
@@ -274,7 +274,7 @@
 //! neither while a buffer created from it survives, so `create_pool` /
 //! `create_buffer` / `destroy_pool` in a loop retains one fd and mapping
 //! per iteration with the pool count back at zero (see `wl_buffers.rs` and
-//! `docs/backlog/resolved/shm-pool-cap-misses-retained-fds-done.md`). The guard
+//! `https://linear.app/yackey-labs/issue/YAC-866`). The guard
 //! refuses a buffer creation past
 //! [`MAX_BUFFERS_PER_CLIENT`](super::wl_buffers::MAX_BUFFERS_PER_CLIENT)
 //! live buffers for the requesting client, before Smithay's handler ever
@@ -416,7 +416,7 @@
 //! is why the interception also clears the pending `Removed`, turning the
 //! null commit into the bare commit the now-unmapped surface means.
 //! Either kills the client -- on unlock, its entire shell. See
-//! `docs/backlog/resolved/session-lock-post-destroy-commit-resolved.md`, and
+//! `https://linear.app/yackey-labs/issue/YAC-859`, and
 //! [`State::prepare_post_destroy_lock_commit`](super::session_lock) for what
 //! this prepares and why the carve-out reaches only destroyed-role surfaces.
 //!

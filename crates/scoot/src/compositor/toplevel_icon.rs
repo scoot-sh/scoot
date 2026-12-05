@@ -36,7 +36,7 @@
 //! and no consumer has asked for it yet. A client that supplies only buffers
 //! therefore reads as having no icon over IPC. Closed as the honest scope,
 //! with the reasoning verified rather than assumed: see
-//! `docs/backlog/resolved/toplevel-icon-buffers-done.md`. Two facts worth
+//! `https://linear.app/yackey-labs/issue/YAC-889`. Two facts worth
 //! keeping next to the code: the buffers are ordinary `wl_buffer`s under
 //! the per-client live budget (`wl_buffers.rs` -- creating them past it is
 //! refused, destroying them early kills that client with `NoBuffer`), and

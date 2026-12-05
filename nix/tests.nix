@@ -62,7 +62,7 @@
 #   a macOS home-manager config with a `[wallpaper]` table evaluates, with
 #   no scootbg; and the overlay provides `pkgs.scootbg` (Linux only) and
 #   is what the pure modules default to.
-# - scootbar (docs/scootbar/backlog/resolved/nix-package-done.md): the
+# - scootbar (https://linear.app/yackey-labs/issue/YAC-1022): the
 #   overlay provides `pkgs.scootbar` on Linux, the flake's own build, and
 #   no `scootbar-demo`; on Darwin neither the overlay nor `packages` has
 #   one; its Cargo features reach the build through `.override`; the
@@ -18912,7 +18912,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     if grep -F -q -- '-C "$look_conf"' ${idleLocker}; then echo "the locker points -C at the bare look file" >&2; exit 1; fi
     echo "ok: the locker merges the live look under the user's settings when applied"
 
-    # 12d1. The live pictures (docs/backlog/resolved/lock-screen-per-output-blur-done.md):
+    # 12d1. The live pictures (https://linear.app/yackey-labs/issue/YAC-700):
     #       a themed lock reads scootbg's index at lock time and hands
     #       swaylock one `-i OUTPUT:FILE` per line, on BOTH launches
     #       (the merged config and the stored one), as an array so a pair

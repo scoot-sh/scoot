@@ -3,7 +3,7 @@
 //! icon buttons, the focus ring, avatars, the clock, the power row).
 //!
 //! The numbers come from the input-components UX brief
-//! (`dev/research/input-components-2026-12/ux-brief.md`) and are drawn
+//! (`https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf`) and are drawn
 //! by the design lab's auth kit (`lab/src/scene/auth/`). The lab mirrors
 //! them in `lab/src/tokens/auth.ts`, and `lab/tests/auth.test.ts` reads
 //! this file to keep the two equal. The password field draws them

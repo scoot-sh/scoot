@@ -106,7 +106,7 @@
 //   N=200 SEED=31 (every primitive): max 2.00 and 1.36, both SVG-only specs
 //     with no style layer (24 ridges at raster 0.69, 82-92 ms; 8 thin tall
 //     blobs and a mirror, 725-779 ms); both reproduce on main 0f4b0bbd
-//     (1.90, 1.37). Filed as docs/backlog/core/raster-cost-svg-refit.md.
+//     (1.90, 1.37). Filed as https://linear.app/yackey-labs/issue/YAC-432.
 // The style chain (src/wallpaper/chain/), recorded 2026-12-01 (4 vCPU box,
 // headless Chromium, WebGL on SwiftShader, idle but for this script), with
 // the fixture stages:

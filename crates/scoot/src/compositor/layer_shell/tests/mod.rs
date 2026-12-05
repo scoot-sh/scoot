@@ -60,7 +60,7 @@ use crate::compositor::layer_shell::{ABOVE_WINDOWS, BELOW_WINDOWS};
 use crate::compositor::test_support::{self, Harness, contains, wait_for};
 
 // The tests themselves, split by concern; everything below is the harness
-// they share. See `docs/backlog/resolved/large-test-file-organization-done.md`
+// they share. See `https://linear.app/yackey-labs/issue/YAC-688`
 // for why, and `crate::compositor::test_support` for the half of the harness
 // that is shared with the other real-client suites.
 mod adversarial;
@@ -350,7 +350,7 @@ enum Step {
     /// `get_input_method` + `grab_keyboard` through the real protocol, and
     /// hold the grab: the seat's keyboard is grabbed the way fcitx5 holds
     /// it while active (see
-    /// `docs/backlog/resolved/popup-grab-blocked-by-ime-grab-done.md`), so a
+    /// `https://linear.app/yackey-labs/issue/YAC-794`), so a
     /// popup grab asked for afterwards meets the `taken` refusal in
     /// `State::grab_popup` (`compositor/popup.rs`).
     ImeGrabKeyboard,

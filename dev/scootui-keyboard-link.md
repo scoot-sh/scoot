@@ -6,8 +6,8 @@ with `default-features = false` (its `wayland` feature is only the
 memmap-based `new_from_fd`, which this crate does not use: the keymap fd
 is read with an explicit size cap instead). This is the one C library in
 the shell family's link set, accepted by the maintainer on 2026-10-17
-(`dev/design/shell-apps.md`, Decisions needed 3; the measurement is
-`dev/spikes/scootui-keyboard.md`).
+(`https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff`, Decisions needed 3; the measurement is
+`https://linear.app/yackey-labs/document/keyboard-stack-spike-kbvm-vs-xkbcommon-measured-419e64f75a8a`).
 
 ## Where the library comes from
 

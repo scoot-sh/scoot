@@ -7,7 +7,7 @@
 # floating vs translucent), and check whether a click in a rounded corner
 # reaches what is behind the bar. It ends with a PASS/FAIL/INFO table, and
 # writes every raw number to files in OUT so they can be pasted into
-# docs/scootbar/backlog/lightest.md's resource ratchet. Method and what to send
+# https://linear.app/yackey-labs/issue/YAC-515's resource ratchet. Method and what to send
 # back: dev/research/scootbar-testing.md ("The appearance hardware test").
 #
 #   SCOOTBAR_HW_MODE=--headless SCOOTBAR_HW_OUT=/tmp/sb-appearance scripts/scootbar-appearance-hw-test.sh
@@ -900,7 +900,7 @@ if [ "$MODE" = --tty ] && grep -aq 'session paused' "$LOG"; then
     row FAIL "vt" "the VT was switched away during the run: the compositor was paused, none of these numbers count (rerun and stay on the VT)"
 fi
 
-# --- flush against floating, for lightest.md's ratchet ------------------------------
+# --- flush against floating, for https://linear.app/yackey-labs/issue/YAC-515's ratchet ------------------------------
 python3 - "$SUMMARY" "$REDRAWS" >> "$RESULTS" <<'PY' || true
 import csv, sys
 

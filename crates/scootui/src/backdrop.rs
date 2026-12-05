@@ -4,7 +4,7 @@
 //!
 //! **What it shows.** The wallpaper, not the windows: on the CPU tier the
 //! rule is to blur once per wallpaper, look or output change and never per
-//! frame (`docs/backlog/core/frosted-backdrops.md`), so a card floating
+//! frame (`https://linear.app/yackey-labs/issue/YAC-410`), so a card floating
 //! over a window shows the frosted wallpaper behind that window. For a
 //! surface over bare wallpaper (most of a notification card's life, and the
 //! bar's popups) it is exact.

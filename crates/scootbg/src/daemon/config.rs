@@ -1,6 +1,6 @@
 //! `apply-config` in the daemon: scoot's `[wallpaper]` section, and the
 //! rule it keeps, "whichever you changed last wins"
-//! (docs/scootbg/backlog/resolved/scoot-integration-done.md).
+//! (https://linear.app/yackey-labs/issue/YAC-399).
 //!
 //! Every `apply-config` carries a profile and a section. The daemon:
 //!

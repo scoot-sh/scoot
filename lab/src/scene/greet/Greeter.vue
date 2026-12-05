@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// scootgreet's login screen (dev/design/scootgreet.md, ux-brief
-// dev/research/input-components-2026-12/ux-brief.md §2), lab-only: no native
+// scootgreet's login screen (https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a, ux-brief
+// https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf §2), lab-only: no native
 // greeter UI exists yet (fidelity.ts, gap:greeter). It runs before any
 // session, so Desktop.vue draws it over the look's wallpaper alone: no bar,
 // no windows.

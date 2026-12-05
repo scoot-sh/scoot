@@ -71,7 +71,7 @@ fn socket_path(tag: &str) -> PathBuf {
 /// 0.019–0.113s for the connect-inclusive fixture tests inside a full
 /// 1212-test parallel run, 0.020–0.090s solo) — so 30s is >250x margin
 /// against a flaky-fast timeout, while still failing ~28x faster than the
-/// observed wedge. See `docs/backlog/resolved/msg-broken-pipe-accept-hang-done.md`.
+/// observed wedge. See `https://linear.app/yackey-labs/issue/YAC-741`.
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Poll interval for the non-blocking accept loop. Adds at most this much

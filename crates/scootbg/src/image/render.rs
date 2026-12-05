@@ -1,7 +1,7 @@
 //! One output's buffer from a decoded image: fit, crop, scale, pack.
 //!
 //! Peak memory is what the ticket measured the design for
-//! (dependencies-done.md §6b): the source is cropped in place (rows are a
+//! (https://linear.app/yackey-labs/issue/YAC-1095 §6b): the source is cropped in place (rows are a
 //! sub-slice; columns are compacted row by row with `copy_within`, the
 //! write never passing the read) and shrunk, scaled to a new buffer the
 //! size of the output, and, when this is its last use, **dropped before

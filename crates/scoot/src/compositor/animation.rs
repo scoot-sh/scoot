@@ -248,7 +248,7 @@ pub fn prune_finished(slides: &mut Vec<Slide>, now: Instant) {
 /// closed window's last buffers after `remove_window` unmaps it, but a real
 /// client (foot) destroys its `wl_surface` on close, so the retained window
 /// yields no elements and the fade draws nothing (see
-/// `dev/design/slide-animation.md`). The close snaps instead; only opens
+/// `https://linear.app/yackey-labs/document/slide-animation-horizontal-and-vertical-window-slides-76ba1fb02980`). The close snaps instead; only opens
 /// fade. The render path reads the alpha off this list and multiplies it
 /// into the window's own elements; the live map and space still hold the
 /// window, so no retain is needed.

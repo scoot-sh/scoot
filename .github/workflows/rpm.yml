@@ -1,5 +1,5 @@
 # scoot RPM packages: the spec files for scoot, scootbg, scootbar,
-# scootlaunch and scootnotify (docs/backlog/resolved/rpm-package-done.md).
+# scootlaunch and scootnotify (https://linear.app/yackey-labs/issue/YAC-825).
 #
 # WHAT IT DOES: stages the vendored-sources tarball with
 # scripts/vendor-release.sh, builds all five specs under `packaging/rpm/`

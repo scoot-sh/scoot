@@ -4,7 +4,7 @@
 //! conversation with its cancel discipline) and `scootgreet login`, the
 //! headless login for agents and VM tests. The graphical greeter and its
 //! supervisor build on the same client. The design is
-//! `dev/design/scootgreet.md`.
+//! `https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a`.
 //!
 //! One `unsafe` function (`fd::adopt_raw`, which takes ownership of the
 //! descriptor `--answers-fd` names), and nothing links past what `std`

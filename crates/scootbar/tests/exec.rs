@@ -682,8 +682,8 @@ fn a_command_ends_with_a_bar_that_is_terminated() {
     // `SIGINT`, `SIGHUP` and a crash (`SIGABRT`, what a panic does under
     // `panic = "abort"`) are the same to the kernel; they are not tests
     // because a test harness may start with them ignored, which the bar
-    // would inherit (see `docs/scootbar/backlog/resolved/
-    // exec-push-button-modules-done.md`, decision 7, for the measurement).
+    // would inherit (see
+    // `https://linear.app/yackey-labs/issue/YAC-971`, decision 7, for the measurement).
     a_command_ends_with_a_bar_that_dies_of("exec-sigterm", rustix::process::Signal::TERM);
 }
 

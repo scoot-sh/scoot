@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rate harness for docs/backlog/core/gles-mpv-shm-black.md.
+# Rate harness for https://linear.app/yackey-labs/issue/YAC-651.
 #
 # Loops N runs per renderer: start scoot --headless, play the testsrc clip in
 # mpv (--vo=gpu, Mesa wl_shm swrast path), take 4 screenshots ~300ms apart,

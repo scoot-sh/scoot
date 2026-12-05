@@ -93,7 +93,7 @@
 //! below are documented so they land as interception points, not as a fifth
 //! mechanism:
 //!
-//! - **`wl_shm` pools** (`docs/backlog/resolved/shm-pool-count-cap-done.md`):
+//! - **`wl_shm` pools** (`https://linear.app/yackey-labs/issue/YAC-867`):
 //!   the per-pool byte cap stays. What landed since is a *count*, not the
 //!   byte total this seam sketched: `shm_pools.rs` caps live pools per
 //!   client on the same `ClientId` key and the same claim-before-delegation /
@@ -107,7 +107,7 @@
 //!   retain -- which the pool count cannot bound -- are capped separately
 //!   by the per-client fd ledger (`client_fds.rs`), keyed the same way,
 //!   which counts each pool's fd until it really closes.
-//! - **Screencopy sessions** (`docs/backlog/resolved/screencopy-session-cap-done.md`):
+//! - **Screencopy sessions** (`https://linear.app/yackey-labs/issue/YAC-841`):
 //!   the frames half stays where it is (per-client, pre-delegation, in
 //!   `dispatch.rs`). Sessions join here the same way: claim on the manager
 //!   request that creates one -- again visible with its `Client` at the

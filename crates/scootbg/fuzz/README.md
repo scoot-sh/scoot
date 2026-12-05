@@ -48,7 +48,7 @@ devenv shell -- nix shell --inputs-from . nixpkgs#cargo-fuzz --command bash -c '
   scaler's `f32` precision gives out at 2^24 (16.8 million). A review
   found a 20,000,000×1 PNG of 20 KB aborting the daemon there, out of the
   fuzzer's reach
-  ([testing-done.md](../../../docs/scootbg/backlog/resolved/testing-done.md#review-of-pr-317-the-long-row)).
+  ([Tests: unit, and end to end on headless scoot](https://linear.app/yackey-labs/issue/YAC-1113)).
   `fuzz/regressions/whole` is passed as a corpus directory too, so its
   inputs are mutated as well as replayed.
 - **Give it a scratch corpus first.** libFuzzer writes what it finds
@@ -73,7 +73,7 @@ devenv shell -- nix shell --inputs-from . nixpkgs#cargo-fuzz --command bash -c '
   daemon, so a 264-megapixel image a few hundred bytes long (an animated
   WebP's canvas, a flat lossless WebP) takes seconds per run here. They
   cost the daemon what any image of that size costs, within the budget
-  (`docs/scootbg/backlog/resolved/testing-done.md` has the numbers).
+  (`https://linear.app/yackey-labs/issue/YAC-1113` has the numbers).
 
 ## A crash
 

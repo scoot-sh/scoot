@@ -6,7 +6,7 @@
 //! one theme this repository may carry) because scoot may not ship niri's
 //! assets (GPL) or Adwaita's (not MIT-clean). That constraint is about
 //! **shipping an asset**, and it was once wrongly read as blocking per-shape
-//! cursors altogether (see `docs/backlog/resolved/cursor-theme-name-done.md`,
+//! cursors altogether (see `https://linear.app/yackey-labs/issue/YAC-588`,
 //! which used to say so).
 //!
 //! **Reading the theme already installed on the user's own machine is a

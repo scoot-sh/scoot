@@ -1,6 +1,6 @@
-// scootgreet's login screen, as the lab mocks it (dev/design/scootgreet.md,
-// "What the screen offers"; the UX brief dev/research/input-components-2026-12/
-// ux-brief.md, §2 "Greeter in the same grammar" and §4 "Strings"): which
+// scootgreet's login screen, as the lab mocks it (https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a,
+// "What the screen offers"; the UX brief
+// https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf, §2 "Greeter in the same grammar" and §4 "Strings"): which
 // direction draws it, which step of the greetd/PAM conversation it is in, and
 // what that step shows. Pure, so the tests pin every state; the directions
 // draw the same view model and differ only in composition.
@@ -9,7 +9,7 @@
 // names it and every native effect it needs. The widgets (the secret field,
 // the user and session pickers, the power confirm, the clock) are
 // placeholders for the scootui input components
-// (docs/scootbar/backlog/scootui-input-components.md), built from existing
+// (https://linear.app/yackey-labs/issue/YAC-538), built from existing
 // tokens so the real ones swap in without moving the composition.
 
 /** The directions, the default first (LOOKS.md, "The greeter"). */
@@ -36,7 +36,7 @@ export type FieldState = (typeof FIELD_STATES)[number]
 
 /**
  * Scenario presets for agents and the UI: points in the greetd/PAM
- * conversation (scootgreet.md, "Conversation state machine"), each mapped
+ * conversation (https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a, "Conversation state machine"), each mapped
  * onto the field's states, its `echo` and `prompt`, and the message lines:
  * the six field states, plus info (a PAM info MessageLine while the field is
  * idle), otp (the same field with echo on and the prompt "Verification
@@ -99,7 +99,7 @@ export const GREET_SAMPLE = {
 /** The most dots a secret field shows before it scrolls (brief §1.3: left-aligned and scrolling once they do not fit). */
 export const MAX_DOTS = 22
 
-// --- untrusted text (dev/design/scootgreet.md, "Security model" and the
+// --- untrusted text (https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a, "Security model" and the
 // client's bounds): PAM messages, GECOS names and session names come from
 // outside the greeter, so each is stripped of control characters and cut to
 // a byte bound before anything draws it. No markup is interpreted.

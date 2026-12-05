@@ -5,7 +5,7 @@
 //! press against the focused window's client -- the window the user is typing
 //! into, which is exactly who the activation gate means to credit -- rather
 //! than recording nothing (option (a) in
-//! `docs/backlog/resolved/interaction-serial-ime-grab-done.md`) or crediting the
+//! `https://linear.app/yackey-labs/issue/YAC-672`) or crediting the
 //! IME (option (b)). The divergence the ticket names is real -- the pinned
 //! Smithay rev's `InputMethodKeyboardGrab::input` sends the key to the IME's
 //! own grab object and never touches the seat's focus, so the focused client

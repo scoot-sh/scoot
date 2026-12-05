@@ -1643,7 +1643,7 @@ fn an_offset_on_another_surface_leaves_the_cursor_alone() {
 }
 
 /// The fallback path's one-element `Vec` is already the minimal allocation
-/// (see `docs/backlog/resolved/cursor-element-per-frame-alloc-done.md`):
+/// (see `https://linear.app/yackey-labs/issue/YAC-583`):
 /// exactly one element at exactly capacity one -- a single 448-byte
 /// `CursorElement<PixmanRenderer>` allocation per dirty frame at this
 /// writing, measured ~107ns net per call on the dev VM (release), firing at

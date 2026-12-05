@@ -37,7 +37,7 @@ let
   # same derivation, no second copy) when the slot knows one, bare name
   # from PATH otherwise, with the same fail-loud contract as above.
   # Both speak the launcher's dmenu contract (lines on stdin, the pick
-  # on stdout -- see dev/design/scootlaunch.md).
+  # on stdout -- see https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274).
   isScootLaunch = cfg.desktop.launcher.daemon == "scootlaunch";
   # The dmenu menu's default package follows the launcher daemon (the
   # pickers reuse the launcher's own menu: one derivation, no second

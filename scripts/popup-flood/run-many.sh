@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # popup-flood-many: the aggregate popup shape from
-# docs/backlog/core/popup-aggregate-pressure-cap.md.
+# https://linear.app/yackey-labs/issue/YAC-790.
 #
 # One headless scoot serves K connections holding M side-by-side popups
 # each (M at or under the per-client cap), every popup off its own

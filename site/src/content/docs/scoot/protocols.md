@@ -212,7 +212,7 @@ hold about 1600 fds, unused ones included (the XWayland server about 5600),
 against the point (65408 of 65536) where scoot starts turning newcomers
 away. Many clients together
 still can reach it (see
-[`pressure-many-light-connections`](https://github.com/scoot-sh/scoot/tree/main/docs/backlog/core/pressure-many-light-connections.md)).
+[`pressure-many-light-connections`](https://linear.app/yackey-labs/issue/YAC-801)).
 
 **scoot raises its own fd limit at startup** (the soft `RLIMIT_NOFILE` is
 set to the hard limit capped at 65536, which also lowers a larger one;

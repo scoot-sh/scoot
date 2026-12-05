@@ -204,7 +204,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 #   `wp_linux_drm_syncobj_manager_v1.import_timeline` leaks a kernel syncobj
 #   handle on the import device until scoot exits -- ~80 B of kernel slab per
 #   import and ~200 B per abandoned acquire wait, which a client can drive at
-#   wire speed (see `docs/backlog/resolved/syncobj-handle-leak-done.md`).
+#   wire speed (see `https://linear.app/yackey-labs/issue/YAC-885`).
 # - Thirteen XWayland selection and drag fixes (XWayland Phase 4 and its
 #   two review rounds, each measured first -- see `compositor/xwayland/selection.rs`
 #   and `dnd.rs`): large transfers were cut to 64 KiB both ways; a stuck
@@ -220,13 +220,13 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 #   when scaling: bilinear taps at the texture edge used to read past it,
 #   where pixman returns transparent black, so any upscaled surface faded
 #   to a semi-transparent 1-px border (see
-#   `docs/backlog/resolved/shm-viewport-upscale-edge-fade-done.md`).
+#   `https://linear.app/yackey-labs/issue/YAC-868`).
 # - `6e6fe896` flushes the XDND proxy's remap when an X-origin drag leaves
 #   an X window (`X11Surface`'s `DndFocus::leave`). Unflushed, the proxy
 #   stayed unmapped, so an X drag that had crossed an X window found no
 #   window over a Wayland one and could not drop there -- which kept X-origin
 #   drags off `pointer_focus.rs`'s X target (see
-#   `docs/backlog/resolved/xwayland-pointer-focus-x11-done.md`).
+#   `https://linear.app/yackey-labs/issue/YAC-935`).
 # - `7388af13` and `9515d7e5` end a Wayland drop onto an X window properly:
 #   the source hears `dnd_drop_performed` once and only for a drop made (a
 #   refused one is left, not dropped on), and the XWM's XDND offer ends when
@@ -248,7 +248,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 #   stayed over the target, and a quick drag released on its first motion
 #   onto another X app dropped nothing (live, mousepad over X: 0/20 before,
 #   20/20 after; see
-#   `docs/backlog/resolved/xwayland-x-drag-first-motion-race-done.md`).
+#   `https://linear.app/yackey-labs/issue/YAC-949`).
 # - `7e18b661` remaps the proxy only once the drag has left every X window
 #   (a count, not the last window entered): with `b1ac3ca7`'s enter-first
 #   order, a window mapped again under the drag -- the same window id under
@@ -258,7 +258,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 #   window its press started on, not every window of the owner's client:
 #   single-instance apps run every window on one X connection, so a quick
 #   drag between two of their windows dropped nothing (live mousepad 0/5;
-#   see `docs/backlog/resolved/xwayland-same-client-quick-drag-done.md`).
+#   see `https://linear.app/yackey-labs/issue/YAC-940`).
 # - `e7130254` applies a commit's cached `buffer_scale` and
 #   `buffer_transform` on every commit that has a buffer, not only on a new
 #   one: `set_buffer_scale`/`set_buffer_transform` are double-buffered state
@@ -272,7 +272,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 #   on `7e18b661`).
 # - `fcf6f314` (between the two above) adds a public
 #   `X11Surface::set_commits_allowed`; scoot does not call it (measured not
-#   to help -- `docs/backlog/protocols/xwayland-refused-windows-still-commit.md`),
+#   to help -- `https://linear.app/yackey-labs/issue/YAC-939`),
 #   so it is carried unused until the next rebase drops it.
 # - `035d447c` flushes `XSettings::update`'s `_XSETTINGS_SETTINGS` write.
 #   The window manager's event thread only reads, so the write sat in
@@ -297,14 +297,14 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 #   second reader got an empty keymap. The send runs only when a keyboard is
 #   created or the layout changes, never per key
 #   (`compositor/input/keymap_fd.rs`; see
-#   `docs/backlog/resolved/keymap-fd-shared-offset-done.md`).
+#   `https://linear.app/yackey-labs/issue/YAC-683`).
 #
 # Upstream status (checked 2026-09-25; the pixman hunk re-checked 2026-09-27,
 # the XDND commits 2026-09-27):
 # none of these is on Smithay `master`
 # or in a release; an upstream PR is the user's to file. Repin to upstream --
 # and drop the fork -- once a Smithay rev carries equivalents
-# (`docs/backlog/core/smithay-fork-repin.md`).
+# (`https://linear.app/yackey-labs/issue/YAC-449`).
 # Verify claims about Smithay's behaviour against this fork rev.
 [target.'cfg(target_os = "linux")'.dependencies.smithay]
 git = "https://github.com/scoot-sh/smithay"

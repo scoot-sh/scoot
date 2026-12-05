@@ -182,7 +182,7 @@ pub struct Tty {
     /// and not "DRM master is not held" ([`active`](Self::active)) -- all
     /// three can be true or false independently, and this project has been
     /// bitten before by two fields that looked like the same question
-    /// (`docs/roadmap/05b-vt-switch-eperm.md`). Written only by
+    /// (`https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673`). Written only by
     /// `Tty::reconfigure`, on every probe: set when the probe found nothing,
     /// cleared when it found something. Read only there too, to decide
     /// whether a display that came back at the mode it left on still needs a
@@ -740,7 +740,7 @@ fn open_device(
     // VM (clients/state debugfs, a root `SET_MASTER` probe, a full VT-switch
     // cycle) -- see `vm/README.md`'s DRM-master troubleshooting entry and the
     // resolved backlog entry in
-    // `docs/backlog/resolved/drm-master-unprivileged-resolved.md`.
+    // `https://linear.app/yackey-labs/issue/YAC-618`.
     let drm_fd = DrmDeviceFd::new(DeviceFd::from(fd));
     // Ask the kernel to stop hiding paravirtualized cursor planes from this
     // client (`CURSOR_PLANE_HOTSPOT`). Since kernel 6.x the DRM core hides a
@@ -1627,7 +1627,7 @@ impl Tty {
     ///   reached the slot, so the slot's age is cleared outright
     ///   (`note_write_failed`) -- otherwise the retry would read as age 1
     ///   and draw nothing on a quiet screen. See
-    ///   `docs/backlog/resolved/present-skip-eats-frame-damage-done.md`.
+    ///   `https://linear.app/yackey-labs/issue/YAC-799`.
     /// - No free buffer slot keeps setting `present_skipped` (a later
     ///   `VBlank` or `DrmEvent::Error` still converts it), but that arm is
     ///   only reachable with nothing in flight -- both slots busy and no
@@ -1845,7 +1845,7 @@ impl Tty {
     /// `activate(true)` then runs `reset_state()`'s atomic commit without
     /// master and fails with `EACCES`. Retrying `activate()` alone cannot
     /// fix that -- it re-issues the same commit on the same master-less fd.
-    /// See `docs/backlog/resolved/vt-switch-back-greeter-master-done.md`.
+    /// See `https://linear.app/yackey-labs/issue/YAC-908`.
     ///
     /// What the single explicit `SET_MASTER` does depends on privilege.
     /// Measured live on the M2 (see the ticket): a privileged process
@@ -1968,7 +1968,7 @@ fn is_master_loss(error: &DrmError) -> bool {
 /// Measured live on the M2: a same-client re-open through the session
 /// cannot recover the vacant shape (seatd hands back the same master-less
 /// file with a bumped refcount and never retries its single `SET_MASTER`
-/// -- see `docs/backlog/core/seatd-reconnect-or-close-to-zero.md`), so the
+/// -- see `https://linear.app/yackey-labs/issue/YAC-850`), so the
 /// vacant shape keeps the retry-on-the-next-switch-back path underneath;
 /// the seat reconnect (`reconnect.rs`) acts on the vacant shape first,
 /// once per activation.
@@ -2571,7 +2571,7 @@ fn linux_button(code: u32) -> Option<PointerButton> {
 /// only input *and output* is this one IPC connection needs to learn from
 /// the reply itself whenever this call didn't accomplish what a normal
 /// switch-back would -- see the backlog item this closes
-/// (`docs/roadmap/05b-vt-switch-eperm.md`) and
+/// (`https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673`) and
 /// `scoot-vision`'s "IPC-first, an agent doing computer-use is a
 /// first-class client" goal.
 ///
@@ -2710,7 +2710,7 @@ impl State {
 /// has no libseat answer, but the per-call question (which VT is displayed
 /// *right now*?) does, straight from the kernel -- and a session property
 /// that never changes needs no field with write-site semantics to audit
-/// (see `docs/roadmap/05b-vt-switch-eperm.md` for what that audit costs).
+/// (see `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673` for what that audit costs).
 /// `change_vt` runs only on an explicit VT-switch keybind or IPC `key`,
 /// never on a hot path, so one small file read per call is negligible.
 fn displayed_vt() -> Option<u32> {
@@ -2832,7 +2832,7 @@ mod tests {
             assert!(guidance.contains("live=false"), "{guidance}");
             assert!(guidance.contains("Ctrl+Alt"), "{guidance}");
             // The pointer must exist in the merged tree: this string once
-            // cited `docs/backlog/core/vt-switch-back-greeter-master.md`,
+            // cited `https://linear.app/yackey-labs/issue/YAC-908`,
             // which the same PR moved to `resolved/`, so the log pointed
             // at thin air. The user reading a log has the docs site, not
             // the repo, so both variants cite the site section.

@@ -34,7 +34,7 @@
 //!
 //! Everything under here depends on the pure drawing (`paint`, `text`,
 //! `theme`) and nothing else of the daemon, which is the seam
-//! `docs/scootbar/backlog/resolved/extract-scootui-done.md` cut along when it
+//! `https://linear.app/yackey-labs/issue/YAC-973` cut along when it
 //! made this a shared crate.
 //!
 //! [`Module::popup`]: crate::modules::Module::popup

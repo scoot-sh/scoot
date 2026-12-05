@@ -41,7 +41,7 @@
 //! resizes far more often than the output does), its own mid-session
 //! teardown (the window closes), and its own answer for a locked session. That
 //! is the whole of this module again, so it was
-//! [its own backlog item](../../../../docs/backlog/resolved/screencopy-toplevel-capture-done.md)
+//! [its own backlog item](https://linear.app/yackey-labs/issue/YAC-843)
 //! — probed and closed unreachable without building it — rather than a
 //! half-implementation here.
 //!
@@ -99,7 +99,7 @@
 //!   there too. The module doc in `session_cap.rs` has the reasoning.
 //!
 //! This reverses the earlier decision recorded in
-//! [its resolved entry](../../../../docs/backlog/resolved/screencopy-session-cap-done.md),
+//! [its resolved entry](https://linear.app/yackey-labs/issue/YAC-841),
 //! which closed the sessions half as won't-fix on the premise that no hook
 //! could attribute a session to a client.
 //!
@@ -208,7 +208,7 @@
 //! `DmabufConstraints` also requires a `DrmNode`, which the GPU-less
 //! containers scoot targets do not have, so the honest answer there would be
 //! `None` regardless. Filed as
-//! [its own item](../../../../docs/backlog/resolved/screencopy-dmabuf-capture-done.md),
+//! [its own item](https://linear.app/yackey-labs/issue/YAC-838),
 //! with its own write path and its own before/after numbers, rather than left
 //! as a line to flip here.
 //!
@@ -410,7 +410,7 @@ const PIXELS_PER_STEP: usize = 4;
 /// a debug one, because `Xrgb8888`'s fourth byte is undefined by the format
 /// and a conforming client never reads it. That was a *behaviour* question
 /// rather than a performance one, so it was
-/// [filed as its own item](../../../../docs/backlog/resolved/screencopy-xrgb-alpha-forcing-done.md)
+/// [filed as its own item](https://linear.app/yackey-labs/issue/YAC-845)
 /// rather than decided here -- and resolved as the conditional this module
 /// now implements: force only while the background alpha is below 1.0 (see
 /// [`xrgb_needs_forcing`]), which costs nothing in the default opaque

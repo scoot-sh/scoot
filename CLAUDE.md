@@ -76,7 +76,7 @@ window layout OmniWM-style through the Accessibility API.
   `scoot/xwayland-selection-dnd` plus two): upstream's `0ff0098`
   plus twenty-eight commits — a `Drop` that stops every syncobj timeline import
   leaking a kernel handle (see
-  `docs/backlog/resolved/syncobj-handle-leak-done.md`), thirteen XWayland
+  `https://linear.app/yackey-labs/issue/YAC-885`), thirteen XWayland
   selection/drag commits for Phase 4, one pixman `Repeat::Pad`
   upscale-edge fix, then seven XDND commits (a proxy-remap flush, ending an
   offer to an X target that refuses, dies or hangs without letting any X
@@ -98,7 +98,7 @@ window layout OmniWM-style through the Accessibility API.
   unused `set_commits_allowed`, dropped at the next rebase). Make
   verify-against-source claims against the fork rev (its checkout is
   `~/.cargo/git/checkouts/smithay-*/b65cbc5`), and repin to upstream once
-  a Smithay rev carries the fixes (`docs/backlog/core/smithay-fork-repin.md`).
+  a Smithay rev carries the fixes (`https://linear.app/yackey-labs/issue/YAC-449`).
 - **Dependency fixes go in scoot-sh forks, never upstream from here.**
   (User, 2026-09-24: "Do not open upstream PR's. I would rather fork for now
   and maintain a list of forks … I as the human can later decide whether or
@@ -133,7 +133,7 @@ window layout OmniWM-style through the Accessibility API.
   what genuinely needs to be scoot-specific (agent-driven input injection,
   screenshots, window/action queries) rather than reinventing something a
   standard protocol already covers for external tools like bars — see the
-  protocol inventory in `docs/backlog/protocols/`.
+  protocol issues in Linear (team YAC, label `scoot`, Component `compositor`).
 
 ## Engineering standards
 
@@ -206,7 +206,7 @@ subagent's "tests pass" self-report is a claim to independently re-derive,
 not a verdict to relay: re-run build/test/clippy/fmt yourself against real
 hardware where relevant, and trace what any new or changed field/flag means
 everywhere it is read or written, not just at its introduction site. Worked
-example (see `docs/roadmap/05b-vt-switch-eperm.md`): a fix gated `change_vt`
+example (see `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673`): a fix gated `change_vt`
 on `Tty::active`, which passed every test and read clean — but `active` meant
 two different things at its two write sites (DRM master lost vs. session
 paused), and conflating them silently broke the project's one hardware
@@ -411,18 +411,20 @@ clean` to switch); clear the cache with `kache daemon stop` and `rm -rf
 
 ## Backlog
 
-Entries live in `docs/backlog/`, `docs/scootbg/backlog/` and
-`docs/scootbar/backlog/`. Manage them with `scripts/backlog` (see the
-`backlog` skill), not by hand. Resolve with `scripts/backlog resolve SLUG`,
-which stamps `resolved: YYYY-MM-DD` and archives the entry, so there is
-always a date it landed. Run `scripts/backlog check` before committing
-backlog changes.
+The backlog lives in Linear, team YAC. Every scoot issue has the App label
+`scoot` and one Component label: `compositor`, `scootbar` or `scootbg`. Work
+that is moving sits in a `scoot:` project; the rest waits in Backlog. Plans,
+specs, the roadmap, milestone write-ups, research and spike records are
+Linear docs under [scoot](https://linear.app/yackey-labs/document/scoot-c973b50a80c4). Read, file and update issues with the Linear
+MCP server, and move an issue to Done when its PR merges, so there is always
+a date it landed. Cite an issue or doc by its Linear URL, in code comments
+and commits alike, not by a repo path.
 
 ## Commits and CI
 
 **Conventional Commits, naming the component(s) changed:**
 `type(scope): summary`, e.g. `feat(scootbar): workspaces module`,
-`fix(scoot,scootctl): refuse a stale index`, `docs(backlog): file the tray entry`.
+`fix(scoot,scootctl): refuse a stale index`, `docs(scootbar): document the tray module`.
 
 - **Types**: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`,
   `chore`. A breaking change takes `!` (`feat(scoot)!:`) and/or a
@@ -431,7 +433,7 @@ backlog changes.
   `scootlaunch`, `scootnotify`, `scootgreet`, or the library it lives in (`scoot-core`,
   `scoot-ipc`, `scootbg-mem`, `scootui`, `scoot-rt`, `scoot-dbus`). A change spanning packages lists them,
   comma-separated, or is split. Non-package work uses `nix`, `ci`, `docs`,
-  `backlog`, `deps` or `claude` (`CLAUDE.md` and `.claude/`).
+  `deps` or `claude` (`CLAUDE.md` and `.claude/`).
 - **Why**: the repository has one version (`[workspace.package] version`,
   every crate inherits it) and one `vX.Y.Z` tag releases every binary
   ([versioning](docs/versioning.md)). release-plz reads this history to
@@ -466,7 +468,7 @@ against the group's base. `packaging.yml`'s **`packaging-ok`** is the second req
 (vendored offline build and license allow-list; RustSec advisories stay
 visible but do not gate, since they move without any repo change). A new gating job in
 `packaging.yml` joins `packaging-ok`'s `needs`. **Docs-only pushes to main (anything under `docs/` or
-the unpublished `dev/`, which includes the backlog claim files) start no workflow**:
+the unpublished `dev/`) start no workflow**:
 `ci.yml` and `nix-build.yml` ignore those plus any `*.md`, `release-plz.yml` ignores
 `docs/**` and `dev/**` only (a crate's `README.md` counts toward a release), and
 `docs-site-deploy.yml` runs only on `site/**` and its own files. A commit that also
@@ -483,7 +485,7 @@ flight) that goes stale within hours and isn't meant to be shared or
 reviewed. It's distinct from this file (durable, shared, git-tracked
 doctrine) and from a user's own Claude memory (durable, user-specific,
 cross-project). Keep it current as you work and keep it short — anything
-durable belongs in `CLAUDE.md` or `ROADMAP.md`/`docs/`, not duplicated here.
+durable belongs in `CLAUDE.md`, Linear or `docs/`, not duplicated here.
 
 ## Process notes
 
@@ -529,7 +531,7 @@ durable belongs in `CLAUDE.md` or `ROADMAP.md`/`docs/`, not duplicated here.
   and `gh pr merge --delete-branch`'s local cleanup also touches whatever
   branch is checked out. No work was lost (recovered via `git reflog` and
   cherry-picked), but it was avoidable. If the orchestrator must touch the
-  repo while an implementer may be active (fixing a nit, updating `ROADMAP.md`
+  repo while an implementer may be active (fixing a nit, updating Linear
   or `docs/`, merging a PR), do it from a throwaway `git worktree add
   /tmp/<name> <branch>` and remove it after pushing. Skip the worktree only
   once no implementer is active.

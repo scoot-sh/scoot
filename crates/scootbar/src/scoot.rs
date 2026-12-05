@@ -7,7 +7,7 @@
 //! backlog entry asked: linking it (its `Request` and `Response` types
 //! with their serde derives, and `base64`) costs **+131,072 bytes, 10%**
 //! of the release binary, against about 2.5 KB for these forty lines
-//! (`docs/scootbar/backlog/resolved/pointer-and-interactions-done.md` has
+//! (`https://linear.app/yackey-labs/issue/YAC-1042` has
 //! the numbers). The wire cannot drift unnoticed: a test encodes the same
 //! request with `scoot-ipc`, a dev-dependency only, and compares.
 //!

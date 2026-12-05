@@ -30,7 +30,7 @@
 //! 3. **An input method's keyboard grab** (`zwp_input_method_v2.grab_keyboard`).
 //!    A real IME holds it for the whole active span, idle or composing --
 //!    measured live against fcitx5, see
-//!    `docs/backlog/resolved/popup-grab-blocked-by-ime-grab-done.md` -- so this
+//!    `https://linear.app/yackey-labs/issue/YAC-794` -- so this
 //!    is not a corner case. A grab asked for while the IME holds the seat is
 //!    refused outright (the `taken` check in [`State::grab_popup`] cannot
 //!    tell an IME grab from any other grab, and must not steal it); a grab
@@ -130,7 +130,7 @@ use super::State;
 // claim about the wire, and the real-client harness that can ask it already
 // exists there -- along with the layer surfaces half these cases need. A
 // second copy of that harness is exactly what
-// `docs/backlog/testing/large-test-file-organization.md` exists to stop.
+// `https://linear.app/yackey-labs/issue/YAC-688` exists to stop.
 
 /// How long after its popup grab ends a client may open the next one on the
 /// ended grab's serial.

@@ -3,7 +3,7 @@
 //! it cannot.
 //!
 //! This is stage 1 of the plan in
-//! `docs/backlog/resolved/hdr-color-management-done.md`: knowing what the
+//! `https://linear.app/yackey-labs/issue/YAC-662`: knowing what the
 //! connector can do comes before any attempt to use it. Nothing here
 //! writes a property, commits, or changes a format; scoot's output is
 //! 8-bit SDR on every tier whatever this reports.

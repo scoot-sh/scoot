@@ -5,7 +5,7 @@
 //! **What and why.** A compositor would blur live content behind a
 //! surface every frame; on the CPU tier that is far too slow, and the
 //! design rule is to blur once per wallpaper change, never per frame
-//! (`docs/backlog/core/frosted-backdrops.md`). So the backdrop is the
+//! (`https://linear.app/yackey-labs/issue/YAC-410`). So the backdrop is the
 //! *wallpaper*: the buffer an output was rendered at (after fit, crop and
 //! the wallpaper's look), area-averaged down to at most [`LONG_SIDE`]
 //! pixels on its longer side (¼ resolution at 1080p, ⅛ at 4K). A surface

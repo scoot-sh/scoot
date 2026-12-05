@@ -8,7 +8,7 @@
 //! `task_struct` per spawn; on the container this compositor names as a
 //! deployment target, where cgroup `pids.max` counts zombies as live tasks,
 //! a long agent-driven session ends at `fork: Resource temporarily
-//! unavailable`. See `docs/backlog/resolved/spawned-children-never-reaped-done.md`
+//! unavailable`. See `https://linear.app/yackey-labs/issue/YAC-879`
 //! for the live `ps` evidence.
 //!
 //! The mechanism is a `sigaction` handler that writes to an eventfd the
@@ -48,7 +48,7 @@
 //!
 //! This is reaping, not supervision: a dead child is collected and forgotten.
 //! Restarting a bar that died or backing off a crash loop is a service
-//! manager's job (see `docs/backlog/resolved/startup-programs-and-autostart-done.md`
+//! manager's job (see `https://linear.app/yackey-labs/issue/YAC-880`
 //! for where that boundary is drawn).
 
 #[cfg(test)]

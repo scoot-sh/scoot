@@ -6,7 +6,7 @@
 //! line, or a blocking write to a client that has stopped reading, does not
 //! stall one connection: it stalls the whole compositor, for every client, for
 //! as long as the offender likes. Both used to happen (see
-//! `docs/roadmap/10-ipc-connection-loop.md`). The shape that replaces them:
+//! `https://linear.app/yackey-labs/document/milestone-10-non-blocking-ipc-connection-loop-ead3b9b06a4e`). The shape that replaces them:
 //!
 //! - the accepted socket is non-blocking, and a line that has only half
 //!   arrived leaves its bytes in [`line::Lines`] to be finished on a later
@@ -115,7 +115,7 @@ static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
 /// A separate, smaller cap than [`line::MAX_REQUEST_BYTES`]: each character
 /// becomes two to four key events run synchronously on the event-loop thread,
 /// so a megabyte of text stalls wayland dispatch, input and rendering for
-/// seconds (see `docs/backlog/resolved/msg-type-blocks-event-loop-resolved.md`). Sized by
+/// seconds (see `https://linear.app/yackey-labs/issue/YAC-744`). Sized by
 /// measurement, not feel: release `--headless` on the dev VM types 50,000
 /// characters in ~99ms all-lowercase and ~215ms all-shifted, i.e. ~2us and
 /// ~4.3us per character, so 16,384 worst-case characters cost ~75ms --
@@ -682,7 +682,7 @@ impl State {
             //   the caller's only input path -- may be about to lose the one
             //   channel that could switch back (see
             //   `tty::VtSwitchOutcome`'s doc and the backlog item this
-            //   closes in `docs/roadmap/05b-vt-switch-eperm.md`). Worded as "requested"/"if it takes
+            //   closes in `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673`). Worded as "requested"/"if it takes
             //   effect," not "this switched" -- libseat's own docs say a
             //   successful switch_session call doesn't guarantee a switch
             //   happens, so claiming a definite pause here would overclaim.
@@ -690,7 +690,7 @@ impl State {
             //   -- verified against the kernel before libseat was called, so
             //   there is nothing to hedge about and nothing to warn about.
             //   A plain `Ok`: warning here would be the false positive
-            //   `docs/backlog/resolved/vt-switch-same-vt-warning-done.md`
+            //   `https://linear.app/yackey-labs/issue/YAC-909`
             //   exists to suppress.
             // - `IgnoredPaused`: the request went nowhere (libseat was never
             //   asked), but *why* matters to an IPC caller specifically --
@@ -698,7 +698,7 @@ impl State {
             //   its switch-back combo over IPC while paused needs to hear
             //   "this can't work from here," not a bare `Ok` indistinguishable
             //   from a real switch-back actually working (see 5b/5c in
-            //   `docs/roadmap/05b-vt-switch-eperm.md` for why that ambiguity is
+            //   `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673` for why that ambiguity is
             //   exactly the defect).
             // - `Failed`: libseat itself returned an error -- a request that
             //   did not succeed, so unlike `Requested` this isn't "success
@@ -795,7 +795,7 @@ impl State {
             // synchronously, never refused while locked.
             Request::Looks => self.request_looks(),
             // Portal global shortcuts, stage 1 (see
-            // `dev/design/global-shortcuts.md` and
+            // `https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b` and
             // `global_shortcuts.rs`). Session-level like `outputs`:
             // answered whether or not the session is locked -- listing
             // and managing registrations is not window management, and

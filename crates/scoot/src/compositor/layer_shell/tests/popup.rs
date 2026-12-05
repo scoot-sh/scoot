@@ -166,7 +166,7 @@ fn a_popup_grab_moves_the_keyboard_onto_the_popup_and_gives_it_back() {
 /// `popup/grab.rs`'s `motion`, `pointer/mod.rs`'s `unset_grab` with
 /// `restore_focus = true`). An agent `click` after a popup's Escape lands
 /// wrong for exactly this reason: the click's move is the whole input. See
-/// `docs/backlog/core/pointer-motion-after-popup-grab-end.md`.
+/// `https://linear.app/yackey-labs/issue/YAC-788`.
 #[test]
 fn the_first_pointer_move_after_a_client_ended_grab_is_delivered_as_asked() {
     let mut fixture = Fixture::new();
@@ -314,7 +314,7 @@ fn a_click_inside_a_grabbing_popup_keeps_it() {
 /// output is resized -- and the grab lives through it: a configure carries
 /// geometry, a grab routes input, and the two do not fight.
 ///
-/// The grab half of `docs/backlog/resolved/popup-reactive-reconstrain-done.md`: a
+/// The grab half of `https://linear.app/yackey-labs/issue/YAC-798`: a
 /// grabbed menu is usually dismissed before anything scrolls it (a click
 /// outside, a focus steal), but an IPC-driven change owes no dismissal, so
 /// the menu is re-slid with its keyboard still in it and no `popup_done`.
@@ -528,7 +528,7 @@ fn a_popup_grab_is_refused_while_a_launcher_holds_the_keyboard() {
 /// The `taken` check in `grab_popup` cannot tell an IME grab from any other
 /// grab, and must not steal it: taking it would interrupt composition in
 /// whatever field the IME is active in. What that costs is measured live in
-/// `docs/backlog/resolved/popup-grab-blocked-by-ime-grab-done.md` (fcitx5 holds
+/// `https://linear.app/yackey-labs/issue/YAC-794` (fcitx5 holds
 /// the grab for the whole active span, idle or composing); what this pins
 /// is the compositor half -- refusal while held, grant once released.
 /// Same-window only: the check is seat-global, so a second window would run
@@ -797,7 +797,7 @@ fn locking_while_an_ime_holds_the_keyboard_leaves_keys_with_nobody() {
 /// An 'exclusive' layer surface's *own* popup grab is accepted: the launcher
 /// that opened the menu is not outranked by itself.
 ///
-/// The failure `docs/backlog/protocols/popup-grab-exclusive-self-dismiss.md`
+/// The failure `https://linear.app/yackey-labs/issue/YAC-795`
 /// files: `popup_grab_outranked()` refused a new grab whenever
 /// `layer_keyboard_focus()` reported `exclusive: true`, without checking
 /// whether the exclusive surface *is* the grab's own root -- so a dropdown

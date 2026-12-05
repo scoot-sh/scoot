@@ -12,7 +12,7 @@
 //! through `/proc/self/clear_refs` before each run) and the heap left
 //! afterwards (`RssAnon`) are read from `/proc/self/status`. The record
 //! these numbers went into is
-//! docs/scootbg/backlog/resolved/images-decode-and-fit-done.md.
+//! https://linear.app/yackey-labs/issue/YAC-1099.
 
 use std::path::Path;
 use std::time::Instant;

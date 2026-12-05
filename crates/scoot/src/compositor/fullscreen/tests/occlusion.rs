@@ -5,7 +5,7 @@
 //! without ever losing a callback: a skipped one stays queued and completes
 //! on the first frame that serves the surface again. Each test below pins
 //! one hard constraint of
-//! `docs/backlog/core/frame-callbacks-for-hidden-surfaces.md`, with the
+//! `https://linear.app/yackey-labs/issue/YAC-643`, with the
 //! visible-served control inline so "no `done` arrived" can only pass
 //! because the callback was withheld, never because `done` is broken.
 //!

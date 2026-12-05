@@ -164,7 +164,7 @@ pub struct Entry {
     pub app: Option<String>,
 }
 
-/// The agent JSON schema (`dev/design/scootlaunch.md`, The agent
+/// The agent JSON schema (`https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274`, The agent
 /// interface): `id`, `name`, `generic_name`, `comment`, `keywords`,
 /// `icon` (name or path), `exec` (the expanded argv), `terminal`,
 /// `dbus_activatable`, `actions` (`[{id, name}]`), `path` (the

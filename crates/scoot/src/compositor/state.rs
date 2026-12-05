@@ -1189,7 +1189,7 @@ pub struct State {
     /// describes the file the table was built from.
     pub skipped_binds: Vec<scoot_ipc::SkippedBind>,
     /// Portal global shortcuts, stage 1 (see
-    /// `dev/design/global-shortcuts.md` and `global_shortcuts.rs`):
+    /// `https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b` and `global_shortcuts.rs`):
     /// registered `(app_id, shortcut_id)` entries with user-assigned
     /// chords, fired from `input.rs` after compositor binds miss.
     /// `scoot-core` stays platform-independent: this lives in `scoot`.
@@ -2002,7 +2002,7 @@ impl State {
     /// `[wallpaper]` section's `scootbg apply-config` alike (see
     /// `wallpaper.rs`), less the per-spawn activation token only `spawn`
     /// mints. Standard streams are inherited; every descriptor scoot opens
-    /// is close-on-exec (see `docs/backlog/resolved/spawn-fd-cloexec-audit-done.md`),
+    /// is close-on-exec (see `https://linear.app/yackey-labs/issue/YAC-877`),
     /// so a child gets stdio and nothing else of scoot's.
     ///
     /// `WAYLAND_DISPLAY` and the IPC socket path, the session-identity
@@ -2105,7 +2105,7 @@ impl State {
 /// needs (`State::new` binds a real socket) -- the same hazard item 9's umask
 /// attempt hit and abandoned. The end-to-end behavior is verified against a
 /// real release binary instead; see
-/// `docs/roadmap/12-four-bounds.md` for that verification.
+/// `https://linear.app/yackey-labs/document/milestone-12-four-missing-bounds-e96869f0b2b0` for that verification.
 fn socket_error(error: BindError, excluded: Option<&OsStr>) -> String {
     match error {
         BindError::RuntimeDirNotSet => {
@@ -2168,7 +2168,7 @@ impl ClientData for ClientState {
                 // every 500 ms, and each poll is a whole fresh connection --
                 // so an *idle* session logged two lines a second forever,
                 // burying everything else. See
-                // `docs/backlog/resolved/clean-disconnect-log-flood-done.md`.
+                // `https://linear.app/yackey-labs/issue/YAC-566`.
                 tracing::debug!(?id, "wayland client disconnected");
             }
             DisconnectReason::ProtocolError(error) => {

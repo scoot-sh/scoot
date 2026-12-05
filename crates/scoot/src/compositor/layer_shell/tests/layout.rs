@@ -353,7 +353,7 @@ fn a_layer_surface_that_never_commits_reserves_nothing() {
 /// directions that matter: a client that unmaps has its cached state reset
 /// by Smithay's own pre-commit hook, and one that dies has its surface
 /// unmapped by `layer_destroyed`. See
-/// `docs/backlog/resolved/layer-surface-bufferless-exclusive-zone-done.md`
+/// `https://linear.app/yackey-labs/issue/YAC-695`
 /// for the case this does leave open -- a client that commits and then never attaches
 /// anything holds the space for as long as it stays connected.
 #[test]

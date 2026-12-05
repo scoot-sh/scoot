@@ -88,7 +88,7 @@ scoot's own IPC (`subscribe` for events, `outputs` for matching,
 `output-scale` and `output-power` for applying). It blocks on events,
 with no polling and no idle wakeups. It is a stopgap until a writable
 output-management protocol lets kanshi (and positions and modes) work
-as-is; that work is tracked in [the output-management reconfiguration entry](https://github.com/scoot-sh/scoot/tree/main/docs/backlog/resolved/output-management-reconfiguration-done.md).
+as-is; that work is tracked in [the output-management reconfiguration entry](https://linear.app/yackey-labs/issue/YAC-774).
 
 ```sh
 scoot-displays status

@@ -3,7 +3,7 @@
 // overlay surface in the corner, below the bar, margin 12; cards newest
 // first, 12 apart, and under a stack of two or more a "N more · Clear all"
 // pill on the anchored side. The card is the Wash card (NATIVE_CARD in
-// tokens/notify.ts; dev/design/notification-thesis.md): no header row and
+// tokens/notify.ts; https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9): no header row and
 // no rule; a 36 px app tile with a soft halo of the app's color at the left,
 // the app's color washed faintly into the fill, the summary at title.weight (600) over the
 // body, a rounded progress bar, quiet buttons, and a meta line last

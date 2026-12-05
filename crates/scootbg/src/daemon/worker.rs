@@ -5,7 +5,7 @@
 //! **One job at a time, one thread per job.** A thread is started for a
 //! job and ends with it, so an idle daemon has one thread, and each job's
 //! heap is returned as it finishes (the large-block allocator,
-//! dependencies-done.md §6b). A thread costs tens of microseconds to
+//! https://linear.app/yackey-labs/issue/YAC-1095 §6b). A thread costs tens of microseconds to
 //! start, against hundreds of milliseconds of decoding.
 //!
 //! **Waking the loop without `unsafe`.** The thread sends its result down a

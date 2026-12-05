@@ -123,7 +123,7 @@ X11 apps (with the XWayland build). [Full list](https://www.scoot.sh/scoot/proto
 
 Everything else is on **[scoot.sh](https://www.scoot.sh/)**. What
 changed is in [CHANGELOG.md](CHANGELOG.md), and what is next is in
-[ROADMAP.md](ROADMAP.md). To build or contribute, start at
+Linear ([scoot planning](https://linear.app/yackey-labs/document/scoot-c973b50a80c4)). To build or contribute, start at
 [dev/README.md](dev/README.md).
 
 ## License

@@ -38,12 +38,12 @@
 //!   commit on a fresh surface, destroy both" keeps one fd and one mapping per
 //!   surface with no pool and no buffer object left to count. Measured before
 //!   this ledger: 200 surfaces, 200 fds held, 0 buffers and 0 pools counted
-//!   (`docs/backlog/resolved/buffer-fds-past-their-object-done.md`).
+//!   (`https://linear.app/yackey-labs/issue/YAC-558`).
 //! - A dma-buf's planes live in the `Dmabuf` the same way.
 //! - A timeline's fd lives while any sync point on it does, and the protocol
 //!   says destroying a timeline does not unset its points. Review of PR #233
 //!   measured 440 surfaces holding 927 fds with no timeline object left
-//!   (`docs/backlog/resolved/client-held-fd-bound-done.md`).
+//!   (`https://linear.app/yackey-labs/issue/YAC-570`).
 //!
 //! scoot cannot see the retention sites (Smithay's surface caches, its
 //! renderer state, the `Pool`/`DrmTimeline` `Arc`s are all private), and the

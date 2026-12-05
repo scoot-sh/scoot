@@ -1,8 +1,8 @@
 //! The index cache: parsing every file at every open is the cost
-//! the prototype measured (`docs/scootbar/backlog/resolved/
-//! launch-prototype-done.md`: 47 ms at 3,000 files), and the plan
+//! the prototype measured (
+//! `https://linear.app/yackey-labs/issue/YAC-997`: 47 ms at 3,000 files), and the plan
 //! builds both and keeps the cache only if it wins by more than the
-//! noise (`dev/design/scootlaunch.md`, Caching).
+//! noise (`https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274`, Caching).
 //!
 //! `$XDG_CACHE_HOME/scootlaunch/index-v1` is a compact binary of the
 //! visible entries, their search fields and Exec argv templates,

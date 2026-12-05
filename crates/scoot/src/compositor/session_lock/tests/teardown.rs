@@ -2,7 +2,7 @@
 //!
 //! Legal, and what a real locker sends on every unlock -- which used to cost
 //! the user their entire shell (see
-//! `docs/backlog/resolved/session-lock-post-destroy-commit-resolved.md`). The
+//! `https://linear.app/yackey-labs/issue/YAC-859`). The
 //! by-design kills that must keep working are here too, because what makes
 //! the carve-out correct is that it did *not* widen to cover them.
 
@@ -13,7 +13,7 @@ use super::*;
 ///
 /// This used to post `CommitBeforeFirstAck` and drop the connection (the
 /// lock-surface half of the post-unlock kill -- see
-/// `docs/backlog/resolved/session-lock-post-destroy-commit-resolved.md`): Smithay's
+/// `https://linear.app/yackey-labs/issue/YAC-859`): Smithay's
 /// destruction handler resets `last_acked`, and the next commit validated
 /// against the reset. A real Quickshell client (Noctalia 4.7.7 / quickshell
 /// 0.3.1) sends exactly this teardown on every unlock, so every screen

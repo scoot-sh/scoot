@@ -23,7 +23,7 @@
 //! defaults; reload: an error, the running config kept). It must not
 //! recurse further: `toml`'s own limits allow a tree 6,561 levels deep
 //! (80-level nesting times 80-segment keys, see
-//! `docs/backlog/resolved/config-recursion-depth-resolved.md`), and
+//! `https://linear.app/yackey-labs/issue/YAC-575`), and
 //! draining that with serde's `IgnoredAny`, as this first did, overflowed a
 //! debug build's 8 MiB main thread at startup and on a reload of a running
 //! session (review of PR #297, B1). Nothing a wallpaper value needs comes

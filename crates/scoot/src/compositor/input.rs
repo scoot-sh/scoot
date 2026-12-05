@@ -1103,7 +1103,7 @@ impl State {
                         let Some((bound, flags)) = data.keybindings.match_key(keysym, mods) else {
                             // Portal global shortcuts, stage 1: after
                             // compositor binds miss, before forwarding (see
-                            // `dev/design/global-shortcuts.md`). Compositor
+                            // `https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b`). Compositor
                             // binds always win; a chord the live table
                             // holds never reaches here. With no shortcut
                             // registered this is one length check; with

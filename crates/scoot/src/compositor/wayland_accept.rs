@@ -16,7 +16,7 @@
 //! against a 1024-fd table (see `wl_buffers.rs`), each connection inside
 //! every bound, nothing tripped, and the next backlog entry kills the
 //! process. Found re-deriving the connection-cap ticket's arithmetic against
-//! the current code; see `docs/backlog/resolved/wayland-connection-cap-done.md`.
+//! the current code; see `https://linear.app/yackey-labs/issue/YAC-915`.
 //!
 //! So this drains the way [`ipc::accept`] does: every error maps to a
 //! [`PostAction`], and none ever propagates. `EMFILE`/`ENFILE` sheds one

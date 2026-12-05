@@ -4,7 +4,7 @@
 //! emits the signals, holds the live set with ids, replace, expiry, caps
 //! and rate limits, draws the card stack on an on-demand overlay surface,
 //! and serves `msg` on its control socket (the plan is
-//! `dev/design/scootnotify.md`).
+//! `https://linear.app/yackey-labs/document/scootnotify-design-39cab4b0ff06`).
 //!
 //! No `unsafe` here. Nothing here links beyond what `std` links.
 

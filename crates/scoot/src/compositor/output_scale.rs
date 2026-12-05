@@ -250,7 +250,7 @@ pub(super) fn set_preferred_scale(surface: &WlSurface, scale: f64) {
 /// `wp_fractional_scale_v1` is entitled to the integer companion too, and
 /// sending it is what a client is otherwise left to infer. It is **not**
 /// established that this fixes the reported Ghostty-at-`1.5` symptom — see
-/// `docs/backlog/resolved/ghostty-fails-at-1-5-done.md`, which keeps that
+/// `https://linear.app/yackey-labs/issue/YAC-648`, which keeps that
 /// confirmation open, and the finding that GTK4 does not act on this event
 /// while a fractional object exists.
 ///
@@ -455,7 +455,7 @@ impl State {
     ///
     /// Known churn, documented not fixed: a client that cached the scale at
     /// bind time and never re-reads the events may lag one step behind until
-    /// it does (see `docs/backlog/resolved/ghostty-fails-at-1-5-done.md`). The
+    /// it does (see `https://linear.app/yackey-labs/issue/YAC-648`). The
     /// events are all re-sent; acting on them is the client's half.
     pub(super) fn resend_output_scale(&self) {
         // Owned first, sent after: collecting ends each borrow of `self`

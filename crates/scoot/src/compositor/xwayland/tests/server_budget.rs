@@ -1,6 +1,6 @@
 //! The XWayland server's own Wayland-side budget: one Wayland connection
 //! carrying every X client's windows is not held to one Wayland app's
-//! bounds (`docs/backlog/resolved/xwayland-server-death-many-unmanaged-done.md`).
+//! bounds (`https://linear.app/yackey-labs/issue/YAC-942`).
 //!
 //! Live: needs the `Xwayland` binary on `PATH`, like every other suite under
 //! `tests/`. What the budget's arithmetic is -- and that past it the server

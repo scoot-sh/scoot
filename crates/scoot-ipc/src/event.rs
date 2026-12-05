@@ -102,7 +102,7 @@ pub enum EventKind {
     /// backend (stage 2) to emit `Activated`/`Deactivated`/
     /// `ShortcutsChanged` on `org.freedesktop.portal.GlobalShortcuts`.
     /// Compositor binds always win over these; a shadowed chord stays
-    /// listed but never fires (see `dev/design/global-shortcuts.md`).
+    /// listed but never fires (see `https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b`).
     GlobalShortcut,
     /// An output's active strip changed: its columns' places and widths,
     /// how many windows each stacks, the focused column and the scroll --

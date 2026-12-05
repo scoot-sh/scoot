@@ -29,7 +29,7 @@
 //! glibc's reservation would fail under the limit and it would fall back
 //! to sharing an existing arena (`reused_arena`), not fail the `malloc`.
 //! Checked once by `strace -f -e trace=mmap,munmap,clone3` on this test's
-//! steps (docs/scootbg/backlog/resolved/testing-done.md): the saver
+//! steps (https://linear.app/yackey-labs/issue/YAC-1113): the saver
 //! thread's `mmap(NULL, 134217728, PROT_NONE, ...)` before the limit; after
 //! it, the decoding thread's only large call is the buffer's
 //! `mmap(NULL, 33177600, ..., MAP_SHARED, ...) = -1 ENOMEM`.

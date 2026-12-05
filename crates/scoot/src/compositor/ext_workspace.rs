@@ -37,7 +37,7 @@
 //!   focus-workspace-index N` drives the same core action `activate` does,
 //!   so a bar label `"2"` means `focus-workspace-index 1`, not `2` --
 //!   nothing on either side adjusts, and nothing warns. See
-//!   `docs/backlog/resolved/protocol-bundle-resolved.md`.
+//!   `https://linear.app/yackey-labs/issue/YAC-802`.
 //! - **`coordinates` is that same 1-based position**, as a one-element array
 //!   (`"1"` is `[1]`), which the protocol explicitly allows for compositors
 //!   that simply number their workspaces -- it requires only that coordinates

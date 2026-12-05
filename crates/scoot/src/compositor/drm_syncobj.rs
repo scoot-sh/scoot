@@ -72,7 +72,7 @@
 //! while the points keep only a weak reference to the device. The fork adds
 //! the one-line `Drop` (`DrmTimelineDeviceSpecific`), and with it both
 //! leaks measure as noise. See
-//! `docs/backlog/resolved/syncobj-handle-leak-done.md`.
+//! `https://linear.app/yackey-labs/issue/YAC-885`.
 
 pub(crate) mod acquire;
 #[cfg(any(feature = "gpu-scanout", test))]
@@ -113,7 +113,7 @@ use super::client_fds::Kind;
 /// observes, and not when the object is destroyed. An earlier version
 /// counted objects and released on destroy. Review measured 440 surfaces
 /// with pending points on destroyed timelines holding 927 fds with nothing
-/// counted (`docs/backlog/resolved/client-held-fd-bound-done.md`).
+/// counted (`https://linear.app/yackey-labs/issue/YAC-570`).
 ///
 /// An import that finds the client at this bound sweeps its records first,
 /// and is refused only if fewer than `client_fds::SWEEP_MARGIN` (16) of them

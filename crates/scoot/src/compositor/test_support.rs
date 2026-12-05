@@ -11,7 +11,7 @@
 //! That boilerplate was written out independently in five files before this
 //! module existed, near byte-for-byte, so a fix to any of it had to be
 //! rediscovered five times (see
-//! `docs/backlog/resolved/large-test-file-organization-done.md`). It lives
+//! `https://linear.app/yackey-labs/issue/YAC-688`). It lives
 //! here now. What stays per-suite is what genuinely differs: each suite's own
 //! `Step`/`Ack` vocabulary, its `TestClient` and the `Dispatch` impls for the
 //! protocol it exercises, and its buffer and color choices.

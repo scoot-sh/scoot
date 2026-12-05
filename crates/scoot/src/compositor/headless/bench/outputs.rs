@@ -5,7 +5,7 @@
 //! side-by-side outputs, with the second output's first column scrolled
 //! half off its left edge -- the overhang that used to draw onto, and take
 //! clicks from, the first output (see
-//! `docs/backlog/resolved/windows-bleed-across-outputs-done.md`). Run by hand:
+//! `https://linear.app/yackey-labs/issue/YAC-921`). Run by hand:
 //!
 //! ```text
 //! cargo test --release -p scoot --bin scoot output_clip -- --ignored --nocapture --test-threads=1

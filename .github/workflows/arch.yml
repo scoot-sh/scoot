@@ -1,7 +1,7 @@
 # scoot Arch packages: the PKGBUILDs (release and `-git`) for scoot,
 # scootbg, scootbar, scootlaunch, scootnotify and
 # scoot-globalshortcuts-portal
-# (docs/backlog/resolved/arch-package-done.md).
+# (https://linear.app/yackey-labs/issue/YAC-552).
 #
 # WHAT IT DOES: builds all twelve PKGBUILDs under `packaging/arch/` in an
 # Arch container with `makepkg`, lints each PKGBUILD and each built

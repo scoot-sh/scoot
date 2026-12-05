@@ -898,9 +898,9 @@ fn assert_raw_protocol_error_with_message(
 /// Headroom for the fd-flood tests below: the `dispatch` half of the
 /// treatment `toplevel_icon/tests.rs::ensure_flood_headroom` owns the
 /// other half of (see
-/// `docs/backlog/resolved/icon-buffer-budget-fd-pressure-flake-done.md`
+/// `https://linear.app/yackey-labs/issue/YAC-667`
 /// for the mechanism, and
-/// `docs/backlog/resolved/dispatch-flood-fd-pressure-flake-done.md` for
+/// `https://linear.app/yackey-labs/issue/YAC-610` for
 /// this half).
 ///
 /// The 512-retaining fills sit near the process-wide fd-pressure

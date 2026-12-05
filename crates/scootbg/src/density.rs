@@ -51,7 +51,7 @@
 //! wallpaper is on screen when `set` answers, but not device-exact until
 //! then. A compositor whose fraction always overshoots the mode (scoot at
 //! 1.33 before it resolved its scale to 120ths,
-//! `docs/backlog/resolved/fractional-scale-in-120ths-done.md`) keeps it: the
+//! `https://linear.app/yackey-labs/issue/YAC-641`) keeps it: the
 //! buffer is scaled down a little either way, and the fraction's is the
 //! smaller one.
 //!

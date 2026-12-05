@@ -6,7 +6,7 @@
 //! today -- outputs pack left to right -- and stating the geometry rule here
 //! (rather than where the actions are handled) is what keeps the stepping
 //! right once outputs become placeable (see
-//! `docs/backlog/core/output-position-and-live-mode.md`, out of scope for
+//! `https://linear.app/yackey-labs/issue/YAC-776`, out of scope for
 //! the stepping itself).
 //!
 //! The whole area sorts, not the usable one: a bar mapping or unmapping

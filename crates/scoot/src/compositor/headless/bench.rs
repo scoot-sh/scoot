@@ -79,7 +79,7 @@ mod workspace;
 
 /// The framebuffer each scene renders into. 800 square, matching the
 /// headless-render benchmark recorded in
-/// `docs/backlog/resolved/present-skip-eats-frame-damage-done.md` so the two
+/// `https://linear.app/yackey-labs/issue/YAC-799` so the two
 /// numbers are comparable.
 const CANVAS: i32 = 800;
 

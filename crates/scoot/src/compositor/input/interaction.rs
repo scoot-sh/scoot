@@ -91,7 +91,7 @@
 //!   by the time the client's `commit` is handled the last serial issued is
 //!   the *release*'s. (`scoot msg key Return` is exactly this, and it is
 //!   how the real-launcher flow in
-//!   `docs/backlog/resolved/activation-serial-validation-done.md` was
+//!   `https://linear.app/yackey-labs/issue/YAC-544` was
 //!   driven: the compositor issued 6 and 7, and the launcher's token carried
 //!   6.)
 //! - A pointer-driven one (a GTK button activates on release, not press)

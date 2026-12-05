@@ -1,5 +1,5 @@
 //! The state file's format: hand-written lines, versioned
-//! (dependencies-done.md §5 chose it over `toml`, 180 KB lighter).
+//! (https://linear.app/yackey-labs/issue/YAC-1095 §5 chose it over `toml`, 180 KB lighter).
 //!
 //! ```text
 //! scootbg-state 4

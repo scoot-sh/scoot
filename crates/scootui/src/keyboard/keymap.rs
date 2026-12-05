@@ -6,7 +6,7 @@
 //! buggy sender can send gigabytes, an unterminated dump, or close early.
 //! And every client's fd is the *same open file description* (Smithay's
 //! `KeymapFile` seeks to 0 once, at creation; see
-//! `docs/backlog/core/keymap-fd-shared-offset.md`), so a plain read after
+//! `https://linear.app/yackey-labs/issue/YAC-683`), so a plain read after
 //! another client has read gets zero bytes. The read therefore seeks to 0
 //! first -- harmless when already there -- and never trusts the fd's size:
 //! bytes are read through a `Take` capped at [`MAX_KEYMAP_BYTES`] plus one,
