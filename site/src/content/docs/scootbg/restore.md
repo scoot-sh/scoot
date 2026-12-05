@@ -35,6 +35,6 @@ absolute), and `scootbg daemon` shows it again when it starts:
   daemon restarts**: `set` still works on screen, stderr says which file
   to remove or fix, and `scootbg query` reports `"saving":false`. The
   format is documented in
-  [README.md](https://github.com/scoot-sh/scoot/tree/main/docs/scootbg/README.md#restore).
+  [`state.rs`](https://github.com/scoot-sh/scoot/blob/main/crates/scootbg/src/state.rs).
 - **A state directory** that is someone else's, or writable by its group
   or others, is a warning at start-up.

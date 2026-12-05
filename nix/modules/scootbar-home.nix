@@ -58,7 +58,7 @@ in
         Restart = "on-failure";
         RestartSec = 2;
         # A bar button or a binding launches apps as the bar's children
-        # (site/src/content/docs/scootbar/cli.md#pointer-input). With the default
+        # (site/src/content/docs/scootbar/modules.md#pointer-input). With the default
         # `control-group` every restart of the bar (a config change, a
         # crash) would kill them with it; `process` stops only the bar.
         KillMode = "process";
