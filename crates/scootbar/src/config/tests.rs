@@ -180,7 +180,7 @@ fn giving_one_section_sets_the_whole_layout() {
 fn unknown_keys_are_a_loud_error_naming_them() {
     for (text, key) in [
         ("[bar]\nhieght = 28\n", "hieght"),
-        ("[colours]\n", "colours"),
+        ("[colrs]\n", "colrs"),
         ("[workspaces]\nanything = 1\n", "anything"),
         ("up = 1\n", "up"),
         ("[clock]\nfmt = \"%H\"\n", "fmt"),

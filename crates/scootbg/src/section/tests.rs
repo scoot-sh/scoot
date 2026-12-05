@@ -185,8 +185,8 @@ fn a_typo_is_refused_not_ignored() {
     for (json, says) in [
         (r#"{"imgae":"/a.png"}"#, "unknown field `imgae`"),
         (
-            r##"{"output":{"DP-1":{"colour":"#000000"}}}"##,
-            "unknown field `colour`",
+            r##"{"output":{"DP-1":{"colr":"#000000"}}}"##,
+            "unknown field `colr`",
         ),
         (
             r#"{"output":{"DP-1":{"command":"x"}}}"#,
@@ -731,8 +731,8 @@ fn workspace_tables_are_refused_strictly() {
         ("{\"workspace\":{\"2\":[]}}", "sequence"),
         ("{\"output\":{\"DP-1\":{\"workspace\":null}}}", "null"),
         (
-            "{\"output\":{\"DP-1\":{\"workspace\":{\"2\":{\"colour\":\"#000000\"}}}}}",
-            "unknown field `colour`",
+            "{\"output\":{\"DP-1\":{\"workspace\":{\"2\":{\"colr\":\"#000000\"}}}}}",
+            "unknown field `colr`",
         ),
         (
             "{\"workspace\":{\"2\":{\"command\":\"x\"}}}",

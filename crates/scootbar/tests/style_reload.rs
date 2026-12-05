@@ -7,7 +7,7 @@
 //! `SCOOTBAR_REQUIRE_SCOOT` makes that a failure.
 
 // Style reloads keep `exec` children alive, so this file exists where
-// `exec` does (dev/research/scootbar-testing.md: the feature matrix).
+// `exec` does (crates/scootbar/TESTING.md: the feature matrix).
 #![cfg(feature = "exec")]
 
 mod common;

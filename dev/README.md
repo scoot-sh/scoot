@@ -4,7 +4,8 @@ You are a contributor; start here. This `dev/` tree holds the material
 that is written for maintainers and reviewers, not users: how to build
 and test (below), the dependency forks ([forks.md](forks.md)), dated
 measurement prose ([benches/](benches/benchmarks.md)) and the scootbar and
-scootbg testing guides ([research/](research/scootbar-testing.md)). It is
+scootbg testing guides ([scootbar](../crates/scootbar/TESTING.md),
+[scootbg](../crates/scootbg/TESTING.md)). It is
 never deployed (no link from the site nav, excluded from every `llms*.txt`
 bundle) and a dev-only push starts no workflow. Planning lives in Linear,
 team YAC: the backlog as issues with the App label `scoot`, and the roadmap,
@@ -113,7 +114,7 @@ checked by real pixels on both, fractional scales included. A
 compositor-only change skips scootbg's job. A change under
 `crates/scootbar/` alone runs scootbar's own job (the same checks) plus
 its integration tests on a headless scoot and sway
-([scootbar/testing.md](research/scootbar-testing.md)); a `crates/scootbg-mem/`
+([TESTING.md](../crates/scootbar/TESTING.md)); a `crates/scootbg-mem/`
 change runs scootbar's too, since its buffers are scootbar's. Shared files
 (`Cargo.*`, `flake.*`, `nix/`, `.github/`, and anything unlisted) run
 everything.
