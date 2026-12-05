@@ -173,8 +173,6 @@ fn a_subscriber_learns_removal_and_restore_without_polling() {
             origin: Some("headless-2".into()),
         })
     );
-    // The payload against the layout it describes: every window adopted
-    // onto the named range, tagged with the named origin.
     for id in [a, b, c] {
         let (output, workspace, origin) = harness
             .state
@@ -232,7 +230,6 @@ fn the_restore_payload_survives_a_hand_move_between_remove_and_add() {
     assert!(harness.state.remove_output(OutputId(2)));
     harness.settle();
     let _ = next_event(&mut client);
-    // Carry c by hand onto the panel's own first workspace, beside nothing.
     harness.state.act(Action::FocusWindowId(c));
     harness.state.act(Action::MoveWindowToWorkspaceIndex(0));
     assert_eq!(output_of(&harness, c), OutputId(1));
@@ -504,7 +501,6 @@ fn a_first_plug_tells_the_subscriber() {
         "a first plug restores nothing, so nothing follows the add",
     );
 
-    // A name with a live scale comes up at it, and says so.
     harness.state.runtime_scales.insert("DP-2".into(), 2.0);
     let id = headless::add_output(&mut harness.state, "DP-2", CANVAS, CANVAS)
         .expect("a second first plug");

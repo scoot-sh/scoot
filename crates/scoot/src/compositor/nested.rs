@@ -207,7 +207,6 @@ impl EventSource for HostSource {
     fn before_sleep(&mut self) -> calloop::Result<Option<(Readiness, Token)>> {
         match self.inner.before_sleep() {
             Ok(wakeup) => Ok(wakeup),
-            // The loop is stopping either way; no wakeup to ask for.
             Err(error) => {
                 self.lost(&error);
                 Ok(None)
@@ -577,9 +576,8 @@ fn init_on_bound(
     // Optional: a host without it just sends no gestures.
     let gestures = gestures::HostGestures::bind(&globals, &qh);
 
-    // Whether frames can go to the host as dma-bufs, settled once, against
-    // the render target the session already has (built before this runs;
-    // see `compositor::run`). Logged either way.
+    // Whether frames can go to the host as dma-bufs, settled once against the
+    // render target `compositor::run` already built.
     #[cfg(feature = "gpu-scanout")]
     let gpu = match state.outputs.primary_entry().map(|(id, _)| id) {
         Some(id) => state
@@ -604,10 +602,8 @@ fn init_on_bound(
     let toplevel = xdg_surface.get_toplevel(&qh, ());
     toplevel.set_title("scoot".to_string());
     toplevel.set_app_id("scoot".to_string());
-    // Nothing attached yet -- xdg-shell requires waiting for the first
-    // configure before the first buffer, which is why `commit()` here has no
-    // preceding `attach()`. This commit is what makes the host actually send
-    // that configure.
+    // xdg-shell requires waiting for the first configure before attaching a
+    // buffer; this bare commit is what makes the host send it.
     surface.commit();
 
     // No host buffers yet: the first configure builds them at the size the
@@ -703,16 +699,10 @@ impl Host {
         self.surface.attach(Some(buffer), 0, 0);
         self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
         self.surface.commit();
-        // Third instance of the same class of bug as state.rs's client
-        // dispatch flush and ipc.rs's post-request flush: wayland-client
-        // queues outgoing requests (attach/damage/commit above) until
-        // conn.flush() actually writes them to the socket. Nothing else on
-        // this connection flushes on its own -- skip this and the window
-        // just never updates, with no error anywhere.
-        //
-        // The result is the return, not ignored: a dead host refuses the
-        // flush, which means nothing left this process -- stamping that
-        // frame `presented` would date pixels nobody will ever scan out.
+        // wayland-client queues requests until `flush()` writes them, and nothing
+        // else flushes this connection: skip it and the window silently never updates.
+        // A failed flush means nothing left this process, so the frame must not be
+        // stamped `presented`.
         self.conn.flush().is_ok()
     }
 
@@ -786,16 +776,10 @@ impl Host {
                 None => Ok(false),
             };
             if let Err(error) = grown {
-                // The one case nothing else would ever end: `grow` only
-                // tries when every buffer is held and none is being
-                // created, and a dma-buf host keeps the buffer it shows
-                // until a newer one replaces it -- after a resize that is
-                // the chain's only buffer. With no new buffer there is no
-                // `created` and no `release` coming, so waiting would
-                // freeze the window until the next resize while every
-                // frame retried the allocation (GBM out of memory, or the
-                // process out of fds). Read-back for good instead, as for
-                // a refusal.
+                // The one case nothing else would end: a dma-buf host keeps the buffer it
+                // shows until a newer one replaces it, so with no new buffer no `created` or
+                // `release` is coming, and the window would freeze while every frame retried
+                // the allocation. Read back for good instead, as for a refusal.
                 self.fall_back(&format!("could not add a host buffer: {error}"));
                 answer.fell_back = true;
                 return answer;
@@ -907,9 +891,8 @@ impl Host {
         };
         state.put_backend(id, backend);
         if answer.committed {
-            // debug!: once per resize at most in a drag (resizes coalesce to
-            // one per frame tick), and the line that shows a resize's first
-            // frame was not drawn twice.
+            // `debug!`: at most once per resize in a drag (resizes coalesce to one per
+            // frame tick).
             tracing::debug!(
                 width = size.0,
                 height = size.1,
@@ -920,22 +903,13 @@ impl Host {
             // (see `State::note_nested_handed_over` for the gate that keeps
             // an owed frame from before the lock from confirming it).
             state.note_nested_handed_over(id, &output);
-            // Stamped only if nothing has changed since the frame was drawn.
-            // The render tail draws a frame and takes its feedback in one
-            // call; this runs later, from dispatch, and a client may have
-            // committed again in between -- likely, since the skipped
-            // frame's tail already sent frame callbacks. Smithay's
-            // `take_presentation_feedback` drains the surface's *current*
-            // feedback, which would then include a commit this frame does
-            // not show, stamped `presented` early. Every client commit asks
-            // for a render (`CompositorHandler::commit`), so a pending one
-            // is the tell; its frame shows the newer content and stamps
-            // everything then -- late, never early, as read-back does for a
-            // frame it had to skip. With nothing pending (a static screen),
-            // this is the only frame coming and must stamp, or a client
-            // pacing on feedback would wait for one that never arrives.
-            // As the render tail would: nested has no retrace to count, so
-            // `seq` is 0 and nothing is vsync'd.
+            // Stamped only if nothing changed since the frame was drawn: a client may
+            // have committed since (likely, as the skipped frame's tail sent frame
+            // callbacks), and Smithay's `take_presentation_feedback` drains the current
+            // feedback, which would stamp that newer commit `presented` early. A pending
+            // render is the tell; its frame stamps late, never early. With nothing
+            // pending this is the only frame coming and must stamp, or a client pacing on
+            // feedback waits forever. Nested has no retrace, so `seq` is 0.
             if !state.needs_render {
                 state.present_feedback(&output, false, None, 0, None);
             }
@@ -1183,18 +1157,13 @@ impl Host {
         let Some(host) = &mut state.host else {
             return Ok(());
         };
-        // Fallible, and deliberately first: this borrow of `state.host` ends
-        // with the call (a `Presenter` owns its host objects outright and
-        // borrows nothing), which is what lets `state.resize_output` -- which
-        // needs `&mut State` and knows nothing about `Host` -- run below
-        // without a double borrow or a `take()`/put-back dance.
+        // Fallible, and deliberately first: this borrow of `state.host` ends with the
+        // call, so `state.resize_output` (which needs `&mut State`) can run below
+        // without a double borrow.
         let presenter = host.build_presenter(width, height, on_gpu_failure)?;
-        // Every `Presenter` that does not end up installed is `destroy`ed
-        // rather than dropped: it owns host-side `wl_buffer`/`wl_shm_pool`
-        // objects that only `destroy` releases, so dropping one leaks it on
-        // the host connection. That is no longer only tidiness -- a session
-        // survives a failed resize now, so a leak here would accumulate one
-        // pool per failed resize for the rest of it.
+        // A `Presenter` that is not installed is `destroy`ed, not dropped: only
+        // `destroy` releases its host-side `wl_buffer`/`wl_shm_pool`, so dropping
+        // would leak a pool per failed resize.
         if !state.resize_output(width, height) {
             presenter.destroy();
             // `resize_output` has already logged what actually failed.
@@ -1284,15 +1253,9 @@ impl Host {
     pub(super) fn set_pending_size(&mut self, width: i32, height: i32) {
         match usable_size(width, height) {
             Some(size) => self.pending_size = Some(size),
-            // A zero (or, from a broken host, negative) axis is xdg-shell
-            // saying "you choose" and is entirely ordinary, so it stays
-            // silent. A host that named *both* axes and still got refused
-            // named something out of range, which is worth a trace --
-            // `debug!` rather than `warn!` because a host that proposes it
-            // once proposes it on every configure, and a line per configure
-            // during a drag is the flood
-            // `https://linear.app/yackey-labs/issue/YAC-566`
-            // exists about.
+            // A zero (or negative) axis is xdg-shell's "you choose" and stays silent.
+            // Both axes named and refused means out of range: `debug!`, not `warn!`,
+            // because such a host repeats it on every configure during a drag.
             None if width > 0 && height > 0 => tracing::debug!(
                 width,
                 height,

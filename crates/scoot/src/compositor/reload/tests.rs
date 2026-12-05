@@ -221,7 +221,6 @@ fn a_reload_that_only_changes_skipped_binds_reports_binds_applied() {
     assert_eq!(fixture.state.skipped_binds.len(), 1);
     assert_eq!(fixture.state.skipped_binds[0].bind, "super+notakey");
 
-    // The same file again: nothing differed, so nothing reports.
     let response = fixture.reload();
     assert!(
         applied(&response).is_empty() && refused(&response).is_empty(),
@@ -268,12 +267,10 @@ fn reload_applies_the_inactive_ring_width_live() {
         "a changed ring width reloaded without requesting a render"
     );
 
-    // Same file again: nothing to report.
     fixture.state.needs_render = false;
     let response = fixture.reload();
     assert!(applied(&response).is_empty(), "{response:?}");
 
-    // Only the inactive width moves: it alone is reported and redraws.
     fixture.rewrite(
         "[layout]\ngap = 20\n\n[appearance]\nfocus_ring_width = 4\nfocus_ring_inactive_width = 0\n",
     );
@@ -321,11 +318,9 @@ fn reload_applies_column_widths_scale_and_refuses_restart_fields() {
         "#,
     );
     let response = fixture.reload();
-    // `gap = 12` is the running default, `backend = "cpu"` is the running
-    // renderer: agreeing fields stay silent in both lists. `scale = 2.0`
-    // applies live now (Phase 3), alongside the widths and the new bind.
-    // `quit` is the non-spawn autostart refusal (Phase 4 runs only new
-    // spawns, and never a quit); the gpu refusal names restart (Phase 5-6).
+    // `gap = 12` and `backend = "cpu"` match the running session, so they
+    // stay silent in both lists. `quit` is refused as a non-spawn autostart
+    // entry (a reload never runs one); the gpu refusal names restart.
     assert_eq!(
         applied(&response),
         &[
@@ -380,11 +375,9 @@ fn reload_applies_column_widths_scale_and_refuses_restart_fields() {
 
 #[test]
 fn reload_refuses_an_xwayland_flip_with_restart_named() {
-    // The X server starts once at startup (or never): flipping the knob in
-    // the file cannot start or stop one, so the reload refuses -- while an
-    // agreeing file stays silent in both lists. The fixture never asked
-    // (its snapshot is off), so `enabled = true` is the flip and the bare
-    // file is the agreement.
+    // The X server starts once at startup (or never), so a reload refuses a
+    // flip and stays silent on an agreeing file. The fixture's snapshot is
+    // off, so `enabled = true` is the flip and the bare file agrees.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite("[xwayland]\nenabled = true\n");
     let response = fixture.reload();
@@ -407,11 +400,9 @@ fn reload_refuses_an_xwayland_flip_with_restart_named() {
 
 #[test]
 fn reload_refuses_a_virtual_input_flip_with_restart_named() {
-    // The globals are advertised once at startup (or never): flipping the
-    // knob in the file can neither advertise nor un-advertise them, so the
-    // reload refuses -- while an agreeing file stays silent in both lists.
-    // The fixture never asked (its snapshot is off), so `enabled = true`
-    // is the flip and the bare file is the agreement.
+    // The globals are advertised once at startup (or never), so a reload
+    // refuses a flip and stays silent on an agreeing file. The fixture's
+    // snapshot is off, so `enabled = true` is the flip and the bare file agrees.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite("[virtual_input]\nenabled = true\n");
     let response = fixture.reload();
@@ -434,10 +425,9 @@ fn reload_refuses_a_virtual_input_flip_with_restart_named() {
 
 #[test]
 fn reload_refuses_a_client_gestures_flip_with_restart_named() {
-    // The global is advertised once at startup (or never): the file can
-    // neither advertise nor withdraw it mid-session, so the reload refuses a
-    // disagreement -- both ways -- and stays silent on an agreeing file. The
-    // rest of `[gestures]` still applies live beside the refusal.
+    // The global is advertised once at startup (or never), so a reload refuses
+    // a disagreement either way and stays silent on agreement. The rest of
+    // `[gestures]` still applies live beside the refusal.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite("[gestures]\nclient_gestures = true\nnatural = false\n");
     let response = fixture.reload();
@@ -484,11 +474,10 @@ fn reload_refuses_a_client_gestures_flip_with_restart_named() {
 
 #[test]
 fn reload_refuses_a_virtual_binds_flip_with_restart_named() {
-    // The bind gate is fixed at startup with the globals: flipping it in
-    // the file changes what a connected remote may do without restarting,
-    // so the reload refuses under its own name -- while an agreeing file
-    // stays silent in both lists. The fixture never asked (off), so
-    // `binds = true` is the flip and the bare file is the agreement.
+    // The bind gate is fixed at startup with the globals: flipping it live
+    // would change what a connected remote may do, so the reload refuses it
+    // under its own name. The fixture's snapshot is off, so `binds = true` is
+    // the flip and the bare file agrees.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite("[virtual_input]\nenabled = true\nbinds = true\n");
     let response = fixture.reload();
@@ -512,10 +501,8 @@ fn reload_refuses_a_virtual_binds_flip_with_restart_named() {
 
 #[test]
 fn reload_applies_output_scale_and_halves_the_logical_geometry() {
-    // The Phase 3 pin: `scale = 2.0` moves from the file into the live
-    // session under its own applied name, the precomputed integer follows,
-    // the 200px headless canvas becomes a 100x100 logical desktop, and the
-    // core lays out against the halved area -- with a render requested.
+    // At scale 2 the 200px headless canvas becomes a 100x100 logical desktop,
+    // and the core lays out against the halved area.
     let mut fixture = Fixture::with_config("");
     // A mapped window, so the arrangement the reload recomputes is a real
     // one, not an empty session's.
@@ -771,11 +758,10 @@ fn scale_reloads_round_trip_through_fractional_and_back() {
 
 #[test]
 fn rescale_recompacts_outputs_like_a_fresh_session() {
-    // Review follow-up pin: two 200px outputs at scale 1 sit at x=0 and
-    // x=200. A reload to 2.0 must recompact them to x=0 and x=100 -- what a
-    // session started at 2.0 builds -- not preserve x=200 behind a gap, and
-    // the trip back to 1.0 must not overlap. A window on the second output
-    // follows it both ways.
+    // Two 200px outputs at scale 1 sit at x=0 and x=200. A reload to 2.0 must
+    // recompact them to x=0 and x=100, as a session started at 2.0 would, not
+    // keep x=200 behind a gap; the trip back to 1.0 must not overlap. A window
+    // on the second output follows it both ways.
     let mut fixture = Fixture::with_config("");
     let second = headless::add_output(&mut fixture.state, "headless-2", CANVAS, CANVAS)
         .expect("a second headless output");
@@ -861,10 +847,9 @@ fn origin_of(state: &State, id: OutputId) -> (i32, i32) {
 
 #[test]
 fn scale_reload_decides_apply_agree_and_nested_refusal() {
-    // The pure decision pin: a change applies, an agreement stays silent,
-    // and under `--nested` any change refuses (the host owns the scale).
-    // Pure so the nested refusal pins without a host connection, which no
-    // test harness can fake.
+    // A change applies, an agreement stays silent, and under `--nested` any
+    // change refuses (the host owns the scale). Kept pure so the nested
+    // refusal is testable without a host connection.
     assert_eq!(scale_reload(2.0, 1.0, false), ScaleReload::Apply);
     assert_eq!(scale_reload(1.5, 1.0, false), ScaleReload::Apply);
     assert_eq!(scale_reload(1.0, 1.0, false), ScaleReload::Agree);
@@ -903,7 +888,6 @@ fn output_refusals_refuse_everything_nested_and_nothing_elsewhere() {
     // Elsewhere scales, modes and positions all apply live: nothing refuses.
     let live = output_refusals(&ScaleReload::Apply, &entries, false);
     assert!(live.is_empty(), "{live:?}");
-    // Nothing changed, nothing refused, on either.
     let none = EntriesDiff::default();
     assert!(output_refusals(&ScaleReload::Agree, &none, true).is_empty());
     assert!(output_refusals(&ScaleReload::Agree, &none, false).is_empty());
@@ -911,11 +895,8 @@ fn output_refusals_refuse_everything_nested_and_nothing_elsewhere() {
 
 #[test]
 fn reload_rebuilds_the_cursor_and_reports_each_field() {
-    // The Phase 1 pin: all three cursor fields move from the file into the
-    // live session, each under its own applied name, with the rendered
-    // cursor rebuilt behind them -- and a render requested without a
-    // re-arrange (no placement changed, so `apply()` must not run its
-    // configure round-trip; `needs_render` witnesses the request).
+    // A cursor change requests a render without a re-arrange: no placement
+    // changed, so `apply()` must not run its configure round-trip.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite(
         r##"
@@ -1063,7 +1044,6 @@ fn a_gestures_reload_applies_each_key_live_and_a_swipe_in_flight_keeps_its_own()
     assert_eq!(fixture.state.gestures.route, Route::Claimed);
     fixture.state.gesture_swipe_end(true, 1100);
     assert_eq!(fixture.state.gestures.route, Route::Idle);
-    // And a second reload with nothing new says so.
     let second = fixture.reload();
     assert!(
         applied(&second).is_empty() && refused(&second).is_empty(),
@@ -1073,9 +1053,9 @@ fn a_gestures_reload_applies_each_key_live_and_a_swipe_in_flight_keeps_its_own()
 
 #[test]
 fn a_second_reload_after_a_cursor_change_reports_nothing() {
-    // The snapshot rule for the cursor triple (Phase 0): the first reload
-    // writes `State::appearance` alongside the rebuild, so the second diffs
-    // against what the first applied rather than re-reporting it.
+    // The first reload writes `State::appearance` alongside the rebuild, so
+    // the second diffs against what the first applied rather than
+    // re-reporting it.
     let mut fixture = Fixture::with_config(
         r##"
         [appearance]
@@ -1105,11 +1085,10 @@ fn a_second_reload_after_a_cursor_change_reports_nothing() {
 
 #[test]
 fn reload_to_a_shorter_list_clamps_a_window_on_a_high_preset() {
-    // The load-bearing Phase 2 case: a live column holds preset 2 of three,
-    // and the reloaded file keeps only one entry. The column must land on
-    // the surviving width rather than indexing out of range in `arrange`,
-    // and the very next arrangement (read back here, and pushed to windows
-    // by the reload's own `apply()`) already uses the new list.
+    // A live column holds preset 2 of three and the reloaded file keeps one
+    // entry: the column must land on the surviving width rather than index
+    // out of range in `arrange`, and the next arrangement already uses the
+    // new list.
     let mut fixture = Fixture::with_config("");
     // Open a window (it takes the default preset, index 1 of three), then
     // move its column to the top preset, index 2 -- the one a shorter
@@ -1336,7 +1315,6 @@ fn a_reloaded_default_column_width_serves_new_windows() {
         &[field::DEFAULT_COLUMN_WIDTH.to_owned()],
         "the default alone should apply: {response:?}"
     );
-    // The live window keeps its preset-1 frame...
     let held = fixture
         .state
         .world
@@ -1407,9 +1385,8 @@ fn reload_with_an_unresolvable_cursor_theme_still_applies() {
 
 #[test]
 fn a_malformed_file_keeps_the_running_config() {
-    // Fail-first for the load-bearing failure semantic: a typo mid-session
-    // must cost nothing, where at startup the same file would fall back to
-    // defaults (see `config.rs`'s module doc for why those differ).
+    // A typo mid-session must cost nothing, where at startup the same file
+    // falls back to defaults (see `config.rs`'s module doc for why).
     let mut fixture = Fixture::with_config("[layout]\ngap = 20\n");
     let first = fixture.reload();
     assert!(applied(&first).contains(&field::GAP.to_owned()));
@@ -1502,8 +1479,6 @@ fn no_config_path_is_an_error_not_a_guess() {
 
 #[test]
 fn a_second_reload_sees_the_first_ones_results() {
-    // Two rapid reloads: the second diffs against what the first applied,
-    // so it reports two empty lists rather than re-applying.
     let mut fixture = Fixture::with_config("[layout]\ngap = 20\n");
     let first = fixture.reload();
     assert!(applied(&first).contains(&field::GAP.to_owned()));
@@ -1516,10 +1491,9 @@ fn a_second_reload_sees_the_first_ones_results() {
 
 #[test]
 fn keybindings_for_keeps_the_vt_recovery_path_unstrippable() {
-    // The TTY-guard pin, without hardware: a file binding over
-    // `Ctrl+Alt+F1` loses to the recovery binding when `vt` is set (the
-    // `--tty` session), and wins when it is not (headless/nested never had
-    // VT binds to keep).
+    // A file binding over `Ctrl+Alt+F1` loses to the recovery binding when
+    // `vt` is set (the `--tty` session), and wins when it is not (headless
+    // and nested have no VT binds to keep).
     let mut binds = std::collections::HashMap::new();
     binds.insert("ctrl+alt+f1".to_owned(), "close".into());
     let (tty, _) = config::keybindings_for(&binds, true);
@@ -1549,8 +1523,6 @@ fn keybindings_for_keeps_the_vt_recovery_path_unstrippable() {
         "off --tty the user's bind stands (there is no VT path to keep)"
     );
 }
-
-// -- Bind repeat ------------------------------------------------------------
 
 /// A `[binds]` reload that swaps the table cancels an in-flight repeat:
 /// the repeat's action and flags came from the old table, so it ends
@@ -1599,18 +1571,14 @@ fn a_binds_reload_that_swaps_the_table_cancels_an_in_flight_repeat() {
         .key(code, smithay::backend::input::KeyState::Released);
 }
 
-// -- Phase 4: autostart spawn-delta ------------------------------------------
-
 fn spawn_action(command: &[&str]) -> Action {
     Action::Spawn(command.iter().map(|word| (*word).to_owned()).collect())
 }
 
 #[test]
 fn new_spawn_entries_run_once_and_a_second_reload_is_silent() {
-    // The Phase 4 pin: a reload runs exactly the entries the session has
-    // not seen (here: one `touch`), reports them under the field name, and
-    // advances the snapshot -- so the identical next reload runs nothing
-    // and says nothing.
+    // A reload runs exactly the entries the session has not seen and advances
+    // the snapshot, so the identical next reload runs nothing and says nothing.
     let marker = marker_path("delta");
     let mut fixture = Fixture::with_config("");
     fixture.rewrite(&format!(
@@ -1643,11 +1611,9 @@ fn new_spawn_entries_run_once_and_a_second_reload_is_silent() {
 
 #[test]
 fn a_reloaded_quit_is_refused_and_applies_nothing() {
-    // The policy's sharp edge, pinned before it lands: `quit` parses as a
-    // legal autostart entry (startup runs it through `act`), but a reload
-    // must never hand it to `act` -- that path ends the session. It is
-    // refused by name, applies nothing, and is decided once: the identical
-    // next reload is silent.
+    // `quit` is a legal autostart entry (startup runs it through `act`), but a
+    // reload must never hand it to `act`: that ends the session. It is refused
+    // by name, applies nothing, and the identical next reload is silent.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite("[autostart]\ncommands = [\"quit\"]\n");
     let response = fixture.reload();
@@ -1684,14 +1650,9 @@ fn a_reloaded_quit_is_refused_and_applies_nothing() {
 
 #[test]
 fn device_and_renderer_refusals_name_restart() {
-    // Phases 5-6: the two fields that never go live keep refusing, but the
-    // refusal now names the remedy (a restart) instead of the opaque
-    // "startup-only".
-    //
-    // The renderer named is whichever one this session is *not* running
-    // (see `test_renderer`): naming the running one is no change at all, so
-    // under `SCOOT_TEST_RENDERER=gpu` a hardcoded `gpu` would be refused
-    // by nothing.
+    // The renderer named is whichever one this session is not running (see
+    // `test_renderer`): naming the running one is no change, so under
+    // `SCOOT_TEST_RENDERER=gpu` a hardcoded `gpu` would refuse nothing.
     let mut fixture = Fixture::with_config("");
     let other = match test_renderer() {
         RendererKind::Pixman => RendererRequest::Gpu,
@@ -1862,9 +1823,9 @@ fn autostart_delta_runs_only_unseen_spawns() {
 
 #[test]
 fn autostart_delta_treats_an_edited_entry_as_new() {
-    // Diffing is by value, not by position: editing `mako` into `dunst`
-    // retires the old entry and runs the new one. Documented, not inferred
-    // -- there is no identity subtler than the action itself to key on.
+    // Diffing is by value, not position: editing `mako` into `dunst` retires
+    // the old entry and runs the new one. There is no identity subtler than
+    // the action itself to key on.
     let seen = vec![spawn_action(&["mako"])];
     let delta = autostart_delta(&[spawn_action(&["dunst"])], &seen);
     assert_eq!(delta.run, vec![spawn_action(&["dunst"])]);
@@ -1951,19 +1912,15 @@ fn reload_under_lock_skips_new_spawns_without_advancing_the_snapshot() {
     );
 }
 
-// -- Follow-ups: failed-spawn honesty, lock wording, removal cancellation ---
-
 /// A program path no machine provides, so `Command::spawn` fails
 /// deterministically (ENOENT) wherever this runs.
 const MISSING_PROGRAM: &str = "/nonexistent-scoot-reload-probe";
 
 #[test]
 fn a_failed_spawn_is_refused_and_stays_pending_for_the_next_reload() {
-    // Finding 1, fail-first: the old code reported `applied` and marked the
-    // entry seen, so the failure lived only in the log and no later reload
-    // ever retried it. Now the reply refuses the entry by name, the
-    // snapshot does not advance past it, and the identical next reload
-    // retries (and refuses again) rather than going silent.
+    // A failed spawn is refused by name and the snapshot does not advance past
+    // it, so the identical next reload retries (and refuses again) rather than
+    // going silent.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite(&format!(
         "[autostart]\ncommands = [\"spawn {MISSING_PROGRAM}\"]\n"
@@ -2005,9 +1962,9 @@ fn a_failed_spawn_is_refused_and_stays_pending_for_the_next_reload() {
 
 #[test]
 fn a_failed_spawn_runs_once_its_program_appears() {
-    // The other half of finding 1: pending really means pending. The entry
-    // fails while its program is missing, then runs exactly once after an
-    // executable appears at that path -- decided on success, silent after.
+    // Pending really means pending: the entry fails while its program is
+    // missing, then runs exactly once after an executable appears at that
+    // path, and is silent after.
     let program = marker_path("late-prog");
     let marker = marker_path("late-marker");
     let mut fixture = Fixture::with_config("");
@@ -2056,10 +2013,9 @@ fn a_failed_spawn_runs_once_its_program_appears() {
 
 #[test]
 fn a_spawn_failing_mid_list_does_not_stop_later_entries() {
-    // Bug bash: one bad entry must cost only itself. Both neighbours run,
-    // the reply mixes applied (for what ran) with a refusal naming the
-    // failure, the snapshot advances past exactly the two that ran, and the
-    // next reload retries only the failure.
+    // One bad entry costs only itself: both neighbours run, the reply mixes
+    // applied with a refusal naming the failure, the snapshot advances past
+    // exactly the two that ran, and the next reload retries only the failure.
     let first = marker_path("mid-first");
     let last = marker_path("mid-last");
     let mut fixture = Fixture::with_config("");
@@ -2109,10 +2065,8 @@ fn a_spawn_failing_mid_list_does_not_stop_later_entries() {
 
 #[test]
 fn duplicate_failing_entries_are_each_refused_and_each_retried() {
-    // Bug bash: per-occurrence counting cuts both ways. Two identical bad
-    // entries are two attempts (matching the duplicate-runs-twice rule the
-    // delta pins above), two refusals, and two pending retries -- not one
-    // of each, and not a silent second occurrence.
+    // Per-occurrence counting cuts both ways: two identical bad entries are
+    // two attempts, two refusals and two pending retries, not one of each.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite(&format!(
         "[autostart]\ncommands = [\"spawn {MISSING_PROGRAM}\", \"spawn {MISSING_PROGRAM}\"]\n"
@@ -2148,10 +2102,9 @@ fn duplicate_failing_entries_are_each_refused_and_each_retried() {
 
 #[test]
 fn entries_without_a_command_never_reach_the_delta() {
-    // Bug bash: `""` has no tokens and bare `spawn` names no command, so
-    // both are load-time skips (fail-open, like every malformed entry) --
-    // the file loads with no autostart at all and the reload is silent in
-    // both lists. No spawn is attempted, so there is nothing to refuse.
+    // `""` has no tokens and bare `spawn` names no command, so both are
+    // skipped at load time (fail-open, like every malformed entry). No spawn
+    // is attempted, so there is nothing to refuse.
     let mut fixture = Fixture::with_config("");
     fixture.rewrite("[autostart]\ncommands = [\"\", \"spawn\"]\n");
     let response = fixture.reload();
@@ -2326,11 +2279,9 @@ fn lock_harness() -> (Harness<(), ()>, PathBuf, tempfile::TempDir) {
 
 #[test]
 fn a_quit_only_locked_reload_defers_without_promising_a_run() {
-    // Finding 2, fail-first: the old skip message promised "new entries run
-    // on the first unlocked reload", which is strictly false for a quit --
-    // on unlock it lands in `refuse`, never runs. The reworded message
-    // promises only that pending entries are *decided*. Pinned end to end:
-    // quit-only delta under lock, unlock, then the quit refuses by name
+    // A quit never runs on unlock (it lands in `refuse`), so the locked-skip
+    // message may promise only that pending entries are decided. End to end:
+    // a quit-only delta under lock, unlock, then the quit refuses by name
     // while the session keeps serving.
     let (mut harness, path, _dir) = lock_harness();
     let client = lock_with(&mut harness);
@@ -2393,11 +2344,9 @@ fn a_quit_only_locked_reload_defers_without_promising_a_run() {
 
 #[test]
 fn a_removed_while_locked_entry_never_runs() {
-    // Finding 3: the three-step cancellation the lock-skip exists to
-    // protect. Add-while-locked defers (snapshot frozen), remove-while-
-    // locked recomputes the delta to nothing (silent, not a skip -- there
-    // is nothing actionable left), and after unlock the entry still never
-    // runs: nothing was ever queued.
+    // Add-while-locked defers (snapshot frozen), remove-while-locked
+    // recomputes the delta to nothing (silent, not a skip), and after unlock
+    // the entry still never runs: nothing was ever queued.
     let (mut harness, path, _dir) = lock_harness();
     let client = lock_with(&mut harness);
 
@@ -2454,11 +2403,9 @@ fn a_removed_while_locked_entry_never_runs() {
 
 #[test]
 fn a_removed_then_readded_entry_runs_again() {
-    // The snapshot tracks the live file, not history: add runs, removal is
-    // silent and shrinks the snapshot, and re-adding the identical entry
-    // runs it again. Regression pin for a grow-only snapshot (extend
-    // without shrink), which made the re-add silent forever: removal
-    // memory must never outlive the file.
+    // The snapshot tracks the live file: add runs, removal is silent and
+    // shrinks the snapshot, and re-adding the identical entry runs it again.
+    // A grow-only snapshot would leave the re-add silent forever.
     let marker = marker_path("readded");
     let entry = touch_entry(&marker);
     let mut fixture = Fixture::with_config("");
@@ -2502,7 +2449,6 @@ fn a_floating_modifier_reload_applies_and_a_bad_one_is_refused() {
         "{response:?}"
     );
     assert_eq!(fixture.state.floating_modifier, scoot_ipc::Modifier::Alt);
-    // Not a modifier: refused by name, and the session keeps Alt.
     fixture.rewrite("[floating]\nmodifier = \"hyper\"\n");
     let response = fixture.reload();
     assert!(applied(&response).is_empty(), "{response:?}");
@@ -2513,7 +2459,6 @@ fn a_floating_modifier_reload_applies_and_a_bad_one_is_refused() {
         "{response:?}"
     );
     assert_eq!(fixture.state.floating_modifier, scoot_ipc::Modifier::Alt);
-    // Back to a real one: applied; then unchanged: silent.
     fixture.rewrite("[floating]\nmodifier = \"ctrl\"\n");
     let response = fixture.reload();
     assert_eq!(applied(&response), &[field::FLOATING_MODIFIER.to_owned()]);
@@ -2536,7 +2481,6 @@ fn an_xwayland_fractional_reload_applies_and_a_bad_one_is_refused() {
         "{response:?}"
     );
     assert_eq!(fixture.state.xwayland_fractional, XwaylandFractional::Light);
-    // Not a choice: refused by name, and the session keeps light.
     fixture.rewrite("[xwayland]\nfractional = \"crisp\"\n");
     let response = fixture.reload();
     assert!(applied(&response).is_empty(), "{response:?}");
@@ -2547,7 +2491,6 @@ fn an_xwayland_fractional_reload_applies_and_a_bad_one_is_refused() {
         "{response:?}"
     );
     assert_eq!(fixture.state.xwayland_fractional, XwaylandFractional::Light);
-    // Back to a real one: applied; then unchanged: silent.
     fixture.rewrite("[xwayland]\nfractional = \"sharp\"\n");
     let response = fixture.reload();
     assert_eq!(applied(&response), &[field::FRACTIONAL.to_owned()]);
@@ -2555,10 +2498,6 @@ fn an_xwayland_fractional_reload_applies_and_a_bad_one_is_refused() {
     let response = fixture.reload();
     assert!(applied(&response).is_empty() && refused(&response).is_empty());
 }
-
-// -------------------------------------------------------------------------
-// Per-output position and live mode changes
-// -------------------------------------------------------------------------
 
 /// A reloaded `[[outputs]]` `mode` resizes a headless output live: the
 /// render target, the `Space` geometry and the core's area all follow the
@@ -2582,7 +2521,6 @@ fn reload_applies_an_output_mode_live_by_resizing() {
         refused(&response).is_empty(),
         "nothing here should refuse: {response:?}"
     );
-    // The render target follows the mode, like a host resize.
     let backend = fixture
         .state
         .backends
@@ -2596,7 +2534,6 @@ fn reload_applies_an_output_mode_live_by_resizing() {
         .output_geometry(output)
         .expect("a mapped output's geometry");
     assert_eq!((geometry.size.w, geometry.size.h), (300, 150));
-    // The core lays out against the resized area, at the packed origin.
     let areas = fixture.state.world.outputs();
     let (_, area) = areas
         .iter()
@@ -2604,7 +2541,6 @@ fn reload_applies_an_output_mode_live_by_resizing() {
         .expect("the core knows the second output");
     assert_eq!((area.x, area.y, area.w, area.h), (CANVAS, 0, 300, 150));
 
-    // Same file again: nothing differed, so nothing reports.
     let again = fixture.reload();
     assert!(
         applied(&again).is_empty() && refused(&again).is_empty(),
@@ -2636,7 +2572,6 @@ fn reload_applies_an_output_position_live() {
     );
     assert_eq!(origin_of(&fixture.state, OutputId(1)), (0, 0));
     assert_eq!(origin_of(&fixture.state, second), (-CANVAS, 0));
-    // The core files the moved rectangle, position included.
     let areas = fixture.state.world.outputs();
     let (_, area) = areas
         .iter()
@@ -2703,7 +2638,6 @@ fn overlapping_positions_are_allowed_and_announced() {
     );
     assert_eq!(origin_of(&fixture.state, OutputId(1)), (0, 0));
     assert_eq!(origin_of(&fixture.state, second), (0, 0));
-    // Both rectangles reach the core, identically.
     let areas = fixture.state.world.outputs();
     assert_eq!(areas.len(), 2);
     assert_eq!((areas[0].1.x, areas[0].1.y), (0, 0));
@@ -2746,11 +2680,9 @@ fn a_replugged_placed_output_lands_on_its_entry() {
         .expect("a second headless output");
     assert_eq!(origin_of(&fixture.state, second), (-CANVAS, 0));
 
-    // Unplug it: the primary stays, and nothing else moves.
     assert!(fixture.state.remove_output(second));
     assert_eq!(origin_of(&fixture.state, OutputId(1)), (0, 0));
 
-    // Plug it back: exactly on its entry, neighbours untouched.
     let back = headless::add_output(&mut fixture.state, "headless-2", CANVAS, CANVAS)
         .expect("the replugged output");
     assert_eq!(origin_of(&fixture.state, OutputId(1)), (0, 0));
@@ -2818,7 +2750,6 @@ fn reload_stores_a_mode_for_an_unconnected_output() {
     let mode = output.current_mode().expect("a current mode");
     assert_eq!((mode.size.w, mode.size.h), (300, 150));
 
-    // Same file again: silent -- the stored entry agrees with the file.
     let again = fixture.reload();
     assert!(
         applied(&again).is_empty() && refused(&again).is_empty(),
@@ -2873,7 +2804,6 @@ fn a_placed_sole_output_clamps_the_pointer_to_itself() {
     assert_eq!(origin_of(&fixture.state, OutputId(1)), (-CANVAS, -100));
     assert_eq!(fixture.state.primary_origin, (-CANVAS, -100));
 
-    // Miles past the far corner: clamped into the placed rectangle.
     fixture
         .state
         .pointer_move_relative(10_000.0, 10_000.0, 10_000.0, 10_000.0);
@@ -2891,7 +2821,6 @@ fn a_placed_sole_output_clamps_the_pointer_to_itself() {
         ),
         "the pointer escaped the placed sole output"
     );
-    // And miles back past the origin: clamped to its near corner.
     fixture
         .state
         .pointer_move_relative(-10_000.0, -10_000.0, -10_000.0, -10_000.0);
@@ -2908,15 +2837,9 @@ fn a_placed_sole_output_clamps_the_pointer_to_itself() {
     );
 }
 
-// The look layer end to end: the merge the ticket's evidence requires
-// (per-key precedence with a lone user `cursor_size`, the wallpaper unit,
-// the derived pair in both directions), the shadowed/invalid reply lists,
-// the whole-layer refusal, and the `Look` event firing once per identity
-// change.
-//
 // These tests pass their layer explicitly through `reload_with_state`, so
-// none depends on ambient `SCOOT_LOOK_STATE`/`XDG_STATE_HOME` and none can
-// leak into another test through process-global environment state.
+// none depends on ambient `SCOOT_LOOK_STATE`/`XDG_STATE_HOME` or leaks
+// into another test through process-global environment state.
 
 use super::LookLayerState;
 use crate::compositor::look_layer::{Fragment, LookIdentity};
@@ -3157,7 +3080,6 @@ fn the_look_event_fires_once_per_identity_change() {
         other => panic!("the first layered reload emits once: {other:?}"),
     }
 
-    // Same identity twice emits nothing.
     fixture
         .state
         .reload_with_state(LookLayerState::Present(look_fragment(
@@ -3179,7 +3101,6 @@ fn the_look_event_fires_once_per_identity_change() {
         .set_nonblocking(false)
         .expect("blocking again afterwards");
 
-    // A new hash emits once more; the layer going away emits with no name.
     fixture
         .state
         .reload_with_state(LookLayerState::Present(look_fragment(
@@ -3225,14 +3146,10 @@ fn a_stale_cursor_answer_is_dropped() {
     );
 }
 
-// -- Look-scoped reload -------------------------------------------------------
-//
-// `Request::ReloadLook` merges the freshly read layer
-// under a snapshot of the user file from the last successful plain load,
-// swapping only what the layer supplies. These tests pass both the plain
-// and the scoped layers explicitly (`reload_with_state` /
-// `reload_scoped_with_state`), so none depends on ambient
-// `SCOOT_LOOK_STATE`/`XDG_STATE_HOME`.
+// `Request::ReloadLook` merges the freshly read layer under a snapshot of
+// the user file from the last successful plain load, swapping only what
+// the layer supplies. These tests pass both layers explicitly, so none
+// depends on ambient `SCOOT_LOOK_STATE`/`XDG_STATE_HOME`.
 
 /// Two minimal look fragments: the same key, different values, so a scoped
 /// reload from one to the other visibly swaps exactly one field.
@@ -3392,7 +3309,6 @@ fn a_scoped_reload_spawns_no_new_autostart_entry() {
         "the spawn-delta snapshot freezes on a scoped reload"
     );
 
-    // The plain reload afterwards runs exactly that entry.
     let plain = fixture
         .state
         .reload_with_state(LookLayerState::Present(look_fragment(
@@ -3478,7 +3394,6 @@ fn a_scoped_reload_applies_despite_a_half_written_user_file() {
         )));
     assert_eq!(fixture.state.world.config().gap, 20);
 
-    // The user is mid-keystroke: the file does not parse at all.
     fixture.rewrite("this is not valid toml [[[");
     let scoped = reload_scoped_with_look(&mut fixture, LOOK_BG_B, "b", "hash-b");
     assert_eq!(scope_of(&scoped), Some(ReloadScope::Look));
@@ -3506,8 +3421,6 @@ fn a_scoped_reload_applies_despite_a_half_written_user_file() {
     );
     assert_background(&fixture, "#222222", &refused);
 
-    // Once the file parses again, the plain reload applies the pending
-    // edits (a new gap and a new bind) on top of the swapped look.
     fixture.rewrite("[layout]\ngap = 24\n[binds]\n\"super+n\" = \"close\"\n");
     let plain = fixture
         .state
@@ -3636,8 +3549,6 @@ fn a_scoped_reload_with_no_layer_refuses_and_keeps_the_session() {
         "nothing applied, so no identity was recorded"
     );
 }
-
-// -- corner_radius damage reset -------------------------------------------------
 
 use smithay::backend::renderer::element::{Element, Id};
 use smithay::backend::renderer::utils::{CommitCounter, OpaqueRegions};
@@ -3951,7 +3862,6 @@ fn a_reload_applies_the_ring_app_tint_to_the_focused_ring() {
         "the focused ring's hue turns a quarter of the way toward firefox's"
     );
 
-    // And back: a second identical reload is silent, a reload to 0 restores.
     let silent = fixture.reload();
     assert!(applied(&silent).is_empty(), "{silent:?}");
     fixture.rewrite(BASE);
@@ -4035,7 +3945,6 @@ fn a_reload_applies_the_ring_glow_around_the_focused_ring() {
         "the gap past the ring is tinted toward the ring: {lit:?} over {background:?}"
     );
 
-    // A second identical reload is silent; a reload without it restores.
     let silent = fixture.reload();
     assert!(applied(&silent).is_empty(), "{silent:?}");
     fixture.rewrite(BASE);

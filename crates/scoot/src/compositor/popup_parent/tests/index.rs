@@ -124,7 +124,6 @@ fn aggregate_clients_each_at_the_bound_are_all_served() {
             },
         );
     }
-    // One client's destroys forget exactly its own entries.
     let Ack::Done = fixture.run_on(1, Step::Batch((0..COUNT_BOUND).map(Op::Destroy).collect()));
     assert_eq!(indexed(&fixture), (AGGREGATE_CLIENTS - 1) * COUNT_BOUND);
     assert_eq!(

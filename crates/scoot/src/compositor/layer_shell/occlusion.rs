@@ -89,28 +89,21 @@ pub(in crate::compositor) fn withhold_frame(
     output: &Output,
     layer: &LayerSurface,
 ) -> bool {
-    // A surface whose client is gone keeps the old unconditional path:
-    // `send_frame` on it is a no-op, and the teardown sweep below the call
-    // site is what actually collects it.
+    // `send_frame` on a dead client's surface is a no-op; the teardown sweep
+    // collects it.
     if !layer.wl_surface().alive() {
         return false;
     }
-    // First-attach unsticks itself through the very callback it asked for
-    // before committing anything: only a surface that already committed a
-    // buffer is a candidate at all.
+    // A surface yet to attach its first buffer is waiting on the very callback it
+    // asked for, so only one that already committed a buffer is a candidate.
     if !has_committed_buffer(layer.wl_surface()) {
         return false;
     }
     match layer.layer() {
-        // Above every window, so never covered.
         Layer::Overlay => false,
-        // Above windows, hence visible -- unless a fullscreen window covers
-        // the output, which hides the whole layer (see `above_windows`).
-        // The cover's opacity is irrelevant: the layer is not drawn at all,
-        // so a translucent cover has nothing of it to show through.
+        // Hidden entirely while a fullscreen window covers the output (see
+        // `above_windows`), whatever the cover's opacity.
         Layer::Top => state.covered_by_fullscreen(output),
-        // Below every window: any opaque window spanning the output covers
-        // them, fullscreen or not.
         Layer::Background | Layer::Bottom => opaque_window_spans_output(state, output),
     }
 }
@@ -148,9 +141,8 @@ fn covering_window_is_opaque(state: &State, output: &Output) -> bool {
     else {
         return false;
     };
-    // A covering fullscreen window is never rounded (the render stack pushes
-    // it plain: a rounded clip would cut its corners back to the layer), so
-    // unlike the spanning case below this needs no radius guard.
+    // A covering fullscreen window is never rounded, so unlike the spanning case
+    // this needs no radius guard.
     root_covers_output(state, output, window)
 }
 
@@ -165,23 +157,13 @@ fn opaque_window_spans_output(state: &State, output: &Output) -> bool {
     if state.appearance.corner_radius > 0 {
         return false;
     }
-    // The spanning window is below every `bottom`/`background` surface's
-    // cover question, so any match covers all of them; translucent windows
-    // above it cannot uncover what its opaque root hides.
-    //
-    // Only a window placed on this output can cover it. A frame draws the
-    // windows placed on it and no other (see `output_clip.rs`), so a window
-    // stamped elsewhere covers nothing here however far its surface spills
-    // past its slot -- an oversized client buffer overhanging the shared
-    // edge, a column scrolled part-way off. Without this a window on the
-    // neighbour whose opaque region contains this output's frame would
-    // withhold layers nobody drew over.
+    // Only a window placed on this output can cover it: a frame draws only the
+    // windows placed on it (see `output_clip.rs`), so a window elsewhere whose
+    // surface spills past its slot covers nothing here.
     let Some(id) = state.outputs.id_of(output) else {
         return false;
     };
     state.space.elements().any(|window| {
-        // `element_location` is `None` for a window `apply()` has not
-        // mapped: nothing drawn, nothing covered.
         placed_on(window) == Some(id)
             && state.space.element_location(window).is_some()
             && root_covers_output(state, output, window)
@@ -208,22 +190,16 @@ fn root_covers_output(state: &State, output: &Output, window: &Window) -> bool {
     let Some(mapped) = state.space.element_location(window) else {
         return false;
     };
-    // Where the root surface's own origin sits in space coordinates -- the
-    // same `mapped - geometry.loc` the render stack draws it at, widened
-    // like the comparison below.
+    // The root surface's origin in space coordinates, where the render stack
+    // draws it.
     let geometry = window.geometry();
     let origin_x = mapped.x as i64 - geometry.loc.x as i64;
     let origin_y = mapped.y as i64 - geometry.loc.y as i64;
-    // An xdg toplevel's own surface (borrowed), or the one XWayland
-    // associated with a managed X window (a reference-count bump): the same
-    // surface the frame drew. An X window XWayland has not paired yet draws
-    // nothing and covers nothing.
+    // An X window XWayland has not paired yet draws nothing and covers nothing.
     let Some(root) = window.wl_surface() else {
         return false;
     };
-    // The root's own multiplier, read exactly the way the render element
-    // does (`current().multiplier_f32().unwrap_or(1.0)`): unset or fully
-    // opaque reads 1.0, anything under reads below it.
+    // Read the way the render element does, so unset reads 1.0.
     let alpha = with_states(&root, |data| {
         data.cached_state
             .get::<AlphaModifierSurfaceCachedState>()
@@ -234,8 +210,6 @@ fn root_covers_output(state: &State, output: &Output, window: &Window) -> bool {
     if alpha < 1.0 {
         return false;
     }
-    // An X window's `_NET_WM_WINDOW_OPACITY`, as the render stack applies
-    // it; 1.0 for an xdg window.
     #[cfg(feature = "xwayland")]
     if let Some(surface) = window.x11_surface() {
         let alpha = surface
@@ -250,17 +224,13 @@ fn root_covers_output(state: &State, output: &Output, window: &Window) -> bool {
             return false;
         };
         let state = user.lock().expect("renderer surface state");
-        // `None` while unmapped or with no opaque region at all (an
-        // alpha-format buffer that declared none): served either way.
         let Some(regions) = state.opaque_regions() else {
             return false;
         };
-        // One region spanning the whole output. A union of several never
-        // matches: a missed optimisation, never a starved surface.
-        //
-        // `i64`: the addends mix layout coordinates with client-declared
-        // region rectangles, and a wrap here could fake coverage out of a
-        // crafted region near `i32::MAX` -- starving a visible surface.
+        // Only one region spanning the whole output counts; a union never matches (a
+        // missed optimization, never a starved surface).
+        // `i64`: a crafted client region near `i32::MAX` must not wrap into fake
+        // coverage and starve a visible surface.
         regions.iter().any(|region| {
             let x = origin_x + region.loc.x as i64;
             let y = origin_y + region.loc.y as i64;

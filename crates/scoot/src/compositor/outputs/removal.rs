@@ -66,7 +66,6 @@ fn removing_an_output_ends_what_clients_hold_on_it_and_nothing_else() {
     };
     assert!(!failed, "the other output's gamma control is untouched");
 
-    // And the session carries on: one output, drawing its own bar.
     assert_eq!(harness.state.outputs.len(), 1);
     let pixels = draw(&mut harness, OutputId(1));
     assert!(

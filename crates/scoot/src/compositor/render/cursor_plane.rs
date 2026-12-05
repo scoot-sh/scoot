@@ -224,15 +224,13 @@ impl<U: Upload> CursorPlanes<U> {
             let Some(image) = self.image(renderer, element) else {
                 continue;
             };
-            // The twin reproduces the source's sampling over the padded
-            // buffer: the source's logical-to-buffer ratio times the padded
-            // size. A scale-1 cursor (buffer == logical) gets the padded
-            // size itself, exactly as before; a scale-aware element (a 32px
-            // buffer for 16 logical px) gets its logical size back, so the
-            // twin shows the same pixels 1:1. The padding stays transparent,
-            // so the twin's larger footprint changes nothing on screen --
-            // and its geometry is what the `fits` check below measures for
-            // the driver's minimum plane size.
+            // The twin reproduces the source's sampling over the padded buffer: the
+            // source's logical-to-buffer ratio times the padded size. A scale-1 cursor
+            // (buffer == logical) gets the padded size itself; a scale-aware element
+            // (a 32px buffer for 16 logical px) gets its logical size back, so the
+            // twin shows the same pixels 1:1. The padding stays transparent, so the
+            // larger footprint changes nothing on screen, and its geometry is what
+            // the `fits` check below measures for the driver's minimum plane size.
             let size = Size::from((
                 (image.width as f64 * logical.w as f64 / image.source_width as f64).round() as i32,
                 (image.height as f64 * logical.h as f64 / image.source_height as f64).round()

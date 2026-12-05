@@ -333,7 +333,6 @@ impl State {
             locked,
             gesture_dx,
         } = *frame;
-        // The client-supplied cursor surface this frame drew from, if any.
         let mut cursor_surface: Option<WlSurface> = None;
         // The list is empty when there's nothing to draw (no pointer,
         // hidden, or a client cursor surface with no content yet) and can
@@ -564,15 +563,14 @@ where
     // (foot, mpv) does. Under `prefer_no_csd` a bound window is always told
     // `ServerSide`, so bound-ness alone decides and this costs one set
     // lookup per placement with no state lock; otherwise the mode last sent
-    // is read back. X windows have no toplevel and keep today's ring+clip,
-    // as do windows with nothing committed yet (a backdrop under no content
-    // would be a solid fill, not corner crescents) and windows with a
+    // is read back. X windows have no toplevel and keep the plain ring and
+    // clip, as do windows with nothing committed yet (a backdrop under no
+    // content would be a solid fill, not corner crescents) and windows with a
     // window-wide `wp_alpha_modifier_v1` translucency (an opaque backdrop
-    // would tint every pixel, not just the corners -- pinned by
-    // `alpha_modifier`'s own suite, whose client never binds decorations).
-    // Per-pixel-alpha content needs no exemption here: the backdrop covers
-    // only the corners (see `decorations::backdrop_corners`), so a
-    // translucent window's middle blends with what is behind it.
+    // would tint every pixel, not just the corners). Per-pixel-alpha content
+    // needs no exemption: the backdrop covers only the corners (see
+    // `decorations::backdrop_corners`), so a translucent window's middle
+    // blends with what is behind it.
     let backdrop = |placement: &Placement| -> Option<Rect> {
         // Only "is there any ring": `Decorations` re-gates per window on
         // that window's own painted width (active or inactive; 0 for a
@@ -592,15 +590,13 @@ where
                 return None;
             }
         }
-        // A window-wide translucency (`wp_alpha_modifier_v1`) blends the
-        // whole window with whatever is beneath it: an opaque backdrop
-        // would tint every pixel, not just the corners, so translucent
-        // roots keep the old background corners. Read the root's own
-        // multiplier the way the occlusion pass does
-        // (`layer_shell/occlusion.rs`); a translucent subsurface under an
-        // opaque root still tints its own pixels against the backdrop
-        // rather than the background, which no signal distinguishes and no
-        // suite pins.
+        // A window-wide translucency (`wp_alpha_modifier_v1`) blends the whole
+        // window with whatever is beneath it: an opaque backdrop would tint every
+        // pixel, not just the corners, so translucent roots keep the background
+        // corners. Read the root's own multiplier the way the occlusion pass does
+        // (`layer_shell/occlusion.rs`); a translucent subsurface under an opaque
+        // root still tints its own pixels against the backdrop rather than the
+        // background, which no signal distinguishes.
         let alpha = with_states(toplevel.wl_surface(), |states| {
             states
                 .cached_state

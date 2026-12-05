@@ -222,17 +222,11 @@ impl GlesBackend {
             let identity = GlesDevice::of(&device);
             match build(device, width, height, identity) {
                 Ok(backend) => {
-                    // INFO once, DEBUG for every build after -- the same
-                    // once-per-session shape as `dmabuf.rs`'s first-import
-                    // line, and for the same reason. Later builds are another
-                    // output's, or a resize whose in-place reallocation
-                    // failed; the latter could otherwise repeat for every
-                    // size a `--nested` drag passes through, which is exactly
-                    // the flood
-                    // `https://linear.app/yackey-labs/issue/YAC-566`
-                    // is about. It would also be *wrong* after the first:
-                    // "the GLES renderer is up" is news once, and the device
-                    // it names cannot change within a session (see
+                    // INFO once, DEBUG for every build after, like `dmabuf.rs`'s first-import
+                    // line. Later builds are another output's, or a resize whose in-place
+                    // reallocation failed; the latter could otherwise repeat for every size a
+                    // `--nested` drag passes through. "The GLES renderer is up" is news once,
+                    // and the device it names cannot change within a session (see
                     // `State::renderer`).
                     if FIRST_BUILD_LOGGED.swap(true, Ordering::Relaxed) {
                         tracing::debug!(

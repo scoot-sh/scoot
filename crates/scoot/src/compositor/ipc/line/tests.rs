@@ -35,11 +35,10 @@ fn reads_one_line_at_a_time_leaving_the_rest() {
 
 #[test]
 fn a_last_line_without_a_newline_is_still_a_request() {
-    // What `read_line` does (`Ok(n > 0)`), kept: a client that writes one
-    // request and shuts its write half down still gets an answer. Note this
-    // is a real end of stream, not a non-blocking "nothing yet" -- those are
-    // distinct cases now, and confusing them would either lose that last
-    // request or answer a half-written one.
+    // A client that writes one request and shuts its write half down still gets
+    // an answer. This is a real end of stream, not a non-blocking "nothing yet":
+    // confusing the two would lose that last request or answer a half-written
+    // one.
     let mut reader = tiny_reader(b"{\"type\":\"version\"}");
     assert_eq!(unbounded(&mut reader, MAX_REQUEST_BYTES), LineRead::Line);
     assert_eq!(reader.line(), b"{\"type\":\"version\"}");
@@ -108,10 +107,8 @@ fn a_shorter_line_after_a_longer_one_leaves_no_leftovers() {
 
 #[test]
 fn an_endless_stream_with_no_newline_stops_at_the_limit() {
-    // The finding the cap closed: before it, this read never returned and the
-    // buffer grew until the machine gave out. `io::repeat` is an infinite
-    // source with no newline in it, so this test hangs forever if the bound
-    // is ever lost.
+    // `io::repeat` is an infinite source with no newline, so this hangs forever
+    // if the bound is ever lost.
     let mut reader = Lines::new(std::io::repeat(b'x'));
     assert_eq!(unbounded(&mut reader, 4096), LineRead::TooLong);
     assert!(
@@ -147,8 +144,6 @@ fn the_default_limit_is_generous_enough_for_a_real_request() {
         Ok(Request::Type { .. })
     ));
 }
-
-// --- partial lines on a non-blocking socket -------------------------------
 
 /// A reader that hands out `chunks` one call at a time and answers
 /// `WouldBlock` in between, the way a non-blocking socket does when a client
@@ -251,9 +246,8 @@ fn an_incomplete_line_is_not_mistaken_for_the_end_of_one() {
 
 #[test]
 fn a_peer_that_closes_mid_line_still_gets_that_line_answered() {
-    // `Eof` only when `read` really returns zero, and only with nothing
-    // buffered -- a half-line plus a closed peer is the last request, same as
-    // before this change.
+    // `Eof` only when `read` really returns zero and nothing is buffered: a
+    // half-line plus a closed peer is the last request.
     let mut reader = Trickle::new([b"{\"type\":\"ver", b"sion\"}"], true);
     assert_eq!(
         unbounded(&mut reader, MAX_REQUEST_BYTES),
@@ -300,8 +294,6 @@ fn buffered_bytes_report_what_a_readiness_event_will_not_fire_for_again() {
     assert!(reader.buffered().is_empty());
 }
 
-// --- the per-wakeup read budget -------------------------------------------
-
 #[test]
 fn a_spent_read_budget_is_incomplete_with_the_buffer_left_alone() {
     // The fairness bound. With the budget spent, this must not go to the socket
@@ -325,7 +317,6 @@ fn a_spent_read_budget_is_incomplete_with_the_buffer_left_alone() {
         reader.next(MAX_REQUEST_BYTES, &mut reads),
         LineRead::Incomplete
     );
-    // A fresh budget picks it up where it was left.
     reads = 1;
     assert_eq!(reader.next(MAX_REQUEST_BYTES, &mut reads), LineRead::Line);
     assert_eq!(reader.line(), b"ccc\n");

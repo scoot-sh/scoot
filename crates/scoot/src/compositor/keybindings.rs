@@ -301,29 +301,21 @@ impl Default for Keybindings {
                 Keysym::Return,
                 Bound::Action(Action::Spawn(vec!["foot".into()])),
             ),
-            // The live keymap in the user's own terminal (`Super+Shift+/`,
-            // niri's hotkey-overlay chord): `slash` is the key's unshifted
-            // symbol, Shift the tracked modifier, so the chord is Shift plus
-            // the `/` key on any layout. A dedicated action rather than a
-            // `Spawn` of the pager pipeline: `sh -c` with a space-carrying
-            // script has no `[binds]`-grammar spelling that parses back (see
-            // `Action::ShowKeymap`'s doc). Which terminal opens is decided at
-            // fire time from the live table's `Super+Return` bind (see the
-            // `show_keymap` module) -- rebind `Super+Return` and the keymap
-            // follows it.
+            // `Super+Shift+/` (niri's hotkey-overlay chord): `slash` is the key's
+            // unshifted symbol, so this is Shift plus the `/` key on any layout. A
+            // dedicated action rather than a `Spawn` of the pager pipeline, which has no
+            // `[binds]` spelling that parses back (see `Action::ShowKeymap`). The
+            // terminal it opens follows the live `Super+Return` bind (see
+            // `show_keymap`).
             (
                 SUPER_SHIFT,
                 Keysym::slash,
                 Bound::Action(Action::ShowKeymap),
             ),
-            // Cycle the desktop look: the next catalog look, wrapping.
-            // Fires once and never while locked (the default flags): a swap
-            // repaints pixels the lock screen owns, so it waits for unlock.
-            // The desktop visibly changes and the compositor emits its look
-            // event; a bar look-name module names the new look, and a
-            // degraded step (a font fell back, looks skipped) posts one
-            // desktop notification through the user's daemon, since this
-            // spawn's own output goes nowhere.
+            // Cycle the desktop look. Never while locked (the default flags): a swap
+            // repaints pixels the lock screen owns. A degraded step (a font fell back,
+            // looks skipped) posts a desktop notification, since this spawn's own output
+            // goes nowhere.
             (
                 SUPER_SHIFT,
                 Keysym::t,
@@ -361,16 +353,12 @@ impl Default for Keybindings {
             (ALT_SHIFT, Keysym::Tab, switcher(SwitcherStep::Prev)),
             (SUPER, Keysym::Tab, switcher(SwitcherStep::Next)),
             (SUPER_SHIFT, Keysym::Tab, switcher(SwitcherStep::Prev)),
-            // Across outputs, stepping left and right through every screen in
-            // geometry order (x, then y), wrapping around -- needing neither
-            // an id nor a position (ids are never reused, so a replugged
-            // monitor comes back under a fresh one; stepping from the focused
-            // output is what keeps these binds reaching it -- see
-            // `reconnect.rs` and
-            // `site/src/content/docs/scoot/outputs.md#moving-across-outputs`). The `-index`
-            // actions stay for fixed screens, bound manually. Bare Super
-            // focuses, Shift carries the focused window and follows it
-            // there: the same split the workspace digits keep.
+            // Step across screens in geometry order (x, then y), wrapping, needing
+            // neither an id nor a position: ids are never reused, so a replugged monitor
+            // comes back under a fresh one, and stepping from the focused output still
+            // reaches it (see `reconnect.rs`). The `-index` actions stay for fixed
+            // screens, bound manually. Bare Super focuses; Shift carries the focused
+            // window and follows it.
             (
                 SUPER,
                 Keysym::comma,
@@ -392,16 +380,11 @@ impl Default for Keybindings {
                 Bound::Action(Action::MoveWindowToOutputDirection(Horizontal::Right)),
             ),
         ];
-        // Numbered workspaces, 1-based on the keycap and 0-based in the
-        // core: `Super+3` focuses index 2, `Super+Shift+3` carries the
-        // focused window to index 2 and follows it there. Bare Super for
-        // focus and Shift for move match the relative pair's convention
-        // (`Super+Ctrl+j` focuses, `Super+Ctrl+Shift+j` moves). Targeting a
-        // workspace that doesn't exist yet does nothing -- it neither
-        // creates one nor clamps to the last one, the same rule
-        // `focus-workspace-index N` already keeps over IPC. Matching is by
-        // unshifted keysym (see the module doc), so `Super+Shift+1` names
-        // the `1` key with Shift held, not `!`.
+        // 1-based on the keycap, 0-based in the core: `Super+3` focuses index 2,
+        // `Super+Shift+3` carries the focused window there and follows it. A
+        // workspace that doesn't exist yet does nothing (no create, no clamp), the
+        // same rule `focus-workspace-index N` keeps over IPC. Matching is by
+        // unshifted keysym, so `Super+Shift+1` is the `1` key with Shift, not `!`.
         for (index, keysym) in DIGITS.into_iter().enumerate() {
             bindings.push((
                 SUPER,
@@ -565,8 +548,8 @@ impl Keybindings {
         &mut self,
         more: impl IntoIterator<Item = (Modifiers, Keysym, Bound)>,
     ) -> Vec<(Modifiers, Keysym, Bound)> {
-        // Session-managed bindings (today only `--tty`'s VT switches) never
-        // carry per-bind flags: they are layered on, not configured.
+        // Session-managed bindings (such as `--tty`'s VT switches) never carry
+        // per-bind flags: they are layered on, not configured.
         more.into_iter()
             .filter_map(|(mods, keysym, bound)| {
                 self.insert(mods, keysym, bound, BindFlags::default())
@@ -709,7 +692,6 @@ mod tests {
             matched(&table, Keysym::h, SUPER),
             Some(Bound::Action(Action::CloseFocused))
         );
-        // Nothing was appended -- the table grew by zero entries.
         assert_eq!(table.table.len(), Keybindings::default().table.len());
     }
 
@@ -771,9 +753,8 @@ mod tests {
 
     #[test]
     fn numbered_workspaces_are_bound_by_default() {
-        // Gap-1 pin: the keycap is 1-based, the core index 0-based, so
-        // `Super+3` focuses index 2 and `Super+Shift+3` carries the focused
-        // window to index 2.
+        // The keycap is 1-based and the core index 0-based, so `Super+3` focuses
+        // index 2 and `Super+Shift+3` carries the focused window to index 2.
         let table = Keybindings::default();
         for (i, keysym) in DIGITS.into_iter().enumerate() {
             assert_eq!(
@@ -793,10 +774,6 @@ mod tests {
 
     #[test]
     fn output_focus_and_move_are_bound_by_default() {
-        // Stepping across every screen in geometry order, wrapping -- bare
-        // Super focuses, Shift carries the focused window and follows it
-        // there: the same bare-focus / Shift-move split the workspace digits
-        // keep. The `-index` halves stay for fixed screens, bound manually.
         let table = Keybindings::default();
         assert_eq!(
             matched(&table, Keysym::comma, SUPER),
@@ -891,9 +868,6 @@ mod tests {
 
     #[test]
     fn no_default_binding_opts_into_either_flag() {
-        // Window management stays fire-once and locked-out out of the box;
-        // the hardware binds that opt in live in the desktop profile, not
-        // in every session.
         let table = Keybindings::default();
         for (mods, keysym, _, flags) in table.iter() {
             assert_eq!(
@@ -977,10 +951,9 @@ mod tests {
 
     #[test]
     fn super_shift_slash_opens_the_keymap_by_default() {
-        // The brief's chord (`Super+?`, niri's hotkey-overlay convention):
-        // free because no default binds `slash` under any modifiers, and a
-        // dedicated action because the pager pipeline has no grammar
-        // spelling that parses back.
+        // `Super+?` is free because no default binds `slash` under any modifiers,
+        // and a dedicated action because the pager pipeline has no grammar spelling
+        // that parses back.
         let table = Keybindings::default();
         assert_eq!(
             matched(&table, Keysym::slash, SUPER_SHIFT),
@@ -990,10 +963,8 @@ mod tests {
 
     #[test]
     fn super_shift_t_cycles_the_look_and_stays_locked_out() {
-        // The look-cycle bind (D8): `scoot look next`, wrapping through
-        // the catalog. Default flags, so a `spawn` without
-        // `allow_when_locked` never fires while locked (see `shell.rs`):
-        // a swap repaints pixels the lock screen owns.
+        // Default flags, so a `spawn` without `allow_when_locked` never fires while
+        // locked (see `shell.rs`): a swap repaints pixels the lock screen owns.
         let table = Keybindings::default();
         assert_eq!(
             table.match_key(Keysym::t, SUPER_SHIFT),

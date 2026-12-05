@@ -75,7 +75,6 @@ fn each_output_runs_at_its_own_scale() {
     // spelled as the integer variant, not `Fractional(1.0)`.
     let first = fixture.state.outputs.primary().expect("the first output");
     assert!(matches!(first.current_scale(), Scale::Integer(1)));
-    // Each laid out at its own logical size, side by side with no gap.
     assert_eq!(geometry(&fixture, 1), (0, 0, CANVAS, CANVAS));
     assert_eq!(geometry(&fixture, 2), (CANVAS, 0, CANVAS / 2, CANVAS / 2));
 }
@@ -253,7 +252,6 @@ fn a_reload_rescales_only_the_output_whose_entry_changed() {
     assert_eq!(geometry(&fixture, 2), (CANVAS, 0, 134, 134));
     assert_eq!(heard(&mut fixture), (Some(1.5), Some(2)));
 
-    // The same file again changes nothing, so says nothing.
     let response = fixture
         .reload_with("[output]\nscale = 1.0\n[[outputs]]\nname = \"headless-2\"\nscale = 1.5\n");
     let Response::Reloaded {
@@ -319,7 +317,6 @@ fn a_reload_of_an_absent_outputs_entry_stores_it_and_moves_nothing() {
         ]
     );
     assert_eq!(fixture.state.configured_scale("DP-9"), 3.0);
-    // ...and an output by that name created later runs at it.
     let id = crate::compositor::headless::add_output(&mut fixture.state, "DP-9", CANVAS, CANVAS)
         .expect("a third output");
     let output = fixture.state.outputs.get(id).expect("the new output");
@@ -355,7 +352,6 @@ fn a_reload_applies_a_changed_mode_by_resizing() {
     );
     assert_eq!(scale_of(second), 1.0);
 
-    // Same file again: stored entries agree, so nothing reports.
     let response = fixture.reload_with(file);
     let Response::Reloaded {
         applied, refused, ..

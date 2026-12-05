@@ -268,21 +268,16 @@ pub(super) fn absolute_target(
         return AbsoluteTarget::Free;
     };
     // Phase one: what kind of active constraint, if any, is on the focus
-    // surface. Borrowed, never cloned: the pre-fix shape copied
-    // `constraint.region()` (a `Vec` inside `RegionAttributes`) into an
-    // owned `Option` on every focused move with an active constraint -- a
-    // per-event heap allocation on an input path -- and the confined arm
-    // only ever asked `contains` of it.
+    // surface. Borrowed, never cloned: cloning `constraint.region()` would be a
+    // per-event heap allocation on an input path.
     //
-    // The confine arm deliberately does NOT run inside this lookup. The
-    // map lock is held for the closure's duration, while the origin and
-    // clamp hit tests it needs run under Smithay's `with_states`, which
-    // holds the surface's user-data mutex -- a non-reentrant `MutexGuard`
-    // -- so re-entering it from in here deadlocks the event loop on any
-    // surface the hit test touches, the focus surface first among them
-    // (Smithay's own constraint commit hook carries the same warning).
-    // Phase two below re-takes the lookup once the origin is known and
-    // returns only `Copy` data.
+    // The confine arm deliberately does NOT run inside this lookup. The map lock
+    // is held for the closure's duration, while the origin and clamp hit tests run
+    // under Smithay's `with_states`, which holds the surface's non-reentrant
+    // user-data mutex, so re-entering it from here deadlocks the event loop
+    // (Smithay's own constraint commit hook carries the same warning). Phase two
+    // below re-takes the lookup once the origin is known and returns only `Copy`
+    // data.
     let locked = with_pointer_constraint(focus, pointer, |constraint| {
         let constraint = constraint.as_deref()?;
         if !constraint.is_active() {

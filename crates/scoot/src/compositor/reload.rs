@@ -400,9 +400,8 @@ impl State {
                 return Response::error(error.to_string());
             }
         };
-        // The look's timing fades the chrome only when the look itself
-        // changed: a plain reload of the same look (an edit to the user's
-        // file) lands at once, as it always did.
+        // The look's timing fades the chrome only when the look itself changed: a
+        // plain reload of the same look (an edit to the user's file) lands at once.
         let fade = (identity != self.look_identity)
             .then_some(fresh.fade)
             .flatten();
@@ -1069,10 +1068,9 @@ impl State {
             }
             return;
         }
-        // `--headless` (`--nested` never gets here: it refused above): the
-        // output's render target is resized through the same
-        // `resize_output_of` a host resize uses -- proven -- which repacks
-        // the outputs behind it and re-runs the arrangement itself.
+        // `--headless` (`--nested` refused above): the output's render target is
+        // resized through the same `resize_output_of` a host resize uses, which
+        // repacks the outputs behind it and re-runs the arrangement itself.
         for name in &entries.modes {
             let requested = match fresh
                 .outputs

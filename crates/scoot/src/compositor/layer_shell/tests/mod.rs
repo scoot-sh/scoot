@@ -44,11 +44,8 @@ use wayland_protocols::xdg::shell::client::xdg_positioner::{
 use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
-// The client half of `zwp_input_method_v2`, for the real IME keyboard grab
-// [`Step::ImeGrabKeyboard`] holds: Smithay already enables the matching
-// "server" side for its own input-method support, so this adds a feature
-// to a crate already in the tree, not a new dependency -- the same shape
-// `activation/tests/ime_grab.rs` already uses.
+// Client half of `zwp_input_method_v2`, for the real IME keyboard grab
+// [`Step::ImeGrabKeyboard`] holds.
 use wayland_protocols_misc::zwp_input_method_v2::client::{
     zwp_input_method_keyboard_grab_v2, zwp_input_method_manager_v2, zwp_input_method_v2,
 };
@@ -59,10 +56,9 @@ use crate::compositor::decorations::{Appearance, Color};
 use crate::compositor::layer_shell::{ABOVE_WINDOWS, BELOW_WINDOWS};
 use crate::compositor::test_support::{self, Harness, contains, wait_for};
 
-// The tests themselves, split by concern; everything below is the harness
-// they share. See `https://linear.app/yackey-labs/issue/YAC-688`
-// for why, and `crate::compositor::test_support` for the half of the harness
-// that is shared with the other real-client suites.
+// The tests, split by concern; everything below is their shared harness.
+// `crate::compositor::test_support` holds the half shared with the other
+// real-client suites.
 mod adversarial;
 mod frames;
 mod input;
@@ -692,8 +688,6 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for TestClient {
                 client.keys += 1;
                 client.last_key_serial = Some(serial);
             }
-            // Keymap (whose fd is simply dropped), modifiers and repeat info
-            // all arrive too; none of them says anything about focus.
             _ => {}
         }
     }
@@ -823,13 +817,11 @@ wayland_client::delegate_noop!(TestClient: ignore zwlr_layer_shell_v1::ZwlrLayer
 wayland_client::delegate_noop!(
     TestClient: ignore ext_session_lock_manager_v1::ExtSessionLockManagerV1
 );
-// `locked`/`finished` both arrive here and neither is asserted on: these
-// tests lock only to take input away, and `session_lock/tests.rs` owns
-// everything about the lock's own lifecycle.
+// Neither `locked` nor `finished` is asserted on: these tests lock only to
+// take input away.
 wayland_client::delegate_noop!(TestClient: ignore ext_session_lock_v1::ExtSessionLockV1);
-// An IME's own objects are held, never read: the grab diverts keys to the
-// grab object, and what matters here is only that the seat *is* grabbed,
-// which the test asserts compositor-side.
+// Held, never read: the grab diverts keys to the grab object, and the test
+// asserts the grab compositor-side.
 wayland_client::delegate_noop!(TestClient: ignore zwp_input_method_manager_v2::ZwpInputMethodManagerV2);
 wayland_client::delegate_noop!(TestClient: ignore zwp_input_method_v2::ZwpInputMethodV2);
 wayland_client::delegate_noop!(
@@ -1052,7 +1044,6 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
         .layer_shell
         .clone()
         .ok_or("no zwlr_layer_shell_v1 -- the global is missing")?;
-    // Named here rather than per step because `xdg_popup.grab` takes one.
     let seat = client.seat.clone().ok_or("no wl_seat")?;
 
     // The spec is kept beside each surface because a re-map has to say all
@@ -1212,16 +1203,11 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 let (surface, layer, spec) =
                     layers.get(index).cloned().ok_or("no such layer surface")?;
                 describe_layer(&layer, spec);
-                // Unmapping put the surface back in the initial-configure
-                // stage, so this buffer-less commit earns a fresh configure
-                // exactly like the first one did -- and it must be waited
-                // for by *count*, not by "a size has arrived". The unmap's
-                // own commit already provoked one (Smithay clears
-                // `initial_configure_sent` when it resets the role), carrying
-                // whatever `arrange` made of the reset, anchorless state:
-                // measured at 2 configures and 100x100 for a 60x60 launcher
-                // on this 200-square canvas, i.e. waiting for a size would
-                // return the stale one instantly and draw at the wrong size.
+                // Unmapping reset the surface to the initial-configure stage, so this
+                // buffer-less commit earns a fresh configure. Wait for it by count, not for
+                // "a size has arrived": the unmap's own commit already provoked one (Smithay
+                // clears `initial_configure_sent` on reset) with a stale size, which would be
+                // returned at once and drawn at the wrong size.
                 let seen = client.layer_configures.get(index).copied().unwrap_or(0);
                 surface.commit();
                 let (width, height) = wait_for(
@@ -1250,7 +1236,6 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
             Step::SetLayerExclusiveZone { index, zone } => {
                 let (surface, layer, _) = layers.get(*index).ok_or("no such layer surface")?;
                 layer.set_exclusive_zone(*zone);
-                // Double-buffered, same as above: the commit is what applies it.
                 surface.commit();
             }
             Step::ReportKeyboard => {
@@ -1277,8 +1262,6 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 color,
                 grab,
             } => {
-                // The key-driven shape reads the serial the client was sent;
-                // an explicit serial passes straight through.
                 let serial = grab
                     .map(|source| match source {
                         GrabSource::Key => client.last_key_serial.ok_or(

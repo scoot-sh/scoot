@@ -14,8 +14,6 @@ use super::*;
 /// popups behind.
 const TOPMOST_WARNING: &str = "still has child popups";
 
-// --- `xdg_surface.already_constructed` --------------------------------------
-
 /// `get_popup` a second time on a live popup's own `xdg_surface`: Smithay
 /// hands out the same role again and overwrites the live popup's parent.
 #[test]
@@ -71,8 +69,6 @@ fn grafting_a_chain_onto_another_by_a_second_get_popup_is_refused() {
     still_serving(&mut fixture);
 }
 
-// --- `xdg_wm_base.not_the_topmost_popup` ------------------------------------
-
 /// Destroying a popup that still has a live child: its surface could then be
 /// made a popup again anywhere, children and all.
 #[test]
@@ -114,8 +110,6 @@ fn grafting_a_chain_onto_another_by_recreating_its_root_is_refused() {
     assert!(error.contains("not_the_topmost_popup"), "{error}");
     still_serving(&mut fixture);
 }
-
-// --- a parent with no live role object --------------------------------------
 
 /// A popup of a bare `xdg_surface` that has no role yet.
 #[test]
@@ -171,8 +165,6 @@ fn a_chain_grown_under_a_bare_xdg_surface_is_refused_at_its_first_popup() {
     still_serving(&mut fixture);
 }
 
-// --- a surface made a popup again -------------------------------------------
-
 /// A menu re-shown on the `wl_surface` it had before -- which the protocol
 /// allows, though GTK 3 was measured replacing the surface instead -- with
 /// a submenu opened on it in the same flush. The
@@ -191,8 +183,6 @@ fn a_menu_reshown_on_its_old_surface_draws_its_submenu() {
     ]);
     fixture.map([0, 1], None);
 
-    // Close the submenu, re-show its surface as a menu of the window, and
-    // open a submenu of *that*, all at once.
     fixture.batch(vec![
         Op::Reincarnate {
             popup: 1,
@@ -207,8 +197,6 @@ fn a_menu_reshown_on_its_old_surface_draws_its_submenu() {
     let centre = (x + POPUP_SIZE / 2, y + POPUP_SIZE / 2);
     assert_eq!(pixel(&pixels, centre), MARKED_BGRA);
 }
-
-// --- what toolkits actually send --------------------------------------------
 
 /// Closing a menu with its submenus open, innermost first -- the order GTK3
 /// was measured sending in every case tried (click-outside, Escape, picking

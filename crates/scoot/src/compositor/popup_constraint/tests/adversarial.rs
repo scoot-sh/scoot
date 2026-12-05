@@ -23,7 +23,6 @@ fn a_positioner_near_the_edge_of_i32_is_left_unconstrained() {
     let geometry = fixture.popup(Parent::Window(window), spec);
 
     assert_eq!(geometry, (i32::MAX - 10, 0, 60, 40));
-    // ...and the compositor still draws, and still serves.
     let pixels = fixture.frame(1);
     assert!(!test_support::contains(&pixels, POPUP_BGRA));
     assert_eq!(

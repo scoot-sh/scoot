@@ -89,11 +89,9 @@ const SUN_PATH_MAX: usize = 107;
 ///   chmod a file of their choosing. Inside a `0700` directory this process
 ///   owns, reached through a pinned fd, there is nobody who could.
 pub(super) fn bind(path: &Path) -> io::Result<UnixListener> {
-    // Checked up front because the bind no longer happens at this path: the
-    // staged name is short and unrelated, so a path too long for `sun_path`
-    // would otherwise bind and rename perfectly happily and leave a socket no
-    // client could ever connect to. Failing at startup is both what happened
-    // before any staging existed and the only useful answer.
+    // Checked up front because the bind happens at a short staged name: a path
+    // too long for `sun_path` would otherwise bind and rename fine and leave a
+    // socket no client could ever connect to.
     if path.as_os_str().len() > SUN_PATH_MAX {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

@@ -16,10 +16,6 @@ use smithay::utils::{Physical, Point, Rectangle, Scale, Size};
 
 use super::*;
 
-// -------------------------------------------------------------------------
-// Pure arithmetic
-// -------------------------------------------------------------------------
-
 #[test]
 fn a_small_cursor_is_padded_to_the_smallest_plane() {
     assert_eq!(plane_size(16, 16), Some((32, 32)));
@@ -108,10 +104,6 @@ fn padding_refuses_inconsistent_sizes_rather_than_reading_past_the_source() {
     assert_eq!(pad(&source, -12, (3, 2), (4, 4)), None);
     assert_eq!(pad(&source, 12, (-3, 2), (4, 4)), None);
 }
-
-// -------------------------------------------------------------------------
-// The swap, over a real renderer
-// -------------------------------------------------------------------------
 
 /// What a fake upload saw: every call's pixels and size.
 #[derive(Default)]
@@ -277,8 +269,8 @@ fn a_drawn_cursor_becomes_a_plane_twin_at_the_same_place() {
 
 #[test]
 fn the_twin_composites_to_exactly_the_pixels_the_drawn_cursor_does_at_scale_1() {
-    // What a composited frame and a capture's re-render draw when the plane
-    // test fails or the frame must land whole: no different from before.
+    // This is what a composited frame and a capture's re-render draw when the
+    // plane test fails or the frame must land whole.
     let mut renderer = PixmanRenderer::new().expect("a pixman renderer");
     let buffer = square();
     let at = Point::from((7.0, 9.0));
@@ -504,9 +496,7 @@ fn the_cache_starts_over_at_its_bound() {
     assert_eq!(seen.borrow().calls.len(), MAX_IMAGES + 2);
 }
 
-// -------------------------------------------------------------------------
-// Edges: a plane the driver would clip under 32 px is not offered
-// -------------------------------------------------------------------------
+// A plane the driver would clip under 32 px is not offered.
 
 fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
     Rectangle::new((x, y).into(), (w, h).into())
@@ -589,7 +579,6 @@ fn a_cursor_on_another_output_builds_uploads_and_caches_nothing() {
     ));
     assert!(seen.borrow().calls.is_empty(), "no upload off-output");
     assert_eq!(planes.len(), 0, "no cache entry off-output");
-    // The same image on the live output still rides afterwards.
     let mut elements = vec![drawn(&mut renderer, &buffer, Point::from((10.0, 10.0)))];
     planes.back(&mut renderer, &mut elements, panel());
     assert!(matches!(
@@ -623,10 +612,6 @@ fn clearing_drops_stale_images_after_a_rebuild() {
     planes.clear();
     assert_eq!(planes.len(), 0);
 }
-
-// -------------------------------------------------------------------------
-// Cost
-// -------------------------------------------------------------------------
 
 /// What the swap adds to a frame once the image is cached: the drawn
 /// element is built either way (that is the existing per-frame cost), and

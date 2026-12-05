@@ -234,11 +234,9 @@ fn a_wait_parks_until_the_run_exits_and_the_loop_stays_live() {
     ));
     let mut waiter = harness.connect();
     waiter.send(&Request::ReloadWaitWallpaper);
-    // The reload applied, but the reply is parked while the stub holds.
     stub.hold();
-    // Pump once to let the reload run and park; the stub holds so no answer.
-    // Note: hold file created after config install but before pump -- the
-    // first run starts on reload and sees the hold.
+    // The hold file exists before the first pump, so the run the reload starts
+    // sees it.
     waiter.expect_silence(&mut harness);
     assert_eq!(
         harness.state.pending_reload_wait.len(),
@@ -250,7 +248,6 @@ fn a_wait_parks_until_the_run_exits_and_the_loop_stays_live() {
     probe.send(&Request::Version);
     let reply = probe.expect_reply(&mut harness);
     assert!(matches!(reply, Response::Version { .. }), "{reply:?}");
-    // The parked reply still waits.
     waiter.collect();
     assert!(waiter.take_line().is_none(), "still parked");
     stub.release();
@@ -287,7 +284,6 @@ fn two_waits_park_two_replies() {
     )
     .unwrap();
     second.send(&Request::ReloadWaitWallpaper);
-    // Both park; neither answers while the first run holds.
     second.expect_silence(&mut harness);
     first.collect();
     assert!(first.take_line().is_none(), "first still parked");
@@ -313,7 +309,6 @@ fn a_disconnected_client_drops_its_park_without_leaking() {
     waiter.send(&Request::ReloadWaitWallpaper);
     waiter.expect_silence(&mut harness);
     assert_eq!(harness.state.pending_reload_wait.len(), 1);
-    // The client goes away while parked.
     drop(waiter);
     stub.release();
     // The run exits; the write fails and the entry drops.

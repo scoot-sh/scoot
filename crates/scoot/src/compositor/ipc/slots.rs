@@ -94,13 +94,10 @@ pub(super) struct Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        // Saturating, though a `Slot` is created only by `claim` (one
-        // increment each) and cannot be cloned, so the count cannot reach
-        // zero with one still alive. The cost of that invariant being broken
-        // by a future edit is not an off-by-one: a wrapped `usize` here is a
-        // count permanently past `MAX_CONNECTIONS`, i.e. a control socket
-        // that refuses every connection for the rest of the session. A
-        // `debug_assert` keeps the tests honest about it instead.
+        // Saturating even though `claim` is the only constructor and a `Slot` can't
+        // be cloned: a wrapped count would leave the control socket refusing every
+        // connection for the rest of the session. The `debug_assert` keeps the tests
+        // honest about it.
         let live = self.live.get();
         debug_assert!(live > 0, "a connection slot was released twice");
         self.live.set(live.saturating_sub(1));

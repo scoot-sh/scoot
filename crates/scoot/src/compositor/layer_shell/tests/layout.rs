@@ -7,10 +7,6 @@
 
 use super::*;
 
-// -------------------------------------------------------------------------
-// Nothing changes when nothing uses the protocol
-// -------------------------------------------------------------------------
-
 /// The whole feature is invisible to a session with no layer surfaces: the
 /// usable area is the output, and the window and its ring draw exactly where
 /// they did before any of this existed. The baseline every other test's
@@ -34,10 +30,6 @@ fn a_session_with_no_layer_surfaces_is_unchanged() {
         "the background",
     );
 }
-
-// -------------------------------------------------------------------------
-// The render stack
-// -------------------------------------------------------------------------
 
 /// `msg outputs` reports the bar-reserved usable area, not just the full
 /// output: with no bar they coincide, and a 30px bar narrows `usable`
@@ -126,7 +118,6 @@ fn a_top_layer_surface_draws_in_front_of_a_window() {
     let pixels = fixture.render();
     // Inside the window's own rectangle, but in the bar's rows.
     assert_pixel(&pixels, rect.x + 5, 15, BAR_BGRA, "the bar over the window");
-    // ...and below the bar, the window itself.
     assert_pixel(&pixels, rect.x + 5, 35, WINDOW_BGRA, "the window below it");
 }
 
@@ -184,10 +175,6 @@ fn a_dont_care_exclusive_zone_reserves_nothing() {
         Rect::new(GAP, GAP, 94 - GAP, CANVAS - 2 * GAP)
     );
 }
-
-// -------------------------------------------------------------------------
-// Exclusive zones
-// -------------------------------------------------------------------------
 
 /// The headline behavior: a bar that reserves its own height takes that
 /// height away from where windows are arranged -- and the window's pixels
@@ -504,10 +491,6 @@ fn a_client_that_disconnects_returns_its_bars_space() {
     assert_pixel(&pixels, CANVAS / 2, 15, BACKGROUND_BGRA, "the bar is gone");
 }
 
-// -------------------------------------------------------------------------
-// Output changes
-// -------------------------------------------------------------------------
-
 /// Resizing the output re-anchors every layer surface against the new mode
 /// and re-derives the zone from it, rather than leaving a bar sized for the
 /// old screen or a reservation measured against it.
@@ -557,9 +540,8 @@ fn resizing_the_output_re_arranges_bars_and_the_zone() {
 /// whose exclusive zone is unchanged).
 #[test]
 fn resizing_the_output_reconfigures_the_windows_on_it() {
-    // Deliberately no layer surface: with one mapped, a changed exclusive
-    // zone can reach `apply()` through `refresh_layer_zone` and hide the
-    // regression this is guarding.
+    // Deliberately no layer surface: with one mapped, a changed exclusive zone
+    // can reach `apply()` through `refresh_layer_zone` and hide what this guards.
     let mut fixture = Fixture::new();
     fixture.run(Step::MapWindow);
 
@@ -574,9 +556,8 @@ fn resizing_the_output_reconfigures_the_windows_on_it() {
             .expect("the mapped window was configured at some size");
         Size::new(size.w, size.h)
     };
-    // The baseline, so a resize that changed nothing cannot pass below by
-    // having been wrong in the same way twice: mapping alone already
-    // configures the window at the size the core laid it out at.
+    // Baseline: mapping alone configures the window at its laid-out size, so a
+    // resize that changed nothing cannot pass by being wrong the same way twice.
     let before = configured(&fixture);
     let before_rect = fixture.window_rect();
     assert_eq!(before, Size::new(before_rect.w, before_rect.h));

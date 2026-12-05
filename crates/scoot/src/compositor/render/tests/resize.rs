@@ -285,7 +285,6 @@ fn a_failed_reallocation_leaves_the_old_target_drawing() {
         .capture(<[u8]>::to_vec)
         .expect("the old target still reads back");
     assert_eq!(differing(&before, &after), 0, "the old frame survived");
-    // ...and it still draws.
     let again = draw_scene(&mut backend, START);
     assert_eq!(differing(&before, &again), 0, "the old target still draws");
 }

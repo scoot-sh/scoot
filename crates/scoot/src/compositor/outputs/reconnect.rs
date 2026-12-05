@@ -85,7 +85,6 @@ fn removing_then_re_adding_an_output_restores_its_workspaces() {
     harness.settle();
     assert_eq!(id, OutputId(3), "a fresh id, never the removed one");
 
-    // The same workspaces, active index and column order.
     let arrangement = harness.state.world.arrange();
     for window in [a, b, c] {
         assert_eq!(
@@ -102,11 +101,9 @@ fn removing_then_re_adding_an_output_restores_its_workspaces() {
     assert_eq!(workspaces.count, 3, "ws0, ws1 and the trailing empty");
     assert_eq!(workspaces.active, 1, "the active index is restored");
     let at = |window: WindowId| arrangement.get(window).expect("placed").rect;
-    // ws1 (c) is active: it shows, ws0 (a, b) does not.
     assert!(arrangement.get(c).expect("placed").visible);
     assert!(!arrangement.get(a).expect("placed").visible);
     assert!(!arrangement.get(b).expect("placed").visible);
-    // Column order within ws0: a left of b.
     assert!(
         at(a).x < at(b).x,
         "ws0 keeps its column order: {at_a:?} vs {at_b:?}",
@@ -122,7 +119,6 @@ fn removing_then_re_adding_an_output_restores_its_workspaces() {
         Some(OutputId(3)),
         "Super+period reaches the returned monitor"
     );
-    // And carrying a window there lands on it too.
     harness.state.act(Action::FocusWindowId(a));
     harness.state.act(Action::MoveFocusedWindowToOutputIndex(1));
     assert_eq!(output_of(&harness, a), OutputId(3));
@@ -177,7 +173,6 @@ fn a_window_moved_by_hand_between_remove_and_add_stays() {
 
     assert!(harness.state.remove_output(OutputId(2)));
     harness.settle();
-    // Carry c by hand onto the panel's own first workspace, beside `kept`.
     harness.state.act(Action::FocusWindowId(c));
     harness.state.act(Action::MoveWindowToWorkspaceIndex(0));
     assert_eq!(output_of(&harness, c), OutputId(1));

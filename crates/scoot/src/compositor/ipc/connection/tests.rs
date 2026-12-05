@@ -533,14 +533,11 @@ fn reply_line_len() -> usize {
     .len()
 }
 
-// --- symptom (a): a half-written request line -----------------------------
-
 #[test]
 fn a_request_arriving_in_pieces_is_answered_once_it_is_whole() {
-    // Any agent that writes a request in chunks, or gets killed mid-write,
-    // does this. Against the blocking version of this code the `pump` inside
-    // `expect_silence` never returns: the compositor is parked in `fill_buf`
-    // waiting for the rest of the line.
+    // An agent writing a request in chunks, or killed mid-write, does this. A
+    // blocking read would park the compositor in `fill_buf` and
+    // `expect_silence` would never return.
     let mut harness = Harness::new();
     let mut client = harness.connect(None);
     client.send(b"{\"type\":\"ver");
@@ -556,9 +553,8 @@ fn a_request_arriving_in_pieces_is_answered_once_it_is_whole() {
 
 #[test]
 fn a_half_written_request_does_not_stall_another_connection() {
-    // The finding as reported: one connection holding a partial line froze the
-    // whole event loop, so every other client's perfectly valid request went
-    // unanswered for as long as it held on.
+    // One connection holding a partial line must not freeze every other
+    // client's request.
     let mut harness = Harness::new();
     let mut stalled = harness.connect(None);
     let mut other = harness.connect(None);
@@ -580,8 +576,6 @@ fn a_half_written_request_does_not_stall_another_connection() {
 
 #[test]
 fn one_connections_partial_line_does_not_hold_up_many_others() {
-    // The same again with the proportions a real session has: several working
-    // clients and one stuck one, each working client answered on its own.
     let mut harness = Harness::new();
     let mut stalled = harness.connect(None);
     stalled.send(b"{");
@@ -600,11 +594,9 @@ fn one_connections_partial_line_does_not_hold_up_many_others() {
 
 #[test]
 fn several_connections_each_holding_a_partial_line_are_each_answered_their_own() {
-    // Not just "one stuck client does not stop the others": several clients
-    // stuck at once, finished in an order unrelated to how they started, each
-    // answered for the request *it* sent. A connection's half-read line lives
-    // on that connection, so mixing two up would show here as the wrong
-    // response variant coming back.
+    // Several clients stuck at once and finished in a different order: each must
+    // get the reply to its own request. Mixing up two half-read lines would show
+    // as the wrong response variant.
     let mut harness = Harness::new();
     let requests = [
         Request::Version,
@@ -625,12 +617,10 @@ fn several_connections_each_holding_a_partial_line_are_each_answered_their_own()
         tails.push(line[cut..].to_string());
         clients.push(client);
     }
-    // Every one of them is mid-request, and none of them has been answered.
     for client in &mut clients {
         client.expect_silence(&mut harness);
     }
 
-    // Finished in an order unrelated to the order they arrived in.
     for index in [2usize, 0, 3, 1] {
         clients[index].send(tails[index].as_bytes());
         let reply = clients[index].expect_reply(&mut harness);
@@ -649,14 +639,11 @@ fn several_connections_each_holding_a_partial_line_are_each_answered_their_own()
     }
 }
 
-// --- symptom (b): more than one request in a single write -----------------
-
 #[test]
 fn every_request_in_one_write_is_answered_not_just_the_first() {
-    // Both requests arrive in one kernel read, so the second is drained into
-    // the connection's own buffer and no further readiness event will ever be
-    // reported for it. Before this change the second reply only came out when
-    // unrelated traffic happened to wake the connection again.
+    // Both requests arrive in one kernel read, so the second sits in the
+    // connection's own buffer and no further readiness event will be reported
+    // for it.
     let mut harness = Harness::new();
     let mut client = harness.connect(None);
     let batch = format!(
@@ -672,10 +659,8 @@ fn every_request_in_one_write_is_answered_not_just_the_first() {
 
 #[test]
 fn a_long_pipeline_in_one_write_is_answered_in_order() {
-    // Enough requests to cross several read chunks, so the answers have to
-    // survive the connection being picked up and put down repeatedly. Whether
-    // it is actually put down mid-batch is the *next* test's job -- this one
-    // only cares that nothing is lost or reordered along the way.
+    // Enough requests to cross several read chunks. This only checks that nothing
+    // is lost or reordered; the next test checks it is put down mid-batch.
     const REQUESTS: usize = 500;
     let mut harness = Harness::new();
     let mut client = harness.connect(None);
@@ -712,29 +697,19 @@ fn padded_version(bytes: usize) -> String {
 
 #[test]
 fn one_wakeup_serves_at_most_one_read_off_the_socket() {
-    // The fairness bound, observed rather than reasoned about: a client that
-    // pipelines a large batch in a single `write` must *not* have all of it
-    // answered in one callback, because nothing else -- input, the frame timer,
-    // wayland dispatch, any other connection -- runs until that callback
-    // returns. This is the test that fails against the first version of this
-    // PR, which looped on "keep going while something is still buffered".
+    // The fairness bound: a large batch pipelined in one `write` must not all be
+    // answered in one callback, because nothing else runs until it returns.
     //
-    // Two things about its shape are load-bearing, both found by measuring
-    // rather than by reasoning:
+    // Two things about its shape are load-bearing:
     //
-    // - **The batch is large** (160 KB of requests, the scale this PR's
-    //   reviewer measured a 48ms stall at). At a few kilobytes, even the
-    //   unbounded loop stops soon enough to look fine.
-    // - **The request length is an odd prime, not the 19 bytes of a plain
-    //   `version` request.** Reads off a real unix socket come back a sender
-    //   buffer at a time -- 2641 bytes on the dev VM's kernel -- and the
-    //   unbounded loop stops the first time one of those boundaries lands on a
-    //   line boundary, i.e. after `lcm(chunk, line)` bytes. 19 divides 2641
-    //   exactly, so with `version` requests that is the *first* chunk and the
-    //   bug is invisible; with a length coprime to the chunk it is 260 KB away,
-    //   i.e. past the end of this batch. 101 is coprime with any chunk size
-    //   that is not a multiple of it, so this does not quietly lose its teeth on
-    //   a kernel that buffers differently.
+    // - The batch is large (160 KB). At a few kilobytes even an unbounded loop
+    //   stops soon enough to look fine.
+    // - The request length is an odd prime, not the 19 bytes of a `version`
+    //   request. Socket reads come back a sender buffer at a time (2641 bytes on
+    //   one dev kernel), and an unbounded loop stops once a chunk boundary lands
+    //   on a line boundary, after `lcm(chunk, line)` bytes. 19 divides 2641,
+    //   which hides the bug; 101 is coprime with any chunk size that is not a
+    //   multiple of it.
     const BYTES: usize = 160 * 1024;
     const LINE: usize = 101;
     let mut harness = Harness::new();
@@ -775,13 +750,8 @@ fn one_wakeup_serves_at_most_one_read_off_the_socket() {
     );
 }
 
-// --- symptom (c): a client that does not read its replies -----------------
-
 #[test]
 fn a_client_that_never_reads_its_replies_stalls_only_itself() {
-    // The write-side half of the finding: `write_all` on a blocking socket put
-    // the whole compositor to sleep until this client read something, which it
-    // never does. Now its replies queue and everyone else carries on.
     let mut harness = Harness::new();
     let mut greedy = harness.connect(Some(TINY_SNDBUF));
     let mut other = harness.connect(None);
@@ -820,10 +790,9 @@ fn a_client_that_never_reads_its_replies_stalls_only_itself() {
 
 #[test]
 fn a_client_that_queues_more_than_it_reads_is_held_then_served_in_order() {
-    // Back-pressure, which is what bounds the outbound queue instead of a cap
-    // that would have to refuse or truncate a reply. Written from the outside,
-    // the claim is: a client that never reads eventually stops being read
-    // *itself* -- and when it does catch up, not one reply was lost.
+    // Back-pressure bounds the outbound queue instead of a cap that would refuse
+    // or truncate a reply: a client that never reads eventually stops being read
+    // itself, and loses no reply once it catches up.
     let mut harness = Harness::new();
     let mut greedy = harness.connect(Some(TINY_SNDBUF));
     let request = request_line(&Request::Version);
@@ -876,8 +845,6 @@ fn a_client_that_queues_more_than_it_reads_is_held_then_served_in_order() {
         other => panic!("the connection was not read again after catching up: {other:?}"),
     }
 }
-
-// --- closing cleanly ------------------------------------------------------
 
 #[test]
 fn a_client_that_shuts_down_its_write_half_still_gets_its_reply() {
@@ -936,13 +903,10 @@ fn a_client_that_disconnects_mid_request_is_simply_forgotten() {
     ));
 }
 
-// --- the request-line cap, across partial reads ---------------------------
-
 #[test]
 fn an_over_long_request_line_is_refused_across_however_many_writes_it_takes() {
-    // Item 9's cap, now that a line can take any number of reads to arrive:
-    // the limit has to hold over the whole line, not per read, or preserving
-    // the prefix would have handed a client a way around it.
+    // The cap holds over the whole line, not per read: a line can take any
+    // number of reads, and a per-read check would let a client around it.
     let mut harness = Harness::new();
     let mut client = harness.connect(None);
     let chunk = vec![b'x'; 64 * 1024];
@@ -972,11 +936,9 @@ fn an_over_long_request_line_is_refused_across_however_many_writes_it_takes() {
 
 #[test]
 fn a_large_but_legal_request_split_across_writes_still_works() {
-    // The other side of the same cap: a real `Request::Type` with a big paste,
-    // arriving in pieces, must still be answered rather than refused. Sized
-    // under [`MAX_TYPE_CHARS`] (the per-`type` cap below) but over one
-    // [`super::super::line::DEFAULT_CAPACITY`] read chunk, so it still spans
-    // several reads the way the half-megabyte paste this used to send did.
+    // The other side of the cap: a real `Request::Type` with a big paste,
+    // arriving in pieces, is still answered. Sized under `MAX_TYPE_CHARS` but
+    // over one `line::DEFAULT_CAPACITY` read chunk, so it spans several reads.
     let mut harness = Harness::new();
     let mut client = harness.connect(None);
     let request = request_line(&Request::Type {
@@ -994,8 +956,6 @@ fn a_large_but_legal_request_split_across_writes_still_works() {
         other => panic!("the request did not survive being split up: {other:?}"),
     }
 }
-
-// --- the `type` text cap ----------------------------------------------------
 
 /// An over-cap `type` is refused before a single character is typed, in both
 /// character classes: shifted text costs ~2x (four key events per character,
@@ -1122,8 +1082,6 @@ fn an_empty_type_is_accepted_as_a_no_op() {
     }
 }
 
-// --- wait-idle ------------------------------------------------------------
-
 #[test]
 fn wait_idle_is_still_answered_and_then_closes_its_connection() {
     let mut harness = Harness::new();
@@ -1139,8 +1097,6 @@ fn wait_idle_is_still_answered_and_then_closes_its_connection() {
         Response::Idle { .. } => {}
         other => panic!("expected an idle reply, got {other:?}"),
     }
-    // Its source left the event loop when it handed over, which is how this
-    // has worked since `wait-idle` was added.
     client.expect_closed(&mut harness);
 }
 
@@ -1207,20 +1163,16 @@ fn an_idle_reply_does_not_overtake_a_reply_still_going_out() {
 
 #[test]
 fn the_wayland_side_is_flushed_even_when_the_request_served_ends_the_connection() {
-    // The flush that used to happen per request now happens once per wakeup,
-    // which is only equivalent if *every* way out of the serve loop goes
-    // through it. `wait-idle` is the exit that makes that load-bearing: it is
-    // answered later, from the frame timer, and the frame timer's own
-    // `render()` does nothing when nothing marked the screen dirty -- which
-    // injected input does not. So a skipped flush here is not a latency bug: a
-    // pipelined `key` + `wait-idle` would leave the keystroke in the client's
-    // buffer, the client could not have redrawn for a key it never saw, and the
-    // wait would answer `idle` immediately. (See `idle_outcome`, whose own doc
-    // names that race as the reason it exists.)
+    // The wayland flush happens once per wakeup, so every way out of the serve
+    // loop must go through it. `wait-idle` makes that load-bearing: it is
+    // answered later from the frame timer, whose `render()` does nothing unless
+    // the screen is dirty, and injected input doesn't make it dirty. A skipped
+    // flush would leave a pipelined keystroke unsent and the wait would answer
+    // `idle` at once (see `idle_outcome`).
     //
-    // One `wait-idle` and nothing else, so the only line served this wakeup is
-    // the one that closes the connection: a test with a preceding request would
-    // still pass if the flush were merely moved to after `serve`.
+    // One `wait-idle` and nothing else, so the only line served is the one that
+    // closes the connection: with a preceding request this would still pass if
+    // the flush were merely moved after `serve`.
     let mut harness = Harness::new();
     let mut probe = WaylandProbe::connect(&mut harness);
     let mut client = harness.connect(None);
@@ -1256,8 +1208,6 @@ fn the_wayland_side_is_flushed_even_when_the_request_served_ends_the_connection(
         other => panic!("expected an idle reply, got {other:?}"),
     }
 }
-
-// --- the screenshot limiter, across a pipelined write ---------------------
 
 #[test]
 fn two_screenshots_in_one_write_are_throttled_like_two_separate_ones() {
@@ -1316,14 +1266,10 @@ fn one_connections_screenshot_limit_does_not_refuse_anothers() {
     );
 }
 
-// --- screenshots encode off the event-loop thread -------------------------
-//
-// The worker is a real thread, so every test here that needs "still
-// encoding" to hold while it acts uses a 1600x1000 framebuffer: at that size
-// even a release encode takes double-digit milliseconds, and a debug one
-// hundreds, while the test itself acts within a pump or two (single-digit
-// milliseconds). The assertions that would go quiet if that ever stopped
-// being true say so instead of passing vacuously.
+// Tests that need a capture to still be encoding use a 1600x1000
+// framebuffer: even a release encode takes double-digit milliseconds there,
+// while the test acts within a pump or two. Assertions that would go quiet
+// if that stopped holding say so instead of passing vacuously.
 
 #[test]
 fn a_screenshot_waits_for_replies_still_going_out() {
@@ -1435,10 +1381,6 @@ fn a_screenshot_is_answered_and_the_connection_stays_usable() {
 
 #[test]
 fn another_connections_version_is_answered_while_a_capture_encodes() {
-    // The ticket's stall, observed rather than reasoned about: while one
-    // connection's capture is still encoding, another connection is answered
-    // -- which the synchronous encode could never do, parked as it was in
-    // `serve` for the whole ~12ms.
     let mut harness = Harness::with_output(1600, 1000);
     let mut camera = harness.connect(None);
     let mut other = harness.connect(None);
@@ -1608,13 +1550,11 @@ fn a_capture_is_refused_while_the_encoder_is_full() {
 fn respawning_the_encoder_reaps_captures_its_predecessor_left_behind() {
     use crate::compositor::screenshot::MAX_IN_FLIGHT_SHOTS;
 
-    // The latent wedge: entries parked by a worker that then dies can never
-    // complete, and counting them toward the bound would refuse every future
-    // screenshot until restart. The respawn answers them with an error and
-    // releases them instead -- pinned deterministically (the parked entries
-    // never complete on their own), through the same `drop_encoder` hook the
-    // respawn test uses. Same setup as the full-encoder test above, except
-    // the worker is gone when the new capture arrives.
+    // Entries parked by a worker that then dies can never complete, and
+    // counting them toward the bound would refuse every future screenshot until
+    // restart. The respawn answers them with an error and releases them. Same
+    // setup as the test above, except the worker is gone when the new capture
+    // arrives.
     let mut harness = Harness::with_output(32, 32);
     let mut seeder = harness.connect(None);
     let shot = request_line(&Request::Screenshot {
@@ -1808,8 +1748,6 @@ fn the_encoder_serves_again_after_going_away() {
     );
 }
 
-// --- what the connection asks the event loop for --------------------------
-
 #[test]
 fn a_connection_waits_for_writable_only_while_something_is_queued() {
     // The registration rule: never both at once. Staying registered for
@@ -1827,7 +1765,6 @@ fn a_connection_waits_for_writable_only_while_something_is_queued() {
     assert!(connection.interest().readable);
     assert!(!connection.interest().writable);
 
-    // Fill the socket with a reply nobody is reading.
     connection
         .reply(&Response::Warning {
             message: "x".repeat(256 * 1024),
@@ -1840,7 +1777,6 @@ fn a_connection_waits_for_writable_only_while_something_is_queued() {
         "a connection with a queue must stop being read, or the loop spins"
     );
 
-    // Drain it from the other end and the queue empties again.
     let mut sink = client;
     let mut chunk = [0u8; 64 * 1024];
     let deadline = Instant::now() + PATIENCE;
@@ -1853,8 +1789,6 @@ fn a_connection_waits_for_writable_only_while_something_is_queued() {
     assert!(connection.interest().readable);
     assert!(!connection.interest().writable);
 }
-
-// --- how many connections there may be ------------------------------------
 
 /// Fills the connection table, holding on to every client so none of them can
 /// close itself and free a slot.
@@ -1904,8 +1838,6 @@ fn the_connection_past_the_cap_is_refused_with_a_reason() {
         Response::Version { .. }
     ));
 }
-
-// --- fd-pressure refusals ----------------------------------------------------
 
 #[test]
 fn a_connection_under_fd_pressure_is_refused_with_a_reason() {
@@ -1963,9 +1895,9 @@ fn a_calm_fd_table_admits() {
 
 #[test]
 fn an_ipc_connection_in_the_wayland_shed_window_is_served() {
-    // The ticket's window: fewer than `RESERVE_FDS` free sheds Wayland
-    // newcomers, but IPC admits down to `IPC_RESERVE_FDS`. A `scoot msg`
-    // dial arriving mid-pressure is served, not refused.
+    // Fewer than `RESERVE_FDS` free sheds Wayland newcomers, but IPC admits down
+    // to `IPC_RESERVE_FDS`, so a `scoot msg` dial arriving mid-pressure is
+    // served.
     let mut harness = Harness::new();
     let free = RESERVE_FDS - 1;
     assert!(
@@ -1986,8 +1918,8 @@ fn an_ipc_connection_in_the_wayland_shed_window_is_served() {
 
 #[test]
 fn an_ipc_connection_past_the_ipc_line_is_refused_with_a_reason() {
-    // The deeper line still bites: one fd below it refuses like the old
-    // shared line did, with the reason naming the pressure.
+    // One fd below `IPC_RESERVE_FDS` still refuses, with the reason naming the
+    // pressure.
     let mut harness = Harness::new();
     let free = IPC_RESERVE_FDS - 1;
     let mut refused = harness.connect_under_table(Some(Table {
@@ -2088,15 +2020,11 @@ fn a_wait_idle_hand_off_keeps_its_slot() {
 
 #[test]
 fn a_parked_wait_idle_cannot_hold_its_slot_forever() {
-    // The wedge a slot that moves into a waiter would otherwise open, and the
-    // reason `MAX_IDLE_WAIT` exists. `timeout_ms` is a client-chosen `u64`,
-    // and a parked waiter is the one thing here that cannot notice its peer
-    // dying: nothing touches its socket until it has an answer to write, and
-    // it has already left the event loop, so the write-stall deadline cannot
-    // reach it either. Uncapped, this connection's slot is gone for the rest
-    // of the session -- and 64 of them take the whole control channel with
-    // them, for a bar and a notifier and every `scoot msg` that had nothing
-    // to do with it.
+    // Why `MAX_IDLE_WAIT` exists: `timeout_ms` is client-chosen, and a parked
+    // waiter cannot notice its peer dying. Nothing touches its socket until it
+    // has an answer to write, and it has left the event loop, so the write-stall
+    // deadline can't reach it either. Uncapped, its slot is gone for the rest of
+    // the session, and 64 of them take the whole control channel.
     let mut harness = Harness::new();
     let mut client = harness.connect_limited(
         None,
@@ -2180,14 +2108,12 @@ fn a_wait_idle_within_the_cap_is_left_exactly_as_it_asked() {
     client.expect_closed(&mut harness);
 }
 
-// --- a peer that has stopped reading --------------------------------------
-
 #[test]
 fn a_half_closed_client_that_never_reads_is_evicted() {
-    // The leak this closes. `shutdown(SHUT_WR)` raises `EPOLLIN`/`EPOLLRDHUP`,
-    // not `EPOLLHUP`, and a connection with a queue is registered for
-    // writability only -- so nothing wakes this connection again, ever, and it
-    // used to hold its slot and two fds for the rest of the session.
+    // `shutdown(SHUT_WR)` raises `EPOLLIN`/`EPOLLRDHUP`, not `EPOLLHUP`, and a
+    // connection with a queue is registered for writability only, so nothing
+    // would ever wake it again: it would hold its slot and two fds for the rest
+    // of the session.
     let mut harness = Harness::new();
     let mut client = harness.connect_stalling(Some(TINY_SNDBUF), TINY_STALL);
     let request = request_line(&Request::Version);
@@ -2387,12 +2313,9 @@ fn an_agent_asking_outputs_again_after_a_resize_is_told_the_new_size() {
     );
 }
 
-// --- event subscription ----------------------------------------------------
-// A subscription dedicates one connection to events: the handshake below,
-// the refusal every other request meets afterwards, and the delivery of an
-// emission without any request at all. The payload itself is pinned where
-// the outputs exist to produce it (`outputs/events.rs`); what is pinned
-// here is the connection contract around it.
+// A subscription dedicates one connection to events. The payload is pinned
+// where the outputs exist to produce it (`outputs/events.rs`); these tests
+// pin the connection contract around it.
 
 fn subscribe_line() -> String {
     request_line(&Request::Subscribe {

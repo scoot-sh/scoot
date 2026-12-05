@@ -328,8 +328,8 @@ impl CornerMask {
             return self.offset_distance(u, v) < f64::from(self.offset);
         }
         match self.profile {
-            // The closed form the window clip has always used, so a circular
-            // staircase is exactly what it was before profiles existed.
+            // The same closed form as the window clip (`cut_width`), so a circular
+            // staircase matches it exactly.
             CornerProfile::Circular => x >= super::cut_width(self.radius, y),
             CornerProfile::Continuous => {
                 let (p, q) = self.normalized(x, y);

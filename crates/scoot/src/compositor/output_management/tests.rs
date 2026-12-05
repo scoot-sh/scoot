@@ -106,8 +106,7 @@ fn announced(head: u32, first_mode: u32, modes: &[i32], current: usize, version:
     let mut seen = vec![
         Seen::Head(head),
         Seen::Name(head, OUTPUT_NAME.to_string()),
-        // `make - model - name`, which is how Smithay builds an output's
-        // description (verified against the pinned rev's `Output::new`).
+        // Smithay builds an output's description as `make - model - name`.
         Seen::Description(head, format!("scoot - {OUTPUT_NAME} - {OUTPUT_NAME}")),
     ];
     // No `physical_size`: scoot's is (0, 0). No `serial_number`: scoot's is a
@@ -575,16 +574,13 @@ impl Fixture {
     }
 }
 
-// -- what a client is told -----------------------------------------------
-
 #[test]
 fn binding_announces_the_one_output_as_a_head() {
     let mut fixture = Fixture::new();
     fixture.run(Step::BindManager(4));
 
-    // The whole burst, in order, closed by exactly one `done`. Serial 1, not 0:
-    // `headless::init` announced the head before this client connected, which
-    // is the one refresh that has happened.
+    // Serial 1, not 0: `headless::init` announced the head before this client
+    // connected, which is the one refresh that has happened.
     let mut expected = announced(0, 0, &[CANVAS], 0, 4);
     expected.push(Seen::Done(1));
     assert_eq!(fixture.take_log(), expected);
@@ -593,10 +589,8 @@ fn binding_announces_the_one_output_as_a_head() {
 
 #[test]
 fn head_state_agrees_with_wl_output() {
-    // The one test that pins this protocol to the same source of truth as
-    // `wl_output`: both are bound on the same connection and compared field by
-    // field. A regression that made this module cache or recompute anything
-    // instead of reading the `Output` shows up here.
+    // Pins this protocol to `wl_output`: both are bound on one connection and
+    // compared field by field, so any caching or recomputing here shows up.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.run(Step::BindManager(4));
@@ -633,10 +627,8 @@ fn head_state_agrees_with_wl_output() {
     assert_eq!(model, output.model, "model");
     assert_eq!(position, output.position, "position");
     assert_eq!(transform, output.transform, "transform");
-    // `wl_output.scale` is an integer, this protocol's a `fixed` -- so the
-    // relationship is `ceil`, not equality (see `output_scale.rs`). At the
-    // default scale both are 1, and this states which of the two is the
-    // rounding.
+    // `wl_output.scale` is an integer and this protocol's is `fixed`, so they
+    // relate by `ceil`, not equality (see `output_scale.rs`).
     let scale = scale.expect("a scale event");
     assert_eq!(
         Some(scale.ceil() as i32),
@@ -701,15 +693,12 @@ fn binding_before_the_output_exists_announces_no_head() {
     fixture.run(Step::BindManager(4));
     assert_eq!(fixture.take_log(), vec![Seen::Done(0)]);
 
-    // ...and the head arrives in its own batch once there is an output.
     headless::init(&mut fixture.state, CANVAS, CANVAS).expect("a headless backend");
     fixture.settle();
     let mut expected = announced(0, 0, &[CANVAS], 0, 4);
     expected.push(Seen::Done(1));
     assert_eq!(fixture.take_log(), expected);
 }
-
-// -- what changes, and what does not -------------------------------------
 
 #[test]
 fn a_quiet_compositor_sends_nothing() {
@@ -747,13 +736,10 @@ fn a_resize_sends_the_new_mode_and_a_fresh_serial() {
 
 #[test]
 fn wl_output_tells_an_already_bound_client_the_resized_mode_is_preferred() {
-    // `headless::set_mode` must mark the new mode preferred *before* Smithay's
-    // `change_current_state` sends it to already-bound `wl_output` clients:
-    // that call snapshots the preferred mode synchronously (verified against
-    // the pinned rev's `wayland/output/mod.rs`), so the old order told a
-    // client bound before the resize about the new mode with no `preferred`
-    // bit, and nothing ever resent it. A client binding *after* the resize
-    // gets the full state at bind time either way (pinned below).
+    // `headless::set_mode` must mark the new mode preferred before Smithay's
+    // `change_current_state` sends it to already-bound `wl_output` clients: that
+    // call snapshots the preferred mode synchronously, and nothing resends it.
+    // A client binding after the resize gets the full state at bind time (pinned below).
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.run(Step::BindManager(4));
@@ -772,9 +758,8 @@ fn wl_output_tells_an_already_bound_client_the_resized_mode_is_preferred() {
     fixture.state.resize_output(RESIZED, RESIZED);
     fixture.settle();
 
-    // The management protocol agrees: its snapshot is taken after `set_mode`
-    // has fully returned, so it was correct even before the fix -- asserting
-    // both here pins the two protocols to each other across a resize.
+    // The management protocol snapshots after `set_mode` returns; asserting both
+    // pins the two protocols to each other across a resize.
     assert_eq!(
         fixture.take_log(),
         vec![
@@ -802,8 +787,7 @@ fn wl_output_tells_an_already_bound_client_the_resized_mode_is_preferred() {
 
 #[test]
 fn wl_output_reports_preferred_to_a_client_bound_after_resize() {
-    // Regression pin: the bind path sends the whole current state, preferred
-    // bit included, so this passed before the fix too -- stated, not assumed.
+    // The bind path sends the whole current state, preferred bit included.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindManager(4));
     fixture.take_log();
@@ -828,12 +812,8 @@ fn wl_output_reports_preferred_to_a_client_bound_after_resize() {
 
 #[test]
 fn resizing_to_the_same_mode_keeps_it_current_and_preferred() {
-    // Same-size edge: the preferred mode already names this mode, so even the
-    // old order sent both bits here. Pins that the swap changes nothing about
-    // the no-op resize both backends can produce (a hotplug re-probe landing
-    // on the size it is already on never reaches `set_mode`, but a nested
-    // host configuring exactly `--width`x`--height` does reach this shape at
-    // startup... and is acked-and-ignored before it; this is the direct call).
+    // Same-size edge: the preferred mode already names this mode, so a no-op
+    // resize must leave it current and preferred.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.take_output();
@@ -871,8 +851,6 @@ fn resizing_back_to_a_known_mode_reuses_its_object() {
     );
 }
 
-// -- a resize that fails --------------------------------------------------
-
 /// A size no renderer can build a target for. pixman refuses it without
 /// allocating anything (`_pixman_multiply_overflows_int(width, 32)` in its
 /// own `create_bits`), and GLES refuses it past `GL_MAX_RENDERBUFFER_SIZE` --
@@ -896,10 +874,9 @@ fn a_failed_resize_sends_nothing_to_output_management() {
 
 #[test]
 fn a_failed_resize_leaves_no_mode_for_the_next_refresh() {
-    // Fail-first: `set_mode` pushes the failed size into `Output::modes`
-    // before the render target is rebuilt, so without the `delete_mode` on
-    // the failure path the *next* successful refresh announces the size that
-    // never rendered as a brand-new mode object alongside the real one.
+    // `set_mode` pushes the failed size into `Output::modes` before the render
+    // target is rebuilt, so without the `delete_mode` on the failure path the next
+    // refresh announces the never-rendered size as a new mode object.
     let mut fixture = Fixture::bound(4);
     assert!(!fixture.state.resize_output(UNBUILDABLE.0, UNBUILDABLE.1));
     fixture.settle();
@@ -928,17 +905,12 @@ fn a_failed_resize_leaves_no_mode_for_the_next_refresh() {
 #[test]
 fn a_failed_resize_puts_the_advertised_mode_back() {
     // `resize_output` restores the old mode after a failed build, so a client
-    // bound across the failure ends with the old size current and preferred
-    // again rather than believing a size nothing renders at.
+    // bound across the failure ends with the old size current and preferred again.
     //
-    // What this deliberately does *not* assert is that the failed size
-    // vanishes from this client's list: `wl_output` has no un-prefer and no
-    // mode withdrawal, and Smithay sends synchronously, so the failed size's
-    // `Current|Preferred` announcement is already on the wire before the
-    // build fails. That transient is inherent to advertising before building
-    // and only opens on a resize that fails. What the fix does guarantee is
-    // the recovery below, and (pinned next) that a later bind never learns
-    // the failed size at all.
+    // Not asserted: that the failed size vanishes from this client's list.
+    // `wl_output` has no mode withdrawal and Smithay sends synchronously, so the
+    // failed size's `Current|Preferred` announcement is already on the wire
+    // before the build fails.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.take_output();
@@ -959,10 +931,8 @@ fn a_failed_resize_puts_the_advertised_mode_back() {
 
 #[test]
 fn a_client_bound_after_a_failed_resize_never_sees_its_size() {
-    // Fail-first: the failed size used to stay in `Output::modes` for the
-    // life of the session, and a bind sends every known mode -- so whoever
-    // bound next (a restarted bar, `wlr-randr`) learned a mode nothing
-    // renders at, with the next refresh minting it a `zwlr_output_mode_v1`.
+    // A bind sends every known mode, so a failed size left in `Output::modes`
+    // would reach whoever binds next (a restarted bar, `wlr-randr`).
     let mut fixture = Fixture::new();
     assert!(!fixture.state.resize_output(UNBUILDABLE.0, UNBUILDABLE.1));
     fixture.settle();
@@ -1005,8 +975,6 @@ fn two_managers_are_kept_in_step() {
     assert_eq!(fixture.take_log_on(1), expected);
 }
 
-// -- lifecycle -----------------------------------------------------------
-
 #[test]
 fn stop_is_answered_with_finished_and_ends_the_events() {
     let mut fixture = Fixture::bound(4);
@@ -1014,8 +982,8 @@ fn stop_is_answered_with_finished_and_ends_the_events() {
     assert_eq!(fixture.take_log(), vec![Seen::ManagerFinished]);
     assert_eq!(fixture.tracked(), 0, "a stopped manager should be dropped");
 
-    // ...and a later change reaches nobody. The client's head and mode objects
-    // are left alone, which is what the protocol's teardown sequence expects.
+    // The client's head and mode objects are left alone, as the protocol's
+    // teardown sequence expects.
     fixture.state.resize_output(RESIZED, RESIZED);
     fixture.settle();
     assert_eq!(fixture.take_log(), vec![]);
@@ -1043,7 +1011,6 @@ fn a_disconnected_client_is_forgotten() {
     fixture.disconnect(0);
     assert_eq!(fixture.tracked(), 0, "a dead client's manager should go");
 
-    // And the refresh path survives having nothing to send to.
     fixture.state.resize_output(RESIZED, RESIZED);
     fixture.settle();
 }
@@ -1078,8 +1045,6 @@ fn a_released_mode_is_never_named_as_current() {
     fixture.settle();
     assert_eq!(fixture.take_log(), vec![Seen::Done(3)]);
 }
-
-// -- the refused write half ----------------------------------------------
 
 #[test]
 fn apply_is_always_refused() {
@@ -1125,8 +1090,6 @@ fn reusing_a_configuration_is_a_protocol_error() {
         "unexpected error: {error}"
     );
 }
-
-// -- more than one output (milestone 19, phase D) ---------------------------
 
 /// A live compositor with two side-by-side outputs and one connected client.
 /// Output 2 is `CANVAS` square at `(CANVAS, 0)`, named `headless-2`.

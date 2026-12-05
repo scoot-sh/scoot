@@ -124,13 +124,9 @@ use smithay::wayland::shell::xdg::PopupSurface;
 use super::State;
 
 // Tests live in `layer_shell/tests/popup.rs` (grabs and focus) and
-// `layer_shell/tests/popup_serial.rs` (the serial gate and the session
-// rule below), not beside this file: every question here ("did the client
-// get `wl_keyboard.enter` on the popup, "did it get `popup_done`") is a
-// claim about the wire, and the real-client harness that can ask it already
-// exists there -- along with the layer surfaces half these cases need. A
-// second copy of that harness is exactly what
-// `https://linear.app/yackey-labs/issue/YAC-688` exists to stop.
+// `layer_shell/tests/popup_serial.rs` (the serial gate and the session rule
+// below): every question here is a claim about the wire, and the real-client
+// harness that can ask it lives there.
 
 /// How long after its popup grab ends a client may open the next one on the
 /// ended grab's serial.
@@ -226,17 +222,11 @@ impl State {
         if !self.grab_session_continues(&client)
             && !self.interaction_serials.contains_seen(serial, &client)
         {
-            // `warn`, not `debug`: the protocol posts no error for this, so
-            // the log is the only way to tell "no recent interaction" apart
-            // from a broken menu -- and the ticket explicitly requires a
-            // debuggable refusal for exactly that reason. `activation.rs`
-            // stays at `debug` because a refused token is routine there
-            // (launchers mint speculatively); a refused menu grab is always
-            // user-visible breakage. Rate is one line per menu opened, not
-            // per event or frame, and log volume from a same-uid client is
-            // already untrusted (it can already spin mapping, configure and
-            // shm traffic that all log), so there is no new spam vector
-            // worth throttling for.
+            // `warn`, not `debug`: the protocol posts no error for this, so the log is the
+            // only way to tell "no recent interaction" apart from a broken menu.
+            // `activation.rs` stays at `debug` because a refused token is routine there
+            // (launchers mint speculatively); a refused menu grab is always user-visible.
+            // It is one line per menu opened, so there is no spam vector worth throttling.
             tracing::warn!(
                 ?serial,
                 ?client,

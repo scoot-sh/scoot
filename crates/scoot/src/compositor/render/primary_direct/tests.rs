@@ -89,8 +89,6 @@ fn only_eligible_is_allowed() {
     assert!(PrimaryDirect::Eligible.allowed());
 }
 
-// Rule 6: Smithay's walk, its guard, and whose element it would try.
-
 use smithay::backend::renderer::Color32F;
 use smithay::utils::{Physical, Rectangle};
 
@@ -263,8 +261,8 @@ fn an_alpha_window_with_no_opaque_region_is_not_tried_over_grey() {
 
 #[test]
 fn over_a_wallpaper_an_alpha_window_is_never_what_smithay_tries() {
-    // The review finding: an opaque wallpaper under an alpha window ends
-    // the walk; it passes the guard, but it is not the window.
+    // An opaque wallpaper under an alpha window ends the walk; it passes the
+    // guard, but it is not the window.
     assert_eq!(
         decide(vec![full(Vec::new()), full(whole())], GREY, 0),
         PrimaryDirect::NotTheWindow
@@ -313,8 +311,8 @@ fn an_opaque_surface_above_the_window_is_not_the_window() {
 
 #[test]
 fn the_scratch_is_reused_across_frames() {
-    // The per-frame allocation review asked about: after one frame has
-    // grown the lists, the same frame again allocates nothing.
+    // After one frame has grown the lists, the same frame again allocates
+    // nothing.
     let mut scratch = JudgeScratch::default();
     let many: Vec<Rectangle<i32, Physical>> =
         (0..20).map(|i| rect(i * 10, 0, 9, OUTPUT.1)).collect();

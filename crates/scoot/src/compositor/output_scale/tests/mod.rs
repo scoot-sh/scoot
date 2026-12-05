@@ -59,8 +59,6 @@ fn output_at(physical: (i32, i32), scale: Scale) -> Output {
     output
 }
 
-// -- clamp_scale ---------------------------------------------------------
-
 /// Both ends of the range, the endpoints themselves, a common fractional
 /// value, and the two spellings a TOML file can use for "not a number".
 #[test]
@@ -173,8 +171,6 @@ fn clamp_scale_is_idempotent_across_the_range() {
 /// precedent; what is pinned here is the predicate it uses.)
 #[test]
 fn clamp_scale_range_is_the_warning_predicate() {
-    // In range, with and without quantization: the range clamp moves
-    // nothing either way.
     for scale in [1.0, 1.25, 1.33, 1.254, 2.0] {
         assert_eq!(
             clamp_scale_range(scale),
@@ -197,8 +193,6 @@ fn clamp_scale_range_is_the_warning_predicate() {
         );
     }
 }
-
-// -- smithay_scale -------------------------------------------------------
 
 /// Exactly 1.0 stays `Scale::Integer(1)`, so a session that never asked for
 /// scaling is byte-identical to the one before this feature existed; anything
@@ -248,8 +242,6 @@ fn integer_scale_rounds_up_to_match_wl_output_scale() {
     }
 }
 
-// -- logical_size --------------------------------------------------------
-
 /// The exact rectangles a real panel produces, including the one that does
 /// *not* divide evenly: `ceil` is what Smithay's own `output_geometry` uses,
 /// so a 2560-wide panel at 1.5 is 1707 logical pixels and the core must be
@@ -289,8 +281,6 @@ fn logical_size_is_zero_without_a_mode() {
     );
     assert_eq!(logical_size(&output), (0, 0));
 }
-
-// -- the input clamp at a scale other than 1 ----------------------------
 
 /// The off-desktop bug in its smallest form: `pointer_move_relative` used to
 /// clamp against `current_mode().size` -- the *physical* framebuffer -- while
@@ -353,10 +343,6 @@ fn startup_placement_centres_on_the_logical_extent() {
         "the pointer was centred on the physical extent, not the logical one"
     );
 }
-
-// -------------------------------------------------------------------------
-// A live compositor, a live client, real pixels
-// -------------------------------------------------------------------------
 
 /// The physical framebuffer these tests render into. At scale 2 this is a
 /// 100x100 logical desktop, which is plenty for one small window.
@@ -517,7 +503,6 @@ impl Dispatch<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, ()> fo
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // The manager has no events.
     }
 }
 
@@ -547,7 +532,6 @@ impl Dispatch<wp_viewporter::WpViewporter, ()> for TestClient {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // The viewporter has no events.
     }
 }
 
@@ -560,7 +544,6 @@ impl Dispatch<wp_viewport::WpViewport, ()> for TestClient {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // The viewport has no events.
     }
 }
 
@@ -1079,9 +1062,8 @@ fn a_scaled_surface_lands_at_the_physical_rectangle() {
         rect
     );
 
-    // And *not* at the logical coordinates: the old, unscaled behavior would
-    // have put the buffer at (rect.x, rect.y). The focus ring is drawn there
-    // instead, so the assertion is only "not the window's color".
+    // Not at the logical coordinates either. The focus ring is drawn there, so
+    // the assertion is only "not the window's color".
     assert_ne!(
         bgra_at(&pixels, rect.x + 10, rect.y + 10),
         WINDOW_BGRA,
@@ -1089,7 +1071,6 @@ fn a_scaled_surface_lands_at_the_physical_rectangle() {
          scale was not applied"
     );
 
-    // A point clear of both the window and its ring is the background.
     assert_ne!(
         bgra_at(&pixels, 2, 2),
         WINDOW_BGRA,
@@ -1196,7 +1177,6 @@ fn a_reload_rescales_what_a_live_client_sees() {
         "the mapped window should draw before the reload"
     );
 
-    // The reload itself, through the real request path.
     let response = fixture.reload_with("[output]\nscale = 2.0\n");
     let Response::Reloaded {
         applied, refused, ..

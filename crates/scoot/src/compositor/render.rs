@@ -699,16 +699,12 @@ impl Backend {
                 let scanout::ScanoutBackend {
                     renderer, captures, ..
                 } = &mut **gpu;
-                // The decision -- a marked recording refuses loudly rather
-                // than serve the pre-direct composite, an empty one refuses
-                // rather than bind nothing -- is `Captures::capture_target`'s,
-                // pinned there. Both refusals are transient (the next
-                // composite frame clears them) and both capture callers
-                // force that frame first (`State::ensure_scanout_capture_current`),
-                // so reaching one means the force could not draw. `Bind` is
-                // the honest stage: there is no current buffer to bind. No
-                // new stage, so the presenter-copy path below -- which can
-                // never produce this -- keeps its exhaustive three-arm match.
+                // `Captures::capture_target` decides: a marked recording refuses rather
+                // than serve the pre-direct composite, an empty one refuses rather than
+                // bind nothing. Both are transient and both capture callers force a
+                // composite frame first (`State::ensure_scanout_capture_current`), so
+                // reaching one means the force could not draw. `Bind` is the honest
+                // stage: there is no current buffer to bind.
                 let frame = captures
                     .capture_target()
                     .map_err(|refusal| CaptureError::new(CaptureStage::Bind, refusal))?;
@@ -2065,13 +2061,10 @@ where
         locked,
         gesture_dx: state.gesture_shift(state.outputs.id_of(output)),
     };
-    // The core's arrangement, and this frame's ring segments built from it --
-    // the tick's one shared layout (see `draw_frame`), gathered into per-output
-    // elements below. See `decorations.rs`'s module doc for why the background
-    // isn't part of this list.
     // The frame clock for the slide: sampled once per output frame, never a
     // separate timer. A late frame jumps forward (frames are skipped, never
-    // queued); a frame past its deadline snaps.
+    // queued); a frame past its deadline snaps. See `decorations.rs`'s module
+    // doc for why the background isn't part of the ring list.
     let now = std::time::Instant::now();
     settle_focus_tint(state, arrangement);
     let ring_elements: Rings<_> = ring_elements(
@@ -2103,13 +2096,11 @@ where
             );
             outcome.cursor_surface = cursor_surface;
 
-            // `0` (always-full-redraw) for every presenter except `--tty`:
-            // see `buffers.rs`'s module doc on why that one specifically
-            // needs a real buffer age -- cursor motion can trigger a render
-            // on every mouse-motion event, and a naive full-frame copy at
-            // that rate is exactly the multi-MB/s memcpy the roadmap calls
-            // out. Neither `--headless` nor `--nested` draws a cursor, so
-            // neither has a new reason to render more often than before.
+            // `0` (always-full-redraw) for every presenter except `--tty`, which needs
+            // a real buffer age (see `buffers.rs`'s module doc): cursor motion can
+            // render on every mouse-motion event, and a full-frame copy at that rate
+            // is a multi-MB/s memcpy. Neither `--headless` nor `--nested` draws a
+            // cursor.
             let age = match (&state.tty, frame.output) {
                 (Some(tty), Some(id)) => tty.next_buffer_age(id),
                 _ => 0,

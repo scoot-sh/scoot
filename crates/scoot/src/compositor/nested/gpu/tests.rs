@@ -48,8 +48,6 @@ fn renders_everything(_: Format) -> bool {
     true
 }
 
-// --- picking a host buffer -------------------------------------------------
-
 #[test]
 fn a_slot_is_usable_once_created_and_while_not_held() {
     assert_eq!(
@@ -92,8 +90,6 @@ fn a_chain_grows_only_when_every_buffer_is_held_and_none_is_being_created() {
     assert_eq!(next_slot([EMPTY, EMPTY, EMPTY].into_iter()), Some(0));
     assert_eq!(next_slot(std::iter::empty()), None);
 }
-
-// --- reading the feedback --------------------------------------------------
 
 fn entry(fourcc: u32, modifier: u64) -> [u8; 16] {
     let mut bytes = [0u8; 16];
@@ -201,8 +197,6 @@ fn a_tranche_without_a_target_device_is_dropped() {
     assert_eq!(feedback.tranches.len(), 1);
     assert!(!feedback.tranches[0].scanout);
 }
-
-// --- choosing a format -----------------------------------------------------
 
 #[test]
 fn argb_at_the_hosts_explicit_modifiers_is_preferred() {
@@ -333,8 +327,8 @@ fn a_dev_t_that_is_no_drm_node_matches_nothing() {
 fn a_primary_node_and_its_render_node_are_the_same_device() {
     use smithay::backend::drm::{DrmNode, NodeType};
     use std::os::unix::fs::MetadataExt;
-    // The dev VM's cage names its main device as the render node while a
-    // host is free to name the primary one; either way it is one device.
+    // A host may name the primary node or the render node; either way it is one
+    // device.
     let Ok(render) = std::fs::metadata("/dev/dri/renderD128") else {
         eprintln!(
             "a_primary_node_and_its_render_node_are_the_same_device: skipped -- no render node"

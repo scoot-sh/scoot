@@ -5,8 +5,6 @@
 use super::*;
 use crate::cli::{DEFAULT_REQUEST, RendererKind, RendererRequest, RequestSource};
 
-// -- `before_device`: Session x Request x build_has_tier --------------------
-
 #[test]
 fn an_explicit_request_resolves_before_any_device_on_every_backend() {
     use RendererRequest::{Cpu, Gpu};
@@ -59,8 +57,6 @@ fn auto_on_tty_needs_the_scanout_tier_to_defer() {
         Early::DecideOnDevice(RendererRequest::Auto),
     );
 }
-
-// -- `on_device`: request x gbm x egl x driver -------------------------------
 
 #[test]
 fn a_forced_cpu_request_never_tries_the_gpu() {
@@ -181,8 +177,6 @@ fn auto_on_anything_else_tries_the_gpu_with_software_rejection() {
     }
 }
 
-// -- driver classification ----------------------------------------------------
-
 #[test]
 fn every_listed_driver_classifies_and_nothing_else_does() {
     for driver in [
@@ -223,8 +217,6 @@ fn every_listed_driver_classifies_and_nothing_else_does() {
         assert_eq!(kms_class(driver), KmsClass::Other, "{driver}");
     }
 }
-
-// -- GL renderer strings -------------------------------------------------------
 
 #[test]
 fn software_renderer_strings_are_refused_and_hardware_kept() {
@@ -288,8 +280,6 @@ fn after_renderer_rejects_only_software_under_a_trying_plan() {
     assert_eq!(after_renderer(true, None), Ok(Reason::HardwareRenderer),);
 }
 
-// -- reason wording --------------------------------------------------------------
-
 #[test]
 fn reason_strings_are_pinned() {
     // The `reason=` field of the `renderer chosen` line; the override
@@ -312,12 +302,9 @@ fn reason_strings_are_pinned() {
     }
 }
 
-// -- request precedence ------------------------------------------------------------
-
 #[test]
 fn the_flag_beats_env_beats_file_beats_default() {
     use RendererRequest::{Auto, Cpu, Gpu};
-    // Each source alone.
     assert_eq!(
         resolve_request(Some(Gpu), None, None),
         (Gpu, RequestSource::Flag, None),
@@ -334,7 +321,6 @@ fn the_flag_beats_env_beats_file_beats_default() {
         resolve_request(None, None, None),
         (DEFAULT_REQUEST, RequestSource::Default, None),
     );
-    // Pairwise: flag beats env beats file.
     assert_eq!(
         resolve_request(Some(Cpu), Some("gpu"), Some(Gpu)),
         (Cpu, RequestSource::Flag, None),

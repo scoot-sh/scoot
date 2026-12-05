@@ -368,12 +368,10 @@ pub(in crate::compositor) fn open_node(
     let path = node
         .dev_path()
         .ok_or_else(|| format!("{node} has no device path"))?;
-    // A plain open, not through a session: neither node needs DRM master for
-    // allocation, and `--nested` has no seat to go through anyway. Handed to
-    // GBM as the bare fd, deliberately not as Smithay's `DrmDeviceFd`: that
-    // wrapper tries to become DRM master on construction (`device/fd.rs` at
-    // the pinned rev) and logs a WARN when it cannot -- which a nested
-    // session inside a desktop never can, and an allocator never needs.
+    // A plain open, not through a session: allocation needs no DRM master and
+    // `--nested` has no seat. Passed to GBM as a bare fd, not Smithay's
+    // `DrmDeviceFd`, which tries to become DRM master and logs a WARN when it
+    // cannot, as a nested session never can.
     let fd = rustix::fs::open(
         &path,
         rustix::fs::OFlags::RDWR | rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOCTTY,

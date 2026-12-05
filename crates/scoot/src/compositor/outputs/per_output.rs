@@ -821,10 +821,6 @@ pub(super) fn bar_on(harness: &mut Harness<Step, Ack>, output: usize) -> usize {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The render loop: one strip per output
-// ---------------------------------------------------------------------------
-
 /// The bar mapped on the second output is in the second output's
 /// framebuffer, and nowhere else.
 ///
@@ -917,7 +913,6 @@ fn the_pointer_is_drawn_only_into_the_output_it_is_on() {
             .bgra
     };
 
-    // On output 1.
     harness.state.pointer_move(40.0, 40.0);
     let blank_first = draw(&mut harness, OutputId(1));
     let blank_second = harness.pixels_of(OutputId(2));
@@ -929,7 +924,6 @@ fn the_pointer_is_drawn_only_into_the_output_it_is_on() {
         "output 2 must not show a pointer that is on output 1"
     );
 
-    // On output 2, at the same position on it.
     harness
         .state
         .pointer_move(f64::from(origin.x) + 40.0, f64::from(origin.y) + 40.0);
@@ -944,7 +938,6 @@ fn the_pointer_is_drawn_only_into_the_output_it_is_on() {
         "at the same spot on an identical blank output: the same picture"
     );
 
-    // Frames that composite the cursor place it the same way.
     harness.state.frame_cursor_for_test = Some(true);
     assert_eq!(draw(&mut harness, OutputId(1)), blank_first);
     assert_eq!(harness.pixels_of(OutputId(2)), pointer_on_second);
@@ -1004,10 +997,6 @@ fn eight_outputs_each_render() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// Screen capture per output
-// ---------------------------------------------------------------------------
 
 /// `screencopy` of the second output is accepted and carries the second
 /// output's pixels -- the refusal this replaces answered `stopped` here.
@@ -1076,17 +1065,12 @@ fn disconnect_mid_capture_on_the_second_output() {
         (0, 0),
         "the dead session must be gone from both lists"
     );
-    // ...and the outputs still draw afterwards.
     let second = draw(&mut harness, OutputId(2));
     assert!(
         !second.iter().all(|byte| *byte == 0),
         "the second output still renders after the disconnect"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Gamma per output
-// ---------------------------------------------------------------------------
 
 /// A gamma control for the second output gets its size, not `failed` -- the
 /// refusal this replaces failed any non-primary output.
@@ -1145,10 +1129,6 @@ fn gamma_transfers_stay_within_their_output() {
         "one live control per output"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Frame callbacks per output
-// ---------------------------------------------------------------------------
 
 /// Each output's frame completes its own surfaces' callbacks: a bar on each
 /// output is woken by its own output's tick, at its own cadence.
