@@ -365,13 +365,13 @@ fn unknown_keys_are_refused_by_name() {
 
 #[test]
 fn every_problem_is_named_not_just_the_first() {
-    let got = problem("[wallpaper]\nimgae = \"/a.png\"\nmode = 3\ncolour = \"#fff\"\n");
+    let got = problem("[wallpaper]\nimgae = \"/a.png\"\nmode = 3\ncolr = \"#fff\"\n");
     assert!(got.contains("wallpaper.imgae"), "{got}");
     assert!(
         got.contains("`wallpaper.mode` must be a string, not a number"),
         "{got}"
     );
-    assert!(got.contains("wallpaper.colour"), "{got}");
+    assert!(got.contains("wallpaper.colr"), "{got}");
 }
 
 #[test]

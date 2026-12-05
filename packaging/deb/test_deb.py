@@ -150,7 +150,6 @@ class ControlTest(unittest.TestCase):
             )
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertNotIn("window manager", p.stdout.lower())
-            self.assertNotIn("colour", p.stdout.lower())
 
     def test_no_source_only_fields_in_a_binary_control(self):
         # Standards-Version lives in debian/control, not in an

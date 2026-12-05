@@ -6,9 +6,8 @@
 //   - ```sh blocks must pass `bash -n`.
 //   - ```nix blocks are skipped: only `nix build` type-checks them, and
 //     that runs in CI's docs-site job via the derivation itself.
-//   - Prose must not say "colour" or "window manager" (repo wording rules:
-//     CLAUDE.md). Quoted upstream text is the only exception, and there is
-//     none on the site.
+//   - Prose must not say "window manager" (repo wording rules: CLAUDE.md).
+//     The color spelling is checked repo-wide by scripts/check-repo-rules.
 //
 // Covers the whole tree (src/content/docs/**/*.{md,mdx}, nested sections
 // included): a page the snippet gate never scans is a page whose examples
@@ -44,7 +43,6 @@ const walk = (dir) =>
 
 for (const file of walk(contentDir)) {
   const text = readFileSync(file, 'utf8');
-  if (/\bcolour\b/i.test(text)) fail(file, 'says "colour", spell it "color"');
   if (/\bwindow manager\b/i.test(text)) {
     fail(file, 'says "window manager", say "compositor"');
   }
