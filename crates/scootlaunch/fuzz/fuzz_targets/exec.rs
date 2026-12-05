@@ -25,18 +25,11 @@ mod fuzz {
                 Ok(argv) => argv,
                 Err(_) => continue,
             };
-            // An accepted argv launches: non-empty, and the
-            // executable holds no `=`.
             assert!(!argv.is_empty());
             assert!(!argv[usize::from(terminal)].contains('='));
-            // Field codes expand once: one input argument yields at
-            // most two output arguments (a standalone `%i` becomes
-            // `--icon <Icon>`), plus the terminal prefix. The bound
-            // counts bytes, not raw arguments: phase 1's `\s` and
-            // `\t` escapes create separators, so the raw text holds
-            // fewer arguments than the split sees. Every output
-            // argument still traces to at least one input byte, which
-            // keeps this sound while catching a blowup.
+            // Field codes expand once: one input argument yields at most two
+            // (a standalone `%i` becomes `--icon <Icon>`), plus the terminal prefix.
+            // The bound counts bytes, not raw arguments, since `\s` and `\t` escapes create separators.
             assert!(argv.len() <= 2 * text.len() + 1);
         }
         Some(())

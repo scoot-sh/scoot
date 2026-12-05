@@ -175,8 +175,6 @@ fn the_shown_rows_follow_the_matches_between_the_minimum_and_all() {
     assert_eq!(shown_rows(10, 10), 10);
     assert_eq!(shown_rows(11, 10), 10);
     assert_eq!(shown_rows(usize::MAX, 10), 10);
-    // A panel configured with fewer rows than the minimum is never taller
-    // than that.
     for rows in 1..MIN_ROWS {
         assert_eq!(shown_rows(0, rows), rows);
         assert_eq!(shown_rows(50, rows), rows);
@@ -244,12 +242,10 @@ fn a_staged_panel_keeps_its_shadow_room_and_origin_as_it_shrinks() {
 #[test]
 fn the_input_region_follows_the_drawn_panel() {
     let surface = (400, 300);
-    // Whole panel, no room: the default region.
     assert_eq!(
         staged_region(false, (0, 0), surface, surface),
         Region::Surface
     );
-    // A short panel at the top of the surface.
     assert_eq!(
         staged_region(false, (0, 0), (400, 120), surface),
         Region::Panel(Rect {
@@ -259,7 +255,6 @@ fn the_input_region_follows_the_drawn_panel() {
             height: 120
         })
     );
-    // Inside a shadow's room.
     assert_eq!(
         staged_region(false, (12, 16), (400, 120), surface),
         Region::Panel(Rect {

@@ -197,7 +197,6 @@ fn a_panel_at_rest_in_its_shadow_is_the_plain_panel_in_the_middle() {
         }
     }
     assert!(compared > 100_000, "{compared} opaque pixels compared");
-    // And the shadow is around it, symmetric left and right.
     let mid = origin.1 + ref_dims.1 / 2;
     assert!(alpha_at(&frame, dims.0, origin.0 - 3, mid) > 0);
     assert_eq!(
@@ -227,7 +226,6 @@ fn the_entrance_fades_in_from_nothing_and_lands_on_the_rest_frame() {
     }
     // The first frame is a clear surface (junk cleared, nothing drawn).
     assert!(frames[0].1.iter().all(|byte| *byte == 0));
-    // Partway it is partly there.
     let mid = alpha_at(
         &frames[2].1,
         rig.surface().1.0,
@@ -295,7 +293,6 @@ fn a_frame_that_only_advances_the_motion_does_not_repaint_the_panel() {
         painted,
         "five entrance frames composed nothing new"
     );
-    // A content change does.
     rig.frame(true, at(base, 120));
     assert_eq!(
         rig.fx.stage.as_ref().map(|stage| stage.composes()),
@@ -411,7 +408,6 @@ fn the_highlight_slides_one_row_and_lands_on_it() {
     let (frame, dims, origin) = rig.frame(false, settled);
     assert_eq!(selected_slot_pixel(&rig, &frame, dims, origin, 0), accent);
     assert_ne!(selected_slot_pixel(&rig, &frame, dims, origin, 1), accent);
-    // Down: the rows are the same, the selection moved.
     rig.ui.key(scootui::entry::KEY_DOWN, false, "");
     let (start, _, _) = rig.frame(true, settled);
     dump("slide-000", &start, dims);
@@ -538,7 +534,6 @@ fn every_scale_and_a_tiny_surface_draw_without_a_panic() {
         base,
     );
     assert_eq!(origin, (0, 0));
-    // Fractional scale golden: pinned so a rounding change shows.
     let mut rig = Rig::new(moving(), Scale::Fractional(180));
     let (frame, _, _) = rig.frame(true, at(base, 1000));
     assert_ne!(fnv(&frame), 0);
@@ -650,7 +645,6 @@ fn bench_effects() {
     };
     for scale in [Scale::Integer(1), Scale::Integer(2), Scale::Integer(3)] {
         println!("-- scale {}", scale.factor());
-        // The default path: no shadow, no motion, straight into the buffer.
         let mut rig = Rig::new(Look::default(), scale);
         let (_, dims) = rig.surface();
         report(
@@ -700,7 +694,6 @@ fn bench_effects() {
                 time_frame(&mut rig, &mut out, dims, size, true, base)
             });
         }
-        // Frames of a motion on a soft-shadowed panel.
         let mut rig = Rig::new(moving(ShadowStyle::Soft, Curve::EaseOut), scale);
         let (size, dims) = rig.surface();
         let mut out = vec![0u8; dims.0 as usize * dims.1 as usize * 4];

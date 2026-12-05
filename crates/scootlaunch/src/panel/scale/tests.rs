@@ -72,7 +72,6 @@ fn a_change_of_the_scale_to_draw_at_asks_for_a_redraw_and_nothing_else_does() {
     assert!(!app.dirty, "a broken scale is ignored");
     assert_eq!(app.demand.scale(), Scale::Fractional(180));
 
-    // Back to 1x while open: the fractional wish is replaced.
     app.rescale(|demand| demand.prefer_fractional(120));
     app.rescale(|demand| demand.prefer_buffer_scale(1));
     assert_eq!(app.demand.scale().factor(), 1.0);
@@ -161,18 +160,15 @@ fn the_device_layout_fits_the_scaled_panel_at_every_scale() {
                     assert!(layout.row_h <= natural.row_h, "{what}");
                     assert!(layout.row_h >= em.ceil() as u32, "{what}");
                     shrunk = shrunk.max(natural.row_h - layout.row_h);
-                    // Everything else is the layout it always was.
                     assert_eq!(
                         (layout.pad, layout.gap, layout.border),
                         (natural.pad, natural.gap, natural.border),
                         "{what}"
                     );
-                    // The remainder joins the padding, top matching bottom.
                     assert!(
                         layout.top_extra().abs_diff(layout.bottom_extra()) <= 1,
                         "{what}: {layout:?}"
                     );
-                    // At 1x nothing is fitted: the panel is its logical self.
                     if scale == Scale::Integer(1) {
                         assert_eq!(layout, natural, "{what}: 1x is unchanged");
                     }
@@ -265,7 +261,6 @@ fn a_pointer_below_the_shown_rows_hits_none() {
 #[test]
 fn scale_len_matches_scaled_length_at_every_v120_and_length() {
     use scootui::density::scaled_length;
-    // Zero stays zero; nonzero is at least one.
     assert_eq!(scale_len(0, Scale::Integer(1)), 0);
     assert_eq!(scale_len(0, Scale::Fractional(150)), 0);
     for factor in [1u32, 2, 3] {
@@ -306,8 +301,8 @@ fn the_old_f64_scale_len_disagrees_with_scaled_length() {
                 .min(f64::from(u32::MAX))) as u32
         }
     }
-    // The 25 v120 values up to 300 the ticket names: each has a length
-    // where the old rule is off by one.
+    // Each of these v120 values up to 300 has a length where a simpler
+    // rounding rule is off by one.
     let known = [
         122, 123, 130, 131, 138, 145, 146, 153, 161, 183, 191, 206, 244, 245, 246, 247, 260, 261,
         262, 275, 276, 277, 290, 291, 292,

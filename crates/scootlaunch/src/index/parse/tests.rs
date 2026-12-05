@@ -3,7 +3,6 @@
 
 use super::*;
 
-// A minimal valid file all fixtures build on.
 const MINIMAL: &str = "[Desktop Entry]\nType=Application\nName=Foo\nExec=foo\n";
 
 #[test]
@@ -35,8 +34,6 @@ fn missing_desktop_entry_group_skips_the_file() {
 
 #[test]
 fn desktop_entry_must_come_first() {
-    // A `[Desktop Action]` group first means no leading `[Desktop
-    // Entry]`: the file is skipped.
     assert_eq!(
         parse(b"[Desktop Action Bar]\nName=Bar\n[Desktop Entry]\nName=Foo\n"),
         Err(Error::NoDesktopEntry)
@@ -211,7 +208,6 @@ fn control_characters_in_headers_are_not_groups() {
     let file = parse(b"[\x07]\n[Desktop Entry]\nName=Foo\n").unwrap();
     assert_eq!(file.groups.len(), 1);
     assert_eq!(file.groups[0].name, "Desktop Entry");
-    // A suffixed key holding controls is a bad key name.
     let file = parse("[Desktop Entry]\nName[de\x07]=x\nName=Foo\n".as_bytes()).unwrap();
     assert!(file.groups[0].keys.iter().all(|(key, _)| key == "Name"));
 }
@@ -230,7 +226,6 @@ fn group_header_needs_both_brackets() {
         parse(b"[Desktop Entry\nName=Foo\n"),
         Err(Error::NoDesktopEntry)
     );
-    // An empty header is not a group either.
     assert_eq!(
         parse(b"[]\n[Desktop Entry]\nName=Foo\n")
             .unwrap()

@@ -37,9 +37,8 @@ fn an_idle_panel_commits_nothing_before_or_after_a_keystroke() {
     let opened = requests(&panel.stderr(), "commit");
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(requests(&panel.stderr(), "commit"), opened, "idle commits");
-    // A keystroke redraws, and then it is quiet again: a buffer release
-    // used to mark the panel dirty, so one keystroke kept it committing
-    // for as long as it stayed open.
+    // A keystroke redraws once, then the panel is quiet again: a buffer
+    // release must not mark it dirty.
     panel.type_text("a");
     std::thread::sleep(Duration::from_millis(1500));
     let typed = requests(&panel.stderr(), "commit");

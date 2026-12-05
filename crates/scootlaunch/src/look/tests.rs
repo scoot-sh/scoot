@@ -104,7 +104,6 @@ fn the_depth_and_motion_keys_land_and_a_default_look_asks_for_none() {
     assert_eq!(look.motion_bounce, 0.5);
     assert!(look.timing().active());
     assert_eq!(look.timing().duration().as_millis(), 220);
-    // Nothing set: no shadow, a solid fill, no motion.
     let defaults = Look::default();
     assert_eq!(defaults.shadow, ShadowStyle::None);
     assert_eq!(defaults.fill_stops(), (defaults.surface, defaults.surface));
@@ -175,11 +174,10 @@ fn a_gradient_fill_lights_the_top_of_a_dark_panel() {
     assert!(top.luminance() > look.surface.luminance());
 }
 
-// The goldens: every shipped look draws what fuzzel draws for it today.
-// Each row pairs the launch fragment's role with the fuzzel fragment's
-// key for the same element (https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274, Stylix and look
-// integration). The fuzzel colors are `rrggbbaa`; only the `rrggbb` half
-// is compared (the panel blends its own alpha from `opacity.popups`).
+// The goldens: every shipped look draws what fuzzel draws for it. Each row
+// pairs the launch fragment's role with the fuzzel fragment's key for the same
+// element. Fuzzel colors are `rrggbbaa`; only `rrggbb` is compared (the panel
+// blends its own alpha from `opacity.popups`).
 
 #[cfg(test)]
 mod goldens {

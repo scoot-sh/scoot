@@ -136,7 +136,6 @@ pub fn paint(
                 255,
             );
         }
-        // The icon, centered.
         let side = px(ICON, factor);
         let icon = Rect {
             x: rect.x + (rect.width.saturating_sub(side)) / 2,
@@ -156,7 +155,6 @@ pub fn paint(
             icon,
             false,
         );
-        // The title: one line, centered, cut with an ellipsis.
         let em = (look.font_size_px * factor as f32).clamp(1.0, 512.0);
         let inset = px(TITLE_INSET, factor);
         let room = rect.width.saturating_sub(2 * inset);

@@ -692,7 +692,6 @@ fn decode_svg(path: &Path, side: u32) -> Option<Decoded> {
     if width == 0 || height == 0 || width > MAX_RENDER_SIDE || height > MAX_RENDER_SIDE {
         return None;
     }
-    // Render centered into the square, like the image path's fit.
     let mut pixmap = resvg::tiny_skia::Pixmap::new(side, side)?;
     let tx = (side as f32 - width as f32) / 2.0;
     let ty = (side as f32 - height as f32) / 2.0;

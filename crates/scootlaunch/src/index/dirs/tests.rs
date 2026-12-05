@@ -89,7 +89,6 @@ fn relative_and_missing_dirs_are_ignored() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    // No `applications/` under home: no dir, no error.
     let mut env = env_with(&home, &[]);
     env.xdg_data_dirs.push(PathBuf::from("relative/path"));
     env.xdg_data_dirs

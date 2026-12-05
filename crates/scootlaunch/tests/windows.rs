@@ -409,8 +409,6 @@ fn only_windows_mode_binds_the_toplevel_manager() {
     }
 }
 
-// --- sway ---------------------------------------------------------------
-
 /// The sway tree's leaf windows as `(app_id, focused)`, in tree order.
 fn sway_windows(session: &Session) -> Vec<(String, bool)> {
     fn walk(node: &serde_json::Value, out: &mut Vec<(String, bool)>) {
@@ -467,7 +465,6 @@ fn each_of_three_windows_is_listed_and_the_chosen_one_is_focused_on_sway() {
             &[],
         )
         .unwrap();
-        // The panel is up when its border is on the output.
         wait_for("the panel shown", Duration::from_secs(10), || {
             let shot = panel.session.screencopy(&output);
             (0..shot.width).step_by(2).any(|x| {

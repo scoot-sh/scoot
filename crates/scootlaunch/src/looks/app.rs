@@ -291,7 +291,6 @@ impl App {
             self.sample_edge = edge;
             self.thumbs.requested.iter_mut().for_each(|r| *r = false);
         } else if self.thumbs.requested.iter().all(|r| *r) {
-            // Everything asked for at this size: a frame asks nothing.
             return;
         }
         let looks = self.model.looks();

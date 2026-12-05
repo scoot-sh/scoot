@@ -81,7 +81,6 @@ fn key_mismatch_rescans() {
     let mut other = key.clone();
     other.current_desktop = "GNOME".to_string();
     assert_eq!(load(&env, &other), None);
-    // The stored cache still loads under its own key.
     assert!(load(&env, &key).is_some());
 }
 
@@ -155,7 +154,6 @@ fn oversize_index_is_not_written() {
 
 #[test]
 fn unwritable_cache_dir_still_builds() {
-    // No cache home at all: no cache, never an error.
     let env = Env {
         xdg_cache_home: None,
         ..test_env(Path::new("/nonexistent"))

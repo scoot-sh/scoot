@@ -70,7 +70,6 @@ fn unknown_ids_do_not_launch() {
     let entries = vec![entry("firefox.desktop")];
     let error = resolve(&entries, "nothing.desktop", None).unwrap_err();
     assert_eq!(error.code(), "unknown-id");
-    // A prefix never launches either.
     let error = resolve(&entries, "fire", None).unwrap_err();
     assert_eq!(error.code(), "unknown-id");
 }
@@ -100,7 +99,6 @@ fn hostile_ids_are_invalid_not_launches() {
             .code(),
         "invalid-id"
     );
-    // The message never carries the raw newline.
     let error = resolve(&entries, "fire\nfox.desktop", None).unwrap_err();
     assert!(!error.message().contains('\n'), "{}", error.message());
 }

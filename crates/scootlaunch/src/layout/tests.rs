@@ -37,7 +37,6 @@ fn the_field_and_every_row_share_one_inner_box() {
             assert!(!row.overlaps(field), "{layout:?} slot {slot}");
         }
         assert!(inner.contains(field));
-        // The panel's right padding equals its left.
         assert_eq!(width - inner.right(), inner.x);
     });
 }
@@ -78,12 +77,10 @@ fn the_icon_sits_inside_the_highlight_and_clear_of_the_text() {
         let row = layout.row(width, 0);
         let icon = layout.icon(row);
         assert!(row.contains(icon), "{layout:?}");
-        // Inset from the highlight's left edge, never against it.
         assert_eq!(icon.x - row.x, layout.lead);
         assert!(layout.lead >= 1);
         assert!(layout.text_x(row) >= icon.right() + layout.icon_gap);
         assert!(layout.text_x(row) < layout.text_end(row), "{layout:?}");
-        // Centered to within a pixel.
         let top = icon.y - row.y;
         let bottom = row.bottom() - icon.bottom();
         assert!(top.abs_diff(bottom) <= 1, "{layout:?}");
@@ -97,7 +94,6 @@ fn the_icon_is_sized_to_the_text() {
         assert!(layout.side as f32 >= em.round().min(layout.row_h as f32 - 4.0));
         assert!(layout.side <= layout.row_h);
         assert!(layout.side <= MAX_RENDER_SIDE);
-        // A touch more row than the old em + 8.
         assert!(layout.row_h as f32 >= em.ceil() + 8.0, "{layout:?}");
         assert!(layout.row_h > layout.side);
     });
@@ -109,7 +105,6 @@ fn the_highlight_radius_matches_the_panel_and_never_exceeds_the_row() {
         assert!(layout.radius <= radius_d);
         assert!(layout.radius <= layout.row_h / 2);
         assert!(layout.radius <= layout.row(width, 0).width / 2);
-        // Where the panel's radius fits in a row, the highlight takes it.
         if radius_d <= layout.row_h / 2 {
             assert_eq!(layout.radius, radius_d);
         }
@@ -154,7 +149,6 @@ fn text_never_leaves_its_row() {
         assert!(clip.end() <= row.right() - layout.lead);
         assert_eq!(geo.y, row.y);
         assert_eq!(geo.row_height, layout.row_h);
-        // The search text starts inside the field and clips inside it.
         let field = layout.field(width);
         let entry = layout.field_geometry(width);
         assert!(entry.text_x() >= field.x && entry.clip().end() <= field.right());
@@ -186,7 +180,6 @@ fn hostile_inputs_clamp() {
 
 #[test]
 fn the_default_panel_at_13_is_roomier_than_before() {
-    // Before: row = ceil(13) + 8 = 21, pad 8, icon 13 against the field.
     let layout = Layout::new(13.0, 14, Scale::Integer(1));
     assert_eq!(layout.row_h, 23);
     assert_eq!(layout.side, 16);
@@ -213,7 +206,6 @@ fn the_dmenu_layout_scales_its_fixed_spacing_with_the_output() {
     let layout = Layout::dmenu_scaled(19.5, Scale::Fractional(180));
     assert_eq!((layout.border, layout.pad, layout.gap), (3, 12, 6));
     assert_eq!(layout.row_h, 20 + 12);
-    // Hostile values stay finite and nonzero.
     for (em, scale) in [
         (f32::NAN, Scale::Integer(1)),
         (1.0, Scale::Fractional(0)),
@@ -256,13 +248,11 @@ fn rows_held_to_a_height_give_up_only_what_rounding_added() {
         (fitted.pad, fitted.gap, fitted.border),
         (natural.pad, natural.gap, natural.border)
     );
-    // The top and bottom padding match to within a pixel.
     assert!(
         fitted.top_extra().abs_diff(fitted.bottom_extra()) <= 1,
         "{fitted:?}"
     );
 
-    // A height it already fits changes nothing; no height changes nothing.
     let roomy = Fit {
         height: natural.height(4) + 50,
         rows: 4,

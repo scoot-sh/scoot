@@ -125,7 +125,6 @@ impl Geometry {
         };
         let chrome = 2 * PAD + HEAD_H + HEAD_GAP;
         let wanted_rows = ROWS.min(u32::try_from(input.wallpapers).unwrap_or(ROWS));
-        // Fewer rows on a short output, never fewer than one.
         let mut rows = wanted_rows;
         while rows > 1 && chrome + fixed(rows) > input.max_height {
             rows -= 1;

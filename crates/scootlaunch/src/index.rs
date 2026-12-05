@@ -357,7 +357,6 @@ fn entry_from_file(
         notes.push(format!("{}: Hidden=true, masked", path.display()));
         return (None, notes);
     }
-    // Only `Type=Application`; unknown types are ignored.
     if main.get("Type") != Some("Application") {
         notes.push(format!("{}: not Type=Application, ignored", path.display()));
         return (None, notes);

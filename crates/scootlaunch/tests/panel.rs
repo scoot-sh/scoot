@@ -74,7 +74,6 @@ fn open_type_select_launches() {
     let out = panel.stdout();
     assert!(status.success(), "exit 0 on a launch: {}", panel.stderr());
     assert_eq!(out, "", "a launch prints nothing: {}", panel.stderr());
-    // The filtered pick ran: only the terminal stub fired.
     let terminal = wait_marker(&markers[2]);
     assert!(terminal.contains("terminal.sh"), "{terminal}");
     assert!(
@@ -87,7 +86,6 @@ fn open_type_select_launches() {
             .unwrap_or_default()
             .is_empty()
     );
-    // The launch is recorded for frecency.
     let history = panel
         .session
         .scratch
@@ -229,8 +227,6 @@ fn escape_dismisses_without_a_launch() {
 
 #[test]
 fn pointer_motion_outside_does_not_dismiss() {
-    // Moving the pointer off the panel is not a dismiss; only a press is.
-    // Escape still dismisses after.
     let bodies = apps();
     let Some(mut panel) = Panel::start("outside", &refs(&bodies), &[]) else {
         return;
@@ -380,7 +376,6 @@ fn a_click_on_a_row_launches_it() {
     };
     panel.wait_shown(rgb("#f9e2af"));
     std::thread::sleep(Duration::from_millis(300));
-    // The second row's middle, from the border box.
     let g = Geom::new(DEFAULT_EM, DEFAULT_RADIUS);
     let (x0, y0, x1, _) = panel.find_panel(rgb("#f9e2af"));
     panel.click((x0 + x1) / 2, y0 + g.list_y() + g.row_h + g.row_h / 2);
@@ -411,7 +406,6 @@ fn a_missing_target_shows_its_error_and_stays_open() {
     panel.wait_shown(rgb("#f9e2af"));
     std::thread::sleep(Duration::from_millis(300));
     panel.key("Return");
-    // Still open past the launch: the error draws, nothing exits.
     std::thread::sleep(Duration::from_millis(800));
     assert!(
         panel.child.try_wait().unwrap().is_none(),
@@ -421,7 +415,6 @@ fn a_missing_target_shows_its_error_and_stays_open() {
     panel.key("Escape");
     let status = panel.wait_exit();
     assert_eq!(status.code(), Some(1), "Escape dismisses after the error");
-    // A failed spawn records nothing.
     assert!(
         !panel
             .session
@@ -685,7 +678,6 @@ fn icons_docs_one(name: &str) {
                 if pixel == BROWSER_BLUE || pixel == MARK_WHITE {
                     browser += 1;
                 }
-                // Gamma's letter tile is filled with Gamma's app color.
                 if pixel == gamma {
                     tile += 1;
                 }

@@ -28,10 +28,8 @@ fn no_motion_is_always_at_rest_and_never_animates() {
         assert_eq!(motion.pose(at(base, ms)), Pose::REST);
         assert!(!motion.animating(at(base, ms)));
     }
-    // Nothing to play on the way out: the caller exits at once.
     assert!(!motion.begin_exit(base));
     assert!(!motion.exit_done(base));
-    // The highlight snaps whatever it is told.
     motion.set_highlight(Some(0.0), true, base);
     motion.set_highlight(Some(40.0), true, base);
     assert_eq!(motion.highlight_at(at(base, 1)), Some(40.0));
@@ -48,7 +46,6 @@ fn a_zero_duration_is_no_motion() {
 fn the_entrance_grows_and_fades_in_and_lands_exactly_at_rest() {
     let base = Instant::now();
     let mut motion = ease();
-    // Before the first frame there is nothing to animate.
     assert_eq!(motion.pose(base), Pose::REST);
     assert!(!motion.animating(base));
     motion.start(base);
@@ -128,7 +125,6 @@ fn escape_during_the_entrance_fades_from_where_the_panel_is() {
     assert!(motion.begin_exit(moment));
     // The first frame of the exit is the last frame of the entrance.
     assert_eq!(motion.pose(moment), on_screen);
-    // And it never brightens on the way down.
     let mut last = on_screen.alpha;
     for ms in 0..=200 {
         let alpha = motion.pose(at(moment, ms)).alpha;
@@ -201,7 +197,6 @@ fn rows_that_changed_snap_and_a_vanished_selection_drops_the_highlight() {
     assert!(!motion.animating(base));
     motion.set_highlight(None, true, base);
     assert_eq!(motion.highlight_at(base), None);
-    // And a highlight that comes back from nothing does not slide.
     motion.set_highlight(Some(92.0), true, at(base, 10));
     assert_eq!(motion.highlight_at(at(base, 10)), Some(92.0));
     assert!(!motion.animating(at(base, 10)));
@@ -277,9 +272,7 @@ fn no_slide_without_motion_a_selection_or_rows() {
     let mut motion = ease();
     assert_eq!(slide(&mut motion, None, 10, 23, true, base), None);
     assert_eq!(slide(&mut motion, Some(0), 0, 23, true, base), None);
-    // A selection scrolled out of the shown rows has no highlight.
     assert_eq!(slide(&mut motion, Some(12), 10, 23, true, base), None);
-    // A zero row height cannot divide by zero.
     assert!(slide(&mut motion, Some(0), 10, 0, true, base).is_some());
 }
 

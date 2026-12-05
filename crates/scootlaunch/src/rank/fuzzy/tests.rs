@@ -111,7 +111,6 @@ fn unicode_matches_case_insensitively() {
     let field = folded("Berliner Straße");
     assert!(scored(&field, &folded("strasse")).is_some());
     assert!(scored(&field, &folded("STRASSE")).is_some());
-    // Cyrillic lowercases through the same fold.
     let field = folded("Привет");
     assert!(scored(&field, &folded("привет")).is_some());
     assert!(scored(&field, &folded("ПРИВЕТ")).is_some());

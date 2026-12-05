@@ -41,7 +41,6 @@ fn cover_fills_and_crops_to_the_center() {
     let fill = Color { r: 1, g: 2, b: 3 };
     cover(None, fill, &mut px, 2, 2);
     assert!(px.chunks(4).all(|p| p == [3, 2, 1, 255]));
-    // A broken source is the fill too, and a short buffer is left alone.
     let broken = Sampled {
         width: 9,
         height: 9,

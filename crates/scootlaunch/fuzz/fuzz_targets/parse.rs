@@ -40,7 +40,6 @@ mod fuzz {
                     let _ = parse::unescape(value);
                 }
             }
-            // Display strings carry no control characters.
             let cleaned = parse::clean_display(&group.name);
             assert_eq!(cleaned, group.name, "group name with controls");
         }

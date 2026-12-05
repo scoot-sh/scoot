@@ -110,7 +110,6 @@ fn agent_lists_queries_runs_then_finds_the_window() {
         return;
     };
     let scratch = &session.scratch.0;
-    // List: the entry is there with its Exec argv.
     let (status, stdout, stderr) = run_headless(
         scratch,
         &data_home,
@@ -127,7 +126,6 @@ fn agent_lists_queries_runs_then_finds_the_window() {
         .expect("the fixture is listed");
     assert_eq!(found["name"], "AgentFoot");
     assert_eq!(found["exec"], serde_json::json!(["foot"]));
-    // Query: ranked first, as the UI would rank it.
     let (status, stdout, stderr) = run_headless(
         scratch,
         &data_home,
@@ -172,7 +170,6 @@ fn agent_lists_queries_runs_then_finds_the_window() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    // Close the window again: the test leaves no client behind.
     session.scoot_ipc(r#"{"type":"action","action":"close_focused"}"#);
     wait_for("the window to close", Duration::from_secs(10), || {
         session.scoot_ipc(r#"{"type":"windows"}"#)["windows"]
@@ -325,7 +322,6 @@ fn hostile_ids_and_actions_are_error_objects() {
             "no raw newline in the object: {error}"
         );
     }
-    // A huge id is refused before any lookup.
     let huge = "A".repeat(4096);
     let (status, stdout, stderr) = run_headless(
         scratch,
@@ -336,7 +332,6 @@ fn hostile_ids_and_actions_are_error_objects() {
     );
     assert_eq!(status.code(), Some(1), "huge: {status:?} {stderr:?}");
     assert_eq!(stdout_json(&stdout)["code"], "invalid-id");
-    // None of the hostile ids launched anything.
     assert!(!marker.exists(), "no hostile id launched the wrong entry");
     // Usage stays exit 2 (the CLI, not an error object).
     let (status, stdout, stderr) = run_headless(

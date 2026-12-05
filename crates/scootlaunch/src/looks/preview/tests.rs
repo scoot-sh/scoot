@@ -41,7 +41,6 @@ fn what_is_already_applied_is_not_applied_again() {
     let mut d = Debounce::new(Some(want("afterglow", Some("sumi"))));
     d.focus("afterglow", Some("sumi"), t0);
     assert_eq!(d.due(t0 + SETTLE, false), None);
-    // Away and straight back before settling: nothing runs.
     d.focus("linen", None, t0);
     d.focus("afterglow", Some("sumi"), t0);
     assert_eq!(d.due(t0 + SETTLE, false), None);

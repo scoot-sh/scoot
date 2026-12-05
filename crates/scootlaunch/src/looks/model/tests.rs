@@ -106,7 +106,6 @@ fn wallpapers_are_the_looks_own_then_every_other_in_order() {
     assert!(model.wallpaper_look(8).is_none());
     assert!(model.move_wall(1));
     assert_eq!(model.choice().and_then(|c| c.wallpaper), Some("afterglow"));
-    // Moving to another look goes back to its own.
     assert!(model.move_look(1));
     assert_eq!(
         model.choice(),
@@ -140,7 +139,6 @@ fn the_filter_keeps_the_focus_while_it_matches() {
     }
     assert_eq!(model.shown().len(), 1);
     assert_eq!(model.choice().map(|c| c.look), Some("matte-ink"));
-    // No match: nothing focused, nothing to choose.
     model.type_char('z');
     assert!(model.shown().is_empty());
     assert_eq!(model.focus(), None);
