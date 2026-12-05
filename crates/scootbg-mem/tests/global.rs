@@ -53,11 +53,9 @@ fn threads_grow_and_shrink_across_the_threshold() {
                     }
                     let copy = v.clone();
                     assert_eq!(copy, v);
-                    // Shrink back down across the threshold.
                     v.truncate(THRESHOLD / 2 + round);
                     v.shrink_to_fit();
                     assert!(v.iter().enumerate().all(|(i, &b)| b == byte(seed, i)));
-                    // And a zeroed large one.
                     let zeros = vec![0u8; THRESHOLD * 3 + round];
                     assert!(zeros.iter().all(|&b| b == 0));
                 }

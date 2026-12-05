@@ -39,7 +39,6 @@ fn a_real_daemon_names_us_and_answers_the_set_up_calls() {
     let mut conn = connect(&daemon);
     assert!(conn.unique().starts_with(":1."), "{}", conn.unique());
 
-    // RequestName: primary owner.
     let mut body = Writer::new();
     body.str("sh.scoot.Test");
     body.u32(request::ALLOW_REPLACEMENT | request::DO_NOT_QUEUE);
@@ -63,7 +62,6 @@ fn a_real_daemon_names_us_and_answers_the_set_up_calls() {
         Ok(proto::request_reply::PRIMARY_OWNER)
     );
 
-    // ListNames holds the name and ours; GetNameOwner maps one to the other.
     bus_call(&mut conn, "ListNames", "", &[], 2);
     let Event::Reply {
         signature, body, ..
@@ -131,8 +129,6 @@ fn calls_replies_signals_and_a_vanishing_peer_between_two_connections() {
         matches!(event, Event::Reply { token: 1, .. })
     });
 
-    // The client listens for the service's signals and for owners
-    // leaving, through match rules (no reply wanted).
     for rule in [
         "type='signal',interface='sh.scoot.Peer'",
         "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',\
@@ -183,7 +179,6 @@ fn calls_replies_signals_and_a_vanishing_peer_between_two_connections() {
     assert_eq!(sender, client.unique());
     assert_eq!(Reader::le(&body).str(), Ok("hi"));
     service.reply_return(&sender, serial, "s", &body);
-    // Queued output leaves on a pump (the bar's loop polls for `OUT`).
     let _ = service.pump();
     let Event::Reply { body, .. } = until(&mut client, |event| {
         matches!(event, Event::Reply { token: 7, .. })
@@ -192,9 +187,7 @@ fn calls_replies_signals_and_a_vanishing_peer_between_two_connections() {
     };
     assert_eq!(Reader::le(&body).str(), Ok("hi"));
 
-    // A broadcast signal reaches the matched client.
     service.signal("/Peer", "sh.scoot.Peer", "Ping", "s", &string_body("sig"));
-    // Flush it: the service's own pump writes the outbox.
     let _ = service.pump();
     let Event::Signal { member, body, .. } = until(
         &mut client,
@@ -221,12 +214,10 @@ fn calls_replies_signals_and_a_vanishing_peer_between_two_connections() {
     assert!(old.is_some() && new.is_none());
 }
 
-// ESTABLISHED 2026-10-03 (this test's first run as a probe): dbus-daemon
-// 1.16.2 delivers an unsolicited METHOD_RETURN (and ERROR) from a peer
-// that was not the callee to the named destination, and dbus-broker 37
-// does not (the forgery never arrived; the real answer did). So the fix
-// below is real, not defence in depth: a reply is refused when its sender
-// is not the callee, whenever the callee is known.
+// dbus-daemon 1.16.2 delivers an unsolicited METHOD_RETURN (and ERROR) from a
+// peer that was not the callee to the named destination; dbus-broker 37 does
+// not. So refusing a reply whose sender is not the known callee is a real fix,
+// not defence in depth.
 fn read_string(body: &[u8]) -> String {
     Reader::le(body).str().unwrap().to_owned()
 }
@@ -242,7 +233,6 @@ fn a_forged_peer_reply_is_refused_and_the_real_answer_lands() {
     let mut victim = connect(&daemon);
     let mut callee = connect(&daemon);
     let mut forger = connect(&daemon);
-    // The victim calls the callee; the callee holds the call unanswered.
     let serial = victim
         .call(callee.unique(), "/", "a.b", "Slow", "", &[], 0, 42)
         .unwrap();
@@ -253,8 +243,6 @@ fn a_forged_peer_reply_is_refused_and_the_real_answer_lands() {
         unreachable!()
     };
     assert_eq!(sender, victim.unique());
-    // The forger answers it first, return and error alike, quoting the
-    // victim's serial.
     forger.reply_return(victim.unique(), serial, "s", &string_body("forged"));
     forger.reply_error(victim.unique(), serial, "org.example.Forged");
     // Flushes the forgeries out; what this pump reads is discarded, which
@@ -262,16 +250,12 @@ fn a_forged_peer_reply_is_refused_and_the_real_answer_lands() {
     // most its own `NameAcquired`, never a reply: both forgeries want
     // none, and the barrier call below is queued after this pump).
     let _ = forger.pump();
-    // The forger's ListNames round trip proves the daemon read its
-    // messages in order. That is not delivery: across connections it says
-    // nothing about the victim's socket, so on its own the "nothing
-    // arrives" below can pass vacuously. A ping the forger sends the
-    // victim afterwards closes it: the daemon dispatches one connection's
-    // messages in order, so the ping lands after both forgeries, and the
-    // victim seeing the ping proves both forgeries are already in its
-    // socket. (No pre-pump on the forger here: `until` flushes on its own
-    // first pump, and discarding a pump on a connection then waited on
-    // loses a reply that arrived between the flush and the read.)
+    // The forger's ListNames round trip proves only that the daemon read its
+    // messages in order, not that they reached the victim. A ping the forger sends
+    // the victim afterwards lands after both forgeries (one connection's messages
+    // are dispatched in order), so the victim seeing it proves both are in its
+    // socket. No pre-pump here: discarding a pump on a connection then waited on
+    // loses a reply that arrived between the flush and the read.
     bus_call(&mut forger, "ListNames", "", &[], 99);
     until(&mut forger, |event| {
         matches!(event, Event::Reply { token: 99, .. })
@@ -304,7 +288,6 @@ fn a_forged_peer_reply_is_refused_and_the_real_answer_lands() {
         let (events, _) = victim.pump();
         assert!(events.is_empty(), "{events:?}");
     }
-    // The callee answers for real: the real answer lands, whole.
     callee.reply_return(&sender, serial, "s", &string_body("real"));
     let _ = callee.pump();
     let Event::Reply {
@@ -487,12 +470,10 @@ fn an_over_cap_forged_reply_is_refused_silently_and_the_real_answer_lands() {
     let mut victim = connect(&daemon);
     let mut callee = connect(&daemon);
     let mut forger = connect(&daemon);
-    // The victim calls the callee; the callee holds the call unanswered.
     let serial = victim
         .call(callee.unique(), "/", "a.b", "Slow", "", &[], 0, 42)
         .unwrap();
-    // Flushes the call out (the wait is on the callee, not this
-    // connection); the callee holding it is the scene the forgery needs.
+    // Discarding this pump is safe: the wait is on the callee, not this connection.
     let _ = victim.pump();
     until(&mut callee, |event| {
         matches!(event, Event::MethodCall { .. })
@@ -531,7 +512,6 @@ fn an_over_cap_reply_to_nothing_waiting_is_silent() {
     until(&mut callee, |event| {
         matches!(event, Event::MethodCall { .. })
     });
-    // A valid over-cap reply to a serial nothing waits for.
     let big = over_cap_reply(victim.unique(), 0x1234_5678, proto::MAX_MESSAGE + 4096);
     assert!(big.len() > proto::MAX_MESSAGE);
     flood_then_ping(&mut forger, victim.unique(), &big);
@@ -621,7 +601,6 @@ fn a_signal_costs_six_small_allocations() {
     let ((events, _), allocations) = scootbg_mem::count_allocations(|| watcher.pump());
     assert_eq!(events.len(), 1);
     assert_eq!(allocations, 7, "six owned pieces and the events vec");
-    // And an idle pump is zero.
     let (_, idle) = scootbg_mem::count_allocations(|| watcher.pump());
     assert_eq!(idle, 0, "an idle pump allocates nothing");
 }
@@ -809,11 +788,9 @@ fn an_over_cap_method_call_is_answered_limits_exceeded() {
     until(&mut victim, |event| {
         matches!(event, Event::MethodCall { .. })
     });
-    // The huge call with a fresh serial, framed by hand (the client's
-    // own `Writer` cap rightly refuses to build one). A reused serial
-    // never reaches the victim: the daemon answers the reuse itself
-    // with `AccessDenied` (measured 2026-10-18 on dbus-daemon 1.16.2),
-    // so the serial is fresh by design, not by luck.
+    // Framed by hand: the client's own `Writer` cap rightly refuses to build one.
+    // The serial must be fresh: dbus-daemon 1.16.2 answers a reused serial itself
+    // with `AccessDenied`, so it would never reach the victim.
     caller.serial = caller.serial.wrapping_add(1).max(1);
     let huge = caller.serial;
     let big = over_cap_call(victim.unique(), huge, proto::MAX_MESSAGE + 4096);
@@ -845,8 +822,6 @@ fn a_raised_cap_dispatches_what_the_default_answers() {
     let big = over_cap_call(victim.unique(), 77, proto::MAX_MESSAGE + 4096);
     assert!(big.len() > proto::MAX_MESSAGE);
     flood_then_ping(&mut forger, victim.unique(), &big);
-    // The victim dispatches it whole: the member, the sender, the
-    // megabytes.
     let start = std::time::Instant::now();
     loop {
         assert!(!victim.dead(), "the raised connection died");
@@ -867,8 +842,6 @@ fn a_raised_cap_dispatches_what_the_default_answers() {
                 assert_eq!(member, "Big");
                 assert_eq!(sender, forger.unique());
                 assert_eq!(serial, 77);
-                // The whole array body: the length word plus every
-                // megabyte of payload.
                 let mut reader = Reader::le(&body);
                 let payload = reader.array_raw(1).unwrap();
                 assert_eq!(payload.len(), proto::MAX_MESSAGE + 4096);

@@ -311,8 +311,6 @@ impl<'a> Message<'a> {
                     6 => Header::Destination(check_name(str_of(sig, value)?)?),
                     7 => Header::Sender(check_name(str_of(sig, value)?)?),
                     8 => Header::Signature({
-                        // The body's signature: a sequence of complete
-                        // types, empty while there is no body.
                         let text = sig_of(sig, value)?;
                         check_body_signature(text)?
                     }),
@@ -716,8 +714,6 @@ fn skip_value<'a>(
             let (end, _) = complete(bytes, at + 1, depth + 1)?;
             let align = element_alignment(bytes, at + 1)?;
             let mut scoped = reader.elements(align)?;
-            // Elements run to the array's end: each is one complete
-            // value of the element signature.
             while !scoped.exhausted() {
                 skip_value(&mut scoped, bytes, at + 1, depth + 1)?;
             }

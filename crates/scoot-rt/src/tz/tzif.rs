@@ -374,8 +374,6 @@ fn header(cursor: &mut Cursor) -> Result<(u8, Counts), Error> {
     ))
 }
 
-// ---- POSIX TZ strings (the footer), with RFC 8536's extensions ----
-
 fn parse_rule(text: &[u8]) -> Result<Rule, Error> {
     let mut p = text;
     let std_name = name(&mut p)?;

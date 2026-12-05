@@ -375,7 +375,6 @@ fn handle_call(
         }
         return;
     }
-    // Request and session objects: only `Close` lives here.
     if (interface == "org.freedesktop.impl.portal.Request"
         || interface == "org.freedesktop.impl.portal.Session")
         && member == "Close"
@@ -463,7 +462,6 @@ fn handle_bind(
     // registration, and registering the new shortcuts onto a wiped
     // table would strand the session's older ones.
     heal(compositor, sessions);
-    // Register each shortcut, stopping at the first transport failure.
     for shortcut in &shortcuts {
         if let Err(error) = compositor.register(
             &app_id,
@@ -536,9 +534,9 @@ fn handle_configure(
         invalid(conn, sender, serial, "session belongs to another sender");
         return;
     }
-    // Assignment lives in the user's config file: there is no
-    // in-compositor configure UI to show (stage 1 has none), so this is
-    // an acknowledged no-op. The client re-lists when the user edits.
+    // Assignment lives in the user's config file: there is no in-compositor
+    // configure UI, so this is an acknowledged no-op. The client re-lists when the
+    // user edits.
     conn.reply_return(sender, serial, "", &[]);
 }
 
@@ -674,7 +672,6 @@ fn emit_changed_for_app(
 }
 
 fn emit_closed(conn: &mut Conn, session: &str) {
-    // `Closed` carries no body: queue an empty signal on the session path.
     conn.signal(
         session,
         "org.freedesktop.impl.portal.Session",
@@ -770,8 +767,6 @@ fn drain_ipc(
                 }
             }
             Ok(IpcEvent::Changed) => {
-                // Nothing remembered means nothing to heal and nobody
-                // to tell: skip the re-list instead of probing it.
                 if sessions.is_empty() {
                     continue;
                 }

@@ -66,7 +66,6 @@ fn the_buffer_is_zeroed_writable_and_shared_through_the_fd() {
     pixels[0] = 0xaa;
     pixels[23] = 0x55;
 
-    // What the compositor sees through the fd is what was written.
     let mut read_back = [0u8; 24];
     assert_eq!(pread(buffer.fd().unwrap(), &mut read_back, 0).unwrap(), 24);
     assert_eq!(read_back[0], 0xaa);
@@ -128,7 +127,6 @@ fn closing_the_fd_keeps_the_pages_and_frees_the_descriptor() {
     assert_eq!(read_back[..2], [9, 7]);
     // Still sealed: the other holder cannot shrink it under the mapping.
     assert_eq!(ftruncate(&compositor, 0), Err(Errno::PERM));
-    // Closing twice is harmless.
     buffer.close_fd();
     assert!(buffer.fd().is_none());
 }
@@ -151,10 +149,8 @@ fn buffers_can_move_between_threads() {
 
 #[test]
 fn the_memfd_name_is_a_parameter_and_the_default_is_unchanged() {
-    // The default keeps scootbg's own name, so scootbg is unchanged.
     let default = ShmBuffer::new(2, 2).unwrap();
     assert!(memfd_name_of(&default).contains("scootbg-wallpaper"));
-    // A caller-supplied name shows in this process's maps instead.
     let named = ShmBuffer::with_name(2, 2, c"scootui-test").unwrap();
     let name = memfd_name_of(&named);
     assert!(

@@ -70,8 +70,6 @@ mod tests {
 
     #[test]
     fn the_tail_names_the_page_and_the_live_index() {
-        // The one constant every binary renders from: the page it names,
-        // plus the live agent index, on the same two lines.
         assert_eq!(DOCS_URL, "https://www.scoot.sh");
         let tail = docs_tail("msg/");
         assert!(tail.contains("https://www.scoot.sh/msg/"), "{tail}");
@@ -80,9 +78,8 @@ mod tests {
 
     #[test]
     fn typos_find_their_word_and_garbage_finds_nothing() {
-        // The union of the vectors the three copies each pinned, so the one
-        // copy keeps every behaviour the callers relied on: request verbs,
-        // flags, msg commands and module-ish words alike.
+        // Request verbs, flags, msg commands and module-ish words alike: every kind of
+        // word the callers rely on.
         for (typo, word) in [
             ("subscrib", "subscribe"),
             ("windwos", "windows"),
@@ -117,7 +114,6 @@ mod tests {
         for garbage in ["xyzzy", "", "q"] {
             assert_eq!(suggest(garbage, ["windows", "query"]), None, "{garbage}");
         }
-        // An exact match is never a suggestion.
         assert_eq!(suggest("query", ["query"]), None);
     }
 }

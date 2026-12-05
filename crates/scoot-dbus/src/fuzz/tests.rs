@@ -44,7 +44,6 @@ fn the_check_runs_on_what_it_is_given() {
     super::dbus(b"");
     super::dbus(b"\x00\xff\x10\x00L\xff\xff\xff\xff");
     super::dbus(b"l\x01\x00\x01\xff\xff\xff\xff\x01\x00\x00\x00");
-    // A `Hello` reply in the shape the fake bus speaks, whole and cut.
     let mut writer = Writer::new();
     writer.begin_return(2, 1, "s");
     writer.str(":1.7");
@@ -52,7 +51,6 @@ fn the_check_runs_on_what_it_is_given() {
     super::dbus(&hello);
     hello.truncate(hello.len() / 2);
     super::dbus(&hello);
-    // A `NameOwnerChanged` signal, and a pixmap property.
     let mut signal = Writer::new();
     signal.begin_signal(
         9,
@@ -66,8 +64,6 @@ fn the_check_runs_on_what_it_is_given() {
     signal.str(":1.7");
     let body = signal.finish().unwrap();
     super::dbus(&body);
-    // BlueZ shapes in the forms the bluetooth module reads: a managed
-    // set, an added and a removed object, and a property change.
     let managed = super::super::bluez::build::small_world();
     super::dbus(&managed);
     let added = super::super::bluez::build::added("/org/bluez/hci0/dev_11_22_33_44_55_66", &|b| {

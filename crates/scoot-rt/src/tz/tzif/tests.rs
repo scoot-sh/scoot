@@ -328,7 +328,6 @@ fn the_calendar_round_trips() {
     assert_eq!(civil_from_days(0), (1970, 1, 1));
     assert_eq!(weekday(0), 4); // a Thursday
     assert_eq!(civil_from_days(days_from_civil(2024, 2, 29)), (2024, 2, 29));
-    // The clamp's extremes stay in range.
     let far = MAX_INSTANT / 86_400;
     let (y, _, _) = civil_from_days(far);
     assert!(y > 35_000_000);

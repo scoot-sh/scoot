@@ -162,8 +162,6 @@ unsafe impl GlobalAlloc for LargeAlloc {
                     Err(_) => ptr::null_mut(),
                 }
             }
-            // Crossing the threshold, in either direction: allocate on the
-            // new path, copy, free on the old one.
             _ => {
                 // SAFETY: `new_layout` has a non-zero size: it is at least
                 // `THRESHOLD` when mapped, and when not, `layout` was

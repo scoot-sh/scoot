@@ -22,11 +22,9 @@ fn the_bus_address_names_a_path_or_is_refused() {
         path("unix:path=/sock,guid=abc;unix:path=/other"),
         Ok("/sock".into())
     );
-    // The address's own escapes are decoded; a broken one is kept.
     assert_eq!(path("unix:path=/tmp/a%20b%2Fc"), Ok("/tmp/a b/c".into()));
     assert_eq!(path("unix:path=/tmp/100%"), Ok("/tmp/100%".into()));
     assert_eq!(path("unix:path=/tmp/%zz"), Ok("/tmp/%zz".into()));
-    // A later address with a path serves when an earlier one has none.
     assert_eq!(
         path("unix:abstract=/tmp/dbus-X;unix:path=/second"),
         Ok("/second".into())
@@ -42,7 +40,6 @@ fn the_bus_address_names_a_path_or_is_refused() {
     ] {
         assert_eq!(path(address), Err(()), "{address}");
     }
-    // Not set, or empty: the runtime default.
     for address in [None, Some(OsStr::new(""))] {
         let path = bus_path_for(address).unwrap();
         assert!(path.ends_with("bus"), "{}", path.display());
@@ -62,7 +59,6 @@ fn the_session_bus_address_names_a_path_or_an_abstract_name() {
         addr("unix:path=/sock,guid=abc;unix:path=/other"),
         Ok(BusAddr::Path("/sock".into()))
     );
-    // A pure abstract address is dialled, escapes decoded as on a path.
     assert_eq!(
         addr("unix:abstract=/tmp/dbus-X,guid=abc"),
         Ok(BusAddr::Abstract(b"/tmp/dbus-X".to_vec()))
@@ -71,9 +67,8 @@ fn the_session_bus_address_names_a_path_or_an_abstract_name() {
         addr("unix:abstract=/tmp/a%20b%2Fc"),
         Ok(BusAddr::Abstract(b"/tmp/a b/c".to_vec()))
     );
-    // A path wins when the address names both (the rule before abstract
-    // names were dialled: the filesystem bus the address also names is
-    // the one reached).
+    // A path wins when the address names both: the filesystem bus the address
+    // also names is the one reached.
     assert_eq!(
         addr("unix:abstract=/tmp/dbus-X;unix:path=/second"),
         Ok(BusAddr::Path("/second".into()))
@@ -94,7 +89,6 @@ fn the_session_bus_address_names_a_path_or_an_abstract_name() {
     ] {
         assert_eq!(addr(address), Err(()), "{address}");
     }
-    // Not set, or empty: the runtime default, a path.
     for address in [None, Some(OsStr::new(""))] {
         let BusAddr::Path(path) = bus_addr_for(address).unwrap() else {
             panic!("the default is a path");
@@ -114,7 +108,6 @@ fn the_system_bus_address_names_a_path_or_falls_back() {
         PathBuf::from(SYSTEM_BUS_PATH)
     );
     assert_eq!(path("unix:path=/sock,guid=abc"), PathBuf::from("/sock"));
-    // Escapes decoded, as on the session bus.
     assert_eq!(path("unix:path=/tmp/a%20b"), PathBuf::from("/tmp/a b"));
     // Set but with no path: the socket, not a refusal (the system bus has
     // a fixed place).
@@ -126,7 +119,6 @@ fn the_system_bus_address_names_a_path_or_falls_back() {
     ] {
         assert_eq!(path(address), PathBuf::from(SYSTEM_BUS_PATH), "{address}");
     }
-    // Not set, or empty: the socket.
     for address in [None, Some(OsStr::new(""))] {
         assert_eq!(system_bus_path_for(address), PathBuf::from(SYSTEM_BUS_PATH));
     }
@@ -183,9 +175,6 @@ fn a_body_round_trips_typed() {
 
 #[test]
 fn every_reply_shape_round_trips() {
-    // What `reply_return` and `reply_error` emit (round trip and error,
-    // empty and Bodied): the parser takes them back, against the
-    // signatures a peer validates.
     for (serial, to, sig, body) in [
         (9u32, 2u32, "", vec![]),
         (10, 3, "u", {
@@ -213,7 +202,6 @@ fn every_reply_shape_round_trips() {
         assert_eq!(parsed.signature, sig);
         assert_eq!(parsed.body.rest(), body.as_slice());
     }
-    // And an error reply.
     let mut writer = Writer::new();
     writer.begin_error(12, 5, "org.freedesktop.DBus.Error.UnknownMethod", "");
     let message = writer.finish().expect("builds");
@@ -227,7 +215,6 @@ fn every_reply_shape_round_trips() {
 
 #[test]
 fn framing_refuses_without_a_panic() {
-    // Bad magic, bad version, bad kind.
     for header in [
         [0u8, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
         [b'l', 1, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
@@ -235,11 +222,9 @@ fn framing_refuses_without_a_panic() {
     ] {
         assert_eq!(frame_at(&header), Err(()));
     }
-    // A length past the cap.
     let mut huge = [b'l', 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
     huge[4..8].copy_from_slice(&0x200_0000u32.to_le_bytes());
     assert_eq!(frame_at(&huge), Err(()));
-    // Short reads wait.
     assert_eq!(frame_at(b""), Ok(None));
     assert_eq!(frame_at(b"l"), Ok(None));
 }
@@ -285,7 +270,6 @@ fn names_paths_members_and_signatures_validate() {
     for valid in ["/", "/StatusNotifierWatcher", "/org/freedesktop/DBus"] {
         assert_eq!(check_path(valid), Ok(valid));
     }
-    // A path is bounded: a few dozen bytes are real, a megabyte is not.
     let long = format!("/{}", "a".repeat(super::proto::MAX_PATH - 1));
     assert_eq!(check_path(&long), Ok(long.as_str()));
     assert_eq!(check_path(&format!("{long}a")), Err(()));
@@ -382,9 +366,6 @@ fn a_big_endian_message_is_framed_but_not_parsed() {
     assert!(Message::parse(&frame).is_err());
 }
 
-// The connection against a scripted peer: a socketpair, with a thread
-// that plays the daemon's side of the set-up (or fails to).
-
 use std::io::Read;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -480,7 +461,6 @@ fn unanswered_calls_expire_and_free_their_slots() {
         conn.call("a.b", "/", "a.b", "M", "", &[], 0, 99),
         Err(CallError::Full)
     );
-    // Nothing is old enough yet.
     assert!(conn.expire(Duration::from_secs(60)).is_empty());
     let mut tokens = conn.expire(Duration::ZERO);
     tokens.sort_unstable();
@@ -628,7 +608,6 @@ fn a_menu_layout_is_read_typed_and_refused_whole_when_hostile() {
                         },
                     );
                 });
-                // A known key with a wrong type is skipped: no label.
                 menu_kid(w, |w| {
                     menu_node(w, 7, |w| menu_prop(w, "label", "u", |w| w.u32(7)), |_| {});
                 });
@@ -648,7 +627,6 @@ fn a_menu_layout_is_read_typed_and_refused_whole_when_hostile() {
     assert_eq!(items[4].children[0].id, 6);
     assert_eq!(items[5].label, None);
 
-    // Nesting past the bound is refused, at it is read.
     fn nest(depth: usize) -> (String, Vec<u8>) {
         fn at(w: &mut Writer, left: usize) {
             if left == 0 {
@@ -691,7 +669,6 @@ fn a_menu_layout_is_read_typed_and_refused_whole_when_hostile() {
     assert!(read_menu_layout("u(ia{sv}av)", &wide(MAX_MENU_ITEMS - 1).1).is_ok());
     assert!(read_menu_layout("u(ia{sv}av)", &wide(MAX_MENU_ITEMS).1).is_err());
 
-    // Wrong shapes refuse: another signature, trailing bytes, a cut body.
     assert!(read_menu_layout("a{sv}", &body).is_err());
     let mut trailing = body.clone();
     trailing.extend_from_slice(&[0; 8]);
@@ -699,7 +676,6 @@ fn a_menu_layout_is_read_typed_and_refused_whole_when_hostile() {
     assert!(read_menu_layout(&sig, &body[..body.len() - 3]).is_err());
     assert!(read_menu_layout(&sig, &[]).is_err());
 
-    // `LayoutUpdated` takes the revision alone or with its parent.
     let mut updated = Writer::new();
     updated.u32(9);
     let bytes = updated.take_body().unwrap();
@@ -789,25 +765,19 @@ fn a_real_qt_layout_parses_bare_out_args() {
 #[test]
 fn an_item_answer_is_read_typed_and_refused_whole_when_hostile() {
     use super::proto::{MAX_PROPERTIES, read_item_props};
-    // One property of a known key and type.
     let good = dict(1, "Title", "s", |w| w.str("hello"));
     assert_eq!(read_item_props(&good).unwrap().title, Some("hello"));
-    // The same key with another type is an unknown property: skipped.
     let wrong = dict(1, "Title", "u", |w| w.u32(7));
     assert_eq!(read_item_props(&wrong).unwrap().title, None);
-    // As many properties as the cap are read, one more is refused.
     let at_cap = dict(MAX_PROPERTIES, "Extra", "u", |w| w.u32(1));
     assert!(read_item_props(&at_cap).is_ok());
     let past = dict(MAX_PROPERTIES + 1, "Extra", "u", |w| w.u32(1));
     assert!(read_item_props(&past).is_err());
-    // Bytes after the dictionary are refused, a cut one too.
     let mut trailing = good.clone();
     trailing.extend_from_slice(&[0; 8]);
     assert!(read_item_props(&trailing).is_err());
     assert!(read_item_props(&good[..good.len() - 3]).is_err());
     assert!(read_item_props(&[]).is_err());
-    // A pixmap whose side is past the bound is dropped from the list, the
-    // answer still read.
     let big = dict(1, "IconPixmap", "a(iiay)", |w| {
         let list = w.open_array(8).unwrap();
         w.open_struct();
@@ -851,16 +821,14 @@ fn themed_names_ride_typed_and_a_wrong_type_is_skipped() {
     assert_eq!(props.icon_theme_path, Some("/usr/share/pasystray"));
     assert_eq!(props.attention_icon_name, Some("pasystray-attention"));
     assert_eq!(props.overlay_icon_name, Some("pasystray-overlay"));
-    // The same keys with another type are unknown properties: skipped,
-    // and the rest of the answer still reads.
     let wrong = dict(2, "IconName", "u", |w| w.u32(7));
     let props = read_item_props(&wrong).unwrap();
     assert_eq!(props.icon_name, None);
 }
 
-// A valid message past the size this client reads, and floods: neither
-// may cost the connection (which was an item's `GetAll` with a 512 by 512
-// pixmap turning the tray off for the session).
+// A valid message past the size this client reads, and floods: neither may
+// cost the connection. An item's `GetAll` with a 512 by 512 pixmap is such a
+// message.
 
 use super::conn::Event;
 
@@ -929,7 +897,6 @@ fn an_over_cap_reply_is_skipped_and_the_connection_lives() {
     let _ = conn.pump();
     let mut bytes = oversized_reply(100, first, super::proto::MAX_MESSAGE + 4096);
     assert!(bytes.len() > super::proto::MAX_MESSAGE);
-    // Valid to the spec, so framed, and every byte of it discarded.
     bytes.extend(small_reply(101, second));
     let sender = send_later(daemon, bytes);
     let (events, peak) = pump_events(&mut conn, 2);
@@ -1000,8 +967,6 @@ fn a_big_endian_over_cap_reply_is_skipped_silently_and_the_flight_stays() {
         .call("a.b", "/", "a.b", "Small", "", &[], 0, 8)
         .unwrap();
     let _ = conn.pump();
-    // A valid over-cap reply, then byte-swapped to big-endian: the flag
-    // and every header word.
     let mut bytes = oversized_reply(100, first, super::proto::MAX_MESSAGE + 4096);
     assert!(bytes.len() > super::proto::MAX_MESSAGE);
     bytes[0] = b'B';
@@ -1015,9 +980,8 @@ fn a_big_endian_over_cap_reply_is_skipped_silently_and_the_flight_stays() {
     let sender = send_later(daemon, bytes);
     // Silent, and the flight stayed: the only event is the real answer.
     let (events, _) = pump_events(&mut conn, 1);
-    // The sender blocks until everything is read: drain past what the
-    // assertion needs before joining it (on old code the wait above ends
-    // at the drop, with most of the flood still unread).
+    // The sender blocks until everything is read: drain past what the assertion
+    // needs before joining it.
     let start = Instant::now();
     while conn.discard_pending() > 0 {
         assert!(start.elapsed() < Duration::from_secs(20), "never drained");
@@ -1109,13 +1073,11 @@ fn discarding_a_flood_is_bounded_a_pump_at_a_time() {
         daemon.write_all(&bytes[at..]).unwrap();
         daemon
     });
-    // The priming pump reads the header and starts the skip; the measured
-    // pump is mid-skip, so what it consumes is exactly what it read. The
-    // measured pump must see data: a sender stalled by a loaded box (or
-    // small kernel buffers) leaves the socket dry, and a dry pump
-    // honestly reports uncapped — wait those out instead of measuring
-    // them (seen 2026-10-03: CI failed the capped assert with the sender
-    // starved, product paths untouched).
+    // The priming pump reads the header and starts the skip; the measured pump is
+    // mid-skip, so what it consumes is exactly what it read. The measured pump must
+    // see data: a sender stalled by a loaded box (or small kernel buffers) leaves
+    // the socket dry, and a dry pump honestly reports uncapped, so wait those out
+    // instead of measuring them.
     let (events, _) = conn.pump();
     assert!(events.is_empty());
     assert!(conn.discard_pending() > 0, "the skip never started");
@@ -1147,7 +1109,6 @@ fn discarding_a_flood_is_bounded_a_pump_at_a_time() {
         assert!(capped, "the poll is woken for the rest");
         assert!(conn.has_staged_work());
     }
-    // It drains, bounded a pump, and the connection lives.
     let mut pumps = 1;
     let mut longest = Duration::ZERO;
     let start = Instant::now();
@@ -1170,7 +1131,6 @@ fn discarding_a_flood_is_bounded_a_pump_at_a_time() {
     // Idle again: no OUT, no staged work — wakeups must not change.
     assert!(!conn.want_write());
     assert!(!conn.has_staged_work());
-    // Sanity: it took many bounded pumps, not one long one.
     assert!(pumps > 10, "{pumps}");
 }
 
@@ -1212,7 +1172,6 @@ fn a_header_that_is_not_a_message_still_ends_the_connection() {
         let _ = conn.pump();
     }
     sender.join().unwrap();
-    // A length past the spec's own 128 MiB is not a message either.
     let (mut conn, daemon) = connected();
     let mut header = vec![b'l', 4, 0, 1];
     header.extend_from_slice(&(200u32 * 1024 * 1024).to_le_bytes());
@@ -1359,7 +1318,6 @@ fn an_error_reply_with_a_body_names_and_tells() {
         Reader::le(message.body.rest()).str(),
         Ok("the file is not a PNG")
     );
-    // The body-less form is the spec's empty error: a name, no body.
     conn.reply_error(":1.9", 42, "org.freedesktop.DBus.Error.Failed");
     let _ = conn.pump();
     let mut staged = Vec::new();
@@ -1399,7 +1357,6 @@ fn the_message_cap_is_per_connection() {
 #[test]
 fn a_raised_cap_takes_a_message_the_default_skips() {
     use super::proto::MAX_MESSAGE;
-    // A 2 MiB signal: skipped past the default cap, dispatched raised.
     let payload = vec![7u8; 2 * 1024 * 1024];
     let mut frame = Writer::with_cap(3 * 1024 * 1024);
     frame.begin_signal(9, "/p", "a.b", "Big", "ay");
@@ -1445,7 +1402,6 @@ fn a_raised_cap_takes_a_message_the_default_skips() {
     sender.join().unwrap();
     assert!(silent, "past the default cap, a signal is silent");
     assert!(!conn.dead());
-    // Raised past it, the same bytes dispatch.
     let (mut conn, daemon) = connected();
     conn.set_max_message(4 * 1024 * 1024);
     let sender = send_later(daemon, frame);

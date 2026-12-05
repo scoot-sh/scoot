@@ -78,7 +78,6 @@ impl Daemon {
             .stderr(Stdio::null())
             .spawn()
             .expect("a private dbus-daemon");
-        // Wait for the socket: the daemon binds it before serving.
         let start = Instant::now();
         while !path.exists() {
             if start.elapsed() > Duration::from_secs(10) {
@@ -253,7 +252,6 @@ fn portal_backend_serves_sessions_without_a_compositor() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("the backend starts");
-    // Wait for the name: the daemon owns it before serving.
     let mut probe = daemon.connect();
     let start = Instant::now();
     loop {
@@ -269,7 +267,6 @@ fn portal_backend_serves_sessions_without_a_compositor() {
 
     let mut conn = daemon.connect();
 
-    // Version reads 2.
     let mut body = Writer::new();
     body.str(INTERFACE);
     body.str("version");
@@ -317,7 +314,6 @@ fn portal_backend_serves_sessions_without_a_compositor() {
     };
     assert_eq!(version, 2, "the backend serves version 2");
 
-    // Introspect names the interface.
     conn.call(
         BUS_NAME,
         OBJECT_PATH,
@@ -359,7 +355,6 @@ fn portal_backend_serves_sessions_without_a_compositor() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    // CreateSession answers (0, {...}).
     let arg = create_session_body("/req/1", "/sess/1", "org.example");
     let (sig, body) =
         call(&mut conn, "CreateSession", "oosa{sv}", &arg, 20).expect("CreateSession answers");
@@ -367,7 +362,6 @@ fn portal_backend_serves_sessions_without_a_compositor() {
     let mut reader = Reader::le(&body);
     assert_eq!(reader.u32().unwrap(), 0);
 
-    // ConfigureShortcuts is an acknowledged no-op without a compositor.
     let mut arg = Writer::new();
     arg.str("/sess/1");
     arg.str("");
@@ -477,7 +471,6 @@ fn portal_backend_serves_sessions_without_a_compositor() {
     };
     assert!(gone);
 
-    // Closing the session drops it: listing is InvalidArgs after.
     conn.call(
         BUS_NAME,
         "/sess/1",
@@ -523,7 +516,6 @@ fn portal_backend_serves_sessions_without_a_compositor() {
 
     let _ = child.kill();
     let _ = child.wait();
-    // Drain stderr for debugging on failure only.
     let mut err = String::new();
     if let Some(stderr) = child.stderr.as_mut() {
         BufReader::new(stderr).read_line(&mut err).ok();

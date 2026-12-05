@@ -9,13 +9,11 @@
 #[path = "../../src/proto.rs"]
 pub mod proto;
 
-// The media module's MPRIS shapes: `proto` and nothing else, as well.
 #[allow(dead_code)]
 #[rustfmt::skip]
 #[path = "../../src/mpris.rs"]
 pub mod mpris;
 
-// The bluetooth module's BlueZ shapes: `proto` and nothing else, as well.
 #[allow(dead_code)]
 #[rustfmt::skip]
 #[path = "../../src/bluez.rs"]

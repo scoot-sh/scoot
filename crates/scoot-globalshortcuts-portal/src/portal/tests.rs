@@ -91,8 +91,6 @@ fn table_caps_sessions() {
 
 #[test]
 fn bind_body_round_trips() {
-    // The exact shape a portal client sends: one shortcut with a
-    // description, then the parent window and empty options.
     let mut body = Writer::new();
     body.str("/req/2");
     body.str("/sess/1");
