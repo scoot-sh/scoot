@@ -153,7 +153,6 @@ fn later_scalars_win_and_execs_accumulate() {
     // Every matching exec runs, in rule order.
     assert_eq!(decision.execs.len(), 2);
     assert_eq!(decision.execs[0], vec!["a".to_owned()]);
-    // A non-matching rule contributes nothing.
     let other = Rule {
         app_name: Some("Chat".to_owned()),
         set_urgency: Some(RuleUrgency::Low),

@@ -222,23 +222,18 @@ fn hit_tests_buttons_before_bodies() {
         relabel_ms: None,
     };
     app.pointer_in = true;
-    // On the button: the button, not the body.
     (app.pointer_x, app.pointer_y) = (20, 70);
     assert_eq!(app.hit(), Some(Hit::Card(7, Some(Part::Button(0)))));
-    // On the close box: close, not the body.
     (app.pointer_x, app.pointer_y) = (340, 20);
     assert_eq!(app.hit(), Some(Hit::Card(7, Some(Part::Close))));
-    // On the body outside the button: the body.
     (app.pointer_x, app.pointer_y) = (200, 30);
     assert_eq!(app.hit(), Some(Hit::Card(7, None)));
-    // On the pill: the pill (Clear all), never a card.
     (app.pointer_x, app.pointer_y) = (300, 120);
     assert_eq!(app.hit(), Some(Hit::Pill));
     assert_eq!(hovered_card(app.hit()), None);
     // In the gap below the card: nothing (it clicks through).
     (app.pointer_x, app.pointer_y) = (200, 150);
     assert_eq!(app.hit(), None);
-    // Pointer left the surface: nothing.
     app.pointer_in = false;
     (app.pointer_x, app.pointer_y) = (20, 70);
     assert_eq!(app.hit(), None);
@@ -412,8 +407,6 @@ fn a_config_reload_resizes_the_shadow_for_the_new_radius() {
     assert!(app.shadow_stale);
 }
 
-// --- motion ---------------------------------------------------------------
-
 use crate::look::{CardMotion, MotionTokens};
 use crate::view::render::tests::{make_text, note};
 use scootui::motion::Curve;
@@ -479,7 +472,6 @@ fn a_new_look_snaps_whatever_was_moving() {
     // Re-themed to `motion = none`: nothing in flight, nothing built.
     app.retheme(Look::default());
     assert!(!app.motion.enabled() && !app.motion.active());
-    // Re-themed to a look that moves: ready, and at rest.
     app.retheme(moving_look(Curve::EaseOut));
     assert!(app.motion.enabled() && !app.motion.active());
     assert!(app.refresh_due);
@@ -507,14 +499,12 @@ fn the_surface_holds_the_height_a_motion_needs_and_returns_it() {
     let t0 = Instant::now();
     app.stack = before.clone();
     app.motion.retarget(&Stack::empty(), &before, t0);
-    // Everything entered; let it land, then close the middle card.
     app.motion.settle(t0 + std::time::Duration::from_secs(5));
     app.motion.retarget(&before, &after, t0);
     app.stack = after.clone();
     let wanted = app.wanted_size().expect("a card is on screen");
     assert_eq!(wanted.width, after.width);
     assert!(wanted.height >= before.height, "the old height is held");
-    // Landed: back to the layout's own.
     app.advance(t0 + std::time::Duration::from_secs(5));
     assert_eq!(app.content_size.map(|s| s.height), Some(after.height));
     assert!(app.dirty);
@@ -532,10 +522,8 @@ fn an_emptied_stack_keeps_its_surface_until_the_last_card_has_left() {
     let mut gone = Stack::empty();
     gone.width = one.width;
     app.stack = gone;
-    // Cards are leaving: the surface is wanted, at the held height.
     let wanted = app.wanted_size().expect("the leaving card needs a surface");
     assert!(wanted.height >= one.height);
-    // Once it has left, nothing is wanted.
     app.motion.settle(t0 + std::time::Duration::from_secs(5));
     assert_eq!(app.wanted_size(), None);
 }
@@ -561,7 +549,6 @@ fn a_card_in_motion_is_hit_where_it_is_seen() {
     // nothing.
     (app.pointer_x, app.pointer_y) = (180, before.cards[0].rect.y + 4);
     assert_ne!(hovered_card(app.hit()), Some(2));
-    // Landed: the layout's own rectangles again.
     app.motion
         .settle(Instant::now() + std::time::Duration::from_secs(5));
     (app.pointer_x, app.pointer_y) = (180, after.cards[0].rect.y + 4);
@@ -606,8 +593,6 @@ fn a_retheme_mid_motion_returns_the_surface_to_the_layouts_height() {
     assert!(app.dirty);
 }
 
-// --- input region ---------------------------------------------------------
-
 use scootui::region::Rect as Row;
 
 fn covers(rows: &[Row], x: u32, y: u32) -> bool {
@@ -649,7 +634,6 @@ fn a_card_at_rest_takes_clicks_in_its_shape_not_its_cut_corners() {
             "{r:?}"
         );
     }
-    // Two cards append, each at its own place.
     let two = stack_of(&app, &[1, 2]);
     rows.clear();
     for card in &two.cards {

@@ -504,8 +504,6 @@ fn an_animated_frame_allocates_nothing() {
     let run = |scene: &mut Scene, motion: &mut Motion, canvas: &mut Canvas<'_>, ms: u64| {
         let now = t0 + Duration::from_millis(ms);
         motion.settle(now);
-        // A whole tick: the layers (none stale), the static cards and the
-        // composites.
         motion.paint_layers(None, |_, _, _, _| unreachable!("nothing is stale"));
         paint_moving(
             canvas,

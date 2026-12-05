@@ -34,7 +34,6 @@ fn connected() -> (Conn, UnixStream) {
         read_until(&mut peer, b"DATA\r\n");
         peer.write_all(b"OK 0123456789abcdef\r\n").unwrap();
         read_until(&mut peer, b"BEGIN\r\n");
-        // Hello call.
         let mut staged = Vec::new();
         let mut chunk = [0u8; 4096];
         let len = loop {
@@ -274,24 +273,20 @@ fn close_of_an_unknown_id_is_an_empty_error() {
 #[test]
 fn misshapen_calls_are_invalid_args_with_a_body() {
     let mut harness = Harness::new();
-    // `Notify` with a stranger's signature.
     let frame = harness.call(":1.1", INTERFACE, "Notify", "s", &[]);
     let (name, has_body) = reply_error(&frame);
     assert_eq!(name, "org.freedesktop.DBus.Error.InvalidArgs");
     assert!(has_body, "limits and bad arguments tell the user why");
-    // `Notify` with the right signature but a short body.
     let frame = harness.call(":1.1", INTERFACE, "Notify", NOTIFY_SIGNATURE, b"short");
     assert_eq!(
         reply_error(&frame).0,
         "org.freedesktop.DBus.Error.InvalidArgs"
     );
-    // `CloseNotification` with a stranger's signature.
     let frame = harness.call(":1.1", INTERFACE, "CloseNotification", "s", &[]);
     assert_eq!(
         reply_error(&frame).0,
         "org.freedesktop.DBus.Error.InvalidArgs"
     );
-    // A stranger's method, and a stranger's object.
     let frame = harness.call(":1.1", INTERFACE, "DeleteAll", "", &[]);
     assert_eq!(
         reply_error(&frame).0,
@@ -402,7 +397,6 @@ fn a_call_arriving_with_the_name_grant_survives() {
         read_until(&mut peer, b"DATA\r\n");
         peer.write_all(b"OK 0123456789abcdef\r\n").unwrap();
         read_until(&mut peer, b"BEGIN\r\n");
-        // Hello call.
         let hello = read_one_frame(&mut peer);
         let call = Message::parse(&hello).unwrap();
         assert_eq!(call.member, Some("Hello"));
@@ -473,7 +467,6 @@ fn a_call_arriving_with_the_name_grant_survives() {
         unreachable!();
     };
     assert_eq!(member, "GetServerInformation");
-    // And the server answers it on the wire.
     let mut server = Server::new(Config::default(), IdFile::open(None));
     let mut harness_peer = peer;
     let mut staged = Vec::new();

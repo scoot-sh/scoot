@@ -58,7 +58,6 @@ fn image_data_reads_inline() {
 
 #[test]
 fn type_confusion_keeps_the_default() {
-    // Every key carrying a stranger's type.
     let bytes = hints_bytes(&[
         ("urgency", Val::Str("1")),
         ("urgency", Val::I32(2)),
@@ -116,7 +115,6 @@ fn long_strings_cut_never_refuse() {
 
 #[test]
 fn past_64_hints_the_tail_skips_unread() {
-    // 80 unknown hints: none stored, all walked without complaint.
     let entries: Vec<(String, Val<'_>)> = (0..80)
         .map(|index| (format!("x-k{index}"), Val::U8(2)))
         .collect();

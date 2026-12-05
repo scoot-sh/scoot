@@ -96,7 +96,6 @@ pub fn read(reader: &mut Reader<'_>) -> Result<Hints, ()> {
                 Ok(())
             })?;
         } else {
-            // Unknown, or past the cap: skipped unread.
             elements.variant(|sig, value| value.skip(sig))?;
         }
         elements.leave_struct();

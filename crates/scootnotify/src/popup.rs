@@ -738,7 +738,6 @@ impl App {
     /// Draws the stack into a pooled buffer and commits it, requesting a
     /// frame callback for cards this commit first contains.
     fn draw(&mut self, qh: &QueueHandle<Self>) {
-        // No surface, nothing to draw on.
         if self.live.is_none() {
             return;
         }
@@ -1640,7 +1639,7 @@ impl Popup {
 /// Paints one moving card into its layer: the card, its shadow and its
 /// icon, with the urgency its notification has (or had, for a card that is
 /// leaving).
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 fn paint_picture(
     layer: &mut scootui::paint::Layer,
     text: &mut Text,
@@ -1772,8 +1771,6 @@ fn decode_icon(icon: &crate::model::store::Icon, side: u32) -> Option<IconBits> 
         }
     }
 }
-
-// --- Wayland dispatch ---------------------------------------------------
 
 macro_rules! empty_dispatch {
     ($object:ty) => {

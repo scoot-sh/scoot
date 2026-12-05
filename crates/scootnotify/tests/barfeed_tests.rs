@@ -584,7 +584,6 @@ fn arrivals_dismissals_and_dnd_toggles_reflect_exactly() {
         .0,
         ""
     );
-    // DND on: the next arrival holds, and the bar mutes.
     assert!(notify_msg(&session, &["dnd", "on"]).contains("\"dnd\":\"on\""));
     notify(&mut client, "b", 103);
     assert_eq!(
@@ -641,7 +640,6 @@ fn a_bar_started_later_catches_up_on_the_next_change() {
         until_bar(&session, &bar, &mut bar_child, "1", "normal").0,
         "1"
     );
-    // And the next change still lands exactly.
     notify(&mut client, "b", 202);
     assert_eq!(
         until_bar(&session, &bar, &mut bar_child, "2", "normal").0,
@@ -740,11 +738,9 @@ fn idle_holds_no_watch_and_wakes_nothing() {
     // first push) trail the converged bar; the window below must not
     // count them.
     std::thread::sleep(Duration::from_secs(2));
-    // Two seconds with no traffic and no queries: near-zero wakeups.
-    // Bounded, not exact-zero: on a loaded runner the live
-    // compositor/bus delivers unrelated turns (R-689 measured +3 on CI
-    // with no watch armed — the feed provably cannot have woken it,
-    // per the two asserts above). The bound says "asleep", not "dead".
+    // Bounded, not exact zero: on a loaded runner the live compositor/bus
+    // delivers unrelated turns even with no watch armed (the two asserts
+    // above rule out the feed). The bound says "asleep", not "dead".
     let before = switches(pid);
     std::thread::sleep(Duration::from_secs(2));
     let after = switches(pid);

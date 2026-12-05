@@ -105,8 +105,8 @@ fn main() {
         None => scootui::testfont::build(),
     };
     let font = FontArc::new(FontVec::try_from_vec(font_bytes).expect("a usable font"));
-    // Five cards in a list with absolute times: the stack earlier runs
-    // painted, so the numbers compare across versions.
+    // Five cards in a list with absolute times, fixed so the numbers
+    // compare across versions.
     let config = Config {
         max_visible: 5,
         stack: scootnotify::config::StackStyle::List,

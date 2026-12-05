@@ -48,7 +48,6 @@ pub fn bell_point(spots: &[BellSpot], at: &Placement<'_>) -> Option<(f32, f32)> 
     let (_, bar_y, _, bar_h) = spot.bar;
     let bar_top = f64::from(bar_y) - oy;
     let bar_bottom = bar_top + f64::from(bar_h);
-    // The bar's edge, from where it sits on the output.
     let bar_at_top = bar_top + f64::from(bar_h) / 2.0 < height / 2.0;
     let stack_at_top = matches!(at.anchor, Anchor::TopLeft | Anchor::TopRight);
     if bar_at_top != stack_at_top {

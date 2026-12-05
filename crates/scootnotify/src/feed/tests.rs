@@ -135,7 +135,6 @@ fn icons_ride_per_update_only_when_set() {
     // the module's static icon shows, as the script's empty state does.
     let idle = payload(state(Dnd::Off, 0, false), "●", "☾");
     assert!(idle.get("icon").is_none(), "idle names no icon: {idle}");
-    // A DND state shows the DND icon, never the unread one.
     assert_ne!(get(&dnd, "icon"), get(&unread, "icon"));
 }
 
@@ -174,24 +173,19 @@ fn replies_sort_into_sent_not_placed_or_refused() {
 
 #[test]
 fn scan_names_matches_whole_names_only() {
-    // One event for our name: seen.
     let mut buf = Vec::new();
     push_event(&mut buf, "scootbar-wayland-0.sock");
     assert!(scan_names(&buf, b"scootbar-wayland-0.sock"));
-    // A longer name only shares the prefix: not ours.
     let mut buf = Vec::new();
     push_event(&mut buf, "scootbar-wayland-0.sock2");
     assert!(!scan_names(&buf, b"scootbar-wayland-0.sock"));
-    // A shorter name is a different socket: not ours.
     let mut buf = Vec::new();
     push_event(&mut buf, "scootbar-wayland-0.soc");
     assert!(!scan_names(&buf, b"scootbar-wayland-0.sock"));
-    // An event pair, ours second: seen.
     let mut buf = Vec::new();
     push_event(&mut buf, "other.sock");
     push_event(&mut buf, "scootbar-wayland-0.sock");
     assert!(scan_names(&buf, b"scootbar-wayland-0.sock"));
-    // Nothing buffered: nothing appeared.
     assert!(!scan_names(&[], b"scootbar-wayland-0.sock"));
     // An unframed buffer answers true: a needless dial costs less
     // than a missed bar.
@@ -371,12 +365,10 @@ fn baseline_sends_nothing_and_change_pushes_once() {
     let mut store = store();
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
-    // Baslined with no change: nothing to send, no connection.
     assert!(feed.sync(&store).is_none());
     assert!(bar.received().is_empty());
     shown(&mut store, ":1.1", "a");
-    // One change: one push, succeeding silently. The start never
-    // blocks; the drive below completes it the way the loop does.
+    // `sync` never blocks; the drive below completes the push the way the loop does.
     assert!(feed.sync(&store).is_none());
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
     assert!(!feed.owed());
@@ -385,7 +377,6 @@ fn baseline_sends_nothing_and_change_pushes_once() {
         feed.poll_timeout().is_none(),
         "no timeout when nothing is owed"
     );
-    // Same state again: no second dial.
     assert!(feed.sync(&store).is_none());
     let received = bar.received();
     assert_eq!(received.len(), 1, "exactly one push for one change");
@@ -433,7 +424,6 @@ fn no_bar_is_owed_with_a_watch_and_stays_quiet() {
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
     shown(&mut store, ":1.1", "a");
-    // Nothing listens: one line, owed, and a watch for the socket.
     let line = feed.sync(&store).expect("a failed push says why");
     assert!(line.contains("cannot reach the bar"), "{line}");
     assert!(feed.owed());
@@ -442,8 +432,7 @@ fn no_bar_is_owed_with_a_watch_and_stays_quiet() {
         feed.poll_timeout().is_none(),
         "owed-with-no-bar waits on the watch alone: zero wakeups"
     );
-    // No change: nothing more is said or dialed — the settled change
-    // waits for the watch or the next change, never for a turn.
+    // The owed change waits for the watch or the next change, never for a turn.
     assert!(feed.sync(&store).is_none());
     assert!(feed.owed(), "still owed, still watching");
 }
@@ -496,7 +485,6 @@ fn other_refusals_settle_until_the_next_change() {
     );
     assert!(feed.poll_fd().is_none());
     assert!(feed.poll_timeout().is_none());
-    // Same state again: nothing more is said or dialed.
     assert!(feed.sync(&store).is_none());
     assert_eq!(bar.served(), 1);
 }
@@ -532,9 +520,8 @@ fn a_bar_started_later_catches_up_on_the_watch() {
 
 #[test]
 fn slow_but_healthy_bar_converges_without_a_new_change() {
-    // Every reply waits 300 ms (inside the test deadline): a
-    // slow-but-healthy bar converges on the first attempt, with no new
-    // change and no re-dial.
+    // Each reply waits 300 ms, inside the test deadline, so the first attempt
+    // converges with no new change and no re-dial.
     let (_dir, socket) = scratch_socket("slowbar");
     let bar = FakeBar::serve_delayed(
         socket.clone(),
@@ -628,15 +615,10 @@ fn silent_bar_parks_owed_then_recovers_on_rebind() {
 
 #[test]
 fn refused_socket_retries_bounded_then_parks() {
-    // A socket file with nobody listening (a stale bar): every dial
-    // refuses. The race grace and the bounded timer retry past it —
-    // a backlog-full bar under load recovers the same way — then the
-    // spell parks owed on the watch. One line for the change.
-    // A refused Unix connect can surface as ECONNRESET ("Connection reset
-    // by peer") instead of ECONNREFUSED when the listener closed with a
-    // backlog or under load; `dial` maps both to the same refused path
-    // (`Dial::Stale`), and a post-connect reset also retries bounded then
-    // parks, so the test accepts both wordings as the same contract.
+    // A socket file with nobody listening (a stale bar): every dial refuses,
+    // the bounded retries pass, then the spell parks owed on the watch.
+    // A refused Unix connect can surface as ECONNRESET instead of ECONNREFUSED;
+    // `dial` maps both to `Dial::Stale`, so the test accepts both wordings.
     let (_dir, socket) = scratch_socket("stalebar");
     let stale = UnixListener::bind(&socket).expect("the stale file binds");
     std::mem::drop(stale);
@@ -665,11 +647,9 @@ fn refused_socket_retries_bounded_then_parks() {
 
 #[test]
 fn sync_never_blocks_on_a_stuck_bar() {
-    // The serving path never waits on the bar: even with a stuck bar,
-    // `sync` returns at once with the push in flight (the live probe
-    // pins the real number, tens of milliseconds; this generous bound
-    // only guards against a blocking regression, which would sit out
-    // the whole deadline per attempt).
+    // `sync` must return at once even with a stuck bar. The bound is generous
+    // (the live probe pins tens of milliseconds); it only catches a blocking
+    // `sync`, which would sit out the whole deadline per attempt.
     let (_dir, socket) = scratch_socket("stuckbar");
     let _silent = FakeBar::serve_silent(socket.clone(), 10);
     let mut store = store();
@@ -776,7 +756,6 @@ fn state_counts_live_plus_unseen() {
     assert_eq!(counts(&store), state(Dnd::Off, 0, false));
     let id = shown(&mut store, ":1.1", "a");
     assert_eq!(counts(&store), state(Dnd::Off, 1, false));
-    // Dismissing closes to history seen: the count falls.
     store.dismiss(id);
     assert_eq!(counts(&store), state(Dnd::Off, 0, false));
     // DND holds the next arrival unseen: the count holds it.
@@ -963,7 +942,6 @@ fn answer_each(
 fn asking_alone_reads_the_layout_and_a_gone_bar_forgets_the_bells() {
     let (_dir, socket) = scratch_socket("ask");
     let listener = UnixListener::bind(&socket).expect("the fake bar binds");
-    // The second answer is a bar that shows no bell (its module removed).
     const NO_BELL: &str = r#"{"type":"layout","outputs":[{"output":"DP-1","origin":{"x":0,"y":0},"bar":{"x":8,"y":6,"width":1584,"height":28},"modules":[]}]}"#;
     let thread = answer_each(listener, &[LAYOUT_REPLY, LAYOUT_REPLY, NO_BELL]);
     let store = store();
@@ -977,7 +955,6 @@ fn asking_alone_reads_the_layout_and_a_gone_bar_forgets_the_bells() {
         (1, 1),
         "the bell, from the answer"
     );
-    // The same answer again moves nothing.
     feed.ask_layout();
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
     assert_eq!(
@@ -985,7 +962,6 @@ fn asking_alone_reads_the_layout_and_a_gone_bar_forgets_the_bells() {
         1,
         "an unchanged answer keeps the generation"
     );
-    // A bar that shows no bell: none.
     feed.ask_layout();
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
     assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 2));
@@ -1012,7 +988,6 @@ fn no_bar_to_ask_or_to_push_to_forgets_where_the_bell_was() {
     drive(&mut feed, &store, Duration::from_secs(5));
     thread.join().unwrap();
     assert_eq!(feed.bells().0.len(), 1);
-    // The bar is gone (its socket with it): asking finds no one.
     std::fs::remove_file(&socket).unwrap();
     feed.ask_layout();
     assert!(feed.pending_poll().is_none(), "nothing to wait for");

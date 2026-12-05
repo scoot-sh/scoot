@@ -178,7 +178,6 @@ fn a_flood_leaves_fds_flat() {
     // other test in the process opens pidfds.
     assert_eq!(spawner.running(), 0);
     assert_eq!(pidfds_now(), before, "an exec flood costs pidfds");
-    // And the freed slots serve again.
     for _ in 0..MAX_CHILDREN {
         spawner
             .spawn(&argv_request(&["sleep", "120"]))

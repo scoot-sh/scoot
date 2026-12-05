@@ -67,7 +67,6 @@ fn a_dismissed_row_slides_out_and_the_rows_under_it_close_the_gap() {
     let mut motion = Motion::default();
     motion.retarget(&mut old, &new, &t, start, |key| key == RowKey::Entry(5));
     assert!(motion.moving());
-    // The dismissed row is the one ghost, where it was, not yet moved.
     assert_eq!(motion.ghosts().len(), 1);
     let ghost = &motion.ghosts()[0];
     assert_eq!(ghost.rows.len(), 1);
@@ -82,7 +81,6 @@ fn a_dismissed_row_slides_out_and_the_rows_under_it_close_the_gap() {
     let head = index_of(&new, RowKey::Group("Signal"));
     assert_eq!(motion.row_dy(head, &t, start), 0);
     assert_eq!(motion.block_dy(head, &t, start), gone_height as i32);
-    // The groups under it move up by the same.
     let foot = index_of(&new, RowKey::Group("foot"));
     assert_eq!(motion.row_dy(foot, &t, start), gone_height as i32);
     // Half-way out: the ghost is right of its place and fading; the rows
@@ -93,7 +91,6 @@ fn a_dismissed_row_slides_out_and_the_rows_under_it_close_the_gap() {
     assert!(alpha > 0 && alpha < 128, "{alpha}");
     assert_eq!(motion.row_dy(next, &t, mid), gone_height as i32);
     assert!(motion.step(&t, &t, mid));
-    // Then they close it.
     let closing = start + Duration::from_millis(240);
     let half = motion.row_dy(next, &t, closing);
     assert!(half > 0 && half < gone_height as i32, "{half}");
@@ -102,7 +99,6 @@ fn a_dismissed_row_slides_out_and_the_rows_under_it_close_the_gap() {
         "the ghost is gone, the rows still move"
     );
     assert!(motion.ghosts().is_empty());
-    // Landed: no ghost, no offsets, nothing held.
     let end = start + Duration::from_millis(360);
     assert!(!motion.step(&t, &t, end));
     assert!(!motion.moving());

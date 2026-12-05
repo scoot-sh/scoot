@@ -360,7 +360,6 @@ fn every_method_and_signal_with_the_right_reasons() {
         ["body", "body-markup", "actions", "icon-static"]
     );
 
-    // GetServerInformation: name, vendor, version, spec.
     let info = bus_info(&mut client, 12);
     assert_eq!(info[0], "scootnotify");
     assert_eq!(info[1], "scoot");
@@ -712,7 +711,6 @@ fn only_one_of_two_racers_owns_the_name() {
             (None, None) => std::thread::sleep(Duration::from_millis(20)),
         }
     };
-    // The survivor serves.
     let mut probe = connect(&daemon);
     let id = notify(&mut probe, "Race", 0, -1, 91);
     assert!(id > 0, "the winner serves");

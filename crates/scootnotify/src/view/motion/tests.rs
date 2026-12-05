@@ -97,7 +97,6 @@ fn a_new_card_enters_and_lands_exactly() {
         assert!((start.scale - check.2).abs() < 1e-6, "{style:?}");
         let mid = motion.pose(1, at(t0, 100)).expect("still entering");
         assert!(mid.alpha > 0 && mid.alpha < 255, "{style:?} {mid:?}");
-        // Late frame: past the deadline it is at rest and gone.
         assert!(motion.settle(at(t0, 5_000)));
         assert!(!motion.active() && motion.pose(1, at(t0, 5_000)).is_none());
         assert!(motion.pool.is_empty(), "an idle stack holds no layers");
@@ -135,7 +134,6 @@ fn closing_a_middle_card_restacks_the_ones_behind_it() {
     assert_eq!(pose_dy(&motion, 1, t0), Some(moved as i32));
     let mid = pose_dy(&motion, 1, at(t0, 100)).unwrap();
     assert!(mid > 0 && mid < moved as i32, "{mid}");
-    // The closed card is a ghost, and is nowhere in the live poses.
     assert_eq!(motion.ghosts.len(), 1);
     assert_eq!(motion.pose(2, t0), None);
     // The surface keeps the old height while it travels.
@@ -179,7 +177,6 @@ fn an_arrival_pushes_a_top_anchored_stack_down_and_leaves_a_bottom_one_alone() {
     bottom.retarget(&before, &after, t0);
     assert_eq!(bottom.pose(2, t0), None);
     assert_eq!(bottom.pose(1, t0), None);
-    // Only the arrival enters.
     assert!(bottom.pose(3, t0).is_some());
 }
 
@@ -298,7 +295,6 @@ fn hit_testing_follows_the_card_where_it_is_seen() {
     // used to be its left edge is now outside it, and 40 px in is inside.
     let (x, _) = motion.unproject(card, i64::from(rect.x) + 45, i64::from(rect.y) + 5, 0, t0);
     assert_eq!(x, i64::from(rect.x) + 5);
-    // Settled: the identity.
     assert!(motion.settle(at(t0, 5_000)));
     let (x, y) = motion.unproject(card, 11, 12, 0, at(t0, 5_000));
     assert_eq!((x, y), (11, 12));
@@ -361,9 +357,7 @@ fn the_input_region_is_where_the_cards_are_seen_and_nothing_for_a_ghost() {
     assert_eq!(seen[0].y, before.cards[1].rect.y);
     // The ghost has no card in the stack, so no rectangle is asked for it.
     assert!(motion.ghosts.len() == 1 && motion.pose(2, t0).is_none());
-    // Fully off the surface: nothing.
     assert!(shape_of(&motion, card, 0, 10_000, surface, t0).is_empty());
-    // At rest the rectangle is the layout's own.
     assert!(motion.settle(at(t0, 5_000)));
     let rest = shape_of(&motion, card, 0, 0, surface, at(t0, 5_000));
     let own = card.rect;
@@ -399,7 +393,6 @@ fn a_rounded_card_in_motion_leaves_its_cut_corner_to_the_desktop() {
     assert!(covers(&square, sq.x, sq.y));
     assert!(covers(&shape, sq.x + sq.width / 2, sq.y + sq.height / 2));
     assert!(!covers(&shape, sq.x + sq.width - 1, sq.y + sq.height - 1));
-    // Nothing leaves the seen card's box, and nothing is empty.
     for r in &shape {
         assert!(r.width > 0 && r.height > 0, "{r:?}");
         assert!(r.x >= sq.x && r.x + r.width <= sq.x + sq.width, "{r:?}");
@@ -643,14 +636,12 @@ fn a_dismissed_card_slides_out_and_an_expired_one_glides_up() {
     assert_eq!(styles.len(), 2);
     assert!(styles.contains(&Away::Style(CardMotion::Slide)));
     assert!(styles.contains(&Away::Style(CardMotion::Drop)));
-    // Mid-exit the slide has moved sideways, the glide upward.
     let mid = at(t1, 100);
     let slide = Pose::of(CardMotion::Slide, 0.5, true);
     let glide = Pose::of(CardMotion::Drop, 0.5, true);
     assert!(slide.dx != 0 && slide.dy == 0, "{slide:?}");
     assert!(glide.dy < 0 && glide.dx == 0, "{glide:?}");
     assert!(motion.active());
-    // Every exit lands, and then nothing is left moving.
     assert!(motion.settle(at(mid, 2_000)));
     assert!(!motion.active());
 }
@@ -709,12 +700,10 @@ fn an_expired_card_is_stowed_into_the_bell() {
     let end_top = cy + dy - end_h / 2.0;
     assert!(end_top >= 0.0, "never clipped: ends at {end_top}");
     assert!(dx > 0.0 && dy < 0.0, "up and toward the bell's side");
-    // Half way: moved toward it, smaller, still mostly there.
     let half = Pose::toward(dx, dy, 0.5);
     assert!(half.dx > 0 && half.dy < 0, "{half:?}");
     assert!(half.scale < 1.0 && half.scale > STOW_TO, "{half:?}");
     assert!(half.alpha > 128, "it fades late: {half:?}");
-    // Arrived: at the bell, small and gone.
     let end = Pose::toward(dx, dy, 1.0);
     assert_eq!((end.dx, end.dy), (dx.round() as i32, dy.round() as i32));
     assert_eq!(end.alpha, 0);
@@ -733,7 +722,6 @@ fn a_stow_target_stays_inside_the_surface() {
         stow_target((500.0, -20.0), card, surface),
         (380.0 - 36.0, 10.0)
     );
-    // Inside: unchanged.
     assert_eq!(stow_target((200.0, 150.0), card, surface), (200.0, 150.0));
     // A surface narrower than the shrunk card: its middle.
     assert_eq!(stow_target((500.0, -20.0), card, (40.0, 300.0)).0, 20.0);

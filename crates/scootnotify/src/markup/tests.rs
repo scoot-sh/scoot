@@ -34,7 +34,6 @@ fn the_five_tags_style() {
             .find(|span| span.text == "un")
             .is_some_and(|span| span.underline)
     );
-    // A link is underlined text, never the URL.
     let link = spans.iter().find(|span| span.text == "link").unwrap();
     assert!(link.underline && !link.bold && !link.italic);
     assert!(!text.contains("http"));

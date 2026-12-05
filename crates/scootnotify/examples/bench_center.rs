@@ -143,8 +143,6 @@ fn main() {
             })
             .collect();
         let panel = layout(&input, &text, &look, &wall);
-        // The same history with its newest entry dismissed: what the
-        // center lays out and paints after a dismissal.
         let mut fewer = history.clone();
         let newest = fewer.iter().last().map(|entry| entry.key);
         if let Some(key) = newest {
@@ -155,8 +153,6 @@ fn main() {
             groups: &fewer_groups,
             ..input
         };
-        // The motion from the full panel to the one without that entry,
-        // a third of the way in.
         let timing = Timing::new(Curve::Spring, 240, 0.15);
         let exit = timing.without_overshoot();
         let start = Instant::now();
@@ -185,7 +181,6 @@ fn main() {
                 focus: focus.as_ref(),
                 hover: Some(&Target::Dnd),
             };
-            // The chrome the center keeps (shadow, ring, fill), painted once.
             let mut chrome = vec![0u8; pixels.len()];
             {
                 let mut canvas = Canvas::new(&mut chrome, dims.0, dims.1).expect("a canvas");

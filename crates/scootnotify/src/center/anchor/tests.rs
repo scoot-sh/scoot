@@ -27,12 +27,10 @@ fn place(output: Option<&str>) -> Place<'_> {
 
 #[test]
 fn the_panel_centers_under_the_bell_on_its_output() {
-    // A bell in the middle of the bar: the panel's center is the bell's.
     let spots = [spot("DP-1", (0, 0), 900)];
     let m = side_margin(&spots, &place(Some("DP-1"))).expect("a bell");
     let bell = 900 + 18;
     assert_eq!(1920 - m - 400 / 2, bell as u32, "centered under it");
-    // Left-anchored, the same place from the other side.
     let left = side_margin(
         &spots,
         &Place {
@@ -81,7 +79,6 @@ fn the_bell_on_another_output_is_not_used() {
     assert_eq!(side_margin(&spots, &place(Some("eDP-1"))), None);
     // Not knowing the output among several: the corner.
     assert_eq!(side_margin(&spots, &place(None)), None);
-    // One output, one bell: that one.
     let one = [spot("DP-1", (0, 0), 900)];
     assert!(
         side_margin(
@@ -120,7 +117,6 @@ fn a_bell_on_the_other_edge_or_off_its_output_is_not_used() {
     let mut sizeless = spot("DP-1", (0, 0), 900);
     sizeless.size = None;
     assert_eq!(side_margin(&[sizeless], &place(Some("DP-1"))), None);
-    // An output too narrow to move the panel on.
     let mut narrow = spot("DP-1", (0, 0), 100);
     narrow.size = Some((410, 1080));
     assert_eq!(side_margin(&[narrow], &place(Some("DP-1"))), None);

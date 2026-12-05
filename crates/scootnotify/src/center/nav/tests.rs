@@ -130,7 +130,6 @@ fn the_focus_follows_its_target_and_falls_back_when_it_goes() {
     rows.remove(at);
     nav.retain(&rows);
     assert_eq!(nav.focus(), rows[at].first());
-    // Everything goes: nothing focused, no panic.
     nav.retain(&[]);
     assert_eq!(nav.focus(), None);
     assert_eq!(nav.key(Key::Down, &[]), None);

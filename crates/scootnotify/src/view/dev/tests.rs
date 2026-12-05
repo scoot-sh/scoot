@@ -37,7 +37,6 @@ fn scale_one_is_the_identity() {
         height: 6,
     };
     assert_eq!(dev.rect(rect), rect);
-    // An origin does not move anything at scale 1.
     assert_eq!(dev.from_origin(17, 9).x(5), 5);
     assert_eq!(dev.from_origin(17, 9).y(5), 5);
 }

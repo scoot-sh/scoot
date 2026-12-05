@@ -156,7 +156,6 @@ fn main() {
     let _ = std::fs::remove_dir_all(&parent);
     let name = OsString::from("scootbg-bench.backdrop");
 
-    // The one-off cost: reading the file and blurring it, per change.
     println!("backdrop output picture blur read+blur-ms(median of 21)");
     for logical in [(1920_u32, 1080_u32), (3840, 2160)] {
         publish(&parent.join(&name), logical);
@@ -259,7 +258,6 @@ fn main() {
                 let (median, p5) = median_and_p5(&mut samples);
                 best = Some(best.map_or((median, p5), |(m, p)| (m.min(median), p.min(p5))));
             }
-            // One card's moving layer, painted once when it starts moving.
             let card = &stack.cards[0];
             let (lw, lh) = (
                 dev.len(card.rect.width + 2 * 28),

@@ -89,7 +89,7 @@ fn weighted(weight: u16, italic: bool) -> Text {
 #[test]
 fn a_real_face_as_heavy_as_asked_is_never_struck_again() {
     let title = |weight: u16| Face::weight(weight);
-    // No face heavier than regular: the synthetic strikes, as before.
+    // No face heavier than regular: the synthetic strikes.
     assert_eq!(strikes(&make_text(), title(600), 2), 2);
     assert_eq!(strikes(&make_text(), title(900), 3), 3);
     // A semibold face for a 600 title, a bold one for `<b>`: drawn once.

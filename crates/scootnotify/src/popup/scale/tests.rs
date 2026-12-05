@@ -82,9 +82,7 @@ fn a_new_scale_rebuilds_the_shadow_and_the_layers_before_anything_paints() {
     // The layout's room is the logical one: it does not follow the scale.
     assert_eq!(app.shadow.as_ref().map(|s| s.pad()), Some(logical));
     assert_eq!(app.motion.dev().scale(), Scale::Fractional(180));
-    // The same scale again is free.
     app.sync_scale(Scale::Fractional(180));
-    // And back.
     app.sync_scale(Scale::Integer(1));
     assert_eq!(app.shadow_at.as_ref().map(|s| s.pad()), Some(logical));
 }

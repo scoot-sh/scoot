@@ -28,7 +28,6 @@ fn the_parent_is_read_past_a_command_with_spaces_and_parentheses() {
 
 #[test]
 fn ancestry_walks_up_to_init_bounded_and_loop_safe() {
-    // 30 -> 20 -> 10 -> 1
     let parents = |pid| match pid {
         30 => Some(20),
         20 => Some(10),
@@ -41,13 +40,10 @@ fn ancestry_walks_up_to_init_bounded_and_loop_safe() {
         ancestry_with(5, |pid| Some(if pid == 5 { 6 } else { 5 })),
         [5, 6]
     );
-    // Deep chains stop at MAX_DEPTH.
     assert_eq!(ancestry_with(1000, |pid| Some(pid - 1)).len(), MAX_DEPTH);
-    // Gone, init or nothing: empty or short.
     assert!(ancestry_with(1, |_| Some(0)).is_empty());
     assert!(ancestry_with(0, |_| Some(0)).is_empty());
     assert_eq!(ancestry_with(77, |_| None), [77]);
-    // The live process table: this test's own process heads its chain.
     assert_eq!(
         ancestry(std::process::id()).first(),
         Some(&std::process::id())
@@ -100,10 +96,8 @@ fn the_nearest_ancestor_wins_then_names_then_focus_then_age() {
     // Several by name, none focused: the oldest.
     let two = [window(9, None, "mpv", false), window(7, None, "mpv", false)];
     assert_eq!(pick(&two, &[], &["mpv"]), Some(7));
-    // Nothing matches.
     assert_eq!(pick(&windows, &[1], &["gimp"]), None);
     assert_eq!(pick(&[], &[100], &["foot"]), None);
-    // An empty app_id never matches an empty or blank name.
     assert_eq!(pick(&[window(1, None, "", false)], &[], &["", " "]), None);
 }
 

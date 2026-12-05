@@ -85,7 +85,6 @@ fn invoking_an_open_entry_closes_it_with_reason_2_unless_resident() {
     );
     let entry = store.history().get(key).expect("the entry stays");
     assert!(!entry.open && entry.actions.is_empty() && entry.seen);
-    // A second invoke finds it closed: nothing more reaches the app.
     assert_eq!(store.invoke_entry(key, "reply"), Err(EntryError::Closed));
 
     let mut resident = incoming(":1.1", "Chat", "s", &[("reply", "Reply")]);
@@ -210,7 +209,6 @@ fn a_replace_of_a_held_card_keeps_its_id_in_place_or_shows_it() {
     assert_eq!(store.history().len(), 1, "replaced in place, not added");
     let entry = store.history().get(key).expect("the same entry");
     assert_eq!((entry.summary.as_str(), entry.actions.len()), ("louder", 1));
-    // DND off: the next replace shows it, under the same id, live.
     store.set_dnd(Dnd::Off);
     let mut update = incoming(":1.1", "Vol", "loudest", &[]);
     update.replaces_id = id;
@@ -238,7 +236,6 @@ fn restoring_an_open_entry_shows_it_as_itself() {
     assert_eq!(live.sender, ":1.1");
     assert_eq!(live.actions.len(), 1, "its buttons reach the app");
     assert!(store.history().get(key).is_none());
-    // A closed entry comes back under a new id and stays.
     store.dismiss(id);
     let key = store.history().newest().unwrap().key;
     let (fresh, _) = store.restore(Some(key), Instant::now(), 6_000).unwrap();

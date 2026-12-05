@@ -239,7 +239,6 @@ fn the_layer_is_refused_where_it_would_not_be_exact() {
     };
     let chrome = chrome_of(&panel, &translucent_gradient, Dev::UNIT, dims(scale));
     assert!(geometry(&chrome, dims(scale), scale, &panel, true).is_none());
-    // A buffer of the wrong size, and no groups at all.
     let chrome = chrome_of(&panel, &look, Dev::UNIT, dims(scale));
     assert!(geometry(&chrome[4..], dims(scale), scale, &panel, true).is_none());
     let empty = self::panel(&history(Vec::new()), 260);
@@ -256,7 +255,6 @@ fn the_layer_is_refused_where_it_would_not_be_exact() {
         chrome_of(&empty, &look, Dev::UNIT, empty_dims)
     };
     assert!(geometry(&chrome, empty_dims, scale, &empty, true).is_none());
-    // Not ready: splice writes nothing.
     let body = Body::<u8>::default();
     let mut to = vec![7u8; chrome.len()];
     assert!(!body.splice(0, &chrome, &mut to, &[None, None]));

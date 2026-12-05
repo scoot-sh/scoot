@@ -8,12 +8,10 @@
 //! No `unsafe` here. Nothing here links beyond what `std` links.
 
 #![forbid(unsafe_code)]
-// The parsers' refusal idiom is `Err(())`: a misshapen body, a refused
-// frame, a skipped value. It carries no information by design (a refusal
-// names its reason where a reason exists, and the wire errors carry
-// their own text), so a custom error type would add variants without
-// readers — the same rule `scoot-dbus` documents.
-// Re-typing every reader would be a redesign, not this ticket.
+// The parsers' refusal idiom is `Err(())`: it carries no information by
+// design (a refusal names its reason where one exists, and wire errors
+// carry their own text), so a custom error type would add variants without
+// readers.
 #![allow(clippy::result_unit_err)]
 
 // Tests pinning allocations count heap allocations through this

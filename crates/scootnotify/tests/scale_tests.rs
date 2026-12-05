@@ -445,7 +445,6 @@ fn a_click_lands_on_the_card_at_a_fractional_scale() {
     let Some((_bus, session, server, log, mut client)) = show_one("scale-click", "1.5", "") else {
         return;
     };
-    // Subscribe to the server's signals.
     watch_signals(&mut client);
     let (x0, y0, _, y1) = ring_box(&session).expect("the card");
     // The screenshot is in device pixels, the click in logical ones.

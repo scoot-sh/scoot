@@ -55,7 +55,6 @@ fn the_ring_caps_at_history_max_keeping_the_newest() {
     // A zero cap keeps nothing.
     history.push(entry(true), 0, drop);
     assert_eq!(history.len(), 3);
-    // Truncating to a smaller reload cap drops the oldest only.
     history.truncate(2, drop);
     assert_eq!(history.len(), 2);
     history.truncate(0, drop);
@@ -90,7 +89,6 @@ fn pixels_never_cross_into_history() {
         panic!("shows");
     };
     store.presented(id, start, 0);
-    // Dismiss it so it enters history as a seen card.
     store.dismiss(id);
     let newest = store
         .history()

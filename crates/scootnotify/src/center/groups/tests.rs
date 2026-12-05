@@ -74,7 +74,6 @@ fn open_groups_keep_their_places() {
         vec!["Mail", "Signal", "foot", "Calendar"],
         "kept, the new one first"
     );
-    // foot cleared: it drops out of the order.
     let mut fewer = changed.clone();
     let _ = fewer.remove_app("foot", drop);
     let mut groups = group(&fewer);
