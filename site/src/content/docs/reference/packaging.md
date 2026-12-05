@@ -5,46 +5,36 @@ description: "Build scoot from vendored sources with no network: toolchain, syst
 
 Build scoot the way a distro builder does: from a source tree that
 needs no network, with a toolchain and system libraries you provide.
-Start here if you maintain the Arch, deb or rpm package. The Arch
-PKGBUILDs (release and `-git`) build on this page
-([`packaging/arch/`][arch-pkg]). The deb (`packaging/deb`, `deb.yml`)
-and rpm recipes also exist ([deb][deb-pkg], [rpm][rpm-pkg]). All three
-workflows are manual-only, and no packages are shipped yet.
-
-[arch-pkg]: https://github.com/scoot-sh/scoot/blob/main/packaging/arch/README.md
-[deb-pkg]: https://linear.app/yackey-labs/issue/YAC-589
-[rpm-pkg]: https://linear.app/yackey-labs/issue/YAC-825
+The Arch, deb and rpm recipes live under
+[`packaging/`](https://github.com/scoot-sh/scoot/blob/main/packaging/arch/README.md)
+and build this way; no distro packages are published yet.
 
 ## Get the sources
 
 Releases ship a vendored tarball: the exact tagged tree plus `vendor/`
 (every dependency, crates.io and git alike), `.cargo/config.toml`
-(source replacement pointing at `vendor/`), `THIRD-PARTY-LICENSES` (every
-locked crate and its license) and `OFFLINE-BUILD.txt` (the same build
-below, readable with no network). One command makes the same tarball
-from any clean checkout:
+(pointing cargo at `vendor/`), `THIRD-PARTY-LICENSES` (every crate and
+its license) and `OFFLINE-BUILD.txt` (these build steps). One command
+makes the same tarball from any clean checkout:
 
 ```sh
 scripts/vendor-release.sh --out ./dist --check-offline
 ```
 
-`--check-offline` builds the staged tree under an empty `CARGO_HOME`
-with `CARGO_NET_OFFLINE` before tarring it, so any network access fails
-the run. The tree it stages is `git archive HEAD`: reproducible from
-the commit, never the working tree.
+It stages `git archive HEAD` (the commit, never the working tree), and
+`--check-offline` builds it with no network first, so any network
+access fails the run.
 
-Unpack and build (from the unpacked `source/` directory):
+Unpack and build from the `source/` directory:
 
 ```sh
 cargo build --workspace --locked --offline
 ```
 
-`--locked` is required: `Cargo.lock` is committed, and every build here
-and in CI uses it, so the tree you audit is the tree that builds. The
-two git dependencies (the Smithay fork and the `wayland-backend` fork)
-resolve out of `vendor/` through this snippet. It is already in the
-tarball's `.cargo/config.toml`; it is the part most likely to break, and
-CI's vendor job re-proves it on every dependency change:
+`--locked` is required: the committed `Cargo.lock` is what was tested.
+The two git dependencies (the Smithay and `wayland-backend` forks)
+resolve from `vendor/` through this part of the tarball's
+`.cargo/config.toml`:
 
 ```toml
 [source.crates-io]
@@ -66,64 +56,38 @@ directory = "vendor"
 
 ## What you need
 
-A Rust toolchain at or past the workspace floor, and the system
-libraries below. They are what `ldd` reported on a release build
-(`cargo build --release -p scoot`, aarch64, 2026-10-07). Your package
-depends on the sonames; store paths are NixOS's, not yours.
+A Rust toolchain at or past the floor below, and these system
+libraries. Depend on the sonames.
 
 | Feature set | Links (sonames) | Release `scoot` |
 |---|---|---|
-| default (GPU scanout tier + `xwayland`, both on) | libinput.so.10, libseat.so.1, libudev.so.1, libpixman-1.so.0, libxkbcommon.so.0 (plus glibc, libgcc_s and their transitive closure: libevdev, libmtdev, libwacom, libgudev, libsystemd, glib); no new system library for `xwayland` (pure-Rust X protocol over a socket), but needs the `Xwayland` binary on `PATH` at run time | 8.3 MB |
-| `--no-default-features` (CPU-only minimal) | as default, minus nothing linked (there is neither GBM nor X11 code to link) | 6.7 MB |
+| default (GPU tier and `xwayland`) | libinput.so.10, libseat.so.1, libudev.so.1, libpixman-1.so.0, libxkbcommon.so.0, plus glibc and libgcc_s; `xwayland` adds no library but needs the `Xwayland` binary on `PATH` at run time | 8.3 MB |
+| `--no-default-features` (CPU-only) | the same | 6.7 MB |
 
-Notes on the table: sizes are `cargo build --release -p scoot` on
-aarch64. The default build compiles the scanout tier but links no GPU
-stack, because it must run on a box with no GPU libraries installed;
-CI fails a default build that references `libgbm`. `libEGL` and
-`libGLESv2` never appear in `ldd` for any build: the GLES renderer
-loads them with `dlopen`. The scanout tier provides the
-[GBM scanout tier](../scoot/backends.md#which-renderer-draws-the-frames);
-without it (`--no-default-features`) `--tty` presents through DRM dumb
-buffers. On Debian 13 the sonames above resolve to `libinput10`,
-`libseat1`, `libudev1`, `libpixman-1-0`, `libxkbcommon0` (plus
-`libgbm1`, `libdrm2` as run-time `Suggests`, never `Depends`), checked
-against trixie's own `Contents-amd64.gz`. Other distros map the same
-sonames through their own file search.
+The default build links no GPU library, so it runs on a box with none:
+`libEGL`, `libGLESv2` and `libgbm` are loaded at run time when present.
+On Debian 13 the sonames resolve to `libinput10`, `libseat1`,
+`libudev1`, `libpixman-1-0` and `libxkbcommon0`, with `libgbm1` and
+`libdrm2` as `Suggests`, never `Depends`. Without the GPU tier,
+`--tty` presents through DRM dumb buffers (see
+[Backends](../scoot/backends.md#which-renderer-draws-the-frames)).
 
-`scootlaunch` links two system libraries past the C library:
-`libxkbcommon.so.0` for its panel keyboard and `libm.so.6` (through
-the default-on SVG icon stack). A release build's `NEEDED` is
-`libxkbcommon.so.0`, `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`
-(measured 2026-10-19 on aarch64 at 2167544 bytes stripped).
-`libm.so.6` ships inside the C library package everywhere, so the
-packaging delta is one name: `libxkbcommon.so.0` resolves to
-`libxkbcommon0` on Debian, Ubuntu and openSUSE and to `libxkbcommon`
-on Fedora and Arch, the name each of the four package recipes depends
-on. The headless commands (`--list`, `--query`, `--run-id`) never call
-either library, but the loader needs them present to start the binary
-at all.
+`scootlaunch` also links `libxkbcommon.so.0` (`libxkbcommon0` on
+Debian, Ubuntu and openSUSE; `libxkbcommon` on Fedora and Arch), plus
+`libm.so.6` from the C library. The loader needs it even for the
+headless commands (`--list`, `--query`, `--run-id`).
 
-`scootnotify` links nothing past the C library, like the bar and the
-wallpaper daemon (the deb allow-list and the rpm and Arch recipes carry
-no other name for it). Its cards draw text only with a font; without
-one the daemon stays headless and the bus still serves. So the font is
-a suggestion (deb `Suggests`, Arch `optdepends`; the rpm names none),
-never a dependency. The same holds for the look swap: `apply` carries a
-missing family through the fallback chain with a note instead of
-refusing, so no font package becomes a dependency on any channel.
-Bookworm ships no package for the Nerd families the shipped looks name
-(`fonts-firacode` is the unpatched family), so the suggestion stays
-DejaVu plus the fallback.
-
-`scoot-globalshortcuts-portal` links nothing past the C library either.
-It draws nothing, so it needs no font, not even as a suggestion.
+`scootbar`, `scootbg`, `scootnotify` and
+`scoot-globalshortcuts-portal` link nothing past the C library. A font
+is a suggestion, never a dependency: without one, scootnotify still
+serves the bus but draws no cards, and a look's missing fonts fall back
+with a note. DejaVu is a good suggestion; Debian 12 packages none of
+the Nerd families the shipped looks name.
 
 ### Toolchain floor: Rust 1.88
 
-The workspace sets `rust-version = "1.88"`. This table shows which
-distro releases ship at least that, checked 2026-10-07 against each
-distro's own package metadata. Verify again at packaging time, because
-toolchains move:
+The workspace sets `rust-version = "1.88"`. Distro toolchains at the
+time of writing (check again when you package):
 
 | Distro | rustc | Builds from the distro toolchain? |
 |---|---|---|
@@ -139,54 +103,37 @@ toolchains move:
 | openSUSE Tumbleweed | 1.98.1 | Yes |
 | Nix / NixOS | the flake's pinned toolchain | Yes (never the distro's) |
 
-Debian stable and Ubuntu up to 25.10 cannot build scoot from their own
-toolchain today; they need rustup or a newer distro.
-
 ## Forks: what is pinned and why
 
-Two dependencies are scoot-sh forks, pinned by exact rev. The full
-list, with the alternatives considered for each, is in
-[dev/forks.md](https://github.com/scoot-sh/scoot/blob/main/dev/forks.md):
+Two dependencies are scoot-sh forks, pinned by exact rev (details in
+[dev/forks.md](https://github.com/scoot-sh/scoot/blob/main/dev/forks.md)):
 
 | Fork | Pinned rev | Why it exists |
 |---|---|---|
-| [scoot-sh/smithay](https://github.com/scoot-sh/smithay/tree/scoot/cursor-dmabuf-storage) (`scoot/cursor-dmabuf-storage`, on upstream `0ff00983`) | `fdf424d6` | 27 carried commits: a syncobj-timeline `Drop`, XWayland selection/drag fixes, a pixman upscale-edge clamp, a buffer-scale-without-new-buffer fix, an XSETTINGS flush, compositor-owned dma-buf scanout, and a clean shutdown on a lost seat |
-| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs/tree/scoot/server-fd-queue-cap-adaptive) (`scoot/server-fd-queue-cap-adaptive`, on the 0.3.17 release) | `70f81e00` | bounds the backend's queue of received-but-unclaimed fds, so one idle client cannot fill the compositor's fd table; pinned as `[patch.crates-io]` |
-
-A fork is the last resort, and each entry records what was tried
-instead. Nothing is sent upstream from this project; whether to offer a
-fix upstream is the maintainer's later decision. Repinning either fork
-changes its checkout hash: the Nix build records both hashes and fails
-on drift, and the vendor job re-proves the offline build.
+| [scoot-sh/smithay](https://github.com/scoot-sh/smithay/tree/scoot/cursor-dmabuf-storage) (`scoot/cursor-dmabuf-storage`, on upstream `0ff00983`) | `fdf424d6` | fixes for explicit sync, XWayland selection and drag, pixman scaling, buffer scale, XSETTINGS, dma-buf scanout, and shutdown on a lost seat |
+| [scoot-sh/wayland-rs](https://github.com/scoot-sh/wayland-rs/tree/scoot/server-fd-queue-cap-adaptive) (`scoot/server-fd-queue-cap-adaptive`, on the 0.3.17 release) | `70f81e00` | caps the file descriptors one client can queue, so an idle client cannot exhaust the compositor's; applied through `[patch.crates-io]` |
 
 ## Licenses and advisories
 
-scoot itself is MIT. Every third-party crate in the tarball is listed
-with its license in `THIRD-PARTY-LICENSES`, generated by `cargo deny
-list` at staging time. CI enforces the allow-list in `deny.toml`
-(permissive only: MIT, Apache-2.0, ISC, BSD-3-Clause, Unicode-3.0,
-Zlib, Unlicense, 0BSD) and fails on anything outside it. Copyleft
-needs an explicit maintainer decision recorded in that file before it
-can land. The same tool checks RustSec advisories on
-every dependency change and on a weekly schedule; two accepted risks
-are recorded in `deny.toml` with reasons (an archived proc-macro with
-no runtime exposure, and an unmaintained font parser that reads only
-local fonts); anything new fails CI.
+scoot is MIT. `THIRD-PARTY-LICENSES` lists every third-party crate in
+the tarball with its license. Only permissive licenses are allowed
+(MIT, Apache-2.0, ISC, BSD-3-Clause, Unicode-3.0, Zlib, Unlicense,
+0BSD; see `deny.toml`). RustSec advisories are checked continuously;
+the two accepted ones are recorded in `deny.toml` with reasons (an
+archived proc-macro with no runtime exposure, and an unmaintained font
+parser that reads only local fonts).
 
 ## Symptoms
 
 - *The offline build tries the network.* `.cargo/config.toml` is
-  missing or not this file: the build must run from the unpacked
-  tarball (or a `vendor-release.sh` staging tree), not from a bare
-  `git clone`. With the config in place and `--offline`, cargo fails
-  rather than fetching, and the failure names the crate it could not
-  find vendored.
-- *`error: the lock file needs updating`.* The build was run without
-  `--locked`, or the tree was modified after staging. Re-stage from a
-  clean checkout and keep `--locked`.
-- *`rustc 1.XX is not supported`.* The toolchain predates the floor
-  (see the table above): rustup to 1.88 or newer, or a distro release
-  whose toolchain qualifies.
-- *`Xwayland must be on PATH` at run time.* An `--features xwayland`
-  build on a box without XWayland installed: the feature builds fine
-  anywhere, but starting it needs the X server binary beside it.
+  missing: build from the unpacked tarball or a `vendor-release.sh`
+  staging tree, not a bare `git clone`. With the config and
+  `--offline`, cargo names the crate it could not find instead of
+  fetching.
+- *`error: the lock file needs updating`.* The build ran without
+  `--locked`, or the tree changed after staging. Re-stage from a clean
+  checkout and keep `--locked`.
+- *`rustc 1.XX is not supported`.* The toolchain is older than 1.88:
+  use rustup or a distro release that qualifies.
+- *`Xwayland must be on PATH` at run time.* Install XWayland beside
+  scoot, or leave X11 apps off.

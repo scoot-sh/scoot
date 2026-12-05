@@ -3,12 +3,10 @@ title: Releases
 description: "Get a scoot release, know which file is which, and verify it: checksums, provenance, SBOM."
 ---
 
-Every release is one tag, `vX.Y.Z` (`v0.2.1`), and holds every binary
-at that one version: the compositor with `scoot msg`, the wallpaper
-daemon, the bar, the launcher and the notification daemon. The
-[release workflow](#where-releases-come-from) builds and publishes it;
-nothing is done by hand. To decide whether versions work together, read
-[Versions and compatibility](./versions.md) first.
+Every release is one tag, `vX.Y.Z` (`v0.2.1`), holding every binary at
+that version: the compositor with `scoot msg`, the wallpaper daemon,
+the bar, the launcher and the notification daemon. Which versions work
+together is in [Versions and compatibility](./versions.md).
 
 ## Which file to download
 
@@ -26,17 +24,12 @@ A release holds one set of files per architecture (`x86_64-linux`,
 | `sbom-scoot-<version>.cyclonedx.json` | The locked dependencies of every shipped binary (their union), CycloneDX 1.3 |
 | `SHA256SUMS` | The checksum of every file above |
 
-The binaries are the default feature build: one binary that scans out
-from the GPU on real hardware and renders on the CPU everywhere else
-(the GPU scanout tier is compiled in and loads the GPU libraries at run
-time with `dlopen`, so the same binary starts with and without a GPU
-stack installed), with `xwayland` compiled in (it needs the `Xwayland`
-binary on `PATH` at run time to drive X11 apps). They are built with
-cargo from the vendored tree on Debian 12 (glibc 2.36) with Rust 1.97.0
-(the rustup pin in `release.yml`), so they run on any glibc distro at
-or past that floor. For a CPU-only build with no GPU or X11 code at all, build from
-the vendored tarball ([package scoot offline](./packaging.md)) or take
-the Nix packages.
+The binaries are the default build: GPU rendering on real hardware, CPU
+elsewhere, and X11 apps when `Xwayland` is on `PATH` (see [Builds and
+renderers](./builds.md)). They are built on Debian 12 (glibc 2.36), so
+they run on any glibc distro at or past that. For a CPU-only build,
+build from the vendored tarball ([Package scoot
+offline](./packaging.md)).
 
 The easy way to get them: the [install
 script](../../start/install/#use-it-every-day) picks the right files
@@ -46,19 +39,10 @@ session files beside them.
 ## Tagged releases only
 
 The [install script](../../start/install/#use-it-every-day) installs
-tagged releases: by default the newest tag, or the version `--version`
-names. When no tagged release exists yet, the script fails instead of
-installing `main`; it never follows a moving build. To run `main`, use
-the Nix flake: every merge to `main` lands tested binaries in the
-Cachix cache, with the flake on FlakeHub (rolling release). See
-[Install](../start/install.md). Verify a file with
-`--signer-workflow scoot-sh/scoot/.github/workflows/release.yml` in
-the command below.
-
-A build that is not a release says how far past one it is: `scoot
---version` prints `scoot 0.2.1+14.g615608c (ipc protocol 11)`. The Nix
-flake's rolling release is numbered `0.3.<commits on main>`, so it sorts
-above every 0.2.x tag.
+tagged releases only: the newest, or the one `--version` names. To run
+`main`, use the Nix flake, whose rolling release is numbered
+`0.3.<commits on main>` so it sorts above every 0.2.x tag (see
+[Install](../start/install.md)).
 
 ## Run them on your distro
 
@@ -74,17 +58,15 @@ needs five system libraries, taken from `ldd`:
 
 Older releases work if they provide the same sonames
 (`libinput.so.10`, `libseat.so.1`, `libudev.so.1`,
-`libpixman-1.so.0`, `libxkbcommon.so.0`); a musl distro (Alpine) is
-not covered, because these are glibc binaries. Check what you have
-first:
+`libpixman-1.so.0`, `libxkbcommon.so.0`). musl distros (Alpine) are not
+covered. Check what you have:
 
 ```sh
 chmod +x scoot-0.2.1-x86_64-linux   # release downloads carry no executable bit
 ./scoot-0.2.1-x86_64-linux --version
 ```
 
-It prints one line and exits without starting anything. If a library
-is missing, that command names it.
+It prints one line and exits; a missing library is named.
 
 ## Verify a download
 
@@ -100,20 +82,15 @@ sha256sum -c SHA256SUMS
 ```
 
 Every line must report `OK`. Then the provenance: each file carries a
-keyless GitHub attestation, so there is no signing key to fetch or
-rotate. You need the `gh` CLI (the flags below match `gh attestation
-verify --help` at gh 2.92.0 and 2.100.0):
+keyless GitHub attestation, checked with the `gh` CLI:
 
 ```sh
 gh attestation verify scoot-0.2.1-x86_64-linux --owner scoot-sh --signer-workflow scoot-sh/scoot/.github/workflows/release.yml
 ```
 
-Pinning `--signer-workflow` matters: `--owner` alone accepts a
-provenance attestation minted by any workflow in the org.
-
-A verified file prints who built it (the release workflow, on the
-tag's commit) and what went in. The SBOM is plain JSON; read it with
-`jq`:
+Keep `--signer-workflow`: `--owner` alone accepts an attestation from
+any workflow in the organization. A verified file prints who built it
+and from which commit. The SBOM is plain JSON:
 
 ```sh
 jq '.components | length' sbom-scoot-0.2.1.cyclonedx.json
@@ -123,12 +100,7 @@ jq -r '.components[].name' sbom-scoot-0.2.1.cyclonedx.json | sort | head
 ## Where releases come from
 
 A tag on `main` starts the [release
-workflow](https://github.com/scoot-sh/scoot/blob/main/.github/workflows/release.yml):
-it refuses a tag that disagrees with the workspace version, a tag not
-on main, and a re-publish of an existing release; builds the tarball,
-both architectures, the SBOM and the checksums; and publishes the GitHub
-Release with that version's changelog section as its notes. Nix users
-can skip the verification section above: every merge to main lands
-tested binaries in the Cachix cache, with the flake on FlakeHub. See
-[Install](../start/install.md). Cutting a release is a maintainer task,
-described on the [cut a release](./cut-a-release.md) page.
+workflow](https://github.com/scoot-sh/scoot/blob/main/.github/workflows/release.yml),
+which builds every file above in public and publishes the GitHub
+Release with that version's changelog as its notes. Maintainers: [Cut a
+release](./cut-a-release.md).

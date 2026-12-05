@@ -3,15 +3,14 @@ title: Reference hub
 description: "Every complete reference in one place, and what each is for."
 ---
 
-Every complete reference, each beside the guide that teaches it. Start
-with the guide for your task; use these for the exact shape of
-everything.
+Every complete reference in one place. Start with the guide for your
+task; use these for the exact shape of everything.
 
 | Reference | What it pins down |
 |---|---|
 | [scoot configure](../scoot/configure.md) | config file, reload report, autostart, full example |
 | [Layout](../scoot/layout.md) · [Appearance](../scoot/appearance.md) · [Outputs](../scoot/outputs.md) | every field, type/default/reload |
-| [Keybindings](../scoot/keybindings.md) | all 44 defaults, the cheat sheet, the bind grammar |
+| [Keybindings](../scoot/keybindings.md) | every default, the cheat sheet, the bind grammar |
 | [Windows](../scoot/windows.md) | floating fields, rule matchers |
 | [Backends](../scoot/backends.md) | backend and renderer flags, `[tty] gpu` |
 | [Protocols](../scoot/protocols.md) | every Wayland protocol, versions, edges |
@@ -28,6 +27,6 @@ everything.
 | [Releases](./releases.md) | get a release, which file is which, verify it |
 | [Cut a release](./cut-a-release.md) | maintainer: version, tag, dry-run, recover |
 | [Package scoot offline](./packaging.md) | vendored tarball, toolchain floor, system libraries per feature, forks, licenses |
-| [Generated CLI pages](./cli.md) | reserved: generated from `--help --json` when it lands |
+| [Generated CLI pages](./cli.md) | the help every binary prints, its topics, exit codes and environment |
 
 Machine-readable twins of all of the above: [Agents](../agents/index.md#machine-readable-docs).
