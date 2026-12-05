@@ -8,7 +8,7 @@
 //! `SCOOTBAR_REQUIRE_SCOOT` makes that a failure.
 
 // The bar text, the picker and the staged `scoot look apply` all belong to
-// the `looks` module with popups (dev/research/scootbar-testing.md: the
+// the `looks` module with popups (crates/scootbar/TESTING.md: the
 // feature matrix).
 #![cfg(all(feature = "looks", feature = "popup"))]
 

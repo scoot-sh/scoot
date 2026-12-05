@@ -24,7 +24,7 @@ It starts as a clock, gains workspaces, and grows by modules.
 > ships M1's `nix run`: a clock you can run in one command. Its
 > [testing and CI](https://linear.app/yackey-labs/issue/YAC-1070) closes M1:
 > snapshot, harness and fuzz layers, a CI path of the bar's own, and the
-> benchmark script ([testing.md](../../dev/research/scootbar-testing.md)). M0, the
+> benchmark script ([TESTING.md](../../crates/scootbar/TESTING.md)). M0, the
 > measuring milestone, is done: the competitor baselines below, and the
 > font rasterizer and clock choices, recorded in
 > [the dependency record](https://linear.app/yackey-labs/issue/YAC-966). M6
