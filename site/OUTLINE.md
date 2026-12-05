@@ -220,8 +220,8 @@ reference pages stay calm and fast to read.
   (`cat-favicon-32.png`, `apple-touch-icon.png`, `og-cat.jpg`).
 - **Voice:** a little cheeky in the hero, the section-overview intros,
   and the custom 404 (`src/content/docs/404.md`); reference prose
-  unchanged. "compositor", never "window manager"; "color", never
-  "colour" (both enforced by `test-snippets.mjs`).
+  unchanged. "compositor", never "window manager"; "color", never the
+  British spelling (both enforced by `test-snippets.mjs`).
 - **Dark only (maintainer, 2026-10-06).** The site renders the dark
   theme always: no Auto/Light/Dark picker (Starlight's `ThemeSelect`
   overridden to render nothing), `data-theme="dark"` forced before

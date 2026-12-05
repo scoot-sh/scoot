@@ -907,6 +907,20 @@ jobs:
       - name: The check's own tests
         run: python3 scripts/test_check_release_plz_crates.py
 
+  # The repository's mechanical rules (scripts/check-repo-rules): spelling,
+  # no names after issue numbers, one nixpkgs pin, ci-ok's needs. A few
+  # seconds of python with no build, so it runs on every change.
+  repo-rules:
+    name: repo rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the repository's rules
+        run: scripts/check-repo-rules
+      - name: The check's own tests
+        run: python3 scripts/test_check_repo_rules.py
+
   # The session launcher harness (scripts/scoot-session-test.sh): the proof
   # that the greeter-started session orders the display import before
   # `scoot-session.target`, heals stale sessions, refuses live ones, blocks
@@ -3321,6 +3335,7 @@ jobs:
     needs:
       - changes
       - release-plz-crates
+      - repo-rules
       - session-harness
       - docs-site
       - nix-check

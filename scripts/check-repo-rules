@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Fail on a break of one of the repository's mechanical rules.
+
+- "color", never "colour", outside tests, fixtures and lockfiles.
+- No file or Rust function named after an issue or PR number.
+- One nixpkgs revision in devenv.yaml, flake.nix, flake.lock and vm/flake.lock.
+- devenv.nix leaves `claude.code.enable` off (it would overwrite .claude/settings.json).
+- Every job in ci.yml is in `ci-ok`'s `needs`.
+
+Usage: scripts/check-repo-rules [repo-root]
+"""
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+COLOUR = re.compile(r"colour", re.IGNORECASE)
+COLOUR_ALLOWED = (
+    re.compile(r"(^|/)tests?(/|\.rs$|\.)"),
+    re.compile(r"(^|/)test_[^/]*\.py$"),
+    re.compile(r"\.test\.[jt]s$"),
+    re.compile(r"(^|/)fixtures/"),
+    re.compile(r"(^|/)(Cargo|flake|devenv|pnpm-lock)\.(lock|yaml)$"),
+    re.compile(r"^CHANGELOG\.md$"),
+    re.compile(r"^site/scripts/test-snippets\.mjs$"),
+    re.compile(r"^scripts/check-repo-rules$"),
+)
+
+ISSUE_NUMBER = r"(?:yac|issue|pr)[-_]?\d+"
+ISSUE_NAMED_PATH = re.compile(rf"(?:^|[/_.-]){ISSUE_NUMBER}(?:[/_.-]|$)", re.IGNORECASE)
+RUST_FN = re.compile(r"\bfn\s+(\w+)\s*[(<]")
+ISSUE_NAMED_IDENT = re.compile(rf"(?:^|_){ISSUE_NUMBER}(?:_|$)", re.IGNORECASE)
+NAMED_PATH_SCOPE = ("crates/", "scripts/", "lab/", "site/", "nix/", "packaging/")
+
+NIXPKGS_REV = re.compile(r"NixOS/nixpkgs[/?](?:rev=)?([0-9a-f]{40})")
+
+
+def tracked(root):
+    out = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True
+    ).stdout
+    return [p for p in out.decode().split("\0") if p]
+
+
+def read_text(root, path):
+    try:
+        return (root / path).read_text(encoding="utf-8")
+    except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
+        return None
+
+
+def check_colour(root, paths):
+    for path in paths:
+        if any(rule.search(path) for rule in COLOUR_ALLOWED):
+            continue
+        text = read_text(root, path)
+        if text is None:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if COLOUR.search(line):
+                yield f"{path}:{n}: spell it \"color\""
+
+
+def check_issue_names(root, paths):
+    for path in paths:
+        if not path.startswith(NAMED_PATH_SCOPE):
+            continue
+        if ISSUE_NAMED_PATH.search(path):
+            yield f"{path}: name it for what it holds, not an issue or PR number"
+        if path.endswith(".rs"):
+            text = read_text(root, path) or ""
+            for n, line in enumerate(text.splitlines(), 1):
+                match = RUST_FN.search(line)
+                if match and ISSUE_NAMED_IDENT.search(match.group(1)):
+                    yield (
+                        f"{path}:{n}: `{match.group(1)}` is named after an issue "
+                        "or PR number; name it for what it does"
+                    )
+
+
+def check_nixpkgs_pin(root):
+    revs = {}
+    for path in ("devenv.yaml", "flake.nix"):
+        found = NIXPKGS_REV.findall(read_text(root, path) or "")
+        revs[path] = found[0] if found else None
+    for path in ("flake.lock", "vm/flake.lock"):
+        lock = json.loads(read_text(root, path) or "{}")
+        revs[path] = lock.get("nodes", {}).get("nixpkgs", {}).get("locked", {}).get("rev")
+    if len(set(revs.values())) != 1 or None in revs.values():
+        listed = ", ".join(f"{p} {r or 'none'}" for p, r in revs.items())
+        yield f"nixpkgs is pinned to different revisions: {listed}"
+
+
+def check_devenv_claude(root):
+    text = read_text(root, "devenv.nix") or ""
+    for n, line in enumerate(text.splitlines(), 1):
+        code = line.split("#", 1)[0]
+        if re.search(r"claude\.code\.enable\s*=\s*true", code):
+            yield f"devenv.nix:{n}: leave claude.code.enable off"
+
+
+def workflow_jobs(text):
+    jobs, in_jobs = [], False
+    for line in text.splitlines():
+        if line.startswith("jobs:"):
+            in_jobs = True
+            continue
+        if in_jobs:
+            match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+            if match:
+                jobs.append(match.group(1))
+            elif line and not line.startswith((" ", "#")):
+                in_jobs = False
+    return jobs
+
+
+def job_needs(text, job):
+    lines = text.splitlines()
+    start = lines.index(f"  {job}:")
+    needs, in_needs = [], False
+    for line in lines[start + 1:]:
+        if re.match(r"^  [A-Za-z0-9_-]+:\s*$", line):
+            break
+        if re.match(r"^    needs:\s*$", line):
+            in_needs = True
+            continue
+        if in_needs:
+            match = re.match(r"^      - ([A-Za-z0-9_-]+)\s*$", line)
+            if match:
+                needs.append(match.group(1))
+            elif line.strip():
+                in_needs = False
+    return needs
+
+
+def check_ci_ok(root):
+    text = read_text(root, ".github/workflows/ci.yml") or ""
+    jobs = workflow_jobs(text)
+    if "ci-ok" not in jobs:
+        yield ".github/workflows/ci.yml: no ci-ok job"
+        return
+    needs = set(job_needs(text, "ci-ok"))
+    for job in jobs:
+        if job != "ci-ok" and job not in needs:
+            yield f".github/workflows/ci.yml: add `{job}` to ci-ok's needs"
+
+
+def problems(root):
+    paths = tracked(root)
+    yield from check_colour(root, paths)
+    yield from check_issue_names(root, paths)
+    yield from check_nixpkgs_pin(root)
+    yield from check_devenv_claude(root)
+    yield from check_ci_ok(root)
+
+
+def main():
+    root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+    found = list(problems(root))
+    for problem in found:
+        print(problem)
+    if found:
+        sys.exit(1)
+    print("repo rules: ok")
+
+
+if __name__ == "__main__":
+    main()
