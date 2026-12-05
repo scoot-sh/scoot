@@ -234,12 +234,10 @@ fn starship_config_injection_counts_as_wired() {
     std::fs::create_dir_all(rendered.join("apps")).expect("apps");
     std::fs::write(rendered.join("apps/starship.toml"), "leaf").expect("starship");
     let rec = record("moonrise", &rendered);
-    // Threaded in, never read from the process environment: removing the
-    // `starship_config` field (reading `STARSHIP_CONFIG` inside
-    // `starship_item` again) leaves this `Some` unread, so the item falls
-    // through to the config-home check and reports `Missing`, failing
-    // this test in a clean environment (no `STARSHIP_CONFIG` set and no
-    // `starship.toml` under the scratch config home).
+    // Threaded in, never read from the process environment: if
+    // `starship_item` read `STARSHIP_CONFIG` itself, this `Some` would go
+    // unread and the item would report `Missing` in a clean environment
+    // (no `STARSHIP_CONFIG`, no `starship.toml` under the scratch config home).
     let pointed = root.path().join("starship.toml");
     std::fs::write(&pointed, "config").expect("starship config");
     let input = WiringInput {

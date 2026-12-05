@@ -174,8 +174,6 @@ fn toolkit_defaults_on_and_off_is_explicit() {
 
 #[test]
 fn wanted_keys_come_from_the_look() {
-    // A dark look reads dark; the theme, icons, cursor and font come from
-    // their tokens.
     let wanted: HashMap<String, String> =
         wanted_dconf(&look()).expect("wanted").into_iter().collect();
     assert_eq!(wanted.len(), TOOL_KEYS.len());
@@ -318,9 +316,9 @@ fn an_adopted_gnome_light_value_is_written_over_by_the_next_dark_apply() {
 
 #[test]
 fn toolkit_off_leaves_an_adopted_value_alone() {
-    // The reviewer's repro: dark recorded, the original was unset, the user
-    // picks Light in GNOME, a light look applies, then `toolkit off` must
-    // not reset the user's own Light choice to the pre-scoot original.
+    // Dark recorded, the original was unset, the user picks Light in GNOME and
+    // a light look applies: `toolkit off` must not reset the user's own Light
+    // choice to the pre-scoot original.
     let dconf = scheme_db("'default'");
     let mut state = record(
         None,

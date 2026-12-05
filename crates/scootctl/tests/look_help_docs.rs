@@ -367,8 +367,6 @@ fn find_look_verbs(line: &str) -> Vec<String> {
     verbs
 }
 
-// --- The runnable snippet gate (re-exec child under a sandbox) ---
-
 /// A scratch look the child applies, validates, builds, previews,
 /// exports and installs: DejaVu families only (the stub `fc-match`
 /// answers them), a color wallpaper (no image binary needed), and a

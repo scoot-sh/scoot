@@ -30,8 +30,7 @@ fn missing_binary_is_a_spawn_error() {
 
 #[test]
 fn forking_child_is_bounded_by_the_deadline() {
-    // The review's breaking input against the shared runner directly:
-    // the grandchild holds the pipes 8 s; the 2 s deadline still wins.
+    // The grandchild holds the pipes 8 s; the 2 s deadline must still win.
     let start = Instant::now();
     let error = run_bounded(
         Path::new("/bin/sh"),

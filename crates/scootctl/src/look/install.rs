@@ -251,8 +251,6 @@ fn collect_dir_into(
             ));
         }
         if meta.is_dir() {
-            // Only `fonts/` and `apps/` hold files; anything deeper, or any
-            // other directory, refuses by name.
             if dir != root || (rel != "fonts" && rel != "apps") {
                 return Err(format!(
                     "refused: {rel}/ is not a file a look uses (only look.toml, preview.png, image wallpapers, fonts/*.ttf|otf, the six apps/ leaves, LICENSE*, COPYING*, README.md install)"
@@ -1302,10 +1300,6 @@ fn toml_string(value: &str) -> Result<String, String> {
         value.replace('\\', "\\\\").replace('"', "\\\"")
     ))
 }
-
-// ---------------------------------------------------------------------------
-// The install-time URL fetch: resolve, classify, pin, download, verify.
-// ---------------------------------------------------------------------------
 
 /// How long the install-time fetch may take, all in (past it the install
 /// refuses: a swap must never wait on the network, and neither must an

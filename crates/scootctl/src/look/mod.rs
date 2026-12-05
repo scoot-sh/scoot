@@ -1505,7 +1505,6 @@ fn warn_all(notes: &[String]) {
 fn run_list(look: &Look, names: bool) -> Result<(), String> {
     let catalog = discover();
     if names {
-        // One name per line, for scripting; a JSON array under `--json`.
         if look.json {
             let names: Vec<&str> = catalog
                 .entries
@@ -1600,7 +1599,6 @@ fn run_current(look: &Look) -> Result<(), String> {
         (None, None) => true,
         _ => false,
     };
-    // Shadowed keys, read from the files against the active render.
     let mut shadowed = Vec::new();
     let mut notes = Vec::new();
     if let Some(record) = &record {

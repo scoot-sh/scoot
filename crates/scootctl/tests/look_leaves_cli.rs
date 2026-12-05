@@ -144,8 +144,8 @@ fn leaf_commands_reach_the_daemons_with_exact_args() {
 
 #[test]
 fn mako_falls_back_to_makoctl_without_busctl() {
-    // No busctl on PATH at all (exact PATH, nothing behind it): the
-    // reload goes through `makoctl reload` as before.
+    // No busctl on PATH at all (exact PATH, nothing behind it): the reload
+    // falls back to `makoctl reload`.
     let fake = FakeBin::new("mako-fallback", &["makoctl"]);
     with_exact_path(&fake, || {
         let leaves = CliLeaves::new();
@@ -314,10 +314,9 @@ fn missing_ps_is_a_named_error() {
 #[test]
 fn editor_signals_are_really_delivered() {
     use std::process::{Command, Stdio};
-    // The whole test holds the PATH lock: the sleep lookup shells `sh`
-    // and the comm probe shells `ps` (both PATH-resolved), so they must
-    // not run while a concurrent exact-PATH test rewrites PATH — the
-    // same class as `own_uid`'s old `id -u` race.
+    // The whole test holds the PATH lock: the sleep lookup shells `sh` and
+    // the comm probe shells `ps` (both PATH-resolved), so they must not run
+    // while a concurrent exact-PATH test rewrites PATH.
     let _path_guard = PATH_LOCK.lock().expect("the PATH lock");
     let uid = own_uid();
     let dir = std::env::temp_dir().join(format!(

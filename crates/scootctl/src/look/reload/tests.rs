@@ -257,14 +257,11 @@ fn a_missing_socket_is_a_reachable_refusal() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_partially_applied_reloaded_reply_is_ok_with_refused() {
-    // The faithful fake of the real `Reloaded` wire: the real `type` tag
-    // (`reloaded`), the real field names (`applied`, `refused`,
-    // `shadowed`, `invalid`, `scope`) and the real scope value (`look`).
-    // A non-empty `refused` is partially applied (the applied fields
-    // landed: the compositor commits its layer identity after the apply),
-    // so it reads as `Ok` — `apply` turns the list into the swap failure
-    // and re-runs this peer on rollback, rather than skipping it as never
-    // accepted.
+    // Mirrors the real `Reloaded` wire: its `type` tag, field names and scope
+    // value. A non-empty `refused` is partially applied (the compositor
+    // commits its layer identity after the apply), so it reads as `Ok`:
+    // `apply` turns the list into the swap failure and re-runs this peer on
+    // rollback rather than skipping it as never accepted.
     let (_scratch, socket) = socket_path("partial");
     let peer = serve_once(
         socket.clone(),

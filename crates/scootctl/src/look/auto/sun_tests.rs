@@ -49,8 +49,6 @@ fn dir() -> (tempfile::TempDir, PathBuf) {
     (root, dir)
 }
 
-// ---- command line ----
-
 #[test]
 fn parse_takes_the_place_in_any_order_and_spelling() {
     let want = Trigger::Sun(london());
@@ -192,12 +190,9 @@ fn parse_names_what_is_missing_or_misplaced() {
     assert!(parse(&words(&["--off"]), true).is_err());
 }
 
-// ---- which side is due ----
-
 #[test]
 fn the_side_follows_the_sun_at_a_place() {
     let s = london();
-    // Midsummer noon and midnight, midwinter noon and midnight.
     assert_eq!(s.due(unix_from_utc(2024, 6, 21, 12, 0, 0)), Side::Light);
     assert_eq!(s.due(unix_from_utc(2024, 6, 21, 0, 0, 0)), Side::Dark);
     assert_eq!(s.due(unix_from_utc(2024, 12, 21, 12, 0, 0)), Side::Light);
@@ -249,8 +244,6 @@ fn a_swap_is_skipped_when_the_look_is_already_active() {
         None
     );
 }
-
-// ---- unit files ----
 
 #[test]
 fn the_sun_units_match_the_golden_files() {
@@ -307,8 +300,6 @@ fn a_hand_edited_place_is_unreadable_not_trusted() {
     }
 }
 
-// ---- install, switch, off ----
-
 #[test]
 fn install_writes_the_daily_timer_and_its_service() {
     let (_root, dir) = dir();
@@ -328,7 +319,6 @@ fn install_writes_the_daily_timer_and_its_service() {
             "restart scoot-look-auto.timer"
         ]
     );
-    // And again: nothing to rewrite.
     let again = Fake::default();
     assert!(install(&dir, &plan(), &again).unwrap().wrote.is_empty());
     assert_eq!(again.calls(), ["available", "enable scoot-look-auto.timer"]);
@@ -411,8 +401,6 @@ fn off_removes_the_sun_pair() {
     assert_eq!(out.removed, vec![TIMER, SERVICE]);
     assert!(!dir.join(TIMER).exists() && !dir.join(SERVICE).exists());
 }
-
-// ---- the one-shot timer ----
 
 fn runtime() -> (tempfile::TempDir, PathBuf) {
     let root = tempfile::tempdir().unwrap();
@@ -614,7 +602,6 @@ fn retire_without_a_manager_still_removes_the_file() {
     assert_eq!(arm::retire(&dir, &down), Ok(true));
     assert!(!dir.join(NEXT_TIMER).exists());
     assert_eq!(down.calls(), ["available"]);
-    // Nothing there: quiet, and the manager is not asked.
     let none = Fake::default();
     assert_eq!(arm::retire(&dir, &none), Ok(false));
     assert!(none.calls().is_empty());

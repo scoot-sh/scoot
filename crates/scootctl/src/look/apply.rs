@@ -288,15 +288,9 @@ pub fn validate_entry(
         // runs it: a look whose fragment its own bar refuses must not
         // validate.
         check_bar_fragment(name, &merged, &inputs.inputs, checks, &mut validation);
-        // Foot's own parser over its fragment, as `apply` runs it.
         check_foot_fragment(name, &merged, &inputs.inputs, checks, &mut validation);
-        // The launcher and locker leaves, as `apply` writes them.
         check_leaf_fragments(name, &merged, &inputs.inputs, &mut validation);
-        // The terminal static leaves, as `apply` renders them (or drops
-        // them, for an installed look without `trust`).
         check_static_fragments(&chain, trust, &mut validation);
-        // The user-owned targets, as `apply` renders them into
-        // `targets/`: unknown tokens and bad outputs refuse here.
         check_target_fragments(&merged, config, &mut validation);
     }
     Ok(validation)
@@ -649,7 +643,6 @@ fn truncate_head(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_owned();
     }
-    // Cut at a character boundary, never inside one.
     let mut end = max.min(text.len());
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -1619,8 +1612,8 @@ pub(crate) fn check_inputs(
                     .unwrap_or_default()
             ));
         }
-        // An unchecked backend (no `fc-match`) keeps the old shape: the
-        // note is already pushed, and the look applies without a file.
+        // An unchecked backend (no `fc-match`) has already pushed its note; the
+        // look applies without a file.
     }
     let ui_font_file: Option<String> = resolved.first().cloned().flatten();
     // foot's session default names the mono family only when fontconfig
@@ -2164,9 +2157,9 @@ fn cache_key(
         buffer.extend_from_slice(value.as_bytes());
         buffer.push(0);
     }
-    // A worn wallpaper keys apart from the look's own render. Only when
-    // set: an own-wallpaper render keys exactly as before, so no cached
-    // render goes stale with this.
+    // A worn wallpaper keys apart from the look's own render. Added only when
+    // set, so own-wallpaper renders keep their existing keys and no cached
+    // render goes stale.
     if let Some(from) = &inputs.wallpaper_from {
         buffer.extend_from_slice(b"wallpaper-from\0");
         buffer.extend_from_slice(from.as_bytes());
@@ -3427,7 +3420,6 @@ pub fn apply_with_live(
     let state_dir = state_dir.as_path();
     let cache = absolutize(cache).map_err(refuse)?;
     let cache = cache.as_path();
-    // An unwritable state dir refuses loudly, before anything is touched.
     std::fs::create_dir_all(state_dir).map_err(|error| {
         refuse(format!(
             "cannot use state dir {}: {error}",
@@ -4434,7 +4426,6 @@ pub fn build_to_out(
                 .iter()
                 .map(|(file, bytes)| (file.clone(), String::from_utf8_lossy(bytes).into_owned())),
         );
-        // Substituted UTF-8, mirrored under `targets/` like the cache.
         staged.extend(target_files.iter().map(|file| {
             (
                 format!("targets/{}", file.output),
@@ -4455,19 +4446,17 @@ pub fn build_to_out(
         mut rendered_json,
         mut leaf_files,
     ) = render_once(&render_inputs)?;
-    // The bar's own parser runs before anything lands in `--out`: a
-    // refused fragment leaves no complete-looking output behind. The
-    // check needs a file, so the fragments stage in a tool-owned temp dir
-    // (gone on every exit path via `Drop`, even on `?` and on a crash,
-    // which leaves nothing in the cwd or `--out`), then copy over file by
-    // file with symlink-safe atomic writes. Staging anywhere under `out`'s
-    // parent is what made `--out .` unusable (the stage file itself read
-    // as foreign) and a writable `out` under an unwritable parent fail.
+    // The bar's own parser runs before anything lands in `--out`, so a refused
+    // fragment leaves no complete-looking output behind. The check needs a
+    // file, so the fragments stage in a tool-owned temp dir (removed by `Drop`
+    // on every exit path), then copy over file by file with symlink-safe atomic
+    // writes. Staging under `out`'s parent would make `--out .` unusable (the
+    // stage file reads as foreign) and fail a writable `out` under an
+    // unwritable parent.
     //
-    // `out` itself is never followed through a symlink, and a non-empty
-    // foreign dir is refused: only an absent dir, an empty dir, or one
-    // holding only our own files is written into. That keeps
-    // `--out .` from wiping the cwd.
+    // `out` is never followed through a symlink, and a non-empty foreign dir
+    // is refused: only an absent dir, an empty dir, or one holding only our
+    // own files is written into. That keeps `--out .` from wiping the cwd.
     let scratch = ScratchDir::new("build")?;
     let stage: &Path = scratch.path();
     // The staged files mirror the cache render exactly (first-party
@@ -4653,8 +4642,6 @@ pub fn build_to_out(
             }
         }
     }
-    // The output dir guard lives in `build_dir` (refuses symlinks and
-    // foreign files, creates an absent dir).
     super::build_dir::check_out_dir(out)?;
     for (file, contents) in &staged {
         let path = out.join(file);
@@ -4774,7 +4761,6 @@ fn clear_stale_targets(out: &Path, staged: &[(String, String)]) -> Result<(), St
             std::fs::remove_dir(dir).ok();
         }
     }
-    // The root itself drops when the render stages no targets at all.
     if staged.iter().all(|(file, _)| !file.starts_with("targets/")) {
         std::fs::remove_dir(&root).ok();
     }

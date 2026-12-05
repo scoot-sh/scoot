@@ -78,8 +78,6 @@ fn new_writes_an_extending_manifest() {
     let text = std::fs::read_to_string(dir.join("look.toml")).expect("a manifest");
     assert!(text.contains("name = \"my-look\""), "{text}");
     assert!(text.contains("extends = \"look-a\""), "{text}");
-    // The manifest parses, names its directory, and resolves its base
-    // through the catalog.
     let raw = scoot_look::parse_look_toml(text.as_bytes()).expect("it parses");
     assert!(
         scoot_look::check_name_matches_dir(&raw, "my-look").is_none(),
@@ -180,8 +178,6 @@ fn new_refuses_an_existing_directory() {
         .expect_err("an existing directory refuses");
     assert!(error.contains("already exists"), "{error}");
 }
-
-// --- `--from-image` ----------------------------------------------------
 
 /// The PNG signature and a few bytes: enough to sniff as PNG. The sampler
 /// is faked, so nothing decodes it.
@@ -862,7 +858,6 @@ fn a_name_taken_mid_run_refuses_at_publish_and_keeps_the_other() {
     )
     .expect_err("publish refuses a taken name");
     assert!(error.contains("already exists"), "{error}");
-    // The other look is untouched: still its own manifest, no wallpaper.
     let text = std::fs::read_to_string(parent.join("raced/look.toml")).expect("its look.toml");
     assert!(text.contains("title = \"Test raced\""), "{text}");
     assert!(!parent.join("raced/wallpaper.png").exists());

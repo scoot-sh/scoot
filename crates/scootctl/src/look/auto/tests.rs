@@ -37,8 +37,6 @@ fn plan() -> Plan {
     }
 }
 
-// ---- grammar ----
-
 #[test]
 fn clock_accepts_exactly_hh_mm() {
     for ok in ["00:00", "07:05", "12:00", "23:59"] {
@@ -92,13 +90,11 @@ fn schedule_refuses_bad_words() {
             .to_string()
             .contains("must differ")
     );
-    // Equal looks.
     assert!(
         bad("a", "a", "07:00/19:00")
             .to_string()
             .contains("must differ")
     );
-    // Shape.
     for sched in [
         "",
         "07:00",
@@ -167,7 +163,6 @@ fn due_follows_the_wall_clock() {
     ] {
         assert_eq!(night_owl.due(clock(now)), want, "22:00/06:00 at {now}");
     }
-    // Midnight boundaries.
     let midnight = schedule("00:00", "12:00");
     assert_eq!(midnight.due(clock("00:00")), Side::Light);
     assert_eq!(midnight.due(clock("11:59")), Side::Light);
@@ -250,8 +245,6 @@ fn a_unit_naming_a_retired_look_does_not_swap_onto_its_active_replacement() {
         Some("sumi")
     );
 }
-
-// ---- command line ----
 
 #[test]
 fn parse_shapes() {
@@ -361,8 +354,6 @@ fn parse_refusals() {
     assert!(parse(&words(&["--off"]), true).is_err());
     assert!(matches!(parse(&[], true), Err(Error::Missing(_))));
 }
-
-// ---- unit files ----
 
 #[test]
 fn units_match_the_golden_files() {
@@ -556,8 +547,6 @@ fn the_timer_and_service_agree_on_the_boundaries() {
     assert!(p.trigger_file().unwrap().1.contains("Persistent=true\n"));
     assert!(p.service().unwrap().contains("--schedule 00:00/23:59"));
 }
-
-// ---- lifecycle against a fake manager ----
 
 #[derive(Default)]
 pub(super) struct Fake {
@@ -769,7 +758,6 @@ fn a_symlink_is_foreign_even_when_it_points_at_our_text() {
             .file_type()
             .is_symlink()
     );
-    // And off leaves it.
     let out = remove(&dir, &Fake::default()).unwrap();
     assert!(out.removed.is_empty());
     assert_eq!(out.left, vec![dir.join(TIMER)]);
@@ -821,7 +809,6 @@ fn off_with_nothing_installed_is_a_quiet_success() {
     assert_eq!(remove(&dir, &manager).unwrap(), super::Removed::default());
     assert!(manager.calls().is_empty(), "the manager is not even asked");
     assert!(!dir.exists());
-    // And twice after a real off.
     install(&dir, &plan(), &Fake::default()).unwrap();
     remove(&dir, &Fake::default()).unwrap();
     assert_eq!(
@@ -891,8 +878,6 @@ fn status_reports_damage_instead_of_trusting_it() {
     assert!(half.partial);
     assert!(half.plan.unwrap().is_err());
 }
-
-// ---- the binary path ----
 
 #[test]
 fn a_stable_path_entry_wins_over_a_store_path() {

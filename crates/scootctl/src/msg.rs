@@ -21,12 +21,10 @@ pub fn run(request: &Request, out: Option<&Path>, json: bool) -> Result<(), Box<
         return subscribe(&mut client, request);
     }
     let response = client.request(request)?;
-    // A human-readable heads-up on stderr, independent of what goes to
-    // stdout below -- every non-error response's JSON goes to stdout the
-    // same way regardless of which variant it is (see the catch-all arm),
-    // so e.g. `scoot msg key ... | jq .` keeps working and reflects what
-    // actually happened whether or not there's a warning attached to it.
-    // Advisory: if stderr itself is closed, the reply below still goes out.
+    // A heads-up on stderr only: every non-error response's JSON still goes
+    // to stdout the same way (see the catch-all arm), so
+    // `scoot msg key ... | jq .` keeps working. If stderr is closed, the
+    // reply below still goes out.
     if let Response::Warning { message } = &response {
         output::warn(format_args!("warning: {message}"));
     }

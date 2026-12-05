@@ -683,8 +683,6 @@ mod tests {
 
     #[test]
     fn the_reload_prose_and_the_reload_row_share_one_string() {
-        // The three wordings cannot drift: the table row uses
-        // RELOAD_DESCRIPTION directly, and the prose must contain it verbatim.
         let reload = REQUESTS
             .iter()
             .find(|request| request.verb == "reload")
@@ -698,8 +696,6 @@ mod tests {
 
     #[test]
     fn every_request_verb_is_in_the_prose_and_in_the_json() {
-        // The drift pin, both directions: a verb added to one form without
-        // the other fails here.
         let prose = format!("{}{}", crate::cli::REQUESTS_HELP, crate::cli::ACTIONS_HELP);
         let document = json_value("scoot msg", false);
         let names: Vec<&str> = document["requests"]
@@ -778,8 +774,6 @@ mod tests {
 
     #[test]
     fn help_text_stays_plain_short_and_machine_shaped() {
-        // The contract: plain text (no color escapes), wrapped under 100
-        // columns, and the JSON parses with the versioned schema.
         let text = usage(
             "scoot msg",
             crate::cli::REQUESTS_HELP,
@@ -824,8 +818,6 @@ mod tests {
 
     #[test]
     fn the_see_also_names_the_live_agent_index() {
-        // The docs site is live: the page ends on the real index, rendered
-        // from the one constant, never a hardcoded domain.
         let text = usage(
             "scoot msg",
             crate::cli::REQUESTS_HELP,

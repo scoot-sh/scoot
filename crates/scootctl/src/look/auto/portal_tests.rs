@@ -46,8 +46,6 @@ fn schedule_plan() -> Plan {
     }
 }
 
-// ---- the setting ----
-
 #[test]
 fn the_setting_reads_as_the_portal_would() {
     assert_eq!(parse_setting("'prefer-dark'"), Some(Side::Dark));
@@ -74,8 +72,6 @@ fn the_database_is_the_default_profile_under_the_config_home() {
         PathBuf::from("/home/me/.config/dconf/user")
     );
 }
-
-// ---- unit files ----
 
 #[test]
 fn units_match_the_golden_files() {
@@ -187,8 +183,6 @@ fn the_service_reader_takes_both_shapes_and_nothing_between() {
     }
 }
 
-// ---- lifecycle ----
-
 #[derive(Default)]
 struct Fake {
     calls: RefCell<Vec<String>>,
@@ -272,7 +266,6 @@ fn install_writes_service_and_path_and_enables_the_path() {
             "restart scoot-look-auto.path"
         ]
     );
-    // A re-run changes nothing and only checks the enable.
     let again = Fake::default();
     assert!(install(&dir, &plan(), &again).unwrap().wrote.is_empty());
     assert_eq!(again.calls(), ["available", "enable scoot-look-auto.path"]);
@@ -308,7 +301,6 @@ fn switching_modes_retires_the_other_trigger_first() {
             "restart scoot-look-auto.path"
         ]
     );
-    // And back.
     let back = Fake::default();
     let done = install(&dir, &schedule_plan(), &back).unwrap();
     assert_eq!(done.replaced, Some(PATH));
@@ -409,8 +401,6 @@ fn status_calls_an_inconsistent_install_partial() {
     assert!(found.partial);
     assert!(found.plan.unwrap().is_err());
 }
-
-// ---- the run ----
 
 /// A dconf database whose every write counts as a change event, even one
 /// that writes the value already there: dconf may or may not notice, and
@@ -617,13 +607,11 @@ fn one_external_flip_causes_exactly_one_swap() {
     world.apply_look("moonrise");
     assert_eq!(db.scheme().as_deref(), Some(PREFER_DARK));
     world.swaps.clear();
-    // The settings app flips to light.
     db.set_scheme(PREFER_LIGHT);
     let runs = settle(&mut world, &db, &portal());
     assert_eq!(world.swaps, ["dawn"], "exactly one swap");
     assert!(runs <= 2, "{runs} runs");
     assert_eq!(db.scheme().as_deref(), Some(PREFER_LIGHT));
-    // And back to dark: one more.
     db.set_scheme(PREFER_DARK);
     settle(&mut world, &db, &portal());
     assert_eq!(world.swaps, ["dawn", "moonrise"]);
@@ -714,11 +702,9 @@ fn a_look_of_the_right_polarity_that_is_not_in_the_pair_stays() {
 fn nothing_to_follow_never_reads_the_catalog() {
     let db = Db::default();
     let mut world = World::new(&db);
-    // Unset.
     let out = follow(&portal(), &db, &mut world).unwrap();
     assert_eq!(out.applied, Vec::<String>::new());
     assert!(out.note.contains("not set"), "{}", out.note);
-    // Garbage.
     for junk in ["'prefer-sepia'", "7", "@s ''", "[]"] {
         db.set_scheme(junk);
         let out = follow(&portal(), &db, &mut world).unwrap();
@@ -832,7 +818,6 @@ fn a_setting_that_never_settles_is_bounded() {
 
 #[test]
 fn want_for_polarity_is_what_the_setting_reads_back() {
-    // The value apply writes parses to the side of the look that wrote it.
     assert_eq!(parse_setting(want_for_polarity(true)), Some(Side::Dark));
     assert_eq!(parse_setting(want_for_polarity(false)), Some(Side::Light));
 }
