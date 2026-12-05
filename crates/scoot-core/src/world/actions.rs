@@ -12,9 +12,9 @@ impl World {
     /// [`World::arrange`].
     pub fn handle_action(&mut self, action: Action) -> Vec<Effect> {
         let presets = self.config.column_widths.len();
-        // With a floating window focused, the strip's own actions have no
-        // column to act on (see `Action::ToggleFloating`): the two focus
-        // steps act on the floating layer instead, and the rest do nothing.
+        // A focused floating window leaves the strip's actions no column to act
+        // on (see `Action::ToggleFloating`): the two focus steps act on the
+        // floating layer instead, and the rest do nothing.
         if self.floating_has_focus() {
             match action {
                 // Leave the floating layer for the strip, without stepping.
@@ -59,10 +59,9 @@ impl World {
                 }
             }
             Action::CycleColumnWidth => {
-                // Ignored while the focused window is maximized: the preset
-                // this would step is restored untouched on leave (see
-                // `Action::ToggleMaximize`), so stepping it underneath would
-                // be observable only as a surprise.
+                // Ignored while the focused window is maximized: the preset is restored
+                // untouched on leave (see `Action::ToggleMaximize`), so stepping it
+                // underneath would only surprise.
                 if !self
                     .focused_window()
                     .is_some_and(|id| self.is_maximized(id))
@@ -72,16 +71,10 @@ impl World {
                 }
             }
             Action::SetColumnWidth(index) => {
-                // The range check lives here as well as in `set_preset` so
-                // an ignored index changes nothing at all -- not even learned
-                // widths: `forget_learned_widths` below would otherwise narrow
-                // a column whose preset never moved, making the "no-op" half
-                // observable in the arrangement. `reshape`'s own `fix_view`
-                // is idempotent, so it needs no such guard (the ignored
-                // workspace-index path already runs it the same way).
-                //
-                // Ignored while the focused window is maximized, like the
-                // cycling half above.
+                // The range check is repeated here so an ignored index changes nothing,
+                // not even learned widths: `forget_learned_widths` would otherwise narrow
+                // a column whose preset never moved.
+                // Ignored while maximized, like the cycling case above.
                 if !self
                     .focused_window()
                     .is_some_and(|id| self.is_maximized(id))
@@ -92,16 +85,11 @@ impl World {
                 }
             }
             Action::FocusWorkspace(dir) => self.reshape(|o| o.focus_workspace(dir)),
-            // The focused output's workspaces, like every other `reshape`
-            // action here. With more than one output this needs to say
-            // *which* output's workspace list the index counts within -- see
-            // `World::workspaces`, which has the same caveat from the reading
-            // side.
+            // Indexes the focused output's workspaces. With several outputs that is
+            // ambiguous; `World::workspaces` has the same caveat.
             Action::FocusWorkspaceIndex(index) => self.reshape(|o| o.focus_workspace_index(index)),
-            // The output-targeted half: an index into another output's list
-            // cannot go through `reshape`, which only touches the focused
-            // output's tree -- and the switch moves focus there too (see the
-            // action's doc), which `reshape` never does.
+            // Can't go through `reshape`, which only touches the focused output's
+            // tree and never moves focus to another output (see the action's doc).
             Action::FocusOutputWorkspaceIndex { output, index } => {
                 self.focus_output_workspace_index(output, index)
             }
@@ -125,11 +113,8 @@ impl World {
             // touches the focused output's tree.
             Action::MoveFocusedWindowToOutput(id) => self.move_focused_window_to_output(id),
             Action::FocusOutput(id) => self.focus_output(id),
-            // The positional halves of the two above: the index counts
-            // within the output list in creation order (the order
-            // `OutputAdded` arrived in), so the first screen is 0. Out of
-            // range resolves to no output and does nothing -- the same
-            // ignore rule the id forms keep for an unknown id.
+            // The index counts outputs in creation order (the order `OutputAdded`
+            // arrived in). Out of range does nothing, like an unknown id.
             Action::MoveFocusedWindowToOutputIndex(index) => {
                 if let Some(id) = self.output_at(index) {
                     self.move_focused_window_to_output(id);
@@ -140,11 +125,8 @@ impl World {
                     self.focus_output(id);
                 }
             }
-            // The stepping halves of the two above: the neighbour left or
-            // right of the focused output in the geometry-order ring (see
-            // `output_cycle`), wrapping around. With one output --
-            // `neighbour_output` answers `None` -- both do nothing, like an
-            // out-of-range index.
+            // The neighbour in the geometry-order ring (see `output_cycle`), wrapping.
+            // With one output there is none and both do nothing.
             Action::FocusOutputDirection(direction) => {
                 if let Some(focused) = self.focused_output()
                     && let Some(id) = neighbour_output(&self.outputs, focused, direction)
@@ -181,13 +163,9 @@ impl World {
                     .collect();
             }
             Action::Spawn(command) => return vec![Effect::Spawn(command)],
-            // A shell directive like `Spawn`, not arrangement -- and a pure
-            // one: the core names no terminal, shell or pager (those live
-            // in the `scoot` crate's `show_keymap` module, built from the
-            // live table at fire time), it only says *what* to open. The
-            // shell's `Effect::ShowKeymap` handling runs it. Kept out of
-            // `Spawn` because the pager pipeline has no `[binds]`-grammar
-            // spelling that parses back (see `Action::ShowKeymap`'s doc).
+            // Kept out of `Spawn`: the core names no terminal, shell or pager (the
+            // `scoot` crate's `show_keymap` module does), and the pager pipeline has
+            // no `[binds]` spelling that parses back (see `Action::ShowKeymap`).
             Action::ShowKeymap => return vec![Effect::ShowKeymap],
             Action::Quit => return vec![Effect::Quit],
         }

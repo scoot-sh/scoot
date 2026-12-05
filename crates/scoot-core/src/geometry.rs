@@ -146,13 +146,12 @@ mod tests {
     #[test]
     fn extreme_coordinates_do_not_overflow() {
         let screen = Rect::new(0, 0, 1600, 1000);
-        // Starts past the screen and runs off the end of the coordinate space
-        // (`x + w` wraps to a negative number in `i32`).
+        // Runs off the end of the coordinate space, where a naive `x + w`
+        // wraps to a negative number in `i32`.
         let far = Rect::new(i32::MAX - 1, i32::MAX - 1, i32::MAX, i32::MAX);
         assert_eq!(far.intersection(screen).size(), Size::new(0, 0));
-        // Two rectangles that genuinely overlap, both of whose far edges are
-        // past `i32::MAX`: the overlap is real and must be found, which a
-        // wrapped `x + w` would report as empty.
+        // Both far edges are past `i32::MAX` but the overlap is real; a wrapped
+        // `x + w` would report it as empty.
         let a = Rect::new(1_500_000_000, 0, 1_000_000_000, 10);
         let b = Rect::new(2_000_000_000, 0, 100, 10);
         assert_eq!(a.intersection(b), Rect::new(2_000_000_000, 0, 100, 10));
@@ -163,8 +162,8 @@ mod tests {
 
     #[test]
     fn far_edges_saturate_instead_of_overflowing() {
-        // `(i32::MAX - 100) + 200` panics in debug and wraps negative in
-        // release today.
+        // A naive `(i32::MAX - 100) + 200` panics in debug and wraps negative
+        // in release.
         let r = Rect::new(i32::MAX - 100, i32::MIN + 100, 200, 200);
         assert_eq!(r.right(), i32::MAX);
         assert_eq!(r.bottom(), i32::MIN + 300);
@@ -176,8 +175,7 @@ mod tests {
 
     #[test]
     fn inset_saturates_the_origin_instead_of_overflowing() {
-        // `x + by` past `i32::MAX` panics in debug and wraps in release
-        // today, while the `w`/`h` arms already floor at 0.
+        // A naive `x + by` past `i32::MAX` panics in debug and wraps in release.
         let r = Rect::new(i32::MAX - 1, i32::MAX - 1, 10, 10).inset(10);
         assert_eq!((r.x, r.y), (i32::MAX, i32::MAX));
         assert_eq!(r.size(), Size::new(0, 0));
@@ -185,8 +183,8 @@ mod tests {
 
     #[test]
     fn inset_with_an_enormous_margin_leaves_an_empty_rect() {
-        // `2 * by` overflows on its own for this input today, before the
-        // `.max(0)` floor ever runs.
+        // A naive `2 * by` overflows for this input before the `.max(0)` floor
+        // runs.
         let r = Rect::new(0, 0, 1600, 1000).inset(i32::MAX);
         assert_eq!(r.size(), Size::new(0, 0));
         assert_eq!((r.x, r.y), (i32::MAX, i32::MAX));

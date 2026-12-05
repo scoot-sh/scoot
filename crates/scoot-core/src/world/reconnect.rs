@@ -218,19 +218,15 @@ impl World {
                     .contains(&self.outputs[ax].active)
         });
 
-        // Phase 1, read-only: which snapshot windows are still on their
-        // adopted workspace. Nothing here mutates, so every position it
-        // verifies still holds in phase 2.
+        // Phase 1, read-only: which snapshot windows are still on their adopted
+        // workspace. Nothing here mutates, so every position it verifies still
+        // holds in phase 2.
         //
-        // Workspace-level, deliberately, not exact paths: taking a hand-moved
-        // window out of its column collapses the column and shifts its old
-        // neighbours, and an exact check would strand those neighbours too.
-        // A window counts as unmoved while it is still on the adopted
-        // workspace it landed on, in the same layer (a window the user
-        // floated or un-floated by hand keeps the state they chose).
-        // Anything on another workspace or output, anything closed, and
-        // anything an unrelated change shifted onto a different workspace
-        // index stays where it is.
+        // Workspace-level, not exact paths: taking a hand-moved window out of its
+        // column shifts its old neighbours, and an exact check would strand them
+        // too. A window counts as unmoved while it is on the adopted workspace it
+        // landed on, in the same layer (a window the user floated or un-floated by
+        // hand keeps that state). Anything else stays where it is.
         let mut carries: Vec<Carry> = Vec::new();
         let mut rebuilt: Vec<Rebuilt> = Vec::with_capacity(snapshot.workspaces.len());
         for ws in snapshot.workspaces.iter() {
@@ -322,11 +318,9 @@ impl World {
 
         // Phase 2: take them off the adopter or out of `unplaced`.
         //
-        // Descending indices, so each take names a position the earlier ones
-        // did not shift: floating lists and columns are disjoint, and takes
-        // address one workspace each, so sorting the whole list at once is
-        // enough (workspace, column-or-layer, index -- tiled takes sort
-        // before floating ones of the same workspace, which only reads better).
+        // Descending indices, so each take names a position the earlier ones did
+        // not shift: floating lists and columns are disjoint, and each take
+        // addresses one workspace, so one sort of the whole list is enough.
         if let Some(ax) = a {
             let mut takes: Vec<(usize, Option<usize>, usize)> = carries
                 .iter()

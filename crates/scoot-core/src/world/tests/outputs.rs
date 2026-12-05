@@ -109,8 +109,6 @@ fn the_arrangement_reports_the_focused_output() {
     assert_eq!(world.arrange().focused_output, Some(OutputId(1)));
 }
 
-// -- reserved edges (layer-shell exclusive zones) -------------------------
-
 fn reserve(world: &mut World, id: u64, area: Rect) {
     world.handle_event(Event::OutputUsableAreaChanged {
         id: OutputId(id),
@@ -291,8 +289,6 @@ fn a_new_output_is_usable_edge_to_edge() {
     );
 }
 
-// -- cross-output moves + output focus (milestone 19, phase F) -------------
-
 /// Two side-by-side outputs with one window each, focused on the first.
 fn two_output_world() -> World {
     let mut world = world();
@@ -326,20 +322,17 @@ fn moving_the_focused_window_to_another_output_carries_it_and_follows() {
     open(&mut world, 3);
     world.handle_action(Action::FocusWindowId(WindowId(1)));
     world.handle_action(Action::MoveFocusedWindowToOutput(OutputId(2)));
-    // The window is on the target's active workspace, visible, focused --
-    // and focus followed it there.
     let placed = placement(&world, 1);
     assert_eq!(placed.output, OutputId(2));
     assert!(placed.visible);
     assert_eq!(focused(&world), Some(1));
     assert_eq!(world.focused_output(), Some(OutputId(2)));
     assert_eq!(world.arrange().focused_output, Some(OutputId(2)));
-    // The window that stayed put is untouched...
     let stayed = placement(&world, 2);
     assert_eq!(stayed.output, OutputId(2));
-    // ...and the source output keeps working: its remaining window is
-    // focused there (the neighbour `take` leaves behind), so focusing back
-    // lands somewhere sane.
+    // The source output keeps working: its remaining window is focused there
+    // (the neighbour `take` leaves behind), so focusing back lands somewhere
+    // sane.
     world.handle_action(Action::FocusOutput(OutputId(1)));
     assert_eq!(focused(&world), Some(3));
 }
@@ -366,9 +359,8 @@ fn moving_to_the_window_s_current_output_changes_nothing() {
 fn moving_to_an_unknown_output_leaves_the_window_where_it_is() {
     let mut world = two_output_world();
     let before = world.arrange();
-    // A stale id off a wire, and the extremes a client can spell --
-    // mirroring the out-of-range workspace-index case, including the
-    // promise the window is never lost: it stays where it was.
+    // A stale id and the extremes a client can spell: the window is never
+    // lost, it stays where it was.
     for id in [99, u64::MAX / 2, u64::MAX] {
         world.handle_action(Action::MoveFocusedWindowToOutput(OutputId(id)));
         assert_eq!(world.arrange(), before, "output {id}");
@@ -424,18 +416,15 @@ fn focus_output_moves_focus_to_that_output() {
     assert_eq!(world.focused_output(), Some(OutputId(2)));
     assert_eq!(focused(&world), Some(2));
     assert!(placement(&world, 2).visible);
-    // ...and back: focusing is symmetric, not a one-way trip.
     world.handle_action(Action::FocusOutput(OutputId(1)));
     assert_eq!(focused(&world), Some(1));
 }
 
 #[test]
 fn focus_output_on_an_empty_output_focuses_nothing() {
-    // Defined behavior, pinned: an output with no windows has no focused
-    // window -- the same `None` an emptied focused output already reads as
-    // everywhere else -- and the output itself is still the focused one, so
-    // a subsequent workspace action resolves against it, not against stale
-    // state.
+    // An output with no windows has no focused window (the same `None` an
+    // emptied output reads as), and it is still the focused output, so a later
+    // workspace action resolves against it, not stale state.
     let mut world = world();
     add_output(&mut world, 2, SECOND);
     open(&mut world, 1);
@@ -458,9 +447,9 @@ fn focus_output_on_an_unknown_output_is_ignored() {
 
 #[test]
 fn rapid_move_focus_move_sequences_stay_consistent() {
-    // The wedge/shape this guards: a move that loses a window (in neither
-    // tree) or strands focus on a nonexistent output. After every step each
-    // window is placed exactly once and focus names a live window or none.
+    // Guards against a move that loses a window or strands focus on a
+    // nonexistent output: after every step each window is placed exactly once
+    // and focus names a live window or none.
     let mut world = two_output_world();
     let steps = [
         Action::MoveFocusedWindowToOutput(OutputId(2)),
@@ -487,13 +476,10 @@ fn rapid_move_focus_move_sequences_stay_consistent() {
             );
         }
     }
-    // Both windows end on output 1, window 2 focused there.
     assert_eq!(placement(&world, 1).output, OutputId(1));
     assert_eq!(placement(&world, 2).output, OutputId(1));
     assert_eq!(focused(&world), Some(2));
 }
-
-// -- relative cross-output stepping (Super+comma / Super+period) -----------
 
 /// Three side-by-side outputs with one window each, focused on the first.
 fn three_output_world() -> World {
@@ -533,8 +519,6 @@ fn cycling_focus_steps_through_every_output_and_wraps() {
 
 #[test]
 fn cycling_focus_with_two_outputs_goes_to_the_other_either_way() {
-    // The two-monitor shape the old defaults named absolutely: either key
-    // now steps across, whichever side is asked for.
     let mut world = two_output_world();
     world.handle_action(Action::FocusOutputDirection(Horizontal::Right));
     assert_eq!(world.focused_output(), Some(OutputId(2)));
@@ -561,10 +545,8 @@ fn cycling_focus_with_one_output_does_nothing() {
 
 #[test]
 fn cycling_focus_follows_geometry_not_creation_order() {
-    // The middle screen by x arrives last: creation order is 1, 2, 3 but
-    // the ring runs 1, 3, 2. (The platform still packs left to right, so
-    // only the test builds this shape -- it is what placeable outputs will
-    // produce for real.)
+    // The middle screen by x arrives last: creation order is 1, 2, 3 but the
+    // ring runs 1, 3, 2.
     let mut world = world();
     add_output(&mut world, 2, Rect::new(2000, 0, 800, 600));
     add_output(&mut world, 3, SECOND);

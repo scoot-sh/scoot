@@ -439,7 +439,6 @@ fn each_output_has_its_own_maximized() {
     let placed = placement(&world, 2);
     assert_eq!(placed.rect, Rect::new(1010, 10, 780, 580));
     assert!(placed.visible && placed.maximized);
-    // Output 1 is untouched: its window is still laid out and shown.
     assert!(placement(&world, 1).visible);
     assert_eq!(placement(&world, 1).rect, Rect::new(10, 10, 485, 580));
     // Focus moving to the other output does not end or hide it: output 2's

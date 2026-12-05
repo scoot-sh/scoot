@@ -169,15 +169,11 @@ fn a_floating_frame_reports_only_a_move() {
 #[test]
 fn only_a_frame_observation_can_report_change() {
     // Every other event answers false: their callers already re-apply
-    // unconditionally, so the return is only meaningful for frames.
-    // (`handle_event` has nine non-frame match arms covering ten variants;
-    // all ten are exercised below, so a future arm that spuriously returns
-    // `true` -- e.g. echoing a changed flag out of `WindowChanged` or
-    // `OutputChanged`, which would relayout on every title change or bar
-    // redraw -- fails here.) Where cheap, the payload is one that really
-    // moves the arrangement, so the test guards the contract, not just the
-    // no-op path. Destructive events go last: closing window 2, then
-    // removing the extra output.
+    // unconditionally, so the return only means something for frames. Every
+    // non-frame variant is exercised below, so an arm that spuriously returns
+    // `true` (a relayout on every title change or bar redraw) fails here.
+    // Where cheap, the payload really moves the arrangement, so this guards the
+    // contract, not just the no-op path. Destructive events go last.
     let mut world = world();
     open(&mut world, 1);
     assert!(!world.handle_event(Event::OutputAdded {

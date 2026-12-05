@@ -180,17 +180,16 @@ impl World {
             .focused_output
             .min(self.outputs.len().saturating_sub(1));
         let target = self.focused_output;
-        // Its floating windows, re-centred once they are on the output that
-        // takes them (see `World::recentre_floating`); the unplaced ones are
-        // when an output appears for them (`World::place_window`).
+        // Re-centred once they are on the output that takes them (see
+        // `World::recentre_floating`); unplaced ones are handled by
+        // `World::place_window` when an output appears.
         let floating: Vec<WindowId> = removed
             .workspaces
             .iter()
             .flat_map(|ws| ws.floating.iter().copied())
             .collect();
-        // The origin the adopted workspaces are tagged with, minted only
-        // when something actually moves: an empty adoption tags nothing,
-        // so it names nothing.
+        // Minted only when something actually moves: an empty adoption tags
+        // nothing.
         let origin = removed
             .workspaces
             .iter()

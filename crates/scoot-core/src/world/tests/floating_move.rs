@@ -355,10 +355,10 @@ fn clicking_a_floating_parent_keeps_its_dialog_drawn_above_it() {
     float_on_map(&mut world, 3);
     draw(&mut world, 3, 200, 100);
     assert_eq!(drawn(&world), vec![1, 2, 3]);
-    // The parent is clicked: it is focused, and on top of the stack...
     world.handle_event(Event::FocusObserved { id: WindowId(2) });
     assert_eq!(focused(&world), Some(2));
-    // ...but its dialog is still drawn over it.
+    // The clicked parent is focused and on top of the stack, but its dialog
+    // still draws over it.
     assert_eq!(drawn(&world), vec![1, 2, 3]);
 }
 

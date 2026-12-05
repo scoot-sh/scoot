@@ -131,7 +131,6 @@ fn restoring_moves_the_still_open_windows_back_in_order() {
     add_output(&mut world, 3, SECOND);
     world.restore_output(OutputId(3), evicted);
 
-    // The same workspaces, active index and column order.
     assert_eq!(
         world.workspaces(OutputId(3)),
         Some(Workspaces {
@@ -142,12 +141,10 @@ fn restoring_moves_the_still_open_windows_back_in_order() {
     for id in [10, 11, 12, 13] {
         assert_eq!(placement(&world, id).output, OutputId(3), "window {id}");
     }
-    // ws1 is active: its windows show, ws0's do not.
     assert!(placement(&world, 11).visible);
     assert!(placement(&world, 12).visible);
     assert!(!placement(&world, 10).visible);
     assert!(!placement(&world, 13).visible);
-    // Column order within each workspace: left to right.
     assert!(placement(&world, 10).rect.x < placement(&world, 13).rect.x);
     assert!(placement(&world, 11).rect.x < placement(&world, 12).rect.x);
     // The adopter keeps only its own window, and goes back to the view it
@@ -179,7 +176,6 @@ fn restoring_without_a_carried_focus_leaves_focus_alone() {
     for id in [10, 11, 12, 13] {
         assert_eq!(placement(&world, id).output, OutputId(3), "window {id}");
     }
-    // The adopter's view never moved, and neither did focus.
     assert_eq!(
         world.workspaces(OutputId(1)),
         Some(Workspaces {
@@ -437,8 +433,8 @@ fn a_closed_window_drops_out() {
 #[test]
 fn restoring_an_empty_snapshot_or_onto_an_unknown_output_changes_nothing() {
     let mut world = two_workspace_world();
-    // Output 1's snapshot is a single empty workspace... in fact output 1
-    // holds window 1, so evict output 3 (added empty) for the empty case.
+    // Output 1 holds window 1, so evict output 3 (added empty) for the empty
+    // case.
     add_output(&mut world, 3, SECOND);
     let empty = world.evict_output(OutputId(3)).expect("output 3 exists");
     assert!(empty.snapshot.workspaces.is_empty());
@@ -500,8 +496,6 @@ fn evicting_the_last_output_parks_windows_for_the_next_one() {
     world.restore_output(OutputId(2), evicted);
     assert_eq!(placement(&world, 1).output, OutputId(2));
 }
-
-// -- positional output actions --------------------------------------------
 
 #[test]
 fn focus_output_index_reaches_outputs_by_position() {

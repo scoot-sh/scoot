@@ -91,7 +91,6 @@ mod tests {
 
     #[test]
     fn validation_caps_an_enormous_gap() {
-        // One under, exactly at, one over, and the extreme a config can spell.
         for (configured, expected) in [
             (Config::MAX_GAP - 1, Config::MAX_GAP - 1),
             (Config::MAX_GAP, Config::MAX_GAP),

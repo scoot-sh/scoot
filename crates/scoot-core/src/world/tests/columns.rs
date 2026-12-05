@@ -174,9 +174,7 @@ fn column_width_cycles_through_presets() {
 
 #[test]
 fn set_column_width_lands_on_the_named_preset() {
-    // The absolute half of the cycle above: one action lands on entry N of
-    // the width list instead of stepping past every other entry. The test
-    // world's list is `[0.5, 1.0]`, so index 1 is full width.
+    // The test world's width list is `[0.5, 1.0]`, so index 1 is full width.
     let mut world = world();
     open(&mut world, 1);
     assert_eq!(placement(&world, 1).rect.w, 485);
@@ -195,9 +193,8 @@ fn an_out_of_range_column_width_index_is_ignored() {
     let mut world = world();
     open(&mut world, 1);
     let before = placement(&world, 1);
-    // One past the end, and the two extremes a client could send over a
-    // protocol that takes an unbounded number -- mirroring the
-    // workspace-index case, including the promise nothing moves.
+    // Out of range, including the extremes a protocol client could send:
+    // nothing may move.
     for index in [2, usize::MAX / 2, usize::MAX] {
         assert!(
             world
@@ -211,9 +208,9 @@ fn an_out_of_range_column_width_index_is_ignored() {
 
 #[test]
 fn an_out_of_range_set_keeps_learned_widths() {
-    // The `handle_action` guard's pin: an ignored index must change nothing
-    // at all, not even the learned minimums a *landed* set clears (see the
-    // next test). Without the guard this narrows to the preset width.
+    // An ignored index must change nothing, not even the learned minimums a
+    // landed set clears. Without the `handle_action` guard this narrows to the
+    // preset width.
     let mut world = world();
     open(&mut world, 1);
     world.handle_event(Event::FrameObserved {
@@ -228,8 +225,6 @@ fn an_out_of_range_set_keeps_learned_widths() {
 
 #[test]
 fn set_column_width_forgets_learned_widths() {
-    // Choosing a width on purpose overrides what frames taught, exactly like
-    // `choosing_a_width_forgets_learned_widths` pins for the cycle.
     let mut world = world();
     open(&mut world, 1);
     world.handle_event(Event::FrameObserved {
@@ -243,7 +238,6 @@ fn set_column_width_forgets_learned_widths() {
 
 #[test]
 fn set_column_width_on_an_empty_workspace_does_nothing() {
-    // No column to resize: the action must not reach one that isn't there.
     let mut world = world();
     world.handle_action(Action::SetColumnWidth(0));
     world.handle_action(Action::SetColumnWidth(3));
@@ -253,9 +247,8 @@ fn set_column_width_on_an_empty_workspace_does_nothing() {
 
 #[test]
 fn set_column_width_with_no_outputs_does_nothing() {
-    // Nothing to index into: the action must not reach a tree that isn't
-    // there. `reshape` already guards this, but it is the shape a protocol
-    // client can provoke (bind, then the output goes away).
+    // `reshape` already guards this, but a protocol client can provoke it
+    // (bind, then the output goes away).
     let mut world = World::new(config());
     world.handle_action(Action::SetColumnWidth(0));
     world.handle_action(Action::SetColumnWidth(usize::MAX));
@@ -314,15 +307,13 @@ fn arrange_is_pure() {
 
 #[test]
 fn scroll_view_to_column_lines_the_left_edge_up_with_two_visible() {
-    // The ticket's shape: three half-width columns, 1000x600 with a 10px
-    // gap, so two are visible. Focusing the neighbour moves nothing
-    // (`scroll_into_view` is already satisfied); aligning scrolls it to
-    // the usable edge.
+    // Three half-width columns on 1000x600 with a 10px gap, so two are
+    // visible. Focusing the neighbour moves nothing (`scroll_into_view` is
+    // already satisfied); aligning scrolls it to the usable edge.
     let mut world = world();
     for id in 1..=3 {
         open(&mut world, id);
     }
-    // Focus 1, so column 2 is the already-visible neighbour.
     world.handle_action(Action::FocusColumn(Horizontal::Left));
     world.handle_action(Action::FocusColumn(Horizontal::Left));
     assert_eq!(focused(&world), Some(1));
@@ -332,7 +323,6 @@ fn scroll_view_to_column_lines_the_left_edge_up_with_two_visible() {
     world.handle_action(Action::FocusColumn(Horizontal::Right));
     assert_eq!(focused(&world), Some(2));
     assert_eq!(placement(&world, 2).rect.x, 505);
-    // Back to 1, then align to column 2 (index 1).
     world.handle_action(Action::FocusColumn(Horizontal::Left));
     world.handle_action(Action::ScrollViewToColumn(1));
     assert_eq!(focused(&world), Some(2));
@@ -346,7 +336,6 @@ fn scroll_view_to_column_clamps_at_both_ends() {
     for id in 1..=4 {
         open(&mut world, id);
     }
-    // First column aligns to the usable edge (already there).
     world.handle_action(Action::ScrollViewToColumn(0));
     assert_eq!(focused(&world), Some(1));
     assert_eq!(placement(&world, 1).rect.x, 10);

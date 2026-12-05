@@ -102,42 +102,32 @@ impl World {
         active: bool,
         placements: &mut Vec<Placement>,
     ) {
-        // The fullscreen window covering the output, if the workspace's
-        // focused window is one -- the same answer `fullscreen_on` gives for
-        // an active workspace. It hides everything else on the workspace
-        // except its own floating dialogs (see `place_floating`): the rest
-        // of the floating layer under a covering column, and the strip and
-        // the rest of the floating layer under a covering floating window.
-        // Only an active workspace shows anything, so only its answer is
-        // read: an inactive one is placed invisible whatever covers it, and
+        // A covering fullscreen window hides everything else on the workspace
+        // except its own floating dialogs (see `place_floating`). Only an active
+        // workspace is read: an inactive one is placed invisible anyway, and
         // skipping it saves a map lookup per workspace per arrangement.
         let covering = active
             .then(|| ws.focused_window())
             .flatten()
             .filter(|id| self.is_fullscreen(*id));
-        // The maximized window filling the usable area, when the workspace's
-        // focused window is one and no fullscreen window outranks it -- the
-        // same answer `maximized_on` gives for an active workspace. A tiled
-        // one hides nothing by itself: neighbours scroll off the view (the
-        // column is exactly the view's width), stacked siblings hide behind
-        // it, and the floating layer stays above it. A floating one in
-        // focus covers like a fullscreen window (see `max_float_covers`).
+        // A tiled maximized window hides nothing by itself: neighbours scroll off
+        // (the column is exactly the view's width), stacked siblings sit behind it,
+        // and the floating layer stays above. A focused floating one covers like a
+        // fullscreen window (see `max_float_covers`).
         let max_covering = (active && covering.is_none())
             .then(|| ws.focused_window())
             .flatten()
             .filter(|id| self.is_maximized(*id));
-        // A floating fullscreen window that is not the focused one still
-        // shows, full size, while a floating window above it has focus --
-        // its dialog, typically -- the way a fullscreen column stays in
-        // place under a focused floating window. The topmost such window;
-        // it hides the strip and the floating windows below it.
+        // A floating fullscreen window still shows full size while a floating
+        // window above it (typically its dialog) has focus, like a fullscreen
+        // column under a focused floating window. The topmost one hides the strip
+        // and the floating windows below it.
         let shown_fullscreen = (active && covering.is_none() && ws.floating_has_focus())
             .then(|| ws.floating.iter().rposition(|id| self.is_fullscreen(*id)))
             .flatten();
-        // A floating maximized window (holding no fullscreen, which the
-        // line above already claims) shown the same way: full usable size
-        // under the floating window above it, hiding the strip and the
-        // floating windows below it except its own dialogs.
+        // The maximized twin of `shown_fullscreen`: full usable size under the
+        // focused floating window, hiding the strip and the floating windows below
+        // it except its own dialogs.
         let shown_maximized = (active && covering.is_none() && ws.floating_has_focus())
             .then(|| {
                 ws.floating
@@ -147,12 +137,9 @@ impl World {
             .flatten();
         let floating_covers =
             (covering.is_some() && ws.floating_has_focus()) || shown_fullscreen.is_some();
-        // A floating maximized window in focus covers the usable area the
-        // way a covering fullscreen window covers the output (hiding the
-        // strip and the floating windows below it, except its own dialogs);
-        // a tiled maximized cover stays under the whole floating layer and
-        // hides nothing itself. `shown_maximized` is the below-focus twin
-        // of `shown_fullscreen`.
+        // A focused floating maximized window covers the usable area like a
+        // covering fullscreen window; a tiled maximized cover stays under the
+        // whole floating layer and hides nothing itself.
         let max_float_covers =
             max_covering.is_some_and(|id| self.is_floating(id)) || shown_maximized.is_some();
         self.place_strip(
@@ -183,10 +170,8 @@ impl World {
         placements: &mut Vec<Placement>,
     ) {
         let gap = self.config.gap;
-        // The output minus whatever the platform reserved (a bar's exclusive
-        // zone), then minus the layout gap -- never `output.area`, which is
-        // the whole screen and includes the reserved strip. See
-        // `tree::Output::usable`. The one exception is a fullscreen column,
+        // Never `output.area`, which includes the strip a bar reserved (see
+        // `tree::Output::usable`). The one exception is a fullscreen column,
         // below, which covers `area` on purpose.
         let usable = output.usable.inset(gap);
         let spans = self.column_spans(ws, usable.w, output.area.w);
@@ -196,8 +181,6 @@ impl World {
             if let Some(fullscreen) = span.fullscreen {
                 let strip_x = usable.x.saturating_add(start).saturating_sub(ws.view_x);
                 let slot = FullscreenSlot {
-                    // The column in focus is the one covering the output
-                    // (see `World::fullscreen_on`).
                     covering: index == ws.focused,
                     strip_x,
                     usable,
@@ -208,8 +191,6 @@ impl World {
             if let Some(maximized) = span.maximized {
                 let strip_x = usable.x.saturating_add(start).saturating_sub(ws.view_x);
                 let slot = MaximizedSlot {
-                    // The column in focus is the one filling the usable
-                    // area (see `World::maximized_on`).
                     covering: index == ws.focused,
                     strip_x,
                     usable,
@@ -218,11 +199,9 @@ impl World {
                 continue;
             }
             let width = span.width;
-            // Saturating: a saturated strip (`layout::starts`) plus a
-            // nonzero `usable.x` can put this past `i32::MAX` -- reachable
-            // today only through an absurd configured proportion (which
-            // saturates `column_width`'s float cast first), but a panic
-            // there would take the session down all the same.
+            // Saturating: a saturated strip (`layout::starts`) plus a nonzero
+            // `usable.x` can pass `i32::MAX`, and a panic here would take the session
+            // down.
             let x = usable.x.saturating_add(start).saturating_sub(ws.view_x);
             let on_screen = x < usable.right() && x.saturating_add(width) > usable.x;
             let mut y = usable.y;
@@ -339,15 +318,10 @@ impl World {
         let view = if ws.columns.is_empty() {
             0
         } else {
-            // A focused fullscreen column is `area.w` wide, never narrower
-            // than `available` (`usable` is a sub-rectangle of `area`, and
-            // the gap only shrinks it further), so this lands `view_x` exactly
-            // on the column's start -- which is what scrolls every other
-            // column out of view while `place_fullscreen_column` puts the
-            // covering window on the output's whole area. A focused
-            // maximized column is exactly `available` wide, so the same
-            // holds for it while `place_maximized_column` fills the usable
-            // area.
+            // A focused fullscreen column is `area.w` wide, never narrower than
+            // `available`, so this lands `view_x` exactly on its start and scrolls
+            // every other column out of view. A focused maximized column is exactly
+            // `available` wide, so the same holds for it.
             let spans = self.column_spans(ws, available, output.area.w);
             let (starts, strip) =
                 layout::starts(spans.iter().map(|span| span.width), self.config.gap);
@@ -401,9 +375,8 @@ impl World {
         let available = output.usable.inset(self.config.gap).w;
         let spans = self.column_spans(ws, available, output.area.w);
         let (starts, strip) = layout::starts(spans.iter().map(|span| span.width), self.config.gap);
-        // `index < columns.len()` returned above, and `starts` holds exactly
-        // one start per column (see `layout::starts`), so this index is
-        // always in range -- no empty-strip or missed-lookup arm to keep.
+        // In range: `index < columns.len()` returned above, and `starts` holds
+        // exactly one start per column.
         let start = starts[index];
         let view = start.clamp(0, (strip - available).max(0));
         self.outputs[o].workspaces[active].view_x = view;
