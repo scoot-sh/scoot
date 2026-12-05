@@ -23,7 +23,6 @@ fn the_wash_fades_from_its_alpha_to_nothing_at_its_reach() {
     assert_eq!(wash_at(232, 400), 0);
     assert_eq!(wash_at(10_000, 400), 0);
     assert!(wash_at(66, 400) < WASH_ALPHA && wash_at(66, 400) > 0);
-    // Degenerate widths never divide by zero or overflow.
     assert_eq!(wash_at(0, 0), WASH_ALPHA);
     assert_eq!(wash_at(1, 0), 0);
     assert_eq!(wash_reach(u32::MAX), u32::MAX / 100);

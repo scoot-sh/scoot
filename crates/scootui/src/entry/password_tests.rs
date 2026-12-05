@@ -27,7 +27,6 @@ fn password_writes_into_the_caller_slice_and_never_past_it() {
     assert_eq!(password.insert_text("z"), InsertOutcome::Full);
     // The slice itself was never resized: its length is the caller's.
     assert_eq!(password.cap(), 16);
-    // Caret edits inside the slice.
     password.move_home();
     password.move_right();
     password.backspace();
@@ -84,7 +83,6 @@ fn password_refuses_copy_paste_and_ime_by_default() {
     // Even selected, nothing copies out.
     assert_eq!(password.copy_text(), None);
     assert!(!password.accepts_ime());
-    // Paste is refused unless the caller chose to allow it.
     assert_eq!(password.paste_policy(), PastePolicy::Refuse);
     assert_eq!(password.paste(b"more"), Err(PasteError::Refused));
     assert_eq!(password.secret_bytes(), b"secret");
@@ -97,7 +95,7 @@ fn password_debug_does_not_print_the_secret() {
     assert_eq!(password.insert_text("hunter2"), InsertOutcome::Inserted);
     let shown = format!("{password:?}");
     assert!(!shown.contains("hunter2"), "{shown}");
-    // The derived impl printed the bytes as decimals: 104, 117, 110...
+    // A derived impl would print the bytes as decimals: 104, 117, 110...
     assert!(!shown.contains("104"), "{shown}");
     // Nor the length (7 bytes, 7 characters): only whether it is empty.
     assert!(!shown.contains('7'), "{shown}");
@@ -146,8 +144,6 @@ fn password_keystrokes_allocate_nothing() {
     });
     assert_eq!(allocs, 0, "the password path owns no heap at all");
 }
-
-// ---- SecretBuf ----
 
 #[test]
 fn a_secret_buf_is_fixed_zeroed_and_clamped() {
@@ -215,8 +211,6 @@ fn a_locked_secret_buf_is_locked_where_the_kernel_allows() {
     );
 }
 
-// ---- The entry over an owned buffer ----
-
 #[test]
 fn an_entry_owns_its_secret_buf_and_clear_zeroes_it() {
     let mut entry = PasswordEntry::new(SecretBuf::new(32));
@@ -242,8 +236,6 @@ fn a_reused_store_starts_wiped() {
     let entry = PasswordEntry::new(&mut backing[..]);
     assert!(entry.backing_bytes().iter().all(|b| *b == 0));
 }
-
-// ---- Keys: submit, cancel, disabled ----
 
 #[test]
 fn enter_submits_escape_cancels_and_the_rest_is_routed() {
@@ -291,8 +283,6 @@ fn disabled_ignores_every_edit_but_escape_and_clear() {
     assert_eq!(entry.secret_bytes(), b"z");
 }
 
-// ---- No undo ----
-
 #[test]
 fn there_is_no_undo_or_redo() {
     let mut entry = PasswordEntry::new(SecretBuf::new(64));
@@ -321,8 +311,6 @@ fn there_is_no_undo_or_redo() {
     assert!(entry.backing_bytes()[5..].iter().all(|b| *b == 0));
 }
 
-// ---- Paste ----
-
 #[test]
 fn an_allowed_paste_lands_without_its_newline_and_never_submits() {
     let mut entry = PasswordEntry::with_paste(SecretBuf::new(64), PastePolicy::Allow);
@@ -339,7 +327,6 @@ fn an_allowed_paste_lands_without_its_newline_and_never_submits() {
         Ok(InsertOutcome::Inserted)
     );
     assert_eq!(entry.secret_bytes(), b"ab[31mcde");
-    // A paste replaces the selection, as typing does.
     entry.select_all();
     assert_eq!(
         entry.paste("n\u{e9}w".as_bytes()),
@@ -380,15 +367,12 @@ fn a_paste_past_capacity_is_cut_at_a_character_boundary() {
     assert_eq!(entry.secret_bytes(), b"abc");
 }
 
-// ---- Length ----
-
 #[test]
 fn nothing_public_tells_the_length_beyond_empty() {
     let mut short = PasswordEntry::new(SecretBuf::new(64));
     let mut long = PasswordEntry::new(SecretBuf::new(64));
     short.insert_text("a");
     long.insert_text("\u{1f512}\u{1f512}\u{1f512}correct horse battery");
-    // Two very different secrets print the same.
     assert_eq!(format!("{short:?}"), format!("{long:?}"));
     let empty = PasswordEntry::new(SecretBuf::new(64));
     assert_ne!(format!("{short:?}"), format!("{empty:?}"));
@@ -413,8 +397,6 @@ fn the_caret_moves_by_character_over_the_mask() {
     assert_eq!(entry.secret_bytes(), "\u{1f512}\u{e9}b".as_bytes());
     assert_eq!(entry.caret_chars(), 0);
 }
-
-// ---- Hostile input ----
 
 /// xorshift64*: deterministic, so a failure reproduces from the seed.
 struct Rng(u64);
@@ -577,7 +559,6 @@ fn a_full_store_cuts_multibyte_at_the_boundary() {
         assert_eq!(entry.len(), cap / 4 * 4, "cap {cap}");
         assert!(std::str::from_utf8(entry.secret_bytes()).is_ok());
     }
-    // Filled to the maximum, the store holds exactly that.
     let mut entry = PasswordEntry::new(SecretBuf::new(MAX_SECRET_BYTES));
     let big = "\u{e9}".repeat(MAX_SECRET_BYTES);
     assert_eq!(entry.insert_text(&big), InsertOutcome::Partial);
@@ -585,8 +566,6 @@ fn a_full_store_cuts_multibyte_at_the_boundary() {
     assert_eq!(entry.char_len(), MAX_SECRET_BYTES / 2);
     assert_eq!(entry.insert_text("a"), InsertOutcome::Full);
 }
-
-// ---- Allocation ----
 
 #[test]
 fn keystrokes_and_pastes_into_a_secret_buf_allocate_nothing() {
@@ -616,8 +595,6 @@ fn keystrokes_and_pastes_into_a_secret_buf_allocate_nothing() {
     });
     assert_eq!(allocs, 0, "a keystroke or paste must not allocate");
 }
-
-// ---- Review round: word structure, multi-line paste, protection ----
 
 #[test]
 fn ctrl_word_keys_never_stop_at_a_space() {

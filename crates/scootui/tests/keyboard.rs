@@ -114,7 +114,6 @@ struct State {
     text: Vec<u8>,
     repeats: u64,
     keymap_bytes: Option<Vec<u8>>,
-    // Protocol objects, bound during the registry sweep.
     compositor: Option<wl_compositor::WlCompositor>,
     seat_proxy: Option<wl_seat::WlSeat>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
@@ -197,7 +196,6 @@ impl Harness {
         harness.expect("the registry sweep", PATIENCE, |state| {
             state.compositor.is_some() && state.seat_proxy.is_some() && state.xdg_base.is_some()
         });
-        // The seat version the ticket pins: 9, or 10 where offered.
         harness.expect("the keyboard object", PATIENCE, |state| {
             state.keyboard.is_some() || state.keymap_seen > 0
         });

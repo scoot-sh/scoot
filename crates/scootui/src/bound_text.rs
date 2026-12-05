@@ -184,7 +184,6 @@ pub fn bound_text_into(text: &str, bound: &Bound, out: &mut String) {
         cut = i + c.len_utf8();
     }
     out.truncate(cut);
-    // A cut never ends on a space or a line break.
     let trimmed = out.trim_end().len();
     out.truncate(trimmed);
     if bound.ellipsis {

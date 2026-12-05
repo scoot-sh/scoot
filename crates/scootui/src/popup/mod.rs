@@ -142,7 +142,6 @@ impl Content {
             self.text.truncate(start);
             return false;
         }
-        // Cut at the bound on a character boundary.
         if self.text.len() > MAX_TEXT {
             let mut end = MAX_TEXT;
             while !self.text.is_char_boundary(end) {

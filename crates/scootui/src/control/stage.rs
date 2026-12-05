@@ -40,9 +40,9 @@ const STAGING_ATTEMPTS: usize = 16;
 /// Binds a nonblocking listener and publishes it at `path` as `0600`,
 /// replacing whatever socket is there in one `rename`.
 pub(super) fn bind(path: &Path) -> io::Result<UnixListener> {
-    // The bind no longer happens at `path`, so a path too long for
-    // `sun_path` would bind and rename happily and leave a socket no client
-    // can connect to. Refuse it up front.
+    // The bind happens at a staging name, so a path too long for `sun_path`
+    // would bind and rename happily and leave a socket no client can connect
+    // to. Refuse it up front.
     if path.as_os_str().len() > SUN_PATH_MAX {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

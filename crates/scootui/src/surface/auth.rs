@@ -302,20 +302,13 @@ pub fn column_x(output_width: u32) -> u32 {
     stepped.min(u64::from(COLUMN_X_MAX)) as u32
 }
 
-// The relations the numbers above must keep, checked at compile time.
 const _: () = {
-    // Exits are shorter than entries; reduced motion is shorter still.
     assert!(REST_MS < REVEAL_MS);
     assert!(MESSAGE_OUT_MS < MESSAGE_IN_MS);
     assert!(REDUCED_MS <= MESSAGE_OUT_MS);
-    // The spinner shows after its delay and stops long after it.
     assert!(BUSY_DELAY_MS < BUSY_STOP_MS);
-    // The double-activation guard is far under the confirm's revert.
     assert!(CONFIRM_GUARD_MS < CONFIRM_REVERT_MS);
-    // The compact field is smaller both ways.
     assert!(FIELD_HEIGHT_COMPACT < FIELD_HEIGHT && FIELD_WIDTH_COMPACT < FIELD_WIDTH);
-    // The scrim fades toward the subject and stays under the solver's cap;
-    // high contrast is flatter and stronger than any solved scrim.
     assert!(SCRIM_DARK.subject < SCRIM_DARK.text && SCRIM_DARK.text <= SCRIM_CAP);
     assert!(SCRIM_LIGHT.subject < SCRIM_LIGHT.text && SCRIM_LIGHT.text <= SCRIM_CAP);
     assert!(SCRIM_HIGH_CONTRAST > SCRIM_CAP);

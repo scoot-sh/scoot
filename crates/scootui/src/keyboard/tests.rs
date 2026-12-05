@@ -34,7 +34,6 @@ const KEY_MINUS: u32 = 12;
 const KEY_APOSTROPHE: u32 = 40;
 const KEY_LEFTSHIFT: u32 = 42;
 
-// Keysyms asserted exactly (Latin-1 and the one dead key used).
 const SYM_A_LOWER: u32 = 0x61;
 const SYM_A_UPPER: u32 = 0x41;
 const SYM_DEAD_ACUTE: u32 = 0xFE51;
@@ -96,7 +95,6 @@ fn us_letters_shift_levels_and_the_evdev_offset() {
     assert_eq!(keyboard.keysym(KEY_A), SYM_A_UPPER);
     assert_eq!(keyboard.text_into(KEY_A, &mut buf), Ok(1));
     assert_eq!(&buf[..1], b"A");
-    // `1` / Shift+`1`.
     keyboard.update_modifiers(0, 0, 0, 0);
     assert_eq!(text_of(&mut keyboard, KEY_1), b"1");
     keyboard.update_modifiers(shift, 0, 0, 0);
@@ -227,10 +225,8 @@ fn compose_dead_key_then_e_is_e_acute() {
         KeymapSet::from_names("evdev", "pc105", "us", "intl", None).expect("us(intl) compiles"),
     );
     let mut buf = [0u8; MIN_TEXT_BYTES];
-    // The dead key alone types nothing but carries its keysym.
     assert_eq!(keyboard.keysym(KEY_APOSTROPHE), SYM_DEAD_ACUTE);
     assert_eq!(keyboard.text_into(KEY_APOSTROPHE, &mut buf), Ok(0));
-    // Its partner completes the sequence.
     let len = keyboard
         .text_into(KEY_E, &mut buf)
         .expect("dead_acute+e composes");
@@ -269,15 +265,12 @@ fn compose_cancelled_sequence_types_the_current_key() {
 #[test]
 fn compose_unavailable_is_a_loud_refusal_and_garbage_degrades() {
     let keymap = us();
-    // No such locale on any host: the table refuses to build, loudly.
     assert!(
         super::state::compose_table_from_locale(&keymap, OsStr::new("xx_NO_SUCH_LOCALE_xx"))
             .is_err()
     );
-    // The buffer parser, by contrast, is lenient: garbage builds an
-    // empty table rather than failing. That is safe degradation, not
-    // silent corruption -- no sequence can match, so every key decodes
-    // to its own keysym.
+    // The buffer parser is lenient: garbage builds an empty table, so no
+    // sequence matches and every key decodes to its own keysym.
     let table = xkb::compose::Table::new_from_buffer(
         keymap.context(),
         "this is not a Compose file }{{{\n",
@@ -312,7 +305,6 @@ fn hostile_keymaps_fail_loud() {
         KeymapSet::compile("not a keymap at all".to_owned()),
         Err(KeymapError::Compile)
     ));
-    // Truncated at half: the library says no, loudly here.
     let full = us_text();
     let half = full.len() / 2;
     assert!(matches!(
@@ -437,13 +429,10 @@ fn repeater_arms_only_while_a_repeatable_key_is_held() {
     assert!(repeat.armed());
     assert_eq!(repeat.held(), Some(KEY_A));
     assert!(repeat.poll_fd().is_some());
-    // A non-repeatable press mid-hold leaves the repeat alone.
     repeat.press(KEY_LEFTSHIFT, false);
     assert_eq!(repeat.held(), Some(KEY_A));
-    // Latest repeatable press wins.
     repeat.press(KEY_S, true);
     assert_eq!(repeat.held(), Some(KEY_S));
-    // Releasing the old key changes nothing; releasing the repeat key ends it.
     repeat.release(KEY_A);
     assert!(repeat.armed());
     repeat.release(KEY_S);
@@ -523,7 +512,6 @@ fn repeater_timer_expires() {
 fn seat_drops_keys_without_focus_or_keymap() {
     let mut seat = KeyboardSeat::new();
     let mut buf = [0u8; MIN_TEXT_BYTES];
-    // No keymap and no focus: nothing decodes.
     assert_eq!(seat.key_event(KEY_A, KeyState::Pressed, &mut buf), None);
     seat.set_keymap_set(us());
     assert_eq!(seat.key_event(KEY_A, KeyState::Pressed, &mut buf), None);
@@ -552,12 +540,10 @@ fn seat_repeat_holds_and_cancels() {
     assert!(!out.repeat);
     assert!(seat.repeat_armed());
     assert!(seat.repeat_fd().is_some());
-    // Another key's release is irrelevant.
     seat.key_event(KEY_S, KeyState::Released, &mut buf);
     assert!(seat.repeat_armed());
     seat.key_event(KEY_A, KeyState::Released, &mut buf);
     assert!(!seat.repeat_armed());
-    // Focus loss mid-hold ends the repeat.
     seat.key_event(KEY_A, KeyState::Pressed, &mut buf);
     assert!(seat.repeat_armed());
     seat.leave();
@@ -668,8 +654,6 @@ fn hot_path_allocates_nothing() {
     });
     assert_eq!(allocs, 0, "modifiers, keysym, text and queries allocate");
 
-    // The composed path too: feed a dead key plus its partner in one
-    // closure, with the embedded table.
     let mut composed = with_embedded_compose(
         KeymapSet::from_names("evdev", "pc105", "us", "intl", None).expect("us(intl) compiles"),
     );

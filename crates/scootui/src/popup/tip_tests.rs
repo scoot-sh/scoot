@@ -51,15 +51,12 @@ fn no_timer_and_no_clock_read_unless_the_pointer_rests_on_a_tooltip() {
     let (a, ..) = keys();
     let mut hover = Hover::new(DELAY);
     let mut clock = Clock::new();
-    // Nothing hovered: nothing waits, and the clock is never read.
     for _ in 0..100 {
         assert_eq!(update(&mut hover, &mut clock, None, false), Step::Nothing);
     }
     assert_eq!(wait(&hover, &mut clock), None);
     assert!(hover.is_idle());
     assert_eq!(clock.reads, 0, "an idle bar reads no clock");
-    // Resting on a module that has one: a deadline, the clock read once to
-    // set it.
     assert_eq!(
         update(&mut hover, &mut clock, Some(a), false),
         Step::Nothing
@@ -86,7 +83,6 @@ fn the_tooltip_shows_when_the_delay_passes_and_then_nothing_waits() {
         Step::Show(a)
     );
     assert!(hover.is_shown());
-    // Shown: no deadline, no clock read, no repeat show.
     let reads = clock.reads;
     assert_eq!(wait(&hover, &mut clock), None);
     clock.advance(Duration::from_secs(60));
@@ -108,7 +104,6 @@ fn leaving_hides_it_and_cancels_a_pending_one() {
     assert_eq!(update(&mut hover, &mut clock, None, false), Step::Nothing);
     assert_eq!(wait(&hover, &mut clock), None, "left: no timer");
     assert!(hover.is_idle());
-    // Shown, then left.
     update(&mut hover, &mut clock, Some(a), false);
     clock.advance(DELAY);
     assert_eq!(
@@ -117,7 +112,6 @@ fn leaving_hides_it_and_cancels_a_pending_one() {
     );
     assert_eq!(update(&mut hover, &mut clock, None, false), Step::Hide);
     assert!(hover.is_idle());
-    // Back: a whole new delay.
     update(&mut hover, &mut clock, Some(a), false);
     assert_eq!(wait(&hover, &mut clock), Some(DELAY));
 }
@@ -140,7 +134,6 @@ fn moving_to_another_module_hides_and_waits_the_whole_delay_again() {
         update(&mut hover, &mut clock, Some(b), false),
         Step::Show(b)
     );
-    // From a shown tooltip to a module on another output: hide the first.
     assert_eq!(
         update(&mut hover, &mut clock, Some(other_output), false),
         Step::Hide
@@ -179,7 +172,6 @@ fn a_click_popup_wins_and_the_tooltip_does_not_return_under_a_still_pointer() {
         update(&mut hover, &mut clock, Some(a), false),
         Step::Show(a)
     );
-    // A popup opens on the module: the tooltip goes.
     assert_eq!(update(&mut hover, &mut clock, Some(a), true), Step::Hide);
     assert_eq!(wait(&hover, &mut clock), None);
     // The popup closes, the pointer has not moved: no tooltip, ever, until
@@ -200,13 +192,11 @@ fn no_tooltip_is_due_while_a_popup_is_open_and_one_is_armed_when_it_closes() {
     let (a, b, _) = keys();
     let mut hover = Hover::new(DELAY);
     let mut clock = Clock::new();
-    // Hovered with a popup already open: nothing armed, no clock read.
     assert_eq!(update(&mut hover, &mut clock, Some(a), true), Step::Nothing);
     assert_eq!(wait(&hover, &mut clock), None);
     clock.advance(DELAY * 4);
     assert_eq!(update(&mut hover, &mut clock, Some(a), true), Step::Nothing);
     assert_eq!(clock.reads, 0);
-    // Crossing another module meanwhile arms nothing either.
     assert_eq!(update(&mut hover, &mut clock, Some(b), true), Step::Nothing);
     assert_eq!(wait(&hover, &mut clock), None);
     // The popup closes under a pointer that rests on a module no tooltip was
@@ -239,7 +229,6 @@ fn a_press_or_scroll_dismisses_until_the_pointer_leaves_the_module() {
             update(&mut hover, &mut clock, Some(a), false),
             Step::Nothing
         );
-        // Another module has its own.
         update(&mut hover, &mut clock, Some(b), false);
         assert_eq!(wait(&hover, &mut clock), Some(DELAY));
     }
@@ -264,7 +253,6 @@ fn what_the_compositor_took_back_is_a_dismissal_and_a_failed_open_too() {
         Step::Nothing
     );
     assert_eq!(wait(&hover, &mut clock), None);
-    // Dismissing what is idle is nothing.
     let mut idle = Hover::new(DELAY);
     idle.dismiss(None);
     assert!(idle.is_idle());
@@ -329,7 +317,6 @@ fn a_short_tooltip_is_one_line_and_a_long_one_wraps_at_spaces() {
         lines(&wrapped("the quick brown fox jumps", 10)),
         ["the quick", "brown fox", "jumps"]
     );
-    // Exactly the width fits.
     assert_eq!(lines(&wrapped("abcde fghij", 11)), ["abcde fghij"]);
     assert_eq!(lines(&wrapped("abcde fghij", 10)), ["abcde", "fghij"]);
 }
@@ -350,9 +337,7 @@ fn a_word_wider_than_the_line_is_broken_where_it_fills_it() {
         lines(&wrapped("x abcdefghij", 4)),
         ["x", "abcd", "efgh", "ij"]
     );
-    // Multi-byte characters are never split mid-character.
     assert_eq!(lines(&wrapped("ééééé", 2)), ["éé", "éé", "é"]);
-    // Narrower than one character: still one character a line, no hang.
     assert_eq!(lines(&wrapped("abc", 0)), ["a", "b", "c"]);
 }
 
@@ -363,10 +348,8 @@ fn the_lines_are_capped_with_an_ellipsis_on_the_last() {
     let shown = lines(&content);
     assert_eq!(shown.len(), MAX_LINES);
     assert_eq!(shown[MAX_LINES - 1], "…");
-    // Exactly the cap is not cut.
     let exact = wrapped("a b c d e f", 1);
     assert_eq!(lines(&exact), ["a", "b", "c", "d", "e", "f"]);
-    // The ellipsis fits the width too: a long last line loses characters.
     let long = wrapped("ab cd ef gh ij kl mn op qr st uv wx yz", 5);
     assert!(
         lines(&long).iter().all(|line| width(line) <= 5),
@@ -389,7 +372,6 @@ fn the_bounds_hold_for_hostile_input_and_the_storage_is_reused() {
         assert!(content.widgets.capacity() <= widgets.max(MAX_LINES));
         assert_eq!(content.text.capacity(), text, "refilling reuses the string");
     }
-    // Every character a different width class, and one that never fits.
     let lone = wrapped("\u{10ffff}", 0);
     assert_eq!(lone.widgets().len(), 1);
 }
@@ -414,13 +396,11 @@ fn a_tooltip_layout_is_as_wide_as_its_widest_line_and_rows_stack() {
     let row = layout.rows()[0];
     assert_eq!(row.y0, 1 + 4);
     assert_eq!(layout.height, row.y1 + 1 + 4);
-    // Two lines: two rows, the second right under the first.
     let mut two = Content::default();
     two.wrap_tooltip("one\ntwo", 10_000, |line| text.measure(None, line, em));
     layout.compute_tooltip(&two, &text, em, 8, 1);
     assert_eq!(layout.rows().len(), 2);
     assert_eq!(layout.rows()[0].y1, layout.rows()[1].y0);
-    // Empty: a frame and its padding, no panic.
     layout.compute_tooltip(&Content::default(), &text, em, 8, 1);
     assert!(layout.rows().is_empty());
     layout.compute_tooltip(&two, &text, f32::NAN, 8, 1);
@@ -442,13 +422,11 @@ fn a_press_on_a_module_nothing_was_armed_for_still_holds_its_tooltip_off() {
     );
     assert_eq!(wait(&hover, &mut clock), None);
     assert_eq!(clock.reads, 0);
-    // Another module has its own, and so has this one after a leave.
     update(&mut hover, &mut clock, Some(b), false);
     assert_eq!(wait(&hover, &mut clock), Some(DELAY));
     update(&mut hover, &mut clock, None, false);
     update(&mut hover, &mut clock, Some(a), false);
     assert_eq!(wait(&hover, &mut clock), Some(DELAY));
-    // A press over no module with a tooltip changes nothing.
     let mut hover = Hover::new(DELAY);
     hover.dismiss(None);
     assert!(hover.is_idle());

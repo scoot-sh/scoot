@@ -127,8 +127,8 @@ fn fingerprints(theme: &Theme) -> [u64; 2] {
 
 #[test]
 fn without_a_state_ladder_every_paint_path_writes_the_bytes_main_did() {
-    // Recorded on `main` at 2542a060e (before `Theme::state`) with this
-    // exact harness.
+    // Recorded at 2542a060e, before `Theme::state` existed, with this exact
+    // harness.
     assert_eq!(
         fingerprints(&Theme::default()),
         [0xc5f9_4dee_6a58_d428, 0xfee0_6570_edf1_6320]
@@ -247,11 +247,9 @@ fn the_frame_is_the_hairline_and_the_top_edge_is_lit() {
     let state = theme.state.unwrap();
     let shot = shoot(&theme, |_, _| Interaction::default(), 0);
     let (w, h) = (shot.layout.width, shot.layout.height);
-    // The frame, all four sides.
     for (x, y) in [(w / 2, 0), (0, h / 2), (w - 1, h / 2), (w / 2, h - 1)] {
         assert_eq!(shot.at(x, y), state.hairline.color, "frame ({x}, {y})");
     }
-    // The first row inside the frame is lit across, square corners.
     for x in [FRAME, w / 2, w - 1 - FRAME] {
         assert_eq!(
             shot.at(x, FRAME),
@@ -259,7 +257,6 @@ fn the_frame_is_the_hairline_and_the_top_edge_is_lit() {
             "lit ({x}, {FRAME})"
         );
     }
-    // Below it, the background.
     assert_eq!(shot.at(w / 2, FRAME + 1), theme.background);
 }
 
@@ -269,7 +266,6 @@ fn a_rounded_frame_keeps_its_corners_cut_and_fades_the_lit_edge() {
     let state = theme.state.unwrap();
     let shot = shoot(&theme, |_, _| Interaction::default(), 10);
     let (w, h) = (shot.layout.width, shot.layout.height);
-    // Transparent corners, opaque middle, the hairline at the top's middle.
     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(alpha(&shot.pixels, w, x, y), 0, "corner ({x}, {y})");
     }
@@ -308,7 +304,6 @@ fn hover_press_and_selection_fill_their_rows_with_their_steps() {
 
     let pressed = shoot(&theme, press_on(4), 0);
     assert_eq!(pressed.row(4), state.pressed.color);
-    // Pressing the selected row shows the press.
     let pressed = shoot(&theme, press_on(3), 0);
     assert_eq!(pressed.row(3), state.pressed.color);
 }

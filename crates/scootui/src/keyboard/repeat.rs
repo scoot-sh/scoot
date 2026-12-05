@@ -152,10 +152,8 @@ impl Repeater {
                     self.timer = Some(timer);
                     self.key = Some(evdev);
                 } else {
-                    // Without a live timer the repeat never fires: claim
-                    // nothing, so the state never says armed when it is
-                    // not (the compositor does the same on its own arm
-                    // failure).
+                    // Without a live timer nothing fires: disarm, so the state never says
+                    // armed when it is not (the compositor does the same on its own arm failure).
                     self.disarm();
                 }
             }

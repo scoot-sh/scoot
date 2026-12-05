@@ -185,7 +185,6 @@ fn italic_siblings_are_named_from_the_regular_file() {
     let axes = s.font("Inter[opsz,wght].ttf");
     let axes_italic = s.font("Inter-Italic[opsz,wght].ttf");
     assert_eq!(italic_siblings(&axes), vec![(400, axes_italic)]);
-    // An italic has no italic sibling.
     assert_eq!(italic_siblings(&italic), Vec::new());
 }
 
@@ -216,7 +215,6 @@ fn a_text_has_its_bold_face_beside_a_given_file() {
         weights: &[700],
         ..Spec::default()
     };
-    // No sibling yet: regular only.
     assert!(!build(&spec, Vec::new).unwrap().0.has_bold());
     s.file(
         "Face-Bold.ttf",
@@ -229,7 +227,6 @@ fn a_text_has_its_bold_face_beside_a_given_file() {
         text.measure_face(None, "x", 50.0, crate::text::Face::BOLD),
         45
     );
-    // Not asked for: not loaded.
     let spec = Spec {
         weights: &[],
         ..spec

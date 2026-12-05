@@ -57,14 +57,12 @@ fn a_well_formed_file_parses_and_anything_else_is_refused_whole() {
     let picture = Picture::parse(&good).unwrap();
     assert_eq!(picture.logical(), (1920, 1080));
     assert_eq!(picture.dims(), (480, 270));
-    // Short and long by a byte, and a header alone.
     assert!(Picture::parse(&good[..good.len() - 1]).is_none());
     let mut long = good.clone();
     long.push(0);
     assert!(Picture::parse(&long).is_none());
     assert!(Picture::parse(&good[..HEADER]).is_none());
     assert!(Picture::parse(&[]).is_none());
-    // Wrong magic, wrong version.
     let mut bad = good.clone();
     bad[0] = b'X';
     assert!(Picture::parse(&bad).is_none());
@@ -115,9 +113,7 @@ fn a_blur_keeps_a_flat_picture_exact_and_softens_an_edge() {
         (0, 255),
         "the far edges keep their color"
     );
-    // Opaque throughout.
     assert!(edge.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
-    // No blur at 0.
     let mut sharp = edge.clone();
     let before = sharp.pixels.clone();
     sharp.blur(0);
@@ -161,7 +157,6 @@ fn the_paint_fills_the_shape_and_rounds_its_corners_only() {
 
 #[test]
 fn the_paint_samples_where_the_canvas_sits_on_the_output() {
-    // The output's left half dark, its right half light.
     let picture = Picture::parse(&file((400, 200), (40, 20), |x, _| {
         if x < 20 { [0; 3] } else { [200; 3] }
     }))
@@ -335,7 +330,6 @@ fn a_file_others_could_write_or_one_outside_the_directory_is_refused() {
     fs::set_permissions(dir.join("output-1.bgra"), fs::Permissions::from_mode(0o666)).unwrap();
     let mut backdrops = Backdrops::at(parent.clone(), name.clone(), 0);
     assert!(backdrops.picture("DP-1").is_none(), "world-writable");
-    // A directory others can write.
     fs::set_permissions(dir.join("output-1.bgra"), fs::Permissions::from_mode(0o600)).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).unwrap();
     backdrops.release();
@@ -388,18 +382,15 @@ fn the_watch_wakes_for_a_new_index_and_not_otherwise() {
     let mut backdrops = Backdrops::at(parent.clone(), name.clone(), 0);
     assert!(backdrops.fd().is_some(), "inotify is available here");
     assert!(!backdrops.service(), "nothing happened");
-    // scootbg starts: the directory appears, then its index.
     publish(&dir, "DP-1", &file((400, 200), (40, 20), |_, _| [1, 1, 1]));
     assert!(backdrops.service());
     assert_eq!(backdrops.picture("DP-1").unwrap().center(), [1, 1, 1, 255]);
     // An unrelated file in the runtime directory says nothing.
     fs::write(parent.join("other.sock"), b"").unwrap();
     assert!(!backdrops.service());
-    // A new wallpaper: the picture and then the index are renamed in.
     publish(&dir, "DP-1", &file((400, 200), (40, 20), |_, _| [2, 2, 2]));
     assert!(backdrops.service());
     assert_eq!(backdrops.picture("DP-1").unwrap().center(), [2, 2, 2, 255]);
-    // scootbg restarts: the directory goes and comes back.
     fs::remove_dir_all(&dir).unwrap();
     assert!(backdrops.service());
     assert!(backdrops.picture("DP-1").is_none());

@@ -60,7 +60,6 @@ impl Layout {
         self.frame = frame;
         self.pad = pad;
         self.rows.clear();
-        // Half a padding above the first row and below the last.
         let edge = frame.saturating_add(pad / 2);
         let mut y = edge;
         for _ in content.widgets() {

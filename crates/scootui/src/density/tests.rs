@@ -121,7 +121,6 @@ fn broken_scales_are_ignored() {
 
 #[test]
 fn logical_rounds_a_device_length_down_or_up_by_the_scale() {
-    // Integer: exact division.
     assert_eq!(Scale::Integer(2).logical_floor(7), 3);
     assert_eq!(Scale::Integer(2).logical_ceil(7), 4);
     assert_eq!(Scale::Integer(2).logical_floor(8), 4);
@@ -129,7 +128,6 @@ fn logical_rounds_a_device_length_down_or_up_by_the_scale() {
     // 1.5: 10 device is 6.67 logical.
     assert_eq!(Scale::Fractional(180).logical_floor(10), 6);
     assert_eq!(Scale::Fractional(180).logical_ceil(10), 7);
-    // 1: unchanged.
     assert_eq!(Scale::Integer(1).logical_floor(37), 37);
     assert_eq!(Scale::Fractional(120).logical_ceil(37), 37);
     // The extremes saturate instead of wrapping.
@@ -222,8 +220,8 @@ fn a_bogus_compositor_scale_is_cut_back_before_it_sizes_anything() {
     preferred.set_fractional(MAX_V120);
     assert_eq!(preferred.scale(1), Scale::Fractional(MAX_V120));
     assert_eq!(Preferred::default().scale(4), Scale::Integer(4));
-    // With the cut, the biggest corner table a 512-pixel radius can ask
-    // for is bounded (it was `512 × 4e9` pixels a side).
+    // Without the cap, a 512-pixel radius could ask for a corner table
+    // 512 × 4e9 pixels a side.
     let radius = Scale::Integer(MAX_SCALE).to_device(512);
     assert_eq!(radius * radius, 8192 * 8192);
 }

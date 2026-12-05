@@ -39,7 +39,6 @@ pub fn effective_radius(radius: u32, width: u32, height: u32) -> u32 {
 /// the circle), so no visible pixel is left unclickable.
 fn cut(radius: u32, y: u32) -> u32 {
     let r = f64::from(radius);
-    // The row's center, from the circle's center.
     let dy = r - (f64::from(y) + 0.5);
     let reach = r + 0.5;
     let dx = (reach * reach - dy * dy).max(0.0).sqrt();
@@ -62,7 +61,6 @@ pub fn push_input_rects(width: u32, height: u32, radius: u32, out: &mut Vec<Rect
         return;
     }
     let radius = effective_radius(radius, width, height);
-    // The rows between the corners, full width.
     out.push(Rect {
         x: 0,
         y: radius,

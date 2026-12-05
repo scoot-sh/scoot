@@ -57,7 +57,6 @@ pub fn paint(
             round.inner(),
         );
     } else {
-        // The frame is the `dim` token, the inside the bar's background.
         canvas.fill_rect(whole, 0, height, shape_color);
     }
     let frame = layout.frame;
@@ -225,8 +224,6 @@ pub fn paint_depth(
         // painted twice.
         canvas.fill_rounded_gradient(outer_rect, outer_radius, top_fill, bottom_fill, opacity);
     } else {
-        // The frame (the `dim` token) and the inside (the gradient stops)
-        // at `opacity`. Equal stops are the solid path.
         canvas.fill_rounded_gradient(outer_rect, outer_radius, theme.dim, theme.dim, opacity);
         if inner_rect.width > 0 && inner_rect.height > 0 {
             canvas.fill_rounded_gradient(inner_rect, inner_radius, top_fill, bottom_fill, opacity);

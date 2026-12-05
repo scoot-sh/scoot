@@ -78,7 +78,6 @@ fn word_moves_skip_separators_then_words() {
 
 #[test]
 fn ctrl_w_kills_word_and_space_ctrl_u_to_start_ctrl_a_selects() {
-    // Ctrl+W kills back over the word and the whitespace before it.
     let mut entry = typed(64, "foo/bar baz");
     entry.delete_word_back();
     assert_eq!(entry.text(), "foo/bar");
@@ -92,19 +91,16 @@ fn ctrl_w_kills_word_and_space_ctrl_u_to_start_ctrl_a_selects() {
     let mut entry = typed(64, "hello");
     entry.delete_to_start();
     assert_eq!(entry.text(), "");
-    // Ctrl+A then typing replaces the whole line.
     let mut entry = typed(64, "hello");
     entry.select_all();
     assert!(entry.selected_all());
     assert_eq!(entry.insert_text("bye"), InsertOutcome::Inserted);
     assert_eq!(entry.text(), "bye");
     assert!(!entry.selected_all());
-    // Ctrl+A then BackSpace clears the whole line.
     let mut entry = typed(64, "hello");
     entry.select_all();
     entry.backspace();
     assert_eq!(entry.text(), "");
-    // Select-all on an empty line selects nothing.
     let mut entry = Entry::new(64);
     entry.select_all();
     assert!(!entry.selected_all());
@@ -203,7 +199,6 @@ fn key_table_moves_edits_and_passes_the_rest_through() {
     assert!(!entry.apply_key(KEY_UP, false, ""));
     assert!(!entry.apply_key(KEY_DOWN, false, ""));
     assert!(!entry.apply_key(0xff09, false, ""));
-    // Text lands; control characters do not.
     assert!(entry.apply_key(u32::from(b'x'), false, "x"));
     assert_eq!(entry.text(), "xabcd");
     assert!(!entry.apply_key(0x17, false, "\u{17}"));
@@ -216,7 +211,6 @@ fn key_table_moves_edits_and_passes_the_rest_through() {
     let mut entry = typed(64, "foo bar");
     assert!(entry.apply_key(u32::from(b'W'), true, ""));
     assert_eq!(entry.text(), "foo");
-    // Plain BackSpace/Delete.
     let mut entry = typed(64, "ab");
     assert!(entry.apply_key(KEY_BACKSPACE, false, ""));
     assert_eq!(entry.text(), "a");
@@ -504,7 +498,6 @@ fn activation_carries_an_owned_id() {
     selector.collapse();
     assert!(!selector.is_expanded());
     selector.expand();
-    // Empty selects nothing to activate.
     let empty = Selector::new(5);
     assert!(empty.activate("x").is_none());
 }

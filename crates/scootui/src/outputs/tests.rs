@@ -48,7 +48,6 @@ fn a_bound_output_waits_for_its_settle_then_creates_once() {
     assert_eq!(output.surface(), Surface::Pending);
     // A second callback (cannot happen, but) creates nothing more.
     assert_eq!(output.settled(), Effect::None);
-    // Nothing to draw before the first configure.
     assert_eq!(output.plan(&Bar::default(), false), Plan::Nothing);
 }
 
@@ -95,7 +94,6 @@ fn an_overlong_output_name_is_ignored() {
     output.done();
     assert_eq!(output.info().name, None);
     assert_eq!(output.label().to_string(), "an unnamed output");
-    // At the bound is kept whole.
     let within = "y".repeat(MAX_NAME);
     output.stage_name(within.clone());
     output.done();
@@ -159,7 +157,6 @@ fn a_zero_height_is_the_bars_and_a_zero_width_the_outputs_less_the_margins() {
     output.stage_rotation(Rotation::Sideways);
     output.done();
     assert_eq!(output.surface_size(&bar), Some(size(1060, 30)));
-    // At scale 2, half of that.
     output.stage_scale(2);
     output.done();
     assert_eq!(output.surface_size(&bar), Some(size(520, 30)));
@@ -167,14 +164,10 @@ fn a_zero_height_is_the_bars_and_a_zero_width_the_outputs_less_the_margins() {
 
 #[test]
 fn a_zero_width_fallback_is_the_bar_without_its_side_room() {
-    // A width the compositor leaves as 0 resolves to the bar's own width
-    // (the output less the configured side margins), not the surface's
-    // (which is wider by the shadow's grown side room where the margin
-    // holds it). No compositor sends 0 for a surface anchored to both
-    // sides — the bar requests width 0 and the compositor configures the
-    // surface width explicitly — so this fallback never runs with side
-    // room on any checked compositor; it is pinned here so a future one
-    // that does send 0 shows up as too narrow rather than silently.
+    // A width left as 0 resolves to the bar's own width (the output less the
+    // side margins), not the surface's, which is wider by the shadow's side room.
+    // No checked compositor sends 0 here; this pins the fallback so one that
+    // does shows up as too narrow rather than silently.
     let (mut outputs, id) = configured(0, 28);
     let bar = Bar {
         margin: Margin {
@@ -198,7 +191,6 @@ fn a_zero_width_with_no_mode_waits() {
     assert_eq!(output.configure(1, 0, 28), Effect::Ack(1));
     assert_eq!(output.surface_size(&Bar::default()), None);
     assert_eq!(output.plan(&Bar::default(), false), Plan::Nothing);
-    // The mode arrives: now it can be drawn.
     output.stage_mode(true, 800, 600);
     output.done();
     assert_eq!(
@@ -226,7 +218,6 @@ fn a_scale_change_redraws_at_the_new_scale() {
         Plan::Draw(frame(1920, 28, Scale::Fractional(180)))
     );
     output.drew(frame(1920, 28, Scale::Fractional(180)));
-    // The same scale again changes nothing.
     output.prefer_fractional(180);
     assert_eq!(output.plan(&bar, false), Plan::Nothing);
     // A surface integer scale below the fraction's does not win.
@@ -249,9 +240,8 @@ fn a_failed_draw_is_retried_a_few_times_then_quiet_until_the_frame_changes() {
     assert!(!output.draw_failed(want));
     assert_eq!(output.plan(&bar, false), Plan::Draw(want));
     assert!(!output.draw_failed(want));
-    // Past the bound (three retries, mirroring scoot's present-skip
-    // retry): quiet, even for a tick that changed the text. Capping the
-    // bound at 0 makes the `Draw` assertions above fail.
+    // Past the bound (three retries, mirroring scoot's present-skip retry):
+    // quiet, even for a tick that changed the text.
     assert!(!output.draw_failed(want));
     assert_eq!(output.plan(&bar, true), Plan::Nothing);
     assert_eq!(output.plan(&bar, false), Plan::Nothing);
@@ -278,7 +268,6 @@ fn a_shown_draw_after_failures_recovers_the_clock() {
     assert!(output.draw_failed(want));
     assert_eq!(output.plan(&bar, true), Plan::Draw(want));
     output.drew(want);
-    // Drawn: nothing more until something changes. No frozen clock.
     assert_eq!(output.plan(&bar, false), Plan::Nothing);
     assert_eq!(output.plan(&bar, true), Plan::Draw(want));
 }
@@ -290,9 +279,8 @@ fn a_reload_redraws_once_with_no_modules_placed() {
     let output = output(&mut outputs, id);
     let want = frame(1920, 28, Scale::Integer(1));
     output.drew(want);
-    // Drawn: nothing more until something changes. With no modules
-    // placed `stale` is always false (no revisions to compare), yet a
-    // reload must still draw once, or the removed modules' pixels stay.
+    // With no modules placed `stale` is always false, yet a reload must still
+    // draw once, or the removed modules' pixels stay.
     assert_eq!(output.plan(&bar, false), Plan::Nothing);
     output.invalidate();
     assert_eq!(output.plan(&bar, false), Plan::Draw(want));
@@ -349,7 +337,6 @@ fn closed_retries_once_then_gives_up() {
     assert_eq!(output.closed(), Effect::None);
     assert_eq!(output.retry(), Effect::Create);
     assert_eq!(output.retry(), Effect::None);
-    // The new surface draws from scratch once configured.
     assert_eq!(output.configure(9, 1920, 28), Effect::Ack(9));
     assert_eq!(
         output.plan(&bar, false),
@@ -366,7 +353,6 @@ fn closed_retries_once_then_gives_up() {
 fn a_configure_for_no_live_surface_is_not_acked() {
     let (mut outputs, id) = bound();
     let output = output(&mut outputs, id);
-    // Before the surface exists.
     assert_eq!(output.configure(1, 1920, 28), Effect::None);
     assert_eq!(output.surface(), Surface::Waiting);
 }
@@ -438,7 +424,6 @@ fn a_negative_size_sent_as_a_uint_is_taken_as_zero() {
     let output = output(&mut outputs, id);
     // Resolved as 0: the output (1920) less the margins, at least 1.
     assert_eq!(output.surface_size(&bar), Some(size(1, 28)));
-    // Either side, and the boundary itself.
     assert_eq!(output.configure(6, 1920, u32::MAX), Effect::Ack(6));
     assert_eq!(output.surface_size(&bar), Some(size(1920, 28)));
     assert_eq!(output.configure(7, i32::MAX as u32, 28), Effect::Ack(7));
@@ -463,7 +448,6 @@ fn hiding_destroys_the_surface_and_showing_makes_a_fresh_one() {
     assert_eq!(output.set_hidden(false), Effect::Create);
     assert_eq!(output.surface(), Surface::Pending);
     assert_eq!(output.set_hidden(false), Effect::None);
-    // Awaiting its first configure, nothing shown.
     assert_eq!(output.plan(&Bar::default(), true), Plan::Nothing);
     assert_eq!(output.configure(10, 1920, 28), Effect::Ack(10));
     assert_eq!(
@@ -549,7 +533,6 @@ fn a_surface_needs_the_bars_shown_and_the_output_selected() {
     assert_eq!(output.set_hidden(false), Effect::None);
     assert_eq!(output.surface(), Surface::Hidden);
     assert_eq!(output.set_selected(true), Effect::Create);
-    // The other order.
     assert_eq!(output.set_selected(false), Effect::Destroy);
     assert_eq!(output.set_hidden(true), Effect::None);
     assert_eq!(output.set_selected(true), Effect::None);

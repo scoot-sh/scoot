@@ -181,7 +181,6 @@ fn the_edge_is_half_strength_and_the_falloff_is_monotonic() {
     let shadow = shadow(spec, 6, &[(80, 50)]);
     let rect = card(30, 30, 80, 50);
     let got = alphas(&shadow, 140, 110, rect, 6);
-    // Down the middle column, from the card's bottom edge outward.
     let column: Vec<u8> = (80..110).map(|y| got[y * 140 + 70]).collect();
     // The first pixel outside is half a pixel past the edge: just under half.
     assert!(
@@ -193,7 +192,6 @@ fn the_edge_is_half_strength_and_the_falloff_is_monotonic() {
         column.windows(2).all(|pair| pair[0] >= pair[1]),
         "{column:?}"
     );
-    // Past the blur radius nothing is drawn.
     assert!(column[12..].iter().all(|&a| a == 0), "{column:?}");
     assert!(column[8] > 0, "{column:?}");
 }
@@ -233,7 +231,6 @@ fn an_offset_moves_the_shadow_and_a_zero_offset_is_symmetric() {
 
 #[test]
 fn the_body_of_a_card_is_never_painted() {
-    // Opaque or not, the pixels the card covers outright stay as they were.
     let rect = card(20, 20, 50, 30);
     let shadow = shadow(SOFT, 12, &[(50, 30)]);
     let got = alphas(&shadow, 100, 80, rect, 12);
@@ -245,7 +242,6 @@ fn the_body_of_a_card_is_never_painted() {
             }
         }
     }
-    // The covered run narrows through the corner rows and is whole after.
     assert_eq!(covered_run(rect, 12, 19), (0, 0));
     assert_eq!(covered_run(rect, 12, 50), (0, 0));
     assert_eq!(covered_run(rect, 12, 35), (20, 70));
@@ -392,7 +388,6 @@ fn a_contact_layer_widens_nothing_it_does_not_reach_and_darkens_under_the_card()
     // Far out only the wide layer reaches: the two agree.
     let far = (85 * 100 + 50) as usize;
     assert_eq!(two[far], one[far]);
-    // Neither touches the pixels the card covers outright.
     let inside = (40 * 100 + 50) as usize;
     assert_eq!((one[inside], two[inside]), (0, 0));
 }

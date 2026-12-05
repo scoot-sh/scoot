@@ -211,7 +211,6 @@ fn a_path_must_start_with_a_move_and_draw_something() {
 
 #[test]
 fn a_path_past_the_bounds_is_refused() {
-    // Too many bytes.
     let long = format!("M0 0{}", " ".repeat(MAX_BYTES));
     assert!(parse(&long).unwrap_err().what.contains("too long"));
     // Exactly at the command bound (the move and 1023 lines) is fine; one
@@ -230,7 +229,6 @@ fn a_path_past_the_bounds_is_refused() {
     assert!(arcs.len() <= MAX_BYTES);
     let segs = parse(&arcs).unwrap();
     assert!(segs.len() <= MAX_SEGS, "{}", segs.len());
-    // Numbers at the limit are taken, past it refused.
     assert!(parse(&format!("M{MAX_COORD} -{MAX_COORD} L0 0")).is_ok());
     assert!(parse("M1000000.5 0 L0 0").is_err());
 }

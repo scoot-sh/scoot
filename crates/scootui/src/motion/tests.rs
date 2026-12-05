@@ -43,7 +43,6 @@ fn a_settle_runs_from_the_gap_to_exactly_zero() {
     assert_eq!(settle.value(&timing, t0 + ms(200)), 0.0);
     assert!(settle.settled(&timing, t0 + ms(200)));
     assert!(!settle.settled(&timing, t0 + ms(199)));
-    // A frame long after the deadline still lands exactly.
     assert_eq!(settle.value(&timing, t0 + Duration::from_secs(60)), 0.0);
 }
 

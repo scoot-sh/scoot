@@ -407,7 +407,6 @@ fn covered_run(card: Rect, radius: u32, y: i64) -> (i64, i64) {
     if into >= i64::from(radius) {
         return (left, right);
     }
-    // The row center's distance from the corner circle's center, vertically.
     let dy = r - (into as f64 + 0.5);
     let reach = (r - 0.5) * (r - 0.5) - dy * dy;
     let inset = (r - 0.5 - reach.max(0.0).sqrt()).ceil().clamp(0.0, r) as i64;

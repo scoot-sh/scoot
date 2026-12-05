@@ -61,7 +61,6 @@ fn main() {
     let held = scootui::font::load(&font)
         .map(|f| f.held)
         .expect("the font loads");
-    // Load: the whole text, as a start or a reload builds it.
     let mut loads = Vec::with_capacity(iters);
     let mut text = None;
     for _ in 0..iters {

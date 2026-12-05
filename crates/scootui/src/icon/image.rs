@@ -171,8 +171,8 @@ pub fn decode(bytes: &[u8]) -> Result<Image, Error> {
         .ok_or(Error::Dimensions(width, height))?;
     // Fallible and lazily committed (`scootbg_mem::zeroed_bytes`): the
     // decoder's output is the biggest block here, up to `MAX_DECODE`. The
-    // decoder's own working memory is the `png` crate's and stays
-    // infallible (a few hundred KiB; see the backlog audit).
+    // decoder's own working memory is the `png` crate's and stays infallible
+    // (a few hundred KiB).
     let mut buffer = scootbg_mem::zeroed_bytes(size).ok_or(Error::NoMemory(size))?;
     let frame = reader.next_frame(&mut buffer).map_err(png)?;
     let data = buffer.get(..frame.buffer_size()).unwrap_or(&[]);
