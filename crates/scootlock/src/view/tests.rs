@@ -6,12 +6,19 @@ use crate::auth::policy::{Progress, UiState};
 use crate::layout::{self, Side};
 use crate::look::Look;
 
-fn test_text() -> Text {
-    let path = std::env::temp_dir().join(format!("scootlock-view-font-{}.ttf", std::process::id()));
-    if !path.is_file() {
+/// The test font, written once per process so a test never reads it half-written.
+fn test_font() -> &'static std::path::Path {
+    static FONT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        let path =
+            std::env::temp_dir().join(format!("scootlock-view-font-{}.ttf", std::process::id()));
         std::fs::write(&path, scootui::testfont::build()).unwrap();
-    }
-    scootui::font::text(Some(&path), &[]).unwrap()
+        path
+    })
+}
+
+fn test_text() -> Text {
+    scootui::font::text(Some(test_font()), &[]).unwrap()
 }
 
 fn content(state: UiState) -> CardContent<'static> {
