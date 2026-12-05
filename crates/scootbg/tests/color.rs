@@ -257,7 +257,6 @@ fn one_output_is_targeted_and_cleared_on_scoot() {
         ]
     );
 
-    // An unknown name: an error, exit 1, nothing changed.
     let out = session.run(&["set", "#000000", "--output", "NOPE-9"]);
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -555,7 +554,6 @@ fn colors_on_sway_every_path_and_hotplug() {
             );
         }
 
-        // Hotplug: the new output shows the every-output color.
         session.swaymsg(&["create_output"]);
         let outputs = configured(&session, 2);
         let second = outputs
@@ -578,7 +576,6 @@ fn colors_on_sway_every_path_and_hotplug() {
             .assert_all(rgb(BLUE), "targeted");
         session.screencopy(&first).assert_all(rgb(RED), "untouched");
 
-        // Scale 2: sway reconfigures; the redraw is exact.
         session.swaymsg(&["output", &second, "scale", "2"]);
         session.query_until("scale 2", |o| {
             o.iter()

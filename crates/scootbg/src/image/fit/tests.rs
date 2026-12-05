@@ -30,7 +30,6 @@ fn fill_crops_the_overflow_centred() {
     );
     assert_eq!((l.scaled, l.at, l.tile), ((3840, 2160), (0, 0), false));
     assert!(!l.letterboxed((3840, 2160)));
-    // A tall image on a wide output: full width, a band from the middle.
     let l = layout(Mode::Fill, (1000, 3000), (1600, 1000)).unwrap();
     assert_eq!(
         l.crop,
@@ -41,7 +40,6 @@ fn fill_crops_the_overflow_centred() {
             height: 625
         }
     );
-    // The same aspect: no crop.
     let l = layout(Mode::Fill, (800, 500), (1600, 1000)).unwrap();
     assert_eq!(l.crop, Rect::whole(800, 500));
 }
@@ -80,7 +78,6 @@ fn center_does_not_scale_and_crops_what_overflows() {
         }
     );
     assert_eq!(big.at, (0, 0));
-    // Wider but shorter: cropped one way, letterboxed the other.
     let mixed = layout(Mode::Center, (2000, 500), (1600, 1000)).unwrap();
     assert_eq!(
         mixed.crop,

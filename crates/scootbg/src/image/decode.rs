@@ -197,7 +197,6 @@ pub(crate) fn budget(width: u64, height: u64) -> Result<(u32, u32), DecodeError>
     {
         return Err(too_large());
     }
-    // Within the budget, each side is below 2^28.
     match (u32::try_from(width), u32::try_from(height)) {
         (Ok(width), Ok(height)) => Ok((width, height)),
         _ => Err(too_large()),

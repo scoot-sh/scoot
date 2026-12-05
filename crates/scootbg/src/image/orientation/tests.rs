@@ -64,7 +64,6 @@ fn the_walk_agrees_with_the_mapping() {
 
 #[test]
 fn a_displayed_rectangle_maps_to_the_stored_one_holding_the_same_pixels() {
-    // A 5×4 image, every sub-rectangle, every orientation.
     let (w, h) = (5, 4);
     for value in 1..=8 {
         let o = Orientation::from_exif(value);

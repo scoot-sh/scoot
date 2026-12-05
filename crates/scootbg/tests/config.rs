@@ -239,8 +239,6 @@ fn section(hex: &str) -> String {
     format!(r#"{{"color":"{hex}"}}"#)
 }
 
-// ---- The precedence table ------------------------------------------------
-
 /// Row 1: section A, `set X`, restart: A unchanged, so X is restored.
 /// Also the rule without a restart: an unchanged re-apply (a reload that
 /// touched something else) keeps X, and so does a new `command`.
@@ -255,8 +253,6 @@ fn a_set_survives_an_unchanged_section() {
     configured_names(&session, 2);
     both_show(&session, RED, "A applied");
     ok(&session, &["set", BLUE]);
-    // A reload with the section unchanged, and one where only `command`
-    // moved (a home-manager upgrade): X stays.
     apply(&session, "scoot", a);
     both_show(&session, BLUE, "an unchanged section keeps the set");
     apply(
@@ -385,7 +381,6 @@ fn a_section_starts_the_daemon() {
         "{text}"
     );
     assert!(text.contains(&format!("all color {RED}\n")), "{text}");
-    // Detached: a session of its own, so its process group is its own.
     let pid = daemon_pid(&session).expect("the daemon's pid");
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
     let after = &stat[stat.rfind(')').unwrap() + 2..];
@@ -411,7 +406,6 @@ fn an_autostart_daemon_adopts_the_profile() {
     let Some(session) = start("ac-r6", &shared) else {
         return;
     };
-    // The previous boot: section A, then `set X`.
     apply(&session, "scoot", &section(RED));
     configured_names(&session, 2);
     ok(&session, &["set", BLUE]);
@@ -481,8 +475,6 @@ fn a_removal_while_not_running_is_not_seen() {
     both_show(&session, BLUE, "unchanged as far as scoot saw");
 }
 
-// ---- The section itself ---------------------------------------------------
-
 /// Images and per-output tables: the top level for every output, an
 /// output's own table over it, and an empty table for nothing there.
 #[test]
@@ -512,7 +504,6 @@ fn per_output_tables_and_images() {
         "{text}"
     );
 
-    // An empty table: nothing on that output, the rest as the top says.
     let json = json!({"color": RED, "output": { names[1].clone(): {} }}).to_string();
     apply(&session, "scoot", &json);
     shot(&session, &names[0]).assert_all(rgb(RED), "the top level");
@@ -633,14 +624,12 @@ fn a_missing_image_is_reported_until_it_is_back() {
         assert!(run.stderr.contains(name), "{}", run.stderr);
     };
 
-    // A per-output image, missing at a cold start: the first reply says so.
     let p = shared.0.join("p.png");
     let s1 = json!({"color": BLUE, "output": {names[1].clone(): {"image": p.to_str().unwrap()}}})
         .to_string();
     exits_1_naming(&session, &s1, &p);
     configured_names(&session, 2);
     exits_1_naming(&session, &s1, &p);
-    // A `set` for the other output, meanwhile, then the file appears.
     ok(&session, &["set", YELLOW, "--output", &names[0]]);
     write_png(&p, [0, 255, 0]);
     let stderr = apply(&session, "scoot", &s1);
@@ -649,8 +638,6 @@ fn a_missing_image_is_reported_until_it_is_back() {
     shot(&session, &names[0]).assert_all(rgb(YELLOW), "the set stands");
     assert_eq!(showing(&session).0[1].1, image_of(&p));
 
-    // The image for every output, missing; a `set` for one output; the
-    // file appears: every other output shows it, the set one keeps its set.
     let q = shared.0.join("q.png");
     let s2 = json!({"image": q.to_str().unwrap()}).to_string();
     exits_1_naming(&session, &s2, &q);
@@ -675,8 +662,6 @@ fn a_missing_image_is_reported_until_it_is_back() {
     shot(&session, &names[1]).assert_all(rgb(YELLOW), "the set stands over the section");
     shot(&session, &names[0]).assert_all(rgb(GREEN), "the rest of the section");
 
-    // And across a restart: the file gone at start, back by the next
-    // (unchanged) reload.
     let t = shared.0.join("t.png");
     let s4 = json!({"image": t.to_str().unwrap()}).to_string();
     exits_1_naming(&session, &s4, &t);
@@ -725,8 +710,6 @@ fn a_bad_section_changes_nothing() {
     assert!(!answers(&session.socket()), "nothing started");
     assert!(!shared.0.join("scootbg").exists(), "nothing written");
 }
-
-// ---- `{}` with no daemon ---------------------------------------------------
 
 /// `apply-config '{}'` with no daemon records the clear and the
 /// fingerprint in the profile's state and starts nothing; a later
@@ -777,8 +760,6 @@ fn an_empty_section_with_no_daemon_starts_none() {
     both_show(&session, RED, "re-added");
     drop(names);
 }
-
-// ---- Races ---------------------------------------------------------------
 
 /// Eight `apply-config`s at once with no daemon: one daemon runs, every
 /// run exits 0, and the section shows.
@@ -946,8 +927,6 @@ fn rapid_adoptions_keep_each_file_newest() {
     assert!(b.contains(&format!("all color {BLUE}\n")), "{b}");
 }
 
-// ---- Failures --------------------------------------------------------------
-
 /// No compositor to connect to: the daemon apply-config starts fails, and
 /// apply-config says so (exit 1) promptly, leaving no daemon behind.
 #[test]
@@ -1015,7 +994,6 @@ fn a_daemon_killed_mid_apply() {
     assert_eq!(run.status.code(), Some(1), "{}", run.stderr);
     assert!(run.stderr.contains("before answering"), "{}", run.stderr);
     wait_daemon_gone(&session);
-    // The next reload brings it back, with the section.
     apply(&session, "scoot", &json);
     for (name, shows) in showing(&session).0 {
         assert_eq!(shows["image"], big.to_str().unwrap(), "{name}");
@@ -1051,8 +1029,6 @@ fn apply_config_killed_mid_wait_changes_it_all_the_same() {
             .all(|o| o["shows"]["image"] == noise.to_str().unwrap())
     });
 }
-
-// ---- Another build ----------------------------------------------------------
 
 /// A fake daemon on the socket, answering `version` with `version_reply`
 /// and whatever comes next with `apply_reply`; returns what apply-config
@@ -1145,8 +1121,6 @@ fn a_daemon_that_predates_apply_config_is_an_error() {
         run.stderr
     );
 }
-
-// ---- Helpers ----------------------------------------------------------------
 
 /// The pids of this binary's processes that are, or may become, this
 /// session's daemon: `daemon` or `apply-config --serve`, with its scratch

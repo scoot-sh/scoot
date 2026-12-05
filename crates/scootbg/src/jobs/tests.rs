@@ -225,7 +225,6 @@ fn targets_served_by_shared_pixels_are_not_decoded_for() {
     jobs.render(&shown, target(b, 200));
     jobs.render(&other, target(c, 100));
     jobs.trial(image(3), all(1)).unwrap();
-    // Nothing served: nothing changes, and it says so.
     assert!(!jobs.satisfy(|_, _| false));
     assert_eq!(jobs.queued(), 3);
     // Image 1 at width 100 is on screen somewhere.
@@ -242,7 +241,6 @@ fn targets_served_by_shared_pixels_are_not_decoded_for() {
         .unwrap();
     assert_eq!((running.serial, targets), (3, vec![target(a, 100)]));
     jobs.finished();
-    // Everything left is served: both renders go.
     assert!(jobs.satisfy(|_, _| true));
     assert_eq!(jobs.queued(), 0);
     assert!(jobs.next(|_, _| true, no_targets).is_none());

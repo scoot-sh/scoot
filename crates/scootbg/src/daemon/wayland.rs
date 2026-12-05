@@ -395,8 +395,6 @@ delegate_noop!(State: WpViewport);
 delegate_noop!(State: WlCompositor);
 delegate_noop!(State: ZwlrLayerShellV1);
 delegate_noop!(State: WpViewporter);
-// `WpPresentation` sends `clock_id` on bind, which says nothing scootbg
-// needs (its transitions pace off the monotonic clock either way).
 impl wayland_client::Dispatch<WpPresentation, ()> for State {
     fn event(
         _: &mut Self,

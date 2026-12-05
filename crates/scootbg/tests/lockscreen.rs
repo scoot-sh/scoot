@@ -153,7 +153,6 @@ fn a_set_on_one_output_changes_only_that_outputs_picture() {
     let all = names(&configured(&session, 2));
     let (a, b) = (&all[0], &all[1]);
 
-    // The directory is private, and empty of pictures before any wallpaper.
     assert!(index(&session).is_empty());
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
@@ -177,7 +176,6 @@ fn a_set_on_one_output_changes_only_that_outputs_picture() {
     assert!(is_solid(&session, b, RED), "the other output is untouched");
     assert_eq!(mtime(&b_file), b_written, "and was not even rewritten");
 
-    // The picture has the output's aspect at a small size.
     let size = &session.query()["outputs"][0]["surface"]["size"];
     let (w, h, _) = decode(&picture(&session, a).unwrap());
     assert!(w <= 320 && h <= 320);
@@ -190,7 +188,6 @@ fn a_set_on_one_output_changes_only_that_outputs_picture() {
         "{w}x{h} against {sw}x{sh}"
     );
 
-    // Clearing one output takes its picture away and leaves the other.
     ok(&session, &["clear", "--output", a]);
     wait(&session, "the cleared output to lose its line", || {
         picture(&session, a).is_none()
@@ -338,7 +335,6 @@ fn an_unplugged_output_drops_its_picture() {
         "the other keeps its picture"
     );
 
-    // A new output is given the current wallpaper and a picture.
     session.swaymsg(&["create_output"]);
     wait(&session, "a picture for the new output", || {
         index(&session).len() == 2

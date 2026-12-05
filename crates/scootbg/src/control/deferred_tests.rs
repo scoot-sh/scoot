@@ -23,7 +23,6 @@ fn a_deferred_reply_waits_then_arrives_in_order() {
     assert_eq!(service(&mut conn, &mut echo), Status::Keep);
     assert_eq!(read_available(&mut client), "{\"echo\":2}\n");
     assert_eq!(echo.deferred, [conn.id()]);
-    // Waiting: nothing asked of poll, and the request behind it untouched.
     assert_eq!(conn.interest(), PollFlags::empty());
     assert_eq!(echo.handled, 2);
     // Spurious readiness changes nothing.
@@ -105,7 +104,6 @@ fn a_half_closed_client_gets_its_deferred_reply_then_a_close() {
     assert_eq!(echo.deferred.len(), 1);
     assert_eq!(conn.interest(), PollFlags::empty());
     assert_eq!(conn.complete(ok, &mut echo), Status::Close);
-    // The server drops a connection it is told to close.
     drop(conn);
     client
         .set_read_timeout(Some(std::time::Duration::from_secs(10)))
@@ -129,7 +127,6 @@ fn the_server_delivers_by_id_and_drops_replies_for_gone_clients() {
         .collect();
     server.accept(claim.listener()).unwrap();
     let mut echo = Echo::default();
-    // The first and the third wait.
     for index in [0, 2] {
         clients[index].write_all(b"later\n").unwrap();
         assert!(server.service(index, PollFlags::IN, &mut echo));

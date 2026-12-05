@@ -173,7 +173,6 @@ fn probe_budgets_only_scaled_axes_and_no_scratch_for_one() {
     let down = probe_budget(Filter::Lanczos3, (3840, 2160), (1, 1)).unwrap();
     assert!(down < up, "down {down} vs up {up}");
     assert!(down > 3 + PROBE_SLOP, "the tables are still budgeted");
-    // Sharper filters budget more tables for the same sizes.
     let catmull = probe_budget(Filter::CatmullRom, (1, 1), (3840, 2160)).unwrap();
     let bilinear = probe_budget(Filter::Bilinear, (1, 1), (3840, 2160)).unwrap();
     let nearest = probe_budget(Filter::Nearest, (1, 1), (3840, 2160)).unwrap();

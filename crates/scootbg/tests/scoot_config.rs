@@ -105,14 +105,12 @@ fn scoots_section_sets_reloads_and_clears_the_wallpaper() {
         "the headless session wrote the real profile"
     );
 
-    // A reload that changes the section.
     std::fs::write(&config_path, config(Some(CHANGED))).unwrap();
     let reply = reload(&session);
     assert_eq!(reply["applied"], json!(["wallpaper"]), "{reply}");
     wait_shows(&session, CHANGED, SECOND, "the changed section");
     wait_applied(&session, 2);
 
-    // A `scootbg set` survives a reload that leaves the section as it is.
     let output = session.run(&["set", PICKED]);
     assert!(output.status.success(), "{output:?}");
     wait_shows(&session, PICKED, PICKED, "the set");

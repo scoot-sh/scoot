@@ -112,12 +112,10 @@ fn a_url_is_downloaded_once_and_shown() {
     let (url, hits) = serve(png(RED, 64, 64));
     ok(&session, &["set", &url, "--mode", "center"]);
     assert_eq!(hits.load(Ordering::Relaxed), 1, "one download");
-    // Exact pixels: unscaled red in the middle, the fill around it.
     let shot = session.scoot_screenshot(id);
     assert_eq!((shot.width, shot.height), (1600, 1000));
     assert_eq!(shot.at(800, 500), RED, "the download, unscaled");
     assert_eq!(shot.at(0, 0), [0, 0, 0], "the fill around it");
-    // `query` names the cached file and the link it came from.
     let shows = session.query()["outputs"][0]["shows"].clone();
     assert_eq!(shows["mode"], "center");
     assert_eq!(shows["url"], url.as_str(), "{shows}");
@@ -130,7 +128,6 @@ fn a_url_is_downloaded_once_and_shown() {
         std::fs::metadata(cached).is_ok_and(|meta| meta.is_file()),
         "the cached file is there"
     );
-    // Again: a cache hit, the server sees nothing.
     ok(&session, &["set", &url, "--mode", "center"]);
     assert_eq!(hits.load(Ordering::Relaxed), 1, "still one download");
     assert!(session.run(&["kill"]).status.success());
@@ -157,7 +154,6 @@ fn a_failed_download_keeps_the_background_and_says_why() {
     // the fetch that failed, are one line.
     assert!(stderr.contains(&url), "{stderr}");
     assert_eq!(stderr.matches("cannot fetch").count(), 1, "{stderr}");
-    // The compositor's own background, not pieces of an image.
     let background = session.scoot_screenshot(id);
     assert!(
         background.colors().len() <= 2,

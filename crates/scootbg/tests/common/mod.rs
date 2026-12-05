@@ -318,7 +318,6 @@ impl Session {
     /// succeeds.
     pub fn swaymsg(&self, args: &[&str]) -> String {
         let (swaymsg, socket) = self.sway_ipc.as_ref().expect("not a sway session");
-        // Beside sway when packaged together, else on PATH.
         let program = if swaymsg.is_file() {
             swaymsg.clone()
         } else {

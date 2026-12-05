@@ -42,7 +42,6 @@ pub fn sync(state: &mut State) {
     if !lockscreen.enabled() {
         return;
     }
-    // An output that was unplugged: its picture goes.
     lockscreen.retain(|id| outputs.iter().any(|entry| entry.output.id() == id));
     for entry in outputs.iter() {
         let output = &entry.output;
@@ -51,7 +50,6 @@ pub fn sync(state: &mut State) {
             continue;
         };
         let Some(dims) = image_dims(output) else {
-            // No size yet: nothing to make a picture at.
             continue;
         };
         match choices.for_output(Some(name), output.active_workspace()) {

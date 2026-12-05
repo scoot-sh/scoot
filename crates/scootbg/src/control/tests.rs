@@ -181,7 +181,6 @@ fn a_client_that_never_reads_stops_being_served() {
         let mut scratch = [0u8; 4096];
         conn.service(PollFlags::IN, &mut scratch, &mut echo);
         if echo.handled == before {
-            // Nothing arrived yet: let the writer run.
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
@@ -284,7 +283,6 @@ fn a_second_claim_is_refused_while_the_first_lives() {
     // The refusal left the first daemon's socket alone.
     assert!(is_socket(&scratch.paths().socket));
     drop(first);
-    // And once it is gone, a new claim succeeds.
     claim(&scratch).unwrap();
 }
 
@@ -348,10 +346,8 @@ fn past_the_limit_the_oldest_connection_is_closed() {
     clients.push(UnixStream::connect(&socket).unwrap());
     server.accept(claim.listener()).unwrap();
     assert_eq!(server.conns().len(), MAX_CONNECTIONS);
-    // The first client was closed: it reads EOF.
     let mut buf = [0u8; 1];
     assert_eq!(clients[0].read(&mut buf).unwrap(), 0);
-    // The newest is served.
     let newest = clients.last_mut().unwrap();
     newest.write_all(b"hi\n").unwrap();
     let mut echo = Echo::default();

@@ -39,16 +39,16 @@ fn anything_not_starting_with_a_hash_is_not_a_color() {
 fn malformed_colors_are_refused() {
     for text in [
         "#",
-        "#fff",              // shorthand: not yet
-        "#c03020ff",         // alpha: wallpapers are opaque
-        "#c0302",            // five digits
-        "#c030200",          // seven
-        "#c0302g",           // not hex
-        "#c03020 ",          // trailing whitespace
-        "#c03020\n",         // a newline
-        "# c03020",          // inner space
-        "##c03020",          // two hashes
-        "#+c0302",           // a sign
+        "#fff",      // shorthand
+        "#c03020ff", // alpha: wallpapers are opaque
+        "#c0302",    // five digits
+        "#c030200",  // seven
+        "#c0302g",
+        "#c03020 ",
+        "#c03020\n",
+        "# c03020",
+        "##c03020",
+        "#+c0302",
         "#c0\u{e9}20",       // non-ASCII: six bytes, not six digits
         "#\u{ff10}\u{ff11}", // fullwidth digits, six bytes
     ] {

@@ -80,6 +80,5 @@ fn the_shell_apps_read_what_this_writes() {
     file.extend_from_slice(&solid(Color { r: 1, g: 2, b: 3 }));
     let read = scootui::backdrop::Picture::parse(&file).expect("a 1x1 picture");
     assert_eq!(read.dims(), (1, 1));
-    // One byte short is refused whole.
     assert!(scootui::backdrop::Picture::parse(&file[..file.len() - 1]).is_none());
 }

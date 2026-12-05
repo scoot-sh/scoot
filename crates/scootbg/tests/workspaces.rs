@@ -205,8 +205,6 @@ fn workspace_wallpapers_follow_the_active_workspace_on_scoot() {
     let ids = scoot_ids(&session);
     assert_eq!(ids.len(), 2);
 
-    // The base everywhere, then one workspace mapped everywhere and a
-    // different one for the second output alone.
     ok(&session, &["set", BASE]);
     ok(&session, &["set", SECOND, "--workspace", "2"]);
     let second = &ids[1].1;
@@ -215,7 +213,6 @@ fn workspace_wallpapers_follow_the_active_workspace_on_scoot() {
         &["set", SECOND_OTHER, "--workspace", "2", "--output", second],
     );
 
-    // `query` lists the mappings, and every output starts on workspace 1.
     let reply = session.query();
     let mappings = reply["workspaces"].as_array().unwrap();
     assert_eq!(mappings.len(), 2, "{reply}");
@@ -238,12 +235,10 @@ fn workspace_wallpapers_follow_the_active_workspace_on_scoot() {
         assert_eq!(shown, json!({"color": BASE}), "{name}");
     }
 
-    // Clearing the global mapping falls back to the base.
     ok(&session, &["clear", "--workspace", "2"]);
     switch_to(&session, &ids[..1], 1, "2");
     assert_screenshot(&session, ids[0].0, BASE);
 
-    // Clearing what is not mapped is an error that changes nothing.
     let out = session.run(&["clear", "--workspace", "2"]);
     assert!(!out.status.success());
 
@@ -283,7 +278,6 @@ fn workspace_mappings_restore() {
     let mut daemon = session.daemon();
     configured(&session, 1);
 
-    // The mapping is back, listed and effective: switching shows it.
     let reply = session.query();
     assert_eq!(reply["workspaces"].as_array().unwrap().len(), 1);
     let ids = scoot_ids(&session);
@@ -379,7 +373,6 @@ fn workspace_switch_through_fade_animates() {
         "blended pixels: {:?}",
         blended.samples()
     );
-    // At the end the mapped image shows, and nothing still runs.
     wait_still(&session, "settled");
     let shot = session.scoot_screenshot(ids[0].0);
     assert!(
@@ -445,8 +438,6 @@ fn a_workspace_mapped_animation_is_checked_and_stills() {
     write_many_frame_gif(&big);
     let big = big.to_str().unwrap().to_owned();
 
-    // Past the caps with checks on: refused naming `--no-animate`, and
-    // no mapping is recorded.
     let out = session.run(&["set", &big, "--workspace", "2"]);
     assert_eq!(out.status.code(), Some(1), "the over-cap mapping fails");
     let stderr = String::from_utf8_lossy(&out.stderr);

@@ -320,7 +320,6 @@ fn start(
     if transition::frame_bytes(dims).is_none() {
         return false;
     }
-    // What is on screen now.
     let from = match entry.output.shows() {
         Some(Wallpaper::Color(color)) => Endpoint::Solid(*color),
         Some(Wallpaper::Image(image)) => match entry.objects.canvas.image(image.serial, dims) {
@@ -329,7 +328,6 @@ fn start(
         },
         None => return false,
     };
-    // What it is becoming.
     let to = match &target.content {
         Wallpaper::Color(color) => Endpoint::Solid(*color),
         Wallpaper::Image(image) => match entry.objects.canvas.image(image.serial, dims) {

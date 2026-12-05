@@ -654,7 +654,6 @@ impl Dispatch<WlCallback, RoundTrip> for State {
                 return;
             }
         };
-        // Removed meanwhile: nothing to do.
         let Some(entry) = state.outputs.get_mut(id) else {
             return;
         };

@@ -27,7 +27,6 @@ fn the_tail_never_splits_a_char() {
     let detail = tail(line.as_bytes());
     assert!(detail.ends_with("..."), "{detail:?}");
     assert!(detail.len() <= 500 + 3, "{detail:?}");
-    // Short lines still pass through whole, without the ellipsis.
     assert_eq!(
         tail(b"curl: (6) nothing resolves that host"),
         "curl: (6) nothing resolves that host"
@@ -102,7 +101,6 @@ fn the_cache_dir_prefers_xdg_cache_home() {
         dir_from(Some("relative".as_ref()), Some(home)).as_deref(),
         Ok(Path::new("/home/me/.cache/scootbg"))
     );
-    // Nowhere to keep anything: no absolute directory anywhere.
     assert_eq!(dir_from(None, None), Err(FetchError::NoCacheDir));
     assert_eq!(
         dir_from(Some("relative".as_ref()), None),
@@ -300,8 +298,6 @@ fn filetime(path: &Path, modified: SystemTime) {
     );
 }
 
-// -- The download, against a local server ---------------------------------
-
 /// One canned HTTP response.
 struct Route {
     status: &'static str,
@@ -382,7 +378,6 @@ fn a_download_lands_once_and_then_is_cached() {
         "nothing is cached under the URL's name"
     );
     assert_eq!(hits.load(Ordering::Relaxed), 1, "one download");
-    // The same URL again is a cache hit: the server sees nothing.
     assert_eq!(ensure(&dir, &fetch), Ok(cached));
     assert_eq!(hits.load(Ordering::Relaxed), 1, "still one download");
 }

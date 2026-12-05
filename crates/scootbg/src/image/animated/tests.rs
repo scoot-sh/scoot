@@ -37,7 +37,6 @@ fn static_images_are_not_animations() {
     let webp = crate::image::samples::webp(2, 1, &[10, 20, 30, 40, 50, 60], false, None);
     assert!(animated(&webp).is_none());
     assert!(animated(crate::image::samples::QUADRANTS_JPEG).is_none());
-    // A single-frame GIF is not an animation either.
     assert!(animated(&samples::gif_single_frame()).is_none());
 }
 

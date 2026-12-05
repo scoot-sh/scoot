@@ -306,9 +306,8 @@ impl Request<'_> {
         };
         // One `set`'s transition fields, shared by `set` and
         // `set-workspace`: only owned strings and `&'static` names cross
-        // into the line, so no lifetime ties to the request. The show
-        // itself is filled inline per arm, as it always was: its strings
-        // borrow the request, which the compiler threads on its own.
+        // into the line, so no lifetime ties to the request. The show is
+        // filled inline per arm because its strings borrow the request.
         fn fill_transition(line: &mut Line<'_>, transition: &Spec) {
             if transition.kind != Kind::None {
                 line.transition = Some(transition.kind.name());

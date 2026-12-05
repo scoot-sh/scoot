@@ -56,7 +56,6 @@ fn query_version_and_kill() {
     assert!(!session.socket().exists());
     assert!(wait_exit(&mut daemon).success());
 
-    // With no daemon, the clients fail loudly.
     let query = session.run(&["query"]);
     assert_eq!(query.status.code(), Some(1));
     assert!(stderr(&query).contains("no scootbg daemon is running"));
@@ -165,16 +164,13 @@ fn a_signal_kills_the_daemon_and_the_next_one_replaces_its_socket() {
             Some(sig.as_raw()),
             "{sig:?}: {status}"
         );
-        // The dead daemon's socket file is still there, nothing listens.
         assert!(is_socket(&session.socket()), "{sig:?}: socket file gone");
         assert!(!common::answers(&session.socket()));
-        // The lock was released with the process.
         let file = std::fs::OpenOptions::new().write(true).open(&lock).unwrap();
         rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
             .unwrap_or_else(|e| panic!("{sig:?}: lock still held: {e}"));
         drop(file);
 
-        // Clients say "not running", with exit status 1.
         for command in ["query", "version", "kill"] {
             let out = session.run(&[command]);
             assert_eq!(out.status.code(), Some(1), "{sig:?} {command}");
@@ -185,7 +181,6 @@ fn a_signal_kills_the_daemon_and_the_next_one_replaces_its_socket() {
             );
         }
     }
-    // The next daemon replaces the stale file and serves.
     let mut daemon = session.daemon();
     let query = session.run(&["query"]);
     assert!(query.status.success(), "{}", stderr(&query));
@@ -291,8 +286,6 @@ fn hostile_clients_do_not_wedge_the_daemon() {
         json(&line)
     };
 
-    // Garbage and random bytes on one connection: an error per line, and
-    // the connection keeps working.
     let mut stream = connect();
     stream.write_all(b"not json\n").unwrap();
     assert_eq!(reply_to(&stream)["type"], "error");
@@ -331,7 +324,6 @@ fn hostile_clients_do_not_wedge_the_daemon() {
         .unwrap();
     assert_eq!(reply_to(&stream)["type"], "outputs");
 
-    // A 1 MB line: an error, then the connection is closed.
     let mut big = connect();
     let payload = vec![b'a'; 1 << 20];
     // The daemon closes after 64 KiB; the rest of the write may fail.
@@ -347,7 +339,6 @@ fn hostile_clients_do_not_wedge_the_daemon() {
     assert!(query.status.success(), "{}", stderr(&query));
     drop(idle);
 
-    // A client that sends and vanishes before the reply.
     for _ in 0..20 {
         let mut s = connect();
         s.write_all(b"{\"protocol\":1,\"type\":\"query\"}\n")

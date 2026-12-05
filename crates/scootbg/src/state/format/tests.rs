@@ -119,7 +119,6 @@ fn everything_round_trips() {
             workspaces: vec![],
         }
     );
-    // Nothing chosen: only the header and profile, and nothing read back.
     let empty = text(None, None, &[], &[]);
     assert_eq!(empty, "scootbg-state 3\nprofile default\n");
     let record = clean(empty.as_bytes());
@@ -568,7 +567,6 @@ fn downloads_round_trip_and_version_1_still_reads() {
             }),
         })
     );
-    // Without a pin, no `sha256` is written.
     let unpinned = Some(Wallpaper::Image(Arc::new(Image {
         path: "/cache/aa".to_owned(),
         look: LOOK,
@@ -673,7 +671,6 @@ fn workspace_lines_round_trip() {
     );
     assert_eq!(record.workspaces[1].0, Some("DP-1".to_owned()),);
     assert_eq!(record.workspaces[1].3, Spec::none());
-    // A clear stays a clear.
     assert_eq!(record.workspaces[2].2, Pick::Clear);
 }
 

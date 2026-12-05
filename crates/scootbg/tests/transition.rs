@@ -152,7 +152,6 @@ fn each_kind_lands_on_its_target() {
             assert_eq!(shown, color(BLUE), "{kind} on {name}");
             assert_eq!(transition, Value::Null, "{kind} on {name}");
         }
-        // And back again, on one output.
         let name = &shows(&session)[0].0;
         let mut args = vec!["set", GREEN, "--output", name, "--transition", kind];
         args.extend(extra);
@@ -390,7 +389,6 @@ fn a_wipe_is_visible_mid_flight() {
         let colors = shot.colors();
         colors.contains(&red) && colors.contains(&blue)
     });
-    // And it moves: a later frame differs from this one.
     let second = wait_shot(&session, id, "a moving wipe", |shot| {
         shot.pixels() != first.pixels()
     });
@@ -496,7 +494,6 @@ fn an_image_fades_in_from_a_color() {
     let mut daemon = session.daemon();
     configured(&session, 2);
     ok(&session, &["set", RED]);
-    // An absolute path, whatever the test's working directory.
     let image = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quadrants.jpg");
     ok(
         &session,
@@ -572,7 +569,6 @@ fn the_section_animates_reloads() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    // The section is showing.
     session.query_until("the section at start-up", |o| {
         o.len() == 1 && o[0]["shows"] == color(RED)
     });

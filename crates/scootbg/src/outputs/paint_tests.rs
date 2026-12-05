@@ -111,7 +111,6 @@ fn a_configured_surface_is_drawn_at_its_size_then_left_alone() {
         Progress::Done
     );
     assert_eq!(output.shows(), Some(&color("#c03020")));
-    // Another color: drawn again.
     let blue = Some(color("#101014"));
     assert_eq!(
         output.plan(blue.as_ref(), Scale::Integer(1)),
@@ -158,7 +157,6 @@ fn clearing_a_drawn_surface_replaces_it_and_waits_for_nothing() {
     let id = pending(&mut outputs);
     let output = &mut outputs.get_mut(id).unwrap().output;
     let _ = output.configure(3, 1600, 1000);
-    // Nothing drawn: nothing to clear.
     assert_eq!(output.plan(None, Scale::Integer(1)), Plan::Nothing);
     output.drew(drawn("#c03020", 1600, 1000, 1));
     assert_eq!(output.plan(None, Scale::Integer(1)), Plan::Clear);
@@ -201,7 +199,6 @@ fn a_closed_surface_forgets_what_it_drew() {
         output.plan(red.as_ref(), Scale::Integer(1)),
         Plan::Show(drawn("#c03020", 1600, 1000, 1))
     );
-    // Closed again: given up, and nothing waits on it any more.
     assert_eq!(output.closed(), Effect::DestroyAndGiveUp);
     assert_eq!(
         output.progress(red.as_ref(), Scale::Integer(1)),
@@ -318,7 +315,6 @@ fn an_image_is_drawn_per_request_and_scale() {
         output.progress(Some(&again), Scale::Integer(2)),
         Progress::Waiting
     );
-    // A new scale: drawn again.
     assert!(matches!(
         output.plan(Some(&first), Scale::Integer(1)),
         Plan::Show(_)

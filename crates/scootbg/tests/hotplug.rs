@@ -196,7 +196,6 @@ fn outputs_come_and_go_and_nothing_leaks() {
     let size = back[0].1.clone();
     assert_idle(pid, "one output");
 
-    // Scale and transform: sway reconfigures, scootbg follows.
     session.swaymsg(&["output", &name, "scale", "2"]);
     let scaled = wait_matching(&session, "after scale 2");
     assert_eq!(

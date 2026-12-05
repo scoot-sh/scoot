@@ -540,7 +540,6 @@ fn the_crash_hook_removes_the_socket_only_while_armed() {
     remove_if_armed(&armed, &socket);
     assert!(socket.exists());
 
-    // Disarmed before any panic: never removed.
     let disarmed = Armed::for_test(Arc::new(AtomicBool::new(true)));
     disarmed.disarm();
     remove_if_armed(&disarmed, &socket);
@@ -573,7 +572,6 @@ fn a_failed_accept_rests_the_listener_then_rearms_it() {
     let mut listening = Listening::default();
     assert!(listening.failed(t0), "the first failure is reported");
     assert!(listening.is_resting());
-    // Resting: not polled, and the timeout is what is left of the rest.
     assert_eq!(listening.poll_plan(|| t0), (false, Some(REST)));
     let half = t0 + REST / 2;
     assert_eq!(listening.poll_plan(|| half), (false, Some(REST / 2)));
@@ -591,10 +589,8 @@ fn a_failed_accept_rests_the_listener_then_rearms_it() {
         (true, None),
         "re-armed after a stall"
     );
-    // Accepting works again: reported once, then quiet.
     assert!(listening.worked());
     assert!(!listening.worked());
-    // A new failure later is news again.
     assert!(listening.failed(t0 + Duration::from_secs(60)));
 }
 
@@ -616,7 +612,6 @@ fn a_persistent_accept_failure_is_retried_at_a_bounded_rate() {
         match listening.poll_plan(|| now) {
             (true, None) => {
                 polls_with_listener += 1;
-                // Readable at once, and the accept fails.
                 reports += usize::from(listening.failed(now));
             }
             (false, Some(timeout)) => {
@@ -650,7 +645,6 @@ fn query_reports_each_output_and_its_surface() {
         let _ = first.settled();
         let _ = first.prefer_fractional(180);
         let _ = first.configure(7, 1707, 960);
-        // A draw that failed shows as such.
         first.draw_failed("shared memory: out of it".into());
     }
     {
@@ -719,7 +713,6 @@ fn query_reports_each_output_and_its_surface() {
             },
         ], "workspaces": [], "saving": true, "profile": "default"})
     );
-    // Removing one updates the next reply.
     let _ = outputs.remove_global(4);
     let mut fake = Fake::new(&outputs);
     let mut responder = Responder::new(&mut fake);

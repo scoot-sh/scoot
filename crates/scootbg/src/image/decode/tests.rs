@@ -292,7 +292,6 @@ fn corrupt_bytes_never_panic() {
 /// before the pixels are allocated.
 #[test]
 fn decompression_bombs_are_refused_from_the_header() {
-    // PNG: a header of 100000×100000, and no data at all.
     let mut bomb = Vec::new();
     {
         let encoder = png::Encoder::new(&mut bomb, 100_000, 100_000);
@@ -315,13 +314,12 @@ fn decompression_bombs_are_refused_from_the_header() {
     assert!(matches!(decoded(&jpeg), Err(DecodeError::TooLarge { .. })));
     // In the budget (16384×16384) but with the fixture's 312 bytes of
     // data: refused from the header too, for holding less than such a
-    // JPEG can. (It used to decode as 805 MB of grey, and show.)
+    // JPEG can.
     jpeg[sof + 5..sof + 9].copy_from_slice(&[0x40, 0x00, 0x40, 0x00]);
     match decoded(&jpeg) {
         Err(DecodeError::Corrupt(why)) => assert!(why.contains("16384x16384"), "{why}"),
         other => panic!("{other:?}"),
     }
-    // Just past the budget, and at it, by the arithmetic alone.
     assert!(super::budget(16385, 16384).is_err());
     assert!(super::budget(u64::MAX, u64::MAX).is_err());
     assert!(super::budget(1 << 32, 1).is_err());
@@ -391,7 +389,6 @@ fn to_rgb_converts_in_place_and_checks_sizes() {
     let mut rgba = vec![1, 2, 3, 255, 4, 5, 6, 0];
     to_rgb(&mut rgba, 2, 4, fill).unwrap();
     assert_eq!(rgba, [1, 2, 3, 0, 100, 200]);
-    // Too short for what it claims, or a channel count that is not one.
     assert!(to_rgb(&mut vec![0; 5], 2, 1, fill).is_err());
     assert!(to_rgb(&mut vec![0; 7], 2, 4, fill).is_err());
     assert!(to_rgb(&mut vec![0; 64], 2, 5, fill).is_err());

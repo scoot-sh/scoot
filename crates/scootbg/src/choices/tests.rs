@@ -65,7 +65,6 @@ fn a_named_choice_overrides_the_all_outputs_one_for_that_name_only() {
     choices.set(Some("DP-2"), c("#101014"));
     assert_eq!(choices.get(Some("DP-2")), c("#101014"));
     assert_eq!(choices.get(Some("DP-1")), c("#c03020"));
-    // Cleared by name: nothing there, the rest keep the color.
     choices.set(Some("DP-2"), None);
     assert_eq!(choices.get(Some("DP-2")), None);
     assert_eq!(choices.get(Some("DP-1")), c("#c03020"));
@@ -81,7 +80,6 @@ fn an_all_outputs_choice_replaces_every_named_one() {
     assert_eq!(choices.0.named_len(), 0);
     assert_eq!(choices.get(Some("DP-1")), c("#222222"));
     assert_eq!(choices.get(Some("DP-2")), c("#222222"));
-    // And clearing every output clears them all.
     choices.set(Some("DP-1"), c("#333333"));
     choices.set(None, None);
     assert_eq!(choices.get(Some("DP-1")), None);
@@ -113,7 +111,6 @@ fn an_older_request_landing_late_never_overrides_a_newer_one() {
         c("#101014")
     );
 
-    // A newer every-output choice supersedes any older request entirely.
     let mut choices = Choices::default();
     assert!(choices.set(None, c("#222222"), 5));
     assert!(choices.supersedes(None, 4));
@@ -124,12 +121,10 @@ fn an_older_request_landing_late_never_overrides_a_newer_one() {
         choices.for_output(Some("DP-1"), None).cloned(),
         c("#222222")
     );
-    // But not a newer one.
     assert!(!choices.supersedes(Some("DP-1"), 6));
     assert!(choices.set(Some("DP-1"), image(6), 6));
     assert_eq!(choices.for_output(Some("DP-1"), None).cloned(), image(6));
 
-    // A newer choice by name supersedes an older one for that name only.
     let mut choices = Choices::default();
     assert!(choices.set(Some("DP-1"), c("#333333"), 8));
     assert!(choices.supersedes(Some("DP-1"), 7));
@@ -223,13 +218,10 @@ fn a_workspace_mapping_shows_only_while_its_workspace_is_active() {
     generation += 1;
     choices.set(None, c("#c03020"), generation);
     workspace(&mut choices, &mut generation, None, "2", c("#101014"));
-    // Inactive: the base shows.
     assert_eq!(shown(&choices, "DP-1", None), c("#c03020"));
     assert_eq!(shown(&choices, "DP-1", Some("2")), c("#101014"));
-    // Another workspace, or none: back to base.
     assert_eq!(shown(&choices, "DP-1", Some("1")), c("#c03020"));
     assert_eq!(shown(&choices, "DP-1", None), c("#c03020"));
-    // Another output never left base.
     assert_eq!(shown(&choices, "HDMI-A-1", Some("2")), c("#101014"));
     assert_eq!(shown(&choices, "HDMI-A-1", None), c("#c03020"));
 }
@@ -243,7 +235,6 @@ fn the_newest_of_base_and_workspace_wins() {
     generation += 1;
     choices.set(None, c("#c03020"), generation);
     assert_eq!(shown(&choices, "DP-1", Some("2")), c("#c03020"));
-    // And a still newer workspace mapping wins again.
     workspace(&mut choices, &mut generation, None, "2", c("#202020"));
     assert_eq!(shown(&choices, "DP-1", Some("2")), c("#202020"));
 }
@@ -270,7 +261,6 @@ fn an_output_mapping_beats_a_global_one_when_newer_and_vice_versa() {
 fn an_older_workspace_request_landing_late_changes_nothing() {
     let mut choices = Choices::default();
     assert!(choices.set_workspace(None, "2", c("#101014"), crate::transition::Spec::none(), 9));
-    // Older: refused.
     assert!(!choices.set_workspace(None, "2", c("#202020"), crate::transition::Spec::none(), 4));
     assert_eq!(shown(&choices, "DP-1", Some("2")), c("#101014"));
 }
@@ -400,7 +390,6 @@ fn clearing_workspaces_returns_buffer_accounting_to_base() {
 #[test]
 fn slideshow_steps_and_workspace_mappings_share_one_timeline() {
     let mut choices = Choices::default();
-    // Base first, then a workspace mapping: the mapping shows there.
     choices.set(None, c("#c03020"), 1);
     assert!(choices.set_workspace(None, "2", image(2), crate::transition::Spec::none(), 2));
     assert_eq!(shown(&choices, "DP-1", Some("2")), image(2));
@@ -413,10 +402,8 @@ fn slideshow_steps_and_workspace_mappings_share_one_timeline() {
         image(3),
         "the step is newer than the mapping"
     );
-    // A mapping set after the step wins until the next step.
     assert!(choices.set_workspace(None, "2", image(4), crate::transition::Spec::none(), 4));
     assert_eq!(shown(&choices, "DP-1", Some("2")), image(4));
-    // The next step covers it again.
     choices.set(None, image(5), 5);
     assert_eq!(
         shown(&choices, "DP-1", Some("2")),

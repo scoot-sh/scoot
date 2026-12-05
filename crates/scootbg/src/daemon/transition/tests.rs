@@ -21,9 +21,9 @@ fn steps_fire_once_each() {
 
 #[test]
 fn endpoint_rows_address_every_row() {
-    // A solid endpoint is one scanline reused for every row; shared
-    // pixels address by `y`. (The first version indexed the scanline by
-    // `y` and panicked past the first row.)
+    // A solid endpoint is one scanline reused for every row; shared pixels
+    // address by `y`. Indexing the scanline by `y` would panic past the
+    // first row.
     let red = Color::parse("#c03020").unwrap().xrgb8888();
     let solid = [red[0], red[1], red[2], red[3]];
     let endpoint = Endpoint::Solid(Color::parse("#c03020").unwrap());

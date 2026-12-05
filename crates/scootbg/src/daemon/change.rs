@@ -254,7 +254,6 @@ impl Changes for Control<'_> {
                 None
             }
             Some(Show::Color(color)) => {
-                // A color `set` replaces a running slideshow with itself.
                 *rotation = None;
                 Some(Wallpaper::Color(color))
             }
@@ -289,12 +288,9 @@ impl Changes for Control<'_> {
                         seen,
                     },
                 })?;
-                // Only an accepted slideshow replaces the running one: a
-                // refused one changes nothing, running one included. The
-                // trial below is what accepts it (too many queued trials
-                // refuses), so the running slideshow stays until that
-                // succeeds: a refused new `set` leaves the old one showing
-                // and advancing.
+                // Only an accepted slideshow replaces the running one. The trial below
+                // is what accepts it (too many queued trials refuses), so a refused new
+                // `set` leaves the old one showing and advancing.
                 let first = next.first().to_owned();
                 let started = trial_image(
                     outputs,
@@ -320,7 +316,6 @@ impl Changes for Control<'_> {
                 return started;
             }
             Some(Show::Image(request)) => {
-                // An image `set` replaces a running slideshow with itself.
                 *rotation = None;
                 // Nothing changes until it has decoded (`crate::jobs`): a
                 // trial, drawn for the outputs it targets once none of them

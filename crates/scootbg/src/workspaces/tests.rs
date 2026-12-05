@@ -34,7 +34,6 @@ fn nothing_reported_twice() {
         tracker.done(),
         vec![("DP-1".to_owned(), Some("1".to_owned()))]
     );
-    // No change: silence.
     assert!(tracker.done().is_empty());
 }
 

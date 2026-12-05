@@ -217,7 +217,6 @@ fn deliver(profile: &Profile, section: &Section, may_start: MayStart) -> Result<
                 ) => {}
             Err(error) => return Err(said(format!("{}: {error}", paths.socket.display()))),
         }
-        // Nothing answers yet.
         if let Some(child) = started.as_mut() {
             if let Ok(Some(status)) = child.try_wait()
                 && !status.success()
