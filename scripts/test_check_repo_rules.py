@@ -92,6 +92,14 @@ class RepoRules(unittest.TestCase):
         self.repo.write("crates/scootbg/fuzz/regressions/whole/pr317-row-fit", "x")
         self.assert_fails("pr317-row-fit")
 
+    def test_a_bench_run_named_after_a_pr_fails(self):
+        self.repo.write("dev/benches/scootbar/m4-asahi-clock-pr367/table.md", "| row |\n")
+        self.assert_fails("m4-asahi-clock-pr367")
+
+    def test_a_bench_run_named_for_what_it_measured_passes(self):
+        self.repo.write("dev/benches/scootbar/m4-asahi-clock-agent-interface/table.md", "| row |\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+
     def test_a_function_named_after_an_issue_fails(self):
         self.repo.write("crates/scoot/src/a.rs", "#[test]\nfn yac_885_timeline_leak() {}\n")
         self.assert_fails("yac_885_timeline_leak")
