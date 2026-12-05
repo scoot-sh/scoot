@@ -10,9 +10,6 @@ use super::*;
 
 #[test]
 fn activate_focuses_the_named_window() {
-    // What clicking a taskbar entry does. The second window has the focus
-    // after being mapped; activating the first takes it back, and both are
-    // told, each in its own batch.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow); // window 1 -> handle 0
     fixture.run(Step::MapWindow); // window 2 -> handle 1, focused
@@ -34,8 +31,6 @@ fn activate_focuses_the_named_window() {
 
 #[test]
 fn a_taskbar_can_activate_a_window_it_does_not_own() {
-    // The whole point of the protocol: the client sending `activate` is a
-    // shell, and the window belongs to somebody else entirely.
     let mut fixture = Fixture::new();
     fixture.spawn(run_client);
     fixture.run_on(0, Step::BindOutput);
@@ -50,14 +45,12 @@ fn a_taskbar_can_activate_a_window_it_does_not_own() {
 
 #[test]
 fn activating_the_window_that_is_already_focused_does_no_work_at_all() {
-    // Not an optimisation: `State::act` runs a full `apply` -- an arrange, a
-    // configure per window and a render request -- and a client may repeat
-    // `activate` as fast as it can write to its socket. The guard is checked
-    // directly rather than over the wire so the assertion is deterministic:
-    // `needs_render` is set by `apply`'s `request_render` and by nothing else
-    // on this path, and nothing dispatches in between.
+    // Not an optimization: `State::act` runs a full `apply` (an arrange, a
+    // configure per window, a render request) and a client may repeat `activate`
+    // as fast as it can write. `needs_render` is checked directly because on this
+    // path only `apply`'s `request_render` sets it.
     let mut fixture = Fixture::bound();
-    fixture.run(Step::MapWindow); // window 1
+    fixture.run(Step::MapWindow);
     fixture.run(Step::MapWindow); // window 2, focused
     fixture.take_log();
 
@@ -120,17 +113,10 @@ fn taskbar_holding_the_keyboard() -> Fixture {
 
 #[test]
 fn activating_the_focused_window_takes_the_keyboard_back_from_the_taskbar() {
-    // The half of that guard which must *not* be skipped, and the exact
-    // gesture: the user clicks a taskbar (which takes the keyboard, being
-    // `on_demand`), then clicks the row of the window that already had focus.
-    //
-    // `refresh_keyboard_focus` alone is not enough and this test is what says
-    // so: `layer_shell.rs`'s `layer_keyboard_focus` reads `clicked_layer` and
-    // hands the keyboard straight back to a still-mapped `on_demand` surface,
-    // so without clearing that field first the refresh re-derives the taskbar
-    // and nothing moves. `input.rs`'s `focus_under_pointer` clears it on the
-    // line before its own `act`, which is what makes clicking the window
-    // itself work -- and what this path has to mirror.
+    // `refresh_keyboard_focus` alone is not enough: `layer_shell.rs`'s
+    // `layer_keyboard_focus` reads `clicked_layer` and hands the keyboard back to a
+    // still-mapped `on_demand` surface, so the field must be cleared first, as
+    // `input.rs`'s `focus_under_pointer` does before its own `act`.
     let mut fixture = taskbar_holding_the_keyboard();
 
     fixture.run(Step::Activate(0));
@@ -150,11 +136,9 @@ fn activating_the_focused_window_takes_the_keyboard_back_from_the_taskbar() {
 
 #[test]
 fn activating_a_different_window_takes_the_keyboard_back_too() {
-    // The other branch, which goes through `State::act` and so through
-    // `set_focus`'s own `refresh_keyboard_focus` -- and which needs the same
-    // `clicked_layer` clear for the same reason. Without it the *window* focus
-    // would move while the keyboard stayed in the taskbar, which is a worse
-    // state than either end of it.
+    // This branch goes through `State::act` and `set_focus`'s
+    // `refresh_keyboard_focus`, and needs the same `clicked_layer` clear, or window
+    // focus moves while the keyboard stays in the taskbar.
     let mut fixture = taskbar_holding_the_keyboard();
     fixture.run(Step::MapWindow); // window 2, which takes focus
     fixture.click(TASKBAR_POINT.0, TASKBAR_POINT.1);
@@ -212,7 +196,6 @@ fn activating_the_focused_window_while_locked_moves_no_keyboard_either() {
 
 #[test]
 fn activating_the_focused_window_over_the_wire_tells_the_client_nothing() {
-    // The same guard as seen by the client: no `state`, no `done`, no churn.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow);
     fixture.take_log();
@@ -225,11 +208,9 @@ fn activating_the_focused_window_over_the_wire_tells_the_client_nothing() {
 
 #[test]
 fn activate_on_an_inert_handle_is_ignored() {
-    // The race a real taskbar hits: the window closed while the click was in
-    // flight. The protocol says an inert handle's requests are ignored, and
-    // the id it names must not resolve onto anything -- scoot's window ids
-    // never being reused is what guarantees it never resolves onto the *next*
-    // window either.
+    // The window closed while the click was in flight. The protocol says an inert
+    // handle's requests are ignored, and window ids never being reused keeps the
+    // id from resolving onto the next window.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow); // window 1 -> handle 0
     fixture.run(Step::MapWindow); // window 2 -> handle 1, focused
@@ -242,7 +223,7 @@ fn activate_on_an_inert_handle_is_ignored() {
     assert_eq!(fixture.tracked(), 1);
 
     // And a window opened afterwards does not inherit the dead handle.
-    fixture.run(Step::MapWindow); // window 3
+    fixture.run(Step::MapWindow);
     fixture.take_log();
     fixture.run(Step::Activate(0));
     assert_eq!(fixture.take_log(), Vec::new());
@@ -264,7 +245,6 @@ fn close_asks_the_window_to_close() {
     // Still there: nothing has closed it yet, and the protocol says so.
     assert_eq!(fixture.tracked(), 1);
 
-    // ...and when the client does act on it, the handle is closed exactly once.
     fixture.run(Step::CloseWindow(0));
     assert_eq!(fixture.take_log(), vec![Seen::Closed(0)]);
     assert_eq!(fixture.tracked(), 0);
@@ -303,16 +283,10 @@ fn close_on_an_inert_handle_is_ignored() {
 
 #[test]
 fn the_state_requests_are_accepted_and_do_nothing() {
-    // `set_minimized` and its `unset_` half have nothing in scoot's core to
-    // attach to, and `set_rectangle`
-    // is an animation hint this compositor reads nothing from -- including the
-    // negative rectangle wlroots answers with an `invalid_rectangle` protocol
-    // error. All of them must be survivable: killing a shell's connection over
-    // a hint nothing looks at would be a worse answer than ignoring it, and a
-    // taskbar's minimise button doing nothing is the documented behaviour.
-    // (`set_maximized`/`unset_maximized` used to be in this list; the core
-    // grew a real maximized state, so they are answered now -- see the
-    // maximize tests below.)
+    // `set_minimized`/`unset_minimized` have nothing in scoot's core to attach to,
+    // and `set_rectangle` is a hint scoot reads nothing from, including the
+    // negative rectangle wlroots rejects with `invalid_rectangle`. All must be
+    // survivable: killing a shell's connection over an ignored hint is worse.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow);
     fixture.take_log();
@@ -363,8 +337,6 @@ fn activate_and_close_are_refused_while_the_session_is_locked() {
     assert_eq!(fixture.tracked(), 2);
 }
 
-// -- fullscreen --------------------------------------------------------------
-
 /// The `state` values a handle is expected to carry, in the order
 /// `state_array` writes them.
 const ACTIVATED: u32 = 2;
@@ -404,7 +376,7 @@ fn a_focus_change_keeps_the_fullscreen_bit_in_the_array() {
     // reconcile has to carry the fullscreen bit too -- or a focus change
     // tells a taskbar the fullscreen window stopped being one.
     let mut fixture = Fixture::bound();
-    fixture.run(Step::MapWindow); // handle 0
+    fixture.run(Step::MapWindow);
     fixture.run(Step::MapWindow); // handle 1, focused
     fixture.run(Step::SetFullscreen(1));
     fixture.take_log();
@@ -448,7 +420,7 @@ fn a_version_1_handle_is_never_sent_the_fullscreen_bit() {
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.run(Step::BindManagerAt(1));
-    fixture.run(Step::MapWindow); // handle 0
+    fixture.run(Step::MapWindow);
     fixture.run(Step::MapWindow); // handle 1, focused
     fixture.take_log();
 
@@ -529,7 +501,7 @@ fn a_focus_change_keeps_the_maximized_bit_in_the_array() {
     // reconcile has to carry the maximized bit too -- or a focus change
     // tells a taskbar the maximized window stopped being one.
     let mut fixture = Fixture::bound();
-    fixture.run(Step::MapWindow); // handle 0
+    fixture.run(Step::MapWindow);
     fixture.run(Step::MapWindow); // handle 1, focused
     fixture.run(Step::SetMaximized(1));
     fixture.take_log();
@@ -572,7 +544,7 @@ fn a_version_1_handle_is_sent_the_maximized_bit() {
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.run(Step::BindManagerAt(1));
-    fixture.run(Step::MapWindow); // handle 0
+    fixture.run(Step::MapWindow);
     fixture.run(Step::MapWindow); // handle 1, focused
     fixture.take_log();
 

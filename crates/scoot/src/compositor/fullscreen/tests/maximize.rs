@@ -101,7 +101,6 @@ fn a_maximized_window_fills_the_usable_area_keeping_bar_and_ring() {
     let mut fixture = Fixture::new();
     fixture.done(Step::CreateLayer(Layer::Bar));
     fixture.map(WINDOW_BGRA);
-    // Tiled first: the bar reserves the top, the window sits below it.
     assert_eq!(fixture.rect_of(0).y, BAR_HEIGHT as i32 + GAP);
 
     fixture.configured(Step::SetMaximized { window: 0 });
@@ -165,7 +164,6 @@ fn fullscreen_wins_while_set_and_leaving_it_returns_to_maximized() {
     });
     assert_eq!(fixture.rect_of(0), OUTPUT);
 
-    // Leaving fullscreen returns to maximized, not to the plain strip.
     let back = fixture.configured(Step::UnsetFullscreen { window: 0 });
     assert!(!back.fullscreen && back.maximized, "{back:?}");
     assert_eq!((back.width, back.height), (BAR_USABLE.w, BAR_USABLE.h));
@@ -198,7 +196,6 @@ fn a_late_maximized_frame_after_leaving_does_not_widen_the_column() {
         width: USABLE.w,
         height: USABLE.h,
     });
-    // ...and then it catches up.
     fixture.done(Step::Draw {
         window: 1,
         color: OTHER_BGRA,
@@ -212,8 +209,6 @@ fn a_late_maximized_frame_after_leaving_does_not_widen_the_column() {
 
 #[test]
 fn the_ipc_snapshot_reports_maximized() {
-    // What an agent reads: `scoot msg windows` carries the bit from the
-    // same placement the configure was built from.
     let mut fixture = Fixture::new();
     fixture.map(WINDOW_BGRA);
     fixture.map(OTHER_BGRA);
@@ -233,9 +228,6 @@ fn the_ipc_snapshot_reports_maximized() {
 
 #[test]
 fn toggle_maximize_over_ipc_reaches_the_focused_window() {
-    // The `toggle-maximize` spelling through `State::act`, the path an IPC
-    // `action` request takes: the focused window is maximized, and its
-    // configure carries the bit.
     let mut fixture = Fixture::new();
     fixture.map(WINDOW_BGRA);
     fixture.map(OTHER_BGRA);

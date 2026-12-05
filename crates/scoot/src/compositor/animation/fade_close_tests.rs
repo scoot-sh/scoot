@@ -248,8 +248,6 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
 fn a_new_window_fades_in_from_transparent() {
     let mut fixture = Fixture::start();
     fixture.run(Step::MapWindow);
-    // Exactly one open fade for the real window: the fade the live run
-    // showed working (body alpha ~0.12 -> ~0.56 -> 1.0 over 500 ms).
     assert_eq!(
         fixture.state.fades.len(),
         1,
@@ -261,7 +259,6 @@ fn a_new_window_fades_in_from_transparent() {
         !contains(&fixture.render(), RED_BGRA),
         "a window mid-open-fade must draw translucent, never fully opaque"
     );
-    // Past the deadline the fade lands and prunes, and the window is opaque.
     fixture.tick(FADE + Duration::from_millis(300));
     fixture.state.prune_slides(Instant::now());
     assert!(
@@ -287,10 +284,8 @@ fn a_close_snaps_with_no_fade_left_behind() {
         contains(&fixture.render(), RED_BGRA),
         "precondition: the settled window must be on screen first"
     );
-    // Destroy the surface outright, like foot: the close must snap, leaving
-    // no fade entry behind. (Against the close-fade design this fails: the
-    // close retains a fade that only prunes a duration later, while drawing
-    // nothing — dead surfaces yield no elements.)
+    // Destroyed outright, like foot: the close must snap and leave no fade
+    // entry behind, since a dead surface yields no elements to fade.
     fixture.run(Step::CloseWindow);
     fixture.tick(Duration::from_millis(100));
     fixture.state.prune_slides(Instant::now());

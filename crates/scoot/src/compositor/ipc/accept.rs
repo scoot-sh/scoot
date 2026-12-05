@@ -209,13 +209,9 @@ pub(crate) enum ShedOutcome {
 /// a raw `libc::open` on a static path -- the same call the test child's fill
 /// loop uses -- never `File::open`, which would allocate.
 pub(super) fn shed_one(listener: &UnixListener, spare: &Spare) -> ShedOutcome {
-    // The whole trick: this close frees exactly one fd, which is what the
-    // accept below spends. No code on this thread runs between the two -- but
-    // the fd table is process-global, so another thread (since PR #57, the
-    // screenshot worker does its own opens) can still steal it in that
-    // window. Narrow, and self-resolving -- the next shed attempt succeeds
-    // the moment pressure lifts and re-arms on the spot -- but not
-    // impossible, which is the shape the `Stuck` corner has.
+    // This close frees exactly one fd for the accept below to spend. The fd table is
+    // process-global, so another thread (the screenshot worker) can still steal it in
+    // between; that is the `Stuck` corner, and it resolves once pressure lifts.
     drop(spare.slot.take());
     match listener.accept() {
         Ok((pending, _)) => {

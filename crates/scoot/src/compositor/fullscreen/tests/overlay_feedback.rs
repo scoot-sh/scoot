@@ -91,7 +91,6 @@ fn a_marked_tiled_window_is_sent_an_overlay_tranche_once() {
     assert_eq!(default.tranches.len(), 1);
     assert_eq!(default.tranches[0].flags, 0, "no scanout flag by default");
 
-    // Nothing marked: nothing to steer.
     assert_eq!(fixture.steer_marked(None, Instant::now()), Steer::Idle);
     assert_eq!(fixture.steer_overlay(), Steer::Sent);
     let seen = fixture.feedbacks(0);
@@ -102,7 +101,6 @@ fn a_marked_tiled_window_is_sent_an_overlay_tranche_once() {
         &[pair(Fourcc::Argb8888, Modifier::Linear)],
     );
 
-    // Frame after frame: nothing more.
     for _ in 0..5 {
         assert_eq!(fixture.steer_overlay(), Steer::Kept);
     }
@@ -111,8 +109,8 @@ fn a_marked_tiled_window_is_sent_an_overlay_tranche_once() {
 
 #[test]
 fn every_overlay_pair_is_one_the_default_offers_and_the_renderer_imports() {
-    // The promise with teeth, overlay arm: a client that allocates from the
-    // overlay tranche and then composites is imported like any other client.
+    // A client that allocates from the overlay tranche and then composites must
+    // still be imported like any other.
     let mut fixture = steerable();
     assert_eq!(fixture.steer_overlay(), Steer::Sent);
     let seen = fixture.feedbacks(0);
@@ -164,7 +162,6 @@ fn an_unmarked_frame_holds_then_reverts() {
     let seen = fixture.feedbacks(0);
     assert_eq!(seen.len(), 3);
     assert_eq!(seen[2], seen[0], "reverted to the default");
-    // Still nothing marked: nothing further.
     assert_eq!(
         fixture.steer_marked(None, start + REVERT_HOLD * 3),
         Steer::Idle
@@ -173,8 +170,6 @@ fn an_unmarked_frame_holds_then_reverts() {
 
 #[test]
 fn marking_again_after_a_hold_keeps_without_resending() {
-    // The common one-shot-capture shape: marked, one forced frame, marked
-    // again. The client is never told anything past the first send.
     let mut fixture = steerable();
     assert_eq!(fixture.steer_overlay(), Steer::Sent);
     let start = Instant::now();

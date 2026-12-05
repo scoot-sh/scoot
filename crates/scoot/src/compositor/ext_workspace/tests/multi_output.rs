@@ -96,8 +96,6 @@ fn two_windows_first_active() -> (Fixture, Vec<Seen>) {
     (fixture, burst)
 }
 
-// -- what a client is told -------------------------------------------------
-
 /// Binding with two outputs announces one group per output, each carrying
 /// its own output and its own workspace list, closed by a single `done` --
 /// fail-first: with the group pinned to the primary, the second output is
@@ -124,8 +122,6 @@ fn binding_announces_one_group_per_output() {
     expected.push(Seen::Done(0));
     assert_eq!(fixture.take_log(), expected);
 }
-
-// -- switching -------------------------------------------------------------
 
 /// The harm, fail-first: activating the second output's (already active)
 /// workspace must not move the first output's. Before per-output groups the
@@ -265,8 +261,6 @@ fn activating_a_workspace_on_the_second_output_switches_it_and_moves_focus() {
         Some(WindowId(1)),
         "focus lands on the activated workspace's window"
     );
-    // The client is told in one batch: the old workspace off, the new one
-    // on.
     let (first, second) = (first as u32, second as u32);
     assert_eq!(
         fixture.take_log(),
@@ -392,8 +386,6 @@ fn an_activate_on_a_removed_output_dies_with_its_group() {
     );
 }
 
-// -- binding order and teardown --------------------------------------------
-
 /// A `wl_output` bound after the manager enters only its own group: the
 /// late bind of output 1 must not enter group 2, and vice versa.
 #[test]
@@ -446,8 +438,6 @@ fn stop_ends_updates_for_both_groups() {
         "the manager should be gone"
     );
 }
-
-// -- adopted workspaces carry their origin name -----------------------------
 
 // A fixture with window A on output 1 and window B focused on output 2, and
 // a bound manager that has seen everything so far: the shape an unplug

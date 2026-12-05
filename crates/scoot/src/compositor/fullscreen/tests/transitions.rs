@@ -58,7 +58,6 @@ fn a_window_in_the_layout_is_told_it_is_tiled_on_every_edge() {
     let last = *configures.last().expect("a configure");
     assert!(last.tiled && !last.fullscreen, "{configures:?}");
 
-    // A second column: both windows stay tiled through the relayout.
     fixture.map(OTHER_BGRA);
     for window in 0..2 {
         let last = *fixture.configures(window).last().expect("a configure");
@@ -177,7 +176,6 @@ fn a_late_fullscreen_frame_after_leaving_does_not_widen_the_column() {
         width: CANVAS,
         height: CANVAS,
     });
-    // ...and then it catches up.
     fixture.done(Step::Draw {
         window: 1,
         color: OTHER_BGRA,
@@ -376,7 +374,6 @@ fn the_bind_and_ipc_toggle_the_focused_window() {
     fixture.map(WINDOW_BGRA);
     let id = fixture.id(0);
 
-    // Super+f, pressed the way a user presses it.
     fixture
         .state
         .press(&scoot_ipc::KeyCombo {
@@ -404,7 +401,6 @@ fn ipc_set_fullscreen_targets_a_window_and_tells_it_even_while_invisible() {
     let mut fixture = Fixture::new();
     fixture.map(WINDOW_BGRA);
     fixture.map(OTHER_BGRA);
-    // Put the first window on another workspace, out of sight.
     fixture.state.act(Action::FocusWindowId(fixture.id(0)));
     fixture.state.act(Action::MoveWindowToWorkspaceIndex(1));
     fixture.state.act(Action::FocusWindowId(fixture.id(1)));
@@ -437,7 +433,6 @@ fn ipc_set_fullscreen_targets_a_window_and_tells_it_even_while_invisible() {
         "told fullscreen without the output's size"
     );
 
-    // The snapshot agents read carries it.
     let snapshots = fixture.state.window_snapshots();
     let snapshot = snapshots.iter().find(|w| w.id == fixture.id(0).0).unwrap();
     assert!(snapshot.fullscreen);
@@ -470,7 +465,6 @@ fn a_locked_session_honours_the_window_s_own_request_and_refuses_everything_else
     assert!(fixture.state.session_lock.is_locked());
     let id = fixture.id(0);
 
-    // The bind and IPC are refused behind the lock...
     fixture.state.act(Action::ToggleFullscreen);
     assert!(!fixture.state.world.is_fullscreen(id));
     let response = fixture
@@ -583,10 +577,9 @@ fn a_refused_request_is_answered_without_changing_the_window_s_size() {
 
 #[test]
 fn a_frame_the_window_refuses_to_shrink_below_is_still_learned() {
-    // The positive half of the frame-race test above: pairing a commit with
-    // the configure it acked must still *learn* from a real refusal. A
-    // client that acks the tiled configure and then commits 150px wide has
-    // a minimum the core did not know about, and its column widens to it.
+    // Pairing a commit with the configure it acked must still learn from a real
+    // refusal: a client that acks the tiled configure and commits 150px wide has
+    // a minimum the core did not know, and its column widens to it.
     let mut fixture = Fixture::new();
     fixture.map(WINDOW_BGRA);
     fixture.map(OTHER_BGRA);
@@ -605,14 +598,10 @@ fn a_frame_the_window_refuses_to_shrink_below_is_still_learned() {
 
 #[test]
 fn a_learned_minimum_reaches_the_client_without_further_input() {
-    // The pin for `https://linear.app/yackey-labs/issue/YAC-644`:
-    // `observe_frame` feeds the core, which raises the learned minimum and
-    // re-scrolls -- but without an `apply()` after it the new width reaches
-    // the client only at the next unrelated event. A refusing frame must
-    // earn its configure from the same dispatch's flush, with nothing else
-    // happening in between. The core rect alone cannot pin this: the core
-    // learns in the flush either way, so only what the client was told
-    // distinguishes the fix.
+    // `observe_frame` raises the learned minimum and re-scrolls, but without an
+    // `apply()` after it the new width reaches the client only at the next
+    // unrelated event. Only what the client was told can pin this: the core rect
+    // learns in the flush either way.
     let mut fixture = Fixture::new();
     fixture.map(WINDOW_BGRA);
     fixture.map(OTHER_BGRA);
@@ -629,7 +618,6 @@ fn a_learned_minimum_reaches_the_client_without_further_input() {
     // alone...
     let learned = fixture.rect_of(1);
     assert_eq!(learned.w, 150, "a real refusal to shrink was not learned");
-    // ...and the client was told, in that same flush.
     let after = fixture.configures(1);
     assert!(
         after.len() > seen,

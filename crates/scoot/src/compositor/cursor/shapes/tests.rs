@@ -50,10 +50,6 @@ fn alpha(pixels: &[u8], size: i32, x: i32, y: i32) -> u8 {
     pixel(pixels, size, x, y)[3]
 }
 
-// -------------------------------------------------------------------------
-// The mapping
-// -------------------------------------------------------------------------
-
 #[test]
 fn every_shape_has_its_own_slot_and_its_own_file() {
     assert_eq!(Shape::ALL.len(), Shape::COUNT);
@@ -122,10 +118,6 @@ fn every_named_icon_draws_mocus_cursor_of_that_name() {
         );
     }
 }
-
-// -------------------------------------------------------------------------
-// Hotspots
-// -------------------------------------------------------------------------
 
 #[test]
 fn every_hotspot_lies_inside_its_bitmap() {
@@ -197,10 +189,6 @@ fn tiny_sizes_draw_a_centred_dot_under_the_pointer() {
         }
     }
 }
-
-// -------------------------------------------------------------------------
-// The pixels
-// -------------------------------------------------------------------------
 
 #[test]
 fn every_shape_draws_into_exactly_its_buffer_at_every_size() {

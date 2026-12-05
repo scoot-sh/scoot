@@ -280,7 +280,6 @@ fn a_covering_window_is_sent_a_scanout_tranche_once() {
     assert_eq!(default.tranches.len(), 1);
     assert_eq!(default.tranches[0].flags, 0, "no scanout flag by default");
 
-    // Not covering: nothing to steer.
     assert_eq!(fixture.steer(), Steer::Idle);
     fixture.fullscreen(0);
     assert_eq!(fixture.steer(), Steer::Sent);
@@ -295,7 +294,6 @@ fn a_covering_window_is_sent_a_scanout_tranche_once() {
         ],
     );
 
-    // Frame after frame, drawn or not: nothing more.
     for _ in 0..5 {
         fixture.done(Step::Draw {
             window: 0,
@@ -309,8 +307,8 @@ fn a_covering_window_is_sent_a_scanout_tranche_once() {
 
 #[test]
 fn every_scanout_pair_is_one_the_default_offers_and_the_renderer_imports() {
-    // The promise with teeth: a client that allocates from the scanout
-    // tranche and then composites is imported like any other client.
+    // A client that allocates from the scanout tranche and then composites must
+    // still be imported like any other.
     let mut fixture = steerable();
     fixture.fullscreen(0);
     assert_eq!(fixture.steer(), Steer::Sent);
@@ -386,7 +384,6 @@ fn a_lock_holds_the_scanout_feedback_then_reverts() {
     let seen = fixture.feedbacks(0);
     assert_eq!(seen.len(), 3);
     assert_eq!(seen[2], seen[0], "reverted to the default");
-    // Still locked: nothing further.
     assert_eq!(fixture.steer_at(start + REVERT_HOLD * 3), Steer::Idle);
 }
 
@@ -423,11 +420,9 @@ fn a_translucent_moment_shorter_than_the_hold_sends_nothing() {
 
 #[test]
 fn a_window_smithay_would_never_try_is_not_steered() {
-    // Review's live finding: an `AR24` fullscreen client with no opaque
-    // region, over the default (non-black) background, was steered toward a
-    // scannable layout and never went direct -- Smithay does not try the
-    // primary for it. Now the frame is not eligible, so nothing is sent; the
-    // same window declaring itself opaque is steered at once.
+    // Smithay never tries the primary for an `AR24` fullscreen client with no
+    // opaque region over the default (non-black) background, so it must not be
+    // steered; the same window declaring itself opaque is steered at once.
     let mut fixture = Fixture::new();
     fixture.map(WINDOW_BGRA);
     fixture.surface_feedback(0);
@@ -448,8 +443,8 @@ fn a_window_smithay_would_never_try_is_not_steered() {
 
 #[test]
 fn an_alpha_window_over_an_opaque_wallpaper_is_not_steered() {
-    // Review's R1, over the wire: the wallpaper is what Smithay would try,
-    // so the window is never sent the scanout tranche.
+    // The wallpaper is what Smithay would try, so the window is never sent the
+    // scanout tranche.
     let mut fixture = Fixture::new();
     fixture.done(Step::CreateLayer(Layer::Wallpaper { opaque: true }));
     fixture.map(WINDOW_BGRA);

@@ -389,7 +389,6 @@ impl State {
                 },
             };
             if seen_x == target_x && seen_y == target_y {
-                // Reached (or never left): no slide to keep.
                 if let Some(index) = self.slides.iter().position(|s| s.id == placement.id) {
                     self.slides.swap_remove(index);
                 }
@@ -397,8 +396,7 @@ impl State {
             }
             match self.slides.iter_mut().find(|s| s.id == placement.id) {
                 Some(slide) => {
-                    // A new target mid-slide: restart from what is on screen.
-                    // No-op when the target did not move (same `to_x`/`to_y`).
+                    // A new target mid-slide restarts from what is on screen.
                     if slide.to_x != target_x || slide.to_y != target_y {
                         slide.from_x = seen_x;
                         slide.to_x = target_x;
@@ -541,7 +539,6 @@ impl State {
                 None => self.last_workspace_active.push((id, active)),
             }
         }
-        // An output that went away takes its viewport slide with it.
         if !self.viewport_slides.is_empty() {
             self.viewport_slides.retain(|slide| {
                 self.last_workspace_active

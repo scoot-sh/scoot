@@ -472,8 +472,6 @@ impl Fixture {
     }
 }
 
-// -- what a client is told -----------------------------------------------
-
 #[test]
 fn binding_with_no_windows_announces_nothing() {
     // The zero-window case: a bar started before anything else in the session
@@ -610,15 +608,11 @@ fn a_window_closing_leaves_the_others_alone() {
 
 #[test]
 fn a_late_bind_after_closing_the_first_of_several_sees_the_right_survivors() {
-    // Regression guard for the hazard this module's own doc describes:
-    // upstream's `remove_toplevel` computes a removal index over the
-    // *upgradable* handles and removes that index from the full list, so a
-    // dead entry earlier in the list would make it remove the wrong, still-
-    // live one. Closing the *first* of several windows is exactly the shape
-    // that would expose that -- if the removal ever went wrong, a client
-    // binding afterwards would see the wrong pair of survivors (the closed
-    // window still present, or a live one missing) rather than exactly the
-    // two that are actually still open.
+    // Upstream's `remove_toplevel` computes a removal index over the
+    // upgradable handles and removes that index from the full list, so a dead
+    // entry earlier in the list would remove the wrong, live one. Closing the
+    // first of several windows exposes that: a late bind would see the wrong
+    // survivors.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow); // window 1
     fixture.run(Step::MapWindow); // window 2
@@ -660,8 +654,6 @@ fn a_reopened_window_gets_a_new_identifier() {
     assert_eq!(log, announced(1, &fixture.identifier_of(2), "", ""));
     assert_ne!(fixture.identifier_of(1), fixture.identifier_of(2));
 }
-
-// -- the bridge to scoot's own window list ------------------------------
 
 #[test]
 fn the_identifier_names_the_ipc_window_id() {
@@ -724,8 +716,6 @@ fn the_generation_prefix_is_eight_hex_digits() {
         "generation {generation} is not hex"
     );
 }
-
-// -- more than one list, and more than one client ------------------------
 
 #[test]
 fn two_lists_in_one_client_each_get_their_own_handle() {
@@ -839,8 +829,6 @@ fn destroying_a_handle_early_costs_no_one_else_anything() {
     assert_eq!(fixture.take_log_on(1), vec![Seen::Closed(0)]);
     assert_eq!(fixture.tracked(), 0);
 }
-
-// -- stop ----------------------------------------------------------------
 
 #[test]
 fn stop_finishes_the_list_and_no_later_window_is_announced() {
@@ -991,8 +979,6 @@ fn a_handle_from_before_stop_still_reports_changes() {
     fixture.run(Step::CloseWindow(0));
     assert_eq!(fixture.take_log(), vec![Seen::Closed(0)]);
 }
-
-// -- the session lock ----------------------------------------------------
 
 #[test]
 fn the_window_list_stays_live_while_the_session_is_locked() {

@@ -531,9 +531,8 @@ mod tests {
 
     #[test]
     fn a_focus_serial_is_still_bound_to_its_recipient() {
-        // Widening to enters must not reopen the guessing attack the client
-        // half of each entry exists to close: knowing the number is not
-        // enough without having received it.
+        // Enters must not reopen the guessing attack: knowing the number is not enough
+        // without having received it.
         let (_display, [one, two], _kept) = two_clients();
         let mut recent = Recent::default();
         recent.record_focus(serial(9), one.clone());

@@ -146,9 +146,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for ProbeClient {
             WEnum::Value(format) => format as u32,
             _ => u32::MAX,
         };
-        // Plain `read()`, deliberately no seek and no `mmap`: this is the
-        // shape that saw an empty keymap while the shared offset was at the
-        // end. `read_to_end` from the fd's current offset is the whole point.
+        // Plain `read()` from the fd's current offset, no seek or `mmap`: that is the
+        // shape that saw an empty keymap when a shared offset sat at the end.
         let mut bytes = Vec::new();
         std::fs::File::from(fd)
             .read_to_end(&mut bytes)
@@ -276,8 +275,6 @@ fn test_keymap_text(layout: &str) -> String {
 /// Spawn a probe client on the fixture, returning its index and the shared
 /// keymap channel it reports on.
 fn spawn_probe(fixture: &mut Fixture, keymaps: Sender<KeymapRead>) -> usize {
-    // `spawn` takes `FnOnce(UnixStream, Receiver<Step>, Sender<Ack>)`: the
-    // index and the side channel move into the script closure.
     let who = fixture.clients_len();
     fixture.spawn(move |stream, steps, acks| run_client(who, stream, steps, acks, keymaps))
 }
@@ -431,17 +428,10 @@ fn virtual_keyboard_clients_get_the_full_seat_keymap() {
     assert_whole(&collect_reads(&mut fixture, &keymaps_rx, &[a, b]));
 }
 
-// ---------------------------------------------------------------------------
-// The `SCM_RIGHTS` full-fd-table edge
-// ---------------------------------------------------------------------------
-//
-// The fix sends an independent file description per keymap, which is one
-// more fd in flight per client per send. The wayland-backend fork
-// (`dev/forks.md`, the root `Cargo.toml`'s `[patch.crates-io]`) disconnects
-// a client that parks more than a cap of received fds unclaimed by any
-// request; this pins that the guard still fires with keymap traffic
-// flowing, and that a well-behaved client keeps getting whole keymaps
-// while a flooder is mid-attack.
+// Each keymap send is one more fd in flight per client. The wayland-backend fork
+// (`dev/forks.md`) disconnects a client that parks too many unclaimed fds; these
+// pin that the guard still fires with keymap traffic flowing, and that a
+// well-behaved client keeps getting whole keymaps during a flood.
 
 /// What the fork's disconnect posts, on `wl_display`.
 const QUEUE_ERROR: &str = "too many file descriptors queued";

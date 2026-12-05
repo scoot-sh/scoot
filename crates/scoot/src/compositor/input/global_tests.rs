@@ -398,7 +398,6 @@ fn a_reload_that_rebinds_a_held_chord_keeps_its_release_suppressed() {
         ),
         other => panic!("the rebinding reload was not served: {other:?}"),
     }
-    // The reload re-resolves the registration against the new file.
     assert_eq!(
         fixture.shortcuts()[0].bound.as_deref(),
         Some("super+ctrl+z"),

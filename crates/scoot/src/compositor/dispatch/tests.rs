@@ -230,12 +230,9 @@ where
     )
     .expect("a compositor state with a wayland socket");
     // A real render target, because three of the tests below reach the
-    // `zwp_linux_dmabuf_v1` global and that global now exists only where a
-    // renderer does: it is created by `headless::init` from the renderer whose
-    // importable formats it advertises (see `dmabuf.rs`). Nothing else here
-    // needs the output or the framebuffer -- these tests are about `wl_shm`
-    // pools and the per-client buffer budget -- but building it is what makes
-    // this fixture the same shape as a real session.
+    // `zwp_linux_dmabuf_v1` global, which exists only where a renderer does:
+    // `headless::init` creates it from the renderer whose importable formats it
+    // advertises (see `dmabuf.rs`). Nothing else here needs the output.
     crate::compositor::headless::init(&mut state, CANVAS, CANVAS)
         .expect("a headless backend behind the dispatch fixture");
 
@@ -326,8 +323,6 @@ fn assert_survivor_still_served(report: &Report) {
     assert!(globals > 0, "the second client saw no globals at all");
 }
 
-// -- the resize(0) crash (item 7) ----------------------------------------
-
 #[test]
 fn a_zero_sized_pool_resize_kills_only_the_client_that_asked() {
     let report = drive(|stream| resize_pool_to(stream, 0));
@@ -337,16 +332,13 @@ fn a_zero_sized_pool_resize_kills_only_the_client_that_asked() {
 
 #[test]
 fn a_negative_pool_resize_kills_only_the_client_that_asked() {
-    // Negative sizes never reached the panic upstream (`-1i32 as usize`
-    // sign-extends to a huge non-zero value), so this one passed before the
-    // guard existed too -- it's here to prove the guard didn't change that
-    // outcome while fixing zero.
+    // Negative sizes never reached the upstream panic (`-1i32 as usize`
+    // sign-extends to a huge non-zero value); this pins that the guard still
+    // refuses them.
     let report = drive(|stream| resize_pool_to(stream, -1));
     assert_shm_protocol_error(&report.resize, "wl_shm_pool", wl_shm::Error::InvalidFd);
     assert_survivor_still_served(&report);
 }
-
-// -- the size cap, at both requests that reach the same mmap -------------
 
 #[test]
 fn a_resize_up_to_the_cap_is_accepted() {
@@ -363,7 +355,6 @@ fn a_resize_up_to_the_cap_is_accepted() {
 
 #[test]
 fn a_resize_past_the_cap_kills_only_the_client_that_asked() {
-    // One over, and the extreme the backlog entry was written about.
     for size in [MAX_SHM_POOL_BYTES + 1, i32::MAX] {
         let report = drive(move |stream| resize_pool_to(stream, size));
         assert_shm_protocol_error(&report.resize, "wl_shm_pool", wl_shm::Error::InvalidFd);
@@ -427,8 +418,6 @@ fn a_pipelined_request_after_a_refused_pool_does_not_reach_the_dead_object() {
     assert_shm_protocol_error(&report.resize, "wl_shm", wl_shm::Error::InvalidStride);
     assert_survivor_still_served(&report);
 }
-
-// -- the per-client live-pool count (`shm_pools.rs`) -----------------------
 
 /// One client connection that can hold pools open across round trips.
 ///
@@ -675,8 +664,6 @@ fn resizing_a_pool_leaves_the_count_alone() {
     assert_survivor_still_served(&report);
     assert_eq!(report.pools, 0, "the grown pool must drain on disconnect");
 }
-
-// -- the per-client live-buffer count (`wl_buffers.rs`) ---------------------
 
 /// The client end of one buffer-count test connection: binds `wl_shm`, the
 /// dmabuf global and the single-pixel manager up front, so one connection
@@ -1060,12 +1047,9 @@ fn destroying_a_pool_with_live_buffers_keeps_every_buffer_counted() {
         buffers.bypass_once();
         buffers.roundtrip()
     });
-    // Message pin, not the code-only `assert_shm_protocol_error`, for the same
-    // reason as the bypass-loop test above: pressure and budget refusals share
-    // code+object on this path too, so only the budget message proves the
-    // 513rd refusal came from the cap rather than a pressured table. The
-    // helper's code-only stance stands for its other users; it is these two
-    // sites that need the discrimination, not the helper that needs changing.
+    // Message pin, not the code-only `assert_shm_protocol_error`: pressure and
+    // budget refusals share code and object on this path too, so only the budget
+    // message proves the 513th refusal came from the cap.
     assert_raw_protocol_error_with_message(
         &report.resize,
         "wl_shm_pool",
@@ -1463,20 +1447,16 @@ fn a_failed_dmabuf_import_kills_only_that_client_and_drains_its_budget() {
     );
 }
 
-// --- `pressure_refusal_for` boundary pins -----------------------------------
-//
-// Filed from PR #123 review (`fd-pressure-grace-boundary-pins`): the shipped
-// conjunction is correct as written, and these pin it rather than fixing it.
-// An operator flip here (`>` to `>=`, `&&` to `||`) kills under-grace
-// clients during pressure -- the exact catastrophe the grace exists to
-// prevent -- so each operator direction gets its own failing-loud test.
+// `pressure_refusal_for` boundary pins. An operator flip here (`>` to `>=`,
+// `&&` to `||`) kills under-grace clients during pressure -- the exact
+// catastrophe the grace exists to prevent -- so each operator direction gets
+// its own test.
 //
 // The pure conjunction is tested, not `pressure_refusal` itself: the table
 // half reads the test process's own fd table, which no in-suite test can
-// drive to pressure without starving its siblings. Its one call site now is
-// the acquire-wait bound; the fds a client hands over are checked against
-// the fd ledger's grace instead, whose `>`/`&&` shape is pinned in
-// `client_fds/tests.rs`. The graces are pinned both places.
+// drive to pressure without starving its siblings. The fds a client hands
+// over are checked against the fd ledger's grace instead, whose `>`/`&&`
+// shape is pinned in `client_fds/tests.rs`.
 
 use super::pressure_refusal_for;
 use crate::compositor::client_fds::PRESSURE_GRACE_FDS;

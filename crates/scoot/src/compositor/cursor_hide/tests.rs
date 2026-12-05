@@ -926,9 +926,8 @@ fn retime_to_zero_disarms() {
 
 #[test]
 fn reload_shortens_an_armed_delay() {
-    // The reviewer's asked case end to end: armed under a 10 s file delay,
-    // reloaded to 1 s, the hide fires about a second after the reload --
-    // not ten seconds after the arm.
+    // Armed under a 10 s file delay, reloaded to 1 s: the hide fires about a
+    // second after the reload, not ten seconds after the arm.
     let mut fixture = Fixture::hide_after();
     fixture.cover_output();
     let dir = tempfile::tempdir().expect("a temp dir");

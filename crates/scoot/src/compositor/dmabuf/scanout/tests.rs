@@ -46,9 +46,8 @@ fn llvmpipe_table() -> Vec<Format> {
 
 #[test]
 fn an_implicit_only_plane_offers_linear_for_the_single_plane_formats_it_lists() {
-    // The virtio shape, and the path PR #228 measured going direct: a
-    // single-plane LINEAR buffer is GBM-imported without modifiers, so its
-    // framebuffer is `{XR24, Invalid}`, which this plane lists.
+    // The virtio shape: a single-plane LINEAR buffer is GBM-imported without
+    // modifiers, so its framebuffer is `{XR24, Invalid}`, which this plane lists.
     let plane = implicit_plane(&[Fourcc::Xrgb8888, Fourcc::Argb8888]);
     assert_eq!(
         scanout_tranche(&llvmpipe_table(), &plane, &[]),

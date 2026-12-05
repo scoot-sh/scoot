@@ -271,13 +271,10 @@ impl State {
         let before = self.world.is_fullscreen(id);
         self.world
             .handle_event(Event::FullscreenRequested { id, fullscreen });
-        // The already-there fast path the IPC focus actions have: a client
-        // repeating a request that changes nothing (already in that state,
-        // or refused) would otherwise drive a full `apply` -- an arrange, a
-        // configure per window, a render -- as fast as it can write to its
-        // socket. The core changed nothing in that case (`set_fullscreen`
-        // returns before touching anything), so there is nothing to apply;
-        // the configure the protocol requires still goes out below.
+        // Skip `apply` when the core changed nothing (already in that state, or
+        // refused): a client repeating the request would otherwise drive a full
+        // arrange, configure and render as fast as it can write. The configure the
+        // protocol requires still goes out below.
         if self.world.is_fullscreen(id) != before {
             self.apply();
         }
@@ -304,16 +301,11 @@ impl State {
         let now = self.world.is_fullscreen(id);
         let layout =
             LayoutState::from_core(now, self.world.is_maximized(id), self.world.is_floating(id));
-        // The size moves with the bit, as `apply()` pairs them: an
-        // invisible window told it is fullscreen is also told the output's
-        // size (and its tiled size when it leaves -- or, leaving back to
-        // floating, no size, which is what a floating window is asked), so
-        // it never renders one state at the other's size. Only when the bit
-        // actually flips: a refused request leaves the size alone -- which
-        // matters for a window stacked under a fullscreen sibling, whose
-        // placement is the sibling's frame, not a size it should ever be
-        // configured to. An unplaced window (no output yet) has no placement
-        // and keeps its size.
+        // The size moves with the bit, as `apply()` pairs them, so an invisible window
+        // never renders one state at the other's size (leaving to floating sends no
+        // size). Only when the bit flips: a window stacked under a fullscreen sibling
+        // is placed at the sibling's frame and must never be configured to it. An
+        // unplaced window keeps its size.
         let size = self.world.arrange().get(id).map(|placed| placed.requested);
         surface.with_pending_state(|state| {
             let flips = state.states.contains(xdg_toplevel::State::Fullscreen) != now;

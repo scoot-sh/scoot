@@ -224,7 +224,6 @@ fn rules_float_by_app_id_or_title_with_a_size_and_float_false_wins() {
         NATURAL
     );
 
-    // A rule's size is what the window is asked for, and what it draws.
     let by_title = fixture.map(Spec {
         title: Some("App Settings"),
         ..Spec::tiled()
@@ -237,7 +236,6 @@ fn rules_float_by_app_id_or_title_with_a_size_and_float_false_wins() {
     assert_eq!((placed.rect.w, placed.rect.h), (100, 70));
     assert_eq!(placed.requested, Some(scoot_core::Size::new(100, 70)));
 
-    // A transient window a rule keeps in the strip.
     let kept = fixture.map(Spec {
         app_id: Some("keep-tiled"),
         ..Spec::dialog_of(0)
@@ -271,7 +269,6 @@ fn a_reload_changes_the_rules_for_windows_mapped_after_it() {
         ..Spec::tiled()
     });
     assert!(fixture.floating(after));
-    // The same file again changes nothing, but still names the broken rule.
     let (applied, refused) = reloaded(fixture.reload_with(
         &dir,
         "[[window_rule]]\nmatch_app_id = \"later\"\nfloat = true\n\n\

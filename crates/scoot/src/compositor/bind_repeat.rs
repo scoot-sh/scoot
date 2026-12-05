@@ -219,13 +219,10 @@ impl State {
             self.bind_repeat_timer_live = true;
             return TimeoutAction::ToDuration(repeat.next - now);
         }
-        // At (or past) the deadline, still held: re-fire through the same
-        // locked-aware path as the press, then step the deadline at the
-        // rate. The deadline steps from `now`, not from itself: a late
-        // firing (the loop was busy) does not bunch up catch-up fires.
-        // Written back before firing, so a re-entrant cancel (nothing in
-        // `act_bind` cancels today, but the invariant should not depend
-        // on that) cannot resurrect a stale deadline.
+        // Still held: re-fire through the same locked-aware path as the press.
+        // The deadline steps from `now`, not from itself, so a late firing does
+        // not bunch up catch-up fires. Written back before firing so a re-entrant
+        // cancel cannot resurrect a stale deadline.
         if let Some(live) = self.bind_repeat.as_mut() {
             live.next = now + repeat_interval();
         }

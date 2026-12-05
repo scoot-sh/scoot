@@ -249,8 +249,7 @@ impl GlobalShortcuts {
         // Rebuild the reverse index from scratch: config may have moved
         // chords between ids.
         self.by_trigger.clear();
-        // Collect first: `resolve_combo_str` borrows nothing here, but
-        // sorting keeps `skipped` deterministic.
+        // Sorted so `skipped` is deterministic.
         let mut raws: Vec<((String, String), String)> = self
             .config
             .iter()
@@ -565,7 +564,6 @@ mod tests {
             .register("org.x".into(), "rec".into(), None, None, 7)
             .expect("under every cap");
         assert!(!table.bind("org.no", "rec", None));
-        // Unknown shortcut id refuses too, for bind and clear alike.
         assert!(!table.bind("org.x", "nope", resolve_combo_str("super+r")));
         assert!(table.bind("org.x", "rec", resolve_combo_str("super+r")));
         assert!(
@@ -619,10 +617,8 @@ mod tests {
 
     #[test]
     fn hot_path_match_allocates_nothing() {
-        // The grab lookup is one hash get on a stack key; this pins that
-        // no heap work hides in it by running it under a counting check
-        // is overkill -- instead assert the key types are Copy so the
-        // lookup cannot allocate.
+        // Asserting the key types are Copy shows the grab lookup (one hash get on a
+        // stack key) cannot allocate.
         fn is_copy<T: Copy>() {}
         is_copy::<Modifiers>();
         let mut table = GlobalShortcuts::new();
@@ -662,7 +658,6 @@ mod tests {
             .register("org.x".into(), "id-0".into(), None, None, 7)
             .expect("a re-register never counts twice");
         assert_eq!(table.len(), MAX_SHORTCUTS_PER_CONNECTION);
-        // And a different connection still has its own budget.
         table
             .register("org.y".into(), "fresh".into(), None, None, 8)
             .expect("the per-connection cap is per connection");

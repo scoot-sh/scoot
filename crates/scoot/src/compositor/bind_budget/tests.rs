@@ -391,8 +391,6 @@ impl Fixture {
     }
 }
 
-// -- one refusal test per global -------------------------------------------
-
 /// Fills the whole shared budget with workspace managers, then binds one
 /// more: the ninth is answered `done` + `finished` and nothing else, and the
 /// client survives it.
@@ -496,8 +494,6 @@ fn ninth_output_manager_is_finished_not_killed() {
     );
 }
 
-// -- the shared shape ------------------------------------------------------
-
 /// The budget is shared, not per global: eight binds in any mixture fill it,
 /// and the ninth -- of any kind -- is refused.
 #[test]
@@ -511,7 +507,6 @@ fn the_budget_is_shared_across_globals() {
     }
     assert_eq!(fixture.held(0), MAX_BINDS_PER_CLIENT as usize);
     fixture.take_log();
-    // One of each kind past a full budget: every one refused.
     fixture.run(Step::BindWs);
     fixture.run(Step::BindList);
     fixture.run(Step::BindWlr);
@@ -597,8 +592,6 @@ fn disconnecting_releases_every_bind() {
     assert_eq!(fixture.held(1), MAX_BINDS_PER_CLIENT as usize);
 }
 
-// -- the legitimate floor --------------------------------------------------
-
 /// What a shell binds at startup fits with room to spare: one of every kind,
 /// each answered with its announcement rather than a refusal.
 #[test]
@@ -629,8 +622,6 @@ fn a_shell_binding_every_global_fits() {
     );
     assert_eq!(fixture.held(0), 4);
 }
-
-// -- the dead-but-unpruned shapes ------------------------------------------
 
 /// `stop` frees its slot synchronously: a stop and a bind in one batch
 /// succeed even at the cap.
@@ -703,8 +694,6 @@ fn destroy_and_rebind_in_one_batch_succeeds_at_the_cap() {
     // windows behind it announces nothing.
     assert_eq!(fixture.take_log(), Vec::new());
     assert_eq!(fixture.held(0), MAX_BINDS_PER_CLIENT as usize);
-    // And the count is exact afterwards: one stop plus one bind move it by
-    // exactly one.
     fixture.run(Step::StopList(1));
     fixture.run(Step::BindList);
     assert_eq!(fixture.take_log(), vec![Seen::ListFinished(1)]);

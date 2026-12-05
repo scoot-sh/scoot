@@ -223,7 +223,6 @@ fn discard_all_releases_everything_without_waiting() {
     assert_eq!(rig.hold.frames(), 0);
     rig.hold.flip_completed(2);
     assert_eq!(rig.released().len(), 3);
-    // And the hold carries on normally afterwards.
     rig.hold(3, &["d"]);
     assert_eq!(rig.hold.held(), 1);
 }

@@ -238,10 +238,6 @@ fn a_past_grace_client_is_refused_at_the_line_on_a_stale_reading() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------
-
 #[derive(Default)]
 struct TestClient {
     synced: bool,

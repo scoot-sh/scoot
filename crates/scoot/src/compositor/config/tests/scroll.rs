@@ -65,7 +65,6 @@ fn a_bad_direction_names_the_valid_ones() {
             "{bad}: {error}"
         );
     }
-    // Not a scroll name at all: still an ordinary unknown key.
     assert_eq!(
         parse_combo("super+scrol"),
         Err("unknown key `scrol`".to_owned())
@@ -261,7 +260,6 @@ fn the_default_config_emission_names_the_scroll_table_and_its_default() {
     let emitted = default_config_toml();
     assert!(emitted.contains("\n[scroll]\n"));
     assert!(emitted.contains(&format!("# step = {DEFAULT_STEP}")));
-    // And the emission still loads to the defaults.
     let (_dir, path) = write_temp(&emitted);
     let (loaded, _) = load_from(&path, true).expect("the emission loads");
     assert_eq!(loaded.scroll_step, DEFAULT_STEP);

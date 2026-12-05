@@ -789,8 +789,7 @@ impl Cursor {
     {
         // Smithay's own list for a client surface's tree, returned as is;
         // exactly one slot for a drawn shape, none for a hidden cursor --
-        // one allocation per frame at most, exactly sized, as before
-        // `element_into` existed.
+        // at most one exactly sized allocation per frame.
         if let Some(surface) = self.live_surface() {
             return surface_elements(renderer, surface, pointer_location, scale);
         }

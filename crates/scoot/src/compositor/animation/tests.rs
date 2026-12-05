@@ -216,12 +216,9 @@ fn disabled_by_default() {
     assert!(!AnimationSettings::default().enabled);
 }
 
-// -------------------------------------------------------------------------
-// `State::update_slides` edge cases: no Wayland clients, just the core's
-// arrangements plus manually staged slides (an in-flight slide's visual is
-// read off the slide itself, never off the space, so no real `Window` is
-// needed to exercise retarget and cleanup).
-// -------------------------------------------------------------------------
+// `State::update_slides` edge cases with no Wayland clients: an in-flight
+// slide's visual is read off the slide itself, never the space, so no real
+// `Window` is needed.
 
 use super::{Slide, prune_finished, slides_in_flight, visual_delta};
 use crate::compositor::decorations::Appearance;
@@ -575,10 +572,6 @@ fn reload_enables_disables_and_snaps_a_live_slide() {
     assert!(fixture.state.slides.is_empty());
 }
 
-// -------------------------------------------------------------------------
-// Vertical slide: same interpolation, retarget and cancel rules on y.
-// -------------------------------------------------------------------------
-
 #[test]
 fn vertical_slide_interpolates_like_horizontal() {
     assert_eq!(slide_position(0, 300, 0.5, Easing::Linear), 150);
@@ -874,11 +867,6 @@ fn vertical_input_and_ipc_read_the_final_geometry_mid_slide() {
     );
 }
 
-// -------------------------------------------------------------------------
-// Spring easing: the same retarget/cancel/reload pins as the shipped
-// curves, plus the spring's own shape (overshoot, exact landing).
-// -------------------------------------------------------------------------
-
 #[test]
 fn spring_overshoots_then_lands_exactly() {
     assert_eq!(super::easing_factor(0.0, Easing::Spring), 0.0);
@@ -912,8 +900,6 @@ fn spring_slide_position_passes_the_target_mid_flight() {
         "spring must draw past the target mid-flight, got {mid}"
     );
     assert_eq!(mid, 109);
-    // Same on the way back down: 400 -> 0 passes below zero... no: it
-    // approaches from above, so mid-flight it has not yet reached 0.
     let back = slide_position(400, 0, 0.5625, Easing::Spring);
     assert!(
         back < 0,
@@ -1007,7 +993,6 @@ fn spring_moves_diagonally_and_reports_the_target_to_ipc() {
         duration,
         easing: Easing::Spring,
     };
-    // At the overshoot peak both axes draw past their targets...
     let peak_now = start + Duration::from_millis(112);
     let (dx, dy) = visual_delta(
         std::slice::from_ref(&slide),
@@ -1017,15 +1002,14 @@ fn spring_moves_diagonally_and_reports_the_target_to_ipc() {
         peak_now,
     );
     assert!(dx > 0 && dy > 0, "both axes overshoot, got ({dx}, {dy})");
-    // ...while IPC and hit-testing keep reading the final geometry
-    // (that half never looks at the slide at all).
+    // IPC and hit-testing keep reading the final geometry; they never look at
+    // the slide.
     assert_eq!(slide.to_x, 400);
     assert_eq!(slide.to_y, 300);
 }
 
 #[test]
 fn spring_extreme_coordinates_saturate_instead_of_wrapping() {
-    // An overshooting curve on an `i32::MAX` window must clamp, never wrap.
     assert_eq!(
         slide_position(i32::MAX - 100, i32::MAX, 0.5625, Easing::Spring),
         i32::MAX
@@ -1058,8 +1042,6 @@ fn spring_extreme_coordinates_saturate_instead_of_wrapping() {
 
 #[test]
 fn spring_cancel_rules_match_the_shipped_curves() {
-    // Closed, hidden, floating, fullscreen and maximized windows lose a
-    // spring slide exactly like a linear one; lock and disable snap.
     let mut fixture = SlideFixture::new();
     fixture.state.animation.easing = Easing::Spring;
     let now = Instant::now();
@@ -1073,20 +1055,17 @@ fn spring_cancel_rules_match_the_shipped_curves() {
         duration: Duration::from_millis(200),
         easing: Easing::Spring,
     };
-    // A real move under the spring session stamps spring slides...
     fixture.update(
         &arrangement_of(vec![placement_at(1, 100, 200, true, false, false, false)]),
         now,
         false,
     );
-    // ...but nothing was on screen before (no old position), so a brand-new
-    // window still snaps rather than sliding in from nowhere.
+    // Nothing was on screen before, so a brand-new window snaps rather than
+    // sliding in from nowhere.
     assert!(fixture.state.slides.is_empty());
-    // A staged in-flight spring slide is dropped when its window closes.
     fixture.state.slides.push(spring_slide(9));
     fixture.update(&arrangement_of(Vec::new()), now, false);
     assert!(fixture.state.slides.is_empty());
-    // ...when it hides (workspace switch / output switch)...
     fixture.state.slides.push(spring_slide(10));
     fixture.update(
         &arrangement_of(vec![placement_at(10, 400, 300, false, false, false, false)]),
@@ -1094,7 +1073,6 @@ fn spring_cancel_rules_match_the_shipped_curves() {
         false,
     );
     assert!(fixture.state.slides.is_empty());
-    // ...and when it stops tiling (floats, fullscreen, maximizes).
     for (id, floating, fullscreen, maximized) in [
         (11, true, false, false),
         (12, false, true, false),
@@ -1114,7 +1092,6 @@ fn spring_cancel_rules_match_the_shipped_curves() {
             "id {id} must snap, never slide"
         );
     }
-    // Lock snaps; disable snaps.
     fixture.state.slides.push(spring_slide(14));
     fixture.update(
         &arrangement_of(vec![placement_at(14, 400, 300, true, false, false, false)]),
@@ -1222,10 +1199,6 @@ fn spring_reload_applies_easing_and_keeps_in_flight_timing() {
     assert_eq!(fixture.state.animation.easing, Easing::EaseOut);
 }
 
-// -------------------------------------------------------------------------
-// Workspace-switch viewport slide: one offset per output, incoming only.
-// -------------------------------------------------------------------------
-
 use super::{ViewportSlide, viewport_delta, viewports_in_flight};
 use scoot_core::{Action, Event as CoreEvent, Vertical, WindowInfo};
 
@@ -1281,9 +1254,7 @@ fn viewport_delta_is_zero_when_idle_and_eases_to_zero() {
         0,
         "a late frame snaps rather than queuing"
     );
-    // Another output is untouched.
     assert_eq!(viewport_delta(&arr, OutputId(2), start), 0);
-    // Ease-out lands exactly too.
     assert_eq!(
         viewport_position(800, start + duration, start, duration, Easing::EaseOut),
         0
@@ -1303,11 +1274,9 @@ fn workspace_switch_slides_the_incoming_strip_from_the_edge() {
     let mut fixture = SlideFixture::new();
     let id = primary_id(&fixture);
     let now = Instant::now();
-    // Seed the index recording.
     fixture.update(&arrange_now(&fixture), now, false);
     assert!(fixture.state.viewport_slides.is_empty());
     open_window(&mut fixture, 1, id);
-    // New window snaps per-window; no workspace switch yet so no viewport.
     fixture.update(
         &arrange_now(&fixture),
         now + Duration::from_millis(10),
@@ -1328,7 +1297,6 @@ fn workspace_switch_slides_the_incoming_strip_from_the_edge() {
         fixture.state.viewport_slides.is_empty(),
         "an empty workspace has nothing to draw, so it snaps"
     );
-    // Switch back up: the single window slides in from the left.
     fixture
         .state
         .world
@@ -1372,7 +1340,6 @@ fn workspace_switch_direction_follows_the_index() {
         now + Duration::from_millis(10),
         false,
     );
-    // Down to empty (no slide), open a window there so both sides are occupied.
     fixture
         .state
         .world
@@ -1405,11 +1372,8 @@ fn workspace_switch_direction_follows_the_index() {
         .map(|a| a.w)
         .unwrap_or(0);
     assert_eq!(fixture.state.viewport_slides[0].from_x, -width);
-    // Down again, after the up slide landed and pruned: a fresh slide from
-    // the right (higher index comes from the right). Letting the first
-    // slide land first matters: a switch arriving *mid-flight* continues
-    // from the visual instead (pinned below), it does not restart from
-    // the edge.
+    // Let the first slide land first: a switch arriving mid-flight continues
+    // from the visual instead of restarting from the edge.
     fixture
         .state
         .prune_slides(up_now + Duration::from_millis(10_000));
@@ -1426,10 +1390,6 @@ fn workspace_switch_direction_follows_the_index() {
 
 #[test]
 fn a_switch_mid_flight_continues_from_the_visual() {
-    // Rapid A→B→C: the second switch arrives while the first slide is still
-    // running, so it must continue from what is on screen rather than jump
-    // back to the full edge — the viewport twin of the per-window retarget
-    // rule.
     let mut fixture = SlideFixture::new();
     let id = primary_id(&fixture);
     let now = Instant::now();
@@ -1470,7 +1430,6 @@ fn a_switch_mid_flight_continues_from_the_visual() {
         now + Duration::from_millis(50),
         false,
     );
-    // Up to the middle workspace: a fresh slide from the left edge.
     fixture
         .state
         .world
@@ -1486,8 +1445,7 @@ fn a_switch_mid_flight_continues_from_the_visual() {
         .unwrap_or(0);
     assert!(width > 0);
     assert_eq!(fixture.state.viewport_slides[0].from_x, -width);
-    // Down again 50ms later (duration is 200ms): still in flight. What the
-    // strip shows at the retarget instant...
+    // 50ms into a 200ms slide: still in flight.
     let second_switch = first_switch + Duration::from_millis(50);
     let shown = super::viewport_delta(&fixture.state.viewport_slides, id, second_switch);
     assert!(shown < 0 && shown > -width);
@@ -1497,7 +1455,6 @@ fn a_switch_mid_flight_continues_from_the_visual() {
         .handle_action(Action::FocusWorkspace(Vertical::Down));
     fixture.update(&arrange_now(&fixture), second_switch, false);
     assert_eq!(fixture.state.viewport_slides.len(), 1);
-    // ...is where the retargeted slide starts: not the full right edge.
     let retargeted = &fixture.state.viewport_slides[0];
     assert_eq!(retargeted.from_x, shown);
     assert_ne!(retargeted.from_x, width);
@@ -1507,7 +1464,6 @@ fn a_switch_mid_flight_continues_from_the_visual() {
         super::viewport_delta(&fixture.state.viewport_slides, id, second_switch),
         shown
     );
-    // And it still lands exactly on time.
     assert_eq!(
         super::viewport_delta(
             &fixture.state.viewport_slides,
@@ -1548,7 +1504,6 @@ fn a_direction_reversal_mid_flight_continues_from_the_visual() {
         now + Duration::from_millis(30),
         false,
     );
-    // Up to the first workspace: fresh slide from the left.
     fixture
         .state
         .world
@@ -1563,7 +1518,6 @@ fn a_direction_reversal_mid_flight_continues_from_the_visual() {
         .map(|a| a.w)
         .unwrap_or(0);
     assert_eq!(fixture.state.viewport_slides[0].from_x, -width);
-    // Back down 50ms later, mid-flight: the strip is left of center...
     let second_switch = first_switch + Duration::from_millis(50);
     let shown = super::viewport_delta(&fixture.state.viewport_slides, id, second_switch);
     assert!(shown < 0 && shown > -width);
@@ -1573,8 +1527,6 @@ fn a_direction_reversal_mid_flight_continues_from_the_visual() {
         .handle_action(Action::FocusWorkspace(Vertical::Down));
     fixture.update(&arrange_now(&fixture), second_switch, false);
     assert_eq!(fixture.state.viewport_slides.len(), 1);
-    // ...and the retarget keeps it there instead of restarting from the
-    // right edge a reversal would otherwise name.
     let retargeted = &fixture.state.viewport_slides[0];
     assert_eq!(retargeted.from_x, shown);
     assert_ne!(retargeted.from_x, width);
@@ -1588,12 +1540,9 @@ fn a_direction_reversal_mid_flight_continues_from_the_visual() {
 fn empty_and_single_window_workspaces_behave() {
     let mut fixture = SlideFixture::new();
     let now = Instant::now();
-    // Empty to empty: no slide, no panic.
     fixture.update(&arrangement_of(Vec::new()), now, false);
     assert!(fixture.state.viewport_slides.is_empty());
-    // Single window switching to empty and back is covered above; here pin
-    // that an empty arrangement never starts a slide even when the index
-    // moved (driven through the real world below).
+    // An empty arrangement never starts a slide, even when the index moved.
     let id = primary_id(&fixture);
     fixture.update(&arrange_now(&fixture), now, false);
     open_window(&mut fixture, 1, id);
@@ -1637,7 +1586,6 @@ fn multi_output_switches_are_independent() {
         false,
     );
     assert!(fixture.state.viewport_slides.is_empty());
-    // Switch only the first output's workspace (focus it first).
     fixture
         .state
         .world
@@ -1651,9 +1599,8 @@ fn multi_output_switches_are_independent() {
     for slide in &fixture.state.viewport_slides {
         assert!(slide.output == first || slide.output == second);
     }
-    // A switch that touches neither output starts nothing (already pinned by
-    // the empty case); here pin that a second output with no switch keeps no
-    // slide once its own index is recorded: clear, re-record, no switch.
+    // A second output with no switch keeps no slide once its own index is
+    // recorded.
     fixture.state.viewport_slides.clear();
     fixture.update(
         &arrange_now(&fixture),
@@ -1694,14 +1641,12 @@ fn viewport_lock_and_disable_snap() {
     let switch_now = now + Duration::from_millis(30);
     fixture.update(&arrange_now(&fixture), switch_now, false);
     assert_eq!(fixture.state.viewport_slides.len(), 1);
-    // Lock snaps.
     fixture.update(
         &arrange_now(&fixture),
         switch_now + Duration::from_millis(10),
         true,
     );
     assert!(fixture.state.viewport_slides.is_empty());
-    // Restart, then disable snaps.
     fixture
         .state
         .world
@@ -1810,7 +1755,6 @@ fn viewport_prunes_and_idles() {
     assert!(!viewports_in_flight(&slides, late));
     super::prune_finished_viewports(&mut slides, late);
     assert!(slides.is_empty());
-    // State-level: in-flight keeps frames, landed idles.
     let mut fixture = SlideFixture::new();
     let id = primary_id(&fixture);
     let now = Instant::now();
@@ -1851,11 +1795,6 @@ fn viewport_prunes_and_idles() {
         .prune_slides(switch_now + Duration::from_millis(10_000));
     assert!(fixture.state.viewport_slides.is_empty());
 }
-
-// -------------------------------------------------------------------------
-// Open/close fade: opacity `0 -> 1` on open, retained last buffers `1 -> 0`
-// on close, behind the same `[animation]` gate as the slide.
-// -------------------------------------------------------------------------
 
 use super::{Fade, fade_alpha, fades_in_flight, open_alpha};
 
@@ -1905,7 +1844,6 @@ fn fade_easing_matches_the_slide_curve_and_snaps_late() {
     };
     assert_eq!(open_alpha(&eased, start), 0.0);
     assert_eq!(open_alpha(&eased, start + duration), 1.0);
-    // Ease-out runs ahead of linear mid-flight, exactly like the slide.
     assert!(
         open_alpha(&eased, start + Duration::from_millis(100)) > 0.5,
         "ease-out fade must lead linear"
@@ -1953,21 +1891,17 @@ fn a_new_window_starts_an_open_fade_not_a_slide() {
 
 #[test]
 fn a_settled_window_never_fades_again() {
-    // The live-run bug behind this: once a window's open fade landed, the
-    // next arrangement re-faded it, because "new" was read off the space
-    // (which the harness never fills, and which unmaps invisible windows).
-    // "New" is arranged-before instead, so a staying window fades exactly
-    // once no matter how many arrangements follow.
+    // "New" means never arranged before, not read off the space (which the
+    // harness never fills and which unmaps invisible windows), so a staying
+    // window fades exactly once.
     let mut fixture = SlideFixture::new();
     let now = Instant::now();
     let arranged = arrangement_of(vec![placement(1, 100, true, false, false, false)]);
     fixture.update(&arranged, now, false);
     assert_eq!(fixture.state.fades.len(), 1);
-    // Past the fade's deadline the tick prunes it...
     let late = now + Duration::from_millis(10_000);
     fixture.state.prune_slides(late);
     assert!(fixture.state.fades.is_empty());
-    // ...and the same arrangement afterwards starts nothing new.
     fixture.update(&arranged, late, false);
     assert!(
         fixture.state.fades.is_empty(),
@@ -1977,10 +1911,8 @@ fn a_settled_window_never_fades_again() {
 
 #[test]
 fn a_window_scrolling_back_into_view_snaps_instead_of_fading() {
-    // The live-run bug: after a sibling closed, a window re-entering from
-    // off-screen (`visible` flipping false->true, so the space holds no old
-    // location for it) faded in translucent like a fresh open. Only a real
-    // new window fades; a returning one snaps.
+    // A window re-entering from off-screen has no old location in the space,
+    // but only a truly new window fades; a returning one snaps.
     let mut fixture = SlideFixture::new();
     let now = Instant::now();
     // First arranged while invisible (scrolled off-screen): no fade, but
@@ -1988,7 +1920,6 @@ fn a_window_scrolling_back_into_view_snaps_instead_of_fading() {
     let hidden = arrangement_of(vec![placement(1, 100, false, false, false, false)]);
     fixture.update(&hidden, now, false);
     assert!(fixture.state.fades.is_empty());
-    // Back into view on the next arrangement: still no fade.
     let shown = arrangement_of(vec![placement(1, 100, true, false, false, false)]);
     fixture.update(&shown, now + Duration::from_millis(10), false);
     assert!(
@@ -2033,7 +1964,6 @@ fn a_viewport_switch_suppresses_the_per_window_fade() {
         now + Duration::from_millis(10),
         false,
     );
-    // Window 1 opened: one open fade, no viewport yet.
     assert_eq!(fixture.state.fades.len(), 1);
     assert!(fixture.state.viewport_slides.is_empty());
     // Switch away (empty workspace: no viewport, opening fade pruned as
@@ -2092,7 +2022,6 @@ fn retarget_mid_fade_keeps_the_fade_clock() {
     assert_eq!(fixture.state.fades[0].start, start);
     assert_eq!(fixture.state.slides.len(), 1);
     assert_eq!(fixture.state.slides[0].to_x, 600);
-    // The fade still lands on its original deadline.
     assert_eq!(
         fade_alpha(
             &fixture.state.fades,
@@ -2105,11 +2034,8 @@ fn retarget_mid_fade_keeps_the_fade_clock() {
 
 #[test]
 fn a_close_snaps_with_no_fade_left_behind() {
-    // Open-only, pinned through the real world: a window opens (one open
-    // fade), then closes (no closing fade -- the close snaps, and the open
-    // fade goes with the window). Against a real client the retained close
-    // fade drew nothing anyway (dead surfaces yield no elements); the
-    // headless pixel suite pins the framebuffer half of that.
+    // The close snaps and the open fade goes with the window: a close fade
+    // would draw nothing, since dead surfaces yield no elements.
     let mut fixture = SlideFixture::new();
     let id = primary_id(&fixture);
     let now = Instant::now();
@@ -2187,7 +2113,6 @@ fn locked_disabled_and_zero_duration_all_snap_fades() {
         false,
     );
     assert!(fixture.state.fades.is_empty());
-    // Zero duration snaps: no fade to keep, same as the slide.
     fixture.state.animation.enabled = true;
     fixture.state.animation.duration = Duration::ZERO;
     fixture.update(
@@ -2258,10 +2183,8 @@ fn fade_reload_disable_snaps_and_reports() {
 
 #[test]
 fn fade_never_moves_the_target_or_asks_for_a_commit() {
-    // The fade is purely cosmetic: the arrangement (what IPC reports and
-    // what the client is configured to) is untouched by starting one, and
-    // no window is reconfigured for it. Pin by showing the placements are
-    // identical before and after, and the windows map is unmodified.
+    // The fade is purely cosmetic: the arrangement IPC reports and clients
+    // are configured to is untouched, and no window is reconfigured.
     let mut fixture = SlideFixture::new();
     let now = Instant::now();
     let before = arrangement_of(vec![placement(1, 100, true, false, false, false)]);

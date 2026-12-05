@@ -145,8 +145,6 @@ mod tests {
         assert_eq!(row.source, "default");
         assert!(!row.repeat);
         assert!(!row.allow_when_locked);
-        // Every row spells a combo and an action: nothing empty reaches the
-        // reply.
         for row in bindings {
             assert!(!row.combo.is_empty(), "a row with no combo");
             assert!(!row.action.is_empty(), "a row with no action");
@@ -247,11 +245,9 @@ mod tests {
 
     #[test]
     fn config_rows_sort_by_combo_so_json_is_stable() {
-        // Config binds arrive out of a `HashMap`, whose iteration order has
-        // no relationship to the file's -- so table order for fresh combos
-        // varies run to run. The snapshot must not repeat that instability:
-        // config rows (fresh and overrides alike) sort by combo, while
-        // default and session rows keep their canonical orders.
+        // Config binds come out of a `HashMap`, so their table order varies run to
+        // run: config rows sort by combo, while default and session rows keep
+        // their canonical orders.
         let mut table = Keybindings::default();
         // Inserted last-first on purpose: table order here is reverse-alpha.
         table.insert(
@@ -301,7 +297,6 @@ mod tests {
             canonical.iter().map(String::as_str).collect::<Vec<_>>(),
             "default rows must keep table order"
         );
-        // The session rows trail in their own order.
         let session: Vec<&str> = bindings
             .iter()
             .filter(|row| row.source.starts_with("session"))

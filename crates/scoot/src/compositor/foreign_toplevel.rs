@@ -250,15 +250,11 @@ impl State {
         };
         foreign.lists.retain(|list| {
             let Some(client) = list.client() else {
-                // The object outlived its client, or died without `stop`
-                // while its `destroyed` is still queued for cleanup (see
-                // `bind_budget.rs`'s dead-but-unpruned transient).
-                // `destroyed` removes it too; doing it here as well keeps a
-                // burst of window openings from walking a dead entry once per
-                // window. Skipped rather than sent to: an event on the dead
-                // list would be swallowed, but the handle events below go on
-                // a *live* object the client never heard of, which the client
-                // would read as events for an unknown object.
+                // The object outlived its client, or died without `stop` while its
+                // `destroyed` is still queued. Pruned here too so a burst of window
+                // openings does not walk a dead entry once per window. Skipped rather than
+                // sent to: the handle events below would go on a live object the client
+                // never heard of.
                 return false;
             };
             let created = client.create_resource::<ExtForeignToplevelHandleV1, _, State>(
@@ -267,13 +263,9 @@ impl State {
                 HandleData { window: id },
             );
             let Ok(handle) = created else {
-                // The one and only way this fails: the client is already gone
-                // by the time it runs (`Handle::create_object` errors solely
-                // from `get_client_mut` missing the client; the server's own
-                // id allocation for a new object never fails). The list stays
-                // subscribed -- it misses this window the way Smithay's
-                // implementation skipped it, and its `destroyed` prunes it
-                // when cleanup runs.
+                // Fails only when the client is already gone (`Handle::create_object`
+                // errors solely when the client is missing). The list stays subscribed and
+                // misses this window; its `destroyed` prunes it when cleanup runs.
                 return true;
             };
             list.toplevel(&handle);
@@ -326,12 +318,10 @@ impl State {
         if !title_changed && !app_id_changed {
             return;
         }
-        // Rewritten in place rather than reassigned, so a terminal retitling
-        // on every prompt reuses one buffer instead of allocating a string
-        // per change (the per-handle `clone` below is the generated
-        // signature's, and there is no way around that one). Same shape as
-        // the wlr twin's publish, on purpose: the two lists are one window
-        // list described twice.
+        // Rewritten in place rather than reassigned, so a terminal retitling on
+        // every prompt reuses one buffer (the per-handle `clone` below is forced by
+        // the generated signature). Same shape as the wlr twin's publish on
+        // purpose: the two lists describe one window list.
         if title_changed {
             toplevel.title.clear();
             toplevel.title.push_str(&info.title);
@@ -341,11 +331,7 @@ impl State {
             toplevel.app_id.push_str(&info.app_id);
         }
         // One field across every handle before the next, then a single `done`
-        // round -- the order the delegated implementation sent, kept so
-        // clients see the same bytes from the hand-rolled one: a client
-        // drawing a handle on its `done` still closes the right batch either
-        // way, but the suites pin this order and nothing is gained by moving
-        // it.
+        // round: the suites pin this order.
         for handle in &toplevel.handles {
             if title_changed {
                 handle.title(toplevel.title.clone());
@@ -379,13 +365,10 @@ impl State {
                 HandleData { window: *id },
             );
             let Ok(handle) = created else {
-                // The one and only way this fails: the client is already gone
-                // by the time it runs (see `open_foreign_toplevel` for why
-                // nothing else can fail). The list stays subscribed and misses
-                // this window -- the delegated implementation's shape -- and
-                // its `destroyed` prunes it when cleanup runs. Either way the
-                // bind-time budget claim below is released with it, so the
-                // count never leaks a bind nobody holds.
+                // Fails only when the client is already gone (see `open_foreign_toplevel`).
+                // The list stays subscribed and misses this window, and its `destroyed`
+                // prunes it when cleanup runs; either way the bind-time budget claim below
+                // is released with it, so the count never leaks.
                 continue;
             };
             list.toplevel(&handle);
@@ -465,13 +448,10 @@ impl GlobalDispatch2<ExtForeignToplevelListV1, State> for ListGlobalData {
     ) {
         let list = data_init.init(resource, ListData);
         if state.bind_budget.refuse_bind(client, &list.id()) {
-            // Over the shared per-client budget (see `bind_budget.rs`):
-            // deferred like the other three rather than sent here, so every
-            // refusal shares one timing story. (`finished` is *not* a
-            // destructor event on this interface -- "the client should
-            // destroy the object" -- so an inline send would survive the
-            // bind epilogue; uniformity wins over the special case.) Not
-            // counted, not registered, so no later window walks it.
+            // Over the shared per-client budget (see `bind_budget.rs`): deferred like
+            // the other capped globals so every refusal has the same timing, even
+            // though `finished` is not a destructor here. Not counted, not registered,
+            // so no later window walks it.
             state.defer_bind_refusal(super::bind_budget::RefusedBind::ToplevelList(list));
             return;
         }

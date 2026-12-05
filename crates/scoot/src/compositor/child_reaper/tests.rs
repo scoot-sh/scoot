@@ -180,8 +180,7 @@ fn a_spawned_child_sees_default_sigchld_and_an_empty_mask() {
     ));
     let _ = std::fs::remove_file(&path);
     let mut fixture: Fixture = Harness::bare(Appearance::default());
-    // The path travels as `$1`, so no filename ever goes through shell
-    // quoting -- the same shape `activation/tests/spawn.rs` uses.
+    // The path travels as `$1`, so no filename goes through shell quoting.
     fixture.state.spawn(&[
         "sh".to_string(),
         "-c".to_string(),

@@ -299,7 +299,6 @@ impl Manager {
             connectors: origin_names,
         } = batch;
         let version = self.manager.version();
-        // The entry, created (but not the object) on first sight.
         let position = match self.groups.iter().position(|group| group.output == output) {
             Some(position) => position,
             None => {
@@ -312,11 +311,9 @@ impl Manager {
                 self.groups.len() - 1
             }
         };
-        // The object, created on first sight with everything a bind-time
-        // group carries. A dead `Weak` (the client destroyed its group
-        // handle) is not resurrected: the workspaces below are still sent,
-        // unassigned to any group, exactly as for a group destroyed at bind
-        // time.
+        // A dead `Weak` (the client destroyed its group handle) is not resurrected:
+        // the workspaces below are still sent, unassigned to any group, as for a
+        // group destroyed at bind time.
         let group = match &self.groups[position].group {
             None => {
                 let created = client
@@ -327,19 +324,13 @@ impl Manager {
                         "could not create an ext_workspace_group_handle_v1; \
                          dropping this workspace manager"
                     );
-                    // Closed even though the batch is incomplete, so a
-                    // client waiting for `done` before it redraws is left
-                    // out of date rather than waiting forever, then
-                    // `finished` so it knows nothing more is coming --
-                    // dropping the entry below only stops *this* side
-                    // tracking it, the client's object would otherwise
-                    // dangle with no events for the rest of its life.
-                    // `finished` is a destructor event, so nothing may be
-                    // sent on the manager after it; the `destroyed`
-                    // callback it queues runs later (wayland-backend
-                    // defers destructors to its next cleanup, never
-                    // re-entrantly through this `retain_mut`) and re-runs
-                    // the same idempotent `retain`.
+                    // Closed with `done` even though the batch is incomplete, so a client
+                    // waiting for `done` is left out of date rather than waiting forever, then
+                    // `finished` so it knows nothing more is coming. `finished` is a destructor
+                    // event: nothing may be sent on the manager after it. Its queued `destroyed`
+                    // callback runs later (wayland-backend defers destructors, never
+                    // re-entrantly through this `retain_mut`) and re-runs the same idempotent
+                    // `retain`.
                     self.manager.done();
                     self.manager.finished();
                     return false;
@@ -461,11 +452,8 @@ impl State {
     /// back afterwards.
     pub(super) fn refresh_workspaces(&mut self) {
         if self.outputs.is_empty() {
-            // No output, so nothing to describe. Unreachable after
-            // `headless::init` (which adds the output before the event loop
-            // runs) and deliberately *not* published as "zero workspaces":
-            // leaving `published` alone means a later refresh diffs against
-            // what clients were actually told.
+            // Deliberately not published as zero workspaces: leaving `published` alone
+            // means a later refresh diffs against what clients were actually told.
             return;
         }
         let dh = self.display_handle.clone();
@@ -476,22 +464,15 @@ impl State {
         let mut current = std::mem::take(&mut ext.current);
         current.clear();
         for (id, _) in self.outputs.iter_with_ids() {
-            // Unknown to the core: skip, leaving `published` alone for the
-            // same reason as the no-output return above. Unreachable after
-            // `init_named`/`add_output` (both file `OutputAdded`
-            // synchronously before any refresh can run), but a second lookup
-            // that could come back empty is exactly what `resize_output`
-            // refuses to do twice.
+            // Unknown to the core: skip, leaving `published` alone for the same reason
+            // as the no-output return above.
             if let Some(workspaces) = self.world.workspaces(id) {
                 current.push((id, workspaces));
             }
         }
         if current.is_empty() {
-            // Every output unknown to the core: describe nothing and publish
-            // nothing, the same reason as the no-output return above. Without
-            // this the swap below would forget what clients were told.
-            // Unreachable for the same reason the per-output skip is, but the
-            // cost is one `is_empty`.
+            // Every output unknown to the core: publish nothing, or the swap below
+            // would forget what clients were told.
             ext.changes = changes;
             ext.current = current;
             return;
@@ -506,13 +487,10 @@ impl State {
                 .zip(ext.published.iter())
                 .all(|(a, b)| a.0 == b.output && a.1 == b.workspaces);
         if !unchanged {
-            // Per-output work, once rather than once per manager: what
-            // changed, and the names backing it. A fresh `Vec` per refresh
-            // that changed anything: window opens/closes and output hotplug
-            // are cold next to `apply`'s steady state, which takes the fast
-            // path above and allocates nothing. Computed outside the manager
-            // loop so `published` below is updated even with no managers
-            // bound yet (a bind announces from `published`).
+            // Computed once rather than per manager, and outside the manager loop so
+            // `published` is updated even with no managers bound yet (a bind announces
+            // from `published`). Allocating here is fine: changes are cold next to the
+            // fast path above, which allocates nothing.
             let mut touched: Vec<(OutputId, Vec<Option<u64>>)> = Vec::new();
             for (id, state) in &current {
                 let published_entry = ext.published.iter().find(|entry| entry.output == *id);
@@ -593,10 +571,9 @@ impl State {
                     }
                 }
                 ext.published_revision = revision;
-                // Entries for outputs `current` no longer names are dropped,
-                // as the old snapshot swap did: the next refresh diffs
-                // against what clients were actually told, and a gone
-                // output's handles were retired with its group.
+                // Entries for outputs `current` no longer names are dropped: the next
+                // refresh diffs against what clients were told, and a gone output's handles
+                // were retired with its group.
                 ext.published
                     .retain(|entry| current.iter().any(|(id, _)| *id == entry.output));
             }
@@ -710,46 +687,23 @@ impl State {
             );
             return;
         }
-        // Mirrors `input.rs`'s `focus_under_pointer`, which clears this on the
-        // line before its own `act(FocusWindowId)` -- and what
-        // `wlr_toplevel_activate` and `request_activation` do for their own
-        // focus requests: without it `layer_shell.rs`'s `layer_keyboard_focus`
-        // hands the keyboard straight back to a still-mapped `on_demand`
-        // surface named here, so the refresh `act` ends in would re-derive
-        // the panel -- which is exactly what sent this request, and stays
-        // mapped -- instead of the window. The click is spent only once the
-        // request is known to be honored, which is why the stale-index return
-        // and the lock gate above come first: a refused request must not
-        // disturb anything, so the session comes back as the user left it.
-        // `act`'s gate remains as the backstop `shell.rs` describes it as.
+        // Cleared as `focus_under_pointer`, `wlr_toplevel_activate` and
+        // `request_activation` do: otherwise `layer_keyboard_focus` hands the
+        // keyboard back to a still-mapped `on_demand` surface named here, and the
+        // refresh would re-derive the panel that sent this request instead of the
+        // window. Spent only once the request is known to be honored (after the
+        // stale-index return and lock gate), so a refused request disturbs nothing.
         self.clicked_layer = None;
-        // Not just an optimisation, and not a behaviour difference either:
-        // activating the already-active workspace of the focused output is a
-        // no-op in the core (`focus_workspace_index` sets the index it
-        // already has and re-normalises an already-normalised tree). Doing
-        // it anyway would mean a client repeating `activate`+`commit` on the
-        // workspace it is already on could drive a full `apply` -- an
-        // arrange, a configure per window, a render -- as fast as it can
-        // write to its socket. So, like `wlr_toplevel_activate`'s
-        // already-focused fast path, this skips `act` and runs only the
-        // keyboard half -- now with `clicked_layer` already cleared, so it
-        // reaches the window rather than stopping at the taskbar. The same
-        // request over IPC (`FocusWorkspaceIndex`, PR #53) spends the click
-        // unconditionally, and this path agrees with it rather than
-        // differing by transport.
-        //
-        // The fast path is the already-there case only: the switch below
-        // goes through the output-targeted action, which names the output
-        // whose list the index counts within -- never the focused output's
-        // list, so this can neither switch nor disturb the wrong screen.
-        // Focus follows the switch (see
-        // `Action::FocusOutputWorkspaceIndex`): a bar click is an
-        // interaction with that monitor, the way a click on a window
-        // focuses its output -- which is why an `activate` for another
-        // output's already-active workspace still goes through `act`
-        // instead of landing here. An unknown output or a stale index is
-        // refused inside the core, which disturbs nothing -- not even
-        // focus.
+        // Activating the already-active workspace of the focused output is a no-op
+        // in the core, but going through `act` would let a client repeating
+        // `activate`+`commit` drive a full `apply` (arrange, a configure per window,
+        // a render) as fast as it can write. So, like `wlr_toplevel_activate`'s
+        // fast path, skip `act` and run only the keyboard half, with `clicked_layer`
+        // already cleared so focus reaches the window rather than the taskbar.
+        // Only the already-there case on the focused output takes this path: an
+        // `activate` for another output's active workspace still goes through `act`,
+        // because a bar click focuses that monitor (see
+        // `Action::FocusOutputWorkspaceIndex`).
         if Some(output) == self.world.focused_output() && index == current.active {
             self.refresh_keyboard_focus();
             return;
@@ -774,24 +728,13 @@ impl State {
         };
         let bound = wl_output.id();
         for manager in &self.ext_workspace.managers {
-            // Load-bearing, not tidiness: wayland-backend *panics* when an
-            // event carries an object belonging to a different client than
-            // the one it is sent to ("Attempting to send an event with
-            // objects from wrong client", `rs/server_impl/client.rs`), and
-            // a panic here takes every client's session down with it.
-            //
-            // Compared as ids rather than through `Resource::client`,
-            // because this runs once per manager per `wl_output` bind and
-            // any client may provoke it: `same_client_as` is a comparison
-            // of the two `ObjectId`s' stored client ids, while `client()`
-            // takes the backend's state mutex twice and clones an
-            // `Arc<dyn ClientData>` to answer the same question. It is
-            // also the *exact* question -- the panic above is literally
-            // `o.id.client_id != self.id` on the object argument. A manager
-            // that has since died is skipped under the system backend and
-            // harmlessly kept under the Rust one, where the event is
-            // swallowed as `InvalidId` rather than sent (same file's
-            // `get_object`, whose `?` the generated `let _ =` eats).
+            // Load-bearing: wayland-backend panics when an event carries an object from
+            // a different client than the recipient, and that panic takes every
+            // client's session down.
+            // Compared as ids rather than through `Resource::client`, which takes the
+            // backend's state mutex twice and clones an `Arc`: any client can provoke
+            // this once per manager per `wl_output` bind, and the id comparison is
+            // exactly the check the panic makes.
             if !manager.manager.id().same_client_as(&bound) {
                 continue;
             }
@@ -818,13 +761,9 @@ impl State {
         client: &Client,
         manager: ExtWorkspaceManagerV1,
     ) {
-        // First, so `published` is what the core says right now. Everything
-        // below is built from `published` rather than from the core directly,
-        // which is what keeps this new manager in lockstep with the ones
-        // already bound: the next refresh diffs from a snapshot this client
-        // really was sent. Borrowed: the failure paths below need `self`
-        // back for the budget give-back, and they run only after the borrow
-        // ends -- and this is bind rate either way, not a hot path.
+        // First, so `published` matches the core. Everything below is built from
+        // `published`, which keeps this manager in lockstep with those already
+        // bound: the next refresh diffs from a snapshot this client really was sent.
         self.refresh_workspaces();
         let mut groups = Vec::with_capacity(self.ext_workspace.published.len());
         for slot in 0..self.ext_workspace.published.len() {
@@ -915,12 +854,10 @@ impl State {
 /// Sends everything a newly created workspace handle needs: what it is called,
 /// where it sits, what may be asked of it, and whether it is active.
 fn describe(handle: &ExtWorkspaceHandleV1, index: usize, active: bool, name: &str) {
-    // `coordinates` is the 1-based position (see `coordinates`); `name` is
-    // what a bar displays, which carries the adoption origin while one is
-    // tagged (see `workspace_name`). Derived once for `coordinates` and
-    // taken as an argument for `name` on purpose: two independent
-    // expressions of "1-based index" is how they silently drifted apart
-    // once already, and the name is composed where the origins live.
+    // `coordinates` is the 1-based position; `name` is what a bar displays and
+    // carries the adoption origin while one is tagged (see `workspace_name`).
+    // `name` is an argument on purpose: it is composed where the origins live,
+    // and two independent expressions of "1-based index" can drift apart.
     handle.name(name.to_string());
     handle.coordinates(coordinates(index.saturating_add(1)));
     handle.capabilities(WorkspaceCapabilities::Activate);

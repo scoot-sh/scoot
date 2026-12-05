@@ -337,11 +337,8 @@ impl Default for Appearance {
         Self {
             focus_ring_width: 3,
             focus_ring_inactive_width: None,
-            // A bright accent blue for the focused window's ring...
             focus_ring_active_color: Color::new(0.42, 0.65, 0.98, 1.0),
-            // ...and a muted gray for every other window's, close in spirit
-            // to niri's own default palette without copying its exact hex
-            // values.
+            // Close in spirit to niri's default palette without copying its hex values.
             focus_ring_inactive_color: Color::new(0.35, 0.35, 0.38, 1.0),
             // The plain active color: a tint is a look's (or the user's)
             // choice.
@@ -1079,11 +1076,10 @@ impl Decorations {
         for placement in &arrangement.placements {
             if !placement.floating && ringed(placement, output) {
                 // The CSD backdrop first (deeper than the ring run below);
-                // `None` skips it without touching the persistent buffer.
-                // the window's ring width (`ring_width(..)`) > 0 mirrors the ring's own gate
-                // (`ring_rects` is all-`None` and `push_painted` returns
-                // before painting at width 0): a backdrop with no ring would
-                // be colored corners around nothing.
+                // `None` skips it without touching the persistent buffer. The width gate
+                // mirrors the ring's own (`ring_rects` is all-`None` and `push_painted`
+                // returns before painting at width 0): a backdrop with no ring would be
+                // colored corners around nothing.
                 if ring_width(arrangement, placement.id, appearance) > 0
                     && let Some(rect) = backdrop(placement)
                 {
@@ -1139,10 +1135,9 @@ impl Decorations {
         for placement in arrangement.placements.iter().rev() {
             if placement.floating && ringed(placement, output) {
                 let before = elements.len();
-                // the window's ring width (`ring_width(..)`) > 0 mirrors the ring's own gate
-                // (`ring_rects` is all-`None` and `push_painted` returns
-                // before painting at width 0): a backdrop with no ring would
-                // be colored corners around nothing.
+                // The width gate mirrors the ring's own (`ring_rects` is all-`None` and
+                // `push_painted` returns before painting at width 0): a backdrop with no
+                // ring would be colored corners around nothing.
                 if ring_width(arrangement, placement.id, appearance) > 0
                     && let Some(rect) = backdrop(placement)
                 {
@@ -1251,8 +1246,8 @@ impl Decorations {
                 appearance,
                 self.focus_color(placement.id),
             );
-            // the window's ring width (`ring_width(..)`) > 0 mirrors the ring's own gate: a
-            // backdrop with no ring would be colored corners around nothing.
+            // The width gate mirrors the ring's own: a backdrop with no ring would be
+            // colored corners around nothing.
             let has_backdrop = ring_width(arrangement, placement.id, appearance) > 0
                 && backdrop(placement).is_some();
             self.push_painted(
@@ -1306,8 +1301,8 @@ impl Decorations {
                 self.focus_color(placement.id),
             );
             let before = elements.len();
-            // the window's ring width (`ring_width(..)`) > 0 mirrors the ring's own gate: a
-            // backdrop with no ring would be colored corners around nothing.
+            // The width gate mirrors the ring's own: a backdrop with no ring would be
+            // colored corners around nothing.
             let has_backdrop = ring_width(arrangement, placement.id, appearance) > 0
                 && backdrop(placement).is_some();
             self.push_painted(
@@ -1442,12 +1437,10 @@ impl Decorations {
             top,
             None,
             // The buffer holds physical pixels (the strip canvas) while the
-            // element is built at the logical size: the default src (the
-            // logical size) would sample only the top-left logical-sized
-            // sub-rect of the buffer and stretch it over the whole canvas.
-            // Invisible at scale 1.0, where the two coincide -- which is why
-            // the scale-1.0 suite never caught it -- and a visibly misplaced
-            // corner arc everywhere else (gh #205). Name the full buffer
+            // element is built at the logical size: the default src (the logical
+            // size) would sample only the top-left logical-sized sub-rect of the
+            // buffer and stretch it over the whole canvas -- invisible at scale 1.0,
+            // a misplaced corner arc everywhere else. Name the full buffer
             // explicitly; its scale is 1, so these numbers are texels.
             Some(strip_src(top_at.canvas)),
             Some(top_at.logical),
@@ -1458,8 +1451,7 @@ impl Decorations {
             bottom_at.loc,
             bottom,
             None,
-            // Same full-buffer src as above: the two strips share nothing
-            // but the mistake.
+            // Same full-buffer src as above.
             Some(strip_src(bottom_at.canvas)),
             Some(bottom_at.logical),
             Kind::Unspecified,
@@ -2162,8 +2154,6 @@ mod tests {
     use scoot_core::OutputId;
     use smithay::backend::renderer::element::Element;
 
-    // -- Color::parse -----------------------------------------------------
-
     #[test]
     fn parses_a_six_digit_hex_color_as_opaque() {
         assert_eq!(
@@ -2201,8 +2191,6 @@ mod tests {
         assert_eq!(Color::parse("#gggggg"), None);
     }
 
-    // -- premultiplication --------------------------------------------------
-
     #[test]
     fn opaque_color_is_unchanged_by_premultiplication() {
         let opaque = Color::new(0.2, 0.4, 0.6, 1.0);
@@ -2212,13 +2200,9 @@ mod tests {
 
     #[test]
     fn translucent_color_has_rgb_scaled_by_alpha() {
-        // Chosen as dyadic fractions (0.5, 0.25, 0.125) specifically so the
-        // f32 multiplication is exact and `assert_eq!` can compare it
-        // directly -- a color parsed from an arbitrary "#rrggbbaa" string
-        // (e.g. dividing by 255) will not generally multiply this cleanly,
-        // and a future test built that way should compare with a tolerance
-        // instead of `assert_eq!`, not treat a failure here as a sign this
-        // conversion itself is wrong.
+        // Dyadic fractions so the f32 multiplication is exact and `assert_eq!`
+        // can compare directly; a color parsed from "#rrggbbaa" (divided by 255)
+        // would need a tolerance instead.
         let translucent = Color::new(1.0, 0.5, 0.25, 0.5);
         let premultiplied: Color32F = translucent.into();
         assert_eq!(premultiplied.components(), [0.5, 0.25, 0.125, 0.5]);
@@ -2230,8 +2214,6 @@ mod tests {
         let premultiplied: Color32F = invisible.into();
         assert_eq!(premultiplied.components(), [0.0, 0.0, 0.0, 0.0]);
     }
-
-    // -- Color::to_argb8888 --------------------------------------------------
 
     /// The byte order, with a color whose channels are all different -- the
     /// only kind that can tell `[B, G, R, A]` from `[R, G, B, A]`. (White,
@@ -2278,12 +2260,8 @@ mod tests {
         );
     }
 
-    // -- Appearance::clamp_cursor_size ---------------------------------------
-
     #[test]
     fn cursor_size_clamps_at_both_bounds() {
-        // One under the minimum, exactly at it, the default, exactly at the
-        // maximum, one over it, and the two extremes a config can spell.
         for (configured, expected) in [
             (Appearance::MIN_CURSOR_SIZE - 1, Appearance::MIN_CURSOR_SIZE),
             (Appearance::MIN_CURSOR_SIZE, Appearance::MIN_CURSOR_SIZE),
@@ -2312,8 +2290,6 @@ mod tests {
         let size = Appearance::clamp_cursor_size(i32::MAX);
         assert_eq!(size * size * 4, 262_144);
     }
-
-    // -- Appearance::clamped -------------------------------------------------
 
     #[test]
     fn an_out_of_range_cursor_size_is_clamped_by_clamped() {
@@ -2630,8 +2606,6 @@ mod tests {
         assert_eq!(Appearance::default().corner_radius, 0);
     }
 
-    // -- ring_rects -----------------------------------------------------------
-
     const SCREEN: Rect = Rect::new(0, 0, 1200, 800);
 
     #[test]
@@ -2681,8 +2655,6 @@ mod tests {
         assert_eq!(rects.right, Some(Rect::new(150, 100, 4, 150)));
     }
 
-    // -- plan_strips backdrop height ----------------------------------------
-
     #[test]
     fn only_a_backdrop_window_grows_its_strips_to_hold_the_square() {
         let appearance = Appearance {
@@ -2706,8 +2678,6 @@ mod tests {
             });
         }
     }
-
-    // -- backdrop_corners --------------------------------------------------
 
     #[test]
     fn backdrop_corners_cover_24_or_the_radius_per_corner() {
@@ -2767,8 +2737,6 @@ mod tests {
             [None, None, None, None]
         );
     }
-
-    // -- Decorations::elements -----------------------------------------------
 
     /// The `drawn` lookup for a window that fills its slot: what every
     /// `elements` call below passes, since these tests map no client (the
@@ -2870,8 +2838,6 @@ mod tests {
         );
         assert_eq!(elements.len(), 4, "only the focused tiled window is ringed");
     }
-
-    // -- CSD backdrops --------------------------------------------------------
 
     /// The `backdrop` lookup for a self-decorated window: its drawn rect.
     fn drawn_rect(placement: &Placement) -> Option<Rect> {
@@ -3229,8 +3195,6 @@ mod tests {
         }
     }
 
-    // -- painted_side_bars (the outer-corner shoulders) ----------------------
-
     /// The side runs of a painted ring cover exactly the rows between the two
     /// strips -- starting on the row the top strip's element ends, ending on
     /// the row the bottom strip's element starts -- and exactly the band's
@@ -3425,8 +3389,6 @@ mod tests {
         }
     }
 
-    // -- refresh_strip_origins (fractional-scale ring-hole drift) ---------------
-
     /// The painted path's inputs for the drift tests: thickness 2 (the
     /// ticket's instance) and a nonzero radius so the strips actually paint.
     fn painted_appearance() -> Appearance {
@@ -3602,8 +3564,8 @@ mod tests {
                     corner_radius: 8,
                     ..Appearance::default()
                 };
-                // 1px moves along x (the ticket's shape) and along y (which
-                // moves the bottom strip's origin through its own phases).
+                // 1px moves along x, and along y (which moves the bottom strip's origin
+                // through its own phases).
                 let moves: Vec<(Rect, Rect)> = (-40..40)
                     .map(|x| (Rect::new(x, 50, 100, 100), Rect::new(x + 1, 50, 100, 100)))
                     .chain(

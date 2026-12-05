@@ -597,7 +597,6 @@ impl State {
             );
             return;
         };
-        // ...and it must have gone to this client.
         let pressed_here = start.focus.as_ref().is_some_and(|(pressed, _)| {
             pressed
                 .surface()

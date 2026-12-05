@@ -262,7 +262,6 @@ fn a_third_level_character_holds_that_layouts_altgr() {
         syms_of(&keymap, plan.code).contains(&Keysym::q),
         "`@` is on the `q` key"
     );
-    // ...and the same layout's capitals still just need Shift.
     let shift = plan_for(&keymap, 'Q').modifiers;
     let [shift] = shift.as_slice() else {
         panic!("a capital needs exactly one modifier held");
@@ -355,10 +354,6 @@ fn every_probed_key_holds_exactly_its_own_modifier_and_releases_cleanly() {
     }
 }
 
-// -------------------------------------------------------------------------
-// More than one group
-// -------------------------------------------------------------------------
-
 /// A two-group keymap of the shape a `de,de` + `grp:` session runs:
 /// `de(neo)` as group 0, plain `de` as group 1. They reach their third level
 /// -- where `@` lives on both -- from *different* keys, which is what makes
@@ -379,8 +374,8 @@ fn a_modifier_is_probed_in_the_group_the_character_is_resolved_in() {
     let at = xkb::utf32_to_keysym('@' as u32);
     let first = plan_in(&two, FIRST, '@').expect("`@` is on group 0");
     let second = plan_in(&two, SECOND, '@').expect("`@` is on group 1");
-    // What a client decodes is the whole question, and it is the one the
-    // old code got wrong while looking right at every intermediate step.
+    // What a client decodes is the real check; the wrong group looks right at every
+    // intermediate step.
     assert_eq!(
         typed_sym(&two, FIRST, &first),
         at,
@@ -397,9 +392,8 @@ fn a_modifier_is_probed_in_the_group_the_character_is_resolved_in() {
         first.modifiers, second.modifiers,
         "the two groups reach their third level from different keys"
     );
-    // The reported symptom, reproduced exactly: group 0's third-level key
-    // is an ordinary `#` key in group 1, so the group-0 answer used in
-    // group 1 holds nothing and types `#` and then `q`.
+    // Group 0's third-level key is an ordinary `#` key in group 1, so using group 0's
+    // answer in group 1 types `#` and then `q`.
     let wrong = KeyPlan {
         code: second.code,
         modifiers: first.modifiers,
@@ -468,10 +462,9 @@ fn a_probe_taken_in_another_group_is_not_reused() {
     let two = two_groups();
     let at = xkb::utf32_to_keysym('@' as u32);
     let mut cache = None;
-    // Fills the cache from group 0...
     let first = plan(&two, FIRST, at, &mut cache).expect("`@` is on group 0");
     assert_eq!(Ok(first), plan_in(&two, FIRST, '@'));
-    // ...which must not be the answer group 1 gets from the same cache.
+    // The same cache must not hand group 0's answer to group 1.
     let second = plan(&two, SECOND, at, &mut cache).expect("`@` is on group 1");
     assert_eq!(Ok(second), plan_in(&two, SECOND, '@'));
     assert_eq!(typed_sym(&two, SECOND, &second), at);
@@ -479,10 +472,6 @@ fn a_probe_taken_in_another_group_is_not_reused() {
     // And going back re-probes rather than keeping group 1's table.
     assert_eq!(plan(&two, FIRST, at, &mut cache), Ok(first));
 }
-
-// -------------------------------------------------------------------------
-// Across real layouts
-// -------------------------------------------------------------------------
 
 /// The layouts the sweep below runs, and -- measured, not assumed -- exactly
 /// which printable ASCII characters each one refuses.
@@ -569,10 +558,6 @@ fn exactly_the_dead_key_characters_are_refused_on_each_latin_layout() {
         }
     }
 }
-
-// -------------------------------------------------------------------------
-// Naming a key rather than a character
-// -------------------------------------------------------------------------
 
 /// What `scoot msg key exclam` should get: a refusal. The key carrying
 /// `exclam` on a US layout is the `1` key, and pressing it with nothing held
@@ -671,13 +656,8 @@ fn a_modifier_past_the_real_ones_is_unproducible_rather_than_a_panic() {
     let probed = ModifierKeys::probe(&keymap("us", ""), FIRST);
     assert_eq!(probed.hold(1 << 20), None);
     assert_eq!(probed.hold(xkb::ModMask::MAX), None);
-    // The empty mask is the everyday case: hold nothing.
     assert_eq!(probed.hold(0).map(|held| held.len), Some(0));
 }
-
-// -------------------------------------------------------------------------
-// Modifiers that moved off their `_L` key (`msg-key-modifier-resolution`)
-// -------------------------------------------------------------------------
 
 /// The ticket's concrete failure, at the keymap level: `grp:lshift_toggle`
 /// turns the left Shift into a group-switch key, so no key in the layout

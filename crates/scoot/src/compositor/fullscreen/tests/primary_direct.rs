@@ -71,7 +71,6 @@ fn a_tiled_window_is_never_eligible_even_over_black() {
             PrimaryDirect::NotCovered
         );
     }
-    // Nothing mapped at all: the same answer.
     let mut empty = Fixture::with_appearance(black());
     assert_eq!(empty.state.primary_direct_now(), PrimaryDirect::NotCovered);
 }
@@ -121,9 +120,6 @@ fn leaving_fullscreen_ends_eligibility() {
 
 #[test]
 fn unmapping_the_covering_window_ends_eligibility() {
-    // The window that was on the primary goes away: the next frame has no
-    // covering window and no primary bit, so the primary returns to the
-    // swapchain.
     let mut fixture = Fixture::new();
     covering(&mut fixture);
     fixture.done(Step::Unmap { window: 0 });
@@ -186,10 +182,9 @@ fn an_overlay_notification_is_left_to_smithay() {
 
 #[test]
 fn an_alpha_window_with_no_opaque_region_is_not_tried_over_a_grey_background() {
-    // The case review measured live: an `AR24` fullscreen client with no
-    // opaque region, over the default (non-black) background. Smithay never
-    // tries the primary for it, so the frame gets no direct flags and the
-    // window is not steered toward a scannable layout.
+    // An `AR24` fullscreen client with no opaque region over the default
+    // (non-black) background: Smithay never tries the primary for it, so the frame
+    // gets no direct flags and the window is not steered to a scannable layout.
     let mut fixture = Fixture::new();
     fixture.map(WINDOW_BGRA);
     fixture.configured(Step::SetFullscreen {
@@ -259,9 +254,9 @@ fn over_wallpaper(appearance: Appearance, opaque_wallpaper: bool) -> Fixture {
 
 #[test]
 fn over_an_opaque_wallpaper_an_alpha_window_is_not_what_smithay_tries() {
-    // Review's R1: the wallpaper under the window is opaque and spans the
-    // output, so Smithay's walk ends there and it -- not the window -- is
-    // the element it would try. Grey and black alike.
+    // The wallpaper under the window is opaque and spans the output, so Smithay's
+    // walk ends there and the wallpaper, not the window, is what it would try.
+    // Grey and black alike.
     for appearance in [appearance(), black()] {
         let mut fixture = over_wallpaper(appearance, true);
         fullscreen_alpha(&mut fixture, false);
@@ -373,11 +368,10 @@ fn judge_cost() {
 
 #[test]
 fn over_a_black_single_pixel_wallpaper_an_alpha_window_is_tried() {
-    // Smithay drops a covering single-pixel buffer and clears the frame to
-    // its color, making the element above it -- the window -- the last
-    // one. Black: the window passes the guard whatever its alpha, as it did
-    // before rule 6 existed (the regression review caught). Any other
-    // color: nothing passes, as Smithay would try nothing.
+    // Smithay drops a covering single-pixel buffer and clears the frame to its
+    // color, making the window the last element. Black: the window passes the
+    // guard whatever its alpha. Any other color: nothing passes, as Smithay
+    // would try nothing.
     for background in [appearance(), black()] {
         let mut fixture = Fixture::with_appearance(background.clone());
         fixture.done(Step::CreateLayer(Layer::PixelWallpaper { black: true }));

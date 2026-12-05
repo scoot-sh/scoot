@@ -53,8 +53,6 @@ pub(super) fn changes(published: Workspaces, current: Workspaces, out: &mut Vec<
     // noise at best, and one on a handle that does not exist yet is a bug.
     let surviving = published.count.min(current.count);
 
-    // The workspace that was active and no longer is. Skipped when it is
-    // being removed outright, and when it is still the active one.
     if published.active < surviving && published.active != current.active {
         out.push(Change::Restated {
             index: published.active,

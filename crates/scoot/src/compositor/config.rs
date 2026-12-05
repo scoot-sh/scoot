@@ -203,10 +203,9 @@ impl AppearanceConfig {
     fn into_appearance(self, gap: i32, layer: Option<&LayerFile>) -> (Appearance, Vec<String>) {
         let defaults = Appearance::default();
         let mut invalid = Vec::new();
-        // One malformed color degrades to the look layer's value when the
-        // layer provides that key (reported as invalid and shadowing by the
-        // caller), else to the built-in default with a warning as before --
-        // never neither the user's color nor the look's.
+        // A malformed color falls back to the look layer's value when the layer
+        // provides that key (the caller reports it as invalid and shadowing),
+        // else to the built-in default with a warning.
         let mut color = |field: Option<String>,
                          name: &'static str,
                          default: Color,
@@ -671,12 +670,9 @@ struct FileConfig {
     #[serde(default)]
     wallpaper: Option<WallpaperConfig>,
     // `toml::Value`, not `String`, so one entry's table form (see
-    // `parse_bind`) cannot fail the whole file's parse: each entry is
-    // validated on its own in `apply_binds`, and a malformed one is
-    // skipped with a warning naming just that bind -- the same isolation
-    // a malformed action string already gets. A `String` map would turn a
-    // single table-valued entry into a file-wide type error and silently
-    // run the session on defaults.
+    // `parse_bind`) cannot fail the whole file's parse and run the session on
+    // defaults: `apply_binds` validates each entry and skips a malformed one
+    // with a warning.
     #[serde(default)]
     binds: HashMap<String, toml::Value>,
     /// `[global_shortcuts]`: user-assigned chords for portal global
@@ -1231,15 +1227,11 @@ pub fn load_with_layer(
         }
     };
     // One read of the user's file, shared with the merge below. The arms
-    // mirror `load_from`/`parse_or_defaults`' "never block startup" rule
-    // (an explicit path that cannot be read is a hard error; a missing
-    // default file is silent defaults; an unreadable one or a parse
-    // failure logs and falls back to defaults), but keep the parsed
-    // `FileConfig` so the merge never re-reads: no second read to race the
-    // first, and no fall-through that drops the layer. `user_text` is the
-    // snapshot for the look-scoped reload: `Some` only when these exact
-    // bytes parsed, so the snapshot can never hold a file the session did
-    // not run.
+    // follow `load_from`/`parse_or_defaults`' "never block startup" rule but
+    // keep the parsed `FileConfig`, so the merge never re-reads and no second
+    // read can race the first. `user_text` is `Some` only when these exact
+    // bytes parsed, so the look-scoped reload's snapshot never holds a file
+    // the session did not run.
     let (file, path, user_text) = match explicit {
         Some(path) => match fs::read_to_string(path) {
             Err(source) => {
@@ -1854,8 +1846,6 @@ fn is_vt_combo(mods: Modifiers, keysym: Keysym) -> bool {
         .any(|(vt_mods, vt_key, _)| vt_mods == mods && vt_key == keysym)
 }
 
-// -- `--print-default-config` -----------------------------------------------
-
 /// Emits a starting config file generated from the compositor's own live
 /// defaults: [`Config::default`], [`Appearance::default`],
 /// [`Keybindings::default`], scale 1.0, no `[tty] gpu`, no `[renderer]`
@@ -2227,11 +2217,9 @@ pub fn default_config_toml() -> String {
                     action_string(action)
                 ));
             }
-            // No config spelling exists for these: they are layered onto the
-            // table by the session itself (`enforce_vt_binds`), not read out
-            // of it. The defaults hold none today, so this arm is future
-            // proofing, not dead code -- and a comment keeps the emission
-            // total rather than silently dropping a binding.
+            // No config spelling exists for these: the session layers them onto the
+            // table (`enforce_vt_binds`). The defaults hold none, but emitting a
+            // comment keeps the output total rather than silently dropping a binding.
             Bound::ChangeVt(vt) => {
                 out.push_str(&format!(
                     "# (plus a session-managed VT-switch binding for VT {vt}, \
@@ -2506,8 +2494,6 @@ pub fn default_path(xdg_config_home: Option<OsString>, home: Option<OsString>) -
                 .map(|dir| PathBuf::from(dir).join(".config/scoot/config.toml"))
         })
 }
-
-// -- `--print-default-config --write` ----------------------------------------
 
 /// What `scoot --print-default-config --write` can fail with. Every variant
 /// is a loud refusal -- a non-zero exit naming the path -- never a silent
@@ -2977,9 +2963,9 @@ fn parse_bind(
     };
     // Clamped beyond parsing, loudly: holding `quit` must never end the
     // session, holding `close` must never work through every window, and
-    // holding the keymap key must never stack terminals -- and layout,
-    // focus, close and quit keep today's lock refusal, so only
-    // a `spawn` may name `allow_when_locked`. See `bind_repeat.rs`.
+    // holding the keymap key must never stack terminals. Layout, focus, close
+    // and quit keep the lock refusal, so only a `spawn` may name
+    // `allow_when_locked`. See `bind_repeat.rs`.
     if flags.repeat
         && matches!(
             action,
@@ -3293,8 +3279,6 @@ mod tests {
 
     #[test]
     fn reload_from_rejects_an_unknown_field_like_startup_parses_it() {
-        // Whole-file validation before anything applies: an unknown field
-        // fails the reload even though every other table is valid.
         let (_dir, path) = write_temp("[layout]\ngaps = 5\n");
         reload_from(&path, false).expect_err("an unknown field must not reload");
     }
@@ -3348,7 +3332,6 @@ mod tests {
 
     #[test]
     fn reload_without_a_layer_and_without_a_file_still_refuses() {
-        // No layer, no file: today's refusal stands (nothing to apply).
         let dir = tempfile::tempdir().expect("a temp dir");
         let missing = dir.path().join("config.toml");
         match reload_from_with_layer(&missing, false, None) {
@@ -3485,10 +3468,8 @@ mod tests {
 
     #[test]
     fn an_index_action_parses_through_a_digit_combo_bind() {
-        // The config-grammar half of the workspace-index item: a digit combo
-        // plus the new action string, through the shared `scootctl::action`
-        // parser rather than a parallel one. Rebinding `super+3` (a combo
-        // that now has a default) replaces that default.
+        // Through the shared `scootctl::action` parser rather than a parallel one.
+        // Rebinding `super+3`, which has a default, replaces that default.
         let (_dir, path) = write_temp(
             r#"
             [binds]
@@ -3511,11 +3492,10 @@ mod tests {
 
     #[test]
     fn the_output_actions_parse_through_a_bind_and_emit_back() {
-        // The config-grammar half of the cross-output item: both new action
-        // strings through the shared `scootctl::action` parser (which is
-        // what makes ids 3+ bindable -- the defaults ship 1 and 2 only), and
-        // back out through `action_string` byte-identically, so a
-        // `--print-default-config` emission containing one would reload.
+        // Through the shared `scootctl::action` parser (which makes ids 3+
+        // bindable; the defaults ship 1 and 2 only), and back out through
+        // `action_string` byte-identically so a `--print-default-config` emission
+        // containing one would reload.
         for (spelling, action) in [
             (
                 "move-window-to-output 2",
@@ -3546,12 +3526,9 @@ mod tests {
 
     #[test]
     fn an_output_targeted_workspace_switch_parses_through_a_bind_and_emits_back() {
-        // The config-grammar half of this item: the flagged action string
-        // through the shared `scootctl::action` parser (which is what makes
-        // a per-output workspace switch bindable with no default bind
-        // shipped), and back out through `action_string` byte-identically,
-        // so a `--print-default-config` emission containing one would
-        // reload. The unflagged spelling keeps meaning the focused output.
+        // Round-trips byte-identically through `action_string`, so a
+        // `--print-default-config` emission containing one would reload. The
+        // unflagged spelling keeps meaning the focused output.
         let spelling = "focus-workspace-index 1 --output 2";
         let action = Action::FocusOutputWorkspaceIndex {
             output: scoot_core::OutputId(2),
@@ -3576,9 +3553,7 @@ mod tests {
 
     #[test]
     fn set_column_width_parses_through_a_bind_and_emits_back() {
-        // The config-grammar half of this item: the new action string through
-        // the shared `scootctl::action` parser (which is what makes it
-        // bindable with no default bind shipped), and back out through `action_string` byte-identically, so a
+        // Round-trips byte-identically through `action_string`, so a
         // `--print-default-config` emission containing one would reload.
         let spelling = "set-column-width 3";
         let action = Action::SetColumnWidth(3);
@@ -3779,7 +3754,6 @@ mod tests {
                 None,
                 "super+h must stop firing once unbound"
             );
-            // And the rest of the table is untouched.
             let mut defaults = Keybindings::default();
             defaults.remove(
                 Modifiers {
@@ -3794,9 +3768,6 @@ mod tests {
 
     #[test]
     fn none_beside_flags_warns_and_still_unbinds() {
-        // Flags beside an unbind are meaningless -- there is no binding left
-        // to repeat or allow -- so they are ignored, loudly, and the unbind
-        // still applies.
         let (_, _, bind, flags) = parse_bind("super+h", &table_value("none", true, true))
             .expect("an unbind with flags still parses");
         assert_eq!(bind, ParsedBind::Unbind);
@@ -3922,8 +3893,6 @@ mod tests {
 
     #[test]
     fn a_table_bind_parses_its_action_and_both_flags() {
-        // The shape `site/src/content/docs/scoot/windows.md#window-rules` documents: one entry carries
-        // the action and both opt-ins together.
         let (_dir, path) = write_temp(
             r#"
             [binds]
@@ -3980,9 +3949,6 @@ mod tests {
 
     #[test]
     fn repeat_on_quit_and_close_is_ignored() {
-        // Holding quit must never end the session, and holding close must
-        // never work through every window -- the bind still applies, firing
-        // once, with the flag cleared.
         for action in ["quit", "close"] {
             let (mods, trigger, bind, flags) =
                 parse_bind("super+q", &table_value(action, true, false))
@@ -4002,8 +3968,6 @@ mod tests {
 
     #[test]
     fn repeat_on_show_keymap_is_ignored() {
-        // Holding the keymap key must never stack terminals: the bind still
-        // applies, firing once, with the flag cleared.
         let (_, _, bind, flags) = parse_bind("super+q", &table_value("show-keymap", true, false))
             .expect("a valid bind with a clamped flag");
         assert!(matches!(
@@ -4015,8 +3979,6 @@ mod tests {
 
     #[test]
     fn allow_when_locked_on_anything_but_spawn_is_ignored() {
-        // Layout, focus, close and quit keep today's lock refusal: only a
-        // `spawn` may name the flag.
         let (_, _, _, flags) =
             parse_bind("super+h", &table_value("focus-column left", false, true))
                 .expect("a valid bind with a clamped flag");
@@ -4037,9 +3999,6 @@ mod tests {
 
     #[test]
     fn a_non_string_non_table_bind_value_is_skipped_and_the_rest_loads() {
-        // The `toml::Value` map (see `FileConfig`) keeps one mistyped value
-        // from failing the whole file: this entry is skipped, the good one
-        // beside it loads.
         let (_dir, path) = write_temp(
             r#"
             [binds]
@@ -4180,10 +4139,8 @@ mod tests {
 
     #[test]
     fn a_lone_capital_letter_bind_fires_on_the_unshifted_key() {
-        // The binds-capital-letter ticket: `"A" = "close"` used to parse
-        // and load but never fire, because the exact lookup yields the
-        // distinct `A` keysym while matching only ever sees the unshifted
-        // `a`. The parse-time fold below must make this bind the `a` key.
+        // `"A"` must bind the `a` key: matching only ever sees the unshifted `a`,
+        // while an exact lookup yields the distinct `A` keysym.
         let (_dir, path) = write_temp(
             r#"
             [binds]
@@ -4200,12 +4157,9 @@ mod tests {
 
     #[test]
     fn only_a_single_ascii_letter_is_case_folded() {
-        // The fold is scoped to single ASCII letters: `"A"` folds to `a`,
-        // and an already-lowercase `"a"` resolves identically.
         assert_eq!(parse_combo("A").unwrap().1, Trigger::Key(Keysym::a));
         assert_eq!(parse_combo("a").unwrap().1, Trigger::Key(Keysym::a));
         assert_eq!(parse_combo("Z").unwrap().1, Trigger::Key(Keysym::z));
-        // Digits and symbols pass through untouched.
         assert_eq!(
             parse_combo("1").unwrap().1,
             Trigger::Key(keysym_named("1").unwrap())
@@ -4276,10 +4230,8 @@ mod tests {
 
     #[test]
     fn a_capital_with_shift_named_binds_shift_quietly() {
-        // The review catch on the warn: `"shift+A"` folds the key but means
-        // shift+a either way, so warning "this bind means plain `a`, not
-        // `shift+a`" would be factually wrong -- a fully-correct config
-        // scolded at every startup. Only an ambiguous fold warns.
+        // `"shift+A"` means shift+a either way, so warning that it means plain `a`
+        // would be wrong. Only an ambiguous fold warns.
         let (_dir, path) = write_temp(
             r#"
             [binds]
@@ -4322,12 +4274,9 @@ mod tests {
 
     #[test]
     fn a_multi_character_key_name_is_also_case_insensitive() {
-        // Unlike a single letter, "return" isn't itself a distinct valid
-        // keysym -- exact-case lookup fails and falls back to
-        // case-insensitive, landing on the same `Keysym::Return` either way
-        // -- and multi-character names are never folded (see `parse_combo`'s
-        // doc), so this exercises the fallback path as-is, as opposed to
-        // the single-letter test above exercising the fold.
+        // "return" is not itself a distinct keysym: the exact-case lookup fails
+        // and falls back to case-insensitive, so this exercises the fallback
+        // rather than the single-letter fold.
         assert_eq!(
             parse_combo("super+Return").unwrap(),
             parse_combo("super+return").unwrap()
@@ -4357,8 +4306,6 @@ mod tests {
             "no default exists for Super+n, and the collision must not apply either alias"
         );
     }
-
-    // -- [autostart] --------------------------------------------------------
 
     #[test]
     fn a_full_autostart_table_round_trips_in_file_order() {
@@ -4398,11 +4345,8 @@ mod tests {
 
     #[test]
     fn an_invalid_autostart_entry_is_skipped_and_the_session_still_starts() {
-        // The load-bearing fail-open pin: a typo in one entry must cost that
-        // entry, never the session. On `--tty` scoot *is* the session, so a
-        // refusal here would be a hard lockout over a typo -- `load_from`
-        // still returns `Ok`, the valid entries still parse, and the rest of
-        // the file (binds included) still applies.
+        // A typo in one entry must cost that entry, never the session: on `--tty`
+        // scoot is the session, so a refusal would lock the user out.
         let (_dir, path) = write_temp(
             r#"
             [autostart]
@@ -4488,8 +4432,7 @@ mod tests {
 
     #[test]
     fn a_hundred_entry_autostart_list_parses() {
-        // The 100-entry edge: a cold-path parse cost only, paid once at
-        // startup -- no bound needed, but the shape must hold together.
+        // A cold-path parse paid once at startup: no bound needed.
         let mut toml = String::from("[autostart]\ncommands = [\n");
         for i in 0..100 {
             toml.push_str(&format!("    \"spawn program-{i}\",\n"));
@@ -4524,8 +4467,6 @@ mod tests {
     fn default_path_is_none_with_neither_var_set() {
         assert_eq!(default_path(None, None), None);
     }
-
-    // -- [appearance] -----------------------------------------------------
 
     #[test]
     fn a_full_appearance_table_round_trips() {
@@ -4686,8 +4627,6 @@ mod tests {
         );
     }
 
-    // -- [appearance] focus_ring_inactive_width ------------------------------
-
     fn ring_widths(toml: &str) -> (i32, i32) {
         let file: FileConfig = toml::from_str(toml).expect("valid toml");
         let appearance = LoadedConfig::from_file(file).appearance;
@@ -4720,7 +4659,6 @@ mod tests {
             ),
             (4, 1)
         );
-        // Thicker than the active one is the user's call too.
         assert_eq!(
             ring_widths(
                 "[layout]\ngap = 20\n\n[appearance]\nfocus_ring_width = 2\nfocus_ring_inactive_width = 5\n"
@@ -4776,8 +4714,6 @@ mod tests {
             (3, 3)
         );
     }
-
-    // -- [appearance] cursor fields ---------------------------------------
 
     /// A config file sets just the cursor fields: they apply, and nothing
     /// else in `[appearance]` moves off its default.
@@ -4944,8 +4880,6 @@ mod tests {
             "clamped to half of the capped gap, not half of i32::MAX"
         );
     }
-
-    // -- [output] ---------------------------------------------------------
 
     #[test]
     fn a_fractional_output_scale_round_trips() {
@@ -5228,8 +5162,6 @@ mod tests {
         assert_eq!(loaded.appearance.cursor_theme, None);
     }
 
-    // -- [renderer] -------------------------------------------------------
-
     #[test]
     fn a_renderer_backend_key_round_trips_for_all_names() {
         for (name, expected) in [
@@ -5269,8 +5201,8 @@ mod tests {
     /// that the whole *file* survives, unlike a type mismatch.
     #[test]
     fn an_unknown_renderer_backend_falls_back_without_taking_the_file_down() {
-        // The old spellings fall back the same way (with a warning naming
-        // the new value): breaking, no aliases.
+        // Old spellings fall back the same way, with a warning naming the new
+        // value; there are deliberately no aliases.
         for bad in ["vulkan", "GPU", "gpu2", "", "opengl", "pixman", "gles"] {
             let toml = format!("[layout]\ngap = 20\n\n[renderer]\nbackend = \"{bad}\"\n");
             let file: FileConfig = toml::from_str(&toml).expect("valid toml");
@@ -5304,8 +5236,6 @@ mod tests {
             "the whole file is discarded, including a valid [layout]"
         );
     }
-
-    // -- [tty] ------------------------------------------------------------
 
     #[test]
     fn an_xwayland_enabled_key_round_trips_and_defaults_off() {
@@ -5354,8 +5284,7 @@ mod tests {
             assert_eq!(loaded.invalid_xwayland_fractional, None, "{toml:?}");
         }
 
-        // Missing table, missing key, and no `enabled` all mean sharp --
-        // today's behavior, decided with the user 2026-09-28.
+        // A missing table or key means sharp.
         for toml in ["", "[xwayland]\n", "[xwayland]\nenabled = true\n"] {
             let file: FileConfig = toml::from_str(toml).expect("valid toml");
             let loaded = LoadedConfig::from_file(file);
@@ -5427,10 +5356,9 @@ mod tests {
 
     #[test]
     fn the_emitted_default_config_leaves_virtual_input_off() {
-        // Same shape as the fractional emission test above: uncomment the
-        // line the way a user would and check it parses to the default.
-        // (`# enabled = false` appears twice in the emission -- xwayland's
-        // first -- so this finds the one under the new section header.)
+        // Uncomment the line the way a user would and check it parses to the
+        // default. `# enabled = false` appears twice in the emission (xwayland's
+        // first), so find the one under this section's header.
         let emitted = default_config_toml();
         let lines: Vec<&str> = emitted.lines().collect();
         let section = lines
@@ -5530,8 +5458,6 @@ mod tests {
             "an empty gpu must survive loading so resolve can refuse it loudly"
         );
     }
-
-    // -- `--print-default-config` -----------------------------------------
 
     /// The loop-closing pin from the ticket: the emitted file is generated
     /// from the live defaults, so parsing it back through the same
@@ -5830,8 +5756,8 @@ mod tests {
             );
             binds += 1;
         }
-        // "All 51 of them" (see site/src/content/docs/scoot/keybindings.md): a dropped default
-        // bind must fail loudly here, not just shrink the file.
+        // The docs promise "all 51" (site/src/content/docs/scoot/keybindings.md):
+        // a dropped default bind must fail loudly here, not just shrink the file.
         assert_eq!(binds, 51, "a default bind was added or lost");
     }
 
@@ -5904,8 +5830,6 @@ mod tests {
         let parsed = Color::parse(&spelled).expect("the emitted alpha form must parse");
         assert_eq!(hex(parsed), spelled, "the alpha form is not a fixed point");
     }
-
-    // -- `--print-default-config --write` ------------------------------------
 
     /// The default write location is the same resolution the loader reads:
     /// with neither env var set there is no path at all, which is what
@@ -6252,7 +6176,6 @@ mod tests {
         );
         assert_eq!(shadowed, vec!["wallpaper"]);
 
-        // A look-only section passes through whole.
         let (merged, shadowed) = merge_layer(user_file("[layout]\ngap = 20\n"), &layer);
         let wallpaper = merged.wallpaper.expect("the look's section passes through");
         assert_eq!(wallpaper.top.image.as_deref(), Some("/looks/moonrise.png"));
@@ -6284,7 +6207,6 @@ mod tests {
             "the user's width shadows, and the dropped inactive width reports too"
         );
 
-        // User inactive width alone: the look's active width stays.
         let (merged, shadowed) = merge_layer(
             user_file("[appearance]\nfocus_ring_inactive_width = 4\n"),
             &layer,
@@ -6380,10 +6302,8 @@ mod tests {
 
     #[test]
     fn load_with_layer_applies_the_layer_over_an_unparsable_user_file() {
-        // The startup bug: `load` fell back to defaults over the bad file,
-        // then the second read failed to re-parse and the layer was dropped
-        // silently. The layer must still apply, on top of defaults, with the
-        // bad user file already logged by the single shared read.
+        // The layer must still apply over defaults when the user file does not
+        // parse, with the bad file logged once by the single shared read.
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("config.toml");
         fs::write(&path, "this is not valid toml [[[").expect("a bad user file");
@@ -6402,9 +6322,8 @@ mod tests {
 
     #[test]
     fn load_with_layer_applies_the_layer_over_defaults_without_a_user_file() {
-        // A plain install with only a look: no user file at the explicit
-        // path is a hard error (unchanged), so this pins the merge the
-        // no-file path builds from -- defaults under the layer.
+        // No user file at an explicit path is a hard error, so this pins the merge
+        // the no-file path builds from: defaults under the layer.
         let layered = LoadedConfig::from_file_with_layer(
             FileConfig::default(),
             Path::new("/config.toml"),

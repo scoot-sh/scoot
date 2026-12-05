@@ -64,7 +64,6 @@ fn flood(display: Display<()>, syncs: u32) -> (Option<String>, u32) {
         }
     }
     let ended = watch.0.lock().expect("the watch lock").clone();
-    // Now the client reads, while the server keeps flushing what it holds.
     client.set_nonblocking(true).expect("non-blocking");
     let mut bytes = Vec::new();
     let mut buf = [0u8; 65536];

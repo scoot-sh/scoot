@@ -185,12 +185,8 @@ impl XdgActivationHandler for State {
             );
             return false;
         };
-        // Resolved rather than assumed: scoot has exactly one seat, so in
-        // practice any `wl_seat` a client can name is this one -- but a
-        // resource that resolves to some other seat, or to no live seat at
-        // all, has no bearing on what this compositor's keyboard and pointer
-        // did, and a serial is only meaningful against the seat that issued
-        // it.
+        // A serial is only meaningful against the seat that issued it, so resolve
+        // the seat rather than assume it is scoot's only one.
         match Seat::<State>::from_resource(seat) {
             Some(named) if named == self.seat => {}
             _ => {
@@ -294,16 +290,11 @@ impl XdgActivationHandler for State {
             return;
         }
         tracing::debug!(?id, app_id = ?token_data.app_id, "activating a window");
-        // Mirrors `input.rs`'s `focus_under_pointer`, which clears this on the
-        // line before its own `act(FocusWindowId)` -- and what
-        // `wlr_toplevel_activate` does for its own `activate`: without it
-        // `layer_shell.rs`'s `layer_keyboard_focus` hands the keyboard straight
-        // back to a still-mapped `on_demand` surface named here, so the refresh
-        // `act` ends in would re-derive the launcher -- which is exactly what
-        // sent this request, and may well still be mapped -- instead of the
-        // window. The click is spent only once the request is known to be
-        // honored, which is why the refusals above (and the lock gate ahead of
-        // them) come first.
+        // Cleared as `focus_under_pointer` does before its own focus move:
+        // otherwise `layer_keyboard_focus` hands the keyboard back to a
+        // still-mapped `on_demand` surface, often the launcher that sent this
+        // request. The click is spent only once the request is known to be
+        // honored, so the refusals above come first.
         self.clicked_layer = None;
         self.act(Action::FocusWindowId(id));
     }

@@ -183,13 +183,10 @@ fn activating_another_workspace_takes_the_keyboard_back_from_a_clicked_taskbar()
 
 #[test]
 fn activating_the_already_active_workspace_spends_the_click_too() {
-    // The early-return path: the client asked for the workspace it is
-    // already on, so there is no layout work to do -- but the gesture
-    // happened regardless, and the same request over IPC
-    // (`FocusWorkspaceIndex`, PR #53) spends the click unconditionally. This
-    // path must agree with that one rather than differ by transport, the way
-    // `wlr_toplevel_activate`'s already-focused fast path still spends the
-    // click and runs the keyboard half.
+    // The client asked for the workspace it is already on, so there is no
+    // layout work, but the gesture happened: like `FocusWorkspaceIndex` over IPC
+    // and `wlr_toplevel_activate`'s fast path, this must still spend the click
+    // and run the keyboard half.
     let mut fixture = drive_with_taskbar();
 
     fixture.run(Step::Activate(1));
@@ -218,12 +215,10 @@ fn activating_the_already_active_workspace_spends_the_click_too() {
 
 #[test]
 fn a_workspace_activate_while_locked_spends_neither_focus_nor_the_taskbars_click() {
-    // The lock gate's ordering, pinned: a refused switch must disturb
-    // nothing, because what follows a honored one spends the panel's click
-    // -- and the session has to come back as the user left it. Moving the
-    // clear above the `is_locked()` check keeps the other two tests green
-    // while silently spending the taskbar's click here: on unlock the
-    // keyboard would be on the window instead of the taskbar.
+    // A refused switch must disturb nothing. Moving the clear above the
+    // `is_locked()` check would keep the other tests green while spending the
+    // taskbar's click here: after unlock the keyboard would be on the window
+    // instead of the taskbar.
     let mut fixture = drive_with_taskbar();
     let taskbar: LayerSurface = fixture
         .state

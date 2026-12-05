@@ -20,7 +20,6 @@ fn edges(left: bool, right: bool, top: bool, bottom: bool) -> Edges {
 
 #[test]
 fn a_modifier_resize_takes_the_nearest_edge_or_corner() {
-    // Corners.
     assert_eq!(
         nearest_edges(WINDOW, at(110.0, 110.0)),
         edges(true, false, true, false)
@@ -29,7 +28,6 @@ fn a_modifier_resize_takes_the_nearest_edge_or_corner() {
         nearest_edges(WINDOW, at(390.0, 390.0)),
         edges(false, true, false, true)
     );
-    // Edge middles.
     assert_eq!(
         nearest_edges(WINDOW, at(250.0, 110.0)),
         edges(false, false, true, false)
@@ -105,7 +103,6 @@ fn a_resize_drag_moves_the_dragged_edges_with_the_pointer() {
         resized(start, edges(true, false, true, false), 30, 20),
         Size::new(170, 80)
     );
-    // An axis with no dragged edge keeps its size.
     assert_eq!(
         resized(start, edges(false, false, false, true), 500, 20),
         Size::new(200, 120)

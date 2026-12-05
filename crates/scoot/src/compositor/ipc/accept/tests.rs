@@ -34,8 +34,6 @@ fn raw(errno: libc::c_int) -> io::Error {
     io::Error::from_raw_os_error(errno)
 }
 
-// --- error-kind coverage ---------------------------------------------------
-
 #[test]
 fn wouldblock_and_interrupted_mean_done_for_now() {
     for error in [
@@ -93,8 +91,6 @@ fn anything_else_is_logged_and_left_registered() {
     }
 }
 
-// --- the loop against a live listener --------------------------------------
-
 #[test]
 fn an_idle_listener_ends_cleanly_without_taking_anything() {
     let (_dir, socket) = bound();
@@ -132,12 +128,9 @@ fn pending_connections_are_served_then_the_loop_ends() {
 
 #[test]
 fn a_shed_that_finds_no_backlog_re_arms_the_spare() {
-    // The disarm this pins (found by review): outer EMFILE spends the spare,
-    // then the inner accept finds the backlog raced away -- WouldBlock on an
-    // idle listener here -- and without a re-arm the mitigation stays
-    // silently disarmed, so the *next* real exhaustion goes Stuck instead of
-    // shedding. On the unfixed code the last assertion fails: the spare is
-    // gone and nothing says so.
+    // Outer EMFILE spends the spare, then the inner accept finds the backlog gone;
+    // without a re-arm the mitigation stays silently disarmed and the next real
+    // exhaustion goes `Stuck`.
     let (_dir, socket) = bound(); // idle: nothing pending
     let spare = Spare::new();
     assert!(spare.is_armed(), "setup: the spare starts armed");
@@ -153,13 +146,9 @@ fn a_shed_that_finds_no_backlog_re_arms_the_spare() {
 
 #[test]
 fn a_dead_listener_is_deregistered_not_spun_on() {
-    // `EINVAL`: `accept` on a live fd that is not a listener -- one end of a
-    // socket pair, which will never listen. `EBADF` (a closed listener fd)
-    // reaches the same `Dead` arm by construction -- a single match arm over
-    // both constants, covered per-errno by `a_dead_listener_means_deregister`
-    // above -- but cannot be driven behaviorally: `from_raw_fd(-1)` is
-    // rejected by std itself, and closing a live fd leaves a window where
-    // another thread's new fd reuses the number mid-test.
+    // `EINVAL`: `accept` on a fd that is not a listener. `EBADF` shares the same arm
+    // but can't be driven safely here: a closed fd's number may be reused by another
+    // thread mid-test.
     let (end_held, _peer) = UnixStream::pair().expect("a socket pair");
     let not_a_listener = unsafe { UnixListener::from_raw_fd(end_held.into_raw_fd()) };
     let spare = Spare::new();
@@ -175,22 +164,13 @@ fn a_dead_listener_is_deregistered_not_spun_on() {
     assert_eq!(taken, 0);
 }
 
-// --- fd exhaustion, in a forked child --------------------------------------
+// Fd exhaustion runs in a forked child: `RLIMIT_NOFILE` is process-global, and
+// lowering it in-process breaks tests on other threads.
 //
-// `RLIMIT_NOFILE` is process-global: lowering it in-process fails unrelated
-// tests running on other threads -- observed while writing this, as parallel
-// closes freed slots and an accept "succeeded while exhausted". So the limit
-// is lowered in a forked child, which inherits copies of every fd and its own
-// copy of the limit: the parent's table is untouched, parallel tests cannot
-// tell this ran at all, and there is nothing to restore afterwards.
-//
-// Discipline inside the child: after `fork` only the calling thread exists,
-// and any lock another thread held stays held. The child therefore uses raw
-// `libc` calls with stack buffers, plus the real `drain`/`shed_one`/
-// `classify` path -- which is allocation- and lock-free by construction (see
-// the module doc; `File::open` in particular must never appear there). No
-// `assert!` either, since a panic would unwind through a half-frozen runtime:
-// explicit checks that write to stderr and `_exit` with failure.
+// After `fork` only this thread exists and other threads' locks stay held, so the
+// child uses raw `libc` calls with stack buffers plus the real allocation- and
+// lock-free `drain`/`shed_one`/`classify` path. No `assert!`: a panic would
+// unwind through a half-frozen runtime, so checks write to stderr and `_exit`.
 
 /// What the child exits with.
 const CHILD_PASS: libc::c_int = 0;
@@ -258,8 +238,8 @@ fn exhausted_child(
         child_fail(b"child: table did not fill with EMFILE\n");
     }
 
-    // Fail-first, against the loop this replaces: `while let Ok(..)` leaves
-    // on the first error having consumed nothing...
+    // A naive `while let Ok(..)` loop leaves on the first error having consumed
+    // nothing...
     let mut accepted_by_the_old_loop = 0;
     while let Ok((pending, _)) = listener.accept() {
         drop(pending);
@@ -276,10 +256,8 @@ fn exhausted_child(
         _ => child_fail(b"child: backlog not still pending with EMFILE\n"),
     }
 
-    // The fixed loop: every turn either consumes a backlog entry or leaves,
-    // so this returns -- it cannot spin -- having shed both pending clients.
-    // Nothing is served (`take` would need an fd for the slot registration
-    // the real callback does); everything here must shed.
+    // `drain` consumes a backlog entry or leaves on every turn, so it cannot spin.
+    // Nothing is served (`take` would need an fd); everything here must shed.
     let mut served = 0;
     let end = drain(listener, spare, &mut |stream: UnixStream| {
         served += 1;
@@ -292,11 +270,8 @@ fn exhausted_child(
         child_fail(b"child: served a connection with no free fd\n");
     }
 
-    // Both shed clients see EOF with nothing before it -- unlike a
-    // refused-over-cap connection, which gets its reason first (see
-    // `the_connection_past_the_cap_is_refused_with_a_reason`: that path is
-    // untouched, and stays distinguishable from this one on the wire as well
-    // as in the logs).
+    // Shed clients see EOF with nothing before it, unlike a refused-over-cap
+    // connection, which is told why first.
     let mut byte = [0u8; 1];
     for fd in clients {
         let mut total = 0;

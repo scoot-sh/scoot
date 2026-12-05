@@ -223,7 +223,6 @@ impl State {
                 .find(|entry| entry.output == snapshot.output)
             {
                 Some(told) => {
-                    // The old record's buffers go back to the spares.
                     let old = std::mem::replace(told, snapshot);
                     self.columns_spare.push(old);
                 }

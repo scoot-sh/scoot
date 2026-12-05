@@ -1037,26 +1037,22 @@ impl DmabufHandler for State {
             refuse_import(&mut self.wl_buffers, notifier);
             return;
         };
-        // The texture the import produced is dropped inside
-        // `Backend::import_dmabuf` on purpose: the mapping it names lives in
-        // the renderer's own cache (keyed by the dmabuf itself), and the
-        // render path re-imports from that cache on every commit. What this
-        // call is *for* is establishing that the mapping can be made at all,
-        // before the client is told its buffer exists.
+        // The texture the import produced is dropped inside `Backend::import_dmabuf`
+        // on purpose: the mapping it names lives in the renderer's own cache (keyed
+        // by the dmabuf itself), and the render path re-imports from that cache on
+        // every commit. This call only establishes that the mapping can be made at
+        // all, before the client is told its buffer exists.
         //
-        // Into every backend, not just one: each output has its own renderer
-        // with its own cache, and a window may be shown on any output -- an
-        // import proven on the primary alone would fail to map when the
-        // window moves to the second screen. All backends share the session's
-        // renderer kind and, under GLES, its one EGL device (pinned -- see
-        // `render::gles::GlesDevice`), so they agree; the first refusal
-        // decides. A refusal
-        // past the first leaves the earlier backends' mappings cached, which
-        // `drain_cache` drops with the buffer -- the same shape a retried
-        // import would rebuild.
-        // Once per session, the fds naming the buffer before the import, so
-        // what the renderer opens for it can be told from what was already
-        // there (see `dmabuf/renderer_copies.rs`).
+        // Into every backend, not just one: each output has its own renderer with
+        // its own cache, and a window may be shown on any output. All backends share
+        // the session's renderer kind and, under GLES, its one EGL device (see
+        // `render::gles::GlesDevice`), so they agree; the first refusal decides. A
+        // refusal past the first leaves the earlier backends' mappings cached, which
+        // `drain_cache` drops with the buffer.
+        //
+        // Once per session, the fds naming the buffer before the import, so what
+        // the renderer opens for it can be told from what was already there (see
+        // `dmabuf/renderer_copies.rs`).
         let probe = renderer_copies::Probe::before(self, &dmabuf);
         let mut refused: Option<String> = None;
         for backend in self.backends.values_mut() {

@@ -347,8 +347,6 @@ impl Gestures {
     }
 }
 
-// ---- pure helpers (tested in `tests.rs`) ----
-
 /// Stretches `raw` back toward `[lo, hi]` the further it strays: free inside,
 /// half speed at the edge, never more than `limit` past it.
 pub(super) fn rubber(raw: f64, lo: f64, hi: f64, limit: f64) -> f64 {
@@ -449,8 +447,6 @@ fn vertical_action(mode: VerticalMode, motion: f64) -> Option<Action> {
     }
 }
 
-// ---- the State side ----
-
 /// What a swipe's `begin` read from the world.
 struct Snapshot {
     output: OutputId,
@@ -515,8 +511,6 @@ impl State {
         }
     }
 
-    // -- forwarding --
-
     // The three forwarders send no `wl_pointer.frame`: the protocol does not
     // group gesture events with pointer events, and a bare frame would wake
     // the focused client at update rate for nothing.
@@ -555,8 +549,6 @@ impl State {
         };
         pointer.gesture_swipe_end(self, &event);
     }
-
-    // -- claiming --
 
     /// Reads the world and opens a claim. `false` leaves nothing claimed:
     /// no output has the focus, a fullscreen window covers it, or the
@@ -831,8 +823,6 @@ impl State {
     pub(super) fn gesture_abort(&mut self) {
         self.finish_gesture();
     }
-
-    // -- the frame side --
 
     /// How far `output`'s tiled windows are drawn from their targets at `now`.
     /// Zero (one `Option` test) while no swipe or settle is on it.

@@ -47,10 +47,6 @@ use super::*;
 use crate::compositor::decorations::Appearance;
 use crate::compositor::test_support::{Harness, pixel};
 
-// -------------------------------------------------------------------------
-// Pure arithmetic
-// -------------------------------------------------------------------------
-
 /// The default size and colors `Appearance::default()` resolves to, spelled
 /// out as `shapes::generate`'s own parameters -- they are config values now,
 /// not compile-time constants, so the pure tests pass them explicitly and
@@ -378,10 +374,6 @@ fn an_extreme_hotspot_saturates_the_location() {
     }
 }
 
-// -------------------------------------------------------------------------
-// Scale-aware bitmaps: one prebuilt set per output scale
-// -------------------------------------------------------------------------
-
 /// The bitmap edge for a logical cursor size on an output scale:
 /// `round(logical * scale)` physical pixels. Non-finite scales fall back to
 /// the logical size rather than panicking or allocating absurdly.
@@ -516,10 +508,6 @@ fn scale_1_elements_are_built_exactly_like_before() {
     let location = element_location(pointer, hotspot, 1.0);
     assert_eq!((geometry.loc.x, geometry.loc.y), (location.x, location.y));
 }
-
-// -------------------------------------------------------------------------
-// A live compositor, a live client, a live renderer
-// -------------------------------------------------------------------------
 
 /// Where the pointer sits in every live test below, well inside the
 /// framebuffer so a cursor of any size used here fits around it.
@@ -1309,10 +1297,6 @@ fn a_cursor_surface_with_a_subsurface_draws_both() {
     assert_eq!(canvas.at(82, 51), CLEAR_BGRA, "past the child's 8x8");
 }
 
-// -------------------------------------------------------------------------
-// `wp-cursor-shape-v1`
-// -------------------------------------------------------------------------
-
 /// The BGRA bytes the default `[appearance]` fills a shape with, as they
 /// land on the canvas: Mocu's white.
 const FILL_BGRA: [u8; 4] = [0xfc, 0xfc, 0xfc, 255];
@@ -1479,10 +1463,6 @@ fn a_named_shape_replaces_a_client_cursor_surface() {
         "the client's own pixels are still being drawn"
     );
 }
-
-// -------------------------------------------------------------------------
-// `wl_surface.offset` on the cursor surface
-// -------------------------------------------------------------------------
 
 /// `wayland.xml` (`wl_pointer.set_cursor`): "On wl_surface.offset requests
 /// to the pointer surface, hotspot_x and hotspot_y are decremented by the x
@@ -1675,19 +1655,13 @@ fn hidden_cursor_allocates_nothing() {
     assert_eq!(elements.capacity(), 0, "and allocates nothing to say so");
 }
 
-// -------------------------------------------------------------------------
-// Output-add-path cursor sync (F-A)
-// -------------------------------------------------------------------------
-//
-// The hidpi tests above build their scales with `ensure_scale` directly,
-// which bypasses the compositor's output lifecycle. These tests drive the
-// REAL add path -- `headless::init` (the `init_named` primary every backend
-// boots through) and `headless::add_output` (what `--headless --outputs N`
-// and the `--tty` hotplug handler funnel through) -- with per-output scales
-// from `[[outputs]]` entries, and assert the cursor cache follows the
-// registered output set. Before the fix the sync ran inside `create_output`,
-// before the caller registered the output, so none of these scales was ever
-// built and every assertion below failed on the missing entry.
+// These tests drive the real output add path -- `headless::init` (the
+// `init_named` primary every backend boots through) and
+// `headless::add_output` (what `--headless --outputs N` and the `--tty`
+// hotplug handler funnel through) -- with per-output scales from
+// `[[outputs]]` entries, and assert the cursor cache follows the registered
+// output set. The sync must run after the caller registers the output, or
+// none of these scales is ever built.
 
 /// A live `State` booted at `default_scale` with `entries_toml` in force
 /// before the first output exists, plus its event loop (kept alive beside

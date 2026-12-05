@@ -117,9 +117,9 @@ fn the_ipc_line_trips_exactly() {
 
 #[test]
 fn the_ipc_line_sits_below_the_wayland_line() {
-    // The whole window this ticket exists for: Wayland newcomers shed while
-    // IPC still admits. Pinned over the full span, not just one point, so a
-    // future move of either line re-derives the ordering here.
+    // The window between the two lines: Wayland newcomers shed while IPC still
+    // admits. Pinned over the full span so moving either line re-checks the
+    // ordering.
     for free in IPC_RESERVE_FDS..RESERVE_FDS {
         let table = table_with_free(free);
         assert!(table.pressured(), "{free} free must shed wayland");

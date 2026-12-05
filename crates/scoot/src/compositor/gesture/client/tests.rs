@@ -459,8 +459,8 @@ fn the_global_is_absent_by_default() {
     let ack = fixture.run(Step::Report);
     assert!(!ack.has_global, "zwp_pointer_gestures_v1 is on by default");
     assert!(fixture.state.client_gestures.is_none());
-    // And pinch and hold are dropped before they do anything, as when these
-    // arms were `_ => {}`: no cursor reshow timer, no idle activity.
+    // Pinch and hold are dropped before they do anything: no cursor reshow timer,
+    // no idle activity.
     fixture.state.appearance.cursor_hide_after_ms = 1000;
     fixture.state.gesture_pinch_begin(2, 1000);
     fixture.state.gesture_pinch_end(false, 1010);
@@ -812,7 +812,6 @@ fn a_window_closing_mid_gesture_leaves_the_compositor_and_the_next_gesture_whole
     fixture.settle();
     // Whatever client 0 heard, client 1 was never part of that pinch.
     assert_eq!(heard(&mut fixture, 1), vec![]);
-    // A whole gesture afterwards reaches the window the pointer is over.
     point_at(&mut fixture, 0);
     assert!(
         fixture.run_on(1, Step::Report).inside,

@@ -63,8 +63,6 @@ fn a_covering_fullscreen_window_picks_nothing_then_picks_again() {
 
 #[test]
 fn closing_the_pick_moves_to_the_next_window() {
-    // At most one window, and the pick follows what is still there: closing
-    // the picked window moves the mark, it does not strand it.
     let mut fixture = Fixture::new();
     fixture.map(WINDOW_BGRA);
     fixture.map(OTHER_BGRA);

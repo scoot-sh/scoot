@@ -46,8 +46,6 @@ fn a_fullscreen_right_neighbour_keeps_one_gap_from_the_focused_window() {
     assert_eq!(full.x, focused.right() + GAP, "{full:?}");
     assert_eq!(full.size(), OUTPUT.size());
 
-    // The gap is drawn as a gap: background between the two, the focused
-    // window's own pixels up to its edge, the fullscreen one's after it.
     let pixels = fixture.render();
     assert_eq!(pixel(&pixels, focused.right() - 1, 100), OTHER_BGRA);
     assert_eq!(pixel(&pixels, full.x + 1, 100), WINDOW_BGRA);
@@ -74,7 +72,6 @@ fn a_left_exclusive_zone_does_not_push_it_over_the_focused_window() {
     assert_eq!(focused.x, dock + GAP, "{focused:?}");
     assert_eq!(full.x, focused.right() + GAP, "{full:?}");
 
-    // Inside the focused window's right edge: its pixels, and its click.
     let inside = (focused.right() - 4, 100);
     let pixels = fixture.render();
     assert_eq!(
@@ -90,7 +87,6 @@ fn a_left_exclusive_zone_does_not_push_it_over_the_focused_window() {
     );
     assert_eq!(fixture.state.focus, Some(fixture.id(0)));
 
-    // And focusing back covers the output again, dock hidden.
     fixture.state.act(Action::FocusColumn(Horizontal::Right));
     fixture.settle();
     assert_eq!(fixture.rect_of(1), OUTPUT);

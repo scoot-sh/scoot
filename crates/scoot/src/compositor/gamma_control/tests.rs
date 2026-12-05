@@ -346,7 +346,6 @@ fn gamma_size_then_accept() {
         harness.wait_for(handle).as_deref(),
         Ok("gamma_size advertised and a valid ramp accepted"),
     );
-    // The destroy restored the default: nothing current.
     harness.settle();
     assert!(
         harness.state.gamma_control.current.is_empty(),
@@ -447,7 +446,6 @@ fn gamma_second_control_transfers() {
         wait_for_event(&mut conn, "gamma_size on the second control", |client| {
             client.sizes[1].is_some()
         })?;
-        // The new control works: a ramp through it is accepted.
         let file = ramp_fd(FALLBACK_GAMMA_SIZE, 0x2222);
         second.set_gamma(file.as_fd());
         conn.roundtrip()?;
@@ -517,7 +515,6 @@ fn gamma_destroying_superseded_control_restores_nothing() {
         harness.wait_for(handle).as_deref(),
         Ok("destroying the superseded control left the live one alone"),
     );
-    // Destroying the live third control restored the default: nothing current.
     harness.settle();
     assert!(
         harness.state.gamma_control.current.is_empty(),

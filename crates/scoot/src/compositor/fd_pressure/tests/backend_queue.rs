@@ -69,10 +69,6 @@ fn memfd(tag: &str) -> OwnedFd {
     rustix::fs::memfd_create(tag, rustix::fs::MemfdFlags::CLOEXEC).expect("a memfd")
 }
 
-// ---------------------------------------------------------------------------
-// The attack shape, over a raw socket
-// ---------------------------------------------------------------------------
-
 /// How the backend ended the connection: the protocol error it posted, or
 /// any other reason, described.
 type Ended = Result<ProtocolError, String>;
