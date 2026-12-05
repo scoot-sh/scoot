@@ -11,9 +11,7 @@ nested in the host compositor from that script:
 
 ```sh
 #!/bin/sh
-# /defaults/startwm.sh (a linuxserver convention, outside this repo): the container's desktop init
-# execs this with the session environment already set. Start scoot nested
-# in the host compositor, with the same session script:
+# /defaults/startwm.sh, which the container's desktop init execs
 exec scoot --nested -- /path/to/session.sh
 ```
 
@@ -29,10 +27,7 @@ Supervision is the container's job (there is no systemd here), and the
 D-Bus activation half is the session script's (see [the portal
 setup](../scoot/index.md#starting-a-session), s6 flavor).
 
-`auto` resolves to pixman here, so there is no driver to install and
-no device to pass through. The one-command check in
-[Builds and renderers](../reference/builds.md#do-i-have-a-gpu) answers
-"no render node" here: take the default `scoot`.
-Drive it over [IPC](../msg/index.md) and read it back with
+The renderer is the CPU one here, so there is no driver to install and
+no device to pass through; take the default `scoot` build. Drive it over [IPC](../msg/index.md) and read it back with
 [Screenshots](../msg/screenshots.md), like a headless
 agent session.
