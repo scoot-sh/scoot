@@ -11,7 +11,7 @@
   # (.github/workflows/nix-build.yml) on every merge to main. A flake's
   # `nixConfig` is *not* silently trusted: Nix asks whether to accept it on
   # first use (unless `accept-flake-config` is set), and substituter
-  # settings from it apply only to trusted users -- see site/src/content/docs/start/install.md#skip-the-compile-the-binary-cache, which
+  # settings from it apply only to trusted users -- see site/src/content/docs/start/binary-cache.md#use-it, which
   # shows the explicit `nix.settings` / `nix.conf` form that needs no
   # prompt and works for untrusted users too.
   nixConfig = {

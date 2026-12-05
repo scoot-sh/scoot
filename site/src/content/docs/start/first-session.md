@@ -3,8 +3,7 @@ title: First run
 description: "Run scoot in a window, open a terminal, and learn the three keys that run everything."
 ---
 
-Run scoot for the first time — nested in a window, then full-screen on a
-console — and do something useful in ten minutes. You need [a binary](./install.md) and a terminal (the examples use `foot`, scoot's default).
+Run scoot for the first time, nested in a window and then full-screen. You need [a binary](./install.md) and a terminal (the examples use `foot`, scoot's default).
 
 ## Start scoot in a window
 
@@ -42,19 +41,12 @@ Try it: open three terminals, then <kbd>Super</kbd>+<kbd>h</kbd> and
 
 ## How the layout works
 
-Windows sit in **columns**; columns form a **strip** that scrolls sideways.
-A new window never covers an old one. The strip grows and the view follows:
-
-```text
-┌────────┐  ┌────────┐  ┌────────┐
-│ term 1 │  │ term 2 │  │ term 3 │  ◀── you are here
-└────────┘  └────────┘  └────────┘
-◀────────── the strip scrolls ──────────▶
-```
-
-- <kbd>Super</kbd>+<kbd>j</kbd> / <kbd>Super</kbd>+<kbd>k</kbd> move *within* a column (up/down).
-- <kbd>Super</kbd>+<kbd>1</kbd>…<kbd>9</kbd> jump to workspaces; each workspace is its own strip.
-- <kbd>Super</kbd>+<kbd>r</kbd> cycles the focused column's width.
+Windows sit in **columns**, and columns form a **strip** that scrolls
+sideways, so a new window never covers an old one.
+<kbd>Super</kbd>+<kbd>j</kbd> / <kbd>k</kbd> move within a column,
+<kbd>Super</kbd>+<kbd>1</kbd>…<kbd>9</kbd> jump to workspaces, and
+<kbd>Super</kbd>+<kbd>r</kbd> cycles the column's width. More in [How
+scrolling columns work](../scoot/index.md#how-scrolling-columns-work).
 
 ## Go full-screen (your whole session)
 
@@ -75,8 +67,8 @@ compositor alone.
 your usual desktop at any time — they always win over scoot's own keys, so
 you can never strand yourself.
 
-## Learn 3 keys today
+## Next
 
-You already know the three that run everything: <kbd>Super</kbd>+<kbd>Return</kbd> (terminal), <kbd>Super</kbd>+<kbd>h</kbd>/<kbd>Super</kbd>+<kbd>l</kbd> (move between columns), <kbd>Super</kbd>+<kbd>q</kbd> (close).
-
-Next: [Keybindings](../scoot/keybindings.md), the full default map and how to make it yours. Or [build your desktop](./compose.md) — bar, wallpaper, launcher and notifications.
+[Keybindings](../scoot/keybindings.md) has the full default map and how to
+make it yours; [Build your desktop](./compose.md) adds the bar, wallpaper,
+launcher and notifications.

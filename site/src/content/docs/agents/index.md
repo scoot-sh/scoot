@@ -15,12 +15,10 @@ scoot msg windows
 scoot msg screenshot --out /tmp/shot.png
 ```
 
-`--headless` renders into a framebuffer with no display.
-`scoot msg` is the control client. It also builds on macOS, where `scoot`
-is client-only, to drive a compositor in a VM. `windows`
-answers every window's id, app id, title, output, workspace,
-rectangle, and more (icon, focus, popup grab, adoption): what you click.
-`screenshot` answers the output's own pixels. Then act: `scoot msg action focus-column left`, `scoot msg
+`--headless` renders into a framebuffer with no display. `scoot msg` is
+the control client; it also builds on macOS to drive a compositor in a
+VM. `windows` answers every window's id, app id, title, output,
+workspace and rectangle; `screenshot` answers the output's own pixels. Then act: `scoot msg action focus-column left`, `scoot msg
 pointer click X Y`, `scoot msg type "hello"`, `scoot msg key
 super+Return`.
 
@@ -65,8 +63,6 @@ sets (one per sidebar section) live under `/_llms-txt/`: the
 `scoot msg / IPC` set is the grammar reference in one file. Commands are
 in fenced blocks, and nothing meaningful is only in an image.
 
-`--help` prints the usage text, every request and every action, with
-topics (`scoot msg --help`, `help <verb>`) and `--help --json` for the
-machine-readable form, the [contract](../reference/cli.md) every
-binary meets. [Actions](../msg/actions.md) and the
-[generated CLI contract](../reference/cli.md) are the prose source.
+`--help` prints every request and action (`scoot msg --help`,
+`help <verb>`), and `--help --json` gives the machine-readable form; see
+the [CLI contract](../reference/cli.md) and [Actions](../msg/actions.md).

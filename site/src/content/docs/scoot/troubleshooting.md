@@ -17,11 +17,9 @@ description: "Compositor symptoms and their fixes — picture, keys, config, out
   reports is followed: a disconnect the kernel never reports leaves
   scoot driving a screen that is no longer there.
 - *`--tty` display stays dark after a VT switch back.* The session is
-  usually alive: `scoot msg outputs` answers with `live: false`, and the
-  log names the holder scoot could not take DRM master from. Switch VTs
-  away and back. Each return retries, and any one of them may win the
-  race. If it never recovers, restart the session (a fresh start
-  re-acquires master through the seat daemon). See [VT
+  usually alive: `scoot msg outputs` answers with `live: false`. Switch
+  VTs away and back; each return retries. If it never recovers, restart
+  the session. See [VT
   switching](./backends.md#hotplug-vt-switching-captures).
 
 ## Keys

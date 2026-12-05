@@ -24,24 +24,18 @@ leaves everything else at its built-in default.
 scoot --print-default-config > ~/.config/scoot/config.toml
 ```
 
-writes a starting file to stdout (never to a path, so it cannot clobber
-anything), generated from the same defaults this section documents. Every
-key is present and commented out with its default as the value, so the
-file as-is is exactly the defaults. `--write` places that same
-emission at the default location directly, private to you (`0o600`),
-and refuses loudly rather than overwriting anything already there.
-(On a machine without the `scoot` binary, copy the
-[example below](#example-configtoml) instead.)
+writes a starting file to stdout: every key, commented out, with its
+default as the value. `--write` writes it to the default location instead,
+private to you (`0o600`), and refuses to overwrite a file already there.
+Without the `scoot` binary, copy the [example below](#example-configtoml).
 
 ### Failure semantics
 
 An explicit `--config PATH` that doesn't exist or can't be read is a
-hard startup error, since you pointed at it on purpose. Every other problem
-falls back to defaults and logs instead of blocking startup, with two
-exceptions (both cases where guessing would be worse than refusing):
+hard startup error. Otherwise scoot logs a problem and falls back rather
+than refusing to start, except for the last case below:
 
-- No file at the *default* path: silent, not even a log line (a fresh
-  install, not a mistake).
+- No file at the *default* path: silent (a fresh install).
 - Malformed TOML, an unknown field, or a wrong-typed field **anywhere
   in the file**: logged as an error, and the *entire* file is discarded
   for full built-in defaults. A single bad field in `[layout]` also
@@ -56,20 +50,18 @@ exceptions (both cases where guessing would be worse than refusing):
   not a silent fallback to the automatic pick. The same for
   `[renderer] backend = "gpu"` with no working EGL.
 
-On `--tty` scoot *is* the session, with no other compositor to fall
-back to, so it always starts with something usable and says what's wrong
-in the log.
+A broken config never leaves you without a session: scoot starts with
+something usable and says what's wrong in the log.
 
 ## Reloading the config
 
 Two triggers re-read the startup file and re-apply what can go live:
 
 - `scoot msg reload`, which answers with an applied-vs-refused report;
-- `kill -HUP <compositor pid>`, which drives the same path with no
-  reply channel (the summary goes to the compositor log instead).
+- `kill -HUP <compositor pid>`, the same with the summary in the
+  compositor log.
 
-There is no file watching: a reload happens only on the two triggers
-above.
+The file is not watched: a reload happens only on these two triggers.
 
 **Applied live:** layout (gap, column widths, default width), output
 scales and positions, `[[outputs]]` modes (a live resize per backend;
@@ -89,51 +81,37 @@ each applied field:
 
 `shadowed` lists every file key that overrides the active look (see
 [Appearance](./appearance.md#the-look-layer)); `invalid` lists file keys
-whose bad values fell back to the look's. `scope` names which reload ran:
-absent for a plain reload, `"look"` for a look-scoped one (below). The
-reply answers once the wallpaper run is handed over, without waiting for
-it. The look itself
-lives at `$XDG_STATE_HOME/scoot/look/scoot.toml` (or
-`$SCOOT_LOOK_STATE/look/scoot.toml`); a reload with a dangling link or an
-unreadable fragment there is refused whole, keeping everything.
+whose bad values fell back to the look's. `scope` is `"look"` for a
+look-scoped reload (below) and absent otherwise. The look itself lives at
+`$XDG_STATE_HOME/scoot/look/scoot.toml` (or
+`$SCOOT_LOOK_STATE/look/scoot.toml`); a reload that cannot read it is
+refused whole, keeping everything.
 
-**A look-scoped reload** (`scoot msg reload --look`, driven by
-`scoot look apply`) swaps only what the look layer supplies (appearance
-and wallpaper), merged under a snapshot of the file from the last
-successful plain load. It never re-reads the file, so it never applies
-pending edits, spawns no autostart entry and swaps no binds; a
-half-written file cannot refuse it. A missing or broken layer refuses it
-whole, keeping everything. `SIGHUP` always runs the plain reload. Both
-reloads work the same on a Nix install and a plain binary install.
+**A look-scoped reload** (`scoot msg reload --look`, run by `scoot look
+apply`) swaps only what the look supplies (appearance and wallpaper),
+under the file as it was last loaded. It never re-reads the file, so
+pending edits, autostart entries and binds wait for a plain reload.
+`SIGHUP` always runs the plain reload.
 
 **Refused, pending a restart:** `[tty] gpu`, `[renderer]
 backend`, `[xwayland] enabled`, `[virtual_input] enabled`,
-`[virtual_input] binds` and `[gestures] client_gestures`. All six take effect
-on restart, and each refusal says so. A reload
-that cannot load the file answers an `error` instead, keeps the
-running config untouched, and logs. It never falls back to defaults,
-half-applies, or exits.
+`[virtual_input] binds` and `[gestures] client_gestures` take effect on
+restart, and each refusal says so. A reload that cannot load the file
+answers an `error`, keeps the running config untouched, and logs; it never
+falls back to defaults or half-applies.
 
-Two guarantees hold across every reload: a key held across a `[binds]`
-rebuild (or a `[global_shortcuts]` re-resolve) neither wedges nor drops; and under `--tty` a reload cannot
-strip the `Ctrl+Alt+F1..F12` VT-switch recovery bindings. They are
-layered back on last, overriding any colliding file bind with a
-warning. A reload applies while the session is locked, except new
-autostart entries, which wait for the first unlocked reload.
+Under `--tty` a reload cannot remove the `Ctrl+Alt+F1..F12` VT switches:
+they override any colliding file bind, with a warning. A reload applies
+while the session is locked, except new autostart entries, which wait for
+the first unlocked reload.
 
-A successful reload drops every live `scoot msg output-scale`
-scale: the outputs go back to the file's scales (see
-[Outputs](./outputs.md)), whether or not the file changed. Each dropped
-scale the file disagrees with is listed in `applied` as
-`outputs.<name>.scale`, the same name a changed `[[outputs]]` entry
-reports under (a monitor unplugged since it was set is listed too: it
-would have come back at that scale). A reload that cannot load the file
-keeps them.
+A successful reload drops every `scoot msg output-scale` set at runtime,
+so the outputs go back to the file's scales ([Outputs](./outputs.md)).
+Each dropped scale the file disagrees with is listed in `applied` as
+`outputs.<name>.scale`.
 
 > **Symptom:** a reload changed nothing and both lists are empty.
-> That means "the reload changed nothing it was asked to": the file
-> and the session already agree, and no live `output-scale` scale was
-> left to drop. Edit first, then reload.
+> The file and the session already agree. Edit first, then reload.
 
 ## Autostart
 
@@ -152,21 +130,16 @@ commands = [
 ]
 ```
 
-Fail-open per entry: a malformed entry is skipped with a warning
-naming that entry; every other entry still runs, and the session
-always starts. No supervision: an entry that exits instantly is
-reaped, not restarted. A reload runs the spawn delta (entries the
-session has not seen yet run once each; a reloaded non-`spawn`,
-`quit` included, is refused by name, so a reloaded `quit` cannot end
-the session).
+A malformed entry is skipped with a warning; every other entry still runs.
+Nothing is supervised: an entry that exits is not restarted. A reload runs
+`spawn` entries the session has not seen yet, once each; any other new
+entry (`quit` included) is refused by name.
 
 ### Idle: locking and screen power
 
-This is the manual recipe for sessions outside the flake. scoot
-provides the protocols; the policy ships with [the desktop
-profile](../desktop/idle-lock.md). Outside the flake, write the same
-policy as a swayidle setup. `spawn` splits on whitespace with no shell,
-so put the swayidle line in a small script the session starts:
+[The desktop profile](../desktop/idle-lock.md) sets this up for you.
+Without it, run swayidle yourself. `spawn` splits on whitespace with no
+shell, so put the swayidle line in a small script the session starts:
 
 ```sh
 #!/bin/sh
@@ -174,10 +147,9 @@ so put the swayidle line in a small script the session starts:
 exec swayidle timeout 600 'swaylock' timeout 900 'wlopm --off \*' resume 'wlopm --on \*'
 ```
 
-The `\*` is required: swayidle runs each command through `sh -c`,
-which would glob a bare `*` against its working directory. The
-backslash reaches `sh` intact inside the single quotes, so `wlopm`
-receives a literal `*`, its "every output".
+The `\*` is required: swayidle runs each command through `sh -c`, which
+would expand a bare `*` to file names; `wlopm` needs a literal `*` for
+"every output".
 
 ```toml
 [autostart]
@@ -187,8 +159,7 @@ commands = [
 ```
 
 Lock after ten minutes, panels off after fifteen, back on at the first
-input. The same state is drivable over IPC
-(`scoot msg output-power 1 off`, `scoot msg outputs` reporting it).
+input. `scoot msg output-power 1 off` does the same over IPC.
 
 ## Animation
 
@@ -205,23 +176,13 @@ duration_ms = 150
 easing = "ease-out"
 ```
 
-Off by default, and free when off: no timer, no per-frame work, no
-allocation. When on, only the moving windows' old and new rects are
-redrawn per frame; clients are never asked to re-commit. `scoot msg
-windows` and pointer input keep reporting the final geometry while a
-slide runs. A spring overshoot is purely visual, and input still hits the
-target. New windows fade in from transparent over the same
-`duration_ms`/`easing` instead of appearing instantly, and only genuinely
-new windows do: a window scrolling back into view after a sibling closes
-snaps rather than fading in like a fresh open. Closes snap; there is no
-close fade. Floating, fullscreen and maximized windows snap
-rather than slide or fade. Switching workspaces slides the whole incoming
-strip in from the output edge as one unit (right for a higher workspace,
-left for a lower one) with no per-window fade on top; an empty workspace
-has nothing to draw, so it snaps. Each output animates independently.
-Disabling mid-slide or mid-fade snaps to the final frame. The clamped
-duration bounds a spring's settle, and a frame past its deadline snaps
-instead of queuing.
+Off by default, and free when off. While a slide runs, `scoot msg
+windows` and pointer input already use the final geometry, so input hits
+the target even during a spring's overshoot. Only newly opened windows fade
+in; closes snap, and so do floating, fullscreen and maximized windows.
+Switching workspaces slides the whole incoming strip in from the output
+edge (right for a higher workspace, left for a lower one); an empty
+workspace snaps. Each output animates independently.
 
 ## Accessibility
 
@@ -238,8 +199,7 @@ reduce-transparency = true
 
 scootnotify reads it over IPC (the [`accessibility` event](../msg/events.md#accessibility)),
 so a `scoot msg reload` after editing the file turns the cards opaque
-at its next paint; nothing restarts. An app running under another
-compositor, or under a scoot older than IPC protocol 17, sees it as
+at its next paint; nothing restarts. Under another compositor it reads as
 off.
 
 > **Symptom:** you turned `reduce-transparency` on and the cards are still
@@ -263,15 +223,14 @@ off.
 step = 40
 ```
 
-A smaller step fires more often per swipe. A reload forgets any
-half-counted step, so the new value never inherits motion measured against
-the old one.
+A smaller step fires more often per swipe.
 
 ## Gestures
 
 `[gestures]` sets what a multi-finger touchpad swipe does. A swipe with
-exactly `swipe_fingers` fingers is scoot's. Behaviour, edge cases and what to try when nothing happens
-are in [Touchpad gestures](./keybindings.md#touchpad-gestures).
+exactly `swipe_fingers` fingers is scoot's. What swipes do, and what to
+try when nothing happens, is in [Touchpad
+gestures](./keybindings.md#touchpad-gestures).
 
 | Field | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
@@ -279,7 +238,7 @@ are in [Touchpad gestures](./keybindings.md#touchpad-gestures).
 | `horizontal` | string | `"focus-column"` | live | `"focus-column"` scrolls the strip under the fingers and settles on the column it lands on, aligned to the usable edge (`scroll-view-to-column`). `"none"` turns the horizontal swipe off. |
 | `vertical` | string | `"focus-workspace"` | live | `"focus-workspace"` or `"focus-window"` fires one step when a vertical swipe ends. `"none"` turns it off. |
 | `natural` | bool | `true` | live | The content follows the fingers, as on macOS. `false` reverses both axes. |
-| `sensitivity` | number | `1.0` | live | Scales how far the strip follows the fingers; `1.0` is one logical pixel per libinput swipe unit, about 10 pixels per millimetre of finger travel on the pad this was measured on, and a real pad may differ. The defaults here, this one included, were tuned on a synthetic touchpad, not a real one. Raise it if swipes feel short. Clamped `0.1..=10`; a non-number or non-finite value warns and uses `1.0`. |
+| `sensitivity` | number | `1.0` | live | Scales how far the strip follows the fingers; `1.0` is one logical pixel per libinput swipe unit. Raise it if swipes feel short. Clamped `0.1..=10`; a non-number or non-finite value warns and uses `1.0`. |
 | `client_gestures` | bool | `false` | restart | Offer windows the `zwp_pointer_gestures_v1` protocol, so a browser or viewer can use the pad's pinch and hold and the swipes that are not scoot's. Anything but `true` or `false` warns and uses `false`. |
 
 ```toml
@@ -294,16 +253,12 @@ table alone. With `horizontal` and `vertical` both `"none"`, swipes are not
 scoot's at all. A reload applies from the next swipe: one already under
 way finishes with the values it began with.
 
-`client_gestures` is the exception to "live". The protocol is advertised once,
-at startup, so a reload that changes it is refused with `takes effect on
-restart`; the other keys in the same table still apply. It is off by default
-because a window that sees the protocol changes how it treats the touchpad
-(GTK 4, Firefox and Chromium use it for pinch zoom and swipe navigation), and
-that has not been checked on a real touchpad. Turn it on, restart, and try the
-apps you use. With it on, pinch and hold always go to the window under the
-pointer, and so does a swipe with a finger count other than `swipe_fingers`; a
-swipe that is scoot's never does (see
-[Touchpad gestures](./keybindings.md#touchpad-gestures)).
+`client_gestures` needs a restart; a reload that changes it is refused and
+the other keys still apply. It is off by default because a window that sees
+the protocol changes how it treats the touchpad (GTK 4, Firefox and
+Chromium use it for pinch zoom and swipe navigation). Turn it on, restart,
+and try the apps you use. With it on, pinch, hold and swipes with a finger
+count other than `swipe_fingers` go to the window under the pointer.
 
 In a `--nested` session `client_gestures` also decides what scoot asks its
 host for: pinch and hold only with it on, swipe always (see

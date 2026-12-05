@@ -58,8 +58,8 @@ scoot --headless -- foot      # nowhere visible; screenshot it
 
 Everything after `--` is one program and its arguments, run once the
 session is up ([Starting a session](#starting-a-session)). `scoot
---print-default-config` emits a starting config file (commented, every
-default shown); `--write` places it directly, refusing to overwrite.
+--print-default-config` prints a starting config file
+([Configure](./configure.md#the-config-file)).
 
 | Flag | Type | Default | Meaning |
 |---|---|---|---|
@@ -99,9 +99,8 @@ exec foot             # the terminal the session starts with
 scoot --tty -- ~/bin/session.sh
 ```
 
-scoot does not wait on the script or exit when it exits, and it
-restarts nothing that dies. Restarting a crashed bar is a service
-manager's job. Exited children are reaped.
+scoot does not wait on the script or exit when it exits, and it restarts
+nothing that dies; restarting a crashed bar is a service manager's job.
 
 **`[autostart]`** is for programs with no ordering or conditionals, as
 action strings in the config file. Entries run first, in file order,
@@ -109,51 +108,31 @@ then the `--` command. Spawning the same bar in both places yields two
 bars, so pick one route per program.
 
 **Logging in through a greeter** runs `scoot-session` (shipped beside the
-binary, started by the login-screen session entry) instead of `scoot --tty`
-directly. It refuses a second login while a session is live, heals a stale
-one a crash left behind, imports the login environment into the user manager
-and the D-Bus activation environment, waits for the compositor to answer
-IPC, imports the session's own `WAYLAND_DISPLAY`, and only then reaches
-`graphical-session.target`, so display-gated units start with the display
-already set. While the session runs it blocks in the bus waiting for
-`scoot.service` to leave the active state: an idle session costs no wakeups,
-and logging out ends the session at once. A user-manager re-exec mid-session
-(a NixOS switch) does not end the session. A switch that changes the
-compositor build leaves the running one alone: the new build takes over at
-the next login, while session-bound units whose own files changed restart
-against the still-running compositor (the display socket never moves, so
-they reattach). When scoot itself exits, for any reason, the service
-starts `scoot-shutdown.target` on the way down, so the session targets
-stop with it instead of looping on a missing display, and the display
-variables are restored.
+binary, started by the login screen's session entry) instead of `scoot
+--tty` directly. It refuses a second login while a session is live, cleans
+up after a crashed one, imports the login environment into the user manager
+and D-Bus activation, and reaches `graphical-session.target` only once the
+compositor answers, so units that need the display start with it set.
+Logging out ends the session at once. A NixOS switch mid-session does not
+end it: a new compositor build takes over at the next login. When scoot
+exits, the session's units stop with it.
 
-> **Symptom:** the login screen comes back about a second after you log in,
-> and the compositor was running for that second. The launcher refused the
-> login after starting the compositor, and the console that would show why
-> belongs to the compositor by then. Read the reason with `journalctl -b
-> -t scoot-session` (a refused login writes its message there). Two new
-> `wayland-<number>` sockets under `$XDG_RUNTIME_DIR` mean a second compositor
-> started in the same login; sockets with any other name, such as Firefox's
-> `wayland-proxy-<pid>`, are other programs' and are ignored.
+> **Symptom:** the login screen comes back about a second after you log in.
+> The launcher refused the login; read why with `journalctl -b -t
+> scoot-session`. Two new `wayland-<number>` sockets under
+> `$XDG_RUNTIME_DIR` mean a second compositor started in the same login.
 
 > **Symptom:** a login is refused as already running, but no session is up.
-> A crashed session's units can outlive it. Log in again and the launcher
-> heals them itself when nothing answers IPC. If it keeps refusing, check
-> from a console which unit is stuck (`systemctl --user show -p ActiveState
-> --value scoot.service` names the state, not the exit code) and clear it
-> with `systemctl --user stop scoot.service scoot-session.target`.
+> A crashed session's units can outlive it; log in again and the launcher
+> clears them. If it keeps refusing, clear them from a console with
+> `systemctl --user stop scoot.service scoot-session.target`.
 
-Without a user manager at all the launcher execs a bare `scoot
---tty` instead. That is a session with no session integration, not a
-failure. When that login is a `user-light` session (TTY autologin
-never starts `user@UID.service`) the launcher names the cause and the
-one-line fix (`users.users."you".linger = true`, or the greeter
-instead) and mirrors the diagnosis into the system journal
-(`journalctl -b -t scoot-session`), since the compositor takes over
-the console on startup and buries stderr. See [Without a greeter
-(TTY
-autologin)](../desktop/login.md#without-a-greeter-tty-autologin)
-for the whole setup.
+Without a user manager the launcher runs a bare `scoot --tty`: a session
+with no session integration, not a failure. For TTY autologin, which never
+starts the user manager, the journal (`journalctl -b -t scoot-session`)
+names the fix (`users.users."you".linger = true`, or a greeter). See
+[Without a greeter (TTY
+autologin)](../desktop/login.md#without-a-greeter-tty-autologin).
 
 Environment scoot reads: `$XDG_RUNTIME_DIR` (required; a missing one
 is a one-line startup error), `$SCOOT_SOCKET`, `$XDG_CONFIG_HOME`,
@@ -163,18 +142,14 @@ exports to what it spawns: `$WAYLAND_DISPLAY`, `$SCOOT_SOCKET`,
 (always), `$XDG_SESSION_TYPE=wayland` and `$XDG_SESSION_DESKTOP=scoot`
 (where unset; on a logind seat logind sets both and the compositor
 keeps its values), a fresh
-`$XDG_ACTIVATION_TOKEN`, and `$DISPLAY` while the session's XWayland
-server is believed live. A launcher session always carries
-`XDG_SESSION_TYPE=wayland`: `scoot-session` exports it before
-importing the login environment, so greeter and console logins alike
-deliver it to the user manager, the D-Bus activation environment, and
-every app. Chrome picks its portal screen capturer only with it; without
-it, Meet shares through X11 and stays dark.
+`$XDG_ACTIVATION_TOKEN`, and `$DISPLAY` while XWayland runs.
+`scoot-session` always exports `XDG_SESSION_TYPE=wayland` to the user
+manager and every app; Chrome needs it to share your screen through the
+portal.
 
-Portals need one manual step outside the compositor: D-Bus activation
-carries its own environment, so the session must export the display
-into it. Under home-manager the module does this; without the module it
-stays manual:
+Portals need the display exported into D-Bus activation's environment.
+`scoot-session` and the home-manager module do this; a session you start
+by hand needs:
 
 ```sh
 # systemd session started by hand (a session script, not the launcher):
@@ -183,33 +158,19 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 ```
 
-`resources/scoot-portals.conf` names which backend serves what once
-the lookup can find it: everything falls through to `gtk`, while
-`ScreenCast`/`Screenshot` go to `wlr`. Install it as
-`scoot-portals.conf` in the first of `~/.config/xdg-desktop-portal/`,
-`/etc/xdg-desktop-portal/`, `/usr/share/xdg-desktop-portal/` that your
-setup provides (xdg-desktop-portal 1.17+ does the rest).
+`resources/scoot-portals.conf` sends `ScreenCast` and `Screenshot` to the
+`wlr` portal and everything else to `gtk`. Install it as
+`scoot-portals.conf` in `~/.config/xdg-desktop-portal/`,
+`/etc/xdg-desktop-portal/` or `/usr/share/xdg-desktop-portal/`
+(xdg-desktop-portal 1.17+).
 
 ### More than one output
 
-`--headless --outputs N` gives a session N virtual outputs, so
-per-output behavior is testable without a second monitor.
-Each output is real: its own `wl_output` global, its own workspaces
-and scrolling strip (a window is on exactly one output; nothing
-scrolls across a boundary), its own exclusive zones (a bar on one
-output shrinks only that output's tiling area), its own scale, its own
-render target (so `scoot msg screenshot --output 2` answers with the
-second output's own pixels). Under `--tty` every connected monitor is
-an output like these, named after its connector, placed left to right,
-added and removed as monitors plug and unplug.
-
-Outputs place themselves left to right unless a `position` pins one
-(positions, scale and mode are set per output in the file, not from
-`wlr-randr`). New windows open on the output under the pointer.
-Stepping across outputs is bound by default (`Super+comma` /
-`Super+period`, wrapping left and right; see [Outputs](./outputs.md)).
-A returning monitor gets its windows back: when an output is removed
-its workspaces are adopted by the remaining output, and when a monitor
-with a matching identity returns, the still-open ones move back.
+`--headless --outputs N` gives a session N virtual outputs, so you can test
+per-output behavior without a second monitor. Each output, virtual or a
+`--tty` monitor, has its own workspaces and strip, its own bars' exclusive
+zones, its own scale, and its own screenshot (`scoot msg screenshot
+--output 2`). New windows open on the output under the pointer. Scales,
+positions and moving between outputs are on [Outputs](./outputs.md).
 
 Next: [Configure](./configure.md) covers the config file, reload, and what happens when the file is wrong.

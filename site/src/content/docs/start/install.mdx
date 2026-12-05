@@ -319,19 +319,17 @@ curl -fsSL https://www.scoot.sh/install.sh | sh -s -- --look afterglow
 ```
 
 You need `curl` (or `wget`) and `sh`: `sudo apt install curl` on
-Debian and Ubuntu. Silence with a zero exit means the download itself
-failed and the script never ran — check the network and run it again.
-A `curl: (23) Failure writing output to destination` line above a
-`scoot-install: error:` line is fallout, not the cause: the script
-exited, so the closed pipe made curl report. Read the
-`scoot-install: error:` line for what failed.
+Debian and Ubuntu. Silence with a zero exit means the download failed and
+the script never ran; check the network and run it again. When it fails,
+read the `scoot-install: error:` line; a `curl: (23)` line above it is
+only a side effect.
 
 Minimal Fedora and Arch images ship no usable font, and the bar refuses
 to start without one (`no font: none of the usual font files is usable`).
-The script names the package for your distro
-when that is you (`fonts-dejavu-core` on Debian and Ubuntu, `dejavu-sans-fonts` on
-Fedora, `dejavu-fonts` on openSUSE, `ttf-dejavu` on Arch). Or point the
-bar at any file with `--font PATH` instead.
+The script names the package for your distro (`fonts-dejavu-core` on
+Debian and Ubuntu, `dejavu-sans-fonts` on Fedora, `dejavu-fonts` on
+openSUSE, `ttf-dejavu` on Arch). Or point the bar at any font file with
+`--font PATH`.
 
 The command it prints waits for confirmation; for a non-interactive run,
 add `-y` (`apt`, `dnf`) or `--noconfirm` (`pacman`). `--dry-run` lists
@@ -347,61 +345,38 @@ If you used `--system`, log out and pick **scoot** on your login screen.
   `scoot-session`. To get the login-screen entry later, run the
   `--system` command the script prints at the end (it carries your
   `--look`, `--no-bar`, `--launch` and `--notify` flags).
-- The two installs coexist: each keeps its own files and record, and a
-  `--system` run never touches the per-user copy. But the per-user copy
-  may shadow the system one for you (`~/.local/bin` is often first on
-  `PATH`, and `~/.config/systemd/user` beats the system units), so a
-  login-screen session can mix old user units with the newer system
-  install. Either direction prints a note when the other copy exists.
-  To remove the per-user copy: `install.sh --uninstall`.
+- The two installs coexist, but the per-user copy may shadow the system
+  one for you (`~/.local/bin` is often first on `PATH`), so a login-screen
+  session can mix old and new. The script warns when both exist. To remove
+  the per-user copy: `install.sh --uninstall`.
 - `--look` installs the shipped [looks](../../scoot/theming/) under
   `<prefix>/share/scoot/looks` and applies one with `scoot look apply`.
-  A retired name (`ginger-night` and the rest, see
-  [Theming](../../scoot/theming/#looks-from-before-08)) installs the look
-  that replaced it, and says so. A release older than 0.8 ships the five
-  looks from before, and refuses a newer name.
-  Your `config.toml` and `bar.toml` are never written, only read: the
-  apply runs first, and only when it succeeds does a file still
-  identical to an older `--look` run have its look keys removed so the
-  layer shows through. A refused apply (a missing font, usually) leaves
-  your files alone. An older foot (before 1.26, e.g. Debian 13's
-  1.21.0) is not a refusal: the apply renders the legacy terminal
-  colors with a note, and the installer flags the version the same
-  way. Anything else is left alone while `apply` names the
-  keys shadowing the look, and a symlinked config is always left alone.
-  Under `sudo` the apply runs as the invoking user. A re-run that is
-  already up to date still installs the catalog and applies a `--look`
-  you name (without downloading anything); without `--look` it changes
-  nothing. Releases before v0.3.0 have no looks: `--look` then installs
-  the binaries and says so instead of failing.
-- Re-running the script updates: it installs the newest tagged release,
-  or says `already up to date (<version>)` and changes nothing
-  (`--force` reinstalls anyway). "Up to date" is per destination:
-  the script records where it installed (covering `--prefix` and
-  `--system`), so re-running with a different `--prefix` installs
-  there instead of reporting up to date. If the installed
-  binaries are gone, it reinstalls rather than claiming to be
-  current. `--check` only compares the installed version with the
-  newest tag, or with the `--version` you name (exit 0 if current,
-  10 if an update exists) without installing anything. To run `main`
-  instead of a tagged release, use the Nix flake above.
+  A retired name installs the look that replaced it (see
+  [Theming](../../scoot/theming/#looks-from-before-08)). Your own
+  `config.toml` and `bar.toml` are left alone; `apply` names any keys in
+  them that hide the look. Under `sudo` the apply runs as the invoking
+  user. A re-run that is already up to date still applies a `--look` you
+  name.
+- Re-running the script updates to the newest tagged release, or says
+  `already up to date (<version>)` (`--force` reinstalls anyway; a
+  different `--prefix` is a separate install). `--check` only compares
+  the installed version with the newest tag, or with the `--version` you
+  name: exit 0 if current, 10 if an update exists. To run `main` instead
+  of a tagged release, use the Nix flake above.
 - `--uninstall` (with `--system` if you used it) removes exactly what
   the script installed. Your config stays.
 - `--launch` also installs `scootlaunch`, the keyboard-first
   [launcher](../../scootlaunch/) (the default menu behind `Super+d`
   on Nix setups; the binary for hand-written ones, bound in [Build
   your desktop](../compose/#any-other-linux-the-parts)).
-  Its panel needs `libxkbcommon` and a font beside it; the script's
-  missing-library report names both for your distro.
+  The script's missing-library report names what it needs.
 - `--notify` also installs `scootnotify`, the notification
   [daemon](../../scootnotify/) (the default daemon on Nix setups, the
   binary for hand-written ones, bound in [Build
   your desktop](../compose/#any-other-linux-the-parts)).
-  Only one daemon can own `org.freedesktop.Notifications`: the script
-  refuses while another one (mako, dunst) holds the name, and names
-  it — stop or disable that daemon first. Its cards need a font beside
-  the binary; the script's missing-library report names it for your
-  distro.
+  Only one daemon can own notifications: the script refuses while
+  another one (mako, dunst) runs, and names it; stop or disable it
+  first.
 
 Read the script before you run it:
 [install.sh](https://www.scoot.sh/install.sh). Every option:
@@ -433,41 +408,15 @@ your `PATH`. To build `.deb`, `.rpm` or Arch packages yourself, see
 </TabItem>
 </Tabs>
 
-## The scoot launcher
+## The launcher and notifications
 
-Both Nix setups above run the [launcher](../../scootlaunch/) behind
-the same binds out of the box: `Super+d` lists XDG apps,
-`Ctrl+Alt+Space` lists PATH executables, and the clipboard picker,
-the WiFi/Bluetooth pickers and the screencast chooser follow through
-its `--dmenu`. The launcher's own file (`font`,
-`width_em`, `rows`) is `programs.scootlaunch.settings`. Import
-`scoot.homeModules.scootlaunch` (`scoot.nixosModules.scootlaunch` on
-the system side) to manage it; the profile runs the flake's
-build with no file. To go back to fuzzel, set
-`programs.scoot.desktop.launcher.daemon = "fuzzel"`
-and switch again. See [Migrating from
-fuzzel](../../desktop/launcher/#migrating-from-fuzzel).
-
-## Try scootnotify
-
-Both Nix setups above run [scootnotify](../../scootnotify/) behind the
-same binds and the same bar module out of the box: `notify-send hello`
-draws scootnotify's own card from the look. The keymap's three binds
-sit on `scootnotify msg` (dismiss, DND toggle, restore), and the bar's
-click toggles DND through it. There is no mako package, no mako
-config and no feed script, and mako's flat `notifications.settings` do
-not carry over (a non-empty one warns at eval, naming
-`programs.scootnotify.settings` instead). The daemon's own file
-(`max_visible`, timeouts, rules) is
-`programs.scootnotify.settings`, already wired by the profile (the
-separate `scoot.homeModules.scootnotify` /
-`scoot.nixosModules.scootnotify` import merges harmlessly if you
-already have it). A look swap re-renders that file and `scoot look
-apply` reloads the running daemon live (cards, history and DND
-survive). To go back to mako, set
-`programs.scoot.desktop.notifications.daemon = "mako"`
-and switch again. See [Migrating from
-mako](../../desktop/notifications/#migrating-from-mako).
+Both Nix setups above run [scootlaunch](../../scootlaunch/) and
+[scootnotify](../../scootnotify/) out of the box. `Super+d` lists apps,
+`Ctrl+Alt+Space` lists PATH executables, and `notify-send hello` draws a
+card in the look. Their settings are `programs.scootlaunch.settings` and
+`programs.scootnotify.settings`. To go back to fuzzel or mako, see
+[Migrating from fuzzel](../../desktop/launcher/#migrating-from-fuzzel) and
+[Migrating from mako](../../desktop/notifications/#migrating-from-mako).
 
 ## Check that it works
 
@@ -507,16 +456,11 @@ If all four work, you are done.
 
 ## Which build do I need?
 
-One build is enough for everyone: `scoot`. With the default
-(`auto`) it resolves to the CPU renderer where there is no GPU and to
-the GPU renderer on real hardware, so it is what the script and the
-default Nix package install. X11 apps need no different package (the
-`xwayland` feature is compiled in; just turn the knob on), and the
-deliberate avoidance of all GPU code is a cargo-only build
-(`cargo build --no-default-features`), not a published package. Every
-build, flag and renderer rule is in [Builds and
-renderers](../../reference/builds/); what the binary cache trusts is in
-[Use the binary cache](../binary-cache/).
+One build is enough for everyone: `scoot`. Its `auto` renderer uses the
+GPU on real hardware and the CPU everywhere else, and X11 support is built
+in. Every build and renderer rule is in [Builds and
+renderers](../../reference/builds/); the binary cache is in [Use the binary
+cache](../binary-cache/).
 
 | You want to… | Get this |
 |---|---|

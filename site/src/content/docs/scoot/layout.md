@@ -7,9 +7,9 @@ description: "Gaps, column widths, and the default new-column width."
 
 | Field | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
-| `gap` | integer (pixels) | `12` | live | Gap between columns, between windows stacked in a column, at output edges and under the bar. The bar's inset and the notification stack's follow it too (see [One gap](#one-gap)). `0` is no gaps. Clamped into `0..=10000`: negatives become `0`, anything above becomes `10000`, a guard against a typo, not a usable setting. A gap that large leaves no usable area, so windows end up 1x1. |
+| `gap` | integer (pixels) | `12` | live | Gap between columns, between windows stacked in a column, at output edges and under the bar. The bar's inset and the notification stack's follow it too (see [One gap](#one-gap)). `0` is no gaps. Clamped into `0..=10000`. |
 | `column_widths` | array of floats | `[1/3, 1/2, 2/3]` | live | Column widths as fractions of the output width, in the order `cycle-column-width` steps through and `set-column-width N` indexes into (0-based). Non-finite or non-positive entries are dropped; an empty list falls back to the built-in three. A shorter list clamps live columns onto the nearest surviving entry. |
-| `default_column_width` | integer (unsigned) | `1` | live (new windows) | Index into `column_widths` for newly created columns (`1` selects `0.5`, half the output). Too large clamps to the last valid index; negative is a whole-file parse error, not a clamp. Live columns hold still. |
+| `default_column_width` | integer (unsigned) | `1` | live (new windows) | Index into `column_widths` for newly created columns (`1` selects `0.5`, half the output). Too large clamps to the last valid index; negative is an error that discards the whole file. Existing columns keep their width. |
 
 ```toml
 [layout]
