@@ -3,8 +3,7 @@ title: scootlaunch CLI reference
 description: "Every scootlaunch command and flag that ships today: the panel, --list, --query, --run-id, --dmenu, --run, --windows, --switcher, --looks, --looks-msg, --all, --lenient, --json, --check, and the agent JSON schema."
 ---
 
-Every `scootlaunch` command and flag that ships today, and how it
-behaves at the edges. What scootlaunch is for is in
+Every `scootlaunch` command and flag. What scootlaunch is for is in
 [Overview](./index.md). The panel's keys, config and theming are in
 [The panel](./panel.md).
 
@@ -51,22 +50,19 @@ dismiss (exit 1): a launch prints nothing.
 ## Dmenu mode
 
 `--dmenu` reads lines on stdin and prints the pick on stdout, with
-fuzzel's meaning for every flag the repo's call sites pass. A dmenu
-pick prints and launches nothing. The panel is drawn with the look's
-shadow, fill and opening ([Depth and motion](./panel.md#depth-and-motion)), and exits
-the moment it prints, with no fade.
+fuzzel's meaning for each flag below. A dmenu pick prints and launches
+nothing. The panel takes the look's shadow, fill and opening ([Depth and
+motion](./panel.md#depth-and-motion)), and exits the moment it prints.
 
 ```sh
 printf 'wifi-a\nwifi-b\n' | scootlaunch --dmenu --prompt='wifi: ' --no-run-if-empty --only-match
 ```
 
-Stdin is read to EOF before the first frame, with a 5 s bound on a
-writer that never closes (after which what arrived is shown). Bounds:
-at most 1 MiB and 65,536 lines, each line at most 4 KiB (longer lines
-are cut at a character boundary). Non-UTF-8 input is decoded lossily;
-NUL bytes ride through as text (there is no icon protocol in v1, so
-`foo\0icon\x1fbar` is one literal line). An empty query shows stdin
-order — the writer's order, with no frecency to break it.
+Stdin is read to EOF before the first frame (after 5 s, what arrived is
+shown). At most 1 MiB and 65,536 lines, each at most 4 KiB (longer lines
+are cut). Non-UTF-8 input is decoded lossily. There is no icon protocol:
+`foo\0icon\x1fbar` is one literal line. An empty query shows stdin
+order.
 
 | Flag | Type / default | Example |
 |---|---|---|
@@ -82,15 +78,10 @@ order — the writer's order, with no frecency to break it.
 `--prompt` text takes its value attached (`--prompt=TEXT`) or as the
 next argument. `--prompt-only` is an input field with no list: stdin
 is not read at all (a password or WiFi-key prompt reading from
-`/dev/null`). `--password` masks the entry with `*`; the secret is written to stdout
-only on Enter, never logged, and wiped when the panel closes. The process is
-marked undumpable while it runs, so a crash leaves no core dump with the
-secret in it. Paste is refused, and Ctrl+Left, Ctrl+Right and Ctrl+W act on
-the whole entry (start, end, delete to the start) rather than by word, so
-nothing shows where the spaces are.
-`--password` also hides the list, as `--prompt-only` does, so stdin
-lines are never filtered or highlighted on the secret and Enter prints
-what was typed. `--no-run-if-empty` exits 1 without
+`/dev/null`). `--password` masks the entry with `*` and hides the list; the secret is
+written to stdout only on Enter, never logged or left in a core dump.
+Paste is refused, and Ctrl+Left, Ctrl+Right and Ctrl+W act on the whole
+entry, so nothing shows where the spaces are. `--no-run-if-empty` exits 1 without
 opening on empty stdin. With `--prompt-only` stdin is never read, so
 `--prompt-only --no-run-if-empty` always exits 1 without opening.
 `--only-match` makes Enter with no match do
@@ -109,13 +100,11 @@ single-instance toggle.
 ## Run mode
 
 `--run` (alias `--list-executables-in-path`, fuzzel's flag) opens the
-panel over every executable file on `$PATH`: the first directory
-naming a basename wins, at most 65,536 names. Typing filters,
-frecency orders (keyed `run:<basename>` in the same history file),
-and Enter launches the pick by basename through a `PATH` lookup —
-under the same token, scope and fallback rules as an apps pick, and
-recording the same history. Ctrl+Enter runs the typed text split on
-spaces. Nothing prints; dismissing exits 1.
+panel over every executable file on `$PATH` (the first directory naming
+a basename wins, at most 65,536 names). Typing filters, frecency orders,
+and Enter launches the pick by basename, as an apps pick launches.
+Ctrl+Enter runs the typed text split on spaces. Nothing prints;
+dismissing exits 1.
 
 Run mode shares the panel's single-instance toggle with the bare
 panel. A second `scootlaunch --run` (or bare `scootlaunch`) while one
@@ -176,11 +165,8 @@ scootlaunch --switcher
 
 ## Per-invocation colors
 
-Seven `rrggbbaa` flags override the look's roles for one open,
-above the user's file and the look — the same seven the look passes
-the repo's pickers.
-`--layer=overlay` rides along the same way (the launcher script
-passes it to the bare panel too).
+Seven `rrggbbaa` flags override the look's roles for one open, above
+your file and the look. `--layer=overlay` is accepted the same way.
 
 | Flag | Role |
 |---|---|
@@ -227,11 +213,9 @@ scootlaunch --query "fire" --json | jq '.[0] | {id, name}'
 ## Run one entry headlessly
 
 `--run-id ID [--action A]` launches one entry with no compositor
-connection and no surface, through the same spawn path as a panel
-pick (activation first for `DBusActivatable` entries, else `Exec`;
-the environment rules, the systemd scope, the detached fallback with
-no bus, frecency). A fresh spawn still takes focus on map. No token:
-there is no surface and no serial to mint from.
+connection and no surface, exactly as a panel pick launches it ([What a
+pick launches](./panel.md#what-a-pick-launches)), but with no activation
+token, so an already running single-instance app may not come forward.
 
 Stdout carries exactly one JSON object, nothing else. Exit 0 prints a
 success object; exit 1 prints an error object. Notes and warnings go
@@ -274,15 +258,7 @@ are still launchable by id. The action must name one of the entry's
 
 Exit codes: 0 for a launch, 1 for a refused launch (the error object
 above), 2 for a usage error (`--action` without `--run-id`,
-`--run-id` combined with another command, a missing value). Commands
-an agent can paste:
-
-```sh
-scootlaunch --list --json | jq '.[] | {id, name}'
-scootlaunch --query "fire" --json | jq '.[0] | {id, name}'
-scootlaunch --run-id org.mozilla.firefox.desktop
-scoot msg windows | jq '.windows[] | {app_id, title}'
-```
+`--run-id` combined with another command, a missing value).
 
 > **Symptom:** `--run-id` says `unknown-id` for an app the list shows.
 
@@ -320,9 +296,8 @@ spec's rule but parses the way GLib reads them.
 
 > **Symptom:** the list is stale after editing a desktop file.
 
-The cache key covers every directory and file walked plus the locale
-and `$XDG_CURRENT_DESKTOP`, so an edit rescans on the next run. A
-bad cache is never an error: any mismatch means a rescan.
+Any change to a desktop file, the locale or `$XDG_CURRENT_DESKTOP`
+rescans on the next run; there is nothing to clear.
 
 > **Symptom:** a dmenu script that worked under fuzzel fails loudly.
 

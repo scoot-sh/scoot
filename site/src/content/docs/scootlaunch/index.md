@@ -4,10 +4,9 @@ description: "The keyboard-first application launcher — the desktop entry inde
 ---
 
 A keyboard-first application launcher for scoot and any compositor
-with `wlr-layer-shell-v1`. What ships today is the desktop entry
-index, ranked search, the headless agent interface, the overlay panel
-with its entry and virtualized list, launching, and the dmenu and run
-modes.
+with `wlr-layer-shell-v1`: ranked search over your desktop entries, a
+headless interface for agents and scripts, a dmenu mode, and pickers for
+commands, windows and looks.
 
 ```sh
 scootlaunch --list --json                  # every visible entry, as JSON
@@ -19,14 +18,13 @@ scootlaunch --windows                      # the panel over open windows
 scootlaunch --looks                        # choose a look and its wallpaper
 ```
 
-One binary, holding nothing when closed. It reads the
-same desktop files every launcher reads (`$XDG_DATA_HOME` then each
-`$XDG_DATA_DIRS` entry's `applications/`, subdirectories walked,
-first file per id wins, `Hidden=true` masking across data dirs),
-expands each `Exec` to an argv per the Desktop Entry Specification,
-and caches the result under `$XDG_CACHE_HOME/scootlaunch/index-v1`.
+Nothing runs while it is closed. It reads the same desktop files every
+launcher reads (`applications/` under `$XDG_DATA_HOME`, then each
+`$XDG_DATA_DIRS` entry; the first file per id wins, and `Hidden=true`
+hides an id across them), and caches the index under
+`$XDG_CACHE_HOME/scootlaunch/`.
 
-## What it does today
+## What it does
 
 - Lists indexed entries, with `NoDisplay` and
   `OnlyShowIn`/`NotShowIn`/`TryExec`-hidden entries reachable through
@@ -42,13 +40,9 @@ and caches the result under `$XDG_CACHE_HOME/scootlaunch/index-v1`.
   `--query --json` prints the same schema in ranked order.
 - Expands `Exec` strictly per the spec, or with `--lenient` the way
   GLib reads the real files that break the quoting rule.
-- Opens the panel (bare `scootlaunch`): the overlay
-  exclusive-keyboard surface with the entry and the ranked,
-  match-highlighted list. Details, keys and theming are in [The
-  panel](./panel.md). Picking launches the entry and exits 0 (a dmenu
-  pick prints instead of launching; see the [CLI
-  reference](./cli.md)).
-
+- Opens the panel (bare `scootlaunch`): the search field and the
+  ranked, match-highlighted list. Keys and theming are in [The
+  panel](./panel.md). Picking launches the entry and exits 0.
 - Chooses the desktop's look and its wallpaper (`--looks`, what
   `scoot look pick` and `Super+Shift+P` open): a column per look, the
   focus previewed live on the desktop. See [The look picker](./looks.md).
@@ -78,8 +72,7 @@ The panel needs two things beside the binary; the headless commands
 
 Any font file works with `--font PATH` instead of the packaged one.
 The install script's missing-library report names both for your
-distro. Distro packages (deb, rpm, Arch) are recipes in `packaging/`
-so far, not published repositories.
+distro.
 
 ## Nix
 
@@ -111,10 +104,7 @@ pickers and the screencast chooser through its `--dmenu`:
 programs.scoot.desktop.launcher.daemon = "scootlaunch";  # the default; drop the line
 ```
 
-With it, `scoot-launcher` execs `scootlaunch` with no color flags,
-and the clipboard picker, the WiFi/Bluetooth pickers and the
-screencast chooser run it through `--dmenu` the same way. To manage
-the file beside the switch, also import the module
+To manage the file beside the switch, also import the module
 (`scoot.homeModules.scootlaunch`, `scoot.nixosModules.scootlaunch`
 on the system side): the profile runs the flake's build
 with no file. The keys, the panel and the look layer are in [The
