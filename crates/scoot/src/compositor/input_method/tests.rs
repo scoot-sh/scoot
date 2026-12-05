@@ -286,12 +286,8 @@ impl Fixture {
             crate::compositor::test_support::test_renderer(),
         )
         .expect("a compositor state with a wayland socket");
-        // The real headless backend rather than a bare `OutputAdded` into the
-        // core: a layer surface needs an actual `Output` in `State::output`
-        // and a layer map to be mapped into (`layer_shell.rs` returns early
-        // without one), and `parent_geometry`'s layer branch reads the same
-        // output. `layer_shell/tests.rs` stands its compositor up the same
-        // way, for the same reason.
+        // The real headless backend: a layer surface needs an actual `Output` and layer
+        // map to be mapped into, and `parent_geometry` reads the same output.
         crate::compositor::headless::init(&mut state, OUTPUT.w, OUTPUT.h)
             .expect("a headless backend");
 
@@ -442,18 +438,9 @@ fn an_input_method_popup_is_tracked_against_the_focused_window() {
 
 #[test]
 fn every_popup_transition_asks_for_the_frame_that_shows_it() {
-    // Nothing commits on the popup's own paths -- it is created, moved or
-    // re-parented without the client touching a buffer -- so without an
-    // explicit `request_render` in each handler the candidate window would
-    // sit invisible (or keep being drawn after dismissal) until some
-    // unrelated event happened to mark the screen dirty.
-    //
-    // The three handlers are called *directly* rather than driven through
-    // the client, deliberately: `needs_render` is cleared again by the very
-    // next frame the compositor draws, so observing it after a client round
-    // trip (which pumps the loop, and therefore renders) is a race. What
-    // the client *can* observe -- that the popup is tracked and untracked --
-    // is covered by the round-trip tests above.
+    // Nothing commits on the popup's own paths, so each handler must
+    // `request_render` itself. Called directly rather than through the client: the
+    // next frame clears `needs_render`, so observing it after a round trip races.
     let mut fixture = Fixture::new();
     fixture.run(Step::EnableTextInput);
     let popup_id = fixture.run(Step::CreatePopup).expect("a popup surface id");
@@ -527,10 +514,6 @@ fn moving_the_text_cursor_moves_the_popup_with_it() {
     );
 }
 
-// -------------------------------------------------------------------------
-// `parent_geometry`
-// -------------------------------------------------------------------------
-
 #[test]
 fn a_windows_parent_geometry_is_the_windows_own() {
     // What the input method places its candidate window against. An empty
@@ -560,10 +543,6 @@ fn an_unknown_surface_has_no_parent_geometry() {
         Rectangle::default()
     );
 }
-
-// -------------------------------------------------------------------------
-// `parent_geometry` for a layer surface
-// -------------------------------------------------------------------------
 
 /// A launcher-shaped layer surface: a centred panel, i.e. one whose position
 /// on the output is *not* the origin. That is the whole point of the test
@@ -685,18 +664,10 @@ fn run_layer_client(stream: UnixStream, ready: Sender<u32>) -> Result<Connection
 
 #[test]
 fn a_layer_surfaces_parent_geometry_is_surface_local_not_its_place_on_the_output() {
-    // The bug this pins: `LayerMap::layer_geometry` is the surface's rectangle
-    // *plus its position on the output*, and the pinned rev's layer render
-    // path (`space/wayland/layer.rs`) subtracts what `parent_geometry`
-    // returns without adding the position back -- it has already placed the
-    // surface there. Returning the output-positioned rectangle therefore
-    // cancels the placement out and drops the IME's candidate window at the
-    // raw surface-local caret, interpreted as output coordinates: for this
-    // centred panel, ~(600, 400) away from the field it belongs to.
-    //
-    // Asserted against *both* candidate answers rather than just the right
-    // one, so the test cannot pass by coincidence on an output where the two
-    // happen to agree.
+    // `LayerMap::layer_geometry` includes the surface's position on the output, and
+    // the layer render path subtracts `parent_geometry` without adding it back, so
+    // returning it would drop the candidate window far from its field. Asserted
+    // against both answers so the test can't pass where they happen to agree.
     let mut fixture = Fixture::new();
 
     let (server, client_end) = UnixStream::pair().expect("a socket pair");

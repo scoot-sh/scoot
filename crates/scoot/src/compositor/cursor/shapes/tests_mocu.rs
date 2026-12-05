@@ -115,7 +115,6 @@ fn the_path_reader_handles_relative_implicit_and_compact_syntax() {
         subs,
         vec![vec![(0.0, 0.0), (4.0, 0.0), (4.0, -5.0), (0.0, -5.0)]]
     );
-    // Two subpaths.
     let subs = svgpath::parse_strict("m0 0h1v1h-1zm2 0h1v1h-1z", 0.1).expect("parses");
     assert_eq!(subs.len(), 2);
     // Garbage ends the strict parse ...
@@ -158,9 +157,7 @@ fn arcs_flatten_onto_their_circle_within_tolerance() {
 fn grid_fitting_keeps_one_unit_stems_one_whole_pixel_at_16px() {
     // The I-beam's stem is one Mocu unit, two thirds of a pixel at 16px.
     // The fit makes it exactly one flat fill column with flat stroke either
-    // side, rather than a grey smear across two. (The before/after picture
-    // is in the round-8 cursor report: without the fit the hands lose their
-    // fingers too.)
+    // side, rather than a grey smear across two.
     let size = 16;
     let pixels = generate(Shape::Text, size, FILL, STROKE);
     let row: Vec<[u8; 4]> = (0..size)

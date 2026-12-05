@@ -253,10 +253,6 @@ impl Fixture {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Where the global exists
-// ---------------------------------------------------------------------------
-
 #[test]
 fn the_global_is_not_offered_unless_enabled() {
     // Every session but the GPU scanout tier on a device that passes the
@@ -398,10 +394,6 @@ fn no_passing_candidate_offers_nothing() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Acquire points
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_commit_waits_for_its_acquire_point() {
     let Some((_locks, mut fixture)) = start("a_commit_waits_for_its_acquire_point") else {
@@ -510,7 +502,6 @@ fn a_never_signalled_point_stalls_only_its_own_surface() {
         panic!("expected globals");
     };
     assert!(!globals.is_empty());
-    // And the compositor keeps rendering frames.
     fixture.render();
     assert_eq!(fixture.waits_in_flight(), 1);
 }
@@ -606,7 +597,6 @@ fn outstanding_waits_are_bounded_per_client() {
     );
     assert_eq!(fixture.state.drm_syncobj.waits.surfaces_tracked(), 0);
 
-    // Everyone else is still served.
     let other = fixture.spawn(run_client);
     let Ack::Globals(globals) = fixture.run_on(other, Step::Globals) else {
         panic!("expected globals");
@@ -653,10 +643,6 @@ fn a_malformed_commit_gets_smithays_error_and_no_wait() {
         "no eventfd for a commit that is refused"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Release points
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_release_point_is_signalled_when_its_buffer_is_replaced() {
@@ -708,10 +694,6 @@ fn a_destroyed_buffer_leaves_the_explicit_set() {
     fixture.settle();
     assert_eq!(fixture.state.drm_syncobj.explicit().len(), 1);
 }
-
-// ---------------------------------------------------------------------------
-// Timelines
-// ---------------------------------------------------------------------------
 
 #[test]
 fn live_timelines_are_bounded_per_client() {
@@ -861,10 +843,6 @@ fn destroyed_timelines_do_not_count_against_the_bound() {
         "just setup's"
     );
 }
-
-// ---------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------
 
 /// The client's own open of the render node, for the syncobj ioctls.
 struct Node(OwnedFd);

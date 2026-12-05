@@ -575,10 +575,8 @@ fn every_advertised_layout_imports_and_draws() {
     let mut drawn = Vec::new();
     let mut previous: Option<usize> = None;
     for (index, layout) in LAYOUTS.iter().enumerate() {
-        // Per advertised entry: whatever this renderer offers at `LINEAR`
-        // that the suite can build must import and draw. Nothing is assumed
-        // to be offered -- a GPU listing a format only as tiled is not a
-        // failure here, just an entry this suite cannot build.
+        // Nothing is assumed to be offered: a GPU listing a format only as tiled is
+        // not a failure, just an entry this suite cannot build.
         if !table.contains(&(layout.fourcc as u32, linear)) {
             continue;
         }
@@ -635,16 +633,12 @@ fn every_advertised_layout_imports_and_draws() {
          but not built by this suite: {untested:?}",
         fixture_renderer(&fixture)
     );
-    // The independent guard, so this cannot pass by testing nothing: the
-    // loop above only visits what the *table* offers, so a derivation that
-    // silently dropped layouts would shrink it without failing. So ask the
-    // renderer itself -- `imports_dmabuf_format`, the driver's own set, not
-    // the table -- which of the suite's layouts it takes at `LINEAR`, and
-    // require every one of those that this renderer kind is meant to offer
-    // to have been drawn: every such layout under GLES (whose table *is* the
-    // driver's set), the candidates under pixman (whose table is the
-    // candidates, by design). A GPU that lists a layout only as tiled says
-    // "no" here too, so it cannot false-fail this.
+    // Guard against passing by testing nothing: the loop only visits what the
+    // table offers, so a derivation that silently dropped layouts would not fail
+    // it. Ask the renderer itself (`imports_dmabuf_format`) which layouts it
+    // takes at `LINEAR`, and require each one this renderer kind should offer to
+    // have been drawn: all of them under GLES, the candidates under pixman. A
+    // GPU listing a layout only as tiled says no here too.
     let output = fixture
         .state
         .outputs
@@ -796,7 +790,6 @@ fn a_dmabuf_window_draws_across_a_resize_without_a_reimport() {
             "{renderer}: the same texture drew it"
         );
 
-        // A new buffer after the resize imports and draws on the new target.
         match fixture.run(Step::Show {
             index: xrgb,
             color: GREEN,

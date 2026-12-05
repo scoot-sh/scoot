@@ -144,10 +144,6 @@ fn under_backpressure_one_past_the_cap_is_disconnected() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------
-
 #[derive(Default)]
 struct TestClient {
     compositor: Option<wl_compositor::WlCompositor>,

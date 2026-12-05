@@ -489,11 +489,8 @@ fn destroying_an_inhibitor_surface_releases_the_hold() {
         (1, 0),
         "the dead surface must stop inhibiting once destroyed"
     );
-    // ...and explicitly destroying the inhibitor afterwards is a no-op,
-    // not a double-release: the destroyed hook already removed it. In
-    // particular it must not re-arm a second `idled` on its own -- the
-    // protocol forbids two `idled` without a `resumed` between, and no
-    // input happened since the first.
+    // The destroyed hook already removed it, so this is a no-op; it must not send a
+    // second `idled` without a `resumed` between, which the protocol forbids.
     fixture.run(Step::Uninhibit);
     fixture.assert_stays_below(2, HOLD_QUIET);
 

@@ -128,10 +128,6 @@ fn admit_timeline(
     )
 }
 
-// ---------------------------------------------------------------------------
-// Bookkeeping
-// ---------------------------------------------------------------------------
-
 #[test]
 fn records_count_per_client_and_drain_by_sweep() {
     let (_display, a, b) = two_clients();
@@ -216,10 +212,6 @@ fn the_ledger_is_bounded_by_fd_numbers_not_by_clients() {
         "one record per number, whoever held it last"
     );
 }
-
-// ---------------------------------------------------------------------------
-// The total bound: every kind together
-// ---------------------------------------------------------------------------
 
 /// The ticket's shape at the ledger level: pools, planes and timelines all
 /// stay open (committed on surfaces after their objects died), so the total
@@ -465,10 +457,6 @@ fn an_emptied_entry_leaves_its_list_for_reuse() {
     assert_eq!(ledger.per_client[&a].records.capacity(), capacity);
 }
 
-// ---------------------------------------------------------------------------
-// The timeline cap (ported from `drm_syncobj/retained.rs`)
-// ---------------------------------------------------------------------------
-
 /// Every timeline stays held (its points outlive the object), so the cap
 /// refuses exactly at the cap, with a fresh count.
 #[test]
@@ -564,10 +552,6 @@ fn a_sweep_that_frees_the_margin_admits_and_buys_that_many_imports() {
         "one sweep for the whole margin's worth of imports"
     );
 }
-
-// ---------------------------------------------------------------------------
-// The pressure grace
-// ---------------------------------------------------------------------------
 
 #[test]
 fn nothing_is_observed_under_the_grace() {
@@ -756,10 +740,6 @@ fn a_calm_table_is_observed_once_per_margin_not_per_arrival() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The real checks, against real fds
-// ---------------------------------------------------------------------------
-
 fn memfd(name: &str) -> OwnedFd {
     let fd = rustix::fs::memfd_create(name, rustix::fs::MemfdFlags::CLOEXEC).expect("a memfd");
     rustix::fs::ftruncate(&fd, 4096).expect("a page");
@@ -908,10 +888,6 @@ fn syncobj_fd() -> Option<OwnedFd> {
     let _ = node.destroy_syncobj(handle);
     fd
 }
-
-// ---------------------------------------------------------------------------
-// Costs, for a human
-// ---------------------------------------------------------------------------
 
 /// Prints what one sweep costs per record, against real fds: memfds (the
 /// identity check, every record live), real syncobjs where this machine can

@@ -438,17 +438,11 @@ impl State {
     /// one window list, so they publish it at the same instant.
     pub(super) fn open_wlr_toplevel(&mut self, id: WindowId, info: &WindowInfo) {
         let dh = self.display_handle.clone();
-        // Cheap: `Output` is a handle around an `Arc`. Cloned so the
-        // per-manager loop below can borrow `self.foreign_toplevel_management`
-        // mutably at the same time.
-        //
-        // The output the window is actually on -- which at this point, before
-        // the core has placed it, is the pointer's output by
-        // `output_of_window`'s fallback (the primary when the pointer names
-        // no output), and stays that output until a cross-output move carries
-        // it elsewhere (which `refresh_wlr_output_membership` then tells
-        // these same handles about). Announcing a window on an output it is
-        // not on would be worse than announcing it on one.
+        // Cloned (an `Arc` handle) so the per-manager loop below can borrow
+        // `self.foreign_toplevel_management` mutably. Before the core has placed
+        // it, the window is on the pointer's output (`output_of_window`'s fallback)
+        // until a cross-output move, which `refresh_wlr_output_membership` reports.
+        // Announcing a window on an output it is not on would be worse than none.
         let output = self.output_of_window(id);
         let output_id = output.as_ref().and_then(|o| self.outputs.id_of(o));
         let management = &mut self.foreign_toplevel_management;
@@ -762,24 +756,13 @@ impl State {
                 continue;
             }
             for handle in &toplevel.handles {
-                // Load-bearing, not tidiness: wayland-backend *panics* when an
-                // event carries an object belonging to a different client than
-                // the one it is sent to ("Attempting to send an event with
-                // objects from wrong client", `rs/server_impl/client.rs`), and
-                // a panic here takes every client's session down with it.
-                //
-                // Compared as ids rather than through `Resource::client`,
-                // because this runs once per handle per `wl_output` bind and
-                // any client may provoke it: `same_client_as` is a comparison
-                // of the two `ObjectId`s' stored client ids, while `client()`
-                // takes the backend's state mutex twice and clones an
-                // `Arc<dyn ClientData>` to answer the same question. It is
-                // also the *exact* question -- the panic above is literally
-                // `o.id.client_id != self.id` on the object argument. A handle
-                // that has since died is skipped under the system backend and
-                // harmlessly kept under the Rust one, where the event is
-                // swallowed as `InvalidId` rather than sent (same file's
-                // `get_object`, whose `?` the generated `let _ =` eats).
+                // Load-bearing: wayland-backend panics when an event carries an object from
+                // a different client than the recipient, and that panic takes every
+                // client's session down.
+                // Compared as ids rather than through `Resource::client`, which takes the
+                // backend's state mutex twice and clones an `Arc`: any client can provoke
+                // this once per handle per `wl_output` bind, and the id comparison is
+                // exactly the check the panic makes.
                 if !handle.id().same_client_as(&bound) {
                     continue;
                 }
@@ -826,22 +809,12 @@ impl State {
                 HandleData { window: *id },
             );
             let Ok(handle) = created else {
-                // The one and only way this fails: the client is already gone
-                // by the time it runs. `Client::create_resource` forwards to
-                // `Handle::create_object`, whose sole error is
-                // `ClientStore::get_client_mut` no longer finding the client
-                // (wayland-backend 0.3.17, `rs/server_impl/handle.rs`) -- the
-                // server's own id allocation for a new object cannot fail, so
-                // object-id exhaustion is not a failure mode here.
-                //
-                // Counted at bind but never registered, so the claim is given
-                // back: a leak here would be a counter that only grows.
-                //
-                // Nothing is sent in answer: there is nobody left to hear a
-                // `finished`. The manager is simply not registered, so no later
-                // window walks it, and whatever handles were created before
-                // this point are reaped by their own `destroyed` when the
-                // client is cleaned up.
+                // Fails only when the client is already gone: `Handle::create_object`'s
+                // sole error is the client missing, and id allocation cannot fail. The
+                // claim counted at bind is given back so the counter cannot only grow.
+                // Nothing is sent, since nobody is left to hear `finished`: the manager is
+                // not registered, and handles created before this are reaped by their own
+                // `destroyed`.
                 tracing::debug!(
                     "could not create a zwlr_foreign_toplevel_handle_v1; \
                      the client is gone, dropping its manager"

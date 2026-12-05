@@ -101,7 +101,6 @@ fn holding_a_repeat_bind_re_fires_at_the_rate_and_release_stops_it() {
         "the press armed the timer"
     );
 
-    // Before the delay: nothing re-fires.
     let pressed_at = harness.state.bind_repeat.as_ref().expect("armed").next - repeat_delay();
     assert!(
         matches!(
@@ -114,7 +113,6 @@ fn holding_a_repeat_bind_re_fires_at_the_rate_and_release_stops_it() {
     );
     assert_eq!(harness.state.spawned_children.len(), 1);
 
-    // At the delay: the first re-fire, then stepping at the rate.
     harness
         .state
         .note_bind_repeat_timeout(pressed_at + repeat_delay());
@@ -184,7 +182,6 @@ fn a_bind_without_repeat_fires_once_and_arms_nothing() {
         "no timer source without a held repeatable key"
     );
 
-    // Driving the (nonexistent) timer past the delay fires nothing.
     assert!(
         matches!(
             harness

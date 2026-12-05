@@ -141,13 +141,8 @@ pub(super) fn build_map(
                 if sym == Keysym::NoSymbol {
                     continue;
                 }
-                // One of two bounded heap allocations in this module (the
-                // other is the one locale `OsString` `session_locale`
-                // returns, once per fallback request -- an empty variable
-                // it skips copies no bytes): naming
-                // a keysym to test the `dead_` prefix, once per distinct
-                // keysym per request that needs the fallback. Matching the
-                // raw keysym range instead would avoid it but freeze
+                // A bounded allocation, once per distinct keysym: naming it to test the `dead_`
+                // prefix. Matching the raw keysym range would avoid it but freeze
                 // xkeyboard-config's current numbering into this code.
                 if sym_len < MAX_SYMS && !syms[..sym_len].contains(&sym) {
                     if xkb::keysym_get_name(sym).starts_with("dead_") && dead_len < MAX_DEADS {

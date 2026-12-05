@@ -137,11 +137,10 @@ fn a_spawned_child_sees_its_activation_token_in_its_environment() {
 
 #[test]
 fn a_spawned_childs_token_moves_focus_after_focus_moved_elsewhere() {
-    // The slow-cold-start shape the ticket is about: at spawn time focus is
-    // on the first window, the user moves on to the second while the child
-    // starts, and only then does the child map and redeem. The child itself
-    // (`sh`) maps nothing, so any focus change below comes from the token,
-    // not from mapping.
+    // A slow cold start: at spawn time focus is on the first window, the user
+    // moves to the second while the child starts, and only then does the child
+    // redeem. The child (`sh`) maps nothing, so any focus change comes from
+    // the token.
     let (mut fixture, run) = drive(false, 0, Claim::RealKeyPress);
     let first = window_of(&fixture, run.first_surface);
     let second = fixture
@@ -174,8 +173,6 @@ fn a_spawned_childs_token_moves_focus_after_focus_moved_elsewhere() {
 
 #[test]
 fn a_spawned_childs_token_cannot_be_spent_twice() {
-    // The table's single-use rule, confirmed for a compositor-minted token:
-    // `request_activation` removes the token whether or not it honored it.
     let (mut fixture, run) = drive(false, 0, Claim::RealKeyPress);
     let first = window_of(&fixture, run.first_surface);
     let second = fixture
@@ -195,14 +192,9 @@ fn a_spawned_childs_token_cannot_be_spent_twice() {
         "the redeemed spawn token is still outstanding"
     );
 
-    // Moved on again, and the same string offered a second time buys
-    // nothing: the table no longer knows it, so Smithay's dispatch -- which
-    // only calls `request_activation` for a token it still holds -- never
-    // reaches the handler. (Calling the handler directly with the stale
-    // clone would bypass that lookup, a shape no protocol client can
-    // produce: clients send only the string, and the data comes from the
-    // table. What the direct call pins is the removal that lookup depends
-    // on.)
+    // The table no longer knows the token, so Smithay's dispatch, which only
+    // calls `request_activation` for a token it still holds, never reaches the
+    // handler. The direct call pins the removal that lookup depends on.
     fixture.state.act(Action::FocusWindowId(second));
     let replay = XdgActivationToken::from(token_string);
     assert!(
@@ -222,11 +214,10 @@ fn a_spawned_childs_token_cannot_be_spent_twice() {
 
 #[test]
 fn spawn_tokens_share_the_cap_and_a_full_table_mints_nothing() {
-    // The bound decision: spawn tokens live in the same table under the same
-    // 64-token cap, and a full table means this child gets no token -- never
-    // an eviction of someone else's live token. (This passes even without the
-    // implementation, by design: it pins what `spawn` must *not* do, the way
-    // the IPC layout-action boundary test pins its own not-spending side.)
+    // Spawn tokens share the 64-token cap, and a full table means this child
+    // gets no token, never an eviction of someone else's live token. This
+    // passes without the implementation by design: it pins what `spawn` must
+    // not do.
     let (mut fixture, _run) = drive(false, 0, Claim::RealKeyPress);
     let mut live = Vec::with_capacity(MAX_TOKENS);
     for _ in 0..MAX_TOKENS {
@@ -263,10 +254,9 @@ fn spawn_tokens_share_the_cap_and_a_full_table_mints_nothing() {
 
 #[test]
 fn expired_tokens_are_swept_before_a_spawn_mints() {
-    // The other half of the bound decision: a table full of *expired* tokens
-    // is not full. The spawn path sweeps first, the way `token_created` does,
-    // so a burst of long-dead spawns cannot wedge every spawn after it -- and
-    // a leaked child that never redeems stops costing a slot after 30s.
+    // A table full of expired tokens is not full: the spawn path sweeps first,
+    // as `token_created` does, so long-dead spawns cannot wedge every later
+    // spawn.
     let (mut fixture, _run) = drive(false, 0, Claim::RealKeyPress);
     for _ in 0..MAX_TOKENS {
         let stale = XdgActivationTokenData {
@@ -294,11 +284,7 @@ fn expired_tokens_are_swept_before_a_spawn_mints() {
 #[test]
 fn a_spawn_that_never_starts_leaves_no_token_behind() {
     // Minting happens before `Command::spawn`, so a child that never starts
-    // (missing binary, overlong name, and the empty command that never gets
-    // as far as minting) must not leave its token sitting until the sweep.
-    // (Passes without the implementation too -- nothing is ever minted there
-    // -- and guards the removal arm once it exists: commenting that arm out
-    // fails the first two assertions.)
+    // must not leave its token sitting until the sweep.
     let (mut fixture, _run) = drive(false, 0, Claim::RealKeyPress);
     fixture
         .state
@@ -321,10 +307,6 @@ fn a_spawn_that_never_starts_leaves_no_token_behind() {
         "an empty spawn command minted a token for no child"
     );
 }
-
-// -------------------------------------------------------------------------
-// Locked between spawn and redeem
-// -------------------------------------------------------------------------
 
 /// The framebuffer the headless lock-test backend renders into. Nothing reads
 /// a pixel; the backend exists so a session lock can be confirmed, which
@@ -411,15 +393,13 @@ fn run_locker(stream: UnixStream, steps: Receiver<()>, acks: Sender<Ack>) -> Res
 
 #[test]
 fn a_spawned_childs_token_is_refused_while_locked() {
-    // The ticket's edge case: the session locks between spawn and redeem. The
-    // refusal must hold for a compositor-minted token exactly as for a
-    // launcher's, and unlocking must not have spent anything -- a fresh
-    // redeem afterwards still works, which also proves the refusal was the
-    // lock and not a bad token.
+    // The session locks between spawn and redeem. The refusal must hold for a
+    // compositor-minted token as for a launcher's, and unlocking must not have
+    // spent anything: a fresh redeem afterwards still works, which also proves
+    // the refusal was the lock and not a bad token.
     //
-    // A headless backend, not [`drive`]'s bare compositor: the lock is only
-    // confirmed (and the `Locked` event only sent) once a blanked frame has
-    // been drawn, which nothing renders without a backend.
+    // A headless backend, not `drive`'s bare compositor: the lock is only
+    // confirmed once a blanked frame is drawn, which needs a backend.
     let mut fixture = Harness::headless(Appearance::default(), CANVAS);
     fixture.spawn(|stream, _steps, acks| {
         map_two_and_activate_first(stream, false, 0, Claim::RealKeyPress, acks)

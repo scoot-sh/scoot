@@ -168,46 +168,20 @@ impl ModifierKeys {
         let mut keys = [None; REAL_MODIFIERS];
         let mut state = xkb::State::new(keymap);
         for code in (keymap.min_keycode().raw()..=keymap.max_keycode().raw()).map(Keycode::new) {
-            // A fresh `xkb::State` starts in group 0, and a key's *actions*
-            // are per-group just as its keysyms are: on a two-group keymap
-            // the key that holds Mod5 in one group is an ordinary character
-            // key in the other. Without this the walk answers for group 0
-            // while `plan` resolves levels in the active group, and typing
-            // `@` presses whatever sits where group 0 keeps its AltGr --
-            // some unrelated character, with the modifier never set.
-            //
-            // Mixing `update_mask` with `update_key` is only coherent while
-            // no key is down and no filter is live, which is exactly where
-            // this sits: each iteration presses and releases one key, and
-            // the guard below throws the state away rather than carrying a
-            // dirty one (a latch leaves a live filter behind, which
-            // `update_mask` does not clear) into the next iteration. On the
-            // clean path this is a no-op that costs one FFI call; on a
-            // group-locking key it is what puts the walk back where it
-            // belongs.
+            // Pin the active group: key actions are per-group, so on a two-group keymap the
+            // key holding Mod5 in one group is an ordinary key in the other. `update_mask` is
+            // only coherent with no key down and no live filter, which holds here: each
+            // iteration presses and releases one key, and a dirty state is discarded below.
             state.update_mask(0, 0, 0, 0, 0, layout);
             let _ = state.update_key(code, xkb::KeyDirection::Down);
             let depressed = state.serialize_mods(xkb::STATE_MODS_DEPRESSED);
             let held_only = state.serialize_mods(xkb::STATE_MODS_LATCHED) == 0
                 && state.serialize_mods(xkb::STATE_MODS_LOCKED) == 0;
             let _ = state.update_key(code, xkb::KeyDirection::Up);
-            // Caps Lock sets its modifier in the *depressed* mask too while
-            // it's down, so "did anything survive the release" is the only
-            // reliable way to tell a plain modifier from a latch or a lock.
-            // A key that failed that also left this state dirty, so start
-            // the rest of the walk from a clean one.
-            //
-            // The group is checked because a `grp:` option puts a
-            // group-changing action on an ordinary key (Caps Lock, Scroll
-            // Lock, Menu), and a key that changed it is a key that may have
-            // left a *filter* behind -- something `update_mask` does not
-            // clear, and the one kind of dirt the re-pin above cannot wash
-            // out. Discarding the state is what does. On the stock `grp:`
-            // options this is belt and braces (measured: with the re-pin in
-            // place, removing this clause changes no test's answer), but a
-            // latching group key is expressible in xkb -- `iso9995`'s compat
-            // defines `ISO_Group_Latch` -- and silently recording another
-            // group's keys is the exact failure this module exists to stop.
+            // Caps Lock sets its modifier in the depressed mask while down, so only "did
+            // anything survive the release" tells a plain modifier from a latch or lock.
+            // A changed group means a `grp:` key may have left a filter behind, which
+            // `update_mask` does not clear. Either way, continue from a clean state.
             if state.serialize_mods(xkb::STATE_MODS_EFFECTIVE) != 0
                 || state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE) != layout
             {
@@ -335,11 +309,8 @@ pub(super) fn plan(
         .key_get_mods_for_level(code, layout, level, &mut masks)
         .min(MAX_MASKS);
     let masks = &masks[..count];
-    // The overwhelming majority of characters typed: an empty mask reaches
-    // the level, so nothing has to be held and the probe is never run.
-    // Checked rather than assumed of level 0 -- "the lowest level needs no
-    // modifiers" is a convention of how keymaps are written, not a rule
-    // xkbcommon enforces.
+    // Most characters need nothing held. Checked, not assumed of level 0: that is a
+    // keymap convention xkbcommon does not enforce.
     if masks.contains(&0) {
         return Ok(KeyPlan {
             code,

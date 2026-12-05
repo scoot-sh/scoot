@@ -109,9 +109,6 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // Counted, not decoded: the keymap fd and modifiers are irrelevant
-        // here; what matters is that the keypress reached the grab instead
-        // of the focused window.
         if let zwp_input_method_keyboard_grab_v2::Event::Key { .. } = event {
             client.grab_keys += 1;
         }
@@ -195,9 +192,7 @@ fn drive_grabbed() -> (Fixture, Run, Serial, Serial, ClientId, ClientId, ServerS
     let ime = fixture.client(1).id();
     assert_ne!(window, ime, "the IME is the window client after all");
 
-    // Through `State::key`, the path every real and injected keypress takes:
-    // the filter still runs, the key is still delivered -- to the grab -- and
-    // the recording must still name the focused window.
+    // Through `State::key`, the path every real and injected keypress takes.
     let (press, release, recorded_for) = press_a_key(&mut fixture);
     assert_eq!(
         recorded_for, window,
@@ -214,13 +209,9 @@ fn drive_grabbed() -> (Fixture, Run, Serial, Serial, ClientId, ClientId, ServerS
 
 #[test]
 fn a_key_under_an_ime_grab_mints_a_token_for_the_focused_window_and_nothing_else() {
-    // The decided semantics, pinned: the focused window -- the one the user
-    // is typing into, receiving these keystrokes as composed text -- can
-    // spend this keypress for an activation token, while the IME that
-    // actually received it cannot. With the option-(a) early return (skip
-    // recording while grabbed) the `press_a_key` inside `drive_grabbed`
-    // already fails, because the ring never moves; the assertions below say
-    // what the recording that did happen means.
+    // The focused window, which receives these keystrokes as composed text,
+    // may spend this keypress for an activation token; the IME that actually
+    // received it may not.
     let (mut fixture, _run, press, release, window, ime, ours) = drive_grabbed();
 
     assert!(
@@ -247,8 +238,8 @@ fn a_key_under_an_ime_grab_mints_a_token_for_the_focused_window_and_nothing_else
         "the IME minted a token from a keypress delivered to it but credited elsewhere"
     );
 
-    // ... while both halves really did reach the IME and nobody else: the
-    // grab is diverting delivery, only the recording stays with the window.
+    // The grab diverts delivery to the IME; only the recording stays with
+    // the window.
     let Ack::ImeKeys(keys) = fixture.run_on(1, ()) else {
         panic!("the IME client never reported its diverted keys");
     };
@@ -260,11 +251,8 @@ fn a_key_under_an_ime_grab_mints_a_token_for_the_focused_window_and_nothing_else
 
 #[test]
 fn a_token_minted_under_an_ime_grab_still_activates_on_redemption() {
-    // Creation and redemption together: the token the focused window mints
-    // from the grabbed keypress is honored when redeemed against its first
-    // window, moving focus there. `request_activation` checks no serial
-    // itself -- the gate lives at creation -- so this is the creation check
-    // above doing its job all the way to a focus move.
+    // `request_activation` checks no serial itself (the gate is at token
+    // creation), so this follows the creation check all the way to a focus move.
     let (mut fixture, run, press, _release, window, _ime, ours) = drive_grabbed();
     let first = window_of(&fixture, run.first_surface);
     assert_ne!(

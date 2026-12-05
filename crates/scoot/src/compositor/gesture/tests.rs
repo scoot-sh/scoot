@@ -17,8 +17,6 @@ type Fixture = Harness<(), ()>;
 
 const CANVAS: i32 = 400;
 
-// ---- pure ----
-
 #[test]
 fn the_rubber_band_is_free_inside_and_bounded_outside() {
     assert_eq!(rubber(5.0, -10.0, 10.0, 60.0), 5.0);
@@ -28,7 +26,6 @@ fn the_rubber_band_is_free_inside_and_bounded_outside() {
     assert!(one > 10.0 && one < 110.0, "{one}");
     let far = rubber(1.0e9, -10.0, 10.0, 60.0);
     assert!(far < 10.0 + 60.0 && far > 10.0 + 59.0, "{far}");
-    // Monotone, and symmetric on the other side.
     assert!(rubber(300.0, -10.0, 10.0, 60.0) > one);
     assert!(
         (rubber(-110.0, -10.0, 10.0, 60.0) - (-10.0 - (one - 10.0))).abs() < 1e-9,
@@ -38,7 +35,6 @@ fn the_rubber_band_is_free_inside_and_bounded_outside() {
 
 #[test]
 fn the_rubber_band_survives_degenerate_ranges() {
-    // A strip that fits (lo == hi) and an inverted range still bound the pull.
     assert_eq!(rubber(0.0, 0.0, 0.0, 50.0), 0.0);
     assert!(rubber(100.0, 0.0, 0.0, 50.0) <= 50.0);
     assert!(rubber(100.0, 7.0, -7.0, 50.0).is_finite());
@@ -56,7 +52,6 @@ fn a_slow_release_goes_to_the_nearest_column() {
     assert_eq!(settle_column(&XS, -100.0, 10, 0.0), 0);
     // By 120: column 1 is 90 from the edge, column 0 is 120.
     assert_eq!(settle_column(&XS, -120.0, 10, 0.0), 1);
-    // Not moved: stay.
     assert_eq!(settle_column(&XS, 0.0, 10, 0.0), 0);
     // Dragged right (rubber past the first column): still column 0.
     assert_eq!(settle_column(&XS, 80.0, 10, 0.0), 0);
@@ -149,8 +144,6 @@ fn natural_and_sensitivity_scale_the_motion() {
     config.vertical = VerticalMode::None;
     assert!(!config.enabled());
 }
-
-// ---- on a live compositor ----
 
 fn open_windows(fixture: &mut Fixture, count: u64) {
     for id in 1..=count {
@@ -341,7 +334,6 @@ fn the_strip_follows_the_fingers_after_the_axis_locks() {
     fixture.state.gesture_swipe_update(-30.0, 2.0, 1020);
     let shift = fixture.state.gesture_shift(Some(OutputId(1)));
     assert_eq!(shift, -35, "motion since the start, once locked");
-    // Another output is not shifted.
     assert_eq!(fixture.state.gesture_shift(Some(OutputId(2))), 0);
     assert_eq!(fixture.state.gesture_shift(None), 0);
     fixture.state.gesture_swipe_update(-40.0, 0.0, 1030);
@@ -387,9 +379,9 @@ fn releasing_onto_a_column_aligns_the_view_to_its_left_edge() {
     let drag = -(f64::from(step) * 0.7);
     swipe(&mut fixture, 3, &[(drag / 10.0, 0.0); 10], 120);
     assert_eq!(focused(&fixture), Some(WindowId(2)));
-    // The ticket's gap: plain focus would leave a fully visible neighbour
-    // where it is. The aligned action lines it up with the usable edge
-    // instead: the same x a direct `scroll-view-to-column` lands on.
+    // Plain focus would leave a fully visible neighbour where it is; the aligned
+    // action lines it up with the usable edge, the same x a direct
+    // `scroll-view-to-column` lands on.
     let usable_x = fixture
         .state
         .world
@@ -545,7 +537,6 @@ fn a_vertical_swipe_fires_one_action_on_release() {
         .expect("an output")
         .active;
     assert_eq!(after, before + 1);
-    // And the strip never moved sideways.
     assert_eq!(fixture.state.gesture_shift(Some(OutputId(1))), 0);
 }
 
@@ -715,7 +706,6 @@ fn a_swipe_ending_nowhere_near_an_output_drops_cleanly() {
     let mut fixture = fixture(4);
     fixture.state.gesture_swipe_begin(3, 1000);
     fixture.state.gesture_swipe_update(-100.0, 0.0, 1010);
-    // The output goes away mid-swipe.
     fixture
         .state
         .world
@@ -729,8 +719,6 @@ fn a_swipe_ending_nowhere_near_an_output_drops_cleanly() {
     fixture.state.gesture_swipe_end(false, 1030);
     assert_eq!(fixture.state.gestures.route, Route::Idle);
 }
-
-// ---- the settle ----
 
 fn animate(fixture: &mut Fixture, ms: u64) {
     fixture.state.animation.enabled = true;
@@ -948,8 +936,6 @@ fn a_swiping_output_does_not_double_animate_with_slides() {
     );
 }
 
-// ---- drawing ----
-
 fn pixel(frame: &[u8], x: i32, y: i32) -> [u8; 4] {
     let at = ((y * CANVAS + x) * 4) as usize;
     [frame[at], frame[at + 1], frame[at + 2], frame[at + 3]]
@@ -986,7 +972,6 @@ fn a_column_scrolled_out_of_view_is_drawn_while_the_strip_is_pulled_to_it() {
         near_edge(&during),
         "the hidden column's ring is not drawn near x={edge}"
     );
-    // After the swipe, the same pixels are background again.
     fixture.state.gesture_swipe_end(true, 2000);
     fixture.state.request_render();
     fixture.state.render();

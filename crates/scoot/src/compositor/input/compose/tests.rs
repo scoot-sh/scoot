@@ -311,8 +311,8 @@ fn lc_all_beats_lc_ctype_and_lang() {
 
 #[test]
 fn an_empty_lc_all_falls_through() {
-    // The reported case: `LC_ALL= LANG=C.UTF-8` runs clients in C.UTF-8,
-    // so compose must resolve there too, not against "".
+    // `LC_ALL= LANG=C.UTF-8` runs clients in C.UTF-8, so compose must resolve there
+    // too, not against "".
     let vars = [("LC_ALL", ""), ("LANG", "C.UTF-8")];
     assert_eq!(session_locale(env(&vars)), "C.UTF-8");
     let vars = [

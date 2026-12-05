@@ -132,8 +132,7 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for TestClient {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // Nothing in scoot pings today, but a client that ignores one is a
-        // client that can be killed for it.
+        // A client that ignores a ping can be killed for it.
         if let xdg_wm_base::Event::Ping { serial } = event {
             wm_base.pong(serial);
         }
@@ -268,10 +267,6 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     }
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// The tests
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_manager_global_is_advertised() {

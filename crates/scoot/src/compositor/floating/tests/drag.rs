@@ -111,7 +111,6 @@ fn a_modifier_left_drag_moves_a_floating_window_and_it_stays() {
     // The client never saw the press, and has no pointer focus mid-drag.
     assert!(fixture.buttons().is_empty());
     assert_eq!(fixture.pointer(), None);
-    // What an agent reads is where it went.
     let rect = fixture.snapshot(dialog).rect;
     assert_eq!((rect.x, rect.y), (moved.x, moved.y));
     release(&mut fixture, PointerButton::Left);
@@ -136,7 +135,6 @@ fn a_modifier_left_drag_moves_a_floating_window_and_it_stays() {
 fn a_modifier_right_drag_resizes_from_the_nearest_corner() {
     let (mut fixture, dialog) = dialog_scene();
     let before = fixture.placement(dialog).rect;
-    // Near the bottom-right corner: that corner moves, the top-left stays.
     move_pointer(&mut fixture, before.right() - 3, before.bottom() - 3);
     hold(&mut fixture, SUPER, true);
     press(&mut fixture, PointerButton::Right);
@@ -163,7 +161,6 @@ fn a_modifier_right_drag_resizes_from_the_nearest_corner() {
     let last = fixture.last_configure(dialog);
     assert!(!last.resizing, "the resize is over: {last:?}");
     assert_eq!((last.width, last.height), (before.w + 30, before.h + 20));
-    // The size is kept, asked for from now on.
     assert_eq!(
         fixture.placement(dialog).requested,
         Some(scoot_core::Size::new(before.w + 30, before.h + 20))
@@ -507,7 +504,6 @@ fn a_move_request_on_a_popup_grab_s_serial_is_refused() {
     let (cx, cy) = centre(before);
     move_pointer(&mut fixture, cx + 40, cy + 30);
     assert_eq!(fixture.placement(dialog).rect, before);
-    // Nor a resize.
     fixture.done(Step::RequestResize {
         window: dialog,
         serial,

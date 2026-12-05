@@ -83,10 +83,6 @@ const SURFACE: i32 = 64;
 /// [`press_a_key`] asserts rather than assumes.
 const RETURN: u32 = 28 + 8;
 
-// -------------------------------------------------------------------------
-// The live half
-// -------------------------------------------------------------------------
-
 /// The client end of one test connection: enough of a toolkit to map
 /// toplevels and to redeem an activation token against one of them.
 #[derive(Default)]
@@ -196,12 +192,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for TestClient {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // The serial of the first key *press* this client is given, which is
-        // the one a real launcher mints its token from -- fuzzel sets its
-        // stored serial in exactly this handler and calls
-        // `get_activation_token` from the binding that runs off it. The
-        // keymap fd and everything else about the key are irrelevant here;
-        // only the serial is.
+        // The serial of the first key press, the one a real launcher mints its
+        // token from (fuzzel stores its serial in this handler).
         if let wl_keyboard::Event::Key {
             serial,
             state: WEnum::Value(wl_keyboard::KeyState::Pressed),
@@ -728,10 +720,7 @@ fn mapping_a_second_window_takes_focus_from_the_first() {
 
 #[test]
 fn a_fresh_token_activates_the_window_it_names() {
-    // The whole legitimate flow, end to end and through the real protocol:
-    // a key press happens, the client mints a token naming that press's
-    // serial on this compositor's seat, and redeems it. This is what
-    // `fuzzel` handing `foot` an `XDG_ACTIVATION_TOKEN` does.
+    // What fuzzel handing foot an `XDG_ACTIVATION_TOKEN` does.
     let (fixture, run) = drive(true, 0, Claim::RealKeyPress);
     let first = window_of(&fixture, run.first_surface);
     assert_eq!(
@@ -758,8 +747,6 @@ fn a_token_that_names_no_input_event_never_moves_focus() {
 
 #[test]
 fn a_token_naming_a_serial_no_input_event_carried_never_moves_focus() {
-    // The same client, one step cleverer: it calls `set_serial` with the
-    // right seat and a made-up number rather than omitting it.
     let (fixture, run) = drive(true, 0, Claim::Fabricated);
     let first = window_of(&fixture, run.first_surface);
     assert_ne!(
@@ -793,10 +780,8 @@ fn a_redeemed_token_cannot_be_spent_twice() {
 #[test]
 fn outstanding_tokens_are_bounded() {
     // `get_activation_token` is unauthenticated and unlimited, and nothing
-    // upstream prunes what it hands out -- see the module doc. The client
-    // here commits well past the cap through the real protocol path, every
-    // one of them properly serialled, so they are all otherwise acceptable;
-    // the table must stop growing rather than track every one.
+    // upstream prunes what it hands out, so the table must stop growing even
+    // when every token is otherwise acceptable.
     let (fixture, _run) = drive(false, MAX_TOKENS + 8, Claim::RealKeyPress);
     assert_eq!(
         fixture.state.xdg_activation.tokens().count(),
@@ -817,10 +802,6 @@ fn refused_tokens_never_reach_the_table_at_all() {
         "refused tokens were tracked anyway"
     );
 }
-
-// -------------------------------------------------------------------------
-// The policy bounds, called directly
-// -------------------------------------------------------------------------
 
 /// A token whose data claims it was created `age` ago.
 fn token_aged(age: Duration) -> (XdgActivationToken, XdgActivationTokenData) {
@@ -886,15 +867,10 @@ fn activating_a_surface_that_is_not_a_window_changes_nothing() {
     );
 }
 
-// -------------------------------------------------------------------------
-// The gate, called directly
-// -------------------------------------------------------------------------
-//
-// `token_created`'s answer is a `bool` a client can never see, so these ask
-// it straight rather than inferring it from focus. The live tests above cover
-// the shapes a cooperating client can actually produce; these cover the ones
-// it cannot -- another seat's serial, another *client's* serial, and a serial
-// that was real once and has since scrolled out of the recent history.
+// `token_created`'s answer is a `bool` a client never sees, so these ask
+// it directly. They cover what a cooperating client cannot produce:
+// another seat's serial, another client's serial, and a serial that has
+// scrolled out of the recent history.
 
 #[test]
 fn a_token_carrying_either_half_of_a_key_press_is_accepted() {
@@ -980,9 +956,8 @@ fn a_token_that_names_no_input_event_is_refused() {
 
 #[test]
 fn a_token_naming_a_seat_this_compositor_does_not_own_is_refused() {
-    // A real serial, on a real seat -- just not the seat that issued it. One
-    // seat is all scoot has today, so this is the rule holding the line for
-    // a future that has more than one rather than one being enforced daily.
+    // A real serial on a real seat, just not the seat that issued it. scoot
+    // has one seat, so this guards a future with more.
     let (mut fixture, run) = drive(false, 0, Claim::RealKeyPress);
     let (_ours, other) = seats(&fixture, &run);
     let (press, _release, typed_at) = press_a_key(&mut fixture);

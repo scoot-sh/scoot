@@ -80,11 +80,8 @@ pub fn init_named(
     let position = state.output_entries.position_for(name).unwrap_or((0, 0));
     let output = create_output(state, name, width, height, position);
 
-    // The renderer the session resolved at startup (`render::resolve`, then
-    // `tty::init`'s own fallback), not a per-call choice:
-    // `State::resize_output` rebuilds the backend later and has to build the
-    // same one. `scanout` is the already-built GPU scanout renderer on the
-    // one path that has one (see `ScanoutHandoff`).
+    // The renderer the session resolved at startup, not a per-call choice:
+    // `State::resize_output` rebuilds the backend later and must build the same one.
     let backend = Backend::new(
         &output,
         width,
@@ -93,74 +90,47 @@ pub fn init_named(
         scanout,
         state.gles_device(),
     )?;
-    // The one place the dmabuf advertisement can be made, and the reason it is
-    // here rather than in `State::new` with every other global: the tranche is
-    // derived from what *this* renderer can import (see `dmabuf.rs`), and this
-    // is the first instant a renderer exists. Nothing can observe the
-    // difference -- the wayland listening socket is a calloop source, so no
-    // connection is accepted, no registry served and no global announced until
-    // `event_loop.run`, which is several steps after this on every path
-    // (`compositor::run`) and after the client is even spawned in every test
-    // harness.
+    // The dmabuf global is advertised here, not in `State::new`: its tranche comes
+    // from what this renderer can import, and this is the first point a renderer
+    // exists. No client can see the delay: nothing is served until `event_loop.run`.
     let advertised = super::dmabuf::advertise(
         &state.display_handle,
         &mut state.screencopy.dmabuf,
         &backend,
     );
-    // Kept for the GPU scanout tier's per-surface feedback, which extends
-    // and reverts to exactly what the global advertises (`dmabuf/scanout.rs`);
-    // nothing else reads it.
+    // Only the GPU scanout tier's per-surface feedback reads this (`dmabuf/scanout.rs`).
     #[cfg(feature = "gpu-scanout")]
     {
         state.dmabuf_default = advertised;
     }
     #[cfg(not(feature = "gpu-scanout"))]
     drop(advertised);
-    // One backend per output, and `state.backends` is keyed by the same id
-    // `state.outputs` hands out -- so calling this twice would hand out a
-    // second id with a second backend, and nothing names the wrong one.
-    // Unreachable today (one call, at startup) and cheap to keep that way.
+    // `state.backends` is keyed by the ids `state.outputs` hands out; a second call
+    // would add a second id with a second backend.
     debug_assert!(
         state.outputs.is_empty(),
         "the headless backend was initialised twice"
     );
-    // The GPU scanout tier's `DrmCompositor` is pointed at this output by
-    // `tty::attach`, which `compositor::run` calls with the id this returns
-    // -- before the event loop starts, so still before anything is drawn.
     let area = logical_area(state, &output, width, height);
     let id = state.outputs.add(output);
     state.backends.insert(id, backend);
-    // The output set changed: bitmaps for its scale are built now (cold),
-    // never on the frame path. After registration, so the new output's own
-    // scale is in the live set `sync_cursor_scales` reads -- a sync inside
-    // `create_output` would run before this `add` and miss it entirely.
+    // After registration, so `sync_cursor_scales` sees this output's scale.
+    // Cursor bitmaps are built here, never on the frame path.
     sync_cursor_scales(state);
     state.note_output_scales();
     state.note_primary_origin();
-    // Name-only: the connector-less backends (and every test) identify by
-    // name alone. `--tty` upgrades this to the full connector identity once
-    // it knows it (`State::note_output_identity`); the primary is the first
-    // output, so nothing displaced can be waiting for it and no restore runs
-    // here (unlike `add_output_with` below). Nor does an added event: this
-    // runs once, before the event loop serves any connection, so no
-    // subscriber can exist yet -- a subscriber reads `outputs` for the
-    // outputs the session started with.
+    // Name-only; `--tty` upgrades it to the full connector identity later.
+    // No restore and no added event: this is the first output, created before the
+    // event loop serves any client.
     state
         .output_identities
         .insert(id, OutputIdentity::named(name));
-    // The cursor's startup position: centred, not at the origin Smithay
-    // leaves it at. Here rather than per-backend, so all three backends
-    // place it at the same init point -- the cursor draws only under `--tty`
-    // today, but the position is backend-independent seat state. See
-    // `place_pointer_at_output_centre` for the quiet-path and no-replace
-    // reasoning.
+    // Centered rather than at the origin Smithay leaves it at, here so every
+    // backend starts the cursor in the same place.
     state.place_pointer_at_output_centre();
-    // The head a display-configuration client sees. After the output is
-    // registered, because that is where the advertised state is read from --
-    // and before `apply()`, so a client that bound the manager during
-    // `State::new` (before there was an output) hears about the head in the
-    // same startup pass everything else is announced in. See
-    // `output_management.rs`.
+    // After the output is registered (the head is read from it) and before
+    // `apply()`, so a manager bound during `State::new` hears about the head in the
+    // same startup pass.
     state.refresh_output_heads();
     state
         .world
@@ -221,17 +191,12 @@ pub fn add_output_with(
     }
     let position = state.origin_for_new_output(name);
     let output = create_output(state, name, width, height, position);
-    // The render target behind this output: same renderer, same size as the
-    // primary's. Built before the output is registered with `State::outputs`
-    // or the core, and a failure takes back the two things `create_output`
-    // already did -- the `wl_output` global and the `Space` mapping -- so
-    // nothing is left half-added: the output never exists without its
-    // target, and no capture path can resolve one and answer from another's.
+    // Built before the output is registered; on failure, undo what `create_output`
+    // did (the `wl_output` global and the `Space` mapping) so no output ever exists
+    // without its render target.
     //
-    // On the primary's GLES device, never another (`State::gles_device`): the
-    // dma-buf formats advertised to clients are that device's, and an import
-    // into this output's renderer must be able to honour them. A device that
-    // cannot build here fails the add.
+    // Always on the primary's GLES device: the dma-buf formats advertised to clients
+    // are that device's, and this renderer must be able to import them.
     let backend = match Backend::new(
         &output,
         width,
@@ -250,52 +215,30 @@ pub fn add_output_with(
     let scale = super::output_scale::scale_of(&output);
     let id = state.outputs.add(output);
     state.backends.insert(id, backend);
-    // The output set changed: bitmaps for its scale are built now (cold),
-    // never on the frame path. After registration, so the new output's own
-    // scale is in the live set `sync_cursor_scales` reads -- this is also
-    // the `--tty` hotplug path (`tty/hotplug.rs` funnels through here), so
-    // every production add site syncs in the same place.
+    // After registration, so `sync_cursor_scales` sees the new scale. The `--tty`
+    // hotplug path also comes through here.
     sync_cursor_scales(state);
-    // An output at a scale no other runs at starts `apply()`'s per-window
-    // scale refresh -- which the `apply()` below, and the restore after it,
-    // then use to tell any window moved onto it (see `output_scale.rs`).
     state.note_output_scales();
     state.note_primary_origin();
-    // Name-only, like the primary above (`--tty` upgrades it after). Then
-    // the restore: an output added under an identity a removed output filed
-    // gets that output's still-open windows back (`State::restore_displaced`
-    // is a no-op when nothing was filed).
+    // An output added under a removed output's identity gets that output's
+    // windows back (`restore_displaced` is a no-op when nothing was filed).
     state
         .output_identities
         .insert(id, OutputIdentity::named(name));
     state
         .world
         .handle_event(CoreEvent::OutputAdded { id, area });
-    // The head a display-configuration client sees for this output. `apply()`
-    // below reaches the workspace groups through `refresh_workspaces`, but
-    // output heads refresh only from here (and `init_named` and
-    // `resize_output`): without this, a manager bound before this output
-    // existed would never hear about it.
+    // Output heads refresh only from here, `init_named` and `resize_output`;
+    // without this a manager bound earlier never hears about this output.
     state.refresh_output_heads();
-    // A wider layout can outgrow X's coordinates at the X scale: re-chosen
-    // before `apply()` configures any X window (see `xwayland/scale.rs`).
-    // XWayland binds this output's global only at the next dispatch, so it
-    // binds it in the scale chosen here.
+    // Before `apply()` configures any X window: a wider layout can outgrow X's
+    // coordinates at the current X scale.
     #[cfg(feature = "xwayland")]
     state.refit_xwayland();
-    // The core lays out against one more output now, and `apply()` is what
-    // pushes that arrangement onto the windows; it ends in `request_render()`.
     state.apply();
-    // Every add tells `Output` subscribers, whatever comes after it: a first
-    // plug and an empty monitor's replug restore nothing, so without this
-    // they would be silent (a display-profile watcher would never hear the
-    // dock). After `apply()`, so an `outputs` query answered after the event
-    // lists the output; before the restore, so a replug that brings windows
-    // back reads added, then restored -- on `--tty` too, whose second
-    // restore attempt runs after this returns. With no subscriber (every
-    // startup add) it still copies the name and encodes the line before
-    // `emit` finds nobody to send to, like the other output events: one
-    // small allocation on an add, never on a per-frame path.
+    // Every add is announced, even one that restores nothing. After `apply()` so an
+    // `outputs` query lists it; before the restore so subscribers see added, then
+    // restored.
     state.emit_output_added(scoot_ipc::OutputAdded {
         output: id.0,
         name: name.to_owned(),
@@ -326,16 +269,10 @@ pub(crate) fn add_output_without_backend(
     let area = logical_area(state, &output, width, height);
     let scale = super::output_scale::scale_of(&output);
     let id = state.outputs.add(output);
-    // Test-only, but syncs like every other add path: the cursor cache must
-    // follow the registered output set wherever the registration happens, or
-    // the next production add path forgets the same way `create_output` did.
+    // Test-only, but must sync like every other add path.
     sync_cursor_scales(state);
     state.note_output_scales();
     state.note_primary_origin();
-    // Name-only, like the other add paths, then the added event and the
-    // restore: a harness output added under a removed output's name gets
-    // its windows back the same way a hotplugged monitor does, and tells
-    // subscribers the same way too.
     state
         .output_identities
         .insert(id, OutputIdentity::named(name));
@@ -384,19 +321,13 @@ fn create_output(
     output
         .user_data()
         .insert_if_missing(|| OutputGlobal(global));
-    // Its own configured scale -- its `[[outputs]]` entry's, else the
-    // session default -- decided here, by name, for every output ever
-    // created: startup's, `--headless --outputs N`'s and a `--tty` monitor
-    // plugged in later alike. From here on the `Output` itself carries it
-    // (see `output_scale.rs`).
+    // The output's configured scale (its `[[outputs]]` entry, else the session
+    // default) is decided here for every output; from here on the `Output` carries it.
     let scale = state.configured_scale(name);
     set_mode(&output, width, height, Some(position.into()), scale);
     state.space.map_output(&output, position);
-    // No cursor sync here: this output is not in `State::outputs` yet, and
-    // `sync_cursor_scales` reads only registered outputs -- syncing here
-    // would miss exactly the scale this output brings. Each caller syncs
-    // after it registers (`init_named`, `add_output_with`,
-    // `add_output_without_backend`), where the new scale is visible.
+    // No cursor sync here: the output is not in `State::outputs` yet, so
+    // `sync_cursor_scales` would miss its scale. Each caller syncs after registering.
     output
 }
 
@@ -556,14 +487,8 @@ fn set_mode(
         size: (width, height).into(),
         refresh: 60_000,
     };
-    // `set_preferred` first: `change_current_state` sends the new mode to
-    // already-bound `wl_output` clients synchronously, with the `preferred`
-    // bit exactly when the mode it is told about already is the preferred
-    // one (see `wl_change_current_state` at the pinned Smithay rev -- no
-    // batching, call order is what the wire sees). The other order told a
-    // client bound before a resize about the new mode with no `preferred`
-    // bit, and nothing ever resent it; see
-    // `https://linear.app/yackey-labs/issue/YAC-922`.
+    // `set_preferred` first: `change_current_state` sends the mode to bound clients
+    // immediately, with the `preferred` bit only if it already is the preferred mode.
     output.set_preferred(mode);
     output.change_current_state(
         Some(mode),
@@ -576,16 +501,8 @@ fn set_mode(
 impl State {
     /// Draws a frame, if anything changed since the last one.
     pub fn render(&mut self) {
-        // A host resize queued since the last tick is applied here, at most
-        // one per frame, before anything else: this is the drain half of
-        // `--nested`'s configure coalescing (see
-        // [`Host::drain_pending_resize`](super::nested::Host::drain_pending_resize)).
-        // Ahead of the clean-screen early return below, so a queued resize
-        // is acted on even when nothing else dirtied the screen. A resize
-        // applied here draws in this same frame (`apply_resize` ends in
-        // `request_render`, and the frame below is composited after this).
-        // A no-op on every backend without a host (`None` there), which is
-        // every test harness: nothing outside `--nested` can queue one.
+        // Applies at most one queued `--nested` host resize per frame, before the
+        // clean-screen early return so it is acted on even when nothing else is dirty.
         super::nested::Host::drain_pending_resize(self);
         if !self.needs_render {
             return;
@@ -637,78 +554,38 @@ impl State {
             self.needs_render = false;
             return;
         }
-        // One framebuffer per output, drawn in creation order (so the primary
-        // is first). Each output composites its own strip into its own render
-        // target -- never another output's -- which is what keeps one
-        // screen's pixels from being served as another's (see
-        // `State::backends`).
-        //
-        // Walked by index rather than by iterator: drawing takes `&mut State`
-        // (see `draw_frame`), which no borrow of `self.outputs` can outlive,
-        // so each step clones its `(id, output)` -- an `Arc` bump, no
-        // allocation -- and releases the borrow before drawing. The count is
-        // read once up front; outputs are added and removed only by startup
-        // and the `--tty` hotplug handler, never mid-frame, so it cannot go
-        // stale inside this loop.
-        //
-        // Order matters per step the same way it used to for the single
-        // output: a missing backend skips its output without touching the
-        // others, and a taken backend is always put back before the next
-        // output draws -- silently losing one would wedge that output's
-        // captures and gamma on every frame after.
+        // Each output draws into its own render target, never another's, so one
+        // screen's pixels are never served as another's. Walked by index because drawing
+        // takes `&mut State`; outputs change only at startup and hotplug, never mid-frame.
+        // A taken backend must always be put back, or that output's captures and gamma
+        // wedge.
         let locked = self.session_lock.is_locked();
         let count = self.outputs.len();
         if count == 0 {
             return;
         }
-        // A look change's chrome cross-fade, stepped once per frame before
-        // any output gathers its rings, so every output draws the same
-        // colors this frame. Idle, one `Option` test (see `chrome_fade.rs`).
+        // Stepped once per frame before any output gathers its rings, so every output
+        // draws the same colors.
         self.advance_chrome_fade(std::time::Instant::now());
-        // The core's arrangement, computed once per frame and shared by
-        // every output's element gathering (see `render::draw_frame`): one
-        // arrange per tick, not one per output per tick. Sound because the
-        // arrangement is a pure function of the core's layout inputs
-        // (windows, workspaces, sizes, focus -- see `World::arrange`), and
-        // none of the frame's per-output inputs (scale, output geometry,
-        // lock state, pointer position) feeds into it: those are consumed
-        // downstream, per output, by the element gathering the arrangement
-        // is passed to. Nothing between outputs mutates the world -- the
-        // frame path never calls `handle_event`/`handle_action` -- so the
-        // arrangement computed here is still current at the last output.
-        // Not computed at all while locked: no window and no ring is drawn
-        // then, so laying the windows out would be work for frames that
-        // cannot show it. `apply()` still runs the layout on every change
-        // underneath, so nothing is lost by the time it unlocks.
+        // Arranged once per frame and shared by every output: the arrangement depends
+        // only on the core's layout inputs, never per-output ones, and the frame path
+        // never mutates the world. Skipped while locked, since no window is drawn then.
         let arrangement = (!locked).then(|| self.frame_arrangement());
         #[cfg(test)]
         self.arrange_calls_for_test
             .set(self.arrange_calls_for_test.get() + usize::from(arrangement.is_some()));
-        // Cleared on the first attempted draw, not unconditionally up front:
-        // the tail below re-arms it on purpose (`lock_transition`,
-        // `refresh_layer_zone`'s `apply`, a refused-flip retry), and a clear
-        // after the loop would wipe those re-arms -- while never clearing it
-        // when no output drew (no backend taken) keeps the old "a frame with
-        // nothing to draw leaves the dirty flag alone" shape the suites
-        // around `take_primary_backend` pin down.
+        // Cleared on the first attempted draw, not up front or after the loop: the tail
+        // re-arms it on purpose, and a frame with nothing to draw must leave it alone.
         let mut attempted = false;
-        // Whether something other than the cursor asked for this render:
-        // taken with the first attempted draw, like `needs_render`, so a
-        // re-arm by this render's own tail stays for the next one -- and
-        // given back below if any output's draw failed, since that output's
-        // scene change is then still not on screen.
+        // Whether something other than the cursor asked for this render. Given back if
+        // any output's draw failed, since that change is still not on screen.
         let mut scene = false;
         let mut every_output_drew = true;
-        // Read once, here, so the element gathering, the clear color and
-        // the frame callbacks below are all answering the same question
-        // about the same frame.
         let mut retry_render = false;
         let mut lock_dropped = false;
         let mut dead_layers = false;
-        // Whether every output so far was skipped for being powered off --
-        // what clears `needs_render` below when no output drew for that
-        // reason (and only that reason: a missing backend keeps the old
-        // "leaves the dirty flag alone" shape).
+        // Whether every output so far was skipped for being powered off; only that
+        // case clears `needs_render` below.
         let mut all_off = true;
         let time = self.start_time.elapsed();
         for index in 0..count {
@@ -716,15 +593,8 @@ impl State {
                 continue;
             };
             if self.output_power.is_off(id) {
-                // Powered off: no draw, no present, no frame callbacks and
-                // no presentation feedback for this output -- the
-                // render-work half of "off" (see `output_power.rs`). A
-                // client starved of callbacks simply paints late; damage
-                // history only advances on a drawn frame, so the power-on
-                // frame repaints whatever accumulated. A pending session
-                // lock still confirms off this output: dark is blank (see
-                // `SessionLock::note_powered_off`), whichever order the
-                // power-off and the lock arrived in.
+                // Powered off: no draw, present, frame callbacks or presentation feedback.
+                // A pending session lock still confirms: dark counts as blank.
                 if self.session_lock.awaiting_blank()
                     && self.session_lock.note_powered_off(id, count)
                 {
@@ -734,15 +604,8 @@ impl State {
             }
             all_off = false;
             let Some(mut backend) = self.take_backend(id) else {
-                // No render target for this output: skipped, leaving the
-                // others to draw. Unreachable past startup -- both makers
-                // (`init_named`, `add_output`) insert the target with the
-                // output, and `remove_output` drops it with the output --
-                // except for the suites
-                // that take the primary's out by hand to prove a frame with
-                // nothing to draw confirms no lock and stamps nothing (see
-                // `take_primary_backend`). Skipped rather than logged: this
-                // runs per frame, so a log here would flood at 60Hz.
+                // No render target: reachable only in suites that take the primary's backend
+                // out by hand. Not logged, since this runs every frame.
                 continue;
             };
             if !attempted {
@@ -750,31 +613,18 @@ impl State {
                 self.needs_render = false;
                 scene = std::mem::take(&mut self.scene_dirty);
             }
-            // The frame itself, drawn with whichever renderer this session is
-            // carrying. See `render.rs` for why the choice of renderer is an
-            // enum dispatched once per frame rather than a type parameter
-            // threaded through `State`. The arrangement travels in beside
-            // it: the one computed above for the whole tick, shared by
-            // every output, not re-derived per output.
             let frame =
                 render::draw_frame(self, &mut backend, &output, locked, arrangement.as_ref());
             self.put_backend(id, backend);
-            // What `screencopy.rs` asks "has the scene moved since this
-            // session's last capture?" with: only a frame whose pixels moved
-            // (a render with no damage left the previous frame on screen)
-            // and that something other than the cursor asked for. See
-            // `State::frame_serial`.
+            // Bumped only when pixels moved and something other than the cursor asked for
+            // the frame; `screencopy.rs` reads it as "has the scene moved since the last
+            // capture".
             if frame.damaged && scene {
                 self.frame_serial = self.frame_serial.wrapping_add(1);
             }
             every_output_drew &= frame.drew_a_frame;
-            // A refused `--tty` flip (see `FrameOutcome::retry_render`):
-            // nothing is in flight, so no `VBlank` will ever arrive to retry
-            // it the way `present_skipped` retries an in-flight skip --
-            // re-armed once below for the whole frame rather than per
-            // output. After the flag clear below, so this request survives
-            // it; bounded at the source (`present_retry.rs`), so a device
-            // that keeps refusing goes quiet instead of pinning the loop.
+            // A refused `--tty` flip has nothing in flight, so no `VBlank` will retry it;
+            // re-armed once below for the whole frame. Bounded in `present_retry.rs`.
             retry_render |= frame.retry_render;
 
             // The frame a pending session lock has been waiting for. Only
@@ -807,30 +657,16 @@ impl State {
             // exactly as before.
             if frame.drew_a_frame {
                 if self.session_lock.awaiting_blank() && self.tty.is_some() {
-                    // Per output, like the render-confirmed branch below: the
-                    // wait is recorded against this output's head (each
-                    // numbers its own flips), and with more than one output a
-                    // screen still showing a placeholder for an admitted,
-                    // undrawn lock surface records nothing -- the frame that
-                    // draws it will (see `SessionLock::note_blanked` for the
-                    // rule, which `note_flip_completed` applies again at the
-                    // vblank). With one output nothing blocks, exactly as
-                    // before.
+                    // Recorded per output (each head numbers its own flips). With several outputs,
+                    // one still showing a placeholder for an undrawn lock surface records nothing.
                     let blocked = count > 1 && self.session_lock_output_blocks(&output);
                     let now = Instant::now();
                     if !blocked && self.session_lock.await_vblank(id, frame.blank_seq, now) {
                         self.arm_blank_fallback();
                     }
                 } else if self.host.is_some() && self.session_lock.awaiting_blank() {
-                    // `--nested`: the drawn frame confirms only once the
-                    // host has it -- committed and flushed here, or handed
-                    // over from the owed-frame path without a fresh draw
-                    // (see `State::note_nested_handed_over`). A dropped or
-                    // owed frame records the draw and arms the fallback;
-                    // `locked` waits for the commit, the hand-over, a
-                    // re-render, or the bound. With no lock waiting this
-                    // does not run at all -- not even a clock read -- and
-                    // `note_nested_frame` itself re-checks anyway.
+                    // `--nested`: the drawn frame confirms only once the host has it, committed here
+                    // or handed over (see `State::note_nested_handed_over`).
                     if self.note_nested_frame(
                         id,
                         &output,
@@ -843,37 +679,14 @@ impl State {
                 } else if !self.session_lock.awaiting_blank()
                     || self.session_lock.note_blanked(id, &output, count)
                 {
-                    // Either no lock is waiting (a no-op, as before) or this
-                    // output's blanked frame just completed the set.
                     self.confirm_lock();
                 }
             }
 
-            // Presentation feedback for the frame that just went out, before
-            // the frame callbacks below (Smithay's ordering: drain feedback
-            // first, then tell clients to draw next). Taken if and only if
-            // something was actually shown: a `--tty` flip issued, a
-            // `--nested` commit handed to the host, or -- with no presenter
-            // at all -- a frame drawn into the framebuffer, which *is* the
-            // final image there. A rendered-but-dropped frame (busy CRTC, no
-            // free host buffer, size mismatch, failed bind or draw) leaves
-            // pending feedback queued for the next presented frame rather
-            // than stamping a time nothing was shown at; while locked only
-            // the lock surfaces are stamped (see `presentation_time.rs` for
-            // the rule and the per-backend timestamp semantics).
-            //
-            // `vsync` is the backend, not the flip: `--tty` page flips are
-            // vblank-synchronized whenever one is issued, and this arm only
-            // runs when one was.
-            //
-            // `seq` is per-backend per the protocol's `presented` contract
-            // (see `presented_frame`): the issued-flip number on `--tty`,
-            // zero everywhere else -- headless has no retrace to count and
-            // nested output is self-refreshing with no queryable count.
-            //
-            // Per output: `--nested` has exactly one output; `--headless`
-            // outputs have no presenter (each drawn frame is its own shown
-            // one); a `--tty` output's `blank_seq` is its own head's flip.
+            // Presentation feedback before frame callbacks (Smithay's order). Taken only when
+            // something was actually shown; a dropped frame leaves feedback queued for the
+            // next presented one. `seq` is the issued-flip number on `--tty` and zero
+            // elsewhere (see `presented_frame`).
             if let Some(seq) = super::presentation_time::presented_frame(
                 self.host.is_some(),
                 frame.host_committed,
@@ -890,63 +703,23 @@ impl State {
                 );
             }
 
-            // A client cursor surface is never in `self.space`, so the window
-            // loop below can't reach it -- and a well-behaved client with an
-            // animated cursor (a spinner, a throbber) attaches one frame,
-            // requests a callback, and waits for it before attaching the next.
-            // Without this it waits forever and the animation freezes on its
-            // first frame.
-            //
-            // Scoped to the frames that presented this cursor (`--tty`, pointer
-            // present, the status a live client surface) rather than sent
-            // unconditionally: waking a client to draw cursor frames that
-            // nothing on screen is showing is exactly the kind of pointless
-            // work this compositor's own render loop avoids. It is deliberately
-            // *not* narrowed further to "the surface produced at least one
-            // element" -- a surface with no buffer yet produces none, and a
-            // client that asks for a callback before its first attach (legal,
-            // if unusual) would then stall on the very frame that should unstick
-            // it.
-            //
-            // Outside the lock branch below because the cursor is drawn either
-            // way, and while locked that surface can only belong to the lock
-            // client: `wl_pointer.set_cursor` is refused unless the asking client
-            // holds pointer focus or a pointer grab (Smithay's
-            // `allow_setting_cursor`), and locking resets the image, drops grabs
-            // and moves pointer focus onto the lock surface.
+            // A client cursor surface is not in `self.space`, so it needs its own frame
+            // callback or an animated cursor freezes on its first frame. Sent even when the
+            // surface produced no element, since a client may ask before its first attach.
+            // Outside the lock branch: while locked, only the lock client can own the cursor.
             if let Some(surface) = &frame.cursor_surface {
                 send_frames_surface_tree(surface, &output, time, Some(Duration::ZERO), |_, _| {
                     Some(output.clone())
                 });
             }
             if locked {
-                // Lock surfaces are the only clients told to draw: "the
-                // compositor must stop rendering and providing input to normal
-                // clients". A client with no frame callback stops drawing by
-                // itself, so this is both what the protocol asks for and what
-                // keeps every window and bar in the session from burning CPU
-                // behind a lock screen. They get one again on the first frame
-                // after unlocking.
-                //
-                // OR-ed across outputs and transitioned once below: a dropped
-                // lock surface may have held the keyboard, the pointer or a
-                // grab (see below), and re-deriving focus per output would
-                // derive it twice for one drop.
+                // Only lock surfaces get frame callbacks while locked, as the protocol requires;
+                // that also stops every other client drawing. OR-ed across outputs so focus is
+                // re-derived once per drop.
                 lock_dropped |= self.lock_post_frame(&output, time);
             } else {
-                // Frame callbacks for this output's own windows: a window is
-                // paced by the output it is placed on (see `output_clip`),
-                // with that output as the token -- not by whichever output's
-                // geometry its bounding box happens to cross. A column
-                // scrolled part-way off its screen used to be fired by
-                // whichever of the two outputs rendered first, and twice
-                // when both did. An unmapped window is on no screen, so it
-                // is told by none; a mapped-but-never-committed one still
-                // has its stamp (written beside `map_element`), so a client
-                // waiting on its first frame is woken by the frame that
-                // should unstick it, exactly once. `id` is the loop's own
-                // output id, so this is one user-data read per window, where
-                // the overlap read used to walk each window's surface tree.
+                // A window is paced only by the output it is placed on (see `output_clip`), not
+                // by every output its bounding box crosses, so it gets one callback per frame.
                 for window in self.space.elements() {
                     if placed_on(window) == Some(id) {
                         window.send_frame(&output, time, Some(Duration::ZERO), |_, _| {
@@ -958,21 +731,9 @@ impl State {
                 // (see `xwayland/unmanaged.rs`).
                 #[cfg(feature = "xwayland")]
                 self.x11_unmanaged_frames(&output, self.space.output_geometry(&output), time);
-                // Layer surfaces aren't in `self.space` either, and a bar's clock
-                // stops at whatever second it first drew without this -- the same
-                // frame-callback starvation the cursor surface had. Sent to every
-                // mapped layer surface on this output that anyone can still see,
-                // rather than only the ones that produced an element, matching
-                // both the window loop above and the cursor's own reasoning: a
-                // client may legitimately ask for a callback before its first
-                // attach, and withholding it would stall the very frame that
-                // unsticks it. A surface nobody can see -- fully covered by
-                // opaque window content on this output -- is skipped instead,
-                // so an animated wallpaper under a fullscreen video stops
-                // decoding frames nobody shows (see
-                // `layer_shell::occlusion`). The skipped callback stays queued
-                // and is completed by the first frame that serves the surface
-                // again, so none is ever lost.
+                // Layer surfaces are not in `self.space` either; without this a bar's clock
+                // stops. Skipped only for a surface fully covered by opaque windows (see
+                // `layer_shell::occlusion`); its callback stays queued, so none is lost.
                 let dropped_dead = {
                     let mut layers = layer_map_for_output(&output);
                     for layer in layers.layers() {
@@ -982,44 +743,24 @@ impl State {
                             });
                         }
                     }
-                    // Second line of defence behind `layer_destroyed` (see
-                    // `layer_shell.rs`), for a client whose implicit teardown ran in
-                    // an order that left a dead surface mapped. `cleanup` only walks
-                    // the list -- no work at all with no layer surfaces -- and
-                    // re-arranges if it removed one, which is why the zone is
-                    // re-derived below when it did.
+                    // Backstop for `layer_destroyed`: some client teardown orders leave a dead
+                    // surface mapped.
                     let before = layers.len();
                     layers.cleanup();
                     before != layers.len()
                 };
-                // Zone re-derivation is per output (`refresh_layer_zone`
-                // compares each output's own zone and no-ops where nothing
-                // moved), so a sweep on any output can ask for it -- and a
-                // dead surface on any output may have been holding the
-                // keyboard, which is why the focus refresh rides along.
-                // (`layer_destroyed` is the usual path back for both, but
-                // this branch exists precisely for the teardown orders it
-                // misses.)
                 if dropped_dead {
                     dead_layers = true;
                 }
             }
         }
-        // Every output powered off: nothing can be drawn until one is
-        // powered back on (which asks for a render itself), so leaving the
-        // flag set would tick the frame timer at full rate to find dark
-        // screens. Cleared, the way the VT-pause gate above clears it --
-        // and only in this case, so a frame with nothing to draw for any
-        // other reason keeps the old shape the suites pin down.
+        // Every output off: clear the flag so the frame timer stops; powering one back
+        // on asks for a render itself.
         if !attempted && all_off {
             self.needs_render = false;
         }
-        // A draw that failed (a bind or render error, logged where it
-        // happened) left a scene change undrawn: keep it counted as one, so
-        // the next frame that draws -- even one only the cursor asked for --
-        // moves `frame_serial` and a capture that did not ask for the pointer
-        // is handed the change rather than kept on the old picture. Only the
-        // flag: nothing re-arms here that did not before.
+        // A failed draw left a scene change undrawn; keep it counted so the next frame
+        // that draws moves `frame_serial` and captures see the change.
         if scene && !every_output_drew {
             self.scene_dirty = true;
         }
@@ -1027,38 +768,22 @@ impl State {
             self.request_render();
         }
         if lock_dropped {
-            // A lock surface was dropped, and it may have been the one
-            // holding the keyboard, the pointer or a grab -- and what is
-            // drawn just changed. Pointer focus has to be re-derived
-            // explicitly and not just hit-tested: `wl_pointer.button`
-            // goes to whatever the pointer last entered, and a grab
-            // outlives focus changes entirely (see `session_lock.rs`).
+            // A dropped lock surface may have held the keyboard, pointer or a grab. Pointer
+            // focus must be re-derived, not just hit-tested: a grab outlives focus changes.
             self.lock_transition();
         }
         if dead_layers {
             self.refresh_layer_zone();
-            // One of those dead surfaces may have been holding the keyboard
-            // (`layer_destroyed` is the usual path back, but this branch
-            // exists precisely for the teardown orders it misses), and
-            // `refresh_layer_zone` returns early when no zone moved.
+            // A dead layer surface may have held the keyboard, and `refresh_layer_zone`
+            // returns early when no zone moved.
             self.refresh_keyboard_focus();
         }
-        // The slide drives frames only while it runs: finished slides are
-        // pruned (capacity kept), and while any remain the dirty flag stays
-        // set so the frame timer re-arms for the next tick. When the last
-        // one lands the flag clears and the compositor idles. While locked
-        // there is nothing to slide (no windows draw), so any slide snaps.
-        // Covers the per-window slides, the per-output workspace-switch
-        // viewport slides, and the open fades.
-        //
-        // A swipe's settle is the same kind of thing: frames while it eases,
-        // then it lands and unmaps the columns it had revealed. Idle, this is
-        // one `Option` test.
+        // Slides, open fades and swipe settles keep the dirty flag set while they run,
+        // so the frame timer re-arms; the compositor idles once they land. While locked
+        // nothing draws, so they snap.
         if self.gesture_tick() {
             self.needs_render = true;
         }
-        // The chrome cross-fade drives frames the same way while it runs,
-        // and lands at once under lock, where no ring is drawn.
         if self.chrome_fade.is_some() {
             if self.session_lock.is_locked() {
                 self.land_chrome_fade();
@@ -1088,10 +813,8 @@ impl State {
             }
         }
         self.space.refresh();
-        // `wl_surface.enter`/`leave` by placement, not by bounding box (see
-        // `output_clip::reconcile_surface_membership`): `refresh` just told
-        // every overhanging window it entered the neighbour, and that
-        // stands corrected here, before any client is flushed to.
+        // `refresh` just sent `wl_surface.enter` for every output a window overhangs;
+        // correct that by placement before any client is flushed to.
         self.reconcile_surface_membership();
         self.popups.cleanup();
         let _ = self.display_handle.flush_clients();
@@ -1141,9 +864,7 @@ impl State {
     /// -- read while the old backend is still in `backends`, which is what
     /// the pin is read off. Only if that fails too is the resize refused.
     pub fn resize_output(&mut self, width: i32, height: i32) -> bool {
-        // The primary: `--nested`'s one window, and every existing
-        // single-output caller. `--tty` resizes the output a hotplug
-        // actually changed, through `resize_output_of`.
+        // The primary; `--tty` resizes a specific output through `resize_output_of`.
         let Some(id) = self.outputs.primary_id() else {
             tracing::warn!(width, height, "could not resize: there is no output yet");
             return false;
@@ -1159,41 +880,22 @@ impl State {
     /// (`rescale_outputs` at the unchanged scale), because a screen that grew
     /// or shrank moves every screen to its right.
     pub(super) fn resize_output_of(&mut self, id: OutputId, width: i32, height: i32) -> bool {
-        // Both halves in one read, so the `OutputChanged` below names the id
-        // of the output that was actually resized without a second lookup
-        // that could come back empty.
         let Some(output) = self.outputs.get(id).cloned() else {
-            // Logged, not a silent `false`: both callers' comments say
-            // "`resize_output` has already logged what failed", and without
-            // this that was only true of the `Backend::new` path below.
-            // Unreachable today -- `headless::init_named` runs before either
-            // backend can ask for a resize -- but a `false` nobody can
-            // explain is exactly the shape of failure this project treats as
-            // seriously as a crash.
+            // Logged so callers can rely on "`resize_output` has already logged what
+            // failed".
             tracing::warn!(width, height, "could not resize: there is no output yet");
             return false;
         };
-        // Kept for the failure path below: `set_mode` tells every bound
-        // `wl_output` client the new mode synchronously, so a `Backend::new`
-        // that then fails would otherwise leave them believing a size nothing
-        // will ever render at -- permanently, since nothing resends it. It is
-        // only the advertised metadata that is put back, never the render
-        // target (which was not torn down), so the restore cannot fail the
-        // way rebuilding at the old size could.
+        // Kept so a failed `Backend::new` can put back the advertised mode: `set_mode`
+        // tells bound clients synchronously and nothing would ever resend it.
         let previous = output.current_mode();
-        // A mode change, not a scale change: the output keeps the scale it
-        // runs at, which is its own (see `output_scale.rs`), not the session
-        // default. Read once, so the restore below puts back exactly this.
+        // A mode change only: the output keeps its own scale, not the session default.
         let scale = super::output_scale::scale_of(&output);
         set_mode(&output, width, height, None, scale);
-        // The GPU scanout tier is resized, never rebuilt. Its `DrmCompositor`
-        // tracks this same `Output` (see `Tty::track_output`), so `set_mode`
-        // above has already moved its damage tracker onto the new mode, and
-        // `Tty::reconfigure` has already resized its swapchain through
-        // `DrmCompositor::use_mode`. Rebuilding would additionally throw away
-        // a live EGL context, its shaders and its texture cache, plus the
-        // frame in flight, to arrive at exactly the same pipeline. What is
-        // left is the recorded framebuffer size, which capture clients read.
+        // The GPU scanout tier is resized, never rebuilt: `set_mode` and
+        // `Tty::reconfigure` already moved its damage tracker and swapchain, and a
+        // rebuild would throw away a live EGL context for the same pipeline. Only the
+        // recorded framebuffer size is left to update.
         if self
             .backends
             .get(&id)
@@ -1205,23 +907,16 @@ impl State {
         } else {
             let in_place = match self.backends.get_mut(&id) {
                 Some(backend) => backend.resize_in_place(&output, width, height),
-                // No target to resize (only a test's backend-less output):
-                // build one, as before.
+                // Only a test's backend-less output has no target: build one.
                 None => InPlace::Unsupported,
             };
             let resized = match in_place {
                 InPlace::Resized => {
-                    // debug!, per resize: the line that counts the sizes a
-                    // `--nested` drag actually applied, and says none of
-                    // them rebuilt the renderer.
                     tracing::debug!(width, height, "resized the render target in place");
                     Ok(())
                 }
-                // Refused outright, without the rebuild below: the limit is
-                // the device's, and the rebuild is pinned to the same
-                // device, so it would pay a new EGL display, context and
-                // shader set only to fail the same way. The refusal below is
-                // this path's one WARN.
+                // Refused without the rebuild: the limit is the device's and the rebuild uses
+                // the same device, so it would fail the same way.
                 InPlace::TooLarge((max_width, max_height)) => Err(format!(
                     "{width}x{height} is larger than the GPU can render into \
                      ({max_width}x{max_height})"
@@ -1229,9 +924,6 @@ impl State {
                 .into()),
                 InPlace::Unsupported | InPlace::Failed(_) => {
                     if let InPlace::Failed(error) = in_place {
-                        // warn!: a GPU that will not allocate a target this
-                        // size is news, and the rebuild below is about to
-                        // pay a whole EGL context to try again.
                         tracing::warn!(
                             %error,
                             width,
@@ -1239,12 +931,8 @@ impl State {
                             "could not resize the render target in place; rebuilding it"
                         );
                     }
-                    // Pinned to the session's GLES device
-                    // (`State::gles_device`), read off the backend that is
-                    // still in `backends`: a rebuild that could not build
-                    // there fails into the arm below rather than moving to
-                    // another device, whose driver may refuse the dma-buf
-                    // layouts already advertised to clients.
+                    // Pinned to the session's GLES device: another device's driver may refuse the
+                    // dma-buf layouts already advertised to clients.
                     Backend::new(
                         &output,
                         width,
@@ -1260,43 +948,14 @@ impl State {
             };
             if let Err(error) = resized {
                 tracing::warn!(%error, "could not resize the render target");
-                // Back to the mode that is actually being rendered. The
-                // new one stays in `Output::modes` (that list only grows
-                // -- see `output_management.rs`), and a client that was
-                // told about it sees it become current and then current
-                // again at the old size; what it does not see is a
-                // current mode that disagrees with every frame it is
-                // sent. `None` when there is no previous mode is the
-                // never-resized-before case, which cannot reach here:
-                // `init_named` sets one before any caller exists.
+                // Back to the mode actually being rendered, so the current mode never disagrees
+                // with the frames clients are sent.
                 if let Some(previous) = previous {
                     set_mode(&output, previous.size.w, previous.size.h, None, scale);
-                    // ...and the size that never rendered is taken back
-                    // out of `Output::modes`, so a client binding later
-                    // never hears about it and the next
-                    // `refresh_output_heads` does not mint a
-                    // `zwlr_output_mode_v1` for it. `set_mode` above
-                    // pushed it twice over (once via `set_preferred`,
-                    // once via `change_current_state`), and nothing
-                    // prunes that list on its own -- without this every
-                    // failed resize would leave a mode behind for the
-                    // life of the session, announced to whoever binds
-                    // next. Guarded on differing: a same-size call names
-                    // the mode that is still current and preferred, and
-                    // `delete_mode` clears both when they match.
-                    //
-                    // What this cannot take back is what an already-bound
-                    // `wl_output` client was told synchronously, before
-                    // the build failed: it saw the failed size become
-                    // current *and* preferred, then the old size become
-                    // current and preferred again, and `wl_output` has
-                    // no un-prefer and no mode withdrawal to unsay the
-                    // first half with. That transient is inherent to
-                    // advertising before building (see `set_mode`'s
-                    // caller order, which `wl_output`'s synchronous send
-                    // forces), and it only opens on a resize that fails
-                    // -- a pool that would not allocate -- not on the
-                    // steady path.
+                    // Take the failed size back out of `Output::modes`, which never prunes itself,
+                    // so later clients and `refresh_output_heads` never see it. Guarded on differing:
+                    // `delete_mode` would clear a mode that is still current and preferred.
+                    // Already-bound `wl_output` clients still saw it; the protocol cannot withdraw it.
                     let failed = Mode {
                         size: (width, height).into(),
                         refresh: 60_000,
@@ -1308,23 +967,14 @@ impl State {
                 return false;
             }
         }
-        // A resized screen moves every screen to its right: repack them side
-        // by side, the fold startup builds them with, before anything below
-        // reads a geometry or announces one -- so output-management clients
-        // hear the new mode and the moved positions in one batch. One output
-        // has nothing to repack (it sits at the origin), and its wire traffic
-        // stays exactly what the resize alone sends.
+        // Repack outputs side by side before anything reads or announces a geometry, so
+        // output-management clients get the new mode and positions in one batch.
         self.repack_outputs();
-        // The layout is final: the X scale for it (see `xwayland/scale.rs`),
-        // before anything below -- `refresh_layer_zone`'s `apply()` or the
-        // closing one -- configures an X window.
+        // After the layout is final and before anything below configures an X window.
         #[cfg(feature = "xwayland")]
         self.refit_xwayland();
-        // The logical rectangle the core and the `Space` both work in -- see
-        // `output_scale.rs`'s `logical_size`, and `init`'s comment on why the
-        // core must never be handed the physical size. At the output's own
-        // origin: the primary's is `(0, 0)`, which is what this always filed,
-        // and any other output's is wherever it sits.
+        // Logical, never physical: the core and the `Space` work in logical pixels (see
+        // `output_scale.rs`'s `logical_size`).
         let (origin, logical) = self
             .space
             .output_geometry(&output)
@@ -1335,30 +985,15 @@ impl State {
                 )
             })
             .unwrap_or(((0, 0), (width, height)));
-        // A lock surface's configured size is an *exact* requirement -- the
-        // next buffer that doesn't match it is a `dimensions_mismatch`
-        // protocol error, i.e. a killed lock client on a locked session -- so
-        // a resized output has to reconfigure its own surfaces. A no-op when
-        // the session isn't locked (there are none). Logical, not physical: a
-        // lock surface's configure size is in surface-local logical
-        // coordinates. Scoped to the output that moved: another output's
-        // surfaces keep their own size.
+        // A lock surface's configured size is exact: a mismatched buffer is a protocol
+        // error that kills the lock client. In logical pixels, scoped to this output.
         self.resize_lock_surfaces(&output, logical);
-        // Layer surfaces are anchored to the output's edges, so every one of
-        // them has moved or resized -- `LayerMap::arrange` recomputes their
-        // rectangles against the new mode and configures whoever needs a new
-        // size. Before the core hears about the resize, so that
-        // `refresh_layer_zone` below reports a zone measured against this
-        // mode rather than the previous one.
+        // Layer surfaces are anchored to the output's edges. Arranged before the core
+        // hears about the resize, so `refresh_layer_zone` measures against this mode.
         layer_map_for_output(&output).arrange();
-        // The mode changed, so every output-management client is a mode, a
-        // current-mode and a `done` behind. `set_mode` above is the write; this
-        // is the only other site that reaches it (see `output_management.rs`).
         self.refresh_output_heads();
-        // ...and every screen-capture client is holding a buffer sized for the
-        // old framebuffer, which its next capture would be refused for with no
-        // explanation. After the new backend is in place, because the size
-        // re-advertised is read from it. See `screencopy.rs`.
+        // Capture clients hold buffers sized for the old framebuffer; re-advertise after
+        // the new backend is in place, since the size is read from it.
         self.refresh_capture_constraints();
         // A floating window being dragged was measured against the old size
         // (see `floating/grab.rs`); the drag ends here.
@@ -1368,35 +1003,14 @@ impl State {
             area: Rect::new(origin.0, origin.1, logical.0, logical.1),
         });
 
-        // The core re-clamps its old usable area into the new one on
-        // `OutputChanged` (see `scoot_core`'s `Output::set_area`), which is
-        // the right thing to do with a reservation nobody has re-reported
-        // yet -- this is that re-report. It only does anything when the zone
-        // actually moved (a bar is mapped, so the new mode leaves a
-        // different usable rectangle); with nothing reserving anything it
-        // returns early, because `OutputChanged`'s own re-clamp has already
-        // left the core's usable area equal to the zone this recomputes.
+        // Re-reports the reserved zone the core just re-clamped on `OutputChanged`;
+        // returns early when nothing reserves space.
         self.refresh_layer_zone();
-        // `apply()`, not `request_render()`: the core now lays out against a
-        // different rectangle, and nothing else pushes that arrangement onto
-        // the windows -- `refresh_layer_zone` above ends in `apply()` only on
-        // the paths where the zone moved, which is not the common case (no
-        // bar mapped, or a bar whose exclusive zone is unchanged). Without
-        // this, a window keeps the size it was configured at before the
-        // resize and sits clipped or half off the new output until some
-        // unrelated action happens to call `apply()`. That was harmless back
-        // when the only caller was `--nested`'s first configure (one call per
-        // process, before any window had mapped) and is not once `--tty`
-        // resizes dynamically on hotplug -- nor once `--nested` follows a
-        // host resize -- with windows already up. `apply()` ends in
-        // `request_render()`, so the frame is still requested exactly once.
+        // `apply()`, not `request_render()`: `refresh_layer_zone` applies only when the
+        // zone moved, and without this windows keep their pre-resize size. `apply()`
+        // still ends in `request_render()`.
         self.apply();
-        // The mode changed in place: tell `Output` subscribers the new size
-        // (see `ipc/events.rs`). A script watching density recomputes the
-        // scale it wants from this and reloads it; polling `outputs` gives
-        // the same numbers, this just says when to look. After `apply()` so
-        // the layout the event describes is already live. A resize that
-        // failed returns `false` above and fires nothing.
+        // After `apply()`, so the layout the event describes is already live.
         self.emit_output_changed(scoot_ipc::OutputChanged {
             output: id.0,
             name: output.name(),
@@ -1459,49 +1073,32 @@ impl State {
     /// density-watching script answers with a scale-setting reload would
     /// feedback-loop (`changed` → reload → rescale → `changed`).
     pub(super) fn rescale_outputs(&mut self) {
-        // Walked by index with cloned outputs, like the render loop: the
-        // steps below take `&mut State`, which no borrow of `self.outputs`
-        // can outlive. An `Output` clone is an `Arc` bump, no allocation
-        // beyond the one small `Vec` this cold path keeps.
+        // Walked by index with cloned outputs: the steps below take `&mut State`.
         let count = self.outputs.len();
         let mut moved: Vec<(OutputId, Output, Rect)> = Vec::new();
-        // The running origin, in the new logical pixels: placed outputs go
-        // to their entries, unplaced ones pack behind them (see
-        // `place_in_layout`). The new width each step needs is what
-        // `logical_size` reads once the scale below has moved -- the same
-        // `ceil` the `Space` re-derives on the re-map, so the cursor and the
-        // filed geometry agree by construction rather than by a second
-        // rounding.
+        // Running origin in the new logical pixels: placed outputs go to their entries,
+        // unplaced ones pack behind them (see `place_in_layout`).
         let mut cursor = 0i32;
         for index in 0..count {
             let Some((id, output)) = self.outputs.at(index) else {
                 continue;
             };
             let Some(mode) = output.current_mode() else {
-                // Unreachable: `init_named` sets a mode before any caller
-                // exists, and nothing since removes one. Logged, not
-                // skipped silently: a `false`-shaped quiet skip is what
-                // `resize_output` treats as seriously as a crash.
                 tracing::warn!("could not rescale: the output has no mode yet");
                 continue;
             };
             let scale = self.configured_scale(&output.name());
-            // The scale first, without a location: bound `wl_output`
-            // clients hear the new integer through the same `set_mode`
-            // startup uses, and `logical_size` below already reads the new
-            // logical width. The position follows after the re-map, for the
-            // outputs that moved, through a location-only
-            // `change_current_state` (see the method doc).
+            // The scale first, without a location, so bound clients hear it through
+            // `set_mode` and `logical_size` reads the new width. The position follows after
+            // the re-map.
             set_mode(&output, mode.size.w, mode.size.h, None, scale);
             let (width, _) = super::output_scale::logical_size(&output);
             let (origin, stepped) =
                 place_in_layout(cursor, &output.name(), width, &self.output_entries);
             cursor = stepped;
             let position = Point::<i32, Logical>::from(origin);
-            // `None` where the output already sits there, so nothing
-            // re-announces an identical geometry: a single-output session
-            // recompacts onto its own origin, and its wire traffic stays
-            // exactly what the scale change alone sends.
+            // `None` where the output already sits there, so an identical geometry is not
+            // re-announced.
             let location = self
                 .space
                 .output_geometry(&output)
@@ -1513,8 +1110,6 @@ impl State {
                 output.change_current_state(None, None, None, Some(location));
             }
             let Some(geometry) = self.space.output_geometry(&output) else {
-                // Unreachable even beyond the mode arm above: the output was
-                // just (re-)mapped into this space. Same loud-skip rule.
                 tracing::warn!("could not rescale: the output has no geometry to file");
                 continue;
             };
@@ -1545,39 +1140,24 @@ impl State {
         }
         self.note_primary_origin();
         for (id, output, area) in &moved {
-            // A lock surface's configured size is an *exact* requirement
-            // (see `resize_output`); a rescaled output reconfigures its own
-            // surfaces the same way. A no-op while unlocked.
+            // Lock surfaces must match their output's size exactly (see `resize_output`).
             self.resize_lock_surfaces(output, (area.w, area.h));
-            // Layer surfaces are anchored to the output's edges, so every
-            // one of them has moved -- same step as the resize path.
             layer_map_for_output(output).arrange();
             self.world.handle_event(CoreEvent::OutputChanged {
                 id: *id,
                 area: *area,
             });
         }
-        // The X scale for the new layout and the new integer (see
-        // `xwayland/scale.rs`): after the outputs are laid out, since the
-        // layout's logical extent bounds it too, and before
-        // `refresh_layer_zone` below can `apply()`.
+        // After the outputs are laid out (the layout's extent bounds the X scale) and
+        // before `refresh_layer_zone` can `apply()`.
         #[cfg(feature = "xwayland")]
         self.refit_xwayland();
-        // The scale changed, so every output-management client is a scale, a
-        // mode and a `done` behind; captures re-read sizes that did not move
-        // (a no-op that keeps this path from drifting from the resize one);
-        // and the core's usable areas are re-reported now that every
-        // `OutputChanged` above has landed.
         self.refresh_output_heads();
         self.refresh_capture_constraints();
         self.refresh_layer_zone();
         self.settle_floating_grab();
-        // Whether `apply()` re-tells windows that change outputs from here
-        // on. The caller re-tells every surface now (`resend_output_scale`),
-        // so no window is left told a scale from before.
         self.note_output_scales();
-        // The scales may just have moved: bitmaps for the new set are built
-        // now (cold), never on the frame path.
+        // Cursor bitmaps are built now, never on the frame path.
         sync_cursor_scales(self);
     }
 
@@ -1636,12 +1216,8 @@ impl State {
         let Some(output) = self.outputs.get(id).cloned() else {
             return false;
         };
-        // The focus and arrangement this removal re-derives may retire the
-        // context the press happened in: an in-flight repeat ends here, and
-        // re-arms from a fresh press.
+        // The removal may retire the context a held bind repeat was pressed in.
         self.cancel_bind_repeat();
-        // A window switcher opened on this output has nowhere left to show:
-        // it cancels (its windows are adopted, focus stays where it was).
         if self.switcher.cycle.output() == Some(id) {
             self.switcher_cancel();
         }
@@ -1682,49 +1258,25 @@ impl State {
         self.end_floating_grab();
 
         self.space.unmap_output(&output);
-        // `unmap_output` sends nothing: the `wl_surface.leave` for every
-        // window (and its popups) on this output goes out at the `Space`'s
-        // next refresh, which would otherwise be the render tail -- *after*
-        // the `global_remove` below, so a client would be told its surface
-        // left an output it no longer knows (foot logs "unmapped from
-        // unknown output"). Refreshed here, so the leaves are queued before
-        // the global is withdrawn. Layer surfaces were already told, by
-        // `unmap_layer` above. Windows are not placed on the remaining
-        // outputs until the `apply()` at the end, so this sends leaves only;
-        // the matching enters come with that layout.
+        // Refresh now so `wl_surface.leave` is queued before the `global_remove` below;
+        // otherwise clients are told they left an output they no longer know (foot logs
+        // "unmapped from unknown output").
         self.space.refresh();
-        // The leaves above went to the output being removed; nothing here
-        // may re-enter it (its geometry is already gone from the space, so
-        // the reconcile skips it) and nothing may enter a remaining output
-        // yet (no window is placed on one until the `apply()` below).
         self.reconcile_surface_membership();
-        // Before `outputs.remove` below: the name-only fallback in
-        // `take_output_identity` reads the output's `wl_output` name, so
-        // taking after the removal would always file under "".
+        // Before `outputs.remove`: the name-only fallback reads the output's `wl_output`
+        // name.
         let identity = self.take_output_identity(id);
         self.backends.remove(&id);
         self.outputs.remove(id);
-        // Whether the outputs still disagree on a scale without this one:
-        // if they stopped, `apply()` stops re-telling windows that change
-        // outputs, so the windows this output leaves behind are re-told
-        // below instead (see `output_scale.rs`).
+        // If the remaining outputs no longer disagree on a scale, `apply()` stops
+        // re-telling windows, so the windows left behind are re-told below.
         let was_mixed = self.note_output_scales();
         retire_global(self, &output);
-        // The core adopts the removed output's workspaces onto the focused
-        // output and reports what left (`evict_output`, the `OutputRemoved`
-        // event's reporting half). Filed here keyed by this monitor's
-        // identity, so a later add under a matching identity brings the
-        // still-open windows back (`State::restore_displaced`). An empty
-        // snapshot files nothing: an output that held no windows has nothing
-        // to come back to. A second removal under the same identity
-        // overwrites the first -- the latest state wins.
+        // Filed under this monitor's identity so a later add under a matching identity
+        // gets its windows back (`State::restore_displaced`); an empty snapshot files
+        // nothing, and the latest removal wins.
         //
-        // The adopter's active workspace before the evict below, for the
-        // output-removed event: the core records the pre-adopt view
-        // relative to the adopted block, while the event reports it as the
-        // 0-based index IPC speaks. Read off every live output -- the
-        // adopter is one of them, chosen by the core -- on this cold path
-        // only, never per frame.
+        // The adopter's active workspace is read before the evict, for the removed event.
         let prev_active: Vec<(OutputId, usize)> = self
             .world
             .outputs()
@@ -1744,23 +1296,13 @@ impl State {
             let origin = evicted.origin;
             if !evicted.snapshot.workspaces.is_empty() {
                 if let Some(origin) = evicted.origin {
-                    // The connector name the adopted workspaces are tagged
-                    // with from now until a restore clears them: what bars
-                    // show ("2 DP-1") and what IPC reports them adopted
-                    // from. Filed beside the restore record, under the same
-                    // emptiness rule (an output that held no windows names
-                    // nothing).
+                    // The name bars show ("2 DP-1") and IPC reports, until a restore clears it.
                     self.origin_names.insert(origin, identity.name.clone());
                 }
                 self.displaced.insert(identity, DisplacedOutput { evicted });
             }
-            // The event fires on every removal with an adopter -- including
-            // an empty one (`adopted_count` 0, `origin` None) and every
-            // standby cycle. A consumer that only cares about moved windows
-            // filters on the count; scoot itself draws and sends nothing.
-            // Built here, where the origin name is filed, and emitted after
-            // the `apply()` below, so a client reading on arrival sees the
-            // layout this describes.
+            // Fires on every removal with an adopter, even an empty one. Emitted after the
+            // `apply()` below, so a client sees the layout it describes.
             removed = adopted_by.map(|adopter| scoot_ipc::OutputRemoved {
                 output: id.0,
                 name: name.clone(),
@@ -1775,21 +1317,16 @@ impl State {
                 origin: origin.and_then(|origin| self.origin_names.get(&origin).cloned()),
             });
         } else {
-            // Unreachable: the output was in `State::outputs` (checked at
-            // the top), and every output there is filed with the core at
-            // creation. error!, not debug!: silently dropping the record
-            // would strand the monitor's workspaces on the adopter with no
-            // restore possible.
+            // error!, not debug!: dropping the record strands the monitor's workspaces on
+            // the adopter with no restore.
             tracing::error!(
                 output = id.0,
                 "drm: the removed output was unknown to the layout; its windows stay adopted"
             );
         }
         self.repack_outputs();
-        // A narrower layout may fit X at a higher X scale again (see
-        // `xwayland/scale.rs`): re-chosen now the layout is final, before
-        // `refresh_layer_zone` or the `apply()` below configures an X
-        // window.
+        // A narrower layout may allow a higher X scale again; re-chosen before anything
+        // below configures an X window.
         #[cfg(feature = "xwayland")]
         self.refit_xwayland();
         if self.session_lock.forget_output(id, self.outputs.len()) {
@@ -1805,19 +1342,15 @@ impl State {
         self.refresh_keyboard_focus();
         self.settle_floating_grab();
         self.apply();
-        // The adopted windows are placed now. With the outputs still at
-        // several scales, the `apply()` above told each one its adopter's
-        // scale; with one scale left, it no longer looks, so every surface
-        // is re-told here. Cold, and only when scales stopped mixing.
+        // With one scale left, `apply()` no longer tells windows their output's scale,
+        // so every surface is re-told here.
         if was_mixed && !self.mixed_scales {
             self.resend_output_scale();
         }
         if let Some(event) = removed {
             self.emit_output_removed(event);
         }
-        // The output set changed: drop bitmaps for scales no output uses
-        // anymore (bounded memory without waiting for the next scale
-        // change).
+        // Drop bitmaps for scales no output uses anymore, keeping memory bounded.
         sync_cursor_scales(self);
         true
     }
@@ -1965,10 +1498,8 @@ impl State {
             .loop_handle
             .insert_source(Timer::from_duration(FRAME_INTERVAL), frame_tick)
         {
-            // Rendering and wait-idle both depend on this timer; if it can't
-            // be armed, both are now silently dead until something restarts
-            // the process. That's worth a loud log even though there's no
-            // Result to propagate up from here.
+            // Rendering and wait-idle both depend on this timer, so a failure is logged
+            // loudly even with no Result to return.
             tracing::error!(%error, "could not arm the frame timer");
             self.timer_armed = false;
         }
@@ -1977,26 +1508,20 @@ impl State {
 
 fn frame_tick(_now: std::time::Instant, _metadata: &mut (), state: &mut State) -> TimeoutAction {
     state.render();
-    // Immediately after the render, so a screen-capture client is handed the
-    // frame that was just drawn rather than the one before it. Deliberately
-    // *not* part of this tick's re-arm decision below: a capture session
-    // waiting for the screen to change has nothing to do until something else
-    // marks it dirty, and keeping the timer alive for it would undo the idle
-    // behaviour `ensure_ticking` exists for. See `screencopy.rs`.
+    // Right after the render, so a capture gets the frame just drawn. Not part of
+    // the re-arm decision: keeping the timer alive for a waiting capture would
+    // defeat `ensure_ticking`'s idling.
     state.service_captures();
     state.settle_idle_waiters();
     state.settle_shots();
-    // The parked look swap: completion comes from the SIGCHLD drain,
-    // never from a tick; the tick still bounds a hung child past its
-    // timeout and drains a reply queued for a slow client.
+    // Completion comes from the SIGCHLD drain; the tick only bounds a hung child
+    // and drains replies queued for a slow client.
     let look_settling = state.settle_look();
-    // The parked wallpaper-waits: completion comes from the wallpaper
-    // reaper, never from a tick; the tick still bounds hung runs past
-    // their timeout and drains replies queued for slow clients.
+    // Completion comes from the wallpaper reaper; the tick only bounds hung runs and
+    // drains replies queued for slow clients.
     let reload_wait_settling = state.settle_reload_wait();
-    // Before the subscriber tails drain, so a part-written occupancy event
-    // retries on this same tick: at most one event per output per tick,
-    // however many applies marked it in between (see `ipc/workspace.rs`).
+    // Before the subscriber tails drain, so a part-written occupancy event retries
+    // on this same tick.
     state.flush_workspace_events();
     state.flush_column_events();
     state.flush_switcher_baseline();
@@ -2048,11 +1573,8 @@ impl State {
             .loop_handle
             .insert_source(Timer::from_duration(LOCK_VBLANK_TIMEOUT), blank_timeout)
         {
-            // error!, not warn!: without this timer a lock whose
-            // confirmation never arrives hangs its locker forever --
-            // the one failure mode this wait exists to prevent.
-            // The confirming path itself still works; only the
-            // fallback is gone.
+            // error!: without this timer a lock whose confirmation never arrives hangs its
+            // locker forever.
             tracing::error!(
                 %error,
                 "could not arm the session-lock fallback timer; \
@@ -2089,9 +1611,6 @@ mod tests {
 
     #[test]
     fn no_tty_never_blocks_a_render() {
-        // Headless, nested, and every test harness: no `Tty` exists, so the
-        // gate is a no-op and the whole existing suite pins the unblocked
-        // path without knowing about this predicate.
         assert!(!tty_blocks_render(None));
     }
 
@@ -2141,9 +1660,6 @@ mod tests {
             "a render target was somehow built at {UNBUILDABLE:?}"
         );
 
-        // The primary output, which is the only one `resize_output` touches
-        // (see its own doc) -- and, under the backends that reach it, the
-        // only one there is.
         let mode = state
             .outputs
             .primary()
@@ -2293,8 +1809,6 @@ mod tests {
         assert_eq!(state.backends.len(), 1, "no backend");
         assert_eq!(state.space.outputs().count(), 1, "nothing left mapped");
 
-        // The global itself, which the add cannot hand back: take the same
-        // two steps `add_output` takes on failure and ask the display.
         let output = create_output(&mut state, "headless-3", CANVAS, CANVAS, (CANVAS, 0));
         let global = output
             .user_data()
@@ -2305,13 +1819,11 @@ mod tests {
         let backend = state.display_handle.backend_handle();
         assert!(backend.global_info(global.clone()).is_ok());
         discard_output(&mut state, &output);
-        // Withdrawn at once -- no client binding from now on sees it -- but
-        // still there for a bind already in flight (see `retire_global`)...
+        // Withdrawn at once, but kept for a bind already in flight (see `retire_global`).
         let info = backend
             .global_info(global.clone())
             .expect("the global survives its grace period");
         assert!(info.disabled, "the global is withdrawn at once");
-        // ...and destroyed once the grace period has passed.
         let deadline = Instant::now() + Duration::from_secs(5);
         while backend.global_info(global.clone()).is_ok() && Instant::now() < deadline {
             event_loop
@@ -2327,10 +1839,6 @@ mod tests {
 
     #[test]
     fn a_masterless_tty_blocks_a_render() {
-        // Paused (VT-switched away) and failed-reactivation alike: both mean
-        // `present()` drops every frame, so there is nothing a render could
-        // show. This is the fail-first pin for the gate -- negate the
-        // predicate body and this fails.
         assert!(tty_blocks_render(Some(false)));
     }
 }

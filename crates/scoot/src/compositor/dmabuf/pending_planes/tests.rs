@@ -112,10 +112,6 @@ fn held_fds(tag: &str) -> usize {
         .count()
 }
 
-// ---------------------------------------------------------------------------
-// The bound
-// ---------------------------------------------------------------------------
-
 /// The review's shape, on a smaller scale: params objects with planes added
 /// and never created. Before this bound nothing counted them; 220 x 4 held
 /// 927 fds. Now the 33rd plane disconnects the client, which is the first
@@ -153,9 +149,7 @@ fn exactly_the_bound_is_allowed() {
     assert_eq!(held_fds(TAG), MAX_PENDING_PLANES_PER_CLIENT as usize);
 }
 
-// ---------------------------------------------------------------------------
-// Pairing: every way a plane's fd leaves releases its unit, exactly once
-// ---------------------------------------------------------------------------
+// Every way a plane's fd leaves releases its unit, exactly once.
 
 /// Consuming a params object hands its planes to a `Dmabuf`. Here pixman
 /// refuses the import and the dma-buf is dropped, so the fds close and the
@@ -320,10 +314,6 @@ fn the_bound_is_per_client() {
     );
     assert_eq!(fixture.planes(), 2 * MAX_PENDING_PLANES_PER_CLIENT);
 }
-
-// ---------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 struct TestClient {

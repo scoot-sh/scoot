@@ -232,10 +232,6 @@ fn clamp_glow_keeps_the_range_and_turns_nan_off() {
     assert_eq!(clamp_glow(f32::INFINITY), 1.0);
 }
 
-// ---------------------------------------------------------------------------
-// The gate: which frames carry the glow
-// ---------------------------------------------------------------------------
-
 fn placement(id: u64, rect: Rect) -> Placement {
     Placement {
         id: WindowId(id),
@@ -503,10 +499,6 @@ fn a_glow_too_faint_to_show_draws_nothing() {
     assert!(tiles.is_empty());
     assert_eq!(result, None);
 }
-
-// ---------------------------------------------------------------------------
-// Through a chrome cross-fade: one scratch set, repainted in place
-// ---------------------------------------------------------------------------
 
 /// Step `step` of a 30-step fade from a white ring at 0.35 to an orange one
 /// at 0.6: every step a new key.

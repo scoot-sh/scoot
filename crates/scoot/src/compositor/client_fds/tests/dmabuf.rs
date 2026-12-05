@@ -479,8 +479,8 @@ fn renderer_copies_are_inside_the_bound_when_a_plane_is_admitted() {
     let outcome = fixture.run_or_disconnect(Step::HoldYuvParams { params: 10 });
     let error = match outcome {
         Ok(_) => {
-            // The old behaviour: every add admitted. Import them and show
-            // where that leaves the client.
+            // Every add was admitted: import them and report where that leaves the
+            // client.
             let _ = fixture.run_or_disconnect(Step::ImmedHeldParams);
             panic!(
                 "all 30 adds were admitted, and after the imports the client holds {} \
@@ -531,10 +531,6 @@ fn files_of(
         .into_iter()
         .collect()
 }
-
-// ---------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 struct TestClient {

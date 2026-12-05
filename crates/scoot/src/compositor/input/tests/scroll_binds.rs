@@ -287,7 +287,6 @@ fn a_wheel_click_mid_passing_swipe_does_not_open_it_to_a_claim() {
     // The client has seen the start of this swipe.
     s.finger_vertical(10.0);
     s.press_super();
-    // A wheel click on the same axis, then the swipe goes on.
     s.fixture.state.scroll(0.0, 15.0);
     s.finger_vertical(200.0);
     s.finger_stop();

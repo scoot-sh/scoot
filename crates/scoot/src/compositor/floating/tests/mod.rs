@@ -594,8 +594,8 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                     None
                 };
                 surface.commit();
-                // Everything the first commit provoked, the second
-                // configure a window that floats gets included.
+                // Everything the first commit provoked, including the second configure a
+                // window that floats gets.
                 queue.roundtrip(&mut client).map_err(|e| e.to_string())?;
                 wait_for_configure(&mut queue, &mut client, index, 0)?;
                 let window = Toplevel {

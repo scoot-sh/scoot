@@ -733,8 +733,6 @@ impl Fixture {
     }
 }
 
-// -- what a client is told when it binds ---------------------------------
-
 #[test]
 fn binding_describes_every_workspace_and_ends_in_one_done() {
     let mut fixture = Fixture::new();
@@ -771,14 +769,12 @@ fn a_wl_output_bound_after_the_manager_still_enters_the_group() {
 
 #[test]
 fn an_output_bound_by_one_client_never_enters_another_clients_group() {
-    // The cross-client half of the `output_bound` hook: the second client
-    // binds its manager first and its `wl_output` after, so the hook fires
-    // while the first client's manager is registered. Without the
-    // same-client filter the first client's group would be sent an
-    // `output_enter` carrying the other client's object, which is a panic
-    // inside wayland-backend -- i.e. the whole compositor, not a failed
-    // assertion -- which is why this is a cross-client test and not a
-    // second manager on the same connection.
+    // The second client binds its manager first and its `wl_output` after, so
+    // the hook fires while the first client's manager is registered. Without
+    // the same-client filter the first client's group would get an
+    // `output_enter` carrying another client's object, which panics
+    // wayland-backend; hence a cross-client test, not a second manager on one
+    // connection.
     let mut fixture = Fixture::bound();
     let second = fixture.spawn(run_client);
     fixture.run_on(second, Step::BindManager);
@@ -808,8 +804,6 @@ fn no_workspace_is_given_a_stable_id() {
         "an id was sent: {log:?}"
     );
 }
-
-// -- keeping a client in step --------------------------------------------
 
 #[test]
 fn opening_a_window_adds_the_next_workspace_in_one_batch() {
@@ -945,7 +939,6 @@ fn a_second_manager_on_the_same_client_is_told_the_same_state() {
     assert_eq!(fixture.take_log(), expected);
     assert_eq!(fixture.registered_managers(), 2);
 
-    // ...and from then on both are kept in step by the same diff.
     fixture.act(Action::FocusWorkspace(Vertical::Up));
     assert_eq!(
         fixture.take_log(),
@@ -959,8 +952,6 @@ fn a_second_manager_on_the_same_client_is_told_the_same_state() {
         ]
     );
 }
-
-// -- what a client may ask for -------------------------------------------
 
 #[test]
 fn an_activate_does_nothing_until_it_is_committed() {
@@ -1071,7 +1062,6 @@ fn an_activate_on_a_removed_handle_is_ignored() {
     fixture.take_log();
     assert_eq!(fixture.workspaces(), (3, 1));
 
-    // Close the second window: workspace 2 goes away, and handle 2 with it.
     fixture.run(Step::CloseWindow(1));
     fixture.take_log();
     assert_eq!(fixture.workspaces(), (2, 1));
@@ -1117,8 +1107,6 @@ fn requests_scoot_advertises_no_capability_for_are_ignored() {
     assert_eq!(fixture.workspaces(), (2, 1));
 }
 
-// -- lifecycle -------------------------------------------------------------
-
 #[test]
 fn stop_is_answered_with_finished_and_ends_the_updates() {
     let mut fixture = Fixture::bound();
@@ -1142,12 +1130,9 @@ fn two_clients_are_kept_in_step_independently() {
     let mut fixture = Fixture::bound();
     let second = fixture.spawn(run_client);
     fixture.run_on(second, Step::BindManager);
-    // The second client binds its `wl_output` *after* its manager, so the
-    // compositor's `output_bound` hook has to answer it -- and answer it
-    // only to that client. Sending an event carrying one client's object to
-    // another client is a panic inside wayland-backend, i.e. the whole
-    // compositor, which is why this is a cross-client test and not a second
-    // manager on the same connection.
+    // Bound after its manager, so the `output_bound` hook must answer it, and
+    // only to this client: an event carrying another client's object panics
+    // wayland-backend.
     fixture.run_on(second, Step::BindOutput);
     fixture.take_log();
     fixture.take_log_on(second);

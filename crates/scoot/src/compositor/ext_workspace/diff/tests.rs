@@ -25,8 +25,6 @@ fn nothing_changed_produces_nothing() {
 
 #[test]
 fn the_first_snapshot_creates_every_workspace() {
-    // What a compositor that has just created its output publishes, against
-    // the default `Workspaces` nothing has been told about yet.
     assert_eq!(
         between(Workspaces::default(), snapshot(3, 1)),
         &[
@@ -86,8 +84,6 @@ fn a_new_workspace_is_created_already_active_rather_than_restated() {
 
 #[test]
 fn a_removed_active_workspace_is_never_restated_on_its_way_out() {
-    // The shape a closing window makes: the workspace that was active is
-    // gone, and the active index has moved to one that survives.
     assert_eq!(
         between(snapshot(3, 2), snapshot(2, 0)),
         &[
@@ -211,7 +207,6 @@ fn exactly_one_handle_is_left_active_afterwards() {
                 for current_active in 0..current_count {
                     let published = snapshot(published_count, published_active);
                     let current = snapshot(current_count, current_active);
-                    // What the client believes right now: one bool per handle.
                     let mut client: Vec<bool> = (0..published_count)
                         .map(|index| index == published_active)
                         .collect();

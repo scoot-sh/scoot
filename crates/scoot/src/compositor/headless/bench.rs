@@ -231,18 +231,14 @@ fn resize_cost() {
 #[test]
 #[ignore = "prints per-frame render timings for a human; asserts nothing"]
 fn render_frame_cost() {
-    // Named on every line, because `SCOOT_TEST_RENDERER=gpu` runs these
-    // exact scenes through the other renderer and two sets of numbers that
-    // don't say which is which are worse than none.
+    // Named on every line: `SCOOT_TEST_RENDERER=gpu` runs the same scenes through
+    // the other renderer.
     let renderer = test_renderer();
     for (label, windows) in [("empty desktop", 0), ("8 windows", RING_WINDOWS)] {
         let mut fixture = scene(windows);
         render_frames(&mut fixture, WARMUP);
-        // Five runs rather than one: this is a VM sharing a host's cores, so
-        // a single number says nothing about whether a difference between
-        // two builds is real. Compare the *minima* -- noise only ever adds
-        // time, so the fastest run of each build is the one least polluted
-        // by whatever else the host was doing.
+        // Five runs on a VM sharing host cores; compare the minima, since noise only
+        // adds time.
         let mut best = Duration::MAX;
         for run in 1..=RUNS {
             let total = render_frames(&mut fixture, ROUNDS);
@@ -301,10 +297,6 @@ fn render_frame_cost_multi_output() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// Rounded corners: what `corner_radius` costs per frame
-// ---------------------------------------------------------------------------
 
 /// Frames per timed run in [`rounded_corners_cost`]. Fewer than [`ROUNDS`]:
 /// every frame here composites real client textures at full damage, so one
@@ -432,9 +424,8 @@ fn run_rounded_client(
     let shm = client.shm.clone().ok_or("no wl_shm")?;
     let wm_base = client.wm_base.clone().ok_or("no xdg_wm_base")?;
     let mut surfaces: Vec<wl_surface::WlSurface> = Vec::new();
-    // Per surface, the buffer it shows: destroyed once the next one is
-    // committed, as a real client does, so a scene that re-attaches every
-    // frame does not pile up buffers (and their fds) past the per-client
+    // Each surface's shown buffer is destroyed once the next is committed, as a real
+    // client does, so buffers (and their fds) don't pile up past the per-client
     // bound.
     let mut shown: Vec<Option<wl_buffer::WlBuffer>> = Vec::new();
 
@@ -573,10 +564,8 @@ fn rounded_corners_cost() {
         }
         let mut square: Vec<Duration> = Vec::with_capacity(ROUNDED_RUNS as usize);
         let mut rounded: Vec<Duration> = Vec::with_capacity(ROUNDED_RUNS as usize);
-        // Paired deltas: each run's rounded batch minus its own square
-        // batch, so a drift between runs cannot flatter either tier. The
-        // median of these is the number to compare against the medians'
-        // delta below; when they disagree, the paired one is honest.
+        // Paired deltas (each run's rounded batch minus its own square batch), so drift
+        // between runs flatters neither tier.
         let mut paired: Vec<f64> = Vec::with_capacity(ROUNDED_RUNS as usize);
         for _ in 0..ROUNDED_RUNS {
             let square_total = time_rounded_tier(&mut fixture, 0, ROUNDED_ROUNDS);
@@ -613,10 +602,6 @@ fn rounded_corners_cost() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// A client that changes its committed size every frame
-// ---------------------------------------------------------------------------
 
 /// Frames per timed batch in [`rounded_resize_churn_cost`]. Each one is a
 /// client commit of a fresh full-window buffer plus a frame, so batches are
@@ -684,11 +669,6 @@ fn rounded_resize_churn_cost() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Look layer (live-looks wave 2): the reload without `apply()`, and the D15
-// rounded-corner verdict at 1, 10 and 50 windows
-// ---------------------------------------------------------------------------
-
 /// What a ring-only reload costs with the old path (`apply()`, which
 /// re-arranges and reconfigures every window) against the new one (a redraw:
 /// every ring/background reader takes `State::appearance` live). Times the
@@ -709,7 +689,6 @@ fn look_reload_ring_cost() {
         let mut with_apply: Vec<Duration> = Vec::new();
         let mut with_redraw: Vec<Duration> = Vec::new();
         for _ in 0..RUNS {
-            // The old path: mutate the ring, then `apply()` and draw.
             let mut fixture = scene(windows);
             render_frames(&mut fixture, WARMUP);
             let started = Instant::now();
@@ -719,8 +698,6 @@ fn look_reload_ring_cost() {
             render_frames(&mut fixture, 1);
             with_apply.push(started.elapsed());
 
-            // The new path: the same mutation through a real reload, which
-            // redraws without `apply()`.
             let mut fixture = scene(windows);
             render_frames(&mut fixture, WARMUP);
             let layer = crate::compositor::look_layer::Fragment {
@@ -995,10 +972,6 @@ fn translucent_strip_blend_cost() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// Chrome cross-fade: what a frame costs while a look change fades the rings
-// ---------------------------------------------------------------------------
 
 /// Frames per timed run in [`chrome_fade_frame_cost`]: a 500 ms fade at
 /// 60 Hz is 30 of them.

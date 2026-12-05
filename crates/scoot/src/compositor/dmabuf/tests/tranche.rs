@@ -33,11 +33,9 @@ fn set(formats: &[(Fourcc, Modifier)]) -> FormatSet {
 
 #[test]
 fn a_mesa_style_set_advertises_every_fourcc_at_its_explicit_modifiers_only() {
-    // What the dev VM's llvmpipe reports (raw probe in the PR record): every
-    // fourcc at `LINEAR` plus Smithay's unconditional `Invalid`, with the YUV
-    // ones external-only at `LINEAR` -- which the texture set cannot show and
-    // this rule does not need to, since external-only entries import (as
-    // `GL_TEXTURE_EXTERNAL_OES`).
+    // What the dev VM's llvmpipe reports: every fourcc at `LINEAR` plus
+    // Smithay's unconditional `Invalid`, with the YUV ones external-only at
+    // `LINEAR`, which still import (as `GL_TEXTURE_EXTERNAL_OES`).
     let importable = set(&[
         (Fourcc::Abgr16161616f, Modifier::Linear),
         (Fourcc::Abgr16161616f, Modifier::Invalid),
@@ -90,9 +88,8 @@ fn implicit_is_never_advertised_where_the_driver_named_explicit_layouts() {
 #[test]
 fn a_display_without_the_modifiers_extension_keeps_the_old_table() {
     // No `EGL_EXT_image_dma_buf_import_modifiers`: Smithay cannot enumerate
-    // formats at all and guesses `[Argb8888, Xrgb8888]`, at `Invalid` only
-    // (`egl/display.rs:896`). That display imports a linear buffer (see
-    // `imports_linear`), so the table is what it was before this change:
+    // formats and guesses `[Argb8888, Xrgb8888]` at `Invalid` only. That
+    // display imports a linear buffer (see `imports_linear`), so the table is
     // both candidates at `LINEAR`, opaque first.
     let importable = set(&[
         (Fourcc::Argb8888, Modifier::Invalid),
@@ -135,12 +132,10 @@ fn a_driver_that_refuses_the_modifier_query_loses_only_its_unvouched_formats() {
 
 #[test]
 fn a_driver_that_lists_tiled_layouts_but_not_linear_is_not_offered_linear() {
-    // The case the old candidate rule got wrong: `Invalid` counted as evidence
-    // for `LINEAR` even when the driver had just named its layouts and
-    // `LINEAR` was not one. A client allocating that `LINEAR` buffer is
-    // imported *with* the modifier attribute (the extension is present), and
-    // a driver that never listed `LINEAR` may refuse it -- through
-    // `create_immed`, a kill. Its own tiled layouts are what it gets offered.
+    // `Invalid` is not evidence for `LINEAR` once the driver has named its
+    // layouts and `LINEAR` was not one: the client's `LINEAR` buffer is imported
+    // with the modifier attribute, and such a driver may refuse it, which
+    // through `create_immed` is a kill. It gets offered its own tiled layouts.
     let importable = set(&[
         (Fourcc::Xrgb8888, X_TILED),
         (Fourcc::Xrgb8888, Y_TILED),

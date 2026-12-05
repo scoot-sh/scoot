@@ -48,10 +48,6 @@ use crate::compositor::headless;
 use crate::compositor::keybindings::Keybindings;
 use crate::compositor::state::ClientState;
 
-// -------------------------------------------------------------------------
-// Pure mappings
-// -------------------------------------------------------------------------
-
 #[test]
 fn newline_and_friends_map_to_named_keys_not_utf32() {
     assert_eq!(keysym_for_char('\n'), Keysym::Return);
@@ -61,8 +57,6 @@ fn newline_and_friends_map_to_named_keys_not_utf32() {
 
 #[test]
 fn printable_ascii_falls_back_to_utf32_to_keysym() {
-    // Untouched by the control-character special case, so this should
-    // still go through the general xkbcommon mapping.
     assert_eq!(keysym_for_char('a'), xkb::utf32_to_keysym('a' as u32));
     assert_eq!(keysym_for_char('!'), xkb::utf32_to_keysym('!' as u32));
 }
@@ -90,18 +84,6 @@ fn clamp_to_extent_keeps_values_inside_the_output() {
     // No output yet: everything clamps to the origin.
     assert_eq!(clamp_to_extent(50.0, 0), 0.0);
 }
-
-// `modifier_keysyms_are_the_left_variant` lived here and pinned the
-// hard-coded `_L` table `resolve_combo` used: it is deleted, not moved,
-// because that table is the bug this change removes. Its coverage moves to
-// the toggle-layout tests below (shift/ctrl end to end),
-// `alt_and_super_resolve_through_the_probe_on_a_plain_layout` (the Mod1/Mod4
-// mapping), and `ipc_modifiers_name_the_modifiers_clients_decode` in
-// `modifiers/tests.rs` (the name table itself).
-
-// -------------------------------------------------------------------------
-// Startup pointer placement
-// -------------------------------------------------------------------------
 
 /// A fresh `State` straight out of `headless::init`, before any motion: the
 /// pointer is at the output's centre, not at Smithay's default origin.
@@ -131,13 +113,9 @@ fn a_fresh_session_starts_with_the_pointer_at_the_output_centre() {
         (f64::from(CANVAS) / 2.0, f64::from(CANVAS) / 2.0),
         "the pointer starts at the output's origin, not its centre"
     );
-    // The placement is not user input: nothing was under the pointer at
-    // startup (no client exists yet), so no focus was derived, and the
-    // quiet path records no interaction serial -- nothing here is spendable
-    // for activation or a popup grab. (No idle-timer reset is observable
-    // post-hoc -- no notification can exist before the first client -- so
-    // that half is pinned by the path itself: the placement goes through
-    // `pointer_move_quietly`, which never calls `announce_activity`.)
+    // Startup placement is not user input: no focus is derived and no interaction
+    // serial is recorded. The idle half isn't observable here; `pointer_move_quietly`
+    // never calls `announce_activity`.
     assert!(
         pointer.current_focus().is_none(),
         "startup placed pointer focus with no surface under it"
@@ -147,7 +125,6 @@ fn a_fresh_session_starts_with_the_pointer_at_the_output_centre() {
         "startup minted an interaction serial with no user behind it"
     );
 
-    // Motion afterwards still works normally.
     state.pointer_move(10.0, 20.0);
     let location = state
         .seat
@@ -197,10 +174,6 @@ fn a_later_resize_leaves_the_pointer_where_the_user_left_it() {
         "the resize moved the pointer"
     );
 }
-
-// -------------------------------------------------------------------------
-// A live compositor and a live client with a real keyboard
-// -------------------------------------------------------------------------
 
 /// The headless output these run on. Nothing here looks at a pixel; it only
 /// has to be big enough to be a legitimate output.
@@ -430,15 +403,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for TestClient {
                 {
                     // Wayland carries evdev keycodes; xkb's are those plus 8.
                     let code = Keycode::new(key + 8);
-                    // What a toolkit does with every press: feed the keysym
-                    // through compose first, and only fall back to the
-                    // keysym's own text when the sequence goes nowhere. A
-                    // dead key on its own yields nothing here (`Composing`),
-                    // and its base letter completes it (`Composed`) -- which
-                    // is the only reason the dead-key tests below can assert
-                    // on text at all. Plain text is untouched: no ordinary
-                    // keysym starts a sequence in the table above, so it
-                    // takes the same `key_get_utf8` path it always did.
+                    // What a toolkit does with every press: feed the keysym through compose first,
+                    // falling back to its own text. A dead key alone yields nothing and its base
+                    // letter completes it, which is what lets the dead-key tests assert on text.
                     let text = match client.compose.as_mut() {
                         Some(compose) => {
                             let _ = compose.feed(xkb_state.key_get_one_sym(code));
@@ -909,10 +876,6 @@ fn an_untypable_character_errors_and_leaves_the_text_before_it_typed() {
     assert_eq!(typed.text, "Hi ");
 }
 
-// -------------------------------------------------------------------------
-// Dead keys and compose sequences (`msg-type-dead-keys-compose`)
-// -------------------------------------------------------------------------
-
 /// `é` on a `de` layout is two keypresses with a state machine in between
 /// (`dead_acute`, then `e`), not a key with a level -- and the client is what
 /// runs that machine, the way a terminal does (see the `compose` field
@@ -1015,10 +978,6 @@ fn a_character_only_on_an_inactive_group_is_refused() {
         "a refused character must not send any key at all"
     );
 }
-
-// -------------------------------------------------------------------------
-// `press`: exactly the combination named, or a refusal
-// -------------------------------------------------------------------------
 
 /// The same bug class as the one above, at `type_text`'s neighbour:
 /// `scoot msg key exclam` used to press the `1` key with nothing held and
@@ -1161,8 +1120,7 @@ fn a_repeated_modifier_is_resolved_and_pressed_once() {
 fn a_combo_with_a_toggled_modifier_presses_the_key_that_still_holds_it() {
     let mut fixture = Fixture::new();
     fixture.set_layout("us", "", Some("grp:lshift_toggle"));
-    // The contrast the ticket draws: the probe path `type_text` already
-    // used worked here before the fix, and keeps working unchanged.
+    // The probe path `type_text` uses is unaffected by the toggle.
     let typed = fixture.type_text("A");
     assert_eq!((typed.text.as_str(), typed.keys), ("A", 4));
     let typed = fixture
@@ -1174,9 +1132,8 @@ fn a_combo_with_a_toggled_modifier_presses_the_key_that_still_holds_it() {
         .expect("Shift lives on the right-hand key on this layout");
     assert_eq!((typed.text.as_str(), typed.keys), ("AA!", 12));
 
-    // The character position keeps its exact-then-fallback semantics: a
-    // capital with a probed modifier is still refused, even though the
-    // modifier half now resolves. The two halves must not interact.
+    // A capital is still refused even though the modifier resolves: the character
+    // and modifier halves must not interact.
     let error = fixture
         .press("shift+A")
         .expect_err("`A` is only above level 0 on a US layout");
@@ -1184,8 +1141,7 @@ fn a_combo_with_a_toggled_modifier_presses_the_key_that_still_holds_it() {
         error.contains("`A`") && error.contains("type"),
         "the refusal should name the key and point at `type`: {error}"
     );
-    // ... and so is the toggle key's own old name: nothing carries
-    // `Shift_L` here, and the probe does not invent one.
+    // Nothing carries `Shift_L` on this layout, and the probe does not invent one.
     let error = fixture
         .press("Shift_L")
         .expect_err("nothing carries `Shift_L` on this layout");
@@ -1248,16 +1204,9 @@ fn alt_and_super_resolve_through_the_probe_on_a_plain_layout() {
     assert_eq!((typed.text.as_str(), typed.keys), ("az", 8));
 }
 
-// -------------------------------------------------------------------------
-// Which events count as the user asking for something, and whose they are
-// -------------------------------------------------------------------------
-//
-// The ring itself is tested in `interaction.rs`; these pin the other half --
-// *which* of this module's three `SERIAL_COUNTER` call sites feed it, and
-// which client each recorded event is attributed to. What reads the answer is
-// `activation.rs`'s focus-stealing gate, so a motion serial quietly becoming
-// an interaction, or an event landing under the wrong client, would each hand
-// a client a key to the keyboard it never earned.
+// These pin which of this module's `SERIAL_COUNTER` call sites feed the
+// interaction ring, and which client each event is attributed to. A wrong answer
+// would let `activation.rs`'s gate hand a client keyboard focus it never earned.
 
 /// Any key press or release: the key an agent injects, the key a user
 /// presses and the key `nested_dispatch` forwards all come through here.
@@ -1641,8 +1590,6 @@ fn a_reload_that_binds_a_held_key_forwards_its_release() {
     );
 }
 
-// -- pointer clamp across more than one output (milestone 19, phase D) ------
-
 /// Both outputs square at this size unless a test says otherwise: output 1
 /// covers `0..MULTI_SIZE` on both axes, output 2 covers
 /// `MULTI_SIZE..2*MULTI_SIZE` on `x`.
@@ -1765,10 +1712,6 @@ fn the_pointer_can_rest_in_a_dead_zone_between_uneven_outputs() {
         "relative motion inside the union box is allowed even over no output"
     );
 }
-
-// -------------------------------------------------------------------------
-// Scroll translation (`scroll_frame`)
-// -------------------------------------------------------------------------
 
 /// One axis for the translation tests: motion without steps, the way a
 /// touchpad reports it.
@@ -1969,10 +1912,6 @@ fn an_injected_scroll_carries_its_detents() {
     assert_eq!(axis.value, None);
     assert_eq!(axis.v120, None);
 }
-
-// -------------------------------------------------------------------------
-// Scroll delivery to a real client
-// -------------------------------------------------------------------------
 
 /// A live compositor with a painted window under the pointer, so scrolls
 /// have pointer focus to reach. `Fixture::new` maps the window (which

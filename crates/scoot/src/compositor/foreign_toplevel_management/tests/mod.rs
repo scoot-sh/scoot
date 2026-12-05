@@ -536,7 +536,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     // Held so the lock is not released the moment it is taken.
     let mut lock: Option<ext_session_lock_v1::ExtSessionLockV1> = None;
     // Held for the same reason: dropping the buffer or the role object would
-    // unmap the taskbar, which is exactly what the test needs to stay mapped.
+    // unmap the taskbar.
     let mut taskbar: Option<(
         wl_surface::WlSurface,
         zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
@@ -597,9 +597,8 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 );
                 layer.set_size(TASKBAR, TASKBAR);
                 layer.set_exclusive_zone(0);
-                // The whole point: a surface that takes the keyboard when it
-                // is clicked, and keeps it until something takes it away --
-                // which is what DMS's and Noctalia's panels are.
+                // OnDemand: takes the keyboard when clicked and keeps it until something
+                // takes it away, like DMS's and Noctalia's panels.
                 layer.set_keyboard_interactivity(
                     zwlr_layer_surface_v1::KeyboardInteractivity::OnDemand,
                 );
@@ -889,13 +888,10 @@ impl Fixture {
     }
 }
 
-// -- what a client is told -----------------------------------------------
-
 #[test]
 fn binding_with_no_windows_announces_nothing() {
-    // The zero-window case: a bar started before anything else in the session
-    // binds this global with an empty desktop behind it, and must simply be
-    // told nothing -- not an empty `done`, which belongs to a *handle*.
+    // A bar bound before any window exists must be told nothing, not even an
+    // empty `done`, which belongs to a handle.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.run(Step::BindManager);
@@ -906,11 +902,9 @@ fn binding_with_no_windows_announces_nothing() {
 
 #[test]
 fn a_window_opened_after_binding_is_announced_then_activated() {
-    // Two batches, on purpose: the window is announced from `add_window`
-    // before the core has been told it exists, so its first `state` is empty,
-    // and the focus it is about to be given arrives as its own batch from the
-    // same `apply`. A client draws on `done`, so it sees one window that
-    // becomes active, never a half-described one.
+    // Two batches: the window is announced from `add_window` before the core
+    // knows it exists, so its first `state` is empty, and its focus arrives as
+    // its own batch from the same `apply`.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow);
     let mut expected = announced(0, "", "", &[]);
@@ -922,10 +916,8 @@ fn a_window_opened_after_binding_is_announced_then_activated() {
 
 #[test]
 fn windows_that_already_exist_are_announced_at_bind_oldest_first() {
-    // Registry order is the server's choice and a bar may well start after the
-    // session is full of windows, so binding has to describe the world as it
-    // already is -- including which window is focused, which is the second one
-    // here, and in creation order, which is what the id-keyed map gives.
+    // Binding must describe windows that already exist, including which is
+    // focused (the second here), in creation order as the id-keyed map gives.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.run(Step::MapDescribedWindow {
@@ -945,11 +937,8 @@ fn windows_that_already_exist_are_announced_at_bind_oldest_first() {
 
 #[test]
 fn a_window_created_with_a_title_reports_it_in_its_own_batch() {
-    // What every real toolkit does: `get_toplevel`, then `set_app_id` and
-    // `set_title`, then commit. The handle exists from `get_toplevel`, so the
-    // description arrives as later batches rather than in the first one --
-    // which is exactly what `done` is for, and why a client draws on `done`
-    // rather than on each event.
+    // Toolkits send `get_toplevel`, then `set_app_id` and `set_title`, then
+    // commit, so the description arrives in later batches, not the first.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapDescribedWindow {
         app_id: "org.scoot.Probe".to_string(),
@@ -971,10 +960,8 @@ fn a_window_created_with_a_title_reports_it_in_its_own_batch() {
 
 #[test]
 fn a_title_change_is_one_title_event_and_one_done() {
-    // The app id is *not* re-sent. `refresh_window` hands this module both
-    // fields and does not say which moved, so the published snapshot is what
-    // narrows it to one event -- the same wire traffic the `ext-` list
-    // produces, where Smithay does the same comparison inside `send_title`.
+    // The app id is not re-sent: `refresh_window` does not say which field
+    // moved, so comparing against the published snapshot narrows it to one event.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapDescribedWindow {
         app_id: "steady".to_string(),
@@ -1021,14 +1008,9 @@ fn setting_the_same_title_again_tells_the_list_nothing() {
 
 #[test]
 fn a_title_as_long_as_the_wire_allows_survives_the_round_trip() {
-    // An xdg client's title is its own to choose, and it reaches every
-    // watching client verbatim: it arrived in a Wayland message, so it
-    // already fits in one (the same 4096-byte limit bounds both directions),
-    // and nothing here truncates it. This pins that a large-but-legal one is
-    // forwarded whole rather than truncated, dropped, or turned into a
-    // protocol error for the innocent taskbar watching. An X11 title has no
-    // such bound on the way in and is capped before it gets here -- see
-    // `xwayland/manage.rs`'s `x11_text`.
+    // The title arrived in a Wayland message, so it already fits the 4096-byte
+    // limit both ways and must be forwarded whole. X11 titles are capped earlier,
+    // in `xwayland/manage.rs`'s `x11_text`.
     let title = "t".repeat(3000);
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow);
@@ -1061,15 +1043,12 @@ fn closing_a_window_closes_its_handle() {
 
 #[test]
 fn a_window_closing_leaves_the_others_alone() {
-    // One window's `closed` must not be another's: the handles are keyed by
-    // `WindowId`, and a taskbar that dropped the wrong row would be showing a
-    // window that is gone and hiding one that is not. Closing the *first* of
-    // several is the shape most likely to expose an off-by-one in removal --
-    // the hazard `foreign_toplevel.rs`'s own suite guards against upstream.
+    // Handles are keyed by `WindowId`; closing the first of several is the
+    // shape most likely to expose an off-by-one in removal.
     let mut fixture = Fixture::bound();
-    fixture.run(Step::MapWindow); // window 1
-    fixture.run(Step::MapWindow); // window 2
-    fixture.run(Step::MapWindow); // window 3
+    fixture.run(Step::MapWindow);
+    fixture.run(Step::MapWindow);
+    fixture.run(Step::MapWindow);
     fixture.run(Step::SetTitle(1, "survivor".to_string()));
     fixture.take_log();
 
@@ -1095,10 +1074,9 @@ fn a_window_closing_leaves_the_others_alone() {
 
 #[test]
 fn a_late_bind_after_closing_the_first_of_several_sees_the_right_survivors() {
-    // The same hazard from the other side: a client binding *after* a close
-    // must be described the windows that are actually open, not the set that
-    // existed before. Titles are the check rather than handle keys, because a
-    // fresh bind numbers its handles from scratch.
+    // A client binding after a close must be described the windows actually
+    // open. Titles are checked, not handle keys, because a fresh bind numbers
+    // its handles from scratch.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.run(Step::MapDescribedWindow {
@@ -1155,13 +1133,10 @@ fn a_reopened_window_gets_a_handle_of_its_own() {
     assert_eq!(fixture.handles_for(2), 1);
 }
 
-// -- focus, and the one state bit ----------------------------------------
-
 #[test]
 fn focus_moving_deactivates_one_window_and_activates_the_other() {
-    // The `activated` bit is scoot's real window focus, re-derived from
-    // `State::focus` on every change. Both windows are told, in one batch
-    // each, and nothing else moves.
+    // `activated` is scoot's real focus, re-derived from `State::focus` on
+    // every change.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow); // window 1, focused
     fixture.run(Step::MapWindow); // window 2, takes the focus
@@ -1193,7 +1168,7 @@ fn closing_the_focused_window_activates_the_survivor_and_nothing_else() {
     // instead of being handed "the window that lost focus". The dead window's
     // handle must be `closed` and never written to again.
     let mut fixture = Fixture::bound();
-    fixture.run(Step::MapWindow); // window 1
+    fixture.run(Step::MapWindow);
     fixture.run(Step::MapWindow); // window 2, focused
     fixture.take_log();
 
@@ -1208,9 +1183,8 @@ fn closing_the_focused_window_activates_the_survivor_and_nothing_else() {
 
 #[test]
 fn the_last_window_closing_leaves_no_activation_behind() {
-    // The one-window case, which is also the "nothing is focused" case: there
-    // is nobody left to activate, and the compositor must not try to write to
-    // the handle it has just closed.
+    // Nobody is left to activate, and the just-closed handle must not be
+    // written to.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow);
     fixture.take_log();
@@ -1220,8 +1194,6 @@ fn the_last_window_closing_leaves_no_activation_behind() {
     assert_eq!(fixture.tracked(), 0);
     assert_eq!(fixture.state.focus, None);
 }
-
-// -- more than one manager, and more than one client ---------------------
 
 #[test]
 fn two_managers_in_one_client_each_get_their_own_handle() {
@@ -1276,8 +1248,6 @@ fn two_clients_see_the_same_window() {
 
 #[test]
 fn a_client_that_disconnects_stops_being_watched() {
-    // The ordinary end of a bar's life. Nothing may be left pointing at it,
-    // and every other client's view must survive it.
     let mut fixture = Fixture::new();
     fixture.spawn(run_client);
     for client in 0..2 {
@@ -1338,8 +1308,6 @@ fn destroying_a_handle_early_costs_no_one_else_anything() {
     assert_eq!(fixture.tracked(), 0);
 }
 
-// -- stop ----------------------------------------------------------------
-
 #[test]
 fn stop_finishes_the_manager_and_no_later_window_is_announced() {
     let mut fixture = Fixture::bound();
@@ -1382,19 +1350,10 @@ fn a_handle_from_before_stop_still_reports_changes() {
 
 #[test]
 fn stopping_a_manager_twice_over_is_survivable() {
-    // Not well-behaved -- the protocol says a client must send no further
-    // requests after `stop` -- and it may not take the compositor with it.
-    //
-    // What is actually exercised is a *client-side* swallow, and saying so is
-    // the point of this comment: `finished` is a destructor event here (unlike
-    // the `ext-` list's, which is not), so by the time the round trip after the
-    // first `stop` returns, wayland-client has marked the proxy dead and the
-    // generated `stop()` drops the second request before it is written. The
-    // compositor therefore sees one `stop`, answers one `finished`, and
-    // unregisters once -- which is what the assertions below pin, and why a
-    // *second* `finished` would be the failure rather than a protocol error.
-    // Pinning it matters because the other order (send both before the round
-    // trip) is a client's to choose and the compositor must survive either.
+    // What this exercises is a client-side swallow: `finished` is a destructor
+    // event here (unlike the `ext-` list's), so wayland-client drops the second
+    // `stop` before it is written. The compositor sees one `stop` and answers one
+    // `finished`; a second `finished` would be the failure.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow);
     fixture.take_log();
@@ -1436,12 +1395,9 @@ fn stopping_a_manager_twice_over_is_survivable() {
 
 #[test]
 fn windows_opened_and_destroyed_at_full_rate_leave_nothing_behind() {
-    // The maximum rate a client can actually reach: 200 toplevels created and
-    // destroyed in one burst, with no configure ack and nothing waited for in
-    // between -- so the compositor sees creation and destruction of the same
-    // window in a single dispatch. What is under test is that each one is
-    // announced and closed exactly once and that nothing is left tracked
-    // afterwards, which is the leak this module's bookkeeping could have.
+    // 200 toplevels created and destroyed in one burst with no configure ack, so
+    // a window's creation and destruction land in one dispatch. Each must be
+    // announced and closed once, with nothing left tracked.
     const CHURN: usize = 200;
 
     let mut fixture = Fixture::bound();
@@ -1465,15 +1421,11 @@ fn windows_opened_and_destroyed_at_full_rate_leave_nothing_behind() {
     );
 }
 
-// -- the two window lists, side by side ----------------------------------
-
 #[test]
 fn both_window_lists_describe_the_same_windows_to_one_client() {
-    // scoot publishes its windows twice, through this protocol and through
-    // `ext-foreign-toplevel-list-v1`, from the same three lifecycle events. A
-    // client bound to both -- which a shell hedging its bets really would be --
-    // must see one window list described twice, never two that disagree about
-    // what exists.
+    // scoot publishes windows through this protocol and
+    // `ext-foreign-toplevel-list-v1` from the same lifecycle events; a client
+    // bound to both must never see the two disagree.
     let mut fixture = Fixture::bound();
     fixture.run(Step::BindList);
     fixture.take_log();
@@ -1520,7 +1472,6 @@ fn both_window_lists_describe_the_same_windows_to_one_client() {
         );
     }
 
-    // ...and both are told about the same close, for the same window.
     fixture.run(Step::CloseWindow(0));
     let log = fixture.take_log();
     assert!(
@@ -1534,16 +1485,12 @@ fn both_window_lists_describe_the_same_windows_to_one_client() {
     assert_eq!(fixture.tracked(), 1);
 }
 
-// -- the session lock ----------------------------------------------------
-
 #[test]
 fn the_window_list_stays_live_while_the_session_is_locked() {
-    // Deliberate, and the same answer `scoot msg windows` and the `ext-` list
-    // give (see this module's doc and `site/src/content/docs/scoot/protocols.md`'s lock section): a
-    // process that can reach this socket is inside the trust boundary already,
-    // and sending `closed` for windows that did not close would be a lie a
-    // taskbar could not recover from. The *requests* are refused; see
-    // `requests.rs`.
+    // Deliberate, and matching `scoot msg windows` and the `ext-` list: a process
+    // that can reach this socket is already inside the trust boundary, and sending
+    // `closed` for windows that did not close would be a lie a taskbar cannot
+    // recover from. The requests are refused; see `requests.rs`.
     let mut fixture = Fixture::bound();
     fixture.run(Step::MapWindow);
     fixture.take_log();

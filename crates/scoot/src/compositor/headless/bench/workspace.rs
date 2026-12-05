@@ -148,7 +148,7 @@ fn time_churn(
 #[ignore = "prints per-call timings for a human; asserts nothing"]
 fn workspace_snapshot_cost() {
     for windows in [8, BIG_WINDOWS] {
-        // Steady, unsubscribed: the gate alone. The before/after number.
+        // Steady, unsubscribed: the gate alone.
         let mut fixture = scene(windows);
         time_steady(&mut fixture, CALLS / 10);
         let mut runs: Vec<Duration> = (0..RUNS)

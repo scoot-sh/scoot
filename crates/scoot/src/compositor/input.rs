@@ -249,53 +249,18 @@ impl State {
         };
         let location = Point::<f64, Logical>::from((x, y));
         let under = self.surface_under(location);
-        // Deliberately not recorded in `interaction_serials` (unlike the
-        // button and key serials below): motion is continuous and passive.
-        // libinput reports it at 500-1000Hz just from a hand resting on a
-        // desk, and `refresh_pointer_focus` above synthesizes it with no
-        // user involvement at all -- treating that as "the user asked for
-        // this" would hand every client a permanent, self-refreshing
-        // activation serial and defeat the gate in `activation.rs`.
+        // Motion is not recorded in `interaction_serials`: it is continuous and often
+        // synthesized, and counting it would give every client a self-refreshing
+        // activation serial, defeating the gate in `activation.rs`.
         let serial = SERIAL_COUNTER.next_serial();
-        // The one exception, for the popup-grab gate (`popup.rs`): a motion
-        // that actually *changes* pointer focus delivers an `enter` carrying
-        // this serial, which is what a toolkit passes to `xdg_popup.grab`
-        // when a menu was opened by hovering. Recorded under the entered
-        // client, like everything else in `interaction_serials` -- and only
-        // then: every other motion delivers nothing new, and crediting one
-        // would file a serial its client never saw under its name. Recorded
-        // per arm below rather than here, because a move a lock or
-        // confinement holds delivers no `enter` at all: recording one would
-        // file a serial under a client that never received it, the exact
-        // hole the client half of each entry exists to close.
-        //
-        // Two guards, each load-bearing (see `focus_moves`):
-        // - the focus must really move (`current_focus` read before `motion`
-        //   below updates it). A redundant motion mints a serial but sends
-        //   no `enter`.
-        // - no grab may hold the pointer. Under one the recipient is the
-        //   grab's own logic, not `under` -- crediting `under` would file an
-        //   entry for a client that never received it.
-        //
-        // Costs, on the common no-change path that real motion takes at
-        // 500-1000Hz: one seat lock plus a surface-handle clone
-        // (`current_focus`), nothing else. The second lock (`is_grabbed`)
-        // runs only when focus actually moved, and the backend client lookup
-        // (`client_of`) only when something was actually entered -- both
-        // rare next to the hit test above and the client socket write below,
-        // which this path already pays per event. Measured on the dev VM, a
-        // 200k no-change `pointer_move` stream, before/after: 4799-5090 vs
-        // 4575-4902 ns/event across five reps each -- ranges overlapping, no
-        // measurable regression; the ~4.7us baseline is hit test, idle
-        // announce and socket work, not this check.
+        // Exception for the popup-grab gate (`popup.rs`): a motion that changes pointer
+        // focus delivers an `enter` with this serial, which a toolkit passes to
+        // `xdg_popup.grab` for a hover-opened menu. Recorded only when focus really moves
+        // and no grab holds the pointer, per arm below, since a move held by a lock or
+        // confinement delivers no `enter`.
         let time = InputTime::from_millis(self.millis());
-        // The move the absolute position actually makes, resolved against
-        // the pre-move focus surface's lock/confinement; the relative event
-        // below still carries the full vector either way. Location and
-        // deltas are read only with a focus to credit or a constraint to
-        // resolve -- both need one -- so an unfocused move skips straight
-        // to delivery with one `current_focus` read as its whole added
-        // cost (see the measured ranges in this function's doc above).
+        // The move the absolute position actually makes, resolved against the pre-move
+        // focus's lock or confinement; the relative event still carries the full vector.
         let focus = pointer.current_focus();
         let (target, delta, unaccel) = match &focus {
             Some(_) => {
@@ -312,15 +277,10 @@ impl State {
                 Point::from((0.0, 0.0)),
             ),
         };
-        // Read once, before anything is delivered: the relative event below
-        // and the `enter` record after the motion both ask it.
         let moves = Self::focus_moves(&pointer, &focus, &target, &under);
-        // Focus-gated, not lock-gated (see `relative_pointer.rs`): whoever
-        // holds pointer focus gets the deltas, locked or not, and nobody
-        // else does. Zero deltas stay silent -- a focus re-derivation at a
-        // standstill is not motion, and the wire has enough of it already.
-        // A move off an X window stays silent too: XWayland would apply the
-        // delta again after its next `enter` (see `leaves_an_x_window`).
+        // Focus-gated, not lock-gated (see `relative_pointer.rs`). Zero deltas stay
+        // silent, and so does a move off an X window: XWayland would apply the delta
+        // again after its next `enter`.
         if focus.is_some()
             && (delta.x != 0.0 || delta.y != 0.0)
             && !leaves_an_x_window(focus.as_ref(), moves)
@@ -339,11 +299,7 @@ impl State {
             AbsoluteTarget::Free => {
                 let entered = under.as_ref().map(|(entered, _)| entered);
                 if self.record_pointer_enter(moves, entered, serial) {
-                    // Focus just landed on a new surface: engage a
-                    // still-inactive constraint waiting on it (see below).
-                    // Gated on the enter, not run per move: activation is a
-                    // creation/arrival event, and a redundant move has no
-                    // new surface to arm.
+                    // Focus just landed on a new surface: engage a constraint waiting on it.
                     self.engage_pending_constraint(&pointer, &under, location);
                 }
                 self.move_pointer_to(&pointer, under, location, serial, time);
@@ -353,18 +309,13 @@ impl State {
                 self.move_pointer_to(&pointer, Some(under), point, serial, time);
             }
             AbsoluteTarget::Held => {
-                // Locked (or confined off its surface): relative went out
-                // above, absolute moves nothing, and the cursor bitmap sits
-                // where it was, so there is nothing to redraw either. The
-                // frame still goes: it is what releases the relative event.
-                // No `enter` is recorded either: nothing was delivered.
+                // Locked or confined: nothing moves or redraws, but the frame still releases the
+                // relative event. No `enter` is recorded: nothing was delivered.
                 pointer.frame(self);
             }
         }
-        // A floating window dragged onto another output, or a drag that
-        // ended at this motion, asked for a full `apply()` it could not run
-        // inside the pointer lock (see `floating/grab.rs`). One `bool` test
-        // on every other motion.
+        // A drag that changed outputs or ended here asked for an `apply()` it could not
+        // run inside the pointer lock (see `floating/grab.rs`).
         self.settle_floating_grab();
     }
 
@@ -458,17 +409,9 @@ impl State {
             },
         );
         pointer.frame(self);
-        // Only `--tty` draws a visible cursor (see `cursor.rs`'s module
-        // doc), so only it needs a redraw on plain motion -- headless and
-        // nested have nothing on screen that changes when the pointer moves
-        // without also pressing/scrolling/committing, and marking them
-        // dirty here would cost a real render for no visible effect. What
-        // they do have is capture sessions that asked for the pointer, which
-        // `cursor_changed` keeps current without a render.
-        // libinput can report motion at 500-1000Hz while the display flips
-        // at ~60Hz; this only marks the frame dirty (or arms the tick);
-        // `render()` still runs at most once per frame tick, not once per
-        // event.
+        // Only `--tty` draws a visible cursor, so only it redraws on plain motion;
+        // capture sessions that asked for the pointer are kept current without a render.
+        // This only marks the frame dirty, so 1000Hz motion still renders once per tick.
         self.cursor_changed();
     }
 
@@ -592,11 +535,8 @@ impl State {
         };
         let current = pointer.current_location();
         let (x, y) = self.clamp_to_output_union(current.x + dx, current.y + dy);
-        // The absolute core, not `pointer_move`: activity was announced
-        // above, and the relative deltas here are the raw device pairs, not
-        // the clamped position change -- the relative event reports the
-        // unclipped vector even when the absolute position stops at the
-        // output edge (see `move_absolute`).
+        // The absolute core, not `pointer_move`: activity was already announced, and the
+        // relative event must report the raw, unclipped deltas.
         self.move_absolute(
             x,
             y,
@@ -615,24 +555,15 @@ impl State {
             self.focus_under_pointer();
         }
         let serial = SERIAL_COUNTER.next_serial();
-        // After the focus change (which may `apply()`, outside any pointer
-        // lock) and before the press is delivered: a modifier press on a
-        // floating window starts dragging it, and the grab then swallows
-        // this press -- which also keeps it out of `interaction_serials`
-        // below, the grab having cleared pointer focus. See
-        // `floating/grab.rs`.
+        // After the focus change and before the press is delivered: a modifier press on
+        // a floating window starts a drag whose grab swallows this press (see
+        // `floating/grab.rs`).
         if pressed {
             self.begin_modifier_drag(&pointer, button, serial);
         }
-        // Recorded against whoever `pointer.button` below is about to deliver
-        // this to -- the surface the pointer last *entered*, which is what
-        // the pointer's own focus is, not what is under it now and not
-        // whatever `focus_under_pointer` just gave the keyboard to.
-        //
-        // Both states, not just the press: which of the two a client mints an
-        // activation token from is its own choice (a GTK button activates on
-        // release), and a tracker that only knew presses would refuse the
-        // legitimate half of that. See `interaction.rs`.
+        // Recorded against the surface the pointer last entered, which is who
+        // `pointer.button` delivers to. Both press and release: clients choose which one
+        // they mint an activation token from (GTK uses release).
         if let Some(client) = pointer
             .current_focus()
             .and_then(|focus| self.client_of(focus.surface()))
@@ -655,12 +586,8 @@ impl State {
             },
         );
         pointer.frame(self);
-        // A click outside an open menu is what dismisses it (Smithay's
-        // `PopupPointerGrab` does that inside the call above), and it leaves
-        // the keyboard on the popup's root rather than wherever scoot's own
-        // policy would put it. Settling here rather than waiting for the
-        // client's follow-up traffic keeps the two in step within the same
-        // event. One `Option` check when no menu is open.
+        // A click outside an open menu dismisses it inside the call above and leaves the
+        // keyboard on the popup's root; settle now so focus policy stays in step.
         self.settle_popup_grab();
         // A release (or a second press) that ended a floating window's drag
         // did it inside the pointer lock; the arrangement catches up here.
@@ -789,21 +716,12 @@ impl State {
         self.with_keymap(&keyboard, |keymap, layout| {
             let code = unmodified_key(keymap, layout, keysym, &combo.key)?;
             let mut held = HeldKeys::default();
-            // One press per *distinct* modifier. The wire format is a list,
-            // so `shift+shift+...+a` is a legal (if pointless) request from
-            // a client that builds one by concatenation; without this, a
-            // long enough one would walk the keymap once per repeat and
-            // overrun `HeldKeys`' fixed buffer. Matched exhaustively rather
-            // than cast from the enum's discriminant, so adding a modifier
-            // is a compile error here instead of a bit that silently
-            // aliases another one's.
+            // One press per distinct modifier: a combo like `shift+shift+...+a` is legal and
+            // would otherwise overrun `HeldKeys`' fixed buffer. Matched exhaustively so a new
+            // modifier is a compile error, not an aliased bit.
             let mut seen = 0u8;
-            // The probe walks the whole keymap (a few hundred FFI calls,
-            // no heap -- see `ModifierKeys::probe`), so it is built lazily
-            // and shared by every modifier in the combo, the same way
-            // `type_text` shares one across a whole string. `msg key` is
-            // per-request IPC, not a per-frame path, so this adds no new
-            // cost class over what `type` already pays.
+            // The probe walks the whole keymap, so it is built lazily and shared by every
+            // modifier in the combo.
             let mut modifier_keys = None;
             for &modifier in &combo.modifiers {
                 let bit = match modifier {
@@ -816,11 +734,8 @@ impl State {
                     continue;
                 }
                 seen |= bit;
-                // Asked of the keymap, not of a hard-coded `_L` keysym: a
-                // layout that moved the real modifier elsewhere (or never
-                // had it on the left-hand key) still resolves, and one with
-                // no holdable key for it is refused with the same honest
-                // error as before.
+                // Asked of the keymap, not a hard-coded `_L` keysym, so a layout that moved the
+                // modifier still resolves.
                 let code = modifiers::modifier_key(keymap, layout, &mut modifier_keys, modifier)
                     .ok_or_else(|| format!("no key for `{}` in this layout", modifier.name()))?;
                 held.push(code);
@@ -861,37 +776,26 @@ impl State {
     /// which is what this used to be: every shifted character came out as
     /// its unshifted twin, with no error at all.
     pub fn type_text(&mut self, text: &str) -> Result<(), String> {
-        // Answered once, up front, rather than folded into the per-character
-        // keymap lookup: "there is no keyboard" is not something the layout
-        // could ever say, and reporting it as `Untypable::NoKey` would make
-        // it indistinguishable from "this layout has no `é`".
+        // Checked up front so "no keyboard" is not reported as `Untypable::NoKey`, which
+        // would read like "this layout has no `é`".
         let keyboard = self
             .seat
             .get_keyboard()
             .ok_or_else(|| NO_KEYBOARD.to_owned())?;
-        // Filled in by the first character that needs a modifier held (see
-        // `modifiers::plan`), so a lowercase string never pays for the
-        // keymap walk and a mixed one pays for it once, not per character.
+        // Built by the first character that needs a modifier held, so lowercase text
+        // never pays for the keymap walk.
         let mut modifier_keys = None;
-        // The compose fallback's per-request table (see `compose`), built on
-        // the first character the direct path cannot type and shared by the
-        // rest of the string. `None` until then, so directly typable text --
-        // the overwhelmingly common case -- never pays for the table build
-        // or the scan; `Some(None)` remembers that this session has no
-        // usable table, so a string of many untypable characters fails fast
-        // after the first lookup instead of re-reading the locale per
-        // character.
+        // The compose fallback's table, built on the first character the direct path
+        // cannot type. `Some(None)` remembers there is no usable table, so untypable
+        // characters fail fast instead of re-reading the locale each time.
         let mut composed: Option<Option<compose::SequenceMap>> = None;
         for character in text.chars() {
             let keysym = keysym_for_char(character);
             let direct = self.with_keymap(&keyboard, |keymap, layout| {
                 modifiers::plan(keymap, layout, keysym, &mut modifier_keys)
             });
-            // Exactly one keypress for the common case; the dead key plus
-            // its base for a composed character. Both halves of a sequence
-            // are resolved before either is pressed (see `plan_sequence`),
-            // so one character is all-or-nothing even though the string as
-            // a whole is prefix-typed.
+            // Both halves of a compose sequence are resolved before either is pressed, so
+            // each character is all-or-nothing.
             let (first, second) = match direct {
                 Ok(plan) => (plan, None),
                 Err(reason) => {
@@ -911,20 +815,10 @@ impl State {
                     }
                 }
             };
-            // A keybinding firing mid-string here would be surprising --
-            // `type_text` is meant to simulate typed characters, not chords
-            // -- but every character is sent with exactly the modifiers its
-            // own level needs and no others, so this only happens when a
-            // binding really is on that combination. The modifier presses
-            // are checked too, not just the character's own: Smithay updates
-            // the xkb state before running this filter, so a modifier's own
-            // press already carries itself in `mods` by the time the binding
-            // table sees it -- which means a bind written `shift+shift_l`
-            // matches it (a *bare* `shift_l` bind, by the same token, never
-            // can). Such a bind swallows the press the *client* needs to see
-            // to decode this character as a capital, which is the same
-            // silently-wrong-text failure this whole path exists to stop.
-            // Warn rather than let any of it happen with no signal.
+            // Each character is sent with only the modifiers its level needs, so a binding
+            // fires only if one is really on that combination. Modifier presses are checked
+            // too: Smithay updates xkb state before this filter, so a `shift+shift_l` bind
+            // matches and would swallow the press the client needs. Warn when that happens.
             let mut intercepted = self.press_plan(&first);
             if let Some(second) = &second {
                 intercepted |= self.press_plan(second);
@@ -1048,11 +942,8 @@ impl State {
             return KeyOutcome::default();
         };
         let serial = SERIAL_COUNTER.next_serial();
-        // Who this key is *about* to go to, read before the filter below runs
-        // rather than after: a keybinding can change focus, and this key's
-        // serial must not follow it onto whatever gained it. What the filter
-        // decides then says whether it went there at all -- see the recording
-        // after the call.
+        // Read before the filter runs: a keybinding can move focus, and this key's
+        // serial must not follow it.
         let recipient = keyboard.current_focus().and_then(|focus| {
             focus
                 .wl_surface()
@@ -1072,12 +963,8 @@ impl State {
                             return FilterResult::Forward;
                         };
                         let mods: super::keybindings::Modifiers = mods.into();
-                        // An open window switcher takes its keys first --
-                        // Tab, the arrows, Return and Escape, whatever they
-                        // are bound to -- and swallows them, press and
-                        // release; any other key cancels it and carries on
-                        // below as usual (see `switcher.rs`). One `bool`
-                        // read while no cycle is open.
+                        // An open window switcher takes its keys first and swallows press and release;
+                        // any other key cancels it and carries on (see `switcher.rs`).
                         if data.switcher.cycle.is_open()
                             && let Some(key) = data.switcher_key(keysym, mods)
                         {
@@ -1101,22 +988,9 @@ impl State {
                             });
                         }
                         let Some((bound, flags)) = data.keybindings.match_key(keysym, mods) else {
-                            // Portal global shortcuts, stage 1: after
-                            // compositor binds miss, before forwarding (see
-                            // `https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b`). Compositor
-                            // binds always win; a chord the live table
-                            // holds never reaches here. With no shortcut
-                            // registered this is one length check; with
-                            // registrations it is one hash lookup on a
-                            // stack key -- and nothing allocates unless a
-                            // shortcut fires (then one insert plus one
-                            // encode per subscriber). Locked sessions
-                            // forward (no global shortcut fires from the
-                            // lock screen). Key repeat never reaches this
-                            // filter: Smithay absorbs a re-press of a held
-                            // keycode as a non-transition before running
-                            // it, so only the first press emits
-                            // `Activated`.
+                            // Portal global shortcuts fire only after compositor binds miss, so those always
+                            // win, and never while locked. Smithay absorbs key repeat before this filter, so
+                            // only the first press emits `Activated`.
                             if !data.global_shortcuts.is_empty()
                                 && !data.session_lock.is_locked()
                                 && let Some(hit) = data.global_shortcuts.match_key(keysym, mods)
@@ -1135,29 +1009,11 @@ impl State {
                             }
                             return FilterResult::Forward;
                         };
-                        // While the session is locked, a keybinding that runs
-                        // an `Action` must not fire -- with two deliberate
-                        // exceptions, both below. Anything else is forwarded
-                        // rather than swallowed, so the combination is just a
-                        // keystroke the lock client receives like any other
-                        // -- and deliberately *before* `suppressed_keys`, so
-                        // the matching release is forwarded too rather than
-                        // eaten as a stale entry.
-                        //
-                        // `ChangeVt` is the one escape hatch, on purpose: it
-                        // is a session-level switch, not a way into this
-                        // session (the VT it switches to has its own login),
-                        // and it is the recovery path when a lock client
-                        // wedges. See `session_lock.rs`.
-                        //
-                        // A `spawn` bind flagged `allow_when_locked` is the
-                        // other: volume, brightness and media keys, which
-                        // must work from the lock screen. Only that shape --
-                        // a terminal from behind the lock screen would be a
-                        // complete bypass, and layout/focus/close/quit would
-                        // reach through it -- and only through `act_bind`,
-                        // which re-checks the shape itself. See
-                        // `bind_repeat.rs` (and why IPC stays refused there).
+                        // While locked, keybindings must not fire; the key is forwarded instead, before
+                        // `suppressed_keys`, so its release is forwarded too. Two exceptions: `ChangeVt`,
+                        // the recovery path when a lock client wedges, and `spawn` binds flagged
+                        // `allow_when_locked` (volume, brightness, media), re-checked in `act_bind`.
+                        // Anything more, like a terminal, would bypass the lock.
                         if data.session_lock.is_locked() {
                             let allowed = match &bound {
                                 Bound::ChangeVt(_) => true,
@@ -1171,23 +1027,14 @@ impl State {
                                 return FilterResult::Forward;
                             }
                         }
-                        // Remember this keycode was intercepted so the
-                        // matching release is intercepted too, rather than
-                        // forwarded to whatever gains focus in between (e.g.
-                        // after this action closes the current focus) as a
-                        // spurious lone release it never pressed.
+                        // So the matching release is intercepted too, rather than reaching whatever
+                        // gains focus meanwhile as a lone release.
                         data.suppressed_keys.insert(keycode);
                         let vt_switch = match bound {
                             Bound::Action(action) => {
-                                // A flagged bind re-fires while held, at the
-                                // keyboard's own delay and rate; anything
-                                // else fires exactly once. `quit` and `close`
-                                // never repeat even when flagged (see
-                                // `bind_action_repeats`). The clone is paid
-                                // only for a bind that actually repeats --
-                                // every other press moves the action exactly
-                                // as before, with no new allocation on the
-                                // per-keypress hot path.
+                                // A flagged bind re-fires while held at the keyboard's repeat rate; `quit` and
+                                // `close` never repeat (see `bind_action_repeats`). The clone is paid only for a
+                                // bind that repeats.
                                 if flags.repeat && bind_action_repeats(&action) {
                                     data.act_bind(action.clone(), flags.allow_when_locked);
                                     data.arm_bind_repeat(
@@ -1204,9 +1051,7 @@ impl State {
                             Bound::ChangeVt(vt) => Some(data.change_vt(vt)),
                             Bound::Shell(action) => {
                                 data.run_shell_bind(action, mods);
-                                // A switcher step that left a cycle open
-                                // repeats while its key is held (see
-                                // above): copied, so no allocation.
+                                // A switcher step that left a cycle open repeats while its key is held.
                                 if super::switcher::is_step(action) && data.switcher.cycle.is_open()
                                 {
                                     data.arm_bind_repeat(
@@ -1225,10 +1070,7 @@ impl State {
                         })
                     }
                     KeyState::Released => {
-                        // The repeat's own cancel path, before anything
-                        // else: the held key this repeat belongs to just
-                        // came up. Releases of any other key leave it
-                        // alone (see `cancel_bind_repeat_for`).
+                        // The key this repeat belongs to came up; releases of other keys leave it alone.
                         data.cancel_bind_repeat_for(keycode);
                         if data.suppressed_keys.remove(&keycode) {
                             FilterResult::Intercept(KeyOutcome {
@@ -1239,18 +1081,9 @@ impl State {
                             && let Some((app_id, shortcut_id)) =
                                 data.global_suppressed.remove(&keycode)
                         {
-                            // A global shortcut's press intercepted this
-                            // keycode, so its release is intercepted too --
-                            // even across a focus change the press caused --
-                            // and reported as `Deactivated` for the same
-                            // shortcut the press fired (the identity filed
-                            // at press time, so an unregister or disconnect
-                            // between press and release still closes the
-                            // pair cleanly instead of forwarding a lone
-                            // release the new focus never pressed). The
-                            // length check first: with no global press
-                            // held this skips the lookup's hash, like the
-                            // press half's empty-registry check.
+                            // A global shortcut's press intercepted this keycode, so its release is too, even
+                            // across a focus change, and reported as `Deactivated` for the identity filed at
+                            // press time.
                             let timestamp_ms = data.millis();
                             data.emit_shortcut_deactivated(app_id, shortcut_id, timestamp_ms);
                             FilterResult::Intercept(KeyOutcome {
@@ -1264,36 +1097,16 @@ impl State {
                 }
             })
             .unwrap_or_default();
-        // Only what was actually *delivered*, which is why this is after the
-        // call and not before it: a key a binding intercepted never reaches
-        // the focused client, and recording it would put a serial that client
-        // never saw under its name -- guessable from the ones it did see (the
-        // modifier presses around a chord are forwarded), which is exactly the
-        // hole the client half of this check exists to close. The intercepted
-        // *release* is worse still: by then `act` may have moved focus, so it
-        // would land under a client that not only never received it but was
-        // not even the intended recipient. A key Smithay absorbed as a
-        // non-transition reached nobody either.
+        // The serial is recorded after the call, below, and only for a key actually
+        // delivered: an intercepted key never reached the focused client, and recording
+        // it would file a guessable serial under its name. Press and release both count
+        // (see `interaction.rs`).
         //
-        // Both states otherwise, because which of them a client mints an
-        // activation token from is its own choice (a GTK button activates on
-        // release). Nothing at all is recorded when nothing has focus: an
-        // event no client received is evidence for no one. See
-        // `interaction.rs`.
-        //
-        // The layout check lives beside the recording rather than inside the
-        // filter above for the same reason the recording does: an
-        // intercepted key never reached the keyboard state a client decodes
-        // in -- except it did. A group toggle takes effect in the xkb state
-        // whether or not the key is forwarded (the toggle *is* the key's
-        // xkb action, not its delivery), so even a bound toggle moves the
-        // group `msg type` resolves in. Checking here, after `input`
-        // returns, catches every path through this function: tty libinput,
-        // the nested host, and IPC `key`/`type`.
+        // The layout check is here too: a group toggle changes xkb state even when the
+        // key is intercepted, and this catches every input path.
         self.check_keyboard_layout();
-        // A keyboard switcher commits once its bind's modifiers are all up.
-        // After `input`, so the seat's modifier state already includes this
-        // key; one `bool` read while no cycle is open.
+        // After `input`, so the seat's modifier state includes this key; the switcher
+        // commits once its bind's modifiers are all up.
         if self.switcher.cycle.is_open() {
             let modifiers = keyboard.modifier_state();
             self.switcher_check_release(&modifiers);
@@ -1474,10 +1287,8 @@ impl State {
     ///   it: `dismiss_launcher_on_outside_press` runs just before and asks
     ///   the panel to close, after which the unmap hands the keyboard back.
     fn focus_under_pointer(&mut self) {
-        // Nothing a click can focus exists while the session is locked:
-        // window focus must not move behind the lock screen, and the lock
-        // surface already holds the keyboard. Clicking it is how a password
-        // field gets typed into, and that needs no focus change at all.
+        // While locked, window focus must not move behind the lock screen, and the lock
+        // surface already holds the keyboard.
         if self.session_lock.is_locked() {
             return;
         }
@@ -1513,10 +1324,8 @@ impl State {
                 self.act(Action::FocusWindowId(id));
                 return;
             }
-            // A `Space` element this compositor doesn't know as a window is
-            // not something to focus, but it is still a click on a window
-            // rather than on the desktop: leave everything as it was, the
-            // same as before layer-shell focus existed.
+            // An unknown `Space` element is still a click on a window, not the desktop:
+            // leave focus as it was.
             return;
         }
         if let Some(layer) = self.layer_under(&layer_shell::BELOW_WINDOWS, location) {
@@ -1568,16 +1377,8 @@ impl State {
 impl State {
     fn clamp_to_output_union(&self, x: f64, y: f64) -> (f64, f64) {
         if self.outputs.len() == 1 {
-            // The fast path, and the one-screen `--tty` shape: relative motion
-            // is `--tty` libinput's. The old expression exactly when the
-            // primary sits at the origin -- and shifted by its remembered
-            // origin (`State::primary_origin`, no `Space` lookup) when the
-            // file placed the sole output elsewhere -- so the single-output
-            // motion path keeps its measured cost (release, dev VM, 200k
-            // `pointer_move_relative` x5: 561ns/event median before,
-            // 665ns without this branch, back to overlapping after) as well as
-            // its behavior. The branch predicts perfectly in production: the
-            // output count only changes on a hotplug.
+            // Fast path for one output: shifted by the remembered `primary_origin` with no
+            // `Space` lookup, keeping the hot relative-motion path cheap.
             let (width, height) = self.outputs.primary().map(logical_size).unwrap_or((0, 0));
             let (origin_x, origin_y) = self.primary_origin;
             return (
@@ -1586,8 +1387,6 @@ impl State {
             );
         }
         let Some(union) = self.output_union() else {
-            // No output yet: the old path read a `(0, 0)` extent here, which
-            // clamps every coordinate to `0.0`.
             return (0.0, 0.0);
         };
         let (left, top) = (union.loc.x, union.loc.y);

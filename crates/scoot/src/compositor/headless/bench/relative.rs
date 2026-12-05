@@ -33,7 +33,6 @@ fn time(outputs: i32) -> Vec<Duration> {
             CANVAS,
         );
         if index > 0 {
-            // Side by side, like every multi-output session.
             if let Some(output) = harness.state.outputs.get(id).cloned() {
                 harness.state.space.map_output(&output, (CANVAS * index, 0));
             }

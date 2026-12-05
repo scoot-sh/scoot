@@ -60,13 +60,10 @@ impl CompositorHandler for State {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
-        // XWayland's own Wayland client carries Smithay's
-        // `XWaylandClientData`, not scoot's `ClientState` -- and X windows
-        // commit `wl_surface`s through it (the association path), so without
-        // this branch the first X commit panics the compositor on the
-        // `expect` below (the spike's hazard 2, fixed the anvil way: check
-        // theirs first, then ours). Only compiled with the feature, since
-        // the type only exists there.
+        // XWayland's own client carries Smithay's `XWaylandClientData`, not scoot's
+        // `ClientState`, and X windows commit `wl_surface`s through it, so without this
+        // branch the first X commit panics on the `expect` below. Check theirs first,
+        // then ours, as anvil does. The type exists only with the feature.
         #[cfg(feature = "xwayland")]
         if let Some(state) = client.get_data::<XWaylandClientData>() {
             return &state.compositor_state;
@@ -125,25 +122,13 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
-        // Immediately after the buffer handler, which is what makes the newly
-        // attached buffer the surface's current one: this re-synchronises that
-        // buffer with the client's GPU before anything renders from the
-        // mapping the renderer caches. Nothing upstream does it on a
-        // re-commit -- see `dmabuf::sync_committed_dmabufs` for what the
-        // pinned rev does and does not guarantee. The gate is a plain bool in
-        // an shm-only session (see `State::imports_dmabufs`), so the walk is
-        // paid for only where dmabufs actually exist.
-        //
-        // Two conditions, not one, and they ask different questions: the flag
-        // is "do dmabufs happen in this session at all", the backend's is "is
-        // an imported dmabuf a CPU mapping only this process synchronises".
-        // Only pixman answers yes to the second -- a GLES tier never maps the
-        // buffer here, so its implicit fences are the driver's to honour, and
-        // the ioctl pair would be per-commit cost (including a blocking wait
-        // on the client's GPU job) for a mapping that does not exist. The flag
-        // comes first because it is the cheaper test and the one that is false
-        // in almost every session. Any backend answers for all of them: every
-        // output's target is built with the session's one renderer kind.
+        // Right after the buffer handler makes the new buffer current: re-synchronize
+        // it with the client's GPU before anything renders from the renderer's cached
+        // mapping. Nothing upstream does this on a re-commit (see
+        // `dmabuf::sync_committed_dmabufs`). Only pixman maps an imported dmabuf on the
+        // CPU; a GLES tier leaves fences to the driver, and the ioctls would add a
+        // blocking wait per commit for nothing. The session flag goes first: it is
+        // cheaper and false in almost every session.
         if self.imports_dmabufs
             && self
                 .backends
@@ -171,13 +156,10 @@ impl CompositorHandler for State {
                 root = parent;
             }
             if let Some(id) = self.id_of(&root) {
-                // Deferred, not skipped: the window's bbox recompute
-                // (`Window::on_commit`, linear in the surface tree) runs once
-                // for the whole dispatch, in the Wayland display source after
-                // `dispatch_clients` -- see `window_commit.rs` for why that
-                // is observably the same and what stays per commit. Calling
-                // it here made N desynchronized sibling commits in one batch
-                // cost N recomputes over a growing tree, i.e. quadratic.
+                // Deferred, not skipped: the bbox recompute (`Window::on_commit`, linear in the
+                // surface tree) runs once per dispatch after `dispatch_clients` (see
+                // `window_commit.rs`). Per commit, N sibling commits in one batch would cost N
+                // recomputes over a growing tree, i.e. quadratic.
                 self.note_window_commit(id);
                 // Before the initial configure below: an unmap discarded the
                 // window's toplevel state, and the configure that answers the
@@ -191,15 +173,9 @@ impl CompositorHandler for State {
                     self.decide_floating_at_map(id);
                 }
                 send_initial_configure(self, &root);
-                // No `observe_frame` here: it reads the window's bbox, which
-                // is stale until the flush recomputes it -- observing now
-                // would feed the core a pre-batch size paired with this
-                // commit's acked configure, and the core's learned minimums
-                // only ever grow, so a shrink answered mid-batch would stick
-                // a bogus minimum. The flush observes after recomputing
-                // (see `window_commit.rs`); a per-commit observe could only
-                // ever repeat that (identical inputs, a no-op) or precede
-                // it (stale inputs, wrong).
+                // No `observe_frame` here: the bbox is stale until the flush recomputes it,
+                // and the core's learned minimums only grow, so observing now could stick a
+                // bogus minimum. The flush observes after recomputing (see `window_commit.rs`).
             } else if !self.commit_layer_surface(&root) {
                 // Neither a window nor a layer surface. The layer map was
                 // still checked first, so an ordinary window's commit never
@@ -368,10 +344,9 @@ fn send_popup_initial_configure(state: &State, surface: &WlSurface) {
     if popup.is_initial_configure_sent() {
         return;
     }
-    // A popup with no parent waits in the unmapped list, which the walk
-    // used to search first: still pending, still configured. Anything with
-    // a parent must still sit in its own tree; a dismissal removed it, and
-    // a broken chain means its root (and so its node) is gone.
+    // A popup with no parent waits in the unmapped list: still pending, still
+    // configured. Anything with a parent must still sit in its own tree; a
+    // dismissal removed it, and a broken chain means its root is gone.
     let member = popup.get_parent_surface().is_none()
         || find_popup_root_surface(&smithay::desktop::PopupKind::Xdg(popup.clone()))
             .map(|root| {
@@ -652,11 +627,9 @@ impl XdgDecorationHandler for State {
         } else {
             requested
         };
-        // Logged as two separate fields, not one: when prefer_no_csd forces
-        // an override, `requested` and `chosen` differ, and collapsing them
-        // into a single "mode" field (as an earlier draft of this did) reads
-        // as "the client asked for ServerSide" even when it asked for the
-        // opposite and got overridden.
+        // Two fields, not one: when prefer_no_csd overrides the request, `requested`
+        // and `chosen` differ, and a single mode field would misreport what the client
+        // asked for.
         tracing::debug!(?requested, ?chosen, "client requested a decoration mode");
         toplevel.with_pending_state(|state| state.decoration_mode = Some(chosen));
         toplevel.send_configure();

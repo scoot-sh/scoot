@@ -278,7 +278,6 @@ fn flood_client_inner(
             .ok_or("no keyboard manager")?;
         let seat = client.seat.clone().ok_or("no wl_seat")?;
         let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
-        // The stock US keymap, compiled in-process like the tests'.
         let context = smithay::input::keyboard::xkb::Context::new(
             smithay::input::keyboard::xkb::CONTEXT_NO_FLAGS,
         );

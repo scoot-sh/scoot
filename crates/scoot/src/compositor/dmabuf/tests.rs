@@ -336,10 +336,6 @@ fn dmabuf_mappings() -> usize {
         .count()
 }
 
-// ---------------------------------------------------------------------------
-// The advertisement
-// ---------------------------------------------------------------------------
-
 #[test]
 fn the_dmabuf_global_is_advertised_at_version_6() {
     let mut fixture = Fixture::start();
@@ -374,11 +370,9 @@ fn default_feedback_names_a_device_and_the_renderers_own_formats() {
          can import, in the order the derivation produced"
     );
     assert_eq!(seen.tranches, 1, "one tranche carries the whole table");
-    // Under the default renderer the derivation has a known answer, so pin the
-    // literal bytes too rather than only the derived ones -- this is the
-    // assertion the pixman-only version of this test used to make, and it is
-    // what would catch the table's *encoding* going wrong (a swapped pair, a
-    // modifier that is not LINEAR) rather than only its contents.
+    // Under the default renderer the answer is known, so pin the literal bytes
+    // too: that catches the table's encoding going wrong (a swapped pair, a
+    // modifier that is not LINEAR), not only its contents.
     if fixture.renderer() == RendererKind::Pixman {
         assert_eq!(
             seen.table,
@@ -391,9 +385,8 @@ fn default_feedback_names_a_device_and_the_renderers_own_formats() {
         );
     } else {
         // A GLES table is the driver's, but wherever the driver lists both
-        // candidates at `LINEAR` the old two-entry table is its exact head --
-        // a client that only ever looked at the first entries sees what it
-        // always saw.
+        // candidates at `LINEAR` the original two-entry table must be its head, so
+        // a client that reads only the first entries sees what it always saw.
         let old_table = [
             (u32::from_ne_bytes(*b"XR24"), 0),
             (u32::from_ne_bytes(*b"AR24"), 0),
@@ -434,25 +427,14 @@ fn a_v1_client_gets_format_events_not_feedback() {
 
 #[test]
 fn every_advertised_format_is_one_the_renderer_imports() {
-    // The promise with teeth, pinned where the promise is actually made: on
-    // the wire, against the renderer this session really built. A
-    // `create_immed` the compositor then refuses is a client kill, so nothing
-    // a client can read out of the feedback table may be something the
-    // importer would turn down.
-    //
-    // Per renderer kind, because the two kinds promise different things (see
-    // `Backend::dmabuf_import_set`):
-    //
-    // - pixman maps the buffer itself, so every entry is `LINEAR` and passes
-    //   `imports_linear` -- asked rather than `imports_dmabuf_format({code,
-    //   Linear})` directly because the direct check is *wrong* in the
-    //   direction that matters about a renderer that lists only `{code,
-    //   Invalid}` (see `imports_linear`'s doc).
-    // - a GLES renderer hands the buffer to its driver, so every entry is one
-    //   the driver itself listed, or -- only for a candidate the driver gave
-    //   no explicit modifier for -- the documented `LINEAR` widening. Never
-    //   `Invalid` either way. Under `SCOOT_TEST_RENDERER=gpu` this asserts
-    //   against the EGL display the session really built.
+    // A `create_immed` the compositor refuses kills the client, so nothing a
+    // client can read from the feedback table may be something the importer
+    // would turn down. Per renderer kind (see `Backend::dmabuf_import_set`):
+    // - pixman: every entry is `LINEAR` and passes `imports_linear`; the direct
+    //   `imports_dmabuf_format({code, Linear})` check is wrong for a renderer
+    //   that lists only `{code, Invalid}` (see `imports_linear`).
+    // - GLES: every entry is one the driver listed, or the documented `LINEAR`
+    //   widening for a candidate with no explicit modifier. Never `Invalid`.
     let mut fixture = Fixture::start();
     let seen = fixture.run(Step::ReadFeedback { version: 5 }).feedback();
     assert!(
@@ -521,13 +503,10 @@ fn every_advertised_format_is_one_the_renderer_imports() {
 
 #[test]
 fn pixmans_own_importable_set_still_contains_both_candidates() {
-    // The other half of the pin above, and the one that would otherwise be
-    // lost: the wire test asserts the table is *honest*, this asserts it is
-    // not *empty for the default renderer*. A Smithay bump that dropped
-    // `Xrgb8888` or `Argb8888` from pixman's `SUPPORTED_FORMATS` would not
-    // fail the wire test at all -- scoot would quietly advertise one format,
-    // or none -- and every `wl_shm`-less GL client on the project's own
-    // default configuration would silently lose its dmabuf path.
+    // The wire test asserts the table is honest; this asserts it is not empty
+    // for the default renderer. A Smithay bump that dropped `Xrgb8888` or
+    // `Argb8888` from pixman's `SUPPORTED_FORMATS` would not fail the wire
+    // test, and scoot would quietly advertise one format or none.
     let renderer = PixmanRenderer::new().expect("a pixman renderer");
     let importable = ImportDma::dmabuf_formats(&renderer);
     for code in DMABUF_CANDIDATES {
@@ -555,12 +534,9 @@ fn pixmans_own_importable_set_still_contains_both_candidates() {
 
 #[test]
 fn a_renderer_that_imports_nothing_is_advertised_as_nothing() {
-    // The hazard this whole stage exists for, and the one no machine here can
-    // produce on demand: an EGL display with no dma-buf import capability at
-    // all. Advertising the candidates against it would kill every client that
-    // believed the feedback, so the tranche has to come out empty -- which is
-    // what makes `advertise` skip the global entirely rather than offer an
-    // empty table.
+    // An EGL display with no dma-buf import capability at all: advertising the
+    // candidates would kill every client that believed the feedback, so the
+    // tranche must be empty, which makes `advertise` skip the global entirely.
     let advertised: Vec<Format> = cpu_mapped_tranche(|_| false).collect();
     assert!(
         advertised.is_empty(),
@@ -571,10 +547,9 @@ fn a_renderer_that_imports_nothing_is_advertised_as_nothing() {
 
 #[test]
 fn a_renderer_missing_one_candidate_advertises_only_the_other() {
-    // The partial case, which is the realistic one: a driver that imports
-    // opaque `XR24` but not `AR24`. The survivor keeps its place in the
-    // candidate order rather than the list being rebuilt in some other one --
-    // the order is load-bearing (`Xrgb8888` first; see `screencopy.rs`).
+    // A driver that imports `XR24` but not `AR24`. The survivor keeps its place
+    // in the candidate order, which is load-bearing (`Xrgb8888` first; see
+    // `screencopy.rs`).
     let opaque = Format {
         code: Fourcc::Xrgb8888,
         modifier: Modifier::Linear,
@@ -599,19 +574,13 @@ fn a_renderer_missing_one_candidate_advertises_only_the_other() {
 
 #[test]
 fn a_renderer_listing_only_the_invalid_modifier_still_advertises_linear() {
-    // The regression review caught in PR #147 before it could reach anyone,
-    // and the reason `imports_linear` exists rather than a direct
-    // `has_dmabuf_format({code, Linear})`.
-    //
-    // Smithay inserts `{fourcc, Invalid}` unconditionally and explicit
-    // modifiers only when `QueryDmaBufModifiersEXT` returned a non-zero count
-    // -- which stays zero on a display with no modifiers extension, on a
-    // driver that answers `EGL_BAD_PARAMETER` for its own enumerated format
-    // (NVIDIA >= 520, named in upstream's own comment), and on a driver that
-    // reports no modifiers. Such a renderer *does* import a linear dma-buf.
-    // Requiring the explicit entry would have advertised nothing at all
-    // there, dropping every GL client to software rendering and leaving a
-    // dmabuf-gated shell unable to capture the screen.
+    // Why `imports_linear` exists rather than a direct
+    // `has_dmabuf_format({code, Linear})`: Smithay inserts `{fourcc, Invalid}`
+    // unconditionally and explicit modifiers only when `QueryDmaBufModifiersEXT`
+    // returned a non-zero count, which stays zero with no modifiers extension,
+    // on NVIDIA >= 520 (`EGL_BAD_PARAMETER`), and on drivers that report no
+    // modifiers. Such a renderer does import a linear dma-buf; requiring the
+    // explicit entry would advertise nothing there.
     let invalid_only = |format: Format| format.modifier == Modifier::Invalid;
     let advertised: Vec<Format> = cpu_mapped_tranche(invalid_only).collect();
     assert_eq!(
@@ -634,13 +603,9 @@ fn a_renderer_listing_only_the_invalid_modifier_still_advertises_linear() {
 
 #[test]
 fn a_renderer_with_only_other_explicit_modifiers_advertises_nothing() {
-    // The other half of the same rule, and what keeps the widening above from
-    // becoming "advertise anything". Evidence is `Linear` *or* `Invalid` and
-    // nothing else: a driver that imports a tiled layout for these fourccs
-    // and neither of those two says nothing about whether it would take the
-    // linear buffer a client allocates from this table -- and a tiled buffer
-    // is one pixman cannot map and no consumer of scoot's framebuffer layout
-    // expects.
+    // Only `Linear` or `Invalid` counts as evidence. A driver that imports only
+    // a tiled layout says nothing about the linear buffer a client allocates
+    // from this table, and pixman cannot map a tiled buffer.
     let tiled = Modifier::from(1u64); // I915_FORMAT_MOD_X_TILED, as a stand-in
     let advertised: Vec<Format> = cpu_mapped_tranche(|format| format.modifier == tiled).collect();
     assert!(
@@ -709,10 +674,9 @@ fn the_feedback_table_matches_the_shm_capture_formats() {
 
 #[test]
 fn the_main_device_ladder_prefers_the_render_node() {
-    // The device in the feedback is what clients allocate against now that
-    // imports are real, and a client that only renders has no business on a
-    // primary node. `/dev/null` stands in for "a node that exists": the
-    // ladder asks `stat` for an rdev, not DRM for anything.
+    // A client that only renders has no business on a primary node.
+    // `/dev/null` stands in for a node that exists: the ladder only asks `stat`
+    // for an rdev.
     let render = std::path::PathBuf::from("/dev/null");
     let card0 = std::path::PathBuf::from("/dev/zero");
     assert_eq!(
@@ -745,21 +709,16 @@ fn the_no_drm_node_ladder_ends_at_zero() {
 
 #[test]
 fn the_renderers_own_device_beats_the_path_ladder() {
-    // The rung the path ladder cannot check: a renderer that names its own
-    // EGL device is naming the only device an import can succeed against, so
-    // nothing below it is consulted -- including `/dev/dri/renderD128`, which
-    // on a two-GPU machine may be the *other* card's node.
-    //
-    // `0xdead_beef` stands in for a real `dev_t`: nothing here stats it, and
-    // using a value no machine can have is what makes a fallthrough to the
-    // ladder visible instead of coincidentally equal.
+    // A renderer that names its own EGL device names the only device an import
+    // can succeed against, so nothing below is consulted, including
+    // `/dev/dri/renderD128`, which on a two-GPU machine may be the other card's.
+    // `0xdead_beef` is a value no machine can have, so a fallthrough to the
+    // ladder shows up instead of matching by coincidence.
     assert_eq!(
         main_device(Some(0xdead_beef)),
         0xdead_beef,
         "a renderer that names its own device must be believed over any path"
     );
-    // And a renderer with no device of its own (pixman, or software EGL)
-    // falls through to exactly what the ladder says about this machine.
     assert_eq!(
         main_device(None),
         main_device_from(
@@ -771,18 +730,11 @@ fn the_renderers_own_device_beats_the_path_ladder() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The import
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_real_dmabuf_is_imported_and_the_client_gets_its_buffer() {
     let _mappings = exclusive_mappings();
-    // The regression this whole item exists for, in its cheapest form: a
-    // single-plane LINEAR dmabuf of an advertised format must come back
-    // `created`, not `failed`. Before the fix this answered `failed` -- and
-    // the same import through `create_immed` killed the client outright,
-    // which is what took noctalia v5 down.
+    // A single-plane LINEAR dmabuf of an advertised format must come back
+    // `created`, not `failed`; through `create_immed` a refusal kills the client.
     let mut fixture = Fixture::start();
     let outcome = fixture
         .run(Step::Import(Import::new(Backing::Udmabuf)))
@@ -802,10 +754,9 @@ fn a_real_dmabuf_is_imported_and_the_client_gets_its_buffer() {
 #[test]
 fn an_import_through_create_immed_is_not_a_client_kill() {
     let _mappings = exclusive_mappings();
-    // The same import the other way round. `create_immed` is the request Mesa
-    // actually sends, and it is the one with no soft refusal: a compositor
-    // that cannot import posts `InvalidWlBuffer` and the client dies. Passing
-    // here means the client survived *and* was told its buffer exists.
+    // `create_immed` is the request Mesa actually sends, and it has no soft
+    // refusal: a compositor that cannot import posts `InvalidWlBuffer` and the
+    // client dies.
     let mut fixture = Fixture::start();
     let outcome = fixture
         .run(Step::Import(Import {
@@ -822,18 +773,12 @@ fn an_import_through_create_immed_is_not_a_client_kill() {
         "create_immed must import; a refusal here is a fatal protocol error \
          on the client, not a fallback"
     );
-    // ...and the buffer object exists and is counted. This pair is the
-    // mechanical guard on Smithay's error-before-init shape that
-    // `wl_buffers.rs`'s exactness argument leans on -- but it is the *second*
-    // assertion that discriminates, not the first. The `1` below is claimed by
-    // `dispatch.rs`'s guard on the `CreateImmed` request itself, so it would
-    // be there whether or not Smithay ever initialised the object; only the
+    // The `1` is claimed by `dispatch.rs`'s guard on `CreateImmed` itself, so it
+    // would be there even if Smithay never initialized the object; only the
     // return to `0` after `ReleaseImportedBuffer` proves a real server-side
-    // `wl_buffer` existed for the destruction hook to fire on. Both halves
-    // have to be asserted on the *accepted* path: a refused import now
-    // releases its own unit (`refuse_import`), so a refused `create_immed`
-    // lands on zero whether or not the object was ever initialised and cannot
-    // tell the two apart.
+    // `wl_buffer` existed for the destruction hook. This must be checked on the
+    // accepted path: a refused import releases its own unit (`refuse_import`),
+    // so it lands on zero either way.
     assert_eq!(
         fixture.buffers_in_flight(),
         1,
@@ -851,17 +796,12 @@ fn an_import_through_create_immed_is_not_a_client_kill() {
 #[test]
 fn an_imported_mapping_is_released_without_any_frame() {
     let _mappings = exclusive_mappings();
-    // The item's real leak risk, in the shape that actually reaches it.
-    // `PixmanRenderer::import_dmabuf` pushes every mapping into a cache that
-    // outlives the `wl_buffer`, and `PixmanRenderer::cleanup` -- the only
-    // thing that drops an expired entry -- is reached from `Renderer::render`
-    // and from `cleanup_texture_cache`, nothing else. Destroying a buffer
-    // causes no damage, `render_output` skips `Renderer::render` when there is
-    // no damage, and `frame_tick` drops the timer once nothing needs a frame:
-    // so "it drains on the next frame" is not a guarantee, and there may be no
-    // next frame at all. Hence **no `fixture.render()` anywhere in this
-    // test** -- the drain has to happen without one, from the `wl_buffer`
-    // destruction hook's queued idle (`dmabuf::schedule_cache_drain`).
+    // `PixmanRenderer::import_dmabuf` caches every mapping past the `wl_buffer`'s
+    // life, and only `PixmanRenderer::cleanup` drops expired entries; it runs
+    // from `Renderer::render` and `cleanup_texture_cache` only. Destroying a
+    // buffer causes no damage, so there may be no next frame at all. Hence no
+    // `fixture.render()` in this test: the drain must come from the destruction
+    // hook's queued idle (`dmabuf::schedule_cache_drain`).
     let mut fixture = Fixture::start();
     let before = dmabuf_mappings();
     let outcome = fixture
@@ -892,13 +832,10 @@ fn an_imported_mapping_is_released_without_any_frame() {
 #[test]
 fn repeated_import_and_release_without_a_frame_does_not_grow_the_cache() {
     let _mappings = exclusive_mappings();
-    // The bypass shape spelled out: import, destroy, repeat, never commit
-    // anything. The per-client live-buffer cap cannot see this -- the count
-    // returns to zero on every iteration -- so if the mapping cache did not
-    // drain by itself, this loop would pin one dma-buf's pages per pass for
-    // the process lifetime. Sixteen passes is enough to distinguish "drains"
-    // from "grows"; the assertion is per-iteration so a failure names the
-    // pass it first grew on.
+    // Import, destroy, repeat, never commit. The per-client live-buffer cap
+    // cannot see this (the count returns to zero each pass), so if the cache
+    // did not drain by itself this loop would pin one dma-buf's pages per pass
+    // for the process lifetime. Asserting per pass names the pass it first grew on.
     let mut fixture = Fixture::start();
     let before = dmabuf_mappings();
     for pass in 0..16 {
@@ -929,12 +866,9 @@ fn repeated_import_and_release_without_a_frame_does_not_grow_the_cache() {
 #[test]
 fn a_rendered_frame_also_drains_the_mapping_cache() {
     let _mappings = exclusive_mappings();
-    // The other half, kept because it is a different mechanism rather than a
-    // weaker version of the one above: `Renderer::render` calls
-    // `PixmanRenderer::cleanup` on entry (`pixman/mod.rs:866`), which scoot
-    // reaches through `OutputDamageTracker::render_output`. That path is real
-    // and worth pinning -- it is just not sufficient on its own, which is what
-    // the two tests above establish.
+    // A different mechanism from the tests above: `Renderer::render` calls
+    // `PixmanRenderer::cleanup` on entry, reached through
+    // `OutputDamageTracker::render_output`. Real, but not sufficient on its own.
     let mut fixture = Fixture::start();
     let before = dmabuf_mappings();
     let outcome = fixture
@@ -959,19 +893,12 @@ fn a_rendered_frame_also_drains_the_mapping_cache() {
 
 #[test]
 fn an_imported_dmabuf_survives_being_recommitted_frame_after_frame() {
-    // What a GL client actually does: render into one dmabuf, commit, repeat.
-    // Nothing upstream re-synchronises the cached mapping on a re-commit
-    // (`PixmanRenderer::existing_dmabuf` hands back the first import`s image
-    // untouched), so scoot issues the DMA_BUF_IOCTL_SYNC bracket itself from
-    // the commit handler -- see `dmabuf::sync_committed_dmabufs`. This drives
-    // that path for real: a surface tree walked on every commit, with the
-    // sync ioctl landing on a live dma-buf.
-    //
-    // What it can prove from inside a test is the mechanism, not the pixels:
-    // that the walk runs, re-entrant with `on_commit_buffer_handler`s own
-    // locks, without deadlocking or panicking, and that the compositor keeps
-    // serving the client afterwards. Freshness itself is a hardware claim and
-    // is recorded as one.
+    // Nothing upstream re-synchronizes the cached mapping on a re-commit
+    // (`PixmanRenderer::existing_dmabuf` returns the first import's image
+    // untouched), so scoot issues the DMA_BUF_IOCTL_SYNC bracket from the commit
+    // handler (`dmabuf::sync_committed_dmabufs`). This proves the mechanism, not
+    // the pixels: the walk runs re-entrant with `on_commit_buffer_handler`'s
+    // locks without deadlocking, and the client is still served afterwards.
     let _mappings = exclusive_mappings();
     let mut fixture = Fixture::start();
     let outcome = fixture
@@ -1007,9 +934,8 @@ fn an_imported_dmabuf_survives_being_recommitted_frame_after_frame() {
 fn an_accepted_import_claims_and_releases_one_buffer_unit() {
     let _mappings = exclusive_mappings();
     // `ImportNotifier::successful` on an async `create` notifier mints a real
-    // wl_buffer, so the async path has to claim against
-    // MAX_BUFFERS_PER_CLIENT like every other factory -- it did not before
-    // this item, because it never created anything.
+    // wl_buffer, so the async path must claim against MAX_BUFFERS_PER_CLIENT
+    // like every other factory.
     let mut fixture = Fixture::start();
     assert_eq!(fixture.buffers_in_flight(), 0);
     let outcome = fixture
@@ -1036,10 +962,9 @@ fn an_accepted_import_claims_and_releases_one_buffer_unit() {
 
 #[test]
 fn a_refused_async_import_hands_its_buffer_unit_back() {
-    // The other half of the claim. `create` is the one creation whose refusal
-    // leaves the client alive, so a claim with no matching release would let
-    // a client ratchet its own count to the cap just by offering buffers this
-    // renderer cannot map -- and then be refused buffers it *could* have had.
+    // `create` is the one creation whose refusal leaves the client alive, so a
+    // claim with no matching release would let a client ratchet its count to
+    // the cap just by offering buffers this renderer cannot map.
     let mut fixture = Fixture::start();
     for _ in 0..4 {
         let outcome = fixture
@@ -1101,20 +1026,12 @@ fn a_garbage_modifier_is_still_answered_failed() {
 #[test]
 fn a_multi_plane_import_is_refused() {
     let _mappings = exclusive_mappings();
-    // Two planes of a *single-plane* format (`AR24`), through the async
-    // `create`, so a refusal is `failed` and the client lives.
-    //
-    // Under pixman this is the renderer's own rule: it maps plane 0 and
-    // nothing else, so any multi-plane buffer is refused
-    // (`UnsupportedNumberOfPlanes`), and its tranche never offers a
-    // multi-plane format -- only a client ignoring its feedback gets here,
-    // and what matters is a refusal rather than a half-composited surface.
-    //
-    // Under GLES multi-plane formats *are* advertised and imported (`NV12`,
-    // `P010`, ...; `dmabuf/tests/layouts.rs` shows them drawing), and this
-    // malformed shape is the driver's to refuse. On the dev VM that refusal
-    // is also udmabuf provenance (see `test_support::test_renderer`), so
-    // under GLES this pins only "refused, not a panic".
+    // Two planes of a single-plane format (`AR24`), through async `create` so a
+    // refusal is `failed` and the client lives. Pixman maps only plane 0 and
+    // refuses any multi-plane buffer (`UnsupportedNumberOfPlanes`). Under GLES
+    // the driver refuses this malformed shape (on the dev VM also for udmabuf
+    // provenance; see `test_support::test_renderer`), so it pins only
+    // "refused, not a panic".
     let mut fixture = Fixture::start();
     let outcome = fixture
         .run(Step::Import(Import {
@@ -1134,20 +1051,13 @@ fn a_multi_plane_import_is_refused() {
 
 #[test]
 fn a_session_with_no_renderer_advertises_no_dmabuf_global() {
-    // The bare harness has `backend: None`. There is no renderer, so there is
-    // nothing whose importable formats a tranche could be derived from, and
-    // the honest advertisement is none at all -- a client is steered onto
-    // `wl_shm` instead of onto a dmabuf path that could only ever answer
-    // `failed`.
-    //
-    // This test used to drive a real import through the global and assert the
-    // refusal. That is no longer reachable *through the protocol*: the global
-    // is created from `headless::init_named`, which is also what creates the
-    // renderer, so a session with one and not the other cannot be spoken to.
-    // `dmabuf_imported`'s no-backend branch stays regardless -- it is the
-    // difference between a refusal and a panic for any future front-end that
-    // has a renderer at startup and loses it -- but the structural guarantee
-    // asserted here is the stronger of the two.
+    // The bare harness has `backend: None`, so there is nothing to derive a
+    // tranche from and the honest advertisement is none: a client is steered
+    // onto `wl_shm` instead of a dmabuf path that could only answer `failed`.
+    // `dmabuf_imported`'s no-backend branch is unreachable through the protocol
+    // (the global and the renderer both come from `headless::init_named`) but
+    // stays as the difference between a refusal and a panic for a front-end
+    // that loses its renderer.
     let mut fixture = Fixture::renderer_less();
     let globals = fixture.run(Step::ReportGlobals).globals();
     assert!(
@@ -1382,10 +1292,6 @@ fn bind_storm_cost() {
 fn skipped(test: &str) {
     eprintln!("{test}: skipped -- no usable /dev/udmabuf on this machine");
 }
-
-// ---------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 struct TestClient {
@@ -1828,7 +1734,6 @@ impl Dispatch<wl_compositor::WlCompositor, ()> for TestClient {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // `wl_compositor` has no events.
     }
 }
 
@@ -1841,7 +1746,6 @@ impl Dispatch<wl_surface::WlSurface, ()> for TestClient {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // `enter`/`leave`/`preferred_buffer_*`: nothing this suite asserts on.
     }
 }
 
@@ -1854,8 +1758,6 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for TestClient {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        // `release` is the only event, and nothing here attaches a buffer to
-        // a surface, so it never arrives.
     }
 }
 

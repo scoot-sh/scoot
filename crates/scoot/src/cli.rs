@@ -585,7 +585,6 @@ pub enum RendererRequest {
 /// the same invocation now resolves through the `auto` policy instead of
 /// pinning the CPU tier, while an explicit `--renderer cpu|gpu`,
 /// `SCOOT_RENDERER`, or `[renderer] backend` resolves exactly as before.
-// Resolved only by the Linux compositor (see `RendererKind`).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const DEFAULT_REQUEST: RendererRequest = RendererRequest::Auto;
 
@@ -614,7 +613,6 @@ impl RendererRequest {
     }
 
     /// The tier an explicit (non-`auto`) request names, if it names one.
-    // Resolved only by the Linux compositor (see `RendererKind`).
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn kind(self) -> Option<RendererKind> {
         match self {
@@ -633,7 +631,6 @@ impl fmt::Display for RendererRequest {
 
 /// Where a [`RendererRequest`] came from, for the `renderer chosen` log
 /// line. Precedence is flag > `SCOOT_RENDERER` > config file > default.
-// Produced only by the Linux compositor (see `RendererKind`).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestSource {
@@ -1159,8 +1156,6 @@ mod tests {
 
     #[test]
     fn the_config_help_reload_sentence_shares_the_client_string() {
-        // `scoot help config` renders its reload sentence from
-        // scootctl's RELOAD_DESCRIPTION, so it cannot drift from the client.
         assert!(
             config_help().contains(scootctl::help::RELOAD_DESCRIPTION),
             "config help drifted from RELOAD_DESCRIPTION"
@@ -1174,9 +1169,6 @@ mod tests {
 
     #[test]
     fn version_parses_to_its_own_command() {
-        // A first-arg flag like `--help`, not a backend and not `msg`: it
-        // needs no running compositor, and trailing arguments are ignored
-        // the way `--help foo` still prints help.
         assert_eq!(parse_args(&["--version"]), Ok(Command::Version));
         assert_eq!(
             parse_args(&["--version", "--headless", "foo"]),
@@ -1186,9 +1178,8 @@ mod tests {
 
     #[test]
     fn version_is_first_arg_only_like_help() {
-        // `scoot --headless --version` is not `--version`, the way
-        // `scoot --headless --help` is not help: backend flags consume the
-        // rest of the line, and `--version` is not one of theirs.
+        // Backend flags consume the rest of the line, and `--version` is not one
+        // of theirs.
         assert_eq!(
             parse_args(&["--headless", "--version"]),
             Err(Error::Unknown("--version".into()))
@@ -1197,8 +1188,6 @@ mod tests {
 
     #[test]
     fn usage_names_version_on_its_own_line() {
-        // The `--help` surface for the new flag: its own usage line, so a
-        // user reading `--help` can discover it without knowing the ticket.
         assert!(
             usage().lines().any(|line| line.trim() == "scoot --version"),
             "--help hides the version flag"
@@ -1207,11 +1196,8 @@ mod tests {
 
     #[test]
     fn version_line_names_this_binarys_version_and_the_protocol() {
-        // `scoot --version` names this build's `scoot_version::VERSION` (the
-        // same constant the IPC `version` reply reads: the repository version,
-        // plus `+N.gSHA` off a release tag) and the live `PROTOCOL_VERSION`,
-        // so a protocol bump without the string fails here rather than
-        // shipping a line that lies.
+        // A protocol bump without the string fails here rather than shipping a
+        // line that lies.
         let line = scootctl::version_string_for(scoot_version::VERSION);
         assert_eq!(
             line,
@@ -1235,8 +1221,6 @@ mod tests {
 
     #[test]
     fn print_default_config_parses_to_its_own_command() {
-        // A first-arg flag like `--help`, not a backend and not `msg`: it
-        // needs no running compositor, and bare it emits to stdout.
         assert_eq!(
             parse_args(&["--print-default-config"]),
             Ok(Command::PrintDefaultConfig { write: false })
@@ -1245,8 +1229,7 @@ mod tests {
 
     #[test]
     fn print_default_config_write_parses_and_anything_else_is_refused() {
-        // The one trailing argument the flag takes. A typo is an error, not
-        // a silent stdout emission -- see `print_default_config`.
+        // A typo is an error, not a silent stdout emission.
         assert_eq!(
             parse_args(&["--print-default-config", "--write"]),
             Ok(Command::PrintDefaultConfig { write: true })
@@ -1272,9 +1255,6 @@ mod tests {
 
     #[test]
     fn usage_names_print_default_config_on_its_own_line() {
-        // The `--help` surface for the flag and its one argument: its own
-        // usage line, so a user reading `--help` can discover it without
-        // knowing the ticket.
         assert!(
             usage()
                 .lines()
@@ -1311,11 +1291,8 @@ mod tests {
 
     #[test]
     fn width_and_height_refuse_what_no_mode_can_report() {
-        // DRM reports each mode axis in a `u16` (`drm_mode_modeinfo`), so
-        // nothing real is wider than 65535: anything past it is a typo or a
-        // probe, refused the way `--mode` refuses its own bad input rather
-        // than silently running at a different size. The refusal echoes the
-        // range, so the operator sees the fix, not just the failure.
+        // DRM reports each mode axis in a `u16` (`drm_mode_modeinfo`), so anything
+        // past 65535 is a typo or a probe.
         for bad in ["0", "-1", "-1600", "65536", "2000000000"] {
             for flag in ["--width", "--height"] {
                 let err = parse_args(&["--headless", flag, bad])
@@ -1340,7 +1317,6 @@ mod tests {
 
     #[test]
     fn width_and_height_accept_the_whole_legal_range() {
-        // One pixel, today's sizes, 8K/16K, and exactly the DRM maximum.
         for good in ["1", "800", "1920", "7680", "15360", "65535"] {
             let expected: i32 = good.parse().unwrap();
             let Ok(Command::Compositor(options)) =
@@ -1373,9 +1349,6 @@ mod tests {
 
     #[test]
     fn outputs_refuses_zero_negatives_and_more_screens_than_a_desk_holds() {
-        // Refused rather than clamped, and the refusal echoes the range --
-        // the same shape `--width`/`--height` have, so a typo is a message
-        // rather than a session with a surprising number of screens.
         for bad in ["0", "-1", "9", "100", "2000000000", "two", ""] {
             let err = parse_args(&["--headless", "--outputs", bad])
                 .expect_err("an out-of-range output count should not parse");
@@ -1419,7 +1392,6 @@ mod tests {
         assert!(options.tty);
         assert_eq!(options.mode, Some((1920, 1080)));
 
-        // Anything that is not two positive numbers around an `x`.
         for bad in [
             "1920",
             "1920x",
@@ -1524,8 +1496,6 @@ mod tests {
 
     #[test]
     fn xwayland_is_off_by_default_and_on_with_the_flag() {
-        // Opt-in, on every backend: the flag can only say yes, so the
-        // default must be off (see `CompositorOptions::xwayland`).
         for mode in ["--headless", "--nested", "--tty"] {
             let Ok(Command::Compositor(options)) = parse_args(&[mode]) else {
                 panic!("expected compositor for {mode}");
@@ -1540,9 +1510,6 @@ mod tests {
 
     #[test]
     fn usage_documents_xwayland_for_every_backend() {
-        // The `--help` surface for the flag: the backends table carries it
-        // on all three backends, and the text documents it -- so a user
-        // reading `--help` can discover it without knowing the ticket.
         for backend in BACKENDS {
             assert!(
                 backend.flags.iter().any(|flag| flag.flag == "--xwayland"),
@@ -1555,9 +1522,6 @@ mod tests {
 
     #[test]
     fn usage_documents_private_look_for_every_backend() {
-        // The `--help` surface for the flag: the backends table carries it
-        // on all three backends, and the text documents it -- so a user
-        // reading `--help` can discover it without knowing the ticket.
         for backend in BACKENDS {
             assert!(
                 backend
@@ -1572,7 +1536,6 @@ mod tests {
             usage().contains("--private-look"),
             "--help hides --private-look"
         );
-        // Off by default; any backend opts in.
         for mode in ["--headless", "--nested", "--tty"] {
             let Ok(Command::Compositor(options)) = parse_args(&[mode]) else {
                 panic!("expected compositor for {mode}");
@@ -1612,8 +1575,6 @@ mod tests {
 
     #[test]
     fn an_unknown_renderer_name_is_refused_not_defaulted() {
-        // Including the near-misses a typo actually produces, and the empty
-        // string: none of them may quietly composite with the other renderer.
         for bad in ["gpuu", "GPU", "opengl", "gl", "vulkan", "", "cpu "] {
             assert_eq!(
                 parse_args(&["--headless", "--renderer", bad]),
@@ -1624,8 +1585,8 @@ mod tests {
                 "{bad}"
             );
         }
-        // The old spellings are rejected with a message naming the new
-        // value: breaking, no aliases.
+        // Old spellings are rejected with a message naming the new value; there
+        // are deliberately no aliases.
         for (old, new) in [("pixman", "cpu"), ("gles", "gpu")] {
             assert_eq!(
                 parse_args(&["--headless", "--renderer", old]),
@@ -1657,13 +1618,8 @@ mod tests {
             assert_eq!(request.to_string(), request.as_str());
         }
         assert_eq!(RendererKind::default(), RendererKind::Pixman);
-        // The default request is `auto`: pick the best tier for the
-        // session (pinned here; `DEFAULT_REQUEST` is the one line that
-        // names it).
         assert_eq!(DEFAULT_REQUEST, RendererRequest::Auto);
         assert_eq!(RendererRequest::default(), RendererRequest::Auto);
-        // The request-to-tier map behind the policy: explicit requests name
-        // their tier, `auto` names none.
         assert_eq!(RendererRequest::Cpu.kind(), Some(RendererKind::Pixman));
         assert_eq!(RendererRequest::Gpu.kind(), Some(RendererKind::Gles));
         assert_eq!(RendererRequest::Auto.kind(), None);
@@ -1671,7 +1627,6 @@ mod tests {
 
     #[test]
     fn request_sources_render_for_the_log_line() {
-        // The `source=` field of the `renderer chosen` line.
         for (source, text) in [
             (RequestSource::Flag, "flag"),
             (RequestSource::Env, "env"),
@@ -1697,13 +1652,8 @@ mod tests {
 
     #[test]
     fn usage_lists_renderer_on_every_backend_that_parses_it() {
-        // Fail-first pin for the `--help` blind spot the README audit found:
-        // the parser (`compositor`, one function for all three backends)
-        // accepts `--renderer` everywhere, so the backends table and the
-        // text must both name it everywhere. Found 2026-09-20 with the
-        // `--tty` line missing it while `README.md`,
-        // `site/src/content/docs/scoot/configure.md` and `site/src/content/docs/scoot/backends.md` all showed
-        // `scoot --tty --renderer gpu`.
+        // The parser accepts `--renderer` on all three backends, so the backends
+        // table and the text must both name it everywhere.
         let text = usage();
         for backend in BACKENDS {
             assert!(
@@ -1733,8 +1683,6 @@ mod tests {
 
     #[test]
     fn every_tabulated_flag_parses_on_its_backend() {
-        // The drift pin for the JSON table: a flag listed for a backend
-        // must parse there, with a representative value.
         fn sample(flag: &str) -> Vec<&str> {
             match flag {
                 "--width" => vec![flag, "800"],
@@ -1810,7 +1758,6 @@ mod tests {
             parse_args(&["msg", "help", "--json"]),
             Ok(Command::Help(HelpPage::ClientJson))
         );
-        // A typo'd first word teaches, the way the client's does.
         assert_eq!(
             parse_args(&["--headles"]),
             Err(Error::Hinted {
@@ -1848,9 +1795,6 @@ mod tests {
 
     #[test]
     fn help_text_and_json_share_one_source() {
-        // The contract: plain text (no color escapes), wrapped under 100
-        // columns, sections in order -- and the JSON parses, versioned,
-        // carrying both the backends and the embedded client surface.
         let text = usage();
         assert!(!text.contains('\x1b'), "help must not carry color escapes");
         for line in text.lines() {
@@ -2002,10 +1946,6 @@ mod tests {
 
     #[test]
     fn help_prints_the_shared_client_grammar() {
-        // The single-source pin from this side: `scoot --help` embeds the
-        // same two blocks `scoot msg --help` renders (the prose lives in the
-        // client library), so the documented grammar cannot drift from the
-        // client's.
         assert!(
             usage().contains(scootctl::cli::REQUESTS_HELP),
             "scoot --help lost the shared REQUESTS block"
@@ -2018,12 +1958,6 @@ mod tests {
 
     #[test]
     fn the_msg_request_parses_through_the_client_library() {
-        // The structural pin behind "msg cannot drift": every one of
-        // these arg vectors must parse to the same request (or the same
-        // error) through `scoot msg ...` as through the client library's
-        // own parser directly.
-        // Success cases pin the request *and* the `--out`/`--json` split; error cases
-        // pin byte-identical failures.
         let cases: &[&[&str]] = &[
             &["version"],
             &["outputs"],
@@ -2088,10 +2022,6 @@ mod tests {
 
     #[test]
     fn the_look_command_parses_through_the_client_library() {
-        // The structural pin behind "look cannot drift": every one of
-        // these arg vectors must parse to the same command (or the same
-        // error) through `scoot look ...` as through the client library's
-        // own parser directly.
         let cases: &[&[&str]] = &[
             &["list"],
             &["list", "--json"],

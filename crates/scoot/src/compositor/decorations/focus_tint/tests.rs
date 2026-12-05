@@ -96,18 +96,15 @@ fn the_tint_follows_focus_app_id_and_appearance_changes() {
     let look = appearance(0.5);
     decorations.refresh_focus_tint(&look, Some((WindowId(1), "foot")));
     let foot = decorations.focus_color(WindowId(1)).unwrap();
-    // The same window retitled to another app recomputes.
     decorations.refresh_focus_tint(&look, Some((WindowId(1), "firefox")));
     let firefox = decorations.focus_color(WindowId(1)).unwrap();
     assert_ne!(bytes(foot), bytes(firefox));
-    // Focus moves: the new window takes it, the old one loses it.
     decorations.refresh_focus_tint(&look, Some((WindowId(2), "firefox")));
     assert_eq!(decorations.focus_color(WindowId(1)), None);
     assert_eq!(
         bytes(decorations.focus_color(WindowId(2)).unwrap()),
         bytes(firefox)
     );
-    // A reload that changes the active color recomputes too.
     let mut reloaded = look.clone();
     reloaded.focus_ring_active_color = Color::new(1.0, 0.0, 0.0, 1.0);
     decorations.refresh_focus_tint(&reloaded, Some((WindowId(2), "firefox")));

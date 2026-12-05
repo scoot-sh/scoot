@@ -58,7 +58,6 @@ fn a_fullscreen_window_covers_the_output_edge_to_edge_with_no_ring() {
     fixture.map(WINDOW_BGRA);
     assert_eq!(fixture.rect_of(0).x, GAP);
     let before = fixture.render();
-    // The tiled frame has the gap, the ring and the background around it.
     assert_eq!(pixel(&before, 0, 0), BACKGROUND_BGRA);
     assert!(test_support::contains(&before, RING_BGRA));
 
@@ -130,7 +129,6 @@ fn the_bar_is_hidden_and_the_notification_kept() {
     assert_eq!(pixel(&covered, 0, CANVAS - 1), WINDOW_BGRA);
     assert_eq!(pixel(&covered, CANVAS - 1, CANVAS - 1), WINDOW_BGRA);
 
-    // Leaving brings the bar back.
     fixture.configured(Step::UnsetFullscreen { window: 0 });
     fixture.done(Step::Draw {
         window: 0,
@@ -184,7 +182,6 @@ fn a_click_where_the_hidden_bar_was_reaches_the_window() {
     let mut fixture = Fixture::new();
     fixture.done(Step::CreateLayer(Layer::Bar));
     fixture.map(WINDOW_BGRA);
-    // Tiled: the top edge is the bar's.
     fixture.click(100.0, 5.0);
     assert_eq!(fixture.pointer(), Some(Entered::Layer(0)));
 
@@ -215,8 +212,6 @@ fn the_notification_still_takes_the_pointer() {
 
 #[test]
 fn another_output_s_bar_is_untouched() {
-    // Fullscreen is per output: covering the second output leaves the bar
-    // on the first one drawn and clickable.
     let mut fixture = Fixture::new();
     let second =
         crate::compositor::headless::add_output(&mut fixture.state, "headless-2", CANVAS, CANVAS)
@@ -296,12 +291,9 @@ fn an_overlay_launcher_takes_the_keyboard_over_a_fullscreen_window() {
 
 #[test]
 fn a_pointer_resting_on_the_bar_leaves_it_once_it_is_hidden() {
-    // `wl_pointer.button` goes to the surface last *entered*. With the
-    // pointer parked on the bar and fullscreen entered from the keyboard
-    // (no motion at all), the next click must not reach the bar: it is no
-    // longer drawn. (What it reaches instead is whatever is under the
-    // pointer at that moment -- the window once it has redrawn at its new
-    // size, nothing before -- which is the ordinary rule.)
+    // `wl_pointer.button` goes to the surface last entered. With the pointer
+    // parked on the bar and fullscreen entered from the keyboard (no motion), the
+    // next click must not reach the bar, which is no longer drawn.
     let mut fixture = Fixture::new();
     fixture.done(Step::CreateLayer(Layer::Bar));
     fixture.map(WINDOW_BGRA);
@@ -317,7 +309,6 @@ fn a_pointer_resting_on_the_bar_leaves_it_once_it_is_hidden() {
         "the pointer stayed on a bar that is no longer drawn"
     );
 
-    // ...and back onto the bar when it returns, still without motion.
     fixture.state.act(Action::ToggleFullscreen);
     fixture.settle();
     assert_eq!(fixture.pointer(), Some(Entered::Layer(0)));

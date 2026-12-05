@@ -190,9 +190,8 @@ fn run_taskbar(stream: UnixStream, steps: Receiver<()>, acks: Sender<Ack>) -> Re
     layer.set_anchor(zwlr_layer_surface_v1::Anchor::Bottom | zwlr_layer_surface_v1::Anchor::Right);
     layer.set_size(TASKBAR, TASKBAR);
     layer.set_exclusive_zone(0);
-    // The whole point: a surface that takes the keyboard when it is clicked,
-    // and keeps it until something takes it away -- which is what a
-    // Quickshell panel is.
+    // Takes the keyboard when clicked and keeps it until something takes it
+    // away, as a Quickshell panel does.
     layer.set_keyboard_interactivity(zwlr_layer_surface_v1::KeyboardInteractivity::OnDemand);
     // The first commit carries no buffer; the protocol requires that before
     // the first configure.
@@ -315,31 +314,22 @@ fn drive_with_taskbar() -> (Fixture, Run, Option<WindowId>) {
     // *client* finished its own round trip, not that the compositor has
     // dispatched the buffer commit yet.
     settle_until_taskbar_hit(&mut fixture);
-    // Mapping the second window focused it, and mapping the taskbar never
-    // steals anything -- so this is the window the key press below reaches,
-    // and the one the activation later has to move focus away from.
+    // Mapping the second window focused it, and mapping the taskbar steals
+    // nothing, so this is the window the activation must move focus away from.
     assert_eq!(
         fixture.state.focus,
         Some(WindowId(2)),
         "the second window should have focus before anything is clicked"
     );
 
-    // While the second window still holds the keyboard: what the client
-    // mints its token from, the way a launcher mints from inside its own
-    // input handler.
+    // Pressed while the second window holds the keyboard: the client mints its
+    // token from this, as a launcher does in its own input handler.
     press_a_key(&mut fixture);
-    // Then the launcher gesture itself: a real click on the taskbar, which
-    // takes the keyboard without moving window focus. Pressed and asserted
-    // synchronously, with no dispatch in between: the window client fires
-    // its `activate` the moment the key press above reaches it, and any
-    // dispatch before these assertions would let the compositor spend the
-    // click under test -- exactly the production behavior the test below
-    // goes on to pin -- before they run. That is a second, distinct
-    // load-only trip at this same line (1-in-40 under the oversubscription
-    // that caught the settle half, after the settle half had already proven
-    // the click hittable on the same thread with no dispatch since), not a
-    // missed click and not a production race: the click landed, the
-    // activation spent it, and the assertion looked too late.
+    // A real click on the taskbar takes the keyboard without moving window
+    // focus. Pressed and asserted with no dispatch in between: the window
+    // client fires `activate` as soon as the key press reaches it, and any
+    // dispatch here would let the compositor spend the click before these
+    // assertions run.
     fixture.state.pointer_move(TASKBAR_POINT.0, TASKBAR_POINT.1);
     fixture.state.pointer_button(PointerButton::Left, true);
     assert!(
@@ -360,12 +350,9 @@ fn drive_with_taskbar() -> (Fixture, Run, Option<WindowId>) {
         Some(WindowId(2)),
         "clicking a bar must not move *window* focus"
     );
-    // Read before the release, not after the settle: the window client fires
-    // its `activate` the moment the key press reaches it, and any dispatch
-    // past this point -- the release's settle, the `Done` wait -- may already
-    // have moved focus to the first window, which would make `focus_before`
-    // lie about what the activation had to move away from. Same racing client
-    // as the press-assert ordering above, third trip at the same test.
+    // Read before the release: the window client fires `activate` as soon as
+    // the key press reaches it, and any later dispatch may already have moved
+    // focus to the first window.
     let focus_before = fixture.state.focus;
     fixture.state.pointer_button(PointerButton::Left, false);
     fixture.settle();
@@ -382,12 +369,10 @@ fn drive_with_taskbar() -> (Fixture, Run, Option<WindowId>) {
 
 #[test]
 fn an_activation_takes_the_keyboard_back_from_a_clicked_taskbar() {
-    // A launcher that stays mapped: clicked (it takes the keyboard), then it
-    // hands focus over with `xdg-activation-v1`. Window focus must move *and*
-    // the keyboard must follow it -- without the `clicked_layer = None` line
-    // in `request_activation`, `layer_keyboard_focus` re-derives the
-    // still-mapped taskbar and only the first half happens, which is worse
-    // than either end of it: the user cannot see where their typing is going.
+    // Window focus must move and the keyboard must follow it: without
+    // `clicked_layer = None` in `request_activation`, `layer_keyboard_focus`
+    // re-derives the still-mapped taskbar and the user cannot see where their
+    // typing goes.
     let (fixture, run, focus_before) = drive_with_taskbar();
     let first = window_of(&fixture, run.first_surface);
     assert_ne!(
@@ -412,10 +397,6 @@ fn an_activation_takes_the_keyboard_back_from_a_clicked_taskbar() {
         "the taskbar's click was not spent"
     );
 }
-
-// -------------------------------------------------------------------------
-// The lock gate: a refused activation must disturb nothing
-// -------------------------------------------------------------------------
 
 /// The window end for the lock test: two bare `xdg_toplevel`s, held for the
 /// whole test. Bare, like `foreign_toplevel_management/tests` uses them:
@@ -636,10 +617,7 @@ fn run_locker(stream: UnixStream, steps: Receiver<()>, acks: Sender<Ack>) -> Res
     // Held so the session stays locked: dropping the lock object ends the
     // lock, which is exactly what must not happen until the test unlocks.
     let lock = manager.lock(&qh, ());
-    // Exactly one of the two must arrive, and the protocol says so in as
-    // many words: "In response to the creation of this object the compositor
-    // must send either the locked or finished event." The shape
-    // `session_lock/tests` uses for its own `Lock` step.
+    // Exactly one of locked or finished must arrive, per the protocol.
     wait_for(&mut queue, &mut client, "locked or finished", |client| {
         (client.locked + client.finished > seen).then_some(())
     })?;
@@ -668,9 +646,8 @@ fn drive_locked_with_taskbar() -> (Fixture, LayerSurface) {
     let Ack::TaskbarMapped = fixture.wait_for_ack(1) else {
         panic!("the taskbar client never mapped its layer surface");
     };
-    // As in `drive_with_taskbar`: settle-until-hittable, not settle-once --
-    // the ack only proves the *client* finished, not that the compositor
-    // dispatched the commits yet.
+    // Settle until hittable: the ack only proves the client finished, not that
+    // the compositor dispatched the commits.
     settle_until_taskbar_hit(&mut fixture);
     // The second window mapped last, so it has window focus -- the one the
     // refused activation below must leave alone.
@@ -720,18 +697,14 @@ fn drive_locked_with_taskbar() -> (Fixture, LayerSurface) {
 
 #[test]
 fn a_refused_activation_while_locked_spends_neither_focus_nor_the_taskbars_click() {
-    // The lock gate's ordering, pinned: `request_activation` refuses before
-    // touching anything, because what follows a honored request spends the
-    // launcher's click -- and a refused request must not disturb anything, so
-    // the session comes back as the user left it. Moving the
-    // `clicked_layer = None` line above the `is_locked()` check keeps every
-    // other test in this file green while silently spending the taskbar's
-    // click here: on unlock the keyboard would be on the window instead of
-    // the taskbar.
+    // `request_activation` must refuse before touching anything: a honored
+    // request spends the launcher's click, and a refused one must leave the
+    // session as the user left it. Moving `clicked_layer = None` above the
+    // `is_locked()` check passes every other test here but spends the
+    // taskbar's click, so on unlock the keyboard lands on the window.
     //
-    // Driven by a direct call, like the `token_aged` tests: the serial gate
-    // lives at token creation, the ordering under test lives in this
-    // handler's tail.
+    // Driven by a direct call: the serial gate lives at token creation, the
+    // ordering under test in this handler's tail.
     let (mut fixture, taskbar) = drive_locked_with_taskbar();
 
     let surface = window_surface(&fixture, WindowId(1));

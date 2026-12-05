@@ -72,8 +72,6 @@ fn a_manager_bound_before_the_output_is_told_when_the_output_arrives() {
 
 #[test]
 fn every_handle_the_client_holds_is_told_when_it_binds_the_output() {
-    // Two windows and two managers: the hook has to reach every handle that
-    // client owns, not just the first one it finds.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindManager);
     fixture.run(Step::MapWindow);
@@ -94,9 +92,6 @@ fn every_handle_the_client_holds_is_told_when_it_binds_the_output() {
 
 #[test]
 fn a_client_that_never_binds_the_output_is_served_anyway() {
-    // Legal and unremarkable -- an alt-tab switcher has no reason to care
-    // which screen a window is on. It must simply never be sent an
-    // `output_enter`, and everything else must keep working.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindManager);
     fixture.take_log();
@@ -160,8 +155,6 @@ fn another_clients_output_bind_reaches_none_of_this_clients_handles() {
 
 #[test]
 fn a_client_binding_the_output_with_no_handles_yet_is_harmless() {
-    // The empty case, reached by every client that binds `wl_output` before it
-    // has any windows to hear about -- i.e. nearly all of them.
     let mut fixture = Fixture::new();
     fixture.run(Step::BindOutput);
     fixture.run(Step::BindOutput);
@@ -174,10 +167,6 @@ fn a_client_binding_the_output_with_no_handles_yet_is_harmless() {
         vec![Seen::OutputEnter(0), Seen::OutputEnter(0)],
     );
 }
-
-// ---------------------------------------------------------------------------
-// More than one output: a window is announced on the output it is on
-// ---------------------------------------------------------------------------
 
 /// A window is announced with the output it is on, and a bind of any other
 /// output stays silent. A window opened with the pointer on the first output
@@ -229,10 +218,6 @@ fn a_client_with_only_the_other_output_is_served_without_an_enter() {
         "a client with no first-output object stopped being served: {log:?}"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Cross-output moves: `output_leave` pairing (milestone 19, phase F)
-// ---------------------------------------------------------------------------
 
 /// A window carried across outputs is told `output_leave` for the old screen
 /// and `output_enter` for the new one, closed by `done` -- fail-first: with
@@ -333,10 +318,6 @@ fn a_move_is_silent_to_a_client_with_no_output_objects() {
         "a client with no wl_output was told about a move it cannot name"
     );
 }
-
-// ---------------------------------------------------------------------------
-// New-window placement: the pointer's output (milestone 19, phase G)
-// ---------------------------------------------------------------------------
 
 /// A window opened with the pointer on the second output is announced on
 /// that output -- fail-first: with `WindowOpened` filed on the first output
@@ -468,10 +449,6 @@ fn a_new_window_with_the_pointer_over_no_output_falls_back_to_primary() {
         "a window opened with the pointer over no output did not fall back to the primary"
     );
 }
-
-// ---------------------------------------------------------------------------
-// `output_of_window` reads the placement, not the bounding box
-// ---------------------------------------------------------------------------
 
 /// A window whose rect crosses the shared edge is still reported on the
 /// output it is placed on -- fail-first: the bounding-box read scanned

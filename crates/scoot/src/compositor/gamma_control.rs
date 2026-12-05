@@ -346,14 +346,10 @@ fn get_gamma_control(
     id: New<ZwlrGammaControlV1>,
     output: &smithay::reexports::wayland_server::protocol::wl_output::WlOutput,
 ) {
-    // The named output's own control -- or `failed` for an output this
-    // compositor does not have (one that went away, or a request that
-    // arrived before `headless::init` created the first output there is).
-    // Initializing-then-failing, rather than posting a protocol error without
-    // initializing, keeps this on the protocol's own rails: the "output
-    // doesn't support gamma tables" case is exactly what `failed` is for, and
-    // it avoids the never-initialized-object shape `dispatch.rs` documents
-    // for the `wl_shm` guards.
+    // `failed` for an output this compositor does not have (gone, or a request
+    // before `headless::init` created the first). Initializing then failing,
+    // rather than a protocol error, is what `failed` is for and avoids the
+    // never-initialized-object shape `dispatch.rs` documents for the `wl_shm` guards.
     let known = state
         .outputs
         .iter()
@@ -407,12 +403,10 @@ fn set_gamma(state: &mut State, resource: &ZwlrGammaControlV1, fd: OwnedFd) {
             return;
         }
     };
-    // Nowhere to apply to outside `--tty` (headless/nested have no color hardware):
-    // the length check above is the whole validation and the request
-    // succeeds. The accepted bytes are deliberately not kept -- nothing
-    // reads a stored ramp back (a future "report the current ramp" surface
-    // would need a real consumer first; see the follow-ups record), so
-    // keeping one would retain ~4.6 KB per ramp until destroy for nobody.
+    // Nowhere to apply outside `--tty` (headless/nested have no color hardware),
+    // so the length check is the whole validation. The bytes are deliberately not
+    // kept: nothing reads a stored ramp back, and keeping one would hold ~4.6 KB
+    // per ramp until destroy.
     let Some(tty) = state.tty.as_ref() else {
         return;
     };
@@ -429,7 +423,6 @@ fn set_gamma(state: &mut State, resource: &ZwlrGammaControlV1, fd: OwnedFd) {
     let size = size as usize;
     debug_assert_eq!(ramp.len(), size * 3);
 
-    // Onto this control's own output's CRTC -- never another screen's.
     if tty
         .set_gamma_ramp(id, &ramp[..size], &ramp[size..2 * size], &ramp[2 * size..])
         .is_err()

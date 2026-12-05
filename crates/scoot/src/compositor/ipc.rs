@@ -237,18 +237,13 @@ fn accept_under(
     limits: Limits,
     table: Option<Table>,
 ) -> std::io::Result<()> {
-    // First, before this connection costs anything: an fd duplicated, a
-    // buffer allocated, a place in the event loop -- and long before any
-    // request of its own is read. A client that is not this compositor's own
-    // user gets nothing but a closed socket.
+    // Checked first, before this connection costs anything: a client that is not
+    // this compositor's own user gets only a closed socket.
     let peer = listener::peer_uid(&stream)?;
     let own = listener::own_uid();
     if !listener::peer_is_allowed(peer, own) {
-        // Loud on purpose. This channel injects keystrokes and hands back
-        // screenshots, so somebody else's process reaching it at all is
-        // worth a trace at the default log level, the same way a discarded
-        // VT switch is (see `tty::change_vt`) -- it is refused, not an
-        // error, but it is never routine.
+        // Loud on purpose: this channel injects keystrokes and returns screenshots, so
+        // another user's process reaching it is never routine.
         tracing::warn!(
             uid = peer,
             expected_uid = own,
@@ -257,23 +252,14 @@ fn accept_under(
         return Ok(());
     }
 
-    // Non-blocking is what every read and write in `connection` is written
-    // for, and it is not inherited: on Linux `accept(2)` gives a fresh socket
-    // its own file status flags, and std asks for `SOCK_CLOEXEC` only.
-    // Verified on the dev VM rather than assumed -- with the listener itself
-    // already non-blocking, `fcntl(F_GETFL) & O_NONBLOCK` on the accepted fd
-    // reads false. Set explicitly either way: this is load-bearing enough that
-    // it should not depend on what the listener happens to be. Before the
-    // refusal below as well as after it, so that refusal's one write cannot
-    // block the compositor either.
+    // `accept(2)` does not inherit `O_NONBLOCK` on Linux, and every read and write in
+    // `connection` assumes it. Set before the refusal below too, so its write cannot
+    // block the compositor.
     stream.set_nonblocking(true)?;
 
     if let Some(observed) = table.filter(|observed| observed.ipc_pressured()) {
-        // Refused outright like an over-cap connection, and told why like
-        // one: retry shortly, not close-and-reuse -- pressure is nobody's
-        // behaviour, it lifts on its own. Best-effort write for the same
-        // reason as the cap refusal below. No slot is claimed, so the
-        // refusal costs the table nothing.
+        // Refused like an over-cap connection and told to retry shortly: fd pressure
+        // lifts on its own. No slot is claimed.
         tracing::warn!(
             used = observed.used,
             soft = observed.soft,
@@ -285,14 +271,9 @@ fn accept_under(
     }
 
     let Some(slot) = slots.claim() else {
-        // Refused outright rather than queued: a client waiting for a slot
-        // would be an unbounded list of waiting clients instead of an
-        // unbounded list of connections, and a retry costs a millisecond.
-        // Told why, rather than handed a socket that closes for no stated
-        // reason -- an agent that hits this needs to know it is the one
-        // holding them all. Best-effort, because there is nothing to do about
-        // a refusal that cannot be written, and reliable in practice: a
-        // freshly accepted socket's buffer is empty and this line is short.
+        // Refused rather than queued, so waiting clients can't pile up unbounded, and
+        // told why, so an agent holding every slot knows it. Best-effort write: a fresh
+        // socket's buffer is empty and the line is short.
         tracing::debug!(
             max = MAX_CONNECTIONS,
             "refused an ipc connection: every connection slot is taken"
@@ -325,11 +306,8 @@ fn accept_under(
                 step
             },
         )
-        // The message rather than the error itself: an `InsertError` carries
-        // the source back out, and a source is single-threaded (it holds the
-        // connection's slot and its stall deadline, both `Rc`-backed), while
-        // `io::Error::other` wants something `Send + Sync`. Dropping it here
-        // is also what releases the slot the connection never got to use.
+        // The message, not the error: an `InsertError` carries back the `Rc`-backed,
+        // non-`Send` source. Dropping it releases the unused slot.
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     // Counted against the cached table reading, so a burst of accepts is
     // judged against a count that includes itself (see `fd_pressure::table`).
@@ -344,21 +322,14 @@ impl State {
                 version: scoot_version::VERSION.to_string(),
                 protocol: PROTOCOL_VERSION,
             },
-            // Session-level like `windows`, not an `action`: actions are
-            // window/focus operations (and refused while locked), while this
-            // re-reads the session's own config file. Applies under lock by
-            // design -- see `reload.rs`. The scoped tag is distinct, so an
-            // older server meets it with an ordinary unknown-request error,
-            // never a silent plain reload.
+            // Session-level, not an `action`: it re-reads the config file and applies under
+            // lock (see `reload.rs`). The scoped tag is distinct, so an older server answers
+            // it with an unknown-request error rather than a plain reload.
             Request::Reload => self.reload(),
             Request::ReloadLook => self.reload_scoped(),
-            // Connection::step() intercepts and parks this variant itself
-            // (see above) before handle_request is ever called: the reply
-            // waits on the wallpaper run's exit, off the loop like
-            // `LookApply`. If this ever fires, that interception was
-            // bypassed -- answer an error rather than running a second,
-            // synchronous wait beside the parked one (two paths would be the
-            // `Tty::active` class of bug `CLAUDE.md` warns about).
+            // `Connection::step()` parks this variant before `handle_request` is called. If
+            // it reaches here the interception was bypassed: answer an error rather than run
+            // a second, synchronous wait.
             Request::ReloadWaitWallpaper => {
                 debug_assert!(
                     false,
@@ -380,34 +351,20 @@ impl State {
                 Some(layout) => Response::Keyboard(layout),
                 None => Response::error("this seat has no keyboard"),
             },
-            // Session-level like `outputs`: read live off the lock state
-            // (see `session_lock.rs`), never refused while locked -- an
-            // agent must know the lock state before acting, and the desktop
-            // clipboard probes it on every copy. The side-effect-free
-            // replacement for the old `focus-window-id u64::MAX` probe,
-            // which spent an `on_demand` layer surface's keyboard focus on
-            // every probe (a miss now leaves focus state alone -- see the
-            // `Action` arm below -- but one round trip still beats two).
-            // No allocation beyond the reply line itself: one bool read
-            // into a `Copy` payload.
+            // Never refused while locked: an agent must know the lock state before acting,
+            // and the desktop clipboard probes it on every copy.
             Request::Locked => Response::Locked {
                 locked: self.session_lock.is_locked(),
             },
             // Read-only, so never refused while locked: a lock cancels any
             // open switcher, so it answers closed then.
             Request::Switcher => Response::Switcher(self.switcher_state()),
-            // Session-level like `outputs`: the live merged keymap plus the
-            // config binds that were skipped, read off the running table on
-            // every request (see `binds::snapshot`) -- never refused while
-            // locked. No allocation beyond the reply itself: the default
-            // table built for the diff and the rows it produces.
+            // Never refused while locked; read off the running table on every request (see
+            // `binds::snapshot`).
             Request::Binds => super::binds::snapshot(&self.keybindings, &self.skipped_binds),
-            // Session-level like `outputs`: output power is hardware
-            // state, not window management, so like gamma -- and unlike
-            // every `Action` -- this applies while locked. The idle cycle
-            // needs it to: off after lock, on at resume, both potentially
-            // under lock. Unknown ids are refused (an agent must know its
-            // change landed); `None` powers every output at once.
+            // Output power is hardware state, so unlike every `Action` it applies while
+            // locked; the idle cycle needs that. Unknown ids are refused so an agent knows
+            // whether its change landed; `None` powers every output.
             Request::OutputPower { output, powered } => {
                 let ids: Vec<scoot_core::OutputId> = match output {
                     Some(wanted) => {
@@ -424,28 +381,10 @@ impl State {
                 }
                 self.ok()
             }
-            // Session-level like `outputs` and `output-power`: output scale
-            // is session state, not window management, so like a reload --
-            // and unlike every `Action` -- this applies while locked. Under
-            // `--nested` the host owns the scale, so this refuses like a
-            // reload's scale half does. An unknown id or name is refused (an
-            // agent must know its change landed), as is a scale outside the
-            // config loader's own range (refused, never clamped silently).
-            //
-            // Runtime state, not config state: the scale is kept by connector
-            // name (stable across unplug cycles, unlike ids) and read by
-            // `configured_scale`, so a replugged monitor comes back at it --
-            // while a successful reload or a restart drops it and goes back
-            // to the file. `None` drops it now. The outputs re-lay-out only
-            // when this output's scale actually moves, so a repeat set (or a
-            // reset of an output with none) re-tells nothing.
-            //
-            // Allocation beyond the reply: the map key (the request's own
-            // name string, moved in, or one `Output::name` copy for an id)
-            // and one `Output::name` copy per output a name lookup compares
-            // against -- Smithay's only name accessor clones (`name(&self)
-            // -> String`, verified against the pinned rev's `output.rs`),
-            // and a session has at most a handful of outputs.
+            // Applies while locked, like a reload. Refused under `--nested`, where the host
+            // owns the scale, and for unknown outputs or out-of-range scales (never clamped).
+            // Kept by connector name, which is stable across replugs, until a reload or
+            // restart goes back to the file. Outputs re-lay-out only when the scale moves.
             Request::OutputScale { output, scale } => {
                 if self.host.is_some() {
                     return Response::error(
@@ -493,16 +432,9 @@ impl State {
                 }
                 self.ok()
             }
-            // Refused while the session is locked, and it is the only
-            // request here that is. `Action` is the one that bypasses input
-            // entirely -- `Spawn` would put a new client's window on a locked
-            // screen, `Quit` would tear the session down, and every layout
-            // action would move windows the user cannot see. The injected
-            // *input* requests below are deliberately still served: they go
-            // through the same focus and hit-test paths a real keyboard and
-            // mouse do, so while locked they can only reach the lock surface
-            // (see `session_lock.rs`), which is what lets an agent drive a
-            // lock screen exactly as a person would.
+            // The only request refused while locked: `Spawn`, `Quit` and layout actions
+            // would bypass the lock screen. Injected input is still served, since it goes
+            // through the same focus paths as real input and can only reach the lock surface.
             Request::Action(action) => {
                 if self.session_lock.is_locked() {
                     return Response::error(
@@ -511,36 +443,11 @@ impl State {
                          pointer input still works, and reaches only the lock screen)",
                     );
                 }
-                // A click that gave an `on_demand` layer surface the keyboard
-                // is spent here when the action moves window focus -- exactly
-                // what `input.rs`'s `focus_under_pointer` does on the line
-                // before its own `act(FocusWindowId)`, and what
-                // `wlr_toplevel_activate` and `request_activation` do for
-                // their own focus requests. Without it `layer_shell.rs`'s
-                // `layer_keyboard_focus` hands the keyboard straight back to
-                // that still-mapped surface, so the refresh `act` ends in
-                // re-derives the panel instead of the window: `scoot msg
-                // windows` reports the new focus while every keystroke still
-                // goes to the panel, with nothing to detect the mismatch
-                // from -- and unlike an `xdg-activation-v1` launcher, nothing
-                // here unmaps itself a moment later to self-correct. Only the
-                // actions whose purpose is moving window focus spend it: a
-                // layout or lifecycle action (`MoveColumn`, `CloseFocused`,
-                // ...) changes arrangement rather than where focus is
-                // reported to be, so it leaves a deliberate keyboard placement
-                // alone. After the lock gate above, for the same reason as
-                // there: a refused request must not spend the click, so the
-                // session comes back as the user left it.
-                //
-                // A `FocusWindowId` that names no window is the one
-                // miss in this family: there is no window to take the
-                // keyboard to, so spending the click would drop an
-                // `on_demand` layer surface's keyboard focus for a focus
-                // change that never happened. The desktop clipboard's old
-                // lock probe did exactly this on every copy
-                // (`focus-window-id u64::MAX`); the `locked` query replaces
-                // the probe, and the miss keeps the click. The core ignores
-                // the id either way, so nothing else on this path changes.
+                // Actions that move window focus spend a click that gave an `on_demand` layer
+                // surface the keyboard, as `focus_under_pointer` and activation do; otherwise
+                // `layer_keyboard_focus` hands the keyboard straight back to the panel while IPC
+                // reports the new focus. Layout actions leave it alone. After the lock gate, so a
+                // refused request keeps the click; a `FocusWindowId` naming no window keeps it too.
                 let spends_click = match &action {
                     scoot_ipc::Action::FocusWindowId { id } => {
                         self.windows.contains_key(&WindowId(*id))
@@ -560,14 +467,9 @@ impl State {
                 if spends_click {
                     self.clicked_layer = None;
                 }
-                // `focus-recent` and `switcher`: answered from scoot's own
-                // focus history, never by the core (see `switcher.rs`). A
-                // `focus-recent` that names a window and a commit the open
-                // cycle will take move window focus, so they spend the
-                // click, as `focus-window-id` does. Steps and a cancel move
-                // none, and neither does a refused commit (no cycle open, a
-                // window not in it) or a `focus-recent` past the end of the
-                // history: like a `focus-window-id` miss, they keep it.
+                // A `focus-recent` that names a window and a commit the open cycle takes move
+                // focus, so they spend the click; steps, cancels, refused commits and a
+                // `focus-recent` past the history's end keep it.
                 if let Some(shell) = action.as_shell() {
                     if self.shell_moves_focus(shell) {
                         self.clicked_layer = None;
@@ -577,15 +479,9 @@ impl State {
                         Err(message) => Response::error(message),
                     };
                 }
-                // The already-there fast path `ext_workspace.rs`'s
-                // `commit_workspace_requests` and `wlr_toplevel_activate`
-                // already have: a client repeating a focus action for the
-                // target it is already on would otherwise drive a full
-                // `apply` -- an arrange, a configure per window, a render --
-                // as fast as it can write to its socket. Skipped is only
-                // `act`; the click above is spent and the keyboard half
-                // below runs on both halves, so the two agree about the
-                // same gesture. The reply is `ok()` either way.
+                // Skip `act` for a focus action already on its target, so a client repeating it
+                // can't drive a full `apply` per write. The click is still spent and the keyboard
+                // half below still runs.
                 if self.focus_action_is_noop(&action) {
                     self.refresh_keyboard_focus();
                     return self.ok();
@@ -610,9 +506,8 @@ impl State {
                 {
                     self.sync_size_hints(WindowId(*id));
                 }
-                // `as_shell` above took every action the core has no twin
-                // for, so this conversion cannot fail; answered as an error
-                // rather than assumed, all the same.
+                // `as_shell` already took every action without a core twin, so this cannot
+                // fail; answered as an error all the same.
                 let Ok(action) = Action::try_from(action) else {
                     return Response::error("this action is not a layout action");
                 };
@@ -625,14 +520,9 @@ impl State {
                 }
                 self.ok()
             }
-            // Connection::step() intercepts and answers this variant itself
-            // (see above) before handle_request is ever called: a capture is
-            // dispatched to the encode worker in `serve`, and its reply comes
-            // back through the completion channel after `serve` has returned.
-            // If this ever fires, that interception was bypassed -- answer an
-            // error rather than aborting over it (an abort here would take
-            // every client's unsaved state with it over a routing bug), and
-            // fail loudly in debug builds so a test catches the bypass.
+            // `Connection::step()` answers this variant itself, through the encode worker.
+            // If it reaches here the interception was bypassed: answer an error rather than
+            // abort over a routing bug, and fail loudly in debug builds.
             Request::Screenshot { .. } => {
                 debug_assert!(
                     false,
@@ -669,45 +559,14 @@ impl State {
                 self.scroll(dx, dy);
                 self.ok()
             }
-            // Three of `press()`'s `Ok(Some(VtSwitchOutcome))` cases need
-            // something other than a bare `Ok` -- each for a different
-            // reason, so each gets its own arm rather than folding them
-            // together:
-            //
-            // - `Requested`: this exact call just issued a real VT_ACTIVATE
-            //   for a VT other than the one displayed (the same-VT no-op
-            //   below is filtered out before libseat is called, so reaching
-            //   libseat already means a change was asked for) that libseat
-            //   didn't reject outright, so this IPC connection -- if it's
-            //   the caller's only input path -- may be about to lose the one
-            //   channel that could switch back (see
-            //   `tty::VtSwitchOutcome`'s doc and the backlog item this
-            //   closes in `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673`). Worded as "requested"/"if it takes
-            //   effect," not "this switched" -- libseat's own docs say a
-            //   successful switch_session call doesn't guarantee a switch
-            //   happens, so claiming a definite pause here would overclaim.
-            // - `IgnoredSameVt`: the request named the VT already displayed
-            //   -- verified against the kernel before libseat was called, so
-            //   there is nothing to hedge about and nothing to warn about.
-            //   A plain `Ok`: warning here would be the false positive
-            //   `https://linear.app/yackey-labs/issue/YAC-909`
-            //   exists to suppress.
-            // - `IgnoredPaused`: the request went nowhere (libseat was never
-            //   asked), but *why* matters to an IPC caller specifically --
-            //   this is the one-way-door scenario itself: an agent retrying
-            //   its switch-back combo over IPC while paused needs to hear
-            //   "this can't work from here," not a bare `Ok` indistinguishable
-            //   from a real switch-back actually working (see 5b/5c in
-            //   `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673` for why that ambiguity is
-            //   exactly the defect).
-            // - `Failed`: libseat itself returned an error -- a request that
-            //   did not succeed, so unlike `Requested` this isn't "success
-            //   with a side effect," it's a plain failure and gets
-            //   `Response::error` rather than `Warning`.
-            //
-            // Plain `Ignored` (no `--tty` backend at all -- this request
-            // means nothing on this backend, nothing to warn about) and
-            // `None` (no VT binding matched at all) stay a plain `Ok`.
+            // Each `VtSwitchOutcome` needs its own reply:
+            // - `Requested`: a real switch was asked of libseat, which does not guarantee it
+            //   happens; warn, since this connection may be the caller's only way back.
+            // - `IgnoredSameVt`: already on that VT, checked against the kernel; plain `Ok`.
+            // - `IgnoredPaused`: libseat was never asked; an agent retrying a switch-back
+            //   while paused must hear that it can't work from here.
+            // - `Failed`: libseat returned an error.
+            // Plain `Ignored` (no `--tty` backend) and `None` (no VT binding) are `Ok`.
             Request::Key { keys } => match self.press(&keys) {
                 Ok(Some(VtSwitchOutcome::Requested)) => Response::Warning {
                     message: "requested a VT switch away from --tty (libseat \
@@ -733,25 +592,16 @@ impl State {
                     "requested a VT switch away from --tty, but libseat \
                      rejected the request (see the compositor log for why)",
                 ),
-                // Spelled out rather than `Ok(_)`: a collapsed catch-all is
-                // exactly the shape of bug that made the paused-retry case
-                // silently indistinguishable from success above (see
-                // `VtSwitchOutcome::Ignored`'s doc) -- keeping this
-                // exhaustive means a future sixth `VtSwitchOutcome` variant
-                // fails to compile here instead of silently becoming `Ok`.
+                // Spelled out rather than `Ok(_)`, so a new `VtSwitchOutcome` variant fails to
+                // compile here instead of silently becoming `Ok`.
                 Ok(None)
                 | Ok(Some(VtSwitchOutcome::Ignored))
                 | Ok(Some(VtSwitchOutcome::IgnoredSameVt)) => self.ok(),
                 Err(error) => Response::error(error),
             },
             Request::Type { text } => {
-                // Refused rather than delayed, the same shape the screenshot
-                // rate limit took, and for the same reason: this runs to
-                // completion synchronously on the event-loop thread, so
-                // waiting (or chunking, which needs the per-connection
-                // progress state item 10 deliberately avoided) is not on
-                // offer. Checked before `type_text`, so a refused request
-                // types nothing -- not even a prefix.
+                // Refused rather than delayed: typing runs synchronously on the event-loop
+                // thread. Checked before `type_text`, so a refused request types nothing.
                 let chars = text.chars().count();
                 if chars > MAX_TYPE_CHARS {
                     return Response::error(format!(
@@ -766,23 +616,12 @@ impl State {
                     Err(error) => Response::error(error),
                 }
             }
-            // Connection::step() intercepts and answers this variant itself
-            // (see above) before handle_request is ever called, since a
-            // reply here has to wait on pending_idle instead of being
-            // returned immediately like every other request. If this ever
-            // fires, that interception was bypassed -- a bug worth a loud
-            // failure, not a request that quietly appears to work while
-            // answering wrong.
+            // `Connection::step()` answers this variant itself, since its reply waits on
+            // `pending_idle`.
             Request::WaitIdle { .. } => unreachable!("WaitIdle is answered by Connection::step"),
-            // Connection::step() intercepts and parks this variant itself
-            // (see above) before handle_request is ever called: the reply
-            // waits on the apply child's exit, off the loop like
-            // `WaitIdle`. If this ever fires, that interception was
-            // bypassed -- answer an error rather than running a second,
-            // synchronous swap path beside the parked one (two paths
-            // would be the `Tty::active` class of bug `CLAUDE.md` warns
-            // about: one name meaning two things at two sites), and fail
-            // loudly in debug builds so a test catches the bypass.
+            // `Connection::step()` parks this variant until the apply child exits. If it
+            // reaches here the interception was bypassed: answer an error rather than run a
+            // second, synchronous swap path, and fail loudly in debug builds.
             Request::LookApply { .. } => {
                 debug_assert!(
                     false,
@@ -794,14 +633,9 @@ impl State {
             // from local files, for a client that has no files -- answered
             // synchronously, never refused while locked.
             Request::Looks => self.request_looks(),
-            // Portal global shortcuts, stage 1 (see
-            // `https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b` and
-            // `global_shortcuts.rs`). Session-level like `outputs`:
-            // answered whether or not the session is locked -- listing
-            // and managing registrations is not window management, and
-            // the grab itself never fires while locked (see `input.rs`).
-            // Registration files the entry under `current_conn` (set by
-            // `Connection::serve`), so a disconnect drops it.
+            // Portal global shortcuts (see `global_shortcuts.rs`): answered even while
+            // locked, since the grab itself never fires then. Registrations are filed under
+            // `current_conn`, so a disconnect drops them.
             Request::ShortcutRegister {
                 app_id,
                 shortcut_id,
@@ -876,10 +710,7 @@ impl State {
 
     pub(super) fn window_snapshots(&self) -> Vec<WindowSnapshot> {
         let arrangement = self.world.arrange();
-        // Resolved once per request, not per window: which window's popup
-        // tree holds the keyboard, if a live grab names one. A `windows`
-        // request is an agent asking for a list, not a per-frame path, and
-        // the lookup itself allocates nothing (see `popup.rs`).
+        // Resolved once per request, not per window.
         let grab_holder = self.popup_grab_holder();
         arrangement
             .placements
@@ -890,13 +721,8 @@ impl State {
                     .window_info(placement.id)
                     .cloned()
                     .unwrap_or_default();
-                // The core's locate, once per window per `windows` request
-                // (an agent asking for a list, not a per-frame path): the
-                // 0-based workspace `focus-workspace-index` takes, and which
-                // unplugged monitor adopted it, if any. The connector name
-                // comes from the shell's live origins; an origin swept
-                // already (its restore consumed the record) still reports
-                // adopted, with no name to resolve.
+                // The connector name comes from the shell's live origins; an origin whose
+                // restore already consumed the record still reports adopted, with no name.
                 let (_, workspace, origin) = self.world.window_workspace(placement.id).unwrap_or((
                     placement.output,
                     0,
@@ -906,28 +732,16 @@ impl State {
                     id: placement.id.0,
                     app_id: info.app_id,
                     title: info.title,
-                    // Read off the surface rather than the core: the core is
-                    // platform-independent and knows nothing about Wayland
-                    // protocols (see `toplevel_icon.rs`). One `with_states`
-                    // per window per `windows` request, which is an agent
-                    // asking for a list -- not a per-frame path.
+                    // Read off the surface: the core knows nothing about Wayland protocols.
                     icon: self.icon_name_of(placement.id),
-                    // One credentials read per window per `windows`
-                    // request, like the icon above.
                     pid: self.pid_of(placement.id),
                     output: placement.output.0,
                     workspace,
                     adopted: origin.is_some(),
                     origin: origin.and_then(|origin| self.origin_names.get(&origin).cloned()),
-                    // What is drawn and clickable, not the slot: the slot's
-                    // origin and the part of it the client committed (see
-                    // `drawn.rs`) -- the same rect the ring surrounds and
-                    // the rounded clip cuts, so an agent aiming inside it
-                    // lands on the window. A hidden window draws nothing at
-                    // its placement (which, stacked behind a fullscreen
-                    // sibling, is the sibling's frame), so it reports the
-                    // layout's rect unchanged. One geometry read per window
-                    // per `windows` request, not a per-frame path.
+                    // What is drawn and clickable, not the slot (see `drawn.rs`), so an agent aiming
+                    // inside it lands on the window. A hidden window draws nothing at its placement,
+                    // so it reports the layout's rect.
                     rect: wire(if placement.visible {
                         drawn_rect(placement.rect, self.windows.get(&placement.id))
                     } else {
@@ -939,8 +753,6 @@ impl State {
                     fullscreen: placement.fullscreen,
                     maximized: placement.maximized,
                     floating: placement.floating,
-                    // One search of the 256-entry history per window per
-                    // `windows` request, not a per-frame path.
                     recent: self.switcher.mru.rank(placement.id),
                 }
             })
@@ -1031,13 +843,9 @@ impl State {
                 .focused_output()
                 .and_then(|output| self.world.workspaces(output))
                 .is_some_and(|workspaces| workspaces.active == *index),
-            // `FocusOutputWorkspaceIndex`: the focused output already is
-            // that id, and that output's active workspace already is that
-            // index -- both halves, since the core moves focus even onto
-            // the already-active workspace of another output. Read the
-            // index off the named output's list rather than the focused
-            // one's, because that is the list the core resolves it
-            // against; an unknown id matches nothing either way.
+            // Both halves, since the core moves focus even onto another output's already
+            // active workspace. The index is read off the named output's list, which is the
+            // one the core resolves it against.
             scoot_ipc::Action::FocusOutputWorkspaceIndex { output, index } => {
                 self.world
                     .focused_output()
@@ -1056,18 +864,12 @@ impl State {
                         || (*direction == scoot_ipc::Vertical::Down
                             && workspaces.active + 1 >= workspaces.count)
                 }),
-            // `FocusOutput`: the focused output already is that id. An
-            // unknown id never equals it, so it stays on the full path and
-            // keeps whatever handling `act` gives it today -- the same edge
-            // `FocusWindowId` documents for an id that names no window.
+            // An unknown id never equals the focused one, so it stays on the full path.
             scoot_ipc::Action::FocusOutput { output } => self
                 .world
                 .focused_output()
                 .is_some_and(|focused| focused.0 == *output),
-            // `FocusOutputIndex`: the focused output already is the output
-            // at that position. Out of range resolves to no output, which
-            // never equals the focused one, so it stays on the full path
-            // like the unknown id above.
+            // Out of range resolves to no output, so it stays on the full path.
             scoot_ipc::Action::FocusOutputIndex { index } => self
                 .world
                 .output_at(*index)
@@ -1092,48 +894,27 @@ impl State {
             .into_iter()
             .map(|(id, area)| OutputSnapshot {
                 id: id.0,
-                // Each output's own `wl_output.name`, looked up by the id the
-                // core reports it under -- the same string a bar or
-                // `wlr-randr` would show. Empty for an id the core has but
-                // this side does not, which nothing can produce today (every
-                // `OutputAdded` is sent from `headless.rs` with the id
-                // `Outputs::add` just returned).
+                // The same `wl_output.name` a bar or `wlr-randr` shows; empty for an id only
+                // the core knows, which nothing produces.
                 name: self
                     .outputs
                     .get(id)
                     .map(|output| output.name())
                     .unwrap_or_default(),
                 rect: wire(area),
-                // This output's own scale -- outputs need not share one
-                // (`[[outputs]]`), and an agent converting this output's
-                // logical `rect` into its screenshot's physical pixels needs
-                // exactly this one. 1.0 for an id this side does not have,
-                // the same unreachable case the name covers.
+                // This output's own scale: outputs need not share one, and an agent needs it to
+                // convert `rect` into screenshot pixels.
                 scale: self
                     .outputs
                     .get(id)
                     .map_or(1.0, super::output_scale::scale_of),
-                // Unknown output (not in the core's list) reports no
-                // usable area rather than a wrong one: an all-zero
-                // `usable` is the documented "predates the field"
-                // sentinel, and a missing output is the closest thing to
-                // that this server can say.
+                // An unknown output reports an all-zero `usable`, the documented "predates the
+                // field" sentinel, rather than a wrong area.
                 usable: wire(self.world.usable_area(id).unwrap_or_default()),
-                // This side's own power state for the output -- what the
-                // protocol and the `output-power` request agree on. `true`
-                // for an id this side does not have, the same unreachable
-                // case the name covers (an absent output is never off).
                 powered: !self.output_power.is_off(id),
-                // Whether the output is being driven right now. Off `--tty`
-                // there is no DRM master to lose, so always `true`; under
-                // `--tty` this is the session's master state -- `false`
-                // after a VT switch back seatd failed to re-acquire master
-                // for, until a later switch back retries the acquisition
-                // (see `tty::reacquire_master`; only a privileged session
-                // retakes master itself -- an unprivileged one waits on the
-                // seat daemon winning it a race). An agent reading pixels must
-                // check this first: the composited frame outlives master,
-                // so a screenshot of a `live: false` output is stale.
+                // Whether the output is driven right now: always `true` off `--tty`, otherwise
+                // the session's DRM master state. A screenshot of a `live: false` output is
+                // stale, since the composited frame outlives master.
                 live: self.tty.as_ref().is_none_or(Tty::is_active),
                 // The gap the layout actually uses (validated, so never
                 // negative), not the configured one.
@@ -1210,12 +991,8 @@ impl PendingIdle {
                 return false;
             };
             self.answered = true;
-            // The no-progress window starts here, not when the request arrived.
-            // Without this the window for a *timed out* waiter would be zero by
-            // construction -- `last_progress` would still be `started`, and
-            // `idle_outcome` only reports `TimedOut` once `timeout` has already
-            // elapsed since then -- so the first tick that could not write it
-            // would also be the one that gave up on it.
+            // The no-progress window starts here, not at the request; otherwise a timed-out
+            // waiter would be given up on at the first tick that could not write it.
             self.last_progress = now;
             let PendingIdle {
                 stream, outbound, ..
