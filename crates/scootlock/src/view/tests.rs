@@ -334,8 +334,6 @@ fn a_keystroke_repaint_allocates_nothing_after_warm_up() {
     assert_eq!(count, 0, "a keystroke frame allocated");
 }
 
-// --- text fitting -------------------------------------------------------------
-
 const LONG_NOTE: &str = "The account is locked due to 3 failed logins. (10 minutes left to unlock) \
      and then a great deal more text that a chatty PAM module might add, \
      Supercalifragilisticexpialidociousandthensomeuntilitcannotfit";

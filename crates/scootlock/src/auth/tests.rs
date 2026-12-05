@@ -9,8 +9,6 @@ use super::policy::{
 use super::worker::{Event, Gone, MAX_SECRET_BYTES, SubmitError, Worker};
 use super::*;
 
-// --- notes ----------------------------------------------------------------
-
 #[test]
 fn a_note_is_one_bounded_printable_line() {
     assert_eq!(
@@ -53,8 +51,6 @@ fn rejections_say_what_went_wrong_and_which_count() {
     );
     assert!(other.wrong_password);
 }
-
-// --- the worker -------------------------------------------------------------
 
 /// Answers from a script, in order, and records what it was given.
 struct Scripted {
@@ -259,8 +255,6 @@ fn over_random_verdict_sequences_a_proof_comes_exactly_from_accepted() {
     }
 }
 
-// --- the policy -----------------------------------------------------------
-
 #[test]
 fn backoff_is_free_then_doubles_to_a_cap() {
     for failures in 0..FREE_ATTEMPTS {
@@ -420,8 +414,6 @@ fn over_random_event_sequences_the_policy_keeps_its_invariants() {
         }
     }
 }
-
-// --- the attempt's notes against its rejection ------------------------------
 
 fn note(text: &str) -> Note {
     Note {

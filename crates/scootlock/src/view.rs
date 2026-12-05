@@ -649,7 +649,6 @@ fn paint_avatar(
     let Some(text) = text else {
         return;
     };
-    // Up to two initials: the first letter of the first two words.
     let mut buf = [0u8; 8];
     let initials = initials(name, &mut buf);
     let line = Line {
@@ -812,7 +811,6 @@ fn paint_field(
             band(d, 0.0, 2.0 * px)
         });
     }
-    // Content: dots or the placeholder, the caret, the trailing slot.
     let inner_x = field.x.saturating_add(card.pad);
     let inner_end = field.right().saturating_sub(card.pad);
     let trailing_start = paint_trailing(canvas, text.as_deref_mut(), look, card, content);

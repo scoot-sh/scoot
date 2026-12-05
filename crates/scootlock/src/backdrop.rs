@@ -270,7 +270,6 @@ pub fn cover(picture: &Picture, width: u32, height: u32, out: &mut [u8]) {
     let sx = (u64::from(pw) << 16) / u64::from(width);
     let sy = (u64::from(ph) << 16) / u64::from(height);
     let step = sx.min(sy).max(1);
-    // Center the crop.
     let used_w = (step * u64::from(width)) >> 16;
     let used_h = (step * u64::from(height)) >> 16;
     let off_x = (u64::from(pw).saturating_sub(used_w) << 16) / 2;

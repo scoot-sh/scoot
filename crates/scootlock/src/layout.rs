@@ -280,7 +280,6 @@ fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> La
     let message_top = field_top + field_h + 12.0;
     let ink = clock_ink(clock);
     let column_w = field_w.max(ink);
-    // The message row is the column's width (448 at 1920 x 1080).
     let message_w = column_w;
     // A box `w` wide starting `x` from the text side's edge.
     let place = |w: f32| match side {
