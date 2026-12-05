@@ -49,9 +49,9 @@ fn a_palette_color_becomes_the_role_it_was() {
 
 #[test]
 fn a_quiet_neutral_stays_quiet_and_a_key_name_does_not_make_it_the_ring() {
-    // Afterglow's launcher border and card focus fill: `colors.focus` =
-    // #2c2f2d, a raised gray, not the palette's focus ring. Carrying it by
-    // name made the launcher's border and selected row the full accent.
+    // Afterglow's `colors.focus` (#2c2f2d) is a raised gray, not the palette's
+    // focus ring: carried by name it would turn the launcher's border and
+    // selected row the full accent.
     let (base, r) = (afterglow(), roles());
     let carried = carry("focus", "#2c2f2d", &base, &r);
     assert_ne!(carried, r.accent);
@@ -137,7 +137,6 @@ fn a_base_with_a_quiet_selection_keeps_one() {
     );
     assert!(ratio(&w.selection, &r.background) < 1.6, "{}", w.selection);
     assert!(ratio(&w.selection_text, &w.selection) >= 4.5);
-    // A complete look keeps scoot's defaults.
     let d = Written::defaults(&r);
     assert_eq!(
         (d.selection.as_str(), d.selection_text.as_str()),

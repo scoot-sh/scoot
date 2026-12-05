@@ -760,15 +760,10 @@ fn build_dir(
         eprintln!("error: {e}");
         std::process::exit(1);
     });
-    // The launcher fragment scootlaunch reads at every open: beside the
-    // first-party ones, so every catalog render carries the panel's look.
     let launch = render_launch(&look, inputs).unwrap_or_else(|e| {
         eprintln!("error: {e}");
         std::process::exit(1);
     });
-    // The notification fragment scootnotify reads at start and on
-    // re-theme: beside the first-party ones, so every catalog render
-    // carries the stack's look.
     let notify = render_notify(&look, inputs).unwrap_or_else(|e| {
         eprintln!("error: {e}");
         std::process::exit(1);
@@ -1001,8 +996,8 @@ mod tests {
 
     #[test]
     fn fifo_refuses_without_hanging() {
-        // Round 2 finding 1: `mkfifo t/look.toml; scoot-look validate t`
-        // hung in `File::open`, past the symlink-only pre-check.
+        // `mkfifo t/look.toml; scoot-look validate t` must not hang in
+        // `File::open`, past the symlink-only pre-check.
         let _guard = tmp_case("fifo");
         let dir = _guard.path();
         let fifo = dir.join("look.toml");
@@ -1051,14 +1046,13 @@ mod tests {
 
     #[test]
     fn dir_name_shapes() {
-        // Round 2 finding 8: `validate .` yielded an empty directory
-        // name, and a Nix store path yields `<hash>-<name>`.
+        // `validate .` must not yield an empty directory name, and a Nix store
+        // path yields `<hash>-<name>`.
         assert_eq!(look_dir_name("moonrise", None).expect("plain"), "moonrise");
         assert_eq!(
             look_dir_name("abc123abc123abc123abc123abc12345-moonrise", None).expect("store path"),
             "moonrise"
         );
-        // An explicit `--name` wins over any directory shape.
         assert_eq!(
             look_dir_name("other", Some("moonrise")).expect("explicit"),
             "moonrise"
@@ -1144,8 +1138,6 @@ mode = "fill"
 
     #[test]
     fn catalog_sources_refuse_invalid_manifest() {
-        // A broken manifest fails the build with the look named, before
-        // anything renders.
         let _guard = tmp_case("catalog-bad");
         let root = _guard.path();
         write_catalog_look(root, "base-a", "");

@@ -191,7 +191,6 @@ fn oklch_maps_out_of_gamut_colors_by_chroma() {
     assert!(vivid[0] > vivid[2]);
     assert_eq!(oklch(1.0, 0.0, 0.0), WHITE);
     assert_eq!(oklch(0.0, 0.0, 0.0), BLACK);
-    // Out-of-range inputs clamp rather than panic.
     assert_eq!(oklch(7.0, 0.0, 0.0), WHITE);
     assert_eq!(oklch(-1.0, 0.0, 0.0), BLACK);
     let _ = oklch(0.5, 0.1, -720.0);
@@ -239,7 +238,6 @@ fn every_hue_is_a_step_and_steps_round_trip() {
         assert_eq!(hue_step(step_hue(index)), index);
     }
     assert_eq!(step_hue(HUE_STEPS as usize), step_hue(0));
-    // Hues off the steps, and past 360, still index in range.
     for hue in [0, 1, 14, 16, 359, 360, 720, u32::MAX] {
         assert!(hue_step(hue) < HUE_STEPS as usize, "{hue}");
     }
@@ -466,13 +464,11 @@ fn rotation_edges_are_the_accent_and_the_hue() {
         same.iter().zip(accent).all(|(a, b)| a.abs_diff(b) <= 1),
         "{same:?}"
     );
-    // NaN is 0, out of range clamps.
     assert_eq!(rotate_toward_hue(accent, 200.0, f64::NAN), same);
     assert_eq!(
         rotate_toward_hue(accent, 200.0, 7.0),
         rotate_toward_hue(accent, 200.0, 1.0)
     );
-    // A gray has no hue to turn.
     let gray_ring = rotate_toward_hue(gray(128), 200.0, 1.0);
     assert!(
         gray_ring.iter().all(|c| c.abs_diff(128) <= 1),

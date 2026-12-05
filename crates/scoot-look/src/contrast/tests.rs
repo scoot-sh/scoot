@@ -118,7 +118,6 @@ fn a_gradient_fill_measures_dim_at_its_worse_stop() {
     let gradient = pair(&check(&look, Origin::Shipped), "dim/surface");
     assert_eq!(gradient.background, "#414a5b");
     assert!(gradient.ratio < flat.ratio, "{gradient:?} vs {flat:?}");
-    // A solid fill is the flat surface.
     look.effects.fill = Some("solid".to_string());
     assert_eq!(
         pair(&check(&look, Origin::Shipped), "dim/surface").background,
@@ -153,12 +152,9 @@ fn the_inactive_ring_is_held_to_three_to_one_and_only_reports() {
 
 #[test]
 fn the_inactive_ring_names_the_border_color_as_its_foreground() {
-    // The surviving mutation from the dark-ring review: swapping which
-    // color the `border/background` pair reports as its foreground passed
-    // every test. The warning names the ring color, so pin it: the pair's
-    // foreground is the look's `border`, its background the `background`.
-    // (The minimal fixture defaults `border` to `dim`, which would not
-    // catch the swap, so this sets a distinctive ring color first.)
+    // The warning names the ring color, so pin which side is the foreground.
+    // The minimal fixture defaults `border` to `dim`, which would hide a swap,
+    // so this sets a distinct ring color first.
     let text = crate::schema::tests::minimal_toml().replacen(
         "[palette]",
         "[palette]\nborder = \"#2C3749\"",

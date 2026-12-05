@@ -188,9 +188,6 @@ fn a_dot_entry_is_skipped_quietly() {
 
 #[test]
 fn a_symlinked_look_uses_the_entry_name_not_the_target() {
-    // Home-manager/Nix-style catalogs symlink each look into the store:
-    // `user-looks/moonrise -> /store/<hash>-moonrise-look`. The name is
-    // the entry's own name, never the target's basename.
     let _scratch = scratch("symlink-look");
     let root = _scratch.path();
     let looks = root.join("looks");

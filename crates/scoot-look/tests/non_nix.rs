@@ -81,9 +81,9 @@ fn validate_render_contrast_without_nix() {
         let bar = render_bar(&look, &inputs).expect("renders bar.toml");
         let _: toml::Value = toml::from_str(&scoot).expect("scoot.toml parses");
         let _: toml::Value = toml::from_str(&bar).expect("bar.toml parses");
-        // Round 2 finding 3: without `--ui-font-file` the bar fragment
-        // carries no `font` key (scootbar's is a file path, not the
-        // family name), so the bar falls back to its well-known paths.
+        // Without `--ui-font-file` the bar fragment carries no `font` key
+        // (scootbar's is a file path, not the family name), so the bar falls back
+        // to its well-known paths.
         for line in bar.lines() {
             let key = line.split('=').next().map(str::trim).unwrap_or("");
             assert!(
@@ -125,8 +125,6 @@ fn import_base16_without_nix() {
 /// import warns (low contrast): warnings go to stderr.
 #[test]
 fn import_stdout_parses_despite_warnings() {
-    // A `TempDir` guard, so the run leaves no `/tmp/scoot-look-stdout-*`
-    // dirs behind.
     let _scratch = tempfile::Builder::new()
         .prefix("scoot-look-stdout-")
         .tempdir()
@@ -159,8 +157,6 @@ fn import_stdout_parses_despite_warnings() {
 /// look.
 #[test]
 fn import_out_mismatch_errors() {
-    // A `TempDir` guard, so the run leaves no `/tmp/scoot-look-mismatch-*`
-    // dirs behind.
     let _scratch = tempfile::Builder::new()
         .prefix("scoot-look-mismatch-")
         .tempdir()

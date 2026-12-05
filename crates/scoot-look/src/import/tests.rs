@@ -157,7 +157,6 @@ fn mapping_matches_todays_nix() {
     assert!(look.contains(
         "colors = [\"#090300\", \"#db2d20\", \"#01a252\", \"#fded02\", \"#01a0e4\", \"#a16a94\", \"#b5e4f4\", \"#a5a2a2\", \"#5c5855\", \"#db2d20\", \"#01a252\", \"#fded02\", \"#01a0e4\", \"#a16a94\", \"#b5e4f4\", \"#f7f7f7\"]"
     ));
-    // Names slugify: `3024` stays `3024`.
     assert!(look.contains("name = \"3024\""));
 }
 
@@ -245,7 +244,6 @@ fn json_companion_imports() {
     ] {
         assert!(look.contains(line), "missing {line}:\n{look}");
     }
-    // The bar's opacity is left unset, as today.
     assert!(!look.contains("bar = "));
     crate::parse_look_toml(look.as_bytes()).expect("re-parses");
 }
@@ -265,7 +263,6 @@ fn extends_omits_terminal_shape_wallpaper() {
         assert!(!look.contains(section), "child carries {section}:\n{look}");
     }
     let raw = crate::parse_look_toml(look.as_bytes()).expect("re-parses");
-    // The child resolves over a base holding the required tokens.
     let base = crate::parse_look_toml(
         import_base16(DARK_3024.as_bytes(), &opts())
             .expect("base imports")
@@ -381,7 +378,6 @@ fn image_needs_mode_and_shape() {
 /// Malformed input refuses naming the field, never panics.
 #[test]
 fn malformed_refuses_by_name() {
-    // Missing base0D.
     let mut missing = String::new();
     for n in 0..16 {
         if n != 0x0D {
@@ -390,7 +386,6 @@ fn malformed_refuses_by_name() {
     }
     let err = import_base16(missing.as_bytes(), &opts()).expect_err("missing slot");
     assert_eq!(err.field, "base0D", "{err:?}");
-    // Bad hex names the slot.
     let bad = DARK_3024.replace("#01a0e4", "not-a-color");
     let err = import_base16(bad.as_bytes(), &opts()).expect_err("bad hex");
     assert_eq!(err.field, "base0D", "{err:?}");
@@ -398,7 +393,6 @@ fn malformed_refuses_by_name() {
     let bad24 = LIGHT_3024_DAY.replace("#3d3a38", "#xyz");
     let err = import_base16(bad24.as_bytes(), &opts()).expect_err("bad base24");
     assert_eq!(err.field, "base10", "{err:?}");
-    // Empty, NUL, bad YAML, bad polarity, bad companion, bad names.
     for (input, field) in [
         ("", "scheme"),
         ("base00: 000000\n\0", "scheme"),
@@ -466,7 +460,6 @@ fn hostile_input_never_panics() {
         let _ = import_base16(&bytes, &opts());
         let _ = import_base16(&bytes, &extends);
     }
-    // Oversized refuses on size.
     let big = vec![b'a'; 64 * 1024 + 1];
     assert!(import_base16(&big, &opts()).is_err());
 }

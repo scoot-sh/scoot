@@ -47,14 +47,11 @@ fn broken_toml_refuses() {
 
 #[test]
 fn btop_shape_refuses() {
-    // A bare word is no theme entry.
     let error = check_static_leaf("apps/btop.theme", b"hello\n").expect_err("bare word");
     assert!(error.to_string().contains("not a theme entry"), "{error}");
-    // Comments alone are no theme.
     let error =
         check_static_leaf("apps/btop.theme", b"# only comments\n\n").expect_err("no entries");
     assert!(error.to_string().contains("no theme entries"), "{error}");
-    // A missing value is no entry.
     let error =
         check_static_leaf("apps/btop.theme", b"theme[main_fg]=\n").expect_err("empty value");
     assert!(error.to_string().contains("not a theme entry"), "{error}");
@@ -75,7 +72,6 @@ fn leaf_table_shapes() {
 
 #[test]
 fn lua_shape_refuses() {
-    // A Lua file that never names itself is not a colorscheme.
     let error =
         check_static_leaf("apps/nvim.lua", b"vim.cmd(\"hi clear\")\n").expect_err("no name");
     assert!(error.to_string().contains("colors_name"), "{error}");

@@ -44,8 +44,6 @@ fn a_light_ink_is_worst_over_white_and_a_dark_one_over_black() {
 
 #[test]
 fn an_ink_inside_the_fills_range_meets_a_wallpaper_of_its_own_lightness() {
-    // A mid-gray ink on a half-transparent fill: some gray wallpaper
-    // composites to its own lightness.
     let (r, _) = worst_over_any_wallpaper("#808080", "#202020", 0.5).expect("measures");
     assert!(r < 1.05, "{r}");
 }
@@ -76,7 +74,6 @@ fn the_legible_opacity_is_the_least_that_passes() {
     assert!(!pass(least - 1.0 / 255.0), "{least}");
     // Afterglow's bar (0.8) is already at or past it.
     assert!(least <= 0.8, "{least}");
-    // An ink that fails on the opaque fill never passes.
     assert_eq!(legible_opacity("#141615", &[("#151716", 4.5)]), None);
 }
 
@@ -128,8 +125,6 @@ fn each_translucent_surface_adds_its_pairs() {
 
 #[test]
 fn the_bar_override_and_the_inactive_color_count() {
-    // An opaque look whose bar override is translucent is measured; the
-    // workspaces' own inactive color gets its pair.
     let look = look(
         "[opacity]\nbar = 1.0\n[apps.scootbar]\n\"bar.opacity\" = 0.5\n\"workspaces.inactive-color\" = \"#777777\"",
         Origin::Shipped,
@@ -230,7 +225,6 @@ fn the_fix_names_the_key_the_bar_draws_from() {
         "{}",
         pair.hint()
     );
-    // A passing pair names no fix.
     let opaque = look("[opacity]\nbar = 0.99", Origin::Installed);
     assert!(
         pairs(&opaque, Origin::Installed)

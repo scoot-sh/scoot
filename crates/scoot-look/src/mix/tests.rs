@@ -185,7 +185,6 @@ fn the_labs_afterglow_to_linen_verdicts_hold_natively() {
     assert!(!is_ink(&bg0, &bg1, &bg0, &bg1));
     let (amber, ink_blue) = (hex("#fd8c60"), hex("#2f5596"));
     assert!(!is_ink(&amber, &ink_blue, &bg0, &bg1));
-    // And so the accent mixes: its midpoint is neither end.
     let mid = mix(&amber, &ink_blue, 0.5);
     assert_ne!(mid, amber.srgb());
     assert_ne!(mid, ink_blue.srgb());

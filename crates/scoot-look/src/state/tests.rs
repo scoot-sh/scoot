@@ -141,9 +141,6 @@ fn a_display_name_outside_the_socket_grammar_is_refused_not_sanitized() {
     );
 }
 
-// The record: a missing file is "no choice yet", anything malformed names
-// its reason, and nothing hangs or panics.
-
 #[test]
 fn a_missing_record_is_missing_not_corrupt() {
     let _scratch = scratch("missing");
@@ -419,9 +416,6 @@ fn without_a_valid_record_the_link_is_left_alone() {
     }
 }
 
-// The lock: two writers serialize, a waiter past its bound refuses, and a
-// non-regular lock path refuses rather than locking something else.
-
 #[test]
 fn two_writers_serialize_and_a_waiter_past_its_bound_refuses() {
     let _scratch = scratch("lock");
@@ -580,9 +574,6 @@ fn an_unreadable_user_record_seeds_no_record_but_still_seeds_the_link() {
     );
 }
 
-// Review findings on PR #616: each test below fails before its fix and
-// passes after. They run on the dev VM (Linux) under both runners.
-
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path)
         .expect("statable")
@@ -591,10 +582,8 @@ fn mode_of(path: &Path) -> u32 {
         & 0o777
 }
 
-// Finding 1 (blocking): a stale private dir leaks into a new session. A
-// previous session under the same display name leaves a record and a link
-// behind; with an empty user state the seed must leave neither, not note
-// and keep them.
+// A previous session under the same display name leaves a record and a
+// link behind; with an empty user state the seed must leave neither.
 #[test]
 fn a_stale_private_state_does_not_survive_seeding() {
     let _user_scratch = scratch("stale-user");
@@ -618,9 +607,8 @@ fn a_stale_private_state_does_not_survive_seeding() {
     );
 }
 
-// Finding 2: the private dir is owner-only, and re-seeding a dir a previous
-// build left world-readable seals it. The pre-existing 0755 below pins the
-// failure whatever the test runner's umask is.
+// Re-seeding a dir a previous build left world-readable seals it. The
+// pre-existing 0755 below pins the failure whatever the runner's umask.
 #[test]
 fn the_private_dir_is_owner_only_even_when_reused() {
     let (_user_guard, _rendered) = user_state("perm-user");
@@ -648,8 +636,6 @@ fn the_private_dir_is_owner_only_even_when_reused() {
     );
 }
 
-// Finding 4: `rendered` must be an absolute path with no `..` component
-// (control characters stay refused).
 #[test]
 fn a_non_absolute_or_parent_rendered_path_is_corrupt() {
     let _scratch = scratch("rendered-path");
@@ -675,9 +661,8 @@ fn a_non_absolute_or_parent_rendered_path_is_corrupt() {
     }
 }
 
-// Finding 5: `write_atomic` must not follow a planted symlink at its temp
-// path. Before the fix the temp name is a fixed `.look.json.tmp` written
-// with `std::fs::write`, so the victim below receives the record bytes.
+// `write_atomic` must not follow a planted symlink at its temp path, or
+// the victim below would receive the record bytes.
 #[test]
 fn write_atomic_does_not_follow_a_planted_tmp_symlink() {
     let _scratch = scratch("tmp-evil");
@@ -698,9 +683,8 @@ fn write_atomic_does_not_follow_a_planted_tmp_symlink() {
     assert_eq!(got, want);
 }
 
-// Finding 6: a relative user link copied literally dangles in the private
-// dir. The seed resolves it against the user dir, so the private link is
-// absolute and names the same directory.
+// A relative user link copied literally would dangle in the private dir,
+// so the seed resolves it against the user dir.
 #[test]
 fn a_relative_user_link_seeds_as_an_absolute_target() {
     let _user_scratch = scratch("seed-rel");

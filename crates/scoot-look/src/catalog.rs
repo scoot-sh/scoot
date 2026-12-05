@@ -240,12 +240,6 @@ fn scan_dir(dir: &Path, origin: Origin, catalog: &mut Catalog) {
         // the entry's own name, never the store target's basename (which
         // carries a hash prefix like `<hash>-moonrise-look`).
         let dir_name = entry.file_name().to_str().unwrap_or_default().to_owned();
-        // One canonicalize for both the read and the manifest dir: the
-        // manifest itself may be a store link (a per-file farm), so resolve
-        // the file once, read through the resolved path, and take its
-        // parent as the manifest dir. Falls back to the entry dir when the
-        // target has no parent (unreachable: it names `look.toml`) or does
-        // not resolve (the read below notes it).
         let file = canonical.join("look.toml");
         // Home-manager `recursive` farms link each file into the store, so
         // the manifest itself may be a symlink: follow it here (the trust
@@ -302,10 +296,8 @@ fn scan_dir(dir: &Path, origin: Origin, catalog: &mut Catalog) {
         if failed {
             continue;
         }
-        // The manifest's own directory: the file read above may itself be
-        // a store link, and the files it names sit beside the target, not
-        // the entry (`manifest_file` above already resolved it once, so no
-        // second canonicalize here).
+        // The files the manifest names sit beside its resolved target, not the
+        // entry, so take the directory from `manifest_file`.
         let manifest_dir = manifest_file
             .parent()
             .map(Path::to_path_buf)

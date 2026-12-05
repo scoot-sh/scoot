@@ -731,8 +731,7 @@ fn validate_cursor(cursor: &RawCursor, errors: &mut Vec<GrammarError>) {
             "must be an identifier: ASCII letters, digits, space and -_.+, 1 to 64 bytes, starting with a letter or digit",
         ));
     }
-    // `Appearance::MIN_CURSOR_SIZE..=MAX_CURSOR_SIZE`
-    // (`crates/scoot/src/compositor/decorations.rs:339,360`).
+    // scoot's `Appearance::MIN_CURSOR_SIZE..=MAX_CURSOR_SIZE`.
     if let Some(size) = cursor.size
         && !(4..=256).contains(&size)
     {

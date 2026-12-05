@@ -255,8 +255,8 @@ struct RawRecord {
     dconf_adopted: Option<BTreeMap<String, String>>,
     #[serde(default)]
     wallpaper: Option<String>,
-    // Legacy single-key fields (before the toolkit step owned six keys):
-    // folded into the maps on read, never written back.
+    // Legacy single-key fields: folded into the maps on read, never written
+    // back.
     #[serde(default, rename = "color-scheme")]
     color_scheme: Option<String>,
     #[serde(default, rename = "color-scheme-orig")]
@@ -399,9 +399,9 @@ fn validate_record(raw: RawRecord) -> Result<Record, String> {
             }
         }
     }
-    // Legacy single-key records (before the six-key toolkit step): fold
-    // the flat fields into the maps, so `toolkit off` on an old record
-    // still restores what it wrote. The maps win when both name a key.
+    // Legacy single-key records: fold the flat fields into the maps, so
+    // `toolkit off` on an old record still restores what it wrote. The maps
+    // win when both name a key.
     if let Some(scheme) = raw.color_scheme
         && !dconf_wrote.contains_key("color-scheme")
     {

@@ -99,8 +99,7 @@ fn paths() {
 
 #[test]
 fn paths_must_be_normalized() {
-    // Finding 6: `./a.png`, `a//b.png`, `a/./b` and a trailing `/` all
-    // passed, so two spellings of one file slipped past later comparisons.
+    // Two spellings of one file must not slip past later comparisons.
     for bad in ["./a.png", "a//b.png", "a/./b", "a/", ".", "a/b/"] {
         assert!(
             check_relative_path("p", bad).is_some(),
@@ -142,9 +141,8 @@ fn wallpaper_urls() {
 
 #[test]
 fn wallpaper_urls_reject_query_fragment_percent_and_controls() {
-    // Finding 2: the authority was split on `/` only, so `?`/`#` smuggled
-    // an IP literal past the checks, `%` smuggled encoded dots, and raw
-    // controls were never refused.
+    // `?`/`#` must not smuggle an IP literal past the authority split, `%`
+    // must not smuggle encoded dots, and raw controls refuse.
     for bad in [
         "https://127.0.0.1?x/a.png",
         "https://10.0.0.1#/a.png",

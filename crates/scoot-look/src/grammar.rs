@@ -306,8 +306,6 @@ pub fn check_wallpaper_url(field: &str, url: &str) -> Option<GrammarError> {
         Some(rest) => rest,
         None => return refuse("wallpaper URL must start with `https://`"),
     };
-    // Printable ASCII only (`0x21..=0x7E`): this refuses spaces, DEL,
-    // non-ASCII and every control character outright.
     if !url.bytes().all(|c| (0x21..=0x7E).contains(&c)) {
         return refuse("URL must be printable ASCII with no spaces or control characters");
     }

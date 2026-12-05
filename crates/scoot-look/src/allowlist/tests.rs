@@ -37,8 +37,6 @@ fn presentation_passes() {
 
 #[test]
 fn bar_visual_keys_take_their_values() {
-    // The look-layer-scootbar allowlist: shape enums, the disc boolean,
-    // and one glyph per icon key.
     let err = check_app_value(
         "scootbar",
         "workspaces.pill-shape",
@@ -91,7 +89,7 @@ fn bar_visual_keys_take_their_values() {
     for key in ["brightness.icon", "battery.icon", "network.icon-wifi"] {
         assert!(!allows("scootbar", key), "allows {key}");
     }
-    // Geometry and actions stay out, with the new keys beside them.
+    // Geometry and actions stay out.
     for key in [
         "bar.edge",
         "bar.height",
@@ -139,10 +137,8 @@ fn validate_names_the_key() {
 
 #[test]
 fn wallpaper_output_suffix_is_strict() {
-    // Finding 1: `allows("scoot", k)` accepted any key starting
-    // `wallpaper.output.` / `wallpaper.workspace.`, so a quoted key
-    // carrying a newline, `=`, `[` or a quote sailed through and the
-    // renderer wrote it raw: a real `[autostart]` table out.
+    // A quoted key carrying a newline, `=`, `[` or a quote must not pass:
+    // the renderer writes it raw, so it could inject a table like `[autostart]`.
     assert!(allows("scoot", "wallpaper.output.HDMI-A-1.color"));
     assert!(allows("scoot", "wallpaper.workspace.2.color"));
     assert!(allows(
@@ -168,9 +164,8 @@ fn wallpaper_output_suffix_is_strict() {
 
 #[test]
 fn nested_workspace_override_refuses() {
-    // Round 2 finding 6: `wallpaper.workspace.a.workspace.b.image`
-    // passed the allowlist and rendered an unknown key, which discards
-    // scoot's whole `[wallpaper]` section. One `.workspace.` layer only.
+    // A nested override renders an unknown key, which discards scoot's
+    // whole `[wallpaper]` section. One `.workspace.` layer only.
     for bad in [
         "wallpaper.workspace.a.workspace.b.image",
         "wallpaper.workspace.a.workspace.b.color",
@@ -179,19 +174,15 @@ fn nested_workspace_override_refuses() {
         assert!(!allows("scoot", bad), "allows {bad}");
         assert!(value_kind("scoot", bad).is_none(), "value kind for {bad}");
     }
-    // `image` refuses at every level; single-level non-image leaves
-    // still pass.
     assert!(!allows("scoot", "wallpaper.workspace.a.image"));
     assert!(allows("scoot", "wallpaper.workspace.a.color"));
 }
 
 #[test]
 fn override_image_leaves_refuse() {
-    // Round 2 finding 4: per-output/workspace `image` overrides
-    // rendered a relative path with nothing to resolve it against, so
-    // the override silently yielded no wallpaper. Only the top-level
-    // `wallpaper.image` (resolved through `RenderInputs.wallpaper_abs`)
-    // names an image; overrides take color, mode, fill and transition.
+    // An override `image` would render a relative path with nothing to
+    // resolve it against. Only the top-level `wallpaper.image` (resolved
+    // through `RenderInputs.wallpaper_abs`) names an image.
     for key in [
         "wallpaper.output.DP-1.image",
         "wallpaper.workspace.2.image",
@@ -209,9 +200,8 @@ fn override_image_leaves_refuse() {
 
 #[test]
 fn image_path_refuses_non_images() {
-    // Round 2 finding 7: `is_permitted_look_file` also passes
-    // `look.toml`, `README.md`, `LICENSE*` and `.ttf`/`.otf`, none of
-    // which decodes as a wallpaper.
+    // `is_permitted_look_file` also passes `look.toml`, `README.md`,
+    // `LICENSE*` and `.ttf`/`.otf`, none of which decodes as a wallpaper.
     for bad in [
         "look.toml",
         "README.md",
@@ -246,9 +236,8 @@ fn image_path_refuses_non_images() {
 
 #[test]
 fn scootbar_font_keys_refused() {
-    // Round 2 finding 3: scootbar's `font` and `fallback-fonts` are
-    // file paths, not family names, and only the tool's resolved
-    // `--ui-font-file` supplies them. No override spells them.
+    // scootbar's `font` and `fallback-fonts` are file paths, not family
+    // names, and only the tool's resolved `--ui-font-file` supplies them.
     for key in ["bar.font", "bar.fallback-fonts"] {
         assert!(!allows("scootbar", key), "allows {key}");
         assert!(
@@ -269,8 +258,6 @@ fn the_depth_keys_belong_to_the_notifier_and_the_launcher() {
         assert!(!allows("scootgreet", key), "{key}");
         assert!(!allows("scootbar", key), "{key}");
     }
-    // The bar's depth keys live under `[bar]`, sharing the look's
-    // allowlist (never a copy): `bar.shadow` and `bar.fill`.
     for key in BAR_DEPTH_KEYS {
         assert!(allows("scootbar", key), "{key}");
         assert!(!allows("scootgreet", key), "{key}");
@@ -295,7 +282,6 @@ fn the_depth_keys_belong_to_the_notifier_and_the_launcher() {
         );
     }
     assert!(check_app_value("scootnotify", "shadow", &toml::Value::Integer(1)).is_some());
-    // The launcher takes the same values, and refuses the same bad ones.
     for style in SHADOW_STYLES {
         assert!(check_app_value("scootlaunch", "shadow", &text(style)).is_none());
     }
@@ -306,8 +292,7 @@ fn the_depth_keys_belong_to_the_notifier_and_the_launcher() {
     assert!(check_app_value("scootlaunch", "fill", &text("rainbow")).is_some());
     assert!(check_app_value("scootlaunch", "shadow", &toml::Value::Integer(1)).is_some());
     assert!(check_app_value("scootgreet", "shadow", &text("soft")).is_some());
-    // The bar takes the same values under its own dotted keys, and refuses
-    // the same bad ones. Unknown or refused tokens stay reported, never fatal.
+    // Unknown or refused tokens stay reported, never fatal.
     for style in SHADOW_STYLES {
         assert!(check_app_value("scootbar", "bar.shadow", &text(style)).is_none());
     }
@@ -336,7 +321,6 @@ fn the_motion_keys_belong_to_the_notifier_and_the_launcher() {
         assert!(!allows("scootgreet", key), "{key}");
         assert!(!allows("scoot", key), "{key}");
     }
-    // The card transitions are the notifier's alone.
     for key in ["card.enter", "card.exit"] {
         assert!(allows("scootnotify", key), "{key}");
         for other in ["scootlaunch", "scootgreet", "scootbar"] {
@@ -514,8 +498,6 @@ fn user_tables_map_to_the_dotted_look_keys() {
         let launch = (!key.starts_with("backdrop")).then_some(*key);
         assert_eq!(user_effect_key("scootlaunch", "effects", key), launch);
     }
-    // The frosted backdrop's keys: the notifier's alone, each with its
-    // kind.
     for key in ["backdrop", "backdrop-tint", "backdrop-blur"] {
         assert!(reads_backdrop("scootnotify"));
         assert!(allows("scootnotify", key), "{key}");
@@ -557,9 +539,6 @@ fn user_tables_map_to_the_dotted_look_keys() {
         let (table, key) = dotted.split_once('.').unwrap_or(("effects", dotted));
         assert_eq!(user_effect_key("scootnotify", table, key), Some(*dotted));
     }
-    // The bar's user `[effects]` shares the look's allowlist: `shadow`,
-    // `fill` and the three motion keys map to the bar's dotted keys,
-    // never a copy.
     assert_eq!(
         user_effect_key("scootbar", "effects", "shadow"),
         Some("bar.shadow")
@@ -581,7 +560,6 @@ fn user_tables_map_to_the_dotted_look_keys() {
         Some("bar.motion-bounce")
     );
     for dotted in BAR_DEPTH_KEYS {
-        // `bar.*` keys come from `[effects]` in the user file.
         let key = dotted.strip_prefix("bar.").unwrap_or(dotted);
         assert_eq!(user_effect_key("scootbar", "effects", key), Some(*dotted));
     }
@@ -602,13 +580,10 @@ fn user_tables_never_reach_the_looks_own_keys() {
             "{key}"
         );
     }
-    // The look's color and icon tables are not user tables.
     for table in ["colors", "icons", "apps", "", "Effects"] {
         assert_eq!(user_effect_key("scootnotify", table, "theme"), None);
         assert_eq!(user_effect_key("scootnotify", table, "accent"), None);
     }
-    // The launcher has no cards or titles; the bar has no cards or titles.
-    // Apps outside the shell trio read none.
     assert_eq!(user_effect_key("scootlaunch", "card", "mark"), None);
     assert_eq!(user_effect_key("scootlaunch", "title", "weight"), None);
     assert_eq!(user_effect_key("scootbar", "card", "mark"), None);
@@ -617,11 +592,9 @@ fn user_tables_never_reach_the_looks_own_keys() {
     for app in ["scootgreet", "scoot", "nonesuch"] {
         assert_eq!(user_effect_key(app, "effects", "shadow"), None, "{app}");
     }
-    // The bar's own depth keys map; nothing else does.
     for key in ["font", "font-size", "opacity", "radius", "card.mark"] {
         assert_eq!(user_effect_key("scootbar", "effects", key), None, "{key}");
     }
-    // Hostile keys: long, non-ASCII, dotted.
     assert_eq!(
         user_effect_key("scootnotify", "card", &"x".repeat(5000)),
         None
@@ -667,11 +640,9 @@ fn a_look_sets_the_bar_shape_and_chrome_from_closed_sets() {
         }
         assert!(check_app_value("scootbar", key, &text("rainbow")).is_some());
         assert!(check_app_value("scootbar", key, &toml::Value::Integer(1)).is_some());
-        // Only the bar reads them.
         assert!(!allows("scootnotify", key));
     }
     assert_eq!(BAR_SHAPES, ["span", "islands", "island"]);
     assert_eq!(BAR_CHROMES, ["none", "chips", "separators"]);
-    // The workspace underline is one more pill shape.
     assert!(check_app_value("scootbar", "workspaces.pill-shape", &text("underline")).is_none());
 }

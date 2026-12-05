@@ -140,13 +140,9 @@ fn every_shipped_look_validates_and_renders() {
             toml::from_str(&scoot).unwrap_or_else(|e| panic!("{name}: scoot.toml reparse: {e}"));
         let bar: toml::Value =
             toml::from_str(&bar).unwrap_or_else(|e| panic!("{name}: bar.toml reparse: {e}"));
-        // D15 decided the radius yes (2026-10-14) with look-layer-scoot's
-        // pixman benchmark as the condition: ~+5-6% per frame (~6-12 us at
-        // 1, 10 and 50 windows on pixman, release build), acceptable, so the
-        // shipped looks carry a radius, locked per look. Bar opacity rose
-        // the same way once the bar-opacity pixman benchmark passed (no
-        // extra idle wakeups, per-repaint deltas inside +10% of opaque):
-        // each look's value is locked per look.
+        // Radius and bar opacity are locked per look. Each was accepted on a
+        // pixman benchmark: the radius at ~+5-6% per frame, bar opacity within
+        // +10% of opaque with no extra idle wakeups.
         let corners = match *name {
             "afterglow" => 16,
             "frostline" | "hearth" | "linen" => 14,
@@ -186,11 +182,9 @@ fn every_shipped_look_validates_and_renders() {
             !table.contains_key("font") && !table.contains_key("fallback-fonts"),
             "{name}: default render emits no font path"
         );
-        // The daemon leaves render for every shipped look: the same
-        // mapping the Nix modules used to inline, now from the tokens.
-        // linen's pins below match the Nix content checks
-        // (`nix/tests.nix` "mako config carries the overlay layer"): the
-        // eval-time values and the renderer agree.
+        // The daemon leaves render for every shipped look. linen's pins below
+        // match the Nix content checks (`nix/tests.nix` "mako config carries the
+        // overlay layer"): the eval-time values and the renderer agree.
         let leaves = scoot_look::render_leaf_files(&look)
             .unwrap_or_else(|e| panic!("{name}: leaves do not render: {e}"));
         let leaf = |file: &str| {
@@ -308,10 +302,6 @@ fn every_shipped_look_validates_and_renders() {
             Some(look.fonts.sans.as_str()),
             "{name}: the greeter reads the UI sans"
         );
-        // The launcher fragment renders for every shipped look too: all
-        // thirteen shell-app roles, the UI font at its popup size, the
-        // popups opacity, with the look's radius. scootlaunch reads it
-        // at every open.
         let launch = render_launch(&look, &RenderInputs::default())
             .unwrap_or_else(|e| panic!("{name}: launch.toml does not render: {e}"));
         let launch: toml::Value =
@@ -330,9 +320,6 @@ fn every_shipped_look_validates_and_renders() {
             Some(look.fonts.ui.as_str()),
             "{name}: the panel reads the UI font"
         );
-        // The notification fragment renders for every shipped look too:
-        // the same thirteen roles, font, opacity and radius. scootnotify
-        // reads it at start and on re-theme.
         let notify = render_notify(&look, &RenderInputs::default())
             .unwrap_or_else(|e| panic!("{name}: notify.toml does not render: {e}"));
         let notify: toml::Value =
@@ -352,16 +339,10 @@ fn every_shipped_look_validates_and_renders() {
 #[test]
 fn shipped_contrast_warnings_are_the_known_pairs() {
     // Design section 3.5: `dim`, `dim` on `surface`, the inactive ring
-    // (`border`) and `urgent` report but never refuse. Every shipped look
-    // keeps its inactive ring deliberately quiet (1.24 to 1.41: a hairline
-    // a shade off the background, so the one accent ring is what reads),
-    // and matte-ink (3.72) and sumi (4.40) set `dim` on `surface` below
-    // the 4.5 text bar (their secondary text is a tone, by design). Ratios
-    // print truncated to two decimals and bars compare on the unrounded
-    // value, so a warning always means below the bar and a failing pair
-    // never prints as its bar. Locked here so a retune shows up as a test
-    // change; the maintainer call (retune or accept) rides in the PR, not
-    // in a refusal.
+    // (`border`) and `urgent` report but never refuse. Every shipped look keeps
+    // its inactive ring deliberately quiet (1.24 to 1.41), and matte-ink (3.72)
+    // and sumi (4.40) set `dim` on `surface` below the 4.5 text bar by design.
+    // Locked here so a retune shows up as a test change.
     let mut below: Vec<(String, String, String)> = Vec::new();
     for name in SHIPPED {
         let look = resolved(name);
@@ -395,10 +376,8 @@ fn shipped_contrast_warnings_are_the_known_pairs() {
 
 #[test]
 fn shipped_border_warnings_name_the_border_color() {
-    // The ticket's surviving mutation: swapping which color the
-    // `border/background` pair reports as its foreground passed every
-    // test. Pin it per shipped look: the pair's foreground is the look's
-    // `border`, its background the `background`.
+    // The warning names the ring color, so pin per shipped look that the
+    // pair's foreground is `border` and its background `background`.
     for name in SHIPPED {
         let look = resolved(name);
         let report = check_contrast(&look, Origin::Shipped);

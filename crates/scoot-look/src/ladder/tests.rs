@@ -198,7 +198,6 @@ fn extends_layers_state_key_by_key() {
     assert_eq!(child.hover.role, Role::Accent, "inherited from the base");
     assert_eq!(child.hairline.alpha, 0.12, "the child's own");
     assert_eq!(child.pressed.alpha, DEFAULT_PRESSED);
-    // A child that writes no `[state]` still has the base's.
     let plain = resolve(&map, "plain")
         .expect("resolves")
         .state
@@ -390,12 +389,10 @@ fn on_a_gradient_contrast_measures_the_worse_stop() {
 
 #[test]
 fn a_state_tint_is_never_an_app_override() {
-    // The review's repro: moonrise, an empty `[state]`, and the hover tint
-    // overridden to the foreground itself (fg on fg, an invisible label)
-    // would have built as a shipped look with its contrast pair measuring
-    // only `[state]`. And without `[state]` the override would have
-    // carried a tint no pair measures at all. Both refuse, naming
-    // `[state]`.
+    // Moonrise with the hover tint overridden to the foreground itself (fg on
+    // fg, an invisible label): with an empty `[state]` no pair measures the
+    // override, and without `[state]` no pair measures the tint at all. Both
+    // refuse, naming `[state]`.
     for extra in [
         "[state]\n\n[apps.scootbar]\n\"colors.state-hover\" = \"#F6EEDC\"\n",
         "[apps.scootbar]\n\"colors.state-hover\" = \"#F6EEDC\"\n",
@@ -416,7 +413,6 @@ fn a_state_tint_is_never_an_app_override() {
         );
         assert!(!crate::allowlist::allows("scootbar", key), "{key}");
     }
-    // The fragment still carries them when `[state]` renders them.
     let colors = bar_colors(&look_with("[state]\n"), &popup_inputs());
     for key in BAR_KEYS {
         assert!(colors.contains_key(key), "{key}");

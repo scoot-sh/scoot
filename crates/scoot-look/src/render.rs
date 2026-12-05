@@ -374,10 +374,9 @@ pub fn render_bar(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String, 
         bar.insert("motion-bounce".to_string(), format!("{bounce:?}"));
     }
     // scootbar's `font` is a file path, never the family name `fonts.ui`
-    // holds (`crates/scootbar/src/config.rs:87-90`, `font.rs:1`): emit
-    // it only with a resolved path, so a default `build` never writes a
-    // `bar.toml` the font load refuses. Without one the bar falls back
-    // to its well-known font paths.
+    // holds: emit it only with a resolved path, so a default `build` never
+    // writes a `bar.toml` the font load refuses. Without one the bar falls
+    // back to its well-known font paths.
     if let Some(font) = &inputs.ui_font_file {
         bar.insert("font".to_string(), toml_str(font));
     }

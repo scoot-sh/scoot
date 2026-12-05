@@ -60,14 +60,10 @@ pub fn format_ratio(ratio: f64) -> String {
     if !ratio.is_finite() {
         return format!("{ratio:.2}");
     }
-    // Truncate toward zero: `trunc(x*100)/100`. The `1e-9` absorbs binary
-    // float representation error so an exact cent value (4.5, 3.12) never
-    // prints one cent low (4.49, 3.11) when `ratio * 100.0` lands a hair
-    // under the integer. It is far below half a cent (5e-3), so a true
-    // 4.4999 cannot cross up to 4.50, and far above the ulp-scale error
-    // (~1e-13) at these magnitudes. Sign-aware so a negative keeps
-    // toward-zero truncation (unreachable for real ratios, possible for
-    // a hand-built caller).
+    // Truncate toward zero. The `1e-9` absorbs float error so an exact cent
+    // value (4.5) never prints one cent low, yet sits far below half a cent,
+    // so a true 4.4999 cannot reach 4.50. Sign-aware so a negative still
+    // truncates toward zero.
     let eps = 1e-9 * ratio.signum();
     let truncated = ((ratio * 100.0 + eps).trunc()) / 100.0;
     // Avoid "-0.00" from truncating a tiny negative.
@@ -264,7 +260,6 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
         },
     ];
     pairs.extend(state_pairs(look, refuses));
-    // Translucent surfaces over a wallpaper the look cannot know.
     pairs.extend(wallpaper::pairs(look, origin));
     // The stored ratio stays full-precision: `refusals` and `warnings`
     // compare on the unrounded value, and callers print `format_ratio`.
