@@ -64,9 +64,8 @@ keep the name `scootlock`.
   to two lines.
 - After three wrong passwords in a row, Enter is ignored for 2 seconds,
   then 4, 8 and so on up to 30 seconds. You can keep typing meanwhile.
-  This count belongs to the running scootlock: restarting it starts over.
-  PAM's `pam_faillock`, if your system uses it, is the limit that counts
-  across restarts and services.
+  Restarting scootlock resets this count; `pam_faillock`, if your system
+  uses it, is the limit that persists.
 - An input method never sees the password: scootlock does not use one.
 
 ## Options
@@ -105,10 +104,7 @@ F7) and unlock.
 ## Limits
 
 - The text column is always on the left (centered on narrow outputs).
-  Choosing the side per look is not available yet.
 - There is no option to choose which output shows the field.
-- Each output keeps a full-size copy of its screen plus two buffers in
-  memory (about 24 MB per 1920x1080 output).
 - scootlock needs glibc 2.34 or later and Linux-PAM 1.0 or later.
 - An account with an empty password cannot unlock: scootlock refuses an
   empty field and asks PAM to refuse an empty password. Set a password

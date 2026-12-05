@@ -59,26 +59,21 @@ including an argument that is not UTF-8, is a usage error, exit 2.
 - One answer per line, in the order PAM asks. A password-then-OTP login
   needs two lines.
 - Give at least one line, even for an account PAM accepts without a
-  prompt: an input with no answer at all (an empty file, `/dev/null`) is
-  refused with exit 2 before greetd is asked to open an attempt.
+  prompt: an empty input (`/dev/null`) is refused with exit 2.
 - `visible` and `secret` prompts both take the next line. `info` and
   `error` messages take none; scootgreet prints them and goes on.
 - A line ends at a newline; one `\r` before it is dropped too. The last
   line needs no newline. Spaces are kept.
 - An answer is at most 1024 bytes of UTF-8, with no NUL byte. An answer
   that breaks this cancels the login with exit 2 and names the line
-  number, never the answer: greetd would cut an answer at a NUL, so
-  `pw` followed by a NUL and more would be checked as `pw`.
+  number, never the answer.
 - Answers come from a pipe, a socket or a file. A terminal is refused,
   because nothing would hide a password as it is typed: log in by hand
   with `agreety` instead.
-- `--answers-fd` reads the descriptor it is given, from where it stands:
-  a file the parent has partly read continues at its offset, and a file
-  only root can open works when a privileged parent opens it and passes
-  the descriptor. The descriptor must be open and readable: 0, 1 and 2
-  (for stdin, leave out `--answers-fd`), an `O_PATH` descriptor, a
-  write-only one and a directory are refused with exit 2, before greetd
-  is contacted.
+- `--answers-fd` reads the descriptor from its current offset, so a
+  privileged parent can open a root-only file and pass it down. It must be
+  open and readable and not 0, 1 or 2 (for stdin, leave the flag out);
+  otherwise exit 2.
 - Answers are never taken on the command line, which every local user can
   read in `/proc/PID/cmdline`. A flag like `--password` is refused, and a
   stray word after the flags is refused without being echoed.
@@ -103,38 +98,21 @@ Then it prints `login failed; no further attempt` and exits 1 (2 when the
 next answer was unusable).
 
 **An attempt abandoned at a prompt counts as a PAM failure**, to
-`pam_faillock` like a wrong password. So before each attempt scootgreet
-reads the next answer ahead and checks it, whenever that needs no waiting:
-from a file, or from a pipe or socket that already holds unread bytes. An
-input with no answer, or an unusable first answer (too long, not UTF-8, a
-NUL byte), ends the run with exit 2 before greetd is asked to open an
-attempt. These cases still cost one abandoned attempt:
+`pam_faillock` like a wrong password. scootgreet checks the next answer
+before opening an attempt whenever it can do so without waiting (a file, or
+a pipe that already holds data), and exits 2 without an attempt when there
+is none or it is unusable. An attempt is still abandoned when a pipe stays
+open empty and then closes, when a later answer in the same attempt (an
+OTP) is unusable, or when the input fails mid-attempt. Write all answers
+before scootgreet starts, or use a file. A late answer is fine: scootgreet
+waits at the prompt for the next line.
 
-- a writer that keeps a pipe or socket open with nothing in it, then
-  closes it: scootgreet cannot tell the answers ran out, opens the attempt,
-  finds no answer at the prompt, and cancels (exit 1);
-- an answer after the first in one attempt (an OTP after the password)
-  that turns out unusable at its prompt;
-- the input failing to read once the attempt is open, such as a socket
-  reset by its peer.
-
-Write all answers before scootgreet starts, or from a file, to avoid the
-first two. An answer that arrives late is not one of them: scootgreet waits
-at the prompt for the next line, also on a pipe or socket the parent left
-non-blocking (`O_NONBLOCK`), and leaves that flag as it found it.
-
-The message and the wait are the same for every refusal, the last one
-included: a wrong password, an unknown user, or a locked account.
-scootgreet does not print greetd's reason, which names PAM's return code
-and can differ between an account that exists and one that does not. Whether
-PAM asks for a password at all before refusing is PAM's choice, and shows
-in the prompt lines.
-
-PAM's lockout messages are not shown either. scootgreet recognizes the
-wording of `pam_faillock` and `pam_tally2` in the C locale (greetd never
-sets a locale, so PAM modules speak English). Another module's lockout
-text, such as `pam_sss` or an LDAP module, would still be shown. PAM's own
-limits (`pam_faillock`) apply on top of scootgreet's wait.
+The message and the wait are the same for every refusal: a wrong password,
+an unknown user, or a locked account. scootgreet does not print greetd's
+reason, nor `pam_faillock`'s or `pam_tally2`'s lockout messages, since
+either could tell an existing account from a missing one. Other modules'
+lockout text (`pam_sss`, LDAP) is still shown. PAM's own limits apply on
+top of scootgreet's wait.
 
 **Mind `pam_faillock`'s `deny`.** Every refused attempt is one failure to
 `pam_faillock`, so with `deny = N` one run of `--max-attempts N` (or more)
@@ -189,12 +167,9 @@ as `%f` is refused.
 
 Everything goes to stderr, one line per write, prefixed `scootgreet:`:
 each prompt's text (never the answer), PAM's `info` and `error` messages,
-each refusal, and the reason for a failure. In PAM's text, control
-characters, the Unicode bidirectional controls and marks (U+202A to U+202E,
-U+2066 to U+2069, U+200E, U+200F, U+061C), the line and paragraph
-separators (U+2028, U+2029) and the zero-width characters (U+200B to
-U+200D, U+2060, U+FEFF) are dropped, and long messages are cut at 512
-bytes.
+each refusal, and the reason for a failure. Control, bidirectional and
+zero-width characters are dropped from PAM's text, and long messages are
+cut at 512 bytes.
 
 ## What it guarantees
 
@@ -205,18 +180,13 @@ bytes.
   (exit 3).
 - **No stale login left behind.** scootgreet cancels before every new
   attempt and after every error, and reconnects to cancel if the connection
-  breaks mid-login. greetd 0.10.3 keeps an abandoned login until something
-  cancels it, which would otherwise block the next one.
-- **Answers stay out of reach.** Answers live in buffers that are zeroed
-  after each use and on every error it returns. A panic in a release build
-  aborts the process without zeroing them, and two settings keep them from
-  leaving the process. It is non-dumpable, so other processes of the same
-  user cannot `ptrace` it or read its memory. Its core file size limit is 0,
-  so a crash writes no core file when `core_pattern` is a file path or
-  systemd-coredump, including on distributions that set
-  `fs.suid_dumpable=2`. Another crash handler on a `core_pattern` pipe (such
-  as apport) receives the memory image and decides for itself. If either
-  setting cannot be applied, scootgreet exits 2 before reading any answer.
+  breaks mid-login, so an abandoned login never blocks the next one.
+- **Answers stay out of reach.** Answers are zeroed after use. The process
+  is non-dumpable (no `ptrace` or memory reads by the same user) and its
+  core size limit is 0, so a crash writes no core file to a path or to
+  systemd-coredump. A `core_pattern` pipe handler such as apport still
+  receives the image. If either setting fails, scootgreet exits 2 before
+  reading any answer.
 
 ## Troubleshooting
 
