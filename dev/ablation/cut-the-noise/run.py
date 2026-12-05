@@ -113,7 +113,10 @@ def opened_files(transcript, dest):
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
-        for block in (event.get("message") or {}).get("content") or []:
+        message = event.get("message") if isinstance(event, dict) else None
+        if not isinstance(message, dict):
+            continue
+        for block in message.get("content") or []:
             if not isinstance(block, dict) or block.get("type") != "tool_use":
                 continue
             data = block.get("input") or {}
@@ -359,6 +362,10 @@ def cmd_selftest(_args):
             print(f"untouched {state} {task}: {total}/10")
             if total > 2:
                 failures.append(f"{task} on untouched {state} scored {total}")
+    denied = json.dumps({"type": "system", "subtype": "permission_denied", "message": "Bash was denied"})
+    read = json.dumps({"message": {"content": [{"type": "tool_use", "input": {"file_path": "/x/CLAUDE.md"}}]}})
+    if opened_files(f"{denied}\n[]\n{read}\n", Path("/x")) != ["CLAUDE.md"]:
+        failures.append("opened_files mishandles a permission_denied event")
     dest = OUT / "selftest" / "good-answer"
     base = prepare("pr", "scootbar-question", dest)
     (dest / "ANSWER.md").write_text(
