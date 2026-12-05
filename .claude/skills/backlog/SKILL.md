@@ -7,8 +7,8 @@ description: List, read, file, edit, claim and close scoot backlog issues in Lin
 
 The backlog lives in Linear, team **YAC**. Every scoot issue has the App label
 `scoot` and one **Component** label: `compositor`, `scootbar` or `scootbg`.
-Work that is moving sits in a project named `scoot: …`; everything else waits
-in the **Backlog** status with no project. Plans, specs, the roadmap,
+Active work sits in a project named `scoot: …`; everything else waits in the
+**Backlog** status with no project. Plans, specs, the roadmap,
 milestone write-ups, research and spike records are Linear docs under the
 [scoot](https://linear.app/yackey-labs/document/scoot-c973b50a80c4) doc.
 
@@ -39,13 +39,9 @@ holds it (an assignee, or In Progress with recent activity). Add a comment
 naming your agent and branch. If you stop without finishing, unassign it,
 move it back to Todo and comment on where you left it.
 
-A claim is advisory, not a lock on files. Follow `CLAUDE.md`: each concurrent
-agent works in its **own git worktree** with its **own `CARGO_TARGET_DIR`**,
-and does not run branch-mutating git commands in a shared checkout.
-
-A swarm loop, per agent: pick an issue → claim it → read it and its linked
-docs → worktree and branch → implement through the full cycle → review → PR
-(link the issue in the PR body) → after it merges, close the issue.
+A claim is advisory, not a lock on files: each agent still works in its own
+worktree with its own `CARGO_TARGET_DIR` (`CLAUDE.md`). Link the issue in
+the PR body.
 
 ## File
 

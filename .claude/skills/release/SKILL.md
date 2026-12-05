@@ -5,9 +5,9 @@ description: Cut, verify and propagate a scoot release. Merge the release PR (or
 
 # Releasing scoot
 
-The full reference is `site/src/content/docs/reference/cut-a-release.md`. This
-skill is the order of operations and the checks between steps. Stop at the
-first red and report it; a red is a bug until a log proves otherwise.
+The reference is `site/src/content/docs/reference/cut-a-release.md`; this
+is the order of operations and the checks between steps. Stop at the first
+red and report it: a red is a bug until a log proves otherwise.
 
 ## 1. Pick the path
 
@@ -36,7 +36,8 @@ first red and report it; a red is a bug until a log proves otherwise.
   tag with a background poll (the Bash tool blocks foreground `sleep`).
 - Done means: tag gate, vendored tarball and SBOM, portable binaries on both
   architectures, publish, and verify on both architectures all `success`, and
-  `gh release view vX.Y.Z --json assets` lists the assets (15 at v0.6.4).
+  `gh release view vX.Y.Z --json assets` lists every binary for both
+  architectures plus the tarball, SBOM and `SHA256SUMS`.
 
 ## 4. Bump the downstreams
 

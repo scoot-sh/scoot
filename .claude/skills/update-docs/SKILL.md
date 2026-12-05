@@ -5,114 +5,64 @@ description: Rewrite or review user-facing documentation (README, guides, runboo
 
 # Writing docs for readers, not reviewers
 
-Engineering docs written alongside the code they describe drift toward being
-a **conformance record**: every feature arrives with evidence it was really
-done, every limitation with a defense of why it is deliberate. That is
-writing aimed at a reviewer who might accuse you of stubbing something.
+Docs written alongside the code drift into a conformance record: every
+feature arrives with evidence it was done, every limit with a defense.
+Readers don't arrive suspicious; they arrive with a question.
 
-Readers do not arrive suspicious. They arrive with a question.
+## 1. One audience per file
 
-Apply this when rewriting a doc, and when writing a new one.
+Name the audiences before editing. Here they are usually end users (can I
+run and configure this?), integrators (will my client or toolkit work?) and
+automation authors (what exactly will the API refuse?). Give the file to
+one of them and link the rest out. A README belongs to users.
 
-## 1. Count the audiences
+## 2. Cut defensive constructions
 
-A file serving three audiences serves none. Name them explicitly before
-editing. The usual three for a systems project:
+"Deliberate, not an oversight", "a refusal, not a stub", "this is
+intentional", "not a limitation, a design choice". Stating the behavior
+plainly is the confidence. If a limit needs a reason, one clause next to
+it.
 
-- **End users** — can I run this? will it break? how do I configure it?
-- **Integrators** — will my bar/client/toolkit work against it?
-- **Automation authors** — what exactly will the API refuse, and why?
+## 3. Evidence goes in the PR, not the doc
 
-Then decide which audience owns the file, and move the rest out. For a
-README the answer is almost always: users own it, everyone else gets a link.
-A good split is one file per audience, not one file with three acts.
+Measurements, settle times and sampled counters are evidence for a
+reviewer. Resource bounds (fd ceilings, buffer caps) belong with
+integrators and automation authors: move them, don't delete them. Links to
+resolved tickets and PR archaeology tell the reader they are assumed to be
+working *on* the project, not *with* it; a user doc has almost none.
 
-## 2. Defensive constructions are a tell
+## 4. Enumerating prose becomes a table
 
-Search the draft for these and cut them:
-
-- "deliberate, not an oversight"
-- "that is a refusal, not a stub"
-- "measured and closed as unreachable rather than stubbed"
-- "this is intentional"
-- "not a limitation, a design choice"
-
-**In a doc for users, stating the behavior plainly *is* the confidence.**
-"Single output only" reads as honest. "Single output only — this is
-deliberate, not an oversight" reads as anxious, and invites the doubt it is
-trying to pre-empt. If a limit genuinely needs justifying, one clause is the
-budget, and it belongs next to the limit, not as its own paragraph.
-
-## 3. Evidence belongs in the PR, not the doc
-
-Cut from user-facing docs, keep in the PR body, roadmap, or design record:
-
-- **Measurements** — benchmark numbers, timings, settle times, sampled
-  counters. Evidence for a reviewer, noise for a reader.
-- **Resource bounds** — fd ceilings, buffer caps, per-client limits. Users
-  cannot hit them; integrators and automation authors need them. Move, do
-  not delete.
-- **Internal references** — links to resolved tickets, backlog entries, PR
-  archaeology. This is the loudest possible tell that the reader is assumed
-  to be working *on* the project rather than *with* it. A user-facing doc
-  should contain approximately zero of them.
-
-## 4. Prose that enumerates should be a table
-
-A long sentence-chain listing thirty things is unreadable at any quality of
-prose. Protocols, flags, keybindings, supported formats, feature states —
-all tables. Columns earn their place: name, version/value, state, link.
-
-The rule of thumb: if a paragraph contains more than about four
-comma-separated items of the same kind, it wanted to be a table.
+More than about four items of the same kind in a sentence (protocols,
+flags, keybindings, formats, feature states) wants a table with columns
+that earn their place.
 
 ## 5. Relocate, never drop
 
-"Make it concise" is almost never "delete information". It is "move detail
-to a reference and link to it". The distinction matters because a project
-often has a standing rule that every option/flag/command stay documented —
-check for one before cutting, and treat losing a documented option as a
-regression rather than a cleanup.
+Every config option, keybinding, CLI flag and IPC request stays documented
+on the site (`CLAUDE.md`). Before finishing, diff the set of documented
+options, flags, keys and commands between the old file and the new file
+plus its references, and report that check.
 
-**Verify the relocation mechanically.** Before finishing, diff the *set* of
-documented options, flags, keys and commands between the old file and the
-new file-plus-references. Report that check. It is the single way this kind
-of rewrite quietly causes harm.
+## 6. Add what is missing
 
-## 6. What is missing matters as much as what is bloated
+- A real screenshot from the running software when the claim is visual.
+- The credibility line ("daily-driven on real hardware") near the top.
+- Why someone already using the obvious alternative would switch.
+- A short "not yet" list near the top.
 
-Long docs are usually missing the things a reader wants first:
+## 7. Check claims against HEAD
 
-- **A picture, if the thing makes a visual claim.** A layout, a UI, a
-  diagram-shaped idea. Generate a real one from the actual software rather
-  than mocking it up; a bad screenshot is worse than none.
-- **The credibility signal, up top.** "Daily-driven on real hardware" or
-  "in production at N" is usually buried mid-document. It is the single
-  strongest line in the file. Move it up.
-- **Why this over the obvious alternative.** Docs that say "in the shape of
-  X" rarely say why someone already using X would switch. Answer it
-  explicitly.
-- **A "not yet" list, near the top.** Three to five lines. Readers trust a
-  doc that tells them what it cannot do, and it prevents the support
-  question you would otherwise answer forever.
-
-## 7. Check claims against HEAD, not against memory
-
-Every factual claim in a doc rots. Before shipping a rewrite, verify the
-limitations list, version numbers, flag names and defaults against the
-current code — not against what was true when the doc was written, and not
-against what the task brief said. A rewrite that faithfully preserves a
-stale claim has laundered it into looking freshly checked.
-
-This is especially true for "not yet" lists, which are written once and
-then quietly become false as the feature lands.
+Verify limitations, versions, flag names and defaults against the current
+code, not memory or the task brief. A rewrite that keeps a stale claim
+makes it look freshly checked; "not yet" lists go stale first.
 
 ## Checklist
 
-- [ ] Audiences named; file has exactly one owner
-- [ ] Defensive constructions removed
-- [ ] Measurements, resource bounds and internal ticket links relocated
-- [ ] Enumerating prose converted to tables
-- [ ] Documented options/flags/commands diffed old vs new — nothing lost
-- [ ] Screenshot or diagram if the claim is visual
+- [ ] One audience owns the file
+- [ ] Defensive constructions gone
+- [ ] Measurements, bounds and ticket links relocated
+- [ ] Enumerating prose turned into tables
+- [ ] Documented options, flags and commands diffed old vs new
+- [ ] A screenshot or diagram if the claim is visual
 - [ ] Every internal link resolves
