@@ -2,7 +2,7 @@
 """Blinded ablation for the cut-the-noise pass. The plan is README.md beside this file.
 
   run.py run [--states s0-main,...] [--tasks new-crate,...] [--reps 3] [-j 1]
-  run.py grade      judge every finished run blind (needs JUDGE_CMD)
+  run.py grade      judge every finished run blind with JUDGE_CMD
   run.py score      write the scorecard
   run.py selftest   probe untouched states (every score must be low) and one known-good answer
 
@@ -271,7 +271,7 @@ def cmd_run(args):
 def cmd_grade(_args):
     judge = os.environ.get("JUDGE_CMD")
     if not judge:
-        sys.exit("JUDGE_CMD is not set: the judge must be a model from another vendor (README.md).")
+        sys.exit("JUDGE_CMD is not set: give the judge command that reads the prompt on stdin (README.md).")
     salt_file = OUT / "blind-salt"
     if not salt_file.exists():
         salt_file.write_text(secrets.token_hex(16))

@@ -63,11 +63,11 @@ agent opened itself, against those it only had in its prompt.
 
 ## Grading
 
-The judge must be a model from another vendor. It gets the task, the probe
-results, the commit messages and the diff, with SHAs, branch names, state
-names and notes stripped; runs reach it under salted hashes in random
-order. `JUDGE_CMD` is any shell command that reads the prompt on stdin and
-prints the JSON reply, for example `codex exec -` or `gemini -p ""`.
+A separate judge, run outside the sessions under test, sees only the task,
+the probe results, the commit messages and the diff, with SHAs, branch
+names, state names and notes stripped; runs reach it under salted hashes
+in random order. `JUDGE_CMD` is any shell command that reads the prompt on
+stdin and prints the JSON reply.
 
 ## Prune rule
 
@@ -76,12 +76,12 @@ beats the smaller one's by 2 or more. Otherwise the cut stands.
 
 ## Running it
 
-On a machine where `claude` is signed in and a judge CLI is installed:
+On a machine where `claude` is signed in and a judge command is set up:
 
 ```sh
 dev/ablation/cut-the-noise/run.py selftest
 dev/ablation/cut-the-noise/run.py run -j 3
-JUDGE_CMD='codex exec -' dev/ablation/cut-the-noise/run.py grade
+JUDGE_CMD='<judge command>' dev/ablation/cut-the-noise/run.py grade
 dev/ablation/cut-the-noise/run.py score   # writes $ABLATION_OUT/scorecard.md
 ```
 
