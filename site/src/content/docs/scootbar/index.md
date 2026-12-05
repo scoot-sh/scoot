@@ -11,10 +11,9 @@ the desktop profile's look. It starts as a clock and grows by modules.
 scootbar daemon --left workspaces --center clock
 ```
 
-One binary, linking nothing beyond glibc and libgcc_s, with **no font
-in its closure**: you choose the font. It takes the font from `--font`, or the first of a short
-list of well-known files. With neither it refuses to start and says how
-to give one. To try it on a box with no fonts:
+It ships **no font**: it takes one from `--font`, or the first of a short
+list of well-known files, and with neither it refuses to start and says
+how to give one. To try it on a box with no fonts:
 
 ```sh
 nix run github:scoot-sh/scoot#scootbar-demo                          # daemon, a clock
@@ -56,34 +55,23 @@ The snippets below use `inputs` and `pkgs`, so `home.nix` needs
 [Install](../start/install/) flakes pass those down; a bare
 `{ ... }` file has neither in scope.
 
-Without Nix, `scootbar daemon` runs in the foreground until the
-compositor goes away. Start it with `&`, or from `[autostart]`.
-home-manager writes `~/.config/scoot/bar.toml` (the bar's default
-path, so a hand-started daemon reads what the service does); NixOS
-writes `/etc/scootbar/bar.toml`, named with `--config` in the system
-unit.
-
-scoot's own config has no `[bar]` section. The
-service above (or `[autostart]` without Nix) is the only way to
-start the bar. A config change restarts it through the service
-(`scootbar msg reload` by hand).
+Without Nix, start `scootbar daemon` from scoot's `[autostart]`; scoot's
+own config has no `[bar]` section. home-manager writes
+`~/.config/scoot/bar.toml` (the bar's default path, so a hand-started
+daemon reads what the service does); NixOS writes
+`/etc/scootbar/bar.toml`, named with `--config` in the system unit. A
+config change restarts the service; by hand, run `scootbar msg reload`.
 
 ### When the bar exits
 
 The bar never reconnects. When the compositor goes away it exits with
 status 1 (see [Exit status](./cli.md#exit-status)); so does a crash.
-The Nix units set `Restart=on-failure` and `RestartSec=2` with no start
-limit, so either is followed by a fresh start two seconds later, and it
-retries until the compositor is back. `scootbar msg kill` and a plain
-stop exit cleanly and stay stopped.
+The Nix units restart it two seconds later, retrying until the compositor
+is back. `scootbar msg kill` and a plain stop stay stopped. Without the
+unit nothing restarts it: scoot does not supervise its clients.
 
-Without the unit nothing restarts it: after a compositor restart there is
-no bar until your autostart, or you, run `scootbar daemon` again.
-scoot does not supervise its clients.
-
-Modules are Cargo features, reachable through `.override`. A bar
-with no modules needs no font, and `icon-image` (the PNG decoder,
-+115 KB) builds the same way. Each block is one alternative:
+Modules are Cargo features, reachable through `.override`; so is
+`icon-image`, the PNG decoder. Each block is one alternative:
 
 ```nix title="home.nix"
 programs.scootbar.package = inputs.scoot.packages.${pkgs.stdenv.hostPlatform.system}.scootbar.override { buildNoDefaultFeatures = true; };

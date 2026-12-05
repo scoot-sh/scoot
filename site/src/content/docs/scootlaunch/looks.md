@@ -49,8 +49,7 @@ as Escape does.
 ## What the preview changes
 
 A preview starts once the focus has rested for 150 ms, so holding an arrow
-sweeps the columns without applying each look on the way. One apply runs at
-a time; the newest focus runs after it.
+sweeps the columns without applying each look on the way.
 
 | | Preview | Enter | Escape |
 |---|---|---|---|
@@ -79,11 +78,9 @@ previews: Escape would have nothing to put back. Enter still applies.
 > **Symptom:** Escape left a different look than the one the picker
 > opened on. Something else applied a look while the picker was open:
 > another `scoot look apply`, a `scoot look auto` switch, or a Nix
-> activation (home-manager with Stylix) running `scoot look sync`. Each
-> preview names the record generation it builds on
-> (`--only-if-generation`), so once the look moves elsewhere the previews
-> refuse (the `error` field says so) and Escape leaves that newer choice
-> in place instead of writing back a stale one.
+> activation running `scoot look sync`. The picker then stops previewing
+> (the `error` field says so), and Escape leaves that newer choice in
+> place.
 
 > **Symptom:** the picker never previews. `scoot look current` must name a
 > look, and `scoot` must be on PATH. `scootlaunch --looks-msg state`
@@ -97,10 +94,9 @@ other look's in catalog order, the same list for every look. The choice is
 recorded with the look, so it stays until you pick another look. The
 picker opens on the look and wallpaper you have.
 
-The miniatures are each look's wallpaper, read once by `scootbg
-sample-image` and cached under `$XDG_CACHE_HOME/scootlaunch/thumbs/` (a few
-hundred kilobytes per look), with the look's bar and windows drawn over it
-in its colors.
+The miniatures are each look's wallpaper, read by `scootbg sample-image`
+and cached under `$XDG_CACHE_HOME/scootlaunch/thumbs/`, with the look's
+bar and windows drawn over it in its colors.
 
 > **Symptom:** the miniatures are flat colors. `scootbg` is not on PATH, or
 > refused the image (`scootbg check-image FILE` says why). A look whose
@@ -114,14 +110,10 @@ as its columns. Columns past the width scroll to keep the focused one in
 view. On a short output each column shows fewer wallpaper rows (one at
 least) and scrolls them.
 
-Behind the pane is the wallpaper, blurred: scootbg's blurred copy for the
-lock screen, made once per wallpaper change, never a blur per frame. Its
-fill is held to 4.5:1 for every text over any wallpaper: the look's `dim`
-text is lifted toward its foreground where it would read less. Without
-scootbg the pane is the look's plain surface color.
-
-Closed, the picker is no process. Open and at rest it draws nothing and
-wakes for nothing.
+Behind the pane is the wallpaper, blurred (scootbg's [lock-screen
+picture](../scootbg/index.md#a-picture-for-your-lock-screen)), dimmed
+enough that every text reads over any wallpaper. Without scootbg the pane
+is the look's plain surface color.
 
 ## Drive it from a script or an agent
 

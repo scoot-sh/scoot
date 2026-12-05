@@ -9,24 +9,15 @@ merged per key, with the file winning every key it sets. A value set in
 
 ## From a look
 
-The layer carries the six `[colors]` tokens, the five popup state tints
-(`state-hover`, `state-pressed`, `state-selected`, `hairline`, `highlight`,
-only for a bar with popups, from a look with a
-[`[state]` table](../reference/look-format.md#state-ladder)), the `[bar]` style keys
-(`radius`, `popup-radius`, `opacity`, `font-size`, `font-weight` from the
-look's `fonts.ui-weight`, `padding`, `spacing`,
-`separator`, `shadow`, `fill`, `motion`, `motion-duration-ms`, `motion-bounce`), the workspaces pill keys and the per-module glyph icons.
-It never carries geometry, placement, module lists, commands or
-actions. `hover` follows a custom `accent` when unset: a file that sets
-only `accent` derives its hover from it, and a file that sets only `hover`
-keeps the look's `accent`. `shadow` (`none`, `soft`, `deep` or `glow`)
-and `fill` (`solid` or `gradient`) lift the bar and its popups off the
-windows behind them; how the shadow uses the bar's margin is in
-[Shape, opacity and depth](./configure.md#shape-opacity-and-depth).
-`motion` (`none`, `ease-out` or `spring`), `motion-duration-ms`
-(0 to 1000) and `motion-bounce` (0 to 1) slide popups open; a look that sets none
-renders as before. `afterglow` (the default) takes a soft shadow and a
-240 ms spring, over an 80 % opaque bar; `matte-ink` takes no shadow and no motion.
+The layer carries colors, the popup state tints, the `[bar]` style keys
+(including `shadow`, `fill` and `motion`, see [Shape, opacity and
+depth](./configure.md#shape-opacity-and-depth)), the workspaces pill keys
+and the per-module glyph icons; the full list is in [Look
+layer](./configure.md#look-layer). It never carries geometry, placement,
+module lists, commands or actions. `afterglow` (the default) takes a soft
+shadow and a 240 ms spring over an 80 % opaque bar; `matte-ink` takes no
+shadow and no motion. To keep the look's effects off (or on) whatever the
+look says, use [`[effects]`](./configure.md#effects-over-any-look).
 
 A bar without scoot has no state link. It pins a rendered fragment
 instead:
@@ -37,9 +28,7 @@ layer = "/run/current-system/sw/share/scoot/rendered/hearth/bar.toml"
 ```
 
 Without Nix, render the fragment with `scoot-look build` and point
-`[look] layer` at it (or place it at the state link). See
-[Look layer](./configure.md#look-layer) for the precedence, the
-fixed layer and the reload scopes.
+`[look] layer` at it.
 
 The shipped looks, and what each gives the bar:
 
@@ -67,32 +56,23 @@ With a scoot catalog in the configuration, the bar follows the
 path stays off.
 
 - `programs.scootbar.stylix.enable` — Type: bool. Default: `true`.
-  The bar-only path: with Stylix present and enabled, and no scoot
-  look catalog in this configuration, render the `stylix` look's bar
-  fragment at build time (the same `scoot-look` binary the catalog
-  uses) and pin it as a fixed `[look] layer` in the rendered
-  `bar.toml`. A value you set in `settings` still wins per key at
-  runtime; this only turns the layer off. A `look.layer` you set in
-  `settings` wins over the pinned one.
+  With Stylix enabled and no scoot look catalog in this configuration,
+  render the `stylix` look's bar fragment at build time and pin it as
+  the `[look] layer` in the rendered `bar.toml`. `false` turns the layer
+  off. A `look.layer` you set in `settings` wins over the pinned one.
   ```nix title="home.nix"
   programs.scootbar.stylix.enable = false;
   ```
 
-Your file and flags still win per key over the layer; every other
-key follows it. The fragment carries its own face, and the
-plain-default font stays out while the layer is active. The face is the regular file found in the Stylix
-sans package (`DejaVuSans.ttf` for "DejaVu Sans",
-`Family-Regular.ttf` for Noto or a Nerd Font). Variable fonts,
-`.ttc` collections and odd namings are not resolved; the bar then
-falls back to its default face with a build-time warning, not
-a failed build.
+The fragment carries the regular face found in the Stylix sans package
+(`DejaVuSans.ttf` for "DejaVu Sans", `Family-Regular.ttf` for Noto or a
+Nerd Font). Variable fonts, `.ttc` collections and odd namings are not
+resolved: the bar then keeps its default face, with a build-time warning.
 
-With a catalog present the option does nothing and warns at
-evaluation, because the bar follows the active look. Set it to `false` to silence the warning.
+With a catalog present the option does nothing and warns at evaluation,
+because the bar follows the active look. Set it to `false` to silence the
+warning.
 
-Precedence, highest first, per key: daemon flags, the file, the look
-layer, the module's plain default.
-
-The six tokens, and how icons follow them (path icons tint from the
-theme; image icons keep their own colors), are in
-[Colors](./configure.md#colors) and [Icons](./modules.md#icons).
+Your file and flags win per key over the layer, as with any look. The six
+tokens, and how icons follow them, are in [Colors](./configure.md#colors)
+and [Icons](./modules.md#icons).

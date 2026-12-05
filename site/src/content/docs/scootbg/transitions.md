@@ -7,8 +7,7 @@ Animate the change from one wallpaper to the next, instead of landing
 at once. Seven kinds: **bloom**, **curtain**, **dawn** and **dusk**
 read the new picture and arrive along it; **fade**, **wipe** and
 **grow** are the plain ones. Each has a duration and an easing curve.
-A transition costs at most two extra buffers while it runs (one, where
-the compositor releases promptly) and nothing after.
+A transition costs memory and CPU only while it runs.
 
 ```sh
 scootbg set ~/Pictures/dune.jpg --transition bloom --duration-ms 1100 --glow '#fd8c60'
@@ -28,12 +27,9 @@ and matte-ink drop a curtain, graphite grows with a soft edge. `scoot
 look apply` hands the look's transition to scootbg, so a look change
 arrives through it.
 
-While a transition runs, `query` reports it: `"transition":"bloom"`
-(the kind's name, else `null`). `set` returns once the last frame is on
-screen, so a screenshot taken straight after shows the target — and a
-newer `set` mid-transition starts from the frame showing then, never
-queued behind the old one. The raw protocol is in
-[README.md](https://github.com/scoot-sh/scoot/tree/main/docs/scootbg/README.md#the-control-protocol).
+While a transition runs, `query` reports it: `"transition":"bloom"`.
+`set` returns once the last frame is on screen, and a newer `set`
+mid-transition starts from the frame showing then.
 
 ## Options
 
@@ -51,13 +47,10 @@ changes the same way. Every key reloads live (re-applied on
 | `--feather` / `feather` | integer px, `0`–`8192` (wipe, grow); drawn at most 35 % of the sweep | 3 % of the output's shorter side | `--feather 48` | yes |
 | `--glow` / `glow` | `#rrggbb` | none | `--glow '#fd8c60'` | yes |
 
-**The feather is capped by the sweep.** A feather wider than 35 % of the
-distance the front travels is drawn at 35 %: for a wipe, the output's
-extent along `--angle` (672 px for a left-to-right wipe at 1920×1080,
-378 px top-to-bottom); for a grow, the distance from `--position` to
-the farthest corner. Past that the soft band would cover most of the
-screen at once and cost about a fade per frame. The value is still
-accepted up to `8192`, so one setting works on every output size.
+**The feather is capped by the sweep**: a feather wider than 35 % of the
+distance the front travels (for a wipe, the output's extent along
+`--angle`; for a grow, the distance from `--position` to the farthest
+corner) is drawn at 35 %, so one setting works on every output size.
 
 A transition flag without `--transition` is refused (exit 2); with an
 explicit `--transition none` the rest are ignored. A flag the kind does
@@ -81,12 +74,7 @@ feather = "0"
 
 Each table stands alone, as for the wallpaper itself: an output's
 change does not take the top level's transition, and an output with no
-table follows the top level. A section an older scootbg does not know
-these keys or kinds in is refused loudly (exit 2, the session carries
-on). A `set` from a newer client on an older daemon shows the wallpaper
-without the animation, or with a hard edge where it asked for a
-feather; a kind the daemon does not know is refused
-(`unknown transition`).
+table follows the top level.
 
 ## The kinds
 
@@ -124,7 +112,7 @@ scootbg set ~/Pictures/night.jpg --transition dusk --duration-ms 1400 --easing s
 ```
 
 **Fade** blends every pixel from old to new. It is the most expensive
-kind per frame (see [below](#how-it-works)):
+kind per frame:
 
 ```sh
 scootbg set '#101014' --transition fade --duration-ms 800 --easing smooth
@@ -157,33 +145,13 @@ exactly, with no stray line of either side.
 
 ## How it works
 
-CPU only, into `wl_shm`, one frame at a time, paced by frame callbacks
-and, where the compositor offers `wp_presentation`, presentation
-feedback; a ~60 Hz timer covers a compositor that sends neither. The
-eased progress always comes from the clock, so a slow frame drops
-frames rather than falling behind, and a frame past its 8 ms budget
-skips the next one.
-
-A fade, or a hard wipe or grow, blends every pixel of a full-size frame
-buffer (33 MB at 4K, with a second where the compositor releases
-lazily) and damages what changed: the whole buffer for a fade, the
-sweeping band for a wipe, the disc's box for a grow.
-
-Bloom, curtain, dawn, dusk and a feathered wipe or grow compute, once
-per change, a field saying when each 8×8-pixel cell turns over (about
-200 KB at 1080p, 780 KB at 4K, freed when the transition ends). The incoming
-picture's light comes from scootbg's decoding thread, which measures it
-with the pixels. Each frame then copies the cells the front has passed,
-leaves alone the cells nothing changed in since that buffer's last
-frame, blends only the soft front, and damages only those cells. Per
-frame that costs from about a fifth of a fade (a feathered wipe or
-grow) to under a fade (dawn and dusk, whose front is the widest).
-
-A restarted transition starts from a snapshot of what is on screen.
-When the last frame lands, the final wallpaper goes on through the
-normal draw and every extra buffer is freed: an idle daemon costs what
-a static wallpaper costs (zero wakeups). If allocation fails, the
-transition ends at once at the final wallpaper.
+Transitions are drawn on the CPU, paced by the compositor's frame
+callbacks. Progress comes from the clock, so a slow frame drops frames
+rather than falling behind. Bloom, curtain, dawn, dusk and a feathered
+wipe or grow redraw only the front as it moves, costing from a fifth of a
+fade per frame to just under one. When the last frame lands the extra
+buffers are freed, and an idle daemon costs what a static wallpaper does.
+If memory runs out, the transition ends at once at the final wallpaper.
 
 > **Symptom:** *the change lands at once, no animation.*
 > No `--transition` on the request (the default is `none`), a zero

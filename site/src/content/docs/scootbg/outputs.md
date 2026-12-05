@@ -3,8 +3,6 @@ title: One output or every output
 description: "Set every output at once or one by name, kept across replugs."
 ---
 
-`set` with no `--output` replaces every choice, per-output ones included; with `--output NAME` it sets that output only.
-
 ## One output or every output
 
 `set` with no `--output` replaces every choice, per-output ones included;
