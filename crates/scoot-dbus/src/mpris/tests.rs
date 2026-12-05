@@ -32,7 +32,6 @@ fn a_player_with_no_track_says_so_with_an_empty_dictionary() {
     let props = read_player_props(&body).unwrap();
     assert_eq!(props.metadata, Some(Metadata::default()));
     assert_eq!(props.status, Some("Stopped"));
-    // And one that sent no metadata at all says nothing about it.
     let body = get_all_with(|body| entry(body, "PlaybackStatus", "s", &|w| w.str("Paused")));
     let props = read_player_props(&body).unwrap();
     assert_eq!(props.metadata, None);
@@ -56,8 +55,6 @@ fn an_artist_sent_as_one_string_is_a_list_of_one() {
 #[test]
 fn a_property_of_the_wrong_type_loses_itself_and_nothing_else() {
     let body = get_all_with(|body| {
-        // The status as an integer, the title as an integer, the artist as
-        // an integer list, a flag as a string: each skipped.
         entry(body, "PlaybackStatus", "i", &|w| w.i32(7));
         entry(body, "CanGoNext", "s", &|w| w.str("yes"));
         entry(body, "Metadata", "a{sv}", &|w| {
@@ -117,7 +114,6 @@ fn unknown_and_nested_properties_are_walked_past() {
 
 #[test]
 fn counts_are_bounded() {
-    // Too many properties: refused whole.
     let body = get_all_with(|body| {
         for i in 0..=proto::MAX_PROPERTIES {
             entry(body, &format!("P{i}"), "b", &|w| w.boolean(true));
@@ -130,7 +126,6 @@ fn counts_are_bounded() {
         }
     });
     assert!(read_player_props(&body).is_ok());
-    // Too many metadata entries: refused whole.
     let body = get_all_with(|body| {
         entry(body, "Metadata", "a{sv}", &|w| {
             if let Some(cookie) = w.open_array(8) {
@@ -142,7 +137,6 @@ fn counts_are_bounded() {
         });
     });
     assert!(read_player_props(&body).is_err());
-    // Too many artists: the first ones kept, the rest left out.
     let many: Vec<String> = (0..MAX_ARTISTS + 9).map(|i| format!("a{i}")).collect();
     let refs: Vec<&str> = many.iter().map(String::as_str).collect();
     let body = get_all("Playing", Some("t"), &refs);
@@ -162,13 +156,11 @@ fn a_huge_title_is_borrowed_whole_for_the_consumer_to_cut() {
 #[test]
 fn a_misshapen_body_is_refused_never_a_panic() {
     let good = get_all("Playing", Some("Song"), &["Ada"]);
-    // Every prefix: the length word promises more than there is.
     for end in 0..good.len() {
         let _ = read_player_props(&good[..end]);
     }
     assert!(read_player_props(&good[..good.len() - 1]).is_err());
     assert!(read_player_props(&[]).is_err());
-    // Trailing bytes after the dictionary: refused.
     let mut trailing = good.clone();
     trailing.extend_from_slice(&[0, 0, 0, 0]);
     assert!(read_player_props(&trailing).is_err());
@@ -178,7 +170,6 @@ fn a_misshapen_body_is_refused_never_a_panic() {
     let at = bad.windows(4).position(|w| w == b"Song").unwrap();
     bad[at] = 0xff;
     assert!(read_player_props(&bad).is_err());
-    // A boolean that is neither 0 nor 1.
     let mut flag = get_all_with(|body| entry(body, "CanControl", "b", &|w| w.boolean(true)));
     let last = flag.len() - 4;
     flag[last] = 7;

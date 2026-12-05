@@ -32,8 +32,6 @@ mod tests;
 
 /// Any bytes as D-Bus messages on a stream.
 pub fn dbus(data: &[u8]) {
-    // Every prefix frames like the read loop does: a frame's lengths are
-    // checked, an incomplete one waits, a bad one refuses.
     let mut at = 0;
     while at < data.len() {
         match proto::frame_at(&data[at..]) {
@@ -62,8 +60,6 @@ pub fn dbus(data: &[u8]) {
             let _ = proto::check_signature(text);
         }
     }
-    // The shape readers the connection and the tray use, on the input as
-    // each shape directly.
     for sig in ["s", "u", "as", "a{sv}", "sa{sv}as", "(sa(iiay)ss)"] {
         let mut reader = Reader::le(data);
         let _ = reader.skip(sig);
@@ -91,8 +87,6 @@ pub fn dbus(data: &[u8]) {
     let _ = proto::read_request_reply("u", data);
     let _ = proto::read_name_owner_changed(data);
     let _ = proto::read_string("s", data);
-    // The writer on input-derived values: lengths, names and signatures
-    // from the input, nested to the depth limit and past it.
     let take = data.len().min(300);
     let text = core::str::from_utf8(&data[..take]).unwrap_or("");
     let mut writer = Writer::new();

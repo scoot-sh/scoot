@@ -62,7 +62,6 @@ fn a_file_on_a_read_only_mount_is_mapped_whole() {
         .unwrap()
         .expect("a file on a read-only mount is mapped");
     assert_eq!(mapped, &expected[..]);
-    // Too large for the cap: not mapped.
     let file = std::fs::File::open(&path).unwrap();
     assert_eq!(map_if_read_only(&file, len - 1).unwrap(), None);
 }
@@ -110,7 +109,6 @@ fn every_premise_is_required() {
         mode: 0o100_400,
         ..store
     }));
-    // A writable mount.
     assert!(!may_map(&Premises {
         read_only_mount: false,
         ..store
@@ -120,7 +118,6 @@ fn every_premise_is_required() {
         owner: 1000,
         ..store
     }));
-    // Any write bit: owner, group or other.
     for bits in [0o200, 0o020, 0o002, 0o644, 0o666, 0o755] {
         assert!(
             !may_map(&Premises {

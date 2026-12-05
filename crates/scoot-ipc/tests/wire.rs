@@ -91,11 +91,8 @@ fn the_indexed_workspace_actions_travel_as_snake_case_with_an_index() {
 
 #[test]
 fn the_targeted_workspace_switch_travels_as_snake_case_with_output_and_index() {
-    // The sibling tag, not an optional field on the focused-output one:
-    // the exact JSON shape a client sends, and the decode of that shape
-    // back into the same request. The old tag's shape is pinned unchanged
-    // by the indexed-workspace test above -- a client that never sends
-    // this tag speaks byte-for-byte what it did before.
+    // The sibling tag, not an optional field on the focused-output one, so a
+    // client that never sends this tag speaks byte-for-byte what it did before.
     let request = Request::Action(Action::FocusOutputWorkspaceIndex {
         output: 2,
         index: 1,
@@ -112,8 +109,6 @@ fn the_targeted_workspace_switch_travels_as_snake_case_with_output_and_index() {
 
 #[test]
 fn set_column_width_travels_as_snake_case_with_an_index() {
-    // Same pin as the indexed workspace actions above: the exact JSON shape
-    // a client sends, and its decode back into the same request.
     let request = Request::Action(Action::SetColumnWidth { index: 2 });
     assert_eq!(
         json_of(&request),
@@ -273,8 +268,6 @@ fn a_window_snapshot_carries_floating_and_defaults_it_when_absent() {
 
 #[test]
 fn the_output_actions_travel_as_snake_case_with_an_output() {
-    // Same pin as the indexed workspace actions above: the exact JSON shape
-    // a client sends, and its decode back into the same request.
     for (action, tag) in [
         (
             Action::MoveFocusedWindowToOutput { output: 2 },
@@ -296,8 +289,7 @@ fn the_output_actions_travel_as_snake_case_with_an_output() {
 
 #[test]
 fn the_positional_output_actions_travel_as_snake_case_with_an_index() {
-    // The same pin for the position-based halves: what the old default
-    // output binds sent, so a client can name the second screen without
+    // The position-based halves, so a client can name the second screen without
     // knowing its id.
     for (action, tag) in [
         (
@@ -320,9 +312,9 @@ fn the_positional_output_actions_travel_as_snake_case_with_an_index() {
 
 #[test]
 fn the_relative_output_actions_travel_as_snake_case_with_a_direction() {
-    // The same pin for the stepping halves: what the default output binds
-    // send now -- a direction, like the column and workspace steppers, so a
-    // client can step across screens without knowing any id or position.
+    // The stepping halves take a direction, like the column and workspace
+    // steppers, so a client can step across screens without knowing any id or
+    // position.
     for (action, tag, direction) in [
         (
             Action::FocusOutputDirection {
@@ -1193,7 +1185,6 @@ fn unknown_event_kinds_are_rejected_like_unknown_request_types() {
         decode::<Request>(r#"{"type":"subscribe","events":["output","hypothetical_future_kind"]}"#)
             .is_err()
     );
-    // ...while the same shape with a known kind decodes.
     assert_eq!(
         decode::<Request>(r#"{"type":"subscribe","events":["output"]}"#).unwrap(),
         Request::Subscribe {
@@ -2313,8 +2304,6 @@ fn the_switcher_actions_request_and_event_round_trip() {
             ]
         })
     );
-    // A step that only moves the selection carries no list, and a close
-    // carries only the outcome.
     let closed = Response::Switcher(scoot_ipc::SwitcherState {
         cycle: 3,
         open: false,

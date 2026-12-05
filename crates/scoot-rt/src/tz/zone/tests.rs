@@ -85,13 +85,11 @@ fn a_zone_file_is_read_and_a_posix_string_stands_in_for_a_missing_one() {
     assert!(loaded.problem.is_none());
     assert_eq!(loaded.tz.at(1_790_651_220).abbr.as_str(), "EDT");
 
-    // No such file: the value as a POSIX string.
     let dir = scratch.0.to_str().unwrap();
     let loaded = load(&resolve(Some("IST-5:30"), Some(dir)));
     assert!(loaded.problem.is_none());
     assert_eq!(loaded.tz.at(0).offset, 5 * 3600 + 1800);
 
-    // Neither: UTC, and a reason.
     let loaded = load(&resolve(Some("Nowhere/Special"), Some(dir)));
     assert_eq!(loaded.tz.at(0).offset, 0);
     let problem = loaded.problem.unwrap();
@@ -100,7 +98,6 @@ fn a_zone_file_is_read_and_a_posix_string_stands_in_for_a_missing_one() {
         "{problem}"
     );
 
-    // A file that is not a zone, when the value is no POSIX string.
     let junk = scratch.file("junk", &[b'x'; 64]);
     let loaded = load(&file(junk.to_str().unwrap(), None));
     assert_eq!(loaded.tz.at(0).offset, 0);
@@ -112,7 +109,6 @@ fn a_zone_file_is_read_and_a_posix_string_stands_in_for_a_missing_one() {
 #[test]
 fn only_a_regular_file_of_a_bounded_size_is_read() {
     let scratch = Scratch::new("cap");
-    // A directory.
     assert!(
         read_capped(&scratch.0)
             .unwrap_err()
@@ -135,12 +131,10 @@ fn only_a_regular_file_of_a_bounded_size_is_read() {
             .unwrap_err()
             .contains("not a regular file")
     );
-    // Over the cap.
     let big = scratch.file("big", &vec![0u8; MAX_FILE + 1]);
     assert!(read_capped(&big).unwrap_err().contains("larger than"));
     let exact = scratch.file("exact", &vec![0u8; MAX_FILE]);
     assert_eq!(read_capped(&exact).unwrap().len(), MAX_FILE);
-    // Missing.
     assert!(read_capped(&scratch.0.join("missing")).is_err());
 }
 
@@ -161,7 +155,6 @@ fn the_stamp_changes_with_the_zone() {
     std::fs::rename(&next, &link).unwrap();
     let second = stamp(&link).unwrap();
     assert_ne!(first, second);
-    // Gone.
     std::fs::remove_file(&link).unwrap();
     assert_eq!(stamp(&link), None);
 }
@@ -189,10 +182,8 @@ fn utc_needs_no_zone_data_and_no_warning() {
     let missing = file(scratch.0.join("localtime").to_str().unwrap(), None);
     let loaded = load(&missing);
     assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
-    // A file that exists but is not a zone still says so.
     let junk = scratch.file("localtime-junk", &[b'x'; 64]);
     assert!(load(&file(junk.to_str().unwrap(), None)).problem.is_some());
-    // And a name that is not UTC, with no data for it.
     assert!(
         load(&resolve(Some("Europe/Paris"), Some(empty)))
             .problem

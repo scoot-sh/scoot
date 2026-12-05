@@ -742,8 +742,6 @@ impl Conn {
                             self.refuse_forged();
                             None
                         }
-                        // It answers nothing waiting, or it is a method
-                        // call answered below: silent here.
                         Oversize::Unknown | Oversize::CallAnswered => None,
                     }
                 } else {
@@ -923,12 +921,10 @@ impl Conn {
         let watermark = self.read_watermark();
         loop {
             if self.staged.len() >= watermark {
-                // Enough for this turn: the rest waits in the socket.
                 self.backlog = true;
                 return;
             }
             if self.discard > 0 && read >= DISCARD_BUDGET_PER_PUMP {
-                // Enough discarding for this turn.
                 self.backlog = true;
                 return;
             }

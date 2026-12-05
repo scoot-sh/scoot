@@ -187,7 +187,6 @@ fn an_impossible_size_is_null_not_a_panic() {
     // SAFETY: non-zero size.
     assert!(unsafe { A.alloc_zeroed(l) }.is_null());
 
-    // mremap growth to the impossible size fails and leaves the block.
     let small = layout(THRESHOLD, 8);
     // SAFETY: non-zero size.
     let ptr = unsafe { A.alloc(small) };
@@ -200,7 +199,6 @@ fn an_impossible_size_is_null_not_a_panic() {
     // SAFETY: a failed realloc leaves the old block intact.
     assert!(unsafe { holds_pattern(ptr, small.size()) });
 
-    // Crossing up to it fails the same way.
     let tiny = layout(64, 8);
     // SAFETY: non-zero size.
     let p2 = unsafe { A.alloc(tiny) };

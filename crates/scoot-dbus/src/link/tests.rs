@@ -174,13 +174,10 @@ fn with_no_bus_it_waits_on_the_directory_and_connects_when_the_socket_appears() 
     assert!(link.live().is_none());
     assert_eq!(fds(&link), 1, "the watch, nothing else");
     assert_eq!(link.source_count(), 1);
-    // Quiet: nothing wakes it.
     assert!(turn(&mut link, Duration::from_millis(80)).is_none());
-    // Other names appearing in the directory wake it and dial nothing.
     std::fs::write(dir.join("other"), b"").unwrap();
     let _ = turn(&mut link, Duration::from_millis(200));
     assert!(link.live().is_none());
-    // The socket's name appears: it connects.
     std::os::unix::fs::symlink(daemon.path(), &path).unwrap();
     until(&mut link, |link| link.live().is_some());
     assert_eq!(fds(&link), 1, "the bus socket");
@@ -212,7 +209,6 @@ fn a_bus_that_goes_away_drops_the_session_and_comes_back_when_it_does() {
     changed |= true;
     assert!(changed);
     assert_eq!(fds(&link), 1);
-    // A new bus at the same name: connected again.
     let Some(second) = Daemon::spawn() else {
         return;
     };
@@ -235,10 +231,8 @@ fn an_abstract_bus_is_dialled_at_once_and_heals_after_a_restart() {
     assert!(unique.starts_with(":1."), "{unique}");
     drop(daemon);
     until(&mut link, |link| link.live().is_none());
-    // Waiting on the retry timer alone: one source, no directory watch.
     assert_eq!(fds(&link), 1, "the retry timer, nothing else");
     assert_eq!(link.source_count(), 1);
-    // A new bus at the same name: the poll connects again.
     let Some(second) = Daemon::spawn_abstract_on(&name) else {
         return;
     };
@@ -266,7 +260,6 @@ fn with_no_abstract_bus_it_polls_the_name_on_the_retry_timer() {
     assert!(fired, "the retry timer fires while the bus is absent");
     assert!(link.live().is_none());
     assert_eq!(fds(&link), 1);
-    // The bus appears later at the same name: the poll connects.
     let Some(daemon) = Daemon::spawn_abstract_on(&name) else {
         return;
     };
@@ -370,7 +363,6 @@ fn a_bus_that_keeps_dropping_the_bar_is_left_alone_and_tried_once_more_later() {
     let before = accepted.load(Ordering::SeqCst);
     assert!(turn(&mut link, Duration::from_millis(100)).is_none());
     assert_eq!(accepted.load(Ordering::SeqCst), before);
-    // The retry fires after its delay: one more dial.
     let start = Instant::now();
     while accepted.load(Ordering::SeqCst) == before {
         assert!(start.elapsed() < Duration::from_secs(10), "no retry");

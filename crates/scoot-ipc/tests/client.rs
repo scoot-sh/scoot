@@ -35,10 +35,9 @@ fn client_sends_a_request_and_reads_the_reply() {
 
 #[test]
 fn a_client_can_send_many_requests_reusing_its_read_buffer() {
-    // Client reuses one String across calls instead of allocating fresh per
-    // request; this is the regression test for that -- if clearing it were
-    // ever dropped, a shorter reply following a longer one would leave
-    // trailing garbage from the previous line and fail to decode.
+    // The client reuses one read buffer across calls: if clearing it were ever
+    // dropped, a shorter reply following a longer one would leave trailing garbage
+    // and fail to decode.
     let (client_end, server_end) = UnixStream::pair().unwrap();
     let server = thread::spawn(move || {
         let mut reader = BufReader::new(server_end.try_clone().unwrap());

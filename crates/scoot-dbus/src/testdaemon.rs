@@ -264,7 +264,6 @@ pub fn serve_setup(stream: &mut UnixStream) {
     read_until(stream, b"DATA\r\n");
     stream.write_all(b"OK 0123456789abcdef\r\n").unwrap();
     read_until(stream, b"BEGIN\r\n");
-    // The `Hello` call: framed, then answered.
     let mut staged = Vec::new();
     let mut chunk = [0u8; 4096];
     let len = loop {

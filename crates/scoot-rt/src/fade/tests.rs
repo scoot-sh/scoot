@@ -28,7 +28,6 @@ fn every_curve_is_monotonic() {
 
 #[test]
 fn the_curves_are_the_wallpapers_formulas() {
-    // The values scootbg's transition pinned before it shared this curve.
     let t = 0.25;
     assert_eq!(ease(Easing::Linear, t), 0.25);
     assert_eq!(ease(Easing::EaseIn, t), 0.015625);
