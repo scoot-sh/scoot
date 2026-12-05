@@ -221,9 +221,7 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        // Closing the request channel ends the thread's `recv` loop; a
-        // check still in flight finishes on its own (it is never joined
-        // here: PAM may be asleep, and exit must not wait on it).
+        // Closing the request channel ends the thread's `recv` loop.
         self.requests = None;
         // Never block here: a check in flight holds the lock for as long
         // as PAM takes (forever, for a hung module), and exit must not

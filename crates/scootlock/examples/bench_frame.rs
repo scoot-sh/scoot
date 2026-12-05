@@ -25,7 +25,6 @@ fn main() {
         let l = layout::layout(w, h, scale, Side::Left, true);
         let card = l.card.unwrap();
         let mut scene = vec![0u8; (w * h * 4) as usize];
-        // The bake.
         let runs = 5;
         let t = Instant::now();
         for _ in 0..runs {

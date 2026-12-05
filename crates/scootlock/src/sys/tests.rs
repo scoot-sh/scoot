@@ -6,8 +6,6 @@ use super::mem::{SecretBuf, wipe};
 use super::pam::{self, NoteKind, PAM_MAX_NUM_MSG, converse_for_test};
 use super::passwd::{self, full_name};
 
-// --- the secret page --------------------------------------------------
-
 #[test]
 fn a_secret_buffer_starts_zeroed_and_is_its_asked_size() {
     let buf = SecretBuf::new(1000).unwrap();
@@ -83,8 +81,6 @@ fn the_secret_pages_stay_out_of_core_dumps_and_forks() {
     assert!(flags.contains(&"dd"), "MADV_DONTDUMP: {flags:?}");
     assert!(flags.contains(&"wf"), "MADV_WIPEONFORK: {flags:?}");
 }
-
-// --- the conversation ---------------------------------------------------
 
 fn no_notes() -> impl FnMut(NoteKind, &[u8]) {
     |_: NoteKind, _: &[u8]| {}
@@ -225,8 +221,6 @@ fn a_long_message_is_read_only_up_to_the_cap() {
     assert_eq!(seen, pam::MAX_NOTE_BYTES);
 }
 
-// --- the account ----------------------------------------------------------
-
 #[test]
 fn the_gecos_full_name_is_its_first_field_cleaned() {
     assert_eq!(
@@ -251,8 +245,6 @@ fn the_current_account_is_found_by_uid() {
 fn an_unknown_uid_is_an_error_not_a_panic() {
     assert!(passwd::lookup(u32::MAX - 7).is_err());
 }
-
-// --- a real PAM transaction (pam_start_confdir) -----------------------
 
 /// The directory of the PAM modules beside the libpam this process
 /// loaded: what a test service file names its modules by.
