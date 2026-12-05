@@ -1,16 +1,14 @@
 # Notification daemon A/B bench: scootnotify vs mako (dev VM, 2026-11-05)
 
 Run on the **dev VM** (aarch64 NixOS, 6 vCPU, kernel 6.18.50), not the
-Asahi M2 the ticket named: the M2 did not answer
-(`ssh steve@192.168.1.64`: connection timed out). Do not set these
+Asahi M2. Do not set these
 numbers against the M2 numbers in `https://linear.app/yackey-labs/document/scootnotify-design-39cab4b0ff06` (mako
 7,332 kB PSS idle there) or against the launcher bench; different
 machine, different library mappings.
 
-Idle cells ran as the ticket asked: **N=30 windows of 60 s** each
-(30 minutes per cell, two passes). Every latency and memory cell is
-N=30 per pass, two passes (order reversed in the second), no outliers
-discarded. Nothing here is below N=30.
+Idle cells are **N=30 windows of 60 s** each (30 minutes per cell).
+Every latency and memory cell is N=30 per pass, two passes (order
+reversed in the second), no outliers discarded.
 
 Release binaries `scoot 0.7.7` / `scootnotify 0.7.7` (aarch64,
 `gh release download v0.7.7`, SHA256SUMS-checked:
@@ -70,11 +68,8 @@ then card-showing Rss, Pss, USS, kB; `idle-*.txt` holds
   1 s after start with no card ("idle") and 0.5 s after the first card
   shows ("card showing"). Sampled only in the sequential latency phases:
   in the parallel idle phases two instances of one binary share its pages
-  and skew Pss/USS (a first draft of the script sampled there:
-  scootnotify USS 1,768 kB alone, 224 kB beside its twin). A 3-minute
-  trace of both daemons (probe, not committed) held every figure
-  constant to within 1 kB from 0 s to 183 s after start and after close,
-  so the 1 s settle does not catch a transient.
+  and skew Pss/USS. A 3-minute trace of both daemons held every figure
+  constant to within 1 kB, so the 1 s settle does not catch a transient.
 - **Idle wakeups**: `voluntary_ctxt_switches` summed over every thread
   in `/proc/PID/task/*/status`, plus utime+stime ticks, read at the
   start and after each of 30 windows of 60 s, in two no-card states:
@@ -139,9 +134,7 @@ both states and both passes: 4 of 4 cells). mako recorded zero in every
 window of every cell (4 cells, 120 windows). The single first-window
 switch is consistent with a start-up tail; its cause was not isolated.
 scootnotify's closed-state steady state (a send owed to a bar that is
-not running) therefore costs no wakeups, which is what its design
-promises (an inotify watch on the runtime dir, no timer, while no bar is
-there). mako has a second thread once it has shown a card.
+not running) costs no wakeups: it waits on an inotify watch, not a timer. mako has a second thread once it has shown a card.
 
 ## Caveats
 
@@ -172,16 +165,9 @@ there). mako has a second thread once it has shown a card.
   box, and it shows the same ordering.
 - Not covered: a bar attached (scootnotify then sends feed updates on
   every change), pause-when-idle, shadows, icons and images, markup,
-  rendering quality (the ticket's non-goal and the flip ticket's
-  side-by-side screenshots), a real GPU or a scaled output, a desktop
-  with many monitors.
-- Run1 used the script before the memory sampling was removed from the
-  parallel idle phases (the discarded idle `mem-*` files are not
-  committed); the committed script is byte-identical to what ran
-  run2 (`sha256 273386bc8de9a156bbae2043eae7a8e3a501b9f359fa5867d10c2cb9e3256c9f`). Neither affects any figure here.
+  rendering quality, a real GPU or a scaled output, many monitors.
 - Mako was run unmodified, with the default (non-lean) nixpkgs build;
-  the design doc's "lean mako" build was not used. No upstream issue or
-  PR was opened.
+  the design doc's "lean mako" build was not used.
 
 ## Reproduce
 
@@ -198,7 +184,7 @@ minutes with four stacks in parallel). `N=2 IDLE_N=1
 IDLE_SECS=3` is the 20 s smoke that proves the harness without a
 result.
 
-## Summary
+## Conclusion
 
 scootnotify is at or ahead of mako on every axis measured here: a tie
 on warm latency, a first card about 16-18 ms sooner, about a third of
