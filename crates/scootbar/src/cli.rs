@@ -82,13 +82,11 @@ macro_rules! idle {
 // its own adds a `*_help!` arm below and one line to [`daemon_help`].
 // `--help` is a cold path; the one small allocation costs nothing.
 //
-// The text is byte for byte what the combinatorial `modules!` arms this
-// replaces produced, quirks included: a build with the clock names it as
+// The text keeps these quirks exactly: a build with the clock names it as
 // the default center module and documents `--clock-format`; `Modules:`
 // wraps onto its own line when the list holds the window title, and stays
-// inline otherwise; and the hand-written arms' 27-space continuations stay
-// 27 spaces, while the generated arms' 28-space ones stay 28 (the split is
-// whether the build has any of the clock, workspaces or window-title).
+// inline otherwise; and continuations are 27 or 28 spaces depending on
+// whether the build has any of the clock, workspaces or window-title.
 fn modules_section() -> String {
     /// The `--left` lines when the build has a clock: the default layout
     /// is the clock in the center.
@@ -234,7 +232,6 @@ macro_rules! workspace_wakes {
         ""
     };
 }
-// What the window-title module is, for the help page.
 #[cfg(feature = "window-title")]
 macro_rules! window_title_help {
     () => {
@@ -256,7 +253,6 @@ macro_rules! window_title_help {
         ""
     };
 }
-// What the minimap module is, for the help page.
 #[cfg(feature = "minimap")]
 macro_rules! minimap_help {
     () => {
@@ -277,7 +273,6 @@ macro_rules! minimap_help {
         ""
     };
 }
-// What the volume module (and its microphone twin) is, for the help page.
 #[cfg(all(feature = "volume", feature = "popup"))]
 macro_rules! volume_help {
     () => {
@@ -326,7 +321,6 @@ macro_rules! microphone_help {
         ""
     };
 }
-// What the battery module is, for the help page.
 #[cfg(feature = "battery")]
 macro_rules! battery_help {
     () => {
@@ -350,7 +344,6 @@ macro_rules! battery_help {
         ""
     };
 }
-// What the network module is, for the help page.
 #[cfg(feature = "network")]
 macro_rules! network_help {
     () => {
@@ -376,7 +369,6 @@ macro_rules! network_help {
         ""
     };
 }
-// What the brightness module is, for the help page.
 #[cfg(feature = "brightness")]
 macro_rules! brightness_help {
     () => {
@@ -399,7 +391,6 @@ macro_rules! brightness_help {
     };
 }
 
-// What the tray module is, for the help page.
 #[cfg(feature = "tray")]
 macro_rules! tray_help {
     () => {
@@ -423,7 +414,6 @@ macro_rules! tray_help {
     };
 }
 
-// What the media module is, for the help page.
 #[cfg(feature = "media")]
 macro_rules! media_help {
     () => {
@@ -449,7 +439,6 @@ macro_rules! media_help {
     };
 }
 
-// What the bluetooth module is, for the help page.
 #[cfg(feature = "bluetooth")]
 macro_rules! bluetooth_help {
     () => {
@@ -474,7 +463,6 @@ macro_rules! bluetooth_help {
     };
 }
 
-// What the power module is, for the help page.
 #[cfg(feature = "power")]
 macro_rules! power_help {
     () => {
@@ -498,7 +486,6 @@ macro_rules! power_help {
     };
 }
 
-// What the looks module is, for the help page.
 #[cfg(feature = "looks")]
 macro_rules! looks_help {
     () => {
@@ -1543,7 +1530,6 @@ fn msg(mut args: impl Iterator<Item = OsString>) -> Result<Command, Error> {
                     events.push(parsed);
                 }
             }
-            // None named: every kind.
             if events.is_empty() {
                 events.extend(crate::control::protocol::EventKind::ALL);
             }

@@ -88,7 +88,6 @@ fn a_font_that_vanished_refuses_before_anything_moves() {
         right: vec![],
         ..Layout::default()
     };
-    // The running bar: an `exec` with its child up and its line shown.
     let mut said = Vec::new();
     let mut old = start(&lists, &modules, &mut Vec::new(), &mut |id, why| {
         said.push(format!("{id}: {why}"))
@@ -97,7 +96,6 @@ fn a_font_that_vanished_refuses_before_anything_moves() {
     drive_placed(&mut old[0], "started", |p| text(p) == "started");
     let pid = pid_in(&pidfile);
     let revision = old[0].revision;
-    // The same table, with a font that does not exist.
     let config = Config {
         font: Some(PathBuf::from("/nonexistent/scootbar-test-font.ttf")),
         modules: modules.clone(),

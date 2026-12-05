@@ -17,9 +17,8 @@
 //! client that runs in a helper thread ([`Toy`]).
 
 // Most tests here place the workspaces module (gated per test); the bind
-// tests also place the clock, and one needs only the clock. This file
-// exists where either does (crates/scootbar/TESTING.md: the feature matrix);
-// helpers used only by workspaces tests carry that gate too.
+// tests also place the clock, and one needs only the clock. Helpers used
+// only by workspaces tests carry the workspaces gate too.
 #![cfg(any(feature = "clock", feature = "workspaces"))]
 
 mod common;
@@ -448,7 +447,6 @@ fn the_pill_follows_a_switch() {
     session.wait_for(&mut bar.0, "the grown list", |session| {
         (read(&session.scoot_screenshot(1)) == "12").then_some(())
     });
-    // To the trailing empty workspace: the pill follows it there.
     let reply =
         session.scoot_ipc(r#"{"type":"action","action":"focus_workspace_index","index":1}"#);
     assert_eq!(reply["type"], "ok", "{reply}");
@@ -456,7 +454,6 @@ fn the_pill_follows_a_switch() {
         let shot = session.scoot_screenshot(1);
         (read(&shot) == "12" && pill_on(&shot, 1)).then_some(())
     });
-    // The other output is untouched.
     let shot = session.scoot_screenshot(2);
     assert_eq!(read(&shot), "1", "output 2 moved too");
     assert!(pill_on(&shot, 0));
@@ -528,7 +525,6 @@ fn appearing_and_disappearing_redraw() {
             (read(&session.scoot_screenshot(1)) == "1").then_some(())
         });
     }
-    // Nothing was said on stderr throughout.
     assert!(session.bar_stderr().is_empty(), "{}", session.bar_stderr());
 }
 
@@ -605,11 +601,10 @@ fn a_circle_pill_is_round_and_a_click_still_switches() {
         let shot = session.scoot_screenshot(1);
         pill(&shot).map(|_| shot)
     });
-    // The pill is a disc: its leftmost column holds only a few rows of
-    // accent (a square pill holds all 60; the padding is wide enough for the
-    // module's span to hold a 60-wide disc), it reaches the bar's top and
-    // bottom in the middle, and it
-    // is at least as wide as it is tall.
+    // The pill is a disc: its leftmost column holds only a few rows of accent
+    // (a square pill holds all 60; the padding leaves room for a 60-wide disc),
+    // it reaches the bar's top and bottom in the middle, and it is at least as
+    // wide as it is tall.
     let (lo, hi) = pill(&shot).unwrap();
     let edge = accent_rows(&shot, lo);
     assert!(edge < HEIGHT / 2, "{edge} accent rows at the pill's edge");
@@ -653,7 +648,6 @@ fn a_circle_pill_is_round_and_a_click_still_switches() {
         HEIGHT / 2
     ));
     assert_eq!(reply["type"], "ok", "{reply}");
-    // Workspace 1 active: the pill now covers where the click landed.
     session.wait_for(&mut bar.0, "the click switched", |session| {
         let (lo, hi) = pill(&session.scoot_screenshot(1))?;
         (lo <= x && x <= hi).then_some(())
@@ -811,7 +805,6 @@ fn a_reload_binds_and_releases_the_protocol_with_the_module() {
     let fds = common::settled_fds(pid);
     assert_eq!(bound(&session.bar_stderr(), "ext_workspace_manager_v1"), 0);
 
-    // Added: bound now, and the first batch arrives.
     placing(&session, "\"workspaces\"");
     reload(&session);
     session.wait_for(&mut bar.0, "the manager's first batch", |session| {
@@ -856,14 +849,12 @@ fn a_reload_binds_and_releases_the_protocol_with_the_module() {
         &after[mark..]
     );
 
-    // Added again: a fresh bind, working.
     placing(&session, "\"workspaces\"");
     reload(&session);
     session.wait_for(&mut bar.0, "the second bind", |session| {
         (bound(&session.bar_stderr(), "ext_workspace_manager_v1") == 2).then_some(())
     });
     churn(&session, &mut bar);
-    // Alive throughout and never a protocol error: the bar still answers.
     assert!(bar.0.try_wait().unwrap().is_none());
     assert!(
         !session.bar_stderr().contains("error"),

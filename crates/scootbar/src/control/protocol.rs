@@ -441,7 +441,6 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
         "subscribe" => {
             let mut events = Vec::new();
             match envelope.events {
-                // None named: every kind (a bare `scootbar msg subscribe`).
                 None => events.extend(EventKind::ALL),
                 Some(names) if names.is_empty() => events.extend(EventKind::ALL),
                 Some(names) => {

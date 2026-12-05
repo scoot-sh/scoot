@@ -64,7 +64,6 @@ pub(super) fn views(
             continue;
         }
         for entry in outputs.iter() {
-            // Only the outputs that show it, in the section they place it.
             let Some(section) = entry.objects.scene.section_of(index) else {
                 continue;
             };
@@ -381,7 +380,6 @@ pub(super) fn invoke(
         .iter()
         .position(|p| p.id == id)
         .ok_or_else(|| not_placed(id, placed))?;
-    // The outputs that show it, by name; the one asked for or the first.
     let showing: Vec<Option<&str>> = state
         .outputs
         .iter()

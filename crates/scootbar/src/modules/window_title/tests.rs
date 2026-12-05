@@ -136,7 +136,6 @@ fn the_app_id_shows_when_configured() {
     show(&link, "editor", "foot", true, &["DP-1"]);
     assert_eq!(harness.dispatch(), Update::Changed);
     assert_eq!(harness.view_on(Some("DP-1")).text(), "editor - foot");
-    // Without it, the title alone.
     let (mut plain, link) = started_with(with(false, "", false));
     show(&link, "editor", "foot", true, &["DP-1"]);
     assert_eq!(plain.dispatch(), Update::Changed);
@@ -156,7 +155,6 @@ fn the_placeholder_shows_when_none_focused() {
     let (mut harness, link) = started_with(with(false, "—", false));
     assert_eq!(harness.dispatch(), Update::Unchanged);
     assert_eq!(harness.view_on(Some("DP-1")).text(), "—");
-    // ... but it is not a value: no window is shown.
     assert_eq!(harness.value_on(Some("DP-1")), None);
     show(&link, "editor", "foot", true, &["DP-1"]);
     assert_eq!(harness.dispatch(), Update::Changed);
@@ -184,7 +182,6 @@ fn control_characters_are_stripped_before_the_view() {
     assert_eq!(view.text(), "abcd");
     assert!(!view.text().chars().any(char::is_control));
     assert!(!view.tooltip().chars().any(char::is_control));
-    // CJK passes through untouched.
     show(&link, "日本語タイトル", "", true, &["DP-2"]);
     assert_eq!(harness.dispatch(), Update::Changed);
     assert_eq!(harness.view_on(Some("DP-2")).text(), "日本語タイトル");
@@ -235,7 +232,6 @@ fn a_click_activates_and_a_middle_click_closes_only_when_allowed() {
     // nothing.
     assert_eq!(input_of(&harness, DP2, Trigger::Click), None);
     assert_eq!(input_of(&harness, DP2, Trigger::MiddleClick), None);
-    // Scrolls and right clicks have no default.
     assert_eq!(input_of(&harness, DP1, Trigger::ScrollUp), None);
     assert_eq!(input_of(&harness, DP1, Trigger::RightClick), None);
 
@@ -262,23 +258,19 @@ fn invoke_activates_and_closes_with_the_same_gates() {
         harness.invoke(&DP1, &ModuleAction::new("activate", None), 1),
         Err(InvokeError::Refused("no seat to activate on"))
     );
-    // A close needs no seat: with no handle it sends nothing.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("close", None), 1),
         Ok(Update::Unchanged)
     );
-    // Nowhere shown: refused, not silent.
     assert_eq!(
         harness.invoke(&DP2, &ModuleAction::new("activate", None), 1),
         Err(InvokeError::Refused("no focused window on this output"))
     );
-    // A dead manager sends nothing (no protocol error), whatever is shown.
     link.0.borrow_mut().live = false;
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("close", None), 1),
         Ok(Update::Unchanged)
     );
-    // Bad names and numbers are errors whatever the compositor is doing.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("raise", None), 1),
         Err(InvokeError::Unknown)
@@ -306,7 +298,6 @@ fn invoke_close_needs_allow_close() {
 #[test]
 fn a_title_flood_is_one_redraw_then_held_for_the_timer() {
     let (mut harness, link) = started();
-    // The first title draws at once.
     show(&link, "0%", "xterm", true, &["DP-1"]);
     assert_eq!(harness.dispatch(), Update::Changed);
     assert_eq!(harness.view_on(Some("DP-1")).text(), "0%");
@@ -323,7 +314,6 @@ fn a_title_flood_is_one_redraw_then_held_for_the_timer() {
     // (what `query` answers), while the redraw waits for the timer.
     assert_eq!(harness.view_on(Some("DP-1")).text(), "99%");
     assert_eq!(harness.source_count(), 1);
-    // The timer fires: the redraw is reported, once for the hundred titles.
     assert_eq!(
         harness.deliver(0, rustix::event::PollFlags::IN),
         Update::Changed
@@ -338,7 +328,6 @@ fn held_titles_refresh_on_a_fixed_period() {
     let (mut harness, link) = started();
     show(&link, "a", "xterm", true, &["DP-1"]);
     assert_eq!(harness.dispatch(), Update::Changed);
-    // Held for the flush timer ...
     {
         let mut shared = link.0.borrow_mut();
         retitle(&mut shared, 0, "b");
@@ -360,7 +349,6 @@ fn held_titles_refresh_on_a_fixed_period() {
         retitle(&mut shared, 0, "c");
     }
     assert_eq!(harness.dispatch(), Update::Unchanged);
-    // Within one more period the held titles draw, once, as the latest.
     assert_eq!(
         harness.wait(Duration::from_millis(60)),
         Some(Update::Changed)
@@ -375,13 +363,12 @@ fn focus_moves_draw_at_once_even_mid_flood() {
     let (mut harness, link) = started();
     show(&link, "0%", "xterm", true, &["DP-1"]);
     assert_eq!(harness.dispatch(), Update::Changed);
-    // Hold back a title ...
     {
         let mut shared = link.0.borrow_mut();
         retitle(&mut shared, 0, "1%");
     }
     assert_eq!(harness.dispatch(), Update::Unchanged);
-    // ... then move focus: at once, not at the timer.
+    // A focus change draws at once, not at the timer.
     {
         let mut shared = link.0.borrow_mut();
         shared.toplevels[0].activated = false;
@@ -446,7 +433,6 @@ fn a_hovered_title_is_the_hover_token_not_the_accent() {
     let settings = super::super::Settings::default();
     let link = settings.window_title.link.clone();
     show(&link, "app 12", "", true, &["DP-1"]);
-    // The module itself, on the same shared state: what the bar draws.
     let module = match super::init(&settings) {
         Init::Available(module) => module,
         Init::Unavailable(why) => panic!("window-title unavailable: {why}"),
@@ -497,7 +483,6 @@ fn truncation_cuts_with_an_ellipsis_by_pixels_not_chars() {
     let settings = super::super::Settings::default();
     let link = settings.window_title.link.clone();
     show(&link, "abcdefghijklmnopqrstuvwxyz", "", true, &["DP-1"]);
-    // The module itself, on the same shared state: what the bar draws.
     let module = match super::init(&settings) {
         Init::Available(module) => module,
         Init::Unavailable(why) => panic!("window-title unavailable: {why}"),
@@ -532,12 +517,10 @@ fn truncation_cuts_with_an_ellipsis_by_pixels_not_chars() {
         x: 0,
         width: full + PAD * 2
     }));
-    // A narrower span: cut with an ellipsis, still inside the span.
     assert!(draw(Span {
         x: 0,
         width: full / 2
     }));
-    // A span too narrow for even the ellipsis: blank, not a panic.
     assert!(draw(Span { x: 0, width: 1 }));
 }
 
@@ -557,7 +540,6 @@ fn a_static_icon_stands_before_the_title() {
 #[test]
 fn the_placeholder_gets_no_icon() {
     use crate::icon::Icon;
-    // A placeholder is not a window: the text shows, the icon does not.
     let mut settings = with(false, "empty", false);
     settings.window_title.icon = Some(Icon::Glyph('W'));
     let (harness, _link) = started_with(settings);
@@ -578,16 +560,12 @@ fn icon_only_draws_the_icon_with_the_title_in_the_tooltip() {
     let view = harness.view_on(Some("DP-1"));
     assert_eq!(view.text(), "");
     assert_eq!(view.icon(), Some('W'));
-    // The tooltip already carries the full title.
     assert_eq!(view.tooltip(), "editor");
 }
 
 #[test]
 fn icon_only_hides_without_a_window() {
     use crate::icon::Icon;
-    // No window, an empty placeholder and `show-text = false`: the icon
-    // stands for a window, so with none the module hides, as with an
-    // empty placeholder.
     let mut settings = with(false, "", false);
     settings.window_title.icon = Some(Icon::Glyph('W'));
     settings.window_title.show_text = false;
@@ -716,7 +694,6 @@ fn the_title_leads_with_its_apps_color_dot() {
         "a long id keys on its whole name"
     );
 
-    // No app id: no dot.
     let bare = super::super::Settings::default();
     show(&bare.window_title.link, "editor", "", true, &["DP-1"]);
     let module = start(&bare);
@@ -724,7 +701,6 @@ fn the_title_leads_with_its_apps_color_dot() {
     module.view(&DP1, &mut view);
     assert_eq!(measure(module.as_ref(), &view), 0);
 
-    // Turned off: no dot.
     let mut off = super::super::Settings::default();
     off.window_title.app_dot = false;
     show(&off.window_title.link, "editor", "foot", true, &["DP-1"]);

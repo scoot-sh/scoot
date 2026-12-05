@@ -154,7 +154,6 @@ fn each_output_shows_its_own_numbers_sorted_by_coordinates() {
     commit(&link, "HDMI-1", &[(1, 1, true)]);
     assert_eq!(harness.view_on(Some("DP-1")).text(), "2   10");
     assert_eq!(harness.view_on(Some("HDMI-1")).text(), "1");
-    // No group here, and no name at all: nothing to show, taking no space.
     assert!(harness.view_on(Some("DP-2")).is_empty());
     assert!(harness.view_on(None).is_empty());
     assert!(harness.view().is_empty());
@@ -169,12 +168,10 @@ fn the_value_is_the_numbers_and_the_active_one_per_output() {
         harness.value_on(Some("DP-1")),
         Some(serde_json::json!({"active": 2, "workspaces": [2, 10]}))
     );
-    // None active is `null`, not 0.
     assert_eq!(
         harness.value_on(Some("HDMI-1")),
         Some(serde_json::json!({"active": null, "workspaces": [1]}))
     );
-    // Nothing shown, no value: the same as its empty view.
     assert_eq!(harness.value_on(Some("DP-2")), None);
     assert_eq!(harness.value_on(None), None);
 }
@@ -252,8 +249,6 @@ fn a_removed_workspace_is_not_redrawn_nor_clicked_before_its_done() {
         assert!(group.committed[..2].iter().any(|ws| ws.number == 1));
         assert!(group.staged[..1].iter().all(|ws| ws.number != 1));
     }
-    // No redraw: the batch is not whole, and the drawn view still shows
-    // both workspaces.
     assert_eq!(harness.dispatch(), Update::Unchanged);
     assert_eq!(harness.view_on(Some("DP-1")).text(), "1   2");
     // A press on the removed pill sends nothing. (Without a manager no
@@ -365,7 +360,6 @@ fn pills_tile_the_text_and_the_hit_test_finds_each() {
         end = stop;
     }
     assert!(item_span(&font, full, EM, x0, 3).is_none());
-    // Past the end: nothing.
     assert_eq!(hit_index(&font, full, EM, PAD, 3, 10_000), None);
 }
 
@@ -395,9 +389,7 @@ fn a_click_without_a_manager_sends_nothing() {
     let (second, second_end) = item_span(&font, "1   2", EM, i64::from(PAD), 1).unwrap();
     for (x, means) in [
         (0, None),
-        // The inactive pill means `activate 1`.
         ((first + first_end) / 2, Some(activate(1))),
-        // A gap, the active pill (already there), and past the text: nothing.
         ((first_end + second) / 2, None),
         ((second + second_end) / 2, None),
         (second_end + 100, None),
@@ -416,7 +408,6 @@ fn a_click_without_a_manager_sends_nothing() {
         };
         assert_eq!(click(&harness, &ctx), means, "x {x}");
     }
-    // And whatever was asked, nothing goes out without a manager.
     for name in ["activate", "activate-position", "previous", "next"] {
         let arg = name.starts_with("activate").then_some(1);
         assert_eq!(
@@ -511,20 +502,17 @@ fn custom_draw_marks_only_the_active_item() {
     };
     let accent = [theme.accent.r, theme.accent.g, theme.accent.b];
     let bg = [theme.background.r, theme.background.g, theme.background.b];
-    // The active item's span, from the same walk the module uses.
     let font = text();
     let (start, end) = item_span(&font, "1   2", EM, i64::from(PAD), 1).unwrap();
     // The fill is behind the number, full height: accent just outside the
     // digits on both sides.
     assert_eq!(at(start - 2, 30), accent);
     assert_eq!(at(end + 1, 30), accent);
-    // The digit itself is drawn in the background color on the pill...
     let middle = (start + end) / 2;
     assert!(
         (0..60).any(|y| at(middle, y) == bg),
         "no background-colored digit on the pill"
     );
-    // ...and the inactive digit sits on plain background.
     let (first, _) = item_span(&font, "1   2", EM, i64::from(PAD), 0).unwrap();
     assert_eq!(at(first.saturating_sub(2), 30), bg);
 }
@@ -707,7 +695,6 @@ fn a_hovered_pill_is_the_hover_token_and_the_configured_color_otherwise() {
     };
     let (pixels, ..) = pill_drawn_look(super::Pill::default(), theme, true, None, None);
     assert_eq!(fill_at(&pixels), hovered, "a hovered pill");
-    // Unhovered with no configured color: the accent, as before.
     let (pixels, ..) = pill_drawn_look(super::Pill::default(), Theme::default(), false, None, None);
     assert_eq!(fill_at(&pixels), accent, "a plain pill");
     // A configured active color wins over the accent, but not the hover.
@@ -803,7 +790,6 @@ fn dots_show_a_cell_each_and_clicks_land_by_them() {
         None,
         "the active dot is already shown"
     );
-    // A click in the middle of a gap hits nothing.
     let (_, first_end) = item_span(&font, "o   o   o", EM, i64::from(PAD), 0).unwrap();
     let (second_start, _) = item_span(&font, "o   o   o", EM, i64::from(PAD), 1).unwrap();
     let ctx = ClickCtx {
@@ -923,7 +909,6 @@ fn dots_are_discs_in_state_colors_with_no_digits() {
     );
 }
 
-// ---- the pill's shapes ------------------------------------------------
 use super::pill::{Pill, Shape};
 use super::{Geometry, hit_target, pill_geometry};
 
@@ -953,13 +938,11 @@ fn a_circle_around_one_digit_is_as_wide_as_it_is_tall() {
     // Rows the whole bar less nothing here: the line is 50 of 60, so the
     // inset is 0 and the pill 60 tall; the disc is as wide.
     assert_eq!(g.bottom - g.top, 60);
-    // Grown to the diameter, or as far as the neighbours' ink allows.
     assert!(g.hi - g.lo >= 38, "no narrower than the item itself");
     let (_, before_end) = item_span(&text(), "1 2 3", EM, i64::from(PAD), 0).unwrap();
     let (after_start, _) = item_span(&text(), "1 2 3", EM, i64::from(PAD), 2).unwrap();
     assert!(g.lo >= before_end.min(g.lo) && g.hi <= after_start.max(g.hi));
-    // With room to grow (a bar 30 tall, the item wider than that) it is
-    // exactly the item's own extent: never narrower.
+    // Never narrower than the plain pill's extent.
     let plain = geometry(&Pill::default(), "1 2 3", 1, 60);
     assert!(g.lo <= plain.lo && g.hi >= plain.hi);
 }
@@ -973,7 +956,6 @@ fn a_two_digit_number_widens_a_circle_into_a_pill_rather_than_clipping() {
     };
     let g = geometry(&circle, "9 10 11", 1, 60);
     let (start, end) = item_span(&text(), "9 10 11", EM, i64::from(PAD), 1).unwrap();
-    // The pill covers the whole number and its padding: never clipped.
     assert!(g.lo <= start && g.hi >= end, "{g:?} vs {start}..{end}");
     // And it is wider than tall: a pill, not a disc.
     assert!(g.hi - g.lo > g.bottom - g.top);
@@ -998,8 +980,6 @@ fn a_press_on_a_grown_pill_is_the_active_item_not_a_neighbours() {
         assert_eq!(super::hit_index(&font, full, EM, PAD, 3, x), Some(0));
         assert_eq!(hit_target(&font, full, EM, PAD, 3, x, active), Some(1));
     }
-    // The first digit's middle is its own; the third's too; past all of
-    // them is nothing.
     let (a, b) = item_span(&font, full, EM, i64::from(PAD), 0).unwrap();
     assert_eq!(
         hit_target(&font, full, EM, PAD, 3, (a + b) / 2, active),
@@ -1011,7 +991,6 @@ fn a_press_on_a_grown_pill_is_the_active_item_not_a_neighbours() {
         Some(2)
     );
     assert_eq!(hit_target(&font, full, EM, PAD, 3, 900, active), None);
-    // No active item: the plain hit test.
     assert_eq!(
         hit_target(&font, full, EM, PAD, 3, first_end + 1, None),
         super::hit_index(&font, full, EM, PAD, 3, first_end + 1)
@@ -1042,8 +1021,6 @@ fn every_shape_keeps_the_pill_inside_its_span_whatever_the_size() {
         }
     }
 }
-
-// ---- snapshots of the shapes -------------------------------------------
 
 const fn gray(v: u8) -> crate::color::Color {
     crate::color::Color { r: v, g: v, b: v }
@@ -1164,8 +1141,8 @@ fn snapshot_a_pill_at_1x() {
 
 #[test]
 fn snapshot_the_default_tile_at_1x() {
-    // The no-config look this change ships: whatever the defaults are, so a
-    // deliberate defaults change re-blesses this scene with the rest.
+    // The no-config look, whatever the defaults are, so a deliberate defaults
+    // change re-blesses this scene with the rest.
     crate::snapshots::check(
         "workspaces-default-tile-1x",
         "the active workspace (2 of 1 2 3) with no workspaces config: the default tile on a 120x24 bar at scale 1",
@@ -1538,7 +1515,6 @@ fn a_click_on_the_second_of_two_equal_numbers_means_the_second() {
         spot: None,
     };
     assert_eq!(click(&harness, &ctx), Some(activate(3)));
-    // Clicking the first of the pair is the active one: nothing.
     let (start, end) = item_span(&font, "1   2   2", EM, i64::from(PAD), 1).unwrap();
     let ctx = ClickCtx {
         x: (start + end) / 2,
@@ -1570,7 +1546,6 @@ fn a_number_or_position_no_item_has_is_refused_by_name() {
             "{number}"
         );
     }
-    // A real place is fine (nothing to send without a manager).
     assert_eq!(
         ask(&mut harness, &DP1, "activate-position", Some(2)),
         Ok(Update::Unchanged)
@@ -1579,7 +1554,6 @@ fn a_number_or_position_no_item_has_is_refused_by_name() {
         ask(&mut harness, &DP1, "activate", Some(2)),
         Ok(Update::Unchanged)
     );
-    // An output with no workspaces.
     let other = OutputView { name: Some("DP-9") };
     assert_eq!(
         ask(&mut harness, &other, "next", None),
@@ -1624,8 +1598,6 @@ fn snapshot_dots_at_1_5x() {
         ),
     );
 }
-
-// ---- the grown span --------------------------------------------------------
 
 use crate::layout::Section;
 use crate::outputs::{Frame, Size};
@@ -1740,7 +1712,6 @@ fn disc_grows_the_span_to_the_diameter_and_nothing_else() {
     let style = disc_style();
     let scale = Scale::Integer(1);
     let size = (400, 60);
-    // One active workspace: the text is one digit.
     let (plain, link) = started_shaped(circle(2), super::Display::Numbers, false);
     commit(&link, "DP-1", &[(2, 1, true)]);
     let (spans, _, _, _) = bar_scene(&[plain], &style, scale, size);
@@ -1871,7 +1842,6 @@ fn an_underline_marks_the_active_number_only() {
             columns[0] > w / 4 && *columns.last().unwrap() < 3 * w / 4,
             "{columns:?}"
         );
-        // The active number is in the text color, and only there.
         let white: Vec<usize> = (0..w)
             .filter(|&x| (0..h).any(|y| at(x, y) == 0xff))
             .collect();

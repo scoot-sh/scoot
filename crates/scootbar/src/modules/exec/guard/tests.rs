@@ -30,7 +30,6 @@ fn the_guard_reads_what_the_bar_wrote() {
     assert_eq!(plan.bar, Pid::from_raw(4242).unwrap());
     assert_eq!(plan.program, "sh");
     assert_eq!(plan.args, &os(&["-c", "echo hi"])[..]);
-    // A command with no arguments is a command.
     let args = os(&["7", "true"]);
     assert_eq!(parse(&args).expect("a plan").args.len(), 0);
 }
@@ -58,7 +57,6 @@ fn an_argument_that_is_not_utf8_in_the_pid_place_is_refused() {
 
 #[test]
 fn only_the_marker_makes_the_binary_a_guard() {
-    // Anything else is the CLI's, and is left to it untouched.
     assert!(run(os(&[])).is_none());
     assert!(run(os(&["daemon"])).is_none());
     assert!(run(os(&["msg", MARKER])).is_none());

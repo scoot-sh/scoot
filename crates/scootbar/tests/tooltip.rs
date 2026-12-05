@@ -11,9 +11,8 @@
 //! `SCOOTBAR_REQUIRE_SWAY` make that a failure.
 
 // Tooltips are shown by the popup machinery out of a `push` module, so
-// this file exists only where both do (crates/scootbar/TESTING.md: the
-// feature matrix). The one test that also places the volume module carries
-// its own `volume` gate on top.
+// these tests need both features. The one test that also places the volume
+// module carries its own `volume` gate.
 #![cfg(all(feature = "push", feature = "popup"))]
 
 mod common;
@@ -301,7 +300,6 @@ fn hovering_shows_it_after_the_delay_and_leaving_hides_it_leaving_nothing_behind
         return;
     };
     rig.set(TIP);
-    // Idle bar, pointer far away: nothing.
     let before = region(&rig.shot(), 1200..1600, HEIGHT..HEIGHT + 120);
     let began = Instant::now();
     rig.move_to(rig.tip);
@@ -316,7 +314,6 @@ fn hovering_shows_it_after_the_delay_and_leaving_hides_it_leaving_nothing_behind
         began.elapsed()
     );
     rig.save("tooltip-open");
-    // Its text is in it, in the foreground color, below its top frame.
     let shot = rig.shot();
     assert!(
         (1300..1600).any(|x| (HEIGHT + 4..HEIGHT + 30).any(|y| shot.at(x, y) == rgb(FG))),
@@ -363,7 +360,6 @@ fn a_rapid_hover_in_and_out_leaves_no_tooltip_and_no_leak() {
         0,
         "a tooltip showed for a pointer that never rested"
     );
-    // Then shown and hidden, over and over, each waited for.
     for _ in 0..10 {
         rig.move_to(rig.tip);
         rig.wait_tip(rig.tip.0, true, "shown");
@@ -478,7 +474,6 @@ fn a_click_closes_it_and_acts_and_it_stays_away_until_the_pointer_leaves() {
         .wait_for(&mut rig.bar.0, "the click's action", |_| {
             (clicks() == 1).then_some(())
         });
-    // Pointer still there: three delays later it has not come back.
     std::thread::sleep(DELAY * 3);
     assert!(!rig.tip_at(rig.tip.0), "it came back under a still pointer");
     assert_eq!(clicks(), 1);
@@ -492,7 +487,6 @@ fn a_click_closes_it_and_acts_and_it_stays_away_until_the_pointer_leaves() {
         true,
         "shown again after the pointer left and came back",
     );
-    // A scroll dismisses it the same way.
     rig.scroll(rig.tip);
     rig.wait_tip(rig.tip.0, false, "closed by a scroll");
     std::thread::sleep(DELAY * 3);
@@ -567,7 +561,6 @@ fn its_text_follows_the_module_in_place_and_is_made_again_when_the_size_changes(
         1,
         "made again for a text of the same size"
     );
-    // Shorter: still in place, at the size it has.
     rig.set("clock 10");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(rig.popups_made(), 1, "made again for a shorter text");
@@ -590,7 +583,6 @@ fn a_long_tooltip_wraps_and_stays_on_screen_at_the_right_edge() {
         return;
     };
     let desktop = rig.shot().at(800, HEIGHT + 100);
-    // One line first: its height.
     rig.set("short");
     // The module is at the right end: its middle is near the edge.
     let x = rig.tip.0;
@@ -661,7 +653,6 @@ fn a_reload_closes_it_and_the_new_delay_applies() {
     rig.wait_tip(rig.tip.0, false, "closed by the reload");
     std::thread::sleep(DELAY * 3);
     assert!(!rig.tip_at(rig.tip.0), "a tooltip with tooltips off");
-    // And back on.
     fs::write(&rig.file, config(TABLES, "")).unwrap();
     assert!(rig.msg(&["reload"]).status.success());
     rig.set(TIP);
@@ -712,10 +703,8 @@ fn a_delay_change_then_leaving_leaves_no_tooltip_behind() {
     assert!(rig.msg(&["reload"]).status.success());
     rig.move_to(AWAY);
     rig.wait_tip(rig.tip.0, false, "hidden after leaving past a delay change");
-    // Four times the new delay: nothing stuck on screen.
     std::thread::sleep(Duration::from_millis(400) * 4);
     assert!(!rig.tip_at(rig.tip.0), "a tooltip stuck past the reload");
-    // And the new delay governs from here: resting shows it again.
     rig.move_to(rig.tip);
     rig.wait_tip(rig.tip.0, true, "shown again under the new delay");
     rig.alive();
@@ -779,10 +768,10 @@ fn under_a_click_popup_there_is_no_tooltip_and_after_it_there_is() {
         .position(|w| w[1] - w[0] > 12)
         .unwrap_or(xs.len() - 1);
     rig.tip = ((xs[0] + xs[first_run_end]) / 2, HEIGHT / 2);
-    // The volume popup open (the grab is the click's)...
+    // The volume popup open (the grab is the click's): no tooltip may show
+    // under it, however long the pointer rests on the tip module.
     rig.click(CENTER);
     rig.wait_tip(CENTER.0, true, "the volume popup shown");
-    // ...and the pointer resting on the tip module: no tooltip, however long.
     rig.move_to(rig.tip);
     std::thread::sleep(DELAY * 3);
     assert!(!rig.tip_at(rig.tip.0), "a tooltip under an open popup");
@@ -835,15 +824,12 @@ fn a_session_lock_takes_it_and_none_shows_over_the_lock() {
         |session| covered(session).then_some(()),
     );
     rig.save("tooltip-under-lock");
-    // The pointer rests where the module was, for many delays: no tooltip
-    // is drawn over the lock.
     rig.move_to(rig.tip);
     for _ in 0..8 {
         std::thread::sleep(DELAY);
         assert!(covered(&rig.session), "a tooltip over the session lock");
     }
     rig.alive();
-    // Unlocked: the bar is back, and a tooltip works again.
     drop(locker);
     rig.session
         .wait_for(&mut rig.bar.0, "the session unlocked", |session| {
@@ -956,7 +942,6 @@ fn on_sway_it_shows_and_goes_with_its_output() {
     );
     let log = session.bar_stderr();
     assert!(!log.contains("error") && !log.contains("protocol"), "{log}");
-    // And the output that is left shows one when the pointer rests on it.
     let left = sway_outputs(&session).remove(0);
     let mut pointer = vpointer::VirtualPointer::new(&session.wayland_socket(), (left.3, left.4));
     let x = sway_tip_x(&session, &left.0).expect("the module on the output that is left");

@@ -41,7 +41,6 @@ fn follow_gap_sets_the_shared_margin_and_every_output_that_follows() {
     };
     assert_eq!(of("DP-1"), Some(uniform(20)));
     assert_eq!(of("DP-2"), Some(uniform(3)), "a fixed margin stays fixed");
-    // 0 is no gaps: the bar sits flush.
     config.follow_gap(0);
     assert_eq!(config.bar.margin, uniform(0));
 }
@@ -83,7 +82,6 @@ fn the_built_in_bar_follows_the_gap() {
 
 #[test]
 fn a_reload_without_an_answer_keeps_the_applied_gap() {
-    // The running bar applied scoot's 20.
     let mut running = read("[bar]\nmargin = \"gap\"\n").unwrap();
     running.follow_gap(20);
     assert_eq!(running.followed_gap(), Some(20));
@@ -93,9 +91,7 @@ fn a_reload_without_an_answer_keeps_the_applied_gap() {
     assert_eq!(gap, Some(20));
     fresh.follow_gap(gap.unwrap());
     assert_eq!(fresh.bar.margin, uniform(20), "not the constant 12");
-    // An answer always wins over the kept one.
     assert_eq!(super::resolve_gap(Some(8), Some(20)), Some(8));
-    // A start with nothing applied keeps the parsed default.
     assert_eq!(super::resolve_gap(None, None), None);
 }
 

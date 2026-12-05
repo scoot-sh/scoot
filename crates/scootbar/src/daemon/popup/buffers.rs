@@ -45,7 +45,7 @@ impl Slot {
         let pool = globals.shm.create_pool(fd, geometry.len, qh, ());
         shm.close_fd();
         // An `ARGB8888` buffer only for a rounded popup; a square one
-        // stays `XRGB8888`, exactly as before either option existed.
+        // stays `XRGB8888`.
         let format = if rounded {
             wl_shm::Format::Argb8888
         } else {

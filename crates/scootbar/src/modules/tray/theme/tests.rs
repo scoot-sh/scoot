@@ -88,7 +88,6 @@ fn hostile_names_are_refused_without_touching_the_disk() {
     assert!(is_valid_name("pasystray"));
     assert!(is_valid_name("copyq"));
     assert!(is_valid_name("keepassxc"));
-    // A traversal name resolves to nothing even against a real base.
     let root = scratch("names");
     let bases = [root.clone()];
     assert!(load("id", "../escape", None, &bases).is_none());
@@ -141,7 +140,6 @@ fn icon_theme_path_is_searched_first() {
     let bases = [base.clone()];
     let icon =
         load("item-id", "app", Some(custom.to_str().unwrap()), &bases).expect("the custom icon");
-    // 10 green: the theme path won over hicolor's red.
     let other = load("item-id", "app", None, &bases).expect("the hicolor icon");
     assert_ne!(icon.id(), other.id());
     cleanup(&base);
@@ -152,10 +150,9 @@ fn icon_theme_path_is_searched_first() {
 fn a_missing_or_unthemed_name_stays_hidden() {
     let root = scratch("missing");
     let bases = [root.clone()];
-    // Nothing installed: no icon, no panic.
     assert!(load("item-id", "no-such-icon", None, &bases).is_none());
     // An SVG beside the name is not decoded (no renderer is linked):
-    // without a PNG the name stays hidden, as before.
+    // without a PNG the name stays hidden.
     std::fs::create_dir_all(root.join("hicolor/22x22/apps")).unwrap();
     std::fs::write(
         root.join("hicolor/22x22/apps/svgonly.svg"),
@@ -192,7 +189,6 @@ fn a_bomb_declaring_a_huge_image_is_refused_without_a_big_alloc() {
     bomb[16..20].copy_from_slice(&width.to_be_bytes());
     bomb[20..24].copy_from_slice(&height.to_be_bytes());
     assert!(super::decode("item-id", &bomb).is_none());
-    // Truncated and garbage inputs are refused the same way.
     assert!(super::decode("item-id", &bomb[..40]).is_none());
     assert!(super::decode("item-id", b"not a png at all").is_none());
     assert!(super::decode("item-id", &[]).is_none());
@@ -203,7 +199,6 @@ fn an_oversized_file_is_skipped() {
     let root = scratch("oversize");
     let dir = root.join("hicolor/22x22/apps");
     std::fs::create_dir_all(&dir).unwrap();
-    // Past the file bound but a valid name: skipped, never read whole.
     let big = vec![0u8; super::MAX_FILE as usize + 1];
     std::fs::write(dir.join("big.png"), &big).unwrap();
     let bases = [root.clone()];
@@ -311,9 +306,6 @@ fn the_closest_size_wins() {
 
 #[test]
 fn a_name_with_an_extension_resolves_like_the_bare_name() {
-    // An `IconName` is a name without extension, but many apps send one
-    // with: one trailing `.png` is accepted. `.svg`/`.xpm` name no PNG
-    // the bar decodes, so they stay hidden like any unresolvable name.
     let root = scratch("ext");
     write_hicolor(&root, "app");
     let bases = [root.clone()];
@@ -328,8 +320,7 @@ fn a_name_with_an_extension_resolves_like_the_bare_name() {
     assert!(load("id", "vec.svg", None, &bases).is_none());
     std::fs::write(root.join("hicolor/22x22/apps/legacy.xpm"), "/* XPM */").unwrap();
     assert!(load("id", "legacy.xpm", None, &bases).is_none());
-    // Uppercase `.PNG` is left alone and stays hidden, like any other
-    // unresolvable name (only lowercase `.png` is stripped).
+    // Only lowercase `.png` is stripped.
     assert!(load("id", "app.PNG", None, &bases).is_none());
     cleanup(&root);
 }
@@ -376,11 +367,9 @@ fn a_palette_png_decodes_through_expand() {
 #[test]
 fn an_intermediate_swap_after_the_check_stays_contained() {
     // A same-user peer owning its `IconThemePath` can swap an intermediate
-    // directory component after the `canonicalize` containment check: the
-    // contained `openat2` open with `RESOLVE_BENEATH` still refuses the
-    // escape. The seam runs the swap between the check and the open, so
-    // this fails on the old plain-open path (it decodes the outside file)
-    // and passes with the contained open (it stays hidden).
+    // directory after the `canonicalize` containment check; the `openat2`
+    // open with `RESOLVE_BENEATH` must still refuse the escape. The seam runs
+    // the swap between the check and the open.
     let root = scratch("race-base");
     let outside = scratch("race-outside");
     let dir = root.join("hicolor/22x22/apps");

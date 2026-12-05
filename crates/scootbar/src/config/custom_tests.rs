@@ -56,7 +56,6 @@ fn the_three_kinds_are_read_and_placed_by_name() {
     };
     assert_eq!(button.text, "Go");
     assert!(button.icon.is_some());
-    // The margin and the bindings are by name.
     assert_eq!(config.layout.margin_of("go"), 4);
     assert!(matches!(
         config.modules.bindings_of("go").get(Trigger::Click),
@@ -241,7 +240,6 @@ fn push_and_exec_icons_follow_the_clocks_rules_under_their_own_keys() {
         } else {
             "[exec.e]\ncommand = [\"true\"]\n".to_owned()
         };
-        // One glyph is read.
         let config = read(&format!("{table}icon = \"x\"\n")).unwrap();
         let (push_icon, exec_icon) = match &config.modules.custom[0].kind {
             Kind::Push(push) => (push.icon.clone(), None),
@@ -252,16 +250,13 @@ fn push_and_exec_icons_follow_the_clocks_rules_under_their_own_keys() {
             push_icon.or(exec_icon).is_some(),
             "{kind}: the icon is read"
         );
-        // Two are refused naming the second, as the clock's.
         let error = err(&format!("{table}icon = \"x\"\nicon-path = \"M0 0\"\n"));
         assert!(
             error.contains(&format!("{kind}.")) && error.contains("shows one icon"),
             "{kind}: {error}"
         );
-        // A viewbox without a path is refused under its own key.
         let error = err(&format!("{table}icon-viewbox = \"0 0 1 1\"\n"));
         assert!(error.contains(&format!("{kind}.")), "{kind}: {error}");
-        // Two characters are refused under the icon's own key.
         let error = err(&format!("{table}icon = \"ab\"\n"));
         assert!(
             error.contains(&format!("{kind}.")) && error.contains("one character"),
@@ -309,7 +304,6 @@ fn only_so_many_modules_are_defined_and_only_so_many_execs_placed() {
     }
     let error = err(&text);
     assert!(error.contains("at most 32 modules are defined"), "{error}");
-    // MAX_EXEC placed is fine, one more is refused by name.
     let mut tables = String::new();
     let mut names = Vec::new();
     for i in 0..=MAX_EXEC {

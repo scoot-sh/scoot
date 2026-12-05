@@ -69,7 +69,6 @@ fn attributes_stop_at_truncation() {
     two.truncate(two.len() - 5);
     let kinds: Vec<u16> = attrs(&two).map(|attr| attr.kind).collect();
     assert_eq!(kinds, [3]);
-    // The NESTED bit is masked off the kind.
     let nested = attr_of(NLA_F_NESTED | 18, b"x");
     let kinds: Vec<u16> = attrs(&nested).map(|attr| attr.kind).collect();
     assert_eq!(kinds, [18]);
@@ -99,7 +98,6 @@ fn a_link_parses_name_flags_oper_and_kind() {
     assert!(!link.is_loopback());
     assert!(!link.is_tunnel());
     assert_eq!(link.kind_str(), "nl80211");
-    // Truncated: nothing is read, and the link reads unusable.
     let mut short = Link::default();
     parse_link(&body[..10], &mut short);
     assert!(short.is_empty());
@@ -117,7 +115,6 @@ fn a_tunnel_reads_as_vpn() {
     parse_link(&body, &mut link);
     assert!(link.is_tunnel());
     assert!(link.is_up());
-    // WireGuard says so by kind.
     let body = link_body(10, IFF_UP, IF_OPER_UP, b"wg0", Some(b"wireguard"));
     let mut link = Link::default();
     parse_link(&body, &mut link);
@@ -131,7 +128,6 @@ fn a_tunnel_reads_as_vpn() {
     let mut link = Link::default();
     parse_link(&body, &mut link);
     assert!(link.is_tunnel());
-    // A name past 16 bytes is cut, never grown.
     let body = link_body(11, IFF_UP, IF_OPER_UP, b"averylonginterfacename", None);
     let mut link = Link::default();
     parse_link(&body, &mut link);
@@ -157,7 +153,6 @@ fn only_a_default_route_with_an_oif_counts() {
     let mut lan = body.clone();
     lan[1] = 24;
     assert!(parse_route(&lan, true).is_none());
-    // No output interface: unusable.
     assert!(parse_route(&body[..12], true).is_none());
     assert!(parse_route(&body[..11], true).is_none());
 }
@@ -309,7 +304,6 @@ fn a_scan_folds_the_associated_bss_first() {
     let mut out = [Bss::default()];
     assert_eq!(fold_scan(&body, &mut out), 1);
     assert_eq!(out[0].ssid_len, 0);
-    // A truncated IE does not read past the end.
     let mut body = vec![NL80211_CMD_GET_SCAN, 1, 0, 0];
     body.extend_from_slice(&bss(
         Some(b"Waytoolongforthisbufferisnotreally"),

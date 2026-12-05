@@ -240,7 +240,6 @@ fn a_click_opens_the_popup_under_the_module_and_a_second_click_closes_it() {
     rig.wait_popup(false, "the popup closed by a second click");
     rig.alive();
     rig.clean();
-    // And it opens again.
     rig.click(MODULE);
     rig.wait_popup(true, "the popup shown again");
 }
@@ -391,7 +390,6 @@ fn a_press_past_either_end_of_the_track_is_the_end() {
     rig.session.wait_for(&mut rig.bar.0, "zero", |_| {
         (rig.server.volume_percent() == 0).then_some(())
     });
-    // The popup is still up, and shows zero.
     rig.alive();
     assert!(rig.popup_shown());
 }
@@ -770,7 +768,6 @@ fn on_sway_it_opens_and_goes_with_its_output() {
         let shot = session.screencopy(name);
         shot.at(shot.width / 2, HEIGHT + 2) == rgb(BAR)
     };
-    // Wait for the module on the first output.
     session.wait_for(&mut bar.0, "the volume module shown", |session| {
         let shot = session.screencopy(&outputs[0]);
         (0..shot.width)
@@ -787,7 +784,6 @@ fn on_sway_it_opens_and_goes_with_its_output() {
     session.wait_for(&mut bar.0, "the popup on sway", |session| {
         popup_on(session, &outputs[0]).then_some(())
     });
-    // Not on the other output.
     assert!(!popup_on(&session, &outputs[1]));
     // Unplugged with the popup open: the bar lives, the other bar too.
     session.swaymsg(&["output", &outputs[0], "unplug"]);
@@ -1027,16 +1023,13 @@ mod shadowless_motion {
         let rest = rig.shot();
         rig.save("popup-motion-rest");
         assert!(visible(&rig), "the popup is still up at rest");
-        // The rest origin keeps the motion room even without a shadow
-        // (B1): the rows right under the bar are the desktop showing
-        // through the transparent room, not the popup's frame. With the
-        // origin at (0, 0) the frame sat flush under the bar and every
-        // upward slide frame clamped to the surface edge, so the entrance
-        // never moved. The gap holds in every frame (at least the first
-        // frame's 4 rows of a 12 px slide in 16 px of room), so this needs
-        // no mid-flight timing; the trace below carries the per-frame
-        // proof (headless screenshots alias to the first presented frame
-        // here, so a mid-vs-rest pixel comparison cannot see the slide).
+        // The rest origin keeps the motion room even without a shadow: the
+        // rows right under the bar are the desktop showing through the
+        // transparent room, not the popup's frame (a frame flush under the bar
+        // would clamp every upward slide to the surface edge). The gap holds in
+        // every frame, so this needs no mid-flight timing. Headless screenshots
+        // alias to the first presented frame, so the trace below carries the
+        // per-frame proof.
         let desk = rest.at(100, 500);
         assert_ne!(desk, rgb(BAR), "the desktop sample is the bar");
         for y in HEIGHT..HEIGHT + 4 {
@@ -1047,9 +1040,8 @@ mod shadowless_motion {
             );
         }
         // The region followed every frame: the build's send plus frame
-        // updates (at rest the same origin sends nothing anew). Without
-        // the fix the origin never leaves (0, 0) and the delta is exactly
-        // the build's single send.
+        // updates (at rest the same origin sends nothing anew). An origin stuck
+        // at (0, 0) sends only the build's one.
         let after = input_regions(&rig);
         assert!(
             after - before >= 3,
@@ -1155,8 +1147,7 @@ fn a_state_ladder_draws_the_hairline_the_lit_edge_and_the_hover_fill() {
         .unwrap()
         + 1;
     assert_eq!(shot.at(right, HEIGHT + 20), rgb(HAIRLINE), "the side frame");
-    // The keyboard cursor onto the first button: its row turns the hover
-    // fill, never the old `dim` one.
+    // The keyboard cursor onto the first button: its row turns the hover fill.
     rig.key("Down");
     rig.session
         .wait_for(&mut rig.bar.0, "the hovered row", |session| {

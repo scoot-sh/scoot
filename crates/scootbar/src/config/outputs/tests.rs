@@ -75,7 +75,6 @@ fn an_output_table_overrides_the_bar_keys_it_names() {
     assert_eq!(over.bar.exclusive, Some(false));
     assert!(over.bar.margin.is_some());
     assert!(over.modules.is_none());
-    // The shared bar is untouched.
     assert_eq!(config.bar.height, 28);
 }
 
@@ -86,7 +85,6 @@ fn an_output_table_overrides_the_font_size_it_names() {
         panic!("{:?}", config.outputs);
     };
     assert_eq!((over.name.as_str(), over.font_size), ("eDP-1", Some(20)));
-    // The shared em is untouched.
     assert_eq!(config.font_size, crate::config::DEFAULT_FONT_SIZE);
 }
 
@@ -166,7 +164,6 @@ fn module_lists_replace_the_whole_layout_per_output() {
     // Giving any list sets all three: `left = []` is an empty bar.
     let empty = modules("DP-2");
     assert!(empty.left.is_empty() && empty.center.is_empty() && empty.right.is_empty());
-    // The shared layout is untouched.
     assert_eq!(config.layout, crate::layout::Layout::default());
 }
 

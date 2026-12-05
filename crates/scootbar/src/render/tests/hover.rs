@@ -321,7 +321,6 @@ fn a_warm_hover_allocates_nothing() {
     let mut drawn = Drawn::new(2);
     drawn.draw(&mut bar);
     let spans = bar.scene.spans().to_vec();
-    // Warm: one hover each way.
     for span in [spans[0], spans[1]] {
         bar.scene.set_pointer(Some(middle(span)));
         drawn.draw(&mut bar);

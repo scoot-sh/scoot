@@ -80,9 +80,7 @@ fn lock_performs_at_once_with_no_confirm() {
         harness.take_action(),
         Some(Action::Exec(vec!["lockit".to_owned()]))
     );
-    // One shot: nothing staged twice.
     assert_eq!(harness.take_action(), None);
-    // And nothing armed.
     let value = harness.value_on(None).expect("a value");
     assert!(value.get("armed").is_none());
 }
@@ -115,7 +113,6 @@ fn destructive_rows_arm_first_and_perform_second() {
         row_list.iter().map(|row| row.2).collect::<Vec<_>>(),
         vec![true, true, false, false, false]
     );
-    // Second invoke on the same row performs and stages.
     assert_eq!(
         harness.invoke(&DP1, &action("logout"), 1),
         Ok(Update::Changed)
@@ -137,7 +134,6 @@ fn logout_without_its_command_stages_scoot_quit() {
     let mut power = super::started(&settings, "/nonexistent/scootbar-power-test-bus".into());
     power.perform(super::Row::Logout).expect("staged");
     assert_eq!(power.staged, Some(Action::Scoot(ScootAction::Quit)));
-    // One shot.
     assert_eq!(power.staged.take(), Some(Action::Scoot(ScootAction::Quit)));
     assert_eq!(power.staged, None);
 }
@@ -196,7 +192,6 @@ fn the_arm_times_out() {
         harness.invoke(&DP1, &action("reboot"), 1),
         Ok(Update::Changed)
     );
-    // The arm timer fires: disarmed, with a change to refill from.
     assert_eq!(
         harness.wait(CONFIRM_WINDOW + Duration::from_secs(2)),
         Some(Update::Changed)
@@ -235,7 +230,6 @@ fn an_armed_row_survives_refills() {
             .iter()
             .any(|(label, _, _)| label.contains("Click again"))
     );
-    // ...and still performs on the second invoke.
     assert_eq!(
         harness.invoke(&DP1, &action("logout"), 1),
         Ok(Update::Changed)
@@ -353,8 +347,6 @@ fn without_an_icon_the_module_takes_no_space() {
 
 #[test]
 fn nothing_is_polled_before_first_use() {
-    // Lazy logind: no bus fd and no timer until the popup first opens or
-    // an invoke needs it.
     let harness = up();
     assert_eq!(harness.source_count(), 0);
 }

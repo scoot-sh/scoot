@@ -230,12 +230,9 @@ pub fn load_for_side(
     bases: &[PathBuf],
     side: u32,
 ) -> Option<TrayIcon> {
-    // An `IconName` is a name without extension, but many apps send one
-    // with: one trailing lowercase `.png` names the file it decodes to
-    // (uppercase `.PNG` is left alone and stays hidden, like any other
-    // unresolvable name), while
-    // `.svg`/`.xpm` name formats the bar never decodes, so they stay
-    // hidden like any other unresolvable name.
+    // An `IconName` should have no extension, but many apps send one: one
+    // trailing lowercase `.png` is stripped (uppercase `.PNG` is not), while
+    // `.svg`/`.xpm` are formats the bar never decodes, so they stay hidden.
     if name.ends_with(".svg") || name.ends_with(".xpm") {
         return None;
     }

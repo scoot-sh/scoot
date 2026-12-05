@@ -49,7 +49,6 @@ fn a_name_is_interned_once_and_reused() {
     let a = intern("interned-once").unwrap();
     let b = intern("interned-once").unwrap();
     assert_eq!(a, "interned-once");
-    // The same string, not a copy.
     assert!(std::ptr::eq(a, b));
     let other = intern("interned-other").unwrap();
     assert!(!std::ptr::eq(a, other));

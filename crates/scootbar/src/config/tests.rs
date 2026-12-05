@@ -172,7 +172,6 @@ fn giving_one_section_sets_the_whole_layout() {
     let layout = read(&format!("left = [\"{MODULE}\"]\n")).unwrap().layout;
     assert_eq!(layout.left, [MODULE]);
     assert!(layout.center.is_empty() && layout.right.is_empty());
-    // Nothing given: the defaults.
     assert_eq!(read("").unwrap().layout, Layout::default());
 }
 
@@ -282,8 +281,8 @@ fn a_file_past_the_bound_is_refused() {
 fn a_fifo_is_refused_without_blocking() {
     // A FIFO with no writer: `File::open` on it blocks, which would wedge
     // start-up, and a reload wedges the daemon's whole loop. Read on a
-    // thread: before the non-blocking open this never answers, and the
-    // timeout below fails the test instead of hanging it.
+    // thread, so a blocking open fails on the timeout below instead of
+    // hanging the test.
     let scratch = Scratch::new();
     let fifo = scratch.path.join("bar.toml");
     rustix::fs::mkfifoat(
@@ -322,7 +321,6 @@ fn reload_without_a_file_is_a_refusal() {
 #[test]
 #[cfg(feature = "clock")]
 fn clock_format_bounds_hold() {
-    // Longer than the clock takes: refused naming the key.
     let long = "x".repeat(300);
     let error = read(&format!("[clock]\nformat = \"{long}\"\n"))
         .unwrap_err()
@@ -334,7 +332,6 @@ fn clock_format_bounds_hold() {
 
 #[test]
 fn the_default_path_follows_its_homes() {
-    // Whatever this machine's homes are, the path ends in the file.
     if let Some(path) = super::default_path() {
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
@@ -442,16 +439,10 @@ fn a_bad_shadow_or_fill_is_refused_naming_its_key() {
 #[test]
 fn effects_wins_over_bar_and_shares_the_allowlist() {
     use scootui::effects::{FillStyle, ShadowStyle};
-    // The user's own `[effects]` table wins per key over `[bar]` above and
-    // over the look layer, through the look's own allowlist (never a copy):
-    // unknown `[effects]` keys refuse by name, and refused values name the
-    // dotted look key.
     let config = read("[bar]\nshadow = \"soft\"\n[effects]\nshadow = \"deep\"\n").unwrap();
     assert_eq!(config.shadow, ShadowStyle::Deep);
     let config = read("[bar]\nfill = \"solid\"\n[effects]\nfill = \"gradient\"\n").unwrap();
     assert_eq!(config.fill, FillStyle::Gradient);
-    // The motion tokens ride the same path: `[bar]` sets them, `[effects]`
-    // wins per key, and the timing follows.
     let config = read("[bar]\nmotion = \"spring\"\n").unwrap();
     assert_eq!(config.motion, scootui::motion::Curve::Spring);
     assert!(config.style().timing.active());
@@ -463,14 +454,12 @@ fn effects_wins_over_bar_and_shares_the_allowlist() {
     assert_eq!(config.motion_ms, 380);
     assert_eq!(config.motion_bounce, 0.5);
     assert!(config.style().timing.active());
-    // `none` (the default) opens instantly and costs nothing.
     let config = read("").unwrap();
     assert_eq!(config.motion, scootui::motion::Curve::None);
     assert_eq!(config.style().timing, scootui::motion::Timing::NONE);
     assert!(!config.style().timing.active());
-    // Unknown or refused tokens behave like today: reported and ignored?
-    // No — the file refuses loudly (the layer reports and ignores); both
-    // name the key.
+    // The file refuses unknown or refused tokens loudly (the look layer
+    // reports and ignores them); both name the key.
     for (text, key) in [
         ("[effects]\nfont-size = 40\n", "effects.font-size"),
         ("[effects]\n\"card.mark\" = \"dot\"\n", "effects.card.mark"),
@@ -537,7 +526,6 @@ fn fallback_fonts_are_at_most_two_paths() {
         error.contains("bar.fallback-fonts") && error.contains("at most 2"),
         "{error}"
     );
-    // The wrong type is a parse refusal naming the key.
     let error = read("[bar]\nfallback-fonts = \"a\"\n")
         .unwrap_err()
         .to_string();
@@ -674,7 +662,6 @@ fn a_window_title_section_is_refused_loudly() {
         let error = read(text).unwrap_err().to_string();
         assert!(error.contains(key), "{text:?}: {error}");
     }
-    // A `close` binding with closing off is a click that would do nothing.
     let error = read("[window-title]\non-middle-click = \"close\"\n")
         .unwrap_err()
         .to_string();
@@ -682,7 +669,6 @@ fn a_window_title_section_is_refused_loudly() {
         error.contains("window-title.on-middle-click") && error.contains("allow-close"),
         "{error}"
     );
-    // ... and allowed with it on.
     assert!(read("[window-title]\nallow-close = true\non-middle-click = \"close\"\n").is_ok());
     // A placeholder past the view's bound is refused, not cut silently.
     let long = "x".repeat(crate::modules::MAX_TEXT + 1);
@@ -823,7 +809,6 @@ fn a_brightness_icon_is_read_whole() {
     let a = read("[brightness]\nicon = [\"0\", \"1\", \"2\", \"3\"]\n").unwrap();
     let b = read("[brightness]\nicon = [\"0\", \"1\", \"2\", \"3\"]\n").unwrap();
     assert_eq!(a, b);
-    // A path icon, and two reads of it are equal configs too.
     let modules = read("[brightness]\nicon-path = \"M0 0h10v10z\"\n")
         .unwrap()
         .modules
@@ -1186,7 +1171,6 @@ fn a_battery_icon_is_read_whole() {
     let a = read("[battery]\nicon = [\"0\", \"1\", \"2\", \"3\", \"4\"]\n").unwrap();
     let b = read("[battery]\nicon = [\"0\", \"1\", \"2\", \"3\", \"4\"]\n").unwrap();
     assert_eq!(a, b);
-    // A path icon, and two reads of it are equal configs too.
     let modules = read("[battery]\nicon-path = \"M0 0h10v10z\"\n")
         .unwrap()
         .modules
@@ -1261,7 +1245,6 @@ fn a_tray_section_is_read_whole() {
     assert!(config.layout.left.contains(&"tray"));
     let bindings = config.modules.bindings_of("tray");
     assert!(!bindings.is_empty());
-    // The scroll convention defaults to GTK and reads `qt`.
     assert_eq!(
         config.modules.tray.scroll_convention,
         crate::modules::tray::ScrollConvention::Gtk
@@ -1332,7 +1315,6 @@ fn without_popups_there_is_no_tooltip_delay_key() {
 #[cfg(feature = "popup")]
 #[test]
 fn a_popup_radius_follows_the_bar_and_is_bounded() {
-    // A square bar's popups are floating surfaces: the shared radius.
     assert_eq!(read("").unwrap().popup_radius, scootui::surface::RADIUS);
     assert_eq!(
         read("[bar]\nradius = 0\n").unwrap().popup_radius,
@@ -1640,11 +1622,9 @@ fn a_power_section_is_read_whole() {
         config.modules.power.commands[0],
         ["loginctl", "lock-session"]
     );
-    // The click binding is the popup's, as read.
     let bindings = config.modules.bindings_of("power");
     assert!(!bindings.is_empty());
-    // An explicit click binding wins over nothing: no keys means no
-    // bindings entry at all.
+    // No keys means no bindings entry at all.
     let config = read("[power]\n").unwrap();
     assert!(config.modules.bindings_of("power").is_empty());
 }
@@ -1669,7 +1649,6 @@ fn a_power_section_is_refused_loudly() {
         let error = read(text).unwrap_err().to_string();
         assert!(error.contains(key), "{text:?}: {error}");
     }
-    // An argument past the bound names its key.
     let long = "x".repeat(crate::action::MAX_EXEC_ARG + 1);
     let error = read(&format!("[power]\nsuspend-command = [\"s\", \"{long}\"]\n"))
         .unwrap_err()

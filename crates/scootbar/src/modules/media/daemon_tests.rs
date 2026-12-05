@@ -325,7 +325,6 @@ fn unrelated_bus_traffic_wakes_nothing() {
     let mut harness = module(&daemon);
     // The set-up's replies, a few wakes, then quiet.
     while harness.wait(Duration::from_millis(100)).is_some() {}
-    // Apps coming and going on other names.
     let mut noise = Vec::new();
     for i in 0..20 {
         noise.push(Peer::new(
@@ -335,7 +334,6 @@ fn unrelated_bus_traffic_wakes_nothing() {
         ));
     }
     drop(noise);
-    // Signals on other objects, other interfaces, other properties.
     let mut other = Peer::new(&daemon, "org.example.Other", Vec::new());
     for _ in 0..50 {
         other.conn.signal(

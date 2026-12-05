@@ -17,8 +17,6 @@ fn parse(line: &str) -> Result<Request<'_>, RequestError> {
     protocol::parse(line.as_bytes())
 }
 
-// ---- the requests ----
-
 #[test]
 fn a_query_may_name_one_module() {
     assert_eq!(
@@ -52,7 +50,6 @@ fn an_invoke_carries_its_action_number_and_output() {
             output: Some(Cow::Borrowed("DP-1")),
         }
     );
-    // The number and the output are optional.
     assert_eq!(
         parse(r#"{"protocol":1,"type":"invoke","id":"b","action":"click"}"#).unwrap(),
         Request::Invoke {
@@ -62,7 +59,6 @@ fn an_invoke_carries_its_action_number_and_output() {
             output: None,
         }
     );
-    // `null` is no number.
     assert!(matches!(
         parse(r#"{"protocol":1,"type":"invoke","id":"b","action":"click","arg":null}"#),
         Ok(Request::Invoke { arg: None, .. })
@@ -119,7 +115,6 @@ fn a_subscribe_names_kinds_and_none_means_all() {
         kinds(r#"{"protocol":1,"type":"subscribe","events":["output"]}"#),
         [EventKind::Output]
     );
-    // Repeats are one.
     assert_eq!(
         kinds(r#"{"protocol":1,"type":"subscribe","events":["module","module"]}"#),
         [EventKind::Module]
@@ -157,8 +152,6 @@ fn every_new_request_round_trips_through_its_line() {
         assert_eq!(parsed, request, "{line}");
     }
 }
-
-// ---- a subscribed connection ----
 
 /// Subscribes on the line `subscribe`, answers anything else `ok`.
 #[derive(Default)]
@@ -249,7 +242,6 @@ fn a_request_on_a_subscribed_connection_is_refused_and_the_connection_stays() {
         said.contains("\"error\"") && said.contains("serves no further requests"),
         "{said}"
     );
-    // The handler was not asked: the connection answers no request.
     assert_eq!(handler.handled, 1);
     // A burst of requests is one refusal, not a line each.
     client.write_all(&b"query\n".repeat(50)).unwrap();
@@ -258,7 +250,6 @@ fn a_request_on_a_subscribed_connection_is_refused_and_the_connection_stays() {
         Status::Keep
     );
     assert_eq!(read_all(&mut client).matches("\"error\"").count(), 1);
-    // And it still carries events.
     assert_eq!(conn.send_event(b"{\"type\":\"module\"}\n"), Status::Keep);
     assert_eq!(read_all(&mut client), "{\"type\":\"module\"}\n");
 }
@@ -308,8 +299,6 @@ fn an_event_larger_than_the_socket_takes_at_once_closes_the_connection() {
     let huge = vec![b'y'; 32 << 20];
     assert_eq!(conn.send_event(&huge), Status::Close);
 }
-
-// ---- the server ----
 
 fn server_with(clients: usize) -> (Server, Vec<UnixStream>) {
     let mut server = Server::with_spare(None);
@@ -365,7 +354,6 @@ fn a_slow_subscriber_is_dropped_and_the_others_keep_theirs() {
     assert_eq!(server.subscribers(), 1, "the slow subscriber stayed");
     assert_eq!(server.conns().len(), 1);
     assert!(got > 0);
-    // The one that kept up still gets what comes.
     server.broadcast(EventKind::Module as u8, b"{\"type\":\"module\"}\n");
     assert!(read_all(&mut clients[1]).ends_with("{\"type\":\"module\"}\n"));
 }
@@ -385,7 +373,6 @@ fn the_subscriber_count_follows_the_connections() {
     clients[0].write_all(b"subscribe\n").unwrap();
     assert!(server.service(0, PollFlags::IN, &mut handler));
     assert_eq!(server.subscribers(), 1);
-    // The client goes away: the next service closes it and the count drops.
     let client = clients.remove(0);
     drop(client);
     assert!(!server.service(0, PollFlags::IN | PollFlags::HUP, &mut handler));
@@ -424,7 +411,6 @@ fn a_flood_of_connections_closes_the_idle_ones_and_not_the_subscribers() {
         assert_eq!(server.conns().len(), MAX_CONNECTIONS, "round {round}");
         assert_eq!(server.subscribers(), 2, "round {round}");
     }
-    // They still carry events.
     server.broadcast(EventKind::Module as u8, b"{\"type\":\"module\"}\n");
     for subscriber in &mut clients[..2] {
         assert_eq!(read_all(subscriber), "{\"type\":\"module\"}\n");
@@ -456,7 +442,6 @@ fn with_only_subscribers_left_to_close_the_oldest_is_told_it_was_dropped() {
     let (mut server, mut clients) = server_subscribed(MAX_SUBSCRIBERS, MAX_SUBSCRIBERS);
     assert!(server.free_an_fd());
     assert_eq!(server.subscribers(), MAX_SUBSCRIBERS - 1);
-    // Whole, as the last line, then closed; the others untouched.
     assert_eq!(read_all(&mut clients[0]), "{\"type\":\"dropped\"}\n");
     assert!(closed(&mut clients[0]));
     for kept in &mut clients[1..] {

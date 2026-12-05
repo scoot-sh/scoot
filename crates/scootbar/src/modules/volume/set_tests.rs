@@ -42,13 +42,11 @@ fn set_is_an_absolute_percent_and_needs_one() {
         false,
     );
     assert_eq!(view_text(&harness), "80%");
-    // Already there: nothing is sent.
     assert_eq!(
         harness.invoke(&output, &ModuleAction::new("set", Some(80)), 1),
         Ok(Update::Unchanged)
     );
     conn.quiet(200);
-    // No number is refused, with nothing sent.
     assert_eq!(
         harness.invoke(&output, &ModuleAction::new("set", None), 1),
         Err(InvokeError::NeedsArg)
@@ -78,7 +76,6 @@ fn set_is_held_to_zero_and_to_max_volume() {
         &[proto::NORM; 2],
         false,
     );
-    // Below zero: zero, however negative.
     assert_eq!(
         harness.invoke(&output, &ModuleAction::new("set", Some(i32::MIN)), 1),
         Ok(Update::Unchanged)

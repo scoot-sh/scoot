@@ -47,7 +47,6 @@ fn separator_marks_group_modules_in_a_section() {
     assert_eq!(config.layout.left, ["clock", "|", "workspaces"]);
     assert!(config.layout.has_markers(crate::layout::Section::Left));
     assert!(!config.layout.has_markers(crate::layout::Section::Center));
-    // A list with no marks behaves as before.
     let plain = read("left = [\"clock\", \"workspaces\"]\n").unwrap();
     assert!(!plain.layout.has_markers(crate::layout::Section::Left));
 }
@@ -80,8 +79,6 @@ fn a_stray_mark_is_refused_naming_the_list() {
         );
         assert!(error.contains(mark), "{text:?}: {error}");
     }
-    // Unknown ids are still unknown, with the mark named in the build's
-    // list only by its absence.
     let error = read("left = [\"|\", \"wifi\"]\n").unwrap_err().to_string();
     assert!(error.contains("no module `wifi`"), "{error}");
 }
@@ -183,11 +180,9 @@ fn the_pill_shapes_are_read_by_name() {
         let config = read(&format!("[workspaces]\npill-shape = \"{name}\"\n")).unwrap();
         assert_eq!(config.modules.workspaces.pill.shape, shape);
     }
-    // A radius goes with a rect or a square, spelled out or by default.
     assert!(read("[workspaces]\npill-shape = \"rect\"\npill-radius = 4\n").is_ok());
     assert!(read("[workspaces]\npill-shape = \"square\"\npill-radius = 4\n").is_ok());
     assert!(read("[workspaces]\npill-radius = 4\n").is_ok());
-    // The inset goes with any.
     assert!(read("[workspaces]\npill-shape = \"circle\"\npill-inset = 3\n").is_ok());
     let error = read("[workspaces]\npill-shape = \"pill\"\npill-radius = 4\n")
         .unwrap_err()

@@ -37,7 +37,6 @@ fn the_payload_corpus_and_every_past_finding_replay_cleanly() {
 
 #[test]
 fn the_check_runs_on_what_it_is_given() {
-    // Nothing, not UTF-8, and a hostile one: no panic.
     super::payload(b"");
     super::payload(&[0xff, 0xfe, 0x00, b'\n']);
     super::payload(&[b'['; 5000]);

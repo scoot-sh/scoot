@@ -110,8 +110,6 @@ fn running(cmdline: &str) -> bool {
     false
 }
 
-// ---- what it shows ----
-
 #[test]
 fn it_shows_the_placeholder_then_the_first_line() {
     let mut harness = module("sleep 0.2; echo hello; sleep 30", Format::Text);
@@ -175,8 +173,6 @@ fn its_stdin_is_dev_null() {
     until(&mut harness, "read the end of file", |h| shows(h, "got:"));
 }
 
-// ---- bounds ----
-
 #[test]
 fn a_line_past_the_bound_is_dropped_whole_and_the_next_one_shows() {
     let long = lines::MAX_LINE * 3;
@@ -223,8 +219,6 @@ fn a_hostile_stream_of_unterminated_text_holds_one_line_at_most() {
     lines.feed(b"\nnext\n", |line| got.push(line.to_vec()));
     assert_eq!(got, [b"next".to_vec()]);
 }
-
-// ---- lines (pure) ----
 
 #[test]
 fn lines_split_across_chunks_and_a_line_at_the_bound_is_kept() {
@@ -275,8 +269,6 @@ fn feeding_lines_allocates_nothing() {
     });
     assert_eq!(allocations, 0);
 }
-
-// ---- restart ----
 
 #[test]
 fn the_wait_doubles_to_the_cap_and_a_stable_run_resets_it() {
@@ -357,8 +349,6 @@ fn an_empty_command_is_a_refusal_not_a_panic() {
     assert!(harness.view().is_empty());
 }
 
-// ---- what it leaves behind ----
-
 #[test]
 fn a_child_that_exited_is_reaped_not_left_a_zombie() {
     let dir = Dir::new("reap");
@@ -422,9 +412,8 @@ fn dropping_the_module_kills_the_command_and_everything_it_started() {
     );
     let mut harness = module(&script, Format::Text);
     until(&mut harness, "started", |h| shows(h, "started"));
-    // The script printed `started` right after it forked the worker, which
-    // may not have exec'd `sleep` yet: wait for it, never look at one moment
-    // (6 runs in 300 failed here under four spinning CPUs).
+    // The script prints `started` right after forking the worker, which may
+    // not have exec'd `sleep` yet: wait for it rather than checking once.
     let deadline = Instant::now() + Duration::from_secs(5);
     while !running("sleep 311") {
         assert!(Instant::now() < deadline, "the worker is not running");
@@ -437,7 +426,6 @@ fn dropping_the_module_kills_the_command_and_everything_it_started() {
         assert!(Instant::now() < deadline, "the worker outlived the module");
         std::thread::sleep(Duration::from_millis(20));
     }
-    // The leader was waited for, not left a zombie.
     assert!(gone(pid), "pid {pid} is still in the process table");
 }
 
@@ -462,8 +450,6 @@ fn a_worker_left_holding_the_pipe_does_not_hang_the_module() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
-
-// ---- the module's own contract ----
 
 #[test]
 fn it_polls_one_fd_while_waiting_and_at_most_two_while_running() {

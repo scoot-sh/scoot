@@ -28,7 +28,6 @@ fn the_names_round_trip_and_nothing_else_parses() {
         assert_eq!(BarShape::parse(bad), None);
         assert_eq!(Chrome::parse(bad), None);
     }
-    // The look's allowlist names the same sets, in the same order.
     assert_eq!(scoot_look::allowlist::BAR_SHAPES, BarShape::NAMES);
     assert_eq!(scoot_look::allowlist::BAR_CHROMES, Chrome::NAMES);
 }

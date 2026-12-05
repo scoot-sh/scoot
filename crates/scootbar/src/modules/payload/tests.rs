@@ -43,7 +43,6 @@ fn text_is_cut_at_the_bound_on_a_character_boundary() {
     assert!(shown.text.len() <= MAX_TEXT);
     assert_eq!(shown.text.len() % 2, 0, "cut inside a character");
     assert!(shown.text.chars().all(|c| c == 'é'));
-    // At exactly the bound it is kept whole.
     let exact = "x".repeat(MAX_TEXT);
     assert_eq!(line(Format::Text, &exact).unwrap().text, exact);
 }
@@ -61,7 +60,6 @@ fn a_line_past_the_payload_bound_is_refused_and_changes_nothing() {
         Err(Invalid::TooLong)
     );
     assert_eq!(shown.text, "kept");
-    // At the bound itself, accepted.
     let exact = vec![b'x'; MAX_PAYLOAD];
     assert!(parse_line(Format::Text, &exact, &mut shown).is_ok());
 }
@@ -89,7 +87,6 @@ fn every_key_is_optional_and_unknown_ones_are_ignored() {
     assert_eq!(line(Format::Json, "{}").unwrap(), Shown::default());
     let shown = line(Format::Json, r#"{"text":"a","percentage":50,"alt":["x"]}"#).unwrap();
     assert_eq!(shown.text, "a");
-    // A line replaces what was shown, it does not merge into it.
     let mut shown = Shown {
         text: "old".into(),
         class: Class::Urgent,
@@ -104,7 +101,6 @@ fn every_key_is_optional_and_unknown_ones_are_ignored() {
             ..Shown::default()
         }
     );
-    // So does a text line: a previous update's icon is cleared with it.
     let mut shown = Shown {
         text: "old".into(),
         class: Class::Urgent,
@@ -239,8 +235,6 @@ fn shown_writes_its_view_and_nothing_cut() {
 #[test]
 fn shown_with_a_static_icon_and_hidden_text() {
     use crate::icon::Icon;
-    // The update's glyph wins over the static icon; without one the
-    // static icon shows.
     let shown = Shown {
         icon: Some('u'),
         ..Shown::text("hi")
@@ -259,7 +253,6 @@ fn shown_with_a_static_icon_and_hidden_text() {
     assert_eq!(view.text(), "");
     assert_eq!(view.tooltip(), "hi");
     assert_eq!(view.icon(), Some('s'));
-    // A named tooltip is kept, not overwritten by the move.
     let shown = Shown {
         tooltip: "tip".into(),
         ..Shown::text("hi")
@@ -267,7 +260,7 @@ fn shown_with_a_static_icon_and_hidden_text() {
     let mut view = View::default();
     shown.write_with(&mut view, false, Some(&Icon::Glyph('s')));
     assert_eq!((view.text(), view.tooltip()), ("", "tip"));
-    // Neither icon: text alone, as before.
+    // Neither icon: text alone.
     let mut view = View::default();
     shown.write_with(&mut view, true, None);
     assert_eq!(view.text(), "hi");
@@ -288,7 +281,6 @@ fn an_icon_key_sets_the_updates_own_glyph() {
             ..Shown::default()
         }
     );
-    // A string value or a clear carries none.
     let mut shown = Shown {
         icon: Some('x'),
         ..Shown::default()
@@ -319,11 +311,9 @@ fn a_bad_icon_is_refused_by_name_and_changes_nothing() {
 
 #[test]
 fn an_older_version_1_parser_ignores_the_icon_key() {
-    // From the code: `from_value` reads only the keys it knows (`version`,
-    // `text`, `tooltip`, `class`, now `icon`) and never looks at the rest,
-    // so a bar from before `icon` existed reads an update carrying one as
-    // if it were not there. Unknown keys besides it are ignored the same
-    // way, whatever their type.
+    // `from_value` reads only the keys it knows and never looks at the rest, so a bar
+    // from before `icon` existed reads an update carrying one as if it were not there.
+    // Other unknown keys are ignored the same way, whatever their type.
     let shown = line(
         Format::Json,
         r#"{"text":"a","icon":"x","percentage":50,"alt":["x"],"future":{"deep":[1]}}"#,
@@ -353,8 +343,6 @@ fn the_format_is_named_in_the_config() {
 
 #[test]
 fn a_hostile_set_never_panics() {
-    // Every byte string of a few lengths through both parsers: any answer
-    // but a panic.
     let mut shown = Shown::default();
     for len in 0..4usize {
         let mut bytes = vec![0u8; len];

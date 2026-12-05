@@ -11,8 +11,7 @@
 //! that runs in a helper thread ([`Toy`]), with its title settable from
 //! the test.
 
-// Every test here places the window-title module, so this file exists
-// only where it does (crates/scootbar/TESTING.md: the feature matrix).
+// Every test here places the window-title module, so this file needs that feature.
 #![cfg(feature = "window-title")]
 
 mod common;
@@ -288,7 +287,6 @@ fn two_outputs(tag: &str, tables: &str) -> Option<(Session, Reaper)> {
     )
     .unwrap();
     let mut bar = Reaper(session.bar(&["--config", file.to_str().unwrap()]));
-    // Both bars drawn before anything is asserted.
     for id in [1, 2] {
         session.wait_for(&mut bar.0, "the bar drawn", |session| {
             (session.scoot_screenshot(id).at(0, 0) == rgb(BAR)).then_some(())
@@ -367,7 +365,6 @@ fn title_follows_focus_across_outputs() {
         let there = shown.iter().find(|(output, _)| *output == home).unwrap();
         (here.1 == "one" && there.1.is_empty()).then_some(())
     });
-    // A second window takes focus: the title switches to it ...
     let second = ToyWindow::open(session.wayland_socket(), "two");
     session.wait_for(&mut bar.0, "the second title", |session| {
         titles(session)
@@ -375,7 +372,6 @@ fn title_follows_focus_across_outputs() {
             .any(|(_, text)| text == "two")
             .then_some(())
     });
-    // ... and focusing the first by id switches it back.
     let reply = session.scoot_ipc(&format!(
         r#"{{"type":"action","action":"focus_window_id","id":{id}}}"#
     ));
@@ -446,7 +442,6 @@ fn a_click_activates_what_it_lands_on() {
         titles(&session).iter().any(|(_, text)| text == "first"),
         "the click moved focus away"
     );
-    // The same through the agent interface.
     let out = msg(&session, &["invoke", "window-title", "activate"]);
     assert!(
         out.status.success(),
@@ -489,7 +484,6 @@ fn invoke_close_needs_allow_close() {
     let said = refused(&session, &["invoke", "window-title", "close"]);
     assert!(said.contains("allow-close"), "{said}");
     assert_eq!(window_ids(&session).len(), 1);
-    // On with a reload: the same invoke closes it.
     let file = session.runtime_dir().join("bar.toml");
     std::fs::write(
         &file,
@@ -574,7 +568,6 @@ fn a_title_flood_costs_a_bounded_redraw_rate() {
             .any(|(_, text)| text == "start")
             .then_some(())
     });
-    // Count the module's change events while the title floods.
     let mut subscriber: Child = session
         .scootbar()
         .arg("msg")
@@ -593,7 +586,6 @@ fn a_title_flood_costs_a_bounded_redraw_rate() {
         }
         lines
     });
-    // Hundreds of retitles as fast as the client can send them.
     for n in 0..300 {
         toy.retitle(&format!("{n}/300"));
     }

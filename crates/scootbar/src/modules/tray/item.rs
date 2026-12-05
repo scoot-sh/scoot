@@ -222,14 +222,12 @@ pub(super) fn fill_with(item: &mut Item, body: &[u8], bases: &[std::path::PathBu
         from_pixmap = !item.icons.is_empty();
     }
     if !from_pixmap {
-        // No pixmap sent (or none survived the bounds): resolve the
-        // themed name through the icon-theme lookup, once per answer
-        // (per icon version, never per frame). `NeedsAttention` prefers
-        // the attention name; the overlay name is not composited (see
-        // `theme`). A missing or hostile name leaves the item
-        // tracked-but-hidden, as before: never a panic, never a read on
-        // the render path (this runs on the bus turn, and the result is
-        // cached in `icons` for every frame after).
+        // No pixmap sent (or none survived the bounds): resolve the themed name through
+        // the icon-theme lookup, once per answer, never per frame. `NeedsAttention` prefers
+        // the attention name; the overlay name is not composited (see `theme`). A missing
+        // or hostile name leaves the item tracked-but-hidden: never a panic, never a read
+        // on the render path (this runs on the bus turn, and the result is cached in
+        // `icons` for every frame after).
         let needs_attention = item.status == Status::NeedsAttention;
         let name = if needs_attention {
             props.attention_icon_name.or(props.icon_name)
@@ -237,9 +235,9 @@ pub(super) fn fill_with(item: &mut Item, body: &[u8], bases: &[std::path::PathBu
             props.icon_name
         };
         if let Some(name) = name {
-            // The name was sent: recompute, like the pixmap path. A name
-            // that no longer resolves clears the icons (tracked-but-hidden,
-            // as before), so a deleted theme never shows a stale icon.
+            // The name was sent: recompute, like the pixmap path. A name that no longer
+            // resolves clears the icons (tracked-but-hidden), so a deleted theme never shows a
+            // stale icon.
             item.icons = theme::load(&item.id, name, props.icon_theme_path, bases)
                 .map(|icon| vec![Arc::new(icon)])
                 .unwrap_or_default();

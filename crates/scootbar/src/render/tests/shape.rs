@@ -38,8 +38,7 @@ fn partial_matches_whole(bar: &mut Bar, index: usize, text: &str) {
     // A rounded translucent corner's antialiased pixels may differ by one
     // level: the slice scales the premultiplied fill by the corner's
     // coverage, the whole fill blends at alpha times coverage, and the two
-    // round apart (the `span` bar has always done this; nothing larger).
-    // A capsule's slice redraws its pixels the whole paint's way: exact.
+    // round apart. A capsule's slice redraws its pixels the whole paint's way: exact.
     let slack = u8::from(
         bar.style.shape == BarShape::Span && bar.style.radius > 0 && bar.style.opacity < u8::MAX,
     );
@@ -219,7 +218,6 @@ fn chips_sit_under_each_module_in_the_ladder_and_keep_apart() {
     // ladder's hover step over the fill; the bar's top row is plain fill.
     assert_eq!(pixel(&pixels, spans[0].x + 2, HEIGHT / 2), chip);
     assert_eq!(pixel(&pixels, spans[0].x + 2, 0), background);
-    // Between the chips: the fill.
     assert_eq!(pixel(&pixels, spans[0].end() + 1, HEIGHT / 2), background);
 }
 

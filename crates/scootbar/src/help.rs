@@ -390,8 +390,6 @@ mod tests {
 
     #[test]
     fn the_flag_table_matches_the_parser_both_ways() {
-        // The drift pin: a flag the parser takes without a row here fails,
-        // and a row for no flag fails.
         let table: Vec<&str> = FLAG_DOCS.iter().map(|flag| flag.flag).collect();
         for flag in crate::cli::FLAGS {
             assert!(table.contains(flag), "{flag} parses but has no help row");
@@ -459,9 +457,8 @@ mod tests {
 
     #[test]
     fn the_json_modules_are_the_registry() {
-        // A build without a module documents only what it has, in both
-        // forms -- this pins the JSON half (the prose half is the
-        // `modules_section`/`*_help!` machinery).
+        // A build without a module documents only what it has, in both forms;
+        // this pins the JSON half.
         let document = json_value();
         let modules = document["modules"].as_array().unwrap();
         assert_eq!(modules.len(), REGISTRY.len());
@@ -483,9 +480,8 @@ mod tests {
 
     #[test]
     fn the_set_row_names_no_push_module_without_the_feature() {
-        // The JSON half of the build gate: the `set` row names the `push`
-        // module exactly when this build has one (the prose half is
-        // `the_help_matches_the_build` in `cli::tests`).
+        // The `set` row names the `push` module exactly when this build has one
+        // (the prose half is pinned in `cli::tests`).
         let document = json_value();
         let commands = document["msg_commands"].as_array().unwrap();
         let set = commands

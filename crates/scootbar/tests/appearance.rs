@@ -82,7 +82,6 @@ fn a_click_in_a_cut_corner_reaches_the_window_behind() {
             left["rect"]["x"].as_i64().unwrap(),
             left["rect"]["y"].as_i64().unwrap(),
         );
-        // Wait for the bar to have its shape before clicking.
         session.wait_for(&mut bar.0, "the bar drawn", |session| {
             (session.scoot_screenshot(1).at(400, 10) == common::rgb(BAR)).then_some(())
         });

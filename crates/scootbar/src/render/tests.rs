@@ -265,13 +265,11 @@ fn the_first_paint_is_whole_and_reads_back() {
     let spans = bar.scene.spans().to_vec();
     assert_eq!(read(&pixels, spans[0], background), "12:59am");
     assert_eq!(read(&pixels, spans[1], background), "3:07pm");
-    // Between the two: background only.
     for x in spans[0].end()..spans[1].x {
         for y in 0..HEIGHT {
             assert_eq!(pixel(&pixels, x, y), background);
         }
     }
-    // The text is the foreground color, fully covered inside a segment.
     let fg = rgb(bar.style.theme.foreground);
     assert!(
         pixels
@@ -466,7 +464,6 @@ fn the_radius_is_cut_back_to_what_the_bar_holds() {
         alpha(&pixels, 0, HEIGHT / 2) > 240,
         "a pill's side is nearly full"
     );
-    // Square by default, and a scale multiplies the radius.
     bar.style.radius = 0;
     bar.update();
     assert_eq!(bar.scene.corners.radius(), 0);
@@ -552,8 +549,7 @@ fn a_shadowed_bar_blends_and_keeps_its_zone() {
             timing: scootui::motion::Timing::NONE,
             ..Bar::new(&[]).style
         };
-        // Top bars shadow below, bottom bars above: opposite sides. With no
-        // margin the room is exactly the old window-facing-only pad.
+        // Top bars shadow below, bottom bars above.
         let pad = look.shadow_room(edge, crate::bar::Margin::default());
         assert_eq!(
             (pad.bottom, pad.top),
@@ -621,7 +617,7 @@ fn shadow_room_grows_into_the_margin() {
         bottom: v,
         left: v,
     };
-    // No margin: exactly the old window-facing-only room.
+    // No margin: only the window-facing room.
     assert_eq!(
         room(ShadowStyle::Soft, Edge::Top, Margin::default()),
         scootui::paint::Pad {
@@ -790,7 +786,6 @@ fn the_bar_keeps_its_place_and_the_zone_keeps_its_strip() {
                 28 + anchor_margin as i32,
                 "{edge:?} {margin:?}"
             );
-            // The surface holds the bar plus the room, nothing else.
             assert_eq!(
                 style.surface_height_in(28, edge, margin),
                 28 + room.top + room.bottom,
@@ -798,7 +793,7 @@ fn the_bar_keeps_its_place_and_the_zone_keeps_its_strip() {
             );
         }
     }
-    // No margin, no shadow: the zone is the bar's height, as before.
+    // No margin, no shadow: the zone is the bar's height.
     let plain = crate::bar::Bar {
         height: 28,
         ..crate::bar::Bar::default()
@@ -892,9 +887,8 @@ fn a_scene_shows_only_its_members_in_its_own_sections() {
     use super::{Member, members};
     use crate::layout::Layout;
     let mut bar = Bar::new(&[(Section::Left, "1:00"), (Section::Left, "2:00")]);
-    // Started as "fixed" both; members are found by id, so build them by
-    // index for two outputs: A shows both (second on the right), B only the
-    // second, on the left.
+    // Members are found by id, so build them by index for two outputs:
+    // A shows both (second on the right), B only the second, on the left.
     let a = [
         Member {
             hover: false,
@@ -969,7 +963,6 @@ fn a_scene_shows_only_its_members_in_its_own_sections() {
             separator_before: false,
         }]
     );
-    // An empty scene is fine: nothing to lay out, nothing stale.
     let empty = Scene::with_members(&[]);
     assert!(!empty.stale(&bar.placed, &Record::new(0)));
 }
@@ -1007,7 +1000,7 @@ fn members_mark_only_the_marked_gaps() {
     };
     let found = members(&layout, &placed);
     // Left has a mark: only the gap the mark stands in. Center has none:
-    // every gap, as before.
+    // every gap.
     let flags: Vec<bool> = found.iter().map(|m| m.separator_before).collect();
     assert_eq!(flags, [false, false, true, false, true]);
     let sections: Vec<Section> = found.iter().map(|m| m.section).collect();

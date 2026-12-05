@@ -189,7 +189,6 @@ fn a_real_daemon_carries_the_whole_conversation() {
     assert!(settle_for(&mut harness, &mut bluez, 150));
     assert_eq!(shown(&harness), "Headset 72%");
 
-    // An external power toggle arrives as a signal.
     bluez.changed(
         HCI0,
         &build::changed(
@@ -201,7 +200,6 @@ fn a_real_daemon_carries_the_whole_conversation() {
     assert!(settle_for(&mut harness, &mut bluez, 150));
     assert_eq!(shown(&harness), "off");
 
-    // The click's toggle reaches BlueZ as a `Set`.
     assert_eq!(
         harness.invoke(&DP1, &action("toggle"), 1),
         Ok(Update::Unchanged)

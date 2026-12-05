@@ -55,9 +55,8 @@ pub use scootui::testfont;
 pub use scootui::text;
 pub use scootui::theme;
 
-// Tests pinning the warm tick allocates nothing count heap allocations
-// through this (scootbg_mem::count), forwarding everything else to the
-// system allocator. Test-only: the shipped binary uses the default.
+// Test-only: counts heap allocations (`scootbg_mem::count`) for the tests
+// that pin the warm tick allocating nothing.
 #[cfg(test)]
 #[global_allocator]
 static COUNTING_ALLOC: scootbg_mem::CountingAlloc = scootbg_mem::CountingAlloc;

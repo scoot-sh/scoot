@@ -31,11 +31,9 @@ pub(super) struct Fixture {
 fn unique(slug: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    // Unique per call, per thread and per process: `cargo test` shares a
-    // process across threads, and nextest does not. Leaked on purpose (a
-    // few tiny files per run): the stand-in cannot hand a guard back
-    // through its signature. (The snapshots keep the same convention
-    // under `$TMPDIR/scootbar-snapshots/`.)
+    // Unique per test thread: `cargo test` shares a process across threads
+    // and nextest does not. Left behind on purpose: the stand-in cannot
+    // hand a guard back through its signature.
     std::env::temp_dir().join(format!(
         "scootbar-battery-{slug}-{}-{:?}-{id}",
         std::process::id(),
@@ -188,9 +186,6 @@ fn a_missing_directory_is_unavailable_too() {
 
 #[test]
 fn unusable_entries_are_skipped_not_shown() {
-    // Every one of these is skipped: the mains adapter, an empty slot, a
-    // missing capacity, garbage capacities, and a battery with no `type`
-    // file. The one good battery is all the level sees.
     let root = unique("skip");
     std::fs::create_dir_all(&root).unwrap();
     write_typed(
@@ -233,7 +228,6 @@ fn unusable_entries_are_skipped_not_shown() {
     std::fs::create_dir_all(&typed).unwrap();
     std::fs::write(typed.join("capacity"), "63").unwrap();
     std::fs::write(typed.join("status"), "Discharging").unwrap();
-    // And the one good one the level is.
     write_fixture(
         &root,
         "BAT9",
@@ -257,8 +251,6 @@ fn unusable_entries_are_skipped_not_shown() {
 fn one_bad_entry_skips_itself_not_the_directory() {
     use std::os::unix::ffi::OsStrExt;
     let (root, _peer, harness) = started_with(&Settings::default(), &[discharging("72")]);
-    // A filename that is not UTF-8: the listing skips it, and the good
-    // battery still reads.
     let bad = std::ffi::OsStr::from_bytes(b"\xff\xfe");
     std::fs::write(root.join(bad), "junk").unwrap();
     assert_eq!(harness.view().text(), "72%");
@@ -423,7 +415,6 @@ fn the_timer_runs_only_while_discharging() {
     power_uevent(&peer);
     changed(&mut harness);
     assert_eq!(harness.source_count(), 1);
-    // Back to discharging: the timer returns.
     std::fs::write(root.join("BAT0").join("status"), "Discharging").unwrap();
     power_uevent(&peer);
     changed(&mut harness);
@@ -486,9 +477,7 @@ fn on_low_fires_once_per_downward_crossing() {
         power_uevent(peer);
         changed(harness);
     };
-    // Starting above: armed, nothing staged.
     assert_eq!(harness.take_action(), None);
-    // Across: one hook.
     set(&root, &peer, &mut harness, "9");
     assert_eq!(harness.take_action(), Some(Action::Exec(argv.clone())));
     // Taken once: staying below fires nothing more.
@@ -691,7 +680,7 @@ fn a_five_glyph_battery_icon_picks_the_level() {
 #[test]
 fn a_single_battery_glyph_shows_at_every_level() {
     use super::BatteryIcon;
-    // Backward compatible: one glyph for every level, as a static icon.
+    // One glyph is a static icon for every level.
     let settings = Settings {
         icon: Some(BatteryIcon::One('B')),
         ..Settings::default()

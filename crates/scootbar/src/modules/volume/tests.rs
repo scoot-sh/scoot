@@ -20,10 +20,6 @@ use crate::icon::raster::Rasterizer;
 use crate::modules::harness::Harness;
 use crate::modules::{Class, InvokeError, OutputView, Update};
 
-// ---------------------------------------------------------------------------
-// The waiting state.
-// ---------------------------------------------------------------------------
-
 const FAKE_EVENTS: [PollFlags; 6] = [
     PollFlags::IN,
     PollFlags::PRI,
@@ -37,22 +33,19 @@ const FAKE_EVENTS: [PollFlags; 6] = [
 fn with_no_server_it_waits_with_nothing_shown() {
     let dir = std::env::temp_dir().join(format!("scootbar-volume-wait-{}", nano()));
     std::fs::create_dir_all(&dir).unwrap();
-    // Started as the bar starts it, against a path nothing listens on.
     let mut harness = Harness::new(start_with(
         &Settings::default(),
         Kind::Sink,
         dir.join("native"),
     ));
-    // One source (the directory watch), an empty view and no value.
+    // One source: the directory watch.
     assert_eq!(harness.source_count(), 1);
     assert!(harness.view().is_empty());
     assert_eq!(harness.value_on(None), None);
-    // Every event the loop can hand it, without a panic and still empty.
     for events in FAKE_EVENTS {
         let _ = harness.deliver(0, events);
         assert!(harness.view().is_empty());
     }
-    // Nothing to act on: invoking names the missing server.
     let output = OutputView { name: None };
     assert_eq!(
         harness.invoke(&output, &ModuleAction::new("raise", None), 1),
@@ -177,10 +170,6 @@ fn live_raise_and_lower_round_trip() {
     assert_eq!(view_text(&harness), before);
 }
 
-// ---------------------------------------------------------------------------
-// The handshake and the shown state.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn the_handshake_shows_the_level() {
     let fake = Fake::bind();
@@ -215,10 +204,6 @@ fn the_microphone_follows_the_default_source() {
         Some(serde_json::json!({"volume": 49, "muted": false, "source": SOURCE}))
     );
 }
-
-// ---------------------------------------------------------------------------
-// Sets.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn raise_sends_an_absolute_set_and_shows_what_the_server_says() {
@@ -262,7 +247,6 @@ fn raise_sends_an_absolute_set_and_shows_what_the_server_says() {
     assert_eq!(vols[..2], [VOL + 2 * STEP, VOL + 2 * STEP]);
     conn.ack(tag);
     let _ = wait(&mut harness);
-    // That answer re-reads: shown is what the server says.
     answer_set(
         &mut conn,
         &mut harness,
@@ -280,7 +264,6 @@ fn at_max_no_set_is_sent() {
     let mut harness = sink_module(fake.sock.clone());
     let mut conn = fake.accept();
     handshake(&mut conn, &mut harness, Kind::Sink, SINK, SINK);
-    // To full scale first.
     let output = OutputView { name: None };
     assert_eq!(
         harness.invoke(&output, &ModuleAction::new("raise", None), 30),
@@ -305,7 +288,6 @@ fn at_max_no_set_is_sent() {
         false,
     );
     assert_eq!(view_text(&harness), "100%");
-    // Already there: nothing is sent.
     assert_eq!(
         harness.invoke(&output, &ModuleAction::new("raise", None), 1),
         Ok(Update::Unchanged)
@@ -343,7 +325,6 @@ fn lower_and_toggle_mute() {
         false,
     );
     assert_eq!(view_text(&harness), "39%");
-    // Mute: one byte, then the class, the icon slot and the tooltip.
     assert_eq!(
         harness.invoke(&output, &ModuleAction::new("toggle-mute", None), 1),
         Ok(Update::Unchanged)
@@ -373,10 +354,6 @@ fn lower_and_toggle_mute() {
         Some(serde_json::json!({"volume": 39, "muted": true, "sink": SINK}))
     );
 }
-
-// ---------------------------------------------------------------------------
-// Events.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn a_sink_change_re_reads_the_tracked_device() {
@@ -417,7 +394,6 @@ fn a_server_change_rereads_the_defaults() {
     handshake(&mut conn, &mut harness, Kind::Sink, SINK, SINK);
     conn.event(0x17, proto::INVALID_INDEX);
     let _ = wait(&mut harness);
-    // New default: the device query names it.
     let (tag, _) = conn.expect(proto::CMD_GET_SERVER_INFO);
     conn.reply_server_info(tag, "other-sink", SOURCE);
     let _ = wait(&mut harness);
@@ -494,10 +470,6 @@ fn an_error_for_no_device_is_no_change() {
     assert!(harness.view().is_empty());
 }
 
-// ---------------------------------------------------------------------------
-// Failure.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn malformed_bytes_drop_the_connection() {
     let fake = Fake::bind();
@@ -509,7 +481,6 @@ fn malformed_bytes_drop_the_connection() {
     conn.write_raw(&[0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     let _ = harness.wait(Duration::from_secs(5));
     assert!(harness.view().is_empty());
-    // Waiting again: nothing is sent unprompted.
     conn.quiet(200);
 }
 
@@ -543,16 +514,11 @@ fn a_missing_default_refuses_sets() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Appearance and input.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_late_server_is_found_on_its_directory() {
     let pending = pending();
     let mut harness = sink_module(pending.sock().clone());
     assert!(harness.view().is_empty());
-    // The server appears after the module started watching.
     let fake = pending.listen();
     assert_eq!(
         harness.wait(Duration::from_secs(5)),
@@ -610,7 +576,7 @@ fn a_standing_refusal_is_not_a_connect_loop() {
     drop(conn);
     let _ = harness.wait(Duration::from_secs(5));
     // A refusal is not a subscribed connection, so it is not probed:
-    // the wait stays quiet. (A close mid-handshake is the next test.)
+    // the wait stays quiet.
     assert_eq!(wakeups_over(&mut harness, 500), 0);
     assert_eq!(fake.unaccepted(), 0, "a refusal was probed again");
     assert!(harness.view().is_empty());
@@ -638,7 +604,6 @@ fn a_refusal_ends_at_the_next_event_on_the_directory() {
     drop(conn);
     let _ = harness.wait(Duration::from_secs(5));
     assert_eq!(wakeups_over(&mut harness, 200), 0);
-    // The server restarts with a socket that now accepts the cookie.
     let sock = fake.kill();
     let fake = Fake::serve(&sock);
     let _ = harness.wait(Duration::from_secs(5));
@@ -707,7 +672,6 @@ fn a_scroll_flood_sends_one_set_then_the_latest() {
     let _ = reader.get_str(&mut name);
     assert_eq!(reader.get_cvolume(&mut vols), Some(2));
     assert_eq!(vols[..2], [65536, 65536]);
-    // Nothing more is queued behind it.
     conn.quiet(200);
     conn.ack(tag);
     let _ = wait(&mut harness);
@@ -783,10 +747,6 @@ fn invoke_names_and_arities() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The parser, pinned to real captured packets.
-// ---------------------------------------------------------------------------
-
 fn unhex(hex: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(hex.len() / 2);
     let bytes = hex.as_bytes();
@@ -847,7 +807,6 @@ fn bad_lengths_and_markers_are_refused() {
     let mut short = framed(2, 0, &[]);
     short[3] = 9;
     assert_eq!(proto::frame_at(&short), Err(()));
-    // Past the cap.
     let mut big = framed(2, 0, &[]);
     big[0..4].copy_from_slice(&(proto::MAX_FRAME as u32 + 1).to_be_bytes());
     assert_eq!(proto::frame_at(&big), Err(()));
@@ -968,7 +927,6 @@ fn cut_replies_are_malformed() {
     let mut many = payload.clone();
     many.extend_from_slice(&[b'v', 33, 0]);
     assert!(proto::parse_device_info(&many).is_none());
-    // A string without its terminator is malformed.
     assert!(proto::parse_server_info(b"tab").is_none());
 }
 
@@ -979,7 +937,6 @@ fn names_are_bounded_at_a_character() {
     let mut writer = proto::Writer::new();
     writer.put_u32(1).unwrap();
     assert!(writer.put_str(&long).is_none(), "a long name is refused");
-    // Through the reader: cut, never split.
     let mut payload = vec![b't'];
     payload.extend_from_slice(long.as_bytes());
     payload.push(0);
@@ -993,10 +950,6 @@ fn names_are_bounded_at_a_character() {
     assert!(text.len() >= proto::MAX_NAME - 4);
     assert!(text.chars().all(|c| c == 'é'));
 }
-
-// ---------------------------------------------------------------------------
-// The directory watch.
-// ---------------------------------------------------------------------------
 
 /// One inotify record as the kernel writes it: a native-endian header
 /// (watch, mask, cookie, name length) and the NUL-padded name.
@@ -1025,7 +978,6 @@ fn scan_names_compares_the_names() {
     assert!(super::scan_names(&both, b"native"));
     let both = [native, other.clone()].concat();
     assert!(super::scan_names(&both, b"native"));
-    // Nothing read is nothing named.
     assert!(!super::scan_names(&[], b"native"));
     // A name field longer than its text (the kernel pads to a multiple
     // of the header's alignment) ends at the first NUL.
@@ -1041,25 +993,17 @@ fn scan_names_compares_the_names() {
 #[test]
 fn scan_names_treats_a_malformed_tail_as_interesting() {
     let other = inotify_record("pulse");
-    // Cut mid-header and mid-name.
     assert!(super::scan_names(&other[..10], b"native"));
     assert!(super::scan_names(&other[..other.len() - 1], b"native"));
-    // A garbage length far past the bytes read (the old fixture's
-    // accident, now on purpose).
+    // A garbage length far past the bytes read.
     let mut huge = other.clone();
     huge[12..16].copy_from_slice(&u32::MAX.to_ne_bytes());
     assert!(super::scan_names(&huge, b"native"));
-    // A well-formed record for another name, then a truncated header.
     let tail = [other.clone(), vec![0u8; 7]].concat();
     assert!(super::scan_names(&tail, b"native"));
-    // ... and then a record cut mid-name.
     let cut = [other.clone(), inotify_record("native")[..20].to_vec()].concat();
     assert!(super::scan_names(&cut, b"native"));
 }
-
-// ---------------------------------------------------------------------------
-// The built-in icons.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_level_icons_parse_and_grow_with_the_level() {
@@ -1085,7 +1029,6 @@ fn the_level_icons_parse_and_grow_with_the_level() {
         let vector =
             Vector::parse(path, crate::icon::path::ViewBox::default()).expect("a level icon");
         segs.push(vector.segs().len());
-        // Ink: a 24-pixel fill with real coverage somewhere.
         let mut raster = Rasterizer::default();
         let mut out = vec![0u8; 24 * 24];
         raster.fill(&vector, 24, &mut out);

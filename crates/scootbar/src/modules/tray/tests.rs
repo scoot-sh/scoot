@@ -126,9 +126,8 @@ fn a_registration_is_answered_and_shown() {
     );
     let serial = fake.send_register_to("org.kde.StatusNotifierWatcher", OWNER, SERVICE);
     until_shown(&mut harness, &mut fake, 1);
-    // The registration was answered: a return quoting the call. Turns
-    // past showing, then the assertion (the closure cannot hold the
-    // fake it drives).
+    // Looped by hand rather than with `drive`: the closure cannot hold
+    // the fake it drives.
     for _ in 0..5 {
         fake.pump();
         harness.wait(Duration::from_millis(200));
@@ -288,14 +287,12 @@ fn a_click_activates_and_a_scroll_scrolls() {
     assert_eq!(input(Trigger::ScrollUp, PAD + 1), action("wheel-up", 0));
     assert_eq!(input(Trigger::ScrollDown, PAD + 1), action("wheel-down", 0));
     assert_eq!(input(Trigger::RightClick, PAD + 1), action("menu", 0));
-    // Past the end, and in the gap, is nothing.
     assert_eq!(input(Trigger::Click, 399), None);
 
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("activate", Some(0)), 1),
         Ok(Update::Unchanged)
     );
-    // A queued activation flushes on the next turn, like every call.
     fake.pump();
     harness.wait(Duration::from_millis(200));
     fake.pump();
@@ -329,7 +326,6 @@ fn a_click_activates_and_a_scroll_scrolls() {
     assert_eq!(reader.i32().unwrap(), -64);
     assert_eq!(reader.str().unwrap(), "vertical");
 
-    // Down is the other sign, not the same call again.
     assert_eq!(
         harness.invoke(&DP1, &ModuleAction::new("wheel-down", Some(0)), 3),
         Ok(Update::Unchanged)
@@ -383,10 +379,8 @@ fn a_click_activates_and_a_scroll_scrolls() {
 fn scroll_deltas_match_each_stacks_units() {
     use super::{QT_UNITS_PER_NOTCH, ScrollConvention, scroll_delta};
     assert_eq!(QT_UNITS_PER_NOTCH, 120);
-    // GTK: notch counts, up negative.
     assert_eq!(scroll_delta(ScrollConvention::Gtk, true, 1), -1);
     assert_eq!(scroll_delta(ScrollConvention::Gtk, false, 3), 3);
-    // Qt: wheel units, up positive.
     assert_eq!(scroll_delta(ScrollConvention::Qt, true, 1), 120);
     assert_eq!(scroll_delta(ScrollConvention::Qt, false, 1), -120);
     assert_eq!(scroll_delta(ScrollConvention::Qt, true, 3), 360);
@@ -396,10 +390,8 @@ fn scroll_deltas_match_each_stacks_units() {
     assert_eq!(scroll_delta(ScrollConvention::Gtk, false, 1000), 64);
     assert_eq!(scroll_delta(ScrollConvention::Qt, true, 1000), 7680);
     assert_eq!(scroll_delta(ScrollConvention::Qt, false, 1000), -7680);
-    // No steps is no delta (the caller sends no call at all for zero).
     assert_eq!(scroll_delta(ScrollConvention::Gtk, true, 0), 0);
     assert_eq!(scroll_delta(ScrollConvention::Qt, false, 0), 0);
-    // The config values, and the default the wire keeps.
     assert_eq!(ScrollConvention::parse("gtk"), Some(ScrollConvention::Gtk));
     assert_eq!(ScrollConvention::parse("qt"), Some(ScrollConvention::Qt));
     assert_eq!(ScrollConvention::parse("QT"), None);
@@ -541,8 +533,6 @@ fn icons_draw_from_the_cache() {
 #[test]
 fn hostile_items_lose_only_themselves() {
     let (mut harness, mut fake) = started();
-    // A service name that is not a name, and a path that is not a path:
-    // refused with an error, never shown.
     fake.send_register(OWNER, "not a name");
     fake.send_register(OWNER, "/not a path");
     // An item whose properties never arrive (unknown service: the fake
@@ -554,7 +544,6 @@ fn hostile_items_lose_only_themselves() {
         fake.pump();
     }
     assert!(harness.value_on(None).is_none());
-    // A title of controls and 10 KiB of `x`: stripped and cut.
     let (stream, mut fake) = Fake::pair();
     let mut title = String::from("\u{0}ab\u{7f}");
     title.push_str(&"x".repeat(10_000));
@@ -569,11 +558,9 @@ fn hostile_items_lose_only_themselves() {
     let shown = value["items"][0]["title"].as_str().unwrap();
     assert!(!shown.chars().any(char::is_control));
     assert!(shown.len() <= super::MAX_ITEM_TEXT);
-    // Unknown statuses are passive, never a refusal.
     assert_eq!(value["items"][0]["status"], "Passive");
-    // A pixmap whose bytes do not match its dimensions: the entry is
-    // skipped, the item stays tracked (addressable by index) but takes
-    // no room: nothing to draw.
+    // Pixmap bytes that do not match its dimensions: the entry is skipped,
+    // and the item stays tracked (addressable by index) with nothing to draw.
     let (stream, mut fake) = Fake::pair();
     fake.add_item(
         SERVICE,
@@ -617,10 +604,8 @@ fn host_mode_lists_the_other_watchers_items() {
     let value = harness.value_on(None).unwrap();
     assert_eq!(value["watcher"], "host");
     assert_eq!(value["items"][0]["title"], "Hosted");
-    // Our host registration reached the other watcher.
     let hosts = fake.hosts();
     assert!(!hosts.is_empty(), "never registered as a host");
-    // A late registration through the other watcher is picked up too.
     let late = "org.kde.StatusNotifierItem-2-2";
     fake.add_item(
         late,
@@ -651,7 +636,6 @@ fn new_status_arrives_with_the_signal() {
     );
     let mut harness = Harness::new(start_connected(stream));
     until_shown(&mut harness, &mut fake, 1);
-    // The item changed state, then said so: the re-read reports it.
     fake.add_item(
         SERVICE,
         OWNER,
@@ -693,7 +677,6 @@ fn a_lost_watcher_is_taken_back() {
     );
     let mut harness = Harness::new(start_connected(stream));
     until_shown(&mut harness, &mut fake, 1);
-    // Another bar takes the name: we become its host...
     fake.send_name_owner_changed("org.kde.StatusNotifierWatcher", fake::MODULE, ":1.99");
     drive(&mut harness, &mut fake, |harness| {
         harness
@@ -701,9 +684,8 @@ fn a_lost_watcher_is_taken_back() {
             .and_then(|value| value.get("watcher")?.as_str().map(str::to_owned))
             == Some("host".to_owned())
     });
-    // ...and when it leaves, we take the name back: the fake answers
-    // primary owner, so the mode returns to owner (a `RequestName` to
-    // the bus is answered, never recorded).
+    // When it leaves we take the name back: the fake answers primary owner
+    // (a `RequestName` to the bus is answered, never recorded).
     fake.send_name_owner_changed("org.kde.StatusNotifierWatcher", ":1.99", "");
     drive(&mut harness, &mut fake, |harness| {
         harness
@@ -762,7 +744,6 @@ fn the_watcher_object_answers() {
     drive(&mut harness, &mut fake, |harness| {
         harness.source_count() == 1
     });
-    // `Ping` answers empty; every reply quotes the call.
     let serial = fake.send_call(
         fake::MODULE,
         ":1.60",
@@ -784,7 +765,6 @@ fn the_watcher_object_answers() {
         .expect("no Ping answer");
     assert_eq!(ping.signature, "");
     assert!(ping.body.is_empty());
-    // `GetAll` answers the three properties.
     let mut body = Writer::new();
     body.str("org.kde.StatusNotifierWatcher");
     let bytes = body.take_body().unwrap();
@@ -833,7 +813,6 @@ fn the_watcher_object_answers() {
             ]
         );
     }
-    // Unknown members and objects error, never silence.
     let serial = fake.send_call(
         fake::MODULE,
         ":1.60",
@@ -892,8 +871,8 @@ fn the_watcher_object_answers() {
 #[test]
 fn a_getall_marshalled_by_sd_bus_is_read_whole() {
     use crate::dbus::proto::Message;
-    // The sd-bus fixture moved with the client (`scoot-dbus`): the one
-    // `include_bytes!` that reaches across crates.
+    // The sd-bus fixture lives in `scoot-dbus`: the one `include_bytes!`
+    // that reaches across crates.
     let frame = include_bytes!("../../../../scoot-dbus/src/fixtures/sdbus-getall-call.bin");
     let message = Message::parse(frame).unwrap();
     assert_eq!(message.signature, "a{sv}");
@@ -910,7 +889,6 @@ fn a_getall_marshalled_by_sd_bus_is_read_whole() {
     assert_eq!(item.tooltip_text, "ttext");
     assert_eq!(item.menu, "/MenuBar");
     assert!(item.item_is_menu);
-    // Both pixmap entries of `IconPixmap` (2x2 and 1x1), smallest first.
     let sides: Vec<u32> = item.icons.iter().map(|icon| icon.side()).collect();
     assert_eq!(sides, [1, 2]);
 }
@@ -938,9 +916,8 @@ fn an_icon_name_only_item_draws_once_the_theme_resolves_it() {
         }
         std::fs::write(dir.join("pasystray.png"), &bytes).unwrap();
     }
-    // Status + Title + IconName, no IconPixmap: the previously invisible
-    // shape. On the old code `fill` ignored the name and the item stayed
-    // hidden; with the lookup it shows one icon.
+    // Status + Title + IconName, no IconPixmap: the icon comes from the
+    // name lookup.
     let mut body = Writer::new();
     let cookie = body.open_array(8).unwrap();
     for (key, sig, value) in [
@@ -970,8 +947,8 @@ fn an_icon_name_only_item_draws_once_the_theme_resolves_it() {
     assert!(item.shown(), "the themed name resolves to a drawn icon");
     assert_eq!(item.icons.len(), 1);
     assert_eq!(item.icons[0].side(), 4);
-    // A name with nothing installed stays tracked-but-hidden, as
-    // before: never a panic, never a blank slot.
+    // A name with nothing installed stays tracked but hidden: never a
+    // panic, never a blank slot.
     let mut body = Writer::new();
     let cookie = body.open_array(8).unwrap();
     for (key, sig, value) in [
@@ -1132,7 +1109,6 @@ fn a_passive_or_pixmapless_item_takes_no_room() {
         .map(|item| item["shown"].as_bool().unwrap())
         .collect();
     assert_eq!(shown, [true, false, false, true]);
-    // Two icons' room, not four.
     let side = Text::art_side(EM);
     let gap = (side / 8).max(1);
     assert_eq!(icon_span(&harness), 2 * side + gap);
@@ -1200,7 +1176,6 @@ fn one_service_cannot_fill_every_slot() {
     );
     let mut harness = Harness::new(start_connected(stream));
     for n in 0..MAX_ITEMS * 2 {
-        // Registered by the sender's own name, on distinct paths.
         fake.send_register(SERVICE, &format!("/Item{n}"));
     }
     settle(&mut harness, &mut fake);
@@ -1365,7 +1340,6 @@ fn an_announced_registration_is_split_in_every_form_it_comes_in() {
         split_announced(sender, ":1.42/org/ayatana/Item"),
         Ok((":1.42".to_owned(), "/org/ayatana/Item".to_owned()))
     );
-    // A bare service takes the default path; a bare path, the sender.
     assert_eq!(
         split_announced(sender, "org.example.App"),
         Ok((
@@ -1453,9 +1427,8 @@ fn a_runaway_item_is_redrawn_ten_times_a_second_at_most() {
     fake.add_item(SERVICE, OWNER, versioned(0));
     let mut harness = Harness::new(start_connected(stream));
     until_shown(&mut harness, &mut fake, 1);
-    // A new generation a turn, as a runaway item announcing at hundreds
-    // a second is heard when the bar keeps up: a redraw each, were they
-    // not held.
+    // A new generation each turn, like a runaway item: unheld, each would
+    // redraw.
     let mut drawn = 0;
     let mut n = 0;
     let start = std::time::Instant::now();
@@ -1469,14 +1442,13 @@ fn a_runaway_item_is_redrawn_ten_times_a_second_at_most() {
         }
         fake.pump();
     }
-    // One a gap: six in 600 ms, a little over for a gap's rounding,
+    // About one draw per gap (six in 600 ms), with slack for rounding;
     // never one per floor window.
     assert!((1..=9).contains(&drawn), "{drawn} draws");
-    // And the run ends on its last generation, once the held one is drawn.
+    // The held update is not lost: the run ends on its last generation.
     drive(&mut harness, &mut fake, |harness| {
         title_is(harness, &format!("V{n}"))
     });
-    // The held redraw lands on the draw timer: drain, then nothing is held.
     let drained = std::time::Instant::now();
     while drained.elapsed() < Duration::from_millis(250) {
         fake.pump();
@@ -1620,7 +1592,7 @@ fn a_forged_owner_change_is_not_believed() {
             .len(),
         1
     );
-    // The bus itself, saying it, is.
+    // The same signal from the bus itself is believed.
     fake.send_name_owner_changed(SERVICE, OWNER, "");
     settle(&mut harness, &mut fake);
     assert!(harness.value_on(None).is_none());
@@ -1731,7 +1703,6 @@ fn a_bus_that_kept_dropping_us_is_tried_again_later() {
         QUICK_RETRY,
     ));
     let start = std::time::Instant::now();
-    // The three quick deaths, then (at the retry) a fourth dial.
     while accepted.load(Ordering::SeqCst) < 4 {
         assert!(
             start.elapsed() < Duration::from_secs(15),
@@ -1800,7 +1771,6 @@ fn a_host_that_disconnects_is_pruned() {
     });
     let mut live = setup(conn::setup(client).unwrap());
     let _daemon = server.join().unwrap();
-    // A peer registers as host: answered and recorded beside our own.
     let _ = live.on_call(
         ":1.9",
         "/StatusNotifierWatcher",
@@ -1840,7 +1810,6 @@ fn the_per_service_cap_counts_service_or_registrant() {
     });
     let mut live = setup(conn::setup(client).unwrap());
     let _daemon = server.join().unwrap();
-    // Eight items under the victim's name, all from one peer.
     for n in 0..MAX_PER_SERVICE {
         live.items.push(Item::new(
             format!("org.victim.App{n}/StatusNotifierItem"),

@@ -1131,7 +1131,6 @@ impl Module for Volume {
                 Ok(Update::Unchanged)
             }
             "set" => {
-                // A whole percent, held to `0..=max-volume`.
                 let percent = u32::try_from(action.arg.unwrap_or(0)).unwrap_or(0);
                 let base = self.base_volume().unwrap_or(0);
                 let target = proto::from_percent(percent).min(self.max_raw);

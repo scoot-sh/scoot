@@ -159,7 +159,6 @@ fn a_paused_player_is_dimmed_with_its_own_icon_and_a_stopped_one_is_not_shown() 
     assert!(settle_for(&mut harness, &mut fake, 150));
     assert!(harness.view().is_empty(), "a stopped player shows nothing");
     assert_eq!(harness.value_on(None), None);
-    // It returns when it plays again.
     fake.properties_changed(":1.20", &build::status_changed("Playing"));
     assert!(settle_for(&mut harness, &mut fake, 150));
     assert_eq!(shown(&harness), "Ada - Song");
@@ -219,7 +218,6 @@ fn a_run_of_title_changes_is_drawn_ten_times_a_second_at_most_and_ends_on_the_la
     // The first at once, then one a gap: five in 450 ms, a little over for
     // a gap's rounding, never one for each of the 400.
     assert!((1..=7).contains(&drawn), "{drawn} draws");
-    // And the run ends on its last title, once the held one is drawn.
     settle_for(&mut harness, &mut fake, 250);
     assert_eq!(shown(&harness), "Ada - T399");
     assert_eq!(harness.source_count(), 1, "no timer once nothing is held");
@@ -249,7 +247,6 @@ fn a_state_change_inside_the_gap_is_held_and_not_lost() {
     if first.elapsed() < super::DRAW_GAP / 2 {
         assert_eq!(harness.source_count(), 2, "held for the draw timer");
     }
-    // The held change is drawn when the timer fires, with the state as it is.
     assert!(settle_for(&mut harness, &mut fake, 250));
     let view = harness.view();
     assert_eq!(view.text(), "Ada - T1");
@@ -386,11 +383,9 @@ fn an_invalidated_property_is_asked_for_and_its_flood_is_rate_floored() {
     fake.add_player(MPV, ":1.20", playing("Song", "Ada"));
     settle(&mut harness, &mut fake);
     let before = fake.getalls(":1.20");
-    // The player answers a different track from now on.
     fake.set_answer(":1.20", Answer::Props(playing("Changed", "Zed")));
     let invalidate = build::changed(PLAYER, |_| {}, &["Metadata"]);
     fake.properties_changed(":1.20", &invalidate);
-    // Asked once the gap since the last read has passed (a timer).
     settle_for(&mut harness, &mut fake, 120);
     assert_eq!(fake.getalls(":1.20"), before + 1);
     assert_eq!(shown(&harness), "Zed - Changed");
@@ -435,8 +430,6 @@ fn a_name_that_changes_hands_does_not_keep_the_old_players_track() {
         Answer::Props(build::get_all("Paused", Some("New"), &[])),
     );
     fake.name_owner_changed(MPV, ":1.20", ":1.55");
-    // The new owner is read once the refresh gap since the old one's read
-    // has passed (a timer, not a poll).
     settle_for(&mut harness, &mut fake, 120);
     let view = harness.view();
     assert_eq!(view.text(), "New");
@@ -525,7 +518,6 @@ fn several_players_show_the_one_that_started_playing_last() {
     fake.properties_changed(":1.20", &build::status_changed("Playing"));
     settle(&mut harness, &mut fake);
     assert_eq!(shown(&harness), "Mpv song", "the most recent to start");
-    // The shown one pauses: the other, still playing, takes over.
     fake.properties_changed(":1.20", &build::status_changed("Paused"));
     settle(&mut harness, &mut fake);
     assert_eq!(shown(&harness), "Vlc song");
@@ -582,7 +574,6 @@ fn one_connection_is_one_player_and_the_count_is_bounded() {
             .len(),
         1
     );
-    // Many connections: at most MAX_PLAYERS held.
     for i in 0..MAX_PLAYERS + 6 {
         let name = format!("org.mpris.MediaPlayer2.p{i}");
         let owner = format!(":1.{}", 100 + i);
@@ -669,7 +660,6 @@ fn a_reply_from_the_old_owner_of_a_name_that_changed_hands_finds_nothing() {
     fake.script(MPV, ":1.55", false, Answer::Silent);
     fake.name_owner_changed(MPV, ":1.20", ":1.55");
     settle_for(&mut harness, &mut fake, 120);
-    // The old owner's answer comes after the name moved on.
     fake.reply_late(late[0], "a{sv}", &playing("Ghost", "Old"));
     assert!(!settle(&mut harness, &mut fake));
     assert!(harness.view().is_empty(), "the new owner has said nothing");
@@ -680,12 +670,10 @@ fn a_player_that_timed_out_is_kept_and_one_that_is_no_player_is_not() {
     let (mut harness, mut fake) = up();
     fake.add_player(MPV, ":1.20", playing("Song", "Ada"));
     settle(&mut harness, &mut fake);
-    // A busy player: the bus says it did not answer in time.
     fake.set_answer(":1.20", Answer::Error("org.freedesktop.DBus.Error.NoReply"));
     fake.properties_changed(":1.20", &build::changed(PLAYER, |_| {}, &["Metadata"]));
     settle_for(&mut harness, &mut fake, 120);
     assert_eq!(shown(&harness), "Ada - Song", "kept, with what it said");
-    // It answers the next time it is asked.
     fake.set_answer(":1.20", Answer::Props(playing("Back", "Bo")));
     std::thread::sleep(Duration::from_millis(60));
     fake.properties_changed(":1.20", &build::changed(PLAYER, |_| {}, &["Metadata"]));
@@ -709,12 +697,10 @@ fn a_player_that_never_answers_costs_one_slot_and_is_asked_again_after_the_ttl()
     if asked_at.elapsed() < super::FLIGHT_TTL {
         assert_eq!(fake.getalls(":1.20"), 1, "one in flight at a time");
     }
-    // Past the TTL the forgotten question is asked again.
     std::thread::sleep(super::FLIGHT_TTL + Duration::from_millis(50));
     fake.properties_changed(":1.20", &nudge);
     settle_for(&mut harness, &mut fake, 120);
     assert_eq!(fake.getalls(":1.20"), 2);
-    // Now it answers: shown.
     fake.set_answer(":1.20", Answer::Props(playing("Late", "Bo")));
     std::thread::sleep(super::FLIGHT_TTL + Duration::from_millis(50));
     fake.properties_changed(":1.20", &nudge);
@@ -737,8 +723,6 @@ fn a_player_whose_reads_error_is_held_unshown_and_one_whose_reply_is_garbage_kee
     // make room), not dropped.
     assert_eq!(held(&harness), [MPV, VLC]);
     assert_eq!(statuses_of(&harness), ["playing", "stopped"]);
-    // A reply of the wrong signature, then one whose bytes are garbage:
-    // each is dropped whole.
     for answer in [
         Answer::Raw("s", vec![1, 0, 0, 0, b'x', 0]),
         Answer::Raw("a{sv}", vec![0xff; 40]),
@@ -766,7 +750,6 @@ fn a_title_that_is_not_utf8_loses_the_answer_and_not_the_player() {
     fake.properties_changed(":1.20", &build::changed(PLAYER, |_| {}, &["Metadata"]));
     settle_for(&mut harness, &mut fake, 120);
     assert_eq!(shown(&harness), "Ada - Song", "the last good state stands");
-    // And the same bytes in a signal's own dictionary.
     let mut signal = build::changed(
         PLAYER,
         |w| {
@@ -788,7 +771,6 @@ fn an_oversized_reply_loses_only_that_update() {
     let (mut harness, mut fake) = up();
     fake.add_player(MPV, ":1.20", playing("Song", "Ada"));
     settle(&mut harness, &mut fake);
-    // A valid 2 MiB reply to the next read (a title of 2 MiB).
     let huge = "x".repeat(2 << 20);
     let mut body = crate::dbus::proto::Writer::with_cap(4 << 20);
     if let Some(cookie) = body.open_array(8) {
@@ -805,7 +787,6 @@ fn an_oversized_reply_loses_only_that_update() {
     fake.properties_changed(":1.20", &build::changed(PLAYER, |_| {}, &["Metadata"]));
     settle_for(&mut harness, &mut fake, 100);
     assert_eq!(shown(&harness), "Ada - Song", "the old state stands");
-    // The connection lives: a later answer applies.
     fake.set_answer(":1.20", Answer::Props(playing("After", "Bo")));
     std::thread::sleep(Duration::from_millis(60));
     fake.properties_changed(":1.20", &build::changed(PLAYER, |_| {}, &["Metadata"]));
@@ -862,7 +843,6 @@ fn the_bus_going_away_empties_the_module() {
     assert!(changed, "the drop is a change");
     assert!(harness.view().is_empty());
     assert_eq!(harness.value_on(None), None);
-    // A refused action says why.
     assert_eq!(
         harness.invoke(&DP1, &action("play-pause"), 1),
         Err(InvokeError::Refused("no session bus"))
@@ -914,7 +894,6 @@ fn a_scroll_of_many_steps_and_a_fling_are_one_skip() {
     fake.add_player(MPV, ":1.20", playing("Song", "Ada"));
     settle(&mut harness, &mut fake);
     let _ = fake.calls();
-    // One action covering thirty steps: one call.
     assert_eq!(
         harness.invoke(&DP1, &action("next"), 30),
         Ok(Update::Unchanged)
@@ -940,7 +919,6 @@ fn a_scroll_of_many_steps_and_a_fling_are_one_skip() {
     }
     settle(&mut harness, &mut fake);
     assert_eq!(fake.calls().len(), 3);
-    // Past the gap a skip goes through again.
     std::thread::sleep(Duration::from_millis(260));
     assert_eq!(
         harness.invoke(&DP1, &action("previous"), 1),
@@ -964,7 +942,6 @@ fn an_action_is_refused_with_its_reason() {
         harness.invoke(&DP1, &ModuleAction::new("next", Some(3)), 1),
         Err(InvokeError::NoArg)
     );
-    // A player that says it cannot.
     let body = build::get_all_with(|w| {
         entry(w, "PlaybackStatus", "s", &|w| w.str("Playing"));
         entry(w, "CanGoNext", "b", &|w| w.boolean(false));
@@ -1059,7 +1036,6 @@ fn the_choice_of_player_is_an_order_not_luck() {
     let b = |s, n| player("org.mpris.MediaPlayer2.b", ":1.2", s, n);
     assert_eq!(select(&[], None), None);
     assert_eq!(select(&[a(Status::Stopped, 9)], None), None);
-    // Playing beats paused whatever played when; later beats earlier.
     assert_eq!(
         select(&[a(Status::Paused, 9), b(Status::Playing, 1)], None),
         Some(1)
@@ -1081,7 +1057,6 @@ fn the_choice_of_player_is_an_order_not_luck() {
         select(&[b(Status::Paused, 0), a(Status::Paused, 0)], None),
         Some(1)
     );
-    // The preferred one, when it is not stopped.
     assert_eq!(
         select(&[a(Status::Playing, 9), b(Status::Paused, 1)], Some("b")),
         Some(1)
@@ -1218,8 +1193,6 @@ fn a_line_longer_than_its_span_is_cut_after_the_icon_and_stays_inside_it() {
         })
         .0
     );
-    // A narrower one: drawn here, the icon first and the ellipsis last, and
-    // nothing outside the span.
     let (drew, pixels) = draw(Span { x: 50, width: 300 });
     assert!(drew);
     let columns = ink_columns(&pixels);
@@ -1359,7 +1332,6 @@ fn names_listed_behind_a_full_room_are_held_when_slots_free() {
     settle_for(&mut harness, &mut fake, 300);
     let first = held(&harness);
     assert_eq!(first.len(), MAX_PLAYERS);
-    // Every one that left is replaced, from the four that were waiting.
     for name in first.iter().take(4).cloned().collect::<Vec<_>>() {
         let owner = format!(
             ":1.{}",
@@ -1408,7 +1380,6 @@ fn a_newcomer_takes_the_place_of_the_oldest_stopped_player() {
         !now.contains(&pname(0)),
         "the stopped one made room: {now:?}"
     );
-    // It is not lost: it is held again when a slot frees.
     fake.name_owner_changed(&pname(5), ":1.105", "");
     settle_for(&mut harness, &mut fake, 300);
     assert!(held(&harness).contains(&pname(0)), "{:?}", held(&harness));
@@ -1586,7 +1557,6 @@ fn config_icons_win_over_the_built_in_vectors_per_state() {
     assert_eq!(view.text(), "Ada - Song");
     assert_eq!(view.icon(), Some('>'));
     assert!(view.art().is_none(), "the config glyph replaces the vector");
-    // Paused: its own glyph, dimmed as before.
     fake.properties_changed(":1.20", &build::status_changed("Paused"));
     assert!(settle_for(&mut harness, &mut fake, 150));
     let view = harness.view();
@@ -1609,7 +1579,6 @@ fn a_static_config_icon_replaces_both_built_ins() {
     assert!(harness.view().art().is_none());
     fake.properties_changed(":1.20", &build::status_changed("Paused"));
     assert!(settle_for(&mut harness, &mut fake, 150));
-    // The static icon shows for both states, dimmed while paused.
     assert_eq!(harness.view().icon(), Some('M'));
     assert_eq!(harness.view().class(), Class::Muted);
 }
@@ -1629,7 +1598,6 @@ fn icon_only_draws_the_icon_with_the_text_in_the_tooltip() {
     let view = harness.view();
     assert_eq!(view.text(), "");
     assert_eq!(view.icon(), Some('>'));
-    // The tooltip already names the player, the state and the line.
     assert_eq!(view.tooltip(), "mpv (playing): Ada - Song");
 }
 

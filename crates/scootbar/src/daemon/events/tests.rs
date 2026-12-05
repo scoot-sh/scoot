@@ -24,7 +24,6 @@ fn the_first_subscriber_arms_with_what_is_shown_then_as_the_baseline() {
     assert!(events.armed);
     assert!(events.begin(true, revisions(&[1, 2])));
     assert!(!events.pending(revisions(&[1, 2])));
-    // A change is owed.
     assert!(events.pending(revisions(&[1, 3])));
 }
 

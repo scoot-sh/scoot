@@ -563,7 +563,6 @@ impl State {
                     .scene
                     .view(member)
                     .map_or("", |view| view.tooltip());
-                // As wide as the em allows, and never past the bar.
                 let room = render::device(bar_size.width, scale)
                     .saturating_sub(pad.saturating_add(frame).saturating_mul(2));
                 let wide = ((em * popup::TIP_MAX_EM) as u32).min(room).max(1);
@@ -581,13 +580,12 @@ impl State {
         } else {
             scootui::motion::Timing::NONE
         };
-        // The popup's shadow (click popups only; tooltips stay as they
-        // were): the surface reserves the shadow's room on every side, and
-        // the popup sits at the pad offset. The positioner is told the
-        // whole surface, so the compositor places it with its shadow.
-        // The entrance keeps its own room on top when it moves (a slide
-        // away from the bar needs somewhere to start): `motion = "none"`
-        // keeps the surface it always had.
+        // The popup's shadow (click popups only): the surface reserves the
+        // shadow's room on every side, and the popup sits at the pad offset.
+        // The positioner is told the whole surface, so the compositor places it
+        // with its shadow. When the entrance moves it keeps its own room on top
+        // (a slide away from the bar needs somewhere to start); `motion = "none"`
+        // adds no room.
         let (pad_left, pad_top, pad_right, pad_bottom, shadow_tables, shadow_tint) = if is_popup {
             let (shadow_left, shadow_top, shadow_right, shadow_bottom, tables, tint) =
                 if let Some(logical) = style.shadow_spec(edge) {
@@ -762,8 +760,6 @@ impl State {
             // in a cut corner does not land on the popup. A tooltip keeps
             // its empty input region instead (it never takes a click).
             if matches!(flavor, Flavor::Popup { .. }) {
-                // Rounded or square: the popup's own rect at its origin,
-                // excluding the shadow on every side.
                 let radius = crate::region::effective_radius(
                     style.popup_radius,
                     layout.width,
@@ -782,8 +778,7 @@ impl State {
         }
         // The pooled input-region lists start warm: `sent` holds what the
         // open just told the compositor (or nothing when it told nothing),
-        // so the first draw sends only when the entrance moved it. `none`
-        // keeps the single send it always did.
+        // so the first draw sends only when the entrance moved it.
         let mut region_sent = Vec::new();
         if matches!(flavor, Flavor::Popup { .. })
             && (round.rounded() || shadow.is_some() || popup_opacity < 255 || timing.active())
@@ -1373,7 +1368,6 @@ fn draw_open(
         Some(start) => crate::popup_motion::settled(&open.timing, start, now),
         None => true,
     };
-    // Where the popup draws this frame: at rest, or a slide away mid-entrance.
     let dy_device: i32 = match open.entered {
         Some(start) if !settled => {
             let dy_logical = crate::popup_motion::entrance_dy(&open.timing, start, now, open.edge);
@@ -1389,7 +1383,7 @@ fn draw_open(
     // is drawn, never where it was a frame ago.
     open.drawn = cur_origin;
     // A moving popup keeps transparent room around it, so it blends even
-    // when it otherwise would not. `none` keeps the buffer it always had.
+    // when it otherwise would not.
     let needs_alpha = open.round.rounded()
         || open.shadow.is_some()
         || open.opacity < 255
@@ -1411,8 +1405,8 @@ fn draw_open(
     else {
         return false;
     };
-    // Tooltips (no shadow, solid, opaque, at the origin) paint exactly as
-    // before, so their goldens hold. Everything else goes through the
+    // Tooltips (no shadow, solid, opaque, at the origin) take the default
+    // paint path, so their goldens hold. Everything else goes through the
     // depth-aware path (shadow, gradient, translucency, offset), which is
     // identical for the defaults. A moving popup never takes the default
     // path: its origin carries the entrance room.
@@ -1481,7 +1475,7 @@ fn draw_open(
     // what the compositor was last told: at rest every draw but the first
     // after a change sends nothing, in motion every frame sends its own.
     // No allocation once the pooled lists are warm. A square opaque still
-    // popup keeps the default (no region), as before.
+    // popup keeps the default (no region).
     if needs_alpha {
         // Disjoint field borrows: `slot` holds `open.pool`, the region
         // lists are separate.

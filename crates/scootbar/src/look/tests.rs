@@ -147,8 +147,6 @@ fn user_file_wins_over_the_look_for_depth() {
 
 #[test]
 fn user_accent_alone_drives_hover() {
-    // The user's `accent` if set, without their `hover`: the look's
-    // `hover` is dropped so the bar derives hover from the user's accent.
     let user = value("[colors]\naccent = \"#111111\"\n");
     let layer = value("[colors]\naccent = \"#222222\"\nhover = \"#333333\"\n");
     let (merged, _, _) = merge(&user, false, &layer, &FULL, &origin()).expect("merges");
@@ -226,8 +224,6 @@ fn bad_layer_values_refuse_the_layer() {
 
 #[test]
 fn gated_keys_drop_with_a_note() {
-    // A key whose feature is not compiled in leaves the layer with a
-    // note; the rest still applies.
     let user = value("");
     let layer = value("[colors]\naccent = \"#222222\"\n[bar]\npopup-radius = 6\n");
     let features = Features {
@@ -380,8 +376,6 @@ fn scoped_reload_keeps_a_pending_module_list() {
 
 #[test]
 fn plain_reload_without_a_file_is_a_loud_refusal() {
-    // Same refusal as before the layer: no usable config home means no
-    // reload, whatever the look state.
     let look = LookState::new(value(""), false);
     let error = reload_user(None, &look, &FULL, NO_STATE).expect_err("reloads without a file");
     assert!(error.contains("no config file to reload"), "{error}");
@@ -434,7 +428,6 @@ fn dangling_state_link_starts_without_a_layer_and_refuses_scoped() {
     std::fs::write(target.join("bar.toml"), "[colors]\naccent = \"#222222\"\n").unwrap();
     std::os::unix::fs::symlink(&target, &look).unwrap();
     let user = scratch.write("bar.toml", "[colors]\nbackground = \"#111111\"\n");
-    // Through the link: the layer applies.
     let startup = load_startup(Some(&user), Some(&state)).expect("starts");
     assert_eq!(startup.config.theme.accent.to_string(), "#222222");
     // The target goes away: the link dangles. A start still works,
@@ -458,10 +451,8 @@ fn dangling_state_link_starts_without_a_layer_and_refuses_scoped() {
 
 #[test]
 fn layer_font_that_fails_drops_its_keys_at_start() {
-    // A layer font that fails to load drops the layer's font keys at
-    // start-up (the bar falls back to its well-known paths) instead of
-    // refusing the start. A reload refuses instead, with the running bar
-    // kept: that path is `Responder::stage`'s, already tested.
+    // A reload refuses a failing layer font instead, keeping the running bar;
+    // that path is tested through `Responder::stage`.
     let scratch = Scratch::new("font-probe");
     let layer = scratch.write(
         "one.toml",
@@ -499,8 +490,6 @@ fn layer_font_that_fails_drops_its_keys_at_start() {
 
 #[test]
 fn malformed_layer_refuses_without_panic() {
-    // Not TOML at all, and valid TOML that is hostile: refused by name,
-    // never a panic, on either reload path.
     let scratch = Scratch::new("malformed");
     let layer = scratch.write("one.toml", "[colors]\naccent = \"#222222\"\n");
     let user = scratch.write(
@@ -632,7 +621,6 @@ fn an_unapplied_plain_reload_leaves_the_snapshot() {
         Some("#111111"),
         "computing a reload must not move the snapshot"
     );
-    // The apply refused: the file is reverted.
     wrote("#111111");
     // The scoped reload must see the reverted file, not the edit that
     // never applied.
@@ -658,7 +646,6 @@ fn plain_reload_over_a_lost_layer_applies_the_edits() {
     let startup = load_startup(Some(&user), Some(&state)).expect("starts");
     let mut look_state = startup.look;
     assert!(look_state.active, "the layer applied at start");
-    // The link goes away; the user edits meanwhile.
     std::fs::remove_file(look.join("bar.toml")).unwrap();
     std::fs::write(&user, "[colors]\nbackground = \"#aaaaaa\"\n").unwrap();
     let pending = reload_user(Some(&user), &look_state, &FULL, Some(&state))
@@ -683,8 +670,6 @@ fn plain_reload_over_a_lost_layer_applies_the_edits() {
 
 #[test]
 fn plain_reload_over_a_dangling_link_applies_the_edits() {
-    // Same as above, but the link dangles (its target went away) while
-    // the layer was active.
     let scratch = Scratch::new("dangling-active");
     let state = scratch.path.join("state");
     std::fs::create_dir_all(&state).unwrap();
@@ -725,8 +710,6 @@ fn merged_value_errors_name_the_file_once() {
             layer.display()
         ),
     );
-    // At startup the whole layer is refused (a note), and the bar starts
-    // without it.
     let startup = load_startup(Some(&user), NO_STATE).expect("starts without the layer");
     assert_eq!(
         startup.config.radius, 0,
@@ -739,7 +722,6 @@ fn merged_value_errors_name_the_file_once() {
     );
     let look = startup.look;
     assert!(!look.active);
-    // On a swap the whole reload is refused, naming the file once.
     std::fs::write(&layer, "[bar]\nradius = 500\n").unwrap();
     let error =
         reload_look(Some(&user), &look, &FULL, NO_STATE).expect_err("swap refuses the layer");
@@ -847,7 +829,6 @@ fn a_look_may_set_the_bar_shape_and_chrome_and_the_user_still_wins() {
     let config = config::config_from_value(merged, Path::new("bar.toml")).expect("merged parses");
     assert_eq!(config.shape, crate::render::BarShape::Islands);
     assert_eq!(config.chrome, crate::render::Chrome::Separators);
-    // A name outside the set refuses the layer, as any bad layer value.
     let bad = value("[bar]\nshape = \"round\"\n");
     assert!(merge(&user, false, &bad, &FULL, &origin()).is_err());
 }

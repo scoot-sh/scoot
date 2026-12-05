@@ -30,8 +30,6 @@ pub mod format;
 #[cfg(test)]
 mod fuzz;
 pub mod timer;
-// The zone reader and M0's TZif parser live in scoot-rt, shared with
-// scootnotify's card times; re-exported so `super::tzif` reads as before.
 pub use scoot_rt::tz::{tzif, zone};
 
 #[cfg(test)]

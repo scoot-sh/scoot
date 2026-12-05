@@ -57,7 +57,7 @@ fn a_free_buffer_showing_the_frame_is_reused_as_it_is() {
 #[test]
 fn a_free_buffer_of_the_right_size_is_preferred_over_a_new_one() {
     let a = frame(1920, 1);
-    // Same size, other content (a later color, when modules come).
+    // Same size, other content.
     let same_size = Some(SlotState {
         dims: dims(a),
         held: false,
@@ -72,7 +72,6 @@ fn a_free_buffer_of_the_wrong_size_is_taken_last() {
     let new = frame(1280, 1);
     // An empty slot first: the stale one may still be wanted back.
     assert_eq!(choose([slot(old, false), None], new), Some(1));
-    // With no empty slot, the stale one is replaced.
     assert_eq!(choose([slot(old, false), slot(old, true)], new), Some(0));
 }
 

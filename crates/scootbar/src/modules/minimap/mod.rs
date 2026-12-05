@@ -566,7 +566,6 @@ impl Module for Minimap {
     fn on_ready(&mut self, _source: usize, events: PollFlags) -> Update {
         let mut changed = false;
         if self.stream.is_none() {
-            // The reconnect timer.
             let fired = self.retry.as_ref().is_some_and(timer::Timer::fired);
             if self.armed && fired {
                 self.armed = false;
@@ -647,8 +646,6 @@ impl Module for Minimap {
         let inner_x = x0.saturating_add(pad);
         let inner_top = top.saturating_add(pad);
         let inner_height = height.saturating_sub(2 * pad);
-        // The viewport outline: the whole capsule when the strip is all on
-        // screen.
         let (from, to) = plan.viewport;
         let outline = Rect {
             x: x0.saturating_add(from),
@@ -699,7 +696,6 @@ impl Module for Minimap {
             let each = inner_height.saturating_sub(gaps) / segments;
             let mut y = inner_top;
             for index in 0..segments {
-                // The last segment takes the rounding remainder.
                 let rows = if index + 1 == segments {
                     inner_top + inner_height - y
                 } else {

@@ -36,8 +36,6 @@ fn island(
 
 #[test]
 fn no_padding_is_exactly_the_span_layout() {
-    // Every small layout, every edge: the padded core with no pad places
-    // every module where `arrange` does.
     let all = [L, C, R];
     for a in all {
         for b in all {
@@ -68,7 +66,6 @@ fn each_section_is_its_own_padded_capsule() {
     // Center: the capsule (30 + 12) centered whole.
     assert_eq!(islands[1], (479, 42));
     assert_eq!(spans[2], (485, 30));
-    // Right: the capsule ends at the bar's end.
     assert_eq!(islands[2], (1000 - 52, 52));
     assert_eq!(spans[3], (954, 40));
 }
@@ -110,7 +107,6 @@ fn one_island_gaps_only_sections_that_show_something() {
     assert_eq!(capsule, (19, 62));
     assert_eq!(spans[0], (19, 10));
     assert_eq!(spans[2], (41, 40));
-    // Nothing at all: no capsule.
     let (_, capsule) = island(&[L, R], &[0, 0], 0, 6, 12, 100);
     assert_eq!(capsule.1, 0);
 }

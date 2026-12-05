@@ -51,7 +51,6 @@ fn raise_sets_the_source_absolutely() {
         harness.invoke(&output, &ModuleAction::new("raise", None), 1),
         Ok(Update::Unchanged)
     );
-    // One absolute set from the shown level, on the source command.
     let (tag, payload) = conn.expect(proto::CMD_SET_SOURCE_VOLUME);
     let mut reader = proto::Reader::new(&payload);
     assert_eq!(reader.get_u32(), Some(proto::INVALID_INDEX));
@@ -81,7 +80,6 @@ fn raise_sets_the_source_absolutely() {
     assert_eq!(vols[..2], [VOL + 2 * STEP, VOL + 2 * STEP]);
     conn.ack(tag);
     let _ = wait(&mut harness);
-    // That answer re-reads: shown is what the server says.
     answer_set(
         &mut conn,
         &mut harness,

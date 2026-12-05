@@ -127,7 +127,6 @@ fn a_module_rect_is_its_span_in_logical_pixels_rounded_outward() {
         width: 1000,
         height: 28,
     };
-    // Scale 1: the span as it is, on the bar.
     assert_eq!(
         module_rect(40, 60, Scale::Integer(1), bar, 0),
         Rect {
@@ -137,7 +136,6 @@ fn a_module_rect_is_its_span_in_logical_pixels_rounded_outward() {
             height: 28
         }
     );
-    // Scale 2: device pixels halved.
     assert_eq!(
         module_rect(40, 60, Scale::Integer(2), bar, 0),
         Rect {
@@ -270,11 +268,9 @@ fn a_margined_bottom_bar_with_a_large_margin_reports_its_own_row() {
             height: 28,
         }
     );
-    // Its centre is inside the bar, not up in the shadow: the old surface
-    // geometry put y at 416 with height 84 (centre 458, in the shadow).
+    // Its center is inside the bar, not up in the shadow.
     assert_eq!((rect.y, rect.height), (472, 28));
     assert!((472..500).contains(&(rect.y + rect.height as i32 / 2)));
-    // A module spanning the bar's full width stays on the bar's row.
     let module = module_rect(28, 600, Scale::Integer(1), rect, room.left);
     assert_eq!(
         module,
