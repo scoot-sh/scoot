@@ -434,7 +434,7 @@ fn settled_memfds(pid: u32) -> usize {
 /// `wl_shm` buffer under a viewport, and a full-size buffer. Both are
 /// exact to the edge. (A viewport-upscaled 1×1 shm buffer used to fade at
 /// every edge under scoot's pixman renderer; that was fixed in the
-/// scoot-sh/smithay fork, docs/backlog/resolved/shm-viewport-upscale-edge-fade-done.md,
+/// scoot-sh/smithay fork, https://linear.app/yackey-labs/issue/YAC-868,
 /// and this is its check from the client side.) A color change reuses
 /// the released buffer on screen or takes a second one, and the one it
 /// replaced goes once released: one buffer per output at rest, no spare;

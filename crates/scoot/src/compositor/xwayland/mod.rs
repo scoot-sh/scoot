@@ -39,7 +39,7 @@
 //!   resizes a floating X window on a press its own client holds, through
 //!   the same floating grab an `xdg_toplevel.move` starts.
 //! - **Phases 5–7** (capture pins, packaging) are not here yet: see
-//!   `docs/backlog/resolved/xwayland-support-done.md`.
+//!   `https://linear.app/yackey-labs/issue/YAC-945`.
 //!
 //! `wm.rs` holds the Smithay handler impls, each a dispatch into the
 //! module that owns its policy.

@@ -16,7 +16,7 @@
 //!
 //! The zone is set before the surface's first commit, which carries no
 //! buffer. scoot applies it from that commit
-//! (`docs/backlog/resolved/layer-surface-bufferless-exclusive-zone-done.md`),
+//! (`https://linear.app/yackey-labs/issue/YAC-695`),
 //! so windows move out of the bar's way once, before it draws, and do not
 //! jump again when its first buffer lands.
 

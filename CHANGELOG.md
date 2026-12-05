@@ -2,8 +2,8 @@
 
 User-visible changes only — things you would have to do something about, or
 would notice while using scoot. The full engineering history, milestone by
-milestone, is in [`ROADMAP.md`](ROADMAP.md) and
-[`docs/roadmap/`](docs/roadmap/).
+milestone, is in [scoot roadmap](https://linear.app/yackey-labs/document/scoot-roadmap-53e727f0deb7) and
+[scoot milestone write-ups](https://linear.app/yackey-labs/document/scoot-milestone-write-ups-9bf77fdee318).
 
 One version covers every binary (scoot, `scoot msg`, scootbg, scootbar),
 and one `vX.Y.Z` tag releases them all ([versioning](docs/versioning.md)).
@@ -1794,8 +1794,8 @@ migration notes: [Migrating from fuzzel](https://www.scoot.sh/desktop/#launcher)
   Both are now counted per app: an app that goes past a generous limit on
   either is disconnected, and everything else keeps working. (Other ways of
   holding descriptors are not all counted yet; see
-  `docs/backlog/resolved/wayland-backend-fd-queue-done.md` and
-  `docs/backlog/resolved/buffer-fds-past-their-object-done.md`, both since
+  `https://linear.app/yackey-labs/issue/YAC-914` and
+  `https://linear.app/yackey-labs/issue/YAC-558`, both since
   fixed.) No real app comes near
   the limits (a GPU app normally has one buffer's pieces in flight at a time; a
   Vulkan window uses 16 timelines, and the limit is 128). Nothing to

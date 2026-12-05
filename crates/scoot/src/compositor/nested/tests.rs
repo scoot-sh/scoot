@@ -173,7 +173,7 @@ const HOST_PATIENCE: Duration = Duration::from_secs(10);
 
 /// The host: a headless scoot on its own thread, dispatching until told to
 /// die -- the in-process shape of a parent compositor going away mid-session
-/// (see `docs/backlog/resolved/nested-ipc-socket-refuses-done.md`). Dying means
+/// (see `https://linear.app/yackey-labs/issue/YAC-753`). Dying means
 /// dropping the whole harness, which closes the server end of the socket
 /// pair the nested session is connected through.
 fn host(

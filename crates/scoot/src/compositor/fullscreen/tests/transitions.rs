@@ -605,7 +605,7 @@ fn a_frame_the_window_refuses_to_shrink_below_is_still_learned() {
 
 #[test]
 fn a_learned_minimum_reaches_the_client_without_further_input() {
-    // The pin for `docs/backlog/core/frame-learning-apply-flush.md`:
+    // The pin for `https://linear.app/yackey-labs/issue/YAC-644`:
     // `observe_frame` feeds the core, which raises the learned minimum and
     // re-scrolls -- but without an `apply()` after it the new width reaches
     // the client only at the next unrelated event. A refusing frame must

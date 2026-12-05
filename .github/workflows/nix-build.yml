@@ -69,7 +69,7 @@
 # this repo is check-only by decision, so that artifact stays covered the
 # way it is today (local `nix build` on a Mac).
 #
-# scootbar (docs/scootbar/backlog/resolved/nix-package-done.md) is built
+# scootbar (https://linear.app/yackey-labs/issue/YAC-1022) is built
 # here too, with three checks only the packaged artifact can answer: that
 # it links nothing beyond glibc (libc, libm) and libgcc_s -- no libEGL, no
 # libgbm, no libwayland -- as the cargo job asserts of its own build; that
@@ -114,8 +114,7 @@ name: nix build (packaged artifacts)
 on:
   push:
     branches: [main]
-    # Docs-only pushes (and backlog claim commits under docs/backlog/claims/,
-    # plus anything under the unpublished dev/ tree)
+    # Docs-only pushes (and anything under the unpublished dev/ tree)
     # build nothing: skipped only when every changed path matches. See the
     # same filter in ci.yml.
     paths-ignore:

@@ -17,7 +17,7 @@
 //! actual limit ([`table`] reads it); the figures below are given for both
 //! tables. On the 1024-fd table, two connections inside every per-connection
 //! bound can hold more than the table with nothing tripped -- the residual
-//! `docs/backlog/resolved/wayland-connection-cap-done.md` fixed the kill
+//! `https://linear.app/yackey-labs/issue/YAC-915` fixed the kill
 //! half of and left here. This module is the shared ceiling:
 //! one observation of the table ([`table`]) and one predicate
 //! ([`Table::pressured`]) that three enforcement sites read.
@@ -156,7 +156,7 @@
 //!   bytes of fds by default), and **128** on a 1024-fd table. One read adds
 //!   at most 30 on top. So a connection holds at most the cap at rest and
 //!   the cap + 30 for a moment, the figures above
-//!   (`docs/backlog/resolved/wayland-backend-fd-queue-done.md`).
+//!   (`https://linear.app/yackey-labs/issue/YAC-914`).
 //!
 //!   The check runs before each read, so fds whose requests are still in
 //!   flight count, and well-behaved clients do run ahead: a flush carrying
@@ -202,7 +202,7 @@
 //! The agent's channel stays reachable through all the pressure that sheds
 //! Wayland newcomers, which is the point: `scoot msg` is the control channel
 //! computer use drives through, and the connection-count residual
-//! (`docs/backlog/core/pressure-many-light-connections.md`) sheds it along
+//! (`https://linear.app/yackey-labs/issue/YAC-801`) sheds it along
 //! with every other newcomer otherwise. Sized so the lower line cannot
 //! itself fill the table: one admitted IPC connection costs exactly one fd
 //! (the socket; its buffers are memory), and the 64-slot cap
@@ -242,7 +242,7 @@
 //! 6 x 162 + 43 = 1015, past 896 with nobody past any grace, and then
 //! newcomers are shed and no one is refused. That is connection
 //! multiplication, the residual
-//! `docs/backlog/resolved/wayland-connection-cap-done.md` already accepted
+//! `https://linear.app/yackey-labs/issue/YAC-915` already accepted
 //! (any usable per-connection budget times enough connections fills the
 //! table), not a hole this ceiling can close. It is a little easier to reach
 //! than before the fd ledger: the pending-plane grace of 8 is gone, so a
@@ -267,7 +267,7 @@
 //!
 //! Before the cap, one connection could do either. That residual, and what
 //! it costs `scoot msg`, is
-//! `docs/backlog/core/pressure-many-light-connections.md`.
+//! `https://linear.app/yackey-labs/issue/YAC-801`.
 //!
 //! ## Observation cost and disciplines
 //!

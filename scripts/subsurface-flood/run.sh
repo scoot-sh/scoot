@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # subsurface-flood: the 1-deep sibling-subsurface burst from
-# docs/backlog/core/subsurface-count-quadratic.md.
+# https://linear.app/yackey-labs/issue/YAC-882.
 #
 # One headless scoot serves desync and sync floods from a single client: N
 # 1-deep 4x4-buffer sibling subsurfaces in one batch plus the window commit,

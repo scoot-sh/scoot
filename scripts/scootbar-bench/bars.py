@@ -1,10 +1,10 @@
 """The bars measured, each configured to show exactly the milestone's scope.
 
-The resource ratchet (docs/scootbar/backlog/lightest.md, rule 2) compares
+The resource ratchet (https://linear.app/yackey-labs/issue/YAC-515, rule 2) compares
 scootbar with the competitors *at the milestone's own scope*: a bar that
 shows only a clock is compared with bars showing only a clock. So every bar
 here shows ``SCOPES[scope]`` and nothing else, with the look M0's baselines
-used (dev/spikes/scootbar/m0/results/bar-configs): a 26-pixel bar along
+used (https://github.com/scoot-sh/scoot/tree/a91b2e36b362b65218b4a4c77db632dcd2346fc1/dev/spikes/scootbar/m0/results/bar-configs): a 26-pixel bar along
 the top, DejaVu Sans at 14 pixels, ``#1e1e2e`` behind ``#cdd6f4``, the
 clock on the right as ``%a %d %b %H:%M``, updated each minute where the bar
 has the option (Waybar's ``interval``; yambar and scootbar follow the

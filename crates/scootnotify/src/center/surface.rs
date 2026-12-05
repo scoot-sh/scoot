@@ -8,7 +8,7 @@
 //! shares no dispatch state with the stack (no surface-identity filtering
 //! between the two, no keymap held at idle), and closing it is dropping
 //! the connection: the compositor destroys every object it held. The cost
-//! is one connect and two round trips per open (dev/design/scootnotify.md,
+//! is one connect and two round trips per open (https://linear.app/yackey-labs/document/scootnotify-design-39cab4b0ff06,
 //! The notification center). Both round trips are bounded by
 //! [`OPEN_TIMEOUT`]: a compositor that stops answering fails the open
 //! instead of wedging the daemon.

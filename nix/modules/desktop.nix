@@ -1771,7 +1771,7 @@ in
     # with `failed` -- so kanshi matches and then fails every profile;
     # making the protocol writable would be atomic-modeset surgery across
     # three backends for a packaging ticket -- its durable home is
-    # `docs/backlog/resolved/output-management-reconfiguration-done.md`,
+    # `https://linear.app/yackey-labs/issue/YAC-774`,
     # and this watcher is the stopgap until then -- while subscribe/
     # outputs/output-scale/output-power already give matching plus
     # applying). Each profile names the exact connected set it answers

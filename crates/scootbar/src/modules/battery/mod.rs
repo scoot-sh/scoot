@@ -14,7 +14,7 @@
 //! it re-reads while discharging and stops when charging or full, with the
 //! rate published ([`DISCHARGE_POLL`], `site/src/content/docs/scootbar/cli.md`). Other
 //! drivers may differ; the measurement is in
-//! `docs/scootbar/backlog/resolved/battery-unplug-uevent-measure-done.md`.
+//! `https://linear.app/yackey-labs/issue/YAC-958`.
 //!
 //! ## States
 //!

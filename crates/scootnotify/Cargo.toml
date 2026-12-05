@@ -17,7 +17,7 @@ publish = false
 # `scoot-look`, and the idle pause through `ext-idle-notify`: the bar
 # family's own set, as the panel's are. A rule's `exec` spawns through
 # `std::process` with pidfds from `rustix/process`: no new package enters
-# the tree for this ticket (dev/design/scootnotify.md, Tickets).
+# the tree for this ticket (https://linear.app/yackey-labs/document/scootnotify-design-39cab4b0ff06, Tickets).
 
 [dependencies]
 # The shared D-Bus client: the wire, the connection with its per-message

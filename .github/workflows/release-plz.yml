@@ -71,7 +71,7 @@
 # update` in a full clone, once with each binary.
 #
 # DOCS-ONLY PUSHES: `paths-ignore` skips a push that touches only docs/ or
-# dev/ (backlog claims, mostly). Neither is part of any crate, and
+# dev/. Neither is part of any crate, and
 # release-plz counts only commits touching a crate's files (release-plz.toml),
 # so such a push cannot change the release PR; the next push that runs reads
 # the whole history since the last tag, so nothing is missed. A `**.md`

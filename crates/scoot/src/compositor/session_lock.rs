@@ -11,7 +11,7 @@
 //!
 //! [`SessionLock::owner`] is that field: `owner.is_some()` **is** "the session
 //! is locked", and this module keeps no second boolean beside it that could
-//! disagree (see `docs/roadmap/05b-vt-switch-eperm.md` for why this project treats a field with
+//! disagree (see `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673` for why this project treats a field with
 //! two meanings as a bug class of its own). It is written `Some` in exactly one
 //! place -- [`SessionLockHandler::lock`], when a lock is accepted -- and `None`
 //! in exactly one place -- [`SessionLockHandler::unlock`], when the owning
@@ -517,7 +517,7 @@ impl SessionLock {
             // are spoofable and same-uid anyway; security-context marks
             // sandboxes, not lockers), so restricting the global by
             // client would only be theatre. See `site/src/content/docs/scoot/protocols.md` and
-            // `docs/backlog/resolved/session-lock-global-restriction-done.md`.
+            // `https://linear.app/yackey-labs/issue/YAC-857`.
             manager: SessionLockManagerState::new::<State, _>(display, |_| true),
             owner: None,
             pending: None,

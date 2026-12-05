@@ -562,7 +562,7 @@ impl AnimationConfig {
 /// IPC (the `accessibility` event kind, `ipc/accessibility.rs`). One key
 /// today, `reduce-transparency`: frosted and translucent floating surfaces
 /// draw opaque. Off by default; a reload applies it live. The table is
-/// where `reduce-motion` will sit (`docs/backlog/core/reduced-motion.md`).
+/// where `reduce-motion` will sit (`https://linear.app/yackey-labs/issue/YAC-433`).
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct AccessibilityConfig {
@@ -681,7 +681,7 @@ struct FileConfig {
     binds: HashMap<String, toml::Value>,
     /// `[global_shortcuts]`: user-assigned chords for portal global
     /// shortcuts, keyed `app-id:shortcut-id` (see
-    /// `dev/design/global-shortcuts.md`). Values are combo strings in the
+    /// `https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b`). Values are combo strings in the
     /// same spelling as `[binds]` keys; `"none"` clears. The app's
     /// `preferred_trigger` never auto-binds: only this table (or
     /// `ShortcutBind` IPC) assigns a chord.
@@ -2708,7 +2708,7 @@ fn load_from(
 /// That budget is an assumption, not a guarantee, and so are two other things
 /// about *how* this is called; all three are invisible at the site that would
 /// break them (measured on aarch64 Linux + macOS, `toml` 1.1.6, 2026-09-13 --
-/// see `docs/backlog/resolved/config-recursion-depth-resolved.md` for the raw
+/// see `https://linear.app/yackey-labs/issue/YAC-575` for the raw
 /// numbers and the commands that produced them):
 ///
 /// - **The 8 MiB main-thread stack.** [`load`] runs on the process's main thread

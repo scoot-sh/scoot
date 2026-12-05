@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
-# Pure by contract (dev/research/live-looks-design.md section 3.3): no
+# Pure by contract (https://linear.app/yackey-labs/document/live-looks-one-theming-contract-for-the-whole-scoot-desktop-d36f9bdb7df7 section 3.3): no
 # Wayland, no fontconfig, no image decoder, no process spawning. Only the
 # workspace's existing serde and toml, so this adds no new package to the
 # tree and builds on macOS beside scoot-core. Effectful checks (font

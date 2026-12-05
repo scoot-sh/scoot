@@ -12,7 +12,7 @@
 //! `fsync`, `rename`, `fsync` of the directory), on the file system
 //! `SCOOTBG_BENCH_DIR` is on (the system temporary directory by default).
 //! 200 rounds each; the record these numbers went into is
-//! docs/scootbg/backlog/resolved/restore-state-done.md.
+//! https://linear.app/yackey-labs/issue/YAC-1103.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

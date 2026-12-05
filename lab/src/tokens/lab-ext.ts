@@ -51,7 +51,7 @@ export interface LabExt {
   concentric?: boolean
   /** Notification card: scootnotify's native card, or with the extras it does not draw yet. */
   "notify-card"?: "native" | "header"
-  /** Notification stack (dev/design/notification-thesis.md): the Wash list (native default), the deck (native `stack = "deck"`), or tether (a column map under each card, not native). */
+  /** Notification stack (https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9): the Wash list (native default), the deck (native `stack = "deck"`), or tether (a column map under each card, not native). */
   "notify-direction"?: "wash" | "deck" | "tether"
   /** Draw emoji in color in notification text. */
   "color-emoji"?: boolean

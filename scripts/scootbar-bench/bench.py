@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """scootbar against the bars it is measured with: the resource ratchet's
-benchmark (docs/scootbar/backlog/lightest.md).
+benchmark (https://linear.app/yackey-labs/issue/YAC-515).
 
     scripts/scootbar-bench/bench.py run --out DIR [--compositors scoot,sway]
         [--bars scootbar,yambar,waybar,ironbar,ashell] [--scope clock|clock-workspaces] [--rounds 5]

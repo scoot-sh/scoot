@@ -28,7 +28,7 @@
 //!   while another is on screen is dropped at once, not kept as a spare:
 //!   a static wallpaper needs one buffer, and the next change allocating
 //!   again costs a few milliseconds (13 ms more at 4K, measured in
-//!   `docs/scootbg/backlog/resolved/memory-and-idle-done.md`) against a
+//!   `https://linear.app/yackey-labs/issue/YAC-1100`) against a
 //!   whole output's worth of memory held for as long as it stays up. The
 //!   memfd is closed as soon as its `wl_shm_pool` exists (the compositor
 //!   has its own copy, the mapping keeps the memory); the pool is kept,

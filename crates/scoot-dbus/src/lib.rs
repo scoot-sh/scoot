@@ -1,7 +1,7 @@
 //! The shared D-Bus client: the session and system buses over one
 //! multiplexed connection each, on a poll-loop fd.
 //!
-//! The spike's verdict (`dev/spikes/scootbar/dbus-client.md`): a
+//! The spike's verdict (`https://linear.app/yackey-labs/document/d-bus-client-spike-hand-rolled-vs-zbus-vs-libdbus-f307ff997dff`): a
 //! hand-rolled minimal client wins on every measured row (332,456 B,
 //! zero dependencies, 1 thread) and is the only option fitting the bar's
 //! doctrine (one single-threaded `poll(2)` loop, no async runtime, no C
@@ -26,7 +26,7 @@
 //! `systemd1`) and `scootgreet` (which calls `login1`) share the one
 //! client. What it needed that it lacked (an error body, a reply to an
 //! over-cap call, a per-connection cap) landed with its first server
-//! consumer, `scootnotify` (`docs/scootbar/backlog/notify-server.md`):
+//! consumer, `scootnotify` (`https://linear.app/yackey-labs/issue/YAC-1039`):
 //! [`conn::Conn::reply_error_body`], [`conn::LIMITS_EXCEEDED`] (answered
 //! to an over-cap method call, so its caller never hangs), and
 //! [`conn::Conn::set_max_message`].

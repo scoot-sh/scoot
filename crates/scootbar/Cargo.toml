@@ -10,9 +10,9 @@ license.workspace = true
 # Linux only, as scootbg: it never runs on a Mac, and does not build there
 # (`scootbg-mem` says so; the macOS CI job leaves it out). The Wayland
 # crates, `rustix` and `scootbg-mem` are already in the workspace for
-# scootbg, chosen there by measurement (docs/scootbg/backlog/resolved/dependencies-done.md);
+# scootbg, chosen there by measurement (https://linear.app/yackey-labs/issue/YAC-1095);
 # `ab_glyph` is scootbar's own, chosen in its record,
-# docs/scootbar/backlog/resolved/dependencies-done.md (§1).
+# https://linear.app/yackey-labs/issue/YAC-966 (§1).
 
 # One feature per module, so the smallest build has none of a module's code
 # (`src/modules/mod.rs` says how a module is added). A build without any
@@ -34,41 +34,41 @@ microphone = []
 network = []
 # The panel backlight's level, scroll to adjust: sysfs read on kernel
 # uevents, absolute writes where the bar may write
-# (docs/scootbar/backlog/brightness-module.md).
+# (`https://linear.app/yackey-labs/issue/YAC-960`).
 brightness = []
 # The batteries' charge and state: sysfs read on kernel uevents, with a
 # slow re-read while discharging for drivers whose capacity steps are
-# silent (docs/scootbar/backlog/battery-module.md).
+# silent (`https://linear.app/yackey-labs/issue/YAC-957`).
 battery = []
 # Popups: a module's declarative content (a slider, buttons) drawn in an
 # `xdg_popup` parented to the bar, opened by a click bound to `popup`. Not a
 # module: the code is the bar's own (`scootui`'s pure half plus
 # `src/daemon/popup.rs`), and a build without it has none of it, nor
 # `xdg_wm_base`
-# (docs/scootbar/backlog/resolved/popups-done.md).
+# (https://linear.app/yackey-labs/issue/YAC-1046).
 popup = ["scootui/widgets"]
 # The system tray: StatusNotifierItem watcher and host over the shared
 # hand-rolled D-Bus client, pixmap icons first
-# (docs/scootbar/backlog/tray.md). Themed icon names reuse the `png`
+# (`https://linear.app/yackey-labs/issue/YAC-1074`). Themed icon names reuse the `png`
 # decoder the `icon-image` feature carries (same version, same lock
 # entry, MIT OR Apache-2.0): PNG files from the icon theme, no SVG
 # renderer, no new package in the tree.
 tray = ["dep:png", "scootui/tray", "scootui/png"]
 # What the players on the session bus are playing, and play/pause, next and
 # previous, over MPRIS: a client of the shared D-Bus client, signals only
-# (docs/scootbar/backlog/resolved/media-module-done.md).
+# (https://linear.app/yackey-labs/issue/YAC-1009).
 media = []
 # Adapter power and connected devices over BlueZ, on the system bus: a
 # client of the shared D-Bus client, signals only
-# (docs/scootbar/backlog/bluetooth-module.md).
+# (`https://linear.app/yackey-labs/issue/YAC-959`).
 bluetooth = []
 # Lock, log out, suspend, reboot and shut down from a popup menu with a
 # confirm step, over logind on the system bus where it applies
-# (docs/scootbar/backlog/power-menu.md).
+# (`https://linear.app/yackey-labs/issue/YAC-1047`).
 power = []
 # The active look's name, with a popup listing the catalog and applying
 # one on click through `scoot look apply`
-# (docs/scootbar/backlog/look-picker.md).
+# (`https://linear.app/yackey-labs/issue/YAC-1006`).
 looks = []
 # The three modules the config defines by name (`[button.NAME]`,
 # `[push.NAME]`, `[exec.NAME]`): extend the bar without Rust. `push` and
@@ -81,7 +81,7 @@ exec = []
 # +115 KB on a 1.48 MB bar (release, `lto = "fat"`, stripped, measured in
 # site/src/content/docs/scootbar/configure.md#icons) for a picture where a path icon needs none, so
 # the default build stays inside the resource ratchet
-# (docs/scootbar/backlog/lightest.md). Built in with `--features
+# (https://linear.app/yackey-labs/issue/YAC-515). Built in with `--features
 # icon-image`, or the Nix module's `features` list.
 icon-image = ["dep:png", "scootui/png"]
 
@@ -133,7 +133,7 @@ rustix = { version = "1", default-features = false, features = ["std", "event", 
 ab_glyph = "0.2"
 # The config file (`bar.toml`) and the control socket's line-framed JSON:
 # the workspace's existing versions, chosen by measurement
-# (dev/spikes/scootbar/config-parser.md, docs/scootbg's dependency
+# (https://linear.app/yackey-labs/document/config-parser-spike-toml-vs-basic-toml-vs-hand-rolled-c85bbc302a3a, docs/scootbg's dependency
 # record §5). `toml` adds no new package to the tree (`scoot` pins it).
 serde.workspace = true
 serde_json.workspace = true

@@ -563,7 +563,7 @@ fn set_mode(
     // batching, call order is what the wire sees). The other order told a
     // client bound before a resize about the new mode with no `preferred`
     // bit, and nothing ever resent it; see
-    // `docs/backlog/resolved/wl-output-preferred-flag-on-late-mode-done.md`.
+    // `https://linear.app/yackey-labs/issue/YAC-922`.
     output.set_preferred(mode);
     output.change_current_state(
         Some(mode),

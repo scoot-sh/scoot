@@ -1,4 +1,4 @@
-# The launcher, `packages.<system>.scootlaunch` (dev/design/scootlaunch.md).
+# The launcher, `packages.<system>.scootlaunch` (https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274).
 # Its own file, called with `callPackage` from flake.nix, so that its
 # Cargo features are arguments and a different build is an `.override`:
 #

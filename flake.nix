@@ -28,7 +28,7 @@
   # The Rust build library: each package below is a cheap `buildPackage`
   # over a shared `buildDepsOnly` compiled-dependencies derivation, so a
   # code-only change stops recompiling Smithay once per package
-  # (docs/backlog/resolved/nix-crane-done.md). Pinned by rev like nixpkgs
+  # (https://linear.app/yackey-labs/issue/YAC-761). Pinned by rev like nixpkgs
   # above (this is crane v0.24.0); it takes no inputs of its own, so the
   # lock gains exactly this one node. `devenv.yaml`/vm revs untouched.
   inputs.crane.url = "github:ipetkov/crane/32daa78aa882b7a43c508d1d5a5ad18a7968d731";
@@ -535,7 +535,7 @@
           # one binary in `$out/bin`. Pure Rust on the `linux_raw` rustix
           # backend, so, like the client inside `scoot`, nothing to probe or
           # link beyond what std links
-          # (docs/scootbg/backlog/resolved/dependencies-done.md §9).
+          # (https://linear.app/yackey-labs/issue/YAC-1095 §9).
           # Linux only: it is a Wayland client that never runs on a Mac,
           # and does not build there, so no Darwin package is offered.
           scootbg = craneLib.buildPackage (

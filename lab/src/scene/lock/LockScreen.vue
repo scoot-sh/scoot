@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // scootlock, scoot's own lock screen (gap:scootlock). The spec is
-// dev/design/scootlock.md; the brief behind it is
-// dev/research/input-components-2026-12/ux-brief.md.
+// https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234; the brief behind it is
+// https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf.
 //
 // One persistent backdrop per output, baked once: scootbg's blurred picture
 // scaled up, the look's background as a scrim (a horizontal gradient in the

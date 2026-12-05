@@ -1,9 +1,9 @@
-//! Argument parsing, hand-rolled (dependencies-done.md §4: +12 KB against
+//! Argument parsing, hand-rolled (https://linear.app/yackey-labs/issue/YAC-1095 §4: +12 KB against
 //! +299 KB for `clap`). One binary: `daemon` runs the Wayland client, and
 //! every other command is a client of its control socket.
 //!
 //! `apply-config` is scoot's one command
-//! (docs/scootbg/backlog/resolved/scoot-integration-done.md); its `--serve`
+//! (https://linear.app/yackey-labs/issue/YAC-399); its `--serve`
 //! flag is internal, the detached daemon it starts (`crate::apply`), and is
 //! not advertised.
 

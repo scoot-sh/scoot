@@ -13,7 +13,7 @@
 # event loop (`poll(-1)`, no timers) measured at ~0 idle wakeups.
 # Making the protocol writable would be atomic-modeset surgery across
 # three backends for a packaging slot (the durable home for that is
-# `docs/backlog/resolved/output-management-reconfiguration-done.md`;
+# `https://linear.app/yackey-labs/issue/YAC-774`;
 # this watcher is the stopgap until then) -- while `subscribe`
 # (events), `outputs` (matching), `output-scale` and `output-power`
 # (applying, both live runtime state) give matching plus applying over

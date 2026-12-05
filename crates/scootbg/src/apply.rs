@@ -1,5 +1,5 @@
 //! `scootbg apply-config`: the one command scoot runs
-//! (docs/scootbg/backlog/resolved/scoot-integration-done.md). The daemon's half, what a
+//! (https://linear.app/yackey-labs/issue/YAC-399). The daemon's half, what a
 //! section does once it arrives, is `daemon::config`; this is getting it
 //! there.
 //!

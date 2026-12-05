@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # popup-flood: the side-by-side popup burst from
-# docs/backlog/core/popup-count-quadratic.md.
+# https://linear.app/yackey-labs/issue/YAC-792.
 #
 # One headless scoot serves N-popups floods from a single client: every
 # get_popup with no commits and a round trip (phase "track": admit plus the

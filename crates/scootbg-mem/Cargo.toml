@@ -13,7 +13,7 @@ publish = false
 # `rustix` with its `linux_raw` backend (the default on Linux): raw syscalls,
 # no `libc` crate and no C. `mm` for the allocator's and the shm buffer's
 # mappings, `fs` for the sealed memfd. Decided in
-# docs/scootbg/backlog/resolved/dependencies-done.md (§6b, §9, §11).
+# https://linear.app/yackey-labs/issue/YAC-1095 (§6b, §9, §11).
 [dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "mm", "fs"] }
 

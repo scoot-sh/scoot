@@ -959,7 +959,7 @@ fn the_live_buffer_budget_counts_to_512_with_no_flood_at_all() {
 /// `fd_pressure`), so without a raised ceiling a few fds held by a
 /// neighbour test in the shared `cargo test` process are enough to
 /// land the refusal inside the flood instead of after it -- the flake
-/// `docs/backlog/resolved/icon-buffer-budget-fd-pressure-flake-done.md`
+/// `https://linear.app/yackey-labs/issue/YAC-667`
 /// records. The 513rd refusal is asserted on the *message*, not just
 /// the kill: budget and pressure refusals post the same
 /// `wl_shm::Error::InvalidStride` on the same `wl_shm_pool` object, so

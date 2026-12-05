@@ -55,7 +55,7 @@ const READS_PER_WAKEUP: u32 = 1;
 /// connection with something queued is registered for *writability* only (see
 /// [`Connection::interest`]) -- so nothing ever wakes it again to notice. The
 /// fix that suggests itself, registering for reads as well, is the one
-/// `docs/roadmap/10-ipc-connection-loop.md` deliberately rejected: readiness
+/// `https://linear.app/yackey-labs/document/milestone-10-non-blocking-ipc-connection-loop-ead3b9b06a4e` deliberately rejected: readiness
 /// here is level-triggered, an end of stream is reported on every turn, and
 /// the queue cannot drain into a socket nobody is reading, so the loop would
 /// spin at full speed on an event it can never act on. A deadline can act on

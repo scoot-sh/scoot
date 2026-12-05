@@ -6,7 +6,7 @@ The noise rule is scootbg's (``scripts/scootbg-bench/report.py``,
 is lower by more than the largest of 5% of the reference's median, the two
 sides' combined spread (max − min), and the unit's absolute floor; else a
 tie, and a tie does not block. The two gates are the ratchet's rules
-(docs/scootbar/backlog/lightest.md, numbered as there), and ``bench.py``
+(https://linear.app/yackey-labs/issue/YAC-515, numbered as there), and ``bench.py``
 exits 1 when either fails:
 
 1. ``compare``: **no row of scootbar regresses** against an earlier run

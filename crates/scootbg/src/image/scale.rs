@@ -1,5 +1,5 @@
 //! The one call into the scaler, `pic-scale-safe` (`forbid(unsafe_code)`,
-//! chosen by measurement in dependencies-done.md §3b), so a swap stays
+//! chosen by measurement in https://linear.app/yackey-labs/issue/YAC-1095 §3b), so a swap stays
 //! contained here.
 //!
 //! RGB to RGB, 3 bytes a pixel. Every size is validated before the call,

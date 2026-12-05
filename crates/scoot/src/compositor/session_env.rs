@@ -4,7 +4,7 @@
 //! `xdg-desktop-portal` picks its backend by matching `XDG_CURRENT_DESKTOP`
 //! against its backends' `portals.conf` entries, and without it a browser has
 //! no screen sharing on Wayland and degraded file choosers (see
-//! `docs/backlog/resolved/session-environment-and-portals-done.md` for the
+//! `https://linear.app/yackey-labs/issue/YAC-851` for the
 //! full record). The cursor pair (`XCURSOR_THEME`/`XCURSOR_SIZE`, set beside
 //! these in [`crate::compositor::run`]) is the precedent: a client that loads
 //! a theme itself must pick the same one scoot drew.

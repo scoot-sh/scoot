@@ -581,7 +581,7 @@ shipped looks use only 500 and 600 (Matte Ink, Nocturne and Sumi leave
 
 Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in
 `src/tokens/notify.ts`, the twin of `crates/scootnotify/src/view/layout.rs`;
-the decision is in `dev/design/notification-thesis.md`): no header row and
+the decision is in `https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9`): no header row and
 no rule; a 36 px app tile with a soft halo of the app's OKLCH accent at the
 left; the accent washed faintly across the card's left; the summary at
 `title.weight` 600 (a real SemiBold face, the one every Inter install and the
@@ -617,7 +617,7 @@ per group).
 scootgreet's login screen, mocked in the lab before any native UI exists
 (`gap:greeter` in [`src/fidelity.ts`](src/fidelity.ts): nothing of it ships
 yet). It follows the input-components UX brief
-(`dev/research/input-components-2026-12/ux-brief.md`, direction C and
+(`https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf`, direction C and
 "Greeter in the same grammar"); the field, pickers, power confirm and clock
 are placeholders for the scootui input components and swap in when they
 land. `lab.setGreeter({ open: true, ... })` or the **Greeter** surface
@@ -693,7 +693,7 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   name, pam_faillock's own "account locked" wording would confirm the account,
   so the greeter's text shows in its place. Once the time is up the line goes
   and the field is live again: never "Try again in 0 seconds". (This replaces
-  `dev/design/scootgreet.md`'s "Lockout and rate limits are PAM's job", which
+  `https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a`'s "Lockout and rate limits are PAM's job", which
   the scootgreet crate PR updates, and, for a typed name, the input-components
   UX brief's verbatim pam_faillock lockout text in §1.5 and §4.)
 - **Untrusted text.** PAM messages, GECOS names and session names are
@@ -728,7 +728,7 @@ Each native effect it needs is listed under `gap:greeter`.
 
 ## Lock screen
 
-Every look draws scootlock's editorial lock (spec `dev/design/scootlock.md`,
+Every look draws scootlock's editorial lock (spec `https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234`,
 mock `src/scene/lock/`; `gap:scootlock` until the crate lands, so native
 mode still shows swaylock-effects). The text column takes the third
 opposite the scene's `composition`, the same side table as above: left for

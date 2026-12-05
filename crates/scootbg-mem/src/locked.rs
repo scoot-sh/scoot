@@ -12,7 +12,7 @@
 //! and on drop zeroes them with volatile stores ([`crate::wipe`]), unlocks
 //! and unmaps them. A password entry's bytes and the frame built from them
 //! (scootgreet's `post_auth_message_response`, a lock screen's PAM reply)
-//! each live in one; `dev/design/scootgreet.md` ("The secret's path") has
+//! each live in one; `https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a` ("The secret's path") has
 //! the design.
 //!
 //! **Degrade, never fail.** `mlock` is refused under a low

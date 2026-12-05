@@ -12,7 +12,7 @@
 //! so each one used to keep a whole frame of memory until the next frame
 //! was drawn, and on a static screen there is no next frame. That was
 //! 6.25 MB per `scoot msg screenshot` at 1600x1000 on the dev VM
-//! (`docs/backlog/resolved/gles-capture-leaks-a-frame-per-shot-done.md`).
+//! (`https://linear.app/yackey-labs/issue/YAC-649`).
 //!
 //! Measured as live GL object names ([`LiveGlObjects`]) rather than as
 //! memory: deterministic, blind to the allocator's high-water mark, and a

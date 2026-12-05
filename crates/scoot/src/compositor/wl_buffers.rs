@@ -10,11 +10,11 @@
 //! at zero (a destroyed pool's fd and mapping live while any buffer made from
 //! it does -- the protocol mandates it, and a buffer's user data holds an
 //! `Arc<Pool>` owning both; see
-//! `docs/backlog/resolved/shm-pool-cap-misses-retained-fds-done.md`). Every
+//! `https://linear.app/yackey-labs/issue/YAC-866`). Every
 //! iteration of that loop keeps a buffer alive, so this cap caught it at the
 //! 513th buffer; the ledger now catches it at the 513th pool, and also the
 //! shape this cap could not see at all, where the client destroys the buffer
-//! too and a surface keeps it (`docs/backlog/resolved/buffer-fds-past-their-object-done.md`).
+//! too and a surface keeps it (`https://linear.app/yackey-labs/issue/YAC-558`).
 //! Both caps stay: this one bounds live buffer objects (and the Smithay and
 //! renderer state each carries), `shm_pools.rs` live pool objects and their
 //! address-space envelope, and the ledger fds.

@@ -17,7 +17,7 @@
 //!   ([`read_keymap_bytes`]), seeking to 0 first: every client's fd is the
 //!   same open file description, so a plain read after another client's
 //!   read gets zero bytes (the core ticket
-//!   `docs/backlog/core/keymap-fd-shared-offset.md` fixes this
+//!   `https://linear.app/yackey-labs/issue/YAC-683` fixes this
 //!   server-side; the seek covers clients until then). A replacement
 //!   keymap mid-session swaps in; a refusal keeps the old one.
 //! - `modifiers`: depressed, latched, locked and the effective group go

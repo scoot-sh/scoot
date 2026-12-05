@@ -12,7 +12,7 @@
 //! the look must never decide: the font *file*, the panel geometry, and
 //! (a later ticket) the terminal `Terminal=true` entries run through.
 //! Merge order at every open: flags, then this file, then the look, then
-//! the built-ins (`dev/design/scootlaunch.md`, Stylix and look
+//! the built-ins (`https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274`, Stylix and look
 //! integration). The one look-shaped table here is `[effects]`: the
 //! user's shadow, fill and motion, winning per key over the look.
 

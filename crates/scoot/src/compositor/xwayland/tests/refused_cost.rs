@@ -4,7 +4,7 @@
 //!
 //! Live: needs the `Xwayland` binary on `PATH`, like every other suite
 //! under `tests/`. Measured with these same scenes (see
-//! `docs/backlog/protocols/xwayland-refused-windows-still-commit.md`):
+//! `https://linear.app/yackey-labs/issue/YAC-939`):
 //!
 //! - A refused **managed** window costs nothing. Its map request is never
 //!   granted, so its frame window is never mapped, XWayland never realizes

@@ -2,7 +2,7 @@
 
 Should a wallpaper scene hold three WebGL layers (`LIMITS.gl` in
 `lab/src/wallpaper/spec.ts`) instead of two? The nature programs
-(`dev/design/art-research/research-nature.md` on the research branch) want
+(`https://linear.app/yackey-labs/document/nature-and-atmosphere-research-for-the-scene-lab-threejs-and-glsl-783c80aab527` on the research branch) want
 a sea, a cloud deck and a terrain in one scene. The answer here: yes, under
 the same raster budget. `LIMITS.gl` is now 3.
 

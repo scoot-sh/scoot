@@ -8,7 +8,7 @@
 //!
 //! So the file-reading half is left to the integration evidence (a real
 //! toolkit under a real scoot, recorded in
-//! `docs/backlog/resolved/foot-protocol-warnings-done.md`), and what is
+//! `https://linear.app/yackey-labs/issue/YAC-637`), and what is
 //! tested here is the half that can be silently wrong: [`decode`]'s choice of
 //! size, its hotspot, and whether the pixel bytes survive in the order the
 //! render path expects. Those are exercised against xcursor files this module

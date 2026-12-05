@@ -1,6 +1,6 @@
 /* subsurface-flood: hang N 1-deep 4x4 sibling subsurfaces off one window, time it.
  *
- * The batch from docs/backlog/core/subsurface-count-quadratic.md: a client
+ * The batch from https://linear.app/yackey-labs/issue/YAC-882: a client
  * maps a window, then in one batch creates N sibling subsurfaces of it --
  * each one level deep, with a 4x4 buffer, committed -- and commits the
  * window. The round trip waits out the server dispatching the whole batch,

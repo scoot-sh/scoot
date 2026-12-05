@@ -1,7 +1,7 @@
 // scootlock's lock screen: geometry, the field's states and strings, text
 // fitting and the scrim solver. Pure, so tests pin the numbers and the
-// native client ports them one to one. The spec is dev/design/scootlock.md;
-// the UX brief behind it is dev/research/input-components-2026-12/ux-brief.md
+// native client ports them one to one. The spec is https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234;
+// the UX brief behind it is https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf
 // (directions A, B, C in its §2, the strings in its §4, the motion in §5).
 //
 // Nothing here reads the session: the lock shows the wallpaper (pre-blurred),

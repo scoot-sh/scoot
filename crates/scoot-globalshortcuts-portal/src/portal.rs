@@ -9,7 +9,7 @@
 //! the compositor over scoot-ipc, `ListShortcuts` lists what the
 //! compositor holds for the session's app, and `ConfigureShortcuts` is
 //! answered as a no-op (assignment lives in the user's config file, per
-//! `dev/design/global-shortcuts.md`: stage 1 has no in-compositor
+//! `https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b`: stage 1 has no in-compositor
 //! configure UI).
 //!
 //! No `unsafe` here. Nothing here links beyond what `std` links.

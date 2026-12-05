@@ -1,6 +1,6 @@
 //! A TZif reader (RFC 8536, versions 1 to 4) with the POSIX TZ footer,
 //! sized for a clock: one lookup per tick. Ported from M0's spike
-//! (`dev/spikes/scootbar/m0/clock/src/tzif.rs`), which matched `zdump` on
+//! (`https://github.com/scoot-sh/scoot/blob/a91b2e36b362b65218b4a4c77db632dcd2346fc1/dev/spikes/scootbar/m0/clock/src/tzif.rs`), which matched `zdump` on
 //! every transition of every zone in tzdata 2026c, fat and slim, from 1800
 //! to 2200 (the record's §3b); the fixture tests here keep a slice of that
 //! check in CI with no tzdata on the machine.

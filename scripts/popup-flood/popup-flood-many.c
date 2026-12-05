@@ -1,5 +1,5 @@
 /* popup-flood-many: the aggregate popup shape from
- * docs/backlog/core/popup-aggregate-pressure-cap.md.
+ * https://linear.app/yackey-labs/issue/YAC-790.
  *
  * K connections hold M side-by-side xdg_popups each (M at or under the
  * per-client cap of 128), every popup hanging off its own connection's

@@ -14,7 +14,7 @@
 // second).
 //
 // A placeholder for scootui's "secure password field" and text entry
-// (pending scootui component, docs/scootbar/backlog/scootui-input-components.md),
+// (pending scootui component, https://linear.app/yackey-labs/issue/YAC-538),
 // built from the greeter tokens only.
 import { computed } from "vue"
 import type { FieldState, GreetField } from "../../greet"

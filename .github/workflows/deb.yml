@@ -1,5 +1,5 @@
 # scoot deb packages: the five .debs for scoot, scootbg, scootbar,
-# scootlaunch and scootnotify (docs/backlog/resolved/deb-package-done.md).
+# scootlaunch and scootnotify (https://linear.app/yackey-labs/issue/YAC-589).
 #
 # WHAT IT DOES: stages the vendored tree (`scripts/vendor-release.sh`,
 # the same entry point the release job uses), builds all five .debs

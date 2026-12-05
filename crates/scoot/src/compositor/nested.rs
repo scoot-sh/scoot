@@ -105,7 +105,7 @@ impl HostLoss {
 /// can only describe as "other error during loop operation", while the
 /// control socket's file is left behind with no listener and every later
 /// `scoot msg` answers `Connection refused` (see
-/// `docs/backlog/resolved/nested-ipc-socket-refuses-done.md`). That shape is
+/// `https://linear.app/yackey-labs/issue/YAC-753`). That shape is
 /// undiagnosable: nothing names the host connection, and nothing tells a
 /// supervisor the session is gone rather than deaf.
 ///
@@ -1291,7 +1291,7 @@ impl Host {
             // `debug!` rather than `warn!` because a host that proposes it
             // once proposes it on every configure, and a line per configure
             // during a drag is the flood
-            // `docs/backlog/resolved/clean-disconnect-log-flood-done.md`
+            // `https://linear.app/yackey-labs/issue/YAC-566`
             // exists about.
             None if width > 0 && height > 0 => tracing::debug!(
                 width,

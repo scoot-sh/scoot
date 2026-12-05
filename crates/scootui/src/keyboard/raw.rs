@@ -4,7 +4,7 @@
 //! Everything else in `keyboard` goes through the safe `xkbcommon` crate
 //! wrappers, which keep `forbid(unsafe_code)`-style consumer code: the
 //! spike proved the full client pattern compiles without `unsafe`
-//! (`dev/spikes/scootui-keyboard.md`). One call has no safe form that
+//! (`https://linear.app/yackey-labs/document/keyboard-stack-spike-kbvm-vs-xkbcommon-measured-419e64f75a8a`). One call has no safe form that
 //! meets the ticket: `compose::State::utf8` builds a heap `String` per
 //! call, which breaks both halves of the text contract (into a
 //! caller-supplied buffer, never a returned `String`; no allocation per

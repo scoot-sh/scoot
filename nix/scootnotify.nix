@@ -1,4 +1,4 @@
-# The notification daemon, `packages.<system>.scootnotify` (dev/design/scootnotify.md).
+# The notification daemon, `packages.<system>.scootnotify` (https://linear.app/yackey-labs/document/scootnotify-design-39cab4b0ff06).
 # Its own file, called with `callPackage` from flake.nix, so that its
 # Cargo features are arguments and a different build is an `.override`:
 #

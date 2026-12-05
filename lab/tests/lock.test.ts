@@ -41,7 +41,7 @@ const FAILLOCK = "Account temporarily locked due to 3 failed logins (10 minutes 
 const ELLIPSIS = String.fromCodePoint(0x2026)
 const ch = (...cps: number[]) => String.fromCodePoint(...cps)
 
-/** The positions dev/design/scootlock.md tabulates. */
+/** The positions https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234 tabulates. */
 function table(l: LockLayout) {
   return {
     date: [l.date.x, l.date.y],
@@ -101,7 +101,7 @@ describe("lock geometry", () => {
     expect(textSide(null)).toBe("left")
   })
 
-  // The spec's tables (dev/design/scootlock.md), pinned.
+  // The spec's tables (https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234), pinned.
   it("matches the spec's editorial tables at 1920x1080, 1280x800 and 2560x1440", () => {
     expect(table(lockLayout("editorial", 1920, 1080, { composition: "right" }))).toEqual({
       date: [152, 497],

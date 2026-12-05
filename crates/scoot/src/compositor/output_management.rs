@@ -3,7 +3,7 @@
 //! `wl_output` tells a client what the screen *is*; this protocol is what a
 //! display-configuration tool (`wlr-randr`, `kanshi`) and a shell's
 //! Settings -> Display page read and write. Both Quickshell shells probed
-//! against scoot hit its absence (see `docs/backlog/protocols/`): DMS logs
+//! against scoot hit its absence (see `https://github.com/scoot-sh/scoot/tree/a91b2e36b362b65218b4a4c77db632dcd2346fc1/docs/backlog/protocols`): DMS logs
 //! `Received empty outputs list` and Noctalia's Display page renders with
 //! nothing behind it, because their daemon initializes an output-management
 //! client and finds no global to bind.

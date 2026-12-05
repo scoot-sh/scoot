@@ -12,8 +12,8 @@ and rpm recipes also exist ([deb][deb-pkg], [rpm][rpm-pkg]). All three
 workflows are manual-only, and no packages are shipped yet.
 
 [arch-pkg]: https://github.com/scoot-sh/scoot/blob/main/packaging/arch/README.md
-[deb-pkg]: https://github.com/scoot-sh/scoot/blob/main/docs/backlog/resolved/deb-package-done.md
-[rpm-pkg]: https://github.com/scoot-sh/scoot/blob/main/docs/backlog/resolved/rpm-package-done.md
+[deb-pkg]: https://linear.app/yackey-labs/issue/YAC-589
+[rpm-pkg]: https://linear.app/yackey-labs/issue/YAC-825
 
 ## Get the sources
 

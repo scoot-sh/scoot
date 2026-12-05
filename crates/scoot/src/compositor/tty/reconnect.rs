@@ -8,7 +8,7 @@
 //! vacant-but-untakeable (`EACCES`), and every output reports `live: false`.
 //! A same-client re-open cannot fix that -- seatd hands back the *same*
 //! master-less file (see
-//! `docs/backlog/resolved/seatd-reacquire-after-vt-switch-done.md`). What
+//! `https://linear.app/yackey-labs/issue/YAC-849`). What
 //! can fix it is a *new* seat client: dropping the seat connection frees
 //! seatd's per-client entry, so a fresh connect-plus-open is first-to-open
 //! and seatd-as-root takes vacant master while handing the fd over.

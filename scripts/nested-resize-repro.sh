@@ -14,7 +14,7 @@ set -euo pipefail
 # Defaults to the tree you invoked from, deliberately: an absolute shared
 # path here is how `smoke-test.sh` handed three different agents someone
 # else's binary in one session (see
-# docs/backlog/testing/smoke-test-binary-default.md). Override with SCOOT=.
+# https://linear.app/yackey-labs/issue/YAC-874). Override with SCOOT=.
 SCOOT=${SCOOT:-${CARGO_TARGET_DIR:-target}/debug/scoot}
 if [ ! -x "$SCOOT" ]; then
     echo "no scoot binary at $SCOOT -- build one, or set SCOOT=/path/to/scoot" >&2

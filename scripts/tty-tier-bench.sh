@@ -283,7 +283,7 @@ run_round() {
     uw=$(power_mean "$OUT/$tag.power")
 
     # --- scene 2: cursor damage, PACED. The dev VM's comparable number
-    # (06-gpu-pipeline.md "Benchmark") was 300 unpaced IPC pointer moves, and
+    # (https://linear.app/yackey-labs/document/milestone-6-real-gpu-rendering-pipeline-19a41dec848c "Benchmark") was 300 unpaced IPC pointer moves, and
     # copying that literally here measures the wrong thing: an injection round
     # trip costs ~0.8ms on this machine against the VM's ~11ms, so an unpaced
     # burst arrives ~20x faster than the panel refreshes and the compositor

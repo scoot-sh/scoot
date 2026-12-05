@@ -96,7 +96,7 @@ fn sibling_creation(n: usize) -> (Duration, bool) {
 /// building them (one flush: tracking plus every first commit's configure),
 /// drawing a frame with them mapped, and tearing them all down again.
 ///
-/// The ticket (`docs/backlog/core/popup-count-quadratic.md`) measured this
+/// The ticket (`https://linear.app/yackey-labs/issue/YAC-792`) measured this
 /// roughly quadratic: 1954 popups for 0.73 s, 5104 for 5.4 s (release, dev
 /// VM). Asserts nothing -- a wall-clock threshold is a flake, not a
 /// guarantee -- so it is `#[ignore]`d like [`popup_chain_cost`], and run by

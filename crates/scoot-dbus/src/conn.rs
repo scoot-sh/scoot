@@ -1,6 +1,6 @@
 //! One multiplexed session-bus connection, on a poll-loop fd.
 //!
-//! The shape the spike decided (`dev/spikes/scootbar/dbus-client.md`):
+//! The shape the spike decided (`https://linear.app/yackey-labs/document/d-bus-client-spike-hand-rolled-vs-zbus-vs-libdbus-f307ff997dff`):
 //! a single connection per bar process, a pending-call table keyed by
 //! serial (replies must be demultiplexed — server signals arrive between
 //! a call and its reply), match-rule multiplexing, and central

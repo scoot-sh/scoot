@@ -1,7 +1,7 @@
 // The greeter's tokens: geometry, colors and the baked backdrop scootgreet
 // would draw with, from a look's palette, the shared surface language
 // (./surface.ts, twin of scootui surface.rs) and the UX brief
-// (dev/research/input-components-2026-12/ux-brief.md). Lab-only until
+// (https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf). Lab-only until
 // crates/scootgreet grows its UI; then its layout constants become the twin,
 // as NATIVE_CENTER is scootnotify's. The component sizes the brief proposes
 // for surface.ts (FIELD_HEIGHT, ICON_BUTTON, AVATAR, SHAKE, ...) belong to
@@ -94,7 +94,7 @@ export const SCRIM = {
 
 /**
  * The accent's glow behind the clock, out of 255: the brief's first numbers, superseded by the
- * auth kit's GLOW_DARK / GLOW_LIGHT (docs/scootbar/backlog/greet-lab-adopt-auth-kit.md).
+ * auth kit's GLOW_DARK / GLOW_LIGHT (https://linear.app/yackey-labs/issue/YAC-503).
  */
 export const GLOW_ALPHA = { dark: 26, light: 15 } as const
 

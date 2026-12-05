@@ -20,7 +20,7 @@ scoot-rt.workspace = true
 # repeat, behind features so a build that never opens the panel (the
 # `--list`/`--query` agent interface) links only what it uses. The
 # keyboard feature links libxkbcommon (decided in
-# dev/design/shell-apps.md, Decisions needed 3): the one C library past
+# https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff, Decisions needed 3): the one C library past
 # std's the panel accepts, as the CI job's link gate records. The `icons`
 # and `png` features are the theme lookup's PNG decode (the same `png`
 # version scootui already carries: no new package in the tree); `svg`
@@ -41,7 +41,7 @@ scoot-ipc.workspace = true
 scoot-look.workspace = true
 # The agent interface (`--list --json`), the user and look configs: the
 # workspace's existing versions, chosen by measurement
-# (dev/spikes/scootbar/config-parser.md, docs/scootbg's dependency
+# (https://linear.app/yackey-labs/document/config-parser-spike-toml-vs-basic-toml-vs-hand-rolled-c85bbc302a3a, docs/scootbg's dependency
 # record §5); `toml` adds no new package in the tree (`scoot` pins it).
 serde.workspace = true
 serde_json.workspace = true

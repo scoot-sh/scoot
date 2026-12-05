@@ -177,7 +177,7 @@ fn a_gradient_fill_lights_the_top_of_a_dark_panel() {
 
 // The goldens: every shipped look draws what fuzzel draws for it today.
 // Each row pairs the launch fragment's role with the fuzzel fragment's
-// key for the same element (dev/design/scootlaunch.md, Stylix and look
+// key for the same element (https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274, Stylix and look
 // integration). The fuzzel colors are `rrggbbaa`; only the `rrggbb` half
 // is compared (the panel blends its own alpha from `opacity.popups`).
 

@@ -21,7 +21,7 @@
 //! alongside this one, from the same three window-lifecycle events, and the
 //! two lists are one window list described twice. This module is what a
 //! standards-following client gets; see
-//! `docs/backlog/resolved/wlr-foreign-toplevel-management-done.md` for the
+//! `https://linear.app/yackey-labs/issue/YAC-923` for the
 //! measurement and the decision.
 //!
 //! ## Enumeration only, and that is the whole protocol

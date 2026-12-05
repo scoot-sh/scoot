@@ -147,7 +147,7 @@ in
       "dev"
     ];
     # Prebuilt scoot packages, pushed by CI on every merge to main
-    # (docs/backlog/packaging/nix-publishing.md). `extra-` appends to the
+    # (https://linear.app/yackey-labs/issue/YAC-763). `extra-` appends to the
     # default cache.nixos.org entries rather than replacing them.
     extra-substituters = [ "https://scoot-sh.cachix.org" ];
     extra-trusted-public-keys = [

@@ -1,7 +1,7 @@
 //! The dmenu stdin splitter: any bytes into bounded lines.
 //!
 //! This file is `std`-only, so the fuzz target compiles it by `#[path]`
-//! with nothing else. Bounds (also in `dev/design/scootlaunch.md`, The
+//! with nothing else. Bounds (also in `https://linear.app/yackey-labs/document/scootlaunch-design-ed43092ca274`, The
 //! dmenu contract): stdin is at most [`MAX_BYTES`], at most
 //! [`MAX_LINES`] lines, each at most [`MAX_LINE_BYTES`] (longer lines
 //! are cut at a character boundary). Non-UTF-8 input is decoded

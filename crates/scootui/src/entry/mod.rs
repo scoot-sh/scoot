@@ -44,7 +44,7 @@
 //! failure, when the kernel refuses the lock. Nothing public says more
 //! about the secret than the mask does: the byte length and byte caret are
 //! crate-private, and [`PasswordEntry::is_empty`] is the one fact a caller
-//! may log. `dev/design/scootgreet.md` ("The secret's path") has the rest
+//! may log. `https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a` ("The secret's path") has the rest
 //! of the design.
 //!
 //! Picking a row yields an [`Activate`] carrying an **owned** id: the

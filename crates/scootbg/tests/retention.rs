@@ -2,7 +2,7 @@
 //! holds its output-sized shared buffers (the floor) and nothing anonymous
 //! beyond small change.
 //!
-//! From `docs/scootbg/backlog/image-retention.md` (the five-desktop
+//! From `https://linear.app/yackey-labs/issue/YAC-1098` (the five-desktop
 //! benchmark's bimodal scootbg: 14.7 vs 2.1 MB PSS): the 12 MB that came
 //! and went was never a decoded copy kept by mistake. Traced on a real
 //! `--tty` session, the fat cohort shows the wallpaper (two output-sized

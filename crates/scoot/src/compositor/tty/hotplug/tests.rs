@@ -17,7 +17,7 @@
 //! surface rebuild itself (`switch_crtc`) needs a multi-CRTC device, so no
 //! unit test reaches it; it ran live on the dev VM 2026-09-28 (CRTC 37
 //! refused the move onto Virtual-2, CRTC 44 took it and mode-set — see
-//! `docs/backlog/resolved/tty-hotplug-confirmation-done.md`).
+//! `https://linear.app/yackey-labs/issue/YAC-896`).
 //!
 //! Connector handles are real ones, built from the `NonZeroU32` the kernel
 //! identifies a connector by, because that is exactly what

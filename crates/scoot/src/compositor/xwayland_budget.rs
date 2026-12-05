@@ -13,7 +13,7 @@
 //! ## What was measured
 //!
 //! Headless harness, XWayland 24.1.13, real `x11rb` clients mapping 120x90
-//! override-redirect windows (`docs/backlog/resolved/xwayland-server-death-many-unmanaged-done.md`):
+//! override-redirect windows (`https://linear.app/yackey-labs/issue/YAC-942`):
 //! every window cost the server exactly **2 pools (2 ledger fds) and 2
 //! buffers** -- XWayland double-buffers a window and closes each pool object
 //! right after making its buffer, so the pool fd lives on in the buffer. The
@@ -36,7 +36,7 @@
 //! it was measured too and changes nothing (a refused *managed* window
 //! costs nothing to begin with: its frame is never mapped). See
 //! `xwayland/tests/refused_cost.rs` and
-//! `docs/backlog/protocols/xwayland-refused-windows-still-commit.md`.
+//! `https://linear.app/yackey-labs/issue/YAC-939`.
 //!
 //! ## The number
 //!

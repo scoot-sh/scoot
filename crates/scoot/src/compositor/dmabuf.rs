@@ -16,7 +16,7 @@
 //! feedback before *any* `ScreencopyView` -- including the
 //! `ext-image-copy-capture-v1` output path [`screencopy`](super::screencopy)
 //! serves over `wl_shm` -- will create its capture context (see
-//! `docs/backlog/resolved/screencopy-shell-thumbnails-fallback-done.md`).
+//! `https://linear.app/yackey-labs/issue/YAC-842`).
 //!
 //! ## Why answering `failed` was not an option
 //!
@@ -33,7 +33,7 @@
 //! the advertisement was *causing* every GL client to allocate a dmabuf and
 //! then be killed for it. noctalia v5 died ~100ms into a session that way,
 //! taking the whole shell with it
-//! (`docs/backlog/resolved/dmabuf-advertised-but-never-imported-done.md`).
+//! (`https://linear.app/yackey-labs/issue/YAC-612`).
 //!
 //! The consequence that survives the fix: **the tranche is a promise with
 //! teeth.** A format or modifier in the feedback table that the renderer then

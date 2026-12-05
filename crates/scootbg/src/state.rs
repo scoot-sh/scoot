@@ -5,7 +5,7 @@
 //! or relative, as the XDG base directory spec says). A profile, not a
 //! display, names it: scoot binds the first free `wayland-N`, so the
 //! socket name shifts with start order and is no session identity
-//! (restore-state-done.md). `scootbg daemon --profile NAME` picks one; the
+//! (https://linear.app/yackey-labs/issue/YAC-1103). `scootbg daemon --profile NAME` picks one; the
 //! default is `default`.
 //!
 //! **What.** Exactly what the daemon's choices were, as `set` and `clear`

@@ -1,7 +1,7 @@
 # scootui extraction: scootbar and scootbg before and after (2026-11-05)
 
 Evidence for the "Done when" audit of
-[extract-scootui](../../../docs/scootbar/backlog/resolved/extract-scootui-done.md).
+[extract-scootui](https://linear.app/yackey-labs/issue/YAC-973).
 Measurement only; no product code changed.
 
 Machine: the dev VM (aarch64, 6 CPUs, kernel 6.18.50, cgroup v2), shared but idle

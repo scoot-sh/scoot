@@ -18,7 +18,7 @@
 //!
 //! The design lab draws the same picker (`lab/src/scene/picker/`); the
 //! design and the choice of this layout are in
-//! `docs/backlog/core/wallpaper-look-picker.md`.
+//! `https://linear.app/yackey-labs/issue/YAC-912`.
 
 pub mod app;
 pub mod backdrop;

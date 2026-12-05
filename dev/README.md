@@ -3,17 +3,13 @@
 You are a contributor; start here. This `dev/` tree holds the material
 that is written for maintainers and reviewers, not users: how to build
 and test (below), the dependency forks ([forks.md](forks.md)), dated
-measurement prose ([benches/](benches/benchmarks.md)), spikes
-([spikes/](spikes/scootbar/)), research notes
-([research/](research/scootbar-research.md)), dated session handoffs
-([handoff/](handoff/2026-11-29-design-push.md)) and designs for apps not
-built yet ([design/](design/shell-apps.md): scootnotify, scootlaunch,
-scootgreet). It is never deployed (no
-link from the site nav, excluded from every `llms*.txt` bundle) and a
-dev-only push starts no workflow. Backlogs (`docs/backlog/`,
-`docs/scootbar/backlog/`, `docs/scootbg/backlog/`), `docs/roadmap/` and
-`ROADMAP.md` stay in `docs/` per PR #447; the user reference lives on
-the site (https://www.scoot.sh/).
+measurement prose ([benches/](benches/benchmarks.md)) and the scootbar and
+scootbg testing guides ([research/](research/scootbar-testing.md)). It is
+never deployed (no link from the site nav, excluded from every `llms*.txt`
+bundle) and a dev-only push starts no workflow. Planning lives in Linear,
+team YAC: the backlog as issues with the App label `scoot`, and the roadmap,
+milestone write-ups, designs, research and spike records as docs under
+[scoot](https://linear.app/yackey-labs/document/scoot-c973b50a80c4). The user reference lives on the site (https://www.scoot.sh/).
 
 # Developing scoot
 

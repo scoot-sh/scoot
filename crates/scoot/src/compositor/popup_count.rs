@@ -9,7 +9,7 @@
 //! Side by side (all within the depth cap, so the depth bound cannot help)
 //! that is O(n) per popup, O(n^2) for the burst: about 2000 popups stalled
 //! the compositor for the better part of a second in release, about 5000
-//! for over five (see `docs/backlog/core/popup-count-quadratic.md`). So each
+//! for over five (see `https://linear.app/yackey-labs/issue/YAC-792`). So each
 //! client gets a bound, and a popup past it is refused the way the other
 //! per-client bounds refuse abuse: the client is disconnected.
 //!

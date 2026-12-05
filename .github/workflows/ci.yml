@@ -49,8 +49,8 @@ on:
   merge_group:
   push:
     branches: [main]
-    # Docs-only pushes (a merged docs PR, a backlog claim commit under
-    # docs/backlog/claims/, anything under the unpublished dev/ tree)
+    # Docs-only pushes (a merged docs PR, anything under the unpublished
+    # dev/ tree)
     # start nothing. The workflow is skipped only when
     # EVERY changed path matches, so a commit that also touches code runs in
     # full. This is a workflow-level filter, which pull_request must not use
@@ -113,7 +113,7 @@ jobs:
   # PR (every changed path a `*.md` file or under `docs/` or `dev/`) runs nothing,
   # since nothing in the build or the tests reads those files (if a crate
   # ever does, say an `include_str!` of a README, narrow the pattern
-  # below). The split, from docs/scootbg/backlog/resolved/crate-and-daemon-done.md:
+  # below). The split, from https://linear.app/yackey-labs/issue/YAC-1094:
   #
   #   crates/scoot/, crates/scoot-ipc/,
   #   crates/scootctl/, scripts/smoke-test.sh
@@ -358,7 +358,6 @@ jobs:
       scootlock: ${{ steps.classify.outputs.scootlock }}
       portal: ${{ steps.classify.outputs.portal }}
       look: ${{ steps.classify.outputs.look }}
-      backlog: ${{ steps.classify.outputs.backlog }}
       release-config: ${{ steps.classify.outputs.release_config }}
       docs-site: ${{ steps.classify.outputs.docs_site }}
       session: ${{ steps.classify.outputs.session }}
@@ -397,7 +396,6 @@ jobs:
           scootlock=true
           portal=true
           look=true
-          backlog=true
           release_config=true
           docs_site=true
           session=true
@@ -415,7 +413,6 @@ jobs:
             scootlock=false
             portal=false
             look=false
-            backlog=false
             release_config=false
             docs_site=false
             session=false
@@ -525,9 +522,6 @@ jobs:
                 # too).
                 release-plz.toml | scripts/check-release-plz-crates | scripts/test_check_release_plz_crates.py)
                   release_config=true ;;
-                # The backlog tool and its tests: only their own job.
-                scripts/backlog | scripts/test_backlog.py)
-                  backlog=true ;;
                 # The session launcher and its harness: only their own job.
                 # The harness fakes `systemctl`/`busctl`, so it needs just
                 # sh and python3 -- no seat, no user manager, no nix.
@@ -707,7 +701,7 @@ jobs:
                 # surfaces and decodes its seat keyboard; scootnotify's
                 # stack maps its on-demand surfaces and draws its text
                 # and icons through it, and scootgreet joins as its
-                # ticket lands, per dev/design/shell-apps.md). Its
+                # ticket lands, per https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its
                 # manifest also runs the Linux job, as scootbar's does.
                 # Every scootui file does too: the bar draws through it,
                 # so a drawing change moves the look-golden pixels the
@@ -768,7 +762,7 @@ jobs:
                 # `conn`, `proto` and `link` plus the `mpris` and `bluez`
                 # readers, fanning out to every consumer (scootbar,
                 # scootnotify and scootlaunch, per
-                # dev/design/shell-apps.md). Its manifest also runs the
+                # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its manifest also runs the
                 # Linux job, as scootbar's does.
                 crates/scoot-dbus/Cargo.toml)
                   macos=true
@@ -861,7 +855,6 @@ jobs:
                   scootlock=true
                   portal=true
                   look=true
-                  backlog=true
                   release_config=true
                   docs_site=true
                   session=true
@@ -870,7 +863,7 @@ jobs:
               esac
             done <<<"$changed"
           fi
-          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"
+          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"
           {
             echo "scoot=$scoot"
             echo "macos=$macos"
@@ -882,7 +875,6 @@ jobs:
             echo "scootlock=$scootlock"
             echo "portal=$portal"
             echo "look=$look"
-            echo "backlog=$backlog"
             echo "release_config=$release_config"
             echo "docs_site=$docs_site"
             echo "session=$session"
@@ -894,21 +886,6 @@ jobs:
         run: |
           python3 scripts/test_check_ci_filters.py
           python3 scripts/check-ci-filters.py
-
-  # scripts/backlog is the swarm's claim tool and pushes to main, so its tests
-  # (a throwaway bare origin and clones in a temp dir; nothing touches this repo)
-  # run whenever it or they change, and on everything else too, as the other
-  # jobs do. Fail open like them: only an explicit `false` skips.
-  backlog-tools:
-    name: Backlog tool tests
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.backlog != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: scripts/backlog tests
-        run: python3 scripts/test_backlog.py
 
   # release-plz fails on any crate newer than the last tag unless
   # release-plz.toml gives it a tag template of its own (see the script's
@@ -1915,7 +1892,7 @@ jobs:
   # sway's through a wlr-screencopy client in the test), and the last
   # wallpaper restored across a daemon restart (tests/restore.rs), and
   # `apply-config`, scoot's one command, through the precedence table of
-  # docs/scootbg/backlog/resolved/scoot-integration-done.md (tests/config.rs),
+  # https://linear.app/yackey-labs/issue/YAC-399 (tests/config.rs),
   # and scoot's own `[wallpaper]` section driving it (tests/scoot_config.rs:
   # scoot spawns `apply-config` at start-up and on each reload), and failed
   # draws explaining themselves in `query` (tests/draw_failed.rs).
@@ -2748,7 +2725,7 @@ jobs:
       # `xkbcommon`, the accepted C library below. The release binary
       # links glibc, libgcc_s and libxkbcommon (the seat keyboard's
       # reference implementation, decided in
-      # dev/design/shell-apps.md; the `.so` already ships with a scoot
+      # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff; the `.so` already ships with a scoot
       # desktop, and the app carries it in `buildInputs`), and nothing
       # else: no libwayland (wayland-client is pure Rust), no libEGL.
       # `cargo tree` resolves the host target, the one this binary
@@ -3343,7 +3320,6 @@ jobs:
     if: always()
     needs:
       - changes
-      - backlog-tools
       - release-plz-crates
       - session-harness
       - docs-site

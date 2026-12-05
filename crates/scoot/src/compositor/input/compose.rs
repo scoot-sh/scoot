@@ -20,7 +20,7 @@
 //! to a silently wrong key.
 //!
 //! Three deliberate boundaries, matching the ticket
-//! (`docs/backlog/resolved/msg-type-dead-keys-compose-done.md`):
+//! (`https://linear.app/yackey-labs/issue/YAC-745`):
 //!
 //! - Only two-key sequences whose first key is *dead* are searched. That is
 //!   where the default table's two-key sequences live (a bare apostrophe

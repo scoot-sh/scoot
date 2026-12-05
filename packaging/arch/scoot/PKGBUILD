@@ -12,7 +12,7 @@
 # assumes; CI installs it explicitly).
 #
 # The versioned `scootbg` dependency is the coupled pair from
-# docs/backlog/resolved/arch-package-done.md: one tag releases every binary
+# https://linear.app/yackey-labs/issue/YAC-552: one tag releases every binary
 # at the repository's one version (docs/versioning.md), so the pair
 # installs at that version.
 # No tag is cut yet, so `sha256sums` is SKIP until the first release;

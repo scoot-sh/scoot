@@ -12,7 +12,7 @@
 //! measured 220 params x 4 adds holding 927 fds on a 1024-fd table. New
 //! clients were shed at accept, and the fd-pressure guard could not pick the
 //! offender, because none of its counted creations was past a grace (see
-//! `docs/backlog/resolved/client-held-fd-bound-done.md`). This is on every
+//! `https://linear.app/yackey-labs/issue/YAC-570`). This is on every
 //! tier that offers the dmabuf global, the pixman one included.
 //!
 //! Every plane's fd is also recorded in the per-client fd ledger
@@ -98,7 +98,7 @@
 //! `fstat` for the plane's identity, and one insert in each of the ledger's
 //! two maps. The fd-pressure observation runs only past the grace. Measured
 //! in the PR that added the ledger (see
-//! `docs/backlog/resolved/buffer-fds-past-their-object-done.md`).
+//! `https://linear.app/yackey-labs/issue/YAC-558`).
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;

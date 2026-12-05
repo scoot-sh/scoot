@@ -22,7 +22,7 @@ const SUFFIX: &[u8] = br#""}"#;
 /// The longest answer, in bytes, before escaping. PAM's own limit
 /// (`PAM_MAX_RESP_SIZE`) is 512; this leaves room for a longer passphrase
 /// and matches the entry widget's password cap
-/// (`dev/design/shell-apps.md`, the text-entry widget).
+/// (`https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff`, the text-entry widget).
 pub const MAX_ANSWER: usize = 1024;
 
 /// The room the longest answer's frame needs: every byte a six-byte

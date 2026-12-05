@@ -3,7 +3,7 @@
 //! The format is sniffed from the first bytes, never the name: PNG
 //! (`\x89PNG\r\n\x1a\n`), JPEG (`FF D8 FF`), GIF (`GIF87a`/`GIF89a`, first
 //! frame only) and WebP (`RIFF....WEBP`), each through its crate directly
-//! (dependencies-done.md §2). Anything else is [`DecodeError::NotAnImage`].
+//! (https://linear.app/yackey-labs/issue/YAC-1095 §2). Anything else is [`DecodeError::NotAnImage`].
 //!
 //! **Size first.** Every decoder's header is read, and the image refused
 //! past [`MAX_PIXELS`], before anything the size of the image is
@@ -24,7 +24,7 @@
 //! pixel) and its YUV planes for a lossy one. Their large ones are zeroed
 //! allocations, which the allocator commits lazily too: a header-only
 //! 16384×16384 file of each kind raises the daemon's peak by under 0.5 MB
-//! (measured in `docs/scootbg/backlog/resolved/images-decode-and-fit-done.md`).
+//! (measured in `https://linear.app/yackey-labs/issue/YAC-1099`).
 //!
 //! **Opening cannot hang.** The file is opened `O_NONBLOCK` and refused
 //! unless it is a regular file, so a FIFO or a device named by mistake

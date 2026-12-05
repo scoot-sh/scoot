@@ -21,8 +21,8 @@
 //! mapping goes no later than its fd. (Earlier revisions of this doc said
 //! 128 live pools meant 128 fds, and then that the live-`wl_buffer` count
 //! bounded the rest; see
-//! `docs/backlog/resolved/shm-pool-cap-misses-retained-fds-done.md` and
-//! `docs/backlog/resolved/buffer-fds-past-their-object-done.md`.)
+//! `https://linear.app/yackey-labs/issue/YAC-866` and
+//! `https://linear.app/yackey-labs/issue/YAC-558`.)
 //!
 //! ## The number
 //!
@@ -41,7 +41,7 @@
 //! the address-space sense -- 128 x 512 MiB sparse. It does *not* bound fds,
 //! mappings (a surviving buffer retains both -- see above), or bytes
 //! the way the ticket that filed this
-//! (`docs/backlog/resolved/shm-pool-count-cap-done.md`) asked: a
+//! (`https://linear.app/yackey-labs/issue/YAC-867`) asked: a
 //! byte total needs each pool's size at destroy time, and at the pinned
 //! Smithay rev that is unknowable -- the new pool's id is sealed inside
 //! `New<WlShmPool>` (no accessor), `ShmPoolUserData`'s only field is

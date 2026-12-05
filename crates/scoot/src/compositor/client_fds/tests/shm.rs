@@ -1,6 +1,6 @@
 //! Wire tests for pool fds a surface keeps after the client destroyed both the
 //! `wl_buffer` and the pool: the shape
-//! `docs/backlog/resolved/buffer-fds-past-their-object-done.md` is about.
+//! `https://linear.app/yackey-labs/issue/YAC-558` is about.
 //!
 //! A real `wayland-client` creates a pool and a buffer on a tagged memfd,
 //! attaches and commits it on a fresh surface, and destroys the buffer and the

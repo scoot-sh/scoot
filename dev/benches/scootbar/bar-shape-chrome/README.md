@@ -2,7 +2,7 @@
 
 The raw runs behind the PR that adds `[bar] shape`, `[bar] chrome` and the
 workspaces `pill-shape = "underline"`
-([resolved entry](../../../../docs/scootbar/backlog/resolved/bar-sections-islands-done.md)).
+([resolved entry](https://linear.app/yackey-labs/issue/YAC-954)).
 Cloud container, 4 CPUs, no dev VM, so no `--tty` run (the change is a
 client's paint and input region; no backend code moved).
 

@@ -451,7 +451,7 @@ fn an_unknown_table_admits() {
 
 // --- never stealing the host's socket ----------------------------------------
 //
-// Regression net for `docs/backlog/core/nested-steals-host-wayland-socket`:
+// Regression net for `https://linear.app/yackey-labs/issue/YAC-757`:
 // scoot's own bind took the host's name (`wayland-1` under pixelflux in
 // webtop) because wayland-server unlinks an existing socket file once it
 // holds the `.lock`, and a host that never takes an exclusive flock leaves

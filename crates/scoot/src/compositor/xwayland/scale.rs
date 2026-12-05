@@ -71,7 +71,7 @@
 //! XSETTINGS, configures re-clamped).
 //!
 //! The alternatives, and what they cost,
-//! are in `docs/backlog/resolved/xwayland-scale-aware-done.md`; in short:
+//! are in `https://linear.app/yackey-labs/issue/YAC-941`; in short:
 //! the exact fractional scale would put X windows on non-integer logical
 //! positions (every conversion rounds, and a toolkit would still draw at
 //! 1 or 2), and `floor` is the old blur at every scale below 2. Below 1

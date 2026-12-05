@@ -5,7 +5,7 @@
 //! count: `World::arrange` runs per frame per output and per `apply()`
 //! (multi-millisecond at a few thousand windows). The float paths no longer
 //! run an arrangement per window (single-window queries, one arrangement
-//! per re-centre -- see `docs/backlog/core/per-client-toplevel-cap.md`),
+//! per re-centre -- see `https://linear.app/yackey-labs/issue/YAC-782`),
 //! but the per-frame arrangement still scales with the count, so a client
 //! that opens toplevels without bound stalls every frame for everyone. So each
 //! client gets a bound, and a toplevel past it is refused the way the other

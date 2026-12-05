@@ -4,7 +4,7 @@
 //! reordered).
 //!
 //! The shape is the ticket's probe
-//! (`docs/backlog/core/subsurface-count-quadratic.md`): `N` desynchronized
+//! (`https://linear.app/yackey-labs/issue/YAC-882`): `N` desynchronized
 //! 4x4 siblings plus the window commit. `SIBLINGS` stays small: the scaling
 //! itself is pinned by `scripts/subsurface-flood/run.sh`, not by a
 //! wall-clock threshold here -- a threshold would be a flake, not a

@@ -37,7 +37,7 @@ assert M, "classify case block not found"
 CASE_BODY = M.group(1)
 
 JOBS = ["scoot", "macos", "scootbg", "scootbar", "scootlaunch",
-        "scootnotify", "scootgreet", "scootlock", "portal", "look", "backlog", "release_config",
+        "scootnotify", "scootgreet", "scootlock", "portal", "look", "release_config",
         "docs_site", "session", "lab", "lab_gl"]
 
 
@@ -45,11 +45,11 @@ def classify(paths):
     script = (
         "scoot=false; macos=false; scootbg=false; scootbar=false; "
         "scootlaunch=false; scootnotify=false; scootgreet=false; portal=false; look=false; "
-        "backlog=false; release_config=false; docs_site=false; session=false; lab=false; lab_gl=false;\n"
+        "release_config=false; docs_site=false; session=false; lab=false; lab_gl=false;\n"
     )
     for p in paths:
         script += f'path={p!r}\n' + CASE_BODY + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look backlog=$backlog release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
+    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     last = [l for l in out.stdout.splitlines() if "=" in l][-1]
@@ -107,7 +107,6 @@ CASES = {
     "packaging/arch/PKGBUILD": set(),
     "packaging/deb/control": set(),
     "packaging/rpm/scoot.spec": set(),
-    "scripts/backlog": {"backlog"},
     # read at flake evaluation by the shipped-looks agreement check
     "docs/examples/hearth/scoot.toml": {"scoot", "lab"},
     "docs/examples/hearth/bar.toml": {"scoot", "lab"},
@@ -175,14 +174,14 @@ NOT_RUN = {
     # at /lab/), never the catch-all, and the GL determinism job only for
     # what decides a wallpaper's pixels
     "lab/assets/kenney-rock-03.glb": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
-                                      "scootnotify", "portal", "look", "backlog",
+                                      "scootnotify", "portal", "look",
                                       "release_config", "session"},
     "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
-                         "scootnotify", "scootgreet", "portal", "look", "backlog",
+                         "scootnotify", "scootgreet", "portal", "look",
                          "release_config", "session", "lab_gl"},
     "lab/src/wallpaper/gl/terrain.ts": {"scoot", "macos", "scootbg", "scootbar",
                                         "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
-                                        "backlog", "release_config", "session"},
+                                        "release_config", "session"},
     "lab/scripts/raster-fuzz.cjs": {"lab_gl", "docs_site"},
     "lab/scripts/bake.cjs": {"docs_site"},
     "lab/README.md": {"lab_gl"},
@@ -191,20 +190,20 @@ NOT_RUN = {
     "looks/hearth/apps/foot.ini": {"lab_gl"},
     # the lab's tests and tools are not in the bundle: lab job only
     "lab/tests/bundle.test.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
-                                 "scootnotify", "scootgreet", "portal", "look", "backlog",
+                                 "scootnotify", "scootgreet", "portal", "look",
                                  "release_config", "docs_site", "session", "lab_gl"},
     "lab/scripts/foo.mjs": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
-                            "scootnotify", "scootgreet", "portal", "look", "backlog",
+                            "scootnotify", "scootgreet", "portal", "look",
                             "release_config", "docs_site", "session", "lab_gl"},
     "lab/scripts/check-bundle.mjs": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
-                                     "scootnotify", "scootgreet", "portal", "look", "backlog",
+                                     "scootnotify", "scootgreet", "portal", "look",
                                      "release_config", "session", "lab_gl"},
     "crates/scootbar/default-bar.toml": {"macos", "scootbg", "scootlaunch", "scootnotify", "scootgreet",
-                                         "portal", "look", "backlog", "release_config",
+                                         "portal", "look", "release_config",
                                          "session"},
     "docs/examples/hearth/notify.toml": {"scoot", "macos", "scootbg", "scootbar",
                                          "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
-                                         "backlog", "release_config", "session"},
+                                         "release_config", "session"},
 }
 
 

@@ -1,7 +1,7 @@
 //! The one thing scootbg reads from EXIF: the orientation tag (0x0112) in
 //! the first IFD. `zune-jpeg`, `png` and `image-webp` hand over the raw
 //! EXIF block without interpreting it (decided in
-//! `docs/scootbg/backlog/resolved/dependencies-done.md` §2).
+//! `https://linear.app/yackey-labs/issue/YAC-1095` §2).
 //!
 //! The block is a TIFF structure: a byte-order mark (`II` little-endian or
 //! `MM` big-endian), the magic 42, and the offset of IFD0; IFD0 is a count

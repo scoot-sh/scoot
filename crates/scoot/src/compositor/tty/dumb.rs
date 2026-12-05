@@ -21,7 +21,7 @@
 //! being driven, whether DRM master is held (`active`) and whether the
 //! session is paused (`session_paused`). Those two in particular are *not*
 //! the same question and never have been -- see their docs, and
-//! `docs/roadmap/05b-vt-switch-eperm.md` for what conflating them cost.
+//! `https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673` for what conflating them cost.
 
 use smithay::backend::drm::{DrmSurface, PlaneConfig, PlaneState};
 use smithay::reexports::drm::control::crtc;

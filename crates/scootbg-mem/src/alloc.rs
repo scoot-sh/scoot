@@ -9,7 +9,7 @@
 //! good (61.6 MB measured after eight wallpaper changes). With the large
 //! blocks routed here, glibc never sees one, its threshold never moves, and
 //! dependencies' internal buffers are returned too. Evidence:
-//! `docs/scootbg/backlog/resolved/dependencies-done.md` §6.
+//! `https://linear.app/yackey-labs/issue/YAC-1095` §6.
 //!
 //! Nothing in this module allocates or panics: a failure returns null,
 //! which is `GlobalAlloc`'s out-of-memory signal. One caveat below this

@@ -165,7 +165,7 @@ LIST_N=$(scootnotify msg list | wc -l)
 # six more rows: a name-matched selection draws its spans through
 # Theme::match_on_selection (the inverted chip in ginger-night), which
 # keeps the row legible (see
-# docs/scootbar/backlog/resolved/launch-match-on-selection-contrast-done.md).
+# https://linear.app/yackey-labs/issue/YAC-990).
 scootlaunch --font "$SANS_FONT" \
   --background-color 0e0e0eff --text-color f5ead6ff --border-color ff9a30ff \
   --selection-color e57f29ff --selection-text-color 0e0e0eff \

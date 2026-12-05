@@ -82,7 +82,7 @@
 //! pixels and IPC carries names only, so an X window reads as icon-less,
 //! exactly the parity a pixel-only xdg client gets (bars resolve X icons
 //! from the `WM_CLASS` class through `.desktop` files -- see
-//! `docs/backlog/resolved/xwayland-net-wm-icon-done.md`). XIM is not
+//! `https://linear.app/yackey-labs/issue/YAC-932`). XIM is not
 //! provided.
 //! A client-side titlebar drag (`_NET_WM_MOVERESIZE`) is `moveresize.rs`'s.
 

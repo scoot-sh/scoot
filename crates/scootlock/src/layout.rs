@@ -1,6 +1,6 @@
 //! Where everything goes on one output: pure geometry over the output's
 //! logical size, its scale and the text side, straight from the visual
-//! spec (`dev/design/scootlock.md`, "Coordinates"). Restyling the screen is
+//! spec (`https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234`, "Coordinates"). Restyling the screen is
 //! a change here plus its tests, not in the drawing or Wayland code.
 //!
 //! Two layouts. **Editorial** (the default): one text column on the text

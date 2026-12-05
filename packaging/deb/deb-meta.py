@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Debian control metadata for the scoot .debs (docs/backlog/resolved/deb-package-done.md).
+"""Debian control metadata for the scoot .debs (https://linear.app/yackey-labs/issue/YAC-589).
 
 Renders the `DEBIAN/control` each .deb ships and checks the
 `dpkg-shlibdeps` output the build feeds it against the `ldd`-derived
 allow-list from the site's packaging page
 (`site/src/content/docs/reference/packaging.md`). Stdlib only, like
-`scripts/workspace-version` and `scripts/backlog`; tests in `test_deb.py`.
+`scripts/workspace-version`; tests in `test_deb.py`.
 
 Dependency model (the ticket asks for `dpkg-shlibdeps` `$auto`, the
 brief for the `ldd`-derived table): both. `build-deb.sh` runs

@@ -5,8 +5,8 @@
 > executed the move. The sidebar in `site/astro.config.mjs` is the live
 > structure; this file stays as the mapping record (which `docs/*.md`
 > sections fed each page) and the `dev/` plan for the contributor tree.
-> Status 2026-10-08: the contributor half landed (backlogs, `docs/roadmap/`
-> and `ROADMAP.md` stay in `docs/` per PR B; benches, spikes, `forks.md`,
+> Status 2026-10-08: the contributor half landed (backlogs, `https://linear.app/yackey-labs/document/scoot-milestone-write-ups-9bf77fdee318`
+> and `https://linear.app/yackey-labs/document/scoot-roadmap-53e727f0deb7` stay in `docs/` per PR B; benches, spikes, `forks.md`,
 > the contributor guide and the research/testing notes moved to `dev/`).
 > One deliberate deviation: `scootbar/modules`
 > is one searchable page rather than thirteen (see the PR).
@@ -43,7 +43,7 @@ nest under their app (`/scoot/keybindings/`).
 | `/` (home) | What scoot is, one screenshot, install hint, links into the tree | `README.md` Why/Get started (shortened); hero art: the logo (`site/public/hero-cat-*`, from `docs/assets/logo.png`), see the brand decision below |
 | `/install` | Get a working scoot on your machine, Nix first | `docs/nix.md` Consuming the flake, Prebuilt binaries/Cachix, FlakeHub, Platform notes; `README.md` Get started |
 | `/first-session` | Run scoot nested, then full-screen on a console: first terminal, first keybindings (greeter login joins this page in phase 2) | `docs/nix.md` What a greeter login starts, The greeter (opt-in); `docs/configuration.md` Starting a session, Default keybindings (first half); `docs/tty.md` intro (which backend am I on) |
-| `/desktop` (hub) and `/desktop/*` | The one-enable full desktop profile (`programs.scoot.desktop`, `look`): the hub holds the flake setup, NixOS, Home Manager, the session units and the slot table; one page per piece (`look`, `idle-lock`, `notifications`, `clipboard`, `launcher`, `screenshots`, `sound`, `night-light`, `auth`, `apps`, `network`, `keys`, `power`, `displays`, `login`, `input-method`; split from one page 2026-10-28). The hub keeps a stub heading per moved section so old `/desktop/#section` links still land | `docs/backlog/packaging/desktop-paved-path.md` (the design, rewritten user-first) + each `desktop-*` child entry as its slot lands; `docs/nix.md` Home-manager/NixOS modules |
+| `/desktop` (hub) and `/desktop/*` | The one-enable full desktop profile (`programs.scoot.desktop`, `look`): the hub holds the flake setup, NixOS, Home Manager, the session units and the slot table; one page per piece (`look`, `idle-lock`, `notifications`, `clipboard`, `launcher`, `screenshots`, `sound`, `night-light`, `auth`, `apps`, `network`, `keys`, `power`, `displays`, `login`, `input-method`; split from one page 2026-10-28). The hub keeps a stub heading per moved section so old `/desktop/#section` links still land | `https://linear.app/yackey-labs/issue/YAC-605` (the design, rewritten user-first) + each `desktop-*` child entry as its slot lands; `docs/nix.md` Home-manager/NixOS modules |
 
 ### scoot (the compositor)
 
@@ -107,16 +107,16 @@ Hotplug, VT switching; `docs/configuration.md` Failure semantics;
 
 ### Coming apps (sections only once they ship; named here so the structure never changes shape)
 
-- `scootnotify` (notification daemon; pointer ticket `docs/scootbar/backlog/scootnotify.md`) → `/scootnotify/` section, live: overview (with the conformance table), configure (placement, timeouts, limits, history, do-not-disturb, rules, the look layer) and CLI reference (daemon, `--check`, `msg` list/history/dnd/restore/dismiss/invoke/reload/subscribe/wait, the control socket and JSON views). Landed since: the control socket (#684), then do-not-disturb, the history ring with restore and `[[rule]]` with exec (#685, control protocol 1→2). The bar feed (`notify-bar-feed`) landed with it (#689).
-- `scootlock` (screen locker; `docs/scootbar/backlog/scoot-lock-and-greeter.md`) → `/scootlock/`, one page: what it does, PAM service setup, use, options, exit status, crash recovery, the backdrop and look, troubleshooting. Idle lock through `desktop.idle.lock.daemon = "scootlock"` is on the page; the lock bind and `scoot msg lock` come with a follow-up.
-- `scootlaunch` (launcher; `docs/scootbar/backlog/launcher.md`, `docs/backlog/packaging/desktop-launcher.md`) → `/scootlaunch/` section, live: overview (index, ranked search, agent JSON schema, install, Nix), the panel (keys, icons, config, launch semantics, theming), the look picker (`looks`: `--looks`, `--looks-msg`, `scoot look pick`) and CLI reference (panel flags, `--list`, `--query`, `--run-id`, `--dmenu`, `--run`, `--windows`, `--switcher`, `--looks`, per-invocation colors, ranking). Landed since: the panel (#674), spawn (#676), dmenu/run (#678), agent JSON (`--run-id`, #680), icon-theme lookup (#679), the Nix module (#681) and deb/rpm/Arch packaging plus `install.sh --launch` (#682). The default flip is still to come.
-- `scootgreet` (login greeter, planned 2026-10-12; design `dev/design/scootgreet.md`, epic `docs/scootbar/backlog/scootgreet.md`) → `/scootgreet/` section, live since `greet-headless-login`: overview and `scootgreet login` (the headless greetd login, its flags, answers, retry delay, exit statuses and symptoms). The graphical greeter's pages (configure, troubleshooting) join it when it ships; until then the login screen stays in `/desktop/login`.
-- Remote desktop (`scootremote` / `scootview`; research `docs/backlog/protocols/native-remote-scene-streaming.md`, `docs/backlog/testing/moonlight-sunshine-on-m2.md`, `docs/backlog/protocols/virtual-input-remote-control.md`) → a remote section only once the research becomes an app; until then it lives in `dev/`.
+- `scootnotify` (notification daemon; pointer ticket `https://linear.app/yackey-labs/issue/YAC-530`) → `/scootnotify/` section, live: overview (with the conformance table), configure (placement, timeouts, limits, history, do-not-disturb, rules, the look layer) and CLI reference (daemon, `--check`, `msg` list/history/dnd/restore/dismiss/invoke/reload/subscribe/wait, the control socket and JSON views). Landed since: the control socket (#684), then do-not-disturb, the history ring with restore and `[[rule]]` with exec (#685, control protocol 1→2). The bar feed (`notify-bar-feed`) landed with it (#689).
+- `scootlock` (screen locker; `https://linear.app/yackey-labs/issue/YAC-526`) → `/scootlock/`, one page: what it does, PAM service setup, use, options, exit status, crash recovery, the backdrop and look, troubleshooting. Idle lock through `desktop.idle.lock.daemon = "scootlock"` is on the page; the lock bind and `scoot msg lock` come with a follow-up.
+- `scootlaunch` (launcher; `https://linear.app/yackey-labs/issue/YAC-514`, `https://linear.app/yackey-labs/issue/YAC-602`) → `/scootlaunch/` section, live: overview (index, ranked search, agent JSON schema, install, Nix), the panel (keys, icons, config, launch semantics, theming), the look picker (`looks`: `--looks`, `--looks-msg`, `scoot look pick`) and CLI reference (panel flags, `--list`, `--query`, `--run-id`, `--dmenu`, `--run`, `--windows`, `--switcher`, `--looks`, per-invocation colors, ranking). Landed since: the panel (#674), spawn (#676), dmenu/run (#678), agent JSON (`--run-id`, #680), icon-theme lookup (#679), the Nix module (#681) and deb/rpm/Arch packaging plus `install.sh --launch` (#682). The default flip is still to come.
+- `scootgreet` (login greeter, planned 2026-10-12; design `https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a`, epic `https://linear.app/yackey-labs/issue/YAC-527`) → `/scootgreet/` section, live since `greet-headless-login`: overview and `scootgreet login` (the headless greetd login, its flags, answers, retry delay, exit statuses and symptoms). The graphical greeter's pages (configure, troubleshooting) join it when it ships; until then the login screen stays in `/desktop/login`.
+- Remote desktop (`scootremote` / `scootview`; research `https://linear.app/yackey-labs/issue/YAC-470`, `https://linear.app/yackey-labs/issue/YAC-482`, `https://linear.app/yackey-labs/issue/YAC-906`) → a remote section only once the research becomes an app; until then it lives in `dev/`.
 
 Deliberately **not** pages: `dev/benches/benchmarks.md` (dated measurements →
 `dev/benches`), `dev/forks.md` (→ `dev/`, linked from the site footer
 colophon at most), `dev/README.md` (→ `dev/` contributor guide),
-`ROADMAP.md` (stays, linked from `dev/`).
+`https://linear.app/yackey-labs/document/scoot-roadmap-53e727f0deb7` (stays, linked from `dev/`).
 
 ## Contributor tree (`dev/`, unpublished)
 
@@ -127,26 +127,26 @@ ever renders. Proposed root:
 ```text
 dev/
   README.md            # "you are a contributor; start here" (from docs/development.md)
-  backlog/             # docs/backlog/** verbatim (open + resolved archive)
-  scootbar-backlog/    # docs/scootbar/backlog/** (kept separate: separate README index)
-  scootbg-backlog/     # docs/scootbg/backlog/**
-  roadmap/             # docs/roadmap/** verbatim
+  backlog/             # https://linear.app/yackey-labs/document/scoot-c973b50a80c4** verbatim (open + resolved archive)
+  scootbar-backlog/    # https://linear.app/yackey-labs/document/scoot-c973b50a80c4** (kept separate: separate README index)
+  scootbg-backlog/     # https://linear.app/yackey-labs/document/scoot-c973b50a80c4**
+  roadmap/             # https://linear.app/yackey-labs/document/scoot-milestone-write-ups-9bf77fdee318** verbatim
   benches/             # docs/benchmarks.md + docs/scootbar/bench + docs/scootbg/bench
   spikes/              # docs/scootbar/spikes/**
   forks.md             # docs/forks.md verbatim
-  ratchet/             # docs/scootbar/backlog/lightest.md history + resource prose
+  ratchet/             # https://linear.app/yackey-labs/issue/YAC-515 history + resource prose
   research/            # docs/scootbar/research.md + docs/scootbar/testing.md + docs/scootbg/testing.md
 ```
 
 What moves, exactly:
 
-- `docs/backlog/**` (all areas + `resolved/` + `claims/`) → `dev/backlog/`
-- `docs/scootbar/backlog/**`, `docs/scootbg/backlog/**` → `dev/scootbar-backlog/`, `dev/scootbg-backlog/`
-- `docs/roadmap/**` → `dev/roadmap/`
+- `https://linear.app/yackey-labs/document/scoot-c973b50a80c4**` (all areas + `resolved/` + `claims/`) → `dev/backlog/`
+- `https://linear.app/yackey-labs/document/scoot-c973b50a80c4**`, `https://linear.app/yackey-labs/document/scoot-c973b50a80c4**` → `dev/scootbar-backlog/`, `dev/scootbg-backlog/`
+- `https://linear.app/yackey-labs/document/scoot-milestone-write-ups-9bf77fdee318**` → `dev/roadmap/`
 - `docs/benchmarks.md`, `docs/scootbar/bench/**`, `docs/scootbg/bench/**` → `dev/benches/`
-- `docs/scootbar/spikes/**` → `dev/spikes/`
+- `docs/scootbar/spikes/**` → `https://github.com/scoot-sh/scoot/tree/a91b2e36b362b65218b4a4c77db632dcd2346fc1/dev/spikes`
 - `docs/forks.md` → `dev/forks.md`
-- `docs/scootbar/backlog/lightest.md`, `docs/scootbar/research.md`, `docs/scootbar/testing.md`, `docs/scootbg/testing.md`, `docs/development.md` → `dev/ratchet/`, `dev/research/`, `dev/README.md`
+- `https://linear.app/yackey-labs/issue/YAC-515`, `docs/scootbar/research.md`, `docs/scootbar/testing.md`, `docs/scootbg/testing.md`, `docs/development.md` → `dev/ratchet/`, `dev/research/`, `dev/README.md`
 - Stays in `docs/` as moved stubs pointing at the site (rewritten in place, then published): `configuration.md`, `ipc.md`, `nix.md`, `tty.md`, `protocols.md`, `scootbar/cli.md`, `scootbar/icons.md`, `scootbg/cli.md`, `examples/**`, `assets/**`. `docs/scootbar/README.md` and `docs/scootbg/README.md` stay as full guides, not stubs.
 
 ## Every place that hard-codes those paths
@@ -154,16 +154,16 @@ What moves, exactly:
 The move PR must update all of these (this list is the audit; agents cannot
 edit `.claude/*`, so those two are flagged for the maintainer):
 
-1. `CLAUDE.md` — "Backlog" section (`docs/backlog/`, `docs/scootbg/backlog/`, `docs/scootbar/backlog/`), "Commits and CI" (`docs/backlog/packaging/independent-versioning.md`, `paths-ignore` note naming `docs/`), Smithay-fork note (`docs/backlog/resolved/syncobj-handle-leak-done.md`, `docs/backlog/core/smithay-fork-repin.md`, `dev/forks.md` ×2), protocol inventory (`docs/backlog/protocols/`), roadmap worked example (`docs/roadmap/05b-vt-switch-eperm.md`), per-feature-cycle docs rule (restate to target the user pages).
+1. `CLAUDE.md` — "Backlog" section (`https://linear.app/yackey-labs/document/scoot-c973b50a80c4`, `https://linear.app/yackey-labs/document/scoot-c973b50a80c4`, `https://linear.app/yackey-labs/document/scoot-c973b50a80c4`), "Commits and CI" (`https://linear.app/yackey-labs/issue/YAC-669`, `paths-ignore` note naming `docs/`), Smithay-fork note (`https://linear.app/yackey-labs/issue/YAC-885`, `https://linear.app/yackey-labs/issue/YAC-449`, `dev/forks.md` ×2), protocol inventory (`https://github.com/scoot-sh/scoot/tree/a91b2e36b362b65218b4a4c77db632dcd2346fc1/docs/backlog/protocols`), roadmap worked example (`https://linear.app/yackey-labs/document/milestone-5b-vt-switch-back-eperm-e61fb9e6e673`), per-feature-cycle docs rule (restate to target the user pages).
 2. `.claude/agents/scoot-implementer.md` — "Update the docs" paragraph (names `docs/` files: `configuration.md`, `ipc.md`, `protocols.md`, `tty.md`, `scootbg/cli.md`). **Maintainer edit (protected path).**
 3. `.claude/agents/scoot-reviewer.md` — "User-facing documentation" paragraph (names the same `docs/` references). **Maintainer edit (protected path).**
-4. `.claude/skills/backlog/SKILL.md` — every `scripts/backlog` example path (`docs/backlog`, `docs/scootbg/backlog`, `docs/scootbar/backlog`, README links). Either the skill moves with the tool or the tool learns `dev/` roots. **Maintainer edit (protected path).**
-5. `scripts/backlog` — `BACKLOGS` map (lines 38–46), `RESOLVED` (47–52), `INDEXES` (53–58), `CLAIMS_DIR = "docs/backlog/claims"` (line 177), the `ls-tree` paths in claim (278–279). Mechanical: repoint roots at `dev/`.
-6. `.github/workflows/ci.yml` — `paths-ignore` (`**.md`, `docs/**`), classify `*.md | docs/*)` case + its long comment, backlog comment (`docs/backlog/claims/`, `dev/research/scootbar-testing.md` ×2). The site job added in phase 1 (`site/*` → `docs-site`) gains `docs/*` once docs feed the site.
-7. `docs/backlog/README.md`, `docs/scootbar/backlog/README.md`, `docs/scootbg/backlog/README.md` — index links per entry (move with the entries; re-verify with `scripts/backlog check` + the `git diff origin/main...HEAD` line-count check from the brief).
-8. In-prose links: `docs/nix.md` ↔ `docs/scootbar/cli.md#fonts`, `docs/configuration.md` ↔ `docs/scootbg/README.md`, example READMEs (`../../nix.md`, `../../configuration.md`, `../../tty.md`, `../../scootbg/README.md`, `../../scootbar/backlog/lightest.md`), `NOTICE` (names `docs/assets/` previews), `README.md` Documentation section, `ROADMAP.md` (links backlog entries throughout).
-9. `flake.nix` comments naming `docs/` (nix.md, `docs/backlog/resolved/nix-crane-done.md`, `docs/scootbg/backlog/resolved/dependencies-done.md`) — comments only, but fix them in the move PR so they don't rot.
-10. `vm/configuration.nix:150` (`docs/backlog/packaging/nix-publishing.md`) and `nix/tests.nix:53` (`docs/scootbar/backlog/resolved/nix-package-done.md`) — comment-only references, fixed in the move PR. (`nix/scootbar-tests.nix` has none; verified 2026-10-05.)
+4. `.claude/skills/backlog/SKILL.md` — every `scripts/backlog` example path (`https://linear.app/yackey-labs/document/scoot-c973b50a80c4`, `https://linear.app/yackey-labs/document/scoot-c973b50a80c4`, `https://linear.app/yackey-labs/document/scoot-c973b50a80c4`, README links). Either the skill moves with the tool or the tool learns `dev/` roots. **Maintainer edit (protected path).**
+5. `scripts/backlog` — `BACKLOGS` map (lines 38–46), `RESOLVED` (47–52), `INDEXES` (53–58), `CLAIMS_DIR = "https://github.com/scoot-sh/scoot/tree/a91b2e36b362b65218b4a4c77db632dcd2346fc1/docs/backlog/claims"` (line 177), the `ls-tree` paths in claim (278–279). Mechanical: repoint roots at `dev/`.
+6. `.github/workflows/ci.yml` — `paths-ignore` (`**.md`, `docs/**`), classify `*.md | docs/*)` case + its long comment, backlog comment (`https://github.com/scoot-sh/scoot/tree/a91b2e36b362b65218b4a4c77db632dcd2346fc1/docs/backlog/claims`, `dev/research/scootbar-testing.md` ×2). The site job added in phase 1 (`site/*` → `docs-site`) gains `docs/*` once docs feed the site.
+7. `https://linear.app/yackey-labs/document/scoot-c973b50a80c4`, `https://linear.app/yackey-labs/document/scoot-c973b50a80c4`, `https://linear.app/yackey-labs/document/scoot-c973b50a80c4` — index links per entry (move with the entries; re-verify with `scripts/backlog check` + the `git diff origin/main...HEAD` line-count check from the brief).
+8. In-prose links: `docs/nix.md` ↔ `docs/scootbar/cli.md#fonts`, `docs/configuration.md` ↔ `docs/scootbg/README.md`, example READMEs (`../../nix.md`, `../../configuration.md`, `../../tty.md`, `../../scootbg/README.md`, `../../scootbar/backlog/lightest.md`), `NOTICE` (names `docs/assets/` previews), `README.md` Documentation section, `https://linear.app/yackey-labs/document/scoot-roadmap-53e727f0deb7` (links backlog entries throughout).
+9. `flake.nix` comments naming `docs/` (nix.md, `https://linear.app/yackey-labs/issue/YAC-761`, `https://linear.app/yackey-labs/issue/YAC-1095`) — comments only, but fix them in the move PR so they don't rot.
+10. `vm/configuration.nix:150` (`https://linear.app/yackey-labs/issue/YAC-763`) and `nix/tests.nix:53` (`https://linear.app/yackey-labs/issue/YAC-1022`) — comment-only references, fixed in the move PR. (`nix/scootbar-tests.nix` has none; verified 2026-10-05.)
 
 ## Phase-1 scaffold (historical: what `site/` held at proposal time)
 

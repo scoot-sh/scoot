@@ -1,6 +1,6 @@
 # The GlobalShortcuts portal backend,
 # `packages.<system>.scoot-globalshortcuts-portal`
-# (dev/design/global-shortcuts.md).
+# (https://linear.app/yackey-labs/document/global-shortcuts-design-stage-1-compositor-side-c7be6e47935b).
 # Its own file, called with `callPackage` from flake.nix, so that its
 # Cargo features are arguments and a different build is an `.override`.
 # The crate names no features today (the backend is one build); the

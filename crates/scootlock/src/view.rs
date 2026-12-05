@@ -1,5 +1,5 @@
 //! Painting the two regions into an output's scene buffer, to the visual
-//! spec (`dev/design/scootlock.md`): the clock (kicker or date, and the
+//! spec (`https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234`): the clock (kicker or date, and the
 //! time) and the user stack (avatar, name, the password field and the
 //! message row). Pure over pixels (no Wayland), so every state is a unit
 //! test; nothing here allocates (every line is written into a stack

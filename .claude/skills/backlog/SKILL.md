@@ -1,166 +1,69 @@
 ---
 name: backlog
-description: List, read, file, edit, claim and resolve scoot backlog entries (docs/backlog, docs/scootbg/backlog and docs/scootbar/backlog) with scripts/backlog. Use when asked what is left, what to pick next, what is blocked, to file or triage a ticket, to claim a ticket before working it (agent swarms), or to mark one resolved.
+description: List, read, file, edit, claim and close scoot backlog issues in Linear (team YAC, App label `scoot`) with the Linear MCP server. Use when asked what is left, what to pick next, what is blocked, to file or triage a ticket, or to record that something landed.
 ---
 
 # Working the backlog
 
-Entries are markdown files with frontmatter (`title`, `status`, `area`,
-`priority`, `blocked`, optional `milestone`, and `resolved` once done). Use
-`scripts/backlog` rather than hand-editing frontmatter or grepping. It is
-stdlib Python, and every edit touches only the frontmatter line it names.
+The backlog lives in Linear, team **YAC**. Every scoot issue has the App label
+`scoot` and one **Component** label: `compositor`, `scootbar` or `scootbg`.
+Work that is moving sits in a project named `scoot: …`; everything else waits
+in the **Backlog** status with no project. Plans, specs, the roadmap,
+milestone write-ups, research and spike records are Linear docs under the
+[scoot](https://linear.app/yackey-labs/document/scoot-c973b50a80c4) doc.
+
+Use the Linear MCP server's tools (`list_issues`, `get_issue`, `save_issue`,
+`list_comments`, `save_comment`, `list_projects`, `get_document`). Don't keep
+backlog state in the repo.
 
 ## Look
 
-```sh
-scripts/backlog list                         # everything open, high priority first
-scripts/backlog list --ready                 # open, unblocked and not claimed: what to pick up
-scripts/backlog list --unblocked --priority high
-scripts/backlog list --blocked               # what waits on something
-scripts/backlog list --area scootbar --milestone M1
-scripts/backlog list --area scootbg          # core | ipc | protocols | testing | packaging | scootbg | scootbar
-scripts/backlog list --fetch --ready         # refresh from main first; without --fetch, claims are as of your last fetch
-scripts/backlog list --claimed               # who holds what, and for how long
-scripts/backlog list --grep 'ext-workspace'  # match anywhere in the file
-scripts/backlog list --all                   # include the resolved archive
-scripts/backlog show workspace-snapshot      # slug, unique substring or path; --full for all
-```
+- Everything open: `list_issues` with team `YAC`, label `scoot`, and the open
+  statuses (Backlog, Todo, In Progress, In Review).
+- One component: add the label `scootbar`, `scootbg` or `compositor`.
+- What to pick up: status Todo in a `scoot:` project, unassigned, and not
+  blocked (no open "blocked by" relation).
+- What is blocked: issues with an open "blocked by" relation. Real-world
+  blockers (hardware, a maintainer decision) are stated at the top of the
+  description as *Blocked on: …*.
+- Read one: `get_issue`, then `list_comments` for its discussion.
 
 Pick by `CLAUDE.md`'s framing: computer use and daily-driving both count, and
 the case for an item should say which it serves.
 
 ## Claim before you work (agent swarms)
 
-Several agents, in any clones or on any machines, can work the backlog at once
-without colliding. **Claim a ticket before you start it**: the claim is pushed
-to `main`, so everyone sees it, and it is checked against a fresh fetch of
-`main` before anything is picked up.
+Assign the issue to yourself and move it to **In Progress** before starting;
+that is the claim, and everyone sees it at once. Check first that nobody else
+holds it (an assignee, or In Progress with recent activity). Add a comment
+naming your agent and branch. If you stop without finishing, unassign it,
+move it back to Todo and comment on where you left it.
 
-```sh
-scripts/backlog claim --next --agent NAME --json        # fetch main, pick the top ready ticket, push the claim
-scripts/backlog claim --next --area scootbar --milestone M1 --agent NAME --json
-scripts/backlog claim SLUG --agent NAME                 # or a specific one
-scripts/backlog renew SLUG                              # long job: re-push it so it stays live
-scripts/backlog release SLUG                            # giving up: push its removal
-scripts/backlog claims [--prune]                        # every claim on main; --prune drops dead ones
-```
+A claim is advisory, not a lock on files. Follow `CLAUDE.md`: each concurrent
+agent works in its **own git worktree** with its **own `CARGO_TARGET_DIR`**,
+and does not run branch-mutating git commands in a shared checkout.
 
-- **What a claim is**: a small file, `docs/backlog/claims/<entry's directories joined with __>__<slug>.json`
-  (e.g. `scootbar__backlog__x.json`, `backlog__core__x.json`),
-  added to `main` in its own commit (`chore(backlog): claim <slug> (<agent>)`)
-  holding a uuid, your name and the date. It lives under `docs/`, which CI's push
-  filter ignores, so claims start no workflow; never write `[skip ci]` in a commit
-  message (GitHub honors it anywhere in the message, even in a body that merely
-  mentions it). The commit is built with git
-  plumbing on top of the fetched `main`: **it never touches your working tree
-  or your checked-out branch.** The push is the lock, so if two agents race,
-  exactly one push wins and the other re-checks and is refused (or moves to the
-  next ticket with `--next`).
-- **The check happens against `main`, not your checkout**: readiness (open,
-  unblocked) and other agents' claims are read from a fresh fetch, so a stale
-  checkout cannot double-claim, and a ticket unblocked by a merge you have not
-  pulled yet is still seen as ready.
-- **Only entries that are on `main`** can be claimed; push a new entry first.
-- **`--next` picks** the top open, unblocked, unclaimed entry: lowest milestone
-  first (`M0`, `M1`, ...; entries with none last), then priority. Standing
-  entries (milestone `ongoing`: checklists and decision records) are skipped. Research
-  entries only with `--research`.
-- **Exit codes**: `0` claimed; `2` refused (someone holds it; says who and for
-  how long); `3` nothing ready; `4` could not fetch or push (no network, or
-  `main` is protected against direct pushes: claims need push access to it). On
-  `3`, stop or widen the filters. Never `--force` a live claim unless the user
-  said to.
-- **The uuid** is in the output (`--json`), and is also kept in a **gitignored
-  local record** in this worktree's git directory (`.git/backlog-claims.json`,
-  per worktree, never committed), which is how `renew`, `release` and `resolve`
-  know a claim is yours without `--token`. Pass `--token UUID` from another
-  worktree or clone.
-- **A claim expires** after 24 hours (`--ttl HOURS`, or
-  `BACKLOG_CLAIM_TTL_HOURS`), so a crashed agent does not hold a ticket forever;
-  a stale claim can simply be claimed again. Claims on tickets that are already
-  resolved, and stale ones, are swept out by the next claim commit
-  (`claims --prune` does it on demand).
-- **Overrides**: `BACKLOG_REMOTE` (default `origin`) and `BACKLOG_CLAIM_BRANCH`
-  (default `main`).
-- **A claim is advisory, not a lock on files.** Two tickets can still touch the
-  same files. Follow `CLAUDE.md`: each concurrent agent works in its **own git
-  worktree** with its **own `CARGO_TARGET_DIR`**, and does not run
-  branch-mutating git commands in a shared checkout.
-
-A swarm loop, per agent: `claim --next` → read the entry (`show SLUG --full`) →
-worktree and branch → implement through the full cycle → review → PR → after it
-merges, `resolve SLUG` (in a follow-up or the PR; it stamps the date and
-unblocks whatever waited on it). The claim on a resolved ticket goes dead by
-itself and is swept, so there is nothing to release. If you stop without
-finishing, `release` it.
+A swarm loop, per agent: pick an issue → claim it → read it and its linked
+docs → worktree and branch → implement through the full cycle → review → PR
+(link the issue in the PR body) → after it merges, close the issue.
 
 ## File
 
-```sh
-scripts/backlog new ipc my-slug --title "One line" --priority medium [--blocked "waits on X"]
-```
+`save_issue` with team `YAC`, labels `scoot` and the right Component, a
+priority, and the project if the work belongs to one (otherwise status
+Backlog). The description says what is wrong with evidence, what to do and
+what is out of scope. Check the claims against the code before writing them;
+entries here have been wrong before. Search with `list_issues` first so you
+don't file a duplicate. Record "blocked by" as an issue relation, not prose,
+when the blocker is another issue.
 
-Then fill in the template (what is wrong with evidence, what to do, what is
-out of scope), and **link the entry from `docs/backlog/README.md`**
-(`docs/scootbg/backlog/README.md` for scootbg, `docs/scootbar/backlog/README.md`
-for scootbar). Check the claims against the code before writing them; entries
-here have been wrong before.
+## Close
 
-## Edit
+When the PR merges, move the issue to **Done**; Linear stamps the date it
+landed. Add a comment with what landed, the evidence and the PR link. Don't
+rewrite the diagnosis history in the description.
 
-```sh
-scripts/backlog set SLUG priority=high blocked=null status=research milestone=M2
-```
+## Cite
 
-Fields: `title`, `status` (`open|research|resolved`), `area`, `priority`
-(`high|medium|low|research|null`), `blocked` (text, or `null` for nothing),
-`milestone` (free text such as `M2` or `ongoing`).
-
-`blocked` naming other entries by slug (`"module-api-and-clock, popups"`) is
-what lets `resolve` unblock them automatically, so write blockers that way and
-keep prose for real-world conditions.
-
-## Resolve
-
-```sh
-scripts/backlog resolve SLUG [--token UUID]
-```
-
-Sets `status: resolved`, clears priority and blocked, **stamps
-`resolved: "YYYY-MM-DD"`** (today; `--date` if it landed on another day), moves
-the file to `resolved/<slug>-done.md` (`git mv` when tracked), forgets its
-local claim record, and removes the slug from every other entry's `blocked` (clearing the
-field when nothing else was there; prose is left alone and reported). Always
-resolve through the script so the date is stamped. It refuses someone else's
-live claim (checked against a fresh fetch of `main`) unless you pass that claim's
-`--token` (or `--force`).
-
-It does **not** write the resolution: add what landed, the evidence and the PR
-to the entry's prose, then fix every link the move broke
-(`grep -rn SLUG docs ROADMAP.md README.md`). Resolved entries keep their
-diagnosis history; do not rewrite them.
-
-## When did it land
-
-```sh
-scripts/backlog list --resolved              # newest first, with dates
-scripts/backlog list --resolved --since 2026-09-01
-```
-
-The date is the stamped `resolved:` field. Entries archived before the field
-existed have none, so the script falls back to git: the commit that moved the
-file into `resolved/` (shown as `(git)`). In a shallow clone anything older
-than the boundary reads `date unknown` rather than a wrong date;
-`git fetch --unshallow` recovers it.
-
-## Check
-
-```sh
-scripts/backlog check
-python3 scripts/test_backlog.py              # the tool's own tests, if you changed it
-```
-
-`check` validates frontmatter, that `resolved/` and `status` agree, that `area`
-matches the directory, and that each open entry is linked from a README or
-`ROADMAP.md`. Run it before committing backlog changes. Exit status is 1 on
-any problem.
+Code comments, commits and docs cite an issue or doc by its Linear URL
+(`https://linear.app/yackey-labs/issue/YAC-123`), never by a repo path.

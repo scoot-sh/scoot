@@ -29,7 +29,7 @@
 //! one unsafe operation (clippy's `undocumented_unsafe_blocks` and
 //! `multiple_unsafe_ops_per_block`, both denied in `Cargo.toml`). The design
 //! and its review are in
-//! `docs/scootbg/backlog/resolved/dependencies-done.md` §11.
+//! `https://linear.app/yackey-labs/issue/YAC-1095` §11.
 //!
 //! Pure Rust: `rustix` on its `linux_raw` backend, no `libc` crate. Linux
 //! only.

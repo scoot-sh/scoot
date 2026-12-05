@@ -44,7 +44,7 @@ mod workspaces;
 use std::process::ExitCode;
 
 /// Blocks of 128 KiB and more are their own mappings, so a decode's heap
-/// goes back to the kernel (dependencies-done.md §6b).
+/// goes back to the kernel (https://linear.app/yackey-labs/issue/YAC-1095 §6b).
 #[global_allocator]
 static ALLOCATOR: scootbg_mem::LargeAlloc = scootbg_mem::LargeAlloc;
 

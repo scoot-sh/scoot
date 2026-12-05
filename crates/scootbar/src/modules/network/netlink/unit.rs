@@ -3,7 +3,7 @@
 //! `to_ne_bytes` — a `to_be_bytes` fixture would decode to nonsense on
 //! little-endian and pass through the malformed path instead of the parse
 //! (the volume module's `scan_names` test did exactly that; see
-//! `docs/scootbar/backlog/volume-scan-names-test.md`). The live
+//! `https://linear.app/yackey-labs/issue/YAC-1087`). The live
 //! `against_a_real_rtnetlink` pins the type against the real kernel's `lo`.
 
 use super::*;

@@ -3,7 +3,7 @@
 //! premultiplied `ARGB8888` buffer (4 bytes a pixel, little-endian), with
 //! full-height span fills, glyph coverage blended over what is there, and the
 //! bar's rounded corners. This is the pure canvas that
-//! `docs/scootbar/backlog/resolved/extract-scootui-done.md` extracted.
+//! `https://linear.app/yackey-labs/issue/YAC-973` extracted.
 
 use crate::color::Color;
 
