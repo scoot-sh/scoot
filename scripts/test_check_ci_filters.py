@@ -167,7 +167,7 @@ NOT_RUN = {
     # the macOS shell is Linux-gated, so this file cannot change a Mac run
     "vm/compositor-deps.nix": {"macos"},
     # example prose and assets nothing evaluates
-    "https://linear.app/yackey-labs/document/scoot-c973b50a80c4": {"scoot", "lab"},
+    "docs/examples/hearth/README.md": {"scoot", "lab"},
     "docs/examples/hearth/launch.toml": {"scoot"},
     "docs/examples/hearth/helix/config.toml": {"scoot"},
     # the lab runs its own job and the docs site (which serves its bundle
