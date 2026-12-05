@@ -364,8 +364,6 @@ pub fn open(opts: Options) -> i32 {
         Layout::new(em, look.radius, scootui::density::Scale::Integer(1))
     };
     let width = (config.width_em as f32 * em) as u32;
-    // A prompt-only dmenu panel shows the entry alone: no gap, no list
-    // (the `list_rows` above already resolved this for the same rows).
     let height = layout.height(list_rows);
     let icon_theme = look.icon_theme.clone();
     let icon_bases = crate::icons::theme_bases();
@@ -554,7 +552,6 @@ fn run_panel(
         spec.icon_bases,
         spec.fx,
     );
-    // The registry sweep: globals, then outputs, keyboard and pointer.
     if !pump.wait_until(PATIENCE, &mut app, |app| app.ready()) {
         warn(format_args!(
             "scootlaunch: no layer-shell session: {}",
@@ -570,8 +567,6 @@ fn run_panel(
     // (its primary when the pointer is on none). The panel carries no
     // output logic of its own.
     app.show(pump.handle());
-    // The first configure sizes the draws; without one there is nothing
-    // to draw into.
     if !pump.wait_until(PATIENCE, &mut app, |app| app.configured()) {
         warn(format_args!("scootlaunch: the surface never configured"));
         return pump.finish(app, 1, None);
@@ -1148,10 +1143,8 @@ impl App {
         }
         self.frame_due = false;
         live.surface().attach(Some(slot.buffer()), 0, 0);
-        // Full damage, every draw: the bar's shape (exact buffer rect,
-        // as its canvas does). Without it the compositor keeps showing
-        // the last presented frame: the mapped first frame shows
-        // regardless, which reads as "opens fine, never updates".
+        // Full damage every draw: without it the compositor keeps showing the last
+        // presented frame, which reads as "opens fine, never updates".
         live.surface()
             .damage_buffer(0, 0, dims.0 as i32, dims.1 as i32);
         live.prepare(frame.size, frame.scale);
@@ -2047,7 +2040,6 @@ impl Pump {
                 }
             }
             let Some(exit) = app.exit.take() else {
-                // wait below
                 let Some(guard) = self.queue.prepare_read() else {
                     continue;
                 };
@@ -2404,8 +2396,6 @@ impl Pump {
                 }
             }
             Some(Exit::Dismiss | Exit::Closed) => 1,
-            // A dmenu pick, printed once on the way out: the line, its
-            // index, or the typed text. Nothing launches.
             Some(Exit::Print(text)) => match print(&text) {
                 Ok(()) => 0,
                 Err(error) => {
@@ -2427,8 +2417,6 @@ impl Pump {
         }
     }
 }
-
-// --- Wayland dispatch ---------------------------------------------------
 
 macro_rules! empty_dispatch {
     ($object:ty) => {
@@ -2779,10 +2767,9 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for App {
         _: &Connection,
         _: &QueueHandle<App>,
     ) {
-        // A release only frees the slot. A draw that found none free left
-        // `dirty` set and waits in the poll for this; setting it here
-        // redrew every frame the compositor released, so one keystroke
-        // kept the panel committing for as long as it stayed open.
+        // A release only frees the slot. A draw that found none free left `dirty`
+        // set and waits in the poll for this; setting `dirty` here would redraw on
+        // every release and keep the panel committing for as long as it is open.
         if let wl_buffer::Event::Release = event {
             app.buffers.released(buffer);
         }
@@ -2976,7 +2963,6 @@ mod tests {
         let device = device_layout(&look, scale, height, 10);
         let side = device.side;
         assert!(side > logical.side, "a 1.5x side {side} above the 1x side");
-        // The first row's icon square, as `paint_panel` places it.
         let icon = device.icon(device.row(width_d, 0));
         assert_eq!(icon.width, side);
         // BGRA premultiplied, as the canvas blends it: opaque red.

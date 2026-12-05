@@ -55,7 +55,6 @@ fn a_radius_cuts_the_corners_and_keeps_the_middle() {
     assert_eq!(alpha(&pixels, 2, 12), 255, "the straight edge is whole");
     assert_eq!(alpha(&pixels, 16, 2), 255);
     assert_eq!(alpha(&pixels, 16, 12), 255);
-    // Mirror symmetry left to right.
     for y in 2..22 {
         for lx in 0..8 {
             assert_eq!(alpha(&pixels, 2 + lx, y), alpha(&pixels, 31 - lx, y));
@@ -113,7 +112,6 @@ fn empty_and_off_canvas_rects_draw_nothing_and_do_not_panic() {
         let pixels = paint(rect, 4);
         assert!(pixels.iter().all(|&byte| byte == 0), "{rect:?}");
     }
-    // Partly off the canvas: the visible part draws.
     let pixels = paint(
         Rect {
             x: W - 5,

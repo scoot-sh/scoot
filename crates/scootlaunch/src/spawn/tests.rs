@@ -5,8 +5,6 @@
 use super::*;
 use scoot_dbus::proto::Reader;
 
-// --- Pure pins ----------------------------------------------------------
-
 #[test]
 fn app_id_strips_the_desktop_suffix() {
     assert_eq!(
@@ -70,7 +68,6 @@ fn bus_names_come_from_the_id() {
     );
     // One element is no bus name (the wire wants a dot): `Exec` only.
     assert_eq!(dbus_bus_name("single.desktop"), None);
-    // Not bus names: empty, and what the wire refuses.
     assert_eq!(dbus_bus_name(".desktop"), None);
     assert_eq!(dbus_bus_name("has space.desktop"), None);
     assert_eq!(dbus_bus_name(""), None);
@@ -101,16 +98,13 @@ fn run_text_splits_on_spaces() {
 
 #[test]
 fn child_envs_strip_the_old_tokens_and_set_the_new() {
-    // No token, no display: both carriers stripped, nothing set.
     let (remove, set) = child_env_delta(None, false);
     assert_eq!(remove, vec![ACTIVATION_TOKEN_ENV, STARTUP_ID_ENV]);
     assert!(set.is_empty());
-    // A token without a display: the token rides `XDG_ACTIVATION_TOKEN`
-    // only (no X startup id for a Wayland-only child).
+    // No X startup id for a Wayland-only child.
     let (remove, set) = child_env_delta(Some("tok"), false);
     assert_eq!(remove, vec![ACTIVATION_TOKEN_ENV, STARTUP_ID_ENV]);
     assert_eq!(set, vec![(ACTIVATION_TOKEN_ENV, "tok".to_string())]);
-    // A token with a display: the startup id rides along.
     let (_, set) = child_env_delta(Some("tok"), true);
     assert_eq!(
         set,
@@ -145,7 +139,6 @@ fn working_dirs_prefer_path_then_home() {
         resolve_cwd(Some(present.to_str().unwrap()), Some(&home)),
         Some(present.clone())
     );
-    // A missing `Path=` falls back to `$HOME`, not to an error.
     assert_eq!(
         resolve_cwd(Some("/nonexistent-scootlaunch-dir"), Some(&home)),
         Some(home.clone())
@@ -155,7 +148,6 @@ fn working_dirs_prefer_path_then_home() {
         resolve_cwd(Some("relative"), Some(&home)),
         Some(home.clone())
     );
-    // No home either: inherit.
     assert_eq!(resolve_cwd(None, None), None);
     assert_eq!(
         resolve_cwd(Some("/nonexistent-scootlaunch-dir"), None),
@@ -222,8 +214,6 @@ fn detach_specs_round_trip() {
     assert_eq!(back.remove, spec.remove);
     assert_eq!(back.set, spec.set);
 }
-
-// --- Against a real bus -------------------------------------------------
 
 fn daemon() -> Option<scoot_dbus::testdaemon::Daemon> {
     scoot_dbus::testdaemon::Daemon::spawn()
@@ -387,7 +377,6 @@ fn scope_moves_a_spawn_under_a_user_manager() {
     }
     let pid_text = std::fs::read_to_string(&marker).unwrap_or_default();
     let pid: u32 = pid_text.trim().parse().expect("the sleeper wrote its pid");
-    // The scope is up: find it, show it, and record the raw output.
     let units = std::process::Command::new("systemctl")
         .args([
             "--user",
@@ -429,7 +418,6 @@ fn scope_moves_a_spawn_under_a_user_manager() {
         shown.contains("Slice=app.slice"),
         "the scope is in app.slice:\n{shown}"
     );
-    // Cleanup: exactly our sleeper, by pid.
     let _ = std::process::Command::new("kill")
         .arg(pid.to_string())
         .output();
@@ -461,7 +449,6 @@ fn activate_reaches_the_service_with_the_token() {
     let (reply_sig, _) = dbus_call_at(&addr, &call, deadline).unwrap();
     assert!(reply_sig.is_empty());
     let body = service.join().unwrap();
-    // The platform data holds exactly one entry: activation-token.
     let mut reader = Reader::le(&body);
     let mut entries = reader.elements(8).unwrap();
     entries.enter_struct().unwrap();

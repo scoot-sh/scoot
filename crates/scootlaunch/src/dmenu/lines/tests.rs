@@ -12,7 +12,6 @@ fn empty_input_is_no_lines() {
 #[test]
 fn lines_split_and_keep_no_newline() {
     assert_eq!(split_input(b"a\nb\nc"), vec!["a", "b", "c"]);
-    // A final `\n` terminates the last line: no extra empty line.
     assert_eq!(split_input(b"a\n"), vec!["a"]);
     assert_eq!(split_input(b"\n"), vec![""]);
 }
@@ -34,7 +33,7 @@ fn invalid_utf8_decodes_lossily() {
 
 #[test]
 fn nul_rides_through_as_text() {
-    // No icon protocol in v1: `foo\0icon\x1fbar` is one literal line.
+    // No icon protocol: `foo\0icon\x1fbar` is one literal line.
     let lines = split_input(b"a\0b\nc\0icon\x1fd\n");
     assert_eq!(lines, vec!["a\0b", "c\0icon\x1fd"]);
 }
@@ -48,7 +47,6 @@ fn a_long_line_cuts_at_a_boundary() {
     // The multibyte char straddling the cap is dropped whole, never
     // split: the cut ends at a boundary at or under the cap.
     assert!(line.starts_with(&cut));
-    // A short line is untouched.
     assert_eq!(cut_line("abc"), "abc");
 }
 
@@ -67,8 +65,6 @@ fn lines_cap_at_65536() {
 
 #[test]
 fn a_million_lines_stay_bounded() {
-    // 1M short lines: the split keeps the first 65,536, never the
-    // whole input.
     let mut bytes = Vec::new();
     for index in 0..1_000_000 {
         bytes.extend_from_slice(format!("line-{index}\n").as_bytes());

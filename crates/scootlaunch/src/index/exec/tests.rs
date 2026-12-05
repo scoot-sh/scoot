@@ -88,7 +88,6 @@ fn strict_rejects_unclosed_quotes() {
 #[test]
 fn executable_may_not_contain_equals() {
     assert_eq!(strict("fo=o bar"), Err(Error::EqualsInExecutable));
-    // `=` past argv[0] is fine.
     assert_eq!(strict("foo a=b").unwrap(), vec!["foo", "a=b"]);
 }
 
@@ -153,7 +152,6 @@ fn icon_code_becomes_two_arguments_or_nothing() {
         expand("foo %i", &empty_icon, false, false).unwrap(),
         vec!["foo"]
     );
-    // Inside a larger argument it expands in place.
     assert_eq!(strict("foo --icon=%i").unwrap(), vec!["foo", "--icon=foo"]);
 }
 
@@ -222,10 +220,8 @@ fn terminal_prefixes_the_default_terminal() {
 fn lenient_accepts_single_quotes() {
     let out = expand("foo 'bar baz'", &expansion(None), false, true).unwrap();
     assert_eq!(out, vec!["foo", "bar baz"]);
-    // No escapes and no codes inside single quotes: literal.
     let out = expand("foo 'a\\b %f'", &expansion(None), false, true).unwrap();
     assert_eq!(out, vec!["foo", r"a\b %f"]);
-    // Unclosed single quotes still refuse.
     assert_eq!(
         expand("foo 'bar", &expansion(None), false, true),
         Err(Error::UnclosedQuote)
@@ -236,7 +232,6 @@ fn lenient_accepts_single_quotes() {
 fn lenient_passes_unquoted_reserved_through() {
     let out = expand("foo a&b|c;d$e", &expansion(None), false, true).unwrap();
     assert_eq!(out, vec!["foo", "a&b|c;d$e"]);
-    // A backslash quotes the next character, whatever it is.
     let out = expand("foo a\\ b", &expansion(None), false, true).unwrap();
     assert_eq!(out, vec!["foo", "a b"]);
 }

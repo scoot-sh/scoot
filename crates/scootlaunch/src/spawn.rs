@@ -484,8 +484,6 @@ fn short(program: &str) -> String {
     out
 }
 
-// --- Spawning ---------------------------------------------------------
-
 /// The environment delta for a spawn: the token carriers to remove
 /// (always — a consumed token must not leak), then the fresh token to
 /// set (as `XDG_ACTIVATION_TOKEN`, and as `DESKTOP_STARTUP_ID` while
@@ -700,8 +698,6 @@ fn detach_run() -> Result<(), String> {
 pub fn is_detach_helper() -> bool {
     std::env::var_os(DETACH_ENV).is_some_and(|value| value == "1")
 }
-
-// --- The bus calls ----------------------------------------------------
 
 /// Moves `pid` into `scope` (`Slice`, `PIDs`, `CollectMode`, a
 /// `Description`): `StartTransientUnit` with mode `fail`. Answers the

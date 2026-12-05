@@ -100,7 +100,6 @@ fn no_locale_reads_the_default() {
 
 #[test]
 fn never_matches_a_country_or_modifier_the_locale_lacks() {
-    // Locale `de`: `Name[de_DE]` and `Name[de@euro]` must not match.
     let map = fixture(&[
         ("Name", "Foo"),
         ("Name[de_DE]", "WRONG"),
@@ -111,7 +110,6 @@ fn never_matches_a_country_or_modifier_the_locale_lacks() {
         get_localized(get(&map), "Name", Some(&locale)).as_deref(),
         Some("Foo")
     );
-    // Locale `de_DE`: `Name[de@euro]` must not match.
     let map = fixture(&[("Name", "Foo"), ("Name[de@euro]", "WRONG")]);
     let locale = parse_locale("de_DE.UTF-8").unwrap();
     assert_eq!(
@@ -142,7 +140,6 @@ fn escapes_apply_to_translations() {
 
 #[test]
 fn modifier_without_country_matches_only_modifier_forms() {
-    // `fr@euro`: the table is `fr@euro`, `fr`. `fr_FR` never matches.
     let locale = parse_locale("fr@euro").unwrap();
     assert_eq!(candidates(&locale), vec!["fr@euro", "fr"]);
     let map = fixture(&[

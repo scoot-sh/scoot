@@ -301,7 +301,6 @@ impl Painter {
         };
         let radius = s.px(c.radius);
         canvas.stroke_rounded(full, radius, s.px(1).max(1), c.foreground, HAIRLINE_ALPHA);
-        // The header: title, count, the filter field, the key hints.
         let head_mid = s.px(PAD) + s.px(super::geometry::HEAD_H) / 2;
         let span_all = scootui::paint::Span { x: 0, width: pw };
         let draw = |text: &mut Text,
@@ -414,7 +413,6 @@ impl Painter {
                 );
             }
         }
-        // Hints, right to left from the pane's right pad.
         let mut x = i64::from(pw) - i64::from(s.px(PAD + 4));
         let min_x = i64::from(field.x + field.width + s.px(HINT_GAP));
         for (keys, label) in HINTS {
@@ -473,7 +471,6 @@ impl Painter {
             x -= width + i64::from(s.px(HINT_GAP));
         }
         self.paint_strip(frame, thumbs, text, (pw, ph));
-        // The pane's own corners: outside them, nothing.
         let corners = self.corners.get(radius.min(pw / 2).min(ph / 2));
         mask_corners(&mut self.pane, pw, ph, corners);
     }
@@ -595,7 +592,6 @@ impl Painter {
                     c.foreground,
                     HAIRLINE_ALPHA,
                 );
-                // The name, and `Current` on the look the picker opened on.
                 let text_x = i64::from(x + s.px(COL_PAD + 4));
                 let text_w = slack.saturating_sub(s.px(2 * COL_PAD + 8));
                 let name_mid = s.px(g.name_y() - g.strip_y) + s.px(NAME_H) / 2;
@@ -660,7 +656,6 @@ impl Painter {
                         );
                     }
                 }
-                // The description, wrapped into its lines.
                 let desc_top = s.px(g.desc_y() - g.strip_y);
                 let body_em = s.em(BODY_PX);
                 let mut rest = look.description.trim();
@@ -690,7 +685,6 @@ impl Painter {
                     );
                     rest = next.trim_start();
                 }
-                // The wallpaper rows.
                 let first = if focused { g.first_row } else { 0 };
                 let count = model.wallpaper_count();
                 for r in 0..g.rows as usize {

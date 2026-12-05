@@ -52,7 +52,6 @@ pub fn parse_ppm(bytes: &[u8], max_edge: u32) -> Option<Sampled> {
     let rest = bytes.strip_prefix(b"P6")?;
     let mut at = 0usize;
     for field in &mut fields {
-        // Whitespace, then digits.
         while rest.get(at)?.is_ascii_whitespace() {
             at += 1;
         }
@@ -462,7 +461,6 @@ pub fn chrome(look: &PickLook, pixels: &mut [u8], width: u32, height: u32) {
     canvas.fill_rounded_gradient(s.browser, s.win_radius, p.surface, p.surface, 255);
     let line = s.line;
     let pad = |r: Rect| (f64::from(r.width) * 0.12).round().max(2.0) as u32;
-    // Terminal lines.
     let term_lines = [p.term[2], p.term[0], p.term[4], p.term[1], p.term[3], p.dim];
     let widths = [0.38, 0.64, 0.52, 0.70, 0.30, 0.46];
     let tp = pad(s.term);
@@ -479,7 +477,6 @@ pub fn chrome(look: &PickLook, pixels: &mut [u8], width: u32, height: u32) {
         };
         canvas.fill_rounded_gradient(r, line / 2, *color, *color, 230);
     }
-    // The music player: cover art in the accent's gradient, two lines.
     let mp = pad(s.music);
     let side = (f64::from(s.music.height) * 0.6).round() as u32;
     let art = Rect {
@@ -503,7 +500,6 @@ pub fn chrome(look: &PickLook, pixels: &mut [u8], width: u32, height: u32) {
         };
         canvas.fill_rounded_gradient(r, line / 2, color, color, 255);
     }
-    // The browser: a hero image in the accent, then text lines.
     let bp = pad(s.browser);
     let hero = Rect {
         x: s.browser.x + bp,

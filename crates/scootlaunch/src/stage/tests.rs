@@ -60,12 +60,9 @@ fn a_shadow_surrounds_the_panel_and_leaves_its_pixels_alone() {
     let at = scene_of((60, 40), room);
     assert!(stage.compose(&at, solid));
     let (ox, oy) = at.origin;
-    // The panel's middle is the panel, byte for byte.
     assert_eq!(pixel(&stage, ox + 30, oy + 20), PANEL);
-    // Just below the panel (the drop): black at some strength.
     let below = pixel(&stage, ox + 30, oy + 40 + 2);
     assert!(below[3] > 0 && below[0] == 0 && below[1] == 0 && below[2] == 0);
-    // Further out it fades, and the far corner is bare.
     let far = pixel(&stage, ox + 30, oy + 40 + room.1 - 1);
     assert!(far[3] < below[3], "{far:?} against {below:?}");
     assert_eq!(pixel(&stage, 0, 0), [0, 0, 0, 0]);
@@ -105,7 +102,6 @@ fn a_translucent_panel_does_not_show_its_own_shadow_through() {
             pixel.copy_from_slice(&half);
         }
     }));
-    // The translucent layer over a bare interior is the layer itself.
     assert_eq!(pixel(&stage, at.origin.0 + 40, at.origin.1 + 30), half);
 }
 
@@ -272,7 +268,6 @@ fn a_shadow_or_motion_alone_turns_the_stage_on() {
 
 #[test]
 fn the_room_shrinks_to_fit_a_small_surface_and_never_moves_the_panel() {
-    // As asked: a surface of the panel plus the room on both sides.
     assert_eq!(fit_room((12, 16), (424, 372), (400, 340)), (12, 16));
     // A surface the compositor held to the panel's own size: no room.
     assert_eq!(fit_room((12, 16), (400, 340), (400, 340)), (0, 0));

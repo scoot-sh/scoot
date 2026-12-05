@@ -299,7 +299,6 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
         colors: ColorOverrides::default(),
     };
     if argv.len() < 2 {
-        // Bare: the panel.
         return Ok(args);
     }
     // `--help` and `--version` win over every usage error below them,
@@ -481,10 +480,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
                     "--prompt-color",
                 )?);
             }
-            // Reached only when the pre-scan above did not fire, so
-            // these arms never run; kept explicit so a future flag
-            // reordering cannot route `--help` into the unknown-flag
-            // error below.
+            // Unreachable after the pre-scan above; kept explicit so a reordering
+            // cannot route `--help` into the unknown-flag error.
             "--help" | "-h" => args.help = true,
             "--version" | "-V" => args.version = true,
             flag if flag.starts_with('-') => {
@@ -528,7 +525,6 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
     if commands > 1 {
         return Err(Error::ConflictingCommands);
     }
-    // `--action` needs `--run-id`.
     if args.action.is_some() && args.run_id.is_none() {
         return Err(Error::NeedsCommand("--action".to_string()));
     }
@@ -563,7 +559,6 @@ pub fn parse_args(argv: &[String]) -> Result<Args, Error> {
             return Err(Error::NeedsCommand(flag.to_string()));
         }
     }
-    // The dmenu input flags need `--dmenu`.
     for (flag, set) in [
         ("--prompt", args.prompt.is_some()),
         ("--prompt-only", args.prompt_only.is_some()),

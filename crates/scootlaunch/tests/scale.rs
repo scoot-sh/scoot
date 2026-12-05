@@ -200,7 +200,6 @@ fn a_scale_change_while_open_redraws_at_the_new_scale() {
             "{drawn} wide at {v120}/120 against {before} at 1x"
         );
     }
-    // Still alive and typing.
     panel.type_text("term");
     std::thread::sleep(Duration::from_millis(300));
     panel.key("Escape");

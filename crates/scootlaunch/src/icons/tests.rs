@@ -137,7 +137,6 @@ fn hostile_inputs_never_resolve_or_panic() {
     let _ = symlink(&link, &link);
     assert!(find_file("Adwaita", "/nonexistent-loop-check", 16, &bases).is_none());
     let _ = is_usable_file(&link);
-    // A corrupt PNG decodes to nothing, not a panic.
     let bad = home.path().join("bad.png");
     fs::write(&bad, b"not a png at all").expect("bad");
     assert!(decode_file(&bad, 16).is_none());
@@ -170,7 +169,6 @@ fn svg_bounds_hold() {
     let file = home.path().join("many.svg");
     fs::write(&file, many.as_bytes()).expect("many");
     assert!(decode_file(&file, 32).is_none());
-    // Oversized file: refused on size.
     let big = home.path().join("big.svg");
     fs::write(&big, vec![b'a'; MAX_SVG_FILE as usize + 1]).expect("big");
     assert!(decode_file(&big, 32).is_none());
@@ -188,9 +186,8 @@ fn svg_bounds_hold() {
 
 #[test]
 fn icon_less_rows_draw_their_own_letters() {
-    // The filed bug: two icon-less entries shared the single `("", side)`
-    // entry, so Printer drew Calculator's `C`. Tiles are never cached
-    // now: each row renders its own label's letter, in order, repeatedly.
+    // Icon-less rows must not share one cached tile: each row renders its own
+    // label's letter, in order, repeatedly.
     let mut cache = Cache::default();
     let bases = vec![];
     for _ in 0..3 {
@@ -287,7 +284,6 @@ fn a_blank_png_resolves_to_the_tile_like_a_missing_icon() {
     let root = tmp();
     fixture_theme(root.path(), "t", &["48x48/apps"], None);
     let dir = root.path().join("t/48x48/apps");
-    // Fully transparent, and so faint it reads as nothing.
     for (name, alpha) in [("blank", 0u8), ("faint", BLANK_ALPHA - 1)] {
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, 8, 8);

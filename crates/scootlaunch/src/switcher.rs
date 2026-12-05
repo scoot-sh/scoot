@@ -603,8 +603,6 @@ impl App {
     }
 }
 
-// --- Wayland dispatch ---------------------------------------------------
-
 macro_rules! empty_dispatch {
     ($object:ty) => {
         impl Dispatch<$object, ()> for App {

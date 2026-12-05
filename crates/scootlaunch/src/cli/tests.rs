@@ -68,7 +68,6 @@ fn query_takes_every_modifier() {
 
 #[test]
 fn query_text_may_look_like_a_flag() {
-    // TEXT is the next argument, whatever it holds.
     let args = parse_args(&argv(&["scootlaunch", "--query", "--json"])).unwrap();
     assert_eq!(args.query, Some("--json".to_string()));
     assert!(!args.json);
@@ -204,7 +203,6 @@ fn modifiers_need_a_command() {
             "{flag} without --list or --query"
         );
     }
-    // ... but either command satisfies them.
     assert!(parse_args(&argv(&["scootlaunch", "--query", "x", "--json"])).is_ok());
 }
 
@@ -271,7 +269,6 @@ fn dmenu_flags_take_attached_or_next_values() {
     .unwrap();
     assert_eq!(args.prompt.as_deref(), Some("wifi: "));
     assert!(args.no_run_if_empty && args.only_match);
-    // The space form reads the same.
     let args = parse_args(&argv(&[
         "scootlaunch",
         "--dmenu",
@@ -286,7 +283,6 @@ fn dmenu_flags_take_attached_or_next_values() {
     assert_eq!(args.prompt.as_deref(), Some("clipboard: "));
     assert_eq!(args.placeholder.as_deref(), Some("pick one"));
     assert_eq!(args.layer.as_deref(), Some("overlay"));
-    // A value holding `=` rides through whole.
     let args = parse_args(&argv(&["scootlaunch", "--dmenu", "--prompt=a=b"])).unwrap();
     assert_eq!(args.prompt.as_deref(), Some("a=b"));
 }
@@ -415,7 +411,6 @@ fn dmenu_flags_need_dmenu() {
             "{flag} without --dmenu"
         );
     }
-    // ... but --dmenu satisfies every one of them.
     assert!(
         parse_args(&argv(&[
             "scootlaunch",
@@ -511,7 +506,6 @@ fn run_id_takes_a_value_attached_or_next() {
     .unwrap();
     assert_eq!(args.run_id.as_deref(), Some("firefox.desktop"));
     assert_eq!(args.action.as_deref(), Some("new-window"));
-    // `--lenient` shapes the headless index too.
     assert!(parse_args(&argv(&["scootlaunch", "--run-id", "x", "--lenient"])).is_ok());
 }
 
@@ -569,7 +563,6 @@ fn run_id_conflicts_with_other_commands() {
         parse_args(&argv(&["scootlaunch", "--run-id", "x", "--all"])),
         Err(Error::NeedsCommand("--all".to_string()))
     );
-    // Panel options shape no headless command.
     assert_eq!(
         parse_args(&argv(&["scootlaunch", "--run-id", "x", "--font", "a"])),
         Err(Error::NeedsCommand("--font".to_string()))
@@ -663,7 +656,6 @@ fn looks_and_looks_msg_are_commands() {
     ] {
         assert!(parse_args(&argv(bad)).is_err(), "{bad:?}");
     }
-    // The picker takes the panel's font and config.
     assert!(parse_args(&argv(&["scootlaunch", "--looks", "--font", "x.ttf"])).is_ok());
     // The picker and the switcher are two commands; the picker's
     // `--looks-msg` exclusions leave the switcher's panel options alone.

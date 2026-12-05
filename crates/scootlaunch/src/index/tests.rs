@@ -207,7 +207,6 @@ fn json_shape_matches_the_agent_schema() {
     }
     assert_eq!(value["id"], "a.desktop");
     assert_eq!(value["hidden"], serde_json::Value::Null);
-    // Absent optionals serialize away, not as nulls.
     assert!(value.get("generic_name").is_none(), "{json}");
     assert!(value.get("comment").is_none(), "{json}");
     assert!(value.get("icon").is_none(), "{json}");

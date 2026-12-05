@@ -62,7 +62,6 @@ fn a_wallpaper_is_inherited_and_never_leaves_its_look() {
         look_toml("child", "").replace("schema = 1\n", "schema = 1\nextends = \"base\"\n"),
     )
     .unwrap();
-    // A wallpaper naming a file outside its own directory.
     let escape = root.join("escape");
     std::fs::create_dir_all(&escape).unwrap();
     std::fs::write(
@@ -70,7 +69,6 @@ fn a_wallpaper_is_inherited_and_never_leaves_its_look() {
         look_toml("escape", "[wallpaper]\nimage = \"../base/w.png\"\n"),
     )
     .unwrap();
-    // A symlink inside pointing out.
     let link = root.join("link");
     std::fs::create_dir_all(&link).unwrap();
     std::os::unix::fs::symlink(base.join("w.png"), link.join("w.png")).unwrap();
@@ -79,7 +77,6 @@ fn a_wallpaper_is_inherited_and_never_leaves_its_look() {
         look_toml("link", "[wallpaper]\nimage = \"w.png\"\n"),
     )
     .unwrap();
-    // A file that is not there.
     let gone = root.join("gone");
     std::fs::create_dir_all(&gone).unwrap();
     std::fs::write(

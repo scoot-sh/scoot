@@ -217,8 +217,6 @@ fn a_dmenu_at_rest_in_its_shadow_is_the_plain_panel_in_the_middle() {
         }
     }
     assert!(compared > 50_000, "{compared} opaque pixels compared");
-    // The shadow is around it: translucent black beside the panel, and
-    // clear at the surface's edge.
     let mid = origin.1 + ref_dims.1 / 2;
     let beside = pixel_at(&frame, dims.0, origin.0 - 3, mid);
     assert!(beside[3] > 0 && beside[3] < 255, "{beside:?}");
@@ -260,7 +258,6 @@ fn a_gradient_fill_runs_from_light_at_the_top_to_dark_at_the_bottom() {
         luma(pixel_at(&graded, dims.0, x, top)) > luma(pixel_at(&graded, dims.0, x, bottom)),
         "the light is at the top"
     );
-    // And the staged panel is the same gradient.
     let mut staged = Rig::new(
         look(ShadowStyle::Soft, FillStyle::Gradient, Curve::None),
         Scale::Integer(1),
@@ -340,7 +337,6 @@ fn a_frame_that_only_advances_the_entrance_does_not_repaint_the_panel() {
         rig.frame(false, at(base, ms));
     }
     assert_eq!(rig.fx.stage.as_ref().map(|stage| stage.composes()), painted);
-    // A keystroke does.
     rig.dui.key(0, false, "l");
     rig.frame(true, at(base, 120));
     assert_eq!(
@@ -419,7 +415,6 @@ fn the_dmenu_draws_at_a_device_scale_with_the_border_scaled() {
         );
         let (frame, dims) = rig.plain();
         dump(&format!("dmenu-scale-{factor}"), &frame, dims);
-        // The panel fills the device buffer: edge to edge.
         assert_eq!(
             dims,
             (
@@ -440,7 +435,6 @@ fn the_dmenu_draws_at_a_device_scale_with_the_border_scaled() {
         let last_row_y = layout.list_y() + 5 * layout.row_h + layout.row_h / 2;
         assert!(last_row_y < dims.1, "{factor}x: the rows fit the buffer");
         let selected_row_y = layout.list_y() + layout.row_h / 2;
-        // The first row's highlight is the accent across the inner box.
         let accent = rig.look.theme.accent.argb8888(255).to_le_bytes();
         assert_eq!(
             pixel_at(&frame, dims.0, layout.inner() + 3, selected_row_y),
@@ -464,7 +458,6 @@ fn the_dmenu_draws_at_a_device_scale_with_the_border_scaled() {
         let panel = (scale_len(rig.width, scale), scale_len(rig.height, scale));
         let device = (scale_len(origin.0, scale), scale_len(origin.1, scale));
         assert!(device.0 + panel.0 <= dims.0 && device.1 + panel.1 <= dims.1);
-        // The panel's own edge is opaque, the shadow beside it is not.
         let mid = device.1 + panel.1 / 2;
         assert_eq!(pixel_at(&settled, dims.0, device.0 + 3, mid)[3], 255);
         let beside = pixel_at(&settled, dims.0, device.0 - 2, mid)[3];

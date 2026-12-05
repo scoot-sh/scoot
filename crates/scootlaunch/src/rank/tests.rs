@@ -351,7 +351,6 @@ fn three_thousand_entries_rank_sanely() {
         rank_names("term", &entries, &Frecency::empty(), 0)[0],
         "Terminal"
     );
-    // A query nothing holds ranks empty.
     assert!(rank_names("zzzqqq", &entries, &Frecency::empty(), 0).is_empty());
 }
 

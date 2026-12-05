@@ -93,7 +93,6 @@ fn the_pane_paints_at_every_scale_with_its_corners_cut() {
         assert_eq!(px.len(), (w * h * 4) as usize, "{scale}");
         // The corner pixel is outside the rounded pane: transparent.
         assert_eq!(&px[..4], &[0, 0, 0, 0], "{scale}");
-        // The middle of the header is the opaque fill.
         let mid = ((h / 8) as usize * w as usize + (w / 2) as usize) * 4;
         assert_eq!(px[mid + 3], 255, "{scale}");
     }
@@ -156,7 +155,6 @@ fn the_surface_holds_the_pane_and_its_shadow() {
     assert_eq!(at(4, 1), &[255, 255, 255, 255], "the pane");
     assert_eq!(at(0, 0), &[0, 0, 0, 0], "cleared around it");
     assert!(at(4, 5)[3] > 0, "the shadow under it");
-    // Too short a buffer: nothing written, no panic.
     let mut short = vec![1u8; 3];
     present(&mut short, 10, 8, &pane, (4, 4), 3, None);
     assert_eq!(short, [1, 1, 1]);

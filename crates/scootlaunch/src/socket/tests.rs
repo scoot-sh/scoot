@@ -166,7 +166,6 @@ fn garbage_from_a_peer_is_ignored() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-// F1: a lock holder with no panel is a visible error, not a silent yield.
 #[test]
 fn a_lock_holder_with_no_panel_is_a_visible_error() {
     use rustix::fs::{FlockOperation, flock};
@@ -181,8 +180,6 @@ fn a_lock_holder_with_no_panel_is_a_visible_error() {
         .open(&lock_path)
         .expect("lock opens");
     flock(&lock, FlockOperation::NonBlockingLockExclusive).expect("holder takes the lock");
-    // No panel: nothing answers. The second press must not silently claim
-    // success.
     match open(&path) {
         Ok(Open::Signalled) => panic!("a lock with no panel must not yield Signalled"),
         Ok(Open::Listen(_)) => panic!("a held lock must not yield a second panel"),
@@ -244,7 +241,6 @@ fn losing_a_simultaneous_open_does_not_close_the_winner() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-// F2: a listener that stopped with a full backlog must not hang the press.
 #[test]
 fn a_full_backlog_does_not_hang_the_press() {
     use rustix::net::{
@@ -253,13 +249,10 @@ fn a_full_backlog_does_not_hang_the_press() {
     let dir = scratch("backlog");
     let path = dir.join("scootlaunch-wayland-1.sock");
     let address = SocketAddrUnix::new(&path).expect("listener address");
-    // A backlog of 0 (the kernel admits one pending connection past it),
-    // not std's default: `UnixListener::bind` asks for the kernel's whole
-    // `somaxconn` (4096 here), and filling that holds one fd per
-    // connection, so under a default `ulimit -n 1024` the probe sockets ran
-    // out (EMFILE) before the backlog ever filled. What is under test, a
-    // deaf listener with no room left, does not depend on how deep the
-    // backlog was.
+    // A backlog of 0 (the kernel admits one pending connection past it), not
+    // std's default `somaxconn`: filling that holds one fd per connection and
+    // hits EMFILE under `ulimit -n 1024` first. A deaf, full listener is the
+    // same at any depth.
     let listener = {
         let fd = socket_with(
             AddressFamily::UNIX,
@@ -316,14 +309,12 @@ fn a_full_backlog_does_not_hang_the_press() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-// F3: clearing a stale socket leaves the name resolving (rename replaces).
 #[test]
 fn clearing_a_stale_socket_leaves_no_missing_name() {
     let dir = scratch("nogap");
     let path = dir.join("scootlaunch-wayland-1.sock");
     let stale = UnixListener::bind(&path).expect("plant stale");
     drop(stale);
-    // Stale: bound file with no listener.
     clear_stale(&path).expect("stale is checkable");
     assert!(
         std::fs::symlink_metadata(&path).is_ok(),
@@ -332,7 +323,6 @@ fn clearing_a_stale_socket_leaves_no_missing_name() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-// F4: staging through a symlink is refused (fd-pinned, O_NOFOLLOW).
 #[test]
 fn staging_through_a_symlink_is_refused() {
     let dir = scratch("staginglink");
@@ -349,7 +339,6 @@ fn staging_through_a_symlink_is_refused() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-// F5: a symlinked lock is refused, not followed.
 #[test]
 fn a_symlinked_lock_is_refused() {
     let dir = scratch("locklink");
@@ -371,7 +360,6 @@ fn a_symlinked_lock_is_refused() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-// F6: an overlong path gets the friendly length error.
 #[test]
 fn an_overlong_path_gets_the_friendly_length_error() {
     let dir = scratch("toolong");

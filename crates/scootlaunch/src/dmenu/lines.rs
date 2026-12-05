@@ -29,7 +29,6 @@ pub fn split_input(bytes: &[u8]) -> Vec<String> {
         return Vec::new();
     }
     let text = String::from_utf8_lossy(bytes);
-    // A final `\n` terminates the last line (no extra empty line).
     let text = text.strip_suffix('\n').unwrap_or(&text);
     let mut lines = Vec::new();
     for line in text.split('\n') {

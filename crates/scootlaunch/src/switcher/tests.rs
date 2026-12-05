@@ -106,7 +106,6 @@ fn an_open_draws_a_step_keeps_the_cards_and_a_close_hides() {
     assert_eq!(model.apply(closed(1), &[]), Change::Hide);
     assert!(model.cards.is_empty());
     assert!(!model.shown());
-    // A close while nothing is shown changes nothing.
     assert_eq!(model.apply(closed(1), &[]), Change::None);
 }
 

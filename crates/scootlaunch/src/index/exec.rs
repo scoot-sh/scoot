@@ -141,12 +141,9 @@ pub fn expand(
     terminal: bool,
     lenient: bool,
 ) -> Result<Vec<String>, Error> {
-    // Phase 1: the general escape rule, before the quoting rule. The
-    // known escapes convert; anything else rides through verbatim for
-    // the quoting phase, where `\"` becomes a quote and a stray `\`
-    // is refused (strict) or literal (lenient). Failing phase 1 on an
-    // unknown escape would make `\"` unreachable, and the quoting
-    // rule below names it explicitly.
+    // Phase 1: the general escape rule, before the quoting rule. Unknown escapes
+    // ride through verbatim so the quoting phase can turn `\"` into a quote and
+    // judge a stray `\`; failing here would make `\"` unreachable.
     let unescaped = unescape_exec(exec);
     // Phase 2: split on unquoted spaces.
     let args = split(&unescaped, lenient)?;

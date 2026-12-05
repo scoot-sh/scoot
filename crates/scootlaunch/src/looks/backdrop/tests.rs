@@ -53,7 +53,6 @@ fn no_picture_is_the_fill_at_full_strength() {
     };
     compose(None, at, fill, 200, &mut px, 4, 4);
     assert!(px.chunks(4).all(|p| p == [30, 20, 10, 255]));
-    // A buffer too short is left alone, not a panic.
     let mut short = vec![7u8; 3];
     compose(None, at, fill, 200, &mut short, 4, 4);
     assert_eq!(short, [7, 7, 7]);

@@ -76,8 +76,6 @@ fn only_match_refuses_a_custom_entry() {
 
 #[test]
 fn ctrl_enter_prints_the_typed_text_even_with_only_match() {
-    // The execute-input exception: Ctrl+Enter always prints, even with
-    // `--only-match`.
     let mut ui = DmenuUi::open(
         vec!["alpha".to_string(), "beta".to_string()],
         10,
@@ -101,7 +99,6 @@ fn duplicates_print_their_own_occurrence() {
         false,
         false,
     );
-    // An empty query shows both occurrences, in order.
     assert_eq!(ui.shown(), vec!["same", "same", "other"]);
     assert_eq!(
         ui.key(KEY_RETURN, false, ""),
@@ -120,7 +117,6 @@ fn prompt_only_shows_no_list_and_ignores_clicks() {
     assert_eq!(ui.list().count(), 0);
     assert_eq!(ui.selected_line(), None);
     assert_eq!(ui.click(0), Outcome::Ignored);
-    // Typing still edits; Enter prints the typed text.
     ui.key(0, false, "s3cret");
     assert_eq!(
         ui.key(KEY_RETURN, false, ""),
@@ -195,7 +191,6 @@ fn secret_mode_types_and_prints_while_hiding_the_type() {
     let secret = ui.secret_entry().expect("masked in secret mode");
     assert!(secret.secret_bytes().is_empty());
     ui.key(0, false, "s3cret!");
-    // The widget holds the typed bytes; the UI reads them back.
     let secret = ui.secret_entry().expect("masked in secret mode");
     assert_eq!(secret.secret_bytes(), b"s3cret!");
     assert_eq!(ui.query(), "s3cret!");
@@ -335,7 +330,6 @@ fn a_writer_that_never_ends_bounds_the_read() {
 
 #[test]
 fn a_slow_writer_keeps_what_arrived() {
-    // One line now, silence after: the read keeps the line.
     let (reader, writer) = rustix::pipe::pipe().expect("a pipe makes");
     rustix::io::write(&writer, b"partial\n").expect("a pipe writes");
     let bytes = read_fd(&reader, Duration::from_millis(100), lines::MAX_BYTES);

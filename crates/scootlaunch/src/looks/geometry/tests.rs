@@ -27,7 +27,6 @@ fn a_1080p_pane_has_the_numbers_the_lab_draws() {
 fn columns_are_bounded_on_tiny_and_huge_panes() {
     assert_eq!(Geometry::new(input(600, 8, 0)).col_w, COL_MIN);
     assert_eq!(Geometry::new(input(7000, 8, 0)).col_w, COL_MAX);
-    // Narrower than one column: the pane is still one column wide.
     let g = Geometry::new(input(10, 8, 0));
     assert!(g.width >= 2 * PAD + COL_MIN);
 }
@@ -50,7 +49,6 @@ fn few_columns_center_and_many_keep_the_focus_in_view() {
     let end = Geometry::new(input(1896, 20, 19));
     let last = end.column_x(19) + i64::from(end.col_w);
     assert_eq!(last, i64::from(1896 - PAD), "clamped at the last column");
-    // A focus past the list is the last column.
     assert_eq!(Geometry::new(input(1896, 20, 99)).strip_x, end.strip_x);
 }
 

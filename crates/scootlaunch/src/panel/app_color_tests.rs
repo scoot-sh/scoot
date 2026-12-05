@@ -312,7 +312,6 @@ fn app_accent_off_draws_the_plain_panel() {
         pixel(&pixels, width, tile.x + tile.width / 2, tile.y + 1),
         bgra(off.theme.accent)
     );
-    // Parsed from a fragment, the key turns them off too.
     let (mut look, notes) = crate::look::parse("app-accent = false\n");
     assert!(notes.is_empty(), "{notes:?}");
     look.settle();

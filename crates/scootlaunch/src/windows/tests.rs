@@ -148,8 +148,6 @@ fn only_win_ids_carry_a_window_number() {
     assert_eq!(window_number("win:99999999999999999999999"), None);
 }
 
-// --- the session, against a hand-made server ---------------------------
-
 mod session {
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;
