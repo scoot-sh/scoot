@@ -478,7 +478,7 @@ describe("nextLock", () => {
       { user: "x".repeat(65) },
       { message: 4 },
       { message: "x".repeat(481) },
-      { colour: "red" },
+      { colr: "red" },
     ])
       expect(nextLock(cur, bad).ok).toBe(false)
     expect(nextLock(cur, { layout: null, message: null })).toMatchObject({ ok: true, lock: { layout: null, message: null } })

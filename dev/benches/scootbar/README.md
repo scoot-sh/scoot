@@ -17,7 +17,7 @@ A directory per run: `meta.json` (the machine, commit, versions, store
 paths, settings and the static rows), `runs.jsonl` (every raw run) and
 `table.md` (what `report` printed); the M3 runs also keep `run.log`, the
 console output of the run (`m1-clock` predates it). Never overwritten; a new milestone adds
-its own. The method is in [testing.md](../../research/scootbar-testing.md#benchmark).
+its own. The method is in [TESTING.md](../../../crates/scootbar/TESTING.md#benchmark).
 
 | Run | Scope | Commit | Where |
 |---|---|---|---|

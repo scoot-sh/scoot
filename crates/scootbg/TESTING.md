@@ -1,0 +1,44 @@
+# Testing scootbg
+
+How to run scootbg's tests and what they do not cover. What each test
+covers is in the test itself.
+
+## Running it
+
+From the repository root, in the dev shell, with `scoot` built beside
+scootbg (`cargo build -p scoot`: the end-to-end tests start it):
+
+```sh
+SCOOTBG_REQUIRE_SCOOT=1 SCOOTBG_REQUIRE_SWAY=1 \
+  devenv shell -- soft-egl cargo nextest run -p scootbg -p scootbg-mem
+devenv shell -- cargo test -p scootbg -p scootbg-mem
+devenv shell -- cargo clippy -p scootbg -p scootbg-mem --all-targets -- -D warnings
+devenv shell -- cargo fmt --check -p scootbg -p scootbg-mem
+```
+
+| Variable | Effect |
+|---|---|
+| `SCOOTBG_TEST_SCOOT` | the `scoot` binary to run; default, the one beside the test's `scootbg` |
+| `SCOOTBG_REQUIRE_SCOOT` | no `scoot` is a failure, not a skip (CI sets it) |
+| `SCOOTBG_TEST_SWAY` | the `sway` binary to run; default, `sway` on `PATH` |
+| `SCOOTBG_REQUIRE_SWAY` | no `sway` is a failure, not a skip (CI sets it) |
+
+`nix build --inputs-from . nixpkgs#sway` gives the same sway CI uses.
+
+Unit tests sit in a `tests.rs` beside each module, end-to-end tests in
+`tests/` (against a headless scoot, or a headless sway where scoot cannot
+do it), and the allocator's in `crates/scootbg-mem`. The fuzz target and
+what to do with a crash are in [`fuzz/README.md`](fuzz/README.md); its
+corpus and past crashes replay in `image::fuzz::tests` on every test run.
+
+## Not covered
+
+- **Hotplug on headless scoot.** Its outputs are fixed at start-up, so
+  hotplug is tested on headless sway (`hotplug.rs`). scootbg has not been
+  run through a real hotplug on `--tty`.
+- **A buffer too large for `wl_shm`, end to end.** It needs an output of
+  over 536 million pixels. The refusal is unit-tested
+  (`sizes_past_int32_are_refused`) and fuzzed.
+- **Memory errors inside `zune-jpeg`'s SIMD code.** The fuzzer runs without
+  a sanitizer, so it finds panics, not silent out-of-bounds reads.
+  `zune-jpeg` is fuzzed upstream.
