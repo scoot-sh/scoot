@@ -32,10 +32,10 @@ fn time(outputs: i32) -> Vec<Duration> {
             CANVAS,
             CANVAS,
         );
-        if index > 0 {
-            if let Some(output) = harness.state.outputs.get(id).cloned() {
-                harness.state.space.map_output(&output, (CANVAS * index, 0));
-            }
+        if index > 0
+            && let Some(output) = harness.state.outputs.get(id).cloned()
+        {
+            harness.state.space.map_output(&output, (CANVAS * index, 0));
         }
     }
     harness
