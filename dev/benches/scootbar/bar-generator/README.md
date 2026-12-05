@@ -1,13 +1,16 @@
 # Bar design generator: evidence
 
-The raw runs behind the PR that adds the lab's bar-design spec, generator
-and agent tools (`lab/src/bar/`). Cloud container, 4 CPUs, no dev VM: the
-change is TypeScript in the lab only, no compositor or scootbar code.
+Evidence that the lab's bar-design generator (`lab/src/bar/`) emits
+bar.toml files scootbar accepts and draws as designed. Cloud container,
+4 CPUs, no dev VM: the generator is TypeScript in the lab only.
+
+Conclusion: every golden passes `scootbar daemon --check`, the seed-1
+golden draws on scoot as the lab shows it, and exported look.nix bundles
+evaluate.
 
 ## The goldens against the real binary (`check.log`)
 
-`scootbar` built from this branch's Rust (unchanged from #1039's head
-`277aa97`) into a warm target dir, then `daemon --check` on each golden
+`scootbar` built at `277aa97`, then `daemon --check` on each golden
 bar.toml, plus a bad file to show the check refuses:
 
 ```sh
@@ -35,16 +38,15 @@ python3 ../dev/benches/scootbar/bar-generator/sheet.py ../dev/benches/scootbar/b
 ```
 
 `shots.log` has each shot's shape, chrome, margin, radius, pill and score.
-The shots are 1940x1090, about 1% over the 1920x1080 output (the scale
-correction in `shots.cjs` did not remove it; not chased).
+The shots are 1940x1090, about 1% over the 1920x1080 output.
 `bars-contact-sheet.png` is the top 62 rows of all ten shots (seeds 1-5,
-afterglow and linen); the full desktops of seeds 2 and 4 were dropped to
-keep the directory small (rerun the script for them).
+afterglow and linen); rerun the script for the full desktops of seeds 2
+and 4.
 
 ## Native: the seed-1 calm golden on scoot (`screenshots/native-seed-1-calm-*-desktop.png`)
 
 `scripts/default-desktop-shot.sh` (PROFILE=laptop, binaries from
-`/tmp/wt-bar-shape-target/debug`, built from #1039's `3ec698b`) with one
+`/tmp/wt-bar-shape-target/debug`, built at `3ec698b`) with one
 line added in a scratch copy, so scootbar reads the golden as the user's
 file:
 

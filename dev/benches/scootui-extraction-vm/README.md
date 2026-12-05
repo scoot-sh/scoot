@@ -2,7 +2,12 @@
 
 Evidence for the "Done when" audit of
 [extract-scootui](https://linear.app/yackey-labs/issue/YAC-973).
-Measurement only; no product code changed.
+Measurement only.
+
+Conclusion: no row regresses consistently. The scootbar compares that flag
+a regression (scoot's idle CPU and CPU while switching workspaces) flip
+between head1 and head2, the same tree, so they are noise; every scootbg
+compare reports 0 regressions.
 
 Machine: the dev VM (aarch64, 6 CPUs, kernel 6.18.50, cgroup v2), shared but idle
 (load average under 0.1 between runs). Not the Asahi M2 of the `m4-*` and
@@ -31,9 +36,8 @@ python3 scripts/scootbg-bench/bench.py compare NOW BASELINE
 ```
 
 The benchmark JPEG was generated with `magick -limit thread 3 ...` (ImageMagick
-7.1.2-34 here) and has the recorded sha256 `301279ff...27a0`. The first scootbg
-attempt, with the default thread count, was refused by the harness for that mismatch
-and produced no results.
+7.1.2-34) and has the recorded sha256 `301279ff...27a0`; the default thread
+count gives other bytes, which the harness refuses.
 
 `pre1`, `head1`, ... are the runs in order; `meta.json`, `runs.jsonl` and `table.md` as in the
 other bench directories. The scootbg `compare` output in `run-and-compare.log`

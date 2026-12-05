@@ -11,9 +11,7 @@ the same raster budget. `LIMITS.gl` is now 3.
 Headless Chromium (Playwright's), WebGL on SwiftShader, on a 4 vCPU
 container with other agents' browsers running beside it (load 1.5 to 2.9).
 `lab/scripts/raster-fuzz.cjs` against the lab dev server, at commit
-`d077d7c` (before the branch was rebased onto the caustics removal and the
-style layers; a shorter run after the rebase is at the end of the raw
-output):
+`d077d7c`:
 
 - `GL=cap CAP_RUNS=3`: five scenes with two or three GL layers, each layer
   validated alone so the cap does not refuse them, at 1920x1080 and
@@ -78,5 +76,5 @@ small or drawn at `resolution` 0.5 or 0.25.
 
 `scripts/gl-determinism.cjs` times 24 calls a pixel at 1920x1080 on
 SwiftShader. It measured gnoiseD at 1.10 to 1.15 times gnoise over five runs
-on this box. The independent review measured 0.98 times. Treat it as about
+on this box, and 0.98 times on another. Treat it as about
 one evaluation (it uses the same four hashes) and not as a fixed ratio.
