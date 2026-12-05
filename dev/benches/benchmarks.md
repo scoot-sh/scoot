@@ -1,170 +1,65 @@
 # Benchmarks
 
-Measured resource usage: the method, the raw numbers, and what each number
-can and cannot show. Every row says what it measured. The caveats sit next
-to the results because some rows are not like-for-like, and each place where
-they aren't is marked.
+Measured resource use: the method, the numbers, and what each can and
+cannot show. Some rows are not like-for-like; each place is marked.
+scoot's own tiers on real hardware (dumb buffers + pixman vs GPU scanout on
+an Apple M2) are in [`Asahi.md`](../../Asahi.md) Test 4, summarised in
+[backends](https://www.scoot.sh/scoot/backends.md#which-renderer-draws-the-frames).
 
 - [Whole-desktop idle cost on the Asahi M2: scoot vs niri vs Hyprland vs GNOME vs KDE Plasma (2026-10-05)](#whole-desktop-idle-cost-on-the-asahi-m2-scoot-vs-niri-vs-hyprland-vs-gnome-vs-kde-plasma-2026-10-05)
-- [scoot vs niri, nested on the dev VM (2026-09-24)](#scoot-vs-niri-nested-on-the-dev-vm-2026-09-24)
 - [scoot vs niri on a real GPU, nested and `--tty` (2026-09-25)](#scoot-vs-niri-on-a-real-gpu-nested-and---tty-2026-09-25)
-- scoot's own tiers on real hardware (dumb buffers + pixman vs GPU scanout
-  on an Apple M2) are in [`Asahi.md`](../../Asahi.md) Test 4, summarised in
-  [backends](https://www.scoot.sh/scoot/backends.md#which-renderer-draws-the-frames).
+- [scoot vs niri, nested on the dev VM (2026-09-24)](#scoot-vs-niri-nested-on-the-dev-vm-2026-09-24)
 
 ## Whole-desktop idle cost on the Asahi M2: scoot vs niri vs Hyprland vs GNOME vs KDE Plasma (2026-10-05)
 
-How much does each desktop cost at rest, set up the way its own project
-recommends — and where should scoot get cheaper? The headline: scoot's
-compositor is the lightest of the five (63.6 MB PSS against niri's 83,
-Hyprland's 128, KWin's 126 and gnome-shell's ~160), its bar is 7–9x
-lighter than waybar and 58x lighter than plasmashell — but its whole
-*session* burns the most CPU (0.60% of a core against niri's 0.05%,
-KDE's 0.17%, Hyprland's 0.40% and GNOME's 0.53%), and essentially all of
-it is scoot's own session plumbing: the launcher's 1-second poll plus
-the user-manager round trips it causes (35 of 36 ticks). Fixing that
-one ticket takes the session to ~0.03% — lightest of all. The ranked
-leads are at the end; each is filed in the backlog and linked here.
-*Correction (2026-10-05): the lean scoot cohort below showed no
-wallpaper — its image file was unreadable to the test user
-(`Permission denied`), so the compositor's background showed. With the
-wallpaper up the session is ~12 MB higher (~209 MB; compositor
-~75.6 MB) — still the lightest (leads 2–3). No number below is
-rewritten; each is labeled with its cohort.*
+What each desktop costs at rest, set up the way its own project recommends.
+scoot's compositor is the lightest of the five (75.6 MB PSS with the
+wallpaper up, against niri's 83, Hyprland's 128, KWin's 126 and
+gnome-shell's ~160) and scootbar is 7–9x lighter than waybar. scoot's
+session used the most CPU (0.60% of a core), and 35 of its 36 ticks were
+the session's 1 s poll and the user-manager round trips it caused
+([idle-poll](https://linear.app/yackey-labs/issue/YAC-852)); without it
+the session is ~0.03%, the lightest.
 
 ### What ran
 
 | | |
 |---|---|
 | Machine | Apple MacBook Air M2 under Asahi Linux (NixOS 26.11pre-git, kernel 7.1.13, Mesa 26.2.2 `asahi`), eDP-1 + DP-1 connected as found, panel at 100% (509/509) for every round, volume 100%, Wi-Fi as is |
-| scoot | 0.1.0, origin/main at `5f96802` (a `path:` input of a throwaway wrapper flake, so the tree is pinned by construction), desktop profile `programs.scoot.desktop.enable = true`, `look = "moonrise"` (idle/lock, notifications, keymap, bar, wallpaper; clipboard slot off — PR #443 is unmerged and the slot is inert) |
+| scoot | 0.1.0, origin/main at `5f96802` (a `path:` input of a throwaway wrapper flake, so the tree is pinned by construction), desktop profile `programs.scoot.desktop.enable = true`, `look = "moonrise"` (idle/lock, notifications, keymap, bar, wallpaper; clipboard slot off) |
 | niri | 26.04 (`programs.niri.enable`) + its wiki's [Important software](https://github.com/YaLTeR/niri/wiki/Important-software) (mako, xdg-desktop-portal-gtk + xdg-desktop-portal-gnome + gnome-keyring, an auth agent, xwayland-satellite) and [Getting Started](https://github.com/YaLTeR/niri/wiki/Getting-Started) defaults (waybar 0.15.0 spawned, animations on, alacritty/fuzzel/swaylock defaults noted, foot used for the measurement) |
 | Hyprland | 0.56.2 (`programs.hyprland.enable`, uwsm off — plain `start-hyprland`, the upstream default) + its wiki's [Must have](https://wiki.hypr.land/Useful-Utilities/Must-have/) (mako, PipeWire, xdg-desktop-portal-hyprland, hyprpolkitagent 0.1.3, Qt 5+6 Wayland, fonts) + the wiki's [status-bar example](https://wiki.hypr.land/Useful-Utilities/Status-bars/) (waybar) + hyprpaper/hypridle/hyprlock |
 | GNOME | `services.desktopManager.gnome.enable` defaults (gnome-session 50.1, gnome-shell + mutter 50.4) |
 | KDE Plasma | `services.desktopManager.plasma6.enable` defaults (plasma-workspace 6.7.5, kwin 6.7.5) |
 
-Matched everywhere: moonrise wallpaper
-(`docs/assets/wallpapers/moonrise.png`) in fill mode, foot 1.28.0 with
-`DroidSansM Nerd Font Propo:size=11` showing an idle shell, bar content
-workspaces + clock + network + volume + battery (scootbar; waybar with
-`niri/workspaces` / `hyprland/workspaces`; GNOME/KDE stock shells, whose
-content is recorded below), DP-1 at scale 1.0, notification daemons
-running with nothing queued, PipeWire + WirePlumber + rtkit for all five
-(the Hyprland Must-have lists PipeWire; GNOME/KDE need it; the scootbar
-volume module speaks the PulseAudio protocol). Idle policy matched
-where possible: dim 2 min, lock 4 min, screens off 5 min (scoot profile
-defaults, mirrored in a swayidle script for niri/Hyprland; GNOME/KDE
-run their own managers at defaults).
+Matched everywhere: the moonrise wallpaper in fill mode, foot 1.28.0 with
+one idle shell, a bar with workspaces, clock, network, volume and battery
+(scootbar; waybar under niri and Hyprland; the stock shells elsewhere), DP-1
+at scale 1.0, idle notification daemons, PipeWire + WirePlumber + rtkit,
+and idle policy of dim 2 min, lock 4 min, screens off 5 min where it could
+be set. Deviations: eDP-1 at 1.5 except Hyprland (1.6) and GNOME (1.667),
+which would not take 1.5; scoot's bar without the moonrise example's exec
+pollers; swaylock under niri and Hyprland.
 
-Deliberate deviations, each with its reason:
+### Method
 
-- eDP-1 scale is 1.5 everywhere except Hyprland (1.6) and GNOME (1.667):
-  Hyprland 0.56.2 accepts the `1.5` rule (keyword returns ok) and keeps
-  rendering at 1.6; GNOME offers no 1.5 without fractional scaling, and
-  enabling `scale-monitor-framebuffer` plus a `monitors.xml` with 1.5
-  did not stick across two re-logins. Both are recorded, not forced —
-  at idle (no redraws) scale changes buffer sizes only.
-- scoot's bar is the profile's bar minus the moonrise example's extras
-  (no window title, no `load`/`cpu` exec pollers, no launcher buttons):
-  matched content, and exec pollers would add wakeups with no
-  counterpart elsewhere.
-- niri/Hyprland run waybar with the matched config instead of waybar's
-  own default config (whose sway modules are inert under niri).
-- niri/Hyprland lock with plain swaylock (the profile themes its own;
-  the locker never fires inside any sample window, so theming is out of
-  the idle-cost picture).
-- KDE's wallpaper tool refused the in-tree path, so it runs a copy in
-  `~/Pictures` (same bytes, `preserveAspectCrop` = fill).
-- The profile's user units (`scoot-idle`, `scootbar`, the notification
-  feed, the audio inhibitor) start in *every* session via
-  `graphical-session.target`, so they were stopped post-login everywhere
-  but scoot. mako is the exception: the profile's mako doubles as the
-  niri/Hyprland notification daemon (same binary, themed config —
-  noted); in GNOME/KDE it was stopped so their own daemons own the bus.
-- niri spawns its own xwayland-satellite, so the config's duplicate was
-  removed (killed post-login); hyprpolkitagent ships no `bin/` and has
-  no NixOS module, so it was started from its store `libexec` path.
-- A `systemd-inhibit` sleep/idle lock (block) ran for the whole
-  campaign: an auto-suspend on an unattended box would strand it with
-  nobody to wake it. One sleeping process, outside every sample.
-- Settle is 170 s, not 180 s: the 240 s lock timeout would end a
-  180+60 s window exactly at the mark, so 170 + 60 = 230 s keeps
-  margin. No locker fired in any of the 15 clean rounds (verified in
-  the process lists).
-
-### Method (fixed before measuring; what broke is recorded too)
-
-One temporary system (`~/fx/cmpde-cerval`, a wrapper flake around the
-maintainer's `~/nixos-config` with the same inputs and copied lock, the
-scoot input overridden to the pinned origin/main tree; never committed)
-provides all five `.desktop` sessions. greetd + ReGreet stays the login
-manager throughout (no GDM or SDDM; verified `display-manager` is still
-greetd after the switch). The `scoot-test` user logs in through greetd
-IPC (the `~/fx/greet-login/login.py` pattern, with the session name
-patched per desktop) only when no `scoot-test`/`steve` session holds
-seat0; other agents may use the seat, so every login checks first. Home
-state was wiped to the same baseline before each desktop's first round
-(all non-symlink files under a targeted list — caches, dconf,
-desktop-state dirs — while Home Manager symlinks and nix state stay);
-the whole home was snapshotted beforehand and restored after.
-
-Per desktop, 3 rounds: log in, open one foot, settle 170 s, sample
-60 s. The sampler (`sample.sh`: per-process utime+stime from
-`/proc/<pid>/stat`, voluntary/involuntary switches from `status`,
-PSS/RSS from `smaps_rollup`, plus appeared/exited processes) runs as
-root so every process reads. Settle flatness was polled per 30 s in the
-first campaign (scoot ~16, niri 1–4, Hyprland 0–3, GNOME ~16, KDE 4–7
-ticks per 30 s for uid 1001); the second campaign sleeps the same
-170 s. Reported: median and range. Mapping-class splits (`smaps.sh`:
-heap/stack/shm/drm/file-so/...) were taken for each desktop's
-compositor and companions. Power: `power_now` averaged over 120 s
-(`~/fx/pwr.sh`) per desktop with screens at 509, valid only while
-discharging.
-
-What broke, and what was done about it:
-
-- `sample.sh` read utime/stime with `$12`/`$13` — in shell that is
-  `${1}2`, so every CPU number in the first campaign is void (all
-  zeros). Memory, wakeups and PSS/RSS from that campaign are valid
-  (separate reads). Fixed to `${12}`/`${13}`, verified against
-  `$14+$15`, and the whole CPU series re-measured (the `*-c*`
-  rounds); memory uses both campaigns. The per-role tables give the median of the three
-  `*-c*` rounds; where the six scoot sessions split into a lean and a fat cohort (lead 2), the
-  compositor row says so. *Correction (2026-10-05): lean turned out to
-   be no wallpaper at all (the image file was unreadable to the test
-   user); fat is the wallpaper up, ~12 MB higher — session ~209 MB,
-   compositor ~75.6 MB.*
-- `loginctl terminate-session` does not reap everything: sudo-launched
-  foots always linger, and KDE's kwin+plasmashell survived two
-  logouts, so KDE rounds 2–3 ran on round 1's compositor (discarded,
-  redone). Every other round was audited process-by-process (`lstart`
-  in each round's `ps0`): clean. From the redo on, every round ends
-  with `pkill -9 -u scoot-test` and a zero-process check.
-- First login: niri's config with single-line `output … { scale …
-  }` blocks is invalid KDL — niri fell back to its default config
-  (wrong scale, wrong spawns). Rewrote multi-line, proved with `niri
-  validate`, re-measured. That invalid session's numbers are excluded.
-- GNOME needed a longer tail than the method's settle: background
-  activity persists ~15–20 min post-login (a profile mako unit
-  crash-looping on gnome-shell's bus name added ~15 ticks/30 s of
-  churn until stopped — an artifact of the shared test user, excluded
-  from every sample by the endpoint-diff). A 300 s validation sample
-  reads zero ticks anywhere, corroborating the settled median.
-- Screenshots: `grim` works under niri/Hyprland, fails under GNOME
-  (no wlr-screencopy) and KDE; GNOME's Shell screenshot API refused in
-  the unattended session (recorded, skipped); KDE's came via
-  `spectacle -b`. scoot's came through its own IPC.
+One wrapper flake provided all five sessions behind greetd. Per desktop, 3
+rounds: log in, open one foot, settle 170 s (so the 240 s lock never fires),
+sample 60 s as root: per-process utime+stime from `/proc/<pid>/stat`,
+voluntary and involuntary switches from `status`, PSS and RSS from
+`smaps_rollup`. Home state was reset between desktops, and every round was
+audited for processes left from the last. Reported: median and range.
 
 ### Results
 
-Whole-session totals (uid 1001 incl. the user manager, one idle foot,
-and every daemon the session runs): median of 3 rounds, range in
-brackets. CPU is ticks/60 s of `_SC_CLK_TCK` = 100 (36 ticks = 0.60% of
-a core); wakeups are voluntary context switches per 60 s.
+Whole-session totals (uid 1001 including the user manager, one idle foot,
+and every daemon the session runs): median of 3 rounds, range in brackets.
+CPU is ticks per 60 s at `_SC_CLK_TCK` = 100 (36 ticks = 0.60% of a core);
+wakeups are voluntary context switches per 60 s.
 
 | desktop | CPU ticks | % of a core | wakeups | PSS | RSS |
 |---|---|---|---|---|---|
-| scoot | 36 [35–37] | 0.60 | 470 [458–477] | 197 MB [197–203] (lean: no wallpaper; ~209 with it up, leads 2–3) | 331 MB [331–359] |
+| scoot | 36 [35–37] | 0.60 | 470 [458–477] | 197 MB [197–203] (no wallpaper drawn; ~209 with it up) | 331 MB [331–359] |
 | niri | 3 [3–6] | 0.05 | 184 [179–185] | 443 MB (range not recorded) | 938 MB [937–938] |
 | Hyprland | 24 [21–25] | 0.40 | 1173 [1170–1205] | 385 MB [384–385] | 693 MB [692–693] |
 | GNOME | 32 [23–33] | 0.53 | 295 [190–320] | 657 MB [656–662] | 1563 MB [1562–1569] |
@@ -174,9 +69,9 @@ Per-role medians (ticks / wakeups per 60 s / PSS; one idle foot everywhere):
 
 | role | scoot | niri | Hyprland | GNOME | KDE |
 |---|---|---|---|---|---|
-| compositor | 1 / 18 / 63.6 MB (lean cohort = no wallpaper; 75.6–75.9 in the fat one with it up, lead 2) | 2 / 85 / 83 MB | 1 / 235 / 128.5 MB | 27 / 58–97 / ~160 MB | 1 / 18–60 / 126–132 MB |
+| compositor | 1 / 18 / 63.6 MB (no wallpaper drawn; 75.6–75.9 with it up) | 2 / 85 / 83 MB | 1 / 235 / 128.5 MB | 27 / 58–97 / ~160 MB | 1 / 18–60 / 126–132 MB |
 | bar / shell | 0 / 39 / 4.6 MB (scootbar) | 1–2 / 66 / 34.4 MB (waybar) | 1 / 66 / 42 MB (waybar) | in-shell | 6–7 / 93–135 / 266–271 MB (plasmashell) |
-| wallpaper | 0 / 0 / 2.1–14.7 MB (scootbg, bimodal: lean showed no wallpaper, fat holds the output-sized floor — see leads) | 0 / 0 / 2.0 MB (swaybg) | 0–1 / 20 / 40.5 MB (hyprpaper) | in-shell | in-shell |
+| wallpaper | 0 / 0 / 2.1–14.7 MB (scootbg: 2.1 with no wallpaper drawn, 14.7 with it up) | 0 / 0 / 2.0 MB (swaybg) | 0–1 / 20 / 40.5 MB (hyprpaper) | in-shell | in-shell |
 | notifications | 0 / 0 / 3.7 MB (mako) | 0 / 0 / 7.4 MB (mako) | 0 / 0 / 3.2 MB (mako) | in-shell | in-shell |
 | idle / lock | 0 / 0 / ~1 MB (swayidle) | 0 / 0 / ~1 MB | 0 / 0 / ~1 MB | 2–3 / 44–104 / 2.4 MB (gsd-power) | 1 / 2 / 19 MB (powerdevil) |
 | portals | on-demand (0 at sample) | 0 / ~5 / 52 MB (always on) | on-demand (0 at sample) | 0 / 3 / 44 MB | 1 / 7 / 44 MB |
@@ -186,201 +81,61 @@ Per-role medians (ticks / wakeups per 60 s / PSS; one idle foot everywhere):
 | XWayland | — (off by default) | 0 / 0 / 46 MB | 0 / 0 / 41 MB | 0 / 0 / 77 MB | 0 / 0 / 40 MB |
 | session plumbing | 35 / ~410 / 46–51 MB | 0 / ~27 / 110 MB | 22 / ~810 / 32 MB | 0–5 / 126–259 / 262 MB | 1 / 34–180 / 103–110 MB |
 
-Reading it role by role:
+Notes:
 
-- **Compositor.** scoot is the lightest resident (63.6 MB lean — no
-  wallpaper, see leads — and ~75.6 MB with it up, still ahead of niri;
-  its `smaps`
-  split: heap 32 kB, anon 8.2 MB, shm 12–24 MB, file `.so` 16–32 MB —
-  with two rows to verify, see leads), then niri (83 MB), KWin
-  (126–132 MB), Hyprland (128–129 MB) and gnome-shell (~160 MB, plus
-  its calendar server). At idle the compositor's CPU is ~0 everywhere
-  except gnome-shell (~25 ticks). scoot apparently draws no frames at idle (compositor 1 tick and ~15–18 wakes per 60 s; no frame
-  counter was sampled) and wakes ~15 times a minute; niri wakes ~85 (about half its session's
-  total); Hyprland wakes ~235.
-- **Bar / shell.** scootbar (4.6 MB, ~39 wakes) against waybar (34
-  MB under niri, 42 MB under Hyprland, 64–68 wakes — same ~1/s clock
-  tick, GTK tax on memory) and plasmashell (266–271 MB, ~100+ wakes:
-  the shell is the desktop). GNOME's top bar lives in the shell
-  process. scootbar is 7–9x lighter than waybar and 58x lighter than
-  plasmashell, with slightly fewer wakeups than waybar.
-- **Wallpaper.** scootbg-lean (2.1 MB) showed the compositor's
-  background, not the wallpaper — it matches swaybg (2.0 MB) only in
-  the sense that nothing was drawn;
-  scootbg-fat (14.7 MB) does not, and neither matches hyprpaper
-  (40.5 MB — the single heaviest wallpaper daemon here). See leads.
-- **Idle policy.** swayidle costs ~1 MB and nothing anywhere. The
-  desktops' own managers cost more resident (powerdevil 19 MB,
-  gsd-power 2.4 MB with 2–3 ticks) for dim/blank/suspend logic scoot
-  does in one daemon.
-- **Portals.** scoot's and Hyprland's start on demand (nothing resident
-  at the sample); niri's recommended stack keeps 52 MB warm
-  (portal-gnome 28, main 11, gtk 8) plus an ibus stack near 60 MB that
-  nothing else measured pulls in. GNOME/KDE carry 44 MB each.
-- **Session plumbing.** This is where scoot *loses*: 35 of its 36
-  ticks and ~400 of its 470 wakeups are `scoot-session`'s 1 s poll
-  (4–5 ticks, ~200 wakes) plus the user-manager round trips it causes
-  (~30 ticks, ~200 wakes) — the already-filed
-  [idle-poll ticket](https://linear.app/yackey-labs/issue/YAC-852), now
-  quantified: the fix takes the whole session from 0.60% of a core to
-  ~0.03%. Hyprland's plumbing is second noisiest (dbus-broker alone
-  wakes ~600 times a minute — something chats constantly on its bus;
-  its user manager burns 17–18 ticks), while niri's, GNOME's and KDE's
-  managers sleep through the window.
-- **What each desktop gives you for its cost.** The totals above buy
-  different things. GNOME carries evolution-data-server (~106 MB:
-  calendar, address book, alarms), online accounts, ibus, its
-  keyring and a 77 MB XWayland stack. KDE carries Discover's update
-  checker, baloo, kactivitymanagerd, accessibility, the wallet and a
-  40 MB XWayland. niri's recommended stack carries the 52 MB portals,
-  the 60 MB ibus stack and a 46 MB XWayland pair. Hyprland carries Qt,
-  hyprpaper and its portal backend. scoot carries PipeWire (~40 MB, a
-  campaign-level choice shared by all five) and, in this campaign, a
-  15 MB push-notification distributor nothing uses — *correction
-  (2026-10-08): that distributor rode along with the harness's
-  system-wide Plasma, not the scoot profile (see lead 4). A pure scoot
-  session carries no push daemon at all.*
-
-Power (screens at 509, 120 s average, valid only while discharging):
-scoot **9.73 W**, niri **9.67 W**. The battery sits at the 80% charge
-limit, so the method's prescribed drop to 75 bought exactly 5 points
-of discharge (80 → 75) before the limiter held the pack again and
-`power_now` went invalid — Hyprland/GNOME/KDE power has no number for
-that reason, not for lack of trying. The two numbers say the panel and
-backlight dominate: two different desktops agree within 0.06 W, i.e. no measurable difference
-between them (one 120 s average each; 0.6% apart is below what this method resolves). Charge
-state was restored exactly afterwards (threshold 80, timer restarted,
-`scoot-charge sync`).
-
-### Optimization leads for scoot
-
-Biggest expected win first. Each is filed; the first confirms and
-quantifies the ticket this benchmark was built to check.
-
-1. **Kill the 1 s session poll** ([idle-poll ticket](https://linear.app/yackey-labs/issue/YAC-852),
-   already open): 35 of 36 ticks and ~400 of 470 wakeups per minute.
-   Nothing else in the session is within an order of magnitude. The
-   fix takes scoot from the most CPU-hungry session here (0.60%) to
-   the least (~0.03%, compositor 1 tick + foot 0).
-2. **scootbg's bimodal idle image** ([image-retention](https://linear.app/yackey-labs/issue/YAC-1098)):
-   14.7 vs 2.1 MB across identical sessions, and the compositor shows
-   the same ~12 MB campaign delta (75.6 vs 63.6 MB). *Correction
-   (2026-10-05): traced to two artifacts, not a leak — the fat cohort's
-   12 MB "anon" is the two output-sized `wl_shm` pools misfiled by the
-   mapping classifier (see below), and the lean cohort never drew the
-   wallpaper at all (its image file was unreadable: `Permission denied`,
-   so the compositor's background showed). No saving to take; the ticket
-   pins the no-retained-copy behavior with a test instead.*
-3. **Verify the 17 MB `[stack]`** ([compositor-stack-pss](https://linear.app/yackey-labs/issue/YAC-574)):
-   the mapping split's largest scoot-owned row after file-backed Mesa.
-   If real touched stack, shrink the deep path (up to ~17 MB); if an
-   artifact, fix the classifier both this page and the ticket rely on.
-   (Hyprland shows the same 17 MB stack row — compare notes, not code.)
-   *Correction (2026-10-05): artifact confirmed — the same classifier
-   off-by-one credited a client shm buffer's PSS to `[stack]` (live
-   `[stack]` is 128 kB); all three fat rounds hold the same ~29.5 MB
-   shm. No compositor change.*
-4. **The push distributor is Plasma's, not the session's** ([kunifiedpush-sessions](https://linear.app/yackey-labs/issue/YAC-685)):
-   `kunifiedpush-distributor` at ~15 MB in every session for push
-   notifications nothing uses — bigger than mako, the bar and the idle
-   daemon combined. *Correction (2026-10-08): it arrives with Plasma 6
-   (`requiredPackages`, unconditional — `excludePackages` only filters
-   `optionalPackages`), started in every graphical session through
-   `graphical-session.target.wants`, not through any portal backend (no
-   installed backend advertises the Push portal, and neither of the two
-   backends the scoot session installs references it). The benchmark
-   enabled Plasma system-wide, so every session carried it; a pure
-   scoot profile installs neither the distributor nor any Push backend,
-   and there is no Push route to mask. On a box that also runs Plasma,
-   masking the user unit reclaims the ~15 MB per session.*
-5. **Wake the bar only when its text changes** ([second-wakeups](https://linear.app/yackey-labs/issue/YAC-1066), resolved 2026-10-05 in #458):
-   ~40 wakes/min. The guess at the time (the clock ticking every second)
-   was wrong: the clock is minute-aligned and wakes twice a minute. The
-   cause was the network module redrawing on every dBm wobble of its 10 s
-   signal re-read; #458 redraws only when the shown level changes.
-
-Where scoot is already lightest, plainly: compositor PSS (63.6 MB lean with no wallpaper, 75.9 in the fat cohort with it up,
-against 83/128/126/~160), bar (4.6 MB against 34/42/270), wallpaper at
-its leanest (2.1 MB, matching swaybg — *correction (2026-10-05): that
-cohort showed the compositor's background, not the wallpaper; with the
-wallpaper up scootbg holds its output-sized floor, ~12 MB PSS here,
-against swaybg's 2.0 MB, which drops client buffers after upload — a
-possible future lever, kept deliberately for now: see
-[image-retention](https://linear.app/yackey-labs/issue/YAC-1098)*),
-portals on demand (0 resident
-against niri's 52 and 44 each for GNOME/KDE), and no XWayland tax. The notification daemon is
-the same small mako everywhere it runs (3–4 MB; the 7.4 MB niri reading is its themed config).
+- scoot's bar idles at 4.6 MB against waybar's 34–42 MB with slightly fewer
+  wakeups; the bar wakes only when its text changes
+  ([second-wakeups](https://linear.app/yackey-labs/issue/YAC-1066)).
+- With the wallpaper up scootbg holds its output-sized buffer (~12 MB PSS
+  here) where swaybg drops client buffers after upload
+  ([image-retention](https://linear.app/yackey-labs/issue/YAC-1098)).
+- The 17 MB `[stack]` row in the mapping split was a classifier artifact (a
+  client shm buffer); live `[stack]` is 128 kB
+  ([compositor-stack-pss](https://linear.app/yackey-labs/issue/YAC-574)).
+- The ~15 MB `kunifiedpush-distributor` came with Plasma installed
+  system-wide, not with the scoot profile
+  ([kunifiedpush-sessions](https://linear.app/yackey-labs/issue/YAC-685)).
+- Power (screens at 509, 120 s average while discharging): scoot 9.73 W,
+  niri 9.67 W, within what the method resolves. The 80% charge limit left
+  no discharge window for the other three.
 
 ### What these numbers do not show
 
-- Foot's PSS (12–28 MB) is not comparable across desktops: window
-  geometry was not controlled, so its shm buffers differ. The
-  compositor-side numbers are largely unaffected (second-order, through the client shm buffers the
-  compositor holds: a few MB against tens-of-MB gaps).
-- The endpoint-diff sampler misses processes that live entirely inside
-  the 60 s window (a crash-looping mako unit's children, one-shot
-  migrators). The 30 s settle sums bound that blind spot; nothing in
-  them contradicts the medians above.
-- GNOME (1.667) and Hyprland (1.6) did not take the 1.5 eDP scale (see
-  deviations). At idle with no redraws that changes buffer sizes only.
-- GNOME's settle never visibly flattens the way the others do
-  (+10–16 ticks/30 s for minutes): first-run/background activity with
-  a long tail. The 60 s medians are corroborated by a 300 s validation
-  sample (zero ticks anywhere) and three extra 60 s probes.
-- Screenshots: scoot/niri/Hyprland/KDE at rest are in the evidence
-  (`ev/*-edp.png`); GNOME refused both paths (grim unsupported, Shell
-  API denied unattended).
-- Totals include what each desktop gives you (settings apps, indexers,
-  online accounts, animations) — bytes alone would punish the fuller
-  desktops for features scoot does not have.
-- Evidence: per-process TSVs, `smaps` splits and screenshots under
-  `~/fx/cmpde-cerval/ev/` on the Asahi box; the wrapper flake, sampler
-  scripts and login helper beside them. Nothing was committed there.
+- foot's PSS is not comparable across desktops: window geometry was not
+  controlled.
+- The endpoint-diff sampler misses processes that live entirely inside the
+  window.
+- GNOME's settle has a long tail; its medians are corroborated by a 300 s
+  sample.
+- Totals include what each desktop gives you (settings, indexers, online
+  accounts, XWayland); bytes alone punish the fuller desktops for features
+  scoot lacks.
 
 ## scoot vs niri on a real GPU, nested and `--tty` (2026-09-25)
 
-The same comparison on an Apple M2 under Asahi Linux (Mesa 26.2.2's
-`asahi` driver). Here both compositors' GLES paths render on a real GPU,
-and both can own the real panel over `--tty`. The full method, every
-check and each raw cell are in [`Asahi.md`](../../Asahi.md) Test 9. This is
-the summary. The build is `main` at `e1dce6f`, built on the machine; the
-niri is nixpkgs' 26.04. CPU is the compositor's process total
-(`/proc/PID/stat`), in ms.
+Both compositors' GLES paths on an Apple M2 under Asahi Linux (Mesa 26.2.2
+`asahi`), nested and owning the real panel over `--tty`. The full method is
+[`Asahi.md`](../../Asahi.md) Test 9. scoot `main` at `e1dce6f`; niri 26.04
+from nixpkgs. CPU is the compositor's process total (`/proc/PID/stat`), ms.
 
 ### Summary
 
-- **With a real GPU, scoot's GPU tier used the least total CPU for
-  relayout and pointer motion on the panel.** On the real 2560x1600 panel at scale 1.5, `--tty --renderer
-  gles` spent 2.7% of a core on a relayout storm against niri's 4.6–4.9%.
-  Under continuous pointer motion it spent 9.2–9.6% against niri's
-  22–23.5%. Both compositors draw the pointer here, and neither has a
-  cursor plane to use. **These are totals, not like-for-like work.** No
-  frame counts exist on `--tty`, so per-frame cost there is unknown. The
-  pointer rows ran at an uncounted event rate. Nested, niri draws about
-  three frames per relayout action to scoot's one. Nested, the
-  `gpu-scanout` build hands its frames to the host as dma-bufs. It spent
-  250 ms on 200 relayout actions against niri's 580, and 820 ms animating
-  against niri's 1290 (no DIAG frame count for that build). It was not
-  lowest everywhere: nested pointer 100 ms against pixman's 90, and
-  nested shot-grim 40 against the read-back tier's 30. On the panel,
-  `grim` tied niri (anim on) in round 1.
-- **pixman stops being the cheap option.** Nested at 1600x1000 it costs
-  7.1 ms per animated frame against niri's 2.4 and delivers 41 frames/s
-  against 54. On the panel it takes 44% of a core for relayout and 32–35%
-  for pointer motion. It stays the right default without a GPU (see the
-  dev VM section below), and it is the wrong choice with one.
-- **niri's renderer is about 6–15x cheaper per frame than on llvmpipe**
-  (0.94 ms per relayout frame, 2.35 ms per animated frame). scoot-gles on
-  the read-back path now matches it per animated frame (2.47 ms), while
-  niri still draws about three frames per relayout action to scoot's one.
-- **Idle:** neither scoot tier woke even once in 20 s, nested or on the
-  panel. niri woke 65–74 times on the panel. **Memory with three
-  terminals:** nested, 44 MB (pixman), 81–87 MB (GLES) and 110 MB (niri).
-  On the panel, 94 MB, 102 MB and 127 MB.
-- **Screenshots** through each compositor's own IPC cost 20–25 ms of CPU
-  per 2560x1600 capture on scoot-gpu, 27–32 ms on pixman and 41–44 ms on
-  niri. Through `grim`, all are within 12–15 ms. Neither GLES scoot nor
-  niri grew by a frame per capture.
+- **With a real GPU, scoot's GPU tier used the least total CPU for relayout
+  and pointer motion on the panel**: 2.7% of a core on a relayout storm
+  against niri's 4.6–4.9%, 9.2–9.6% under pointer motion against 22–23.5%.
+  These are totals, not like-for-like work: `--tty` has no frame counts, and
+  nested niri draws about three frames per relayout action to scoot's one.
+- **pixman is the wrong choice with a GPU**: 7.1 ms per animated frame
+  nested against niri's 2.4, and 44% of a core for relayout on the panel.
+  It stays the right default without one.
+- **Per animated frame, scoot-gles on the read-back path matches niri**
+  (2.47 ms against 2.35).
+- **Idle**: neither scoot tier woke in 20 s; niri woke 65–74 times on the
+  panel. Memory with three terminals on the panel: 94 MB (pixman), 102 MB
+  (GLES), 127 MB (niri).
+- **Screenshots** over each compositor's IPC: 20–25 ms of CPU per 2560x1600
+  capture on scoot-gpu, 27–32 on pixman, 41–44 on niri; through `grim`, all
+  12–15 ms.
 
 ### Nested (cage with GLES as the host, 1600x1000, three rounds, medians)
 
@@ -417,62 +172,31 @@ input-to-present latency, and frame counts on `--tty`.
 
 ## scoot vs niri, nested on the dev VM (2026-09-24)
 
-scoot's layout comes from [niri](https://github.com/niri-wm/niri), which
-makes niri the obvious reference point. The question here is how much
-running each one costs on the same workload, on the one machine where both
-could run. That machine is the dev VM, and it can host only half of the
-answer. niri renders only through GLES, and it refuses a software renderer
-on a real `--tty` session. The VM's GPU has no 3D, so niri could run there
-only nested, and every GLES row (niri's and scoot's `--renderer gles`)
-rasterises on llvmpipe, a software renderer. The real-GPU half, `--tty`
-included, was run on an Apple M2 on 2026-09-25: see
-[the next section](#scoot-vs-niri-on-a-real-gpu-nested-and---tty-2026-09-25).
-Nothing in this section is a claim about real hardware.
-
-niri is a mature, much fuller compositor: animations, an overview,
-screencasting through PipeWire, a hotkey overlay, rich per-window rules and a
-lot more that scoot does not have. Some of the footprint below pays for
-those features. This page compares costs on a narrow workload, not the value
-each compositor gives you.
+The cost of running each on the same workload, on the dev VM, where niri
+could run only nested and every GLES row (niri's and scoot's
+`--renderer gles`) rasterises on llvmpipe. Nothing here is a claim about
+real hardware; the real-GPU half is the section above. niri is a much
+fuller compositor, and some of its footprint pays for features scoot lacks.
 
 ### Summary
 
-- **Without a GPU,** niri's only option is software GLES, and scoot's
-  default pixman renderer is far cheaper than that. Here, scoot spent 1.9–2.5
-  ms of CPU per presented frame against niri's 14–16 ms. At rest with three
-  terminals it used 49 MB RSS against niri's 185 MB, committed its first
-  frame to the host 27 ms after starting against niri's 113 ms, and idled
-  with no wakeups at all against niri's ~3 a second (which is already
-  negligible).
-- **On the same GL stack (scoot `--renderer gles` against niri, both on
-  llvmpipe), niri is the more efficient renderer.** A frame cost 14.2 ms in
-  niri against 20.5 ms in scoot during relayout, and 14.8 ms against 18.4 ms
-  with a client animating. niri also delivered more frames to that client (54
-  a second against scoot-gles's 43 and scoot-pixman's 50). scoot-gles used
-  about 20% less memory at rest (149 MB RSS against 185 MB). However, it
-  **grew by one frame of memory per screenshot while nothing was redrawing**,
-  which is a bug this benchmark found. It is
-  [fixed](https://linear.app/yackey-labs/issue/YAC-649) as
-  of PR #238, after these numbers were taken. niri stayed bounded under the
-  same captures.
-- **Part of scoot's lower totals comes from doing less work, not doing
-  the same work more cheaply.** Nested, scoot draws no pointer of its own
-  (the host draws the host's pointer), while niri composites its pointer
-  into every frame. While the pointer moved, niri presented 56.5 frames a
-  second at 16.2 ms of CPU each, in line with the 14–15 ms its relayout and
-  animation frames cost, so that row is niri re-rendering its output rather
-  than handling input. During a relayout storm niri presented 59.3 frames a
-  second, which is the host's 60 Hz cap: that is about three per action,
-  but it may simply be every frame the host offered. scoot presented one
-  per action.
-- **Screenshots:** through each compositor's own IPC, a scoot capture took
-  11 ms of wall time and 9 ms of compositor CPU, against niri's 34 ms and
-  44 ms. niri's path does more: it also puts the image on the clipboard and
-  tries to show a desktop notification, and it writes a PNG a third the
-  size. **Through `grim`, niri was faster** (43 ms against 56 ms), although
-  scoot spent less CPU on the capture (4 ms against 30–32 ms). scoot holds
-  a `grim` capture until its next frame tick by design, which probably
-  explains the gap, but that was not measured.
+- **Without a GPU**, scoot's default pixman renderer is far cheaper than
+  niri's only option, software GLES: 1.9–2.5 ms of CPU per presented frame
+  against 14–16 ms, 49 MB RSS with three terminals against 185 MB, first
+  frame 27 ms after start against 113 ms, and no idle wakeups against ~3 a
+  second.
+- **On the same GL stack (llvmpipe), niri is the more efficient renderer**:
+  14.2 ms per relayout frame against scoot-gles's 20.5, and more frames to
+  an animating client (54/s against 43). The scoot-gles memory growth per
+  screenshot in the table below was a bug, since
+  [fixed](https://linear.app/yackey-labs/issue/YAC-649); the other rows are
+  unaffected.
+- **Part of scoot's lower totals is less work**: nested, scoot draws no
+  pointer of its own, while niri composites its pointer into every frame.
+- **Screenshots**: over its own IPC scoot took 11 ms wall and 9 ms CPU
+  against niri's 34 and 44 (niri also copies to the clipboard and tries a
+  notification); through `grim` niri was faster (43 ms against 56), since
+  scoot holds a `grim` capture until its next frame tick.
 
 ### What ran
 
@@ -485,25 +209,13 @@ each compositor gives you.
 | Clients | foot 1.28.0 with an empty config, grim 1.5.0 |
 | GLES | Mesa 26.2.2 llvmpipe (LLVM 21.1.8). scoot-gles's log names it. niri's logs from these runs do not: niri's default log filter hides Smithay's "GL Renderer" line. llvmpipe is inferred for niri because the VM has no other GL driver (its EGL probe of virtio-gpu fails, and a later niri run with the renderer logged named llvmpipe). The harness now logs it for niri too. |
 
-The four variants alternated in a rotating order for three rounds (ABCD,
-BCDA, CDAB), each in a fresh session:
-
-- **scoot-pixman**: `scoot --nested --width 1600 --height 1000`, built-in
-  defaults (no config file).
-- **scoot-gles**: the same with `--renderer gles`.
-- **niri-off**: niri with
-  [`scripts/niri-ab/niri-anim-off.kdl`](../../scripts/niri-ab/niri-anim-off.kdl),
-  written for this benchmark to match scoot's defaults as far as niri
-  allows. It sets 12 px gaps, half-width new columns, a 3 px ring in scoot's
-  two colors around every window (niri's `border`; its `focus-ring`, which
-  rings only the focused window, is off), no shadows, `prefer-no-csd`, and
-  `animations { off; }`.
-- **niri-on**: the same file with only the `animations` line removed, so
-  niri runs its default animations.
-
-Each session: start, three `foot`s, then six measured scenes, each after
-waiting for the compositor to go idle (under 2 ms of CPU in each of two
-consecutive half-seconds):
+Four variants in rotating order for three rounds, each in a fresh session:
+scoot-pixman (`scoot --nested --width 1600 --height 1000`, no config),
+scoot-gles (the same with `--renderer gles`), niri-off
+([`scripts/niri-ab/niri-anim-off.kdl`](../../scripts/niri-ab/niri-anim-off.kdl):
+scoot's gaps, column width and ring as far as niri allows, animations off)
+and niri-on (the same with niri's default animations). Each session starts
+three `foot`s, then runs six scenes, each after the compositor goes idle:
 
 | Scene | What happens |
 |---|---|
@@ -514,27 +226,17 @@ consecutive half-seconds):
 | shot-grim | 10 captures by `grim` against the nested session, 200 ms apart |
 | animate | a fourth `foot` prints a line about every 16 ms for 10 s |
 
-A second, separate pass of the same script (`DIAG=1`) ran with the host
-logging its protocol traffic. It counts how many frames each compositor
-presented in each scene and times the first frame. That log slows the host
-down, so none of the CPU numbers come from that pass.
+A second pass (`DIAG=1`) logs the host's protocol traffic to count frames
+and time the first one; no CPU number comes from it.
 
 ### Results
 
-Every cell is the median of three rounds, with the range across rounds in
-brackets. CPU is the compositor process's on-CPU time, recorded two ways.
-"cpu ms" sums `/proc/PID/task/*/schedstat` over the threads alive at both
-ends of the scene, which gives ns precision but misses any thread that
-started and exited inside it. "process ms" is `/proc/PID/stat`'s
-utime+stime, the process total, in 10 ms ticks, and it keeps exited
-threads' time. The two agree within a tick in every row except niri's own
-IPC screenshots, where niri encodes each PNG on a short-lived thread and
-"cpu ms" misses 19–23% of the total (marked † below; trust "process ms"
-there).
-"Wakeups" counts how many times any surviving thread was put on a CPU, so it
-undercounts in the same place. None of these figures include the clients,
-the IPC client processes or the host. "Frames" are the compositor's own
-commits to the host, from the DIAG pass.
+Medians of three rounds, range in brackets. "cpu ms" sums
+`/proc/PID/task/*/schedstat` over threads alive at both ends; "process ms"
+is `/proc/PID/stat`'s utime+stime and keeps exited threads. They agree
+within a tick except niri's IPC screenshots, encoded on a short-lived
+thread (marked †: use "process ms"). Clients, IPC clients and the host are
+not counted.
 
 #### CPU per scene
 
@@ -565,20 +267,10 @@ commits to the host, from the DIAG pass.
 | | niri-off | 8020 [7935–8051] | 8020 [7920–8060] | 80.1 | 1688 [1686–1693] | – | 54.1 |
 | | niri-on | 8030 [8029–8038] | 8030 [8020–8040] | 80.2 | 1684 [1681–1690] | – | 54.1 |
 
-† **Understated.** niri 26.04 encodes and writes each IPC screenshot on a
-thread it spawns for the job, which has exited by the time the scene is
-sampled, so "cpu ms" and "wakeups" leave that thread's work out. The
-process total is 23–27% higher in all six niri sessions (niri-off
-342/352/360 ms by threads against 420/440/450 ms by process; niri-on
-361/347/349 against 450/440/440). Use "process ms". Wakeups have no process
-total, so the true count is higher by an unknown amount. Every scoot row,
-and every other niri row, agrees with its process total within a tick.
-
 #### CPU per presented frame
 
-Main-pass CPU median divided by DIAG-pass frame median. Because the two
-come from separate passes, this is a ratio of medians, not a per-round
-figure.
+Main-pass CPU median divided by DIAG-pass frame median (a ratio of
+medians).
 
 | scene | scoot-pixman | scoot-gles | niri-off | niri-on |
 |---|---|---|---|---|
@@ -588,12 +280,10 @@ figure.
 
 #### Memory
 
-`/proc/PID/smaps_rollup`, in MB (kB / 1000; the raw kB values are in the
-evidence). Pss is split three ways: anonymous, file-backed, and shared
-memory (Pss − anon − file, derived per round). For the scoot-pixman row
-that last part is the largest: the clients' `wl_shm` buffers, which the
-compositor maps. Medians of three rounds; a range is shown wherever the
-three rounds were more than 0.2 MB apart.
+`/proc/PID/smaps_rollup` in MB; Pss shmem is Pss − anon − file (for
+scoot-pixman, mostly the clients' `wl_shm` buffers). About 72–76 MB of both
+scoot-gles's and niri's Pss is file-backed Mesa and LLVM. The scoot-gles
+jump after screenshots predates the fix noted above.
 
 | when | variant | Rss | Pss | Pss anon | Pss file | Pss shmem | threads |
 |---|---|---|---|---|---|---|---|
@@ -613,23 +303,6 @@ three rounds were more than 0.2 MB apart.
 | | scoot-gles | 289.8 | 277.0 | 184.2 | 72.3 | 20.6 | 12 |
 | | niri-off | 208.6 [208.6–214.7] | 193.4 [193.2–199.4] | 74.1 [74.0–80.2] | 92.4 | 26.8 | 17 |
 | | niri-on | 219.2 | 203.9 | 84.7 | 92.3 | 26.8 | 17 |
-
-At rest, about 72–76 MB of both scoot-gles's and niri's Pss is
-file-backed Mesa and LLVM. Compare those two when you want a like-for-like
-GL stack; pixman against niri is the comparison for a machine without a
-GPU. The scoot-gles jump after screenshots is the leak described above. A
-probe on its own shows it linear and unbounded: 6,250 kB (one 1600x1000
-frame) per capture, reaching 885 MB after 120 captures of a still screen.
-Drawing frames afterwards did not bring RSS back down (compare the "end"
-row), though it did stop further captures from growing it.
-
-**These scoot-gles RSS numbers predate the fix** (PR #238, after `fe41921`).
-With it, 120 captures of a still screen leave scoot-gles flat after at most
-one frame, and the rows after a screenshot scene would no longer carry the
-jump. The [resolved record](https://linear.app/yackey-labs/issue/YAC-649)
-has the before/after numbers. It also explains the release behaviour: a
-drawn frame did free the queued buffers, and glibc kept its high-water
-mark. The rest of this table, and every CPU number, is unaffected.
 
 #### Startup
 
@@ -669,84 +342,24 @@ and the X11 client libraries. Its runtime closure in the Nix store is 738 MB.
 
 ### What these numbers do not show
 
-- **This is a VM and llvmpipe.** Every GLES number, niri's and
-  scoot-gles's alike, is software rasterisation on 4 vCPUs. On a real GPU,
-  per-frame GLES costs change completely. That half is Asahi.md Test 9.
-- **Nested, not `--tty`.** Neither compositor's KMS path, cursor plane or
-  vblank pacing is exercised. Frames are paced by the host's 60 Hz frame
-  callbacks.
-- **The pointer row compares different work.** Nested, niri composites its
-  own pointer into every frame (56.5 frames a second while it moves). scoot
-  `--nested` draws no pointer at all; the host shows its own. Each of those
-  niri frames cost 16.2 ms of CPU, in line with the 14–15 ms of its relayout
-  and animation frames, so 9.6 s against 83 ms is niri re-rendering its
-  output 57 times a second against scoot only dispatching input. It does not
-  mean niri's input handling costs 100x. On a real session both draw a
-  pointer.
-- **Relayout goes through two different IPC clients**, `scootctl action
-  focus-column left` against `niri msg action focus-column-left`. Their own
-  CPU is not counted, but they differ: in a separate probe, one `niri msg
-  action` invocation took 16.3 ms end to end (about one frame) against
-  0.5 ms for `scootctl action`. Both kept the 20-a-second
-  pace (niri 198–199 of 200, scoot 200). niri presented 59.3 frames a second
-  during the storm, which is the host's 60 Hz cap: that is about three per
-  action, but it may just be niri drawing every frame the host offered while
-  anything was changing. scoot presented one per action. The per-action
-  column carries that difference. The per-frame table normalises for it,
-  but a cap-bound frame count is not the same thing as a count of the frames
-  the workload needed.
-- **The screenshot paths are not the same work.** niri's also puts the
-  image on the clipboard and tries to show a desktop notification over
-  D-Bus. There is no notification daemon on the VM, so each attempt failed
-  (`ServiceUnknown` in niri's log), but it still cost time. niri also
-  answers before the file is written, and compresses harder: its PNG is
-  11.8 kB against scoot's 40.5 kB. niri's latency is therefore timed to a
-  complete PNG on disk through a shell polling loop (`tail`, `grep` and
-  `sleep 0.001` per check). That loop is coarser than the 1 ms sleep
-  suggests, and it adds to niri's numbers. scoot's are timed to
-  `scootctl`'s exit, after it has written the file. For `grim`, scoot speaks
-  ext-image-copy-capture and niri wlr-screencopy. scoot deliberately holds
-  each capture until its next frame tick (see the module doc of
-  `crates/scoot/src/compositor/screencopy.rs`). That is the likely cause of
-  its extra `grim` latency, but it was not measured.
-- **The two builds use different release profiles.** scoot's is fat LTO
-  with `codegen-units = 1`. niri's (its `Cargo.toml` at v26.04) is thin LTO
-  with `overflow-checks = true` and line-table debuginfo, which trades some
-  speed for safety and backtraces. Some of niri's per-frame CPU may be that
-  profile rather than its design; this benchmark cannot separate the two.
-- **The configs are as close as niri allows, not identical.** niri's ring
-  is its `border`, which is a different implementation from scoot's ring:
-  niri's takes its width out of the layout, while scoot draws its ring in the
-  gap. Window sizes therefore differ by a few pixels. niri also runs
-  machinery that scoot lacks, such as its config-file watcher (see the
-  artifact below).
-- **The `gpu-scanout` build was not measured separately, because nested it
-  changes nothing here.** Its dma-buf presenter needs the host's
-  `zwp_linux_dmabuf_v1` at version 4 (`crates/scoot/src/compositor/nested/gpu.rs`,
-  `try_negotiate`). cage on pixman offers no `linux-dmabuf` (its globals are
-  in the evidence), so that build logs `presenting to the host by read-back`
-  and presents exactly as the default build does. Asahi.md Test 9 Part A
-  gives the host GLES so that the path comes up.
-- **Input-to-present latency was not measured.** Nested, there is no signal
-  both compositors expose for "this input reached the screen". scoot draws
-  no nested pointer, and the host's presentation feedback times the host's
-  frames rather than the nested compositor's. It remains an open question
-  for real hardware.
-- **scoot presented fewer frames than niri for the animating client** (49.8
-  a second against 54.1). The client prints about one line per 16 ms.
-  scoot-pixman is far from CPU-bound there (12% of a core), so the cause is
-  pacing rather than cost. Since resolved as a measured don't-build
-  ([record](https://linear.app/yackey-labs/issue/YAC-752)):
-  scoot paces `--nested` off its own 16 ms timer rather than host frame
-  callbacks, and the done-gated client draws fewer frames on the longer
-  loop — loop-paced, nothing cheap and safe to fix.
-- **A harness artifact was caught and fixed.** A first full run had niri-off
-  reading its config from the VM's 9p mount of this checkout. niri watches
-  its config file, and on 9p that cost it about 55 extra wakeups a second at
-  idle (1153 against 62 over 20 s in a direct probe). niri-on already read
-  a local copy. Both configs are now copied to local disk, and every number
-  above comes from the re-run. The first run is kept in the evidence, marked
-  superseded.
+- **A VM and llvmpipe**: every GLES number is software rasterisation on 4
+  vCPUs, nested, paced by the host's 60 Hz frame callbacks.
+- **The pointer row compares different work**: niri re-renders its pointer
+  57 times a second; scoot `--nested` only dispatches input.
+- **Relayout uses two IPC clients** (`niri msg action` takes ~16 ms per call
+  against 0.5 ms), and niri's 59.3 frames a second may just be the host's
+  60 Hz cap.
+- **The screenshot paths are not the same work**, and niri's latency is
+  timed through a coarser polling loop.
+- **The release profiles differ**: scoot fat LTO, `codegen-units = 1`; niri
+  thin LTO with `overflow-checks` and line-table debuginfo.
+- **The configs are close, not identical**: niri's ring takes its width out
+  of the layout, scoot's sits in the gap.
+- **`gpu-scanout` changes nothing nested on a pixman host** (no
+  `linux-dmabuf`), so it was not run separately here.
+- **Input-to-present latency was not measured.**
+- **Keep niri's config on local disk**: on a 9p mount its file watcher adds
+  ~55 wakeups a second.
 
 ### Reproducing
 
@@ -762,36 +375,5 @@ env $common OUT=/tmp/niri-ab-diag DIAG=1 scripts/niri-ab-bench.sh
 scripts/niri-ab/summarize.sh /tmp/niri-ab /tmp/niri-ab-diag
 ```
 
-About 16 minutes per pass at the defaults. Keep `OUT` on a local disk. The
-script copies niri's config there for the reason given in the last caveat
-above.
+About 16 minutes per pass at the defaults. Keep `OUT` on a local disk.
 
-The evidence for the run above is on the dev VM under `~/evidence/niri-ab/`:
-- `run-main/` and `run-diag/`: every raw TSV, and each session's compositor
-  and host logs (the DIAG host logs gzipped);
-- `summary.md`: the tables above, before rounding;
-- `versions.tsv` in each run directory;
-- `scripts-used/`: the exact scripts, with their sha256.
-  `bench-script-after-runs.diff` holds the changes made to the benchmark
-  script up to the PR's first review: a per-session watchdog, `timeout` on
-  the calls that spawn clients and count windows, and each session
-  directory recreated from scratch (a re-run into the same `OUT` used to
-  read the previous run's pid). The review then added one functional change,
-  visible in git history: niri now runs with
-  `RUST_LOG=niri=debug,smithay::backend::renderer::gles=info` (niri's own
-  default filter plus Smithay's renderer at info), so that its log names its
-  GL renderer. That adds a handful of startup lines. Neither the measured
-  calls nor the startup poll changed. The pointer helper has changed
-  only by a clippy fix since (`events % 2 == 0` became
-  `events.is_multiple_of(2)`);
-- `static-facts.txt`: sizes and `ldd`;
-- `cage-host-wayland-info.txt`: the host's globals;
-- the `probe-*.txt` files behind the leak, the IPC client costs and the 9p
-  artifact;
-- `verify-sample-sh.txt`: `sample.sh`'s `session` mode run from inside
-  both nested compositors. It was produced by a version of `sample.sh`
-  between the one in `scripts-used/` (older) and the committed one, and
-  that exact version was not recorded. `verify-sample-sh-proc-cpu.txt` is
-  the committed version's `proc_cpu_ms` column (the process total) against
-  niri's screenshot thread: 140 ms against 88 ms by surviving threads;
-- `superseded-9p-config/`: the discarded first run.

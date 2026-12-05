@@ -2,10 +2,10 @@
 
 Run from the repository root with the harness of `main` (`98c4b7a32`, the harness files byte-identical to `7a1f9030a`'s). `compare NOW BASELINE`; exit status 1 on a gated regression. Scoot and sway in every run. The pooled verdicts are at the end; the script is `pool.py` of [`m4-asahi-compares.md`](m4-asahi-compares.md#every-row-the-runs-of-a-build-pooled).
 
-## The final #367 tip against the final `main` (first run)
+## The final agent-interface tip against the final `main` (first run)
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-final-pr367 dev/benches/scootbar/m4-asahi-final-main
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-final-agent-interface dev/benches/scootbar/m4-asahi-final-main
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.8 [24.7–44.7] | 29.0 [28.9–37.5] | same |
@@ -35,10 +35,10 @@ $ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-
 exit status: 1
 ```
 
-## The final #367 tip against the final `main` (the A-B-A rerun)
+## The final agent-interface tip against the final `main` (the A-B-A rerun)
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-final-pr367 dev/benches/scootbar/m4-asahi-final-main-rerun
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-final-agent-interface dev/benches/scootbar/m4-asahi-final-main-rerun
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 29.4 [15.7–38.3] | 29.0 [28.9–37.5] | same |
@@ -68,10 +68,10 @@ $ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-
 exit status: 1
 ```
 
-## The final #367 tip against M3 post-fix
+## The final agent-interface tip against M3 post-fix
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-final-pr367 dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-final-agent-interface dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 29.0 [28.9–37.5] | same |
@@ -266,10 +266,10 @@ $ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-
 exit status: 0
 ```
 
-## The final #367 tip against the earlier #367 (round three, `b6dee9710`)
+## The final agent-interface tip against the earlier agent-interface branch (round three, `b6dee9710`)
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-final-pr367 dev/benches/scootbar/m4-asahi-clock-both-pr367
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-final-agent-interface dev/benches/scootbar/m4-asahi-clock-both-agent-interface
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 38.1 [29.5–48.1] | 29.0 [28.9–37.5] | same |
@@ -301,14 +301,14 @@ exit status: 0
 
 ## Every row, the runs of a build pooled
 
-The same `pool.py` (verbatim from [`m4-asahi-compares.md`](m4-asahi-compares.md#every-row-the-runs-of-a-build-pooled)), the baseline the two `main` runs pooled. The #367 tip has **one** run, so its pooled verdict is one sample against two, which is weak: do not read a "same" from a single sample as more than that. The new #367 run is not pooled with the earlier #367 runs (`b6dee9710`: the code differs).
+The same `pool.py` (verbatim from [`m4-asahi-compares.md`](m4-asahi-compares.md#every-row-the-runs-of-a-build-pooled)), the baseline the two `main` runs pooled. The agent-interface branch tip has **one** run, so its pooled verdict is one sample against two, which is weak: do not read a "same" from a single sample as more than that. The new agent-interface branch run is not pooled with the earlier agent-interface branch runs (`b6dee9710`: the code differs).
 
-### scoot: the final #367 tip against the two final `main` runs pooled
+### scoot: the final agent-interface tip against the two final `main` runs pooled
 
 ```text
-$ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun pr367=dev/benches/scootbar/m4-asahi-final-pr367
+$ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun agent-interface=dev/benches/scootbar/m4-asahi-final-agent-interface
 
-### pr367  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun
+### agent-interface  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun
 | Startup to first frame | 30.7 [15.7–44.7] | 29.0 [28.9–37.5] | same | margin 37.6 |
 | Idle RSS | 3.5 [3.5–3.5] | 3.6 | same | margin 0.176 |
 | Idle PSS | 2.1 [2.1–2.1] | 2.2 | REGRESSED | margin 0.106 |
@@ -324,12 +324,12 @@ $ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-final-mai
 2 gated regression(s)
 ```
 
-### sway: the final #367 tip against the two final `main` runs pooled
+### sway: the final agent-interface tip against the two final `main` runs pooled
 
 ```text
-$ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun pr367=dev/benches/scootbar/m4-asahi-final-pr367
+$ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun agent-interface=dev/benches/scootbar/m4-asahi-final-agent-interface
 
-### pr367  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun
+### agent-interface  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun
 | Startup to first frame | 17.7 [8.0–25.1] | 17.2 [7.7–17.6] | same | margin 27 |
 | Idle RSS | 3.5 [3.5–3.5] | 3.6 | same | margin 0.175 |
 | Idle PSS | 2.2 [2.1–2.2] | 2.3 | REGRESSED | margin 0.108 |
@@ -348,9 +348,9 @@ $ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-final-main
 ### The same, with the earlier M4 `main` runs (rounds one to three, 3 runs) added to the baseline: five `main` runs, scoot
 
 ```text
-$ COMPOSITOR=scoot python3 pool-tmp.py . [five main dirs] pr367=dev/benches/scootbar/m4-asahi-final-pr367
+$ COMPOSITOR=scoot python3 pool-tmp.py . [five main dirs] agent-interface=dev/benches/scootbar/m4-asahi-final-agent-interface
 
-### pr367  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun,dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main
+### agent-interface  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-final-main,dev/benches/scootbar/m4-asahi-final-main-rerun,dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main
 | Startup to first frame | 30.6 [15.7–48.3] | 29.0 [28.9–37.5] | same | margin 41.3 |
 | Idle RSS | 3.5 [3.5–3.5] | 3.6 | same | margin 0.177 |
 | Idle PSS | 2.1 [2.1–2.1] | 2.2 | REGRESSED | margin 0.103 |

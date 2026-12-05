@@ -1,6 +1,6 @@
 # M4 on the Asahi M2: every compare, as run (2026-10-01)
 
-Run from the repository root with the harness of `main` (`7a1f9030a`). `compare NOW BASELINE`; exit status 1 on a gated regression. Rounds one and two (the `m4-asahi-clock-*` runs without `both`) ran the scoot compositor only; round three (`both`) ran scoot and sway, as the M3 post-fix baseline did, for `main`, #367 and the experiment. The pooled verdicts are at the end.
+Run from the repository root with the harness of `main` (`7a1f9030a`). `compare NOW BASELINE`; exit status 1 on a gated regression. Rounds one and two (the `m4-asahi-clock-*` runs without `both`) ran the scoot compositor only; round three (`both`) ran scoot and sway, as the M3 post-fix baseline did, for `main`, the agent-interface branch and the experiment. The pooled verdicts are at the end.
 
 ## Against M3 post-fix (rule 1)
 
@@ -78,7 +78,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr364 dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pointer-input dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 31.2 [30.1–47.7] | same |
@@ -99,7 +99,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr366 dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-button-push-exec dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 37.4 [28.8–39.8] | same |
@@ -120,7 +120,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367 dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 39.2 [22.7–41.1] | same |
@@ -141,7 +141,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367-rerun dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface-rerun dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 32.3 [29.7–40.9] | same |
@@ -162,7 +162,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-pr367 dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-agent-interface dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 38.1 [29.5–48.1] | same |
@@ -193,7 +193,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367-opt-s dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 29.5 [18.9–33.6] | same |
@@ -214,7 +214,7 @@ exit status: 0
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367-opt-s-rerun dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s-rerun dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 31.6 [29.2–47.8] | same |
@@ -235,7 +235,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-pr367-opt-s dev/benches/scootbar/m3-asahi-clock-bindfix
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-agent-interface-opt-s dev/benches/scootbar/m3-asahi-clock-bindfix
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.0 [24.6–36.8] | 30.4 [25.8–49.4] | same |
@@ -268,7 +268,7 @@ exit status: 0
 ## Layer against layer, and the stack total
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr364 dev/benches/scootbar/m4-asahi-clock-main
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pointer-input dev/benches/scootbar/m4-asahi-clock-main
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 30.5 [29.4–38.9] | 31.2 [30.1–47.7] | same |
@@ -289,7 +289,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr366 dev/benches/scootbar/m4-asahi-clock-pr364
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-button-push-exec dev/benches/scootbar/m4-asahi-clock-pointer-input
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 31.2 [30.1–47.7] | 37.4 [28.8–39.8] | same |
@@ -310,7 +310,7 @@ exit status: 0
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367 dev/benches/scootbar/m4-asahi-clock-pr366
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface dev/benches/scootbar/m4-asahi-clock-button-push-exec
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 37.4 [28.8–39.8] | 39.2 [22.7–41.1] | same |
@@ -331,7 +331,7 @@ exit status: 0
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367 dev/benches/scootbar/m4-asahi-clock-main
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface dev/benches/scootbar/m4-asahi-clock-main
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 30.5 [29.4–38.9] | 39.2 [22.7–41.1] | same |
@@ -352,7 +352,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367-rerun dev/benches/scootbar/m4-asahi-clock-main-rerun
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface-rerun dev/benches/scootbar/m4-asahi-clock-main-rerun
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 37.8 [29.1–48.3] | 32.3 [29.7–40.9] | same |
@@ -373,7 +373,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-pr367 dev/benches/scootbar/m4-asahi-clock-both-main
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-agent-interface dev/benches/scootbar/m4-asahi-clock-both-main
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 29.8 [24.1–38.2] | 38.1 [29.5–48.1] | same |
@@ -404,7 +404,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367-opt-s dev/benches/scootbar/m4-asahi-clock-pr367
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s dev/benches/scootbar/m4-asahi-clock-agent-interface
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 39.2 [22.7–41.1] | 29.5 [18.9–33.6] | same |
@@ -425,7 +425,7 @@ exit status: 0
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367-opt-s dev/benches/scootbar/m4-asahi-clock-main
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s dev/benches/scootbar/m4-asahi-clock-main
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 30.5 [29.4–38.9] | 29.5 [18.9–33.6] | same |
@@ -446,7 +446,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-pr367-opt-s dev/benches/scootbar/m4-asahi-clock-both-pr367
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-agent-interface-opt-s dev/benches/scootbar/m4-asahi-clock-both-agent-interface
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 38.1 [29.5–48.1] | 30.4 [25.8–49.4] | same |
@@ -521,7 +521,7 @@ exit status: 0
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367-rerun dev/benches/scootbar/m4-asahi-clock-pr367
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface-rerun dev/benches/scootbar/m4-asahi-clock-agent-interface
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 39.2 [22.7–41.1] | 32.3 [29.7–40.9] | same |
@@ -542,7 +542,7 @@ exit status: 0
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-pr367 dev/benches/scootbar/m4-asahi-clock-pr367
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-agent-interface dev/benches/scootbar/m4-asahi-clock-agent-interface
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 39.2 [22.7–41.1] | 38.1 [29.5–48.1] | same |
@@ -563,7 +563,7 @@ exit status: 0
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-pr367-opt-s-rerun dev/benches/scootbar/m4-asahi-clock-pr367-opt-s
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s-rerun dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 29.5 [18.9–33.6] | 31.6 [29.2–47.8] | same |
@@ -584,7 +584,7 @@ exit status: 1
 ```
 
 ```text
-$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-pr367-opt-s dev/benches/scootbar/m4-asahi-clock-pr367-opt-s
+$ python3 scripts/scootbar-bench/bench.py compare dev/benches/scootbar/m4-asahi-clock-both-agent-interface-opt-s dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s
 | Compositor | Row | baseline | now | verdict |
 |---|---|---|---|---|
 | scoot | Startup to first frame | 29.5 [18.9–33.6] | 30.4 [25.8–49.4] | same |
@@ -614,9 +614,9 @@ tooling; it is here, as it ran (`[COMPOSITOR=sway] python3 pool.py REPO
 BASELINE_DIRS NAME=DIRS ...`, `REPO` the repository root; a baseline or a build
 may be several comma-separated run directories).
 
-Idle CPU per run, scoot (ms): `main` 0.926, 0.943, 0.951; #364 0.962; #366
-0.979; #367 1.044, 0.993, 1.096; experiment 1.086, 1.302, 1.062; M3 post-fix
-1.044. Sway (round three only, one run each): `main` 0.678, #367 0.830,
+Idle CPU per run, scoot (ms): `main` 0.926, 0.943, 0.951; the pointer-input branch 0.962; the button-push-exec branch
+0.979; the agent-interface branch 1.044, 0.993, 1.096; experiment 1.086, 1.302, 1.062; M3 post-fix
+1.044. Sway (round three only, one run each): `main` 0.678, the agent-interface branch 0.830,
 experiment 0.936; M3 post-fix 0.888.
 
 ```python
@@ -671,9 +671,9 @@ for spec in sys.argv[3:]:
 ### scoot: against `main`, its three runs pooled
 
 ```text
-$ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main pr364=dev/benches/scootbar/m4-asahi-clock-pr364 pr366=dev/benches/scootbar/m4-asahi-clock-pr366 pr367=dev/benches/scootbar/m4-asahi-clock-pr367,dev/benches/scootbar/m4-asahi-clock-pr367-rerun,dev/benches/scootbar/m4-asahi-clock-both-pr367 opt-s=dev/benches/scootbar/m4-asahi-clock-pr367-opt-s,dev/benches/scootbar/m4-asahi-clock-pr367-opt-s-rerun,dev/benches/scootbar/m4-asahi-clock-both-pr367-opt-s
+$ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main pointer-input=dev/benches/scootbar/m4-asahi-clock-pointer-input button-push-exec=dev/benches/scootbar/m4-asahi-clock-button-push-exec agent-interface=dev/benches/scootbar/m4-asahi-clock-agent-interface,dev/benches/scootbar/m4-asahi-clock-agent-interface-rerun,dev/benches/scootbar/m4-asahi-clock-both-agent-interface opt-s=dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s,dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s-rerun,dev/benches/scootbar/m4-asahi-clock-both-agent-interface-opt-s
 
-### pr364  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main
+### pointer-input  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main
 | Startup to first frame | 30.6 [24.1–48.3] | 31.2 [30.1–47.7] | same | margin 41.7 |
 | Idle RSS | 3.5 [3.5–3.5] | 3.7 | same | margin 0.177 |
 | Idle PSS | 2.1 [2.1–2.1] | 2.2 | REGRESSED | margin 0.103 |
@@ -688,7 +688,7 @@ $ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-clock-mai
 | Bare executable, stripped | 1,249,984 | 1,381,056 | REGRESSED (not gated) | margin 6.25e+04 |
 2 gated regression(s)
 
-### pr366  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main
+### button-push-exec  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main
 | Startup to first frame | 30.6 [24.1–48.3] | 37.4 [28.8–39.8] | same | margin 35.2 |
 | Idle RSS | 3.5 [3.5–3.5] | 3.7 | REGRESSED | margin 0.177 |
 | Idle PSS | 2.1 [2.1–2.1] | 2.3 | REGRESSED | margin 0.103 |
@@ -703,7 +703,7 @@ $ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-clock-mai
 | Bare executable, stripped | 1,249,984 | 1,446,624 | REGRESSED (not gated) | margin 6.25e+04 |
 4 gated regression(s)
 
-### pr367  (3 run(s) pooled) against dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main
+### agent-interface  (3 run(s) pooled) against dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main
 | Startup to first frame | 30.6 [24.1–48.3] | 38.1 [22.7–48.1] | same | margin 49.6 |
 | Idle RSS | 3.5 [3.5–3.5] | 3.7 [3.7–3.7] | same | margin 0.177 |
 | Idle PSS | 2.1 [2.1–2.1] | 2.2 [2.2–2.2] | REGRESSED | margin 0.103 |
@@ -737,7 +737,7 @@ $ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-clock-mai
 ### scoot: against M3 post-fix
 
 ```text
-$ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bindfix main=dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main pr364=dev/benches/scootbar/m4-asahi-clock-pr364 pr366=dev/benches/scootbar/m4-asahi-clock-pr366 pr367=dev/benches/scootbar/m4-asahi-clock-pr367,dev/benches/scootbar/m4-asahi-clock-pr367-rerun,dev/benches/scootbar/m4-asahi-clock-both-pr367 opt-s=dev/benches/scootbar/m4-asahi-clock-pr367-opt-s,dev/benches/scootbar/m4-asahi-clock-pr367-opt-s-rerun,dev/benches/scootbar/m4-asahi-clock-both-pr367-opt-s
+$ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bindfix main=dev/benches/scootbar/m4-asahi-clock-main,dev/benches/scootbar/m4-asahi-clock-main-rerun,dev/benches/scootbar/m4-asahi-clock-both-main pointer-input=dev/benches/scootbar/m4-asahi-clock-pointer-input button-push-exec=dev/benches/scootbar/m4-asahi-clock-button-push-exec agent-interface=dev/benches/scootbar/m4-asahi-clock-agent-interface,dev/benches/scootbar/m4-asahi-clock-agent-interface-rerun,dev/benches/scootbar/m4-asahi-clock-both-agent-interface opt-s=dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s,dev/benches/scootbar/m4-asahi-clock-agent-interface-opt-s-rerun,dev/benches/scootbar/m4-asahi-clock-both-agent-interface-opt-s
 
 ### main  (3 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
 | Startup to first frame | 31.0 [24.6–36.8] | 30.6 [24.1–48.3] | same | margin 36.4 |
@@ -754,7 +754,7 @@ $ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bin
 | Bare executable, stripped | 1,249,984 | 1,249,984 | same (not gated) | margin 6.25e+04 |
 0 gated regression(s)
 
-### pr364  (1 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
+### pointer-input  (1 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
 | Startup to first frame | 31.0 [24.6–36.8] | 31.2 [30.1–47.7] | same | margin 29.7 |
 | Idle RSS | 3.5 | 3.7 | same | margin 0.176 |
 | Idle PSS | 2.1 | 2.2 | same | margin 0.106 |
@@ -769,7 +769,7 @@ $ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bin
 | Bare executable, stripped | 1,249,984 | 1,381,056 | REGRESSED (not gated) | margin 6.25e+04 |
 2 gated regression(s)
 
-### pr366  (1 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
+### button-push-exec  (1 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
 | Startup to first frame | 31.0 [24.6–36.8] | 37.4 [28.8–39.8] | same | margin 23.2 |
 | Idle RSS | 3.5 | 3.7 | REGRESSED | margin 0.176 |
 | Idle PSS | 2.1 | 2.3 | REGRESSED | margin 0.106 |
@@ -784,7 +784,7 @@ $ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bin
 | Bare executable, stripped | 1,249,984 | 1,446,624 | REGRESSED (not gated) | margin 6.25e+04 |
 5 gated regression(s)
 
-### pr367  (3 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
+### agent-interface  (3 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
 | Startup to first frame | 31.0 [24.6–36.8] | 38.1 [22.7–48.1] | same | margin 37.5 |
 | Idle RSS | 3.5 | 3.7 [3.7–3.7] | same | margin 0.176 |
 | Idle PSS | 2.1 | 2.2 [2.2–2.2] | same | margin 0.106 |
@@ -818,9 +818,9 @@ $ COMPOSITOR=scoot python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bin
 ### sway: against `main` (one run each)
 
 ```text
-$ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-clock-both-main pr367=dev/benches/scootbar/m4-asahi-clock-both-pr367 opt-s=dev/benches/scootbar/m4-asahi-clock-both-pr367-opt-s
+$ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-clock-both-main agent-interface=dev/benches/scootbar/m4-asahi-clock-both-agent-interface opt-s=dev/benches/scootbar/m4-asahi-clock-both-agent-interface-opt-s
 
-### pr367  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-clock-both-main
+### agent-interface  (1 run(s) pooled) against dev/benches/scootbar/m4-asahi-clock-both-main
 | Startup to first frame | 16.9 [16.6–24.7] | 17.6 [9.3–18.0] | same | margin 16.8 |
 | Idle RSS | 3.5 | 3.7 | same | margin 0.177 |
 | Idle PSS | 2.1 | 2.2 | REGRESSED | margin 0.105 |
@@ -854,7 +854,7 @@ $ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m4-asahi-clock-both
 ### sway: against M3 post-fix (one run each)
 
 ```text
-$ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bindfix main=dev/benches/scootbar/m4-asahi-clock-both-main pr367=dev/benches/scootbar/m4-asahi-clock-both-pr367 opt-s=dev/benches/scootbar/m4-asahi-clock-both-pr367-opt-s
+$ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bindfix main=dev/benches/scootbar/m4-asahi-clock-both-main agent-interface=dev/benches/scootbar/m4-asahi-clock-both-agent-interface opt-s=dev/benches/scootbar/m4-asahi-clock-both-agent-interface-opt-s
 
 ### main  (1 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
 | Startup to first frame | 16.8 [7.8–25.4] | 16.9 [16.6–24.7] | same | margin 25.7 |
@@ -871,7 +871,7 @@ $ COMPOSITOR=sway python3 pool-tmp.py . dev/benches/scootbar/m3-asahi-clock-bind
 | Bare executable, stripped | 1,249,984 | 1,249,984 | same (not gated) | margin 6.25e+04 |
 1 gated regression(s)
 
-### pr367  (1 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
+### agent-interface  (1 run(s) pooled) against dev/benches/scootbar/m3-asahi-clock-bindfix
 | Startup to first frame | 16.8 [7.8–25.4] | 17.6 [9.3–18.0] | same | margin 26.3 |
 | Idle RSS | 3.5 | 3.7 | same | margin 0.176 |
 | Idle PSS | 2.1 | 2.2 | same | margin 0.107 |
