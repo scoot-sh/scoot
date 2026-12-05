@@ -144,7 +144,6 @@ fn a_titlebar_drag_moves_a_floating_x_window() {
     let (x, y, _, _) = live.x.root_geometry(xid);
     assert_eq!((x, y), (moved.x, moved.y), "the X server has it elsewhere");
     assert_eq!(live.x.buttons_down(), 0, "a button stayed held X-side");
-    // And the window takes an ordinary click again, where it now is.
     live.x.drain();
     let at = titlebar(moved);
     press(&mut live, at, PointerButton::Left);

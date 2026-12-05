@@ -79,7 +79,6 @@ fn a_click_while_locked_does_not_reach_the_window() {
     );
     assert_eq!(clicked.pointer_focus, None);
 
-    // ...and once a lock surface is up, the same click reaches *it*.
     fixture.run(Step::map_lock_surface(0));
     fixture.state.pointer_move(30.0, 30.0);
     fixture.state.pointer_button(PointerButton::Left, true);
@@ -418,7 +417,6 @@ fn swipes_follow_the_lock_rule_and_never_straddle_it() {
     fixture.run(Step::MapWindow);
     let focused = |fixture: &Fixture| fixture.state.world.focused_window();
 
-    // Claimed first, then the session locks mid-swipe.
     fixture.state.gesture_swipe_begin(3, 1000);
     assert_eq!(fixture.state.gestures.route, Route::Claimed);
     fixture.state.gesture_swipe_update(-80.0, 0.0, 1010);
@@ -444,7 +442,6 @@ fn swipes_follow_the_lock_rule_and_never_straddle_it() {
     fixture.state.gesture_swipe_end(false, 2020);
     assert_eq!(focused(&fixture), before);
 
-    // Unlocked, the same swipe is scoot's again.
     fixture.run(Step::Unlock { lock: 0 });
     fixture.state.gesture_swipe_begin(3, 3000);
     assert_eq!(fixture.state.gestures.route, Route::Claimed);

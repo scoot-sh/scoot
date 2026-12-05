@@ -219,11 +219,7 @@ fn one(
     case: Case,
 ) -> Outcome {
     let (sx, sy) = centre(from);
-    // The pointer arrives, and only then the press, as a hand's would. (A
-    // press after a move from another X window once reached no X window,
-    // settled or not: XWayland applied the move's relative delta a second
-    // time after the enter. Fixed in `leaves_an_x_window`; pinned by
-    // `press_after_crossing.rs`.)
+    // The pointer arrives, and only then the press, as a hand's would.
     live.fixture.state.pointer_move(sx, sy);
     live.drain();
     press_at(&mut live.fixture.state, from);

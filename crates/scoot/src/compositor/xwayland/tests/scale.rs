@@ -558,7 +558,6 @@ fn a_fractional_scale_draws_x_at_the_integer_above() {
     };
     assert_eq!(toolkit_scale(&live.x).0, Some(2));
     let (_, _, placement) = managed_at(&mut live, 2);
-    // The window's centre, in physical pixels at 1.5.
     let (cx, cy) = centre(placement.rect);
     #[allow(clippy::cast_possible_truncation)]
     let (px, py) = ((cx * 1.5) as i32, (cy * 1.5) as i32);
@@ -745,7 +744,6 @@ fn a_fractional_reload_moves_open_x_windows_between_sharp_and_light() {
                 "{what}: the sharp buffer is not what it was"
             );
         }
-        // Still drawn where it is placed, at the new X size.
         let (cx, cy) = centre(placement.rect);
         #[allow(clippy::cast_possible_truncation)]
         let (px, py) = ((cx * 1.5) as i32, (cy * 1.5) as i32);

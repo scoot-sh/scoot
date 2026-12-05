@@ -64,10 +64,6 @@ impl Fixture {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The bound
-// ---------------------------------------------------------------------------
-
 /// The client opening past the cap is disconnected with
 /// `wl_display.no_memory`, and everything it held -- its count and its
 /// windows -- goes with it.
@@ -146,14 +142,9 @@ fn closed_windows_release_the_bound() {
     assert_eq!(fixture.live(0), CAP);
 }
 
-// ---------------------------------------------------------------------------
-// The X half: the counter `map_x11_window` claims against, driven directly.
-// (The wire half -- a real X client mapping past the cap -- is the live
-// `xwayland/tests/cap.rs` suite: it needs a real XWayland server.)
-//
-// Gated on the feature with the counter itself: a default build carries no
-// X code at all, and this section names nothing else.
-// ---------------------------------------------------------------------------
+// The X counter `map_x11_window` claims against, driven directly. A real X
+// client mapping past the cap is `xwayland/tests/cap.rs`, which needs a
+// real XWayland server.
 
 #[cfg(feature = "xwayland")]
 mod x11 {
@@ -265,15 +256,9 @@ mod x11 {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The X unmanaged half: the counter `map_x11_unmanaged` claims against,
-// driven directly. (The wire half -- a real X client mapping past the cap
-// -- is the live `xwayland/tests/unmanaged_cap.rs` suite: it needs a real
-// XWayland server.)
-//
-// Gated on the feature with the counter itself: a default build carries no
-// X code at all, and this section names nothing else.
-// ---------------------------------------------------------------------------
+// The X unmanaged counter `map_x11_unmanaged` claims against, driven
+// directly. A real X client mapping past the cap is
+// `xwayland/tests/unmanaged_cap.rs`, which needs a real XWayland server.
 
 #[cfg(feature = "xwayland")]
 mod x11_unmanaged {
@@ -559,10 +544,6 @@ mod x11_unmanaged {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 struct TestClient {

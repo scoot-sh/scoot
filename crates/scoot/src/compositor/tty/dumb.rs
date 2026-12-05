@@ -155,17 +155,10 @@ impl DumbPresenter {
             return None;
         }
         let Some((index, fb)) = self.buffers.write_region(pixels, region) else {
-            // Unlike the in-flight skip above -- an ordinary, frequent,
-            // harmless throttle; exactly one slot is always free whenever a
-            // flip isn't in flight -- reaching here means neither slot was
-            // free even though no flip is pending, which should never
-            // happen in normal operation. It means either a buffer-freeing
-            // bug leaked a slot (this is the failure mode a prior review
-            // flagged as running silently forever once both slots are
-            // stuck busy) or `write_region` failed to map a dumb buffer
-            // (see its own log line in buffers.rs). warn!, not debug!: this is a
-            // bug signal, not routine throttling, so it's fine for it to
-            // repeat on every subsequent present() for as long as it lasts.
+            // Unlike the in-flight skip above (routine throttling), reaching here means
+            // neither slot was free with no flip pending, which should never happen: a
+            // leaked slot or a failed dumb-buffer map (see buffers.rs). warn!, not
+            // debug!: a bug signal, fine to repeat on every present() while it lasts.
             tracing::warn!(
                 "drm: present skipped, no free buffer slot (both slots busy \
                  with no flip pending)"
@@ -191,20 +184,13 @@ impl DumbPresenter {
         };
 
         let result = if self.needs_modeset {
-            // info!, not debug!: a modeset is rare (first frame, or right
-            // after a session reactivation) and is exactly the event
-            // pitfall #2's verification depends on being able to grep for
-            // at the default log level -- see the commit introducing this
-            // backend.
+            // info!, not debug!: a modeset is rare (first frame, or after a session
+            // reactivation) and worth finding at the default log level.
             tracing::info!("drm: modeset (full commit)");
             self.surface.commit([plane_state], true)
         } else {
-            // debug!, not info!: an ordinary page flip happens on every
-            // redraw (a keystroke, a cursor blink) -- once cursor
-            // rendering exists this could be well over 100 times a second,
-            // and logging that at info! would drown out everything else at
-            // the default level for no benefit once the modeset/page-flip
-            // distinction above has already been proven to work.
+            // debug!, not info!: a page flip happens on every redraw, possibly over
+            // 100 times a second.
             tracing::debug!("drm: page flip");
             self.surface.page_flip([plane_state], true)
         };
@@ -227,22 +213,12 @@ impl DumbPresenter {
                 // trust the fresh `last_written` the copy stored (see
                 // `BufferPool::note_write_failed`).
                 self.buffers.note_write_failed(index);
-                // This frame was rendered and never shown, so the screen is
-                // stale by exactly the amount that was damaged -- but unlike
-                // the two skips above, no completion event can retry it:
-                // nothing is in flight, so no `VBlank` will ever arrive to
-                // consume `present_skipped`. Arm a timer-driven retry
-                // directly instead (bounded: a device that keeps refusing
-                // must not pin the loop at full redraws).
-                //
-                // Newly reachable rather than newly wrong: `hotplug.rs`'s
-                // `invalidate_scanout` discards the in-flight flip while one
-                // really may still be out (see its doc for why that
-                // is the safer of the two mistakes), which can put one
-                // EBUSY-rejected flip between the hotplug and the first
-                // frame at the new mode. Self-limiting: the retry either
-                // issues (resetting the streak) or exhausts its bound and
-                // goes quiet until genuine damage arrives.
+                // This frame was rendered and never shown, and unlike the skips above no
+                // `VBlank` will arrive to consume `present_skipped`, so arm a timer-driven
+                // retry directly. Bounded, so a device that keeps refusing cannot pin the
+                // loop at full redraws. Reachable after `hotplug.rs`'s `invalidate_scanout`
+                // discards a flip that may still be out (one EBUSY rejection before the
+                // first frame at the new mode).
                 match self.retries.failed() {
                     present_retry::Retry::Arm => {
                         self.retry_armed = true;

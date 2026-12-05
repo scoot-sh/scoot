@@ -109,8 +109,6 @@ impl State {
             return;
         };
         let mut child = self.session_command(program.as_ref());
-        // It reads nothing from scoot's stdin; its output goes where every
-        // child's does.
         child.args(args).stdin(Stdio::null());
         self.switcher.ui.last_start = Some(now);
         match child.spawn() {

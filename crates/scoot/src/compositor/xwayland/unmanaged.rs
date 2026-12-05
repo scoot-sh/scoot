@@ -163,13 +163,10 @@ impl State {
                 }
             }
         }
-        // `kill_client` sends; `check` reports an X11 error for a bad
-        // resource (the window already gone); `flush` (or the send
-        // itself) reports a transport error when the server is gone. Any
-        // failure drops the connection (reconnected lazily on the next
-        // kill; a bad resource is rare enough that the reconnect costs
-        // nothing measurable) and is a debug line, never a panic. The
-        // borrow ends before any assignment below.
+        // Any failure (a bad resource when the window is already gone, a
+        // transport error when the server is gone) drops the connection,
+        // reconnected lazily on the next kill, and is a debug line, never a
+        // panic. The borrow ends before any assignment below.
         let result: Result<(), String> = {
             let Some(conn) = self.xkill.as_ref() else {
                 return;
@@ -205,10 +202,9 @@ impl State {
     /// under a resting pointer would otherwise take the next click with it.
     pub(super) fn unmap_x11_unmanaged(&mut self, window: &X11Surface) {
         let (xwm, xid) = (window.xwm_id(), window.window_id());
-        // A tolerated refused window was never drawn, so its unmap or
-        // destroy frees only its refused unit -- idempotent (a reclaimed
-        // window was never tracked, a drawn window holds the drawn unit
-        // instead). A drawn window's removal below is unchanged.
+        // A tolerated refused window was never drawn, so its unmap or destroy
+        // frees only its refused unit; idempotent (a reclaimed window was never
+        // tracked, a drawn window holds the drawn unit instead).
         self.x11_unmanaged_cap.release_refused(&xid);
         let before = self.x11_unmanaged.len();
         self.x11_unmanaged

@@ -355,7 +355,7 @@ fn the_x_scale_is_the_largest_that_fits_x_coordinates() {
     // A small layout keeps its integer, including a ceiling below 1.
     assert_eq!(fit_x_scale(2, bounds(0, 0, 3072, 1728)), fits(2));
     assert_eq!(fit_x_scale(0, bounds(0, 0, 100, 100)), fits(1));
-    // The measured regression: 8 outputs of 3840 at 1.25, 24576 logical.
+    // 8 outputs of 3840 at 1.25: 24576 logical.
     assert_eq!(fit_x_scale(2, bounds(0, 0, 24_576, 1728)), fits(1));
     // The right edge, exact: 16383 * 2 = 32766 and 32767 * 1 fit, one more
     // does not.
@@ -423,8 +423,8 @@ fn the_fractional_choice_is_ceil_or_floor_before_the_bound() {
         (2.5, 3, 3, 2),
         (3.0, 3, 3, 3),
         (4.0, 4, 4, 4),
-        // Below 1 floors to 0, which the clamp brings back to 1: X at
-        // scale 1 either way, as before.
+        // Below 1 floors to 0, which the clamp brings back to 1: X at scale 1
+        // either way.
         (0.5, 1, 1, 1),
     ] {
         assert_eq!(

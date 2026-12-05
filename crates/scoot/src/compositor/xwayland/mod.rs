@@ -290,14 +290,10 @@ pub fn start(
     let x_scale = state.adopt_x11_scale();
     scale::set_client_scale(&client, x_scale);
     state.xwayland_client = Some(client.clone());
-    // Alongside the spawn, not at `READY`: with no XWM there are no X
-    // surfaces to grab for yet, but a 70ms registry gap would move the
-    // global's appearance past a client that lists globals once at
-    // connect. Its `can_view` gate (XWayland clients only -- see the
-    // dispatch in Smithay's `xwayland_keyboard_grab.rs`) keeps it out of
-    // every regular client's registry either way, so a failed or
-    // never-asked session stays byte-identical by never reaching this
-    // line at all.
+    // Created alongside the spawn, not at `READY`: a 70ms registry gap would move
+    // the global past a client that lists globals once at connect. Its `can_view`
+    // gate (XWayland clients only; see Smithay's `xwayland_keyboard_grab.rs`) keeps
+    // it out of every regular client's registry.
     state.xwayland_grab = Some(
         smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState::new::<State>(
             &state.display_handle,
@@ -375,19 +371,11 @@ fn attach_window_manager(
             );
         }
         Err(error) => {
-            // No window manager means no reparenting, no surface
-            // association, no map requests -- X clients could still
-            // connect, but to a bare server this session cannot manage.
-            // Withdraw the number (the `xdisplay` invariant is "set only
-            // while our server is believed live", and a WM-less server is
-            // not live for our purposes -- same as the pre-READY death in
-            // `start`), so no explicit `DISPLAY` is handed out anymore. The
-            // process-wide staleness is unchanged (see the module doc):
-            // later spawns still inherit the exported `:N`. The grab
-            // manager stays (created at spawn, `can_view`-gated, harmless
-            // without X surfaces), and the server process itself is
-            // untouched (reaped with the session through
-            // `XWaylandClientData`).
+            // No window manager means no reparenting, surface association or map requests,
+            // so the server is not live for our purposes: withdraw the number (`xdisplay` is
+            // set only while our server is believed live). Later spawns still inherit the
+            // exported `:N` (see the module doc). The grab manager stays (`can_view`-gated,
+            // harmless), and the server is reaped with the session.
             state.xdisplay = None;
             tracing::error!(
                 %error,

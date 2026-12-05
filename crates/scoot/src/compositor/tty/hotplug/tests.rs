@@ -67,9 +67,8 @@ fn the_same_connector_at_the_same_size_is_not_a_change() {
 
 #[test]
 fn the_same_connector_at_a_new_size_is_a_mode_change() {
-    // Issue #48's first case: the vfkit window moved between a 2x and a 1x
-    // screen, so virtio-gpu's `Virtual-1` now offers -- and prefers -- a
-    // different size, on the same connector it always had.
+    // The vfkit window moved between a 2x and a 1x screen, so virtio-gpu's
+    // `Virtual-1` now prefers a different size on the same connector.
     assert_eq!(
         plan((connector(EDP), FHD), Some((connector(EDP), SMALL))),
         Plan::NewMode
@@ -78,11 +77,9 @@ fn the_same_connector_at_a_new_size_is_a_mode_change() {
 
 #[test]
 fn a_different_connector_is_a_connector_change_even_at_the_same_size() {
-    // Issue #48's second case, in its awkward variant: the laptop panel was
-    // unplugged (or went away) and an external monitor of *exactly* the
-    // same resolution took over. Nothing about the size says anything
-    // happened, but the surface still has to be moved onto the new
-    // connector or it keeps driving one that is gone.
+    // The laptop panel went away and an external monitor of exactly the same
+    // resolution took over: the size says nothing happened, but the surface
+    // must still move to the new connector.
     assert_eq!(
         plan((connector(EDP), FHD), Some((connector(HDMI), FHD))),
         Plan::NewConnector
@@ -103,10 +100,9 @@ fn a_different_connector_at_a_different_size_is_still_one_connector_change() {
 
 #[test]
 fn nothing_connected_is_its_own_answer_not_a_change_to_apply() {
-    // The case that used to be a black screen until restart. It is
-    // deliberately *not* folded into any of the three above: there is no
-    // connector to move to and no mode to set, so the only thing to do is
-    // hold the last frame and say so.
+    // Deliberately not folded into the three above: there is no connector to
+    // move to and no mode to set, so the only thing to do is hold the last
+    // frame and say so.
     assert_eq!(plan((connector(EDP), FHD), None), Plan::NoConnector);
 }
 
@@ -146,13 +142,11 @@ fn a_zero_sized_probe_is_treated_as_a_change_like_any_other() {
     );
 }
 
-// -- `Reconfigured::SwitchedCrtc::finish` --------------------------------------
-// A CRTC switch lands through `finish` like every other reconfigure outcome,
-// and that is where it is pinned: the size half is the same `resize_output`
-// the `Resized` arm runs (so `wl_output` must agree with it), and the gamma
-// half is `crtc_changed` (so a later `get_gamma_control` must report the new
-// CRTC's length, and a live control must hear `failed` only when the length
-// actually moved).
+// A CRTC switch lands through `Reconfigured::SwitchedCrtc::finish`: the size
+// half is the `resize_output` the `Resized` arm runs (so `wl_output` must
+// agree), and the gamma half is `crtc_changed` (so a later
+// `get_gamma_control` reports the new CRTC's length, and a live control
+// hears `failed` only when the length moved).
 
 /// The framebuffer the fixtures render into. Nothing here reads a pixel; the
 /// backend exists so the compositor has a real output, as it does in a session.

@@ -35,7 +35,6 @@ fn the_lock_blanks_x_windows_and_refuses_them_input() {
     });
     let rect = live.placement(id).rect;
     let window_point = (rect.x + rect.w - 10, rect.y + rect.h - 10);
-    // Both visible, and the X window holds the keyboard, before the lock.
     assert_eq!(live.pixel_at(window_point.0, window_point.1), RED_BGRA);
     assert_eq!(live.pixel_at(45, 40), BLUE_BGRA);
     live.drain();
@@ -47,7 +46,6 @@ fn the_lock_blanks_x_windows_and_refuses_them_input() {
     });
     live.drain();
 
-    // Blanked: neither the window nor the menu is in the frame.
     let pixels = live.fixture.render();
     assert!(
         !crate::compositor::test_support::contains(&pixels, RED_BGRA),
@@ -58,7 +56,6 @@ fn the_lock_blanks_x_windows_and_refuses_them_input() {
         "the override-redirect menu is drawn behind the lock"
     );
 
-    // The keyboard: off the X window, Wayland-side and X-side.
     assert!(
         !matches!(live.keyboard(), Some(KeyboardFocus::X11 { .. })),
         "the X window kept the keyboard through the lock"
@@ -86,7 +83,6 @@ fn the_lock_blanks_x_windows_and_refuses_them_input() {
         "a key typed at the lock screen reached an X client"
     );
 
-    // The pointer: over the window and over the menu, it finds neither.
     for (x, y) in [window_point, (45, 40)] {
         assert!(
             live.fixture

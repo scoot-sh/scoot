@@ -538,7 +538,6 @@ fn json_failure_shapes_are_documents_on_stdout() {
         doc["errors"].as_array().expect("an errors list").len() >= 3,
         "font refusals land in errors: {doc}"
     );
-    // An unknown look: apply refuses, with the failure document.
     let out = session.look(&["apply", "nosuchlook", "--json"]);
     assert_eq!(out.status.code(), Some(1), "apply fails");
     let doc: serde_json::Value =
@@ -658,13 +657,12 @@ fn a_swap_never_applies_a_pending_user_edit() {
 
 #[test]
 fn a_swap_renders_the_terminal_fragment_for_new_foot() {
-    // End to end through the real session and the real CLI: a look with
-    // a `[terminal]` table applies, the rendered `foot.ini` carries the
-    // look's hues in foot's order, and the reply walks the user through
-    // the one-time `include` setup until it exists. Where foot is
-    // installed (the dev VM carries foot 1.28.0) its own
-    // `--check-config` parses the fragment; a box without one notes and
-    // keeps the fragment.
+    // End to end through the real session and the real CLI: a look with a
+    // `[terminal]` table applies, the rendered `foot.ini` carries the look's
+    // hues in foot's order, and the reply walks the user through the one-time
+    // `include` setup until it exists. Where foot is installed its own
+    // `--check-config` parses the fragment; a box without one notes and keeps
+    // the fragment.
     let scratch = Scratch::new("foot");
     let session = Session::start(&scratch);
     let dir = session.shipped.join("look-t");
@@ -688,10 +686,10 @@ fn a_swap_renders_the_terminal_fragment_for_new_foot() {
         stderr.contains(&*link_path.to_string_lossy()),
         "no setup hint names the link path:\n{stderr}"
     );
-    // The rendered fragment holds the look's hues in foot's order, in
-    // both themes with the look's polarity selected: a light look (and a
-    // user's own opposite `initial-color-theme`) can no longer leave a new
-    // terminal on the wrong palette.
+    // The rendered fragment holds the look's hues in foot's order, in both
+    // themes with the look's polarity selected, so a light look (or a user's
+    // own opposite `initial-color-theme`) cannot leave a new terminal on the
+    // wrong palette.
     let rendered = std::fs::read_link(session.private_dir().join("look")).expect("a link");
     let foot_ini = rendered.join("foot.ini");
     let foot = std::fs::read_to_string(&foot_ini).expect("a foot.ini");
@@ -717,11 +715,10 @@ fn a_swap_renders_the_terminal_fragment_for_new_foot() {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => panic!("cannot run foot: {error}"),
     }
-    // A user `[main]` holding the opposite theme with the fragment
-    // included still parses: both themes carry the look's hues, so foot
-    // shows them whichever theme is in effect. Where foot is installed
-    // (the dev VM carries foot 1.28.0) its own parser is the judge; a box
-    // without one skips this half and keeps the fragment.
+    // A user `[main]` holding the opposite theme with the fragment included
+    // still parses: both themes carry the look's hues, so foot shows them
+    // whichever theme is in effect. Where foot is installed its own parser is
+    // the judge; a box without one skips this half and keeps the fragment.
     for user_first in [true, false] {
         let user = "[main]\ninitial-color-theme=light\n".to_owned();
         let include = format!("[main]\ninclude={}\n", link_path.display());

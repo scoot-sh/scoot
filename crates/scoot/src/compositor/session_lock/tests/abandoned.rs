@@ -44,12 +44,10 @@ fn the_session_stays_locked_when_the_lock_client_dies() {
 fn an_abandoned_lock_turns_red_without_being_asked_to_redraw() {
     let mut fixture = Fixture::new();
     fixture.run(Step::MapWindow);
-    // The locker is a *separate* client from the one that owns the window,
-    // which is both how a real session is arranged and what makes this test
-    // non-vacuous: when one client owns both, its disconnect also destroys
-    // the window, and `remove_window` asks for a redraw as a side effect --
-    // masking the missing one entirely. (Written the other way first; the
-    // negative control below passed, which is how that was found.)
+    // The locker is a separate client from the one that owns the window, as
+    // in a real session. When one client owns both, its disconnect also
+    // destroys the window, and `remove_window`'s redraw would mask the missing
+    // one.
     let locker = fixture.connect();
     fixture.run_on(locker, Step::Lock);
     fixture.run_on(locker, Step::map_lock_surface(0));
@@ -95,8 +93,6 @@ fn a_new_client_can_take_over_an_abandoned_lock_and_unlock() {
         !fixture.state.session_lock.abandoned(),
         "the lock now has a live owner again"
     );
-    // Nothing of the dead client's is on screen any more, and the backdrop is
-    // back to the ordinary locked black.
     assert_whole_screen_is(&fixture.render(), BLACK_BGRA, "after the takeover");
 
     fixture.run_on(second, Step::map_lock_surface(0));
@@ -145,18 +141,15 @@ fn a_replacement_locker_is_accepted_after_one_died_unconfirmed() {
     );
 }
 
-// -- a lock its own client gave up ----------------------------------------
+// A lock its own client gave up.
 //
-// The nastiest state this module has, and the one independent review found a
-// critical hole in: `ext_session_lock_v1.destroy` is *legal* before `locked`
-// has been sent (Smithay's `lock.rs` refuses it only while its own
-// `LockStatus` says this object holds the lock, and that stays `Unlocked`
-// until the confirmation actually runs). A client that uses it keeps
-// everything a dying client loses -- its connection, and the `wl_surface`
-// under every lock surface it made -- so "is the surface alive" stops being
-// the same question as "does this surface still belong to the lock that owns
-// the session". Every test below was a live reproduction before it was a
-// regression test; see this module's "Which lock surfaces count".
+// `ext_session_lock_v1.destroy` is legal before `locked` has been sent
+// (Smithay's `lock.rs` refuses it only while its `LockStatus` says this
+// object holds the lock, which stays `Unlocked` until confirmation runs).
+// A client that uses it keeps its connection and the `wl_surface` under
+// every lock surface it made, so "is the surface alive" is no longer the
+// same question as "does this surface belong to the lock that owns the
+// session". See this module's "Which lock surfaces count".
 
 /// The lock is given up with a *mapped* surface still up. The abandoned screen
 /// has to be the red indicator, not the former locker's own pixels -- showing
@@ -298,7 +291,6 @@ fn no_client_can_steal_the_lock_screen_by_giving_up_a_lock() {
         "an abandoned lock whose surface never drew",
     );
 
-    // The user's real locker comes along and takes over.
     let real = fixture.connect();
     fixture.run_on(real, Step::Lock);
     fixture.run_on(real, Step::map_lock_surface(0));

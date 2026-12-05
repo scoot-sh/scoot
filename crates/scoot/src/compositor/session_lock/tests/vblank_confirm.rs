@@ -376,7 +376,6 @@ fn unlock_cancels_the_wait_without_a_stale_confirm() {
 fn rapid_cycles_do_not_cross_confirm() {
     let mut fixture = Fixture::new();
     let backend = fixture.state.take_primary_backend().expect("a backend");
-    // First lock, with its blanked frame aboard flip 7...
     fixture.send_step(0, Step::LockNoWait);
     fixture.settle();
     drain_lock_nowait_ack(&mut fixture);
@@ -385,8 +384,8 @@ fn rapid_cycles_do_not_cross_confirm() {
         .state
         .session_lock
         .await_vblank(scoot_core::OutputId(1), Some(7), t0);
-    // ...which the client gives up on. The session stays locked and reads
-    // as abandoned, with the dead lock's wait still recorded.
+    // The client gives up on the lock. The session stays locked and reads as
+    // abandoned, with the dead lock's wait still recorded.
     fixture.run(Step::DestroyLock { lock: 0 });
     assert!(fixture.state.session_lock.is_locked());
     assert!(fixture.state.session_lock.pending.is_some());

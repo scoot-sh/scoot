@@ -88,8 +88,8 @@ impl Session {
         let socket = runtime.join("scoot.sock");
         let env_out = scratch.dir.join("child-env");
 
-        // The user's choice: a record plus a link at a rendered look, the
-        // shape `apply` will maintain (owned by that ticket).
+        // The user's choice: a record plus a link at a rendered look, the shape
+        // `apply` maintains.
         let rendered = scratch.dir.join("rendered-moonrise");
         std::fs::create_dir(&rendered).expect("a rendered dir");
         std::fs::write(rendered.join("scoot.toml"), "[appearance]\n").expect("a fragment");
@@ -284,7 +284,6 @@ fn a_headless_session_seeds_exports_and_isolates_its_private_state() {
         String::from_utf8_lossy(&reload.stderr)
     );
 
-    // The isolation: the user state is byte-identical after the swap.
     assert_eq!(
         session.user_record(),
         user_record_before,
@@ -296,7 +295,6 @@ fn a_headless_session_seeds_exports_and_isolates_its_private_state() {
         "a headless session's swap leaves the user link where it was"
     );
 
-    // And the session is still up on its new look.
     let version = session.msg(&["version"]);
     assert!(
         version.status.success(),

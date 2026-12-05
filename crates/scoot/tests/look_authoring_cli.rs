@@ -620,7 +620,6 @@ fn new_starts_a_user_look_that_applies() {
     assert_eq!(manifest, user_looks.join("mine"));
     let text = std::fs::read_to_string(manifest.join("look.toml")).expect("a manifest");
     assert!(text.contains("extends = \"look-a\""), "{text}");
-    // The new look resolves through the catalog and applies.
     session.check_look(&["validate", &manifest.to_string_lossy()]);
     let applied = session.check_look(&["apply", "mine", "--json"]);
     let applied: serde_json::Value = serde_json::from_str(&applied).expect("JSON from apply");
@@ -639,7 +638,6 @@ fn new_starts_a_user_look_that_applies() {
         "loud about installed bases: {stderr}"
     );
     assert!(!user_looks.join("second").exists(), "nothing was written");
-    // An unknown base refuses the same way.
     let out = session.look(&["new", "third", "--from", "nosuchlook"]);
     assert!(!out.status.success(), "an unknown base refuses");
     assert!(!user_looks.join("third").exists(), "nothing was written");
@@ -655,12 +653,10 @@ fn watch_follows_three_edits_and_refuses_an_invalid_save() {
     std::fs::create_dir_all(&watched).expect("a look dir");
     std::fs::write(watched.join("look.toml"), look_toml("mine", "#2B3648")).expect("a look.toml");
     let mut watch = Watch::spawn(&session, &watched);
-    // The initial apply: the screen follows from the start.
     let first = watch.next_line("the initial apply");
     assert!(first.contains("applied: mine"), "the loop applies: {first}");
     let shot = scratch.dir.join("shot.png");
     session.wait_wallpaper_pixel(&shot, hex("#2B3648"), "the initial background");
-    // Three edits: the screen follows each one.
     for (background, label) in [
         ("#123456", "edit one"),
         ("#654321", "edit two"),
@@ -697,7 +693,6 @@ fn watch_follows_three_edits_and_refuses_an_invalid_save() {
         generation()
     );
     session.wait_wallpaper_pixel(&shot, hex("#1A2B3C"), "the last good background");
-    // A fix applies again.
     std::fs::write(watched.join("look.toml"), look_toml("mine", "#0E0E0E"))
         .expect("a fixed look.toml");
     let line = watch.next_line("the fix");
@@ -723,12 +718,10 @@ fn watch_follows_three_edits_and_refuses_an_invalid_save() {
 fn preview_capture_writes_a_png_from_a_private_session() {
     let scratch = Scratch::new("capture");
     let session = Session::start(&scratch);
-    // Bare preview reports the missing image first.
     let before = session.check_look(&["preview", "look-a", "--json"]);
     let before: serde_json::Value = serde_json::from_str(&before).expect("JSON from preview");
     assert_eq!(before["name"], "look-a");
     assert_eq!(before["exists"], false);
-    // Capture renders look-a in a private session and writes the PNG.
     let png = scratch.dir.join("look-a-preview.png");
     let captured = session.check_look(&[
         "preview",

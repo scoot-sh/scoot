@@ -187,10 +187,6 @@ impl State {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The XWayland half: one bound per X client, refused by refusing the map.
-// ---------------------------------------------------------------------------
-
 /// How many live managed X windows one X client may have, across all of
 /// them. Past it the window is refused its map (see below).
 ///
@@ -295,11 +291,6 @@ impl X11ToplevelCap {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// The XWayland unmanaged half: one bound per X client, refused by never
-// drawing.
-// ---------------------------------------------------------------------------
 
 /// How many live override-redirect X windows one X client may have, across
 /// all of them. Past it the window is refused its map: never drawn, never

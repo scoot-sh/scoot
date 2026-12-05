@@ -93,7 +93,6 @@ fn the_walk_stops_at_its_depth() {
         .spawn()
         .expect("sh starts");
     let root = outer.id();
-    // Walk down to the innermost process by parent pid.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let mut chain = vec![root];
     while chain.len() <= depth {

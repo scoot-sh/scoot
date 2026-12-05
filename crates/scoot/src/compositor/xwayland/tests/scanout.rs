@@ -44,7 +44,6 @@ fn a_fullscreen_x_window_is_judged_and_steered_like_any_covering_window() {
         .and_then(smithay::xwayland::X11Surface::wl_surface)
         .expect("the X window's surface");
 
-    // The covering surface is the X window's own.
     assert_eq!(
         live.fixture.state.fullscreen_surface(primary).as_deref(),
         Some(&surface),
@@ -57,7 +56,6 @@ fn a_fullscreen_x_window_is_judged_and_steered_like_any_covering_window() {
         PrimaryDirect::Eligible,
         "a fullscreen X window is not eligible to go direct"
     );
-    // And the steering sends it the scanout tranche.
     let plane: FormatSet = std::iter::once(Format {
         code: Fourcc::Xrgb8888,
         modifier: Modifier::Linear,

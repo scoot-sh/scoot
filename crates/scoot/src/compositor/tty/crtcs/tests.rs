@@ -4,9 +4,6 @@ use super::assign;
 
 #[test]
 fn one_connector_takes_its_first_reachable_crtc() {
-    // The single-output shape every `--tty` session had before multi-output:
-    // the first CRTC the connector can use, exactly the one the old
-    // first-that-takes-a-surface loop landed on when CRTC 0 was reachable.
     assert_eq!(assign(&[vec![0, 1, 2]], &[]), vec![Some(0)]);
 }
 
@@ -26,8 +23,7 @@ fn a_flexible_connector_moves_aside_for_a_constrained_one() {
 
 #[test]
 fn more_connectors_than_crtcs_drives_the_earliest_ones() {
-    // Kernel order decides who stays dark, like it always decided which
-    // single connector was driven.
+    // Kernel order decides who stays dark.
     assert_eq!(
         assign(&[vec![0, 1], vec![0, 1], vec![0, 1]], &[]),
         vec![Some(0), Some(1), None]

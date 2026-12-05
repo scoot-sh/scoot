@@ -744,17 +744,11 @@ impl ScanoutPresenter {
             GbmFramebufferExporter::new(gbm.clone(), EXPORTER_FILTER),
             Rc::clone(lost),
         );
-        // `Some` only where a cursor plane exists to drive with it. Without
-        // one the cursor state -- its pixman renderer, its `CURSOR | WRITE`
-        // buffer pool -- would be allocated and then never consulted (Smithay
-        // finds no plane to claim and composites the cursor as before), so
-        // `None` keeps the no-cursor-plane construction behaving exactly as
-        // the old `None` + `(64, 64)` one did: with `cursor_state` absent,
-        // `try_assign_cursor_plane` returns before ever reading the stored
-        // `cursor_size` (traced at the pinned rev), so the device's real size
-        // sitting in that field is behaviorally inert -- the graceful
-        // fallback is structural, not a flag something has to remember to
-        // check per frame.
+        // `Some` only where a cursor plane exists. Without one the cursor state (its
+        // pixman renderer and `CURSOR | WRITE` pool) would be allocated and never
+        // consulted. With `cursor_state` absent, `try_assign_cursor_plane` returns
+        // before reading `cursor_size`, so the fallback is structural rather than a
+        // per-frame check.
         let cursor_gbm = if planes.cursor.is_empty() {
             None
         } else {
@@ -936,25 +930,11 @@ impl ScanoutPresenter {
         {
             Ok(result) => result,
             Err(error) => {
-                // Smithay frees the swapchain on its way out of this
-                // error: `render_frame`'s own `Err` arm calls
-                // `self.swapchain.reset_buffers()` before returning
-                // (`drm/compositor/mod.rs:2343` at the pinned rev), and
-                // that sets every slot to `Default::default()`
-                // (`allocator/swapchain.rs:234`), dropping the
-                // `Arc<InternalSlot>`s the export pool is keyed on.
-                //
-                // So this path frees slots exactly like a rebuild does,
-                // and has to say so. Without this the next `acquire()`
-                // allocates identically-sized slots that the allocator
-                // will happily place at the addresses just freed, a
-                // cached export aliases one by pointer, and `note_frame`
-                // serves a *stale* dma-buf -- so every IPC screenshot
-                // and `ext-image-copy-capture-v1` frame shows an old
-                // screen until something else rebuilds the swapchain.
-                // For an agent driving this compositor that is acting on
-                // a screen that is not there, which is worse than the
-                // failed frame that caused it.
+                // Smithay's `render_frame` error arm calls `swapchain.reset_buffers()` before
+                // returning, dropping the slots the export pool is keyed on. So this path frees
+                // slots like a rebuild does and must say so: otherwise the next `acquire()` may
+                // reuse the freed addresses, a cached export aliases one by pointer, and every
+                // screenshot and capture frame serves a stale dma-buf.
                 self.slots_dropped = true;
                 tracing::warn!(%error, "could not render the frame for scanout");
                 return ScanoutFrame {
@@ -1024,10 +1004,8 @@ impl ScanoutPresenter {
         drop(result);
 
         if !damaged {
-            // Nothing changed, so nothing goes out. The screen already shows
-            // this content, so this is not a skipped frame owed a retry --
-            // it is the same no-op the dumb tier gets by `render_output`
-            // reporting no damage and `present` never being called.
+            // The screen already shows this content, so this is not a skipped frame owed
+            // a retry.
             return ScanoutFrame {
                 drew: true,
                 flip: None,
@@ -1310,19 +1288,13 @@ impl ScanoutPresenter {
                 // A new CRTC may come with a different primary plane, and so
                 // a different format list: the scanout tranche rebuilds.
                 self.plane_epoch = self.plane_epoch.wrapping_add(1);
-                // Another CRTC may or may not have cursor or overlay planes
-                // of its own, so both counts are re-read from the fresh plane
-                // set. The cursor *size* is a property of the device rather
-                // than the CRTC and rides along unchanged in
-                // `self.cursor_size`.
+                // The cursor size is a device property, not a CRTC one, so `self.cursor_size`
+                // stays.
                 let cursor_planes = planes.cursor.len();
                 let overlay_planes = planes.overlay.len();
                 if cursor_planes != self.cursor_planes || overlay_planes != self.overlay_planes {
-                    // info!, same bar as the startup line: whether the cursor
-                    // rides its own plane decides what a capture sees, so a
-                    // CRTC switch changing the answer must say so. The
-                    // overlay count rides along so the line stays the one
-                    // place that says what every plane is doing.
+                    // info!, as at startup: whether the cursor rides its own plane decides what a
+                    // capture sees, so a CRTC switch that changes it must say so.
                     tracing::info!(
                         from = self.cursor_planes,
                         to = cursor_planes,
@@ -1464,8 +1436,8 @@ mod tests {
 
     #[test]
     fn the_primary_is_the_surfaces_own_and_nothing_else() {
-        // The pre-existing filter, kept: `DrmCompositor` assumes the primary
-        // it is given is the one the surface commits against.
+        // `DrmCompositor` assumes the primary it is given is the one the surface
+        // commits against.
         let (inventory, primary) = inventory();
         let selected = select_planes(&inventory, primary);
         assert_eq!(selected.primary.len(), 1);
@@ -1484,14 +1456,12 @@ mod tests {
 
     #[test]
     fn no_cursor_plane_is_the_fallback_shape() {
-        // A CRTC with no cursor plane selects an empty cursor list, which is
-        // what `build` turns into `gbm: None` -- the construction this tier
-        // had before the cursor step, cursor composited into the primary.
+        // An empty cursor list is what `build` turns into `gbm: None`: the cursor
+        // composites into the primary.
         let (mut inventory, primary) = inventory();
         inventory.cursor.clear();
         let selected = select_planes(&inventory, primary);
         assert!(selected.cursor.is_empty());
-        // The primary is unaffected by the missing cursor plane.
         assert_eq!(selected.primary.len(), 1);
     }
 
@@ -1506,7 +1476,6 @@ mod tests {
         assert!(!cursor_rides_overlay(false, 0, 2, false));
         // A cursor plane of its own takes the cursor instead.
         assert!(!cursor_rides_overlay(true, 1, 1, false));
-        // Nothing to ride.
         assert!(!cursor_rides_overlay(true, 0, 0, false));
     }
 
@@ -1536,9 +1505,8 @@ mod tests {
 
     #[test]
     fn overlay_planes_ride_along_whole() {
-        // No per-plane choice is made here -- Smithay claims one per frame
-        // and falls back to compositing where none can be claimed -- so the
-        // whole list passes through untouched, exactly like the cursor list.
+        // No per-plane choice is made here: Smithay claims one per frame and
+        // composites where none can be claimed.
         let (inventory, primary) = inventory();
         let selected = select_planes(&inventory, primary);
         assert_eq!(selected.overlay.len(), 1);
@@ -1547,16 +1515,12 @@ mod tests {
 
     #[test]
     fn no_overlay_plane_is_the_fallback_shape() {
-        // A CRTC with no overlay plane selects an empty overlay list, which
-        // is what keeps `build` behaving exactly as the old
-        // primary-plus-cursor construction did: Smithay's overlay assignment
-        // exits before touching anything, so the frame is byte-identical.
+        // With no overlay plane, Smithay's overlay assignment exits before touching
+        // anything, so the frame is unchanged.
         let (mut inventory, primary) = inventory();
         inventory.overlay.clear();
         let selected = select_planes(&inventory, primary);
         assert!(selected.overlay.is_empty());
-        // Neither the primary nor the cursor list is affected by the missing
-        // overlay plane.
         assert_eq!(selected.primary.len(), 1);
         assert_eq!(selected.cursor.len(), 1);
     }
@@ -1581,13 +1545,10 @@ mod tests {
 
     #[test]
     fn an_eligible_frame_may_hand_the_primary_to_any_format() {
-        // Row one of the contract: an eligible, unarmed frame carries every
-        // plane bit Smithay has *and* `ANY`, which is what lets a client's
-        // opaque-fallback (`XR24`) framebuffer take the primary from an
-        // `AR24` swapchain (see `DIRECT_FLAGS`). Losing `ANY` puts the
-        // format gate back -- no fullscreen window goes direct on any
-        // machine measured; losing the cursor or overlay bit regresses the
-        // plane steps.
+        // An eligible, unarmed frame carries every plane bit and `ANY`, which lets a
+        // client's opaque-fallback (`XR24`) framebuffer take the primary from an `AR24`
+        // swapchain (see `DIRECT_FLAGS`). Without `ANY`, no fullscreen window goes
+        // direct on any machine measured.
         let direct = frame_flags(false, true);
         assert_eq!(direct, DIRECT_FLAGS);
         assert!(direct.contains(FrameFlags::ALLOW_SCANOUT));
@@ -1604,14 +1565,9 @@ mod tests {
 
     #[test]
     fn an_ineligible_frame_carries_no_primary_bit_at_all() {
-        // Row two: a frame not judged eligible (locked, no covering
-        // fullscreen window, a capture stream, a translucent or rounded
-        // element) gets neither primary bit -- not `ANY`, which would hand
-        // an arbitrary bottom window (a rounded one, over a black
-        // background) the primary, and not the format-matching bit either,
-        // which is no safer on a device whose swapchain happens to match.
-        // The cursor and overlay bits stay: the cursor still rides its
-        // plane.
+        // An ineligible frame gets neither primary bit: `ANY` would hand an arbitrary
+        // bottom window (a rounded one, over a black background) the primary, and the
+        // format-matching bit is no safer. The cursor and overlay bits stay.
         let composite = frame_flags(false, false);
         assert_eq!(composite, COMPOSITE_FLAGS);
         assert!(!composite.intersects(PRIMARY_BITS));
@@ -1623,11 +1579,9 @@ mod tests {
 
     #[test]
     fn a_forced_capture_frame_composites_even_when_eligible() {
-        // Row three, the capture fix's: the frame a capture is about to read
-        // lands whole in the swapchain slot whatever its eligibility. A
-        // forced frame keeping a primary bit would let the very frame the
-        // capture reads go direct -- the silently-wrong-buffer harm the
-        // force exists to close, and now reachable on every eligible frame.
+        // The frame a capture is about to read must land whole in the swapchain slot
+        // whatever its eligibility; a primary bit here would let that very frame go
+        // direct.
         for eligible in [true, false] {
             let forced = frame_flags(true, eligible);
             assert_eq!(forced, COMPOSITE_FLAGS, "eligible = {eligible}");
@@ -1650,13 +1604,9 @@ mod tests {
 
     #[test]
     fn one_arming_buys_exactly_one_composite_frame() {
-        // What `render_and_queue` runs, frame by frame, on an eligible
-        // output: an unarmed frame may go direct, the frame right after an
-        // arming may not, and the one after that may again -- the arming is
-        // spent, not sticky. Arming twice before a frame still buys one frame
-        // (a capture and a screencopy tick both asking is one forced frame,
-        // not two). An ineligible frame does not spend the arming's purpose
-        // for it either way: it composites regardless.
+        // The arming is spent, not sticky. Arming twice before a frame still buys one
+        // forced frame (a capture and a screencopy tick asking together), and an
+        // ineligible frame composites regardless.
         let mut force = ForceComposite::default();
         assert_eq!(force.take_flags(true), DIRECT_FLAGS);
         force.arm();
@@ -1668,13 +1618,10 @@ mod tests {
 
     #[test]
     fn the_exporter_admits_client_buffers_that_carry_no_node() {
-        // The widening, pinned against the comparison Smithay actually
-        // makes: `can_add_framebuffer` asks `import_node == dmabuf.node()`,
-        // and a client dma-buf's node is `None` unless the client sent
-        // `set_sampling_device` (v6), which the clients measured here do not.
-        // `NodeFilter::None` (what this tier had) admits nothing, and a
-        // `Node(..)` filter would admit nothing either for exactly those
-        // buffers -- only `All` makes the exporter reachable at all.
+        // `can_add_framebuffer` compares `import_node == dmabuf.node()`, and a client
+        // dma-buf's node is `None` unless the client sent `set_sampling_device` (v6),
+        // which the clients measured here do not. Only `NodeFilter::All` admits those
+        // buffers.
         use smithay::backend::drm::DrmNode;
         let unhinted: Option<DrmNode> = None;
         assert_eq!(EXPORTER_FILTER, NodeFilter::All);

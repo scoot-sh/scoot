@@ -358,11 +358,10 @@ impl State {
         self.wallpaper
             .queue
             .reap(super::child_reaper::wait, log_ended);
-        if self.wallpaper.queue.running_pid() != before {
-            // The run in flight ended: its timer goes with it.
-            if let Some(token) = self.wallpaper.timer.take() {
-                self.loop_handle.remove(token);
-            }
+        if self.wallpaper.queue.running_pid() != before
+            && let Some(token) = self.wallpaper.timer.take()
+        {
+            self.loop_handle.remove(token);
         }
         self.drive_wallpaper();
         // Answer deferred waits after the queue advances, so a second parked

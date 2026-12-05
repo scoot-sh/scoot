@@ -337,7 +337,6 @@ impl State {
         target: SelectionTarget,
         source: Option<SelectionSource>,
     ) {
-        // Whatever X selection Wayland held is replaced (or cleared).
         *self.x11_selection_owners.slot(target) = None;
         let Some(xwm) = self.xwm.as_mut() else {
             return;

@@ -69,10 +69,8 @@ mod tests {
 
     #[test]
     fn the_first_three_refusals_arm_a_retry_then_one_gives_up_then_quiet() {
-        // Fail-first pin for the bounded retry: transient EBUSY needs at
-        // most a couple of ticks to clear, a wedged device must not retry
-        // forever, and the give-up is exactly one log line per streak.
-        // Neuter check: cap the constant at 0 and the `Arm` assertions fail.
+        // Transient EBUSY clears within a couple of ticks, a wedged device must not
+        // retry forever, and the give-up logs exactly once per streak.
         let mut retries = PresentRetries::new();
         assert_eq!(retries.failed(), Retry::Arm);
         assert_eq!(retries.failed(), Retry::Arm);

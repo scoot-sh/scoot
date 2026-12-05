@@ -524,17 +524,12 @@ impl Dispatch2<ZwpVirtualKeyboardV1, State> for VirtualKeyboardUserData {
         _client: smithay::reexports::wayland_server::backend::ClientId,
         resource: &ZwpVirtualKeyboardV1,
     ) {
-        // Explicit destroy or client disconnect: the device is gone either
-        // way, and anything it still holds must be released to whoever has
-        // focus now -- a vanished remote pressing "down" forever is a stuck
-        // key the user cannot lift. With binds off that is Smithay's
-        // [`KeyboardHandle::release_source`], which forwards the releases
-        // directly (nothing was ever intercepted, so there is nothing to
-        // swallow). With binds on the releases go through the bind-aware
-        // filter instead (`release_held_virtual_keys`): an intercepted
-        // press's release is swallowed rather than forwarded as a lone
-        // release the client never pressed, and no entry strands in
-        // `virtual_suppressed`.
+        // The device is gone either way, and anything it still holds must be released
+        // to whoever has focus now, or it is a stuck key the user cannot lift. With
+        // binds off, Smithay's [`KeyboardHandle::release_source`] forwards the releases
+        // directly. With binds on they go through the bind-aware filter
+        // (`release_held_virtual_keys`), so an intercepted press's release is swallowed
+        // and no entry strands in `virtual_suppressed`.
         if let Some(device) = state.virtual_input.keyboards.remove(resource) {
             if state.virtual_input_binds {
                 release_held_virtual_keys(state, device.source, device.held);
@@ -1044,12 +1039,10 @@ fn virtual_key(state: &mut State, resource: &ZwpVirtualKeyboardV1, key: u32, key
         time,
         |data, mods, handle| virtual_filter(data, pressed, seat_code, mods, handle),
     );
-    // Mirror Smithay's per-source holders for this device (which records
-    // the press even when absorbed as a non-transition): the binds-on
-    // teardown synthesizes releases for exactly this set. Tracked only
-    // with binds on -- with it off the teardown is `release_source`,
-    // which needs no mirror, so the off path touches no state past the
-    // filter's one bool (see the module doc's inertness note).
+    // Mirror Smithay's per-source holders (which record the press even when
+    // absorbed as a non-transition): the binds-on teardown synthesizes releases for
+    // exactly this set. With binds off the teardown is `release_source`, so the off
+    // path touches no state past the filter's one bool.
     if state.virtual_input_binds
         && let Some(device) = state.virtual_input.keyboards.get_mut(resource)
     {
@@ -1118,10 +1111,8 @@ fn virtual_filter(
         }
         return FilterResult::Forward;
     }
-    // The off path: one bool, no table lookup, no allocation, no state
-    // touched. The physical per-keypress path never reaches this filter at
-    // all, so this branch is the whole of the default-off cost on virtual
-    // keys -- and zero on physical ones.
+    // The off path: one bool, no lookup, no allocation. Physical keys never reach
+    // this filter, so this is the whole default-off cost.
     if !data.virtual_input_binds {
         return FilterResult::Forward;
     }
@@ -1130,12 +1121,8 @@ fn virtual_filter(
     };
     let mods = super::keybindings::Modifiers::from(mods);
     // An open window switcher takes its keys first, as on the physical path
-    // (`input::key`): Tab, the arrows, Return and Escape, and whatever is
-    // bound to a switcher step, swallowed press and release; any other key
-    // cancels it and carries on below. One `bool` read while no cycle is
-    // open. No repeat, as for a virtual bind: a held virtual Tab steps once.
-    // And not while locked, like every bind below (a lock already cancels
-    // any cycle, so this is the same belt-and-braces as there).
+    // (`input::key`); any other key cancels it and carries on below. No repeat: a
+    // held virtual Tab steps once. Not while locked, like every bind below.
     if data.switcher.cycle.is_open()
         && !data.session_lock.is_locked()
         && data.switcher_key(keysym, mods).is_some()
@@ -1144,15 +1131,10 @@ fn virtual_filter(
         return FilterResult::Intercept(());
     }
     let Some((bound, flags)) = data.keybindings.match_key(keysym, mods) else {
-        // Portal global shortcuts, stage 1: after compositor binds miss,
-        // before forwarding -- the same ordering as the physical path
-        // (`input::key`), under the same `[virtual_input] binds` flag as
-        // compositor binds (the flag gate above already passed, and the
-        // locked gate below still applies). Nothing allocates on this
-        // path unless a shortcut fires: one hash lookup on a stack key,
-        // then (only on a match) one insert plus one encode per
-        // subscriber. A virtual hold has no repeat lifecycle, so a
-        // shortcut fires exactly once, like a virtual bind.
+        // Portal global shortcuts: after compositor binds miss, before forwarding, as
+        // on the physical path (`input::key`), under the same `[virtual_input] binds`
+        // flag. Nothing allocates unless a shortcut fires. A virtual hold has no repeat,
+        // so a shortcut fires exactly once.
         if data.session_lock.is_locked() {
             return FilterResult::Forward;
         }

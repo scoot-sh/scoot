@@ -574,7 +574,6 @@ fn look_apply_swaps_and_answers_when_it_lands() {
         !session.state_home.join("scoot").join("look.json").exists(),
         "no look.json in the user state"
     );
-    // And the private record marks the compositor-driven provenance.
     let record = std::fs::read_to_string(session.private_dir().join("look.json"))
         .expect("a private look.json");
     assert!(record.contains("\"chosen-by\":\"compositor\""), "{record}");
@@ -585,7 +584,6 @@ fn a_refused_swap_changes_nothing() {
     let scratch = Scratch::new("refused");
     let session = Session::start(&scratch);
     session.check_msg(&["look-apply", "look-a"]);
-    // An unknown look refuses with nothing touched.
     let out = session.msg(&["look-apply", "nosuchlook"]);
     assert!(!out.status.success(), "an unknown look refuses");
     assert_eq!(session.check_msg(&["looks"])["active"], "look-a");
@@ -607,15 +605,12 @@ fn a_second_swap_while_one_runs_is_refused() {
     let scratch = Scratch::new("concurrent");
     let session = Session::start(&scratch);
     let lock = session.private_dir().join("look.lock");
-    // Hold the state-dir lock in-process so the first swap's child parks
-    // in its lock wait: the swap is in flight (the compositor holds it
-    // parked) for as long as this guard lives. The guard drops only after
-    // the second request has been answered, so no wall-clock lifetime can
-    // expire early on a loaded runner (the old `flock sleep 6` holder did:
-    // CI run 40437160156 took 7.0s, the holder had exited, the first swap
-    // had completed, and the second was NOT refused). Explicit release via
-    // drop, never a kill (killing an external `flock` could orphan its
-    // `sleep` still holding the lock).
+    // Hold the state-dir lock in-process so the first swap's child parks in
+    // its lock wait: the swap stays in flight for as long as this guard lives.
+    // The guard drops only after the second request has been answered, so no
+    // wall-clock lifetime can expire early on a loaded runner. Released by
+    // drop, never a kill (killing an external `flock` could orphan its `sleep`
+    // still holding the lock).
     let lock_file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)

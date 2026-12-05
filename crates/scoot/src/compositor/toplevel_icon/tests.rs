@@ -565,11 +565,9 @@ fn the_icon_manager_is_advertised() {
 
 #[test]
 fn no_icon_sizes_are_advertised() {
-    // Deliberate, not an omission -- see `State`'s field doc. scoot draws no
-    // icon anywhere, so it has no size to prefer, and an empty list is the
-    // protocol's own way to say so. This is that decision pinned down: if a
-    // future change starts advertising sizes, it should be because something
-    // in the compositor began drawing icons at them.
+    // Deliberate: scoot draws no icon anywhere, so it has no size to prefer,
+    // and an empty list is the protocol's way to say so. Advertise sizes only
+    // once something draws icons at them.
     let fixture = Fixture::new();
     assert!(
         fixture.advertised_sizes.is_empty(),

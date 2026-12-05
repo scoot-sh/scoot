@@ -227,7 +227,6 @@ fn a_hidden_cursor_is_a_transparent_frame_not_a_failure_and_leaves() {
         "hiding keeps the size: no new constraint batch"
     );
 
-    // And back: the arrow, entered again.
     fixture.run(Step::CaptureSizedWithoutWaiting {
         width: told.width as i32,
         height: told.height as i32,
@@ -300,7 +299,6 @@ fn a_scale_change_is_announced_and_the_old_buffer_refused_then_the_new_size_is_s
     let told = open(&mut fixture);
     assert_eq!(take(&mut fixture, &told).0, Outcome::Ready);
 
-    // A frame is waiting, sized for the image at scale 1.
     fixture.run(Step::CaptureSizedWithoutWaiting {
         width: told.width as i32,
         height: told.height as i32,
@@ -331,7 +329,6 @@ fn a_scale_change_is_announced_and_the_old_buffer_refused_then_the_new_size_is_s
         "the arrow at the new scale has opaque pixels"
     );
 
-    // And back: the announcement is symmetrical.
     fixture.run(Step::CaptureSizedWithoutWaiting {
         width: now.width as i32,
         height: now.height as i32,
@@ -377,7 +374,6 @@ fn destroying_the_session_or_disconnecting_leaves_nothing_behind() {
     move_pointer(&mut fixture, 20.0, 20.0);
     let told = open(&mut fixture);
     assert_eq!(take(&mut fixture, &told).0, Outcome::Ready);
-    // A frame parked when the session goes away.
     fixture.run(Step::CaptureSizedWithoutWaiting {
         width: told.width as i32,
         height: told.height as i32,
@@ -486,7 +482,6 @@ fn a_pointer_that_leaves_the_output_and_returns_enters_again_with_the_next_frame
         "the pointer is over the other output"
     );
 
-    // Back, with the same image, and nothing parked while it was gone.
     move_pointer(&mut fixture, 20.0, 20.0);
     fixture.run(Step::CaptureSizedWithoutWaiting {
         width: told.width as i32,

@@ -107,8 +107,8 @@ fn desync_batch_matches_sequential_commits_exactly() {
     let mut batched = Fixture::with_window();
     batched.batch(desync_batch(SIBLINGS));
 
-    // The same commits, one dispatch each: every commit recomputed on its
-    // own, the way code before the fix did even within a batch.
+    // The same commits, one dispatch each, so every commit is recomputed on its
+    // own.
     let mut sequential = Fixture::with_window();
     for _ in 0..SIBLINGS {
         sequential.batch(vec![Op::Sub(SubOp::Chain {

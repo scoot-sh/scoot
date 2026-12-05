@@ -144,56 +144,37 @@ fn run(state: &mut State) {
     let Some(diagnosis) = tty.reconnect_armed.take() else {
         return;
     };
-    // The single gate on every queued attempt (see `should_proceed`): a
-    // superseded diagnosis, a recovery under the arm, or a switch-away
-    // since the arm each stands the attempt down. The per-case lines below
-    // only name the reason -- the proceed/skip truth lives in that one
-    // predicate, pinned headlessly there.
+    // `should_proceed` is the single gate; the branches below only name the reason.
     if !should_proceed(diagnosis, tty.active, tty.session_paused) {
         if diagnosis != Reactivation::LostVacant {
-            // A second activation landed between the arm and this idle
-            // with a different answer (held master, a recovery, any other
-            // failure). Acting on the stale vacant one anyway would tear
-            // down a backend whose race the follow-up already settled --
-            // at best wasteful, at worst swapping in a fresh fd against a
-            // held master.
+            // A later activation superseded the vacant diagnosis. Acting on the stale one
+            // would tear down a backend whose race is settled, or swap in a fresh fd
+            // against a held master.
             tracing::info!(
                 ?diagnosis,
                 "seat reconnect skipped: a later activation superseded the vacant diagnosis"
             );
         } else if tty.active {
-            // The session recovered between the arm and this idle (a
-            // second activation that won its own race): an active session
-            // holds master, so there is nothing to reconnect. Tearing down
-            // a healthy backend here would trade a live display for a
-            // needless swap.
+            // Recovered since the arm: an active session holds master, so there is nothing
+            // to reconnect.
             tracing::info!(
                 "seat reconnect skipped: the session re-acquired drm master before the attempt ran"
             );
         } else {
-            // The session was switched away again before this idle ran:
-            // rebuilding while paused would open on an inactive client
-            // (refused), tear down a backend another activation will
-            // settle, and wrongly clear `session_paused` on the swap path.
-            // Stand down instead -- the next switch back arms its own
-            // attempt.
+            // Switched away again: rebuilding while paused would open on an inactive
+            // client, tear down a backend another activation will settle, and wrongly clear
+            // `session_paused`. The next switch back arms its own attempt.
             tracing::info!(
                 "seat reconnect skipped: the session switched away again before the attempt ran"
             );
         }
         return;
     }
-    // The session's tier decides the rebuild shape below: the CPU tier
-    // swaps heads alone (its render backends hold no device state), while
-    // the GPU tier additionally hands each fresh renderer to its output's
-    // existing backend (see `run_scanout`). Resolved from the session's
-    // own tier (`state.renderer`, settled at startup and never rewritten
-    // afterwards), not from the heads: after an empty restore there are
-    // no heads to read, and an empty session misreads as the CPU tier --
-    // which would rebuild GPU heads and then drop them for want of a
-    // binding, reporting `live: true` with nothing presenting. The same
-    // `RendererKind` the hotplug path maps per head, so no `auto` request
-    // state is needed here.
+    // Branch on the session's own tier, not the heads: after an empty restore there
+    // are no heads, and an empty session would misread as the CPU tier, rebuilding
+    // GPU heads with no binding and reporting `live: true` with nothing presenting.
+    // The CPU tier swaps heads alone; the GPU tier also hands each fresh renderer to
+    // its output's existing backend (see `run_scanout`).
     let gpu_tier = wanted != RendererKind::Pixman;
     if gpu_tier {
         return run_scanout(state, started, wanted);
@@ -232,13 +213,9 @@ fn run(state: &mut State) {
     // the restore path below reuse them untouched.
     state.loop_handle.remove(session_token);
 
-    // A fresh seat client. Failure here means the seat itself is gone (the
-    // socket the old connection lived on is unreachable), which dooms the
-    // old connection too -- its next dispatch would fail the same way and
-    // exit through the seat-loss contract. Exiting now, loudly, is that
-    // contract arriving one event early, and the supervisor's fresh start
-    // is the documented way back (it re-acquires master through the seat
-    // daemon, which is exactly what this attempt wanted).
+    // Failure here means the seat itself is gone, which dooms the old connection
+    // too: exiting now is the seat-loss contract one event early, and a supervisor
+    // restart re-acquires master through the seat daemon.
     let (mut session, notifier) = match LibSeatSession::new() {
         Ok(pair) => pair,
         Err(error) => {
@@ -272,15 +249,9 @@ fn run(state: &mut State) {
         }
     };
 
-    // The fresh open: first-to-open on the freed entry, so seatd-as-root
-    // takes vacant master while handing the fd over. Teardown-first is
-    // already done (step above), which is what lets `DrmDevice::new`
-    // inside pass its framebuffer snapshot.
-    //
-    // The request the rebuild runs under follows the resolved tier (see
-    // `open_device`): the dispatch above makes this `Cpu` on the CPU path,
-    // and the `Gles` arm maps faithfully so the GPU-tier attempt below
-    // keeps rebuilding the tier the session runs.
+    // First open on the freed entry, so seatd takes vacant master while handing the
+    // fd over; dropping the heads first is what lets `DrmDevice::new` pass its
+    // framebuffer snapshot. The request follows the session's resolved tier.
     let request = match wanted {
         RendererKind::Pixman => crate::cli::RendererRequest::Cpu,
         RendererKind::Gles => crate::cli::RendererRequest::Gpu,
@@ -383,31 +354,20 @@ fn run_scanout(state: &mut State, started: Instant, wanted: RendererKind) {
         )
     };
 
-    // Teardown first, exactly like the CPU path: drop every head
-    // (compositors, swapchains, flip state) before the new `DrmDevice` is
-    // built, while the old device and session are still in place. The old
-    // swapchain's framebuffers would fail the new device's snapshot the
-    // way the old pools' would; the render backends stay -- their renderer
-    // holds no framebuffer, only an EGL context and exported dma-bufs --
-    // until the swap hands them their fresh renderers. Single-threaded
-    // dispatch means no event can observe the headless interval.
+    // Teardown first, as on the CPU path: the old swapchain's framebuffers would
+    // fail the new device's snapshot. The render backends stay (their renderer
+    // holds only an EGL context and exported dma-bufs) until the swap hands them
+    // fresh renderers. Single-threaded dispatch means no event can observe the
+    // headless interval.
     {
         let Some(tty) = state.tty.as_mut() else {
             return;
         };
-        // No refuse-and-retry on queued frames: the pause path released the
-        // GPU tier's held buffers and `reactivate` drained its pending frame
-        // before this idle ran, and a compositor queues behind a pending
-        // flip rather than refusing it -- so there is nothing to wait for.
-        // The check below is future-proofing, not today's guarantee (the
-        // GPU tier's `flip_in_flight` is hard-`false`: its queue lives
-        // inside `DrmCompositor`, which this cannot read with certainty --
-        // see `Presenter::flip_in_flight`): what actually owns safety here
-        // is the pause-path drain plus removing the old DRM registration
-        // before the old backend drops, so no late completion can settle a
-        // new head. A head that ever reports one in flight here is a future
-        // presenter shape this path has not been taught, and standing down
-        // is safer than tearing down under it.
+        // Future-proofing, not today's guarantee: the GPU tier's `flip_in_flight` is
+        // always `false` (see `Presenter::flip_in_flight`). Safety here comes from the
+        // pause-path drain and from removing the old DRM registration before the old
+        // backend drops. A head that ever reports a flip in flight is a presenter shape
+        // this path does not know, and standing down is safer than tearing down under it.
         if tty.heads.iter().any(|head| head.presenter.flip_in_flight()) {
             tracing::info!(
                 "seat reconnect skipped: a flip is still in flight on the GPU tier; \
@@ -467,15 +427,10 @@ fn run_scanout(state: &mut State, started: Instant, wanted: RendererKind) {
         }
     };
 
-    // The fresh open: first-to-open on the freed entry, so seatd-as-root
-    // takes vacant master while handing the fd over. Teardown-first is
-    // already done (step above), which is what lets `DrmDevice::new`
-    // inside pass its framebuffer snapshot.
-    //
-    // The request the rebuild runs under follows the resolved tier (see
-    // `open_device`): this attempt runs only for the GPU tier, so this is
-    // `Gpu` -- a refusal here logs the way the tier's own startup path
-    // would, never as an expected `auto` possibility.
+    // First open on the freed entry, so seatd takes vacant master while handing the
+    // fd over; dropping the heads first lets `DrmDevice::new` pass its framebuffer
+    // snapshot. This attempt runs only for the GPU tier, so a refusal logs as a
+    // forced `gpu` would, never as an expected `auto` outcome.
     let request = match wanted {
         RendererKind::Pixman => crate::cli::RendererRequest::Cpu,
         RendererKind::Gles => crate::cli::RendererRequest::Gpu,
@@ -650,16 +605,10 @@ fn swap(
     // there are no heads to read it from.
     let tier = state.renderer;
 
-    // Read the old registrations and the carried-over state first, while
-    // the old backend is still in place. `None` here is unreachable
-    // single-threaded: `state.tty` is set once at init and taken only in
-    // this swap, with no dispatch interleaving -- so this is a
-    // `debug_assert` plus an early return, not a process exit. (A
-    // compositor exit takes every client's unsaved state with it; a loud
-    // return on an unreachable branch strictly dominates it.) The fresh
-    // pieces drop on return; the session source was already removed in
-    // `run`, so session events are dead from here in the impossible case
-    // -- still alive for IPC, still retryable by restart, never a kill.
+    // Read the old registrations while the old backend is still in place. `None` is
+    // unreachable single-threaded (`state.tty` is set once at init and taken only in
+    // this swap), so assert and return rather than exit: an exit would take every
+    // client's unsaved state with it.
     let (old_drm_token, old_libinput_token, path, modes) = {
         let Some(tty) = state.tty.as_ref() else {
             debug_assert!(
@@ -685,22 +634,17 @@ fn swap(
     let input_gap = Instant::now();
     state.loop_handle.remove(old_drm_token);
     state.loop_handle.remove(old_libinput_token);
-    // Cannot fail after the read above: no source dispatches between the
-    // two, single-threaded, so the backend observed `Some` a moment ago is
-    // still `Some`. Asserted, not exited -- see above for why no
-    // `process::exit` lives on this path any more.
+    // Cannot fail: single-threaded, nothing dispatches between the read above and
+    // here.
     debug_assert!(
         state.tty.is_some(),
         "tty vanished mid-swap with no dispatch between"
     );
     state.tty.take();
-    // Wire the new sources. An insert refuses only while the loop is
-    // shutting down (nothing else refuses one) -- and during a shutdown an
-    // explicit `process::exit(1)` would misreport a clean teardown as a
-    // crash to the supervisor, costing a restart-failure mark for nothing.
-    // So a refusal logs and returns with the old backend already dropped:
-    // the session runs backend-less until the shutdown completes, which is
-    // exactly where it was headed anyway.
+    // An insert refuses only while the loop is shutting down, and a
+    // `process::exit(1)` then would report a clean teardown as a crash to the
+    // supervisor. So a refusal logs and returns; the session runs backend-less
+    // until the shutdown completes.
     let session_token = match state
         .loop_handle
         .insert_source(notifier, super::session_event)
@@ -757,13 +701,10 @@ fn swap(
         libinput_token,
         reconnect_armed: None,
     });
-    // Bind the fresh heads to the outputs the compositor already has, by
-    // the connector snapshot taken before teardown -- but unlike `rebind`,
-    // without dropping the heads no binding covers: after an empty restore
-    // the snapshot is empty, and dropping every fresh head here left the
-    // new `Tty` `active` with nothing presenting and the one stale output
-    // reporting `live: true` (see `swap_bind`). Unbound heads take the
-    // hotplug `Added` shape instead, the way `swap_scanout` does.
+    // Unlike `rebind`, heads no binding covers are kept: after an empty restore the
+    // snapshot is empty, and dropping every fresh head would leave the new `Tty`
+    // `active` with nothing presenting (see `swap_bind`). Unbound heads take the
+    // hotplug `Added` shape instead, as in `swap_scanout`.
     for (connector, id) in bindings {
         let connector = *connector;
         super::attach_where(
@@ -792,14 +733,10 @@ fn swap(
     }
     match live {
         SwapLive::Live => {
-            // What the normal reactivation arm does after a win: ask the
-            // device what it says now (a display may have moved while the
-            // session was away), apply it, and render the modeset's frame.
-            // `None` is unreachable single-threaded (just wired above, no
-            // dispatch between): assert plus a return that skips the render
-            // rather than a process exit -- the fresh backend is already in
-            // place and dark-safe, and the next frame or switch back heals
-            // it.
+            // As the normal reactivation arm does after a win: ask the device what it says
+            // now, apply it, and render the modeset's frame. `None` is unreachable
+            // single-threaded; assert and skip the render rather than exit, since the fresh
+            // backend is already in place and dark-safe.
             let outcomes = {
                 let Some(tty) = state.tty.as_mut() else {
                     debug_assert!(state.tty.is_some(), "new backend vanished mid-swap");
@@ -878,10 +815,8 @@ fn swap_scanout(
     // there are no heads to read it from.
     let tier = state.renderer;
 
-    // The renderer halves, keyed by the connector their head drives, so
-    // the handoff below cannot attach one screen's renderer to another's
-    // backend. One small `Vec` on a path that runs once per VT switch,
-    // matching `bindings`' own shape -- never on a per-frame path.
+    // Keyed by connector so the handoff below cannot attach one screen's renderer to
+    // another's backend.
     let mut heads: Vec<super::head::Head> = Vec::with_capacity(built.len());
     let mut handoffs: Vec<(connector::Handle, crate::compositor::render::ScanoutHandoff)> =
         Vec::with_capacity(built.len());
@@ -965,13 +900,9 @@ fn swap_scanout(
         libinput_token,
         reconnect_armed: None,
     });
-    // Bind the fresh heads to the outputs the compositor already has, by
-    // the connector snapshot taken before teardown -- but unlike `rebind`,
-    // without dropping the heads no binding covers yet (see below): an
-    // empty-bindings retry after an empty restore, or a display that
-    // arrived mid-switch, still needs outputs, and dropping them here
-    // strands the session headless (a later re-probe with no heads plans
-    // nothing) until restart.
+    // Unlike `rebind`, heads no binding covers are kept (see below): an
+    // empty-bindings retry or a display that arrived mid-switch still needs outputs,
+    // and dropping them would strand the session headless until restart.
     for (connector, id) in bindings {
         let connector = *connector;
         super::attach_where(
@@ -981,11 +912,8 @@ fn swap_scanout(
         );
     }
     remove_orphaned_outputs(state, bindings);
-    // No separate `reapply_output_power` here: `remove_orphaned_outputs`
-    // already re-applies it (one idempotent application, shared with the
-    // CPU tier's `rebind` and its `swap`).
-    // Hand each fresh renderer to its output's backend, by the connector
-    // snapshot taken before teardown.
+    // No separate `reapply_output_power`: `remove_orphaned_outputs` already
+    // re-applies it.
     let mut handoff_failed = false;
     for (connector, id) in bindings {
         let position = handoffs
@@ -1011,14 +939,10 @@ fn swap_scanout(
             handoff_failed = true;
         }
     }
-    // Heads no binding covers take the hotplug Added shape instead: a new
-    // output each, attached by connector, with displaced windows restored
-    // -- the same path a physical replug runs, and the reason an empty
-    // restore stays retryable rather than terminal. A renderer whose head
-    // is gone already (its connector vanished mid-switch) has no output
-    // to present, so it drops here -- the backend keeps its old renderer,
-    // which then has no presenter and draws nothing until the next switch
-    // back.
+    // Heads no binding covers take the hotplug `Added` shape (the path a physical
+    // replug runs), which keeps an empty restore retryable rather than terminal. A
+    // renderer whose head is gone drops here; its backend keeps its old renderer and
+    // draws nothing until the next switch back.
     let mut added: Vec<hotplug::Change> = Vec::new();
     for (connector, handoff) in handoffs {
         let Some(head) = state
@@ -1046,20 +970,11 @@ fn swap_scanout(
         });
     }
     hotplug::apply(state, added);
-    // Outputs left with no presenting head are removed by `apply` itself
-    // (see its headless cleanup): a no-op here on every path where every
-    // output presents, which is all but the retry that re-added connectors
-    // under fresh ids.
-    // A handoff failure is a dark fresh device, not a stranded one: mark
-    // it the way the proof failure does and fall through to the `Dark`
-    // message below. So is a fresh device with nothing presenting: the
-    // proof passed, but no head survived onto an output (every output
-    // creation refused) -- reporting `live: true` for that would lie to
-    // every capture consumer checking the flag before trusting pixels.
-    // `swap_downgrade` owns that rule (and the `active` it must clear --
-    // the fresh `Tty` above was built `live_flag`, so without the write
-    // back IPC would report `live: true` on a dark screen); the write
-    // below applies it.
+    // `apply` itself removes outputs left with no presenting head. A handoff
+    // failure, or a fresh device with nothing presenting, is a dark device:
+    // reporting `live: true` would lie to every capture consumer that checks the
+    // flag before trusting pixels. `swap_downgrade` owns that rule, including
+    // clearing `active` on the fresh `Tty`.
     let nothing_presenting = state
         .tty
         .as_ref()
@@ -1186,12 +1101,9 @@ fn restore(
             }
         }
     };
-    // The session's tier is settled (it drove these outputs minutes ago);
-    // keep it rather than re-deciding: a head that cannot rejoin its own
-    // tier is refused, exactly as at startup. The plan follows the tier
-    // (no software rejection -- it is already decided), and the request
-    // follows it too, so a refusal here logs the way the tier's own
-    // startup path would.
+    // The session's tier is settled; keep it rather than re-deciding, so a head
+    // that cannot rejoin its tier is refused as at startup and the refusal logs the
+    // way that tier's startup path would.
     let (heads, _decided, _failures, _trying) = {
         let Some(tty) = state.tty.as_mut() else {
             debug_assert!(
@@ -1216,13 +1128,9 @@ fn restore(
         )
     };
     let heads: Vec<super::head::Head> = heads.into_iter().map(|(head, _scanout)| head).collect();
-    // Rewire input on the new session first: the old context's interface
-    // holds the dropped (dead) session, so it cannot survive the swap.
-    // The old input source is removed only once the replacement is built.
-    // A rebuild failure keeps the old input wiring rather than exiting:
-    // the old context may be dead with it, but the session stays alive
-    // for IPC and the next switch back retries -- strictly better than a
-    // kill.
+    // Input first: the old context's interface holds the dropped session and
+    // cannot survive the swap. A rebuild failure keeps the old wiring rather than
+    // exiting, so the session stays alive for IPC and the next switch back retries.
     match rebuild_input(&session) {
         Ok((context, backend)) => {
             restore_with_input(state, session, notifier, context, backend, heads, bindings)
@@ -1282,11 +1190,8 @@ fn restore_with_input(
             return;
         }
     };
-    // Heads and wiring back in place. The display stays dark: `active`
-    // was already false from the failed reactivation that armed this
-    // attempt, and it is asserted again here rather than trusted -- a
-    // restored backend reports `live: false` until a later switch back
-    // proves master, never on the strength of the old fd.
+    // The display stays dark: `active` is set false again rather than trusted, so a
+    // restored backend reports `live: false` until a later switch back proves master.
     {
         let Some(tty) = state.tty.as_mut() else {
             debug_assert!(
@@ -1438,17 +1343,10 @@ fn restore_scanout(
             }
         }
     };
-    // The session's tier is settled (it drove these outputs minutes ago);
-    // keep it rather than re-deciding: a head that cannot rejoin its own
-    // tier is refused, exactly as at startup. The plan follows the tier
-    // (no software rejection -- it is already decided), and the request
-    // follows it too, so a refusal here logs the way the tier's own
-    // startup path would. Whether the probe saw
-    // anything connected rides along separately: an empty rebuild with
-    // displays still connected is the master-less shape (a GPU compositor
-    // needs master even to test its modeset, and the old fd has none --
-    // that is why this reconnect is running at all), not an unplug, and
-    // its message must say so.
+    // The session's tier is settled; keep it rather than re-deciding, so a head
+    // that cannot rejoin its tier is refused as at startup. An empty rebuild with
+    // displays still connected is the master-less shape (a GPU compositor needs
+    // master even to test a modeset), not an unplug, and its message must say so.
     let anything_connected = !connected.is_empty();
     let (built, _decided, _failures, _trying) = {
         let Some(tty) = state.tty.as_mut() else {
@@ -1480,13 +1378,9 @@ fn restore_scanout(
         handoffs.push((head.connector, handoff));
         heads.push(head);
     }
-    // Rewire input on the new session first: the old context's interface
-    // holds the dropped (dead) session, so it cannot survive the swap.
-    // The old input source is removed only once the replacement is built.
-    // A rebuild failure keeps the old input wiring rather than exiting:
-    // the old context may be dead with it, but the session stays alive
-    // for IPC and the next switch back retries -- strictly better than a
-    // kill.
+    // Input first: the old context's interface holds the dropped session and
+    // cannot survive the swap. A rebuild failure keeps the old wiring rather than
+    // exiting, so the session stays alive for IPC and the next switch back retries.
     match rebuild_input(&session) {
         Ok((context, backend)) => {
             restore_scanout_with_input(
@@ -1578,11 +1472,8 @@ fn restore_scanout_with_input(
             return;
         }
     };
-    // Heads and wiring back in place. The display stays dark: `active`
-    // was already false from the failed reactivation that armed this
-    // attempt, and it is asserted again here rather than trusted -- a
-    // restored backend reports `live: false` until a later switch back
-    // proves master, never on the strength of the old fd.
+    // The display stays dark: `active` is set false again rather than trusted, so a
+    // restored backend reports `live: false` until a later switch back proves master.
     {
         let Some(tty) = state.tty.as_mut() else {
             debug_assert!(
@@ -1607,11 +1498,9 @@ fn restore_scanout_with_input(
         tty.heads = heads;
     }
     rebind(state, bindings);
-    // Each rebuilt renderer joins its output's backend, by connector. A
-    // head the rebind dropped leaves its renderer to drop with it; a
-    // backend without one keeps its old renderer, which then has no
-    // presenter and draws nothing until the next switch back -- dark, but
-    // never mismatched mid-frame, and never a kill.
+    // A head the rebind dropped takes its renderer with it; a backend without one
+    // keeps its old renderer and draws nothing until the next switch back: dark, but
+    // never mismatched mid-frame.
     for (connector, id) in bindings {
         let position = handoffs
             .iter()
@@ -1635,9 +1524,6 @@ fn restore_scanout_with_input(
         }
     }
     if empty {
-        // An empty rebuild with displays still connected is the
-        // master-less shape, not an unplug: name the missing master and
-        // the seat-level retry rather than a missing display.
         let guidance = if masterless_empty {
             masterless_rebuild_guidance()
         } else {
@@ -1896,17 +1782,13 @@ mod tests {
 
     #[test]
     fn only_a_vacant_idle_unpaused_session_proceeds() {
-        // The fail-first pin for `run`'s gate: the vacant diagnosis on a
-        // master-less, unpaused session is the only shape that proceeds.
         assert!(should_proceed(Reactivation::LostVacant, false, false));
     }
 
     #[test]
     fn a_superseded_diagnosis_never_proceeds() {
-        // N2: a second activation before the idle runs overwrites the
-        // snapshot (see `arm`), and the queued idle must stand down on
-        // anything but the vacant shape -- acting on a stale vacant one
-        // would tear down a backend the follow-up already settled.
+        // A second activation overwrites the snapshot (see `arm`); acting on a stale
+        // vacant diagnosis would tear down a backend the follow-up already settled.
         for diagnosis in [
             Reactivation::Recovered,
             Reactivation::LostHeld,
@@ -1918,27 +1800,21 @@ mod tests {
 
     #[test]
     fn a_recovered_session_never_proceeds() {
-        // The session won its own race between the arm and the idle: an
-        // active session holds master, so there is nothing to reconnect.
         assert!(!should_proceed(Reactivation::LostVacant, true, false));
     }
 
     #[test]
     fn a_paused_session_never_proceeds() {
-        // N1: switched away again before the idle ran -- rebuilding while
-        // paused would open on an inactive client and wrongly clear
-        // `session_paused` on the swap path. The next switch back arms its
-        // own attempt.
+        // Rebuilding while paused would open on an inactive client and wrongly clear
+        // `session_paused`.
         assert!(!should_proceed(Reactivation::LostVacant, false, true));
         assert!(!should_proceed(Reactivation::LostVacant, true, true));
     }
 
     #[test]
     fn the_masterless_rebuild_guidance_names_master_and_the_retry() {
-        // The GPU-tier empty-with-connected shape is not an unplug: the
-        // message must name the missing master (not a missing display)
-        // and the switch-back retry. Drop any of those phrases and this
-        // fails.
+        // Not an unplug: the message must name the missing master and the switch-back
+        // retry, not a missing display.
         let guidance = masterless_rebuild_guidance();
         assert!(guidance.contains("master-less"), "{guidance}");
         assert!(guidance.contains("live:false"), "{guidance}");
@@ -1947,10 +1823,7 @@ mod tests {
 
     #[test]
     fn the_empty_device_guidance_names_the_dark_session_and_the_retry() {
-        // N3: the drives-nothing survival keeps the wiring dark instead of
-        // exiting -- the message must say what stayed alive, what reads
-        // dead, and what retries it. Drop any of those phrases and this
-        // fails.
+        // The message must say what stayed alive, what reads dead, and what retries it.
         let guidance = empty_device_guidance();
         assert!(guidance.contains("drives nothing"), "{guidance}");
         assert!(guidance.contains("live:false"), "{guidance}");
@@ -1959,11 +1832,9 @@ mod tests {
 
     #[test]
     fn only_a_matching_tier_swaps() {
-        // One tier per session: a fresh device that fell back to the other
-        // tier restores the old device instead of mixing tiers (a CPU head
-        // in a GPU session would be rebuilt as the offscreen pipeline the
-        // tier choice exists to avoid). Same tier on both sides proceeds;
-        // anything else restores.
+        // A fresh device on the other tier restores the old one instead of mixing
+        // tiers: a CPU head in a GPU session would rebuild as the offscreen pipeline the
+        // tier choice exists to avoid.
         assert!(fresh_tier_matches(
             RendererKind::Pixman,
             RendererKind::Pixman
@@ -1981,11 +1852,8 @@ mod tests {
 
     #[test]
     fn a_handoff_failure_downgrades_a_proven_swap_to_dark() {
-        // H1: the proof passed (`Live`) but no fresh renderer joined its
-        // output -- the swap must report `Dark` with `active = false`
-        // (written back onto the fresh `Tty` at the call site), never
-        // `live: true` on a dark screen. Drop the downgrade or the write
-        // and this fails.
+        // A proven swap whose fresh renderers never joined must report `Dark` with
+        // `active = false`, never `live: true` on a dark screen.
         let (live, active, _) = swap_downgrade(SwapLive::Live, true, false, false);
         assert!(
             matches!(live, SwapLive::Dark { .. }),
@@ -1996,11 +1864,9 @@ mod tests {
 
     #[test]
     fn nothing_presenting_downgrades_and_holds_only_when_headless() {
-        // H1, second trigger: nothing survived onto an output. `active`
-        // clears either way; `nothing_connected` follows the restore shape
-        // -- only a swap with no heads at all holds the primary, while
-        // heads that merely missed their outputs retry through the normal
-        // re-probe.
+        // Nothing survived onto an output: `active` clears either way, but only a swap
+        // with no heads at all holds the primary; heads that merely missed their outputs
+        // retry through the normal re-probe.
         let (live, active, nothing_connected) = swap_downgrade(SwapLive::Live, false, true, true);
         assert!(
             matches!(live, SwapLive::Dark { .. }),
@@ -2025,10 +1891,8 @@ mod tests {
 
     #[test]
     fn both_triggers_pin_the_handoff_wording() {
-        // Both downgrade triggers at once: the handoff wording wins (it
-        // names the failure that owns the fix -- the renderers never
-        // joined -- while "no rebuilt head reached an output" would also
-        // be true but less precise). Drop the priority and this fails.
+        // Both triggers at once: the handoff wording wins, since it names the failure
+        // that owns the fix.
         let (live, active, nothing_connected) = swap_downgrade(SwapLive::Live, true, true, false);
         let SwapLive::Dark { proof } = live else {
             panic!("both triggers must downgrade a proven swap");
@@ -2046,9 +1910,6 @@ mod tests {
 
     #[test]
     fn a_clean_proven_swap_stays_live_and_a_failed_proof_stays_dark() {
-        // Neither trigger: the rule is the identity -- `Live` keeps
-        // `active`, and an already-dark proof failure is untouched (its
-        // `active` was already false at construction).
         let (live, active, nothing_connected) = swap_downgrade(SwapLive::Live, false, false, false);
         assert!(
             matches!(live, SwapLive::Live),

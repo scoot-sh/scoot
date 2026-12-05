@@ -156,8 +156,6 @@ fn unlocking_brings_the_session_back() {
     );
 }
 
-// -- the `locked` event ---------------------------------------------------
-
 /// `locked` may not be sent before a blanked frame exists, because a client
 /// that suspends the machine on `locked` would otherwise race an unlocked
 /// frame onto the screen.
@@ -209,7 +207,6 @@ fn the_locked_event_waits_for_a_blanked_frame() {
         fixture.state.session_lock.pending.is_none(),
         "the first drawn frame should confirm the lock"
     );
-    // And now the client's own `Lock` step can finish.
     let ack = fixture.wait_for_ack(0);
     assert!(matches!(ack, Ack::Done));
     let report = fixture.report();
@@ -239,8 +236,6 @@ fn a_second_lock_is_refused_while_one_is_held() {
     );
     assert!(fixture.state.session_lock.is_locked());
 }
-
-// -- edges ----------------------------------------------------------------
 
 /// Zero windows, zero lock surfaces: the screen still blanks, and stays
 /// blanked across repeated lock/unlock cycles. The repeat is the point --

@@ -87,7 +87,7 @@ fn many_x_windows_past_one_apps_bounds_keep_the_server() {
     assert_eq!(live.fixture.state.x11_unmanaged.len(), WINDOWS);
 
     // The premise, not just the outcome: the server really holds more than
-    // one Wayland app may, so this scene is the one that used to kill it.
+    // one Wayland app may.
     let server = live
         .fixture
         .state
@@ -106,7 +106,6 @@ fn many_x_windows_past_one_apps_bounds_keep_the_server() {
         "the scene never took the server past one app's buffer bound"
     );
 
-    // And every X client is still being served.
     for conn in std::iter::once(&live.x.conn).chain(clients.iter().map(|client| &client.conn)) {
         conn.get_input_focus()
             .expect("an X request")

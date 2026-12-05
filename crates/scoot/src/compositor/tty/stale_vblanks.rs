@@ -111,8 +111,6 @@ mod tests {
 
     #[test]
     fn a_promptly_arriving_owed_event_is_eaten_as_before() {
-        // The normal path, unchanged: the owed event arrives inside the
-        // window, so the new head's first real vblank still settles it.
         let t0 = Instant::now();
         let mut stale = StaleVblanks::new();
         stale.push(crtc(CRTC), t0);
@@ -123,10 +121,8 @@ mod tests {
 
     #[test]
     fn an_entry_past_the_age_does_not_eat_the_new_heads_first_vblank() {
-        // The ticket's pin: push a stale entry, advance a synthetic clock
-        // past the age, then deliver a vblank for a new head on that CRTC.
-        // The new head must settle -- `false` -- instead of freezing until
-        // a VT switch or a DRM event error clears the list.
+        // The new head must settle (`false`) instead of freezing until a VT switch or
+        // a DRM event error clears the list.
         let t0 = Instant::now();
         let mut stale = StaleVblanks::new();
         stale.push(crtc(CRTC), t0);
@@ -138,8 +134,7 @@ mod tests {
 
     #[test]
     fn an_entry_exactly_at_the_age_is_still_eaten() {
-        // The boundary errs toward eating, the pre-existing direction: only
-        // strictly older entries age out.
+        // The boundary errs toward eating: only strictly older entries age out.
         let t0 = Instant::now();
         let mut stale = StaleVblanks::new();
         stale.push(crtc(CRTC), t0);

@@ -69,7 +69,6 @@ fn check_margin_is_clipped(scale: f64, margin: i32) {
             &format!("scale {scale}: the geometry's {what} stays the client's content"),
         );
     }
-    // Nothing of the window color lies outside the geometry rect either.
     let mut outside = 0;
     for y in 0..CANVAS {
         for x in 0..CANVAS {
@@ -86,8 +85,7 @@ fn check_margin_is_clipped(scale: f64, margin: i32) {
         outside, 0,
         "scale {scale}: content stays inside the geometry"
     );
-    // The exact symptom of the issue: the pixel diagonally outside each
-    // corner is not the client's frame.
+    // The pixel diagonally outside each corner must not be the client's frame.
     for (px, py) in [
         (clip.loc.x - 1, clip.loc.y - 1),
         (clip.loc.x + clip.size.w, clip.loc.y - 1),
@@ -277,8 +275,6 @@ fn corner_cut_pixels(radius: i32) -> usize {
         .map(|row| mask.full(row) as usize)
         .sum::<usize>()
 }
-
-// -- Rounded::clipped_to: the opaque region ------------------------------------
 
 fn opaque_area(wrapped: &impl Element) -> i32 {
     wrapped

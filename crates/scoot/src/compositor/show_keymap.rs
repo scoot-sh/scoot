@@ -219,7 +219,6 @@ mod tests {
             BindFlags::default(),
         );
         assert_eq!(payload_of(&show_keymap_command(&table, false)), ["foot"]);
-        // And an unbound `Super+Return` falls the same way.
         let mut unbound = Keybindings::default();
         unbound.remove(SUPER, Keysym::Return);
         assert_eq!(payload_of(&show_keymap_command(&unbound, false)), ["foot"]);
@@ -305,8 +304,6 @@ mod tests {
 
     #[test]
     fn super_shift_slash_still_opens_the_keymap() {
-        // The default chord survives the move out of core: still bound, to
-        // the same dedicated action the shell now expands.
         assert_eq!(
             Keybindings::default().match_key(Keysym::slash, SUPER_SHIFT),
             Some((Bound::Action(Action::ShowKeymap), BindFlags::default()))

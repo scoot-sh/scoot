@@ -221,10 +221,8 @@ impl Presenter {
             Self::Dumb(dumb) => dumb.reset_retries(),
             #[cfg(feature = "gpu-scanout")]
             Self::Gpu(_) => {
-                // `ScanoutPresenter::invalidate_scanout`, which every caller
-                // of this runs in the same breath, already does it -- the
-                // swapchain and the streak are reset together there because
-                // on that tier they are void for the same reason.
+                // `ScanoutPresenter::invalidate_scanout`, which every caller runs alongside
+                // this, already resets the swapchain and the streak together.
             }
         }
     }
