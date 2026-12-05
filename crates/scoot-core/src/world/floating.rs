@@ -351,7 +351,7 @@ impl World {
         let heights = self.column_heights(col, usable.h);
         let mut y = usable.y;
         for height in heights.iter().take(index) {
-            // `place_strip`'s own step, plain adds and all.
+            // Mirrors `place_strip`'s step exactly, plain adds included.
             y += *height + gap;
         }
         let height = *heights.get(index)?;

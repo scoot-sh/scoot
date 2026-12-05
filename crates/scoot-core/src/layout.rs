@@ -136,10 +136,8 @@ mod tests {
 
     #[test]
     fn scroll_into_view_saturates_instead_of_overflowing() {
-        // `start + len` here is `i32::MAX + 100`, a debug panic and a
-        // release wrap today. Saturation changes the branch taken (the
-        // saturated far edge is no longer past the saturated viewport end)
-        // but both paths land on the same final clamp.
+        // A naive `start + len` here is `i32::MAX + 100`. Saturation changes the
+        // branch taken, but both paths land on the same final clamp.
         assert_eq!(
             scroll_into_view(i32::MAX - 60, 200, i32::MAX - 50, 150, i32::MAX),
             i32::MAX - 200

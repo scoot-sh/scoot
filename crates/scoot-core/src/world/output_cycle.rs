@@ -168,10 +168,8 @@ mod tests {
 
     #[test]
     fn geometry_order_wins_over_creation_order() {
-        // Added middle-last: creation order is 1, 2, 3 but the ring runs
-        // 1, 3, 2 by x. (Today the platform still packs left to right, so
-        // this arrangement only arises in the test -- it is what placeable
-        // outputs will produce for real.)
+        // Added middle-last: creation order is 1, 2, 3 but the ring runs 1, 3, 2
+        // by x.
         let outputs = outputs(&[
             (1, Rect::new(0, 0, 1000, 600)),
             (2, Rect::new(2000, 0, 1000, 600)),

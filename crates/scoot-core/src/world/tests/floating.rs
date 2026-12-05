@@ -79,8 +79,6 @@ fn a_window_floating_as_it_maps_leaves_the_strip_exactly_as_it_was() {
         float_on_map(&mut world, 9);
         assert_eq!(strip(&world), before, "strip changed (focus was {focus})");
         assert_eq!(focused(&world), Some(9), "the dialog has focus");
-        // And the strip's own focus is where it was: toggling back to it
-        // lands on the same window.
         world.handle_action(Action::ToggleFloatingFocus);
         assert_eq!(focused(&world), focused_before);
         assert_eq!(strip(&world), before);
@@ -244,10 +242,8 @@ fn focusing_a_floating_window_raises_it() {
     // A click the platform reports raises the same way.
     world.handle_event(Event::FocusObserved { id: WindowId(8) });
     assert_eq!(floating_stack(&world), vec![9, 7, 8]);
-    // The arrangement stacks them in that order, above the strip.
     let order: Vec<u64> = world.arrange().placements.iter().map(|p| p.id.0).collect();
     assert_eq!(order, vec![1, 9, 7, 8]);
-    // Focusing the strip's window leaves the stack alone.
     world.handle_action(Action::FocusWindowId(WindowId(1)));
     assert_eq!(focused(&world), Some(1));
     assert_eq!(floating_stack(&world), vec![9, 7, 8]);
@@ -271,7 +267,6 @@ fn focus_moves_between_the_floating_layer_and_the_strip() {
         world.handle_action(Action::FocusColumn(dir));
         assert_eq!(focused(&world), Some(2));
     }
-    // With no floating window, the toggle does nothing.
     let mut world = strip_of(2, 1);
     let before = world.arrange();
     world.handle_action(Action::ToggleFloatingFocus);
@@ -349,7 +344,6 @@ fn toggling_floats_the_focused_column_and_puts_it_back_where_it_was() {
     let placed = placement(&world, 2);
     assert!(placed.visible && placed.floating);
     assert_eq!(placed.requested, None);
-    // The strip's focus went left, to 1.
     world.handle_action(Action::ToggleFloatingFocus);
     assert_eq!(focused(&world), Some(1));
     world.handle_action(Action::FocusWindowId(WindowId(2)));
@@ -460,7 +454,6 @@ fn moving_a_floating_window_to_another_workspace_keeps_it_floating() {
     assert!(world.is_floating(WindowId(9)));
     assert_eq!(focused(&world), Some(9));
     assert_eq!(placement(&world, 9).rect, rect, "same output, same place");
-    // The strip it left is untouched (just no longer on screen).
     let left: Vec<_> = before.iter().map(|(id, r, _)| (*id, *r)).collect();
     let now: Vec<_> = strip(&world).iter().map(|(id, r, _)| (*id, *r)).collect();
     assert_eq!(now, left);
@@ -542,7 +535,6 @@ fn a_floating_window_goes_fullscreen_and_comes_back() {
         strip(&world).iter().all(|(_, _, visible)| !visible),
         "the strip shows under a covering floating window"
     );
-    // Focus the strip: the fullscreen floating window hides, the strip shows.
     world.handle_action(Action::ToggleFloatingFocus);
     assert_eq!(world.fullscreen_on(OutputId(1)), None);
     assert!(!placement(&world, 9).visible);
@@ -567,17 +559,14 @@ fn a_dialog_over_a_covering_fullscreen_window_shows_while_it_has_focus() {
     open_with(&mut world, 9, with_parent(1));
     float_on_map(&mut world, 9);
     draw(&mut world, 9, 300, 200);
-    // The dialog has focus and shows; nothing covers the output while it
-    // does, and the fullscreen window stays where it was, full size.
     assert_eq!(focused(&world), Some(9));
     assert!(placement(&world, 9).visible);
     assert_eq!(world.fullscreen_on(OutputId(1)), None);
     let video = placement(&world, 1);
     assert!(video.visible && video.fullscreen);
     assert_eq!(video.rect, SCREEN);
-    // Back to the fullscreen window (a click on it): it covers again, and
-    // its own dialog stays up, placed after it so it draws and takes clicks
-    // above it -- a modal dialog hidden under its app looks like a hang.
+    // Its own dialog stays up above it once it covers again: a modal dialog
+    // hidden under its app looks like a hang.
     world.handle_action(Action::ToggleFloatingFocus);
     assert_eq!(world.fullscreen_on(OutputId(1)), Some(WindowId(1)));
     assert!(placement(&world, 9).visible);
@@ -597,8 +586,6 @@ fn a_dialog_over_a_covering_fullscreen_window_shows_while_it_has_focus() {
     assert!(!placement(&world, 8).visible);
     assert!(placement(&world, 9).visible);
     world.handle_event(Event::WindowClosed { id: WindowId(8) });
-    // Closing the dialog while it has focus returns focus to its parent,
-    // which covers again.
     world.handle_action(Action::ToggleFloatingFocus);
     world.handle_event(Event::WindowClosed { id: WindowId(9) });
     assert_eq!(focused(&world), Some(1));
@@ -611,7 +598,6 @@ fn a_dialog_over_a_covering_fullscreen_window_shows_while_it_has_focus() {
 #[test]
 fn a_dialog_through_a_tiled_window_draws_above_its_covering_parent() {
     let mut world = world();
-    // The app, floating.
     open(&mut world, 1);
     float_on_map(&mut world, 1);
     draw(&mut world, 1, 200, 200);
@@ -619,12 +605,9 @@ fn a_dialog_through_a_tiled_window_draws_above_its_covering_parent() {
     // unfloated: the parent link stays).
     open_with(&mut world, 2, with_parent(1));
     draw(&mut world, 2, 200, 200);
-    // Its dialog: floating, transient for the tiled window.
     open_with(&mut world, 3, with_parent(2));
     float_on_map(&mut world, 3);
     draw(&mut world, 3, 200, 200);
-    // Click the app and take it fullscreen: it covers the output, raised
-    // above its grand-dialog.
     world.handle_event(Event::FocusObserved { id: WindowId(1) });
     world.handle_event(Event::FullscreenRequested {
         id: WindowId(1),
@@ -653,17 +636,14 @@ fn a_dialog_on_a_parent_cycle_still_draws_above_its_covering_parent() {
     // The app, tiled and transient for a window that does not exist yet.
     open_with(&mut world, 1, with_parent(3));
     draw(&mut world, 1, 200, 200);
-    // Its dialog, floating and transient for the app...
     open_with(&mut world, 2, with_parent(1));
     float_on_map(&mut world, 2);
     draw(&mut world, 2, 200, 200);
-    // ...whose own dialog is floating, transient for the first dialog,
-    // closing the loop back to the app.
+    // The second dialog is transient for the first, closing the loop back to
+    // the app.
     open_with(&mut world, 3, with_parent(2));
     float_on_map(&mut world, 3);
     draw(&mut world, 3, 200, 200);
-    // Click the dialog and take it fullscreen: it covers the output, with
-    // the app's dialog above it.
     world.handle_event(Event::FocusObserved { id: WindowId(3) });
     world.handle_event(Event::FullscreenRequested {
         id: WindowId(3),
@@ -696,7 +676,6 @@ fn floating_or_un_floating_a_fullscreen_window_ends_its_fullscreen() {
 
 #[test]
 fn closing_a_focused_floating_window_hands_focus_back() {
-    // To a tiled parent.
     let mut world = strip_of(3, 3);
     open_with(&mut world, 9, with_parent(1));
     float_on_map(&mut world, 9);
@@ -853,7 +832,6 @@ fn a_floating_fullscreen_parent_stays_up_behind_its_dialog() {
     // Nothing covers while the dialog has focus (the same rule as for a
     // fullscreen column under a focused dialog).
     assert_eq!(world.fullscreen_on(OutputId(1)), None);
-    // A click on the game: it covers again, its dialog stays above it.
     world.handle_event(Event::FocusObserved { id: WindowId(7) });
     assert_eq!(world.fullscreen_on(OutputId(1)), Some(WindowId(7)));
     let order: Vec<u64> = world
@@ -864,8 +842,6 @@ fn a_floating_fullscreen_parent_stays_up_behind_its_dialog() {
         .map(|p| p.id.0)
         .collect();
     assert_eq!(order, vec![7, 9]);
-    // Focus on the strip: the unfocused fullscreen game hides and the strip
-    // shows; its dialog is then an ordinary floating window over the strip.
     world.handle_action(Action::ToggleFloatingFocus);
     assert!(!placement(&world, 7).visible);
     assert!(placement(&world, 9).visible);
@@ -1019,7 +995,6 @@ fn every_single_window_query_matches_the_arrangement() {
     world.handle_action(Action::ToggleFullscreen);
     world.handle_action(Action::FocusWindowId(WindowId(8)));
     world.handle_action(Action::ToggleFullscreen);
-    // A dialog chain on a tiled parent, and a fullscreen dialog above them.
     open_with(&mut world, 9, with_parent(3));
     float_on_map(&mut world, 9);
     draw(&mut world, 9, 200, 100);
@@ -1030,14 +1005,12 @@ fn every_single_window_query_matches_the_arrangement() {
         id: WindowId(10),
         fullscreen: true,
     });
-    // An inactive workspace with its own strip and a fullscreen column.
     world.handle_action(Action::FocusWorkspace(Vertical::Down));
     for id in 11..=13 {
         open(&mut world, id);
         draw(&mut world, id, 485, 580);
     }
     world.handle_action(Action::ToggleFullscreen);
-    // A second output with tiled and floating windows.
     world.handle_event(Event::OutputAdded {
         id: OutputId(2),
         area: Rect::new(1000, 0, 800, 600),

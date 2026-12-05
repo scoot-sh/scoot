@@ -40,12 +40,9 @@ fn scene() -> World {
     });
     for id in 1..=WINDOWS {
         open(&mut world, id);
-        // Every fifth window joins the column to its left, so columns stack.
         if id % 5 == 0 {
             world.handle_action(Action::ConsumeOrExpel(Horizontal::Left));
         }
-        // A new workspace every twenty windows, and the second output gets
-        // the middle third.
         if id % 20 == 0 {
             world.handle_action(Action::FocusWorkspace(Vertical::Down));
         }
@@ -154,11 +151,10 @@ fn arrange_cost() {
     long.handle_action(Action::FocusWindowId(WindowId(WINDOWS + 1)));
     long.handle_action(Action::ToggleFloatingFocus);
     measure("floating chain of 1000", long);
-    // PR #243's re-review scene: a tiled chain (each window the transient
-    // of the previous, set after it mapped so it stays tiled), as many
-    // floating dialogs on the chain's tip, and an unrelated window
-    // fullscreen over them -- the covering rule asks each dialog whether it
-    // descends from the fullscreen window.
+    // A tiled chain (each window the transient of the previous, set after it
+    // mapped so it stays tiled), as many floating dialogs on the chain's tip,
+    // and an unrelated window fullscreen over them: the covering rule asks
+    // each dialog whether it descends from the fullscreen window.
     // Fewer rounds: a quadratic tree takes tens of milliseconds a call.
     for n in [250, 1000] {
         let world = covered_chain(n);

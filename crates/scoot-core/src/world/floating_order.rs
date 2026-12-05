@@ -305,17 +305,12 @@ impl World {
                 scratch.visit[index] = Visit::Done;
             }
         }
-        // A dialog of the covering window draws above it, through whatever
-        // links it descends by -- including through a tiled window, which
-        // the levels above deliberately ignore (that window is below every
-        // floating window already, so its dialogs need no lift for *its*
-        // sake). The covering window is the exception: when it floats
-        // here, its shown dialogs would otherwise sit at their stack
-        // place, under it. Lift their level past its own; depths are
-        // untouched, so the chain order among lifted windows is unchanged,
-        // and a dialog already above it keeps its higher level. When the
-        // covering window is a tiled column there is nothing to lift past:
-        // the whole layer draws above it already.
+        // A dialog of the covering window draws above it through whatever links
+        // it descends by, including a tiled window, which the levels above ignore.
+        // When the covering window floats here, its shown dialogs would otherwise
+        // sit under it at their stack place, so lift their level past its own;
+        // depths are untouched, so chain order among lifted windows is kept. A
+        // tiled covering column needs no lift: the whole layer is above it.
         if let Some(covering) = covering
             && let Some(c) = stack.iter().position(|&id| id == covering)
         {

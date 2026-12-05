@@ -28,8 +28,6 @@ fn workspaces_always_end_in_one_empty_workspace() {
     assert_eq!(workspace_count(&world), 3);
 }
 
-// -- `World::workspaces`, the read side ----------------------------------
-
 #[test]
 fn an_empty_output_reports_one_empty_active_workspace() {
     let world = world();
@@ -86,8 +84,6 @@ fn the_reported_count_and_active_index_follow_the_tree() {
     assert_eq!(focused(&world), Some(1));
 }
 
-// -- `Action::FocusWorkspaceIndex`, the write side -----------------------
-
 #[test]
 fn focusing_a_workspace_by_index_activates_exactly_it() {
     let mut world = world();
@@ -139,9 +135,8 @@ fn an_out_of_range_workspace_index_is_ignored() {
 
 #[test]
 fn focusing_a_workspace_by_index_with_no_outputs_does_nothing() {
-    // Nothing to index into: the action must not reach a tree that isn't
-    // there. `reshape` already guards this, but it is the shape a protocol
-    // client can provoke (bind, then the output goes away).
+    // `reshape` already guards this, but a protocol client can provoke it
+    // (bind, then the output goes away).
     let mut world = World::new(config());
     world.handle_action(Action::FocusWorkspaceIndex(0));
     assert_eq!(world.workspaces(OutputId(1)), None);
@@ -192,8 +187,6 @@ fn observed_focus_switches_to_that_windows_workspace() {
     assert!(placement(&world, 1).visible);
 }
 
-// -- `Action::MoveWindowToWorkspaceIndex`, the write side ------------------
-
 #[test]
 fn moving_the_focused_window_by_index_carries_it_and_follows() {
     let mut world = world();
@@ -236,10 +229,8 @@ fn an_out_of_range_move_index_leaves_the_window_where_it_is() {
     let mut world = world();
     open(&mut world, 1);
     let before = world.workspaces(OutputId(1));
-    // One past the end, and the two extremes a client could send over a
-    // protocol that takes an unbounded number -- mirroring the focus-index
-    // case, including the promise the window is never lost: it stays where
-    // it was, still focused.
+    // Out of range, including the extremes a protocol client could send: the
+    // window is never lost, it stays where it was, still focused.
     for index in [2, usize::MAX / 2, usize::MAX] {
         world.handle_action(Action::MoveWindowToWorkspaceIndex(index));
         assert_eq!(world.workspaces(OutputId(1)), before, "index {index}");
@@ -261,16 +252,13 @@ fn moving_by_index_with_no_focused_window_does_nothing() {
 
 #[test]
 fn moving_by_index_with_no_outputs_does_nothing() {
-    // Nothing to move within: the action must not reach a tree that isn't
-    // there. `reshape` already guards this, but it is the shape a protocol
-    // client can provoke (bind, then the output goes away).
+    // `reshape` already guards this, but a protocol client can provoke it
+    // (bind, then the output goes away).
     let mut world = World::new(config());
     world.handle_action(Action::MoveWindowToWorkspaceIndex(0));
     world.handle_action(Action::MoveWindowToWorkspaceIndex(usize::MAX));
     assert_eq!(world.workspaces(OutputId(1)), None);
 }
-
-// -- `Action::FocusOutputWorkspaceIndex`, the output-targeted half -------
 
 const SECOND: Rect = Rect::new(1000, 0, 800, 600);
 
@@ -310,7 +298,6 @@ fn targeting_an_unfocused_output_switches_it_and_moves_focus_there() {
         output: OutputId(2),
         index: 1,
     });
-    // Output 2's active workspace moved...
     assert_eq!(
         world.workspaces(OutputId(2)),
         Some(Workspaces {
@@ -318,12 +305,10 @@ fn targeting_an_unfocused_output_switches_it_and_moves_focus_there() {
             active: 1
         })
     );
-    // ...focus followed it there, onto the empty workspace, so nothing is
-    // focused -- the same shape as switching onto an empty workspace on
-    // the focused output.
+    // Focus followed onto the empty workspace, so nothing is focused, the same
+    // as switching to an empty workspace on the focused output.
     assert_eq!(world.focused_output(), Some(OutputId(2)));
     assert_eq!(focused(&world), None);
-    // ...and output 1's list never moved.
     assert_eq!(
         world.workspaces(OutputId(1)),
         Some(Workspaces {
@@ -335,10 +320,9 @@ fn targeting_an_unfocused_output_switches_it_and_moves_focus_there() {
 
 #[test]
 fn targeting_the_already_active_workspace_of_another_output_still_moves_focus() {
-    // The focus-follows decision, pinned: a bar click is an interaction
-    // with that monitor, the way a click on a window focuses its output --
-    // so naming the workspace the other output already shows moves focus
-    // without switching anything.
+    // A bar click is an interaction with that monitor, like a click on a window
+    // focusing its output, so naming the workspace it already shows still
+    // moves focus without switching anything.
     let mut world = two_outputs();
     world.handle_action(Action::FocusOutputWorkspaceIndex {
         output: OutputId(2),
@@ -438,8 +422,6 @@ fn targeting_after_an_unplug_addresses_the_adopter_list() {
     assert!(placement(&world, 2).visible);
 }
 
-// -- `World::workspace_window_counts` -------------------------------------
-
 /// One window per check: the counts are the histogram of
 /// `window_workspace` over every window, with one entry per workspace and
 /// the active index beside it.
@@ -464,7 +446,6 @@ fn assert_counts_agree_with_window_workspace(world: &World, id: OutputId) {
 fn window_counts_follow_open_close_and_move() {
     let mut world = world();
     let mut counts = Vec::new();
-    // Empty output: one empty workspace, zero windows, active zero.
     assert_eq!(
         world.workspace_window_counts(OutputId(1), &mut counts),
         Some(0)
@@ -480,8 +461,6 @@ fn window_counts_follow_open_close_and_move() {
     assert_eq!(counts, vec![2, 0]);
     assert_counts_agree_with_window_workspace(&world, OutputId(1));
 
-    // Carry the focused window (2) down: it leaves ws0 for ws1, and the
-    // active index follows it there.
     world.handle_action(Action::MoveWindowToWorkspace(Vertical::Down));
     assert_eq!(
         world.workspace_window_counts(OutputId(1), &mut counts),

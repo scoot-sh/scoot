@@ -51,10 +51,9 @@ fn set_config_repairs_an_unusable_width_list_the_way_new_does() {
 }
 #[test]
 fn set_config_keeps_existing_columns_placeable() {
-    // The compositor refuses a `column_widths` shrink past live presets (see
-    // `reload`), but `set_config` itself must never leave `arrange` indexing
-    // out of range for whatever it *is* handed: validation keeps the list
-    // non-empty, and presets below the old length stay valid.
+    // `set_config` must never leave `arrange` indexing out of range for
+    // whatever it is handed: validation keeps the list non-empty, and presets
+    // below the old length stay valid.
     let mut world = world();
     open(&mut world, 1);
     world.set_config(Config {
@@ -69,10 +68,9 @@ fn set_config_keeps_existing_columns_placeable() {
     let _ = world.arrange();
 }
 
-// The clamp pins for `set_config`'s width-list handling: a caller handing a
-// list shorter than a live preset clamps the preset into range instead of
-// leaving `arrange` indexing out of range (the refusal path that used to sit
-// in front of this is gone -- a reload now applies width changes live).
+// A caller handing `set_config` a width list shorter than a live preset
+// clamps the preset into range instead of leaving `arrange` indexing out of
+// range.
 #[test]
 fn set_config_clamps_a_live_preset_past_a_shorter_list() {
     let mut world = World::new(Config {

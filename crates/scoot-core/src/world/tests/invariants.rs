@@ -489,9 +489,8 @@ fn apply_step(world: &mut World, step: Step, stashed: &mut Vec<EvictedOutput>, n
             }
         }
         Step::Replug { record } => {
-            // A monitor coming back under a fresh id, the shape PR #249
-            // restores by: a new output, then the kept record onto it. New
-            // outputs are also what keeps this driver multi-output against
+            // A monitor coming back under a fresh id: a new output, then the kept
+            // record onto it. New outputs also keep this driver multi-output against
             // the evictions draining them.
             *next_id += 1;
             let id = OutputId(*next_id);
