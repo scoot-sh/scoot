@@ -29,8 +29,8 @@ fn every_key_parses() {
 
 #[test]
 fn an_unknown_key_is_refused() {
-    let error = parse(b"colour = \"red\"\n").expect_err("unknown key refuses");
-    assert!(error.contains("colour"), "{error}");
+    let error = parse(b"colr = \"red\"\n").expect_err("unknown key refuses");
+    assert!(error.contains("colr"), "{error}");
 }
 
 #[test]

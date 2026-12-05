@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail on a break of one of the repository's mechanical rules.
 
-- "color", never "colour", outside tests, fixtures and lockfiles.
+- "color", never the British spelling, anywhere but lockfiles.
 - No file or Rust function named after an issue or PR number.
 - One nixpkgs revision in devenv.yaml, flake.nix, flake.lock and vm/flake.lock.
 - devenv.nix leaves `claude.code.enable` off (it would overwrite .claude/settings.json).
@@ -15,15 +15,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-COLOUR = re.compile(r"colour", re.IGNORECASE)
-COLOUR_ALLOWED = (
-    re.compile(r"(^|/)tests?(/|\.rs$|\.)"),
-    re.compile(r"(^|/)test_[^/]*\.py$"),
-    re.compile(r"\.test\.[jt]s$"),
-    re.compile(r"(^|/)fixtures/"),
+# The one place the repository spells it: the rule has to name what it refuses.
+BRITISH_SPELLING_OF_COLOR = "colour"
+BRITISH_COLOR = re.compile(BRITISH_SPELLING_OF_COLOR, re.IGNORECASE)
+# Third-party names in lockfiles, and this script.
+BRITISH_COLOR_ALLOWED = (
     re.compile(r"(^|/)(Cargo|flake|devenv|pnpm-lock)\.(lock|yaml)$"),
-    re.compile(r"^CHANGELOG\.md$"),
-    re.compile(r"^site/scripts/test-snippets\.mjs$"),
     re.compile(r"^scripts/check-repo-rules$"),
 )
 
@@ -50,15 +47,15 @@ def read_text(root, path):
         return None
 
 
-def check_colour(root, paths):
+def check_color_spelling(root, paths):
     for path in paths:
-        if any(rule.search(path) for rule in COLOUR_ALLOWED):
+        if any(rule.search(path) for rule in BRITISH_COLOR_ALLOWED):
             continue
         text = read_text(root, path)
         if text is None:
             continue
         for n, line in enumerate(text.splitlines(), 1):
-            if COLOUR.search(line):
+            if BRITISH_COLOR.search(line):
                 yield f"{path}:{n}: spell it \"color\""
 
 
@@ -148,7 +145,7 @@ def check_ci_ok(root):
 
 def problems(root):
     paths = tracked(root)
-    yield from check_colour(root, paths)
+    yield from check_color_spelling(root, paths)
     yield from check_issue_names(root, paths)
     yield from check_nixpkgs_pin(root)
     yield from check_devenv_claude(root)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for scripts/check-repo-rules: each rule passes a clean tree and fails a real break."""
+import importlib.machinery
 import json
 import subprocess
 import tempfile
@@ -7,6 +8,11 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check-repo-rules")
+BRITISH = (
+    importlib.machinery.SourceFileLoader("check_repo_rules", str(SCRIPT))
+    .load_module()
+    .BRITISH_SPELLING_OF_COLOR
+)
 REV = "78cc855faf4382e44b781c23bf9f456b924ef0e2"
 OTHER = "0" * 40
 
@@ -71,13 +77,16 @@ class RepoRules(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_british_spelling_in_code_fails(self):
-        self.repo.write("crates/scoot/src/paint.rs", "// the background colour\n")
+        self.repo.write("crates/scoot/src/paint.rs", f"// the background {BRITISH}\n")
         self.assert_fails("crates/scoot/src/paint.rs:1")
 
-    def test_british_spelling_in_a_test_is_allowed(self):
-        self.repo.write("crates/scoot/src/paint/tests.rs", 'parse("colour = 1");\n')
-        self.repo.write("crates/scoot/tests/config.rs", 'parse("colour = 1");\n')
-        self.assertEqual(self.repo.check().returncode, 0)
+    def test_british_spelling_in_a_test_fails_too(self):
+        self.repo.write("crates/scoot/src/paint/tests.rs", f'parse("{BRITISH} = 1");\n')
+        self.assert_fails("crates/scoot/src/paint/tests.rs:1")
+
+    def test_british_spelling_in_a_lockfile_is_allowed(self):
+        self.repo.write("site/pnpm-lock.yaml", f"  '@img/{BRITISH}@1.1.0': {{}}\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_file_named_after_a_pr_fails(self):
         self.repo.write("crates/scootbg/fuzz/regressions/whole/pr317-row-fit", "x")
