@@ -96,7 +96,6 @@ fn configure_is_acked_and_its_size_used() {
         }
     );
     assert_eq!(output.surface_size(), Some(size(1920, 1080)));
-    // A new configure (the output changed mode) replaces it.
     assert_eq!(output.configure(9, 1280, 1024), Effect::Ack(9));
     assert_eq!(output.surface_size(), Some(size(1280, 1024)));
 }
@@ -450,7 +449,6 @@ fn an_output_is_coming_until_its_configure_has_settled() {
     assert!(output.coming());
     output.configure_settled(9);
     assert!(!output.coming());
-    // Closed a second time: given up, nothing to wait for.
     assert_eq!(output.closed(), Effect::DestroyAndGiveUp);
     assert!(!output.coming());
 }

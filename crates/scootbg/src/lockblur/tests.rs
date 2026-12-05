@@ -30,7 +30,6 @@ fn the_small_image_keeps_the_aspect_and_the_long_side_bound() {
     assert_eq!(small_dims(1920, 1080), Some((320, 180)));
     assert_eq!(small_dims(3840, 2160), Some((320, 180)));
     assert_eq!(small_dims(1080, 1920), Some((180, 320)));
-    // Already small: unchanged.
     assert_eq!(small_dims(100, 50), Some((100, 50)));
     assert_eq!(small_dims(1, 1), Some((1, 1)));
     // A sliver keeps at least one pixel on its short side.
@@ -73,7 +72,6 @@ fn a_solid_buffer_stays_exactly_that_color() {
 #[test]
 fn a_hard_edge_becomes_a_smooth_ramp_and_the_mean_is_kept() {
     let (w, h) = (1280, 720);
-    // Left half black, right half white.
     let buffer = xrgb(w, h, w as usize * 4, |x, _| {
         if x < w / 2 { [0; 3] } else { [255; 3] }
     });
@@ -90,7 +88,6 @@ fn a_hard_edge_becomes_a_smooth_ramp_and_the_mean_is_kept() {
     // borders they have not faded toward the other side more than a blur
     // that wide allows.
     assert!(red[0] < 20 && red[red.len() - 1] > 235, "{red:?}");
-    // The edge itself is mid-gray.
     let middle = red[red.len() / 2];
     assert!((100..=155).contains(&middle), "{middle}");
     // Rows are alike: the image varies along x only.
@@ -131,7 +128,6 @@ fn a_buffer_shorter_than_its_size_says_is_an_error_not_a_panic() {
     assert_eq!(blurred_png(&[], 100, 100, 400), Err(BlurError::Short));
     // A stride under one row.
     assert_eq!(blurred_png(&full, 100, 100, 399), Err(BlurError::Short));
-    // A stride that overflows the size arithmetic.
     assert_eq!(
         blurred_png(&full, 100, 100, usize::MAX),
         Err(BlurError::Short)
@@ -143,7 +139,6 @@ fn a_buffer_shorter_than_its_size_says_is_an_error_not_a_panic() {
 
 #[test]
 fn slivers_and_the_largest_side_work() {
-    // One pixel.
     let one = xrgb(1, 1, 4, |_, _| [9, 8, 7]);
     let (w, h, rgb) = decode(&blurred_png(&one, 1, 1, 4).unwrap());
     assert_eq!((w, h, &rgb[..]), (1, 1, &[9, 8, 7][..]));

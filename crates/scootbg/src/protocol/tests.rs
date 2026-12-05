@@ -467,7 +467,6 @@ fn a_workspace_slideshow_is_refused() {
 
 #[test]
 fn workspace_requests_need_a_good_name() {
-    // Missing.
     assert!(matches!(
         parse(br##"{"protocol":1,"type":"set-workspace","color":"#c03020"}"##),
         Err(RequestError::NoWorkspace)
@@ -476,12 +475,10 @@ fn workspace_requests_need_a_good_name() {
         parse(br##"{"protocol":1,"type":"clear-workspace"}"##),
         Err(RequestError::NoWorkspace)
     ));
-    // Empty.
     assert!(matches!(
         parse(br##"{"protocol":1,"type":"clear-workspace","workspace":""}"##),
         Err(RequestError::EmptyWorkspace)
     ));
-    // Past the bound.
     let long = "w".repeat(crate::choices::MAX_WORKSPACE_NAME + 1);
     assert!(matches!(
         parse(
@@ -510,7 +507,6 @@ fn workspace_requests_need_a_good_name() {
         parse(br##"{"protocol":1,"type":"set-workspace","workspace":"2","color":"#c03020","duration-ms":"500"}"##),
         Err(RequestError::BadTransition(_))
     ));
-    // A clear-workspace with transition fields is refused, like a clear.
     assert!(matches!(
         parse(br##"{"protocol":1,"type":"clear-workspace","workspace":"2","transition":"fade"}"##),
         Err(RequestError::TransitionWithClear)
@@ -574,7 +570,6 @@ fn only_an_object_is_a_request() {
             String::from_utf8_lossy(line)
         );
     }
-    // Leading whitespace before the object is still fine.
     assert_eq!(
         parse(b" \t\r\n{\"protocol\":1,\"type\":\"kill\"}").unwrap(),
         Request::Kill
@@ -622,7 +617,6 @@ fn apply_config_round_trips() {
     assert!(line.ends_with('\n'));
     assert_eq!(parse(line.trim_end().as_bytes()).unwrap(), request);
     assert_eq!(request.name(), "apply-config");
-    // Keys in any order, other fields ignored, as for every request.
     let reordered = br##"{"config":{"output":{"DP-2":{"color":"#101014"}},"image":"/a b.png"},
         "extra":[1,2],"profile":"scoot","type":"apply-config","protocol":1}"##;
     assert_eq!(parse(reordered).unwrap(), request);
@@ -711,7 +705,6 @@ fn a_url_set_parses_and_round_trips() {
         }
     );
     assert_eq!(image.mode, Mode::Fit);
-    // The wire carries the URL and the hash in hex.
     assert_eq!(
         request.line(),
         format!(
@@ -719,7 +712,6 @@ fn a_url_set_parses_and_round_trips() {
               \"sha256\":\"{sha}\",\"mode\":\"fit\",\"fill\":\"#000000\",\"filter\":\"lanczos3\"}}\n"
         )
     );
-    // Without a pin, no `sha256` goes out.
     let plain =
         parse(b"{\"protocol\":1,\"type\":\"set\",\"image\":\"http://127.0.0.1:1/a.png\"}").unwrap();
     assert!(
@@ -731,7 +723,6 @@ fn a_url_set_parses_and_round_trips() {
 
 #[test]
 fn url_and_hash_misuse_is_refused() {
-    // A hash that is not one.
     let bad = parse(
         b"{\"protocol\":1,\"type\":\"set\",\"image\":\"https://example.com/a.png\",\"sha256\":\"zz\"}",
     );
@@ -762,7 +753,6 @@ fn url_and_hash_misuse_is_refused() {
 #[test]
 fn a_set_carries_a_transition() {
     use crate::transition::{Easing, Kind, Spec};
-    // Absent: none.
     assert_eq!(
         parse(br##"{"protocol":1,"type":"set","color":"#000000"}"##).unwrap(),
         Request::Set {
@@ -803,7 +793,6 @@ fn a_set_carries_a_transition() {
             },
         }
     );
-    // The line carries a transition, and it round-trips.
     let request = Request::Set {
         show: Show::Color(Color::parse("#101014").unwrap()),
         output: Some("DP-1".into()),
@@ -825,7 +814,6 @@ fn a_set_carries_a_transition() {
          \"angle\":\"0\",\"position\":\"0,0\"}\n"
     );
     assert_eq!(parse(line.trim_end().as_bytes()).unwrap(), request);
-    // A `set` with no transition carries no transition fields.
     let plain = Request::Set {
         show: Show::Color(Color::parse("#101014").unwrap()),
         output: None,
@@ -869,7 +857,6 @@ fn a_set_carries_a_transition() {
             other => panic!("{line:?}: {other:?}"),
         }
     }
-    // A `clear` with transition fields is refused, saying why.
     match parse(br##"{"protocol":1,"type":"clear","transition":"fade"}"##) {
         Err(RequestError::TransitionWithClear) => {}
         other => panic!("{other:?}"),
@@ -935,7 +922,6 @@ fn a_slideshow_line_is_what_the_docs_say() {
 
 #[test]
 fn a_slideshow_needs_a_directory_and_its_pace() {
-    // No target at all.
     assert!(matches!(
         parse(br#"{"protocol":1,"type":"set"}"#),
         Err(RequestError::NoTarget)
@@ -1063,7 +1049,6 @@ fn animate_absent_animates_false_stills_anything_else_refuses() {
     .line();
     assert!(line.contains("\"animate\":\"false\""), "{line}");
     assert_eq!(parse(line.trim_end().as_bytes()).unwrap().line(), line);
-    // Anything else is refused, naming the value.
     let Err(RequestError::BadAnimate(got)) =
         parse(br##"{"protocol":1,"type":"set","image":"/p/a.gif","animate":"yes"}"##)
     else {

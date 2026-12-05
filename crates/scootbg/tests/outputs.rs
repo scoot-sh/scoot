@@ -188,7 +188,6 @@ fn each_output_gets_one_configured_background_surface() {
             let region = &trace.input_region[surface];
             let region_requests = &trace.requests[region];
             assert_eq!(region_requests, &["destroy"], "{region}");
-            // The compositor put it on the output it was made for.
             assert_eq!(
                 trace.entered[surface],
                 std::slice::from_ref(output),
@@ -441,8 +440,6 @@ fn an_accept_that_cannot_succeed_rests_the_listener_and_the_wallpaper_stays() {
         log()
     );
 
-    // The limit comes back: the waiting client is answered, with the
-    // surface still configured.
     let restored = Instant::now();
     soft_nofile(pid, &original);
     let reply = waiting.wait_with_output().unwrap();

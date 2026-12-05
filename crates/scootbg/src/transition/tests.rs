@@ -538,7 +538,6 @@ fn hostile_geometry_cannot_panic() {
 #[test]
 fn assemble_rules() {
     let spell = str::to_owned;
-    // Nothing: none.
     assert_eq!(
         assemble(None, None, None, None, None, None, None, spell),
         Ok(Spec::none())

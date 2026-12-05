@@ -241,7 +241,6 @@ mod tests {
             ..Spec::default()
         };
         assert_eq!(reply_wait(&set(long)), Duration::from_secs(90));
-        // A zero duration lands at once: no extra wait.
         let instant = Spec {
             duration_ms: 0,
             ..long

@@ -818,14 +818,12 @@ fn wipe_damage(lo: f64, hi: f64, dims: (u32, u32), angle_deg: f64) -> Damage {
             n += 1;
         }
     };
-    // Corners inside the band.
     for (x, y) in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)] {
         let p = proj(x, y);
         if p >= s0 && p <= s1 {
             push(x, y);
         }
     }
-    // Each edge's intersections with the four sides.
     for s in [s0, s1] {
         // x = 0 and x = w (needs dy != 0).
         if dy.abs() > 1e-9 {

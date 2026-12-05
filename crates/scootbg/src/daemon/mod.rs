@@ -270,7 +270,6 @@ impl Daemon {
             // The lock screen's pictures, brought in line with what the
             // outputs now show: comparisons only unless something changed.
             lockscreen::sync(&mut self.wayland.state);
-            // The frosted backdrops, the same way.
             backdrop::sync(&mut self.wayland.state);
             // Transitions whose frame is due: the timer woke the loop for
             // them, or a turn passed. Cheap when idle (no outputs
@@ -311,9 +310,8 @@ impl Daemon {
             // and `control`'s module docs). Resting keeps its slot, with no
             // events asked for, so the indices below stay fixed.
             let (listen, timeout) = self.listening.poll_plan(Instant::now);
-            // A running slideshow wakes the loop for its next step: the
-            // sooner of the two timeouts. Without one the timeout is what
-            // it was, so an idle daemon sleeps exactly as before.
+            // A running slideshow wakes the loop for its next step: the sooner of
+            // the two timeouts.
             let now = Instant::now();
             let rotation_timeout = self
                 .wayland

@@ -87,7 +87,6 @@ fn unknown_commands_are_errors() {
     for unknown in ["apply", "", "--serve"] {
         assert_eq!(args(&[unknown]), Err(Error::Unknown(unknown.to_owned())));
     }
-    // Close enough to guess: the nearest command, named with where to read.
     for (typo, command) in [("--daemon", "daemon"), ("Query", "query"), ("Set", "set")] {
         assert_eq!(
             args(&[typo]),
@@ -122,7 +121,6 @@ fn help_json_routes_and_typos_teach() {
     assert_eq!(args(&["query", "help"]), Ok(Command::Help(Topic::Query)));
     assert_eq!(args(&["daemon", "help"]), Ok(Command::Help(Topic::Daemon)));
     assert!(Topic::Json.text().contains("\"schema_version\""));
-    // A typo'd flag names the flag it meant and where to read.
     let error = args(&["daemon", "--profiel", "x"]).unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -320,7 +318,6 @@ fn set_takes_a_color_and_an_optional_output_in_any_order() {
 
 #[test]
 fn set_and_clear_take_a_workspace() {
-    // A color for a workspace, in any order.
     assert_eq!(
         args(&["set", "#c03020", "--workspace", "2"]),
         Ok(Command::Client(Request::SetWorkspace {
@@ -339,7 +336,6 @@ fn set_and_clear_take_a_workspace() {
             transition: crate::transition::Spec::none(),
         }))
     );
-    // An image for a workspace.
     assert_eq!(
         args(&["set", "/p/a.png", "--workspace", "web"]),
         Ok(Command::Client(Request::SetWorkspace {
@@ -355,7 +351,6 @@ fn set_and_clear_take_a_workspace() {
             transition: crate::transition::Spec::none(),
         }))
     );
-    // Clearing a workspace mapping.
     assert_eq!(
         args(&["clear", "--workspace", "2"]),
         Ok(Command::Client(Request::ClearWorkspace {
@@ -370,7 +365,6 @@ fn set_and_clear_take_a_workspace() {
             workspace: "2".into(),
         }))
     );
-    // Without --workspace, the same lines are the old requests.
     assert_eq!(args(&["set", "#c03020"]), set("#c03020", None));
     assert_eq!(args(&["clear"]), clear(None));
 }
@@ -390,12 +384,10 @@ fn a_bad_workspace_is_a_usage_error() {
         args(&["set", "#c03020", "--workspace", &long]),
         Err(Error::BadWorkspace { .. })
     ));
-    // Twice is repeated, like every other flag.
     assert!(matches!(
         args(&["set", "#c03020", "--workspace", "1", "--workspace", "2"]),
         Err(Error::Repeated { .. })
     ));
-    // Missing its value.
     assert!(matches!(
         args(&["set", "#c03020", "--workspace"]),
         Err(Error::MissingValue { .. })
@@ -600,7 +592,6 @@ fn image_flags_are_checked() {
             Err(Error::ImageOnly(flag))
         );
     }
-    // And `clear` takes none of them.
     assert!(matches!(
         args(&["clear", "--mode", "fit"]),
         Err(Error::Unexpected { .. })
@@ -765,7 +756,6 @@ fn daemon_flags_are_checked() {
             })
         );
     }
-    // Close enough to guess: `--profiles=x` meant `--profile`.
     assert_eq!(
         args(&["daemon", "--profiles=x"]),
         Err(Error::Hint {
@@ -815,7 +805,6 @@ fn apply_config_takes_a_profile_and_the_section() {
         args(&["apply-config", "--serve", "--profile=scoot", "{}"]),
         apply("scoot", "{}", true)
     );
-    // Whitespace around the object is JSON's.
     assert_eq!(
         args(&["apply-config", " {} "]),
         apply("default", "{}", false)
@@ -892,7 +881,6 @@ fn set_takes_a_transition() {
             transition,
         }))
     };
-    // Defaults: none, so the change lands at once.
     assert_eq!(args(&["set", "#c03020"]), with(Spec::none()));
     assert_eq!(
         args(&["set", "#c03020", "--transition", "none"]),
@@ -970,7 +958,6 @@ fn set_takes_a_transition() {
             glow: None,
         })
     );
-    // Angles normalize; flags take `=` too, in any order.
     assert_eq!(
         args(&[
             "set",
@@ -1172,7 +1159,6 @@ fn every_without_a_directory_is_refused() {
             "https://example.com/a.png".into()
         ))
     );
-    // Missing entirely: still not a directory.
     assert_eq!(
         args(&["set", "/no/such/file.png", "--every", "30m"]),
         Err(Error::EveryNeedsDirectory("/no/such/file.png".into()))
@@ -1257,7 +1243,6 @@ fn no_animate_stills_the_image() {
         panic!("not an image set");
     };
     assert!(!image.animate, "--no-animate stills");
-    // Without it, animation checks stay on.
     let Command::Client(Request::Set {
         show: Show::Image(image),
         ..
@@ -1266,7 +1251,6 @@ fn no_animate_stills_the_image() {
         panic!("not an image set");
     };
     assert!(image.animate);
-    // On a color it is refused: a color has no frames.
     assert!(matches!(
         args(&["set", "#ffffff", "--no-animate"]),
         Err(Error::ImageOnly(_))
@@ -1320,7 +1304,6 @@ fn no_animate_with_workspace_stills_the_mapped_image() {
     assert!(!image.animate, "--no-animate stills the mapping");
     assert_eq!(workspace.as_ref(), "2");
     assert!(output.is_none());
-    // Without it, the mapped animation is checked like any image's.
     let Command::Client(Request::SetWorkspace {
         show: Show::Image(image),
         ..
@@ -1329,7 +1312,6 @@ fn no_animate_with_workspace_stills_the_mapped_image() {
         panic!("not a workspace image set");
     };
     assert!(image.animate);
-    // A link maps stilled the same way: a download is one image.
     let Command::Client(Request::SetWorkspace {
         show: Show::Image(image),
         ..
@@ -1345,7 +1327,6 @@ fn no_animate_with_workspace_stills_the_mapped_image() {
         panic!("not a workspace image set");
     };
     assert!(!image.animate, "--no-animate stills a mapped link");
-    // A color has no frames, mapped or not.
     assert!(matches!(
         args(&["set", "#ffffff", "--workspace", "2", "--no-animate"]),
         Err(Error::ImageOnly(_))
@@ -1470,7 +1451,6 @@ fn an_image_path_is_kept_exactly_whatever_its_encoding() {
     ] {
         assert_eq!(parse([OsString::from(word), raw.clone()]), Ok(want));
     }
-    // A second path is still refused, named lossily.
     assert!(matches!(
         parse([OsString::from("sample-image"), "a.png".into(), raw.clone()]),
         Err(Error::Unexpected { command: "sample-image", argument }) if argument.contains('\u{fffd}')

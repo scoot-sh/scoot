@@ -86,12 +86,10 @@ fn a_line_over_max_is_refused_before_it_ends() {
     for step in [1, 4, 11, 4096] {
         assert_eq!(collect(&data, step, 10), vec![Err(())], "step {step}");
     }
-    // A complete line over max, arriving in one read, is refused too.
     assert_eq!(
         collect(b"ok\nxxxxxxxxxxxx\nnext\n", 4096, 10),
         vec![Ok("ok".to_owned()), Err(())]
     );
-    // And an overlong unterminated tail at the end of the stream.
     let mut buffer = LineBuffer::new(4);
     let mut scratch = [0u8; 16];
     let mut source = Trickle {
@@ -141,7 +139,6 @@ fn reading_into_a_full_buffer_is_an_error_not_a_panic() {
     assert_eq!(buffer.read_from(&mut source, &mut scratch).unwrap(), 4);
     // Not drained: the next read has no room.
     assert!(buffer.read_from(&mut source, &mut scratch).is_err());
-    // An empty scratch buffer is refused the same way.
     let mut empty = LineBuffer::new(3);
     assert!(empty.read_from(&mut source, &mut []).is_err());
 }

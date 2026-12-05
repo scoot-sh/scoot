@@ -190,7 +190,6 @@ fn a_live_set_that_cannot_be_drawn_says_why_in_query() {
         why.starts_with("shared memory:") && why.contains("os error 12"),
         "draw_error {why:?} is not the buffer's ENOMEM (limit {limit} bytes)"
     );
-    // What it showed before stays, and is not what was asked.
     assert_eq!(after["shows"], json!({"color": "#102030"}));
     assert!(daemon.try_wait().unwrap().is_none(), "the daemon died");
     let log = std::fs::read_to_string(session.daemon_log()).unwrap();

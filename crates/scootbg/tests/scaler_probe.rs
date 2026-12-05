@@ -204,7 +204,6 @@ fn scaling_draws_refuse_under_a_tight_limit() {
         why.contains("out of memory") && why.contains("for scaling"),
         "draw_error {why:?} is not the scaler probe's refusal (limit {limit} bytes)"
     );
-    // What it showed before stays, and is not what was asked.
     assert_eq!(after["shows"], json!({"color": "#102030"}));
     assert!(daemon.try_wait().unwrap().is_none(), "the daemon died");
     let log = std::fs::read_to_string(session.daemon_log()).unwrap();

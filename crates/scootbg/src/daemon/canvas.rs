@@ -509,7 +509,6 @@ impl Canvas {
         // What replaces the old single-pixel buffer, destroyed after the
         // commit.
         let mut retired = None;
-        // Whether this draw attaches a buffer.
         let mut attached = true;
         // A rendered image waits only for a draw of that image: any other
         // draw makes it moot (dropped at once, not at the next `clear`).

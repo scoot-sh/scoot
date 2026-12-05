@@ -83,9 +83,7 @@ fn the_fractional_scale_draws_at_device_pixels() {
         output.progress(Some(&wanted), output.scale()),
         Progress::Done
     );
-    // The same scale again changes nothing.
     assert!(!output.prefer_fractional(180));
-    // A new one redraws.
     assert!(output.prefer_fractional(150));
     assert!(matches!(
         output.plan(Some(&wanted), output.scale()),

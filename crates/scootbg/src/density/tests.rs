@@ -47,15 +47,14 @@ fn the_protocol_rounds_halves_away_from_zero() {
     // The protocol's own example: 100×50 at 1.5 is 150×75.
     assert_eq!(scaled_length(100, 180), Some(150));
     assert_eq!(scaled_length(50, 180), Some(75));
-    // The ticket's case: 2560 px at 1.5 is 1707 logical (rounded up, as
-    // scoot does), and 1707 × 1.5 = 2560.5 rounds to 2561.
+    // 2560 px at 1.5 is 1707 logical (rounded up, as scoot does), and
+    // 1707 × 1.5 = 2560.5 rounds to 2561.
     assert_eq!(scaled_length(1707, 180), Some(2561));
     // wlroots truncates the logical size to 1706: 2559.
     assert_eq!(scaled_length(1706, 180), Some(2559));
     // 1600×1000 at 1.5: scoot's 1067×667 is drawn 1601×1001.
     assert_eq!(scaled_length(1067, 180), Some(1601));
     assert_eq!(scaled_length(667, 180), Some(1001));
-    // Exact at integer scales.
     assert_eq!(scaled_length(800, 240), Some(1600));
     assert_eq!(scaled_length(1600, 120), Some(1600));
     // Just below and above a half.
@@ -166,7 +165,7 @@ fn an_integer_scale_multiplies_and_sets_the_buffer_scale() {
             scale: 2
         })
     );
-    // wl_output's 2 for a 1.5 output: larger than the output, as before.
+    // wl_output's 2 for a 1.5 output: larger than the output.
     assert_eq!(
         Scale::Integer(2).buffer(size(1067, 667)).map(|b| b.dims),
         Some((2134, 1334))
@@ -258,7 +257,6 @@ fn a_stale_smaller_scale_gives_way_to_the_output() {
     assert!(preferred.set_fractional(120));
     assert!(preferred.set_buffer_scale(1));
     assert_eq!(preferred.scale(2), Scale::Integer(2));
-    // The compositor catches up.
     assert!(preferred.set_fractional(180));
     assert_eq!(preferred.scale(2), Scale::Fractional(180));
     // The other way round (1.5 lowered to 1, the fraction stale): the
@@ -324,8 +322,7 @@ fn only_a_stale_fraction_falls_short_of_the_mode() {
 #[test]
 fn falling_short_by_example() {
     let mode = size(1600, 1000);
-    // The reviewer's case: sway's 1066×666 at 1.5, the stale 1.25 would be
-    // 1333×833.
+    // sway's 1066×666 at 1.5; the stale 1.25 would be 1333×833.
     assert!(Scale::Fractional(150).falls_short(size(1066, 666), mode));
     assert!(!Scale::Fractional(180).falls_short(size(1066, 666), mode));
     // scoot's 1067×667 at 1.5 overshoots by one: fine.

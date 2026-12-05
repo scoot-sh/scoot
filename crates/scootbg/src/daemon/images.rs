@@ -322,10 +322,9 @@ pub fn land(state: &mut State, done: Done, qh: &QueueHandle<State>) {
         let transition = trial.transition;
         saved.record_workspace(output, workspace, &choice, transition, generation);
         if !choices.set_workspace(output, workspace, choice, transition, generation) {
-            // Superseded while it decoded: `rendered` is dropped, after
-            // it was checked for stashing nothing... it cannot be
-            // stashed (nothing maps this serial now). Answered, as a
-            // superseded color is, once what replaced it is on screen.
+            // Superseded while it decoded: `rendered` is dropped, since nothing
+            // maps this serial now to stash it under. Answered, as a superseded
+            // color is, once what replaced it is on screen.
             waiters.push(trial.conn, generation);
             return;
         }

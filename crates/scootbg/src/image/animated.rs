@@ -228,8 +228,6 @@ pub fn decode_checked(path: &Path, fill: Color) -> Result<Checked, DecodeError> 
     }
 }
 
-// --- GIF ---
-
 /// Starts a GIF decode: RGBA frames, the byte cap as the decoder's own
 /// memory limit, and the header size checked against the pixel budget.
 fn gif_decoder<R: BufRead + Seek>(
@@ -302,7 +300,6 @@ fn gif<R: BufRead + Seek>(reader: &mut R, fill: Color) -> Result<Option<Animated
     loop {
         let next = decoder.read_next_frame().map_err(corrupt)?;
         let Some(frame) = next else { break };
-        // A frame with no pixels is not a frame.
         if frame.width == 0 || frame.height == 0 {
             return Err(DecodeError::Corrupt("a GIF frame is empty".into()));
         }
@@ -356,7 +353,6 @@ fn gif<R: BufRead + Seek>(reader: &mut R, fill: Color) -> Result<Option<Animated
             saved = Some(canvas.clone());
         }
         composite_gif_rgba(&mut canvas, frame, width);
-        // Flatten to RGB over the fill for storage.
         let mut rgb = buffer(pixels * 3)?;
         flatten_rgba_over_fill(&canvas, &mut rgb, fill);
         frames.push(AnimFrame {
@@ -451,8 +447,6 @@ fn flatten_rgba_over_fill(canvas: &[u8], rgb: &mut [u8], fill: Color) {
     }
 }
 
-// --- APNG ---
-
 fn apng<R: BufRead + Seek>(reader: &mut R, fill: Color) -> Result<Option<Animated>, DecodeError> {
     let corrupt = |error: png::DecodingError| match error {
         png::DecodingError::IoError(error) if error.kind() != std::io::ErrorKind::UnexpectedEof => {
@@ -504,9 +498,8 @@ fn apng<R: BufRead + Seek>(reader: &mut R, fill: Color) -> Result<Option<Animate
     // way in. Fallible, like every other pixel buffer.
     let pixels = width as usize * height as usize;
     let mut canvas = buffer(pixels * 4)?;
-    // Seed the canvas with the fill flattened? No: start transparent and
-    // flatten per frame (transparent shows the fill). An opaque first
-    // frame covers it anyway.
+    // Start transparent and flatten per frame, so transparency shows the
+    // fill; an opaque first frame covers it anyway.
     let mut frames: Vec<AnimFrame> = Vec::with_capacity(num_frames as usize);
     let mut saved: Option<Vec<u8>> = None;
     // The decoder wants a buffer large enough for a whole frame, and
@@ -657,8 +650,6 @@ fn composite_apng_subframe(
     }
 }
 
-// --- Animated WebP ---
-
 fn webp<R: BufRead + Seek>(reader: &mut R, fill: Color) -> Result<Option<Animated>, DecodeError> {
     let corrupt = |error: image_webp::DecodingError| DecodeError::Corrupt(error.to_string());
     let mut decoder = image_webp::WebPDecoder::new(reader).map_err(corrupt)?;
@@ -698,9 +689,8 @@ fn webp<R: BufRead + Seek>(reader: &mut R, fill: Color) -> Result<Option<Animate
     }
     let mut raw = buffer(frame_len)?;
     let mut frames: Vec<AnimFrame> = Vec::with_capacity(num_frames as usize);
-    // The first frame comes from `read_image` semantics? No: for animated
-    // images `read_frame` returns each frame in order, already composited
-    // onto the canvas, starting with the first.
+    // For animated images `read_frame` returns each frame in order, already
+    // composited onto the canvas, starting with the first.
     for _ in 0..num_frames {
         let duration_ms = match decoder.read_frame(raw.get_mut(..frame_len).unwrap_or_default()) {
             Ok(duration) => normalize_delay(u64::from(duration)),

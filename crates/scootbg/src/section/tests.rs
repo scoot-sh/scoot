@@ -518,7 +518,6 @@ fn url_values_are_checked() {
 #[test]
 fn transition_keys_parse_stand_alone_and_order_canonically() {
     use crate::transition::{Easing, Kind, Spec};
-    // Absent: none, everywhere.
     let plain = parse(r##"{"color":"#1e1e2e"}"##).unwrap();
     assert_eq!(plain.transition(None), Spec::none());
     assert_eq!(plain.transition(Some("DP-1")), Spec::none());
@@ -566,7 +565,7 @@ fn transition_keys_parse_stand_alone_and_order_canonically() {
             glow: None,
         }
     );
-    // Canonical order is byte order, with the new keys among the old.
+    // Canonical order is byte order.
     assert_eq!(
         section.canonical(),
         r##"{"color":"#1e1e2e","duration-ms":"800","transition":"fade","output":{"DP-1":{"angle":"90","image":"/a.png","transition":"wipe"}}}"##

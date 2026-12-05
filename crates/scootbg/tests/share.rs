@@ -304,7 +304,6 @@ fn outputs_of_one_size_share_one_image_on_scoot() {
         "one pool for both outputs, a buffer per output"
     );
 
-    // One output gets its own image: two sets of pixels now.
     ok(
         &session,
         &[
@@ -380,7 +379,6 @@ fn full_size_colors_never_write_into_pixels_another_output_shows() {
         both(&format!("round {round}: image"), &|s, w| {
             assert_quadrants(s, false, w)
         });
-        // One output's color first: the other keeps the image, untouched.
         ok(&session, &["set", "#c03020", "--output", &names[0]]);
         let one = session.scoot_screenshot(ids[0]);
         one.assert_all(common::rgb("#c03020"), "the colored one");
@@ -389,7 +387,6 @@ fn full_size_colors_never_write_into_pixels_another_output_shows() {
             false,
             &format!("round {round}: the image beside a color"),
         );
-        // Then both.
         ok(&session, &["set", "#2040c0"]);
         both(&format!("round {round}: color"), &|s, w| {
             s.assert_all(common::rgb("#2040c0"), w)
@@ -466,7 +463,6 @@ fn sharing_survives_hotplug_on_sway() {
     assert_eq!(wait_maps(pid, 1, "shared"), [kb]);
     assert_eq!(pools(&session), [2]);
 
-    // Unplug the first: the second still shows the shared pixels.
     session.swaymsg(&["output", &outputs[0].0, "unplug"]);
     configured(&session, 1);
     let kept = &outputs[1].0;
@@ -494,7 +490,6 @@ fn sharing_survives_hotplug_on_sway() {
     );
     assert_eq!(wait_maps(pid, 1, "after plugging one in"), [kb]);
 
-    // A per-output image on the new one splits them.
     let new = now.iter().find(|o| &o.0 != kept).unwrap().0.clone();
     ok(
         &session,

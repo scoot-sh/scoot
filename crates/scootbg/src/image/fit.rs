@@ -77,7 +77,6 @@ pub fn layout(mode: Mode, image: (u32, u32), target: (u32, u32)) -> Option<Layou
     if iw == 0 || ih == 0 || tw == 0 || th == 0 {
         return None;
     }
-    // Whether the image is wider than the target, in aspect: iw/ih > tw/th.
     let wider = u64::from(iw) * u64::from(th) > u64::from(ih) * u64::from(tw);
     let layout = match mode {
         Mode::Fill => {

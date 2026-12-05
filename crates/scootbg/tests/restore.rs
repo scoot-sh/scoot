@@ -174,7 +174,6 @@ fn a_set_survives_a_restart() {
         }
     }
 
-    // A change after a restore is saved too, and restored next time.
     let mut daemon = session.daemon();
     shows(&session, &want);
     ok(&session, &["set", GREEN, "--output", &names[0]]);
@@ -194,7 +193,6 @@ fn a_set_survives_a_restart() {
         ],
     );
     shot(&session, &names[0]).assert_all(rgb(GREEN), "changed after a restore");
-    // `clear` is saved as well: the next start shows nothing.
     ok(&session, &["clear"]);
     stop(&session, &mut daemon);
     assert_eq!(
@@ -394,12 +392,10 @@ fn profiles_do_not_share_state() {
     let mut daemon = session.daemon_with(&["--profile", "sway"]);
     shows(&session, &[(names[0].as_str(), color(BLUE))]);
     stop(&session, &mut daemon);
-    // And the default profile has nothing of either.
     assert!(!state_file(&session, "default").exists());
     assert!(read_state(&session, "scoot").contains("profile scoot\n"));
     assert!(read_state(&session, "sway").contains("profile sway\n"));
 
-    // A bad name is a usage error before anything starts.
     let out = session.run(&["daemon", "--profile", "../escape"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(!session.state_home.join("escape").exists());
@@ -449,7 +445,6 @@ fn an_unusable_state_file_never_stops_the_daemon() {
     shows(&session, &[(names[0].as_str(), color(BLUE))]);
     stop(&session, &mut daemon);
 
-    // A state directory others can write to: a warning, and it still works.
     let dir = file.parent().unwrap();
     std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
     let mut daemon = session.daemon();

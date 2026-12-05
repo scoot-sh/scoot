@@ -91,7 +91,6 @@ fn the_last_save_wins() {
     let started = Instant::now();
     assert!(saver.flush(Duration::from_secs(20)));
     assert!(started.elapsed() < Duration::from_secs(1));
-    // And it can save again after going idle.
     saver.save("again\n".to_owned());
     assert!(saver.flush(Duration::from_secs(20)));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "again\n");
@@ -189,8 +188,7 @@ fn another_writers_temporary_file_is_left_alone() {
     std::fs::create_dir_all(&scratch.0).unwrap();
     let file = scratch.0.join("default");
     let pid = rustix::process::getpid().as_raw_nonzero();
-    // The name every write of this pid used before, and one drawn like
-    // `write_atomic`'s.
+    // A name from the pid alone, and one drawn like `write_atomic`'s.
     let others = [
         scratch.0.join(format!(".default.{pid}.tmp")),
         temp_path(&file, super::unique()),
@@ -209,7 +207,6 @@ fn another_writers_temporary_file_is_left_alone() {
             "{other:?}"
         );
     }
-    // Two writes never draw the same name.
     assert_ne!(
         temp_path(&file, super::unique()),
         temp_path(&file, super::unique())

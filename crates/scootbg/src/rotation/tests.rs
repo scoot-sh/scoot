@@ -14,7 +14,6 @@ fn every_takes_durations_at_least_a_minute_whole_minutes_at_most_a_week() {
     assert_eq!(parse_every("1d"), Ok(86400));
     assert_eq!(parse_every("7d"), Ok(7 * 24 * 3600));
     assert_eq!(parse_every("7d"), Ok(MAX_EVERY_SECS));
-    // Refused, naming what is wrong.
     assert_eq!(
         parse_every("30s"),
         Err(EveryError::TooShort),
@@ -184,7 +183,6 @@ fn shuffling_replays_with_a_seed_and_keeps_the_set() {
     let mut ranked = first.clone();
     ranked.sort();
     assert_eq!(ranked, sorted, "a permutation, nothing lost or doubled");
-    // Unshuffled stays sorted.
     assert_eq!(order(sorted.clone(), false, 42), sorted);
     assert_eq!(order(sorted.clone(), true, 42), first);
 }

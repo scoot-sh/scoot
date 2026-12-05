@@ -1382,7 +1382,6 @@ fn change<I: Iterator<Item = Result<String, String>>>(
             }
         });
         if let Some((index, flag, value)) = flag {
-            // `--no-animate` is a boolean: no value, never repeated.
             if flag == NO_ANIMATE {
                 if value.is_some() {
                     return Err(unexpected(arg));

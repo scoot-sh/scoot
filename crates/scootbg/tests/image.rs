@@ -458,7 +458,6 @@ fn a_failed_set_leaves_the_previous_wallpaper() {
         .scoot_screenshot(ids[1])
         .assert_all([0x30, 0x60, 0x90], "the image stays");
     assert_eq!(shows(&session), before);
-    // And the daemon still works.
     ok(&session, &["set", path_str(&good)]);
     session
         .scoot_screenshot(ids[0])
@@ -629,7 +628,6 @@ fn outputs_of_different_sizes_and_hotplug_on_sway() {
         }
     }
 
-    // Plugged in later: drawn for it (a new decode).
     session.swaymsg(&["create_output"]);
     configured(&session, 3);
     let third = sway_outputs(&session)[2].0.clone();

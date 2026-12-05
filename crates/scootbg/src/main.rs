@@ -89,8 +89,6 @@ fn main() -> ExitCode {
             }
         },
         cli::Command::Client(request) => match client::send(&request) {
-            // `kill`, `set`, `clear` and the workspace mapping commands
-            // print nothing on success; the others print the reply.
             Ok(_)
                 if matches!(
                     request,

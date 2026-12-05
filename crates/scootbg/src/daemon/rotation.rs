@@ -243,13 +243,9 @@ pub fn drive_due(state: &mut State, qh: &QueueHandle<State>, now: Instant) {
     if !due {
         return;
     }
-    // The directory went away mid-rotation: every later step would fail
-    // to draw, waking the daemon once a minute for nothing. Stop at the
-    // first step past it instead (one `stat` per step; none while idle or
-    // between steps), said on stderr and visible as `rotation` going away
-    // in `query`. A file deleted on its own still fails only its own step
-    // (`draw_failed` until the next one): only a lost directory stops the
-    // show, and a re-created one starts with a fresh `set`.
+    // The directory went away mid-rotation: every later step would fail to
+    // draw, waking the daemon once a minute for nothing, so stop at the first
+    // step past it. A file deleted on its own fails only its own step.
     let dir = state
         .rotation
         .as_ref()

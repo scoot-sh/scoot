@@ -129,7 +129,6 @@ fn a_slideshow_starts_reports_and_stops() {
         rotation(&session),
         json!({"directory": path, "every_secs": 1800, "shuffle": false, "files": 2})
     );
-    // Real pixels: the first file, filling the output.
     let id = session.scoot_ipc(r#"{"type":"outputs"}"#)["outputs"][0]["id"]
         .as_u64()
         .unwrap();
@@ -140,12 +139,10 @@ fn a_slideshow_starts_reports_and_stops() {
         "the first file shows: {at:?}"
     );
 
-    // A color `set` stops it; `query` no longer reports one.
     ok(&session, &["set", "#101014"]);
     assert_eq!(rotation(&session), Value::Null);
     assert_eq!(shows(&session)[0], json!({"color": "#101014"}));
 
-    // Again, shuffled and scoped to one output.
     let name = session.query()["outputs"][0]["name"]
         .as_str()
         .unwrap()
@@ -158,7 +155,6 @@ fn a_slideshow_starts_reports_and_stops() {
         rotation(&session),
         json!({"directory": path, "every_secs": 7200, "shuffle": true, "files": 2})
     );
-    // A `clear` stops it too.
     ok(&session, &["clear"]);
     assert_eq!(rotation(&session), Value::Null);
     assert_eq!(shows(&session)[0], Value::Null);
@@ -181,14 +177,12 @@ fn a_slideshow_advances_on_its_timer() {
 
     ok(&session, &["set", path_str(&dir), "--every", "1m"]);
     assert_eq!(shows(&session)[0]["image"], json!(red));
-    // The second file, then the first again: it cycles, not once.
     session.query_until("the rotation advances", |o| {
         o[0]["shows"]["image"] == json!(blue)
     });
     session.query_until("the rotation cycles", |o| {
         o[0]["shows"]["image"] == json!(red)
     });
-    // Still reported meanwhile.
     assert_eq!(rotation(&session)["files"], json!(2));
 
     kill(&session, &mut daemon);
@@ -216,7 +210,6 @@ fn misuse_is_refused_and_changes_nothing() {
     // An empty directory reaches the daemon, which refuses it (exit 1).
     let stderr = fails(&session, 1, &["set", path_str(&empty), "--every", "30m"]);
     assert!(stderr.contains("no files"), "{stderr}");
-    // Nothing changed anywhere.
     assert_eq!(shows(&session)[0], Value::Null);
     assert_eq!(rotation(&session), Value::Null);
 
@@ -296,7 +289,6 @@ fn a_slideshow_step_animates_through_its_transition() {
     let Some(session) = Session::start_sized("rotation-transition", SMALL, SMALL) else {
         return;
     };
-    // Debug-shortened to 1 s.
     let mut daemon = session.daemon_logged(&[("SCOOTBG_DEBUG_ROTATION_EVERY", "1")]);
     configured(&session, 1);
     let dir = session.runtime_dir().join("wallpapers");
@@ -316,22 +308,17 @@ fn a_slideshow_step_animates_through_its_transition() {
         ],
     );
     // The first file shows before `set` returns; under contention the first
-    // 1 s step may already have advanced past it (the same race the older
-    // 1 s-step tests have), so either file proves files show.
+    // 1 s step may already have advanced past it, so either file proves files show.
     let first = shows(&session)[0]["image"].clone();
     assert!(
         first == json!(red) || first == json!(blue),
         "the first file shows, or the show already stepped: {first}"
     );
-    // A step animates: it goes through a transition, not a cut. (Without
-    // the per-step stamp this never fires: the pending transition's
-    // generation matches no stamp and is dropped unread. The first file's
-    // own fade ends before `set` returns, so any fade seen is a step's.
-    // Starting one needs only the step's pixels landed, not the finish,
-    // so a loaded box still shows it.)
+    // A step animates: a transition, not a cut. This guards the per-step stamp:
+    // without it the pending transition matches no stamp and is dropped. The first
+    // file's own fade ends before `set` returns, so any fade seen is a step's, and
+    // starting one needs only the step's pixels, so a loaded box still shows it.
     session.query_until("the step animates", |o| o[0]["transition"] == json!("fade"));
-    // The steps keep firing: the recorded choice moves on to each file in
-    // turn, then cycles.
     let state_file = session.state_home.join("scootbg").join("default");
     for (what, needle) in [
         ("the rotation steps", blue.clone()),
@@ -351,7 +338,6 @@ fn a_slideshow_step_animates_through_its_transition() {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    // ... and a later step animates again.
     session.query_until("a later step animates too", |o| {
         o[0]["transition"] == json!("fade")
     });
@@ -428,7 +414,6 @@ fn a_slideshow_with_an_undecodable_first_file_starts_and_advances() {
     assert!(stderr.contains("slideshow"), "{stderr}");
     assert!(stderr.contains(path_str(&other)), "{stderr}");
     assert!(!stderr.contains("nothing was changed"), "{stderr}");
-    // The rotation changed all the same ...
     assert_eq!(
         rotation(&session)["directory"],
         json!(path_str(&other)),
@@ -544,7 +529,6 @@ fn a_refused_second_slideshow_keeps_the_running_one() {
         probe_stderr.contains("too many images"),
         "never managed a Busy refusal: {probe_stderr}"
     );
-    // The running slideshow (the fillers' directory) survived the refusal.
     assert_eq!(
         rotation(&session)["directory"],
         json!(path_str(&slow)),
@@ -791,7 +775,6 @@ fn a_slideshow_first_file_past_the_animation_cap_still_starts() {
         stderr.contains("--no-animate"),
         "the refusal names the still flag: {stderr}"
     );
-    // The show still started: `query` reports the new directory.
     assert_eq!(
         rotation(&session),
         json!({"directory": path_str(&dir), "every_secs": 1800, "shuffle": false, "files": 1})

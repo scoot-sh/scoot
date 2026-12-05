@@ -390,7 +390,6 @@ fn curtain_drops_from_the_top_by_default_and_follows_its_angle() {
 #[test]
 fn dawn_turns_the_light_first_and_dusk_the_dark_each_evenly() {
     let dims = (320, 200);
-    // Bright on the left, dark on the right, flat vertically.
     let split = picture(dims, |x, _| {
         let v = (255 - x * 255 / 320) as u8;
         [v, v, v]

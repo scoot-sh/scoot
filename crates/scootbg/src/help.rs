@@ -241,10 +241,9 @@ mod tests {
 
     #[test]
     fn every_flag_in_a_usage_block_is_in_its_json_row() {
-        // Each command's own help page opens with a USAGE block; every
-        // `--flag` it names must be in that command's tabulated usage, so
-        // the JSON cannot fall behind a flag the parser gained (`--sha256`
-        // was the one that did).
+        // Each command's own help page opens with a USAGE block; every `--flag`
+        // it names must be in that command's tabulated usage, so the JSON cannot
+        // fall behind a flag the parser gained.
         let pages = [
             ("daemon", crate::cli::daemon_help()),
             ("set", crate::cli::SET_HELP.to_owned()),

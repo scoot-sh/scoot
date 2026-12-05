@@ -119,7 +119,6 @@ fn an_empty_section_makes_a_missing_file() {
         &[],
     );
     assert_eq!(text, want);
-    // Nowhere to keep state: nothing to do, and no error.
     record_clear(None, &scoot(), &empty()).unwrap();
 }
 

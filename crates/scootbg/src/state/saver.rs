@@ -226,18 +226,13 @@ fn write_through(file: &Path, bytes: &[u8], unique: u64) -> io::Result<()> {
         .mode(0o700)
         .create(dir)?;
     let temp = temp_path(file, unique);
-    // `create_new` (`O_CREAT | O_EXCL`) makes a fresh 0600 file or fails.
-    // It never follows a symbolic link, dangling or not, and never takes a
-    // name something already holds: a link someone guessed the name with,
-    // or another writer that drew the same name (see `fallback_unique`).
-    // Either way only this write fails, loudly, and whatever holds the name
-    // is left alone. Nothing at the name is removed first: that would let
-    // two writers that drew one name each take the other's file away, and
-    // one rename the other's half-written file into place (review of PR
-    // #315).
-    // A failed open made nothing, so there is nothing of ours to remove:
-    // whatever holds the name (another writer's file) is left alone,
-    // whatever the error was.
+    // `create_new` (`O_CREAT | O_EXCL`) makes a fresh 0600 file or fails:
+    // it never follows a symbolic link or takes a name something already
+    // holds (a guessed link, or another writer that drew the same name; see
+    // `fallback_unique`). Nothing at the name is removed, before or after a
+    // failed open: two writers that drew one name would take each other's
+    // file away, and one could rename the other's half-written file into
+    // place.
     let mut out = OpenOptions::new()
         .write(true)
         .create_new(true)
