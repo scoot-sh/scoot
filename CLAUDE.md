@@ -174,7 +174,7 @@ issue to Done when its PR merges. The `backlog` skill has the queries.
   merge), `scoot-implementer` (one item, never merges), `scoot-reviewer`
   (never edits or merges). Delegate to fresh subagents, not forks. An agent
   that returns at once with no tool calls hasn't done the work.
-- The local checkout stays at `code/flexwm`: the dev VM's 9p share points
+- The local checkout lives at `code/scoot`: the dev VM's 9p share points
   there.
 - `HANDOFF.md` (gitignored) holds short-lived session state; anything
   durable goes here, in Linear or in `docs/`.
