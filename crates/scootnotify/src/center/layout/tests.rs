@@ -97,7 +97,6 @@ fn every_group_and_entry_is_a_row_with_its_targets() {
         panic!()
     };
     assert!(closed.buttons.is_empty());
-    // The title row: Clear all and the switch.
     assert_eq!(
         panel
             .header_targets
@@ -106,7 +105,6 @@ fn every_group_and_entry_is_a_row_with_its_targets() {
             .collect::<Vec<_>>(),
         vec![Target::ClearAll, Target::Dnd]
     );
-    // Rows stack without overlap, inside the body's width.
     for pair in panel.rows.windows(2) {
         assert!(pair[0].rect.y + pair[0].rect.height <= pair[1].rect.y);
     }
@@ -185,7 +183,6 @@ fn a_tall_history_is_capped_and_scrolls() {
     assert!(panel.content_h > panel.body.height);
     let max = panel.max_scroll();
     assert_eq!(max, panel.content_h - panel.body.height);
-    // Scrolling to the last entry shows it whole; to the first, back to 0.
     let last = panel.rows.last().unwrap().targets[0].0.clone();
     let scroll = panel.scroll_to(&last, 0);
     let row = panel.rows.last().unwrap();
@@ -196,7 +193,6 @@ fn a_tall_history_is_capped_and_scrolls() {
     );
     let first = panel.rows[1].targets[0].0.clone();
     assert_eq!(panel.scroll_to(&first, scroll), panel.rows[1].rect.y);
-    // A target in view keeps the scroll.
     assert_eq!(
         panel.scroll_to(&first, panel.rows[1].rect.y),
         panel.rows[1].rect.y
@@ -226,7 +222,6 @@ fn hits_land_on_buttons_rows_and_the_title_row() {
     let (bx, by) = center(button);
     let at = |cy: i64| cy + i64::from(panel.body.y);
     assert_eq!(panel.hit(bx, at(by), 0), Some(row.targets[1].0.clone()));
-    // Past the buttons, still on the row: the row's own target.
     let (rx, _) = center(row.rect);
     let buttons_end = row
         .targets
@@ -245,7 +240,6 @@ fn hits_land_on_buttons_rows_and_the_title_row() {
         panel.hit(i64::from(panel.width) + 10, at(i64::from(row.rect.y)), 0),
         None
     );
-    // Scrolled, the same point is another row.
     let scrolled = panel.hit(rx, at(i64::from(row.rect.y) + 4), row.rect.height + 10);
     assert_ne!(scrolled, Some(Target::Entry(row_key(row))));
 }
@@ -298,7 +292,6 @@ fn a_full_ring_lays_out() {
             .count(),
         17
     );
-    // At most three buttons each.
     for row in &panel.rows {
         if let RowKind::Entry(entry) = &row.kind {
             assert!(entry.buttons.len() <= MAX_BUTTONS);
@@ -388,7 +381,6 @@ fn a_group_is_one_washed_block_on_the_gap() {
                 assert!(
                     row.rect.y >= block.y && row.rect.y + row.rect.height <= block.y + block.height
                 );
-                // Text hangs past the tile.
                 assert!(row.rect.x + FOCUS_INSET >= block.x + BLOCK_PAD + INDENT);
             }
             RowKind::Empty(_) => panic!("the sample is not empty"),
@@ -487,13 +479,11 @@ fn hover_hit_testing_tells_go_from_dismiss() {
         panic!("an entry")
     };
     let key = e.key;
-    // On the summary: go.
     let text_x = i64::from(row.rect.x + FOCUS_INSET + 10);
     assert_eq!(
         panel.hit(text_x, at(row.rect.y + 12), 0),
         Some(Target::Entry(key))
     );
-    // On the dismiss button: dismiss, its box inside the row, top right.
     let d = e.dismiss;
     assert!(d.x + d.width <= row.rect.x + row.rect.width);
     assert!(d.y >= row.rect.y && d.y + d.height <= row.rect.y + row.rect.height);
@@ -502,7 +492,6 @@ fn hover_hit_testing_tells_go_from_dismiss() {
     // The summary never runs under it, measured as it draws.
     let summary_end = drawn_end(&text(), &Look::default(), &e.summary);
     assert!(summary_end <= i64::from(d.x), "{summary_end} past {d:?}");
-    // The tile's column beside the entries: nothing.
     let RowKind::Group(group) = &panel.rows[0].kind else {
         panic!()
     };
@@ -511,7 +500,6 @@ fn hover_hit_testing_tells_go_from_dismiss() {
         panel.hit(i64::from(group.tile.x + 4), at(below_tile), 0),
         None
     );
-    // The head line: the group (collapse), its clear button: clear.
     let head = &panel.rows[0];
     assert_eq!(
         panel.hit(i64::from(head.rect.x + 8), at(head.rect.y + 8), 0),
@@ -557,7 +545,6 @@ fn progress_and_critical_rows() {
     assert_eq!(bar.height, PROGRESS_H);
     assert_eq!(entries[2].progress.map(|(_, v)| v), Some(63));
     assert!(entries[2].dot.is_some() && entries[2].badge.is_none());
-    // The bar sits under the body and above the meta line, inside the row.
     let row = panel
         .rows
         .iter()

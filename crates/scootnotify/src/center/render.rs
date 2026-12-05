@@ -477,7 +477,6 @@ pub fn paint(
         }
     };
 
-    // The title row.
     let header = &panel.header;
     paint_line(
         text,
@@ -543,7 +542,6 @@ pub fn paint(
         );
     }
 
-    // The body, scrolled inside its window.
     let bottom = dev.y_at(panel.body.y.saturating_add(panel.body.height));
     let mut window = canvas.window(top, bottom.saturating_sub(top));
     let scrolled = |dy: i32| {
@@ -613,7 +611,6 @@ pub fn paint(
             paint_row(&mut window, text, &ctx, row, scrolled(dy), still);
         }
     }
-    // The rows that left, sliding out over the rest.
     let border = config.border_px;
     if let Some(moving) = scene.moving {
         for ghost in moving.motion.ghosts() {
@@ -824,7 +821,6 @@ fn block_rows(
         },
         None => return,
     };
-    // Every row the fill or the wash touches.
     let (mut top, mut bottom) = (shape.y0, shape.y0 + shape.h);
     if let Some((_, rect)) = wash {
         top = top.min(i64::from(rect.y));
@@ -1505,7 +1501,6 @@ fn fill_shaded_rows(
     if bottom <= top {
         return;
     }
-    // The straight band between the corner rows.
     let (band0, band1) = ((y0 + r).max(top), (y0 + h - r).min(bottom));
     match shade {
         Shade::Flat(color) if band1 > band0 => fill_in(
@@ -1552,7 +1547,6 @@ fn fill_shaded_rows(
         } else {
             rf - from_bottom as f32 - 0.5
         };
-        // The straight middle of a corner row, one run.
         let inner = Rect {
             x: x0 + r as u32,
             y: y as u32,

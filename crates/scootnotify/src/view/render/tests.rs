@@ -120,7 +120,6 @@ fn a_card_has_its_ring_fill_and_ink() {
     assert_near(at(&pixels, width, x, 1), lit);
     assert_near(at(&pixels, width, x, 2), row(2));
     assert_near(at(&pixels, width, x, 30), row(30));
-    // The summary row carries foreground ink.
     let foreground = look.theme.foreground;
     let row = card.summary[0].baseline as u32;
     let ink = (0..width).any(|x| {

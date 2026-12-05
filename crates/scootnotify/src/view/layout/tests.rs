@@ -266,7 +266,6 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
         assert_eq!(now.close, moved(was.close));
         assert_eq!(now.icon, moved(was.icon));
     }
-    // Every card sits wholly inside the padded surface.
     for card in &padded.cards {
         assert!(card.rect.x + card.rect.width + pad.right <= padded.width);
         assert!(card.rect.y + card.rect.height + pad.bottom <= padded.height);
@@ -326,11 +325,9 @@ fn the_wash_card_puts_the_tile_left_the_text_beside_it_and_the_meta_line_last() 
             height: TILE_PX
         }
     );
-    // The text column starts a gap after the tile; the summary first.
     let text_x = i64::from(content_x + TILE_PX + TILE_GAP);
     assert_eq!(card.summary[0].x, text_x);
     assert!(card.summary[0].baseline > i64::from(top));
-    // The meta line is last, under the body: "mail · 00:00".
     let meta: String = card.app.runs.iter().map(|run| run.text.as_str()).collect();
     let want = format!(
         "mail · {}",
@@ -339,7 +336,6 @@ fn the_wash_card_puts_the_tile_left_the_text_beside_it_and_the_meta_line_last() 
     assert_eq!(meta, want);
     assert_eq!(card.app.x, text_x);
     assert!(card.app.baseline > card.body.last().unwrap().baseline);
-    // Its hover twin says where a click goes.
     let go: String = card.go.runs.iter().map(|run| run.text.as_str()).collect();
     // The test font has neither an arrow nor a guillemet: the plain one.
     assert_eq!(go, "Go to mail >");
@@ -347,7 +343,6 @@ fn the_wash_card_puts_the_tile_left_the_text_beside_it_and_the_meta_line_last() 
         (card.go.x, card.go.baseline),
         (card.app.x, card.app.baseline)
     );
-    // The close box sits CLOSE_INSET in from the card's top-right corner.
     assert_eq!(
         card.close,
         Rect {
@@ -357,9 +352,7 @@ fn the_wash_card_puts_the_tile_left_the_text_beside_it_and_the_meta_line_last() 
             height: CLOSE_PX
         }
     );
-    // The card is at least as tall as its tile and pads.
     assert!(card.rect.height >= TILE_PX + 2 * (PAD + config.border_px));
-    // Lifting under the pointer changes the fill, nothing else.
     assert_ne!(card.lifted, card.fill);
 }
 
@@ -386,14 +379,12 @@ fn the_pill_shows_under_two_or_more_and_counts_the_hidden() {
     };
     let notes: Vec<Notification> = (1..=5).map(|id| note(id, "a", "s", "b")).collect();
     let refs: Vec<&Notification> = notes.iter().collect();
-    // One card: no pill.
     let one = layout(&refs[..1], &config, &text, 13.0, 2_000);
     assert!(one.pill.is_none());
     assert_eq!(one.height, one.cards[0].rect.height);
     // Two shown, none hidden: Clear all alone.
     let two = layout(&refs[..2], &config, &text, 13.0, 2_000);
     assert_eq!(two.pill.as_ref().map(|p| p.more.as_str()), Some(""));
-    // Five, two shown: "3 more · ".
     let five = layout(&refs, &config, &text, 13.0, 2_000);
     let pill = five.pill.as_ref().unwrap();
     assert_eq!(pill.more, "3 more · ");
@@ -626,7 +617,6 @@ fn an_image_takes_the_right_of_the_text_and_holds_the_card_open() {
             .sum();
         line.x as u32 + width <= image.x - IMAGE_GAP + 2
     }));
-    // The card is at least as tall as the image needs.
     assert!(card.rect.y + card.rect.height >= image.y + image.height + PAD);
     assert!(without.cards[0].image.is_none());
 }

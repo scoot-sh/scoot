@@ -37,7 +37,6 @@ fn the_timer_is_armed_only_while_a_visible_card_owes_a_relabel_or_an_expiry() {
     );
     // No surface (the last card left, the compositor hid it): nothing.
     assert_eq!(relabel_wait(false, relative.relabel_ms, now_ms), None);
-    // The stack after the card left: nothing owed.
     let empty = layout::layout(&[], &Config::default(), &text, 13.0, now_ms);
     assert_eq!(relabel_wait(true, empty.relabel_ms, now_ms), None);
     // Absolute times never change on their own.
@@ -54,7 +53,6 @@ fn the_timer_is_armed_only_while_a_visible_card_owes_a_relabel_or_an_expiry() {
     // A boundary already past waits the floor, never zero (no spin).
     let past = relabel_wait(true, Some(1_000), now_ms).unwrap();
     assert_eq!(past, Duration::from_millis(250));
-    // The timer: disarmed when neither is owed, else the earlier.
     let soon = Instant::now() + Duration::from_secs(1);
     let later = soon + Duration::from_secs(5);
     assert_eq!(next_wake(None, None), None);

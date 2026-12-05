@@ -162,7 +162,6 @@ fn notify(
 }
 
 fn main() {
-    // --- notify: one seed per shape the server sorts ---
     write(
         "notify",
         "plain",
@@ -229,7 +228,6 @@ fn main() {
         ),
     );
 
-    // --- markup: one seed per parser row ---
     for (name, text) in [
         ("plain", "a plain body, nothing to parse"),
         (
@@ -255,7 +253,6 @@ fn main() {
         write("markup", name, text.as_bytes());
     }
 
-    // --- image-data: honest shapes the validator sorts ---
     write(
         "image-data",
         "rgba-4x4",

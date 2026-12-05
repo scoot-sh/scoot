@@ -105,7 +105,6 @@ fn odd_shapes_are_no_image() {
             Ok(raw) => assert!(validate(&raw).is_none(), "an odd shape validated"),
         }
     }
-    // Trailing bytes past the struct are misshapen too.
     let mut trailing = struct_bytes(2, 2, 8, true, 8, 4, &solid(2, 2, 4, 1));
     trailing.push(0);
     let mut reader = Reader::le(&trailing);

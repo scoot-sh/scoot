@@ -221,7 +221,6 @@ fn rules_parse_match_and_steer() {
 
 #[test]
 fn rules_refuse_loudly() {
-    // A 33rd rule is one too many.
     let mut many = String::new();
     for _ in 0..33 {
         many.push_str("[[rule]]\napp_name = \"a\"\n");
@@ -257,7 +256,6 @@ fn hostile_rules_are_bounded() {
         capped.push_str("[[rule]]\napp_name = \"a\"\n");
     }
     assert_eq!(parse(capped.as_bytes()).unwrap().rule.len(), 32);
-    // History's own boundary rows hold: 0 keeps none, 256 keeps most.
     assert!(parse(b"history_max = 0\n").is_ok());
     assert!(parse(b"history_max = 256\n").is_ok());
 }
@@ -309,7 +307,6 @@ fn a_reload_without_an_answer_keeps_the_running_gap() {
     // running daemon had 20.
     let fresh = super::parse(b"").unwrap().with_gap(None, Some(20));
     assert_eq!(fresh.margin(), 20, "not the constant 12");
-    // An answer wins.
     assert_eq!(
         super::parse(b"")
             .unwrap()
@@ -317,7 +314,6 @@ fn a_reload_without_an_answer_keeps_the_running_gap() {
             .margin(),
         8
     );
-    // A start with nothing applied keeps the constant.
     assert_eq!(
         super::parse(b"").unwrap().with_gap(None, None).margin(),
         scootui::surface::GAP

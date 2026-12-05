@@ -44,7 +44,6 @@ fn a_user_key_wins_and_every_other_key_stays_the_looks() {
     let (look, notes) = resolve(LAYER, "[effects]\nmotion = \"spring\"\n");
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(look.motion.curve, Curve::Spring);
-    // Only `motion` moved.
     let mut expected = layered;
     expected.motion.curve = Curve::Spring;
     assert_eq!(look, expected);
@@ -162,13 +161,11 @@ fn the_frosted_backdrop_is_the_look_s_and_the_user_s_effects_win() {
             blur: 30,
         }
     );
-    // Off entirely from the user's own file, and a stronger tint.
     let (look, notes) = resolve(layer, "[effects]\nbackdrop = \"none\"\nbackdrop-tint = 1\n");
     assert!(notes.is_empty(), "{notes:?}");
     assert!(!look.frost.frosted);
     assert_eq!(look.frost.tint, 255);
     assert_eq!(look.frost.blur, 30, "the look's blur stays");
-    // On from the user's file over a look that never set it.
     let (look, _) = resolve(
         "",
         "[effects]\nbackdrop = \"frosted\"\nbackdrop-blur = 12\n",
@@ -180,7 +177,6 @@ fn the_frosted_backdrop_is_the_look_s_and_the_user_s_effects_win() {
         scootui::surface::FROSTED.tint,
         "the shared default"
     );
-    // A bad value is a note; the look's value stands.
     let (look, notes) = resolve(layer, "[effects]\nbackdrop = \"glass\"\n");
     assert!(look.frost.frosted);
     assert_eq!(notes.len(), 1, "{notes:?}");
@@ -217,12 +213,10 @@ fn a_frosted_look_s_quiet_ink_reads_over_the_worst_wallpaper() {
         assert!(look.theme.dim.contrast_ratio(worst) >= 4.5);
         assert!(look.theme.foreground.contrast_ratio(worst) >= 4.5);
     }
-    // A dim that already reads stays; an unfrosted look is untouched.
     let strong = frosted("#ffffff", "#e0e0e0", "#000000", 0.82);
     assert_eq!(strong.theme.dim, Color::parse("#e0e0e0").unwrap());
     let (plain, _) = resolve("[colors]\ndim = \"#8e918d\"\nsurface = \"#1b1d1c\"\n", "");
     assert_eq!(plain.theme.dim, Color::parse("#8e918d").unwrap());
-    // Settling twice is settling once.
     let mut again = afterglow.clone();
     again.settle_frost();
     assert_eq!(again, afterglow);

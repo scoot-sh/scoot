@@ -40,7 +40,6 @@ fn the_newest_card_fronts_a_deck_of_two_sheets_and_the_pill_counts_the_rest() {
     let front = deck.cards[0].rect;
     assert_eq!(deck.cards[0].id, 5, "the newest is in front");
     assert_eq!(front.y, 0);
-    // Two sheets, back to front, each peeking further and narrower.
     assert_eq!(deck.sheets.len(), MAX_SHEETS);
     let (back, near) = (deck.sheets[0].rect, deck.sheets[1].rect);
     assert_eq!(near.y + near.height, front.y + front.height + SHEET_PEEK);
@@ -51,7 +50,6 @@ fn the_newest_card_fronts_a_deck_of_two_sheets_and_the_pill_counts_the_rest() {
     assert_eq!(near.x, front.x + SHEET_INSET);
     assert_eq!(back.x, front.x + 2 * SHEET_INSET);
     assert!(back.width < near.width && near.width < front.width);
-    // Their tops hide behind the front card.
     assert!(near.y > front.y && near.y < front.y + front.height);
     // Every card not in full is counted: 2 collapsed + 2 hidden.
     assert_eq!(deck.hidden, 4);
@@ -63,7 +61,6 @@ fn the_newest_card_fronts_a_deck_of_two_sheets_and_the_pill_counts_the_rest() {
     assert_eq!(deck.input.len(), 3);
     assert_eq!(deck.input[1].y, front.y + front.height);
     assert_eq!(deck.input[1].height, 2 * SHEET_PEEK);
-    // A deck is shorter than its list.
     assert!(deck.height < list.height);
 }
 
@@ -78,7 +75,6 @@ fn critical_cards_break_out_above_the_deck() {
     assert_eq!(deck.cards[0].rect.y, 0);
     let critical = deck.cards[0].rect;
     assert_eq!(deck.cards[1].rect.y, critical.y + critical.height + GAP);
-    // One normal card behind the front: one sheet.
     assert_eq!(deck.sheets.len(), 1);
     // The lines moved with their card.
     let line = &deck.cards[1].summary[0];

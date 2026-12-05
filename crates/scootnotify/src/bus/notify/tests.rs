@@ -97,12 +97,10 @@ fn an_odd_action_string_is_ignored() {
 #[test]
 fn misshapen_bodies_are_invalid_args() {
     let good = notify_bytes("a", 0, "", "", "", &[], &[], 0);
-    // Truncated, trailing garbage, and an empty body.
     for bytes in [&good[..good.len() - 1], b"junk", b""] {
         let mut reader = Reader::le(bytes);
         assert!(parse(&mut reader, ":1.1").is_err());
     }
-    // Trailing bytes past the eight arguments.
     let mut trailing = good.clone();
     trailing.push(0);
     let mut reader = Reader::le(&trailing);

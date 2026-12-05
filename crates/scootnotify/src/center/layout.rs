@@ -419,7 +419,6 @@ pub fn layout(input: &Input<'_>, text: &Text, look: &Look, wall: &Wall) -> Panel
     let content_w = block_w.saturating_sub(2 * BLOCK_PAD);
     let content_right = content_x + content_w;
 
-    // The title row, lined up with the tiles.
     let top = pad.top + border + PAD;
     let baseline = body_m.centered(top, TITLE_H);
     let title_w = text.measure_face(None, TITLE, em, scootui::text::Face::BOLD);
@@ -673,7 +672,6 @@ fn group_rows(
     let head_base = f.meta_m.centered(head_y, HEAD_H);
     let count = plain(count_text, g.text_x + name_w + 6, head_base);
     let name = plain(name, g.text_x, head_base);
-    // The head's own row: the head line, and a collapsed group's peek.
     let mut head = Rect {
         x: g.text_x.saturating_sub(FOCUS_INSET),
         y: head_y.saturating_sub(FOCUS_INSET),
@@ -726,7 +724,6 @@ fn group_rows(
             peek,
         })),
     });
-    // Rows hang under the head line, beside the tile and under it.
     let mut ey = head.y + head.height;
     if !collapsed {
         let primary = (
@@ -871,8 +868,6 @@ fn entry_row(
             y += BUTTON_H;
         }
     }
-    // The quiet meta line last: a mark (the critical badge, else the
-    // unread dot), then the time; "Go to app →" under the pointer.
     y += META_ABOVE;
     let meta_h = f.meta_m.line_h.max(if critical { BADGE_PX } else { 0 });
     let meta_base = f.meta_m.centered(y, meta_h);

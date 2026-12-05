@@ -63,7 +63,6 @@ fn rows_carry_their_kind_targets_and_rects() {
     assert_eq!(json[7]["kind"], "group");
     assert_eq!(json[7]["app"], "Calendar");
     assert_eq!(json[7]["count"], 1, "a single entry's count is reported");
-    // Rects are on the surface: inside its width.
     for row in &view {
         assert!(row.rect[0] >= 0 && row.rect[0] + row.rect[2] <= i64::from(panel.width));
         assert!(row.visible);

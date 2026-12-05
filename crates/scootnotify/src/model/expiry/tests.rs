@@ -83,7 +83,6 @@ fn pause_parks_and_resume_continues() {
     let mut clock = Clock::waiting();
     clock.presented(start, Some(1000));
     clock.pause(start + Duration::from_millis(400));
-    // Parked: no deadline, nothing due, however long idle lasts.
     assert_eq!(clock.deadline(), None);
     assert!(!clock.due(start + Duration::from_secs(3600)));
     clock.resume(start + Duration::from_millis(10_000));
@@ -121,7 +120,6 @@ fn a_replace_on_a_paused_card_keeps_it_paused_with_the_fresh_timeout() {
     let mut clock = Clock::waiting();
     clock.presented(start, Some(1_000));
     clock.pause(start + Duration::from_millis(400));
-    // Replaced under the pointer: still parked, nothing due or armed.
     clock.restart(start + Duration::from_millis(500), Some(5_000));
     assert_eq!(clock.deadline(), None);
     assert!(!clock.due(start + Duration::from_secs(3600)));

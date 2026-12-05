@@ -547,7 +547,6 @@ pub fn layout_styled(
     let mut boundaries: Vec<u64> = Vec::new();
     for note in live.iter().rev().take(max_visible) {
         let top = y + border + PAD;
-        // The tile at the left; everything else in the column beside it.
         let icon = Rect {
             x: content_x,
             y: top,
@@ -1006,7 +1005,7 @@ fn summary_runs(summary: &str) -> Vec<crate::markup::Span> {
 }
 
 /// Wraps markup spans into at most `max_lines` lines of styled runs.
-#[allow(clippy::too_many_arguments)] // A layout helper with one job.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn wrap_spans(
     spans: &[crate::markup::Span],
     text: &Text,

@@ -60,7 +60,6 @@ fn a_reload_while_the_probe_is_out_moves_what_it_answers() {
     // The probe goes out 4 px down (12, less the shadow's 8 above it).
     let probed = edge_margin(&spec);
     assert_eq!(probed, 4);
-    // Unmoved, the answer is the free height as measured.
     assert_eq!(probe_answer(800, probed, &spec), 800);
     // A reload to 40 lands before the answer: 28 px fewer below it.
     spec.margin = 40;

@@ -198,9 +198,7 @@ fn framing_refusals_name_themselves() {
 
 #[test]
 fn id_and_scope_refusals_name_themselves() {
-    // `dismiss` with neither an id nor `"all":true`.
     assert!(parse_text(r#"{"protocol":3,"type":"dismiss"}"#).is_err());
-    // Not whole numbers that fit: floats, strings, negatives, zero, huge.
     for bad in ["3.5", "\"3\"", "-1", "0", "4294967296"] {
         let error =
             parse_text(&format!(r#"{{"protocol":3,"type":"dismiss","id":{bad}}}"#)).unwrap_err();
@@ -216,7 +214,6 @@ fn id_and_scope_refusals_name_themselves() {
     assert!(error.to_string().contains("bogus"), "{error}");
     let error = parse_text(r#"{"protocol":3,"type":"dnd","mode":"loud"}"#).unwrap_err();
     assert!(error.to_string().contains("loud"), "{error}");
-    // The bounds: 1 and u32::MAX pass.
     assert!(parse_text(r#"{"protocol":3,"type":"dismiss","id":1}"#).is_ok());
     assert!(parse_text(r#"{"protocol":3,"type":"dismiss","id":4294967295}"#).is_ok());
 }
@@ -547,7 +544,6 @@ fn dismissing_an_unknown_id_is_a_loud_error() {
             .unwrap()
             .contains(&(id + 100).to_string())
     );
-    // The live card stands.
     assert!(harness.server.store().get(id).is_some());
     assert!(harness.server.take_control_events().is_empty());
 }
@@ -768,7 +764,6 @@ fn a_reload_with_a_bad_file_keeps_the_running_config_and_state() {
     std::fs::write(&harness.config_path, "output = \n").unwrap();
     let reply = harness.ask(&Request::Reload { scope: None }.line());
     assert_eq!(reply["type"], "error");
-    // The running config and the live card stand.
     assert_eq!(harness.server.store().output_name(), Some("DP-1"));
     assert!(harness.server.store().get(id).is_some());
 }
@@ -779,7 +774,6 @@ fn a_scoped_reload_ignores_a_half_edited_user_file() {
     std::fs::write(&harness.config_path, "output = \"DP-1\"\n").unwrap();
     let reply = harness.ask(&Request::Reload { scope: None }.line());
     assert_eq!(reply["type"], "ok");
-    // A look layer with one role set.
     let state = harness.dir.join("state");
     std::fs::create_dir_all(state.join("look")).unwrap();
     std::fs::write(state.join("look").join("notify.toml"), "radius = 4\n").unwrap();
@@ -816,7 +810,6 @@ fn look_false_reloads_to_the_built_ins_and_back() {
     let mut harness = Harness::new();
     let state = state_with_layer(&harness);
     let plain = Request::Reload { scope: None }.line();
-    // On (the default): the layer themes the cards.
     let reply = harness.ask_with_look(&plain, Some(&state));
     assert_eq!(reply["type"], "ok");
     let on = harness.applied_look().expect("a reload applied");
@@ -906,7 +899,6 @@ fn hostile_lines_are_refused_without_harm() {
         let reply = harness.ask(hostile);
         assert_eq!(reply["type"], "error", "{hostile}");
     }
-    // The daemon still serves after all of them.
     let reply = harness.ask(&Request::Version.line());
     assert_eq!(reply["type"], "version");
 }
@@ -1026,12 +1018,10 @@ fn event_lines_are_one_json_object_each() {
 #[test]
 fn dnd_reads_sets_and_toggles_with_an_event_on_change() {
     let mut harness = Harness::new();
-    // Reading the mode answers without an event.
     let reply = harness.ask(&Request::Dnd { mode: None }.line());
     assert_eq!(reply["type"], "dnd");
     assert_eq!(reply["dnd"], "off");
     assert!(harness.server.take_control_events().is_empty());
-    // Setting it answers the new mode and queues the event.
     let reply = harness.ask(
         &Request::Dnd {
             mode: Some(DndMode::On),
@@ -1053,7 +1043,6 @@ fn dnd_reads_sets_and_toggles_with_an_event_on_change() {
     );
     assert_eq!(reply["dnd"], "on");
     assert!(harness.server.take_control_events().is_empty());
-    // Toggling flips it back.
     let reply = harness.ask(
         &Request::Dnd {
             mode: Some(DndMode::Toggle),
@@ -1080,7 +1069,6 @@ fn dnd_holds_normal_cards_and_criticals_pass_through() {
     let normal_in = incoming(":1.1", "Mail", "New", "body", false, Urgency::Normal);
     let (arrival, _) = harness.server.store_mut().notify(normal_in, now, 1_000);
     assert!(matches!(arrival, crate::model::store::Arrival::Held { .. }));
-    // Nothing live, but history keeps it, unseen.
     assert!(harness.server.store().live_ids().is_empty());
     assert_eq!(harness.server.store().history().len(), 1);
     assert_eq!(harness.server.store().unread(), 1);
@@ -1119,7 +1107,6 @@ fn history_lists_closed_cards_oldest_first_and_restore_re_shows() {
     assert_eq!(entries[0]["body"], "body one");
     assert_eq!(entries[0]["seen"], true);
     assert_eq!(entries[1]["app_name"], "B");
-    // Restore re-shows the newest as a new live card.
     let reply = harness.ask(&Request::Restore { entry: None }.line());
     assert_eq!(reply["type"], "restored");
     assert_eq!(reply["id"], 3);
@@ -1128,7 +1115,6 @@ fn history_lists_closed_cards_oldest_first_and_restore_re_shows() {
     assert_eq!(live.app_name, "B");
     assert_ne!(live.id, second);
     assert_eq!(live.id, 3);
-    // The restored entry reads seen, and unread drops to zero.
     let reply = harness.ask(&Request::History.line());
     assert!(
         reply["history"].as_array().unwrap()[1]["seen"]

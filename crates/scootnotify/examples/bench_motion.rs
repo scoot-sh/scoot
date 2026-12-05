@@ -207,7 +207,7 @@ fn main() {
     let buffer = |w: u32, h: u32| (dev.x_at(w), dev.y_at(h));
     let mut scene = Scene {
         text: Text::new(font),
-        // Five cards in a list: the stack earlier runs animated.
+        // Five cards in a list, fixed so the numbers compare across versions.
         config: Config {
             max_visible: 5,
             stack: scootnotify::config::StackStyle::List,
@@ -272,7 +272,6 @@ fn main() {
         }
         record("static repaint, 5 cards", w, h, median_and_p5(&mut samples));
 
-        // Animated frames mid-flight, per scenario.
         let six = scene.stack(&[1, 2, 3, 4, 5, 6]);
         let four_of_five = scene.stack(&[1, 2, 4, 5]);
         for (name, enter, before, after, anchor) in [
@@ -308,7 +307,6 @@ fn main() {
             let t0 = Instant::now();
             let mut motion = Motion::new(&tokens(enter), anchor);
             motion.set_scale(scale);
-            // Start cost: retarget plus the layers' rasterization.
             let start = Instant::now();
             motion.retarget(before, after, t0);
             scene.paint_layers(&mut motion);

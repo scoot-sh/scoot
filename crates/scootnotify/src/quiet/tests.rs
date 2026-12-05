@@ -45,7 +45,6 @@ fn quiet_hours_read_in_the_zone_set_and_wake_at_the_boundary() {
 #[test]
 fn the_answer_is_kept_until_its_boundary_or_a_clock_set_back() {
     let mut quiet = Quiet::new(Some(Schedule::parse("22:00", "07:00").unwrap()));
-    // 12:00 UTC: off, until 22:00.
     let off = quiet.refresh(utc(12));
     assert_eq!((off.dnd, off.until), (Dnd::Off, Some(utc(22))));
     assert_eq!(quiet.valid, Some((utc(12), utc(22))));

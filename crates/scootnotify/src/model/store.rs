@@ -602,7 +602,6 @@ impl Store {
         {
             return self.replace_open(incoming, now, now_ms);
         }
-        // Fresh: the rules steer first.
         let decision = rules::decide(
             &self.config.rule,
             &incoming.app_name,
@@ -659,7 +658,7 @@ impl Store {
 
     /// Stores `incoming` live as `id`, the newest card, its clock
     /// waiting for presentation.
-    #[allow(clippy::too_many_arguments)] // The fresh card's one constructor.
+    #[allow(clippy::too_many_arguments)]
     fn insert_live(
         &mut self,
         id: u32,

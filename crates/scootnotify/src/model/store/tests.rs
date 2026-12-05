@@ -73,7 +73,6 @@ fn replace_swaps_in_place_for_the_same_sender() {
     assert_eq!(arrival, Arrival::Shown { id, replaced: true });
     assert_eq!(evicted, None);
     assert_eq!(store.get(id).unwrap().summary, "new");
-    // No second card.
     assert_eq!(store.live_ids(), vec![id]);
 }
 
@@ -125,7 +124,6 @@ fn an_unknown_replaces_id_is_a_fresh_card() {
 fn close_needs_the_sender_or_the_app() {
     let mut store = store();
     let id = shown(&mut store, ":1.1", "Mail");
-    // A stranger closes nothing.
     assert!(store.close(id, ":1.2", "Evil").is_none());
     assert!(store.get(id).is_some());
     // The same app from a new connection closes.
@@ -133,7 +131,6 @@ fn close_needs_the_sender_or_the_app() {
     assert_eq!(closure.reason, CloseReason::Closed);
     assert_eq!(closure.reason.code(), 3);
     assert!(store.get(id).is_none());
-    // Twice is unknown.
     assert!(store.close(id, ":1.1", "Mail").is_none());
 }
 
@@ -264,10 +261,8 @@ fn the_bucket_answers_but_does_not_show() {
     };
     assert!(store.get(id).is_none());
     assert_eq!(store.suppressed(":1.7"), 1);
-    // Another sender is unaffected.
     let (arrival, _) = store.notify(incoming(":1.8", "Calm"), start, 0);
     assert!(matches!(arrival, Arrival::Shown { .. }));
-    // And time refills the bucket.
     let (arrival, _) = store.notify(incoming(":1.7", "Flood"), start + Duration::from_secs(2), 0);
     assert!(matches!(arrival, Arrival::Shown { .. }));
 }
@@ -298,7 +293,6 @@ fn invoke_closes_unless_resident() {
     assert_eq!(invocation.action, "default");
     assert_eq!(invocation.closed.unwrap().reason, CloseReason::Dismissed);
     assert!(store.get(id).is_none());
-    // Unknown ids and unknown keys invoke nothing.
     assert!(store.invoke(999, "default").is_none());
     let id = shown(&mut store, ":1.1", "b");
     assert!(store.invoke(id, "nope").is_none());
@@ -366,7 +360,7 @@ fn icon_precedence_is_data_over_path_over_name() {
     let note = store.get(id).unwrap();
     assert!(matches!(note.image, Icon::Data(_)));
     assert_eq!(note.icon, Icon::Name("themename".to_owned()));
-    // The JSON view and the history keep the image, as before the slot.
+    // The JSON view and the history keep the image.
     assert!(matches!(note.shown_icon(), Icon::Data(_)));
 }
 
@@ -410,7 +404,6 @@ fn id_blocks_persist_across_an_open() {
     // A corrupt file degrades to 1, never a panic or a refusal.
     std::fs::write(&path, "garbage\n").unwrap();
     assert_eq!(IdFile::open(Some(path)).allocate(), 1);
-    // No directory at all is ephemeral but functional.
     let mut ephemeral = IdFile::open(None);
     assert!(!ephemeral.persistent());
     assert_eq!(ephemeral.allocate(), 1);
@@ -538,7 +531,6 @@ fn rule_execs_queue_for_fresh_and_held_never_for_replace_or_bucket() {
         exec: Some(vec!["/bin/true".to_owned()]),
         ..Rule::default()
     };
-    // Fresh: one exec queued.
     let mut store = Store::new(
         Config {
             rule: vec![rule.clone()],
@@ -614,7 +606,6 @@ fn a_replace_applies_the_rule_overrides_without_hiding() {
         IdFile::open(None),
     );
     let start = now();
-    // Fresh: hidden (the rule says so).
     let (arrival, _) = store.notify(incoming(":1.1", "Other"), start, 0);
     assert!(matches!(arrival, Arrival::Shown { .. }));
     // A replace on the live card swaps in place — never held — with the
@@ -639,7 +630,6 @@ fn restore_re_shows_the_newest_with_a_new_id() {
     let start = now();
     let a = shown(&mut store, ":1.1", "a");
     let b = shown(&mut store, ":1.1", "b");
-    // Two live cards, nothing closed: history is empty, restore refuses.
     assert!(store.history().is_empty());
     assert!(store.restore(None, start, 0).is_none());
     store.dismiss(a);
@@ -649,7 +639,6 @@ fn restore_re_shows_the_newest_with_a_new_id() {
     assert_eq!(evicted, None);
     assert_ne!(id, b);
     assert_eq!(store.get(id).unwrap().app_name, "b");
-    // The restored card presents and expires normally.
     store.presented(id, start, 0);
     assert_eq!(
         store.expired(start + Duration::from_millis(10_000)).len(),
@@ -673,7 +662,6 @@ fn set_config_truncates_history_and_keeps_dnd() {
     });
     assert_eq!(store.history().len(), 2);
     assert_eq!(store.dnd(), Dnd::On);
-    // A zero cap drops everything.
     store.set_config(Config {
         history_max: 0,
         ..Config::default()
@@ -718,7 +706,6 @@ fn urgency_tiers_low_goes_to_the_center_and_critical_persists() {
     );
     let (arrival, _) = popup.notify(urgent(":1.1", "a", Urgency::Low), start, 0);
     assert!(matches!(arrival, Arrival::Shown { .. }));
-    // Normal shows and expires; critical shows and never expires.
     let (arrival, _) = store.notify(urgent(":1.1", "n", Urgency::Normal), start, 0);
     let Arrival::Shown { id: normal, .. } = arrival else {
         panic!("normal shows");

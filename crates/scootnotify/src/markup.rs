@@ -351,13 +351,10 @@ fn decode_entities(text: &str) -> String {
                 continue;
             }
         }
-        // A non-entity byte: the whole char rides. Cutting a
-        // multi-byte char would lossy each byte into its own U+FFFD
-        // and grow the text past its input (the fuzz target's shrink
-        // pin caught exactly that). `at` is always a boundary: it
-        // starts at one, entities consume ASCII only, and chars land
-        // on the next one — the `get` below says so rather than
-        // assuming it.
+        // A non-entity byte: the whole char rides. Cutting a multi-byte char would
+        // lossy each byte into its own U+FFFD and grow the text past its input.
+        // `at` is always a boundary (it starts at one, entities consume ASCII only,
+        // chars land on the next one); the `get` below checks rather than assumes it.
         let Some(rest) = text.get(at..) else {
             break;
         };

@@ -114,7 +114,6 @@ fn a_dispatch_allocates_nothing_once_warm() {
     }
     let ((), allocs) = scootbg_mem::count_allocations(|| turn(&mut center, &mut actions));
     assert_eq!(allocs, 0, "a warm dispatch allocates");
-    // A turn with nothing to say allocates nothing either.
     let ((), allocs) = scootbg_mem::count_allocations(|| center.dispatch(&mut actions));
     assert_eq!(allocs, 0);
     assert!(actions.is_empty() && !center.has_actions());
@@ -160,7 +159,6 @@ fn the_entrance_runs_once_per_open() {
         (0, 255)
     );
     assert_eq!(entrance, None);
-    // Reduced motion: at rest from the first frame.
     let mut none = None;
     assert_eq!(
         entrance_pose(&mut none, false, &Timing::NONE, start),

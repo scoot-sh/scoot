@@ -506,7 +506,6 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
             }
         });
         assert_eq!(allocations, 0, "an animated frame at {scale}");
-        // The static repaint too.
         let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
         let run = |scene: &mut Scene, canvas: &mut Canvas<'_>| {
             paint(

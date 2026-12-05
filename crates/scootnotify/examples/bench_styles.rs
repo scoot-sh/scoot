@@ -138,8 +138,8 @@ fn main() {
             None => text,
         }
     };
-    // Five cards in a list with absolute times: the stack every earlier
-    // run of this bench painted, so the numbers compare across versions.
+    // Five cards in a list with absolute times, fixed so the numbers
+    // compare across versions.
     let config = Config {
         max_visible: 5,
         stack: scootnotify::config::StackStyle::List,

@@ -77,9 +77,6 @@ fn hostile_input_never_panics() {
         assert!(!notes.is_empty(), "{hostile:?}");
         let _ = look;
     }
-    // A dangling symlink reads as an error, never a layer: covered by
-    // `load` returning defaults with a note (no filesystem in this
-    // module's tests beyond that contract).
     let (look, notes) = parse("[colors]\n");
     assert_eq!(look, Look::default());
     assert!(notes.is_empty());
@@ -137,7 +134,6 @@ fn a_refused_depth_value_is_reported_and_ignored_never_fatal() {
         let (look, notes) = parse(&format!("radius = 5\n{text}\n"));
         assert_eq!(look.shadow, ShadowStyle::None, "{text}");
         assert_eq!(look.fill, FillStyle::Solid, "{text}");
-        // The rest of the fragment still lands.
         assert_eq!(look.radius, 5, "{text}");
         assert_eq!(notes.len(), 1, "{text}: {notes:?}");
         assert!(

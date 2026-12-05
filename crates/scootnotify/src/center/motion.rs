@@ -142,7 +142,6 @@ impl Motion {
         gone: impl Fn(RowKey<'_>) -> bool,
     ) {
         let old_rows = std::mem::take(&mut old.rows);
-        // Where each old row was drawn, this instant.
         let drawn: Vec<(i64, i64)> = old_rows
             .iter()
             .enumerate()

@@ -285,7 +285,6 @@ fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
         "{shown}"
     );
     assert_eq!(rows[1]["app"], "Build");
-    // Global rectangles under scoot: the reply names where the surface is.
     assert!(
         shown["origin"].is_array(),
         "global rectangles under scoot: {shown}"
@@ -499,7 +498,6 @@ fn keys_move_through_the_panel_and_escape_closes_it() {
         "the focus on an entry",
         |s| s["focus"]["target"] == "entry",
     );
-    // Delete clears the focused entry.
     let entry = moved["focus"]["entry"].as_u64().unwrap();
     key("Delete");
     wait_status(
@@ -518,7 +516,6 @@ fn keys_move_through_the_panel_and_escape_closes_it() {
     wait_status(&session, &bus, &mut daemon, &log, "closed by Escape", |s| {
         s["open"] == false
     });
-    // A toggle opens it again, then closes it.
     assert!(msg(&session, &bus, &["center", "toggle"]).status.success());
     wait_status(&session, &bus, &mut daemon, &log, "open again", |s| {
         s["open"] == true
@@ -670,7 +667,6 @@ fn a_history_taller_than_the_output_is_capped_shown_and_scrolled() {
     }
     let last = shown["rows"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["visible"], false, "the oldest entry is below the fold");
-    // The wheel over the panel scrolls it.
     let (x, y) = middle(&shown["rows"][1]["global"]);
     let reply = session.scoot_ipc(&format!(r#"{{"type":"pointer_move","x":{x},"y":{y}}}"#));
     assert_eq!(reply["type"], "ok", "{reply}");

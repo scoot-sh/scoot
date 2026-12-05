@@ -109,7 +109,7 @@ pub fn part_of(hover: Hover, id: u32) -> Option<Part> {
 /// `shadow` is the look's shadow (`None` for `shadow = "none"`, which paints
 /// and costs nothing); every shadow is painted before any card so a card's
 /// shadow never lands on its neighbor.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 pub fn paint(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -148,7 +148,7 @@ pub fn paint(
 /// its layout paints the static cards lower, as the stack it is: whole
 /// device rows down, so what is inside it does not move when the held
 /// height does. The scale is the motion's.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 pub fn paint_moving(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -192,8 +192,6 @@ pub fn paint_moving(
                 .last()
                 .and_then(|card| motion.pose(card.id, now))
                 .map_or(0, |pose| pose.dy),
-            // The rows below `shift`: the backdrop is sampled that much
-            // lower too.
             &mut under.below(shift),
         );
     }
@@ -205,7 +203,7 @@ pub fn paint_moving(
 /// inside the layer's margin, and `dev` measures from that origin. `part`
 /// is the hovered button or close, if any. The layer was cleared by the
 /// caller.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 pub fn paint_layer(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -257,8 +255,6 @@ fn shadow_of(
     dev: Dev,
 ) {
     let tint = match look.shadow {
-        // A glow is the card's own ring color, so a critical card
-        // glows in the urgent color.
         ShadowStyle::Glow => ring_color(look, urgency),
         _ => Color { r: 0, g: 0, b: 0 },
     };
@@ -273,7 +269,7 @@ fn shadow_of(
 /// [`paint`] without the clear, skipping the cards `skip` names (the ones
 /// drawn through layers). Every shadow first, then every card, then the
 /// pill `pill_dy` logical pixels below its layout place.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 fn paint_stack(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -326,7 +322,7 @@ fn paint_stack(
 /// Paints one card: the ring, the surface and wash, the mark, the tile (and
 /// badge), the lines, the image, the progress bar, the buttons, the meta
 /// line, and under the pointer the close glyph.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 fn paint_card(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -354,12 +350,8 @@ fn paint_card(
         width: rect.width.saturating_sub(2 * inset),
         height: rect.height.saturating_sub(2 * inset),
     };
-    // Under the pointer the card lifts: a hover step lighter, the close
-    // button shown, the meta line saying where a click goes.
     let on = matches!(hover, Some(Hit::Card(id, _)) if id == card.id);
     let fill = if on { card.lifted } else { card.fill };
-    // What is under the fill (the frosted backdrop, or nothing) and the
-    // alpha the fill goes on at.
     let surface = if config.border_px > 0 {
         fill_card(canvas, rect, radius, inks.ring, 255);
         (inner, radius.saturating_sub(inset))
@@ -367,12 +359,10 @@ fn paint_card(
         (rect, radius)
     };
     under.fill(canvas, surface.0, surface.1, dev, look.opacity, fill);
-    // The app's color across the left of the card, fading out.
     if let Some(wash) = card.wash {
         let reach = scootui::surface::wash_reach(surface.0.width);
         canvas.fill_rounded_hfade(region(surface.0), surface.1, wash, lay::WASH_ALPHA, reach);
     }
-    // The lit top edge: one row of light inside the ring, dark looks only.
     if inks.edge > 0 {
         canvas.edge_light(region(surface.0), surface.1, WHITE, inks.edge);
     }
@@ -675,7 +665,7 @@ pub(crate) fn region(rect: Rect) -> scootui::region::Rect {
 /// theme name with no file, a refused image), the app's letter in its ink
 /// on the accent, rounded like the card. `meta` is the device header text
 /// size.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 fn paint_tile(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -688,8 +678,6 @@ fn paint_tile(
     badge_ring: Option<Color>,
 ) {
     let slot = dev.rect(card.icon);
-    // The app's color glows around its tile, icon or letter alike: the
-    // card's identity before anything is read.
     // The app color's soft halo, pre-rendered once per card
     // ([`tile_glow`]): a blit, never a blur, per repaint.
     if let Some(glow) = icons.get(&card.id).and_then(|art| art.glow.as_ref()) {
@@ -720,7 +708,7 @@ fn paint_tile(
         255,
     );
     let face = Face::BOLD;
-    // The letter on the stack (no format!: the repaint allocates nothing).
+    // No format!: the repaint must not allocate.
     let mut buf = [0u8; 4];
     let tile = card.tile.encode_utf8(&mut buf);
     let tile_w = text.measure_face(None, tile, em, face) as i64;
@@ -952,7 +940,7 @@ fn blit(canvas: &mut Canvas<'_>, bits: &IconBits, ix: u32, iy: u32, side: u32, c
 /// placed in logical pixels and drawn at `em`, the device text size; the
 /// strike offset and the rule are one logical pixel, at least one device
 /// pixel.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_line(
     text: &mut Text,
     canvas: &mut Canvas<'_>,
@@ -1058,7 +1046,7 @@ fn paint_progress(canvas: &mut Canvas<'_>, bar: Rect, look: &Look, value: u8) {
 /// hovered button's ladder step) rounded by `radius`, and the label
 /// centered in the foreground at `label_em` (both device units). An
 /// unfilled button is its label alone: the quiet row.
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 fn paint_button(
     text: &mut Text,
     canvas: &mut Canvas<'_>,
@@ -1094,7 +1082,7 @@ fn paint_button(
 /// pointer is on the pill), "N more · " in `dim` and "Clear all" in the
 /// foreground. The label and the colors were made at layout (the repaint
 /// never formats or mixes).
-#[allow(clippy::too_many_arguments)] // A paint helper, as the bar's own are.
+#[allow(clippy::too_many_arguments)]
 fn paint_pill(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -1112,8 +1100,6 @@ fn paint_pill(
     };
     let rect = dev.rect(moved);
     let radius = rect.height / 2;
-    // As a card: a ring under the fill when the card has one, the fill
-    // alone (at the cards' opacity) when it has none.
     let inset = dev.thick(config.border_px.min(1));
     if config.border_px > 0 {
         fill_card(canvas, rect, radius, pill.ring, 255);

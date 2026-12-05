@@ -341,20 +341,15 @@ fn run_loop(
             }
         }
         server.reap_exec();
-        // A frame tick while cards animate changes nothing the layout
-        // reads, so it skips the layout (and the store's ordered view).
-        // What is left of the turn is the loop's per-turn work (the poll's
-        // fd list, the control and bus pumps) and the draw. The draw is
-        // not allocation-free end to end: each animated frame creates a
-        // frame callback and a wl_region (create, add, set_input_region,
-        // destroy) so the input region follows the cards. The step and
-        // the paint themselves allocate nothing.
+        // A frame tick while cards animate changes nothing the layout reads,
+        // so it skips the layout. The draw still allocates per animated frame
+        // (a frame callback and a wl_region, so the input region follows the
+        // cards); the step and the paint allocate nothing.
         server.take_closed(&mut closed);
         if let Some(popup) = popup.as_mut() {
             popup.set_bells(feed.bells());
             popup.note_closed(&closed);
         }
-        // The center opens under the bell and follows it.
         if let Some(center) = center.as_mut() {
             center.set_bells(feed.bells());
         }
@@ -911,7 +906,6 @@ fn poll_turn(
     } else {
         None
     };
-    // The center's fds, each only while it exists.
     let center_fd = extra.center.unwrap_or(bus);
     let dnd_fd = extra.dnd.unwrap_or(bus);
     let mut center_at = None;

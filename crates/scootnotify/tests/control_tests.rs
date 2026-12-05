@@ -500,7 +500,6 @@ fn a_rule_exec_fires_end_to_end_and_history_false_skips() {
     assert!(out.status.success());
 
     notify(&mut client, "Hook", "ring", &[]);
-    // Hidden: nothing live.
     assert!(list_cards(&runtime).is_empty());
     // The hook ran: the file appears (the daemon spawns and reaps it).
     let start = Instant::now();
@@ -703,7 +702,6 @@ fn wait_matches_a_live_card_an_arrival_and_times_out() {
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(stdout.contains("Already here"), "{stdout}");
 
-    // An arrival while waiting.
     let waiting = Command::new(env!("CARGO_BIN_EXE_scootnotify"))
         .arg("msg")
         .args(["wait", "--app", "Thunderbird", "--timeout", "10"])
@@ -787,7 +785,6 @@ fn a_scoped_reload_ignores_a_half_edited_user_file() {
     let mut client = connect(&bus);
     wait_serving(&mut client, &mut server);
 
-    // A look layer with one role set.
     let fragment = runtime
         .path()
         .join("state")
@@ -884,7 +881,6 @@ fn the_connection_cap_evicts_the_oldest_non_subscriber() {
         .unwrap();
     loop {
         match held[0].read(&mut byte) {
-            // EOF: the daemon closed the oldest connection.
             Ok(0) => break,
             Ok(_) => panic!("the evicted connection should read EOF, not bytes"),
             Err(error) if start.elapsed() < Duration::from_secs(10) => {

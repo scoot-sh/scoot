@@ -363,7 +363,6 @@ fn a_depth_look_shadows_the_card_without_moving_it() {
     // Past the reach, and far above the stack, nothing changed.
     assert_eq!(shown.at(x0 - 20, y0 + 40), before.at(x0 - 20, y0 + 40));
     assert_eq!(shown.at(x0 + 180, 2), before.at(x0 + 180, 2));
-    // The gradient: lighter at the top of the card's fill than the bottom.
     assert!(
         sum(shown.at(x0 + 5, y0 + 6)) > sum(shown.at(x0 + 5, y0 + 60)),
         "the light is at the top"
@@ -1213,14 +1212,10 @@ fn empty_holds_no_surface_or_buffers() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    // The bar feed arms its one-shot inotify watch the moment the
-    // test's own first Notify finds no bar (the popups tests run with
-    // no bar), after the idle baseline above: the cardless
-    // GetServerInformation serving probe disturbs no count, so the
-    // baseline holds no watch while the dismissed card leaves exactly
-    // one owed watch behind. +1 is that owed watch, not a leak: any
-    // further fd (a leaked buffer or socket) still fails this assert,
-    // and the shm-mapping asserts above still pin the surface side.
+    // The bar feed arms its one-shot inotify watch when this test's first
+    // Notify finds no bar (these tests run without one), after the idle
+    // baseline above. +1 is that owed watch, not a leak: any further fd
+    // (a leaked buffer or socket) still fails this assert.
     assert_eq!(
         test_support::open_fds(pid),
         idle_fds + 1,

@@ -104,7 +104,6 @@ fn a_reload_keeps_the_choice_and_moves_its_lapse() {
     let status = control.evaluate(&tz, utc(1, 12, 30));
     assert_eq!((status.dnd, status.source), (Dnd::On, Source::Manual));
     assert_eq!(status.until, Some(utc(1, 14, 0)));
-    // Quiet hours removed: the choice holds for good.
     control.set_schedule(None, &tz, utc(1, 12, 30));
     let status = control.evaluate(&tz, utc(9, 0, 0));
     assert_eq!(
