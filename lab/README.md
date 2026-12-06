@@ -19,11 +19,9 @@ pnpm typecheck
 pnpm build        # static site in dist/
 chromium=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-paths) &&
   export CHROME=$chromium/bin/chromium
-                  # the bake's pinned Chromium (the flake's nixpkgs); the scripts
-                  # drive it with the locked playwright-core and refuse a CHROME
-                  # that is not an executable. In a git worktree, where nix may not
-                  # read the flake, build chromium from the nixpkgs rev in
-                  # flake.lock instead
+                  # the bake's pinned Chromium (the flake's nixpkgs). In a git
+                  # worktree, where nix may not read the flake, build chromium
+                  # from the nixpkgs rev in flake.lock instead
 node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
                   # at 2560x1440, with its manifest wallpaper.bake.json
@@ -40,14 +38,9 @@ NODE_PATH=<dir with playwright> node scripts/transition-strips.cjs OUT_DIR [URL]
 node scripts/verify-bakes.cjs [name ...] [--write]
                   # re-bake the shipped wallpapers and check them against their
                   # manifests (see "Determinism" below)
-                  # all three bake scripts take --max-ms N (or --max-ms=N; default
-                  # 60000, at most 2147483647): a job
-                  # (one scene at one size) still running after N ms kills the
-                  # browser and fails the run, naming the scene; and --max-mb N
-                  # (default 1280): a scene whose page buffers at that size are
-                  # estimated over N MB is refused before it draws (every valid
-                  # scene passes up to 4K). The manifest records the estimate
-                  # and the page's JS heap peak under `memory`
+                  # all three bake scripts take --max-ms N (a job running longer
+                  # fails the run) and --max-mb N (a scene whose page buffers
+                  # would pass N MB is refused before it draws)
 NODE_PATH=<dir with playwright> node scripts/grooves-alias.cjs [N] [--seed S]
                   # draw random grooves layers at 720p to 4K and fail unless
                   # every size matches 4K on a 320x180 grid (no moire)
@@ -82,24 +75,17 @@ the bundle relative, so it works under any path; nothing in it needs the dev
 server (the agent bridge, WebMCP, the bitmap cache and the export run in the
 page).
 
-The bundle is public, so two things guard it:
-
-- `scripts/check-bundle.mjs DIST LOOKS_DIR...` fails on any file outside
-  an allowlist: the page, `THIRD-PARTY-LICENSES.txt`, JS, CSS, fonts, and
-  images whose bytes equal a `looks/*/wallpaper.*` or a proposal's
-  `src/looks/*/wallpaper.*`. A `.md`, a source map, a `reference/` or
-  `research/` directory, an SVG file, or a photo that is no look's wallpaper
-  fails it, and so does any image inlined as base64 into the page, JS or
-  CSS (`data:image/<type>;base64,` and 16 or more base64 characters, as an
-  `?inline` import writes, SVG included). Hand-written URL-encoded or utf8
-  SVGs, inlined fonts and data: URLs built at run time pass. The Nix build
-  and the CI `lab` job run it. Keep internal notes, reference screenshots and third-party images out
-  of `src/` and out of a `public/` directory.
-- The same script checks the page's origin-trial tokens against
-  `origin-trial.mjs` (see [The origin trial token](#the-origin-trial-token)).
-- `vite-licenses.ts` writes `THIRD-PARTY-LICENSES.txt`: the license text of
-  every npm package with a module in the bundle (the minifier drops their
-  comments).
+The bundle is public. `scripts/check-bundle.mjs DIST LOOKS_DIR...` (run
+by the Nix build and the CI `lab` job) fails on any file outside an
+allowlist: the page, `THIRD-PARTY-LICENSES.txt`, JS, CSS, fonts, and a
+look's or proposal's own wallpaper. A `.md`, a source map, a `reference/`
+or `research/` directory, an SVG file, a photo that is no look's wallpaper
+or an image inlined as base64 fails it. Keep internal notes, reference
+screenshots and third-party images out of `src/` and out of a `public/`
+directory. The same script checks the page's origin-trial tokens (see
+[The origin trial token](#the-origin-trial-token)). `vite-licenses.ts`
+writes `THIRD-PARTY-LICENSES.txt` with the license of every npm package in
+the bundle.
 
 To build and check the bundle by hand:
 
@@ -118,110 +104,61 @@ pin in `nix/design-lab.nix`.
 - **The desktop** at a virtual 1920×1080 or 1280×800 output: scootbg
   wallpaper modes, scrolling columns with the compositor's gaps, focus rings
   (outside the window, clamped to gap/2) with the focused ring's glow
-  (`shape.ring-glow`) and staircase corners, scootbar
-  with every module kind and its popups, scootlaunch, the Alt+Tab window
-  switcher held open (`lab.toggleSurface("switcher", true)`; `scootlaunch
-  --switcher`, geometry from `scootlaunch/src/switcher/model.rs`), a scootnotify stack and
-  its notification center (`lab.setCenter({ open, variant, dnd, collapsed,
-  focus, hover, empty })`; the bell is placed on the example bar while it is on), the
-  wob OSD and scootlock's lock screen (`lab.setLock({ open, variant, state,
-  chars, message, caps, layout, lockoutSeconds, checkingMs, output, user })`:
-  the editorial default, with its hero fallback, and the card and column
-  variants; each field state; other outputs; aspirational mode only, native
-  mode shows the swaylock-effects lock that ships). Geometry follows the Rust
-  sources (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
+  (`shape.ring-glow`) and staircase corners, scootbar with every module
+  kind and its popups, scootlaunch, the Alt+Tab window switcher, a
+  scootnotify stack and its notification center, the wob OSD and
+  scootlock's lock screen (aspirational mode only; native mode shows the
+  swaylock-effects lock that ships). Geometry follows the Rust sources
+  (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
   **Greeter** surface replaces the desktop with scootgreet's login screen,
   a lab-only mock (`gap:greeter`; see [LOOKS.md](LOOKS.md#the-greeter)).
+  [LOOKS.md](LOOKS.md) describes each surface's design.
 - **The auth kit** (the **Auth kit** surface): the lock screen's and
   greeter's components ([`src/scene/auth/`](src/scene/auth/), from the
-  [UX brief](https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf)). A sheet
-  of every component in every state, and lock and greeter previews built
-  only from the kit (direction C: the text column opposite the wallpaper's
-  subject; centered where a look has no side). It solves the backdrop's
-  scrim on the real blurred wallpaper and measures every text against the
-  pixels behind it (the sheet's Contrast panel, `lab.authKitReport()`). The
-  previews are live: type, Tab, Enter (eight characters unlock, three
-  failures lock out for 30 s). Its tokens are `src/tokens/auth.ts`, pinned
-  to `crates/scootui/src/surface/auth.rs` by `tests/auth.test.ts`; every
-  component is a `gap:auth-*` until its native widget lands. Untrusted
-  text (PAM's messages, names) goes through one sanitizer, `boundText` in
+  [UX brief](https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf)):
+  a sheet of every component in every state, and live lock and greeter
+  previews built only from the kit (type, Tab, Enter; eight characters
+  unlock, three failures lock out). It solves the backdrop's scrim on the
+  real blurred wallpaper and measures every text against the pixels behind
+  it (`lab.authKitReport()`). Its tokens are `src/tokens/auth.ts`, pinned to
+  `crates/scootui/src/surface/auth.rs` by `tests/auth.test.ts`; every
+  component is a `gap:auth-*` until its native widget lands. Untrusted text
+  (PAM's messages, names) goes through one sanitizer, `boundText` in
   `src/scene/auth/text.ts`, the twin of `scootui::bound_text`. The header's
   **Reduced motion** switch (or the page's `prefers-reduced-motion`) shows
   the reduced variants.
 - **The editor**: every look leaf with scoot's names, types, ranges and
   fallbacks; per-app keys (`apps.<app>`, the scoot-look allowlist); the
-  desktop config around a look (gap, bar geometry, animation), which is user
-  config and never exported in look.toml; a three-seed generator (base,
-  accent, contrast in OKLCH), which also makes a **New look** under its own
-  name from a look or a clean start (set its title and description in
-  Look → About and its wallpaper in the Scene tab afterwards); a wallpaper generator (the Generate tab, see
-  [Generating a wallpaper](#generating-a-wallpaper)), exporting the
-  wallpaper 1920, 2560 or 3840 px wide (a width is refused when the scene
-  costs too much to draw at that size: both default looks refuse 3840); a
-  scene JSON editor (the **Scene**
-  tab: load a look's or the library's scene, edit it, **Validate**, or
-  **Apply to A** or **B**; errors, warnings and where the subjects landed show
-  below it; **Map this scene** draws its ID map without applying it); a bar
-  designer (the **Bar** tab, see [Designing a bar](#designing-a-bar)); WCAG and APCA contrast per pair, with scoot's
-  refusing pairs marked; look.toml import and export, and a shipped look
-  loaded as its file has it (the File tab's **Load shipped file**, which drops
-  your edits to that look); A/B compare. The **Editing** switch in the
-  editor's head picks the slot the Look, Contrast, Apps, Gaps and File tabs
-  edit: slot A, or slot B (choosing B with compare off turns compare on
-  with slot A's shipped look, without A's edits; turning compare off goes
-  back to A). The title above
-  it is the edited look's, the File tab's headings name the slot, and the
-  switch announces each change. Load shipped file always loads into slot
-  A, and the transition player plays on slot A. The Seeds, Generate, Scene
-  and Bar tabs name the slot on each action instead. The Gaps tab's transition player
-  takes every `lab.transition` option (duration, feather, origin, angle,
-  glow, an incoming photo).
+  desktop config around a look (gap, bar geometry, animation), which is
+  user config and never exported in look.toml; a three-seed generator
+  (base, accent, contrast in OKLCH), which also makes a **New look**; a
+  wallpaper generator (the **Generate** tab, see
+  [Generating a wallpaper](#generating-a-wallpaper)); a scene JSON editor
+  (the **Scene** tab: load, edit, **Validate**, **Apply to A** or **B**,
+  **Map this scene** for its ID map); a bar designer (the **Bar** tab, see
+  [Designing a bar](#designing-a-bar)); WCAG and APCA contrast per pair,
+  with scoot's refusing pairs marked; look.toml import and export; and A/B
+  compare. The **Editing** switch in the editor's head picks the slot the
+  Look, Contrast, Apps, Gaps and File tabs edit; the Seeds, Generate, Scene
+  and Bar tabs name the slot on each action instead. The Gaps tab plays
+  wallpaper transitions on slot A.
 - **Reference** (the last editor tab): the lab's read-only tools laid out
   for a person, one card each, with a **Copy JSON** of what the tool
-  returns: Lab state (`lab.snapshot`), Preview (`lab.preview`, a layout
-  and a width, and the picture), Critique (`lab.critique` for slot A or B: issues,
-  contrast as drawn, gap effects, the bar band, subjects per layout and the
-  image metrics), Scene ID map (`lab.wallpaperIdMap`, color or raw, a
-  width, the picture and a table of its IDs), Tokens and Scene catalog (each with a filter), Scene
-  schema, Bar schema (`lab.barSchema`: every field, its range and the
-  bar.toml key it sets, and the modules), Greeter (`lab.describeGreeter`)
-  and Auth kit report.
-- **Surface options**: switching on the Greeter, Lock, Notifications,
-  Auth kit or Look picker surface adds its options to a row under the
-  header, each through the `window.lab` call its tool makes: the greeter's
-  direction, scenario, user, session, power confirm, lockout and PAM
-  messages; every `lab.setLock` option; how many notification cards show,
-  the deck held fanned out and the card the pointer rests on; the auth
-  kit's view and every state it drives; the picker's focused look and the
-  wallpaper it wears. A refused value is announced and the field goes back.
-  The Apps tab's **Windows** card has **Focus left** and **Focus right**
-  (`lab.scene`), and a status naming the focused window.
-  Switching looks keeps your edits to each one (the look menu shows
-  "edited"); Revert drops them. A field takes each valid value as you
-  type; when the value you leave it with is refused, the reason shows
-  under the field (and is announced) once you press Enter or leave it.
-- **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k focus
-  window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle width,
-  Alt+Return terminal, Alt+q close, Alt+d launcher (Tab and Shift+Tab
-  move its selection, Esc closes), Alt+Shift+t next look, Alt+Esc lock
-  (scootlock's mock; set its state with `lab.setLock`),
-  Alt+Shift+p look picker (left/right or Ctrl+h/l change look,
-  up/down, Ctrl+j/k or Tab/Shift+Tab change its wallpaper, typing filters,
-  Enter keeps, Esc clears the filter and then reverts. In the header, the
-  editor and the key hints, Tab still moves focus and Enter and Space press
-  the focused control, and a key the focused control handles itself goes
-  to that control only, not to the picker: an open menu's arrows, Home,
-  End, Page Up and Down, letters and Escape; a closed menu's ArrowUp,
-  ArrowDown, Home, End and letters; a tab's or a radio's arrows, Home and
-  End; a slider's or spin button's arrows and paging keys; a focusable code
-  block's scrolling keys. Text fields keep every key. Other keys still
-  drive the picker, so its arrows work from its own toggle and from any
-  other button, and on the desktop every key is the picker's. Keys with
-  Alt, Ctrl or Meta are never kept. A surface's options keep every key).
-  Esc in an editor menu closes only the menu. Esc backs
-  out of the greeter first (its power confirm, its session popup, then the
-  greeter), else closes the launcher, popup or lock.
+  returns.
+- **Surface options**: switching on the Greeter, Lock, Notifications, Auth
+  kit or Look picker surface adds its options to a row under the header,
+  each through the `window.lab` call its tool makes. Switching looks keeps
+  your edits to each one (the look menu shows "edited"); Revert drops them.
+  A field takes each valid value as you type; a refused value shows its
+  reason under the field once you press Enter or leave it.
+- **Keyboard** (Alt stands in for Super): Alt+h/l focus column, Alt+j/k
+  focus window, Alt+Shift+h/l move column, Alt+1–9 workspace, Alt+r cycle
+  width, Alt+Return terminal, Alt+q close, Alt+d launcher, Alt+Shift+t next
+  look, Alt+Esc lock, Alt+Shift+p look picker. While the picker is open,
+  a key a focused control in the header, editor or key hints handles itself
+  stays with that control (`tests/keyboard-chrome.test.ts`); every other
+  key drives the picker. Esc backs out of the innermost thing open.
 
 ## The fidelity gate
 
@@ -247,18 +184,14 @@ The bar mock draws scootbar's `bar.shape` (`span`, `islands`, `island`),
 `bar.chrome` (`none`, `chips`, `separators`) and the workspaces
 `pill-shape = "underline"` from the same keys the bar reads: a look's
 `[apps.scootbar]` or the desktop's bar.toml (`desktop.bar.shape`,
-`desktop.bar.chrome`, `desktop.bar.ws.pillShape`). The old lab tokens
-`lab.bar-shape` and `lab.workspace-style` are read from an old file's
-comments as those keys (the look's own key wins) and are no longer lab
-tokens.
+`desktop.bar.chrome`, `desktop.bar.ws.pillShape`).
 
 Lab tokens never break a look: export writes them as trailing
 `# lab.<key> = <json>` comments, which scoot ignores and import reads back.
 A `# lab.` comment that is not a lab token, or has a bad value, is skipped
-with a warning. A lab token whose effect became native is read quietly:
-dropped where the look's own keys now say it (`minimap`, `app-accents`),
-or moved into the look (`lab.ui-weight` becomes `fonts.ui-weight` unless the
-look already sets one).
+with a warning. When a lab token's effect becomes native, import maps the
+old comment onto the look's own key (the look's key wins) instead of
+keeping it as a lab token.
 
 ## Agent bridge
 
@@ -294,26 +227,26 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.exportLook(slot?)` | `{ toml, scene, nix, wallpaper, wallpaperFile }`: look.toml, the wallpaper scene JSON, look.nix (see [Use this look with Nix](#use-this-look-with-nix)), the wallpaper's file name and how to get its bytes |
   | `lab.importLook(toml, slot?)` | look.toml in; returns `errors` (refused) and `warnings` |
   | `lab.describeTokens()` | every settable path (look leaves, `apps.<app>.<key>`, `lab.*`, `desktop.*`) with its type, range or options and fallback; the palette roles and what each falls back to; the bundled fonts |
-  | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; refused values return the reason; a font the lab does not bundle is set but returns a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
-  | `await lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and effects (the wallpaper's fill, glow and solid color, the cursor's accent and body hexes and the lab's color tokens take the new colors); a scene the slot shows is drawn again in the new colors without its pins (`wallpaper`: the compose result), an image or solid color stays, and a refused redraw keeps the old picture (`wallpaperNote` says which) |
+  | `lab.setToken(path, value, slot?)`, `lab.setTokens({...})` | `palette.accent`, `apps.scootbar.bar.padding`, `lab.hairline`, `desktop.layout.gap`; `null` unsets; a refused value returns the reason; a font the lab does not bundle is set with a warning (scoot uses it if fontconfig finds it, the lab draws a fallback) |
+  | `await lab.generateFromSeeds({ base, accent, contrast }, slot?)` | repaint from three seeds, keeping fonts, shape and effects; a scene the slot shows is redrawn in the new colors, an image or solid color stays (`wallpaperNote` says which); see [Generating a wallpaper](#generating-a-wallpaper) |
   | `await lab.lookFromImage({ file \| dataUrl, polarity?, name?, base?, slot? })` | a whole look from an image, as `scoot look new NAME --from-image PATH` makes it (see [Looks from an image](#looks-from-an-image)); WebMCP `lab_look_from_image` takes `dataUrl` |
   | `lab.toggleSurface(name, on?)`, `lab.setPopup(kind)` | wallpaper, windows, bar, popup, launcher, switcher, notifications, center, osd, lock, greeter, agent, authkit |
   | `lab.scene(action, index?)`, `lab.setNotifications(n)` | focus-left, focus-right, or workspace 0-3 (0: terminal, music, browser; 1: files, chat, editor; 2: calm; 3: dense); 1-4 notification cards |
-  | `lab.setAuthKit({ view?, state?, chars?, caps?, layout?, message?, lockoutSeconds?, focused?, users?, picker?, userMenuOpen?, sessions?, sessionOpen?, armed?, hour12?, highContrast?, textScale?, time? })` | show the auth kit; the options merge into its current state (unset keys keep their values): `view` `"sheet"`, `"lock"` or `"greeter"`; the field's `state` (`idle`, `typing`, `checking`, `failed`, `lockout`, `disabled`); the greeter's `users` (`"one"`, `"few"`, `"many"`) and `picker` (`"typed"`, `"menu"`: the chosen user's row opening a frosted list, `"avatars"`: a row of faces) and power confirm (`armed`: `"none"`, `"restart"`, `"shutdown"`); the access settings; `time` pins the clock (`"2026-12-01T14:07"`, the default) or `null` for the live minute tick |
+  | `lab.setAuthKit({ view?, state?, ... })` | show the auth kit (`view` `"sheet"`, `"lock"` or `"greeter"`) and drive its states; the options merge into its current state. The tool's schema lists them |
   | `lab.authKitReport()` | the auth kit's solved scrim and each text's contrast over the pixels behind it |
   | `lab.setReducedMotion(on)` | the lab's reduced-motion switch |
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
-  | `lab.setCenter({ open?, variant?, dnd?, collapsed?, focus?, hover?, empty? })` | the notification center mock: open it, its direction (`"wash"`, the native one; `"islands"`, each group its own floating card; `"rail"`, a plain panel with a spine per group), do-not-disturb, collapsed apps, the focused row (an entry key, an app, `"clear"` or null), the pointer on an entry (`{ key, part: "go" \| "dismiss" }` or null), the empty state; a click on an entry's dismiss button slides it out |
-  | `lab.setGreeter({ open?, variant?, scenario?, users?, user?, caps?, sessionOpen?, session?, confirm?, lockoutSeconds?, pam? })` | the login greeter mock (lab-only): `variant` `"editorial"` (default), `"hero"`, `"card"` or `"column"`; `scenario`, a preset over the field's canonical states (shared with the lock screen): idle, typing, checking, failed, lockout, or info, otp or expired; `users` `"typed"` (default, no list) or `"list"`; `confirm` `"restart"`, `"poweroff"` or null; `lockoutSeconds` (0: the lockout is over); `pam`, PAM messages for the info scenario, bounded as native bounds them (the newest 4, 512 bytes each, control characters stripped). A bad key changes nothing. Returns the settings under the same keys and what they show (`view`) |
+  | `lab.setCenter({ open?, variant?, ... })` | the notification center mock: its direction (see [LOOKS.md](LOOKS.md#notifications)), do-not-disturb, collapsed apps, focus, the pointer on an entry, the empty state |
+  | `lab.setGreeter({ open?, variant?, scenario?, ... })` | the login greeter mock (lab-only; see [LOOKS.md](LOOKS.md#the-greeter)): its direction, scenario, users, session, power confirm, lockout and PAM messages. A bad key changes nothing. Returns the settings and what they show (`view`) |
   | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
-  | `lab.setLock({ open?, variant?, state?, chars?, message?, caps?, layout?, lockoutSeconds?, checkingMs?, output?, user? })` | the lock screen mock (`gap:scootlock`, spec `https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234`): `"editorial"` (default; falls back to `"hero"` on an output narrower than 1.25:1 or a centred wallpaper subject), `"hero"`, `"card"`, `"column"`; the field's state (`idle`, `typing`, `checking`, `failed`, `lockout`, `disabled`, each with sample dots and its own text), caps lock, the layout name (null for one layout), a PAM message, how long a check has run (the spinner from 300 ms), `"focused"` or `"other"` output; refused input changes nothing |
-  | `lab.setPicker({ open?, query?, focus?, wallpaper? })`, `lab.pickerAction(action)`, `lab.picker()` | the wallpaper and look picker, the twin of `scootlaunch --looks` (`crates/scootlaunch/src/looks/`, run by `scoot look pick` and Super+Shift+p): one column per look, its wallpaper rows under it, the pane as tall as one column. Open it, filter it, focus a look and a wallpaper (`own` or a look's name); press a key (`left`, `right`, `up`, `down`, `keep`, `cancel`); read its state with every column's and row's rect. The focused look and wallpaper preview live on the desktop, and `cancel` puts back the look and wallpaper it opened on. `geometry.ts` and `inks.ts` are ports of `geometry.rs` and `inks.rs`, pinned by `tests/picker.test.ts`. Screenshots and measured contrast: `scripts/picker-shots.mjs` |
+  | `lab.setLock({ open?, variant?, state?, ... })` | the lock screen mock (`gap:scootlock`; see [LOOKS.md](LOOKS.md#lock-screen)): its direction, the field's state, caps lock, layout, a PAM message, the focused or another output; refused input changes nothing |
+  | `lab.setPicker({ open?, query?, focus?, wallpaper? })`, `lab.pickerAction(action)`, `lab.picker()` | the look picker, the twin of `scootlaunch --looks` (see [LOOKS.md](LOOKS.md#the-look-picker)): open, filter and focus it, press a key, read its state with every column's and row's rect. `geometry.ts` and `inks.ts` are ports of `geometry.rs` and `inks.rs`, pinned by `tests/picker.test.ts`; `scripts/picker-shots.mjs` takes screenshots and measures contrast |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives and style stages (`styleChain`), the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer or a `style` chain) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
-  | `await lab.transition({ kind?, from, to, t?, play?, durationMs?, feather?, origin?, angle?, glow?, photo? })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `crates/scootbg/src/transition/field.rs`): `fade`, `wipe`, `grow` (both feathered, `feather` px, 0 hard), `bloom` (from the look's subject `position`, else the picture's brightest region, its front following the light), `dawn`/`dusk` (led by the incoming picture's light) or `curtain` (from an edge, the top by default); without `kind`, the incoming look's own, with its duration, position and glow. The bar and window chrome cross-fade in OKLab, as scoot and scootbar do (the remaining differences are in `LAB_APPROXIMATIONS`). `t` (eased progress) freezes a frame; without it, it plays. Slot A ends on `to`; `photo` brings your own incoming picture; `null` ends a frozen one. Also in the Gaps tab |
+  | `await lab.transition({ kind?, from, to, t?, ... })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `crates/scootbg/src/transition/field.rs`): `fade`, `wipe`, `grow`, `bloom`, `dawn`/`dusk` or `curtain`; without `kind`, the incoming look's own. `t` (eased progress) freezes a frame; without it, it plays. Also in the Gaps tab |
   | `await lab.wallpaperIdMap({ spec?, slot?, width?, view? })` | a scene's [G-buffer](#the-g-buffer) as a PNG (`view: "color"`, the default, or `"raw"`), with every ID, its layer, type, sub-index count, depth span and share of the canvas; WebMCP `lab_wallpaper_id_map` |
   | `await lab.preview({ slot?, width?, layout? })` | the whole desktop (the wallpaper, a default layout's windows, the bar) and the wallpaper alone as small PNGs, in native mode; see [The critique loop](#the-critique-loop) |
   | `await lab.sweep({ spec, seeds? \| param?, width?, images?, layout?, slot?, palette? })` | render a spec at up to 8 seeds, or 8 values of one parameter, and score each variant without applying any; see [The critique loop](#the-critique-loop) |
@@ -336,36 +269,33 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
 ## WebMCP
 
 WebMCP lets an agent running in the browser call a page's tools directly.
-The lab registers 47 today: ui-sdk's `snapshot`, `query` and `act`, and a
-`lab_*` tool for each `lab` call in the table above except the staging
+The lab registers ui-sdk's `snapshot`, `query` and `act`, and a `lab_*`
+tool for each `lab` call in the table above except the staging
 calls (`setPhoto`, `setOutput`, `compare`, `setBarLayout`, `setPopup`,
 `setCenter`, `setBadges`, `seekTransition`) and `getToken`/`setToken`
 (use `lab_set_tokens`, and `lab_export_look` to read).
 
 ### Turn it on
 
-WebMCP is experimental and only in Chrome, and only on a secure origin
-(https, or `localhost`/`127.0.0.1`). `document.modelContext` is the entry
-point (Chrome 150 and later; Chrome 152 removed `navigator.modelContext`).
+WebMCP is experimental and only in Chrome (150 and later, through
+`document.modelContext`), and only on a secure origin (https, or
+`localhost`/`127.0.0.1`).
 
 | Where | What to enable |
 |---|---|
 | Your own Chrome, any origin | `chrome://flags/#enable-webmcp-testing` set to Enabled, then relaunch Chrome |
-| A Chrome you launch (Playwright, scripts) | the `--enable-features=WebMCP` switch (checked on Chromium 158) |
+| A Chrome you launch (Playwright, scripts) | the `--enable-features=WebMCP` switch |
 | agent-browser | nothing: it turns WebMCP on in the Chrome it launches; `--no-webmcp` turns it off |
 | www.scoot.sh/lab/ for every visitor | the WebMCP origin trial token, below. **None is set yet**, so visitors need the flag |
 
 ### Check that it worked
 
 - `lab.snapshot().webmcp` (also in `lab_snapshot`): `"on"` when the browser
-  took every tool, `"absent"` when the browser has no WebMCP (or only
-  Chrome 149's `navigator.modelContext`), `"refused: <tool>: <error>"`
-  when it rejected a registration, and `"pending"` until the browser
-  answers. The browser has 10 seconds to answer every registration; after
-  that the status is `"refused: timeout (...)"`, and it still changes if
-  the browser answers later.
+  took every tool, `"absent"` when the browser has no WebMCP,
+  `"refused: <tool>: <error>"` when it rejected a registration (or timed
+  out), and `"pending"` until the browser answers.
 - When it is not `"on"`, the page logs one console warning that says why.
-- In the page: `(await document.modelContext.getTools()).length` is 47.
+- In the page: `await document.modelContext.getTools()` lists every tool.
 - With agent-browser: `agent-browser open <lab url>` names some of the
   page's tools (it cuts a long list), and `agent-browser webmcp list --json`
   lists all of them.
@@ -395,9 +325,9 @@ holds every record under 32 KiB.
 ### The origin trial token
 
 To turn WebMCP on for every visitor to www.scoot.sh/lab/, the page needs a
-token from Chrome's WebMCP origin trial. The trial spans Chrome 149 to 162
-and ends 2027-03-30; the lab reports `"on"` from Chrome 150, the first
-with `document.modelContext`. Getting one needs a Google account, so a person does it:
+token from Chrome's WebMCP origin trial (`trialEnds` in `origin-trial.mjs`
+is its end). Getting one
+needs a Google account, so a person does it:
 
 1. Register `https://www.scoot.sh` at
    <https://developer.chrome.com/origintrials/#/view_trial/4163014905550602241>.
@@ -407,21 +337,16 @@ with `document.modelContext`. Getting one needs a Google account, so a person do
 3. Build (`pnpm build`) and run `node scripts/check-bundle.mjs dist ../looks src/looks`.
 
 `vite.config.ts` writes a `<meta http-equiv="origin-trial">` tag for each
-token into `index.html`. `scripts/check-bundle.mjs` decodes it and fails
-the bundle when the token is malformed, is for another feature or origin,
-has a different expiry than `expires`, or is missing from the page, and
-when the page has a token `origin-trial.mjs` does not list. It warns, but
-does not fail, within 30 days of the expiry and after it. Renew the token
-before it expires, and at the trial's end move to whatever Chrome ships.
+token into `index.html`, and `scripts/check-bundle.mjs` fails the bundle
+when a token does not match its `origin-trial.mjs` entry. It warns within
+30 days of the expiry. Renew the token before it expires, and at the
+trial's end move to whatever Chrome ships.
 
 ### The browser check
 
-`scripts/webmcp-check.cjs` runs the built lab in a real Chromium. With
-`--enable-features=WebMCP`, it lists the tools through `getTools()`, calls
-`lab_snapshot`, `lab_list_looks` and `lab_apply_look` through
-`executeTool()`, and checks the results. Without the switch, it checks that
-the page reports `"absent"` and warns once. CI's `lab` job runs it with the
-flake's Chromium:
+`scripts/webmcp-check.cjs` runs the built lab in a real Chromium, with and
+without WebMCP, and calls a few tools through `executeTool()`. CI's `lab`
+job runs it with the flake's Chromium:
 
 ```sh
 pnpm --dir lab build
@@ -437,8 +362,7 @@ Every WebMCP tool the lab registers gets a control in the page that does
 the same thing, and both meet the accessibility bar: a name that contains
 the visible label, keyboard reach with a visible focus ring, and results
 in a live region. A new tool lands with its control and its entry in
-[`src/tool-ui.ts`](src/tool-ui.ts) in the same PR. Every tool has its
-control: no tool is pending and none is partial.
+[`src/tool-ui.ts`](src/tool-ui.ts) in the same PR.
 
 Each entry in `src/tool-ui.ts` is one of:
 
@@ -453,64 +377,37 @@ Each entry in `src/tool-ui.ts` is one of:
 - `page`: ui-sdk's `snapshot`, `query` and `act`, which work through the
   page's own controls.
 
-`tests/tool-ui.test.ts` (in `pnpm test`) fails when:
-
-- a registered tool has no entry, or an entry names a tool that is not
-  registered;
-- a tool is pending (`missing`, or a `reference` without its panel): the
-  test's `PENDING` list is empty, so a new tool cannot land without its
-  control;
-- a tool's entry is `partial`: the `PARTIAL` list is empty too.
+`tests/tool-ui.test.ts` (in `pnpm test`) fails when a registered tool has
+no entry, an entry names a tool that is not registered, or a tool is
+pending (`missing`, or a `reference` without its panel) or `partial`: a new
+tool cannot land without its control.
 
 `scripts/a11y-check.cjs` runs the built lab in Chromium and checks three
 things:
 
 1. Every `ui` control (and each of its `more`) and `reference` panel
-   exists once and is visible, and a `ui` control is enabled and
-   reachable with Tab (a radio or a tab through its group). It prints how
-   many entries are pending and which are partial (none of either).
-2. axe-core (pinned in `package.json`) finds no serious or critical
-   violation on the page, in any editor tab (the Reference tab with every
-   card open and its preview, critique and ID map drawn; the Scene tab
-   with a scene loaded and checked; the Bar tab with variants generated and
-   one composed into slot A) or on any surface with its options. The
-   exclusions are in the script, each with its reason: color contrast in
-   the desktop mock (the look's own colors over its wallpaper, which the
-   Contrast tab and `lab.critique()` measure), in the Seeds preview and in
-   a Contrast row's sample. Where axe cannot decide a contrast (lab chrome
-   over a blurred or translucent background, text over a gradient), the
-   script measures it from the pixels under the text and fails it below
-   4.5:1, or 3:1 for large text. Text it cannot find on screen fails too.
-3. Tab reaches every control in each editor tab, the editor head's slot
-   switch, the top capsules, each
-   surface's options, the bar, and the bar popup, notifications,
-   notification center, greeter and the auth kit's live focus chain. Each control must change its own
-   pixels when it takes focus. The launcher holds the keys, as
-   scootlaunch does: opened with Enter on its toggle, focus must be in the
-   search field, Tab and Shift+Tab must move the selection without moving
-   focus, and Escape must close it and return focus to the toggle. Text selection is drawn
-   transparent and a field's help tooltip is hidden, so neither counts as
-   a focus ring. Every Select in the top bar, a surface's options and the
-   editor must open with Enter, highlight an item from the keyboard and
-   close with Escape back to its trigger (the surface stays open).
+   exists once, is visible, and (for `ui`) is enabled and reachable with
+   Tab.
+2. axe-core finds no serious or critical violation in any editor tab or on
+   any surface with its options. Its exclusions are in the script, each
+   with its reason (mainly the look's own colors over its wallpaper, which
+   the Contrast tab and `lab.critique()` measure). Where axe cannot decide
+   a contrast, the script measures it from the pixels and fails it below
+   4.5:1, or 3:1 for large text.
+3. Tab reaches every control in each editor tab, the header, each
+   surface's options, the bar and its popups, the notifications, the
+   center, the greeter and the auth kit's live focus chain, and each
+   control changes its own pixels when it takes focus. Every Select opens
+   with Enter, moves with the keyboard and closes with Escape back to its
+   trigger. The launcher holds the keys, as scootlaunch does: focus stays
+   in its search field, Tab moves the selection, Escape returns focus to
+   its toggle.
 
-What the keyboard pass leaves out, and why:
-
-- A number field's − and + are out of the tab order on purpose (ArrowUp
-  and ArrowDown in the field step it), and so is a palette swatch's color
-  picker (the hex field beside it sets the same value). The sixteen
-  terminal-color pickers are checked.
-- The look picker holds the keys while it is open (on the desktop, Tab
-  moves its wallpaper, as in scoot), so its listbox is checked by check 1
-  only. Tab, Enter and Space in the lab's header, editor and key hints
-  stay theirs, and so does every key a focused control there handles
-  itself (see Keyboard above; `tests/keyboard-chrome.test.ts` covers it).
-  The launcher holds them too; its check is the one above, not a focus walk.
-- The auth kit's sheet draws each component in fixed states (fields drawn
-  focused, buttons forced to hover or pressed). Only its live focus chain
-  takes keys.
-- The window switcher, OSD, lock and agent chip have nothing to press
-  (the lock's options are in the header, and walked there).
+The keyboard pass leaves out, on purpose: a number field's − and + and a
+palette swatch's color picker (the field beside each sets the same value),
+the look picker's listbox (it holds the keys, as in scoot; check 1 covers
+it), the auth kit sheet's fixed-state drawings, and the window switcher,
+OSD, lock and agent chip (nothing to press).
 
 ```sh
 pnpm --dir lab build
@@ -518,8 +415,8 @@ CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
   node lab/scripts/a11y-check.cjs lab/dist
 ```
 
-`--report` runs all three checks instead of stopping at the first failure,
-and lists every contrast it measured. CI's `lab` job runs it.
+`--report` runs all three checks instead of stopping at the first failure.
+CI's `lab` job runs it.
 
 ## Looks from an image
 
@@ -547,9 +444,9 @@ with scoot's default structure. The port is
 `crates/scoot-look/src/from_image.rs`. Change both together.
 
 Given the same pixels, the two produce the same palette.
-`tests/fixtures/from-image/` holds pixel maps (the wallpapers of three
-looks retired in 0.8 and afterglow's, as `scootbg sample-image` samples them, plus adversarial ones
-made in [`tests/from-image-cases.ts`](tests/from-image-cases.ts)) and the
+`tests/fixtures/from-image/` holds pixel maps (real wallpapers as
+`scootbg sample-image` samples them, plus adversarial ones made in
+[`tests/from-image-cases.ts`](tests/from-image-cases.ts)) and the
 JSON `scoot-look from-pixels` printed for each. `pnpm test` checks the
 port against that JSON; `pnpm parity` re-runs the binary so a stale
 fixture fails in CI. After changing the generator, rewrite them:
@@ -559,13 +456,10 @@ cargo build -p scoot-look
 SCOOT_LOOK_BIN=../target/debug/scoot-look node scripts/from-image-fixtures.mjs
 ```
 
-In the page the browser decodes and samples the image (to at most 256 px a
-side, area-averaged as scootbg does), so the same image can come out a
-byte or two different from the CLI's. Two other differences: the lab names
-the wallpaper `<name>.<ext>` (an upload named `wallpaper.png` would hide a
-preset's own file), and the lab does not model `[state]`, which the CLI's
-`look.toml` turns on (it changes no color: the generator holds the ladder's
-pairs either way).
+In the page the browser decodes and samples the image, so the same image
+can come out a byte or two different from the CLI's. The lab also names the
+wallpaper `<name>.<ext>` (an upload named `wallpaper.png` would hide a
+preset's own file) and does not model `[state]`, which changes no color.
 
 The export bundles the image's own bytes. The zip (File tab) and
 `Download wallpaper` read an uploaded or preset image back as it is,
@@ -615,24 +509,17 @@ node lab/scripts/photo-contrast.mjs /tmp/shots/*      # exits 1 on any failing i
 
 `photo-contrast.mjs` ([`src/photo/measure.ts`](src/photo/measure.ts))
 measures each surface (bar, windows, cards, launcher, center) against the
-pixels composited behind it: every surface is shot once with it and once
-without, a per-tile fit of one against the other gives the backdrop under
-each glyph (and the surface's real opacity), and each text color is held
-to its bar (4.5:1 for `foreground`, 3:1 for the bar's quiet inks, 4.5:1
-for `dim` on the floating surfaces) against the worst backdrop beside its
-glyphs. It fails closed: a surface the run should have but does not (no bar,
-an empty diff for the cards or the launcher, no center) fails, and so does a
-surface that shows too little `foreground` text (at least 4 marks on the
-bar, 20 on a window or the cards, 10 on the launcher and the center), since
-text that fades into its backdrop stops being found at all. On a gradient (a card's app wash) the tile fit reads the backdrop
-to within about 0.05 of a ratio.
+pixels composited behind it (each surface is shot with and without it)
+and holds each text color to its bar against the worst backdrop beside its
+glyphs: 4.5:1 for `foreground`, 3:1 for the bar's quiet inks, 4.5:1 for
+`dim` on the floating surfaces. It fails closed: a missing surface fails,
+and so does one that shows too little `foreground` text, since text that
+fades into its backdrop stops being found at all.
 
 The same runs measure the one gap. `gap-measure.mjs` prints, in logical
 pixels, the bar's inset, the space under it, the gaps between and around
-the windows, and the card stack's top and right inset (found on pixels:
-the cards' own fill and hairline, never their shadow), and exits 1 when
-any of them differ (the cards by more than 1 px: over a dark photo their
-hairline and their shadow can read alike):
+the windows, and the card stack's top and right inset, and exits 1 when
+any of them differ:
 
 ```sh
 node lab/scripts/gap-measure.mjs /tmp/shots/busy
@@ -759,17 +646,10 @@ out of the spec's hash when absent:
 { "version": 1, "keepClear": { "bar": true, "margin": 0.05 }, "layers": [{ "type": "sky" }, { "type": "sun", "x": "open", "y": "thirds.tr" }] }
 ```
 
-Each primitive's `subject` in `lab.describeCatalog()` is a boolean: `true`
-for one that is always a focal subject (`sun`, `crescent`, `peak`,
-`spires`, `building`, `emblem`). `subjectWhen` is `null`, or
-`{ "param", "is" }` for a primitive that is a subject only when that param
-is one of `is`: a `shader` is a subject with `program: "grooves"` (the
-record sun) and not otherwise; the keep-clear rules and counterweights treat
-it as a subject like a sun. A param with `only: { "param",
-"is" }` exists under the same kind of condition (the grooves params), and
-`programs` lists each shader program's params and, for `grooves`, an
-example.
-
+`lab.describeCatalog()` marks each primitive that is a focal subject
+(`subject`, or `subjectWhen` for one that is a subject only with a given
+param, as a `shader` with `program: "grooves"` is); the keep-clear rules
+and counterweights treat every subject alike.
 
 `composition` is a top-level field: `"right"` (the default), `"left"` or
 `"center"`, the third of the output the focal subject sits in. scoot opens
@@ -796,61 +676,30 @@ doubles the whole total before it. `lab.validateWallpaper` reports a spec's
 `elements` and `raster`. Past a limit, the spec is refused with the reason,
 and nothing changes.
 
-What the page guarantees, measured in headless Chromium's software
-rasterizer at 1080p on a 4 vCPU machine:
+What the page guarantees:
 
-- **The cost is an upper bound.** Across 300 random valid specs and the
-  worst cases found earlier, no spec took longer per pass than eight
-  canvas-sized blobs (about 600 ms) do, within 1.08x; the slowest took
-  0.95x their time. `lab/scripts/raster-fuzz.cjs` measures this. With
-  shader and terrain3d layers on SwiftShader, on an 8 vCPU box at a load
-  of 1.6 to 3.4, the worst found is about 1.18x, under the fuzz's 1.25
-  bound: moderate steepness (`amp / scale` 2 to 3) at the highest
-  `detail` the budget allows, under a low camera (amp 20 over scale 8,
-  detail 212, height 0.1, fov 20, depth 200 measured 1.00 to 1.18x over 7
-  runs). Shader layers at their most expensive measured 0.66 to 0.92x.
-  scene3d layers (80 random valid scene graphs at a load of 1.4 to 2.7 on
-  a 4 vCPU box, with the worst 15 of an earlier run replayed) measured at
-  most 1.01x (median 0.52); the heaviest valid ones (8 turntables packed
-  tight, 12 fans of 24 sleeves, Side B under three blobs) 0.55 to 0.85x. A
-  joint random search over the terrain's framing (camera height, depth,
-  fov, horizon, plains, style, scale) checks this; the 2 s ceiling below is
-  the backstop. SwiftShader spreads a draw over
-  every core and the reference blur does not, so on a busy machine GL
-  layers take relatively longer: at a load of 5 to 10 GL cases measured
-  up to 1.4x and one sample 1.69x. The hard ceiling below holds either
-  way. The flat, line-art and filter layers (fill, emblem, linework,
-  duotone, pixelate, outline) were fitted the same way, on a 4 vCPU box at
-  a load of 1 to 2.6: 200 random specs holding one or two of them
-  (`STYLE=only`, two runs) measured at most 1.04x (a 12 px outline), and
-  their costliest fixed cases (a 4 px pixelate with a full blur and dither,
-  a 12 px outline, three filters stacked, hatched linework at 8 px) 0.15 to
-  0.89x. `bridge` was fitted the same way (`TYPES=bridge`, and with sky,
-  stars, glow, sun and ridges): its costliest fixed cases (the densest
-  comb and lamp line, each kind, two mirrors, four bridges stacked) and
-  random stacks holding it measured at most 0.63x; it is priced high on
-  purpose (every hanger charged at the tallest tower).
+- **The cost is an upper bound.** No valid spec should draw slower than
+  its cost says, measured against canvas-sized blurs.
+  `lab/scripts/raster-fuzz.cjs` checks this over random valid specs
+  (`TYPES=`, `STYLE=`, `CHAIN=` narrow it to a layer type, the style
+  layers or the style chain); run it when you add or reprice a primitive.
+  A new primitive is priced at or above what it measures, never below.
 - **A hard ceiling backs it.** `lab.composeWallpaper` rasterizes the scene
   before applying it and times the draw. A draw over 2 s changes nothing
   and returns an error with the time it took; until the page reloads,
   `composeWallpaper` and `lab.generateLook` refuse that spec at once. The
-  wallpaper on screen is never hidden: a slow raster while painting just
-  finishes.
-- **Reloads draw nothing.** Bitmaps are cached in the browser (IndexedDB),
-  keyed by scene, palette, size and renderer version, so a reload paints the
-  cached bitmap. With eight blobs saved, a reload showed the bitmap in
-  0.8 s, against 1.6 s when it rasterized. The page draws a scene once, so
-  switching workspaces does not redraw it. If IndexedDB is missing, blocked
-  or does not answer within 0.3 s, the page stops using it for the session
-  and draws instead.
+  wallpaper on screen is never hidden. Building the markup is guarded
+  separately (8 MB or 2.5 s).
+- **Reloads draw nothing.** Bitmaps are cached in IndexedDB, keyed by
+  scene, palette, size and renderer version, so a reload paints the cached
+  bitmap. If IndexedDB is missing, blocked or slow, the page draws
+  instead.
 
-A saved scene that is over the budget when the page loads (saved by an
-older build) is dropped. A spec written before the keep-clear rules
-whose crisp layer reaches into the bar band is now refused wherever a spec
+A saved scene that is over the budget when the page loads is dropped. A
+spec whose crisp layer reaches into the bar band is refused wherever a spec
 is checked (a look's `wallpaper.scene.json`, an imported look.toml,
 `lab.setToken`, `lab.composeWallpaper`); add `"keepClear": { "bar": false }`
-to it to load it as it was. Its file name does not change. Building the markup is guarded separately (8 MB or
-2.5 s).
+to load it as it is.
 
 ### WebGL layers: shader, terrain3d and scene3d
 
@@ -886,26 +735,15 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   `set:window.tl` and `set:window.br`, but an anchored edge is priced as
   the whole axis, so give fractions read from those anchors when the
   budget is tight (Night desk does). Draw it before the scene3d layer: the
-  wall around the opening then hides everything outside the glass. It costs 0.22 per
-  evaluation per pixel: 1 over the canvas, plus 6, 9 times `density` and
-  0.25 per streak over its rectangle (a full-canvas rain at its maximum
-  costs 7.9).
+  wall around the opening then hides everything outside the glass. Its cost
+  grows with its rectangle, `density` and `streaks`: a full-canvas rain at
+  its maximum costs 7.9, nearly the whole budget.
 - **`shader` program `grooves`**: the look's sun or moon as a vinyl record,
   face on or tilted, a focal subject. The disc ramps top to bottom over
   every color but the last, which tints the grooves (`["sun", "sun-low",
-  "far"]` is a start). Its own params, refused on any other program:
-
-  | Param | Type, range | Default | What |
-  |---|---|---|---|
-  | `x`, `y` | position | `focus`, `{ "at": "horizon", "d": -0.1 }` | the disc's center |
-  | `r` | number, 40 to 600 | 200 | radius, px |
-  | `tilt` | number, 0 to 0.6 | 0 | the record tilted away: its height is 1 - tilt of its width |
-  | `label` | color | `accent` | the label |
-  | `labelR` | number, 0 to 0.5 | 0.32 | the label's radius as a fraction of `r`; 0 is no label and no spindle hole |
-  | `grooves` | int, 8 to 160 | 48 | grooves across the radius |
-  | `tracks` | int, 0 to 6 | 4 | track gaps: bands of smooth vinyl at seeded radii |
-  | `sheen` | number, 0 to 1 | 0.5 | the bow-tie highlight (two bright wedges through the center) |
-  | `sheenAngle` | number, -180 to 180 | 35 | the direction the bow-tie runs, degrees counterclockwise from the right |
+  "far"]` is a start). Its own params (`label`, `labelR`, `grooves`,
+  `tracks`, `sheen`, `sheenAngle`, plus `x`, `y`, `r` and `tilt`) are
+  refused on any other program; `lab.describeCatalog()` gives their ranges.
 
   Set it into the horizon with `bottom: "horizon"` (the band clips it), or
   paint land or water after it. Grooves finer than about 2 output px fade
@@ -925,8 +763,6 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   anchored there lines up with the land. `low`, `high`, `snow`, `line`,
   `lit` and `fogColor` are roles; set `fogColor` to the sky's color at
   the horizon and the far range melts into it.
-- **`scene3d`**: a lit 3D still (below).
-
   `hour` sets the light. `day` (the default) is one light tinted by
   `lit`, with fog by distance. `golden` lights the land with a warm key
   from `azimuth` and `elevation` that casts long, soft shadows with warm
@@ -934,30 +770,14 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   the sun, then adds fog that pools in the valleys and glows toward the
   sun. `blue` keeps the sun only on the peaks, so they catch a pink rim
   over a land lit by the sky; give it a blue-hour sky (no sun disc) and a
-  violet `fogColor`. Each lit hour presets these params, and naming one
-  overrides it:
-
-  | Param | What it does | golden | blue |
-  |---|---|---|---|
-  | `key` | the sunlight's color (a role or mix: it sets the hue, `keyStrength` the brightness) | `yellow`/`glow` mix | `red`/`magenta` mix |
-  | `fill` | the sky's light from above, on every face (hue only) | `blue`/`sky-mid` mix | `blue`/`sky-mid` mix |
-  | `bounce` | light thrown back from the side away from the sun (hue only) | `glow`/`far` mix | `magenta`/`blue` mix |
-  | `keyStrength` | the sunlight's strength, 0 to 6 | 3.5 | 2.5 |
-  | `shadows` | how dark cast shadows are, 0 to 1 (0 skips the shadow bake) | 1 | 1 |
-  | `penumbra` | how warm shadow edges turn, 0 to 1 | 0.5 | 0.8 |
-  | `keyLine` | the height, as a share of the highest peak, below which the sun has set, 0 to 0.95 | 0 | 0.6 |
-  | `fogHeight` | fog that pools in valleys and thins on peaks, 0 to 1, on top of `fog` | 0.5 | 0.8 |
-  | `fogSun` | how much the fog turns toward `sunGlow` near the sun, 0 to 1 | 0.75 | 0.35 |
-  | `sunGlow` | the color the fog turns toward near the sun | `sun`/`yellow` mix | `magenta`/`horizon` mix |
-
-  `lab.describeCatalog()` lists each preset's exact mix. The light params
-  are refused with `hour` `day`, and `lit` is unused with `golden` or
-  `blue`. A light param left out stays out of the validated spec (the hour
-  decides it). So a scene that never names `hour` validates to the same
-  spec as before hours existed. It keeps the same spec hash, which names
-  its baked file (`wallpaper-<hash>.webp`), and the same GL job, whose key
-  names its cached bitmap, and its terrain draws the same pixels. `lab.describeCatalog().light` explains the
-  hours for an agent.
+  violet `fogColor`. Each lit hour presets the light params (`key`,
+  `fill`, `bounce`, `keyStrength`, `shadows`, `penumbra`, `keyLine`,
+  `fogHeight`, `fogSun`, `sunGlow`), and naming one overrides it;
+  `lab.describeCatalog().light` lists each hour's presets. The light
+  params are refused with `hour` `day`, and `lit` is unused with `golden`
+  or `blue`. Like every optional param, one left out stays out of the
+  validated spec, so a scene's hash, baked file name and pixels change
+  only when it names the param.
 
   `shape` sets the land. Every shape takes `plains`, `valley`, the hours,
   their shadows and fog, and every style:
@@ -982,26 +802,14 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
     `high`. `amp` (left out: 3.5) 2 to 5 keeps it calm; it pairs with
     `hour` `blue`.
 
-  | Param | Shapes | What it does | Left out |
-  |---|---|---|---|
-  | `wind` | dunes, snowfield | where the wind blows from, degrees from straight ahead (like `azimuth`): crests run across it, drifts along it | 20 |
-  | `wavelength` | dunes | the distance between crests, in world units, 2 to 40 | 9 |
-  | `crest` | dunes | how sharp the brink is, 0 (rounded) to 1 (a knife edge) | 0.7 |
-  | `terraces` | mesas | steps between the plain and the caps, 1 to 12 | 5 |
-  | `ledge` | mesas | the share of each step that is cliff, 0.05 to 1 (low: sheer cliffs, wide benches) | 0.3 |
-  | `cap` | mesas | the share of the land's height cut flat into caps, 0.1 to 1 (lower: more and broader mesas) | 0.45 |
-  | `strata` | mesas | color bands up the cliffs, 0 to 24 (0: none) | 9 |
-
-  Left out, `amp` is 9 for mountains and mesas, 1.8 for dunes and 3.5
-  for a snowfield, filled into the validated spec. A shape param is
-  refused for a shape that does not use it. Like the
-  light params, one left out stays out of the validated spec, and a layer
-  that never names `shape` validates, hashes and draws exactly as it did
-  before shapes existed. The grid cannot hold detail finer than its own
-  spacing, so far away the dunes' ripples fade out, their brinks and the
-  mesas' rims round off, and the mesas' terraces blend into the plain
-  land instead of breaking into stair noise. `lab.describeCatalog().shapes`
-  explains the shapes for an agent.
+  Each shape has its own params (`wind`, `wavelength`, `crest` for
+  dunes; `terraces`, `ledge`, `cap`, `strata` for mesas; `wind` for a
+  snowfield), refused for a shape that does not use it; left out, `amp` is
+  9 for mountains and mesas, 1.8 for dunes and 3.5 for a snowfield. The
+  grid cannot hold detail finer than its own spacing, so far away the
+  ripples fade out and the rims and terraces round off instead of breaking
+  into stair noise. `lab.describeCatalog().shapes` explains the shapes.
+- **`scene3d`**: a lit 3D still (below).
 
 **The camera solver** ([`src/wallpaper/solve.ts`](src/wallpaper/solve.ts))
 is the closed-form framing a 3D layer uses to land a target on an anchor.
@@ -1013,11 +821,8 @@ returns the camera position and yaw. `solveYaw` aims a camera that cannot
 move. Both clamp a request that cannot be met (a non-finite input, a
 target with no size, an anchor outside the frame, a target straight above
 or behind the camera) and return a finite camera with an error sentence.
-`terrain3d` does not use it: its valley is carved toward `valleyAt`
-assuming a level camera, which puts the valley floor 5 to 18 design px off
-`valleyAt` in the middle and far rows (about 45 px at the bottom edge),
-inside a valley about 280 px wide, so the exact placement is not a visible
-change. A 3D layer calls the solver where it builds its GL job (its
+`terrain3d` does not use it (its valley is carved toward `valleyAt`
+assuming a level camera, close enough to be invisible). A 3D layer calls the solver where it builds its GL job (its
 `render` in `gl/prims.ts`), with the anchor's design-px point from
 `resolvePos` in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts).
 
@@ -1107,53 +912,28 @@ sample, for about the cost of one evaluation.
 differences, and that a density program's pixels stay valid
 premultiplied.
 
-At most 3 GL layers per scene. Each costs, in the raster budget's
-full-canvas passes: 1.4 for its bitmap (sizing the GL canvas, the readback
-that forces the draw, painting it over the canvas), plus its draw. A shader
-costs 0.22 per noise evaluation per pixel: its program's fixed shading
-(warp 9, contours 10, mesh 6 evaluations) over the canvas and its octaves
-(3 evaluations each for warp and contours, 2 for mesh) over the band it
-covers, so a full-canvas warp at 6 octaves costs 7.5 and leaves room for
-little else. A `sea` costs 8 evaluations plus 3 per octave, all over its
-band, which is charged as at most the canvas below 0.3 (the highest a
-scene's horizon goes) whatever the scene's horizon: 4.9 at 5 octaves, 4.0
-at 3. At `resolution` 0.5 the draw costs a quarter of that (the
-same warp costs 3.1) and at 0.25 a sixteenth (2.0); the bitmap's 1.4
-stays. `blend: "add"` costs 0.65 more. Three GL layers fit the budget only
-when most of them are small or drawn below full resolution. `grooves`
-draws only its disc's box (2`r` by 2`r`(1 - `tilt`), cut to the band) and
-costs 8 evaluations over that box, nothing for octaves: a disc at `r` 200
-costs 1.54 with its bitmap, the largest (`r` 600) 2.5. A terrain costs 2
-for its raster plus
-3.2e-5 per vertex and 5e-7 per vertex and noise evaluation (mountains
-and mesas: one per octave, twice with ridged noise; dunes: octaves plus 2;
-snowfield: one per octave),
-plus, with `hour` `golden` or `blue`, 0.35 for the lit shading and 2e-5
-per vertex for the shadow bake (unless `shadows` is 0), all times its
-overdraw: steep land (`amp` large for its `scale`) stands its
-triangles up toward the camera, so the draw grows by 0.45 per unit of
-`amp / scale` past 0.7 (mesas: `amp / (0.6 scale)`, since their caps stand
-at `amp` where mountains' peaks reach about 0.6 of it; dunes:
-`amp / wavelength`) (the price is deliberately above what was measured:
-at amp 40 over scale 2 it charges about 9.7 times the default's draw,
-where one measurement drew about 6.5 times). A wireframe costs 1.2 times. The framing (camera height,
-`horizon`, `depth`, `fov`, `plains`) gets no discount: measured together
-with steep land, a framing that is cheap in one setting (a low horizon, a
-shallow view) cost three times as much in another, so every terrain is
-priced at the costliest framing found. With 8 ridged octaves, `detail` 330
-(109,561 vertices) costs 8.0 and `detail` 400 is over the budget; a
-golden or blue hour fits about `detail` 270 there. The shadow bake marches
-from each vertex toward the sun over the height grid in at most 32 steps:
-about 0.5 µs a vertex on typical land and 1.5 µs at worst (low land under a
-low sun), which is what the price is set at. Dunes, mesas and snowfields
-measure at or below mountains under the same price (their meshes build
-faster, and the steepness terms above already cover mesa cliffs).
-`lab.describeCatalog()` lists each program's evaluations. The numbers
-are measured in headless Chromium on SwiftShader, WebGL's software
-renderer, which is how a box with no GPU runs it; on a GPU the same draws
-take a few milliseconds. A program's first draw in a page session also
-compiles it (0.1 to 0.4 s on SwiftShader), outside the estimate and the
-ceiling.
+At most 3 GL layers per scene. Each costs 1.4 of the raster budget for
+its bitmap, plus its draw; the cost model is `COST` in the validator, and
+`lab.describeCatalog()` lists each program's evaluations. What that means
+for a design:
+
+- A full-canvas shader with many octaves eats the budget: a warp at 6
+  octaves costs 7.5 and leaves room for little else. Three GL layers fit
+  only when most are small or drawn below full resolution.
+- `resolution` 0.5 cuts a draw to a quarter, 0.25 to a sixteenth; the
+  bitmap's 1.4 stays. `blend: "add"` costs 0.65 more.
+- `grooves` draws only its disc's box: a disc at `r` 200 costs about 1.5,
+  the largest about 2.5. A `sea` costs about 4 to 5.
+- A terrain's cost grows with `detail` (vertices), octaves, the lit hours
+  (`golden`, `blue`) and its shadow bake, and with steep land (`amp` large
+  for its `scale`), which stands its triangles up toward the camera. Its
+  framing gets no discount: every terrain is priced at the costliest
+  framing found. With 8 ridged octaves, `detail` 330 costs about 8 and a
+  lit hour fits about `detail` 270.
+
+The numbers are calibrated on SwiftShader, WebGL's software renderer, which
+is how a box with no GPU runs it. A program's first draw in a page session
+also compiles it, outside the estimate and the ceiling.
 
 A layer drawn below full resolution is dithered at its own resolution,
 and the stretch smooths that dither away. The scene's `grain` then
@@ -1163,8 +943,8 @@ dithers the output. Keep `grain` above 0 for a soft gradient drawn at
 The bitmaps are drawn before the raster and count toward the 2 s ceiling.
 They are kept in memory by job (the layer's resolved params, colors, seed
 and output size), so a scene renders again without drawing again, and
-three.js loads with the first GL layer (a separate 534 kB chunk, 134 kB
-gzipped), so a session that never draws one never downloads it.
+three.js loads with the first GL layer, so a session that never draws one
+never downloads it.
 
 The same scene always bakes to the same bytes in one Chromium build on one
 machine. [Determinism](#determinism) says how that is checked.
@@ -1221,15 +1001,15 @@ baked contact occlusion. Meters, y up; the wall stands behind, toward -z.
 The props (`lab.describeCatalog().props` lists each one's params, parts,
 anchors and triangles):
 
-| Prop | What | Params | Anchors |
-|---|---|---|---|
-| `turntable` | Plinth on feet, platter, a 12-inch record whose grooves, track gaps and sheen are shaded from its radius, a printed label, a tonearm | `plinth` (wood, matte, metal), `arm` (s, straight), `armOnRecord`, `needle` (0 the outer edge, 1 the inner), `labelArt` (rings, sun, strip, plain), `gaps` (2 to 6) | `spindle`, `needle`, `label` |
-| `records` | Sleeves with procedural cover art (banded sun, stripes, halftone circles, a big shape, a two-tone split; no text) | `mode` (stack, lean, fan, crate), `count` (1 to 24), `art`, `lean`, `spread` | `top` |
-| `lamp` | A desk lamp whose bulb and shade inside glow (emissive): articulated arms and a cone shade, a banker's half-cylinder shade, or a globe | `kind` (desk, banker, globe), `tilt` (0 to 60), `reach` (0 to 1) | `bulb`, `shade` |
-| `cassette` | Compact cassettes whose reels show through the shell's window, tape packs at the `played` fraction, a label band with sleeve art | `mode` (single, stack, spill), `count` (1 to 6), `played` (0 to 1) | `label`, `window` |
-| `tapedeck` | A cassette deck: door, piano keys, two lit VU meters (needles at seeded levels), a power light, knobs | `level` (0 to 1), `finish` (metal, matte) | `vu`, `door` |
-| `headphones` | Over-ear headphones, flat on the desk or hung on a stand, with a cable that loops once and ends in a plug | `pose` (flat, hung), `cableAngle` (-180 to 180), `cableReach` (0.15 to 0.6 m) | `band`, `plug` |
-| `mug` | A mug with real wall thickness, a handle and a drink at a seeded level | `shape` (straight, tapered), `fill` (0 to 1) | `steam`, `rim` |
+| Prop | What |
+|---|---|
+| `turntable` | Plinth on feet, platter, a 12-inch record whose grooves, track gaps and sheen are shaded from its radius, a printed label, a tonearm |
+| `records` | Sleeves with procedural cover art (banded sun, stripes, halftone circles, a big shape, a two-tone split; no text), stacked, leaning, fanned or in a crate |
+| `lamp` | A desk lamp whose bulb and shade inside glow: articulated arms and a cone shade, a banker's shade, or a globe |
+| `cassette` | Compact cassettes whose reels show through the shell's window, with a label band in sleeve art |
+| `tapedeck` | A cassette deck: door, piano keys, two lit VU meters, a power light, knobs |
+| `headphones` | Over-ear headphones, flat or on a stand, with a cable that loops once and ends in a plug |
+| `mug` | A mug with real wall thickness, a handle and a drink at a seeded level |
 
 A prop's `emissive` parts (a lamp's bulb and inside, a deck's meters and
 power light) draw at their color's full strength, unlit, whatever the
@@ -1256,7 +1036,7 @@ duplicate `id`, a window without a wall, `bands` 1 or 2, and a
 A scene3d layer costs 1.4 for its bitmap, 2.2 for its shaded raster, 0.6
 for its shadow pass, 1.5e-5 per triangle and 7e-6 per AO vertex-proxy
 pair (the occlusion is baked in JS before the draw, and counts toward the
-2 s ceiling). Side B costs 6.14. The props are original procedural
+2 s ceiling). The props are original procedural
 geometry (no models, textures or fonts); a new prop is one file in
 [`src/wallpaper/gl/scene3d/props/`](src/wallpaper/gl/scene3d/props/) with
 a test pinning its triangle count and geometry hash.
@@ -1272,7 +1052,7 @@ Two small SVG layers go with it. **`wisp`** is a thin wisp of steam or
 smoke rising from `x`, `y`: `strands` (1 to 4) tapered ribbons that sway
 (`sway` px) as they climb `height` px, fade toward the top and blur
 softly (`blur`, 0 for crisp). It costs a gradient over its box plus a blur
-over that box. **`building`** gained `kind: "tower"`: a flat-roofed block
+over that box. **`building`** with `kind: "tower"` is a flat-roofed block
 with a rooftop box or mast and a seeded few lit windows (`detail`); a row
 of them makes a skyline, as in Night desk's window. A tower costs two
 solid fills over its box.
@@ -1324,20 +1104,11 @@ and let only the filter's ramp name look roles: the library's Duotone
 range and Pixel dusk do. `lab.describeCatalog()` lists a recipe per style
 (`styles`) and the filters' costs (`filters`).
 
-The three filters are separable steps by design: each takes only the
-picture below it and palette roles, never a particular layer type, so they
-map onto the post-process [style chain](#the-style-chain) (the top-level
-`style` array) as steps, with these layers as presets of it. Two differences to
-carry over: a filter here sits at a place in the stack, so layers after it
-(stars, an accent sun) stay unfiltered, which a chain at the end of the
-scene needs a scope or an "after" list to express; and the outline step's
-params are named `line` and `weight` here.
-
-All six are SVG (filters in sRGB, plain `feColorMatrix`,
-`feComponentTransfer`, `feMorphology`, `feDisplacementMap`, floods and a
-small BMP strip for pixelate's sampling map), so they bake into the WebP
-like every other layer and need no WebGL. `scripts/gl-determinism.cjs`
-checks every library scene, these included, bakes to the same bytes.
+The three filters take only the picture below them and palette roles, the
+same contract as a [style chain](#the-style-chain) stage, but they sit at a
+place in the stack, so layers after them (stars, an accent sun) stay
+unfiltered. All six are SVG, so they bake into the WebP like every other
+layer and need no WebGL.
 
 ### The style chain
 
@@ -1403,16 +1174,6 @@ raster the lab paints and the baked WebP do (`style-chain-bake-only` in
 whose shader fails to compile in this browser fails the raster with a
 sentence naming the stage; nothing is painted, cached or baked.
 
-Measured on SwiftShader (4 vCPU, headless Chromium, `scripts/style-check.cjs`),
-the GPU part of a chain alone: one merged point-wise pass 25 to 28 ms at
-1920x1080 and 95 to 113 ms at 3840x2160; a two-pass 7-tap box blur 94 ms
-and 601 ms. Reading the canvas and writing it back adds about 10 ms at
-1080p and 30 ms at 4K. At 4K one run raises the browser's peak memory by
-196 MB (one point-wise pass) to 261 MB (four stages, three passes), against
-33 MB for reading the canvas and writing it back alone; ten runs in a row
-add 65 MB more in each case, less than the 95 MB the canvas round trip
-alone adds over ten runs, so targets are reused rather than leaked.
-
 #### The G-buffer
 
 A stage that needs the scene's structure (an outline along layer edges, a
@@ -1426,29 +1187,18 @@ time in ID mode into one more RGBA8 image, the size of the output. Per pixel:
 | B | the sub-index inside the layer: a ridge or wave band, a tree of a forest, a spire, a facet, a building's walls, roof and each window |
 | A | coverage: 255 where a solid layer is, 0 where none is |
 
-Only solid layers write an ID: `sky`, `fill`, `ridges`, `lowpoly`, `peak`,
-`spires`, `dunes`, `forest`, `cypresses`, `tree`, `building`, `skyline`,
-`bridge`, `rooftop`, `emblem`, `sun`, `crescent`, `water`, `waves` and `terrain3d`. A `fill`, `waves`,
-`water` or `terrain3d` layer under 0.5 opacity is a tint and writes none. Light and marks
-write
-none (`glow`, `blob`, `stars`, `birds`, `wisp`, `halftone`, `columns`, `aurora`,
-`rings`, `pattern`, `texture`, `shader`, `shadowed`, `linework`), so a faint
-pattern never claims the canvas, and the filters (`duotone`, `pixelate`,
-`outline`) leave the IDs below them as they are. A `scene3d` layer has no
-ID draw yet and writes none: the pixels it covers keep the IDs of the
-layers under it, so do not scope a stage over a scene3d room. In ID mode a solid layer
-draws flat: its light is off (a sun's halo and print dots, a ridge's mist,
-a spire's rim, a cabin's window glow, a skyline's mist, rim and beacons, a
-bridge's lamps, a rooftop's bulbs, halo and parapet rim, a water layer's mirror) and every shape stays where the
-scene draws it, gradients,
-opacity and filters are gone, and shapes draw without anti-aliasing, so an
-edge pixel holds one ID. The exception is a clip path's edge (an `emblem`'s
-highlight, a planet's disc), which Chromium anti-aliases anyway, blending
-the two IDs. Before a stage reads the G-buffer, each blended pixel there is
-replaced with the ID of its nearer neighbor, including a blend whose bytes
-happen to equal another layer's ID; the layer is marked `clipped` in the ID
-list. `lab.describeCatalog().styleChain.gbuffer` lists every layer type's
-class.
+Only solid layers (land, sky, buildings, suns, water and the like) write
+an ID; `lab.describeCatalog().styleChain.gbuffer` lists every layer type's
+class. A `fill`, `waves`, `water` or `terrain3d` layer under 0.5 opacity
+is a tint and writes none. Light and marks (glow, stars, patterns, shaders,
+linework) write none, so a faint pattern never claims the canvas, and the
+filters leave the IDs below them as they are. A `scene3d` layer has no ID
+draw yet: the pixels it covers keep the IDs of the layers under it, so do
+not scope a stage over a scene3d room. In ID mode a solid layer draws flat,
+without its light, gradients or anti-aliasing, so an edge pixel holds one
+ID; where Chromium anti-aliases a clip path anyway, the blended pixels are
+resolved to the nearer layer's ID and the layer is marked `clipped` in the
+ID list.
 
 `layers` and `exceptLayers` scope any stage by it, and
 `lab.wallpaperIdMap()` (`lab_wallpaper_id_map`) draws it for any scene, as a
@@ -1461,14 +1211,6 @@ the scene's solid layers priced again by the layer model, without their
 light or mirror; a `terrain3d` reuses its mesh and adds a flat `COST.gl`
 (1.4) for its ID bitmap. A scene with heavy solid layers can have no room
 for one.
-
-Measured on SwiftShader (4 vCPU shared with other browsers, load 3 to 5,
-`scripts/gbuffer-check.cjs`): the G-buffer adds 32 to 78 ms to a chain at
-1920x1080 (about 40 ms for most scenes; drawing, reading and resolving the ID
-raster is 22 to 52 ms of it) and 133 to 282 ms at 3840x2160. A `terrain3d`'s
-ID draw takes 30 to 57 ms with its mesh kept. At 4K it raises the browser's
-peak memory by about 100 MB (295 MB against 195 MB for the same chain
-without it).
 
 > **Symptom:** `style[0].layers[0]: layers[1] is a glow, which writes no ID`.
 > A scope names only solid layers. Name the layer under the glow, or use
@@ -1521,17 +1263,9 @@ ordered dither between the two nearest. Name the colors one of two ways:
 - A per-layer ramp (`"ramp": "per-layer"`) needs the G-buffer and is not
   available yet; `ramp` takes roles only.
 
-Cost: one point-wise pass, merged with point-wise neighbors. Priced as
-3 taps, plus 2.5 per role with `roles` or 5 + 0.6 per step with a ramp,
-plus 4 with a dither, on top of the pass's own 3: 4 dithered roles cost
-1.85 of the 8.5 passes (20 taps), 1.57 without a dither; a 16-step ramp
-2.17 dithered. Measured on SwiftShader at 1920x1080 / 3840x2160
-(`scripts/quantize-check.cjs`, GPU part, beside 23 / 117 ms for a 3-tap
-invert, a pass with no taps of its own): 2 roles without a dither 61 /
-279 ms, 4 roles dithered 99 / 437 ms, 8 roles dithered 161 / 594 ms, a
-16-step ramp 110 / 428 ms without a dither and 132 / 539 ms dithered. At
-4K one run raises the browser's peak memory by 198 MB, the same as any
-one-pass chain.
+Cost: one point-wise pass, merged with point-wise neighbors; more roles,
+more steps and a dither each cost more taps. Four dithered roles cost about
+1.85 of the 8.5 passes.
 
 `scripts/quantize-check.cjs` checks the page's output against a CPU model
 of the shader (`tests/chain/quantize-model.ts`) for every mode, dither and
@@ -1578,8 +1312,7 @@ writes the committed data, and a test regenerates it and compares.
    table) goes in `tables`: RGBA8 bytes by name, declared in the GLSL as
    `uniform sampler2D $name;` and read with `texelFetch`. The runner
    uploads each once per renderer. Do not put it in a large GLSL `const`
-   array: on SwiftShader a 2048-entry one made a 1080p pass take 970 ms
-   instead of 54 to 94 ms.
+   array: SwiftShader runs one many times slower.
 5. A stage that reads the [G-buffer](#the-g-buffer) declares `gbuffer:
    true`, and its GLSL gets these from the prelude, each at a
    full-resolution pixel (a pass at another scale converts its `uv` with
@@ -1674,15 +1407,9 @@ spec renders the same bytes at a given size, and another `seed` builds
 another city.
 
 It is cheap: all the lit windows of one color are one path filled by one
-gradient, so a band is at most 8 elements however many windows it has (9
-in the landmark's band, with its rim). The raster estimate charges every
-tower as if it stood at its tallest, so it sits well above the measured
-time. A harbor skyline with the archetype's
-values is priced at 0.54 of the 8.5 budget (rain 1.47, desert 0.15,
-riverside 0.22, alpine 0.10), and the largest (4 bands, 120 towers per band,
-900 px) at 2.65, where it measured 17 ms. Over 60 random skyline-only specs
-and every archetype at its largest, the measured time was at most 0.21x the
-estimate's rate (`TYPES=skyline ONLY=^skyline node scripts/raster-fuzz.cjs`).
+gradient, so a band is at most 8 elements however many windows it has. A
+harbor skyline with the archetype's values costs about 0.5 of the budget,
+the largest about 2.7.
 
 The lit windows come from a helper, not a layer:
 [`src/wallpaper/places/lights.ts`](src/wallpaper/places/lights.ts)
@@ -1691,16 +1418,14 @@ pixels) on one floor grid, the resolved light colors, the density and
 `clusters`. It returns one path per color, one shared gradient per color
 and one path of unlit windows. Every decision is an integer hash of (seed,
 building, floor, column), so the result does not depend on the order the
-buildings are drawn in. Later "places" primitives (towns, rooftops,
-streets, bridges) reuse it, and a 3D city follows the same rules.
+buildings are drawn in. A new "places" primitive with lit windows uses it.
 
 ### Star trails and the observatory
 
 `stars` takes `trails` (0 to 1, default 0): each star becomes an arc around
 `pole`, all sweeping the same angle, up to a quarter turn at 1. That is a
 long exposure: short arcs near the pole, long ones far from it. At 0 the
-layer draws dots, byte for byte as before `trails` existed, and `pole` and
-`tints` are ignored.
+layer draws dots, and `pole` and `tints` are ignored.
 
 - `pole` is `[x, y]`, two positions. The default,
   `[{ "at": "focus", "d": 0 }, { "at": "bar", "d": 0.2 }]`, is on the canvas
@@ -1717,9 +1442,6 @@ layer draws dots, byte for byte as before `trails` existed, and `pole` and
   and out again toward its bottom, so the top of the screen stays calm and
   the horizon clear.
 - Use fewer stars than for dots: 120 to 240.
-
-Raster cost: a setup per arc plus its length, measured with
-`scripts/raster-fuzz.cjs` (the `trails_*` cases).
 
 `building` takes `kind: "observatory"`, 1.4 times the cabin's scale at the
 same `size`:
@@ -1784,7 +1506,7 @@ a `glow` at the horizon before the ridges it stands on.
 
 The cable curve is a shared helper (`src/wallpaper/places/catenary.ts`:
 `catenary(from, to, sag, segments)`), also used by `rooftop`'s string of
-bulbs and later by tram wires.
+bulbs.
 
 ### Places: `rooftop`
 
@@ -1913,9 +1635,6 @@ the preview's size and the bake's grain is left out. The bar and windows
 follow the stage's surface toggles and output, read once when the call
 starts. A response is kept under 1,000,000 base64 characters: when the two
 images together would pass that, `wallpaper` is null and `dropped` says so.
-For the shipped looks the two images come to 280,000 to 505,000 characters
-at 480 px and 554,000 to 952,000 at 640 px (afterglow the largest), so both
-fit today.
 
 **Image metrics.** `critique()` measures the wallpaper at 480 px wide,
 before grain, and reports `wallpaper.image` (null without a browser
@@ -1930,13 +1649,8 @@ issue past its limit (`ADVISORY` in `src/critique/score.ts`):
 | `banding.run` | the widest flat band in a smooth gradient (stairs of 1 or 2 levels), in output px, with the scene's `grain` | over 64 px and `grain` under 0.02 |
 | `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role or mix of two roles (the point on the OKLab segment between them nearest the color, as `{ mix: [a, b], t }` mixes); `palette.clusters` lists each with its `role` or `mix`. The roles are the look's own: a spec's `pin` is judged against the role it replaces, so pinning away from the palette counts as drift | over 6 |
 
-Every shipped look's own scene passes these limits except matte-ink's
-busyness (its halftone field). Of the library scenes under afterglow and
-linen, two cases are flagged: pixel-dusk's dither under afterglow (busy) and
-gridline's sun under linen at thumbnail size (it reads by hue, not
-lightness). Palette drift is at most 2.8 across all of them.
-`lab/scripts/critique-calibrate.cjs` prints the table. The metrics add
-about 15 to 25 ms to a critique.
+`lab/scripts/critique-calibrate.cjs` scores every look's scene and the
+library against these limits; run it when you change a metric or a limit.
 
 **`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot?, palette? })`**
 renders `spec` with the slot's look in native mode once per variant and
@@ -1964,21 +1678,14 @@ the sweep starts.
 The whole response is kept under 1,000,000 base64 characters. Previews stay
 in variant order while they fit; the rest are left out, each such variant
 marked `previewDropped: true`, and `previews: { dropped, reason }` lists
-them. How many of eight fit depends on the picture: of the shipped looks'
-own scenes, 4 (linen) to 8 at 480 px and 2 (linen) to 8 at 640 px; a calm
-dark scene such as graphite keeps all eight at either width. To see every
-variant, sweep four at a time, or pass `images: false` and preview the ones
-you pick.
+them. A busy picture fits fewer: to see every variant, sweep four at a
+time, or pass `images: false` and preview the ones you pick.
 
 A sweep draws each variant at its own width. For a scene with only SVG
 layers its metrics match `critique()`'s exactly; a scene's shader and
 terrain3d layers are drawn at that width rather than the output's, so their
 metrics can differ a little from `critique()`'s. Compare variants with each
 other, and run `critique()` on the one you compose.
-
-Eight seeds of a look's scene at 480 px take 0.4 to 0.7 s
-with previews (about 0.3 s without), and eight of a scene with two terrain3d
-layers about 0.9 s, in headless Chromium on a 4 vCPU machine.
 
 ### Generating a wallpaper
 
@@ -2002,25 +1709,14 @@ scene spec:
 2. **Palette**: the slot (A or B; choosing B turns compare on) and either
    its look or three seeds (base, accent, contrast), as the Seeds tab
    takes them. Seeds draw the variants only; they repaint the slot when
-   you keep one. Repainting from seeds (here or in the Seeds tab) also
-   sets the wallpaper's `fill` and a solid wallpaper `color` to the new
-   background, its `glow` to the new accent, the lab's color tokens
-   (`lab.agent-color`, `lab.ring-gradient`, `lab.wallpaper-gradient`)
-   from the new palette, and the cursor: an `accent` hex takes the new
-   accent (`"none"` stays none), and a `body` hex takes the new
-   background or foreground, whichever side of the old palette it was on.
-   No color of the base look is left.
-   **Apply** in the Seeds tab also draws the slot's wallpaper scene again
-   in the new colors, without its pins, and makes that picture the
-   slot's wallpaper (`wallpaper-<hash>.webp`), so a seeded look never
-   shows or exports its base look's baked file. That happens only when
-   the slot shows its scene: the image is the scene's own file or the
-   base look's own baked file of that scene. A redraw refused like a
-   Keep (the raster budget, the 2 s ceiling, no WebGL2) keeps the old
-   picture, and the note under the buttons gives the reason. A slot
-   whose wallpaper is an image you set (a photo) keeps it, and the export
-   ships that image; a solid color stays a solid color. The note says
-   which: only a scene can be redrawn.
+   you keep one. A repaint from seeds (here or in the Seeds tab) leaves no
+   color of the base look: the wallpaper's fill, glow and solid color, the
+   lab's color tokens and the cursor take the new palette, and a slot that
+   shows a scene gets that scene redrawn in the new colors, without its
+   pins, as its own `wallpaper-<hash>.webp`. A slot whose wallpaper is an
+   image you set (a photo) keeps it, and the export ships that image; a
+   solid color stays a solid color. A refused redraw keeps the old
+   picture, and the note under the buttons gives the reason.
 3. **Variants**: 4 or 8 seeds from the first seed, **Shuffle** for random
    seeds, or **One parameter** (composition, horizon, grain, or a layer's
    numeric or enum param) with its values. **Generate** sweeps them
@@ -2051,14 +1747,9 @@ it is, or null), and applies nothing. scoot gets what you keep as the
 baked WebP, exactly as the lab drew it; scoot itself does not generate
 (`LAB_APPROXIMATIONS`, `generate-in-the-lab`).
 
-`scripts/generate-check.cjs` checks this in a real Chromium on the built
-lab (`CHROME=<chromium> node lab/scripts/generate-check.cjs lab/dist`, as
-for [the WebMCP check](#the-browser-check); CI's `lab` job runs it). Seeds
-must keep an image or a solid color on a scene look, and the export must
-ship that image. Seeds applied to slots A and B at once must redraw both.
-The variants must survive a tab switch, and the slot control must be
-disabled while a sweep is in flight. Untouched seed fields must show the
-slot's look's colors and follow it when another look is applied.
+`scripts/generate-check.cjs` checks this flow in a real Chromium on the
+built lab (`CHROME=<chromium> node lab/scripts/generate-check.cjs lab/dist`,
+as for [the WebMCP check](#the-browser-check); CI's `lab` job runs it).
 
 An exported scene is named after the look (its title) and loses the base
 scene's description, unless it is a shipped look's own scene exported
@@ -2070,9 +1761,7 @@ file name.
 
 A composed look names its wallpaper `wallpaper-<hash>.webp`, where the hash
 is of the normalized scene with its keys sorted, so the order a spec writes
-its keys in never changes the name. A look composed before the keys were
-sorted names the same scene by its older hash; the lab still treats that
-file as the scene's own. That file is
+its keys in never changes the name. That file is
 `lab.wallpaperFile({ type: "webp", width: 1920 })`: 1920 wide at the
 output's aspect (1920×1080, or 1920×1200 at 1280×800), the scene rendered
 with its grain, WebP at quality 0.9 (`exportLook()`'s `wallpaperFile`
@@ -2112,29 +1801,14 @@ or CPU changed the bytes" (judged by eye).
   commit `tests/fixtures/geometry-golden.json`, and re-bake any shipped
   wallpaper it moves.
 - **Each shipped wallpaper has a manifest**,
-  `looks/<name>/wallpaper.bake.json`, written by `wallpapers.cjs`. It holds:
-  - the source: the scene's spec hash, the look's palette hash, the size, and
-    hashes of what our code makes of them: the SVG the generator writes for
-    the scene (with its grain and its style chain's job; a GL layer stands
-    in as its job), the page code that rasterizes it (`bake.cjs`
-    `rasterize` and its grain loop) and the WebP quality, and for a scene
-    with a GL layer or a style chain, the page bundle that draws them
-    (`src/wallpaper/chain/page.ts`: the GL renderer and the chain's runner
-    with everything they import and three.js, built by vite) and the
-    three.js version. Code is
-    hashed as parsed and printed back without comments, so a comment,
-    reformatting or the directory the script runs from never changes it;
-  - the bytes: the WebP's SHA-256 and byte count and each GL layer's raw
-    RGBA hash;
-  - the environment: the Chromium version, the WebGL version, renderer and
-    vendor strings, MAX_SAMPLES, the bake flags, and the CPU feature flags
-    that pick SwiftShader's, Skia's and libwebp's code paths (the full flag
-    list is hashed);
-  - the bake's wall time and `memory`: `estimateMb`, the page buffers the
-    bake estimated before drawing (the `--max-mb` check), and
-    `jsHeapPeakMb`, the page's JS heap after the GL draws and after the
-    raster, whichever is larger. These are measurements: a re-bake that
-    changes only them leaves the manifest alone, and nothing checks them.
+  `looks/<name>/wallpaper.bake.json`, written by `wallpapers.cjs`
+  (`scripts/manifest.cjs` defines it). It records the source (hashes of
+  the scene, the palette, the SVG our code makes of them and the code that
+  rasterizes and draws it), the bytes (the WebP's and each GL layer's
+  hashes) and the environment (Chromium, WebGL renderer, bake flags, CPU
+  feature flags). Code is hashed as parsed, so a comment or reformatting
+  never changes it. The bake's time and memory are recorded too, but
+  nothing checks them.
 
 What each check guarantees:
 
@@ -2180,12 +1854,8 @@ CPU features can bake other bytes. That is why the CPU flags are part of the
 environment and why the perceptual check exists.
 
 CI's `lab-gl` job runs `gl-determinism.cjs` and `verify-bakes.cjs` with the
-pinned Chromium. It runs when something that decides a wallpaper's pixels
-changes: `assets/`, `src/wallpaper/`, `src/scenes/`, `src/tokens/color.ts` and
-`delta-e.ts` (the perceptual check's CIEDE2000), the bake
-scripts (`bake`, `wallpapers`, `gl-determinism`, `verify-bakes`,
-`manifest`), `package.json`, `pnpm-lock.yaml`, `looks/*/wallpaper.*` or
-`flake.lock`. It takes about 45 s plus the Chromium download.
+pinned Chromium whenever something that decides a wallpaper's pixels
+changes.
 
 To re-bake after an intended change, run `node scripts/wallpapers.cjs
 <name>` with the pinned `CHROME` and commit the WebP and its manifest
@@ -2296,11 +1966,9 @@ node scripts/asset-intake.mjs --id ph-boulder --source polyhaven --fetch rock_mo
 A `.gltf`'s buffers must sit beside it: a relative path to a regular file
 in its directory (no `..`, no absolute path, no symlink, no other URL
 scheme) or a base64 `data:` URI. Compressed geometry (Draco, meshopt) is
-refused: export it uncompressed. One intake reads at most 64 MiB across
-the file and its buffers. `--fetch` downloads only from
-`dl.polyhaven.org` over https, follows redirects only on that host, and
-requires Poly Haven's md5 for each file; the md5 catches a broken
-download, not a bad source.
+refused: export it uncompressed. `--fetch` downloads only from
+`dl.polyhaven.org` over https and checks Poly Haven's md5 for each file
+(which catches a broken download, not a bad source).
 
 The intake reads a `.glb` or `.gltf` (unzip a kit first), bakes the node
 transforms, drops materials, textures, normals, UVs and every other
@@ -2309,14 +1977,10 @@ meshoptimizer, normalizes (longest side 1, centered on x and z, base at
 y 0) and quantizes positions to int16 (`KHR_mesh_quantization`). It writes
 `assets/<id>.glb` and adds the entry to `assets/manifest.json` (sorted by
 id) with the sha256, size, triangle count, retrieval date and the
-transforms it applied. The same input always gives the same bytes. Both
-files are written to temp files and renamed into place, so a failed write
-leaves the manifest and the files on disk in step. If restoring the old
-file fails as well, the error names where it is
-(`assets/.<id>.glb.<pid>.bak`) so you can move it back by hand. It refuses to write
-through a symlink, and to overwrite a `<id>.glb` the manifest does not
-list unless you pass `--replace`. The
-loader has no normals to read: compute them, or use a flat-shaded material.
+transforms it applied. The same input always gives the same bytes. It
+refuses to overwrite an existing `<id>.glb` unless you pass `--replace`.
+The loader has no normals to read: compute them, or use a flat-shaded
+material.
 
 | Option | Default | Effect |
 | --- | --- | --- |
@@ -2337,14 +2001,11 @@ non-manifold mesh, which makes decimation very slow). Exact duplicate
 triangles are dropped.
 
 **What CI checks** (`node scripts/check-assets.mjs`, in the lab job): every
-file in `assets/` is a regular file (not a symlink) and a listed `<id>.glb`,
-and every entry's file exists; size
-and sha256 match; the license is on the allow-list and the source grants
-it; the caps hold; each glb has no materials or textures, only triangles,
-and the triangle count the manifest states; and every `asset:<id>` in
-`src/scenes/*.scene.json` and `../looks/*/wallpaper.scene.json` is in the
-manifest. `assets/manifest.schema.json` describes an entry for editors;
-`tests/assets.test.ts` keeps it in step with the check.
+file in `assets/` is a listed `<id>.glb` whose size and sha256 match its
+entry; the license is on the allow-list and the source grants it; the caps
+hold; each glb holds only triangles; and every `asset:<id>` a scene names
+is in the manifest. `assets/manifest.schema.json` describes an entry for
+editors.
 
 ## Use this look with Nix
 
@@ -2391,7 +2052,7 @@ src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, col
                (scene/bar/shape.ts: the bar's shape and chrome, twin of
                scootbar render/shape.rs)
                describe (lab.describeTokens, bundled fonts)
-src/looks/     proposals not yet shipped (none today): look.toml, desktop config, scene, wallpaper
+src/looks/     proposals not yet shipped: look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),
                palette (roles), catalog (primitives), spec (validator, schema), render,
                grain (baked grain, file names), library (the scene library), styles
@@ -2434,7 +2095,7 @@ src/options/   each surface's options in the header (greeter, lock, notification
                auth kit, look picker)
 src/greet.ts   the greeter mock's scenarios, the field's canonical states and what each shows (pure); tokens/greet.ts its sizes and colors
 src/agent.ts   createAgent, window.lab, the WebMCP tool list
-src/tool-ui.ts each WebMCP tool's control in the page (see "Every tool has a control")
+src/tool-ui.ts each WebMCP tool's control in the page (see "Every tool gets a control")
 src/webmcp.ts  the one WebMCP registration path and its status
 origin-trial.mjs  the published page's origin-trial tokens (WebMCP)
 src/fidelity.ts  gap ids, descriptions, CPU costs; NATIVE_EFFECTS; LAB_APPROXIMATIONS

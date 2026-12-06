@@ -208,7 +208,7 @@ describe("the grooves docs", () => {
   })
 })
 
-describe("a grooves record under the keep-clear rules and counterweights (#1036)", () => {
+describe("a grooves record under the keep-clear rules and counterweights", () => {
   const disc = (o: object) => ({ type: "shader", program: "grooves", ...o })
   it("is refused for reaching into the bar band, like a sun", () => {
     const r = validateSpec(minimal([disc({ y: 0.05, r: 200 })]))
