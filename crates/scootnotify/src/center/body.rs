@@ -77,6 +77,15 @@ impl<K> Default for Body<K> {
 }
 
 impl<K: Copy + PartialEq> Body<K> {
+    /// Whether the layer already holds `scroll` for `key`: [`Body::prepare`]
+    /// would paint nothing, and [`Body::splice`] will take it.
+    pub fn ready(&self, key: K, scroll: u32) -> bool {
+        self.key == Some(key)
+            && self
+                .geometry
+                .is_some_and(|g| self.band.is_some_and(|band| covers(&g, band, scroll)))
+    }
+
     /// Readies the layer to show `scroll`: works its geometry out again
     /// for a new `key`, and paints a band around `scroll` (through
     /// `paint`, given the layer's canvas, already holding the chrome's

@@ -218,6 +218,10 @@ struct Open {
     laid_out_ms: u64,
     /// The scroll the last frame was drawn at.
     drawn_scroll: Option<u32>,
+    /// The layout generation the last frame was drawn for: the first frame
+    /// after a layout defers the body layer (it paints the blocks into the
+    /// frame instead of paying to build a band the frame would not need).
+    drawn_gen: Option<u64>,
     /// Whether the kept chrome's fill came out opaque (frosted, or an
     /// opaque fill): the settled panel then says so to the compositor.
     chrome_opaque: bool,
@@ -386,6 +390,7 @@ impl Center {
             panel_gen: 0,
             laid_out_ms: 0,
             drawn_scroll: None,
+            drawn_gen: None,
             chrome_opaque: false,
             area_asked: false,
             chrome_on: None,
@@ -1030,21 +1035,35 @@ impl Center {
         });
         // The body layer (the blocks for a band of the content, see
         // [`body`]): a scroll splices its rows in instead of painting the
-        // blocks again. Not while rows move, nor where it is not exact.
+        // blocks again. Not while rows move. The first frame after a layout
+        // paints the blocks into the frame instead: building the band
+        // (three bodies and the chrome's row) costs more than the one
+        // frame it would save, so the layer is built on the next frame at
+        // that layout, or on the scroll that needs it.
+        let body_key = open
+            .chrome_key
+            .map(|chrome_key| (chrome_key, open.panel_gen));
+        let covers = body_key.is_some_and(|key| open.body.ready(key, open.scroll));
+        let stale = open.drawn_gen != Some(open.panel_gen);
+        let moved = open.drawn_scroll.is_some_and(|drawn| drawn != open.scroll);
         let spliced = scene.moving.is_none()
-            && match (open.chrome_key, open.chrome.as_ref()) {
-                (Some(chrome_key), Some(chrome)) => open.body.prepare(
-                    (chrome_key, open.panel_gen),
-                    chrome.pixels(),
-                    chrome_key.0,
-                    scale,
-                    panel,
-                    body::flat(look),
-                    open.scroll,
-                    |canvas, band| render::paint_body_band(canvas, panel, config, look, dev, band),
-                ),
-                _ => false,
-            };
+            && (covers
+                || (body_build_due(stale, moved)
+                    && match (open.chrome_key, open.chrome.as_ref()) {
+                        (Some(chrome_key), Some(chrome)) => open.body.prepare(
+                            (chrome_key, open.panel_gen),
+                            chrome.pixels(),
+                            chrome_key.0,
+                            scale,
+                            panel,
+                            body::flat(look),
+                            open.scroll,
+                            |canvas, band| {
+                                render::paint_body_band(canvas, panel, config, look, dev, band)
+                            },
+                        ),
+                        _ => false,
+                    }));
         // The blocks at rest, kept at this scroll from its second frame.
         let mut kind = if spliced { Base::Body } else { Base::Chrome };
         if scene.moving.is_none()
@@ -1053,7 +1072,7 @@ impl Center {
             let want = (chrome_key, open.panel_gen, open.scroll);
             if open.blocks_key == Some(want) {
                 kind = Base::Blocks;
-            } else if open.drawn_scroll == Some(open.scroll) {
+            } else if !stale && open.drawn_scroll == Some(open.scroll) {
                 let dims = chrome_key.0;
                 if open.blocks_key.is_none_or(|key| key.0.0 != dims) {
                     open.blocks =
@@ -1100,6 +1119,7 @@ impl Center {
             }
         }
         open.drawn_scroll = Some(open.scroll);
+        open.drawn_gen = Some(open.panel_gen);
         let (text, shadow, moon) = (&mut open.text, open.shadow.as_ref(), &open.moon);
         let (blocks, chrome, body, scroll) = (
             open.blocks.as_ref(),
@@ -1200,6 +1220,15 @@ impl Center {
             .as_ref()
             .is_some_and(|open| open.entrance.is_some() || open.motion.moving())
     }
+}
+
+/// Whether a frame should build the body layer's band: on the first frame
+/// after a layout (`stale`) it paints the blocks into the frame instead
+/// (the band costs more than the frame it would save), unless the frame is
+/// a scroll (`moved`), which the band exists for. A frame at an already
+/// drawn layout builds it, so the next scroll is cheap.
+pub(crate) fn body_build_due(stale: bool, moved: bool) -> bool {
+    !stale || moved
 }
 
 /// The entrance's pose this frame (how far up the panel is drawn, logical
