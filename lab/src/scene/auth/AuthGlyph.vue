@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // One auth kit glyph (./icons.ts) at `size` px in the current color.
 import { computed } from "vue"
+import { ICON_STROKE } from "../../tokens/auth"
 import { AUTH_ICONS, type AuthIcon } from "./icons"
 
-const props = withDefaults(defineProps<{ name: AuthIcon; size?: number; stroke?: number }>(), { size: 20, stroke: 1.75 })
-// The stroke keeps its width in px whatever the size: 1.75 at 20 px.
+const props = withDefaults(defineProps<{ name: AuthIcon; size?: number; stroke?: number }>(), { size: 20, stroke: ICON_STROKE })
+// The stroke keeps its width in px whatever the size: ICON_STROKE (1.75) at 20 px.
 const width = computed(() => (props.stroke * 24) / props.size)
 </script>
 

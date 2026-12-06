@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // A text button: a 40 px capsule (the field's height family, the shape
-// language's "inputs and status are capsules"), 16 px of pad, label weight
-// 500 in `foreground`. Fills come from the desktop's own buttons (the
+// language's "inputs and status are capsules"), never narrower than tall,
+// 18 px of pad, label weight 500 in `foreground`. Native twin: scootui's
+// entry::ButtonPainter. Fills come from the desktop's own buttons (the
 // notification card's): `primary` is the accent washed over the surface
 // at the ladder's pressed step, not a solid accent block; `danger` the
 // same with `urgent`; `quiet` the frosted surface with a hairline; `bare`
@@ -14,10 +15,9 @@
 // `force` pins a state for the component sheet; without it the button is
 // live (pointer and keyboard).
 import { computed, onBeforeUnmount, ref, watch } from "vue"
-import { BUSY_STOP_MS, BUTTON_HEIGHT } from "../../tokens/auth"
+import { BUSY_STOP_MS, BUTTON_HEIGHT, BUTTON_PAD, BUTTON_SPINNER, BUTTON_TEXT, CONTROL_WEIGHT, DISABLED_PCT } from "../../tokens/auth"
 import { mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
-import { PAD } from "../../tokens/surface"
 import FocusRing from "./FocusRing.vue"
 import Spinner from "./Spinner.vue"
 import { useAuthTheme } from "./theme"
@@ -84,13 +84,15 @@ const style = computed(() => {
   const h = A.px(BUTTON_HEIGHT)
   return {
     height: `${h}px`,
-    padding: `0 ${A.px(PAD + 2)}px`,
+    minWidth: `${h}px`,
+    padding: `0 ${A.px(BUTTON_PAD)}px`,
     borderRadius: `${h / 2}px`,
-    fontSize: `${A.px(14)}px`,
+    fontSize: `${A.px(BUTTON_TEXT)}px`,
+    fontWeight: CONTROL_WEIGHT,
     background: colors.value.fill,
     color: colors.value.ink,
     boxShadow: shadows.join(", "),
-    opacity: isDisabled.value ? 0.45 : 1,
+    opacity: isDisabled.value ? DISABLED_PCT / 100 : 1,
     transition: A.reduced ? "none" : `background-color 80ms ease-out`,
   }
 })
@@ -124,7 +126,7 @@ function activate() {
     @click="activate"
   >
     <span class="label" :style="{ visibility: isBusy ? 'hidden' : undefined }" data-ink :data-ink-color="colors.ink" :data-ink-fill="colors.solid" :data-ink-fill-alpha="a.controlAlpha" :data-ink-exempt="isDisabled || undefined">{{ label }}</span>
-    <span v-if="isBusy" class="busy"><Spinner :size="a.px(16)" :spinning="!a.reduced && !stalled" /></span>
+    <span v-if="isBusy" class="busy"><Spinner :size="a.px(BUTTON_SPINNER)" :spinning="!a.reduced && !stalled" /></span>
     <FocusRing :visible="showFocus" :gap="colors.gapFill" :radius="`${a.px(BUTTON_HEIGHT) / 2}px`" />
   </button>
 </template>
@@ -137,7 +139,6 @@ function activate() {
   border: 0;
   margin: 0;
   font: inherit;
-  font-weight: 500;
   letter-spacing: -0.005em;
   white-space: nowrap;
   cursor: pointer;

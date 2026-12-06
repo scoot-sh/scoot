@@ -5,9 +5,10 @@
 // the pressed step and scales the glyph to 0.96 for 80 ms. Its label is a
 // tooltip, and on keyboard focus also a small capsule under the button,
 // so no meaning hangs on hover alone. No ghost buttons on the wallpaper:
-// the glyph's contrast must not depend on the photo.
+// the glyph's contrast must not depend on the photo. Native twin:
+// scootui's entry::IconButtonPainter.
 import { computed, ref } from "vue"
-import { ICON_BUTTON, ICON_GLYPH } from "../../tokens/auth"
+import { CONTROL_WEIGHT, DISABLED_PCT, ICON_BUTTON, ICON_GLYPH, ICON_LABEL, ICON_LABEL_GAP, ICON_LABEL_PAD, ICON_LABEL_TEXT, PRESSED_GLYPH_PCT } from "../../tokens/auth"
 import { mix } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
 import AuthGlyph from "./AuthGlyph.vue"
@@ -41,21 +42,23 @@ const style = computed(() => {
     background: fill,
     color: A.fg,
     boxShadow: [`inset 0 0 0 1px ${A.hairline}`, A.highlight, A.contact].filter(Boolean).join(", "),
-    opacity: isDisabled.value ? 0.45 : 1,
+    opacity: isDisabled.value ? DISABLED_PCT / 100 : 1,
   }
 })
 const glyphStyle = computed(() => ({
-  transform: showPressed.value && !a.value.reduced ? "scale(0.96)" : "none",
+  transform: showPressed.value && !a.value.reduced ? `scale(${PRESSED_GLYPH_PCT / 100})` : "none",
   transition: a.value.reduced ? "none" : "transform 80ms ease-out",
 }))
 const tipStyle = computed(() => {
   const A = a.value
   return {
-    top: `calc(100% + ${A.px(10)}px)`,
-    height: `${A.px(24)}px`,
-    padding: `0 ${A.px(10)}px`,
-    borderRadius: `${A.px(12)}px`,
-    fontSize: `${A.px(12)}px`,
+    top: `calc(100% + ${A.px(ICON_LABEL_GAP)}px)`,
+    height: `${A.px(ICON_LABEL)}px`,
+    minWidth: `${A.px(ICON_LABEL)}px`,
+    padding: `0 ${A.px(ICON_LABEL_PAD)}px`,
+    borderRadius: `${A.px(ICON_LABEL) / 2}px`,
+    fontSize: `${A.px(ICON_LABEL_TEXT)}px`,
+    fontWeight: CONTROL_WEIGHT,
     background: A.controlFill,
     color: A.fg,
     boxShadow: [`inset 0 0 0 1px ${A.hairline}`, A.contact].join(", "),
@@ -91,7 +94,7 @@ function activate() {
   >
     <span class="g" :style="glyphStyle"><AuthGlyph :name="icon" :size="a.px(ICON_GLYPH)" /></span>
     <FocusRing :visible="showFocus" :gap="solid" radius="50%" />
-    <span v-if="showFocus" class="tip" :style="tipStyle" data-surface-text>{{ label }}</span>
+    <span v-if="showFocus && label" class="tip" :style="tipStyle" data-surface-text>{{ label }}</span>
   </button>
 </template>
 
@@ -120,7 +123,6 @@ function activate() {
   display: grid;
   place-items: center;
   white-space: nowrap;
-  font-weight: 500;
   pointer-events: none;
 }
 </style>
