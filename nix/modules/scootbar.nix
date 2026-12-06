@@ -67,23 +67,19 @@ let
   # in the scoot modules), when those are imported beside this one.
   # Each `or` keeps this evaluating with the scoot module absent or
   # older than the notifications slot. The daemon behind it is the
-  # only half that changes when mako replaces scootnotify (the module
-  # id, the feed and the toggle stay); the toggle below names the
-  # daemon's own command per `daemon`.
+  # only half that changes when mako replaces scootnotify: the module
+  # id and the feed stay, while the bar module below picks the bell
+  # (scootnotify, which owns a center) or the push module (mako, whose
+  # click toggles do-not-disturb).
   notifProfile = (desktopProfile.notifications or { });
   notifOn = (notifProfile.enable or false);
   notifDaemon = (notifProfile.daemon or "scootnotify");
   notifPkg = (notifProfile.package or null);
-  # This daemon's build, when its module is imported beside this one
-  # (the `or { }` keeps this evaluating without it, the way the bar
-  # half reads the profile). The click calls it by absolute path then;
-  # otherwise by name from PATH, tolerating a missing daemon.
-  scootNotifyPkg = (config.programs.scootnotify or { }).finalPackage or null;
-  scootNotifyBin = if scootNotifyPkg != null then lib.getExe scootNotifyPkg else "scootnotify";
   # The per-state icons (`desktop.notifications.bar.icons` in the scoot
-  # modules). Only `idle` is read here (the push module's static icon,
-  # shown until the first update and whenever an update names none);
-  # `unread` and `dnd` ride the feed's per-update icons (see
+  # modules). Only `idle` is read here (mako's push module static icon,
+  # shown until the first update and whenever an update names none); the
+  # bell draws its own and takes no icon keys. `unread` and `dnd` ride
+  # the mako feed's per-update icons (see
   # `nix/modules/notifications-home.nix`). Each `or` keeps this
   # evaluating with the scoot module absent or older than the icons
   # (the defaults then come from this file's own `desktop.nix`, so the
@@ -98,12 +94,20 @@ let
       dnd = iconDefaults.dnd.default;
     }
     // (notifProfile.bar.icons or { });
-  notifPushNeeded =
+  notifBarModuleNeeded =
     profileOn
     && profileManagesBar
     && notifOn
     && notifPkg != null
     && (notifDaemon == "mako" || notifDaemon == "scootnotify");
+  # The bell for scootnotify: its click opens the center, its right
+  # click toggles do-not-disturb, both the module's own defaults. The
+  # push module for mako: mako's feed has no center, so the click
+  # toggles do-not-disturb through makoctl. Both are built by the
+  # `push` feature, and both define the module id `notifications` the
+  # feed writes to, so a bar has exactly one of them.
+  notifBell = notifBarModuleNeeded && notifDaemon == "scootnotify";
+  notifMakoPush = notifBarModuleNeeded && notifDaemon == "mako";
 
   # The WiFi and Bluetooth pickers (`programs.scoot.desktop.apps` in
   # the scoot modules, home-manager side: only that side builds the
@@ -290,22 +294,45 @@ in
           # The notification feed writes this module: a build without
           # it refuses the table at startup, naming it. Loud here
           # instead, at eval. Null `features` keeps the default build,
-          # which has it.
-          assertion = !notifPushNeeded || cfg.features == null || builtins.elem "push" cfg.features;
+          # which has it. The `push` feature carries both the bell and
+          # the push module.
+          assertion = !notifBarModuleNeeded || cfg.features == null || builtins.elem "push" cfg.features;
           message = ''
             programs.scoot.desktop.notifications.enable needs the push
-            module: add "push" to programs.scootbar.features (or leave
-            features null for the default build, which has it).
+            feature (the bell and the push module): add "push" to
+            programs.scootbar.features (or leave features null for the
+            default build, which has it).
           '';
         }
         {
-          # The static idle icon obeys the same one-glyph rule the
-          # feed's per-update icons do (the bar refuses anything else
-          # where it is drawn).
-          assertion = !notifPushNeeded || (import ./desktop.nix { inherit lib; }).isStateIcon notifIcons.idle;
+          # The static idle icon is the push module's; the bell draws
+          # its own. Only mako's push table carries it, so only that
+          # path has to obey the one-glyph rule (the bar refuses
+          # anything else where it is drawn). The icons option itself
+          # is checked for both daemons in notifications-home.nix.
+          assertion = !notifMakoPush || (import ./desktop.nix { inherit lib; }).isStateIcon notifIcons.idle;
           message = ''
             programs.scoot.desktop.notifications.bar.icons.idle is
             empty (no icon while idle) or exactly one glyph: got ${notifIcons.idle}.
+          '';
+        }
+        {
+          # The bell and a user's push table would both define the
+          # module id `notifications`; the bar refuses the duplicate at
+          # startup. The profile owns the bell for scootnotify, so a
+          # push table left over from before the switch is refused
+          # here, with the way out, instead of rendering a bar that
+          # will not start.
+          assertion = !(notifBell && cfg.settings ? push.notifications);
+          message = ''
+            programs.scootbar.settings.push.notifications collides with
+            the profile's [bell.notifications] while
+            programs.scoot.desktop.notifications.daemon is "scootnotify":
+            both define the bar module "notifications", which the bar
+            refuses. Move the click bindings to
+            programs.scootbar.settings.bell.notifications, or set
+            programs.scoot.desktop.notifications.daemon = "mako" to keep
+            the push module.
           '';
         }
       ];
@@ -342,41 +369,47 @@ in
       programs.scootbar.enable = lib.mkDefault true;
     })
 
-    # The notification daemon's bar half: the `push` module its feed
-    # writes (DND state and the unread count -- with mako through
-    # `scoot-notify-sync`, with scootnotify through the daemon's own
-    # push: see `nix/modules/notifications-home.nix`), with a click
-    # toggling do-not-disturb through the daemon's own command, by
-    # absolute path, so it works whatever is on PATH. Each leaf a priority
-    # below the user's: a value set in `settings` wins
-    # per key. Placement stays yours (the
-    # module is defined, not placed -- add `"notifications"` to a list
-    # to show it; see site/src/content/docs/scootbar/theming.md). Like the
-    # other profile halves, a bar the user turned off stays unthemed too. The idle icon stands while
-    # the text is empty (a quiet desktop keeps a clickable indicator,
-    # not a hole); it is in DejaVu Sans, the bar's own default font,
-    # and empty (`bar.icons.idle = ""`) sets no static icon at all, so
-    # a quiet desktop shows nothing. The unread and DND states arrive
-    # as per-update icons from the feed, overriding this while set.
-    (lib.mkIf (notifPushNeeded && cfg.enable) {
+    # The notification daemon's bar half. With scootnotify the feed
+    # writes the `bell` module (DND state and the unread count through
+    # the daemon's own push: see `nix/modules/notifications-home.nix`):
+    # an empty table, so the module's own defaults stand -- a click
+    # opens the notification center under the clicked bell, and a
+    # right click toggles do-not-disturb, both through the daemon on
+    # PATH (the profile installs it: `programs.scootnotify` on the
+    # home-manager side, `environment.systemPackages` on NixOS). Not
+    # pinning absolute paths here keeps `--edge`, `--output` and
+    # `SCOOTNOTIFY_BELL`, and the tooltip lines that name the clicks.
+    # A value set in `settings` wins per key. With mako the bell would
+    # have no center behind it, so that path keeps the `push` module
+    # below.
+    (lib.mkIf (notifBell && cfg.enable) {
+      programs.scootbar.settings.bell.notifications = lib.mkOptionDefault { };
+    })
+
+    # Mako's push module: DND state and the unread count arrive through
+    # `scoot-notify-sync`, with a click toggling do-not-disturb through
+    # `makoctl`, by absolute path, so it works whatever is on PATH. Each
+    # leaf a priority below the user's: a value set in `settings` wins
+    # per key. Placement stays yours (the module is defined, not placed
+    # -- add `"notifications"` to a list to show it; see
+    # site/src/content/docs/scootbar/theming.md). Like the other profile
+    # halves, a bar the user turned off stays unthemed too. The idle
+    # icon stands while the text is empty (a quiet desktop keeps a
+    # clickable indicator, not a hole); it is in DejaVu Sans, the bar's
+    # own default font, and empty (`bar.icons.idle = ""`) sets no static
+    # icon at all, so a quiet desktop shows nothing. The unread and DND
+    # states arrive as per-update icons from the feed, overriding this
+    # while set.
+    (lib.mkIf (notifMakoPush && cfg.enable) {
       programs.scootbar.settings.push.notifications = {
         icon = lib.mkIf (notifIcons.idle != "") (lib.mkOptionDefault notifIcons.idle);
         on-click = lib.mkOptionDefault {
-          exec =
-            if notifDaemon == "scootnotify" then
-              [
-                scootNotifyBin
-                "msg"
-                "dnd"
-                "toggle"
-              ]
-            else
-              [
-                "${lib.getExe' notifPkg "makoctl"}"
-                "mode"
-                "-t"
-                "do-not-disturb"
-              ];
+          exec = [
+            "${lib.getExe' notifPkg "makoctl"}"
+            "mode"
+            "-t"
+            "do-not-disturb"
+          ];
         };
       };
     })
