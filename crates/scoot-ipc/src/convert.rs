@@ -21,7 +21,8 @@ impl From<Vertical> for scoot_core::Vertical {
 }
 
 /// A wire action as the layout core's, or -- for the actions scoot answers
-/// itself from its focus history ([`ShellAction`]) -- that instead. A
+/// itself ([`ShellAction`]: its focus history, the lock command) -- that
+/// instead. A
 /// `TryFrom` rather than a `From` so a shell that hosts the protocol cannot
 /// silently hand the core an action it has no twin for.
 impl TryFrom<Action> for scoot_core::Action {
@@ -103,11 +104,12 @@ impl TryFrom<Action> for scoot_core::Action {
             Action::Spawn { command } => Self::Spawn(command),
             Action::ShowKeymap => Self::ShowKeymap,
             Action::Quit => Self::Quit,
-            // Answered above: `as_shell` names exactly these two.
+            // Answered above: `as_shell` names exactly these three.
             Action::FocusRecent { n } => return Err(ShellAction::FocusRecent { n }),
             Action::Switcher { step, window } => {
                 return Err(ShellAction::Switcher { step, window });
             }
+            Action::Lock => return Err(ShellAction::Lock),
         })
     }
 }
@@ -141,6 +143,11 @@ mod tests {
             Action::from(ShellAction::FocusRecent { n: 3 }),
             Action::FocusRecent { n: 3 }
         );
+        assert_eq!(
+            scoot_core::Action::try_from(Action::Lock),
+            Err(ShellAction::Lock)
+        );
+        assert_eq!(Action::from(ShellAction::Lock), Action::Lock);
     }
 
     #[test]

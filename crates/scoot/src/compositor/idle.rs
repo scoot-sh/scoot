@@ -1,6 +1,6 @@
 //! Idle detection (`ext-idle-notify-v1`, version 2) and idle inhibition
-//! (`idle-inhibit-unstable-v1`, version 1) -- the automatic trigger the
-//! session lock has no other way to get.
+//! (`idle-inhibit-unstable-v1`, version 1) -- what an idle daemon locks,
+//! dims and suspends on, and what holds scoot's own idle lock off.
 //!
 //! A `swayidle`-style daemon binds `ext_idle_notifier_v1`, asks for a
 //! notification with a timeout in milliseconds, and gets `idled` when the
@@ -24,7 +24,7 @@
 //!   so every input source -- libinput under `--tty`, the host under
 //!   `--nested`, IPC injection -- resets the idle timers, including input
 //!   a keybinding intercepted (an intercepted keypress is still a user at
-//!   the keyboard).
+//!   the keyboard). It feeds scoot's own idle lock too.
 //!
 //! Two deliberate scopings, both documented rather than half-built:
 //!
@@ -38,10 +38,14 @@
 //!   security-context support would be theatre (the same rationale as the
 //!   session-lock and data-control globals -- see `site/src/content/docs/scoot/protocols.md`'s trust
 //!   note).
-//! - **There is no built-in auto-locker.** scoot provides the protocol;
-//!   the policy (which timeout locks, what dims first) belongs to the
-//!   daemon the user runs, the way `swayidle` works everywhere else. No
-//!   config key, no timer of our own.
+//! - **One built-in policy: `[lock] idle_timeout`.** Locking after a quiet
+//!   period is the one step common enough to need no daemon, so scoot runs
+//!   `[lock] command` itself after that many seconds with no inhibitor held
+//!   (`lock_command.rs`, off by default). It is not an `ext-idle-notify`
+//!   watch: Smithay's notifier re-inserts a timer per watch on every input
+//!   event, and the idle lock keeps input to an `Instant` store. Everything
+//!   else (dimming, screens off, suspend) stays with the daemon the user
+//!   runs, the way `swayidle` works everywhere else.
 
 use std::collections::HashSet;
 
@@ -133,7 +137,13 @@ impl State {
     pub fn refresh_idle_inhibit(&mut self) {
         self.idle_inhibitors.prune_dead();
         let inhibited = self.idle_inhibitors.inhibited();
+        let was_inhibited = self.idle_notifier.is_inhibited();
         self.idle_notifier.set_is_inhibited(inhibited);
+        // The last inhibitor going away starts the idle lock's quiet period
+        // over, as Smithay does for every watch above.
+        if was_inhibited && !inhibited {
+            self.restart_idle_lock(std::time::Instant::now());
+        }
     }
 
     /// Forgets one surface's inhibitor, if it held one. Called from
@@ -156,7 +166,11 @@ impl State {
     /// `HashMap::get` -- no allocation, no timer churn. With watchers it
     /// re-arms one calloop timer per notification, which is the protocol
     /// working as specified, not overhead to optimize away.
+    ///
+    /// Then the idle lock (`lock_command.rs`): one compare while
+    /// `[lock] idle_timeout` is off, an `Instant` store while it is on.
     pub fn announce_activity(&mut self) {
         self.idle_notifier.notify_activity(&self.seat);
+        self.note_idle_lock_activity();
     }
 }

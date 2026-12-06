@@ -719,14 +719,17 @@ session with the compositor enforcing it.
 - **Keybindings don't fire**, except `Ctrl+Alt+F1`..`F12` on `--tty` (the
   other VT has its own login) and `spawn` binds flagged `allow_when_locked`
   ([the bind grammar](./keybindings.md#the-bind-grammar)), so volume,
-  brightness and media keys work.
-- **`scoot msg action ...` is refused**, `spawn` included. Injected keyboard
-  and pointer input still works, and reaches only the lock screen.
+  brightness and media keys work. The `lock` bind (`Super+Escape`) fires
+  only over a dead locker's red screen, to start the locker again.
+- **`scoot msg action ...` is refused**, `spawn` included, except `lock`,
+  which answers `ok`. Injected keyboard and pointer input still works, and
+  reaches only the lock screen.
 - **Ordinary clients get no frame callbacks**, so they stop drawing.
 
 **If the lock client dies, the session stays locked.** The screen turns
 **solid red**, so you can tell a crashed locker from one showing black. Run a
-locker again and it takes over; unlock with it. The same holds for a locker
+locker again and it takes over; unlock with it. `Super+Escape` or `scoot msg
+lock` runs the [`[lock] command`](./configure.md#lock) for that. The same holds for a locker
 that gives up without dying.
 
 **What is *not* guaranteed:**
@@ -760,8 +763,9 @@ inhibitor on a surface and idling waits until it goes. An inhibitor counts
 while its surface is alive, visible or not. The input-only watch
 (`get_input_idle_notification`) ignores inhibitors, by design.
 
-There is no built-in auto-locker: timeouts and commands are the daemon's
-config. See [idle: locking and screen power](./configure.md#idle-locking-and-screen-power).
+scoot locks on idle itself with [`[lock] idle_timeout`](./configure.md#lock),
+which honors inhibitors the same way. Dimming, screens off and suspend are
+the daemon's config ([Screens off](./configure.md#screens-off)).
 
 ## Screen power
 
@@ -776,7 +780,8 @@ IPC `output-power` request ([requests](../msg/requests.md#requests)) does
 the same, and every power object hears the change. Only `--tty` powers real
 hardware; elsewhere the mode is tracked and a screenshot of an off output is
 refused. Locking leaves dark screens dark, and a replugged monitor comes
-back on.
+back on. With [`[lock] idle_timeout`](./configure.md#lock) on, switching the
+last lit screen off runs the lock command first.
 
 ## Clipboard and primary selection
 

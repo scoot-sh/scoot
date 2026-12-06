@@ -1,11 +1,21 @@
 //! `scoot msg`: one request, one reply, for scripts and agents.
 
 use std::error::Error;
+use std::io::ErrorKind;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
-use scoot_ipc::{Client, Request, Response};
+use scoot_ipc::{Action, Client, EventKind, Request, Response, socket_path};
 
 use crate::{binds, output};
+
+#[cfg(test)]
+mod tests;
+
+/// How long `lock --wait` waits for the session to lock. scootlock locks
+/// in well under a second; a locker that has not locked by now will not.
+pub const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// One request, one reply: sends `request` over the IPC socket and prints
 /// the reply. `out` names where a screenshot's PNG goes (`None` means
@@ -86,4 +96,85 @@ fn subscribe(client: &mut Client, request: &Request) -> Result<(), Box<dyn Error
             None => return Ok(()),
         }
     }
+}
+
+/// `scoot msg lock --wait`: runs the `lock` action and returns once the
+/// session is locked (or already was), printing the `locked` reply, so an
+/// agent's next step can rely on the lock.
+///
+/// Client-side, over requests every scoot since protocol 8 answers: a
+/// `lock` subscription on one connection, then the action and the `locked`
+/// probe on another. Subscribing first makes it race-free: a lock accepted
+/// after the subscription arrives as an event, one accepted before it shows
+/// in the probe. The compositor reports `locked` the moment it accepts a
+/// lock, which is when it stops drawing anything but the lock screen and
+/// routes input only there.
+///
+/// Errors when the action is refused (a command that did not start answers
+/// at once), or when the session has not locked within [`LOCK_WAIT`]: a
+/// locker that exits without locking must not hang the caller.
+pub fn lock_and_wait() -> Result<(), Box<dyn Error>> {
+    let path = socket_path().ok_or("neither SCOOT_SOCKET nor XDG_RUNTIME_DIR is set")?;
+    lock_and_wait_at(&path, LOCK_WAIT)
+}
+
+/// [`lock_and_wait`] against the socket at `path`, waiting at most `wait`.
+fn lock_and_wait_at(path: &Path, wait: Duration) -> Result<(), Box<dyn Error>> {
+    let stream = UnixStream::connect(path)?;
+    let mut events = Client::from_stream(stream.try_clone()?)?;
+    match events.request(&Request::Subscribe {
+        events: vec![EventKind::Lock],
+    })? {
+        Response::Subscribed { .. } => {}
+        Response::Error { message } => return Err(message.into()),
+        other => return Err(format!("expected a subscription answer, got {other:?}").into()),
+    }
+    let mut client = Client::connect(path)?;
+    if let Response::Error { message } = client.request(&Request::Action(Action::Lock))? {
+        return Err(message.into());
+    }
+    match client.request(&Request::Locked)? {
+        Response::Locked { locked: true } => return print_locked(),
+        Response::Locked { locked: false } => {}
+        Response::Error { message } => return Err(message.into()),
+        other => return Err(format!("expected a lock state, got {other:?}").into()),
+    }
+    let deadline = Instant::now() + wait;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(lock_timed_out(wait));
+        }
+        stream.set_read_timeout(Some(left))?;
+        match events.next_message() {
+            Ok(Some(Response::LockChanged { locked: true })) => return print_locked(),
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                return Err(
+                    "the compositor closed the connection before the session locked".into(),
+                );
+            }
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                return Err(lock_timed_out(wait));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+/// The `--wait` success line: the `locked` reply the probe would give now.
+fn print_locked() -> Result<(), Box<dyn Error>> {
+    output::print_line(&serde_json::to_string_pretty(&Response::Locked {
+        locked: true,
+    })?)?;
+    Ok(())
+}
+
+fn lock_timed_out(wait: Duration) -> Box<dyn Error> {
+    format!(
+        "the session did not lock within {} ms: the lock command may have exited \
+         without locking (the compositor log names what it ran)",
+        wait.as_millis()
+    )
+    .into()
 }

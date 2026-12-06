@@ -23,10 +23,11 @@ see [Idle and lock](../desktop/idle-lock.md#use-scootlock)):
 programs.scoot.desktop.idle.lock.daemon = "scootlock";
 ```
 
-Without the profile, bind `scootlock` with a `spawn` bind or start it from
-your idle daemon. It stays in the foreground until you unlock, so an idle
-daemon that waits for each command to exit (swayidle with `-w`) must start
-it in the background.
+Without the profile, scoot runs scootlock itself: `Super+Escape`, `scoot
+msg lock`, and after `[lock] idle_timeout` seconds without input ([Lock](../scoot/configure.md#lock)).
+It stays in the foreground until you unlock, so an idle daemon that waits
+for each command to exit (swayidle with `-w`) must start it in the
+background.
 
 ## Set up PAM first
 

@@ -144,7 +144,7 @@ fn group_of(action: &str) -> &'static str {
         "cycle-column-width" | "set-column-width" | "toggle-fullscreen" | "set-fullscreen"
         | "toggle-maximize" | "set-maximized" | "toggle-floating" | "set-floating"
         | "move-floating" | "resize-floating" => "Shape windows",
-        "close" | "spawn" | "quit" | "show-keymap" => "Launch and leave",
+        "close" | "spawn" | "quit" | "show-keymap" | "lock" => "Launch and leave",
         _ => "Session",
     }
 }

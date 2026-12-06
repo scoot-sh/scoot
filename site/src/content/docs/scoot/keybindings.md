@@ -28,6 +28,7 @@ The whole map on one card:
 | <kbd>Super</kbd>+<kbd>Space</kbd> / +<kbd>Shift</kbd>+<kbd>Space</kbd> | focus floating vs strip / float or un-float |
 | <kbd>Super</kbd>+<kbd>Return</kbd> / <kbd>q</kbd> / <kbd>Shift</kbd>+<kbd>e</kbd> | terminal / close window / quit |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | show the live keymap (this page, in a terminal) |
+| <kbd>Super</kbd>+<kbd>Escape</kbd> | lock the screen |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>t</kbd> | next look (wraps; nothing while locked) |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>p</kbd> | pick a look or wallpaper |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> or <kbd>Super</kbd>+<kbd>Tab</kbd> (+<kbd>Shift</kbd>) | window switcher: back to recent windows |
@@ -91,6 +92,7 @@ binds.
 | <kbd>Super</kbd>+<kbd>q</kbd> | Close the focused window | `close` |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> | Quit scoot | `quit` |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | Show the live keymap in a terminal pager | `show-keymap` |
+| <kbd>Super</kbd>+<kbd>Escape</kbd> | Lock the screen: the [`[lock] command`](./configure.md#lock), scootlock unless you name another | `lock` |
 
 ## Looks
 

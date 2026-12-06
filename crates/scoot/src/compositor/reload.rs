@@ -79,6 +79,9 @@
 //!   already running keeps running). A `scope` that names no scope is
 //!   refused by name and the session keeps its own, like `[floating]
 //!   modifier`. See `switcher.rs`.
+//! - `[lock]` `command` and `idle_timeout`: applied live. The next lock
+//!   runs the new command (a locker already running keeps running); a new
+//!   timeout restarts the quiet period at that value. See `lock_command.rs`.
 //! - `[global_shortcuts]`: the user-assigned chords are swapped in and
 //!   re-resolved against the live registrations (see `global_shortcuts.rs`).
 //!   Registrations survive a reload -- only the file's chords move -- and a
@@ -312,6 +315,8 @@ mod field {
     pub const SCROLL_STEP: &str = "scroll.step";
     pub const SWITCHER_SCOPE: &str = "switcher.scope";
     pub const SWITCHER_COMMAND: &str = "switcher.command";
+    pub const LOCK_COMMAND: &str = "lock.command";
+    pub const LOCK_IDLE_TIMEOUT: &str = "lock.idle_timeout";
     pub const GESTURES_SWIPE_FINGERS: &str = "gestures.swipe_fingers";
     pub const GESTURES_HORIZONTAL: &str = "gestures.horizontal";
     pub const GESTURES_VERTICAL: &str = "gestures.vertical";
@@ -615,6 +620,7 @@ impl State {
         self.apply_accessibility_reload(fresh, &mut report);
         self.apply_scroll_reload(fresh, &mut report);
         self.apply_switcher_reload(fresh, &mut report);
+        self.apply_lock_reload(fresh, &mut report);
         self.apply_gestures_reload(fresh, &mut report);
         self.apply_global_shortcuts_reload(fresh, &mut report);
         self.apply_wallpaper_reload(fresh, &mut report);
@@ -1543,6 +1549,22 @@ impl State {
         if fresh.switcher.command != live.command {
             live.command.clone_from(&fresh.switcher.command);
             report.applied.push(field::SWITCHER_COMMAND.to_owned());
+        }
+    }
+
+    /// `[lock]`: swaps the live command (the next lock runs it; a locker
+    /// already running keeps running) and the idle timeout, which restarts
+    /// the quiet period at the new value (see `lock_command.rs`).
+    fn apply_lock_reload(&mut self, fresh: &LoadedConfig, report: &mut Report) {
+        let live = &mut self.lock_command.settings;
+        if fresh.lock.command != live.command {
+            live.command.clone_from(&fresh.lock.command);
+            report.applied.push(field::LOCK_COMMAND.to_owned());
+        }
+        if fresh.lock.idle_timeout != live.idle_timeout {
+            live.idle_timeout = fresh.lock.idle_timeout;
+            self.retime_idle_lock(std::time::Instant::now());
+            report.applied.push(field::LOCK_IDLE_TIMEOUT.to_owned());
         }
     }
 

@@ -342,6 +342,10 @@ impl Default for Keybindings {
             // from Super+q (close-focused), and a slip shouldn't be able to
             // end the whole session.
             (SUPER_SHIFT, Keysym::e, Bound::Action(Action::Quit)),
+            // Lock the screen: the `[lock] command` (scootlock by default; see
+            // `lock_command.rs`). The chord the desktop profile already gave its
+            // locker; it never fires while locked unless the locker died.
+            (SUPER, Keysym::Escape, Bound::Shell(ShellAction::Lock)),
             // The window switcher, on both chords people bring with them:
             // Alt+Tab (Windows, GNOME, KDE) and Super+Tab (the macOS
             // Cmd+Tab position, and scoot's own modifier). Shift reverses.

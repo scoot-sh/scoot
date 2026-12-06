@@ -78,8 +78,11 @@
 //!   brightness, media), and `State::act_bind` re-checks the shape itself.
 //!   VT switching is the other exception, because the VT it switches to has
 //!   its own login and this compositor's session stays locked behind it.
+//!   `lock` fires only while the lock is abandoned, and then only starts
+//!   the configured locker to take it over (`lock_command.rs`).
 //! - **IPC** (`ipc.rs::handle_request`): `Request::Action` is refused, for
-//!   the same reason as the `spawn` bind. Injected keyboard/pointer input is
+//!   the same reason as the `spawn` bind -- except `lock`, which answers
+//!   `ok` and does nothing (see `lock_command.rs`). Injected keyboard/pointer input is
 //!   *not* refused -- it goes through the focus paths above, so it can only
 //!   reach the lock surface, exactly like a real keyboard.
 //!
@@ -1325,6 +1328,9 @@ impl SessionLockHandler for State {
         // wait for; a takeover of an already-locked session is no
         // transition, so it emits nothing (see `emit_lock_changed`).
         if !was_locked {
+            // Whatever locker scoot started has done its job, and the idle
+            // lock stops counting until unlock (see `lock_command.rs`).
+            self.note_session_locked();
             self.emit_lock_changed(true);
         }
     }
@@ -1363,6 +1369,8 @@ impl SessionLockHandler for State {
         // The cover may have survived the lock (a fullscreen window is
         // still there at unlock): re-arm over it if the pointer is.
         self.update_cursor_hide(Instant::now());
+        // The idle lock's quiet period starts over from the unlock.
+        self.restart_idle_lock(Instant::now());
         self.request_render();
         // The true → false transition `Lock` subscribers wait for.
         self.emit_lock_changed(false);

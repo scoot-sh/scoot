@@ -52,7 +52,9 @@
 //! ## Lock, hotplug and VT switching
 //!
 //! - **Session lock.** Power state is orthogonal to it: locking blanks the
-//!   screens that are on and leaves the dark ones dark. A powered-off output
+//!   screens that are on and leaves the dark ones dark. One coupling, only
+//!   with `[lock] idle_timeout` on: switching off the last lit output runs
+//!   the lock command first (`lock_command.rs`). A powered-off output
 //!   counts as blanked for lock confirmation (see
 //!   [`SessionLock::note_powered_off`](super::session_lock::SessionLock::note_powered_off)):
 //!   a dark screen *is* blank, and waiting for a frame that will never be
@@ -421,6 +423,11 @@ impl State {
         }
         if !self.output_power.set_off(id, !on) {
             return;
+        }
+        // With `[lock] idle_timeout` on, the last screen going dark locks
+        // first (see `lock_command.rs`).
+        if !on {
+            self.lock_before_dark();
         }
         if let Some(tty) = self.tty.as_mut()
             && let Err(error) = tty.set_power(id, on)

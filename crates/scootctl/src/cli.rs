@@ -35,6 +35,9 @@ pub const REQUESTS_HELP: &str = "\
                                     index -- what a layout indicator shows
     locked                          whether the session is locked -- the
                                     side-effect-free lock probe
+    lock [--wait]                   lock the session: run the [lock] command
+                                    (--wait: answer once it is locked, or
+                                    fail after 10 s)
     switcher                        the window switcher's state: open or
                                     not, its windows and the selection
     binds [--json]                  the live keymap: every combo, its action,
@@ -94,19 +97,21 @@ pub const ACTIONS_HELP: &str = "\
     cycle-column-width | set-column-width N | scroll-view-to-column N
     toggle-fullscreen
     set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off
-    close | spawn COMMAND... | show-keymap | quit
+    close | spawn COMMAND... | show-keymap | lock | quit
     toggle-floating | set-floating ID on|off | toggle-floating-focus
     move-floating ID X Y | resize-floating ID WIDTH HEIGHT
 ";
 
 /// One parsed client invocation: the request to send, where a screenshot's
-/// PNG goes (`None` means stdout), and whether a `binds` reply renders as
-/// JSON rather than the human table.
+/// PNG goes (`None` means stdout), whether a `binds` reply renders as
+/// JSON rather than the human table, and whether `lock --wait` waits for
+/// the session to lock (see [`crate::msg::lock_and_wait`]).
 #[derive(Debug, PartialEq)]
 pub struct Msg {
     pub request: Request,
     pub out: Option<PathBuf>,
     pub json: bool,
+    pub wait_locked: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -227,6 +232,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
     let verb = args.next().ok_or(Error::Missing("a request"))?;
     let mut out = None;
     let mut json = false;
+    let mut wait_locked = false;
     let request = match verb.as_str() {
         "version" => Request::Version,
         "outputs" => Request::Outputs,
@@ -263,6 +269,17 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
         }
         "keyboard" => Request::Keyboard,
         "locked" => Request::Locked,
+        "lock" => {
+            for flag in args.by_ref() {
+                match flag.as_str() {
+                    "--wait" => wait_locked = true,
+                    other => {
+                        return Err(hinted("flag", other.to_owned(), &["--wait"], "help lock"));
+                    }
+                }
+            }
+            Request::Action(Action::Lock)
+        }
         "switcher" => Request::Switcher,
         "binds" => {
             for flag in args.by_ref() {
@@ -563,7 +580,12 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
             ));
         }
     };
-    Ok(Msg { request, out, json })
+    Ok(Msg {
+        request,
+        out,
+        json,
+        wait_locked,
+    })
 }
 
 /// Parses one action and its arguments (`"focus-column" "left"`, ...) the
@@ -751,6 +773,7 @@ pub fn action(args: &mut impl Iterator<Item = String>) -> Result<Action, Error> 
             Action::Spawn { command }
         }
         "show-keymap" => Action::ShowKeymap,
+        "lock" => Action::Lock,
         "quit" => Action::Quit,
         other => {
             return Err(hinted(
@@ -934,6 +957,7 @@ mod tests {
                 request: Request::Version,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -979,6 +1003,7 @@ mod tests {
                 request: Request::Windows,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -987,6 +1012,7 @@ mod tests {
                 request: Request::Reload,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -995,6 +1021,7 @@ mod tests {
                 request: Request::ReloadLook,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1003,6 +1030,7 @@ mod tests {
                 request: Request::ReloadWaitWallpaper,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["reload", "--look", "--wait-wallpaper"]).is_err());
@@ -1016,6 +1044,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1024,6 +1053,7 @@ mod tests {
                 request: Request::Looks,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1032,6 +1062,7 @@ mod tests {
                 request: Request::Keyboard,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1040,6 +1071,7 @@ mod tests {
                 request: Request::Version,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1048,8 +1080,42 @@ mod tests {
                 request: Request::Locked,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
+    }
+
+    /// `lock` sends the `lock` action, the same request `action lock` and a
+    /// `[binds]` value of `"lock"` name; `--wait` is client-side only.
+    #[test]
+    fn lock_is_the_lock_action_and_wait_stays_client_side() {
+        let lock = Request::Action(Action::Lock);
+        assert_eq!(
+            parse_msg_args(&["lock"]),
+            Ok(Msg {
+                request: lock.clone(),
+                out: None,
+                json: false,
+                wait_locked: false,
+            })
+        );
+        assert_eq!(
+            parse_msg_args(&["lock", "--wait"]),
+            Ok(Msg {
+                request: lock.clone(),
+                out: None,
+                json: false,
+                wait_locked: true,
+            })
+        );
+        assert_eq!(
+            parse_msg_args(&["action", "lock"]).map(|msg| msg.request),
+            Ok(lock)
+        );
+        assert!(matches!(
+            parse_msg_args(&["lock", "--wiat"]),
+            Err(Error::Hinted { .. })
+        ));
     }
 
     #[test]
@@ -1063,6 +1129,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1074,6 +1141,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["output-power", "down", "off"]).is_err());
@@ -1181,6 +1249,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1191,6 +1260,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1201,6 +1271,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1211,6 +1282,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1221,6 +1293,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1231,6 +1304,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1241,6 +1315,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1251,6 +1326,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1261,6 +1337,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(
@@ -1292,6 +1369,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1302,6 +1380,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
     }
@@ -1319,6 +1398,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1340,6 +1420,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["shortcut-register", "org.example"]).is_err());
@@ -1357,6 +1438,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["shortcut-unregister", "org.example"]).is_err());
@@ -1373,6 +1455,7 @@ mod tests {
                 request: Request::Shortcuts,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1381,6 +1464,7 @@ mod tests {
                 request: Request::Shortcuts,
                 out: None,
                 json: true,
+                wait_locked: false,
             })
         );
     }
@@ -1397,6 +1481,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1409,6 +1494,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["shortcut-bind", "org.example", "toggle", "hyper+r"]).is_err());
@@ -1425,6 +1511,7 @@ mod tests {
                 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
     }
@@ -1437,6 +1524,7 @@ mod tests {
                 request: Request::Action(Action::FocusWorkspaceIndex { index: 2 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         // A number, not a direction: sharing the `focus-workspace` name would
@@ -1455,6 +1543,7 @@ mod tests {
                 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["action", "focus-workspace-index", "2", "--output"]).is_err());
@@ -1476,6 +1565,7 @@ mod tests {
                 request: Request::Action(Action::MoveWindowToWorkspaceIndex { index: 3 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         // A number, not a direction: sharing the `move-window-to-workspace` name
@@ -1492,6 +1582,7 @@ mod tests {
                 request: Request::Action(Action::SetColumnWidth { index: 2 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         // A number, not a direction: sharing the `cycle-column-width` name would
@@ -1508,6 +1599,7 @@ mod tests {
                 request: Request::Action(Action::ScrollViewToColumn { index: 2 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["action", "scroll-view-to-column", "left"]).is_err());
@@ -1522,6 +1614,7 @@ mod tests {
                 request: Request::Action(Action::ToggleFullscreen),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
     }
@@ -1535,6 +1628,7 @@ mod tests {
                     request: Request::Action(Action::SetFullscreen { id: 7, fullscreen }),
                     out: None,
                     json: false,
+                    wait_locked: false,
                 })
             );
         }
@@ -1552,6 +1646,7 @@ mod tests {
                 request: Request::Action(Action::ToggleMaximize),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
     }
@@ -1565,6 +1660,7 @@ mod tests {
                     request: Request::Action(Action::SetMaximized { id: 7, maximized }),
                     out: None,
                     json: false,
+                    wait_locked: false,
                 })
             );
         }
@@ -1586,6 +1682,7 @@ mod tests {
                     request: Request::Action(action),
                     out: None,
                     json: false,
+                    wait_locked: false,
                 })
             );
         }
@@ -1603,6 +1700,7 @@ mod tests {
                 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1615,6 +1713,7 @@ mod tests {
                 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         for bad in [
@@ -1637,6 +1736,7 @@ mod tests {
                     request: Request::Action(Action::SetFloating { id: 7, floating }),
                     out: None,
                     json: false,
+                    wait_locked: false,
                 })
             );
         }
@@ -1657,6 +1757,7 @@ mod tests {
                 request: Request::Action(Action::FocusOutput { output: 2 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1665,6 +1766,7 @@ mod tests {
                 request: Request::Action(Action::MoveFocusedWindowToOutput { output: 2 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["action", "focus-output", "down"]).is_err());
@@ -1681,6 +1783,7 @@ mod tests {
                 request: Request::Action(Action::FocusOutputIndex { index: 1 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1689,6 +1792,7 @@ mod tests {
                 request: Request::Action(Action::MoveFocusedWindowToOutputIndex { index: 1 }),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert!(parse_msg_args(&["action", "focus-output-index", "down"]).is_err());
@@ -1729,6 +1833,7 @@ mod tests {
                     request: Request::Action(action),
                     out: None,
                     json: false,
+                    wait_locked: false,
                 }),
                 "{verb}"
             );
@@ -1775,6 +1880,7 @@ mod tests {
                 },
                 out: Some(PathBuf::from("/tmp/shot.png")),
                 json: false,
+                wait_locked: false,
             })
         );
     }
@@ -1792,6 +1898,7 @@ mod tests {
                 },
                 out: Some(PathBuf::from("/tmp/shot.png")),
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1803,6 +1910,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
     }
@@ -1819,6 +1927,7 @@ mod tests {
                 },
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
     }
@@ -1831,6 +1940,7 @@ mod tests {
                 request: Request::Binds,
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1839,6 +1949,7 @@ mod tests {
                 request: Request::Binds,
                 out: None,
                 json: true,
+                wait_locked: false,
             })
         );
         assert_eq!(
@@ -1860,6 +1971,7 @@ mod tests {
                 request: Request::Action(Action::ShowKeymap),
                 out: None,
                 json: false,
+                wait_locked: false,
             })
         );
     }

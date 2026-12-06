@@ -84,7 +84,12 @@ fn run() -> Result<(), Failure> {
                 .map_err(|error| Failure::Runtime(error.to_string()))?;
             Ok(())
         }
-        cli::Command::Msg { request, out, json } => scootctl::run(&request, out.as_deref(), json)
+        cli::Command::Msg {
+            wait_locked: true, ..
+        } => scootctl::msg::lock_and_wait().map_err(|error| Failure::Runtime(error.to_string())),
+        cli::Command::Msg {
+            request, out, json, ..
+        } => scootctl::run(&request, out.as_deref(), json)
             .map_err(|error| Failure::Runtime(error.to_string())),
         cli::Command::Look(look) => {
             scootctl::look::run(&look).map_err(|error| Failure::Runtime(error.to_string()))
