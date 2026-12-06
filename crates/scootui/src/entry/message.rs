@@ -548,7 +548,9 @@ impl MessagePainter {
     /// quieter line arriving as an error leaves is set after the error
     /// and "Caps Lock is on", not on them, and moves to its own place
     /// once the fade is over. A quieter line leaving as an error arrives
-    /// fades where it was ([`paint`](Self::paint)), as the lab's does.
+    /// fades where it was ([`paint`](Self::paint)); with Caps Lock on that
+    /// is where "Caps Lock is on" now sits, where the lab fades it at the
+    /// row's top instead (fidelity: auth-message-wrap).
     pub fn row_share(&self, text: &Text, line: &MessageLine) -> RowShare {
         let share = |slot: &Slot| match slot.kind {
             Some(kind) if kind.first() => {

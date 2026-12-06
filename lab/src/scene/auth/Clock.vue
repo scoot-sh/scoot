@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The big clock and its date (brief §1.2). Inter Display Light on dark
+// The big clock and its date (brief §1.2). Inter Light on dark
 // looks, a step heavier (400) on light ones where dark ink thins on paper;
 // tracking −0.03 em; tabular digits, so it never jitters. The colon is
 // `foreground` at 70 %: two dots about the stroke's width, centered on the
@@ -7,10 +7,10 @@
 // 12 h shows "2:07" with no AM/PM in the hero (the date anchors the day).
 // Minutes only: one wakeup a minute, never seconds.
 //
-// `kicker` (editorial): the date above in small caps, 13 px 600 +0.08 em,
+// `kicker` (editorial): the date above in capitals, 13 px 600 +0.08 em,
 // at full `foreground` (the brief's 80 % measured 3.8-4.2:1 on afterglow's
 // solved scrim; the caps and tracking already set it apart). `above` and `below` (centered): the date over or under it at
-// 14 % of the clock, weight 500. `inline` (outputs under 720 px): one line, "14:07 · Tue 1 Dec".
+// 14 % of the clock, weight 500. `inline` (outputs under 720 px): one line, "14:07 · Tue, Dec 1".
 //
 // The colon is two dots drawn by hand, as scootui's ClockPainter does
 // (crates/scootui/src/entry/clock.rs; no `case` or `calt` there): about
