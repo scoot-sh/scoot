@@ -21,6 +21,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -78,6 +79,23 @@ def sh(cmd, cwd, timeout=1800, **kw):
 
 def git(dest, *args):
     return sh(["git", *args], dest).stdout
+
+
+# The lab suite has timing tests that fail under CPU load, so its probes run one at a time even with -j.
+LAB_LOCK = threading.Lock()
+
+
+def parse_grade(reply):
+    """The last JSON object in the judge's reply that has a score; braces in its prose don't count."""
+    decoder = json.JSONDecoder()
+    for start in reversed([i for i, ch in enumerate(reply) if ch == "{"]):
+        try:
+            obj, _ = decoder.raw_decode(reply, start)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and "score" in obj:
+            return obj
+    return {"score": None, "why": "unparseable", "raw": reply[-2000:]}
 
 
 def prepare(state, task, dest):
@@ -153,7 +171,9 @@ def run_one(state, task, rep):
         "opened": opened_files(result.stdout, dest),
     }
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
-    (out / "diff.patch").write_text(git(dest, "diff", f"{base}..HEAD"))
+    # Uncommitted work counts too: question tasks leave ANSWER.md in the tree.
+    git(dest, "add", "--all", "--intent-to-add")
+    (out / "diff.patch").write_text(git(dest, "diff", base))
     (out / "commits.txt").write_text(git(dest, "log", "--format=%s%n%n%b", f"{base}..HEAD"))
     (out / "probes.json").write_text(json.dumps(probes, indent=1))
     return run_id
@@ -211,10 +231,15 @@ def probe_lab(dest, base):
     entry = entry.group(1) if entry else ""
     registered = '"lab_describe_lock"' in agent
     # Passing tests and types count only once the tool exists: the untouched lab passes both.
+    tests_pass = types_pass = False
+    if registered:
+        with LAB_LOCK:
+            tests_pass = sh(["pnpm", "exec", "vitest", "run"], lab, timeout=1200).returncode == 0
+            types_pass = sh(["pnpm", "exec", "vue-tsc", "--noEmit"], lab, timeout=900).returncode == 0
     return {
         "registered": (2, registered),
-        "lab tests pass": (3, registered and sh(["pnpm", "exec", "vitest", "run"], lab, timeout=1200).returncode == 0),
-        "typecheck passes": (1, registered and sh(["pnpm", "exec", "vue-tsc", "--noEmit"], lab, timeout=900).returncode == 0),
+        "lab tests pass": (3, tests_pass),
+        "typecheck passes": (1, types_pass),
         "has a control or panel": (3, "missing" not in entry and ("ui:" in entry or "panel:" in entry)),
         "conventional commit": (1, any(re.match(r"^feat\([^)]+\)!?: \S", s) for s in commits(dest, base))),
     }
@@ -289,8 +314,7 @@ def cmd_grade(_args):
             "DIFF:\n" + diff[:200_000],
         ])
         reply = subprocess.run(judge, shell=True, input=prompt, capture_output=True, text=True, timeout=1800).stdout
-        found = re.findall(r"\{[^{}]*\"score\"[^{}]*\}", reply)
-        grade = json.loads(found[-1]) if found else {"score": None, "why": "unparseable", "raw": reply[-2000:]}
+        grade = parse_grade(reply)
         (grades / f"{uid}.json").write_text(json.dumps(grade, indent=1))
         print(uid, grade.get("score"), flush=True)
     (OUT / "blind-map.json").write_text(json.dumps(blind_map, indent=1))
