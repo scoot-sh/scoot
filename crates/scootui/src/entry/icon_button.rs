@@ -201,8 +201,8 @@ impl IconButtonPainter {
         } else {
             full
         };
-        // The line keeps its width as the glyph scales, as the lab's
-        // stroke does.
+        // The line keeps its width as the glyph scales. The lab's 96 %
+        // transform thins it with the glyph (fidelity: auth-button-tweens).
         let stroke = ICON_STROKE * self.scale;
         let at = |o: u32| o as f32 + (side as f32 - glyph) / 2.0;
         draw_icon(
