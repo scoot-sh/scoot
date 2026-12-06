@@ -8,15 +8,19 @@
 //!
 //! - Tab and Shift+Tab (or `ISO_Left_Tab`) walk the enabled stops,
 //!   wrapping both ways, and show the focus ring.
-//! - On the password field or a visible text entry, every other key is
-//!   that control's ([`ChainOutcome::Control`]): the field owns Enter
-//!   (submit) and Escape (cancel).
+//! - On the password field, every other key is the field's
+//!   ([`ChainOutcome::Control`]): it owns Enter (submit) and Escape
+//!   (cancel). A visible text entry owns every key but Escape.
 //! - A stop with a popup or confirm open takes every other key, so its
-//!   Escape closes it.
+//!   Escape closes it; a Tab out of it reports it
+//!   ([`ChainOutcome::LeftOpen`]) so the caller closes it.
 //! - Escape anywhere else backs out to the password field.
-//! - Enter and Space activate a button; Up, Down, Enter and Space go to a
-//!   user picker or session chip, and letters to the user picker (its
-//!   type-ahead).
+//! - Enter and Space (or the keypad's) activate a button, unless it is
+//!   busy; Up, Down, Enter and Space go to a user picker or session chip,
+//!   and letters to the user picker (its type-ahead).
+//! - When the focused stop goes off (the field in a lockout), focus stays
+//!   parked on it and every key but Tab is ignored: a lockout never sends
+//!   the rest of a typed password to another control.
 //! - Any other printable key moves focus to the password field and is
 //!   typed there ([`ChainOutcome::TypeIntoField`]), when the field is
 //!   enabled and the screen allows typing (the greeter: once a user is
@@ -41,6 +45,8 @@ pub const MAX_STOPS: usize = 16;
 pub const KEY_ISO_LEFT_TAB: u32 = 0xfe20;
 /// The space bar's keysym.
 pub const KEY_SPACE: u32 = 0x20;
+/// The keypad's space: a space everywhere this chain is concerned.
+pub const KEY_KP_SPACE: u32 = 0xff80;
 
 /// What a focus stop is: it decides which keys the stop takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,17 +72,23 @@ pub struct Stop {
     /// Off (disabled, hidden, the field in a lockout): skipped by Tab and
     /// never focused.
     pub enabled: bool,
-    /// A popup or confirm is open on it: it takes every key but Tab.
+    /// A popup or confirm is open on it: it takes every key but Tab, and
+    /// a Tab out of it reports it ([`ChainOutcome::LeftOpen`]) so the
+    /// caller closes it.
     pub open: bool,
+    /// Waiting on what it started (a busy button): Enter and Space on it
+    /// do nothing, so a second press never fires its action again.
+    pub busy: bool,
 }
 
 impl Stop {
-    /// An enabled stop of `kind` with nothing open.
+    /// An enabled, idle stop of `kind` with nothing open.
     pub const fn new(kind: StopKind) -> Self {
         Self {
             kind,
             enabled: true,
             open: false,
+            busy: false,
         }
     }
 }
@@ -107,6 +119,10 @@ pub enum ChainOutcome {
     /// Focus moved to the password field at this stop; type the key
     /// there.
     TypeIntoField(usize),
+    /// Tab (or Shift+Tab) left stop `closed` with its popup or confirm
+    /// open: the chain marks it closed; the caller closes what it shows.
+    /// Focus moved to `to` by the keyboard, as with [`Self::Moved`].
+    LeftOpen { closed: usize, to: usize },
 }
 
 /// A screen's focus chain: its stops, the focused one and whether the
@@ -159,9 +175,13 @@ impl AuthChain {
         self.stops.get(..self.len)?.get(index).copied()
     }
 
-    /// Replaces stop `index` (it was disabled, a popup opened). When the
-    /// focused stop goes off, focus moves on to the next enabled one.
-    /// False (and no change) past the last stop.
+    /// Replaces stop `index` (it was disabled, a popup opened, it went
+    /// busy). When the focused stop goes off (the field in a lockout),
+    /// focus stays parked on it: [`Self::focused`] is `None` and every key
+    /// but Tab is ignored until it comes back, a Tab moves on, or the
+    /// pointer picks a stop. So a lockout never sends the next keys of a
+    /// password to another control. False (and no change) past the last
+    /// stop.
     pub fn set_stop(&mut self, index: usize, stop: Stop) -> bool {
         if index >= self.len {
             return false;
@@ -170,14 +190,6 @@ impl AuthChain {
             return false;
         };
         *slot = stop;
-        if !stop.enabled && self.chain.focused() == Some(index) {
-            if let Some(next) = self.next_enabled(index, 1, false) {
-                self.chain.set(next);
-            }
-        } else if stop.enabled && self.focused().is_none() {
-            // Every stop was off: the first to come back takes focus.
-            self.chain.set(index);
-        }
         true
     }
 
@@ -187,7 +199,8 @@ impl AuthChain {
         self.can_type = can_type;
     }
 
-    /// The focused stop: `None` when no stop is enabled.
+    /// The focused stop: `None` when no stop is enabled, or while focus is
+    /// parked on one that went off.
     pub fn focused(&self) -> Option<usize> {
         let i = self.chain.focused()?;
         self.enabled(i).then_some(i)
@@ -221,25 +234,33 @@ impl AuthChain {
     /// for a non-printing key), read only to tell printable keys apart and
     /// never kept.
     pub fn key(&mut self, keysym: u32, mods: KeyMods, text: &str) -> ChainOutcome {
+        let shortcut = mods.ctrl || mods.alt || mods.logo;
+        let back = keysym == KEY_ISO_LEFT_TAB || (keysym == KEY_TAB && mods.shift);
+        if (keysym == KEY_TAB || keysym == KEY_ISO_LEFT_TAB) && !shortcut {
+            return self.tab(back);
+        }
         let Some(at) = self.focused() else {
             return ChainOutcome::Ignored;
         };
         let Some(stop) = self.stop(at) else {
             return ChainOutcome::Ignored;
         };
-        let shortcut = mods.ctrl || mods.alt || mods.logo;
-        let back = keysym == KEY_ISO_LEFT_TAB || (keysym == KEY_TAB && mods.shift);
-        if (keysym == KEY_TAB || keysym == KEY_ISO_LEFT_TAB) && !shortcut {
-            let to = self
-                .next_enabled(at, if back { -1 } else { 1 }, false)
-                .unwrap_or(at);
-            return self.move_to(to);
-        }
-        if stop.open || matches!(stop.kind, StopKind::Field | StopKind::Entry) {
+        let enter = keysym == KEY_RETURN || keysym == KEY_KP_ENTER;
+        let space = keysym == KEY_SPACE || keysym == KEY_KP_SPACE;
+        if stop.open || stop.kind == StopKind::Field {
             return ChainOutcome::Control(at);
         }
-        let enter = keysym == KEY_RETURN || keysym == KEY_KP_ENTER;
-        let space = keysym == KEY_SPACE;
+        if stop.kind == StopKind::Entry {
+            // Escape backs out of a typed username to the password field,
+            // as anywhere off the field; every other key is the entry's.
+            return match self.field() {
+                Some(field) if keysym == KEY_ESCAPE => self.move_to(field),
+                _ => ChainOutcome::Control(at),
+            };
+        }
+        if stop.busy && (enter || space) {
+            return ChainOutcome::Ignored;
+        }
         match (stop.kind, keysym) {
             (_, KEY_ESCAPE) => match self.field() {
                 Some(field) => self.move_to(field),
@@ -264,6 +285,24 @@ impl AuthChain {
                 _ => ChainOutcome::Ignored,
             },
         }
+    }
+
+    /// Tab or Shift+Tab: the next enabled stop from where focus is (or is
+    /// parked), reporting a stop left with its popup open.
+    fn tab(&mut self, back: bool) -> ChainOutcome {
+        let Some(at) = self.chain.focused() else {
+            return ChainOutcome::Ignored;
+        };
+        let Some(to) = self.next_enabled(at, if back { -1 } else { 1 }, false) else {
+            return ChainOutcome::Ignored;
+        };
+        let left_open = self.enabled(at) && self.stop(at).is_some_and(|s| s.open);
+        self.move_to(to);
+        if left_open && let Some(slot) = self.stops.get_mut(at) {
+            slot.open = false;
+            return ChainOutcome::LeftOpen { closed: at, to };
+        }
+        ChainOutcome::Moved(to)
     }
 
     fn move_to(&mut self, index: usize) -> ChainOutcome {

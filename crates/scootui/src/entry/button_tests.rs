@@ -468,6 +468,46 @@ fn pressing_an_icon_button_shrinks_its_glyph_except_under_reduced_motion() {
     );
 }
 
+/// The glyph box's ink-weighted centre, relative to the button's centre.
+fn ink_centre(pixels: &[u8], s: &FieldStyle) -> (f32, f32) {
+    let fill = rgb(over(
+        s.surface.mix(s.foreground, StateColors::PRESSED),
+        FROSTED.tint,
+    ));
+    let (mut sum, mut sx, mut sy) = (0.0f32, 0.0f32, 0.0f32);
+    for y in Y + 6..Y + 34 {
+        for x in X + 6..X + 34 {
+            let p = at(pixels, W, x, y);
+            let w: f32 = (0..3).map(|k| f32::from(p[k].abs_diff(fill[k]))).sum();
+            sum += w;
+            sx += w * (x as f32 + 0.5);
+            sy += w * (y as f32 + 0.5);
+        }
+    }
+    let centre = (X + ICON_BUTTON / 2) as f32;
+    let middle = (Y + ICON_BUTTON / 2) as f32;
+    (sx / sum - centre, sy / sum - middle)
+}
+
+#[test]
+fn a_pressed_glyph_shrinks_about_the_buttons_centre() {
+    let s = linen();
+    for icon_kind in [AuthIcon::ShutDown, AuthIcon::SwitchUser, AuthIcon::Back] {
+        let mut view = icon(ControlState::Pressed);
+        view.icon = icon_kind;
+        let pressed = ink_centre(&paint_icon(s, 1.0, &view, W, H), &s);
+        view.reduced_motion = true;
+        let still = ink_centre(&paint_icon(s, 1.0, &view, W, H), &s);
+        // Scaled to 96 % about the centre, the ink's centre moves to 96 %
+        // of its offset: not half a pixel off it.
+        let want = (still.0 * 0.96, still.1 * 0.96);
+        assert!(
+            (pressed.0 - want.0).abs() < 0.1 && (pressed.1 - want.1).abs() < 0.1,
+            "{icon_kind:?}: {pressed:?} against {want:?}"
+        );
+    }
+}
+
 #[test]
 fn a_keyboard_focused_icon_button_shows_its_label_under_it() {
     let s = afterglow();
@@ -796,6 +836,39 @@ fn a_button_wholly_off_the_canvas_draws_nothing() {
     assert_eq!(pixels, blank);
 }
 
+#[test]
+fn a_focused_icon_button_just_off_the_canvas_still_draws_its_label() {
+    let (w, h) = (160, 120);
+    let s = afterglow();
+    let mut text = text();
+    let icons = IconButtonPainter::new(s, 1.0);
+    let mut view = icon(ControlState::Rest);
+    view.focus_visible = true;
+    view.label = "Shut down and power off";
+    // Past the right edge by more than the button's own ring and shadow,
+    // but its label, wider than the button, reaches back onto the canvas.
+    let x = w + 30;
+    let damage = icons.damage(&text, view.label, x, 0);
+    assert!(damage.x < w, "the premise: the label reaches the canvas");
+    let blank = canvas_pixels(w, h);
+    let mut pixels = blank.clone();
+    let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+    icons.paint(&mut canvas, &mut text, &view, x, 0);
+    assert_ne!(pixels, blank, "the label's left end");
+    // A text button whose drawing starts at the canvas's right edge draws
+    // nothing; one whose box starts on the last column draws.
+    let buttons = ButtonPainter::new(s, 1.0);
+    let mut v = button(ButtonKind::Primary, ControlState::Rest);
+    v.focus_visible = true;
+    let left = w - buttons.damage(&text, v.label, w, 0).x;
+    for (x, drawn) in [(w + left, false), (w - 1, true)] {
+        let mut pixels = blank.clone();
+        let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+        buttons.paint(&mut canvas, &mut text, &v, x, 0);
+        assert_eq!(pixels != blank, drawn, "at {x}");
+    }
+}
+
 // Goldens: the pixels of one view per control, pinned.
 
 fn hash(pixels: &[u8]) -> u64 {
@@ -844,7 +917,7 @@ fn goldens() {
 /// Renders the buttons' states in afterglow and linen to PNGs, for the
 /// side-by-side with the lab's auth kit sheet: rows of primary, quiet and
 /// danger in each state, the icon button in each state, every glyph, and
-/// a bare Cancel beside a danger confirm. Not a check: run it by hand with
+/// a bare Cancel beside a danger confirm on their capsule. Not a check: run it by hand with
 /// `SCOOTUI_PREVIEW_DIR` set (and `SCOOTUI_PREVIEW_FONT` to a font file,
 /// else the first well-known one; `SCOOTUI_PREVIEW_FONT_MEDIUM` to its
 /// 500 face).
@@ -962,8 +1035,9 @@ fn write_buttons_previews() {
                 };
                 icons.paint(&mut canvas, &mut text, &v, px(30 + i as u32 * 56), px(450));
             }
-            // The armed confirm's pair: a bare Cancel (keyboard-focused) and
-            // the danger action.
+            // The armed confirm's pair on its group's capsule (the lab's
+            // PowerActions: 4 px around, 4 px between): a bare Cancel
+            // (keyboard-focused) and the danger action.
             let cancel = ButtonView {
                 kind: ButtonKind::Bare,
                 state: ControlState::Rest,
@@ -972,14 +1046,38 @@ fn write_buttons_previews() {
                 elapsed_ms: 0,
                 reduced_motion: false,
             };
-            buttons.paint(&mut canvas, &mut text, &cancel, px(30), px(520));
             let confirm = ButtonView {
                 kind: ButtonKind::Danger,
                 label: "Shut down",
                 focus_visible: false,
                 ..cancel
             };
-            buttons.paint(&mut canvas, &mut text, &confirm, px(150), px(520));
+            let (cancel_w, _) = buttons.size(&text, cancel.label);
+            let (confirm_w, _) = buttons.size(&text, confirm.label);
+            let group = Rect {
+                x: px(26),
+                y: px(516),
+                width: cancel_w + confirm_w + 3 * px(4),
+                height: px(BUTTON_HEIGHT + 8),
+            };
+            let radius = group.height / 2;
+            canvas.fill_rounded_gradient(
+                group,
+                radius,
+                style.surface,
+                style.surface,
+                super::button::control_alpha(&style),
+            );
+            canvas.stroke_rounded(
+                group,
+                radius,
+                px(1),
+                style.foreground,
+                super::button::hairline_alpha(&style),
+            );
+            buttons.paint(&mut canvas, &mut text, &cancel, px(30), px(520));
+            let next = px(30) + cancel_w + px(4);
+            buttons.paint(&mut canvas, &mut text, &confirm, next, px(520));
         }
         let rgb: Vec<u8> = sheet
             .as_chunks::<4>()

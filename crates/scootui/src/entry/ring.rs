@@ -57,6 +57,11 @@ impl FocusRing {
     /// Draws the ring around `control` (rounded by `radius`), in `style`'s
     /// `background` halo and its high-contrast width, at `scale`. Clipped
     /// to the canvas; allocates nothing.
+    ///
+    /// Place `control` at least [`Self::reach`] from the canvas's top and
+    /// left edges, as every auth layout does: nearer, each layer's box
+    /// stops at the edge and that side of the ring flattens instead of
+    /// clipping. Past the right and bottom edges it clips cleanly.
     pub fn paint(
         &self,
         canvas: &mut Canvas<'_>,

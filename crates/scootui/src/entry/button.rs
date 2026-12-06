@@ -64,6 +64,8 @@ pub enum ButtonKind {
     /// A destructive action: `urgent` washed over the surface.
     Danger,
     /// Inside a capsule group (the armed confirm): nothing until hovered.
+    /// Its focus ring's gap is the opaque surface, as in the lab, so draw
+    /// it on the group's capsule, never on its own over the backdrop.
     Bare,
 }
 
@@ -290,11 +292,6 @@ impl ButtonPainter {
         x: u32,
         y: u32,
     ) {
-        let (left, top, _, _) = reach(self.scale);
-        if x > canvas.width().saturating_add(left) || y > canvas.height().saturating_add(top) {
-            return;
-        }
-        let s = &self.style;
         let (width, height) = self.size(text, view.label);
         let rect = Rect {
             x,
@@ -302,6 +299,11 @@ impl ButtonPainter {
             width,
             height,
         };
+        let drawn = grown(rect, reach(self.scale));
+        if drawn.x >= canvas.width() || drawn.y >= canvas.height() {
+            return;
+        }
+        let s = &self.style;
         let radius = height / 2;
         let disabled = view.state == ControlState::Disabled;
         let busy = view.state == ControlState::Busy;

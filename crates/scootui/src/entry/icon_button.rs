@@ -145,11 +145,6 @@ impl IconButtonPainter {
         x: u32,
         y: u32,
     ) {
-        let (left, top, _, _) = reach(self.scale);
-        if x > canvas.width().saturating_add(left) || y > canvas.height().saturating_add(top) {
-            return;
-        }
-        let s = &self.style;
         let side = self.side();
         let rect = Rect {
             x,
@@ -157,6 +152,22 @@ impl IconButtonPainter {
             width: side,
             height: side,
         };
+        // The label shows only with the ring, and it can reach past the
+        // button's sides: a button just off the canvas may still show it.
+        let tip = if view.focus_visible {
+            self.label_box(text, view.label, x, y)
+        } else {
+            None
+        };
+        let reach = reach(self.scale);
+        let on_canvas = |r: Rect| {
+            let r = grown(r, reach);
+            r.x < canvas.width() && r.y < canvas.height()
+        };
+        if !on_canvas(rect) && !tip.is_some_and(|(t, _)| on_canvas(t)) {
+            return;
+        }
+        let s = &self.style;
         let radius = side / 2;
         let disabled = view.state == ControlState::Disabled;
         let solid = s.surface.mix(s.foreground, view.state.step());
@@ -182,16 +193,18 @@ impl IconButtonPainter {
             );
         }
 
-        let glyph = px(ICON_GLYPH, self.scale);
+        let full = px(ICON_GLYPH, self.scale).min(side) as f32;
+        // Pressed, the glyph scales to 96 % about the button's centre, as
+        // the lab's transform does: a fractional box, not a rounded one.
         let glyph = if view.state == ControlState::Pressed && !view.reduced_motion {
-            (glyph * PRESSED_GLYPH_PCT + 50) / 100
+            full * PRESSED_GLYPH_PCT as f32 / 100.0
         } else {
-            glyph
+            full
         };
         // The line keeps its width as the glyph scales, as the lab's
         // stroke does.
         let stroke = ICON_STROKE * self.scale;
-        let at = |o: u32| i64::from(o) + i64::from((side - glyph.min(side)) / 2);
+        let at = |o: u32| o as f32 + (side as f32 - glyph) / 2.0;
         draw_icon(
             canvas,
             view.icon,
@@ -210,7 +223,7 @@ impl IconButtonPainter {
                 gap_alpha: 255,
             };
             ring.paint(canvas, rect, radius, s, self.scale);
-            if let Some((tip, wide)) = self.label_box(text, view.label, x, y) {
+            if let Some((tip, wide)) = tip {
                 self.paint_label(canvas, text, view.label, tip, wide);
             }
         }

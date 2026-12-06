@@ -4,7 +4,8 @@
 use scootbg_mem::count_allocations;
 
 use super::auth_chain::{
-    AuthChain, ChainOutcome, KEY_ISO_LEFT_TAB, KEY_SPACE, KeyMods, MAX_STOPS, Stop, StopKind,
+    AuthChain, ChainOutcome, KEY_ISO_LEFT_TAB, KEY_KP_SPACE, KEY_SPACE, KeyMods, MAX_STOPS, Stop,
+    StopKind,
 };
 use super::line::{
     KEY_BACKSPACE, KEY_DOWN, KEY_ESCAPE, KEY_KP_ENTER, KEY_LEFT, KEY_RETURN, KEY_TAB, KEY_UP,
@@ -101,13 +102,14 @@ fn tab_skips_stops_that_are_off() {
     assert!(chain.set_stop(RESTART, off));
     let mut lockout = Stop::new(StopKind::Field);
     lockout.enabled = false;
-    // Locking the focused field moves focus on.
+    // Locking the focused field parks focus there; Tab walks on from it.
     assert!(chain.set_stop(FIELD, lockout));
-    assert_eq!(chain.focused(), Some(SESSION));
-    let walk: Vec<_> = (0..4).map(|_| tab(&mut chain)).collect();
+    assert_eq!(chain.focused(), None);
+    let walk: Vec<_> = (0..5).map(|_| tab(&mut chain)).collect();
     assert_eq!(
         walk,
         [
+            Moved(SESSION),
             Moved(SUSPEND),
             Moved(SHUT_DOWN),
             Moved(PICKER),
@@ -139,10 +141,12 @@ fn a_chain_with_no_stop_on_focuses_nothing_and_ignores_every_key() {
         }
         assert!(!chain.ring_on(0));
     }
-    // The first stop to come back takes focus.
+    // A stop coming back does not take focus by itself; Tab reaches it.
     let mut chain = AuthChain::new(&[off, off]);
     assert!(chain.set_stop(1, Stop::new(StopKind::Button)));
-    assert_eq!(chain.focused(), Some(1));
+    assert_eq!(chain.focused(), None);
+    assert_eq!(chain.key(KEY_RETURN, NONE, "\r"), Ignored);
+    assert_eq!(tab(&mut chain), Moved(1));
     assert!(
         !chain.set_stop(2, Stop::new(StopKind::Button)),
         "past the end"
@@ -203,6 +207,12 @@ fn on_the_field_every_key_but_tab_is_the_fields() {
     let mut chain = AuthChain::new(&[Stop::new(StopKind::Entry), Stop::new(StopKind::Field)]);
     assert!(chain.pointer_focus(0));
     assert_eq!(chain.key(u32::from('a'), NONE, "a"), Control(0));
+    assert_eq!(chain.key(KEY_RETURN, NONE, "\r"), Control(0));
+    // Escape leaves the entry for the field, as in the lab.
+    assert_eq!(chain.key(KEY_ESCAPE, NONE, ""), Moved(1));
+    // With no field, the entry keeps Escape.
+    let mut chain = AuthChain::new(&[Stop::new(StopKind::Entry)]);
+    assert!(chain.pointer_focus(0));
     assert_eq!(chain.key(KEY_ESCAPE, NONE, ""), Control(0));
 }
 
@@ -236,11 +246,17 @@ fn an_open_popup_or_confirm_takes_escape_first() {
     assert_eq!(chain.key(KEY_ESCAPE, NONE, ""), Control(SESSION));
     assert_eq!(chain.key(u32::from('x'), NONE, "x"), Control(SESSION));
     assert_eq!(chain.focused(), Some(SESSION));
-    // Tab still leaves it.
-    assert_eq!(tab(&mut chain), Moved(SUSPEND));
-    // Closed again, Escape backs out to the field.
-    chain.set_stop(SESSION, Stop::new(StopKind::SessionChip));
-    chain.pointer_focus(SESSION);
+    // Tab still leaves it, and closes it on the way out.
+    assert_eq!(
+        tab(&mut chain),
+        LeftOpen {
+            closed: SESSION,
+            to: SUSPEND
+        }
+    );
+    assert!(!chain.stop(SESSION).unwrap().open);
+    // Closed, Shift+Tab comes back to the chip and Escape backs out.
+    assert_eq!(shift_tab(&mut chain), Moved(SESSION));
     assert_eq!(chain.key(KEY_ESCAPE, NONE, ""), Moved(FIELD));
 }
 
@@ -370,4 +386,72 @@ fn routing_keys_allocates_nothing() {
         }
     });
     assert_eq!(allocs, 0);
+}
+
+#[test]
+fn a_field_lockout_never_activates_anything() {
+    // Mid-password the field locks out; the rest of what the user types
+    // (spaces, Enter) must not reach the session chip or a power button.
+    for by_pointer in [false, true] {
+        let mut chain = greeter();
+        if by_pointer {
+            assert!(chain.pointer_focus(FIELD));
+        }
+        assert_eq!(chain.key(KEY_SPACE, NONE, " "), Control(FIELD));
+        let mut lockout = Stop::new(StopKind::Field);
+        lockout.enabled = false;
+        assert!(chain.set_stop(FIELD, lockout));
+        for (key, text) in [
+            (KEY_SPACE, " "),
+            (KEY_KP_SPACE, " "),
+            (KEY_RETURN, "\r"),
+            (KEY_KP_ENTER, "\r"),
+            (u32::from('p'), "p"),
+            (KEY_ESCAPE, ""),
+            (KEY_UP, ""),
+            (KEY_DOWN, ""),
+            (KEY_BACKSPACE, ""),
+        ] {
+            assert_eq!(chain.key(key, NONE, text), Ignored, "{key:#x}");
+        }
+        assert!(!chain.ring_on(SESSION));
+        // The field comes back: focus is on it again, with nothing moved.
+        assert!(chain.set_stop(FIELD, Stop::new(StopKind::Field)));
+        assert_eq!(chain.focused(), Some(FIELD));
+        assert_eq!(chain.key(KEY_RETURN, NONE, "\r"), Control(FIELD));
+    }
+}
+
+#[test]
+fn a_busy_button_ignores_enter_and_space() {
+    let mut chain = greeter();
+    assert!(chain.pointer_focus(SUSPEND));
+    let mut busy = Stop::new(StopKind::Button);
+    busy.busy = true;
+    assert!(chain.set_stop(SUSPEND, busy));
+    for key in [KEY_RETURN, KEY_KP_ENTER, KEY_SPACE, KEY_KP_SPACE] {
+        assert_eq!(chain.key(key, NONE, ""), Ignored, "{key:#x}");
+    }
+    // Still a stop: focus stays, Escape and Tab still work.
+    assert_eq!(chain.focused(), Some(SUSPEND));
+    assert_eq!(tab(&mut chain), Moved(RESTART));
+    assert_eq!(shift_tab(&mut chain), Moved(SUSPEND));
+    assert_eq!(chain.key(KEY_ESCAPE, NONE, ""), Moved(FIELD));
+    // Done, it activates again.
+    assert!(chain.set_stop(SUSPEND, Stop::new(StopKind::Button)));
+    assert!(chain.pointer_focus(SUSPEND));
+    assert_eq!(chain.key(KEY_RETURN, NONE, "\r"), Activate(SUSPEND));
+}
+
+#[test]
+fn the_keypad_space_is_a_space() {
+    let mut chain = greeter();
+    assert!(chain.pointer_focus(SUSPEND));
+    assert_eq!(chain.key(KEY_KP_SPACE, NONE, " "), Activate(SUSPEND));
+    assert_eq!(chain.focused(), Some(SUSPEND));
+    assert!(chain.pointer_focus(SESSION));
+    assert_eq!(chain.key(KEY_KP_SPACE, NONE, " "), Control(SESSION));
+    // Off the field it is not typing: it does not retarget to the field.
+    assert!(chain.pointer_focus(PICKER));
+    assert_eq!(chain.key(KEY_KP_SPACE, NONE, " "), Control(PICKER));
 }

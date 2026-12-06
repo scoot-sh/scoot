@@ -109,7 +109,8 @@ mod round_tests;
 mod tests;
 
 pub use auth_chain::{
-    AuthChain, ChainOutcome, KEY_ISO_LEFT_TAB, KEY_SPACE, KeyMods, MAX_STOPS, Stop, StopKind,
+    AuthChain, ChainOutcome, KEY_ISO_LEFT_TAB, KEY_KP_SPACE, KEY_SPACE, KeyMods, MAX_STOPS, Stop,
+    StopKind,
 };
 pub use button::{ButtonKind, ButtonPainter, ButtonView, ControlState, busy_turn};
 pub use field::{

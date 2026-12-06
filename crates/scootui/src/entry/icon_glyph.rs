@@ -95,35 +95,42 @@ impl AuthIcon {
 }
 
 /// Draws `icon` in `color` into the `side` x `side` square at `(x, y)`
+/// (device pixels, fractional allowed, so a scaled glyph stays centred)
 /// with a `stroke`-pixel line, clipped to the canvas, blended over what is
 /// there at `alpha`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_icon(
     canvas: &mut Canvas<'_>,
     icon: AuthIcon,
-    x: i64,
-    y: i64,
-    side: u32,
+    x: f32,
+    y: f32,
+    side: f32,
     stroke: f32,
     color: Color,
     alpha: u8,
 ) {
-    if side == 0 {
+    if !(side.is_finite() && x.is_finite() && y.is_finite()) || side < 1.0 {
         return;
     }
-    let units = VIEW / side as f32;
+    let units = VIEW / side;
     let half = stroke / 2.0;
     let clip = Span {
         x: 0,
         width: canvas.width(),
     };
-    for row in 0..side {
-        for col in 0..side {
-            let ux = (col as f32 + 0.5) * units;
-            let uy = (row as f32 + 0.5) * units;
+    // Every device pixel the glyph's box touches, sampled at its centre in
+    // the box's own (possibly fractional) frame.
+    let (left, top) = (x.floor(), y.floor());
+    let cols = (x + side).ceil() - left;
+    let rows = (y + side).ceil() - top;
+    for row in 0..rows as u32 {
+        for col in 0..cols as u32 {
+            let (px, py) = (left + col as f32, top + row as f32);
+            let ux = (px + 0.5 - x) * units;
+            let uy = (py + 0.5 - y) * units;
             let d = icon.distance(ux, uy) / units;
             let c = scale(coverage(d, half), alpha);
-            canvas.blend(x + i64::from(col), y + i64::from(row), c, color, clip);
+            canvas.blend(px as i64, py as i64, c, color, clip);
         }
     }
 }
