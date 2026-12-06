@@ -257,10 +257,10 @@ fn name_must_match_its_directory() {
 
 #[test]
 fn look_toml_cannot_declare_targets() {
-    // Installed looks (someone else's) can never supply templates,
-    // output paths or reload commands. `[targets.<name>]` exists now,
-    // but holds color, font family and font size overrides only: every smuggling shape
-    // refuses at parse, whatever the target name.
+    // Installed looks (someone else's) can never supply templates, output
+    // paths or reload commands. `[targets.<name>]` holds color, font family
+    // and font size overrides only: every smuggling shape refuses at parse,
+    // whatever the target name.
     for body in [
         // The target.toml fields themselves.
         "output = \"kitty/colors.conf\"",
@@ -323,7 +323,6 @@ fn color_overrides_parse_and_hostile_values_refuse() {
             "must refuse value {value}"
         );
     }
-    // A bad target name refuses at parse; `none`, uppercase, a path.
     for name in ["\"Kitty\"", "\"../x\"", "\"a b\"", "\"\""] {
         let text = format!(
             "schema = 1\nname = \"x\"\n[targets.{name}]\n\"palette.accent\" = \"#112233\"\n"
@@ -451,13 +450,10 @@ background = "#000000"
 
 #[test]
 fn nfc_output_refuses_as_non_ascii() {
-    // Security review of PR #871, finding 3: `caf\u{e9}/x.conf` (NFC)
-    // and `cafe\u{301}/x.conf` (NFD) are one file on APFS but two byte
-    // strings here, so the second would stage silently past a byte
-    // compare. No normalization crate sits in the workspace lock tree
-    // (`unicode-normalization` is absent from `Cargo.lock`), so
-    // non-ASCII outputs refuse at parse instead of reaching the
-    // duplicate check at all.
+    // `caf\u{e9}/x.conf` (NFC) and `cafe\u{301}/x.conf` (NFD) are one file on
+    // APFS but two byte strings here, so the second would stage silently past
+    // a byte compare. No normalization crate is in the dependency tree, so
+    // non-ASCII outputs refuse at parse instead.
     let mut errors = Vec::new();
     validate_target_shape(
         &RawTarget {

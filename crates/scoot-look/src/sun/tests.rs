@@ -188,7 +188,6 @@ fn the_polar_night_ends_with_one_sunrise_and_no_flicker_before_it() {
     // USNO: Tromso 2024-01-21 has a sunrise; the first one is before it
     // and after the solstice.
     assert!(first.at > start && first.at < unix_from_utc(2024, 1, 21, 0, 0, 0));
-    // Night until then, sampled every ten minutes.
     let mut t = start;
     while t < first.at {
         assert!(!is_day(p, t), "day at {t} before the first sunrise");
@@ -218,23 +217,19 @@ fn the_search_respects_its_span() {
     assert_eq!(next_change(p, midnight, 0), None);
     assert_eq!(next_change(p, midnight, 7 * 3600), None);
     assert!(next_change(p, midnight, 9 * 3600).is_some());
-    // A span that overflows is no span, not a panic.
     assert_eq!(next_change(p, i64::MAX - 5, 100), None);
     assert_eq!(next_change(p, midnight, i64::MAX), None);
-    // The extremes of time are arithmetic, not a crash.
     let _ = is_day(p, i64::MIN);
     let _ = is_day(p, i64::MAX);
 }
 
 #[test]
 fn the_search_is_the_same_from_any_starting_second() {
-    // The flip does not depend on where the scan began.
     let p = place(48.8566, 2.3522);
     let a = next_change(p, unix_from_utc(2024, 3, 1, 0, 0, 0), 86_400).expect("flip");
     let b = next_change(p, a.at - 1, 86_400).expect("flip");
     let c = next_change(p, a.at - 3000, 86_400).expect("flip");
     assert_eq!(a, c);
-    // From one second before, the very same flip is next.
     assert_eq!(a, b);
 }
 
@@ -247,7 +242,6 @@ fn solar_noon_at_the_equator_on_an_equinox_is_overhead() {
         .fold(f64::MIN, f64::max);
     // Within a degree: the equinox is at 03:06 UTC, noon is 3 h later.
     assert!(peak > 88.0 && peak <= 90.0, "{peak}");
-    // And the horizon constant is the almanac's.
     assert!((HORIZON_DEG - -0.833).abs() < f64::EPSILON);
 }
 
@@ -261,8 +255,6 @@ fn the_poles_do_not_divide_by_zero() {
         }
     }
 }
-
-// ---- coordinates ----
 
 #[test]
 fn degrees_take_one_plain_decimal_spelling() {
@@ -312,15 +304,12 @@ fn a_location_is_range_checked_and_prints_back_as_written() {
             (p.latitude_text().as_str(), p.longitude_text().as_str()),
             text
         );
-        // Reading what was printed gives the same place.
         assert_eq!(
             Location::parse(&p.latitude_text(), &p.longitude_text()),
             Some(p)
         );
     }
 }
-
-// ---- calendar ----
 
 #[test]
 fn the_calendar_agrees_with_known_instants() {

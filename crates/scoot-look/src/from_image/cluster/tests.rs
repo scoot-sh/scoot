@@ -15,19 +15,15 @@ fn band_is_a_ceiling_percentage_of_at_least_one() {
 #[test]
 fn weights_favor_the_bar_band_then_the_edges() {
     let (w, h) = (100, 100);
-    // Top rows: the bar band, corners included.
     assert_eq!(weight(0, 0, w, h), BAR_WEIGHT);
     assert_eq!(weight(50, 3, w, h), BAR_WEIGHT);
-    // Just under the band, in the middle: the center.
     assert_eq!(weight(50, 4, w, h), 1);
-    // Left, right and bottom edges.
     assert_eq!(weight(0, 50, w, h), EDGE_WEIGHT);
     assert_eq!(weight(2, 50, w, h), EDGE_WEIGHT);
     assert_eq!(weight(3, 50, w, h), 1);
     assert_eq!(weight(97, 50, w, h), EDGE_WEIGHT);
     assert_eq!(weight(96, 50, w, h), 1);
     assert_eq!(weight(50, 99, w, h), EDGE_WEIGHT);
-    // A single pixel is all bar band.
     assert_eq!(weight(0, 0, 1, 1), BAR_WEIGHT);
 }
 

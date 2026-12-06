@@ -47,7 +47,6 @@ fn scoot_fragment() {
     }
     assert!(!frag.contains("autostart"), "fragment leaks autostart");
     assert!(!frag.contains("binds"), "fragment leaks binds");
-    // The parsed fragment is valid TOML.
     let _: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
 }
 
@@ -234,7 +233,6 @@ fn bar_motion_renders_and_overrides() {
     assert_eq!(parsed["bar"]["motion"].as_str(), Some("spring"));
     assert_eq!(parsed["bar"]["motion-duration-ms"].as_integer(), Some(380));
     assert_eq!(parsed["bar"]["motion-bounce"].as_float(), Some(0.6));
-    // Per-app overrides win per key over `[effects]`.
     let text = crate::schema::tests::minimal_toml().replacen(
         "[cursor]",
         "[effects]\nmotion = \"spring\"\n[apps.scootbar]\n\"bar.motion\" = \"ease-out\"\n[cursor]",
@@ -246,7 +244,6 @@ fn bar_motion_renders_and_overrides() {
     let frag = render_bar(&look, &inputs()).expect("renders");
     let parsed: toml::Table = toml::from_str(&frag).expect("reparses");
     assert_eq!(parsed["bar"]["motion"].as_str(), Some("ease-out"));
-    // Moonrise sets no motion: no motion key, so defaults stay instant.
     let frag = render_bar(&moonrise(), &inputs()).expect("renders");
     assert!(!frag.contains("motion"), "unset motion renders:\n{frag}");
     let _: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
@@ -279,7 +276,6 @@ fn omit_cursor_leaves_no_cursor_keys() {
     for key in ["cursor_theme", "cursor_size", "cursor_color"] {
         assert!(!frag.contains(key), "opted-out cursor emits {key}:\n{frag}");
     }
-    // Everything else still renders.
     for line in [
         "background_color = \"#2B3648\"",
         "corner_radius = 14",
@@ -321,9 +317,9 @@ fn overrides_merge_and_refuse() {
         "[apps.scoot]\n\"binds.foo\" = \"x\"\n[cursor]",
         1,
     );
-    // Non-allowlisted keys never reach the renderer: the parse refuses
-    // them (finding 3), so the renderer's own refusal is only a backstop.
-    // A hand-built look still hits it.
+    // Non-allowlisted keys never reach the renderer: the parse refuses them,
+    // so the renderer's own refusal is only a backstop. A hand-built look
+    // still hits it.
     assert!(parse_look_toml(bad.as_bytes()).is_err());
     let raw = parse_look_toml(text.as_bytes()).expect("parses");
     let map = BTreeMap::from([("x".to_string(), (raw, Origin::User))]);
@@ -337,11 +333,9 @@ fn overrides_merge_and_refuse() {
 
 #[test]
 fn overrides_merge_into_base_tables() {
-    // Finding 5: overrides used to append duplicate `[appearance]` /
-    // `[wallpaper]` tables (which do not reparse) and `bar.*` overrides
-    // landed at `bar.bar.*` (which the bar's deny-unknown-fields refuses).
-    // Every rendered fragment with overrides must reparse, with each
-    // section emitted once and the override winning.
+    // A duplicate `[appearance]` or `[wallpaper]` table does not reparse, and
+    // `bar.*` landing at `bar.bar.*` fails the bar's deny-unknown-fields:
+    // each section is emitted once, with the override winning.
     let text = crate::schema::tests::minimal_toml()
         .replacen(
             "[cursor]",
@@ -397,9 +391,6 @@ fn overrides_merge_into_base_tables() {
 
 #[test]
 fn dropped_module_sections_never_render() {
-    // Tokens for modules the installed bar lacks are dropped at render:
-    // the `[workspaces]` table vanishes while `[colors]` and `[bar]`
-    // survive, and the fragment still reparses.
     let text = crate::schema::tests::minimal_toml().replacen(
         "[cursor]",
         "[apps.scootbar]\n\"workspaces.inactive-color\" = \"#111111\"\n[cursor]",
@@ -435,10 +426,9 @@ fn pt_to_px_follows_the_bar_rule() {
 
 #[test]
 fn hostile_keys_never_render_raw() {
-    // Finding 1, both halves: hostile keys are refused by the allowlist
-    // before the renderer sees them, and the key quoter the renderer uses
-    // quotes every one of the design's probe characters (newline, `=`,
-    // `[`, quote), so even a grammar bypass cannot open a new table.
+    // Hostile keys are refused by the allowlist before the renderer sees them,
+    // and the key quoter quotes every probe character (newline, `=`, `[`,
+    // quote), so even a grammar bypass cannot open a new table.
     for hostile in [
         "wallpaper.output.x = 1\n[autostart]\ncommand",
         "wallpaper.output.x\n[autostart]",
@@ -455,7 +445,6 @@ fn hostile_keys_never_render_raw() {
             quoted.starts_with('"'),
             "{hostile:?} renders bare: {quoted}"
         );
-        // The quoted key reparses to exactly itself.
         let parsed: toml::Table =
             toml::from_str(&format!("{quoted} = 1")).expect("quoted key is TOML");
         assert_eq!(parsed.get(hostile), Some(&toml::Value::Integer(1)));
@@ -496,10 +485,9 @@ fn hostile_keys_never_render_raw() {
 
 #[test]
 fn bar_radius_clamped_to_half_default_height() {
-    // Round 2 finding 2: scootbar refuses `bar.radius` past half the
-    // height (`crates/scootbar/src/config.rs:1069-1081`; default height
-    // 28 from `crates/scootbar/src/bar.rs:28-30`, so the limit is 14),
-    // while `shape.radius` runs 0 to 64. The derived radius clamps.
+    // scootbar refuses `bar.radius` past half the height (default 28, so the
+    // limit is 14), while `shape.radius` runs 0 to 64. The derived radius
+    // clamps.
     let text = crate::schema::tests::minimal_toml().replacen("radius = 14", "radius = 64", 1);
     let raw = parse_look_toml(text.as_bytes()).expect("parses");
     let map = BTreeMap::from([("x".to_string(), (raw, Origin::User))]);
@@ -507,7 +495,6 @@ fn bar_radius_clamped_to_half_default_height() {
     let frag = render_bar(&look, &inputs()).expect("renders");
     let parsed: toml::Table = toml::from_str(&frag).expect("reparses");
     assert_eq!(parsed["bar"]["radius"].as_integer(), Some(14));
-    // The boundary passes through untouched.
     let frag = render_bar(&moonrise(), &inputs()).expect("renders");
     let parsed: toml::Table = toml::from_str(&frag).expect("reparses");
     assert_eq!(parsed["bar"]["radius"].as_integer(), Some(14));
@@ -515,10 +502,9 @@ fn bar_radius_clamped_to_half_default_height() {
 
 #[test]
 fn bar_radius_override_clamped_at_render() {
-    // Round 2 finding 2, second half: a `bar.radius` override parses
-    // (scootbar accepts it under a taller user bar) but the fragment
-    // must still pass the parser under the default height, so render
-    // clamps it too.
+    // A `bar.radius` override parses (scootbar accepts it under a taller user
+    // bar), but the fragment must still pass under the default height, so
+    // render clamps it too.
     let text = crate::schema::tests::minimal_toml().replacen(
         "[cursor]",
         "[apps.scootbar]\n\"bar.radius\" = 512\n[cursor]",
@@ -534,11 +520,9 @@ fn bar_radius_override_clamped_at_render() {
 
 #[test]
 fn bar_font_omitted_without_a_resolved_path() {
-    // Round 2 finding 3: scootbar's `font` is a file path
-    // (`crates/scootbar/src/config.rs:87-90`, `font.rs:1`), not the
-    // family name `fonts.ui` holds. Without `--ui-font-file` the
-    // fragment omits both keys and the bar falls back to its
-    // well-known paths; a family name would fail the font load.
+    // scootbar's `font` is a file path, not the family name `fonts.ui` holds.
+    // Without `--ui-font-file` the fragment omits both keys and the bar falls
+    // back to its well-known paths; a family name would fail the font load.
     let frag = render_bar(&moonrise(), &inputs()).expect("renders");
     for line in frag.lines() {
         let key = line.split('=').next().unwrap_or("").trim();
@@ -558,10 +542,9 @@ fn bar_font_omitted_without_a_resolved_path() {
 
 #[test]
 fn render_checks_override_values() {
-    // Round 2 finding 5: the parse gate refuses bad override values,
-    // but a library caller can hand-build a `ResolvedLook` past it, so
-    // the render path checks values too. `i64::MAX` overflows scoot's
-    // `i32` `corner_radius`, which would discard the whole file there.
+    // A library caller can hand-build a `ResolvedLook` past the parse gate, so
+    // render checks values too. `i64::MAX` overflows scoot's `i32`
+    // `corner_radius`, which would discard the whole file there.
     let mut look = moonrise();
     look.apps = BTreeMap::from([(
         "scoot".to_string(),
@@ -675,7 +658,6 @@ fn qt6ct_conf_names_style_and_scheme() {
     ] {
         assert!(conf.contains(line), "missing {line}:\n{conf}");
     }
-    // A light look takes the light style variant.
     let mut light = moonrise();
     light.polarity = crate::schema::Polarity::Light;
     let conf = render_qt6ct_conf(&light, "/state/look/qt/scoot-look.conf").expect("renders");
@@ -877,8 +859,6 @@ fn foot_light_look_uses_colors_light() {
 
 #[test]
 fn foot_alpha_comes_from_opacity_terminal() {
-    // The shipped example writes `alpha=0.80` beside the colors; the
-    // default opacity renders full.
     let text = terminal_toml().replacen("[shape]", "[opacity]\nterminal = 0.8\n[shape]", 1);
     let raw = parse_look_toml(text.as_bytes()).expect("parses");
     let map = BTreeMap::from([("moonrise".to_string(), (raw, Origin::Shipped))]);
@@ -919,10 +899,9 @@ fn foot_absent_without_a_terminal_table() {
 
 #[test]
 fn foot_legacy_renders_one_colors_section_for_an_old_foot() {
-    // look-apply-older-foot-refuses: foot before 1.26 has no
-    // `[colors-dark]`/`[colors-light]` sections and (before 1.23) no
-    // `initial-color-theme` key, so it refuses the themed fragment.
-    // The legacy shape carries the same hues in the one `[colors]`
+    // foot before 1.26 has no `[colors-dark]`/`[colors-light]` sections and
+    // (before 1.23) no `initial-color-theme` key, so it refuses the themed
+    // fragment. The legacy shape carries the same hues in the one `[colors]`
     // section that era parses, with no themed keys at all.
     let frag = render_foot_legacy(&terminal_look())
         .expect("renders")
@@ -1200,8 +1179,6 @@ fn greet_fragment_stays_opaque() {
 
 #[test]
 fn greet_overrides_merge() {
-    // `[apps.scootgreet]` roles replace the derived ones and dotless
-    // keys replace the top-level values, each emitted once.
     let text = crate::schema::tests::minimal_toml().replacen(
         "[cursor]",
         "[apps.scootgreet]\n\"colors.accent\" = \"#000000\"\n\"radius\" = 3\n[cursor]",
@@ -1293,8 +1270,6 @@ fn launch_fragment_follows_popups_opacity() {
 
 #[test]
 fn launch_overrides_merge() {
-    // `[apps.scootlaunch]` roles replace the derived ones and dotless
-    // keys replace the top-level values, each emitted once.
     let text = crate::schema::tests::minimal_toml().replacen(
         "[cursor]",
         "[apps.scootlaunch]\n\"colors.accent\" = \"#000000\"\n\"radius\" = 3\n[cursor]",
@@ -1375,8 +1350,6 @@ fn with_effects(extra: &str) -> ResolvedLook {
 
 #[test]
 fn a_look_without_effects_renders_the_fragments_it_always_did() {
-    // No `[effects]`: no depth key anywhere, so every fragment is
-    // byte-identical to what the renderer wrote before the tokens existed.
     let frag = render_notify(&moonrise(), &RenderInputs::default()).expect("renders");
     assert!(!frag.contains("shadow") && !frag.contains("fill"), "{frag}");
 }
@@ -1492,7 +1465,6 @@ fn motion_reaches_the_notifier_and_launcher_fragments_and_no_other() {
     assert_eq!(notify["motion"].as_str(), Some("spring"));
     assert_eq!(notify["motion-duration-ms"].as_integer(), Some(380));
     assert_eq!(notify["motion-bounce"].as_float(), Some(0.12));
-    // Top-level keys come before any table, like `radius`.
     assert!(
         text.find("motion-bounce").unwrap() < text.find("[colors]").unwrap(),
         "{text}"
@@ -1607,7 +1579,6 @@ fn the_resolved_ui_font_rides_launch_and_notify_as_font_file() {
         // The family stays: it names the font for the notes and for a
         // directory walk when the file is gone.
         assert_eq!(table["font"].as_str(), Some("DroidSansM Nerd Font Propo"));
-        // A top-level key, before the first table.
         assert!(text.find("font-file").unwrap() < text.find("[colors]").unwrap());
     }
     // The greeter reads the sans, not the UI font: no such key.
@@ -1737,7 +1708,6 @@ fn the_frosted_backdrop_reaches_the_notifier_alone() {
     let launch = render_launch(&look, &RenderInputs::default()).expect("renders");
     assert!(!launch.contains("backdrop"), "{launch}");
     assert!(!render_greet(&look).expect("renders").contains("backdrop"));
-    // A look that does not set it renders none.
     let plain = render_notify(&moonrise(), &RenderInputs::default()).expect("renders");
     assert!(!plain.contains("backdrop"), "{plain}");
 }

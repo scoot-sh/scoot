@@ -37,7 +37,6 @@ fn a_missing_retired_name_follows_its_replacement_only_when_that_is_there() {
     // Replacement missing too (a catalog without the shipped looks): no
     // rename, so the caller's unknown-look refusal names the given name.
     assert_eq!(migrate("vinyl-sunset", |_| false), None);
-    // Never retired: never renamed.
     assert_eq!(migrate("not-a-look", |_| true), None);
     assert_eq!(migrate("", |_| false), None);
 }

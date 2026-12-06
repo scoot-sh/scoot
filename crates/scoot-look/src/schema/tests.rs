@@ -158,8 +158,8 @@ fn url_wallpaper_needs_pin() {
 
 #[test]
 fn nested_carrier_paths_check_basename() {
-    // Regression: the suffix check runs on the basename, so a nested legal
-    // path passes and a nested illegal suffix refuses.
+    // The suffix check runs on the basename, so a nested legal path passes and
+    // a nested illegal suffix refuses.
     let ok = MINIMAL.replacen(
         "[cursor]",
         "[fonts.files]\nui = \"fonts/DroidSansM-Regular.otf\"\n[cursor]",
@@ -176,9 +176,8 @@ fn nested_carrier_paths_check_basename() {
 
 #[test]
 fn preview_is_preview_png_and_bundled_fonts_need_a_license() {
-    // Finding 6: `preview` took any file name though the design fixes it
-    // as `preview.png`, and `[fonts.files]` never required the license the
-    // design demands for bundled fonts.
+    // The design fixes `preview` as `preview.png` and demands a license for
+    // bundled fonts.
     let bad = MINIMAL.replacen("[palette]", "preview = \"other.png\"\n[palette]", 1);
     let err = parse_look_toml(bad.as_bytes()).expect_err("free-form preview parses");
     assert!(err.iter().any(|e| e.field == "preview"), "{err:?}");
@@ -228,9 +227,8 @@ fn license_required_for_shipped_and_installed() {
 
 #[test]
 fn apps_allowlist_is_enforced_by_parse() {
-    // Finding 3: `parse_look_toml` accepted any app and key, with
-    // enforcement in a separate function a library caller could skip,
-    // while the site page claimed only allowlisted keys parse.
+    // The allowlist is enforced inside `parse_look_toml`, so a library caller
+    // cannot skip it.
     let bad = MINIMAL.replacen(
         "[cursor]",
         "[apps.scoot]\n\"binds.foo\" = \"x\"\n[cursor]",
@@ -251,8 +249,8 @@ fn apps_allowlist_is_enforced_by_parse() {
 
 #[test]
 fn app_values_are_checked_per_key() {
-    // Finding 3: values got only a control-char and 512-byte check, so
-    // `nothex` colors and negative sizes parsed and rendered.
+    // Values are checked per key: `nothex` colors and negative sizes must not
+    // parse.
     for (app, key, value) in [
         ("scootbar", "colors.accent", "\"nothex\""),
         ("scootbar", "bar.radius", "-5"),
@@ -275,7 +273,6 @@ fn app_values_are_checked_per_key() {
             "{app}[{key}] = {value} parses"
         );
     }
-    // The valid forms of the same keys still parse.
     for (app, key, value) in [
         ("scootbar", "colors.accent", "\"#000000\""),
         ("scootbar", "bar.radius", "3"),
@@ -302,8 +299,6 @@ fn app_values_are_checked_per_key() {
 
 #[test]
 fn name_must_match_the_directory() {
-    // Finding 6: the site page says `name` matches the directory name, but
-    // nothing checked it.
     let raw = parse_look_toml(MINIMAL.as_bytes()).expect("minimal parses");
     assert!(check_name_matches_dir(&raw, "moonrise").is_none());
     let err = check_name_matches_dir(&raw, "other").expect("mismatch passes");
@@ -312,7 +307,6 @@ fn name_must_match_the_directory() {
 
 #[test]
 fn wallpaper_image_must_be_an_image() {
-    // Round 2 finding 7: `wallpaper.image = "look.toml"` passed.
     for bad in [
         "look.toml",
         "README.md",
@@ -336,8 +330,8 @@ fn wallpaper_image_must_be_an_image() {
 
 #[test]
 fn scootbar_font_keys_refuse_at_parse() {
-    // Round 2 finding 3: `bar.font` / `bar.fallback-fonts` are file
-    // paths the tool resolves, never overrides an author writes.
+    // `bar.font` / `bar.fallback-fonts` are file paths the tool resolves,
+    // never overrides an author writes.
     for key_value in [
         "\"bar.font\" = \"DejaVu Sans\"",
         "\"bar.fallback-fonts\" = [\"DejaVu Sans\"]",
@@ -356,9 +350,8 @@ fn scootbar_font_keys_refuse_at_parse() {
 
 #[test]
 fn override_image_leaf_refuses_at_parse() {
-    // Round 2 finding 4: per-output/workspace `image` overrides have
-    // no resolved absolute to render, so they refuse loudly instead of
-    // rendering a relative path that yields no wallpaper.
+    // Per-output/workspace `image` overrides have no resolved absolute path to
+    // render, so they refuse loudly instead of yielding no wallpaper.
     for key in [
         "wallpaper.output.DP-1.image",
         "wallpaper.workspace.2.image",
@@ -375,7 +368,6 @@ fn override_image_leaf_refuses_at_parse() {
 
 #[test]
 fn nested_workspace_refuses_at_parse() {
-    // Round 2 finding 6.
     let text = MINIMAL.replacen(
         "[cursor]",
         "[apps.scoot]\n\"wallpaper.workspace.a.workspace.b.image\" = \"a.png\"\n[cursor]",
@@ -386,10 +378,8 @@ fn nested_workspace_refuses_at_parse() {
 
 #[test]
 fn i32_overflow_override_refuses_at_parse() {
-    // Round 2 finding 5 at the parse gate: scoot reads
-    // `appearance.corner_radius` as an `i32`
-    // (`crates/scoot/src/compositor/config.rs:174`), so an `i64`
-    // past its range would discard the whole file there.
+    // scoot reads `appearance.corner_radius` as an `i32`, so an `i64` past its
+    // range would discard the whole file there.
     let text = MINIMAL.replacen(
         "[cursor]",
         "[apps.scoot]\n\"appearance.corner_radius\" = 9223372036854775807\n[cursor]",

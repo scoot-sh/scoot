@@ -98,7 +98,6 @@ fn per_app_weights_override_the_look_and_are_checked() {
     assert!(check_app_value("scootbar", "bar.font-weight", &int(1000)).is_some());
     assert!(check_app_value("scootlaunch", "font-weight", &int(300)).is_none());
     assert!(check_app_value("scootlaunch", "font-weight", &int(50)).is_some());
-    // The notifier and the greeter read no `font-weight`.
     assert!(check_app_value("scootnotify", "font-weight", &int(500)).is_some());
     assert!(check_app_value("scootgreet", "font-weight", &int(500)).is_some());
 }

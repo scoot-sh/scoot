@@ -169,7 +169,6 @@ fn ppm_reads_exactly_the_p6_subset() {
     let image = parse_ppm(ok).expect("a valid map");
     assert_eq!((image.width(), image.height()), (2, 1));
     assert_eq!(image.rgb(), &[1, 2, 3, 4, 5, 6]);
-    // Spaces work as separators too.
     assert!(parse_ppm(b"P6 1 1 255 \x00\x00\x00").is_ok());
     for (label, bytes) in [
         ("no header", &b"P5\n1 1\n255\n\x00"[..]),
@@ -205,7 +204,6 @@ fn pure_noise_makes_a_valid_look_and_a_busy_bar() {
 
 #[test]
 fn two_colors_take_the_vivid_one_as_accent() {
-    // Mostly a dark slate, a band of saturated orange.
     let image = from_fn(128, 72, |_, y| {
         if (40..50).contains(&y) {
             [240, 120, 30]
@@ -229,7 +227,6 @@ fn very_dark_and_very_light_images() {
     assert_eq!(dark.polarity, Polarity::Dark);
     let light = check_image("white", &solid(32, 32, [255, 255, 255]), None);
     assert_eq!(light.polarity, Polarity::Light);
-    // Forced the other way, both still validate.
     check_image(
         "black, light",
         &solid(32, 32, [0, 0, 0]),
@@ -282,7 +279,6 @@ fn saturated_hues_in_both_polarities() {
 
 #[test]
 fn random_images_always_validate() {
-    // Few-color images with random palettes: the shapes wallpapers take.
     let mut rng = Rng(0x5c007);
     for case in 0..60 {
         let count = 1 + rng.next() % 4;
@@ -337,7 +333,6 @@ fn the_bar_band_is_measured_locally() {
     let band = generate(&edge, None).bar;
     assert!(band.stdev > 0.4, "{band:?}");
     assert!(!band.busy, "{band:?}");
-    // A smooth gradient: calm.
     let gradient = from_fn(128, 72, |x, _| [(x * 2) as u8; 3]);
     assert!(!generate(&gradient, None).bar.busy);
 }
@@ -353,7 +348,6 @@ fn the_toml_is_a_complete_look_with_state_and_the_wallpaper() {
     let raw = crate::parse_look_toml(text.as_bytes()).expect("parses");
     assert_eq!(raw.name, "from-test");
     assert!(raw.state.is_some());
-    // Without an image, a color wallpaper.
     let text = look_toml(
         &g,
         &Emit {
@@ -437,10 +431,9 @@ fn over_base(
 
 #[test]
 fn a_pale_sky_over_green_trees_tints_the_background_like_the_sky() {
-    // A light photo: a near-gray lilac sky over saturated trees. The
-    // sky's own chroma is too low to keep, so the background borrows a
-    // cast: before, the whole image's (green, from the trees, a mint
-    // background under a lilac sky); now the clusters near its lightness.
+    // A near-gray lilac sky over saturated trees: the sky's chroma is too low
+    // to keep, so the background borrows the cast of the clusters near its
+    // lightness, not the whole image's green.
     let image = from_fn(64, 36, |_, y| {
         if y < 24 {
             [226, 222, 232]
@@ -464,8 +457,7 @@ fn a_pale_sky_over_green_trees_tints_the_background_like_the_sky() {
 #[test]
 fn a_gray_image_with_a_warm_lean_takes_a_warm_accent() {
     // A dark, nearly colorless photo of brown rock: no cluster is vivid
-    // enough for an accent. Its faint warm lean now picks the fallback
-    // hue (it was a fixed blue, 250).
+    // enough for an accent, so its faint warm lean picks the fallback hue.
     let image = from_fn(64, 36, |x, y| match (x / 16 + y / 12) % 3 {
         0 => [34, 31, 24],
         1 => [58, 54, 45],
@@ -508,9 +500,8 @@ fn a_gray_image_with_a_warm_lean_takes_a_warm_accent() {
 #[test]
 fn over_afterglow_the_launcher_and_cards_keep_afterglows_quiet_fills() {
     // Afterglow draws the launcher's border and the cards' focus fill in a
-    // raised gray (`colors.focus = "#2c2f2d"`) and its selected row in
-    // another (`selection`). Carried by key name they became the accent: a
-    // loud accent border and an accent selected row with dark text.
+    // raised gray (`colors.focus = "#2c2f2d"`) and its selected row in another
+    // (`selection`). Carried by key name they would become a loud accent.
     let sources = shipped();
     let (g, _, child) = over_base(&noise(64, 36, 11), "afterglow", &sources);
     let r = &g.roles;

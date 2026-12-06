@@ -150,7 +150,6 @@ fn every_wallpaper_over_every_shipped_base_validates() {
             ] {
                 assert!(value.is_some(), "{wall} over {base}: no {role}");
             }
-            // The base's per-app colors are repointed at the new palette.
             let child = {
                 let mut map = sources.clone();
                 map.insert("from-test".to_owned(), (raw.clone(), Origin::User));
@@ -215,7 +214,6 @@ fn every_wallpaper_over_every_shipped_base_validates() {
                     }
                 }
             }
-            // And the text re-verifies against the catalog on its own.
             verify(&text, Some(&sources)).expect("verifies");
         }
     }

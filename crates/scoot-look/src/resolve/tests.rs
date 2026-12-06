@@ -36,7 +36,6 @@ fn child_overrides_base() {
     let resolved = resolve(&map, "child").expect("child resolves");
     assert_eq!(resolved.name, "child");
     assert_eq!(resolved.palette.background, "#000000");
-    // Untouched tokens inherit.
     assert_eq!(resolved.palette.foreground, "#F6EEDC");
     assert_eq!(resolved.cursor.theme, "Mocu");
 }
@@ -116,9 +115,8 @@ fn installed_look_never_extended() {
 
 #[test]
 fn installed_look_applies_but_never_extends() {
-    // Finding 4: the `Origin::Installed` refusal ran on the root too, so an
-    // installed look could not even be resolved to apply it. Design 3.1:
-    // installed looks can be applied but never extended.
+    // The `Origin::Installed` refusal must not run on the root: installed
+    // looks can be applied but never extended (design 3.1).
     let base = minimal_toml();
     let map = sources(&[("moonrise", &base, Origin::Installed)]);
     resolve(&map, "moonrise").expect("installed root refuses to apply");
@@ -138,7 +136,6 @@ fn installed_look_applies_but_never_extends() {
 
 #[test]
 fn incomplete_chain_reports_missing_token() {
-    // A base missing required tokens fails at resolution, naming the token.
     let thin = r##"
 schema = 1
 name = "thin"
