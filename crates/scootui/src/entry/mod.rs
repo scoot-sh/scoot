@@ -29,8 +29,13 @@
 //! kit's capsule field (in the `surface::auth` tokens) through a
 //! [`PasswordFieldState`], with the Caps Lock mark, the layout chip, the
 //! spinner and the failure [`shake_offset`] as functions of the caller's
-//! clock, and [`FieldGeometry`]'s damage rects per keystroke and per state
-//! change. [`paint_password`] stays the launcher's plain one-line mask.
+//! clock, PAM's prompt as a label above it, the row under it (Caps Lock,
+//! the first-focus layout hint), and [`FieldGeometry`]'s damage rects per
+//! keystroke and per state change. A visible PAM prompt draws its plain
+//! [`Entry`] in the same field ([`FieldPainter::paint_echo`]). A
+//! [`FieldClock`], fed every frame, runs the tweens between states and
+//! says what each frame repaints and when the next is due.
+//! [`paint_password`] stays the launcher's plain one-line mask.
 //!
 //! Around the field, both draw [`ButtonPainter`] (primary, quiet, danger
 //! and bare text buttons on the state ladder, busy with a bounded spinner) and
@@ -82,7 +87,10 @@
 mod auth_chain;
 mod button;
 mod field;
+mod field_geometry;
 mod field_glyph;
+mod field_motion;
+mod field_text;
 mod focus;
 mod icon_button;
 mod icon_glyph;
@@ -98,7 +106,15 @@ mod auth_chain_tests;
 #[cfg(test)]
 mod button_tests;
 #[cfg(test)]
+mod field_glyph_tests;
+#[cfg(test)]
+mod field_goldens;
+#[cfg(test)]
+mod field_motion_tests;
+#[cfg(test)]
 mod field_tests;
+#[cfg(test)]
+mod field_text_tests;
 #[cfg(test)]
 mod goldens;
 #[cfg(test)]
@@ -117,6 +133,7 @@ pub use field::{
     FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState,
     shake_offset, spinner_turn,
 };
+pub use field_motion::{FieldClock, FieldFrame, FieldMotion};
 pub use focus::FocusChain;
 pub use icon_button::{IconButtonPainter, IconButtonView};
 pub use icon_glyph::AuthIcon;

@@ -143,3 +143,24 @@ fn the_buffer_is_reused_and_cleared() {
     bound_text_into("2nd", &NAME, &mut out);
     assert_eq!(out, "2nd");
 }
+
+#[test]
+fn a_prompt_becomes_a_placeholder_as_the_labs_does() {
+    let mut out = String::new();
+    // lab/tests/auth-text.test.ts pins the same cases for `promptLabel`.
+    for (prompt, label) in [
+        ("Password: ", "Password"),
+        ("Verification code:", "Verification code"),
+        ("New\u{202e} password: ", "New password"),
+        ("", ""),
+        (" : \u{feff}", ""),
+        ("Token :: ", "Token"),
+    ] {
+        prompt_label_into(prompt, &mut out);
+        assert_eq!(out, label, "{prompt:?}");
+    }
+    // Bounded by PROMPT first: 48 characters, the ellipsis included.
+    prompt_label_into(&"p".repeat(500), &mut out);
+    assert_eq!(out.chars().count(), 48);
+    assert!(out.ends_with('…'));
+}

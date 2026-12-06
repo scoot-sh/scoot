@@ -692,6 +692,24 @@ impl Text {
         self.draw_set(canvas, icon, text, (run, 0.0), x, baseline, color, clip);
     }
 
+    /// [`Text::draw_run`] with `tracking` extra device pixels after every
+    /// character (letter spacing): `style` is `(run, tracking)`. Measure
+    /// it with [`Text::measure_run`] plus [`Text::tracking_extra`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_run_tracked(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        icon: Option<char>,
+        text: &str,
+        style: (Run, f32),
+        x: i64,
+        baseline: i64,
+        color: Color,
+        clip: Span,
+    ) {
+        self.draw_set(canvas, icon, text, style, x, baseline, color, clip);
+    }
+
     /// The one draw loop: `run` with `tracking` after every character.
     #[allow(clippy::too_many_arguments)]
     fn draw_set(

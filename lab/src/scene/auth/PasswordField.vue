@@ -37,11 +37,19 @@ import {
   DOT_FADE,
   DOT_MS,
   DOT_STEP,
+  ECHO_SIZE,
+  ECHO_SIZE_COMPACT,
   FIELD_HEIGHT,
   FIELD_HEIGHT_COMPACT,
   FIELD_WIDTH,
   FIELD_WIDTH_COMPACT,
+  LABEL_GAP,
+  LABEL_LINE,
+  LABEL_SIZE,
+  LABEL_WEIGHT,
   LAYOUT_HINT_MS,
+  MESSAGE_GAP,
+  MESSAGE_LINE,
   REST_MS,
   REVEAL_LIFT,
   REVEAL_MS,
@@ -219,7 +227,7 @@ const dots = computed(() => {
   const count = n.value
   if (count <= g.fit) return { first: 0, shown: count, x0: g.lead, overflow: false }
   // Never one starting left of the field: it would sit wholly in the fade's transparent part (scootui's FieldGeometry::dots).
-  const shown = Math.min(g.fit + 2, Math.floor((g.right - g.dot) / g.step) + 1)
+  const shown = Math.min(g.fit + 2, Math.floor((g.right - g.dot) / g.step) + 1, count)
   return { first: count - shown, shown, x0: g.right - g.dot - (shown - 1) * g.step, overflow: true }
 })
 /**
@@ -288,8 +296,18 @@ const label = computed(() => {
   const p = promptLabel(props.prompt)
   return p && p.toLowerCase() !== "password" && props.state !== "lockout" ? p : null
 })
-/** The echoed text: one plain line, the newest end kept in view. */
+/**
+ * The echoed text: one plain line, the newest end kept in view, split at
+ * the caret (scootui's paint_echo): a caret at the end sits 3 px after the
+ * text, one mid-text centered on the character boundary.
+ */
 const echoed = computed(() => (props.echo ? boundText(props.text, { maxBytes: 256 }) : ""))
+const echoAt = computed(() => {
+  const chars = [...echoed.value]
+  const at = props.caret === undefined || !Number.isFinite(props.caret) ? chars.length : Math.max(0, Math.min(chars.length, Math.floor(props.caret)))
+  return { before: chars.slice(0, at).join(""), after: chars.slice(at).join(""), end: at === chars.length }
+})
+const echoCaret = computed(() => props.focused && interactive.value && props.state !== "checking" && !selected.value)
 const contentOpacity = computed(() => (props.state === "disabled" ? 0.55 : 1))
 // The placeholder is `foreground` at 75 %, not `dim`: the field is
 // translucent, and `dim` measured 2.9:1 on a resting field and 4.1:1 on a
@@ -370,7 +388,10 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
 
 <template>
   <div class="pf" :style="{ width: `${G.w}px` }">
-    <span v-if="label" class="label" :style="{ fontSize: `${a.px(13)}px`, marginBottom: `${a.px(8)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ label }}</span>
+    <span
+      v-if="label"
+      class="label"
+      :style="{ fontSize: `${a.px(LABEL_SIZE)}px`, lineHeight: `${a.px(LABEL_LINE)}px`, fontWeight: LABEL_WEIGHT, marginBottom: `${a.px(LABEL_GAP)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ label }}</span>
     <div ref="shaker" class="shaker">
       <div
         ref="capsule"
@@ -391,12 +412,12 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
         @focus="emit('focus')"
         @blur="emit('blur')"
       >
-        <div class="content" :style="{ opacity: contentOpacity }">
+        <div class="content" :style="{ opacity: contentOpacity, transition: `opacity ${a.ms(REST_MS)}ms ${a.easeOut}` }">
           <Transition name="ph" :duration="a.ms(REVEAL_MS)">
             <span
               v-if="n === 0"
               class="placeholder"
-              :style="{ left: `${G.lead}px`, color: a.fg, opacity: placeholderAlpha, fontSize: `${a.px(compact ? 14 : 15)}px`, '--d': `${a.ms(REVEAL_MS)}ms` }"
+              :style="{ left: `${G.lead}px`, color: a.fg, '--ph-alpha': placeholderAlpha, fontSize: `${a.px(compact ? 14 : 15)}px`, '--d': `${a.ms(REVEAL_MS)}ms`, '--e': a.easeOut }"
               data-ink
               :data-ink-color="a.fg"
               :data-ink-alpha="placeholderAlpha"
@@ -409,14 +430,23 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
           <div
             v-if="echo && n > 0"
             class="echo"
-            :style="{ left: `${G.lead}px`, right: `${G.w - G.right}px`, color: selected ? a.accentFg : a.fg, fontSize: `${a.px(compact ? 15 : 16)}px` }"
+            :style="{ left: `${G.lead}px`, right: `${G.w - G.right}px`, color: selected ? a.accentFg : a.fg, fontSize: `${a.px(compact ? ECHO_SIZE_COMPACT : ECHO_SIZE)}px` }"
             data-ink
             :data-ink-color="a.fg"
             :data-ink-fill="a.fieldSolid"
             :data-ink-fill-alpha="a.fieldAlpha"
           >
-            <span class="echo-text"><span :style="selected ? { background: a.accent, borderRadius: `${a.px(4)}px` } : undefined">{{ echoed }}</span></span>
-            <span v-if="focused && interactive && state !== 'checking' && !selected" class="echo-caret" :style="{ width: `${a.px(CARET)}px`, height: `${G.caretH}px`, background: a.accent }" />
+            <span class="echo-text"
+              ><span :style="selected ? { background: a.accent, borderRadius: `${a.px(4)}px` } : undefined"
+                >{{ echoAt.before
+                }}<span
+                  v-if="echoCaret && !echoAt.end"
+                  class="echo-caret mid"
+                  :style="{ width: `${a.px(CARET)}px`, height: `${G.caretH}px`, marginInline: `-${a.px(CARET) / 2}px`, background: a.accent }"
+                />{{ echoAt.after }}</span
+              ></span
+            >
+            <span v-if="echoCaret && echoAt.end" class="echo-caret" :style="{ width: `${a.px(CARET)}px`, height: `${G.caretH}px`, background: a.accent }" />
           </div>
           <div
             v-else
@@ -454,7 +484,7 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
         </div>
       </div>
     </div>
-    <div class="row" :style="{ marginTop: `${a.px(12)}px`, minHeight: `${a.px(20)}px`, gap: `${a.px(12)}px` }">
+    <div class="row" :style="{ marginTop: `${a.px(MESSAGE_GAP)}px`, minHeight: `${a.px(MESSAGE_LINE)}px`, gap: `${a.px(12)}px` }">
       <slot name="below" />
       <div class="lines">
         <!-- A failure or a lockout reads first; the Caps Lock warning before anything quieter. -->
@@ -487,19 +517,19 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
   inset: 0;
   pointer-events: none;
 }
-.content {
-  transition: opacity 150ms ease-out;
-}
+/* Its alpha through a variable, not an inline opacity, which would beat
+   the ph-* classes and leave the fade nothing to animate. */
 .placeholder {
   position: absolute;
   top: 50%;
   translate: 0 -50%;
   white-space: nowrap;
   letter-spacing: -0.005em;
+  opacity: var(--ph-alpha);
 }
 .ph-enter-active,
 .ph-leave-active {
-  transition: opacity var(--d) ease-out;
+  transition: opacity var(--d) var(--e);
 }
 .ph-enter-from,
 .ph-leave-to {
@@ -518,7 +548,6 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
   translate: 0 -50%;
 }
 .label {
-  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -547,6 +576,11 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
 .echo-caret {
   flex: none;
   border-radius: 1px;
+}
+/* A caret mid-text takes no room: centered on the boundary. */
+.echo-caret.mid {
+  display: inline-block;
+  vertical-align: middle;
 }
 .caret {
   position: absolute;

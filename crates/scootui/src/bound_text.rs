@@ -191,6 +191,16 @@ pub fn bound_text_into(text: &str, bound: &Bound, out: &mut String) {
     }
 }
 
+/// PAM's prompt as the password field's placeholder or its label, into
+/// `out` (cleared first): bounded by [`PROMPT`], then the whitespace and
+/// colons at its end dropped, so `"Password: "` is `"Password"`. The
+/// lab's `promptLabel`. Run when the prompt arrives, never per frame.
+pub fn prompt_label_into(prompt: &str, out: &mut String) {
+    bound_text_into(prompt, &PROMPT, out);
+    let kept = out.trim_end_matches(|c| space(c) || c == ':').len();
+    out.truncate(kept);
+}
+
 /// `text` bounded by `bound`, in a new string.
 pub fn bound_text(text: &str, bound: &Bound) -> String {
     let mut out = String::new();

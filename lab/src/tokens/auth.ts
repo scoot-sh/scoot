@@ -23,6 +23,23 @@ export const CARET = 2
 export const SLOT_GLYPH = 16
 export const LAYOUT_CHIP = 22
 export const REVEAL_LIFT = 4
+/** The layout chip's label weight. */
+export const CHIP_WEIGHT = 600
+/** An echoed (visible) prompt's text size, and on a compact output. */
+export const ECHO_SIZE = 16
+export const ECHO_SIZE_COMPACT = 15
+/** The prompt label above the field: size, line height, weight, and the space under it. */
+export const LABEL_SIZE = 13
+export const LABEL_LINE = 16
+export const LABEL_WEIGHT = 500
+export const LABEL_GAP = 8
+/** The message row under the field: the space above it, a line's size and height. */
+export const MESSAGE_GAP = 12
+export const MESSAGE_SIZE = 14
+export const MESSAGE_LINE = 20
+/** A warning's or an error's weight in the row, and an information line's or a hint's. */
+export const MESSAGE_WEIGHT = 500
+export const INFO_WEIGHT = 450
 
 export const ICON_BUTTON = 40
 export const ICON_GLYPH = 20
