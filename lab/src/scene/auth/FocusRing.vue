@@ -5,7 +5,7 @@
 // against any wallpaper (accent alone is 1.94:1 on afterglow's scrimmed
 // backdrop at worst). Concentric: each layer is the control's radius plus
 // its offset. 3 px under high contrast. `glow` adds the password field's
-// soft bloom.
+// soft bloom. Native twin: scootui's entry::FocusRing.
 //
 // Drop it inside a positioned control; it draws outside the control's box
 // and takes no input. Buttons show it after keyboard navigation only

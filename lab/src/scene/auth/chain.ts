@@ -6,6 +6,10 @@
 // user types is lost. Up/Down, Enter and Space belong to the focused
 // control (the user list, the session chip, the buttons).
 //
+// Native twin: scootui's entry::AuthChain, which also names the stops'
+// kinds (a button activates on Enter and Space, a picker takes Up and
+// Down) that the DOM gives the lab for free.
+//
 // Keys are stopped at the screen, so the lab's own shortcuts (Escape
 // closes the lock mock) do not fire while an auth screen has focus.
 

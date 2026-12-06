@@ -161,9 +161,11 @@ describe("the stand-in PAM", () => {
 describe("the auth kit's fidelity entries", () => {
   it("lists one gap per component, each on the lock or greeter", () => {
     const ids = GAPS.map((g) => g.id as string).filter((id) => id.startsWith("auth-"))
-    // The Caps Lock mark and the layout chip are drawn natively (scootui's FieldPainter).
-    for (const gone of ["auth-caps-indicator", "auth-layout-chip"]) expect(ids).not.toContain(gone)
-    for (const want of ["auth-password-field", "auth-button", "auth-icon-button", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-clock", "auth-message-line", "auth-power-actions"])
+    // The Caps Lock mark and the layout chip are drawn natively (scootui's FieldPainter), and so
+    // are the text and icon buttons (ButtonPainter, IconButtonPainter); what they leave is
+    // auth-button-tweens, and auth-focus-ring is down to the field's bloom.
+    for (const gone of ["auth-caps-indicator", "auth-layout-chip", "auth-button", "auth-icon-button"]) expect(ids).not.toContain(gone)
+    for (const want of ["auth-password-field", "auth-button-tweens", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-clock", "auth-message-line", "auth-power-actions"])
       expect(ids).toContain(want)
   })
 })
@@ -202,7 +204,7 @@ describe("the auth kit in the fidelity gate", () => {
     state.surfaces.authkit = true
     const drawn = drawnGaps(state.look, "aspirational")
     for (const id of ["auth-backdrop", "auth-access-settings", "auth-password-field"]) expect(drawn).toContain(id)
-    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(12)
+    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(11)
     expect(drawnGaps(state.look, "native")).toEqual([])
     state.surfaces.authkit = false
     expect(drawnGaps(state.look, "aspirational").some((id) => id.startsWith("auth-"))).toBe(false)
