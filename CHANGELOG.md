@@ -17,6 +17,12 @@ release, entries were dated.
 
 ## Unreleased
 
+## [0.8.2](https://github.com/scoot-sh/scoot/compare/v0.8.1...v0.8.2) - 2026-12-06
+
+### scoot,scootctl,scoot-ipc
+
+- added: lock action, scoot msg lock --wait and [lock] idle_timeout ([#1123](https://github.com/scoot-sh/scoot/pull/1123))
+
 ## [0.8.0](https://github.com/scoot-sh/scoot/compare/v0.7.24...v0.8.0) - 2026-12-03
 
 ### deps

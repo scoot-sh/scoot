@@ -966,7 +966,7 @@ dependencies = [
 
 [[package]]
 name = "scoot"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "calloop-wayland-source",
  "cc",
@@ -1000,11 +1000,11 @@ dependencies = [
 
 [[package]]
 name = "scoot-core"
-version = "0.8.1"
+version = "0.8.2"
 
 [[package]]
 name = "scoot-dbus"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "rustix 1.1.6",
  "scoot-rt",
@@ -1013,7 +1013,7 @@ dependencies = [
 
 [[package]]
 name = "scoot-globalshortcuts-portal"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "rustix 1.1.6",
  "scoot-dbus",
@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "scoot-ipc"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "base64",
  "scoot-core",
@@ -1034,7 +1034,7 @@ dependencies = [
 
 [[package]]
 name = "scoot-look"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "rustix 1.1.6",
  "serde",
@@ -1045,18 +1045,18 @@ dependencies = [
 
 [[package]]
 name = "scoot-rt"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "rustix 1.1.6",
 ]
 
 [[package]]
 name = "scoot-version"
-version = "0.8.1"
+version = "0.8.2"
 
 [[package]]
 name = "scootbar"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "ab_glyph",
  "base64",
@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "scootbg"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "base64",
  "gif",
@@ -1105,14 +1105,14 @@ dependencies = [
 
 [[package]]
 name = "scootbg-mem"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "rustix 1.1.6",
 ]
 
 [[package]]
 name = "scootctl"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "rustix 1.1.6",
  "scoot-dbus",
@@ -1127,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "scootgreet"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "rustix 1.1.6",
  "scoot-rt",
@@ -1139,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "scootlaunch"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "base64",
  "png",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "scootlock"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "base64",
  "png",
@@ -1182,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "scootnotify"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "ab_glyph",
  "png",
@@ -1204,7 +1204,7 @@ dependencies = [
 
 [[package]]
 name = "scootui"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "ab_glyph",
  "base64",
