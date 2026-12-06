@@ -438,6 +438,56 @@ fn tracking_widens_the_pen_and_zero_is_the_plain_draw() {
     assert_eq!(Text::tracking_extra("123", f32::INFINITY), 0.0);
 }
 
+#[test]
+fn a_tracked_run_is_draw_tracked_set_as_its_run() {
+    use super::{Digits, Run};
+    let clip = Span { x: 0, width: 80 };
+    let mut text = text();
+    let mut by_face = vec![0u8; 80 * 20 * 4];
+    let mut by_run = by_face.clone();
+    text.draw_tracked(
+        &mut Canvas::new(&mut by_face, 80, 20).unwrap(),
+        None,
+        "123",
+        (12.0, Face::BODY, 3.0),
+        2,
+        14,
+        FG,
+        clip,
+    );
+    text.draw_run_tracked(
+        &mut Canvas::new(&mut by_run, 80, 20).unwrap(),
+        None,
+        "123",
+        (Run::new(12.0), 3.0),
+        2,
+        14,
+        FG,
+        clip,
+    );
+    assert_eq!(by_face, by_run);
+    // Tabular digits in a proportional font move the narrow `1`.
+    let mut proportional = Text::new(arc(testfont::build_proportional()));
+    let mut plain = vec![0u8; 80 * 20 * 4];
+    let mut tabular = plain.clone();
+    for (pixels, digits) in [
+        (&mut plain, Digits::Proportional),
+        (&mut tabular, Digits::Tabular),
+    ] {
+        proportional.draw_run_tracked(
+            &mut Canvas::new(pixels, 80, 20).unwrap(),
+            None,
+            "181",
+            (Run::new(12.0).with_digits(digits), 1.0),
+            2,
+            14,
+            FG,
+            clip,
+        );
+    }
+    assert_ne!(plain, tabular);
+}
+
 pub(super) fn arc(bytes: Vec<u8>) -> ab_glyph::FontArc {
     ab_glyph::FontArc::new(FontVec::try_from_vec(bytes).unwrap())
 }

@@ -489,3 +489,34 @@ fn a_clipped_paint_is_the_whole_paint_inside_the_clip_only() {
     );
     assert_eq!(all, whole);
 }
+
+#[test]
+fn a_faded_shadow_scales_every_pixel_and_full_strength_is_the_paint() {
+    let shadow = shadow(SOFT, 8, &[(40, 30)]).with_contact(CONTACT);
+    let rect = card(20, 20, 40, 30);
+    let paint = |fade: Option<u8>| {
+        let mut pixels = vec![0u8; 80 * 70 * 4];
+        let mut canvas = Canvas::new(&mut pixels, 80, 70).unwrap();
+        match fade {
+            None => shadow.paint(&mut canvas, rect, 8, BLACK),
+            Some(fade) => shadow.paint_faded(&mut canvas, rect, 8, BLACK, fade),
+        }
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[3])
+            .collect::<Vec<u8>>()
+    };
+    let full = paint(None);
+    assert_eq!(paint(Some(255)), full);
+    assert!(paint(Some(0)).iter().all(|&a| a == 0));
+    let half = paint(Some(128));
+    assert!(full.iter().any(|&a| a > 0));
+    for (h, f) in half.iter().zip(&full) {
+        // Each layer scaled by about a half, composited: never more than
+        // the full shadow, and about half of it.
+        assert!(h <= f, "{h} > {f}");
+        assert!(i32::from(*h) >= i32::from(*f) / 2 - 2, "{h} vs {f}");
+    }
+}

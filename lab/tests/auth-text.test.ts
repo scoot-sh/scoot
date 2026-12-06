@@ -73,6 +73,10 @@ describe("boundText (the JS-only cases)", () => {
     expect(promptLabel(`New${c(0x202e)} password: `)).toBe("New password")
     expect(promptLabel("")).toBe("")
     expect(promptLabel(null)).toBe("")
+    // bound_text.rs's prompt_label_into pins the same cases.
+    expect(promptLabel(` : ${c(0xfeff)}`)).toBe("")
+    expect(promptLabel("Token :: ")).toBe("Token")
+    expect([...promptLabel("p".repeat(500))].length).toBe(48)
   })
 })
 

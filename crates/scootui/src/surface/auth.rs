@@ -55,6 +55,31 @@ pub const SLOT_GLYPH: u32 = 16;
 pub const LAYOUT_CHIP: u32 = 22;
 /// How far the field rises on its first key.
 pub const REVEAL_LIFT: u32 = 4;
+/// The layout chip's label weight (semibold).
+pub const CHIP_WEIGHT: u16 = 600;
+/// An echoed (visible) prompt's text size; [`ECHO_SIZE_COMPACT`] on a
+/// compact output.
+pub const ECHO_SIZE: u32 = 16;
+/// An echoed prompt's text size on a compact output.
+pub const ECHO_SIZE_COMPACT: u32 = 15;
+/// The prompt label above the field: its size, ...
+pub const LABEL_SIZE: u32 = 13;
+/// ... its line's height, ...
+pub const LABEL_LINE: u32 = 16;
+/// ... its weight, ...
+pub const LABEL_WEIGHT: u16 = 500;
+/// ... and the space between it and the field.
+pub const LABEL_GAP: u32 = 8;
+/// The message row under the field: the space above it, ...
+pub const MESSAGE_GAP: u32 = 12;
+/// ... a line's text size, ...
+pub const MESSAGE_SIZE: u32 = 14;
+/// ... and its height.
+pub const MESSAGE_LINE: u32 = 20;
+/// A warning's or an error's weight in the row ("Caps Lock is on").
+pub const MESSAGE_WEIGHT: u16 = 500;
+/// An information line's or a hint's weight (the layout hint).
+pub const INFO_WEIGHT: u16 = 450;
 
 /// An icon button's diameter (power, switch user, back): a 40 px hit
 /// target.

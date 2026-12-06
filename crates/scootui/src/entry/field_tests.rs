@@ -7,9 +7,11 @@ use ab_glyph::{FontArc, FontVec};
 use scootbg_mem::count_allocations;
 
 use super::field::{
-    FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState, chip_label,
+    FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState,
     shake_offset, spinner_turn,
 };
+use super::field_motion::FieldMotion;
+use super::field_text::chip_label;
 use super::password::PasswordEntry;
 use crate::color::Color;
 use crate::paint::{Canvas, Span};
@@ -21,18 +23,18 @@ use crate::testfont;
 use crate::text::Text;
 use crate::theme::Theme;
 
-const W: u32 = 420;
-const H: u32 = 96;
+pub(super) const W: u32 = 420;
+pub(super) const H: u32 = 96;
 /// The field's resting top-left.
-const X: u32 = 30;
-const Y: u32 = 24;
-const BACKDROP: Color = Color {
+pub(super) const X: u32 = 30;
+pub(super) const Y: u32 = 24;
+pub(super) const BACKDROP: Color = Color {
     r: 40,
     g: 60,
     b: 80,
 };
 
-fn color(hex: &str) -> Color {
+pub(super) fn color(hex: &str) -> Color {
     Color::parse(hex).unwrap()
 }
 
@@ -64,22 +66,25 @@ pub(super) fn linen() -> FieldStyle {
     FieldStyle::new(&theme, color("#fffdf8"), false)
 }
 
-fn text() -> Text {
+pub(super) fn text() -> Text {
     Text::new(FontArc::new(
         FontVec::try_from_vec(testfont::build()).unwrap(),
     ))
 }
 
-fn view(state: PasswordFieldState) -> FieldView<'static> {
+pub(super) fn view(state: PasswordFieldState) -> FieldView<'static> {
     FieldView {
         state,
         focused: true,
         caps_lock: false,
         layout: None,
-        placeholder: "Password",
+        layout_name: None,
+        layout_switch: None,
+        prompt: "",
         elapsed_ms: 0,
         reduced_motion: false,
         compact: false,
+        motion: FieldMotion::SETTLED,
     }
 }
 
@@ -594,7 +599,14 @@ fn an_edit_repaints_within_its_damage_at_every_scale() {
                 let (x, y) = ((X as f32 * scale) as u32, (Y as f32 * scale) as u32);
                 let damage = g.keystroke_damage(x, y, before, after);
                 let (changed, out) = outside(&pa, &pb, w, damage);
-                assert!(changed > 0, "{name} at {scale}: nothing changed");
+                // A mask scrolling past the fit by one identical dot (the
+                // newcomer at the end, the one that leaves already wholly
+                // in the fade) can draw the same pixels.
+                let scrolled = before.chars > g.fit as usize && after.chars > g.fit as usize;
+                assert!(
+                    changed > 0 || scrolled,
+                    "{name} at {scale}: nothing changed"
+                );
                 assert_eq!(
                     out, 0,
                     "{name} at {scale}x (reduced {reduced}): {out} of {changed} changed px outside {damage:?}"
@@ -768,141 +780,6 @@ fn a_tiny_canvas_and_an_offscreen_field_clip_without_panicking() {
     assert!(far.width > 0 && far.height > 0);
 }
 
-/// Renders the field's states in afterglow and linen to PNGs, for the
-/// side-by-side with the lab's auth kit sheet. Not a check: run it by
-/// hand with `SCOOTUI_PREVIEW_DIR` set (and `SCOOTUI_PREVIEW_FONT` to a
-/// font file, else the first well-known one).
-#[cfg(feature = "png")]
-#[test]
-#[ignore = "writes preview PNGs; run by hand"]
-fn write_previews() {
-    use std::path::PathBuf;
-    let Ok(dir) = std::env::var("SCOOTUI_PREVIEW_DIR") else {
-        return;
-    };
-    let dir = PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let font = std::env::var_os("SCOOTUI_PREVIEW_FONT").map(PathBuf::from);
-    let mut text = crate::font::text(font.as_deref(), &[]).unwrap();
-    const SCALE: f32 = 2.0;
-    let (w, row) = (880u32, 150u32);
-    let looks = [
-        ("afterglow", afterglow(), color("#2b2522"), color("#141615")),
-        ("linen", linen(), color("#e9e1d4"), color("#d9cfbf")),
-    ];
-    // (name, state, chars, caps, layout, elapsed ms, focused)
-    type Row = (
-        &'static str,
-        PasswordFieldState,
-        usize,
-        bool,
-        Option<&'static str>,
-        u32,
-        bool,
-    );
-    let states: [Row; 6] = [
-        ("rest", PasswordFieldState::Idle, 0, false, None, 0, false),
-        (
-            "rest-focused",
-            PasswordFieldState::Idle,
-            0,
-            false,
-            None,
-            0,
-            true,
-        ),
-        (
-            "typing-caps-layout",
-            PasswordFieldState::Typing,
-            9,
-            true,
-            Some("en"),
-            0,
-            true,
-        ),
-        (
-            "failed",
-            PasswordFieldState::Failed,
-            9,
-            false,
-            None,
-            SHAKE.ms,
-            true,
-        ),
-        (
-            "checking",
-            PasswordFieldState::Checking,
-            9,
-            false,
-            None,
-            BUSY_DELAY_MS + 150,
-            true,
-        ),
-        (
-            "lockout",
-            PasswordFieldState::Lockout,
-            0,
-            false,
-            None,
-            0,
-            false,
-        ),
-    ];
-    for (name, style, top, bottom) in looks {
-        let painter = FieldPainter::new(style, SCALE);
-        let height = row * states.len() as u32;
-        let mut sheet = vec![0u8; (w * height * 4) as usize];
-        {
-            let mut canvas = Canvas::new(&mut sheet, w, height).unwrap();
-            for y in 0..height {
-                let c = top.mix(bottom, (y * 255 / height) as u8);
-                canvas.fill_rect(Span { x: 0, width: w }, y, y + 1, c);
-            }
-            for (i, (_, state, chars, caps, layout, ms, focused)) in states.iter().enumerate() {
-                let mut backing = [0u8; 64];
-                let mut entry = PasswordEntry::new(&mut backing[..]);
-                for _ in 0..*chars {
-                    entry.insert_text("x");
-                }
-                let v = FieldView {
-                    state: *state,
-                    focused: *focused,
-                    caps_lock: *caps,
-                    layout: *layout,
-                    placeholder: if *state == PasswordFieldState::Lockout {
-                        "Locked"
-                    } else {
-                        "Password"
-                    },
-                    elapsed_ms: *ms,
-                    reduced_motion: false,
-                    compact: false,
-                };
-                let y = i as u32 * row + 40;
-                painter.paint(&mut canvas, &mut text, &entry, &v, 80, y);
-            }
-        }
-        // BGRA (premultiplied, opaque) to RGB.
-        let rgb: Vec<u8> = sheet
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|p| [p[2], p[1], p[0]])
-            .collect();
-        let path = dir.join(format!("{name}-pwfield-sheet.png"));
-        let file = std::fs::File::create(&path).unwrap();
-        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, height);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&rgb)
-            .unwrap();
-        eprintln!("wrote {}", path.display());
-    }
-}
-
 /// Paint cost per frame for the states a lock screen repaints, at 1x and
 /// 2x: a timing, not a check. Run by hand in release with
 /// `--run-ignored only paint_timing --no-capture`.
@@ -939,6 +816,36 @@ fn paint_timing() {
             let per = start.elapsed() / n;
             eprintln!("scale {scale}: {name}: {per:?} per frame");
         }
+        // A frame of a tween: the clock's observe, then the paint, with the
+        // label above and the hint under the field.
+        let (x, y) = ((X as f32 * scale) as u32, (Y as f32 * scale) as u32);
+        let mut v = view(PasswordFieldState::Typing);
+        v.layout = Some("en");
+        v.layout_name = Some("1");
+        v.prompt = "2";
+        let n = 2000u32;
+        let mut clock = super::FieldClock::new();
+        let start = std::time::Instant::now();
+        for i in 0..n {
+            // Rest and active in turn, each 200 ms: every frame mid-tween.
+            v.state = if (i / 25) % 2 == 0 {
+                PasswordFieldState::Typing
+            } else {
+                PasswordFieldState::Idle
+            };
+            let frame = clock.observe(&painter, i * 8, &v, MaskState::of(&entry), (x, y));
+            v.motion = frame.motion;
+            painter.paint(&mut canvas, &mut text, &entry, &v, x, y);
+        }
+        let per = start.elapsed() / n;
+        eprintln!("scale {scale}: tween frame (observe+paint, label, hint): {per:?} per frame");
+        let start = std::time::Instant::now();
+        for i in 0..n {
+            let frame = clock.observe(&painter, 20_000 + i * 8, &v, MaskState::of(&entry), (x, y));
+            std::hint::black_box(frame);
+        }
+        let per = start.elapsed() / n;
+        eprintln!("scale {scale}: observe alone: {per:?} per frame");
     }
 }
 

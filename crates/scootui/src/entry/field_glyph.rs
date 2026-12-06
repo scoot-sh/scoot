@@ -197,31 +197,34 @@ pub(super) fn scale(coverage: u8, alpha: u8) -> u8 {
     ((u32::from(coverage) * u32::from(alpha) + 127) / 255) as u8
 }
 
-/// Draws a filled circle of `diameter` with its box's top-left at
-/// `(x, y)`, its coverage times `alpha` and times `fade(px)` (0 to 255,
-/// per pixel column: the overflowed dots' leading fade).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_dot(
+/// Draws a filled circle of radius `r` centered on `center` (pixel
+/// coordinates: the pixel `(x, y)` spans `x..x + 1`), its coverage times
+/// `alpha` and times `fade(px)` (0 to 255, per pixel column: the
+/// overflowed dots' leading fade). A dot at full size is the box of its
+/// diameter from a whole pixel; a scaled one stays centered in it.
+pub(super) fn draw_disc(
     canvas: &mut Canvas<'_>,
-    x: i64,
-    y: i64,
-    diameter: u32,
+    (cx, cy): (f32, f32),
+    r: f32,
     color: Color,
     alpha: u8,
     fade: impl Fn(i64) -> u8,
 ) {
-    let r = diameter as f32 / 2.0;
+    if r.is_nan() || r <= 0.0 || !cx.is_finite() || !cy.is_finite() {
+        return;
+    }
     let clip = Span {
         x: 0,
         width: canvas.width(),
     };
-    for row in 0..diameter {
-        for col in 0..diameter {
-            let d = (col as f32 + 0.5 - r).hypot(row as f32 + 0.5 - r);
+    let (x0, x1) = ((cx - r).floor() as i64, (cx + r).ceil() as i64);
+    let (y0, y1) = ((cy - r).floor() as i64, (cy + r).ceil() as i64);
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let d = (px as f32 + 0.5 - cx).hypot(py as f32 + 0.5 - cy);
             let cov = ((r - d + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
-            let px = x + i64::from(col);
             let c = scale(scale(cov, alpha), fade(px));
-            canvas.blend(px, y + i64::from(row), c, color, clip);
+            canvas.blend(px, py, c, color, clip);
         }
     }
 }

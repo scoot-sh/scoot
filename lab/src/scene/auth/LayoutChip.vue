@@ -4,7 +4,7 @@
 // (`code` null otherwise, and nothing is drawn). A display, not a button:
 // a client cannot switch the group. The full name is its tooltip.
 import { computed } from "vue"
-import { LAYOUT_CHIP } from "../../tokens/auth"
+import { CHIP_WEIGHT, LAYOUT_CHIP } from "../../tokens/auth"
 import { boundText, BOUNDS } from "./text"
 import { LADDER } from "../../tokens/notify"
 import { mix } from "../../tokens/color"
@@ -20,6 +20,7 @@ const style = computed(() => {
     padding: `0 ${a.value.px(7)}px`,
     borderRadius: `${h / 2}px`,
     fontSize: `${a.value.px(11)}px`,
+    fontWeight: CHIP_WEIGHT,
     color: a.value.fg,
     // A hover step of ink over the field's own fill: a quiet inset label.
     background: mix(a.value.fieldSolid, a.value.fg, LADDER.hover),
@@ -36,7 +37,6 @@ const style = computed(() => {
   display: inline-grid;
   place-items: center;
   flex: none;
-  font-weight: 600;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
   line-height: 1;

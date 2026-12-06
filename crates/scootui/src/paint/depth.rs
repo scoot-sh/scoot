@@ -243,22 +243,49 @@ impl Shadow {
         color: Color,
         clip: Rect,
     ) {
-        self.paint_layer(canvas, card, radius, color, clip);
+        self.paint_layer::<false>(canvas, card, radius, (color, 255), clip);
         if let Some(contact) = &self.contact {
-            contact.paint_layer(canvas, card, radius, color, clip);
+            contact.paint_layer::<false>(canvas, card, radius, (color, 255), clip);
         }
     }
 
-    /// Paints this layer alone (see [`Shadow::paint_within`]).
-    fn paint_layer(
+    /// [`Shadow::paint`] at `fade` of its strength (out of 255): a shadow
+    /// fading in or out with its surface. 255 is `paint`, byte for byte;
+    /// 0 paints nothing. Allocates nothing.
+    pub fn paint_faded(
         &self,
         canvas: &mut Canvas<'_>,
         card: Rect,
         radius: u32,
         color: Color,
+        fade: u8,
+    ) {
+        if fade == u8::MAX {
+            return self.paint(canvas, card, radius, color);
+        }
+        let all = Rect {
+            x: 0,
+            y: 0,
+            width: canvas.width,
+            height: canvas.height,
+        };
+        self.paint_layer::<true>(canvas, card, radius, (color, fade), all);
+        if let Some(contact) = &self.contact {
+            contact.paint_layer::<true>(canvas, card, radius, (color, fade), all);
+        }
+    }
+
+    /// Paints this layer alone (see [`Shadow::paint_within`]), at `fade`
+    /// when `FADED` (a constant, so the unfaded paint pays nothing for it).
+    fn paint_layer<const FADED: bool>(
+        &self,
+        canvas: &mut Canvas<'_>,
+        card: Rect,
+        radius: u32,
+        (color, fade): (Color, u8),
         clip: Rect,
     ) {
-        if card.width == 0 || card.height == 0 || self.spec.alpha == 0 {
+        if card.width == 0 || card.height == 0 || self.spec.alpha == 0 || (FADED && fade == 0) {
             return;
         }
         let r = effective_radius(radius, card.width, card.height);
@@ -318,6 +345,11 @@ impl Shadow {
                                 let u = shape.inward(start + index as i64);
                                 self.alpha_at(corner, shape.r, u, v)
                             }
+                        };
+                        let alpha = if FADED {
+                            ((u16::from(alpha) * u16::from(fade) + 127) / 255) as u8
+                        } else {
+                            alpha
                         };
                         if alpha != 0 {
                             over(pixel, color, alpha);

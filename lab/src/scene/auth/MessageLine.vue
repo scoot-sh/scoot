@@ -10,7 +10,7 @@
 // The countdown wakes once a minute while a minute or more is left and
 // once a second only in the last minute, then says the wait is over.
 import { computed, onBeforeUnmount, ref, watch } from "vue"
-import { lockoutText, MESSAGE_IN_MS, MESSAGE_OUT_MS } from "../../tokens/auth"
+import { INFO_WEIGHT, lockoutText, MESSAGE_IN_MS, MESSAGE_LINE, MESSAGE_OUT_MS, MESSAGE_SIZE, MESSAGE_WEIGHT } from "../../tokens/auth"
 import { boundText, BOUNDS, type Bound } from "./text"
 import { useAuthTheme } from "./theme"
 
@@ -66,9 +66,9 @@ const style = computed(() => ({
   // the scrim holds fg at 6:1 (the contrast panel measures it).
   color: a.value.fg,
   opacity: props.kind === "hint" && !a.value.hc ? HINT_ALPHA : 1,
-  fontWeight: props.kind === "hint" || props.kind === "info" ? 450 : 500,
-  fontSize: `${a.value.px(14)}px`,
-  lineHeight: `${a.value.px(20)}px`,
+  fontWeight: props.kind === "hint" || props.kind === "info" ? INFO_WEIGHT : MESSAGE_WEIGHT,
+  fontSize: `${a.value.px(MESSAGE_SIZE)}px`,
+  lineHeight: `${a.value.px(MESSAGE_LINE)}px`,
 }))
 const dur = computed(() => ({ enter: a.value.ms(MESSAGE_IN_MS), leave: a.value.ms(MESSAGE_OUT_MS) }))
 </script>

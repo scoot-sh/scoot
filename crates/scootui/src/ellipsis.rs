@@ -4,7 +4,7 @@
 //! text from outside).
 
 use crate::class::MAX_TEXT;
-use crate::text::Text;
+use crate::text::{Run, Text};
 
 /// What fitting `full` into a span came to.
 pub enum Cut<'b> {
@@ -26,11 +26,23 @@ pub fn cut<'b>(
     available: u32,
     buf: &'b mut [u8; MAX_TEXT],
 ) -> Cut<'b> {
-    if text.measure(None, full, em) <= available {
+    cut_run(text, full, Run::new(em), available, buf)
+}
+
+/// [`cut`] set as `run` (its face and digits), as a line drawn with
+/// [`Text::draw_run`] measures.
+pub fn cut_run<'b>(
+    text: &Text,
+    full: &str,
+    run: Run,
+    available: u32,
+    buf: &'b mut [u8; MAX_TEXT],
+) -> Cut<'b> {
+    if text.measure_run(None, full, run) <= available {
         return Cut::Fits;
     }
     const ELLIPSIS: char = '…';
-    let ellipsis = text.measure(None, "…", em);
+    let ellipsis = text.measure_run(None, "…", run);
     if ellipsis > available {
         return Cut::Blank;
     }
@@ -38,7 +50,7 @@ pub fn cut<'b>(
     let mut len = 0usize;
     let mut pen = 0.0f32;
     for c in full.chars().filter(|c| !c.is_control()) {
-        let next = pen + text.advance(c, em);
+        let next = pen + text.advance_run(c, run);
         if next.round() > budget as f32 {
             break;
         }
