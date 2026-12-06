@@ -741,3 +741,77 @@ fn the_title_weight_and_spacing_leave_the_header_alone() {
         );
     }
 }
+
+/// A block's solid fill: the rows the painter copies and the rows it paints
+/// for the corners are the same pixels the row-by-row fill and wash make.
+#[test]
+fn a_solid_blocks_rows_are_the_row_by_row_fill_and_wash() {
+    let (w, h) = (60u32, 40u32);
+    let base: Vec<u8> = (0..w * h * 4).map(|i| (i * 13 % 251) as u8).collect();
+    let block = Rect {
+        x: 5,
+        y: 4,
+        width: 50,
+        height: 30,
+    };
+    let (radius, block_alpha) = (8u32, 40u8);
+    let clip = Span { x: 0, width: w };
+    let ink = Color {
+        r: 200,
+        g: 210,
+        b: 220,
+    };
+    let shade = Shade::Rows {
+        top: Color {
+            r: 30,
+            g: 40,
+            b: 50,
+        },
+        bottom: Color {
+            r: 30,
+            g: 40,
+            b: 50,
+        },
+        first: 0,
+        rows: h,
+        ink,
+        alpha: block_alpha,
+    };
+    let wash = (Color { r: 255, g: 0, b: 0 }, block);
+    let mut fast = base.clone();
+    {
+        let mut canvas = Canvas::new(&mut fast, w, h).unwrap();
+        block_rows(
+            &mut canvas,
+            Dev::UNIT,
+            block,
+            (radius, block_alpha, clip),
+            shade,
+            Some(wash),
+        );
+    }
+    let mut reference = base.clone();
+    {
+        let mut canvas = Canvas::new(&mut reference, w, h).unwrap();
+        for y in block.y..block.y + block.height {
+            fill_shaded_rows(
+                &mut canvas,
+                Dev::UNIT,
+                block,
+                radius,
+                (shade, block_alpha),
+                (h, clip),
+                i64::from(y)..i64::from(y) + 1,
+            );
+            canvas.fill_rounded_hfade_rows(
+                region(block),
+                radius,
+                wash.0,
+                scootui::surface::WASH_ALPHA,
+                scootui::surface::wash_reach(block.width),
+                y..y + 1,
+            );
+        }
+    }
+    assert!(fast == reference, "the copied rows differ from the fill's");
+}
