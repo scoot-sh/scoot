@@ -1,15 +1,20 @@
 # Bar shapes and module chrome: evidence
 
-The raw runs behind the PR that adds `[bar] shape`, `[bar] chrome` and the
-workspaces `pill-shape = "underline"`
+Evidence for `[bar] shape`, `[bar] chrome` and the workspaces
+`pill-shape = "underline"`
 ([resolved entry](https://linear.app/yackey-labs/issue/YAC-954)).
 Cloud container, 4 CPUs, no dev VM, so no `--tty` run (the change is a
-client's paint and input region; no backend code moved).
+client's paint and input region).
+
+Conclusion: `islands` and `island` paint a full bar in under half the time
+of `span`; a capsule's tick costs ~5 us more than a `span` tick; the `span`
+path did not change; clicks between capsules reach the window under them;
+idle wakeups stay at zero.
 
 ## Render cost (`shape_repaint-e54e595.txt`)
 
-`render::tests::shape_bench::shape_repaint_cost` at `e54e595` (review
-round 1, rebased on `95471d9`), release, pinned to one CPU, two runs:
+`render::tests::shape_bench::shape_repaint_cost` at `e54e595`, release,
+pinned to one CPU, two runs:
 
 ```sh
 CARGO_TARGET_DIR=... cargo test -p scootbar --release --bin scootbar --no-run
@@ -21,8 +26,8 @@ text changes, the clock's minute), scale, combo, surface pixels, median us,
 5th percentile us (best of three passes). The rig is a 1920x36 bar (the
 surface grows by the shadow's room), three modules (left, center, right),
 radius 14, opacity 0.86 and, unless the row says `noshadow`, the `soft`
-shadow. Every module sits at its capsule's end, inside a corner square:
-the case where the first round repainted every capsule.
+shadow. Every module sits at its capsule's end, inside a corner square,
+the worst case for a tick.
 
 Run 1, median / p5, us (run 2 within 1 us at 1x):
 
@@ -37,22 +42,17 @@ Run 1, median / p5, us (run 2 within 1 us at 1x):
 | span, no shadow | 106.3 / 103.5 | 1.3 / 1.2 | 418.9 / 400.1 | 3.4 / 3.2 |
 | islands, no shadow | 39.9 / 38.7 | 6.0 / 5.6 | 130.6 / 121.9 | 16.0 / 15.4 |
 
-A capsule's tick is a slice now in every case but a `[state]` ladder:
-6.5 us at 1x against 63 us in the first round (`dff3851`, which repainted
-every capsule when a shadowed capsule's end module changed). The slice
-blends its columns over a cleared slice (and repaints the shadow cut to
-them) where a `span` bar's stores its fill, so it costs ~5 us more than a
-`span` tick. The VM ran about 10% slower than for the first round's file
-(span full 174 against 158 us at 1x).
+A capsule's tick repaints a slice in every case but a `[state]` ladder.
+The slice blends its columns over a cleared slice (and repaints the shadow
+cut to them) where a `span` bar's stores its fill, so it costs ~5 us more
+than a `span` tick.
 
 ## The span path before and after (`depth_repaint-base-3c5fdaf-vs-head.txt`)
 
-The existing `depth_repaint_cost` bench on base `3c5fdaf` (its own
-worktree and target dir) and on the branch, alternating base and head.
-The first two rounds (head first) read head ~20% slower at 1x and equal at
-2x; swapping the order (base first, output below, verbatim) moves the
-difference to whichever ran first, so it is the VM's frequency state, not
-the code:
+The `depth_repaint_cost` bench on base `3c5fdaf` and on head,
+alternating. Whichever ran first read ~20% slower at 1x, in either order,
+so the difference is the VM's frequency state, not the code (base first,
+verbatim):
 
 ```
 == base depth 1
@@ -77,7 +77,7 @@ full 1x soft-solid 99840 130.5 126.5
 span 1x soft-solid 99840 1.2 1.2
 ```
 
-## The default bar against `origin/main`
+## The default bar against base
 
 `scripts/default-desktop-shot.sh` (PROFILE=laptop, no user config) for
 afterglow and linen, once with base `95471d9`'s `scootbar` and once with
@@ -90,9 +90,6 @@ top 64 rows:
   in what is under the badge (`screenshots/badge-ring-afterglow-base-vs-head.png`).
 - linen: only the clock (bbox x 1853-1900; 3:08 then 3:09). Linen's bar
   is opaque, so its cutout was already the bar's color.
-
-The first round (code `dff3851`, base `3c5fdaf`) measured these rows
-byte-identical, clock included, before the badge fix.
 
 ## Clicks between capsules (`clickthrough.sh`)
 
@@ -120,7 +117,7 @@ only the shape changes. `lab-*` from headless Chromium at deviceScaleFactor
 default bar, the same keys through `lab.setTokens`.
 
 - `native-{afterglow,linen}-default-desktop.png`, `lab-…-default-desktop.png`:
-  zero config (only the badge's cutout differs from `origin/main`, above).
+  zero config (only the badge's cutout differs from base, above).
 - `badge-ring-afterglow-base-vs-head.png`: that cutout, 6x.
 - `native-{afterglow,linen}-islands-chips-underline-desktop.png`.
 - `bar-{afterglow,linen}-native-vs-lab.png`: the bar strip for `default`,

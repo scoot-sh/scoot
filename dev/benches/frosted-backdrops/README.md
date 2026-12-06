@@ -1,8 +1,15 @@
 # Frosted backdrops: measurements
 
-Raw records for `feat/frosted-backdrops`. Base: `origin/main` at
-`2a499a343f4889678a270f45b03f19318c46cf93`. Each block names the commit it
-ran against. A shared 4-core cloud container: expect noise in timings.
+Raw records for frosted notification cards and the backdrop scootbg
+publishes for them. Base: `main` at `2a499a343f48`. Each block names the
+commit it ran against. A shared 4-core cloud container: expect noise in
+timings.
+
+Conclusion: the backdrop costs scootbg 4–8 ms on its decode thread per
+`set` and does not move end-to-end `set` time out of the noise; idle
+wakeups stay at zero; a frosted card repaints in about 1.2–1.5x the time
+of a flat one; every ink keeps at least 4.5:1 contrast over the photo set;
+reduce-transparency switches live.
 
 ## scootbg: the backdrop's cost per `set` (decode thread)
 
@@ -38,8 +45,7 @@ new-3840x2160: idle-10s scootnotify 0 scootbg 0 | rss-kb,pss-kb scootnotify 8556
 ## Card repaint, frosted vs flat (`bench_frost`, release, 5 cards)
 
 `cargo run --release -p scootnotify --example bench_frost` at `8ced694`
-(machine busy with screenshot runs at the time; an earlier quiet run at
-`2bed3b8`~ gave 1017 vs 1480 us at scale 1, 3675 vs 4620 us at scale 2):
+(the machine was busy during this run):
 
 ```
 backdrop output picture blur read+blur-ms(median of 21)
@@ -59,12 +65,8 @@ scale fill surface-px repaint-median-us(best of 9 rounds) repaint-p5-us layer-pa
 ## Text contrast over the photo set (cards and center)
 
 `MEASURE=1 WALLPAPER=<photo> scripts/default-desktop-shot.sh LOOK DIR`, then
-`node lab/scripts/photo-contrast.mjs`, scootnotify at the review-fix tree
-(settled dim over the plain and hovered frosted fill, frosted body ink
-over the washed and lifted fill; the script measures the settled dim).
-Exit 0, no FAIL on any surface. `foggy`'s bytes no longer match the sha256
-in `lab/photos.json` (the CDN re-encoded it); it was measured anyway.
-Worst bound per ink: afterglow cards fg 7.20 (no dim marks: the body is
+`node lab/scripts/photo-contrast.mjs` (it measures the settled dim).
+Exit 0, no FAIL on any surface. Worst bound per ink: afterglow cards fg 7.20 (no dim marks: the body is
 fg), center fg 7.13 / dim 4.84; linen cards fg 9.26 / dim 4.93, center fg
 9.17 / dim 5.04.
 

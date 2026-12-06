@@ -1,6 +1,6 @@
 # Shell motion: what an animating notification stack costs
 
-Part of #807 (slice 2, motion). What a stack costs per frame while cards move,
+What a stack costs per frame while cards move,
 what starting a motion costs, and that a stack at rest or a look without
 motion costs what it did.
 
@@ -34,9 +34,8 @@ Machine: aarch64 dev VM (6 vCPU, NixOS), release profile, DejaVu Sans 13 px,
 
 ## Result
 
-Microseconds per frame, at commit `d40ae1d21` (three runs on a busy VM; the
-earlier quiet-window figures were 97 static and 152 to 231 animated and are in
-the first run of the previous `raw.txt`). Best median and best p5 of the three:
+Microseconds per frame, at commit `d40ae1d21` (three runs on a busy VM).
+Best median and best p5 of the three:
 
 | Scenario | Surface | Median | p5 |
 |---|---|---|---|
@@ -63,7 +62,7 @@ Reading it:
   wakes skips the relayout and the store's ordered view when nothing but the
   Wayland fd spoke. One card sliding in over 300 ms: 14 frames requested, 16
   commits, 7 calls to `Popup::refresh` with the gate and 35 without
-  (`raw.txt`; those gate on/off counts come from an uncommitted, instrumented tree, not from the committed code).
+  (counted on an instrumented tree).
 - **`motion = none` costs nothing.** `bench_depth` on main and on this branch,
   the default look and `soft`, six alternating runs: the 5th percentile is
   131 to 134 µs (default look) and 221 to 226 µs (`soft`) on both in the

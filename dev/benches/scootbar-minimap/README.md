@@ -1,9 +1,10 @@
 # scootbar minimap: idle, redraw and compositor cost
 
 Measured on the 4-core dev container (no GPU, `--headless`, pixman),
-2026-11-28, against `claude/bar-minimap` at f062b402 (the code these
-numbers describe is unchanged since; only tests and docs followed).
-Release builds throughout.
+2026-11-28, at f062b402. Release builds throughout.
+
+Conclusion: the minimap costs the bar about 60 µs and scoot about 150 µs
+per focus change, never per frame, and keeps idle wakeups at zero.
 
 ## Idle and focus changes, end to end
 

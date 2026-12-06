@@ -9,11 +9,6 @@ later `scootgreet`) and the libraries (`scootctl`, `scoot-core`, `scoot-ipc`,
 at that version. There are no per-package versions or tags, and nothing is
 published to crates.io (`publish = false` stays where it is).
 
-This replaced per-package versions (a lockstep scoot/scootctl/scootbg trio,
-an independent scootbar, `scoot-vX`/`scootbar-vX` tags and the
-`scripts/version` tool) before any of them were released. Those tags never
-existed, so nothing has to migrate.
-
 ## What a version means
 
 A version names the **whole suite's public interface**: every binary's CLI
@@ -33,11 +28,11 @@ Each wire contract between two processes has its own number. A number only
 moves when an old peer would misread a new one. Versions say nothing about
 compatibility; these numbers do.
 
-| Contract | Constant (today) | Between | Enforced |
+| Contract | Constant | Between | Enforced |
 |---|---|---|---|
-| scoot IPC | `scoot_ipc::PROTOCOL_VERSION` (17) | scoot and any IPC client: `scoot msg` from another build (a Mac client driving a VM), agents, scripts | Advertised, not enforced. `scoot --version` prints it (`scoot 0.2.1 (ipc protocol 17)`) and the `version` reply carries it. A client compares it before relying on newer requests. `scoot msg` itself does not refuse a mismatch yet. |
-| scootbg control | `scootbg::protocol::PROTOCOL_VERSION` (1) | scoot (`[wallpaper]` through `scootbg apply-config`) or the `scootbg` CLI, and the scootbg daemon | Yes, both ends. Every request names its protocol and the daemon refuses another one. `apply-config` opens with a `version` request: a different protocol is an error with the fix (`scootbg kill`, then reload), a different version only a warning. |
-| scootbar control | `scootbar::control::protocol::PROTOCOL_VERSION` (1) | `scootbar msg` and the scootbar daemon | Yes. A request whose protocol differs is refused. |
+| scoot IPC | `scoot_ipc::PROTOCOL_VERSION` | scoot and any IPC client: `scoot msg` from another build (a Mac client driving a VM), agents, scripts | Advertised, not enforced. `scoot --version` prints it (`scoot 0.2.1 (ipc protocol 17)`) and the `version` reply carries it. A client compares it before relying on newer requests. `scoot msg` itself does not refuse a mismatch yet. |
+| scootbg control | `scootbg::protocol::PROTOCOL_VERSION` | scoot (`[wallpaper]` through `scootbg apply-config`) or the `scootbg` CLI, and the scootbg daemon | Yes, both ends. Every request names its protocol and the daemon refuses another one. `apply-config` opens with a `version` request: a different protocol is an error with the fix (`scootbg kill`, then reload), a different version only a warning. |
+| scootbar control | `scootbar::control::protocol::PROTOCOL_VERSION` | `scootbar msg` and the scootbar daemon | Yes. A request whose protocol differs is refused. |
 | Looks `schema` | not landed yet | the looks a desktop profile reads | To be numbered and checked when it lands. |
 
 scootbar talks to the compositor through standard Wayland protocols. Its only
@@ -106,9 +101,8 @@ A new crate under `crates/` needs a `[[package]]` entry in `release-plz.toml`
 with its own `git_tag_name` (for example `<crate>-v{{ version }}`) the first
 release after it lands. All packages share the `v{{ version }}` tag, so
 without it release-plz looks for the crate in the previous release's checkout,
-where it does not exist, and the release PR job fails. `scoot-look` was the
-first example; the crate also goes in the `scoot` package's
-`changelog_include` when its changes are user-visible. CI enforces the entry:
+where it does not exist, and the release PR job fails. A crate whose changes
+are user-visible also goes in the `scoot` package's `changelog_include`. CI enforces the entry:
 `scripts/check-release-plz-crates` fails a change that adds a crate without
 one, and warns about an entry whose crate is already in the last tag (drop it
 in the next release PR).
@@ -126,93 +120,42 @@ assets and proves them (checksums, attestations, every binary runs on
 bare Ubuntu and Debian containers).
 
 **No secret is involved.** release-plz runs on the workflow's own
-`GITHUB_TOKEN`. GitHub starts no workflow for an event that token causes,
-so neither the tag nor the PR would start anything on their own. The one
-documented exception is that "workflow_dispatch and repository_dispatch
-events always create workflow runs" ([Triggering a workflow from a
+`GITHUB_TOKEN`, and GitHub starts no workflow for an event that token
+causes, except `workflow_dispatch` and `repository_dispatch`
+([Triggering a workflow from a
 workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)).
-So `release-plz.yml` dispatches the next step itself:
+So `release-plz.yml` dispatches each next step itself:
 
-- After creating the tag, it runs `release.yml` on it (`--ref vX.Y.Z`,
+- After creating the tag, `release.yml` on it (`--ref vX.Y.Z`,
   `dry_run=false`).
-- After opening or updating the release PR, it syncs what release-plz
-  does not bump onto the PR's branch (each in its own commit, before the
-  checks run): `scripts/sync-fuzz-locks` for the fuzz crates'
-  lockfiles, and `scripts/sync-packaging-versions` for the distro
-  packaging (`Version` plus a `%changelog` entry in the five RPM specs,
-  `pkgver` in the five Arch release PKGBUILDs and the `-git` static
-  base, with every `.SRCINFO`). Both are idempotent, so a recreated PR
-  converges with zero manual commits. The debs need no sync:
-  `packaging/deb/deb-meta.py` reads the workspace version at build
-  time.
-- After opening or updating the release PR, it runs the PR's checks on
-  the PR's branch: `ci.yml`, `packaging.yml` (vendoring, licenses,
-  advisories) and `release.yml` with no `tag`, which runs only its lint job
-  (actionlint, the guards, the release tool tests). A dispatched run's
-  check suite attaches to the branch's head commit, which is the PR's head,
-  and GitHub associates it with the PR.
-  This was measured on #586: the run's `pull_requests` listed the PR. The
-  PR's own `pull_request` runs still appear, held until a maintainer presses
-  "Approve workflows to run".
-  - The distro packaging gate runs the same way: `deb.yml`, `rpm.yml`
-    and `arch.yml` are manual-only (they never run on pull requests or
-    pushes), so release-plz dispatches all three on the PR's branch.
-    They build from the branch head, where the sync above already
-    matched the versions, so their version gates pass there and a lag
-    can no longer reach a tag. If a dispatch fails, run them by hand
-    (`gh workflow run deb.yml --ref <branch>`, likewise `rpm.yml` and
-    `arch.yml`).
-  - **One caveat, also measured on #586.** When a `pull_request` run of
-    `ci.yml` exists for the same commit, the PR's check list (the merge box,
-    `gh pr checks`) shows one entry per check name, and it shows the
-    `pull_request` one. The dispatched results are then only on the commit's
-    checks and in the Actions tab.
-  - **The held runs must be approved before merging.** They repeat the
-    dispatched jobs, but until they finish the merge queue will not take
-    the PR, even with `ci-ok` green from the dispatched run (seen on the
-    v0.8.0 release PR, #1074: auto-merge sat for 25 minutes and the PR
-    joined the queue once the approved runs passed). Approve them on the
-    PR or with `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`;
-    that call worked for these same-repo runs.
+- After opening or updating the release PR, it commits
+  `scripts/sync-fuzz-locks` and `scripts/sync-packaging-versions` onto the
+  PR's branch (both idempotent; the debs need no sync because
+  `packaging/deb/deb-meta.py` reads the workspace version at build time),
+  then dispatches `ci.yml`, `packaging.yml`, `release.yml`'s lint job and the
+  manual-only packaging gate (`deb.yml`, `rpm.yml`, `arch.yml`) on that
+  branch. A dispatched run's checks attach to the PR's head commit.
+- When a `pull_request` run of `ci.yml` exists for the same commit, the
+  PR's check list shows that one, not the dispatched one; the dispatched
+  results are then only on the commit's checks.
+- The PR's own `pull_request` runs are held until a maintainer approves
+  them, and the merge queue won't take the PR until they pass, even with
+  `ci-ok` green from the dispatched run. Approve them on the PR or with
+  `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/approve`.
 
-One repository setting is needed for GITHUB_TOKEN to open the PR at all:
-Settings > Actions > General > Workflow permissions > "Allow GitHub Actions to
-create and approve pull requests". It also lets workflows approve pull
-requests. Nothing here approves one, and main has no required reviews.
+One repository setting lets `GITHUB_TOKEN` open the PR: Settings > Actions
+> General > Workflow permissions > "Allow GitHub Actions to create and
+approve pull requests". Nothing here approves a PR, and main has no
+required reviews.
 
-A maintainer can still push a `v*` tag by hand, which starts `release.yml`
-through its `push` trigger. Both paths share one concurrency group per tag,
-and `release-resolve --complete-ok` turns an already-complete release into a
-green no-op. A tag pushed by hand and dispatched by release-plz therefore
-releases once. A dispatch that would publish must run on the tag itself:
-from a branch it is refused before anything builds, and only a dry run is
-allowed there.
-
-The release PR is also where the distro packaging moves, and it moves
-by itself: `release-plz.yml` commits the version sync
-(`scripts/sync-packaging-versions`) onto the PR's branch right after
-release-plz opens or updates it, then dispatches `deb.yml`, `rpm.yml`
-and `arch.yml` there as the packaging gate. Check the sync commit and
-the three green runs before merging; if the sync is missing or wrong,
-run the script by hand on the branch. The Arch, Debian and RPM
-workflows stay manual-only otherwise (`workflow_dispatch`): run each by
-hand before shipping a package. The site's
-[cut a release](https://www.scoot.sh/reference/cut-a-release/) page has the
-steps.
-
-## The first tag was v0.2.0, cut by hand
-
-FlakeHub already carries rolling releases numbered `0.1.<commit count>`
-(`0.1.1861` and up). A `v0.1.x` tag would have sorted below them, so the first tag
-was **v0.2.0**, cut by hand on 2026-10-14, and the workspace now reads `0.2.1`
-(`CHANGELOG.md` shows `[0.2.0]` and `[0.2.1]`, both dated 2026-10-14).
-
-release-plz waits for a first `v*` tag. With none it would treat the whole
-history as one first release, so the workflow skipped until that tag existed. The
-maintainer cut v0.2.0 by hand (the cut-a-release page has the commands): a
-small PR that added `## [0.2.0] - <date>` under the Unreleased heading, then
-an annotated `v0.2.0` tag on its merge commit, pushed. From then on
-release-plz proposes every release.
+A maintainer can still push a `v*` tag by hand. Both paths share one
+concurrency group per tag, and `release-resolve --complete-ok` turns an
+already-complete release into a green no-op, so a tag releases once. A
+dispatch that would publish must run on the tag itself; from a branch only
+a dry run is allowed. The Arch, Debian and RPM workflows are otherwise
+manual-only: run each by hand before shipping a package. The steps are on
+the site's [cut a release](https://www.scoot.sh/reference/cut-a-release/)
+page.
 
 ## What a build that is not a release calls itself
 
@@ -232,8 +175,6 @@ suffix, and the IPC `version` reply carries the same string. The
 
 - At a `vX.Y.Z` tag, or from a tree with no `.git` (the release tarball, a
   Nix build), the plain version: `0.2.1`.
-- Before the first tag exists: the workspace version and every commit,
-  `0.2.0+1863.g5159f75`.
 - A tree unpacked inside some other repository (an AUR clone) gets the plain
   version, never that repository's history.
 - Uncommitted changes are not marked. Cargo cannot cheaply tell a build
@@ -260,7 +201,8 @@ numbered `<major>.<minor + 1>.<commits on main>`, from the workspace version
 (`scripts/workspace-version --rolling`, passed as `rolling-major` and
 `rolling-minor` in `.github/workflows/nix-build.yml`). While the workspace reads 0.2.x, main publishes
 `0.3.<count>`. That sorts above every `v0.2.x` tag and above the `0.1.<count>`
-releases published before this scheme, so a FlakeHub constraint never prefers
+releases published before this scheme (the reason the first tag was
+v0.2.0), so a FlakeHub constraint never prefers
 an older main.
 
 ## The tools

@@ -28,7 +28,7 @@ ISSUE_NUMBER = r"(?:yac|issue|pr)[-_]?\d+"
 ISSUE_NAMED_PATH = re.compile(rf"(?:^|[/_.-]){ISSUE_NUMBER}(?:[/_.-]|$)", re.IGNORECASE)
 RUST_FN = re.compile(r"\bfn\s+(\w+)\s*[(<]")
 ISSUE_NAMED_IDENT = re.compile(rf"(?:^|_){ISSUE_NUMBER}(?:_|$)", re.IGNORECASE)
-NAMED_PATH_SCOPE = ("crates/", "scripts/", "lab/", "site/", "nix/", "packaging/")
+NAMED_PATH_SCOPE = ("crates/", "scripts/", "lab/", "site/", "nix/", "packaging/", "dev/")
 
 NIXPKGS_REV = re.compile(r"NixOS/nixpkgs[/?](?:rev=)?([0-9a-f]{40})")
 

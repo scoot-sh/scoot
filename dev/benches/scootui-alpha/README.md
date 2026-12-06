@@ -32,8 +32,7 @@ wide range (the branch's 157 µs fill, 18.9 µs stroke). No dev VM and no
 ## Result
 
 Median of the six runs' best-round figures, microseconds (range in
-brackets), for the ladder as tints blended at paint time (review round
-2 of #996):
+brackets), for the ladder as tints blended at paint time:
 
 | Case | main median (range) | branch median (range) | branch p5 |
 |---|---|---|---|
@@ -60,13 +59,8 @@ Reading it:
   one, about 9,000 pixels) blended over the fill instead of stored. A
   repaint happens on a hover or press change, never while idle. The
   blended run works in 16-bit lanes, four pixels a step, so it
-  vectorizes: the first blended version of this round cost 72 µs for
-  the same popup, the per-pixel `u32` loop 59 µs. The lanes write the
-  bytes the per-pixel blend does
-  (`the_sixteen_bit_division_is_exact_over_every_blend_sum` checks every
-  sum and every alpha), which also makes every translucent card fill
-  faster.
-- Round 1 of #996 premixed the ladder into opaque colors (31.8 µs for
-  the laddered popup, on a run where this machine was faster: main's
-  default popup was 30.4 µs then). It painted wrong on gradient popups,
-  which is why the tints are blended now.
+  vectorizes (a per-pixel `u32` loop cost 59 µs for the same popup) and
+  writes the bytes the per-pixel blend does
+  (`the_sixteen_bit_division_is_exact_over_every_blend_sum`).
+- Premixing the ladder into opaque colors is cheaper but paints wrong on
+  gradient popups, so the tints are blended.

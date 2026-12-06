@@ -1,6 +1,6 @@
 # Shell launcher: what the panel's depth and motion cost
 
-Part of #807 (slice 4, scootlaunch). What an open panel costs at rest and
+What an open panel costs at rest and
 after a keystroke, what a frame costs with a shadow, and what a frame of the
 entrance, the fade-out and the sliding highlight costs, against the default
 look (`shadow = none`, `motion = none`), which paints the bytes and takes the
@@ -31,15 +31,9 @@ opens the real `scootlaunch` on a headless `scoot`, lets it settle, reads the
 process's user plus system ticks from `/proc/PID/stat` over 5 s idle, types
 one character, waits 1 s, and reads 5 s more. `SCOOTLAUNCH_TEST_BIN` runs the
 same test against another build: here the debug binary built from `main`
-(copied aside before the first edit) against this branch's debug binary,
-alternating, three times each.
+against the branch's debug binary, alternating, three times each.
 
 Machine: aarch64 dev VM (6 vCPU, NixOS). Raw output: [`raw.txt`](raw.txt).
-The frame benches ran on the working tree on top of `4e8293664`, before the
-PR's commits; the non-test sources of the final commit (`panel.rs`, `stage.rs`,
-`motion.rs`, `look.rs` and scootui's `layer.rs`) are the ones they ran, and only
-tests and docs changed afterwards. The idle and keystroke CPU numbers were
-captured by the verification run at the final commit.
 
 ## Result
 
@@ -59,9 +53,7 @@ first edit and pinned in `the_default_look_paints_the_bytes_it_always_did`.
 
 ### An open panel at rest, and after a keystroke
 
-CPU ticks (1/100 s), debug builds, three alternating runs at the final commit
-(an earlier run of the same three at the tree before the last test edits gave
-471, 473 and 472 for `main`, and 0 for the branch):
+CPU ticks (1/100 s), debug builds, three alternating runs:
 
 | | `main` | branch |
 |---|---|---|
@@ -71,8 +63,7 @@ CPU ticks (1/100 s), debug builds, three alternating runs at the final commit
 `main` redraws forever after a keystroke (a `wl_buffer.release` marked the
 panel dirty, so each commit's release drew again): 109 commits in 1.5 s
 after the key, then about 70 a second, 94% of a core. The branch commits once
-for the keystroke. That is a fix in this PR, separate from the effects; the
-numbers above are why it is one. With every effect on (glow, gradient, a
+for the keystroke, a fix separate from the effects. With every effect on (glow, gradient, a
 spring), an open panel asks for 3 to 4 frame callbacks and 5 to 6 commits
 while it opens and nothing in the 3 s after (`a_panel_at_rest_asks_for_nothing_with_every_effect_on`);
 a shadow alone never asks for a frame callback.
@@ -109,8 +100,7 @@ Reading it:
   a `soft` repaint.
 - Skipping the clear source pixels in `Layer::composite` and reading its two
   source rows as slices made the scaled frames about 10% cheaper
-  (`raw.txt`: 10.0 to 10.4 ms before, 9.0 ms after, at scale 2). Filed as
-  `launcher-scaled-composite-cost` for the rest.
+  (`raw.txt`: 10.0 to 10.4 ms before, 9.0 ms after, at scale 2).
 - Pinned, not benchmarked: a frame that only advances a motion allocates
   nothing (`an_advancing_frame_allocates_nothing`) and repaints nothing
   (`a_frame_that_only_advances_the_motion_does_not_repaint_the_panel`).

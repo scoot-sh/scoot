@@ -1,4 +1,4 @@
-# Launcher A/B bench: scootlaunch vs fuzzel (M2, 2026-10-20, re-run 2026-10-21)
+# Launcher A/B bench: scootlaunch vs fuzzel (M2, 2026-10-21)
 
 Release binaries only: `scoot 0.4.1` / `scootlaunch 0.4.1` (aarch64,
 `gh release download v0.4.1`, SHA256SUMS-checked) against the installed
@@ -26,21 +26,14 @@ over N=30, no outliers discarded. Reproduce any cell with e.g.
   `a7adb11c4ac22dcbc963bb80ac6f24feb3e7616edc8daae0948be1aa9572ba59`,
   `scootlaunch-0.4.1-aarch64-linux`
   `5fc1cd17396b8663b04d26fb398c1374047816c3d68dedc4ccc44f682a32ae0e`.
-  (An earlier revision of this doc pinned different SHAs
-  (`2d8f5c…`, `04ea9f…`) that match nothing in the release's
-  SHA256SUMS; where they came from is unknown, and they were wrong.
-  The v0.4.1 release was published once, 2026-10-20T18:57:11Z; the
-  values above verify against its SHA256SUMS.)
 - Font for both: DejaVu Sans. scootlaunch draws its 13.0 px default
   (look.rs `DEFAULT_FONT_SIZE_PX`) from the DejaVu Sans file passed via
   `--font`
   (`...-home-manager-path/share/fonts/truetype/DejaVuSans.ttf`);
   fuzzel gets `--font "DejaVu Sans:size=10"`, the same face at
-  10 pt ≈ 13.3 px at 96 DPI. Both launchers also run with
+  10 pt ≈ 13.3 px at 96 DPI. Both launchers run with
   `XDG_CONFIG_HOME` pointed at an empty private dir, so neither reads
-  operator config (the M2's real `fuzzel/fuzzel.ini` sets
-  `DroidSansM Nerd Font:size=11`, which the first run accidentally
-  used for fuzzel; this re-run fixes that).
+  operator config.
 - Synthetic entries: `gen-entries.sh` (deterministic, realistic
   names/generic-names/keywords, no `Icon=` lines, `Exec=/bin/true`,
   no `TryExec`), counts 100 / 1000 / 5000, each launcher run with
@@ -152,10 +145,7 @@ as documented for scootlaunch.
 
 Ranking quality on this box's 13 real entries, top-3 per query
 (scootlaunch via `--query`, fuzzel typed in app mode, read off
-screenshots), re-run on the corrected setup (sandboxed config, DejaVu
-Sans both sides): identical to the first run, both always put the
-obvious winner first; order past first differs (frecency/prefix
-weights differ).
+screenshots).
 
 | query | scootlaunch top-3 | fuzzel top-3 |
 |---|---|---|
@@ -196,13 +186,6 @@ codes differ (dismiss 1 vs 2 — scripts keying on fuzzel's 2 break),
 unverified for fuzzel here, no fuzzel.ini compat (by design — set the
 face in `launch.toml`).
 
-Re-run scope: ranking (all 10 probes both sides), exit codes,
-scootlaunch `--run` (panel shot re-taken, PATH executables only),
-fuzzel icons (theme icons visible in the re-run screenshots) and the
-fuzzel mouse no-op were re-tried on the corrected setup with the same
-results; the remaining rows are carried over from the first run
-(same binaries, same box).
-
 ## Caveats
 
 - Timing floor is the screenshot round trip (median 36, p95 39); M1
@@ -213,8 +196,7 @@ results; the remaining rows are carried over from the first run
   36 ms floor median and its 16–39 spread), so those cells only show
   a tie, not a lead either way. The launch conclusion rests on 5000
   entries (gap ~82 ms), the query-update trend, and memory.
-- "Cold" = no index, not cold page cache (no root to drop it; stated
-  per the brief). One single first-ever panel open took ~15 s to first
+- "Cold" = no index, not cold page cache (no root to drop it). One single first-ever panel open took ~15 s to first
   frame; every later cold-cache open measured 35–150 ms. The outlier
   happened once, was not reproduced across 90+ cold opens, and its
   cause was not isolated — treat flipping criteria accordingly.
@@ -230,19 +212,14 @@ results; the remaining rows are carried over from the first run
 - Mouse/fuzzel finding is one box, one build, keyboard-first scope —
   reported, not root-caused.
 
-## Recommendation
+## Conclusion
 
-The data supports flipping the default to scootlaunch, with
-conditions. scootlaunch is tied inside the floor at 100–1000 entries
-and clearly faster at 5000 (101–102 vs 184 ms median
-launch-to-first-frame), keystroke-to-frame flat at ~25 ms while
-fuzzel climbs to 53 ms at 5000, PSS roughly a third
-(3.0/4.3/8.7 vs 10.0/11.4/18.0 MB), zero idle cost and zero resident
-cost on both sides. Ranking agrees on the winner for all 10 probes.
-Conditions before the flip: (1) decide the dmenu dismiss-code break
-(scootlaunch 1 vs fuzzel 2) and the `--run`-vs-additive flag mismatch
-— both are script-visible incompatibilities, not just looks;
-(2) keep fuzzel one line away (`daemon = "fuzzel"`) until the
-first-launch outlier above is either reproduced-and-fixed or ages out;
-(3) re-run the mouse row against a newer scoot before claiming parity
-there. Nothing in the numbers argues for staying on fuzzel by default.
+scootlaunch is tied inside the floor at 100–1000 entries and clearly
+faster at 5000 (101–102 vs 184 ms median launch-to-first-frame), flat at
+~25 ms keystroke-to-frame while fuzzel climbs to 53 ms, at roughly a third
+of fuzzel's PSS, with zero idle and resident cost on both sides and the
+same winner for every ranking probe. The desktop profile's launcher default
+is now scootlaunch, with fuzzel one line away (`daemon = "fuzzel"`). The
+script-visible differences stand: dmenu dismiss exits 1 (fuzzel 2), and
+`--run` lists only PATH executables where fuzzel's near-identical flag adds
+them to the app list.

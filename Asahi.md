@@ -1,83 +1,44 @@
 # Running scoot on Apple Silicon (Asahi Linux)
 
-Three things in the backlog were blocked on an Asahi machine and cannot be
-answered anywhere else. This is the runbook for answering them. Written
-against `main` at `1b706b8`; the flags and bindings below are quoted from
-`README.md` at that commit. The project was renamed `flexwm` → `scoot` on
-2026-09-18 and every command here is the one to run *today*. Wherever a past
-result is quoted against the commit it was captured at — the "Results so
-far" section below, pinned to `f688ac9`, and the verification set at the end
-— the old name stands, because that is what was typed and logged then.
-Renaming those would falsify the record. **Two of the three were answered on 2026-09-18**
-— see the results table and section immediately below; the runbook itself is
-kept intact for re-runs on other Apple Silicon models. **Test 4 (added
-later, and the largest of them) was answered on 2026-09-21**: its results sit
-at the end of its own section, and `scripts/asahi-test4.sh` now runs the
-whole of it as one command that writes its own report. **Tests 5–10 were
-run on 2026-09-25** against `main` at `e1dce6f`. Their results sit at the
-end of each test's own section, and the builds, machine and launch recipe
-are under [Keys for the 2026-09-25 runs](#keys-for-the-2026-09-25-runs).
-
-| What it unblocks | Priority | Needs a VT? | Status |
-| --- | --- | --- | --- |
-| [Ghostty fails at `scale = 1.5`](https://linear.app/yackey-labs/issue/YAC-648) | high → none | no | **RESOLVED, not reproducible** (2026-09-18) |
-| [Does `--gpu` actually fix this machine](https://linear.app/yackey-labs/issue/YAC-894) — the residual on a resolved entry | — | yes | **closed**: not needed, the search works (2026-09-18) |
-| Issue #48's unconfirmed connector fallback, and multi-output phase E | — | yes | **answered** (2026-09-25 + 2026-09-28): both monitors driven at once on both tiers, lock and VT verified live, and a physical DP-1 unplug/replug removed and re-added its output; #48 was closed on unit-test evidence on 2026-09-27, and its fallback onto a *different* connector has since run live on the dev VM (Virtual-1 force-off / Virtual-2 force-on: `switch_crtc` to a new CRTC, modeset committed — [record](https://linear.app/yackey-labs/issue/YAC-896)); the GPU-tier runtime add was answered by Test 12 |
-| [Test 4: CPU vs GPU on a real GPU](https://linear.app/yackey-labs/issue/YAC-659) | high → none | yes | **ANSWERED** (2026-09-21): scanout comes up on the split topology and costs 4–5x less CPU |
-| [Test 5: a fullscreen video scanned out directly](https://linear.app/yackey-labs/issue/YAC-656) | medium | yes | **ANSWERED** (2026-09-25): mpv goes direct (~60% less compositor CPU) once it hides its pointer; `apple,dcp` has no cursor plane, so a visible pointer rules out any primary attempt ([ticket](https://linear.app/yackey-labs/issue/YAC-654), resolved by Test 17); planes: 1 primary, 1 overlay, 0 cursor |
-| [Test 6: what the GLES tier advertises, and what GPU clients do with it](https://linear.app/yackey-labs/issue/YAC-650) (Part C: [the scanout tranche](https://linear.app/yackey-labs/issue/YAC-657)) | high | partly | **ANSWERED** (2026-09-25): 162 pairs (54 formats x tiled-compressed/tiled/`LINEAR`); clients pick compressed and Mesa follows the scanout tranche to `LINEAR`; mpv `dmabuf-wayland` cannot run (no hardware decoder: AVD firmware missing) |
-| [Test 7: explicit sync on a real GPU](https://linear.app/yackey-labs/issue/YAC-698) | medium | yes | **ANSWERED** (2026-09-25): offered on the display device; `vkcube` uses it |
-| [Test 8: nested dma-buf presentation](https://linear.app/yackey-labs/issue/YAC-750) | medium | Part B only | **ANSWERED** (2026-09-25): nested CPU 1.8–2x lower, host 2.2–3x lower, pixels identical, niri imports scoot's compressed buffers intact |
-| [Test 9: scoot vs niri on a real GPU](dev/benches/benchmarks.md) | medium | Part B only | **ANSWERED** (2026-09-25) except input latency: on the real panel scoot-gpu used the least total CPU for relayout and pointer motion (no frame counts there); pixman the most |
-| Test 10: does the GPU driver keep an fd per imported plane | — | yes | **ANSWERED** (2026-09-25): yes, one (`copies_per_plane_per_output=1`). While a client runs scoot counts it exactly; after a client quits, one fd can linger until the next redraw, and one extra fd in one session is unexplained |
-| Test 11: output remove/restore, reconnected modeset and multi-head mode change on the dumb tier (the #249 runbook, for real) | — | yes | **ANSWERED** (2026-09-26): virtual-pull force-off/on of DP-1 removed and re-added its output; both windows adopted then restored in order under a fresh id, positional binds reach the returned monitor; `--mode 1280x720` drives DP-1 at that mode with eDP-1 warned onto preferred; runtime mode switch stays refused by design (read-only `wlr-output-management`) |
-| Test 12: GPU-tier runtime add, real-HPD remove/restore and multi-head mode change | — | yes | **ANSWERED** (2026-09-26): powering on a sleeping monitor adds a GPU-scanout head in ~50 ms; a real unplug adopts its window and the replug restores it under a fresh id with binds following; `--mode 1280x720` drives DP-1 at that mode on the GPU tier and a replug keeps it; adopted windows feel like they disappear ([UX ticket](docs/backlog/core/unplug-adopted-windows-invisible.md)) |
-| [Test 17: the drawn cursor on an overlay plane](https://linear.app/yackey-labs/issue/YAC-654) | medium | yes | **ANSWERED** (2026-10-06): DCP takes scoot's drawn cursor on overlay plane 45 while fullscreen mpv stays direct on the primary with the pointer visible: 13-15 jiffies per 10 s against 22-33, and pointer motion over a desktop 11 against 17-19 |
-
-## Results so far (run 2026-09-18, `main` at `f688ac9`)
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+The runbook for the questions only a split render/display GPU can answer: AGX
+renders, `apple,dcp` drives the connectors. Each test says what to run and
+what to look for, then the current answer in one line. Full results, with
+builds and raw logs, are in Linear:
+[Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c). Rerun a test on another Apple
+Silicon model, or when the code it covers changes.
 
 ## Why this machine
 
-Two of the three are Apple-Silicon-specific by construction, not by accident:
-
-- **The DRM split.** The usual "the GPU whose PCI parent has `boot_vga=1`"
-  heuristic assumes the 3D GPU and the display controller are one DRM device.
-  Under Asahi they are not: `asahi`/AGX owns the render node, `apple,dcp`
-  owns the CRTCs and connectors, and there is no PCI GPU or VGA BIOS for the
-  rule to match. scoot has a fallback that tries every DRM device on the
-  seat, and `--gpu PATH` to skip the search entirely. Both were built and
-  unit-tested long before either had run on Apple Silicon; **the fallback
-  has now run there and is correct** (2026-09-18), and `--gpu` remains
-  unexercised on this topology because nothing required it.
-- **The GPU/GL path.** The dev VM falls back to software rendering (Mesa
-  `swrast`/`zink` failures throughout its logs). The leading hypothesis for
-  the Ghostty failure is a client-side EGL/GL problem at fractional scale,
-  which software rendering structurally cannot reproduce.
+- **The DRM split.** The "GPU whose PCI parent has `boot_vga=1`" heuristic
+  assumes the 3D GPU and the display controller are one DRM device. Under
+  Asahi they are not, and there is no PCI GPU for the rule to match. scoot
+  tries every DRM device on the seat, and `--gpu PATH` skips the search.
+- **A real GPU.** The dev VM renders in software (llvmpipe), so nothing
+  measured there says what GPU rendering, dma-buf layouts or direct scanout
+  cost or do on hardware.
 
 ## Safety
 
-Nothing here can strand you out of your own desktop, and it is ordered so the
-risky part comes last:
+Nothing here can strand you out of your own desktop:
 
-- **Test 1 needs no VT at all.** It runs `--headless` inside your normal
-  session. Ghostty still uses the real Asahi GL stack, which is the part
-  under suspicion, so the backend costs nothing here. *(That reasoning held
-  and did its job — the GL stack was exercised over dmabuf and the GL
-  hypothesis was refuted. Refuting it did promote `--headless`-vs-`--tty` to
-  the largest remaining variable, so that was then tested too, as a real
-  session; see Test 1's result note. Nothing is left outstanding here.)*
-- **Test 2 may need no VT either** — if scoot is already your desktop
-  session, the read-only shortcut in that section answers it from inside the
-  session you are in. Check before booking a VT.
-- **Tests 2 and 3 take a VT**, absent that shortcut. Under `--tty`, scoot binds `Ctrl+Alt+F1`
-  through `Ctrl+Alt+F12` to VT switching. These are added *after* the config
-  file loads and always win over a colliding config bind (logging a warning
-  naming what they displaced), precisely so this recovery path cannot be lost
-  to a typo. `Ctrl+Alt+F<your desktop's VT>` gets you back.
-- `Super+Shift+e` quits scoot. (Deliberately not `Super+Shift+q` — one
-  slipped Shift from `Super+q`, close window.)
+- **Test 1 needs no VT.** It runs `--headless` inside your normal session;
+  Ghostty still uses the real Asahi GL stack.
+- **Test 2 may need no VT either**: if scoot is already your desktop
+  session, the read-only listing in that section answers it from inside it.
+- **Every `--tty` test takes a VT.** Under `--tty`, scoot binds
+  `Ctrl+Alt+F1` through `Ctrl+Alt+F12` to VT switching after the config
+  loads, and they win over any colliding config bind, so
+  `Ctrl+Alt+F<your desktop's VT>` always gets you back.
+- `Super+Shift+e` quits scoot (not `Super+Shift+q`, one slipped Shift from
+  `Super+q`, close window).
+- **Stay on the VT while measuring**: a compositor on an inactive VT is
+  paused, and its numbers look spectacular for the wrong reason.
+- **Set `SCOOT_SOCKET` per test instance** when scoot is your desktop. The
+  default socket is the live session's, so a bare `scoot msg` reads and
+  screenshots your real desktop, and the output looks plausible.
+- **Strip ANSI escapes before grepping a log**:
+  `sed 's/\x1b\[[0-9;]*m//g'`. A missing field in a log full of escapes
+  reads like an answer.
 
 ## Build
 
@@ -90,26 +51,18 @@ mkdir -p /tmp/fx
 
 Without Nix you need a Rust toolchain plus the compositor's system
 dependencies (libseat, libinput, libxkbcommon, pixman, udev and friends);
-`nix develop` provides them on a machine that has Nix, and the flake is the
-only dependency set this repo maintains.
+`nix develop` provides them.
 
 ---
 
 ## Test 1 — Ghostty at `[output] scale = 1.5`
 
-**The question.** On this machine, Ghostty loads at `scale = 2.0` and does
-not load at `1.5`; `foot` works at both. The integer
-`wl_surface.preferred_buffer_scale` companion event was missing and has since
-been fixed (PR #31) — but GTK4 ignores that event whenever a
-`wp_fractional_scale_v1` object exists, which scoot always advertises, so
-**the fix probably does not explain the symptom and the root cause is
-unknown.** A dev-VM reproduction attempt failed to reproduce at all: Ghostty
-1.3.1 mapped and rendered real content at both scales.
+**Answer (2026-09-18): not reproducible.** Ghostty maps and draws at both
+1.5 and 2.0 ([entry](https://linear.app/yackey-labs/issue/YAC-648)).
 
-So the job here is not to confirm a fix. It is to get the one piece of
-evidence that tells us whether this is a Ghostty-version thing or a GPU/GL
-thing — a client-side EGL/GL error would mean scoot's scaling is not the
-defect.
+**The question.** Does Ghostty load at `scale = 1.5` on this machine? A
+failure with a client-side EGL/GL error means the defect is not scoot's
+scaling; a Wayland protocol error means it is a scoot bug.
 
 ```sh
 printf '[output]\nscale = 1.5\n' > /tmp/fx/s15.toml
@@ -135,67 +88,29 @@ SCOOT_SOCKET=/tmp/fx/t15.sock ./result/bin/scoot msg screenshot --out /tmp/fx/g1
 Then the same with `--config /tmp/fx/s20.toml` and a *different* socket
 (`/tmp/fx/t20.sock`), writing `/tmp/fx/ghostty-2.0.log` and `/tmp/fx/g20.png`.
 
-**Three traps. The first two produced false failures during the original
-investigation; the third was found running this document on 2026-09-18. All
-are recorded so they are not repeated:**
+**Traps that have produced false results:**
 
-- **Set `SCOOT_SOCKET` per instance if scoot might already be running.**
-  `socket_path()` defaults to `$XDG_RUNTIME_DIR/scoot.sock`, so on a machine
-  where scoot *is the desktop session* — which is how this one is set up —
-  a bare `scoot msg windows` talks to **the live session, not the test
-  instance**. That reads the real desktop's window list as if it were
-  Ghostty's and screenshots the real screen, which can look like either a
-  pass or a failure depending on what happens to be open. This is the same
-  class of harness artifact as the two below, and the most dangerous,
-  because the output looks entirely plausible.
+- **A socket shared with the live session** (see Safety).
+- **Too short a sleep.** GTK4/Ghostty need about 7 s to map under software
+  GL; a 4–5 s wait reads as "no windows mapped".
+- **A command that exits.** `ghostty -e true` closes before the poll and
+  reads as "doesn't load" at every scale. Hence `-e sh -c "sleep 60"`.
 
-- **Don't shorten the sleep.** GTK4/Ghostty need roughly 7 s to map under
-  software GL; `foot` needs ~0.5 s. A 4–5 s wait reads as "no windows
-  mapped" when the client was merely slow.
-- **Don't use a command that exits.** `ghostty -e true` opens and closes the
-  window in a fraction of a second, so polling after it is gone reads as
-  "doesn't load" at *every* scale. Hence `-e sh -c "sleep 60"`.
+**What to look for.** `msg windows` listing a Ghostty window and a
+screenshot with drawn content means it loaded. If 1.5 fails, send the log
+lines after the first `wl_surface.commit` and any EGL/GL error.
 
-**What the result means.** `msg windows` listing a Ghostty window, and a
-screenshot with drawn content rather than a blank backdrop, means it loaded.
-If 1.5 fails here, the log is the payload: the lines after the first
-`wl_surface.commit`, and any EGL/GL error. A Ghostty-side EGL/GL error means
-the defect is not scoot's scaling and the fix (if any) is Ghostty-side or a
-workaround (`scale = 2.0`, or Ghostty's own `window-scale`/font-size
-setting). A Wayland protocol error means the opposite, and is a scoot bug.
-
-**Don't reach for `--nested` as a middle ground.** It looks like a way to
-test fractional scale against a real compositing backend without taking the
-VT, and it is not — scoot refuses output scaling there by design, because
-the host compositor owns the window's scale:
-
-```
-WARN flexwm::compositor: output scaling is not supported under --nested
-     (the host compositor owns the window's scale); using 1.0 configured=1.5
-```
-
-The client then sees `preferred_scale(120)` regardless of what the config
-says, so the run cannot say anything about 1.5. Tried and confirmed
-2026-09-18. `--headless` and `--tty` are the only two backends that can test
-this at all.
-
-Results moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+**`--nested` cannot test this**: scoot refuses output scaling there, because
+the host owns the window's scale, so the client always sees
+`preferred_scale(120)`. Only `--headless` and `--tty` can.
 
 ## Test 2 — which DRM device `--tty` drives
 
+**Answer (2026-09-18): the automatic search finds `apple,dcp`; `--gpu` is
+not needed** ([entry](https://linear.app/yackey-labs/issue/YAC-894)).
+
 **The question.** Does the automatic search find the display controller on
 Apple Silicon, and if not, does `--gpu` fix it?
-
-Answer moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
-
-This was originally the gate on the `[tty] gpu` config key. That key shipped
-on 2026-09-18 without waiting, on the reasoning that the gate conflated two
-separable things: the key itself (parse, validate, plumb — fully testable
-without split-GPU hardware) and this confirmation (which needs your machine).
-So what remains is the question above on its own, recorded as the residual on
-`https://linear.app/yackey-labs/issue/YAC-894`. If a device path turns
-out to be the wrong *shape* of persistent setting for this hardware, the key
-is small enough to reshape — this test is what would show that.
 
 First, from your normal desktop session, see what the split looks like:
 
@@ -239,11 +154,8 @@ RUST_LOG=info ./result/bin/scoot --tty --gpu /dev/dri/card1 -- foot 2>&1 \
   tradeoff, not an error: hotplug is followed only for devices udev lists as
   GPUs on this seat, so naming one outside that list costs Test 3.
 
-`--gpu PATH` replaces the search entirely — exactly that device, no fallback
-— so a wrong path is a clean startup error naming the device and what
-failed, never a silent fall back to something else. Naming a device skips the
-*search*, not the checks: it still has to open through the session and pass
-the same KMS probe every automatic candidate does.
+`--gpu PATH` replaces the search with exactly that device; it still has to
+open through the session and pass the same KMS probe.
 
 **Once you know the right device, stop retyping it.** `~/.config/scoot/config.toml`:
 
@@ -252,135 +164,65 @@ the same KMS probe every automatic candidate does.
 gpu = "/dev/dri/card1"
 ```
 
-`--gpu` wins when both name one. Like the flag, this key is fail-closed
-where every other config field degrades gracefully: a wrong path is a
-startup error naming the key, because falling back would mean silently
-driving a device the config explicitly ruled out. An empty `gpu = ""` is a
-startup error on every backend; a set non-empty value is ignored with a
-warning outside `--tty`.
+`--gpu` wins when both name one. A wrong path is a startup error naming the
+key, never a silent fallback; an empty `gpu = ""` is an error on every
+backend, and a set value is ignored with a warning outside `--tty`.
 
 ---
 
-## Test 3 — connector fallback on a real unplug (issue #48)
+## Test 3 — connector fallback on a real unplug
 
-**Only if Test 2 gets a session up**, and only if `--gpu` was not needed (or
-was needed but did not print the udev-list warning — hotplug is not followed
-otherwise). Test 2 cleared both conditions on 2026-09-18.
+**Answer (2026-09-25): both monitors are driven at once on both tiers, and a
+physical DP-1 unplug and replug removes and re-adds its output.** Falling
+back onto a *different* connector has run on the dev VM
+([record](https://linear.app/yackey-labs/issue/YAC-896)).
 
-> **Not yet run — blocked on hardware, not on software.** This machine
-> currently exposes exactly one connector:
->
-> ```
-> /sys/class/drm/card2-eDP-1: status=connected enabled=enabled
-> ```
->
-> There is no second connector to fall back *to*, so the unplug this test
-> describes has no defined outcome to observe. It needs an external display
-> on USB-C (DP alt mode). Check for a second `card2-*` entry after plugging
-> one in — if none appears, that is an Asahi DCP limitation to establish
-> before blaming scoot.
->
-> Second constraint: it needs the `--tty` seat, which only one process can
-> hold. If scoot is already your desktop session, that session *is* the
-> one to test — don't start a second `--tty` instance, it will be refused.
+**Needs** an external display on USB-C (DP alt mode): check for a second
+`card2-*` connector after plugging it in; none means an Asahi DCP limit to
+establish before blaming scoot. It also needs the `--tty` seat: if scoot is
+your desktop session, that session is the one to test.
 
-Issue #48 was the last open issue in the repo (closed 2026-09-27 on unit-test
-evidence; the two unrun paths below were tracked in the hotplug-confirmation
-backlog entry and both have since run live
-on the dev VM — see
-`https://linear.app/yackey-labs/issue/YAC-896`). PR #51 implemented DRM hotplug
-and deliberately said `Refs #48`, not `Closes`: two of its four code paths
-have never run on real hardware, because nothing in a QEMU/virtio-gpu VM can
-change a connector's mode list at runtime (EDID override, off/detect cycles
-and `vkms` were all tried and documented as dead ends). A laptop with an
-external display is the only thing that can produce one of them.
-
-With scoot running under `--tty` and an external display plugged in, unplug
-the one scoot is currently driving. Expected: it falls back to the other
-connector and keeps running, rather than black-screening until restart.
-Capture the log the same way (`tee`), and note which connector it started on
-(`scoot msg outputs` names it — `eDP-1`, `HDMI-A-1` and so on).
-
-This exercises `Plan::NewConnector`, which is the only path that runs
-`set_pending` against real DRM. Plugging a *second* display in without
-unplugging the first should keep the session where it is: this is a
-one-output backend, and staying on the panel the user is looking at is
-deliberate.
-
-### Results, 2026-09-25 (partial; scoot `e1dce6f` build, kernel `fairydust` 7.1.13)
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
-
-### Results, 2026-09-25 (later): both monitors at once, multi-output phase E
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
-
-### Results, 2026-09-25 17:59Z: a physical DP-1 unplug and replug
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+With scoot running under `--tty` and both displays plugged in, unplug the
+one scoot is driving. Expected: the output is removed and its windows are
+adopted, and scoot keeps running rather than black-screening. Capture the
+log with `tee`, and note which connector it started on (`scoot msg outputs`
+names it).
 
 ## Test 4 — CPU vs GPU rendering, on a GPU that is actually a GPU
 
-**This is the only machine that can answer it.** Every GPU number the
-project has is llvmpipe's — a software rasteriser — so nothing measured so
-far says anything about real GPU performance. What the VM *did* establish is
-the shape: GLES rendering offscreen and reading each frame back cost
-**18–31x** pixman, and GPU scanout on the same rasteriser costs **~1.5x**.
-(This paragraph said "17–32x" until 2026-09-21. That pair divides out of
-round 1 of the stage-2 bench — 1.978ms/62.2µs and 2.384ms/138.3µs — and
-`https://linear.app/yackey-labs/document/milestone-6-real-gpu-rendering-pipeline-19a41dec848c:872` had already retired those two figures
-for "flattering one scene and penalising the other for no reason beyond
-round order". The medians, 64.4µs and 131.0µs, give 30.7x and 18.2x.)
-Removing the read-back closed nearly the whole gap, which means the
-read-back was the dominant cost rather than the rasterising. On real
-hardware, where rasterising stops being a CPU's problem, scanout should win
-— but that sentence is an extrapolation, and this test is what turns it into
-a number.
+**Answer (2026-09-21): scanout comes up on the split topology and costs 4–5x
+less CPU than the CPU tier** ([entry](https://linear.app/yackey-labs/issue/YAC-659)).
+`scripts/asahi-test4.sh` runs the whole test and writes its own report.
 
-Needs a `gpu-scanout` build (`nix build .#scoot-gpu`, or
-`cargo build -p scoot --features gpu-scanout` — see `docs/tty.md`), and the `--tty`
-seat.
-
-**Expect correctness questions before performance ones.** Scanout has never
-run on a real GPU, drives the **primary plane only**, and this machine is
-the split render/display case — AGX (`card1`) has the render node, `apple,dcp`
-(`card2`) owns the connectors — which the design allows for but nothing has
-exercised. If it does not come up, that result is worth more than any
-timing.
+**The question.** On the dev VM's software rasteriser, GLES with read-back
+costs 18–31x pixman and GPU scanout ~1.5x. What do they cost on a real GPU?
+Needs a `gpu-scanout` build (`nix build .#scoot-gpu`) and the `--tty` seat.
+If scanout does not come up at all, that matters more than any timing.
 
 ### The metrics that matter, in order
 
-**FPS is the wrong headline number for a compositor.** scoot renders on
-damage, not on a clock, so "frames per second" mostly measures how much the
-clients asked for. The numbers that decide whether GPU rendering is worth
-using on a laptop are:
+FPS is the wrong headline number: scoot renders on damage, so frame rate
+mostly measures what clients asked for.
 
-1. **Idle CPU.** A compositor that is fast but busy is worse on battery than
-   one slightly slower that sleeps. Sample jiffies over a fixed window with
-   nothing moving:
+1. **Idle CPU.** Sample jiffies over a fixed window with nothing moving:
+
    ```sh
    pid=$(pgrep -x scoot); read -r a b < <(awk '{print $14, $15}' /proc/$pid/stat)
    sleep 10
    read -r c d < <(awk '{print $14, $15}' /proc/$pid/stat)
    echo "jiffies over 10s: $(( (c-a) + (d-b) ))"
    ```
-2. **Frame cost under damage.** One window scrolling, then several. This is
-   where scanout should show its advantage, because it is the read-back it
-   deletes.
-3. **Memory.** `grep VmRSS /proc/$pid/status` — a GBM swapchain is not free,
-   and three buffers at panel resolution is real memory.
-4. **Power**, if you care about the laptop: GPU scanout may cut CPU wakeups
-   and raise GPU draw. Net effect is genuinely unknown and is the most
-   interesting result here.
+2. **Frame cost under damage.** One window scrolling, then several.
+3. **Memory.** `grep VmRSS /proc/$pid/status`; a GBM swapchain is three
+   buffers at panel resolution.
+4. **Power**, if you care about the laptop: scanout may cut CPU wakeups
+   and raise GPU draw.
 
 ### Method
 
-Alternate the two tiers rather than running each once. The project has
-already been burned by this: a single A/B pair once read as a **70%
-regression** that was pure noise, and it took eight alternating rounds to
-show the medians were 2.4µs apart against a 19µs spread. Same scene, same
-clients, same duration, at least four rounds each, and report medians with
-the spread — not a best-of.
+Alternate the two tiers, at least four rounds each, and report medians with
+the spread, not a best-of: a single A/B pair once read as a 70% regression
+that was noise.
 
 ```sh
 # tier A: CPU, the default
@@ -389,38 +231,22 @@ scoot --tty -- foot
 scoot --tty --renderer gles -- foot        # gpu-scanout build
 ```
 
-Confirm which tier you are actually on before trusting a number. The startup
-line names the tier either way — `scanout="gpu"` or `scanout="dumb"`, from
-`presenter.tier()` at `tty/mod.rs:501` — and `--renderer gles` without the
-feature silently keeps pixman with a warning.
-
-**A missing `scanout=` field means your grep failed, not that you are on the
-dumb tier.** This instruction used to say the dumb tier was recognisable by
-the *absence* of the field, which is wrong and wrong in the dangerous
-direction: it is exactly what a log full of ANSI escapes looks like, and that
-misreading is what cost the 2026-09-21 run its first analysis (see the traps
-at the end of this section). Strip escapes before grepping an older log:
-`sed 's/\x1b\[[0-9;]*m//g'`.
-
-### ANSWERED, 2026-09-21 — scanout comes up, and it wins by 4–5x
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+Confirm the tier before trusting a number: the startup line says
+`scanout="gpu"` or `scanout="dumb"`, and `--renderer gles` without the
+feature keeps pixman with a warning. A missing `scanout=` field means the
+grep failed (strip escapes first), not that you are on the dumb tier.
 
 ## Test 5 — does a fullscreen video go direct on a real GPU
 
-Why: a fullscreen window covering its output is now scanned out straight
-from the client's buffer on the GPU tier (`docs/tty.md`, "A fullscreen
-window scans out directly"). That has only been seen on the dev VM, with a
-test client allocating virtio dumb buffers. This asks the two questions
-only this machine can answer: does a real GL client's buffer (allocated by
-Mesa on the AGX render node, handed over `LINEAR`) import onto `apple,dcp`
-and go direct, and what does it save. It replaces the earlier one-line
-format question: the format no longer gates anything (see
-`https://linear.app/yackey-labs/issue/YAC-656`).
+**Answer (2026-09-25): yes once the pointer is hidden**: mpv goes direct
+with ~60% less compositor CPU. `apple,dcp` has no cursor plane, so a
+visible pointer ruled out every attempt until Test 17
+([entry](https://linear.app/yackey-labs/issue/YAC-656)). Planes: 1 primary,
+1 overlay (2 on kernel 7.1.13), 0 cursor.
 
-Same safety as Test 4 (a VT; `Ctrl+Alt+F<n>` gets you back). Build the
-`gpu-scanout` package at the commit you were given (`nix build .#scoot-gpu`),
-then from a VT:
+**The question.** Does a real GL client's buffer, allocated by Mesa on the
+AGX render node, import onto `apple,dcp` and go direct when the window is
+fullscreen, and what does it save? Same VT and build as Test 4:
 
 ```sh
 mkdir -p /tmp/fx
@@ -481,26 +307,22 @@ p=$(pgrep -x scoot); a=$(awk '{print $14+$15}' /proc/$p/stat); sleep 10
 b=$(awk '{print $14+$15}' /proc/$p/stat); echo "jiffies/10s: $((b-a))"
 ```
 
-### Results, 2026-09-25 — mpv goes direct once its pointer is hidden; a visible pointer rules out every attempt
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
-
 ## Test 6 — the GLES tier's dma-buf formats, and what GPU clients do with them
 
-Why: under `--renderer gles` the `zwp_linux_dmabuf_v1` feedback is now the
-GPU driver's whole import set — every format at every explicit modifier it
-names (`docs/protocols.md`, "GPU-rendering clients"), where it used to be
-`Xrgb8888`/`Argb8888` at `LINEAR` only. On the dev VM's llvmpipe that is 57
-formats, every one at `LINEAR`, because Mesa lists no other layout there;
-only this machine can say what AGX offers (tiled and compressed modifiers
-are expected), whether a GL client then allocates one of them instead of
-`LINEAR`, and whether a video player hands over `NV12` directly.
+**Answer (2026-09-25): 162 pairs (54 formats x tiled-compressed, tiled and
+`LINEAR`); GL clients pick compressed, and Mesa follows the scanout tranche
+to `LINEAR`.** mpv's `dmabuf-wayland` cannot run here (no hardware decoder:
+the AVD firmware is missing)
+([entry](https://linear.app/yackey-labs/issue/YAC-650),
+[scanout tranche](https://linear.app/yackey-labs/issue/YAC-657)).
 
-Nothing here is claimed in advance. It is a record to capture.
+**The question.** Under `--renderer gles` the `zwp_linux_dmabuf_v1` feedback
+is the GPU driver's whole import set. What does AGX offer, does a GL client
+allocate a non-`LINEAR` layout, does a video player hand over `NV12`, and
+does a fullscreen client follow the scanout tranche?
 
 **Part A — the advertised table, both GLES tiers.** The offscreen tier needs
-no VT; run it from your normal session (or a VT). The `--tty` tier needs a
-VT, as in Test 4 (`Ctrl+Alt+F<n>` gets you back).
+no VT; the `--tty` tier does.
 
 ```sh
 mkdir -p /tmp/fx
@@ -522,15 +344,12 @@ grep -v LINEAR /tmp/fx/t6-table-headless.txt | head -20   # the non-linear layou
 grep -E "NV12|P010" /tmp/fx/t6-table-*.txt
 ```
 
-(`wayland-info` is in `nixpkgs#wayland-utils`.) Read it as: a `pairs=` count
-well above 57 and `grep -v LINEAR` listing Apple-vendor modifiers is the
-expected shape; `pairs=2` would mean the driver answered no modifier query
-at all (the old table, kept on purpose — see `dmabuf::driver_tranche`);
-the two tiers' tables differing is worth a line on its own, since both
-renderers are Mesa's AGX driver.
+(`wayland-info` is in `nixpkgs#wayland-utils`.) Expected: a `pairs=` count
+well above 57 with Apple-vendor modifiers under `grep -v LINEAR`. `pairs=2`
+means the driver answered no modifier query. The two tiers' tables
+differing is worth a line on its own.
 
-**Part B — a GL client and a video player, on the `--tty` tier.** Same VT
-session as Test 5, with the log flags from there:
+**Part B — a GL client and a video player, on the `--tty` tier.**
 
 ```sh
 RUST_LOG=info,scoot=debug ./result-scoot-gpu/bin/scoot --tty --renderer gles \
@@ -550,47 +369,25 @@ grep -E 'Using DRM device|hwdec|upload|VO:|failed|error' /tmp/fx/t6-mpv.log | he
 
 (`es2gears_wayland` is in `nixpkgs#mesa-demos`.) What each answer means:
 
-- **The GL client's `add(` modifier is not `0, 0`** (not `LINEAR`) and the
-  screenshot shows gears: GPU clients now render into their native layout
-  here, the point of this change. `0, 0` with the table offering other
-  layouts is Mesa's own choice and worth recording; a non-zero
-  `create_pool(` count means the client never used dma-bufs at all.
-- **The client disappears, or the log has `import refused`**: the promise
-  broke on this hardware — the most important thing this test can find.
-  Send the trace and the log.
-- **mpv plays, `--vo=dmabuf-wayland` is the active VO and the screenshot
-  shows the video**: zero-copy video into the compositor works. Its
-  `add(` lines (in a `WAYLAND_DEBUG=1` rerun) say which fourcc it sent —
-  `NV12` is the expected one. mpv refusing the VO or failing to upload says
-  this machine has no decoder path mpv can hand over, which is a finding
-  about the machine, not about scoot. On the dev VM it could not run at
-  all (no VA-API driver, and software frames cannot be uploaded to
-  `drm_prime` there); the same NV12 path is covered there by a test that
-  allocates the buffers itself.
-- **Direct scanout, re-checked.** With the new table a fullscreen GL client
-  may allocate a tiled layout the display controller cannot scan out, in
-  which case Test 5's fullscreen frames composite instead of going direct
-  (a missed optimisation, not a failure — steering fullscreen clients to a
-  scannable layout is the per-surface scanout tranche, Part C below). If
-  Test 5 is run on a build with this change, note the modifier the client
-  sent next to the answer. And if a fullscreen buffer *does* go direct, check the fb's
-  modifier in `t5-kms-fullscreen.txt` against the client's `add(` modifier:
-  they must match. A GBM import that drops or changes a tiled modifier is
-  the one exposure `DIRECT_FLAGS` in `tty/scanout.rs` names; scoot now
-  refuses such a framebuffer and composites instead, logging `not scanning
-  out a client buffer whose framebuffer lost its tiled layout` at `debug`.
-  Seeing that line here means this machine's GBM does it (worth reporting);
-  seeing scrambled tiles on screen means the guard missed a case.
+- **The GL client's `add(` modifier is not `0, 0`** and the screenshot
+  shows gears: GPU clients render into their native layout. A non-zero
+  `create_pool(` count means the client never used dma-bufs.
+- **The client disappears, or the log has `import refused`**: the most
+  important thing this test can find. Send the trace and the log.
+- **mpv plays with `--vo=dmabuf-wayland` and the screenshot shows the
+  video**: zero-copy video works. mpv refusing the VO says this machine has
+  no decoder path, a finding about the machine, not scoot.
+- **A fullscreen buffer that goes direct** must have the same fb modifier
+  in `t5-kms-fullscreen.txt` as the client's `add(`. scoot refuses a
+  framebuffer that lost its tiled layout and logs `not scanning out a
+  client buffer whose framebuffer lost its tiled layout` at `debug`; that
+  line means this machine's GBM drops modifiers, and scrambled tiles on
+  screen mean the guard missed a case.
 
-**Part C — the scanout tranche: does a fullscreen GL client move into a
-layout the display takes, and then go direct?** On the GPU tier the window
-covering the output is sent per-surface dma-buf feedback whose first
-tranche is flagged `scanout`, names the display device (`apple,dcp`'s card,
-not AGX's render node), and lists the layouts the primary plane accepts
-(`docs/protocols.md`, "Per-surface feedback: the scanout tranche"). On the
-dev VM that tranche is `XR24`/`AR24` at `LINEAR` and the test client went
-direct with it; no GL client there can allocate a dma-buf, so whether Mesa
-acts on it is only answerable here. Same VT session and flags as Test 5:
+**Part C — the scanout tranche.** On the GPU tier the fullscreen window gets
+per-surface feedback whose first tranche is flagged `scanout`, names the
+display device, and lists the layouts the primary plane accepts
+(`docs/protocols.md`). Does Mesa move into one and go direct?
 
 ```sh
 RUST_LOG=info,scoot=debug,smithay::backend::drm::compositor=trace \
@@ -615,70 +412,40 @@ grep 'wp_presentation_feedback[@#][0-9]*\.presented' /tmp/fx/t6c-mpv.trace \
   | sed 's/.*, \([0-9]*\))$/\1/' | sort | uniq -c      # count, then flags in decimal
 ```
 
-(The `dmabuf scanout tranche` line at `debug` in `t6c.log` is the whole
-tranche; the `scanout tranche for fullscreen windows pairs=… device=…` line
-above it is its size and the device it names.) What each answer means:
+What each answer means:
 
-- **`scanout tranche … pairs=N`, then after the toggle `scanout steering
-  changed steer=Sent`, a `tranche_flags(1)` in the trace, and the `add(`
-  modifier changing after the toggle** to one in the tranche: Mesa moved
-  the fullscreen window into a scannable layout. If Test 5's
-  `successfully assigned … to plane::Handle(<primary>)` lines follow, it
-  then went direct — the whole point of this part. The modifier going back
-  after the second toggle is the revert.
-- **`eligibility changed … to=NothingOpaqueCovers` or `to=NotTheWindow`
-  while the client is fullscreen, and no `scanout steering changed`**:
-  scoot judged that Smithay would never offer the display this window's
-  buffer, so it neither tries direct scanout nor steers. `NothingOpaqueCovers`
-  means nothing opaque spans the output over a non-black background --
-  most likely the client renders with an alpha channel (an `ARGB` EGL
-  config) and declares no opaque region; `NotTheWindow` means Smithay would
-  try something else, typically a wallpaper under a window that is not
-  opaque. Neither is a failure. Worth recording which client it was and
-  whether it sets an opaque region (`grep -c set_opaque_region` on its
-  trace), since opaque-format clients are the common case; rerun it over a
-  black background with no wallpaper (`background_color = "#000000"` in
-  `[appearance]`) to see it steered.
-- **`the primary plane takes none of the advertised formats`**: nothing
-  the renderer imports is on the plane's list, so nothing is steered. Send
-  the `dmabuf scanout tranche`-less log and `t6-table-tty.txt` from Part A
-  plus `sudo drm_info` (or the plane's `IN_FORMATS` from debugfs).
-- **The trace shows the scanout tranche but the `add(` modifier never
-  changes**: Mesa did not act on it. One known reason to look for first:
-  the tranche's `target_device` is the display card, not the AGX render
-  node Mesa renders on — record which device each `tranche_target_device`
-  names (`ls -l /dev/dri`, major/minor). That is a finding about how Mesa
-  treats a split render/display machine, not a failure.
-- **`not scanning out a client buffer whose framebuffer lost its tiled
-  layout`**, followed by a second `scanout tranche` line with `lost=1`: this
-  machine's GBM loses that modifier; scoot dropped it from the tranche and
-  re-sent it. Worth reporting with the modifier.
-- **mpv's `presented` flags** are the event's last argument, which
-  `WAYLAND_DEBUG` prints in decimal and the pipeline above extracts: `9` is
-  `vsync | zero_copy` (direct), `1` is composited. Seeing `9` confirms direct
-  scanout from the client's side; seeing only `1` while Test 5's lines say
-  the primary took the buffer would be a scoot bug. (If mpv did not ask for
-  presentation feedback, the count is empty; nothing is wrong.)
-
-### Results, 2026-09-25 — tiled and compressed on offer, Mesa uses them, and follows the tranche to `LINEAR`
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+- **`scanout tranche … pairs=N`, then `scanout steering changed steer=Sent`
+  after the toggle, a `tranche_flags(1)` in the trace, and the `add(`
+  modifier changing to one in the tranche**: Mesa moved into a scannable
+  layout. Test 5's `successfully assigned … to plane::Handle(<primary>)`
+  lines then mean it went direct. The modifier going back after the second
+  toggle is the revert.
+- **`eligibility changed … to=NothingOpaqueCovers` or `to=NotTheWindow`**
+  while fullscreen, and no steering: Smithay would never offer this buffer
+  to the display, usually because the client renders with alpha and sets no
+  opaque region (`grep -c set_opaque_region` on its trace). Rerun over a
+  black background (`background_color = "#000000"` in `[appearance]`, no
+  wallpaper) to see it steered.
+- **`the primary plane takes none of the advertised formats`**: send the
+  log, Part A's `t6-table-tty.txt` and `sudo drm_info`.
+- **The tranche arrives but the `add(` modifier never changes**: Mesa did
+  not act on it. Record which device each `tranche_target_device` names
+  (`ls -l /dev/dri`): the tranche names the display card, not the render
+  node Mesa uses.
+- **A second `scanout tranche` line with `lost=1`**: this machine's GBM
+  loses that modifier, and scoot dropped it and re-sent the tranche.
+- **mpv's `presented` flags**: `9` is `vsync | zero_copy` (direct), `1` is
+  composited. Only `1` while the primary took the buffer is a scoot bug.
 
 ## Test 7 — explicit sync (`linux-drm-syncobj-v1`) on a real GPU
 
-Why: on the GPU tier scoot now offers explicit sync where a DRM device can
-import timeline syncobjs and wait on them with an eventfd
-(`docs/protocols.md`, "Explicit sync"). It tries the display device first
-and the render nodes (`/dev/dri/renderD*`) second, because on this machine the display controller
-(`apple,dcp`) and the GPU (AGX) are separate DRM devices and only the GPU's
-driver is expected to support syncobjs. On the dev VM (virtio-gpu, one
-device) the display device passes, and a test client that signals its own
-timelines was seen held until its acquire point signalled and released only
-after scoot was done with each buffer. Whether the global comes up here,
-on which device, and whether a real Vulkan client uses it, is only
-answerable here. Nothing is claimed in advance.
+**Answer (2026-09-25): offered on the display device, and `vkcube` uses it**
+([entry](https://linear.app/yackey-labs/issue/YAC-698)).
 
-Same VT session and build as Test 5 (a `gpu-scanout` build):
+**The question.** scoot offers explicit sync where a DRM device can import
+timeline syncobjs, trying the display device first and the render nodes
+second. Does the global come up here, on which device, and does a real
+Vulkan client use it? Same VT and build as Test 5:
 
 ```sh
 RUST_LOG=info,scoot=debug ./result-scoot-gpu/bin/scoot --tty --renderer gles \
@@ -703,48 +470,29 @@ grep -m3 'protocol error\|killed' /tmp/fx/t7.log
 
 What each answer means:
 
-- **`explicit sync (wp_linux_drm_syncobj_manager_v1) offered
-  device=/dev/dri/renderD128`**: the display device could not import
-  timelines and the fallback took over, the shape this machine was
-  expected to have. `device=the display device` means `apple,dcp`'s
-  driver supports syncobjs after all (worth a line). `not offered` with
-  both `explicit-sync candidate` lines at debug means neither could, and
-  no client here is offered explicit sync; send the log.
-- **`import_timeline` and `set_acquire_point` counts above zero, and
-  `vkcube` spinning in both screenshots**: a real Vulkan client runs with
-  explicit sync on scoot. Zero with the global present means Mesa chose
-  not to use it (its driver may lack what WSI needs); the cube still
-  spinning is then implicit sync, as before.
-- **The cube freezes, stutters every few seconds, or the client
-  disappears**: a release or acquire point went wrong. Send the trace and
-  the log, and the `protocol error` grep. A `no_memory` kill names the
-  outstanding-wait bound, which a real client should never reach.
-- **On an NVIDIA machine** (not this one), the same steps with any Vulkan
-  or GL app answer the question that matters most for NVIDIA users; this
-  project has no NVIDIA hardware to run them on.
-
-### Results, 2026-09-25 — offered on the display device, and `vkcube` uses it
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+- **`explicit sync (wp_linux_drm_syncobj_manager_v1) offered device=…`**
+  names the device. `not offered`, with both `explicit-sync candidate`
+  lines at debug, means neither could; send the log.
+- **`import_timeline` and `set_acquire_point` above zero and the cube
+  spinning in both screenshots**: a Vulkan client runs with explicit sync.
+  Zero with the global present means Mesa chose implicit sync.
+- **The cube freezes, stutters or disappears**: a release or acquire point
+  went wrong. Send the trace, the log and the `protocol error` grep.
+- **On an NVIDIA machine**, the same steps answer the question that matters
+  most for NVIDIA users.
 
 ## Test 8 — `--nested --renderer gles` handing its frames to the host as dma-bufs
 
-Why: in a `gpu-scanout` build, a `--nested --renderer gles` scoot whose
-host composites on the same GPU no longer reads each frame back into
-`wl_shm`: it copies the frame on the GPU into a buffer shared with the host
-(`docs/tty.md`, "Which renderer draws the frames"). On the dev VM that works
-end to end -- the host's screenshot is byte-identical to the nested one, and
-the protocol trace shows the buffers created and attached -- but its GPU is
-llvmpipe, where drawing the frame in software is nearly all of the cost, so
-per frame it measured the same as read-back (and a little dearer per resize,
-~0.9 ms of the ~14 ms a resize costs there). Whether dropping the copy
-saves CPU on a GPU that is a GPU is only answerable on one. Nothing is
-claimed in advance.
+**Answer (2026-09-25): nested CPU 1.8–2x lower and host CPU 2.2–3x lower,
+pixels identical; niri imports scoot's compressed buffers intact**
+([entry](https://linear.app/yackey-labs/issue/YAC-750)).
 
-No VT switch: the bench starts its own host (an outer headless scoot on
-the same GPU, sized so the nested window fills it) from a terminal in your
-normal session. It needs `foot` on `PATH` (`nix shell nixpkgs#foot` if it
-is not installed). Same commit for both builds (the Build section's two):
+**The question.** A `gpu-scanout` `--nested --renderer gles` scoot copies
+each frame on the GPU into a buffer shared with the host instead of reading
+it back into `wl_shm`. Does that save CPU on a real GPU?
+
+**Part A — scoot hosting scoot, no VT.** Needs `foot` on `PATH`; both builds
+from the same commit:
 
 ```sh
 for build in result result-scoot-gpu; do
@@ -756,34 +504,20 @@ grep -h 'presentation:\|frames:\|resizes:\|pixels:' /tmp/fx/t8-*.txt
 
 What each answer means:
 
-- **`presentation:`** must read `by read-back ... no gpu-scanout feature`
-  for `result` and `by dma-buf (no read-back)` for `result-scoot-gpu`. A
-  gpu build that says read-back names its reason (a host on another DRM
-  device than the renderer, no common format, GBM refusing): send
-  `/tmp/fx/t8-result-scoot-gpu-inner.log`.
-- **`frames:` ms/tick, nested and host, gpu build against default**: the
-  number this test is for. Lower nested CPU per tick under the same load is
-  the copy that is gone; the host figure says whether importing the buffer
-  instead of uploading it helped the host too.
-- **`resizes:` ms/size** and the RSS/fd lines around them: a new size
-  allocates host buffers under dma-buf, so a small increase is expected;
-  fd counts must be the same before and after on both processes.
-- **`pixels: ... identical`** on both builds: the host shows exactly what
-  the nested scoot rendered, the right way up. `DIFFERENT` is a bug: send
+- **`presentation:`** reads `by read-back ... no gpu-scanout feature` for
+  `result` and `by dma-buf (no read-back)` for `result-scoot-gpu`. A gpu
+  build that reads back names why: send its `-inner.log`.
+- **`frames:` ms/tick, nested and host**: the number this test is for.
+- **`resizes:`** may rise a little; fd counts must match before and after.
+- **`pixels: ... identical`** on both builds. `DIFFERENT` is a bug: send
   both PNGs.
-
-Results moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
 
 ### Part B -- nested inside your own desktop
 
-Part A is scoot hosting scoot: one importer, Smithay's. The daily-drive
-case is scoot nested inside the desktop you normally run -- GNOME, KDE,
-sway, niri -- whose importer is not Smithay's and whose feedback on this
-GPU likely offers tiled or compressed layouts, not only `LINEAR`. If your
-session *is* scoot, do this from a VT running another compositor instead
-(`sway` or `niri` from `nix shell`), and say which.
-
-From a terminal in that desktop, same two builds:
+The daily-drive case: a host whose importer is not Smithay's and likely
+offers tiled or compressed layouts. If your session is scoot, run another
+compositor on a VT (`sway` or `niri` from `nix shell`) and say which. From
+a terminal in that desktop:
 
 ```sh
 for build in result result-scoot-gpu; do
@@ -814,34 +548,25 @@ Take a screenshot of the scoot window with your desktop's own tool too.
 What each answer means:
 
 - **`presenting to the host by dma-buf ... modifiers=[...]`** for the gpu
-  build: your desktop takes scoot's buffers directly. The modifiers show
-  whether a tiled layout was chosen (anything but `Linear`). `by read-back
-  ... reason=` names why not; send the log.
-- **`created` above zero and `failed` zero**: the host imported every
-  buffer. Any `failed` means it refused one, and the log must then show
-  exactly one `presenting to the host by read-back into wl_shm from now on`
-  warning with scoot still drawing -- anything else is a bug.
-- **The two `jiffies` lines**: nested CPU for the same load, read-back
-  against dma-buf, inside a real desktop. This is the number the change is
-  for. Both runs carry the protocol trace's cost; if they come out close,
-  rerun the loop without `WAYLAND_DEBUG=client` for a cleaner pair.
-- **Your desktop's screenshot of the window against `t8b-*.png`**: the same
-  picture, the right way up, with no garbled tiles. Scrambled blocks mean a
-  layout was mismatched between scoot and the host: send both, and the
+  build: the host takes scoot's buffers directly. `by read-back ...
+  reason=` names why not.
+- **`created` above zero and `failed` zero**: every buffer imported. A
+  `failed` must be followed by exactly one `presenting to the host by
+  read-back into wl_shm from now on` warning with scoot still drawing.
+- **The two `jiffies` lines**: nested CPU, read-back against dma-buf. If
+  close, rerun without `WAYLAND_DEBUG=client`.
+- **Your desktop's screenshot against `t8b-*.png`**: the same picture, the
+  right way up. Scrambled blocks mean a layout mismatch: send both and the
   `add(` lines.
-
-Results moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
 
 ## Test 9 — scoot vs niri on a real GPU
 
-Why: the scoot/niri A/B in [`dev/benches/benchmarks.md`](dev/benches/benchmarks.md) ran on
-the dev VM, where it could only be half an answer. niri renders only through
-GLES and refuses a software renderer on `--tty`. The VM's GPU has no 3D, so
-there niri could run only nested, and both GLES paths (niri's and scoot's)
-rasterised on llvmpipe. On the VM, the pixman row is the honest GPU-less
-comparison. What the GLES rows cost on a real GPU, and what either
-compositor costs on a real `--tty` session, can only be measured on a
-machine like this one. Nothing is claimed in advance.
+**Answer (2026-09-25), except input latency: on the real panel scoot-gpu
+used the least total CPU for relayout and pointer motion; pixman the
+most.** Numbers are in [`dev/benches/benchmarks.md`](dev/benches/benchmarks.md).
+
+**The question.** The dev VM's scoot/niri A/B could only run niri nested on
+llvmpipe. What do the GLES rows and a real `--tty` session cost here?
 
 Needs: `niri` (`nix build nixpkgs#niri -o /tmp/fx/niri`), `cage`,
 `wlr-randr`, `foot` and `grim` on `PATH`, both scoot builds from
@@ -851,11 +576,8 @@ It also needs the benchmark's pointer helper:
 
 ### Part A — nested, no VT
 
-This is the same script and the same scenes as the VM run. The one change is
-that the host (cage, headless) renders with GLES, which gives it
-`linux-dmabuf`. That is what lets niri's nested backend use the AGX instead of
-falling back to software, and what lets a `gpu-scanout` scoot present by
-dma-buf (Test 8). It runs inside your normal session and takes no seat.
+The same script and scenes as the VM run, with the host (cage, headless)
+on GLES so both nested compositors can use the AGX.
 
 ```sh
 common="HOST_RENDERER=gles2 SCOOTCTL=$PWD/result-scootctl/bin/scootctl NIRI=/tmp/fx/niri/bin/niri VPTR=/tmp/fx/vptr/release/nab-vptr"
@@ -869,33 +591,20 @@ scripts/niri-ab/summarize.sh /tmp/fx/t9a /tmp/fx/t9a-diag > /tmp/fx/t9a.md
 Check each of these before trusting any row:
 
 - `grep -h "GL Renderer" /tmp/fx/t9a/r1-*/inner.log` names the AGX, not
-  `llvmpipe`, for niri and for scoot-gles. Each should have one line. niri's
-  default log filter hides this line, so the script runs niri with
-  `RUST_LOG=niri=debug,smithay::backend::renderer::gles=info`. A niri log
-  without the line means the filter was lost, not that nothing rendered.
+  `llvmpipe`, once each for niri and scoot-gles. A niri log without the
+  line means its log filter was lost.
 - `grep -h "presenting to the host" /tmp/fx/t9a-gpu/r1-*/inner.log` says
-  `by dma-buf`. `by read-back` means Test 8's path did not come up, so read
-  its reason.
+  `by dma-buf`.
 - `/tmp/fx/t9a/notes.log` is empty or absent. A line there means a window
-  never mapped, a compositor never went idle, or a session was killed for
-  running past `SESSION_TIMEOUT`. `HOST_RENDERER=gles2` itself could not be
-  checked on the dev VM: cage's GLES renderer cannot allocate its output
-  there (`gbm_bo_create failed: Permission denied` on virtio-gpu), and a
-  nested niri whose host has no output never answers IPC. If that happens
-  here as well, `host.log` in the session's directory says so.
+  never mapped, a compositor never went idle, or a session timed out;
+  `host.log` says whether cage could allocate its output.
 
 ### Part B — `--tty`, needs a VT
 
-Run each compositor as the session on a spare VT, and measure from a `foot`
-inside it. Read the [Safety](#safety) section first. Its way back,
-`Ctrl+Alt+F<your desktop's VT>`, works in niri too, even with this config's
-empty key bindings: niri handles the VT-switch keysyms itself, before it
-consults any binds (`find_bind` in its `src/input/mod.rs`). **Stay on that
-VT while a window is being measured**: a compositor on an inactive VT is
-paused, and its numbers look spectacular for exactly the wrong reason
-(Test 4 explains this). Each session covers one tier. Run the tiers alternately, at least
-twice each: scoot (dumb + pixman), niri, scoot-gpu `--renderer gles`, niri,
-and so on.
+Run each compositor as the session on a spare VT and measure from a `foot`
+inside it. `Ctrl+Alt+F<n>` works in niri too, even with this config's empty
+binds. Alternate the tiers, at least twice each: scoot (dumb + pixman),
+niri, scoot-gpu `--renderer gles`, niri, and so on.
 
 ```sh
 # the benchmark's niri config binds no keys, so start its foot from the config;
@@ -909,18 +618,13 @@ RUST_LOG=niri=debug,smithay::backend::renderer::gles=info \
     /tmp/fx/niri/bin/niri -c /tmp/fx/niri-t9.kdl 2>/tmp/fx/t9b-niri.log
 ```
 
-If `xwayland-satellite` is on your `PATH`, niri starts it as a separate
-process, and `sample.sh` measures niri's process only, so that CPU would go
-uncounted. The `xwayland-satellite { off }` block above stops niri from
-starting it. Check with `pgrep -a xwayland-satellite` before measuring. scoot
-is measured without `--xwayland` for the same reason.
+The config keeps niri from starting `xwayland-satellite`, whose CPU
+`sample.sh` would not count; check with `pgrep -a xwayland-satellite`.
+scoot runs without `--xwayland` for the same reason.
 
-Open two more `foot`s so that three columns exist: `Super+Return` in scoot,
-`niri msg action spawn -- foot` in niri. Put `$PWD/result-scootctl/bin` on
-`PATH` for the scoot lines, then run the following from one of the
-`foot`s. `session` makes `sample.sh` measure the compositor it is running
-inside. On a machine whose desktop is scoot, `pgrep -x scoot` would find
-your live session too.
+Open two more `foot`s (`Super+Return` in scoot, `niri msg action spawn --
+foot` in niri), put `$PWD/result-scootctl/bin` on `PATH`, and run from one
+of them. `session` makes `sample.sh` measure the compositor it runs inside.
 
 ```sh
 S=scripts/niri-ab/sample.sh; O=/tmp/fx/t9b.tsv
@@ -942,49 +646,26 @@ $S session 30 shot-ipc -- sh -c 'for i in $(seq 10); do niri msg action screensh
 $S session 30 shot-grim -- sh -c 'for i in $(seq 10); do grim /tmp/fx/t9b-grim.png; sleep 0.2; done' >> $O
 ```
 
-On a real `--tty`, both compositors draw the pointer, which the nested run
-could not compare: nested, niri composites its pointer into every frame and
-scoot leaves it to the host. So the pointer row is the new information here.
-Under `--renderer gles`, scoot's memory should stay flat across the
-screenshot lines. Before PR #238, each capture of a still screen kept its
-read-back buffer until the next frame drew
-([fixed](https://linear.app/yackey-labs/issue/YAC-649)).
-On the dev VM's llvmpipe that buffer was process heap, so the RSS column
-(second from last) grew by one frame per capture. On a real GPU it is a
-driver allocation. It only counts in RSS while it is mapped into the
-process, so a leak may show there or may not. Two checks cover it:
-
-- The RSS column should not climb by about one frame per capture (about
-  8 MB at 1080p). If it does, that is a regression; send the log.
-- If the driver reports per-process GPU memory through DRM fdinfo, compare
-  `grep -h '^drm-total-' /proc/$(pidof scoot)/fdinfo/*` before and after
-  the screenshot lines. It should not grow by a frame per capture either.
-  If there are no such lines, skip this check: scoot's own tests pin the
-  fix by counting live GL objects, not by memory.
+On a real `--tty` both compositors draw the pointer, so the pointer row is
+new information. Under `--renderer gles`, scoot's memory should stay flat
+across the screenshot lines: the RSS column must not climb by about one
+frame per capture (~8 MB at 1080p), and, if the driver reports DRM fdinfo,
+`grep -h '^drm-total-' /proc/$(pidof scoot)/fdinfo/*` should not grow by a
+frame per capture either ([fixed leak](https://linear.app/yackey-labs/issue/YAC-649)).
 Quit with `Super+Shift+e` (scoot) or, from a `foot` in niri,
 `niri msg action quit --skip-confirmation`.
 
-### Results, 2026-09-25
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
-
 ## Test 10 — does the GPU driver keep a copy of each imported dma-buf plane
 
-Why: scoot counts the file descriptors each client makes it hold, and a
-GLES renderer can hold one more per dma-buf plane it imports. On the dev
-VM's software renderer (llvmpipe) it does: a three-plane `YU12` buffer costs
-scoot six fds, not three. scoot measures this once per session, around the
-first import, logs the answer, and counts the copies against the client
-(`docs/protocols.md`, "Per-client limits on what scoot keeps"). A hardware
-driver is expected to import into a GEM handle and keep no fd, which would
-log `copies_per_plane_per_output=0`. That expectation is reasoned from
-Mesa's source, not measured; this machine is the check.
+**Answer (2026-09-25): yes, one fd per plane
+(`copies_per_plane_per_output=1`), and scoot counts it.** After a client
+quits, one fd can linger until the next redraw.
 
-The log line alone is not enough. scoot measures right around the import,
-so a driver that makes its copy later, on the first frame that draws the
-buffer, would log 0 and still hold the copies uncounted. So this compares
-scoot's real dma-buf fds with a client running against what the logged
-number predicts.
+**The question.** scoot measures, around the first import, how many fds the
+renderer keeps per dma-buf plane and charges them to the client. A driver
+that copies later, on the first draw, would log 0 and still hold copies
+uncounted, so this compares scoot's real dma-buf fds against the logged
+number.
 
 ```sh
 mkdir -p /tmp/fx
@@ -1005,110 +686,58 @@ ls -l /proc/$(pidof scoot)/fd | grep -c /dmabuf: >> /tmp/fx/t10-dmabuf-fds.txt  
 ```
 
 What to compare: let `N` be the logged `copies_per_plane_per_output`, `P`
-the first line of `t10-planes.txt` (planes the client added), and `B`,
-`R` the first two lines of `t10-dmabuf-fds.txt` (before, running). With
-the client still holding every buffer it made (vkcube keeps its swapchain;
-the second line of `t10-planes.txt` should be 0 or small),
-`R - B` should be about `P x (1 + N)`, give or take the few dma-bufs scoot
-allocates for itself once it starts drawing (on the dev VM, 3). If it is
-clearly more -- roughly `P x (1 + N + 1)` -- the driver keeps copies scoot
-did not see at import, and scoot is under-counting on this hardware: send
-all four files. If `N` is 0 and `R - B` is about `P`, the driver keeps
-nothing and scoot charges nothing extra, which is the expected result. The
-third line of `t10-dmabuf-fds.txt` should be back near `B` once the client
-has quit.
-
-### Results, 2026-09-25 — the AGX driver keeps one fd per plane, and scoot counts it
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+the first line of `t10-planes.txt`, and `B`, `R` the first two lines of
+`t10-dmabuf-fds.txt`. With the client holding its swapchain (the second
+line of `t10-planes.txt` 0 or small), `R - B` should be about `P x (1 + N)`,
+plus the few dma-bufs scoot allocates for itself (3 on the dev VM). Clearly
+more, about `P x (2 + N)`, means scoot under-counts on this hardware: send
+all four files. The third line should be back near `B` after the client
+quits.
 
 ## Test 11 — output remove/restore, reconnected modeset, multi-head mode change (dumb tier)
 
-Why: PR #249 (restore windows, workspaces and binds when a monitor
-reconnects) merged with its live leg unverified — "needs physical hands".
-The virtual-pull rig (proven 2026-09-26, see `ASAHI.local.md`) removes the
-hands: forcing DP-1 `off` plus a synthetic udev change event is an unplug,
-forcing it `on` plus the same event is a replug, and the kernel state is
-readable throughout (`status`, `modes`, the `force` file itself). This runs
-the #249 runbook for real — remove with windows on DP-1, return, positional
-binds — plus the reconnected-modeset check and a multi-head mode change,
-all on the dumb tier (`--renderer gles` untouched; that runtime add is a
-separate ticket).
+**Answer (2026-09-26): all three legs pass.** Forcing DP-1 off removes its
+output and adopts its windows; forcing it on restores them in order under a
+fresh output id, and positional binds reach the returned monitor; `--mode
+1280x720` drives DP-1 at that mode. A runtime mode switch stays refused by
+design (`wlr-output-management` is read-only).
 
-Built on the machine itself (native aarch64) from `main` at `326edd0`,
-with `nix build .#scoot .#scootctl`:
+**The virtual-pull rig** stands in for a cable, no hands needed. Start the
+session first, then force and trigger (a force with nothing running does
+not flip sysfs status), and read every force value back:
 
-| binary | store path | sha256 |
-| --- | --- | --- |
-| `scoot` | `/nix/store/flpc4ym2bkdr5jpw05i1z3hpjw0hx8bp-scoot-0.1.0` | `99fdb826f37dabe9bc260aa30cfd4f60417d079a8a469389f01726b06f93f7bb` |
-| `scootctl` | `/nix/store/1nr7xs7zmy8a9lbadljb1kn9gvzf95bh-scootctl-0.1.0` | `681386457ee620d8fc4cce013b89f1e927e332a1eade1eea476e36925efc9377` |
+```sh
+echo off | sudo tee /sys/kernel/debug/dri/2/DP-1/force   # read it back
+sudo udevadm trigger --subsystem-match=drm --action=change
+# a few seconds later: status=disconnected, 0 modes
+echo on | sudo tee /sys/kernel/debug/dri/2/DP-1/force
+sudo udevadm trigger --subsystem-match=drm --action=change
+# status=connected, 21 modes
+```
 
-Machine: Apple M2 (Mac14,2 / j413), NixOS 26.11, kernel 7.1.13
-(fairydust), eDP-1 (2560x1600, its only mode) + DP-1 (21 modes, monitor
-awake throughout the run). Sessions on VT 2 against a private `seatd`
-(`~/fx/vt-run.sh` / `~/fx/vt-stop.sh`), config `[output] scale = 1.5` only
-(`~/fx/test.toml`), socket `/run/user/1000/scoot-vp.sock`. Raw logs,
-window snapshots, `wlr-randr` outputs and screenshots stay on the machine
-under `~/fx/vpull-dumb/` and `~/fx/vpull-mode/`; build log at
-`~/fx/build-326edd0.log`.
-
-Rig correction worth recording: `/sys/kernel/debug/dri/2` is a symlink
-to `soc:display-subsystem` — both force paths are the same file, so no
-kernel mechanism distinguishes writes by path. One write to the alias
-path appeared to echo through `tee` but read back `unspecified` (cause
-unknown); the retry latched. Every force value below was verified by
-reading the file back — that read-back discipline, not the path, is
-what makes the rig trustworthy.
+The override is sticky: reboot afterwards and check that `force` reads
+`unspecified`. A monitor left without signal through the reboot drops HPD
+for real and needs its power button before the next DP-1 run. Never force
+eDP-1.
 
 ### Leg 1 — remove: force DP-1 `off`, windows adopted to the panel
 
-Baseline: `--tty` session up (`wayland-1`, zero `ERROR` lines), both heads
-lit — eDP-1 id 1 (2560x1600@60), DP-1 id 2 (1920x1080@60, at logical
-x=1707). Two `foot` windows spawned and carried to the second screen with
-`move-window-to-output-index 1`: id 1 at x=1719, id 2 at x=2353, both
-`output: 2`, `visible: true`, id 2 focused. Screenshots of both heads
-(`before-out1.png`, `before-out2.png`).
-
-```sh
-echo off | sudo tee /sys/kernel/debug/dri/2/DP-1/force   # reads back: off
-# status still connected/21 modes here -- the force needs a redetection
-sudo udevadm trigger --subsystem-match=drm --action=change
-# 5 s later: status=disconnected, 0 modes
-scoot msg outputs   # [{"id":1,"name":"eDP-1"}] -- DP-1 gone
-scoot msg windows   # id 1 + id 2, both output: 1, visible: false, focused: false
-```
-
-The compositor saw the same transition its udev monitor delivers on a real
-pull:
+With both heads lit and two `foot`s carried to DP-1
+(`move-window-to-output-index 1`), force off and trigger. Look for:
 
 ```
 INFO scoot::compositor::tty::hotplug: drm: this connector went away connector=DP-1
 INFO scoot::compositor::tty::hotplug: drm: a display went away; removing its output output=2
 ```
 
-`wlr-randr` lists only eDP-1 afterwards. The eDP-1 screenshot is
-byte-identical to the baseline empty-panel shot (sha256
-`409a0f30…51444` both) — the adopted workspace stays inactive, so nothing
-piled onto the visible desktop. Observed, not judged: with nothing on the
-panel, both adopted windows report `focused: false`; there is no window on
-the active workspace to hold focus, and the design never moves it.
-
-**Leg 1 result: pass.** Output removed, both windows adopted to eDP-1 and
-still open.
+`scoot msg outputs` lists only eDP-1; `scoot msg windows` shows both windows
+on output 1, `visible: false` (adopted to a background workspace, so the
+visible panel is unchanged).
 
 ### Leg 2 — return: force `on`, workspaces restored, binds follow
 
-```sh
-echo on | sudo tee /sys/kernel/debug/dri/2/DP-1/force    # reads back: on
-# status still disconnected/0 modes until the trigger
-sudo udevadm trigger --subsystem-match=drm --action=change
-# 6 s later: status=connected, 21 modes
-scoot msg outputs   # [{"id":1,"name":"eDP-1"},{"id":3,"name":"DP-1"}]
-scoot msg windows   # id 1 + id 2, both output: 3, visible: true
-```
-
-The returned monitor comes back under a **fresh id (3, not 2)**, exactly
-the case #249 was built for, and the restore fired:
+Force on and trigger. Look for the output under a **fresh id**, the restore,
+and a full-commit modeset:
 
 ```
 INFO scoot::compositor::tty::hotplug: drm: driving a newly connected display connector=DP-1 crtc=crtc::Handle(68) width=1920 height=1080 scanout="dumb"
@@ -1117,40 +746,17 @@ INFO scoot::compositor::reconnect: a display came back; restored its workspaces 
 INFO scoot::compositor::tty::dumb: drm: modeset (full commit)
 ```
 
-Column order preserved exactly (id 1 x=1719 w=622, id 2 x=2353 w=622 —
-identical rects to the baseline), both `visible: true` (the restored
-workspace is active again). The returned head's screenshot shows both
-foot windows with the same shell content as the baseline (a ~300-byte PNG
-difference is the cursor blink phase, verified by eye); the panel shot is
-unchanged. Fresh full-commit modeset, no stale frames.
-
-Bind proof, through real key injection of the **default** binds (a window
-was placed on each screen first so both directions are observable):
-
-- `super+shift+period` with a focused window on eDP-1 → the window lands
-  on output 3 with focus following it.
-- `super+period` with focus on eDP-1 → focus moves to the DP-1 window on
-  output 3; `super+comma` → focus returns to the eDP-1 window.
-
-**Leg 2 result: pass.** Fresh-`OutputId` restore by connector identity,
-active workspace back, both positional binds reach the returned monitor.
+Both windows back with identical rects and `visible: true`. Then the
+default binds: `super+shift+period` carries a focused eDP-1 window to the
+returned head; `super+period` and `super+comma` move focus there and back.
 
 ### Leg 3 — multi-head mode change, and the runtime refusal that is by design
 
-First the negative half, against the running session: `wlr-randr` offers
-DP-1 exactly one mode (1920x1080, preferred + current), and
-`wlr-randr --output DP-1 --mode 1280x720` answers `unknown mode`, rc=1.
-That is the documented shape — `wlr-output-management-v1` is read-only
-(`README.md`), per-output geometry lives in the config file
-(`https://linear.app/yackey-labs/issue/YAC-783`), and scoot advertises one
-mode per output by construction (`set_mode` in
-`crates/scoot/src/compositor/headless.rs`: preferred + current, nothing
-else). There is no IPC mode path either. The refused session carried on
-undisturbed at 1920x1080.
-
-The positive half is the startup `--mode` path, which is the real modeset
-mechanism: session restarted with `--mode 1280x720` (a mode DP-1 offers;
-eDP-1 offers only 2560x1600):
+`wlr-randr --output DP-1 --mode 1280x720` against the running session must
+answer `unknown mode`, rc=1, and leave the session undisturbed: scoot
+advertises one mode per output and per-output geometry lives in the config
+([entry](https://linear.app/yackey-labs/issue/YAC-783)). Then restart with
+`--mode 1280x720`. Look for:
 
 ```
 WARN scoot::compositor::tty::gpu: drm: connector offers no mode of the requested size; using its preferred mode connector=eDP-1 width=1280 height=720
@@ -1159,109 +765,42 @@ INFO scoot::compositor::tty: drm: driving this device path=/dev/dri/card2 connec
 INFO scoot::compositor::tty: drm: driving this device path=/dev/dri/card2 connector=DP-1 crtc=crtc::Handle(68) width=1280 height=720 scanout="dumb"
 ```
 
-(`Unable to become drm master, assuming unprivileged mode` appears once in
-this log and once in leg 1's — routine, not caused by `--mode`.)
-
-`outputs` reports DP-1 at logical 854x480; `wlr-randr` (itself the client
-observing `wl_output.mode`/`done`) lists 1280x720 as preferred + current.
-A `foot` spawned and carried to the second screen maps `visible: true`,
-focused, and its screenshot shows a correct layout at the new mode with
-the focus ring and no garbage; the panel is untouched.
-
-**Leg 3 result: pass**, with the premise corrected: no runtime mode switch
-exists to test (refused by design, refusal itself verified harmless); the
-`--mode` startup modeset is the change path and works per connector.
-
-### Teardown and final box state
-
-`~/fx/vt-stop.sh`: active VT back to 1, nothing left running,
-`/run/seatd.sock` gone, the user's tty1/seat0 login untouched. Then
-`sudo reboot` (remote-safe, same generation) to clear the sticky
-force override, and re-verification: kernel 7.1.13, force `unspecified`,
-eDP-1 connected, no compositor running, no strays.
-
-One honest deviation: DP-1 reads `disconnected`/0 modes after the final
-reboot — the monitor entered standby during the ~80 s with no signal and
-dropped HPD for real (force `unspecified`, so no override is masking
-anything). A forced-`on` probe still read `disconnected`/0, i.e. the panel
-answers nothing even driven, which is the documented "needs a power
-button" state, not a stuck override; a second reboot cleared the probe's
-`on` back to `unspecified`. All three legs ran while the monitor was
-awake, so nothing above is affected — but the box was found with DP-1
-awake and is left with it asleep.
-
-### Results, 2026-09-26 — #249's live leg is proven, no product change needed
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+`wlr-randr` lists DP-1 at 1280x720, preferred + current, and a `foot`
+carried there draws correctly. `Unable to become drm master, assuming
+unprivileged mode` is routine on every non-root `--tty` run.
 
 ## Test 12 — GPU-tier runtime add, real replug and multi-head mode change (physical hands)
 
-Why: after Test 11 three hotplug paths were still unrun on hardware: a
-GPU-tier runtime add (a fresh `DrmCompositor` and EGL context beside a
-live one), a real-HPD remove/restore on the GPU tier (Test 11 used the
-virtual-pull rig on the dumb tier), and a multi-head mode change on the GPU
-tier. The DP-1 monitor was asleep all day and nothing remote could wake it
-(`ASAHI.local.md`), so this run waited for someone at the machine. Every
-transition below is a real power-on or cable pull. No `force` override was
-written, so no reboot was needed afterwards.
+**Answer (2026-09-26): all three legs pass on the GPU tier.** Powering on a
+sleeping monitor adds a GPU-scanout head in ~50 ms; a real unplug adopts
+its window and the replug restores it under a fresh id with binds
+following; `--mode 1280x720` holds across a replug. Adopted windows feel
+like they disappear: that is the designed adopt-as-background-workspace
+behaviour, a UX question rather than a failure.
 
-Built on the machine from `main` at `87e1935` with
-`cargo build -p scoot --features gpu-scanout`, run through `~/fx/dev.sh`
-(which sources the flake dev shell's exported environment), into
-its own target dir (`~/scoot-live-target`, `scoot` sha256 `57555773…9b1515d`).
-Same machine, kernel, VT 2 + private `seatd` recipe and `[output] scale =
-1.5` config as Test 11, `--renderer gles`. Scripts: `~/fx/live-start.sh`,
-`live-snap.sh NAME` (outputs, windows, fd count, one screenshot per output)
-and `live-stop.sh` for legs 1–2. Leg 3 used their parameterised copies
-`live-start2.sh` / `live-snap2.sh` / `live-stop2.sh` with
-`LIVE_DIR=live-mode SCOOT_EXTRA="--mode 1280x720"`. Every bind below was
-sent as IPC key injection (`scoot msg key super+shift+period`), not a
-physical keypress. A udev monitor and a 0.5 s DP-1 sysfs poller ran
-throughout. Raw logs, snapshots and screenshots are under `~/fx/live/`
-(legs 1–2) and `~/fx/live-mode/` (leg 3), one directory per phase.
+Test 11's three legs on `--renderer gles`, with real power-on and cable
+pulls instead of the rig, so no reboot is needed afterwards. Run a udev
+monitor and a 0.5 s DP-1 sysfs poll throughout, and count scoot's fds
+(`ls /proc/$(pidof scoot)/fd | wc -l`) at each phase.
 
 ### Leg 1 — runtime add on the GPU tier: power on a sleeping monitor
 
-scoot came up with only eDP-1 (DP-1 `disconnected`, 0 modes), two foot
-windows on it, 51 fds. Then the monitor's power button was pressed. The
-sysfs poller read `connected`, 21 modes, at 01:02:57.60Z. scoot logged:
+Start with DP-1 asleep (`disconnected`, 0 modes) and two `foot`s on eDP-1,
+then press the monitor's power button. Look for, within ~50 ms of sysfs
+reading `connected`:
 
 ```
 INFO scoot::compositor::tty::hotplug: drm: driving a newly connected display connector=DP-1 crtc=crtc::Handle(68) width=1920 height=1080 scanout="gpu"
 INFO scoot::compositor::tty::hotplug: drm: a display was connected; added an output for it connector=DP-1 output=2 width=1920 height=1080
 ```
 
-The first hotplug log line (01:02:57.571Z) was 50 ms ahead of the new output
-(57.622Z), with a second EGL context and GLES renderer created beside the
-live one. `outputs` lists DP-1 as id 2 at logical x=1707, 1280x720
-(scale 1.5). `super+shift+period` carried window 2 there. Its screenshot
-shows a correct half-width column with the focus ring. fds: 51 before, 63
-after the add, 66 once window 2 was on the new head.
-
-**Leg 1 result: pass.**
+with a second EGL context beside the live one. `super+shift+period` carries
+a window there and it draws correctly.
 
 ### Leg 2 — real unplug and replug on the GPU tier
 
-Cable pulled with window 2 focused on DP-1:
-
-```
-INFO scoot::compositor::tty::hotplug: drm: this connector went away connector=DP-1
-INFO scoot::compositor::tty::hotplug: drm: a display went away; removing its output output=2
-```
-
-The output was removed 57 ms after the change event (01:03:30.390Z →
-.447Z). Window 2 was adopted by eDP-1 (`output: 1`, `visible: false`, on
-the adopted background workspace: workspace 2 on eDP-1 per `remove_output`'s
-`adopted_at`, derived from the code, since `windows` carries no workspace
-field) and focus fell to
-window 1. fds went back to exactly 51, the count before DP-1 existed.
-**Observed by the person at the machine: the window "feels like it
-disappears".** That is the designed adopt-as-background-workspace
-behaviour. It is filed as a UX ticket,
-[`unplug-adopted-windows-invisible`](docs/backlog/core/unplug-adopted-windows-invisible.md),
-not as a failure of this leg.
-
-Cable back in:
+Pull the cable with a window focused on DP-1, then plug it back. Look for
+the same remove lines as Test 11, then:
 
 ```
 INFO scoot::compositor::tty::hotplug: drm: driving a newly connected display connector=DP-1 crtc=crtc::Handle(68) width=1920 height=1080 scanout="gpu"
@@ -1269,42 +808,15 @@ INFO scoot::compositor::tty::hotplug: drm: a display was connected; added an out
 INFO scoot::compositor::reconnect: a display came back; restored its workspaces connector=DP-1 output=3 windows=1
 ```
 
-The monitor returned under a fresh id (3), with window 2 restored to it,
-`visible: true` and the same geometry as before. The default
-`super+shift+period` then moved
-window 1 onto output 3, so positional binds reach the returned head on
-this tier too.
-
-fd counts per phase, raw (`~/fx/live*/N-*/fds`):
-
-| session | start | add | window moved to DP-1 | unplug | replug | bind | final |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| legs 1–2 | 51 | 63 | 66 | 51 | 63 | 66 | 66 |
-| leg 3 (`--mode`) | 66 (both heads) | — | 66 | 51 | 63 | — | 63 |
-
-Every remove returns to exactly 51, so nothing leaks per head. Two 3-fd
-differences are **unexplained**. The replug with window 2 restored reads 63,
-while the same state before the unplug read 66. Leg 3 starts at 66 with two
-heads and no window on DP-1, against 63 after the runtime add. This may be
-Test 10's fd that lingers until the next redraw. It was not chased.
-
-**Leg 2 result: pass.** No `ERROR` lines and no foot `unknown output`
-warnings in either session.
+**Every remove must return scoot's fd count to what it was before DP-1
+existed** (51 on the M2), so nothing leaks per head. Differences of 3 fds
+in other states were seen and not explained; they may be Test 10's
+lingering fd.
 
 ### Leg 3 — multi-head mode change on the GPU tier, and replug keeps it
 
-Session restarted with `--mode 1280x720` (DP-1 offers it, eDP-1 does not):
-
-```
-WARN scoot::compositor::tty::gpu: drm: connector offers no mode of the requested size; using its preferred mode connector=eDP-1 width=1280 height=720
-INFO scoot::compositor::tty: drm: driving this device path=/dev/dri/card2 connector=eDP-1 crtc=crtc::Handle(50) width=2560 height=1600 scanout="gpu"
-INFO scoot::compositor::tty: drm: driving this device path=/dev/dri/card2 connector=DP-1 crtc=crtc::Handle(68) width=1280 height=720 scanout="gpu"
-```
-
-`wlr-randr`, run against the live session, listed DP-1 at 1280x720
-(preferred + current). Its output was read live and not saved. `outputs` gives
-logical 854x480, and a foot carried there renders correctly at that mode.
-Then a real unplug (output removed in 30 ms, fds back to 51) and replug:
+Restart with `--mode 1280x720`, check DP-1's mode with `wlr-randr`, then
+unplug and replug. Look for the hotplug add honouring the mode:
 
 ```
 INFO drm_atomic:create_surface{crtc=crtc::Handle(68) mode=Mode { name: "1280x720", ... }}
@@ -1312,85 +824,23 @@ INFO scoot::compositor::tty::hotplug: drm: a display was connected; added an out
 INFO scoot::compositor::reconnect: a display came back; restored its workspaces connector=DP-1 output=3 windows=1
 ```
 
-The hotplug-add path honours `--mode` (`hotplug.rs` reads
-`requested_mode`). The returned head came back at 1280x720, not its
-preferred 1920x1080, with window 2 restored to it.
-
-**Leg 3 result: pass.** One cosmetic finding: the eDP-1 "offers no mode of
-the requested size" `WARN` is logged once at startup and again on every
-hotplug event (twice here), because `reconfigure` re-picks the mode for
-every driven head. It is harmless and not ticketed.
-
-### Teardown and final box state
-
-`live-stop.sh` after each session: VT 1, nothing left running, seatd gone.
-No `force` override was ever written. Both
-`/sys/kernel/debug/dri/2/{DP-1,eDP-1}/force` read `unspecified` afterwards
-(read with `sudo cat`), so no reboot was needed.
-DP-1 was left connected and awake.
-
-### Results, 2026-09-26 — the GPU-tier hotplug paths are proven, no product change needed
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+The eDP-1 `connector offers no mode of the requested size` warning repeats
+on every hotplug event; it is harmless.
 
 ## Test 13 — GPU-tier virtual-pull hotplug add + multi-head mode change (remote, no hands)
 
-Why: Test 12 proved the GPU-tier runtime add and multi-head mode change
-with physical hands at `87e1935`. This re-proves both at current `main`
-via the virtual-pull rig (DP-1 `force` + synthetic `udevadm trigger`,
-Test 11's recipe) — no hands needed — and keys the evidence to the new
-commit. Dumb-tier re-proof is out of scope (Test 11 owns it); eDP-1 was
-never forced; no box config was changed (standing scope).
+**Answer (2026-09-27): both legs pass with the rig.** Re-run this to re-prove
+Test 12's GPU-tier add and mode change at a new commit without anyone at
+the machine.
 
-Built on the machine itself (native aarch64) from `main` at `206d0a3`
-(`git archive HEAD` shipped over ssh, extracted to `~/scoot-t13`; the
-tree holds PR #272's `https://linear.app/yackey-labs/issue/YAC-868`, so it is
-that commit), `cargo build -p scoot --features gpu-scanout` (debug) into
-its own target dir, build log at `~/fx/build-t13.log` (zero warnings,
-zero errors):
-
-| binary | path | sha256 |
-| --- | --- | --- |
-| `scoot` | `~/scoot-t13-target/debug/scoot` | `0321ea416bfe8097d065a38547d103387e9b4b6db6e99a1bcdd4716449d3379e` |
-
-`ldd` names `libgbm.so.1`, so the scanout tier is in. Machine: Apple M2
-(Mac14,2 / j413), NixOS 26.11, kernel 7.1.13 (fairydust), eDP-1
-(2560x1600, its only mode) + DP-1 (21 modes, monitor awake throughout
-both legs). Sessions on VT 2 against a private `seatd`
-(`~/fx/vt-run.sh` / `~/fx/vt-stop.sh`), config `[output] scale = 1.5`
-only (`~/fx/test.toml`), socket `/run/user/1000/scoot-t13.sock`,
-`RUST_LOG=info,scoot::compositor::tty=debug`, Mesa paths from
-`~/fx/mesa-env.sh` (`/run/opengl-driver` still absent). Scripts:
-`~/fx/t13-start.sh` / `t13-snap.sh` (outputs, windows, fd count,
-`wlr-randr`, one screenshot per output) / `t13-stop.sh`. Raw logs,
-snapshots, `wlr-randr` outputs and screenshots stay on the machine
-under `~/fx/t13-leg1/` and `~/fx/t13-leg2/`.
-
-Rig finding worth recording: a `force` write plus a synthetic trigger
-with **nothing running does not flip sysfs status** — `off` latched
-(read-back verified) but DP-1 stayed `connected`/21 modes through the
-trigger and 20 s of polling, and the session started afterwards drove
-DP-1 anyway (both heads `scanout="gpu"` at 01:58:02Z). The force only
-took effect once a *running* session's reconfigure re-probed the
-connector off the synthetic udev change (Test 11 never hit this because
-its session was already up when it forced off). So the trustworthy
-sequence is: session up first, then force + trigger. Every force value
-below was verified by read-back.
+Test 11's rig on `--renderer gles`, `RUST_LOG=info,scoot::compositor::tty=debug`.
 
 ### Leg 1 — GPU-tier remove then runtime add (virtual-pull)
 
-With the both-heads session running, `force=off` + trigger →
-`disconnected`/0 modes within ~2 s, and the compositor followed:
-
-```
-INFO scoot::compositor::tty::hotplug: drm: this connector went away connector=DP-1
-INFO scoot::compositor::tty::hotplug: drm: a display went away; removing its output output=2
-```
-
-`outputs` lists only eDP-1 id 1; `wlr-randr` lists only eDP-1; fds back
-to exactly 51 (Test 12's invariant holds: every remove returns to 51).
-
-Then `force=on` + trigger → `connected`/21 modes, and the GPU-tier add:
+With both heads up, force DP-1 off: the output is removed and the fd count
+returns to its one-head value. Force it on: look for a fresh EGL display
+and GLES renderer beside the live ones (a new `egl_context` pointer) and
+the add on a fresh id:
 
 ```
 INFO egl{native="/dev/dri/card2" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=105474095193680}:renderer_gles2: ...
@@ -1398,43 +848,13 @@ INFO scoot::compositor::tty::hotplug: drm: driving a newly connected display con
 INFO scoot::compositor::tty::hotplug: drm: a display was connected; added an output for it connector=DP-1 output=3 width=1920 height=1080
 ```
 
-A fresh EGL display and GLES renderer beside the live ones (new
-`egl_context` pointer), the head on CRTC 68 with `scanout="gpu"`, under
-a fresh id 3. `outputs` names eDP-1 id 1 + DP-1 id 3; fds 51 → 63
-(Test 12's add count exactly). `wlr-randr` afterwards names both heads:
-eDP-1 2560x1600 and DP-1 1920x1080, each preferred + current, DP-1 at
-position 1707,0, scale 1.5.
-
-Windows placeable, captures correct: `msg key super+shift+period`
-carried window 2 to output 3 (`output: 3`, `visible: true`, focused).
-Both heads' IPC screenshots were read by eye: eDP-1 shows the remaining
-foot with its ring, DP-1 shows the moved foot with the focused (blue)
-ring and the same shell content — correct layouts, no garbage
-(`~/fx/t13-leg1/3-window-on-dp1/out{1,3}.png`; sha256 `10d34633…` /
-`71eb4d28…`, changed from the pre-move pair as the window crossed).
-
-**Leg 1 result: pass.**
+`wlr-randr` names both heads afterwards, and a window carried to DP-1 with
+`super+shift+period` draws correctly.
 
 ### Leg 2 — multi-head mode change on the GPU tier, replug keeps it
 
-Session restarted with `--mode 1280x720` (DP-1 offers it, eDP-1 does not):
-
-```
-WARN scoot::compositor::tty::gpu: drm: connector offers no mode of the requested size; using its preferred mode connector=eDP-1 ...
-INFO scoot::compositor::tty: drm: driving this device path=/dev/dri/card2 connector=eDP-1 crtc=crtc::Handle(50) width=2560 height=1600 scanout="gpu"
-INFO scoot::compositor::tty: drm: driving this device path=/dev/dri/card2 connector=DP-1 crtc=crtc::Handle(68) width=1280 height=720 scanout="gpu"
-```
-
-`wlr-randr` — the client-visible `wl_output.mode` — lists DP-1 at
-1280x720 preferred + current beside eDP-1's native mode. The runtime
-refusal half, for the record: `wlr-randr --output DP-1 --mode 1920x1080`
-answers `unknown mode`, rc=1, and the session carries on undisturbed at
-1280x720 (read-only `wlr-output-management-v1` by design, `README.md`;
-no IPC mode path exists either). A foot carried to output 2 maps
-`visible: true`, focused, and renders correctly at the new mode.
-
-Then a virtual-pull replug at that mode: `force=off` + trigger →
-`disconnected`, output 2 removed; `force=on` + trigger → `connected`/21:
+Restart with `--mode 1280x720`. `wlr-randr --output DP-1 --mode 1920x1080`
+answers `unknown mode`, rc=1. Then force off and on; look for:
 
 ```
 INFO drm_atomic:create_surface{crtc=crtc::Handle(68) mode=Mode { name: "1280x720", clock: 74250, ... }}
@@ -1444,289 +864,90 @@ INFO scoot::compositor::tty::hotplug: drm: a display was connected; added an out
 INFO scoot::compositor::reconnect: a display came back; restored its workspaces connector=DP-1 output=3 windows=1
 ```
 
-The hotplug-add path honours `--mode`: the returned head came back at
-1280x720, not its preferred 1920x1080, with window 2 restored to it
-(`visible: true`). `wlr-randr` confirms 1280x720 preferred + current;
-the screenshot shows the restored foot correct at that mode (read by
-eye, `~/fx/t13-leg2/2-replug-keeps-mode/out3.png`).
-
-**Leg 2 result: pass.**
-
-fd counts per phase, raw (`~/fx/t13-leg*/N-*/fds`):
-
-| session | start (both heads) | remove | add | window on DP-1 | replug cycle |
-| --- | --- | --- | --- | --- | --- |
-| leg 1 (preferred) | 66 | 51 | 63 | 66 | — |
-| leg 2 (`--mode`) | 66 | 51† | — | 69 | 63 (restored) |
-
-† leg-2 remove 51 was observed live, not snapshotted (the snap script only ran for 0/1/2/9-final); the 69 window-on-DP-1 read is +3 over Test 12's 66, inside the known ±3 jitter class — both PASS verdicts stand (66 reproduces Test 12 exactly; removes return to exactly 51).
-
-No jiffies/CPU sampled this run (functional legs only; Test 4 and the
-phase-E numbers stand).
-
-### Teardown and final box state
-
-`t13-stop.sh` after each session: active VT back to 1, nothing left
-running, `/run/seatd.sock` gone, the user's tty1/seat0 login untouched.
-No `ERROR` or panic lines in either session log; zero foot
-`unknown output` warnings in both. Then `sudo reboot` (remote-safe,
-same generation) to clear the sticky `force=on`, and re-verification:
-kernel 7.1.13, force `unspecified`, eDP-1 connected, no compositor
-running, no strays.
-
-One honest deviation, same as Test 11's: DP-1 reads `disconnected`/0
-modes after the final reboot — the monitor entered standby during the
-reboot window with no signal and dropped HPD for real (force
-`unspecified`, so no override is masking anything; that read-back is
-what distinguishes standby from residue). Both legs ran while the
-monitor was awake, so nothing above is affected — but a future DP-1 run
-needs a power-button press first.
-
-### Observations (not failures, not ticketed)
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
-
-### Results, 2026-09-27 — both GPU-tier legs re-proven, no product change needed
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+Reboot afterwards to clear the sticky `force=on`, as in Test 11.
 
 ## Test 14 — battery/backlight uevents, and `cursor_hide_after_ms` on real hardware
 
-Run 2026-09-29 on the Apple M2 (Mac14,2 / j413), NixOS 26.11, kernel
-7.1.13 (fairydust), on the box's AC adapter, with DP-1 (1920x1080, awake, 21
-modes) and eDP-1 both connected. Scoot is `main` at `b3f087b43`, built on
-the machine (`git archive` shipped over ssh to `~/scoot-res`, `cargo build
---release -p scoot -p scootctl --features scoot/gpu-scanout` into
-`~/scoot-res-target`, log `~/fx/build-res.log`). `ldd` names `libgbm.so.1`,
-so the scanout tier is in.
-
-| binary | sha256 |
-| --- | --- |
-| `release/scoot` | `4b76421fd3701041b8ce587cbac28a283db2704717400d128ca31a3486fef389` |
-| `release/scootctl` | `f8a3e36a6a94f46a5b7c3158c96181fc674c788f55bc8924f93faed783aeff69` |
-
-Raw logs are on the box, `~/fx/t14-*` (`t14-power.sh`, `t14-udev.log`,
-`t14-poll.log`, `t14-cursor.sh`, `t14-all.sh`, per-run `.txt`/`.log`/
-`-kms-*.txt`, `t14-drm_info.txt`).
+**Answer (2026-09-29): a backlight write through sysfs emits exactly one
+change uevent; battery uevents on a capacity change were not observed (the
+box stayed on AC at `Full`); and `cursor_hide_after_ms` lets a fullscreen
+video go direct under a visible-pointer client (13–14 jiffies per 10 s
+against 29–33 composited).** Two overlay planes on kernel 7.1.13, still no
+cursor plane.
 
 ### Part A — power_supply and backlight uevents (read-only)
 
-Script `~/fx/t14-power.sh`: `udevadm monitor -k -u -p
---subsystem-match=power_supply --subsystem-match=backlight` for 300 s, a
-sysfs poll every 10 s, and three backlight writes as root in the middle
-(`107 -> 120 -> 90 -> 107`; the original, 107, was restored and re-read at
-the end of the whole test).
+```sh
+udevadm monitor -k -u -p --subsystem-match=power_supply --subsystem-match=backlight
+```
 
-**Attributes.** `macsmc-battery` (`type=Battery`, model `bq40z651`, at
-`/sys/devices/platform/soc/23e400000.smc/macsmc-power/`): `capacity`
-(0-100), `capacity_level`, `status` (`Full` seen), `present`, `health`,
-`charge_now/full/full_design`, `energy_now/full/full_design` (µWh),
-`voltage_now/min/max(+design)`, `current_now`, `power_now`, `temp`
-(tenths of °C), `cycle_count`, `time_to_empty_now`, `time_to_full_now`,
-`charge_behaviour` (`[auto] inhibit-charge`),
-`charge_control_{start,end}_threshold`, `charge_term_current`,
-`constant_charge_{current_max,voltage}`, `scope=System`, manufacture date,
-serial. `macsmc-ac` (`type=Mains`): `online`, `input_power_limit`. Three
-`tps6598x-source-psy-0-00{38,3a,3f}` supplies (one per USB-C port) also
-exist. Backlight `apple-panel-bl` (`type=platform`, `scale=linear`):
-`brightness`, `actual_brightness`, `max_brightness=509`, `bl_power`.
+for 300 s, with a sysfs poll of `/sys/class/power_supply/macsmc-battery/`
+every 10 s and three backlight writes as root in the middle
+(`/sys/class/backlight/apple-panel-bl/brightness`; restore the original
+value and read it back at the end). Unplug the charger while it runs if you
+can: a capacity step while discharging, and a plug/unplug
+(`macsmc-ac` `online`), are the unanswered questions.
 
-Facts a module must handle: at `status=Full` the SMC reports `capacity=100`
-while `charge_now/charge_full` is about 96% (3702000/3840000 on the first read, 3697000/3843000 on a later one), so trust
-`capacity`, not a ratio. `time_to_empty_now`/`time_to_full_now` read 0 when
-not applicable. `actual_brightness` differs from `brightness` by rounding
-(wrote 120, `actual` 119; wrote 90, `actual` 91).
+Facts a module must handle:
 
-**Do battery uevents fire on capacity change? Not answered.** The box was
-on AC at `Full` the whole time and I could not unplug it. Over 300 s
-(30 polls) `capacity`, `status`, `energy_now`, `charge_now`,
-`current_now` and `power_now` never changed; only `voltage_now` (12786-12788 mV)
-and `temp` (219-224) moved. **Zero `power_supply` uevents fired** in 300 s,
-so *temperature and voltage jitter does not produce uevents*. Whether a
-capacity step while discharging or a plug/unplug does could not be
-observed here. The battery-module ticket's fallback (a slow timer, only
-while discharging) stays the plan until someone can observe a discharge.
-Plug/unplug (`macsmc-ac` `online`) is likewise unobserved.
-
-**Do backlight writes emit uevents? Yes, one each.** Three sysfs writes as
-root gave exactly three `KERNEL ... change ... (backlight)` events
-(`SOURCE=sysfs`, `ACTION=change`, no `POWER_SUPPLY_*`-style value in the
-properties, so the new level must be re-read from sysfs) and three matching
-`UDEV` events, ~50 ms after the kernel ones. A consumer therefore does not
-need to poll or to be the writer, for writes that go through sysfs (the path
-logind's `SetBrightness` also takes). What was not observed: a change
-made by the hardware/firmware itself (a brightness key handled by the SMC;
-none was pressed), and inotify on the `brightness` file (no `inotifywait`
-on the box; not tried). Side effect worth knowing: the change uevent carries
-`SYSTEMD_WANTS=systemd-backlight@backlight:apple-panel-bl.service`, so
-systemd's save/restore unit is pulled in on every change.
-
-| question | answer | evidence |
-| --- | --- | --- |
-| battery attributes | listed above | interactive sysfs read, not archived (re-read 2026-09-29: `capacity=100`, `charge_now/charge_full` 3697000/3843000) |
-| battery uevents on capacity change | **not observed** (AC, Full) | 0 `power_supply` uevents / 300 s |
-| uevents on voltage/temp jitter | none | `t14-poll.log` vs `t14-udev.log` |
-| backlight write emits change uevent | **yes, 1 per write** | 3 writes, 3 KERNEL + 3 UDEV |
-| brightness restored | 107 (read back) | `final: brightness=107 actual=107` |
+- At `status=Full` the SMC reports `capacity=100` while
+  `charge_now/charge_full` is about 96%, so trust `capacity`, not a ratio.
+- `time_to_empty_now` and `time_to_full_now` read 0 when not applicable.
+- `actual_brightness` differs from `brightness` by rounding.
+- Voltage and temperature jitter produces no uevents.
+- A backlight change uevent carries no value: re-read sysfs. It also pulls
+  in `systemd-backlight@backlight:apple-panel-bl.service` on every change.
 
 ### Part B — does `cursor_hide_after_ms` unblock primary-direct (Test 5's trap)?
 
-Scripts `~/fx/t14-cursor.sh` (one session) and `~/fx/t14-all.sh`.
-VT 2, private seatd (`~/fx/vt-run.sh`), `scoot --tty --renderer gles`,
-Mesa 26.2.2 env (`~/fx/mesa-env.sh`), config `[output] scale = 1.5` (unset)
-or the same plus `[appearance] cursor_hide_after_ms = 1000` (set,
-`~/fx/test-hide.toml`). mpv `--fs --cursor-autohide=no --vo=gpu
---gpu-context=wayland --hwdec=no --loop`, so **mpv keeps showing a pointer
-and only scoot's hide can remove it** (Test 5 had mpv hide its own). Per
-session: `scootctl pointer move 400 300`, `420 320`, idle, debugfs `dri/2/state`
-(plane 35), two 10 s jiffies samples of the compositor
-(`/proc/PID/stat` utime+stime, info logging), then one more pointer move,
-debugfs 0.3 s later, 3 s idle, debugfs, one more sample. Two outputs are up
-this time (eDP-1 2560x1600 id 1, DP-1 1920x1080 id 2); mpv went fullscreen
-on eDP-1 (window `rect` 1707x1067, `output` 1).
-
-**Plane inventory changed since Test 5.** `drm_info` on `card2`, CRTC 0:
-the primary (35) plus **two** overlays (40, 45; fixed zpos 1 and 2, `LINEAR`
-only, `AR30 AR24 AB24 NV12 NV16 NV24 P010 P210`, no opaque `X` formats),
-still no cursor plane. Scoot logs `overlay_planes=2 cursor_planes=0` (Test 5
-saw one overlay, on kernel 7.1.5). This kernel gives Test 5's overlay
-question more room; see Part C.
-
-Results moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+`scoot --tty --renderer gles` with `[appearance] cursor_hide_after_ms =
+1000` set and unset, alternating. mpv `--fs --cursor-autohide=no --vo=gpu
+--gpu-context=wayland --hwdec=no --loop`, so only scoot's hide can remove
+the pointer. Per session: `scootctl pointer move 400 300`, then `420 320`,
+idle, debugfs `dri/2/state` (the primary plane), two 10 s jiffies samples
+of the compositor, then one more pointer move, debugfs 0.3 s later, 3 s
+idle, debugfs, and one more sample. Look for the primary on mpv's buffer
+while hidden and on scoot's swapchain just after the move.
 
 ### Part C — overlay window candidates: nothing measurable without implementing
 
-No window is marked `Kind::ScanoutCandidate`, so no window can ride an
-overlay; the only thing a measurement could touch is the plane inventory,
-which is now recorded (Part B: two overlays, `LINEAR`, no `X` formats).
-Implementing it needs: the `ScanoutCandidate` marking, the capture
-contract (`Captures::note_direct` for overlays), a per-surface tranche
-steering a client to `LINEAR` in an overlay format, and a purpose-built
-`AR24` `LINEAR` client (nothing seen on this machine qualifies). The new
-two-overlay inventory means the cursor-on-overlay and window-on-overlay
-options no longer have to fight for a single plane on this kernel, which
-is worth recording on both tickets.
-
-### State left behind
-
-`fgconsole` 1, no `scoot`/`seatd`/`mpv` processes, `/run/seatd.sock` gone,
-DP-1 `connected` with 21 modes and `enabled`, brightness 107. DP-1 was never
-forced and eDP-1 was never touched beyond a normal `--tty` session; no
-`nh os switch`, no reboot, no config change on the box.
+No window is marked `Kind::ScanoutCandidate`, so nothing can ride an
+overlay yet. Record the plane inventory with `drm_info` (two overlays,
+`LINEAR` only, no opaque `X` formats); the rest needs implementing first.
 
 ## Test 15 — `zero_copy` in mpv's `presented` flags under `cursor_hide_after_ms`
 
-Run 2026-09-29, 14:37-14:40 UTC, on the same Apple M2 (Mac14,2 / j413),
-NixOS 26.11, kernel 7.1.13 (fairydust), Mesa 26.2.2, mpv 0.41.0, DP-1
-(1920x1080, 21 modes) and eDP-1 both connected. Test 14 left one question
-open: does the client see `zero_copy` when scoot's hide lets its buffer go
-direct? This test answers it with a `WAYLAND_DEBUG=1` trace of mpv.
+**Answer (2026-09-29): mpv sees direct scanout from its side; it stops
+within a frame or two of the first pointer motion and resumes about one
+delay after the last.**
 
-**Build: Test 14's binary, reused.** The docs commit this lands in sits on
-`main` at `474ad20fa`. `git diff b3f087b43..474ad20fa -- crates/scoot
-crates/scoot-core crates/scoot-ipc Cargo.toml Cargo.lock` is empty, so
-the compositor is Test 14's build. It was not rebuilt. The sha256s were
-re-read on the box before and after the runs, and match Test 14's table:
+Four sessions alternating hide set and unset, as in Test 14 Part B, with
+`WAYLAND_DEBUG=1` on mpv and
+`RUST_LOG=info,scoot=debug,smithay::backend::drm::compositor=trace`:
 
-```
-4b76421fd3701041b8ce587cbac28a283db2704717400d128ca31a3486fef389  /home/steve/scoot-res-target/release/scoot
-f8a3e36a6a94f46a5b7c3158c96181fc674c788f55bc8924f93faed783aeff69  /home/steve/scoot-res-target/release/scootctl
-```
-
-**Recipe.** `~/fx/t15-zc.sh TAG CFG` runs one session and `~/fx/t15-all.sh`
-runs four, alternating: `t15-hide-r1`, `t15-nohide-r1`, `t15-hide-r2`,
-`t15-nohide-r2`. `~/fx/t15-state.sh` checks the box before the first
-session and after each one: `fgconsole`, seatd socket, leftover processes,
-DP-1/eDP-1 status and mode count, `loginctl`. Each session:
-
-- Start scoot the way Test 14 did: `~/fx/vt-run.sh` on VT 2 with a private
-  seatd, `scoot --tty --renderer gles --config CFG`, the Mesa env from
-  `~/fx/mesa-env.sh` and libglvnd on `LD_LIBRARY_PATH`. Log at
-  `RUST_LOG=info,scoot=debug,smithay::backend::drm::compositor=trace`.
-- CFG is `~/fx/test.toml` (`[output] scale = 1.5`, called "unset" below) or
-  `~/fx/test-hide.toml` (the same plus `[appearance] cursor_hide_after_ms =
-  1000`, called "set").
-- Run `WAYLAND_DEBUG=1 mpv --fs --cursor-autohide=no --vo=gpu
-  --gpu-context=wayland --hwdec=no --loop --really-quiet
-  --log-file=… ~/fx/clip.mkv 2> TAG-mpv.trace`. The clip is the 1080p30
-  one. mpv never hides its own pointer.
-- Phase **A**: 4 s after launch, with no pointer motion yet.
-- Phase **B**: `scootctl pointer move 400 300`, then `420 320` (mpv's first
-  pointer focus), 3 s settle, a 10 s window, and debugfs `dri/2/state` in
-  the middle of that window.
+- Phase **A**: 4 s after launch, no pointer motion yet.
+- Phase **B**: `scootctl pointer move 400 300`, then `420 320`, 3 s settle,
+  a 10 s window, debugfs in the middle of it.
 - Phase **C**: 32 moves 0.25 s apart, so the pointer never sits still for
-  the 1 s delay. Debugfs is read after the 16th move.
+  the delay; debugfs after the 16th.
 - Phase **D**: 3 s settle, a 10 s window, debugfs in the middle.
-- Quit mpv, then `~/fx/vt-stop.sh`.
-- Every phase boundary writes a `MARK` line to `TAG.txt`: local and UTC
-  time, plus the line counts of the mpv trace and the scoot log at that
-  instant. `~/fx/t15-analyze.sh TAG` (output in `TAG-analysis.txt`) splits
-  both files at those counts. It then counts the last argument of each
-  `wp_presentation_feedback….presented(` line against the scoot log's
-  `testing direct scan-out` and `successfully assigned element … to
-  plane::Handle(35)` lines. The flags are those Test 6 used: `9` is
-  `vsync | zero_copy`, `1` is `vsync` only.
-- Jiffies were not sampled. Trace logging plus `WAYLAND_DEBUG` distorts
-  CPU, and Test 14 has the CPU numbers.
 
-Results moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
-
-### State left behind
-
-`t15-state.sh` after the last session (the last recorded entry, 10:40:09 local):
-
-```
-state 10:40:09: fgconsole=1 seatd.sock=gone
-no scoot/seatd/mpv/niri/ydotoold processes
-card2-DP-1 connected enabled modes=21
-card2-eDP-1 connected enabled modes=1
-```
-
-The same four lines were recorded after each of the four sessions.
-`loginctl` then listed only the tty1 seat session, the user manager,
-session 26 (it predates this test) and the ssh session reading the
-state. The `runuser` session each run opens was gone. Brightness was 107.
-DP-1 stayed on and was never forced. There was no `nh os switch`, no
-reboot, and no config change on the box. The only new files are the
-`~/fx/t15-*` scripts and outputs.
+Mark each phase boundary with the line counts of the mpv trace and the
+scoot log, then per phase count the last argument of each
+`wp_presentation_feedback….presented(` line (`9` is `vsync | zero_copy`,
+`1` is `vsync`) against the log's `testing direct scan-out` and
+`successfully assigned element … to plane::Handle(<primary>)` lines. Don't
+sample jiffies here: trace logging distorts CPU, and Test 14 has the
+numbers.
 
 ## Test 16 — per-output scale and mode (`[[outputs]]`) on eDP-1 + DP-1
 
-Run 2026-09-29, 16:06–16:20 UTC, on the same Apple M2 (Mac14,2 / j413),
-NixOS 26.11.20260914.efe6f07, kernel 7.1.13 (fairydust), DP-1 (1920x1080
-preferred, 21 modes) and eDP-1 (2560x1600, 1 mode) both connected. This
-is the hardware gate `https://linear.app/yackey-labs/issue/YAC-783` was
-blocked on (now `https://linear.app/yackey-labs/issue/YAC-783`).
+**Answer (2026-09-29): all six legs and the control pass on the GPU tier**
+([entry](https://linear.app/yackey-labs/issue/YAC-783)).
 
-**Build.** Branch `per-output-scale-mode` at `71c4a957a`, the last
-commit that touches code. Every later commit touches only `Asahi.md` and
-`docs/`. It was built on the machine from an rsync of that tree with
-`cargo build --release -p scoot -p scootctl --features gpu-scanout`, into
-`~/scoot-pos-hw-target`:
-
-```
-a0d9edba44e4ec0464b709d93aa3aa14cb82b4f74fa50cc676a3e6081e9fa2c6  release/scoot
-f8a3e36a6a94f46a5b7c3158c96181fc674c788f55bc8924f93faed783aeff69  release/scootctl
-```
-
-The quoted output below is from sessions `entries-r2` and `control-r2`
-at that SHA. Both sessions were first run at `e4a2b668f` (scoot
-`b6d2e305…`, kept as `~/fx/t16/*-e4a2b668f`), and every line read the
-same. The only code between the two is `71c4a957a`, which tells a
-tablet tool's cursor surface a scale; no tablet was attached here.
-
-**Recipe.** `~/fx/t16.sh TAG CONFIG [full|control]` runs one session:
-`~/fx/vt-run.sh` on VT 2 with a private seatd, `scoot --tty --renderer
-gles` (the GPU tier), the Mesa env from `~/fx/mesa-env.sh`, and
-`RUST_LOG=info,scoot=debug`. The config is copied to the session's own
-directory, so reloads edit the copy and never `~/.config/scoot`. Clients
-are `foot -e sleep 900` under `WAYLAND_DEBUG=1`, started from ssh into
-the session. `~/fx/t15-state.sh` ran before and after each session.
-Raw output is in `~/fx/t16/{entries-r2,control-r2}.txt`; logs, traces,
-`outputs.json`, `wlr-randr.txt`, `wayland-info.txt` and every screenshot
-are in `~/fx/t16/<tag>/`.
-
-The config for `entries-r2`:
+`scoot --tty --renderer gles`, `RUST_LOG=info,scoot=debug`, `foot -e sleep
+900` clients under `WAYLAND_DEBUG=1`. Copy the config into the session's
+own directory so reloads never edit `~/.config/scoot`:
 
 ```toml
 [output]
@@ -1744,34 +965,22 @@ mode = "1280x720"
 
 ### Leg 1 — each output at its own scale and mode
 
+Look for DP-1 driven at the entry's 1280x720 with no `--mode`:
+
 ```
 drm: driving this device path=/dev/dri/card2 connector=eDP-1 crtc=crtc::Handle(50) width=2560 height=1600 scanout="gpu"
 drm: driving this device path=/dev/dri/card2 connector=DP-1 crtc=crtc::Handle(68) width=1280 height=720 scanout="gpu"
 ```
 
-With no `--mode`, the entry picked DP-1's 1280x720. `scootctl outputs`
-reported eDP-1 as `x 0, 1280x800, scale 2.0` and DP-1 as `x 1280,
-1280x720, scale 1.0`. `wlr-randr` agreed: eDP-1 2560x1600 at position
-0,0 with `Scale: 2.000000`, and DP-1 1280x720 at 1280,0 with `Scale:
-1.000000`. So did `wayland-info`: `wl_output` `scale: 2` for eDP-1 and
-`scale: 1` for DP-1, and `xdg_output` logical 1280x800 at 0,0 and
-1280x720 at 1280,0. **Pass.**
+`scootctl outputs`, `wlr-randr` and `wayland-info` must agree: eDP-1 logical
+1280x800 at scale 2, DP-1 1280x720 at scale 1, side by side.
 
 ### Leg 2 — a client is told each output's scale, and re-told when it moves
 
-With the pointer at the primary's centre, the first foot opened on
-eDP-1 and was told:
-
-```
-wl_surface#3.preferred_buffer_scale(2)
-wp_fractional_scale_v1#33.preferred_scale(240)
-```
-
-Then `scootctl pointer move 1920 360` put the pointer on DP-1, and a
-second foot opened there (`"output": 2`). It was told
-`preferred_scale(120)` only, since 1 is the integer default and nothing
-is sent for it. Then `focus-window-id 1` + `move-window-to-output 2`,
-and back again:
+A `foot` opened on eDP-1 is told `preferred_buffer_scale(2)` and
+`preferred_scale(240)`; one opened on DP-1 only `preferred_scale(120)` (1 is
+the integer default). Carry the first across with `focus-window-id 1` +
+`move-window-to-output 2` and back; look for:
 
 ```
 [16:20:03.418547] wp_fractional_scale_v1#33.preferred_scale(120)   # carried to DP-1
@@ -1780,15 +989,11 @@ and back again:
 [16:20:05.445045] wl_surface#3.preferred_buffer_scale(2)
 ```
 
-Screenshots, read by eye: `a-out1.png` (2560x1600) shows foot 1 at 2x on
-eDP-1: a half-width column of 1280 physical pixels and a 2x text cursor.
-`b-out2.png` (1280x720) shows both foots on DP-1 at 1x, each with the
-same 1x text cursor, so the carried window re-rendered at its new
-scale. **Pass.**
+and the carried window re-rendered at 1x in the DP-1 screenshot.
 
 ### Leg 3 — a VT switch keeps the entry's mode
 
-`sudo chvt 1; sleep 2; sudo chvt 2`:
+`sudo chvt 1; sleep 2; sudo chvt 2`. Look for:
 
 ```
 session paused; drm master released
@@ -1799,241 +1004,91 @@ Setting new mode: "2560x1600"
 Setting new mode: "1280x720"
 ```
 
-The re-probe on reactivation planned `Keep` for both heads. Nothing
-re-modeset DP-1 back to its preferred 1920x1080. The two `Setting new
-mode` lines are the usual full modeset on reactivation, each at the mode
-the head already had. The debugfs `dri/2/state` read afterwards shows
-`crtc[68] mode: "1280x720"` and `crtc[50] mode: "2560x1600"`, and
-`outputs` is unchanged. **Pass.** This is the `Tty::modes` path: the
-`--tty` re-probe resolves each connector's requested mode by name.
+and debugfs `dri/2/state` still showing `1280x720` on DP-1's CRTC.
 
 ### Leg 4 — reload: one output rescaled live, a mode change refused
 
-The copy's DP-1 `scale` was edited from 1.0 to 1.5, then `scootctl
-reload`:
+Edit the copy's DP-1 `scale` to 1.5 and `scootctl reload`:
 
 ```
 {"type":"reloaded","applied":["outputs.DP-1.scale"],"refused":[]}
 ```
 
-`outputs` now showed DP-1 at `x 1280, 854x480, scale 1.5`, and eDP-1
-unchanged at 1280x800, scale 2.0. Foot 2, on DP-1, was re-told
-`preferred_scale(180)` and `preferred_buffer_scale(2)`. Its usable width
-read 853, one short of the 854 `rect`. That happens on `main` too, with
-a single default-scale reload, so it is filed as
-[`usable-area-shrinks-after-rescale`](https://linear.app/yackey-labs/issue/YAC-900)
-and not counted here. Then DP-1's `mode` was edited to 1920x1080:
+The DP-1 client is re-told `preferred_scale(180)`. Then edit DP-1's `mode`
+and reload:
 
 ```
 {"type":"reloaded","applied":[],"refused":["outputs.DP-1.mode (takes effect on restart: a reload does not modeset a running output; kept the mode the session started with)"]}
 ```
 
-DP-1 stayed at 1280x720. **Pass.**
-
 ### Leg 5 — `wlr-output-management` stays read-only
 
-`wlr-randr --output DP-1 --scale 2` printed `failed to apply
-configuration`, rc=1, and `outputs` was unchanged. **Pass.**
+`wlr-randr --output DP-1 --scale 2` prints `failed to apply configuration`,
+rc=1, and `outputs` is unchanged.
 
 ### Leg 6 — the lock covers both screens, each at its own scale
 
-`swaylock -c 7a1fa0`:
+`swaylock -c 7a1fa0`. Look for:
 
 ```
 locking the session
 session lock confirmed: every output's blanked frame reached scanout
 ```
 
-`lock-out1.png` (2560x1600) and `lock-out2.png` (1280x720) are both
-solid swaylock purple, read by eye. `swaylock.log` has no error and no
-`dimensions_mismatch`, so each surface's configured size (eDP-1 1280x800
-logical at 2, DP-1 854x480 at 1.5 by then) matched the buffer swaylock
-drew. **Pass.**
+Both screenshots solid swaylock color, and no error or
+`dimensions_mismatch` in swaylock's log.
 
 ### Control — no `[[outputs]]` entries
 
-The same recipe with `~/fx/test.toml` (`[output] scale = 1.5` only),
-session `control-r2`. This is Test 11/12's layout exactly: eDP-1 at
-`1707x1067, scale 1.5` and DP-1 at `x 1707, 1280x720, scale 1.5` from
-its preferred 1920x1080. Both `wl_output` `scale: 2`. Both foots were
-told `preferred_scale(180)` / `preferred_buffer_scale(2)`. Carrying one
-across and back sent **nothing** more, which is the gated per-window
-refresh never running when every output agrees. **Pass.**
+The same recipe with `[output] scale = 1.5` only: both heads at 1.5, both
+clients told `preferred_scale(180)`, and carrying a window across sends
+nothing more.
 
-### State left behind
-
-`t15-state.sh` after both sessions: `fgconsole=1`, `/run/seatd.sock`
-gone, no scoot/seatd/mpv/niri/ydotoold, DP-1 `connected enabled
-modes=21`, eDP-1 `connected enabled modes=1`. `ERROR` lines: 0 in both
-logs. DP-1 stayed on the whole time. No `force` override was written,
-and there was no reboot and no `nh os switch`. Brightness read 107
-before and was not touched. `swaylock` was realised back into the store
-with `nix-store -r` of the path `lock-live.sh` names; no system change.
-New files are `~/fx/t16*`, `~/scoot-pos*` and the `~/scoot-pos*-target`
-build directories.
-
-**Not run here:** a hotplug add picking up an entry. That needs a
-replug, and the force rig is off-limits for this run. The headless suite
-pins it (`a_window_moved_onto_a_hotplugged_output_hears_its_scale`,
-`a_reload_of_an_absent_outputs_entry_stores_it_and_moves_nothing`), and
-`create_output` is the one path for startup, `--outputs N` and hotplug
-alike. The pixman (dumb) tier was also not run: the GPU tier only.
+Not covered here: a hotplug add picking up an entry (the headless suite pins
+it) and the pixman tier.
 
 ## Test 17 — the drawn cursor on an overlay plane, pointer visible
 
-Run 2026-10-06, 15:17-16:16 local (19:17-20:16 UTC), on the same Apple M2
-(Mac14,2 / j413), NixOS 26.11, kernel 7.1.13 (fairydust), Mesa 26.2.2, mpv
-0.41.0, DP-1 (1920x1080) and eDP-1 (2560x1600) both connected, config
-`[output] scale = 1.5` and nothing else (`cursor_hide_after_ms` unset, so
-the pointer never hides). The question is
-[the ticket](https://linear.app/yackey-labs/issue/YAC-654)'s
-option 2: with scoot's drawn cursor in a `LINEAR` dma-buf
-(`render/cursor_plane.rs`, on the fork's `UnderlyingStorage::Dmabuf`), does
-`apple,dcp` take it on an overlay plane, and does a fullscreen window under
-a visible pointer then go direct?
+**Answer (2026-10-06): DCP takes scoot's drawn cursor on overlay plane 45
+while fullscreen mpv stays direct on the primary with the pointer visible:
+13–15 jiffies per 10 s against 22–33, and pointer motion over a desktop
+11 against 17–19** ([entry](https://linear.app/yackey-labs/issue/YAC-654)).
 
-**Builds.** Both on the machine, `cargo build --release --locked -p scoot
---features gpu-scanout` in the flake dev shell, each from a `git archive` of
-the commit into its own directory and `CARGO_TARGET_DIR`:
+**The question.** With scoot's drawn cursor in a `LINEAR` dma-buf
+(`render/cursor_plane.rs`), does `apple,dcp` take it on an overlay plane,
+and does a fullscreen window under a visible pointer then go direct?
+Compare a build before and after the change, `cargo build --release
+--locked -p scoot --features gpu-scanout`, each in its own
+`CARGO_TARGET_DIR`, with `cursor_hide_after_ms` unset.
 
-| build | commit | `release/scoot` sha256 |
-| --- | --- | --- |
-| before | `main` at `29579f343` | `40a4b477f8d2e4c19c87dc6f814d35589fbf399fc429647b838d0c82ea0ab180` |
-| after, first cut | `a72918aca` (no lit gate) | `a0b694841ff870cdef0fe1817b538b99ebabebb1416519a0cef08743027c7d0e` |
-| after | `267f43749` | `601090162e67ee30bf3d59f981426a332dd95e9d65e7b0fd470197589b03fc4d` |
-
-Every number below the first-cut row is from `267f43749` unless it says
-otherwise. Later commits on the branch are docs only.
-
-**Method.** VT 2 with a private seatd and a private `XDG_RUNTIME_DIR`,
-`scoot --tty --renderer gles`, `mpv --fs --cursor-autohide=no --vo=gpu
---gpu-context=wayland --hwdec=no --loop` on a 1080p30 H.264 `testsrc2` clip
-(mpv never hides its own pointer, as in Tests 14 and 15). One session:
-`scoot msg pointer move 400 300`, then `420 320`, then 3 s settle,
+**Method.** `scoot --tty --renderer gles`, `mpv --fs --cursor-autohide=no
+--vo=gpu --gpu-context=wayland --hwdec=no --loop` on a 1080p30 clip. One
+session: `scoot msg pointer move 400 300`, then `420 320`, 3 s settle,
 debugfs `dri/2/state` (planes 35, 40 and 45), two 10 s samples of the
-compositor's `utime + stime` from `/proc/PID/stat` (info logging), 10 s of
-pointer motion (a `scoot msg pointer move` every 30 ms, about 26 a second
-once the CLI's own start-up is counted), debugfs mid-motion, 3 s settle,
-debugfs, one more 10 s sample, a screenshot with and without the pointer.
-Sessions alternate before and after.
+compositor's `utime + stime`, 10 s of pointer motion (a move every 30 ms),
+debugfs mid-motion, 3 s settle, debugfs, one more sample, and a screenshot
+with and without the pointer. Alternate the builds. A second shape: one
+tiled `foot` and the same pointer motion over the desktop.
 
-**Plane state.** Before, in every snapshot: plane 35 on scoot's `AR24
-2560x1600` swapchain, both overlays empty. After, in every snapshot, idle
-and mid-motion: plane 35 on mpv's `XR30 2561x1601` buffer
-(`crtc-pos=2561x1601+0+0`) and plane 45 (the overlay with zpos 2) on a
-`AR24 32x32` buffer at `crtc-pos=48x48+626+479`, the 32 px padded cursor
-at scale 1.5, moving with the pointer. Plane 40 stayed free.
+What to look for:
 
-**CPU** (jiffies per 10 s; `r1`/`r2` alternate):
-
-| run | build | idle 1 | idle 2 | under motion | idle again |
-| --- | --- | --- | --- | --- | --- |
-| r1 | before | 22 | 28 | 38 | 32 |
-| r1 | after | 15 | 14 | 24 | 14 |
-| r2 | before | 30 | 30 | 34 | 33 |
-| r2 | after | 14 | 13 | 25 | 14 |
-
-The same shape held in the earlier rounds of the day (before 29-35 idle,
-37-40 under motion; `a72918aca` 13-15 and 23-25). With the pointer visible
-and still over a fullscreen video, compositor CPU is about 55% lower, the
-same as Test 14's hidden pointer (13-14), and about 30% lower under
-motion, where the old build composited every frame.
-
-A second session shape has no fullscreen window: one tiled `foot`, the
-pointer moved over the desktop for 10 s the same way. Before: 17 and 19
-jiffies (earlier rounds 19, 20, 20, 20). After: 11 and 11 (earlier 9, 10,
-12, 12), with the cursor on plane 45 and the primary on the swapchain. Idle
-was 0 both ways. Moving the pointer no longer redraws anything.
-
-**Trace and `zero_copy`.** One session at
-`RUST_LOG=info,scoot=debug,smithay::backend::drm::compositor=trace`, with
-`WAYLAND_DEBUG=1` on mpv:
-
-```
-testing direct scan-out ... plane::Handle(35)   1499
-testing direct scan-out ... plane::Handle(45)   1506
-successfully assigned ... plane::Handle(35)     1499
-successfully assigned ... plane::Handle(45)     1506
-test already known to fail                      0
-test failed                                     2   (startup, frame level, both CRTCs)
-mpv presented flags: 9 (vsync | zero_copy) x1493, 1 (vsync) x1
-```
-
-The cursor's first `testing direct scan-out` exports a framebuffer from
-the dma-buf (`underlying storage Dmabuf(...)`), and every later frame uses
-the cached one. The one `1` frame is mpv's first.
-
-**What the lit gate fixed.** The first cut (`a72918aca`) offered the plane
-from the first frame. That frame carries the modeset, and DCP fails the
-overlay test against it. Smithay then keeps the failure for as long as the
-element and its position stay the same ("test already known to fail", 444
-lines in one session). So a pointer nobody had moved yet stayed
-composited, and the video under it with it: in the first cut's trace run
-mpv got 108 `1` frames before the first pointer move. `vt.sh`, pointer
-never moved, debugfs 5 s after mpv starts, then after `chvt 1`/`chvt 2`,
-then after one move:
-
-| build | at startup | after the VT switch back | after one move |
-| --- | --- | --- | --- |
-| `a72918aca` | `AR24` swapchain, overlays empty | `AR24` swapchain, overlays empty | mpv's `XR30`, cursor on 45 |
-| `267f43749` | mpv's `XR30`, cursor on 45 at `+1276+799` (the centre) | the same | the same, cursor moved |
-
-**Edges.** The pointer parked at eight points, 1.5 s each, debugfs at each:
-
-| pointer (logical) | cursor plane `crtc-pos` | plane 35 |
-| --- | --- | --- |
-| 800,500 | `48x48+1196+749` | mpv direct |
-| 1680,500 | `48x48+2516+749` (44 px on screen) | mpv direct |
-| 1695,500 | none: 22 px would be on screen, not offered | composited |
-| 1706,1066 | none (corner) | composited |
-| 0,0 | `48x48-5-2` (the hotspot's offset) | mpv direct |
-| 1,1066 | none: 2 px tall on screen | composited |
-| 800,0 | `48x48+1196-2` | mpv direct |
-| 800,500 | `48x48+1196+749` | mpv direct |
-
-No `test failed` past the 2 at startup. The kernel clips a plane that runs
-off the screen and refuses one smaller than 32x32 after clipping
-(`apple_plane_atomic_check`), and scoot now does not offer one that would
-end up that small. An earlier, uncommitted build without that check
-(binary sha256 `2be04ed2…`) offered them, got the refusal, and the kernel logged its
-once-per-boot `Plane operation would have crashed DCP! Rejected!` line
-once. That line refers to the rejected test, not to a crash. Nothing froze,
-and the frame composited as it should.
-
-**Captures.** A `scoot msg screenshot` taken while the cursor rode plane
-45 shows the arrow at the plane's position, and `--no-cursor` shows the
-video there. The capture re-renders the cursor's region
-(`render::capture_cursor`, which records an overlay cursor's footprint).
-
-**What this does not show.** One client (mpv), one scale (1.5), eDP-1
-only. No photo of the panel: debugfs and `zero_copy` are the evidence that
-the planes hold what is claimed, not that the panel shows it right. The
-right and bottom edges of the shape are filtered against the padding when
-scaled (headless test `scaled_the_twin_differs_only_along_the_images_right_and_bottom_edge`).
-Not looked at closely on the panel. Not tested: a client's own cursor
-image as a dma-buf (already able to ride an overlay, unchanged), DPMS
-off and on with the pointer still, DP-1, and hotplug. The cursor-element
-cost per frame is measured off hardware: 250 ns to build the drawn element
-and 302 ns to build it and swap it (pixman renderer, release, 200,000
-frames, `bench_the_swap_per_frame`).
-
-### State left behind
-
-Checked at 16:33 local, after the last session and the test-suite runs:
-`fgconsole` 1, `/run/seatd.sock` gone, no `scoot`, `seatd`, `mpv` or `foot`
-process, greetd (pid 1396068) and its greeter session on tty1 (session
-60542) as found, DP-1 and eDP-1 `connected`. greetd was never stopped; the
-VT switches in this test were `chvt 1`/`chvt 2` onto the greeter's VT and
-back. No `nh os switch`, no reboot, no config change. The test directory
-`~/fx/cursor-k7q2/` (trees, target dirs, scripts, logs) and
-`/tmp/k7q2-cargo.toml` were deleted. The scripts, the per-session `.txt`
-and debugfs files, and the xz-compressed trace and mpv logs were copied off
-the box first, into the implementing session's scratchpad
-(`cursor-m2-evidence.tar.xz`). Those copies are not in the repository.
-
-## Keys for the 2026-09-25 runs
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+- **Plane state**: the primary on mpv's buffer and an overlay on a 32x32
+  `AR24` buffer moving with the pointer, idle and mid-motion.
+- **The trace** (one session at
+  `RUST_LOG=info,scoot=debug,smithay::backend::drm::compositor=trace` with
+  `WAYLAND_DEBUG=1` on mpv): `successfully assigned` on both planes about
+  once per frame, no `test already known to fail`, and mpv's `presented`
+  flags `9` on every frame after its first.
+- **Before any pointer motion and after a VT switch back**, the cursor is
+  already on the overlay: the plane is only offered once the CRTC is lit,
+  because DCP fails the overlay test against the modeset frame and Smithay
+  remembers the failure.
+- **Edges**: park the pointer at the panel's edges and corners. The plane
+  is not offered when less than 32 px of it would stay on screen (the
+  kernel refuses one smaller after clipping); the frame composites
+  instead, and `test failed` must not grow past the startup count.
+- **Captures**: `scoot msg screenshot` shows the arrow where the plane is,
+  and `--no-cursor` shows the video there.
 
 ## What to send back
 
@@ -2063,14 +1118,5 @@ Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-lab
   `t6c-kms-*.txt`, `t6c-fs.png`, and the grep output
 - for Test 10: `/tmp/fx/t10.log`, `/tmp/fx/t10-dmabuf-fds.txt`, `/tmp/fx/t10-planes.txt` and `/tmp/fx/t10-vkcube.trace`
 
-Raw logs beat a summary here. Both open entries were written after earlier
-investigations went wrong in ways only the raw output showed — a harness
-artifact that looked exactly like the bug in one case, and a test whose own
-trigger refreshed the kernel state it was meant to be reading in another.
-The 2026-09-18 run added a third of the same kind: the default IPC socket
-silently addressing the live session instead of the test instance (Test 1's
-first trap). Assume the next one exists too, and keep the raw output.
-
-## Verification set on this hardware (2026-09-18)
-
-Moved to Linear: [Asahi M2: hardware test results](https://linear.app/yackey-labs/document/asahi-m2-hardware-test-results-747ad136c18c).
+Raw logs beat a summary: harness artifacts that looked exactly like the bug
+have misled this runbook more than once.

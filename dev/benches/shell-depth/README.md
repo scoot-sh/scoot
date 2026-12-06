@@ -1,7 +1,7 @@
 # Shell depth: shadow and gradient repaint cost
 
 What a notification stack's repaint costs with each depth token, against the
-repaint before the tokens existed. Part of #807 (slice 1, depth).
+repaint before the tokens existed.
 
 ## Method
 
@@ -70,8 +70,6 @@ Reading it:
   allocates nothing: `a_repaint_with_depth_allocates_nothing_after_warm_up`
   counts it for `soft`, `deep` and `glow`.
 
-Caveat: the baseline moved between sessions. In one quiet window early on, main
-measured 317 µs (median and p5) and the branch before the run-fill change 383 µs,
-so the 732 µs above is main's figure in the sessions that ran alternately, not its
-best. The branch's best (59 µs) was a quiet window too. The ordering in the table
-held in every alternating run; the absolute numbers are this VM's.
+Caveat: the baseline moved between sessions (main read 317 µs in a quiet
+window), so trust the ordering, which held in every alternating run, over
+the absolute numbers.

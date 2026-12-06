@@ -1,7 +1,7 @@
 # Shell card styles: marks, pill and typography repaint cost
 
 What a notification stack's repaint and layout cost with each card style,
-against `main`. Part of #807 (slice 3, card styles and typography).
+against `main`.
 
 ## Method
 
@@ -25,8 +25,7 @@ taskset -c 3 target/release/examples/bench_styles --font DejaVuSans.ttf --iters 
 ```
 
 Machine: aarch64 dev VM (6 vCPU, NixOS), release profile, DejaVu Sans 13 px,
-`taskset -c 3`. Final branch commit: `95af2f594`. Raw output, including the
-first set of runs taken before the corner-search change: [`raw.txt`](raw.txt).
+`taskset -c 3`. Branch commit: `95af2f594`. Raw output: [`raw.txt`](raw.txt).
 
 ## Result
 
@@ -64,10 +63,9 @@ Reading it:
 - **The pill is the one real cost: about 40 µs for five cards** (170 against
   130). A 36 px corner has 36 corner rows with a few anti-aliased pixels each,
   against 8 for the default radius. The fill finds each row's clear, edge and
-  whole stretches by binary search instead of evaluating every pixel; before
-  that change the pill was 471 µs p5 (3.5 times the default), as the first set
-  of runs in `raw.txt` shows. The output is byte-identical (the
-  pixel-by-pixel reference test covers radii up to 400).
+  whole stretches by binary search instead of evaluating every pixel (a
+  per-pixel fill made the pill 3.5 times the default); the
+  pixel-by-pixel reference test covers radii up to 400.
 - **A heavier weight costs one more strike of the summary glyphs** (the summary
   is 5 short lines), and spacing is one add per character.
 - Idle cost is unchanged: nothing here adds a timer or a wakeup, and the accent

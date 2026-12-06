@@ -20,11 +20,6 @@ launcher mapped (the common case: the check returns at once). 5 runs of
 | launcher check alone, no launcher | 171 ns | 164 ns | 204 ns |
 | press + release over a window | 4.434 us | 4.151 us | 5.183 us |
 
-Machine: the scoot dev VM (6 vCPUs, `nproc` = 6), release build, 2026-11-04,
-tree at `origin/main` 737cec6cf (the bench and the check are unchanged since
-#803). The check alone is the call's whole cost, since it is the only thing
-#803 added to a press.
-
-#803's own run, recorded only in its PR body, on the same VM: 190 ns for the
-check alone, 4.49 us for press + release. Run to run the two agree within
-about 10%.
+Machine: the scoot dev VM (6 vCPUs), release build, 2026-11-04, tree at
+`main` 737cec6cf. Runs on the same VM agree within about 10%. The check is
+about 4% of a press, so it needs no fast path.
