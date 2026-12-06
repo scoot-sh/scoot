@@ -1,7 +1,9 @@
 // The password field's placeholder fades over the reveal either way, as
 // scootui's FieldClock fades it. Vue's ph-* classes set its opacity, so
 // an inline `opacity` on the element would beat them and the fade would
-// pop at the transition's end instead.
+// pop at the transition's end instead. The lab's tests run without a
+// DOM, so these read the component's source; the fade itself was
+// measured in Chromium.
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
@@ -21,6 +23,10 @@ describe("the placeholder's fade", () => {
     const binding = tag![0].match(/:style="([^"]*)"/)![1]
     expect(binding).not.toMatch(/\bopacity\s*:/)
     expect(binding).toContain("'--ph-alpha': placeholderAlpha")
+    // The transition's length and curve, which the ph-* rule reads: the
+    // reveal's, ease-out (scootui's FieldClock fades it the same).
+    expect(binding).toContain("'--d': `${a.ms(REVEAL_MS)}ms`")
+    expect(binding).toContain("'--e': a.easeOut")
     expect(rule(".placeholder")).toMatch(/opacity:\s*var\(--ph-alpha\)/)
   })
 

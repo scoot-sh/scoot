@@ -506,7 +506,9 @@ impl FieldPainter {
     /// has its glyphs cached.
     ///
     /// The plain [`Entry`] keeps what was typed: [`Entry::clear`] it once
-    /// the answer is submitted.
+    /// the answer is submitted. Clearing (or erasing) empties the line but
+    /// does not wipe the buffer's spare bytes, so a hidden answer belongs
+    /// in a [`PasswordEntry`], never here.
     pub fn paint_echo(
         &self,
         canvas: &mut Canvas<'_>,

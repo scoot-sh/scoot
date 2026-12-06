@@ -712,4 +712,17 @@ fn a_landed_tween_never_replays_when_the_clock_comes_round() {
     let round = observe(&mut clock, s, 1000 + REVEAL_MS / 2, &typing, 1);
     assert_eq!(round.motion.reveal, None);
     assert_eq!(round.wake_ms, None);
+
+    // The ring's color the same: urgent eased back to accent, landed,
+    // and the clock come round.
+    let mut clock = FieldClock::new();
+    observe(&mut clock, s, 0, &typing, 1);
+    observe(&mut clock, s, 100, &view(PasswordFieldState::Failed), 1);
+    let back = observe(&mut clock, s, 1000, &typing, 2);
+    assert!(back.motion.tone.is_some());
+    observe(&mut clock, s, 1000 + REVEAL_MS, &typing, 2);
+    observe(&mut clock, s, 1 << 31, &typing, 2);
+    let round = observe(&mut clock, s, 1000 + REVEAL_MS / 2, &typing, 2);
+    assert_eq!(round.motion.tone, None);
+    assert_eq!(round.wake_ms, None);
 }

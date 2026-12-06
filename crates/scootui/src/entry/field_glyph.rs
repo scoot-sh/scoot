@@ -2,7 +2,8 @@
 //! failure mark) and the busy arc, drawn as round-capped strokes from
 //! their distance fields: the lab's `AuthGlyph` paths (a 24-unit viewbox,
 //! `stroke-linecap` and `stroke-linejoin` round, the stroke a width in
-//! pixels whatever the glyph's size) and its `Spinner`, with
+//! pixels times the text scale whatever the glyph's size) and its
+//! `Spinner`, with
 //! no path parsing, no raster buffer and no allocation. A pixel's
 //! coverage is how far its center sits inside half the stroke, clamped to
 //! one pixel, as the canvas's corners are.
@@ -26,7 +27,8 @@ pub(super) enum Glyph {
 
 impl Glyph {
     /// The lab's stroke width, in pixels at scale 1 (`AuthGlyph`'s
-    /// `stroke`, which it keeps in pixels at any size).
+    /// `stroke`, which it keeps at that many pixels times the text scale
+    /// at any size).
     fn stroke(self) -> f32 {
         match self {
             Glyph::Alert => 1.7,
@@ -111,14 +113,15 @@ pub(super) fn coverage(d: f32, half: f32) -> u8 {
 }
 
 /// Draws `glyph` in `color` into the `side` x `side` square at `(x, y)`
-/// at the `output` scale, clipped to the canvas, blended over what is there
-/// at `alpha`.
+/// at scale `at` (the field's: device pixels per logical pixel times the
+/// text scale), clipped to the canvas, blended over what is there at
+/// `alpha`.
 pub(super) fn draw_glyph(
     canvas: &mut Canvas<'_>,
     glyph: Glyph,
     x: i64,
     y: i64,
-    (side, output): (u32, f32),
+    (side, at): (u32, f32),
     color: Color,
     alpha: u8,
 ) {
@@ -126,7 +129,7 @@ pub(super) fn draw_glyph(
         return;
     }
     let units = VIEW / side as f32;
-    let half = glyph.stroke() * output / 2.0;
+    let half = glyph.stroke() * at / 2.0;
     let clip = Span {
         x: 0,
         width: canvas.width(),
