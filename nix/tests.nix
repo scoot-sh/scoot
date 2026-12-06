@@ -6366,7 +6366,9 @@ let
         package = fakeBar;
       };
   # The notification feed's bar half: the profile beside the bar
-  # module (linen, so the daemon runs themed).
+  # module (linen, so the daemon runs themed). The default daemon is
+  # scootnotify, so the module is the bell: an empty `[bell.notifications]`
+  # table whose defaults open the center and toggle DND.
   hmDeskBarNotif = evalHomeDesktop {
     enable = true;
     package = fakePkg;
@@ -6374,9 +6376,9 @@ let
     desktop.enable = true;
     look = "linen";
   } { package = fakeBar; };
-  # ...on the mako escape hatch: the same feed module, the click on
+  # ...on the mako escape hatch: the same feed module id, the click on
   # `makoctl mode -t do-not-disturb` by absolute path (pinned by
-  # content below).
+  # content below), and no bell (mako has no center to open).
   hmDeskBarNotifMako = evalHomeDesktop {
     enable = true;
     package = fakePkg;
@@ -6386,9 +6388,9 @@ let
     desktop.notifications.daemon = "mako";
   } { package = fakeBar; };
   # ...with the daemon spelled out but no module beside it (nothing
-  # explicit but the switch and the package): the click names the
-  # daemon by bare name, rendering byte-identical to the profile
-  # default -- the byte-equality pin below reads from here.
+  # explicit but the switch and the package): the bell table is the
+  # same, rendering byte-identical to the profile default -- the
+  # byte-equality pin below reads from here.
   hmDeskBarNotifScootBare = evalHomeDesktop {
     enable = true;
     package = fakePkg;
@@ -6399,8 +6401,8 @@ let
     desktop.notifications.package = fakeNotifyScoot;
   } { package = fakeBar; };
   # ...with the scootnotify module beside it (nothing explicit but the
-  # package): the feed module renders, the click on `scootnotify msg
-  # dnd toggle` by absolute path (pinned in `_notifPins`).
+  # package): the bell table renders, the click and right click its own
+  # defaults (pinned in `_notifPins`).
   hmDeskBarNotifScoot =
     evalHomeDesktopWith
       [
@@ -6418,7 +6420,7 @@ let
       }
       { package = fakeBar; };
   # ...with the daemon off: no feed module (the bar is entirely the
-  # user's, the push table absent).
+  # user's, the bell table absent).
   hmDeskBarNoNotif = evalHomeDesktop {
     enable = true;
     package = fakePkg;
@@ -6475,14 +6477,16 @@ let
     desktop.enable = true;
     desktop.power.enable = true;
   } { package = fakeBar; };
-  # ...with overridden state icons (custom idle, empty DND): the bar
-  # half follows per key, and the feed bridge carries them.
+  # ...with overridden state icons on the mako path (the push module
+  # carries them): the bar's static icon follows the custom idle, the
+  # feed bridge pays the custom unread and empty DND.
   hmDeskBarNotifIcons = evalHomeDesktop {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
     look = "linen";
+    desktop.notifications.daemon = "mako";
     desktop.notifications.bar.icons = {
       idle = "✉";
       unread = "!";
@@ -11389,26 +11393,31 @@ let
       true
     )
 
-    # With the bar module: the feed's `push` module is defined, with
-    # the DND toggle as its click (the default daemon's own command,
-    # by absolute path with the profile carrying the module)...
+    # With the bar module: the default daemon defines the feed's
+    # `bell` module, and nothing of the push module. The bell's own
+    # defaults are the center click and the DND right click, so the
+    # table is empty and no click is pinned...
     (
       assert allAssertionsHold hmDeskBarNotif.config;
       true
     )
     (
-      assert
-        hmDeskBarNotif.config.programs.scootbar.settings.push.notifications.on-click.exec == [
-          "${fakeNotifyScoot}/bin/scootnotify"
-          "msg"
-          "dnd"
-          "toggle"
-        ];
+      assert hmDeskBarNotif.config.programs.scootbar.settings.bell.notifications == { };
       true
     )
-    # ...on the mako escape hatch the click toggles DND through
-    # `makoctl` by absolute path instead (the bar module unchanged
-    # otherwise: its own assertions hold with the daemon switched)...
+    (
+      assert
+        !(hmDeskBarNotif.config.programs.scootbar.settings.bell.notifications ? on-click)
+        && !(hmDeskBarNotif.config.programs.scootbar.settings.bell.notifications ? on-right-click);
+      true
+    )
+    (
+      assert (hmDeskBarNotif.config.programs.scootbar.settings.push or { }) == { };
+      true
+    )
+    # ...on the mako escape hatch the push module is defined with the
+    # DND toggle through `makoctl` by absolute path, and no bell (mako
+    # has no center to open)...
     (
       assert allAssertionsHold hmDeskBarNotifMako.config;
       true
@@ -11423,38 +11432,32 @@ let
         ];
       true
     )
-    # ...and with the scootnotify module beside it the click names the
-    # daemon by absolute path (pinned by content below: the toml
-    # carries the store path).
+    (
+      assert (hmDeskBarNotifMako.config.programs.scootbar.settings.bell or { }) == { };
+      true
+    )
+    # ...and with the scootnotify module beside it the bell is the same
+    # (no path is pinned: the default names the daemon on PATH).
     (
       assert allAssertionsHold hmDeskBarNotifScoot.config;
       true
     )
     (
-      assert
-        hmDeskBarNotifScoot.config.programs.scootbar.settings.push.notifications.on-click.exec == [
-          "${fakeNotifyScoot}/bin/scootnotify"
-          "msg"
-          "dnd"
-          "toggle"
-        ];
+      assert hmDeskBarNotifScoot.config.programs.scootbar.settings.bell.notifications == { };
       true
     )
-    # ...and with the daemon spelled out the click names it by
-    # absolute path too (the profile carries the module either way),
-    # rendering byte-identical to the profile default.
+    (
+      assert (hmDeskBarNotifScoot.config.programs.scootbar.settings.push or { }) == { };
+      true
+    )
+    # ...and with the daemon spelled out it renders byte-identical to
+    # the profile default.
     (
       assert allAssertionsHold hmDeskBarNotifScootBare.config;
       true
     )
     (
-      assert
-        hmDeskBarNotifScootBare.config.programs.scootbar.settings.push.notifications.on-click.exec == [
-          "${fakeNotifyScoot}/bin/scootnotify"
-          "msg"
-          "dnd"
-          "toggle"
-        ];
+      assert hmDeskBarNotifScootBare.config.programs.scootbar.settings.bell.notifications == { };
       true
     )
     (
@@ -11463,9 +11466,9 @@ let
         == hmDeskBarNotif.config.programs.scootbar.configFile;
       true
     )
-    # ...a user's own click winning per leaf (pinned structurally:
-    # the whole table is defined leaf by leaf, the way the colors
-    # are)...
+    # ...a user's own bell binding winning per leaf (pinned
+    # structurally: the table is defined empty, the user merges onto
+    # it)...
     (
       assert
         (evalHomeDesktopWith [ ]
@@ -11478,9 +11481,52 @@ let
           }
           {
             package = fakeBar;
-            settings.push.notifications.on-click.exec = [ "true" ];
+            settings.bell.notifications.on-click.exec = [ "true" ];
           }
-        ).config.programs.scootbar.settings.push.notifications.on-click.exec == [ "true" ];
+        ).config.programs.scootbar.settings.bell.notifications.on-click.exec == [ "true" ];
+      true
+    )
+    # ...while a leftover push table under scootnotify collides with
+    # the profile's bell (both claim the module id `notifications`):
+    # refused at eval, naming the collision and the way out, not left
+    # to refuse at bar startup.
+    (
+      assert
+        builtins.length (
+          failing
+            (evalHomeDesktopWith [ ]
+              {
+                enable = true;
+                package = fakePkg;
+                wallpaper.package = fakeBg;
+                desktop.enable = true;
+                look = "linen";
+              }
+              {
+                package = fakeBar;
+                settings.push.notifications.on-click.exec = [ "true" ];
+              }
+            ).config
+        ) == 1;
+      true
+    )
+    (
+      assert lib.any (m: lib.hasInfix "collides" m) (
+        failing
+          (evalHomeDesktopWith [ ]
+            {
+              enable = true;
+              package = fakePkg;
+              wallpaper.package = fakeBg;
+              desktop.enable = true;
+              look = "linen";
+            }
+            {
+              package = fakeBar;
+              settings.push.notifications.on-click.exec = [ "true" ];
+            }
+          ).config
+      );
       true
     )
     # ...and on NixOS too, in that side's look.
@@ -11489,13 +11535,11 @@ let
       true
     )
     (
-      assert
-        osDeskBar.config.programs.scootbar.settings.push.notifications.on-click.exec == [
-          "${fakeNotifyScoot}/bin/scootnotify"
-          "msg"
-          "dnd"
-          "toggle"
-        ];
+      assert osDeskBar.config.programs.scootbar.settings.bell.notifications == { };
+      true
+    )
+    (
+      assert (osDeskBar.config.programs.scootbar.settings.push or { }) == { };
       true
     )
     # The state icons default to DejaVu Sans glyphs (hollow circle for
@@ -11509,13 +11553,18 @@ let
         };
       true
     )
-    # ...the bar's static icon is the idle one...
+    # ...the mako push module's static icon is the idle one (the bell
+    # draws its own, so scootnotify's table carries none)...
     (
-      assert hmDeskBarNotif.config.programs.scootbar.settings.push.notifications.icon == "○";
+      assert hmDeskBarNotifMako.config.programs.scootbar.settings.push.notifications.icon == "○";
       true
     )
-    # ...each key overridable (custom idle reaches the bar, empty DND
-    # reaches the option the feed reads)...
+    (
+      assert !(hmDeskBarNotif.config.programs.scootbar.settings.bell.notifications ? icon);
+      true
+    )
+    # ...each key overridable (custom idle reaches the push module,
+    # empty DND reaches the option the feed reads)...
     (
       assert hmDeskBarNotifIcons.config.programs.scootbar.settings.push.notifications.icon == "✉";
       true
@@ -11528,8 +11577,8 @@ let
       assert hmDeskBarNotifIcons.config.programs.scoot.desktop.notifications.bar.icons.dnd == "";
       true
     )
-    # ...an empty idle sets no static icon at all (a quiet desktop shows
-    # nothing)...
+    # ...an empty idle sets no static icon at all on the mako push
+    # module (a quiet desktop shows nothing)...
     (
       assert
         !(
@@ -11539,6 +11588,7 @@ let
             wallpaper.package = fakeBg;
             desktop.enable = true;
             look = "linen";
+            desktop.notifications.daemon = "mako";
             desktop.notifications.bar.icons.idle = "";
           } { package = fakeBar; }).config.programs.scootbar.settings.push.notifications
             ? icon
@@ -11570,22 +11620,28 @@ let
       );
       true
     )
-    # With the daemon off, or the bar unmanaged, the table stays
+    # With the daemon off, or the bar unmanaged, both tables stay
     # absent (the bar is entirely the user's then: no feed, no
     # toggle).
     (
-      assert (hmDeskBarNoNotif.config.programs.scootbar.settings.push or { }) == { };
+      assert
+        (hmDeskBarNoNotif.config.programs.scootbar.settings.bell or { }) == { }
+        && (hmDeskBarNoNotif.config.programs.scootbar.settings.push or { }) == { };
       true
     )
     (
-      assert (hmDeskBarOff.config.programs.scootbar.settings.push or { }) == { };
+      assert
+        (hmDeskBarOff.config.programs.scootbar.settings.bell or { }) == { }
+        && (hmDeskBarOff.config.programs.scootbar.settings.push or { }) == { };
       true
     )
     (
-      assert (osDeskBarOff.config.programs.scootbar.settings.push or { }) == { };
+      assert
+        (osDeskBarOff.config.programs.scootbar.settings.bell or { }) == { }
+        && (osDeskBarOff.config.programs.scootbar.settings.push or { }) == { };
       true
     )
-    # With a bar built without the push module: exactly one failing
+    # With a bar built without the push feature: exactly one failing
     # assertion, naming it (the bar itself would refuse the table at
     # startup).
     (
@@ -15960,9 +16016,12 @@ let
       assert lib.any (m: lib.hasInfix "notifications.package is null" m) (failing osNotif.config);
       true
     )
-    # ...while the bar feed stays unwritten (no daemon, no toggle).
+    # ...while the bar feed stays unwritten (no daemon, no bell or
+    # toggle).
     (
-      assert (hmDeskBarNotif.config.programs.scootbar.settings.push or { }) == { };
+      assert
+        (hmDeskBarNotif.config.programs.scootbar.settings.bell or { }) == { }
+        && (hmDeskBarNotif.config.programs.scootbar.settings.push or { }) == { };
       true
     )
     # ...and the default degrades the same way against raw nixpkgs
@@ -16981,13 +17040,14 @@ let
         == "spawn ${leanMako}/bin/makoctl restore";
       true
     )
-    # ...and the DND key runs the bar toggle's own command (both name
-    # the default daemon bare here, pinned here so a later change to
-    # either side fails loudly)...
+    # ...and the DND key runs the daemon's own command by absolute
+    # path, matching the bell's right-click default (the bell table is
+    # empty, so the default is the daemon on PATH; the key names the
+    # installed build).
     (
       assert
         hmKeysSlots.config.programs.scoot.settings.binds."super+shift+n"
-        == "spawn ${lib.concatStringsSep " " hmDeskBarNotif.config.programs.scootbar.settings.push.notifications.on-click.exec}";
+        == "spawn ${fakeNotifyScoot}/bin/scootnotify msg dnd toggle";
       true
     )
     (
@@ -19100,16 +19160,16 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     ' ${notifBarToml} '${leanMako}/bin/makoctl'
     echo "ok: bar push module toggles do-not-disturb"
 
-    # 13d1. The bar feed by default: the same feed module, the toggle
-    #      through the default daemon's own command by absolute path
-    #      (the scootnotify module beside it), no makoctl anywhere.
+    # 13d1. The bar feed by default: the bell's table, empty so the
+    #       module's own defaults (center click, DND right click, via
+    #       the daemon on PATH) stand; no push table beside it.
     python3 -c '
     import sys,tomllib
     got = tomllib.load(open(sys.argv[1],"rb"))
-    assert got["push"]["notifications"]["icon"] == "○", got["push"]
-    assert got["push"]["notifications"]["on-click"]["exec"] == [sys.argv[2], "msg", "dnd", "toggle"], got["push"]
-    ' ${hmDeskBarNotifScoot.config.programs.scootbar.configFile} '${fakeNotifyScoot}/bin/scootnotify'
-    echo "ok: default bar push module toggles DND through scootnotify"
+    assert got["bell"]["notifications"] == {}, got.get("bell")
+    assert "push" not in got, got
+    ' ${hmDeskBarNotifScoot.config.programs.scootbar.configFile}
+    echo "ok: default bar bell module opens the center and toggles DND"
 
     # 13d2. Overridden state icons: the bar's static icon is the custom
       #       idle one (the envelope, back where it was), while the feed
