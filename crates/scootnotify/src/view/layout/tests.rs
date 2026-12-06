@@ -732,3 +732,76 @@ fn a_card_keys_its_color_on_its_desktop_entry() {
     );
     assert_eq!(accent(identity("code", "Code")), accent("code.desktop"));
 }
+
+/// The plain body's fast wrap is the general wrap's lines, runs and
+/// baselines: spaces, hard newlines, over-long words, wide characters,
+/// truncation at the last line.
+#[test]
+fn a_plain_body_wraps_as_the_general_wrap_does() {
+    let text = text();
+    let span = |source: &str| crate::markup::Span {
+        text: source.to_owned(),
+        bold: false,
+        italic: false,
+        underline: false,
+    };
+    for source in [
+        "A body long enough to wrap onto a second line of the panel",
+        "one two three four five six seven eight nine ten",
+        "averyverylongwordthatdoesnotfitanywhereatall",
+        "  leading spaces and  double  spaces  ",
+        "first line\nsecond line\n\nfourth",
+        "日本語のテキストは折り返します",
+        "",
+        "\n\n",
+    ] {
+        for max_width in [8u32, 40, 120, 400] {
+            for max_lines in [1usize, 2, 3] {
+                let dispatched = wrap_spans(
+                    &[span(source)],
+                    &text,
+                    13.0,
+                    max_width,
+                    max_lines,
+                    4,
+                    5,
+                    11,
+                    16,
+                    0.0,
+                    Face::BOLD,
+                );
+                let general = wrap_spans_general(
+                    &[span(source)],
+                    &text,
+                    13.0,
+                    max_width,
+                    max_lines,
+                    4,
+                    5,
+                    11,
+                    16,
+                    0.0,
+                    Face::BOLD,
+                );
+                assert_eq!(dispatched, general, "{source:?} {max_width} {max_lines}");
+                // The fast path itself, where the dispatch takes it.
+                if !source.chars().any(char::is_control) {
+                    let plain = wrap_plain(
+                        source,
+                        &text,
+                        13.0,
+                        max_width,
+                        max_lines,
+                        4,
+                        5,
+                        11,
+                        16,
+                        0.0,
+                        Face::BOLD,
+                    );
+                    assert_eq!(plain, general, "{source:?} {max_width} {max_lines}");
+                }
+            }
+        }
+    }
+}
