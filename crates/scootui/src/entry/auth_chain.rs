@@ -20,7 +20,8 @@
 //!   and letters to the user picker (its type-ahead).
 //! - When the focused stop goes off (the field in a lockout), focus stays
 //!   parked on it and every key but Tab is ignored: a lockout never sends
-//!   the rest of a typed password to another control.
+//!   the rest of a typed password to another control. A chain built while
+//!   the field is off starts parked on it the same way.
 //! - Any other printable key moves focus to the password field and is
 //!   typed there ([`ChainOutcome::TypeIntoField`]), when the field is
 //!   enabled and the screen allows typing (the greeter: once a user is
@@ -138,9 +139,13 @@ pub struct AuthChain {
 
 impl AuthChain {
     /// A chain over `stops` (the first [`MAX_STOPS`]), focused on the
-    /// password field when it is enabled, else the first enabled stop,
-    /// with no ring until a key moves focus. Typing off the field may
-    /// move to it.
+    /// password field, else the first enabled stop, with no ring until a
+    /// key moves focus. Typing off the field may move to it.
+    ///
+    /// A field that is off when the chain is built (a screen started or
+    /// rebuilt during a lockout) still holds focus, parked as after
+    /// [`Self::set_stop`]: the password the user goes on typing reaches no
+    /// other control.
     pub fn new(stops: &[Stop]) -> Self {
         let mut chain = Self {
             stops: [Stop::new(StopKind::Button); MAX_STOPS],
@@ -154,7 +159,9 @@ impl AuthChain {
             chain.len += 1;
         }
         chain.chain.set_count(chain.len);
-        let first = chain.field().or_else(|| chain.next_enabled(0, 1, true));
+        let first = chain
+            .field_slot()
+            .or_else(|| chain.next_enabled(0, 1, true));
         if let Some(i) = first {
             chain.chain.set(i);
         }
@@ -296,7 +303,9 @@ impl AuthChain {
         let Some(to) = self.next_enabled(at, if back { -1 } else { 1 }, false) else {
             return ChainOutcome::Ignored;
         };
-        let left_open = self.enabled(at) && self.stop(at).is_some_and(|s| s.open);
+        // A popup left open is reported even when its stop went off while
+        // it was open, so the caller always closes it.
+        let left_open = self.stop(at).is_some_and(|s| s.open);
         self.move_to(to);
         if left_open && let Some(slot) = self.stops.get_mut(at) {
             slot.open = false;
@@ -317,9 +326,14 @@ impl AuthChain {
 
     /// The first password field, when it is enabled.
     fn field(&self) -> Option<usize> {
-        let stops = self.stops.get(..self.len)?;
-        let i = stops.iter().position(|s| s.kind == StopKind::Field)?;
+        let i = self.field_slot()?;
         self.enabled(i).then_some(i)
+    }
+
+    /// The first password field, enabled or not.
+    fn field_slot(&self) -> Option<usize> {
+        let stops = self.stops.get(..self.len)?;
+        stops.iter().position(|s| s.kind == StopKind::Field)
     }
 
     /// The nearest enabled stop `step` (±1) from `from`, wrapping;

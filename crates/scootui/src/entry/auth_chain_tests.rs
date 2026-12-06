@@ -455,3 +455,64 @@ fn the_keypad_space_is_a_space() {
     assert!(chain.pointer_focus(PICKER));
     assert_eq!(chain.key(KEY_KP_SPACE, NONE, " "), Control(PICKER));
 }
+
+#[test]
+fn a_chain_built_during_a_lockout_starts_parked_on_the_field() {
+    // The lock or greeter (re)started while the lockout holds: the user
+    // types their password as usual and none of it may reach a button or
+    // the user list's type-ahead.
+    let mut lockout = Stop::new(StopKind::Field);
+    lockout.enabled = false;
+    let mut greeter = [
+        Stop::new(StopKind::UserPicker),
+        lockout,
+        Stop::new(StopKind::SessionChip),
+        Stop::new(StopKind::Button),
+        Stop::new(StopKind::Button),
+        Stop::new(StopKind::Button),
+    ];
+    for stops in [&[lockout, Stop::new(StopKind::Button)][..], &greeter[..]] {
+        let mut chain = AuthChain::new(stops);
+        assert_eq!(chain.focused(), None);
+        for (key, text) in [
+            (KEY_SPACE, " "),
+            (KEY_KP_SPACE, " "),
+            (KEY_RETURN, "\r"),
+            (KEY_KP_ENTER, "\r"),
+            (u32::from('p'), "p"),
+            (KEY_ESCAPE, ""),
+            (KEY_UP, ""),
+            (KEY_DOWN, ""),
+        ] {
+            assert_eq!(chain.key(key, NONE, text), Ignored, "{key:#x}");
+        }
+        assert!(!chain.ring_on(0));
+    }
+    // Tab walks on from the field; the field coming back takes its keys.
+    let mut chain = AuthChain::new(&greeter);
+    assert_eq!(tab(&mut chain), Moved(SESSION));
+    let mut chain = AuthChain::new(&greeter);
+    greeter[FIELD] = Stop::new(StopKind::Field);
+    assert!(chain.set_stop(FIELD, greeter[FIELD]));
+    assert_eq!(chain.focused(), Some(FIELD));
+    assert_eq!(chain.key(KEY_SPACE, NONE, " "), Control(FIELD));
+}
+
+#[test]
+fn tab_closes_a_popup_whose_stop_went_off_while_open() {
+    let mut chain = greeter();
+    assert!(chain.pointer_focus(SESSION));
+    let mut open = Stop::new(StopKind::SessionChip);
+    open.open = true;
+    assert!(chain.set_stop(SESSION, open));
+    open.enabled = false;
+    assert!(chain.set_stop(SESSION, open));
+    assert_eq!(
+        tab(&mut chain),
+        LeftOpen {
+            closed: SESSION,
+            to: SUSPEND
+        }
+    );
+    assert!(!chain.stop(SESSION).unwrap().open);
+}

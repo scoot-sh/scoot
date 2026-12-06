@@ -1035,9 +1035,10 @@ fn write_buttons_previews() {
                 };
                 icons.paint(&mut canvas, &mut text, &v, px(30 + i as u32 * 56), px(450));
             }
-            // The armed confirm's pair on its group's capsule (the lab's
-            // PowerActions: 4 px around, 4 px between): a bare Cancel
-            // (keyboard-focused) and the danger action.
+            // The armed confirm on its group's capsule, as the lab's
+            // PowerActions lays it out: 18 px before the question, 10 px
+            // after it, a bare Cancel (keyboard-focused) and the danger
+            // action 4 px apart, 4 px inside the capsule's other sides.
             let cancel = ButtonView {
                 kind: ButtonKind::Bare,
                 state: ControlState::Rest,
@@ -1052,12 +1053,16 @@ fn write_buttons_previews() {
                 focus_visible: false,
                 ..cancel
             };
+            let question = "Shut down now?";
+            let em = 14.0 * SCALE;
+            let asked = text.measure_face(None, question, em, Face::BODY);
             let (cancel_w, _) = buttons.size(&text, cancel.label);
             let (confirm_w, _) = buttons.size(&text, confirm.label);
+            let left = px(30);
             let group = Rect {
-                x: px(26),
+                x: left,
                 y: px(516),
-                width: cancel_w + confirm_w + 3 * px(4),
+                width: px(18) + asked + px(10) + cancel_w + px(4) + confirm_w + px(4),
                 height: px(BUTTON_HEIGHT + 8),
             };
             let radius = group.height / 2;
@@ -1075,8 +1080,20 @@ fn write_buttons_previews() {
                 style.foreground,
                 super::button::hairline_alpha(&style),
             );
-            buttons.paint(&mut canvas, &mut text, &cancel, px(30), px(520));
-            let next = px(30) + cancel_w + px(4);
+            let baseline = i64::from(group.y) + text.metrics(em).baseline(group.height);
+            text.draw_tracked(
+                &mut canvas,
+                None,
+                question,
+                (em, Face::BODY, 0.0),
+                i64::from(left + px(18)),
+                baseline,
+                style.foreground,
+                Span { x: 0, width: w },
+            );
+            let at = left + px(18) + asked + px(10);
+            buttons.paint(&mut canvas, &mut text, &cancel, at, px(520));
+            let next = at + cancel_w + px(4);
             buttons.paint(&mut canvas, &mut text, &confirm, next, px(520));
         }
         let rgb: Vec<u8> = sheet

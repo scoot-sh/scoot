@@ -29,12 +29,29 @@ export function chainOf(root: HTMLElement): HTMLElement[] {
   )
 }
 
-/** The member `delta` steps from `from` (wrapping), or the first. */
+// Node.compareDocumentPosition's bits, spelled out so the helper runs
+// outside a DOM.
+const PRECEDING = 2
+const FOLLOWING = 4
+
+/**
+ * The member `delta` steps from `from` (wrapping). When `from` is not a
+ * member (focus parked on a field that went off in a lockout), the nearest
+ * member after it in document order (before it, going back), as scootui's
+ * AuthChain walks on from a parked stop; with nothing focused, the first
+ * (or last).
+ */
 export function stepFrom(list: readonly HTMLElement[], from: Element | null, delta: number): HTMLElement | null {
   if (!list.length) return null
   const i = from ? list.findIndex((el) => el === from || el.contains(from)) : -1
-  if (i < 0) return list[delta < 0 ? list.length - 1 : 0]!
-  return list[(((i + delta) % list.length) + list.length) % list.length]!
+  if (i >= 0) return list[(((i + delta) % list.length) + list.length) % list.length]!
+  if (from && from.compareDocumentPosition) {
+    const side = delta < 0 ? PRECEDING : FOLLOWING
+    const near = delta < 0 ? [...list].reverse() : list
+    const next = near.find((el) => from.compareDocumentPosition(el) & side)
+    if (next) return next
+  }
+  return list[delta < 0 ? list.length - 1 : 0]!
 }
 
 export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions = {}) {
@@ -56,8 +73,10 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
     } else if (!onField && [...e.key].length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && active?.tagName !== "INPUT") {
       // Letters on the user list are its type-ahead; it stops them itself.
       if (opts.canType && !opts.canType()) return
+      // A field that is off (a lockout) takes nothing: the key goes
+      // nowhere, as natively.
       const f = field()
-      if (!f || f.tabIndex < 0) return
+      if (!f || f.tabIndex < 0 || f.getAttribute("aria-disabled") === "true") return
       f.focus()
       opts.typeIntoField?.(1)
       e.preventDefault()

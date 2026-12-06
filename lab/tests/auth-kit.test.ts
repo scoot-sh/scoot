@@ -111,6 +111,24 @@ describe("the focus chain", () => {
     expect(stepFrom(els, null, -1)).toBe(els[2])
     expect(stepFrom([], null, 1)).toBeNull()
   })
+
+  it("walks on from a field parked in a lockout, not from the top", () => {
+    // Document order: picker, field (off, so not a member), chip, power.
+    const order = ["picker", "field", "chip", "power"]
+    const node = (id: string) =>
+      ({
+        id,
+        contains: (o: { id?: string } | null) => o?.id === id,
+        compareDocumentPosition: (o: { id: string }) => (order.indexOf(o.id) > order.indexOf(id) ? 4 : 2),
+      }) as unknown as HTMLElement
+    const [picker, field, chip, power] = order.map(node)
+    const members = [picker!, chip!, power!]
+    expect(stepFrom(members, field!, 1)).toBe(chip)
+    expect(stepFrom(members, field!, -1)).toBe(picker)
+    // Parked after the last member: wraps to the first (or from before the first, the last).
+    expect(stepFrom([picker!], field!, 1)).toBe(picker)
+    expect(stepFrom([chip!], field!, -1)).toBe(chip)
+  })
 })
 
 describe("the stand-in PAM", () => {
