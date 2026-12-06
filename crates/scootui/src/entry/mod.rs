@@ -35,7 +35,10 @@
 //! Around the field, both draw [`ButtonPainter`] (primary, quiet, danger
 //! and bare text buttons on the state ladder, busy with a bounded spinner) and
 //! [`IconButtonPainter`] (the power, switch-user and back circles), each
-//! with the shared [`FocusRing`] after keyboard navigation.
+//! with the shared [`FocusRing`] after keyboard navigation, and route every
+//! key through an [`AuthChain`]: Tab and Shift+Tab across the screen's
+//! stops, Escape back to the field, Enter and Space to the focused control,
+//! and stray typing into the field.
 //!
 //! ## The secret's path
 //!
@@ -76,6 +79,7 @@
 //! `panic!`, no indexing past what a length check allowed. Every fallible
 //! operation reports through `Option` or a small outcome enum.
 
+mod auth_chain;
 mod button;
 mod field;
 mod field_glyph;
@@ -90,6 +94,8 @@ mod ring;
 mod secret;
 
 #[cfg(test)]
+mod auth_chain_tests;
+#[cfg(test)]
 mod button_tests;
 #[cfg(test)]
 mod field_tests;
@@ -102,6 +108,9 @@ mod round_tests;
 #[cfg(test)]
 mod tests;
 
+pub use auth_chain::{
+    AuthChain, ChainOutcome, KEY_ISO_LEFT_TAB, KEY_SPACE, KeyMods, MAX_STOPS, Stop, StopKind,
+};
 pub use button::{ButtonKind, ButtonPainter, ButtonView, ControlState, busy_turn};
 pub use field::{
     FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState,
