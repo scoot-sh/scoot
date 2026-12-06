@@ -3,7 +3,8 @@
 //! `locked` probe the way a scoot would, then sends (or withholds) the
 //! `lock_changed` event. What is pinned is the client's half: it succeeds
 //! on the event or on an already-locked probe, fails at once on a refused
-//! action, and fails within its bound when no lock ever arrives.
+//! action, and fails within its bound when no lock ever arrives or the
+//! stand-in stops answering at any step.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -27,6 +28,10 @@ enum Script {
     /// The probe says unlocked and no event ever arrives (a locker that
     /// exited without locking).
     NeverLocks,
+    /// The subscription is read and never answered (a wedged compositor).
+    StallsSubscription,
+    /// The `lock` action is read and never answered.
+    StallsAction,
 }
 
 /// A socket path in a fresh temporary directory, kept alive by the guard.
@@ -61,6 +66,10 @@ fn serve(listener: UnixListener, script: Script) -> JoinHandle<()> {
                 events: vec![EventKind::Lock]
             }
         );
+        if let Script::StallsSubscription = script {
+            hold_until_closed(&mut events_reader);
+            return;
+        }
         reply(
             &mut events,
             &Response::Subscribed {
@@ -71,6 +80,10 @@ fn serve(listener: UnixListener, script: Script) -> JoinHandle<()> {
         let (mut requests, _) = listener.accept().expect("the request connection");
         let mut reader = BufReader::new(requests.try_clone().expect("a clone"));
         assert_eq!(read_request(&mut reader), Request::Action(Action::Lock));
+        if let Script::StallsAction = script {
+            hold_until_closed(&mut reader);
+            return;
+        }
         if let Script::Refused = script {
             reply(
                 &mut requests,
@@ -89,13 +102,20 @@ fn serve(listener: UnixListener, script: Script) -> JoinHandle<()> {
             }
             // Hold the connections open until the client gives up, so the
             // failure is the bound, not a closed socket.
-            Script::NeverLocks => {
-                let mut rest = String::new();
-                let _ = events_reader.read_line(&mut rest);
-            }
-            Script::AlreadyLocked | Script::Refused => {}
+            Script::NeverLocks => hold_until_closed(&mut events_reader),
+            Script::AlreadyLocked
+            | Script::Refused
+            | Script::StallsSubscription
+            | Script::StallsAction => {}
         }
     })
+}
+
+/// Holds a connection open, answering nothing, until the client closes it:
+/// a failure must then come from the client's own bound.
+fn hold_until_closed(reader: &mut BufReader<UnixStream>) {
+    let mut rest = String::new();
+    let _ = reader.read_line(&mut rest);
 }
 
 fn run(script: Script, wait: Duration) -> Result<(), String> {
@@ -138,4 +158,29 @@ fn a_session_that_never_locks_fails_within_the_bound() {
         started.elapsed() < Duration::from_secs(3),
         "the wait must end near its bound"
     );
+}
+
+/// The whole call is bounded, not only the wait for the event: a
+/// compositor that stops answering at any step fails it in time. Run on a
+/// thread so a missing bound fails the test instead of hanging it.
+fn fails_within_the_bound(script: Script) {
+    let (done, finished) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = done.send(run(script, Duration::from_millis(200)));
+    });
+    let result = finished
+        .recv_timeout(Duration::from_secs(3))
+        .expect("the wait must end near its bound, whatever step stalls");
+    let error = result.expect_err("a stalled compositor is no lock");
+    assert!(error.contains("did not lock within 200 ms"), "{error}");
+}
+
+#[test]
+fn a_stalled_subscription_fails_within_the_bound() {
+    fails_within_the_bound(Script::StallsSubscription);
+}
+
+#[test]
+fn a_stalled_lock_action_fails_within_the_bound() {
+    fails_within_the_bound(Script::StallsAction);
 }

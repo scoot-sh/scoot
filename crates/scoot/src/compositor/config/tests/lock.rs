@@ -30,10 +30,41 @@ fn the_command_splits_on_whitespace_and_the_timeout_is_seconds() {
     assert_eq!(loaded.lock.idle_timeout, Duration::from_secs(300));
 }
 
+/// The `[switcher] command` spelling: each element one argument, spaces
+/// kept.
+#[test]
+fn the_command_also_takes_an_argv_array() {
+    let loaded = load("[lock]\ncommand = [\"my locker\", \"-f\", \"--image\", \"/a b.png\"]\n");
+    assert_eq!(
+        loaded.lock.command,
+        ["my locker", "-f", "--image", "/a b.png"].map(str::to_owned)
+    );
+}
+
 #[test]
 fn an_empty_command_falls_back_to_scootlock() {
     let loaded = load("[lock]\ncommand = \"   \"\n");
     assert_eq!(loaded.lock.command, vec![DEFAULT_COMMAND.to_owned()]);
+    for empty in ["[]", "[\"\"]", "[\" \", \"-f\"]"] {
+        let loaded = load(&format!("[lock]\ncommand = {empty}\n"));
+        assert_eq!(
+            loaded.lock.command,
+            vec![DEFAULT_COMMAND.to_owned()],
+            "command = {empty}"
+        );
+    }
+}
+
+/// Neither spelling: the file is refused with a message naming both.
+#[test]
+fn a_command_of_another_type_names_both_spellings() {
+    let error =
+        toml::from_str::<FileConfig>("[lock]\ncommand = 7\n").expect_err("a number is no command");
+    let text = error.to_string();
+    assert!(
+        text.contains("a command string or an array of strings"),
+        "{text}"
+    );
 }
 
 /// A timeout that cannot be used leaves idle locking off for that key alone;

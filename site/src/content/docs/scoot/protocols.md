@@ -722,7 +722,8 @@ session with the compositor enforcing it.
   brightness and media keys work. The `lock` bind (`Super+Escape`) fires
   only over a dead locker's red screen, to start the locker again.
 - **`scoot msg action ...` is refused**, `spawn` included, except `lock`,
-  which answers `ok`. Injected keyboard and pointer input still works, and
+  which answers `ok`: it does nothing over a live locker, and over a dead
+  one's red screen it starts the `[lock] command` to take the lock over. Injected keyboard and pointer input still works, and
   reaches only the lock screen.
 - **Ordinary clients get no frame callbacks**, so they stop drawing.
 
@@ -781,7 +782,8 @@ the same, and every power object hears the change. Only `--tty` powers real
 hardware; elsewhere the mode is tracked and a screenshot of an off output is
 refused. Locking leaves dark screens dark, and a replugged monitor comes
 back on. With [`[lock] idle_timeout`](./configure.md#lock) on, switching the
-last lit screen off runs the lock command first.
+last lit screen off runs the lock command, and the screen stays on (its
+`mode` event waits too) until the lock is in place, for at most 10 seconds.
 
 ## Clipboard and primary selection
 

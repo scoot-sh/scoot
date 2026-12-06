@@ -92,7 +92,7 @@ binds.
 | <kbd>Super</kbd>+<kbd>q</kbd> | Close the focused window | `close` |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> | Quit scoot | `quit` |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | Show the live keymap in a terminal pager | `show-keymap` |
-| <kbd>Super</kbd>+<kbd>Escape</kbd> | Lock the screen: the [`[lock] command`](./configure.md#lock), scootlock unless you name another | `lock` |
+| <kbd>Super</kbd>+<kbd>Escape</kbd> | Lock the screen: the [`[lock] command`](./configure.md#lock), scootlock unless you name another. An agent injecting it over `scoot msg key` locks itself out: nothing over IPC unlocks. | `lock` |
 
 ## Looks
 

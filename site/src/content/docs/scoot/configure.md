@@ -140,13 +140,14 @@ entry (`quit` included) is refused by name.
 
 | Field | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
-| `command` | string | `"scootlock"` | live | The locker scoot runs. Split on whitespace with no shell, like `spawn`. |
+| `command` | string or array of strings | `"scootlock"` | live | The locker scoot runs, with no shell. A string is split on whitespace, like `spawn`; an array is the arguments as written, like `[switcher] command`, for an argument with a space in it. |
 | `idle_timeout` | integer (seconds) | `0` (off) | live; the count starts over | Lock after this long without input. |
 
 ```toml
 [lock]
 command = "scootlock"
 idle_timeout = 600   # lock after ten minutes without input
+# or, as arguments: command = ["swaylock", "-f", "-i", "/home/you/My Pictures/lock.png"]
 ```
 
 Three things run the command:
@@ -157,15 +158,19 @@ Three things run the command:
   holding an idle inhibitor, such as a video player, holds it off; the count
   starts over when the app lets go.
 - With `idle_timeout` on, the last screen switching off (an idle daemon's
-  `wlopm --off`, or `scoot msg output-power all off`), so the screens never
-  wake unlocked. Switching off one screen of several locks nothing.
+  `wlopm --off`, or `scoot msg output-power all off`). That screen stays on
+  until the lock is in place, then switches off, so it wakes locked. If the
+  locker cannot start, exits without locking, or has not locked within 10
+  seconds, the screen switches off anyway, unlocked, and the log says why.
+  While it waits, `scoot msg outputs` still reports it on. Switching off
+  one screen of several locks nothing.
 
 Nothing runs while the session is already locked, or while the locker scoot
 started in the last 10 seconds has not locked yet. If the locker crashes
 and the screen turns red, `Super+Escape` or `scoot msg lock` starts it
 again to take the lock over.
 
-An empty `command` means `scootlock`. `idle_timeout` takes whole seconds up
+An empty `command` (`""` or `[]`) means `scootlock`. `idle_timeout` takes whole seconds up
 to 86400 (a day); a larger value is clamped, and a negative or fractional
 one leaves idle locking off. Both warn in the log. scootlock checks your
 password through PAM: [set up its service first](../scootlock/index.md#set-up-pam-first).

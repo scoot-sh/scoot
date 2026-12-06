@@ -189,7 +189,8 @@ read as all off.
 **`lock_changed`**: the session locked or unlocked: the same `locked`
 flag the `locked` query answers with. It fires once per transition: a
 refused lock, or a takeover of an already-locked session, sends nothing.
-Nothing over IPC locks or unlocks the session.
+`scoot msg lock` locks the session by running the `[lock] command`;
+nothing over IPC unlocks it.
 
 **`look_changed`**: the active look layer changed: the look's `name`
 (`null` when the layer went away) and its `source_hash`. It fires once

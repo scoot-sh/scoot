@@ -8,8 +8,10 @@
 //!   `scoot msg lock` or `scoot msg action lock`;
 //! - `[lock] idle_timeout`: the seat quiet that many seconds with no idle
 //!   inhibitor held;
-//! - while `idle_timeout` is on, the last powered output switching off, so
-//!   screens an idle daemon blanks are locked before anyone wakes them.
+//! - while `idle_timeout` is on, the last powered output switching off.
+//!   That power-off waits until the lock is in place, for at most
+//!   [`STARTING_GRACE`], so screens an idle daemon blanks are locked before
+//!   anyone wakes them (`dark.rs`).
 //!
 //! All three run `[lock] command` (default `scootlock`), split on
 //! whitespace with no shell, through [`State::spawn_child`]: the session
@@ -76,8 +78,11 @@ use serde::Deserialize;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
+use scoot_core::OutputId;
+
 use super::State;
 
+mod dark;
 #[cfg(test)]
 mod tests;
 
@@ -119,8 +124,18 @@ impl Default for LockSettings {
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LockFile {
-    command: Option<String>,
+    command: Option<CommandSpec>,
     idle_timeout: Option<toml::Value>,
+}
+
+/// `[lock] command` in either spelling: one string split on whitespace
+/// (`"swaylock -f"`), or an argv array like `[switcher] command`
+/// (`["swaylock", "-f"]`), for an argument with a space in it.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(untagged, expecting = "a command string or an array of strings")]
+enum CommandSpec {
+    Line(String),
+    Argv(Vec<String>),
 }
 
 impl LockFile {
@@ -130,9 +145,12 @@ impl LockFile {
         let defaults = LockSettings::default();
         let command = match self.command {
             None => defaults.command,
-            Some(text) => {
-                let argv: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
-                if argv.is_empty() {
+            Some(spec) => {
+                let argv: Vec<String> = match spec {
+                    CommandSpec::Line(text) => text.split_whitespace().map(str::to_owned).collect(),
+                    CommandSpec::Argv(argv) => argv,
+                };
+                if argv.first().is_none_or(|program| program.trim().is_empty()) {
                     tracing::warn!("[lock] command is empty; using `{DEFAULT_COMMAND}`");
                     defaults.command
                 } else {
@@ -194,6 +212,10 @@ pub(crate) struct LockCommand {
     /// The idle timer, while one is inserted. Kept so a reload can replace
     /// it rather than wait out a longer old timeout.
     timer: Option<RegistrationToken>,
+    /// Outputs whose power-off waits for the lock, and the timer that ends
+    /// the wait (see `dark.rs`). Empty, and no timer, almost always.
+    dark_wait: Vec<OutputId>,
+    dark_timer: Option<RegistrationToken>,
 }
 
 impl State {
@@ -230,9 +252,13 @@ impl State {
 
     /// A lock was accepted (`SessionLockHandler::lock`): whatever locker was
     /// starting is done, and the quiet period stops counting until unlock.
+    /// Also a takeover of an abandoned lock, so the guard never holds the
+    /// pid of a locker that has done its job. Any power-off held for this
+    /// lock goes ahead now (see `dark.rs`).
     pub(super) fn note_session_locked(&mut self) {
         self.lock_command.starting = None;
         self.lock_command.deadline = None;
+        self.release_dark("the session locked");
     }
 
     /// Input on the seat: pushes the idle deadline out. Hot path (every key,
@@ -292,27 +318,6 @@ impl State {
             }
         }
         TimeoutAction::Drop
-    }
-
-    /// An output is switching off (`set_output_powered`): with idle locking
-    /// on, the last lit output going dark locks first, so a screen an idle
-    /// daemon blanks never wakes unlocked. Only the last one: switching off
-    /// one monitor of several is not leaving the machine.
-    pub(super) fn lock_before_dark(&mut self) {
-        if self.lock_command.settings.idle_timeout.is_zero() || self.session_lock.is_locked() {
-            return;
-        }
-        let all_dark = self
-            .outputs
-            .iter_with_ids()
-            .all(|(id, _)| self.output_power.is_off(id));
-        if !all_dark {
-            return;
-        }
-        tracing::info!("every output is off; running the lock command");
-        if let Err(error) = self.run_lock_command() {
-            tracing::warn!(%error, "lock before the screens go dark");
-        }
     }
 
     /// Sets the deadline `idle_timeout` past `now` and inserts the timer if

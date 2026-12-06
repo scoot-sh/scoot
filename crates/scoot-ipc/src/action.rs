@@ -346,8 +346,10 @@ pub enum Action {
     /// Lock the session: run the compositor's `[lock] command` (scootlock
     /// by default). Answered by scoot itself, never by the layout core. A
     /// unit like `Quit`, bound by default to `Super+Escape`. The one action
-    /// not refused while locked: there it does nothing and answers `ok`,
-    /// so "make sure the session is locked" can be sent blind. A command
+    /// not refused while locked: over a live locker it does nothing and
+    /// answers `ok`, so "make sure the session is locked" can be sent
+    /// blind; over an abandoned lock (the locker died) it runs the command,
+    /// whose locker takes the lock over. A command
     /// that did not start answers an `error`. Additive: a client that never
     /// sends this tag decodes exactly as before, so no `PROTOCOL_VERSION`
     /// bump.

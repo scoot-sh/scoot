@@ -223,9 +223,9 @@ impl State {
                     Ok(())
                 }
             },
-            // The bind path never gets here locked (`run_shell_bind`), and
-            // the IPC path answers a locked session before running anything;
-            // `run_lock_command` checks again either way.
+            // The bind path gets here locked only over an abandoned lock
+            // (`input.rs`); IPC answers a locked session's `lock` itself
+            // (`ipc.rs`). Either way `run_lock_command` decides what runs.
             ShellAction::Lock => self.run_lock_command(),
         }
     }

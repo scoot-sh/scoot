@@ -54,7 +54,10 @@
 //! - **Session lock.** Power state is orthogonal to it: locking blanks the
 //!   screens that are on and leaves the dark ones dark. One coupling, only
 //!   with `[lock] idle_timeout` on: switching off the last lit output runs
-//!   the lock command first (`lock_command.rs`). A powered-off output
+//!   the lock command and holds the power-off -- no state change, no mode
+//!   event, the output still drawing -- until the lock is accepted, the
+//!   locker exits, or ten seconds pass (`lock_command/dark.rs`). A
+//!   powered-off output
 //!   counts as blanked for lock confirmation (see
 //!   [`SessionLock::note_powered_off`](super::session_lock::SessionLock::note_powered_off)):
 //!   a dark screen *is* blank, and waiting for a frame that will never be
@@ -400,7 +403,9 @@ impl State {
     ///
     /// A repeated set (off when already off) is a silent no-op: no events,
     /// no hardware poke, no render request -- the idle daemon re-asserting
-    /// the state it wants must not churn. Otherwise, in order: record the
+    /// the state it wants must not churn. A power-off that would leave every
+    /// output dark may first be held for the lock (`lock_command/dark.rs`).
+    /// Otherwise, in order: record the
     /// state, attempt the `--tty` hardware half (a refusal fails this
     /// output's protocol objects but keeps the compositor-side state --
     /// render work stays skipped -- see the module doc), broadcast the mode
@@ -421,13 +426,21 @@ impl State {
             );
             return;
         }
-        if !self.output_power.set_off(id, !on) {
+        // With `[lock] idle_timeout` on, the last screen going dark waits for
+        // the lock (see `lock_command/dark.rs`); switching on drops a wait.
+        if on {
+            self.cancel_dark_for(id);
+        } else if self.hold_dark_for_lock(id) {
             return;
         }
-        // With `[lock] idle_timeout` on, the last screen going dark locks
-        // first (see `lock_command.rs`).
-        if !on {
-            self.lock_before_dark();
+        self.power_output(id, on);
+    }
+
+    /// The power change itself, past the lock-before-dark hold: also how a
+    /// held power-off goes ahead.
+    pub(super) fn power_output(&mut self, id: OutputId, on: bool) {
+        if !self.output_power.set_off(id, !on) {
+            return;
         }
         if let Some(tty) = self.tty.as_mut()
             && let Err(error) = tty.set_power(id, on)

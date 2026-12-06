@@ -2114,7 +2114,8 @@ pub fn default_config_toml() -> String {
     out.push_str("\n[lock]\n");
     out.push_str(
         "# The lock: `command` runs for the `lock` action (Super+Escape), `scoot msg lock`\n\
-         # and the idle timeout, split on whitespace with no shell. `idle_timeout` locks\n\
+         # and the idle timeout, with no shell: a string splits on whitespace, an array\n\
+         # (`[\"swaylock\", \"-f\"]`) is the arguments as written. `idle_timeout` locks\n\
          # after that many seconds without input (0 is off; an idle inhibitor holds it\n\
          # off). Re-applies live on reload.\n",
     );

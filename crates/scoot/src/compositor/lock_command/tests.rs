@@ -24,6 +24,7 @@ use scoot_ipc::{Action, Request, Response};
 use smithay::backend::input::KeyState;
 use smithay::input::keyboard::Keycode;
 use smithay::reexports::calloop::timer::TimeoutAction;
+use smithay::wayland::session_lock::SessionLockHandler;
 use wayland_client::protocol::{wl_compositor, wl_registry, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols::wp::idle_inhibit::zv1::client::{
@@ -32,7 +33,6 @@ use wayland_protocols::wp::idle_inhibit::zv1::client::{
 
 use super::*;
 use crate::compositor::decorations::Appearance;
-use crate::compositor::headless;
 use crate::compositor::test_support::{
     Harness, assert_marker_never_appears, locker, marker_path, wait_for_marker,
 };
@@ -330,11 +330,50 @@ fn an_abandoned_lock_runs_the_command_to_take_it_over() {
         harness.state.reap_children();
         std::thread::sleep(Duration::from_millis(5));
     }
+    // A fresh marker, so this wait can only pass on the second run.
+    let (second, command) = touch_command("lock-abandoned-ipc");
+    harness.state.lock_command.settings.command = command;
     assert_eq!(
         harness.state.handle_request(Request::Action(Action::Lock)),
         Response::Ok { locked: true }
     );
-    wait_for_marker(&marker);
+    wait_for_marker(&second);
+}
+
+/// A takeover is an accepted lock too: the guard forgets the locker that
+/// was starting, so a later abandon is not waited out on a stale pid.
+#[test]
+fn a_takeover_clears_the_starting_locker() {
+    let mut harness: Harness<(), ()> = Harness::bare(Appearance::default());
+    configure(
+        &mut harness,
+        vec!["sleep".to_owned(), "30".to_owned()],
+        Duration::ZERO,
+    );
+    let first = lock_session(&mut harness);
+    harness.disconnect(first);
+    dispatch_until(&mut harness, "the lock to read abandoned", |state| {
+        state.session_lock.abandoned()
+    });
+    harness.state.run_lock_command().expect("the locker starts");
+    let pid = harness
+        .state
+        .lock_command
+        .starting
+        .expect("a locker starting")
+        .0;
+
+    // The takeover comes from a test client standing in for that locker.
+    let second = harness.spawn(locker);
+    harness.wait_for_ack(second);
+    dispatch_until(&mut harness, "the takeover", |state| {
+        !state.session_lock.abandoned()
+    });
+    assert!(
+        harness.state.lock_command.starting.is_none(),
+        "an accepted takeover ends the starting guard"
+    );
+    kill_child(&mut harness.state, pid);
 }
 
 // --- The idle timer -------------------------------------------------------
@@ -437,6 +476,49 @@ fn the_idle_timer_does_nothing_while_locked() {
         TimeoutAction::Drop
     ));
     assert_marker_never_appears(&marker);
+}
+
+/// An abandoned lock is still locked: the idle timer never starts a locker
+/// to take it over (only the bind and IPC do), though `run_lock_command`
+/// itself would.
+#[test]
+fn the_idle_timer_does_not_take_over_an_abandoned_lock() {
+    let mut harness: Harness<(), ()> = Harness::bare(Appearance::default());
+    let (marker, command) = touch_command("idle-abandoned");
+    configure(&mut harness, command, Duration::from_secs(60));
+    let client = lock_session(&mut harness);
+    harness.disconnect(client);
+    dispatch_until(&mut harness, "the lock to read abandoned", |state| {
+        state.session_lock.abandoned()
+    });
+
+    let now = Instant::now();
+    harness.state.lock_command.deadline = Some(now);
+    assert!(matches!(
+        harness
+            .state
+            .note_idle_lock_timeout(now + Duration::from_secs(1)),
+        TimeoutAction::Drop
+    ));
+    assert_marker_never_appears(&marker);
+}
+
+/// Unlock starts the quiet period over by itself: with no input after
+/// it, the seat locks again once the timeout passes.
+#[test]
+fn unlocking_restarts_the_idle_count_without_input() {
+    let mut harness: Harness<(), ()> = Harness::bare(Appearance::default());
+    let (marker, command) = touch_command("idle-unlock");
+    configure(&mut harness, command, IDLE);
+    lock_session(&mut harness);
+    assert!(
+        harness.state.lock_command.timer.is_none(),
+        "nothing counted before the unlock"
+    );
+
+    SessionLockHandler::unlock(&mut harness.state);
+    assert!(!harness.state.session_lock.is_locked());
+    dispatch_until_marker(&mut harness, &marker);
 }
 
 /// A reload that shortens the timeout must not wait out the old one.
@@ -605,40 +687,9 @@ fn without_an_inhibitor_the_idle_lock_fires() {
     dispatch_until_marker(&mut harness, &marker);
 }
 
-// --- Screens going dark ---------------------------------------------------
+// --- Screens going dark: see `dark.rs` ---------------------------------
 
-/// With idle locking on, the last lit output switching off locks first;
-/// switching off one of several does not.
-#[test]
-fn the_last_output_going_dark_locks_first() {
-    let mut harness: Harness<(), ()> = Harness::headless(Appearance::default(), 100);
-    headless::add_output(&mut harness.state, "headless-2", 100, 100).expect("a second output");
-    let (marker, command) = touch_command("dark");
-    configure(&mut harness, command, Duration::from_secs(3600));
-    let ids: Vec<_> = harness
-        .state
-        .outputs
-        .iter_with_ids()
-        .map(|(id, _)| id)
-        .collect();
-    assert_eq!(ids.len(), 2);
-
-    harness.state.set_output_powered(ids[0], false);
-    assert_marker_never_appears(&marker);
-    harness.state.set_output_powered(ids[1], false);
-    wait_for_marker(&marker);
-}
-
-#[test]
-fn screens_going_dark_lock_nothing_with_idle_locking_off() {
-    let mut harness: Harness<(), ()> = Harness::headless(Appearance::default(), 100);
-    let (marker, command) = touch_command("dark-off");
-    configure(&mut harness, command, Duration::ZERO);
-    let id = harness.state.outputs.primary_id().expect("an output");
-
-    harness.state.set_output_powered(id, false);
-    assert_marker_never_appears(&marker);
-}
+mod dark;
 
 // --- Reload ---------------------------------------------------------------
 

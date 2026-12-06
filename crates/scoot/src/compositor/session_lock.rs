@@ -82,7 +82,9 @@
 //!   the configured locker to take it over (`lock_command.rs`).
 //! - **IPC** (`ipc.rs::handle_request`): `Request::Action` is refused, for
 //!   the same reason as the `spawn` bind -- except `lock`, which answers
-//!   `ok` and does nothing (see `lock_command.rs`). Injected keyboard/pointer input is
+//!   `ok`: it does nothing over a live locker, and over an abandoned lock
+//!   starts the configured locker to take it over (see `lock_command.rs`).
+//!   Injected keyboard/pointer input is
 //!   *not* refused -- it goes through the focus paths above, so it can only
 //!   reach the lock surface, exactly like a real keyboard.
 //!
@@ -1327,10 +1329,11 @@ impl SessionLockHandler for State {
         // A fresh lock is the false → true transition `Lock` subscribers
         // wait for; a takeover of an already-locked session is no
         // transition, so it emits nothing (see `emit_lock_changed`).
+        // Whatever locker scoot started has done its job, a takeover's
+        // included; the idle lock stops counting until unlock, and a
+        // power-off held for this lock goes ahead (see `lock_command.rs`).
+        self.note_session_locked();
         if !was_locked {
-            // Whatever locker scoot started has done its job, and the idle
-            // lock stops counting until unlock (see `lock_command.rs`).
-            self.note_session_locked();
             self.emit_lock_changed(true);
         }
     }
