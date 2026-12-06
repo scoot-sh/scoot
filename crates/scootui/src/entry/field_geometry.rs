@@ -2,7 +2,7 @@
 //! rectangles each kind of change repaints: a state change, one edit, a
 //! tween's frame.
 
-use super::field::MaskState;
+use super::field::{MaskState, RowShare};
 use crate::region::Rect;
 use crate::surface::auth::{
     CARET, DOT, DOT_STEP, FIELD_HEIGHT, FIELD_HEIGHT_COMPACT, FIELD_WIDTH, FIELD_WIDTH_COMPACT,
@@ -40,6 +40,9 @@ pub struct FieldGeometry {
     /// The label's band above the field (its line and the gap under it),
     /// or 0 with no label.
     label: u32,
+    /// The row's lines the caller's message takes before the field's own
+    /// (0 to 2).
+    skip: u32,
     pub(super) scale: f32,
 }
 
@@ -91,6 +94,7 @@ impl FieldGeometry {
             fit,
             caret_h: (height as f32 * 0.42).round() as u32,
             label: 0,
+            skip: 0,
             scale,
         }
     }
@@ -101,6 +105,16 @@ impl FieldGeometry {
             self.px(LABEL_GAP) + self.px(LABEL_LINE)
         } else {
             0
+        };
+        self
+    }
+
+    /// This geometry with `row`'s share of the row under the field: the
+    /// field's own lines after a message read first.
+    pub fn with_row(mut self, row: RowShare) -> Self {
+        self.skip = match row {
+            RowShare::First(lines) => u32::from(lines.min(2)),
+            RowShare::None | RowShare::Last => 0,
         };
         self
     }
@@ -237,20 +251,27 @@ impl FieldGeometry {
         }
     }
 
-    /// The row under the field: its two lines (Caps Lock, the hint).
+    /// The row under the field: the field's own two lines (Caps Lock,
+    /// the hint), after the lines a message read first takes.
     pub(super) fn row_rect(&self, x: u32, y: u32) -> Rect {
         Rect {
             x,
             y: self.row_top(y),
             width: self.width,
-            height: self.px(MESSAGE_LINE).saturating_mul(2),
+            height: self.px(MESSAGE_LINE).saturating_mul(2 + self.skip),
         }
     }
 
     /// The row's first line's top, for the field resting at `y`.
-    pub(super) fn row_top(&self, y: u32) -> u32 {
+    pub fn row_top(&self, y: u32) -> u32 {
         y.saturating_add(self.height)
             .saturating_add(self.px(MESSAGE_GAP))
+    }
+
+    /// The field's own first row line's top: after a message read first.
+    pub(super) fn own_row_top(&self, y: u32) -> u32 {
+        self.row_top(y)
+            .saturating_add(self.px(MESSAGE_LINE).saturating_mul(self.skip))
     }
 
     /// The dots from `from` to the end of `chars`, at full size, lifted

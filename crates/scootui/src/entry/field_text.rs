@@ -226,7 +226,7 @@ pub(super) fn paint_row(
 ) {
     let em = g.px(MESSAGE_SIZE) as f32;
     let line = g.px(MESSAGE_LINE);
-    let mut top = g.row_top(y);
+    let mut top = g.own_row_top(y);
     if caps {
         let run = Run::new(em).with_face(Face::weight(MESSAGE_WEIGHT));
         paint_line(canvas, text, g, (CAPS_LINE, run), color, (x, top, line));

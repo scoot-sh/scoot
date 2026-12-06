@@ -1,21 +1,22 @@
 <script setup lang="ts">
-// The big clock and its date (brief §1.2). Inter Display Light on dark
+// The big clock and its date (brief §1.2). Inter Light on dark
 // looks, a step heavier (400) on light ones where dark ink thins on paper;
-// tracking −0.02 em; tabular digits, so it never jitters. The colon is
+// tracking −0.03 em; tabular digits, so it never jitters. The colon is
 // `foreground` at 70 %: two dots about the stroke's width, centered on the
 // cap height. 24 h shows "14:07";
 // 12 h shows "2:07" with no AM/PM in the hero (the date anchors the day).
 // Minutes only: one wakeup a minute, never seconds.
 //
-// `kicker` (editorial): the date above in small caps, 13 px 600 +0.08 em,
+// `kicker` (editorial): the date above in capitals, 13 px 600 +0.08 em,
 // at full `foreground` (the brief's 80 % measured 3.8-4.2:1 on afterglow's
 // solved scrim; the caps and tracking already set it apart). `above` and `below` (centered): the date over or under it at
-// 14 % of the clock, weight 500. `inline` (outputs under 720 px): one line, "14:07 · Tue 1 Dec".
+// 14 % of the clock, weight 500. `inline` (outputs under 720 px): one line, "14:07 · Tue, Dec 1".
 //
-// The colon is two dots drawn by hand, as scootui will (no `case` or
-// `calt` there): about the stroke's width, centered on the cap height. The
-// lab draws Inter Light (Inter Display is not bundled; its tighter display
-// spacing is approximated by −0.03 em) (gap:auth-clock).
+// The colon is two dots drawn by hand, as scootui's ClockPainter does
+// (crates/scootui/src/entry/clock.rs; no `case` or `calt` there): about
+// the stroke's width, centered on the cap height. Both draw Inter, Light
+// (300) on dark looks and Regular (400) on light ones (Inter Display is
+// not bundled; its tighter display spacing is approximated by −0.03 em).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { COLON_DOT_LIGHT_PERMILLE, COLON_DOT_REGULAR_PERMILLE, COLON_GAP_PERMILLE, datePx, KICKER } from "../../tokens/auth"
 import { useAuthTheme } from "./theme"
@@ -74,7 +75,7 @@ const clockStyle = computed(() => ({
   fontFamily: a.value.display,
   color: a.value.fg,
 }))
-// The colon by hand, as scootui will draw it: two dots about the stroke's
+// The colon by hand, as scootui draws it: two dots about the stroke's
 // width, centered on the digits' cap height (Inter's 0.727 em), at 70 %.
 const colonStyle = computed(() => {
   const dot = Math.max(2, Math.round((px.value * (a.value.dark ? COLON_DOT_LIGHT_PERMILLE : COLON_DOT_REGULAR_PERMILLE)) / 1000))

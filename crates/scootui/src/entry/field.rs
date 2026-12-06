@@ -53,8 +53,9 @@ use crate::paint::{Canvas, Shadow, ShadowSpec, Span};
 use crate::region::Rect;
 use crate::surface::FROSTED;
 use crate::surface::auth::{
-    BUSY_DELAY_MS, BUSY_STOP_MS, CARET, DOT_FADE, FIELD_LIFT, REST_FILL_PCT, REVEAL_LIFT, RING,
-    RING_WIDTH_HIGH_CONTRAST, SPINNER_ARC_DEG, SPINNER_FPS, SPINNER_REV_MS, SPINNER_STROKE,
+    BUSY_DELAY_MS, BUSY_STOP_MS, CARET, DOT_FADE, FIELD_LIFT, MESSAGE_LINE, REST_FILL_PCT,
+    REVEAL_LIFT, RING, RING_WIDTH_HIGH_CONTRAST, SPINNER_ARC_DEG, SPINNER_FPS, SPINNER_REV_MS,
+    SPINNER_STROKE,
 };
 use crate::text::Text;
 use crate::theme::{StateColors, Theme};
@@ -181,6 +182,23 @@ pub(super) enum Tone {
     Dim,
 }
 
+/// What the caller's [`MessageLine`](super::MessageLine) takes of the row
+/// under the field ([`MessagePainter::row_share`](super::MessagePainter::row_share)),
+/// so the row reads in the lab's order: a failure or a lockout, then
+/// "Caps Lock is on", then anything quieter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowShare {
+    /// The row is the field's own.
+    #[default]
+    None,
+    /// An error or a lockout of this many lines (1 or 2), read first: the
+    /// field's own lines follow it.
+    First(u8),
+    /// Information or a hint after "Caps Lock is on", in the layout
+    /// hint's place (the hint does not show).
+    Last,
+}
+
 /// One frame's worth of what the field shows, from the caller's state.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FieldView<'a> {
@@ -216,6 +234,8 @@ pub struct FieldView<'a> {
     /// ([`FieldClock::observe`](super::FieldClock::observe)), or
     /// [`FieldMotion::SETTLED`] to draw every state at once.
     pub motion: FieldMotion,
+    /// What the caller's message line takes of the row under the field.
+    pub row: RowShare,
 }
 
 impl FieldView<'_> {
@@ -305,7 +325,7 @@ impl Shown {
             slot,
             caps_line: view.caps_lock && view.focused && !quiet,
             disabled: view.state == Disabled,
-            hint_room: matches!(view.state, Idle | Typing | Disabled),
+            hint_room: matches!(view.state, Idle | Typing | Disabled) && view.row != RowShare::Last,
             label: view.state != Lockout && view.label_text().is_some(),
         }
     }
@@ -472,6 +492,21 @@ impl FieldPainter {
     pub fn geometry(&self, view: &FieldView<'_>) -> FieldGeometry {
         FieldGeometry::new(self.scale, view.compact, view.layout.is_some())
             .with_label(view.label_text().is_some())
+            .with_row(view.row)
+    }
+
+    /// Where the caller's message line goes under the field resting at
+    /// `y` ([`MessagePainter::paint`](super::MessagePainter::paint)'s
+    /// `tops`): a line read first at the row's top, any other after the
+    /// first line's share and "Caps Lock is on" when it shows.
+    pub fn message_tops(&self, view: &FieldView<'_>, y: u32) -> (u32, u32) {
+        let g = self.geometry(view);
+        let first = g.row_top(y);
+        let caps = Shown::of(view, 0).caps_line;
+        let last = g
+            .own_row_top(y)
+            .saturating_add(if caps { g.px(MESSAGE_LINE) } else { 0 });
+        (first, last)
     }
 
     /// Draws the field for `view` and `entry` (its character count, caret

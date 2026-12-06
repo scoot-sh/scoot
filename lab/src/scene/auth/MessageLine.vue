@@ -9,6 +9,8 @@
 //
 // The countdown wakes once a minute while a minute or more is left and
 // once a second only in the last minute, then says the wait is over.
+// Native twin: scootui's MessageLine (crates/scootui/src/entry/message.rs),
+// whose fades are the same ease-out cubic.
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { INFO_WEIGHT, lockoutText, MESSAGE_IN_MS, MESSAGE_LINE, MESSAGE_OUT_MS, MESSAGE_SIZE, MESSAGE_WEIGHT } from "../../tokens/auth"
 import { boundText, BOUNDS, type Bound } from "./text"
@@ -94,10 +96,10 @@ const dur = computed(() => ({ enter: a.value.ms(MESSAGE_IN_MS), leave: a.value.m
   letter-spacing: -0.003em;
 }
 .msg-enter-active {
-  transition: opacity var(--in) ease-out;
+  transition: opacity var(--in) cubic-bezier(0.33, 1, 0.68, 1);
 }
 .msg-leave-active {
-  transition: opacity var(--out) ease-out;
+  transition: opacity var(--out) cubic-bezier(0.33, 1, 0.68, 1);
   position: absolute;
 }
 .msg-enter-from,

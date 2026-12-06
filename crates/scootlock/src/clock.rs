@@ -39,39 +39,9 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
-/// 12- or 24-hour time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum HourCycle {
-    #[default]
-    H24,
-    H12,
-}
-
-/// The territories whose English locales write a 12-hour clock.
-const TWELVE_HOUR: &[&str] = &["en_US", "en_CA", "en_AU", "en_NZ", "en_PH", "en_IN"];
-
-impl HourCycle {
-    /// From a locale name (`en_US.UTF-8`): 12-hour for the English
-    /// locales of the territories that write one, else 24-hour (`C`,
-    /// `POSIX` and anything unknown included).
-    pub fn for_locale(locale: &str) -> Self {
-        let base = locale.split(['.', '@']).next().unwrap_or("");
-        if TWELVE_HOUR.contains(&base) {
-            Self::H12
-        } else {
-            Self::H24
-        }
-    }
-
-    /// `LC_ALL`, else `LC_TIME`, else `LANG`.
-    pub fn from_env() -> Self {
-        ["LC_ALL", "LC_TIME", "LANG"]
-            .iter()
-            .filter_map(|name| std::env::var(name).ok())
-            .find(|value| !value.is_empty())
-            .map_or(Self::H24, |locale| Self::for_locale(&locale))
-    }
-}
+/// 12- or 24-hour time, from `LC_TIME`: scootui's, which its auth kit
+/// clock shares.
+pub use scootui::entry::HourCycle;
 
 /// The clock's two lines for one minute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

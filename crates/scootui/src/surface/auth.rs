@@ -6,10 +6,10 @@
 //! (`https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf`) and are drawn
 //! by the design lab's auth kit (`lab/src/scene/auth/`). The lab mirrors
 //! them in `lab/src/tokens/auth.ts`, and `lab/tests/auth.test.ts` reads
-//! this file to keep the two equal. The password field draws them
-//! through `entry::FieldPainter` (the `entry` feature); the other
-//! controls are fixed here ahead of their widgets, so the native widgets
-//! and the lab cannot drift.
+//! this file to keep the two equal. The `entry` feature's widgets draw
+//! them (the password field, its message line, the clock, the buttons);
+//! the rest (avatars, the pickers, the power row) are fixed here ahead of
+//! their widgets, so the native widgets and the lab cannot drift.
 //!
 //! Untrusted text (PAM's messages, names) is bounded by
 //! [`crate::bound_text`], whose limits live there.

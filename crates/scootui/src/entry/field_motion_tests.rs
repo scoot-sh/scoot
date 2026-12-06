@@ -6,7 +6,7 @@
 
 use scootbg_mem::count_allocations;
 
-use super::field::{FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState};
+use super::field::{FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState, RowShare};
 use super::field_motion::{FieldClock, FieldFrame, FieldMotion};
 use super::field_tests::{BACKDROP, afterglow, linen, text, view};
 use super::password::PasswordEntry;
@@ -95,6 +95,35 @@ fn the_reveal_runs_its_length_on_the_looks_curve_and_the_return_eases_out() {
             .reveal,
         None
     );
+}
+
+/// A frame stamped a little before the tween it follows began (two
+/// clocks read out of order) is the tween's start, never its end.
+#[test]
+fn a_frame_stamped_before_a_tween_is_its_start() {
+    let idle = view(PasswordFieldState::Idle);
+    let typing = view(PasswordFieldState::Typing);
+    let mut clock = FieldClock::new();
+    observe(&mut clock, spring(), 1000, &idle, 0);
+    observe(&mut clock, spring(), 2000, &typing, 1);
+    let early = observe(&mut clock, spring(), 1999, &typing, 1);
+    assert_eq!(early.motion.reveal, Some(0.0));
+    assert_eq!(early.wake_ms, Some(0));
+}
+
+/// Weeks without a frame (the outputs asleep mid-tween) land the tween:
+/// the next frame is settled and asks for no other.
+#[test]
+fn weeks_without_a_frame_land_a_tween() {
+    const DAYS_25: u32 = 25 * 86_400_000;
+    let idle = view(PasswordFieldState::Idle);
+    let typing = view(PasswordFieldState::Typing);
+    let mut clock = FieldClock::new();
+    observe(&mut clock, spring(), 1000, &idle, 0);
+    observe(&mut clock, spring(), 2000, &typing, 1);
+    let late = observe(&mut clock, spring(), 2000 + DAYS_25, &typing, 1);
+    assert_eq!(late.motion, FieldMotion::SETTLED);
+    assert_eq!(late.wake_ms, None);
 }
 
 #[test]
@@ -472,6 +501,7 @@ fn session(style: FieldStyle, scale: f32, reduced: bool) {
             reduced_motion: scene.reduced,
             compact: false,
             motion: FieldMotion::SETTLED,
+            row: RowShare::None,
         };
         let frame = clock.observe(&painter, now, &v, MaskState::of(&entry), (x, y));
         v.motion = frame.motion;
