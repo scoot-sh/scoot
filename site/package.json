@@ -29,7 +29,7 @@
     "smol-toml": "1.9.0",
     "typescript": "5.9.3"
   },
-  "description": "Astro Starlight + pnpm, built reproducibly through the flake (`nix build .#docs-site`). The outline awaiting maintainer review is [OUTLINE.md](OUTLINE.md); nothing in `docs/` has moved.",
+  "description": "scoot's user docs site: Astro Starlight, built reproducibly through the flake (`nix build .#docs-site`).",
   "main": "index.js",
   "keywords": [],
   "author": "",
