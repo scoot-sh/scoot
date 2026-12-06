@@ -97,6 +97,20 @@ fn the_reveal_runs_its_length_on_the_looks_curve_and_the_return_eases_out() {
     );
 }
 
+/// A frame stamped a little before the tween it follows began (two
+/// clocks read out of order) is the tween's start, never its end.
+#[test]
+fn a_frame_stamped_before_a_tween_is_its_start() {
+    let idle = view(PasswordFieldState::Idle);
+    let typing = view(PasswordFieldState::Typing);
+    let mut clock = FieldClock::new();
+    observe(&mut clock, spring(), 1000, &idle, 0);
+    observe(&mut clock, spring(), 2000, &typing, 1);
+    let early = observe(&mut clock, spring(), 1999, &typing, 1);
+    assert_eq!(early.motion.reveal, Some(0.0));
+    assert_eq!(early.wake_ms, Some(0));
+}
+
 #[test]
 fn reduced_motion_eases_out_within_its_bound() {
     let mut idle = view(PasswordFieldState::Idle);

@@ -39,12 +39,13 @@
 
 use scoot_rt::easing::{Easing, easing_factor};
 
+use super::elapsed::elapsed_ms;
 use super::field::{FieldGeometry, FieldStyle, RowShare};
 use super::field_glyph::scale as scale_alpha;
 use crate::bound_text::{Bound, GREET_MAX_MESSAGES, bound_text_into};
 use crate::class::MAX_TEXT;
 use crate::color::Color;
-use crate::ellipsis::{Cut, cut_run};
+use crate::ellipsis::{Cut, cut_run_more};
 use crate::paint::{Canvas, Span};
 use crate::region::Rect;
 use crate::surface::auth::{
@@ -138,7 +139,7 @@ impl Slot {
     /// How far the fade has got, 0 to 1 eased, at `now` (1 once it
     /// landed).
     fn progress(&self, now: u32) -> f32 {
-        let elapsed = now.wrapping_sub(self.at);
+        let elapsed = elapsed_ms(now, self.at);
         if elapsed >= self.ms {
             1.0
         } else {
@@ -159,7 +160,7 @@ impl Slot {
     /// Forgets a fade that has landed, so a clock that wraps never
     /// replays it.
     fn settle(&mut self, now: u32) {
-        if now.wrapping_sub(self.at) >= self.ms {
+        if elapsed_ms(now, self.at) >= self.ms {
             self.ms = 0;
         }
     }
@@ -179,7 +180,7 @@ struct Countdown {
 impl Countdown {
     fn left_ms(&self, now: u32) -> u32 {
         self.total_ms
-            .saturating_sub(now.wrapping_sub(self.set_at).min(self.total_ms))
+            .saturating_sub(elapsed_ms(now, self.set_at).min(self.total_ms))
     }
 }
 
@@ -317,6 +318,11 @@ impl MessageLine {
     /// Shows `text` (untrusted: bounded here) as `kind` from `now`, fading
     /// in while the line it replaces fades out. The same kind and text as
     /// shown is no change; text that bounds to nothing clears the line.
+    ///
+    /// For a typed username the caller must already have dropped PAM's
+    /// lockout text (pam_faillock's "Account temporarily locked…"): it
+    /// says the account exists. A lockout goes through
+    /// [`set_lockout`](Self::set_lockout) with [`Account::Typed`] instead.
     pub fn set(&mut self, now: u32, kind: MessageKind, text: &str) {
         self.countdown = None;
         bound_text_into(text, &self.bound, &mut self.scratch);
@@ -333,6 +339,11 @@ impl MessageLine {
     /// place of scoot's line only for a [`Account::Known`] account; for a
     /// typed username it is ignored, and the line is scoot's uniform
     /// countdown. Clamped to a day.
+    ///
+    /// For a typed username, `left_ms` must come only from the greeter's
+    /// own uniform backoff (the brief's §1.5), the same for every name,
+    /// never from PAM or pam_faillock: a lockout that only a real account
+    /// gets confirms the account exists.
     pub fn set_lockout(&mut self, now: u32, left_ms: u32, account: Account, pam: Option<&str>) {
         let total_ms = left_ms.min(LOCKOUT_MAX_MS);
         self.scratch.clear();
@@ -374,7 +385,12 @@ impl MessageLine {
         let mut expired = false;
         let mut wake: Option<u32> = None;
         if let Some(mut countdown) = self.countdown {
-            let left = countdown.left_ms(now);
+            // Once over, over: a clock that wraps never restarts it.
+            let left = if countdown.over {
+                0
+            } else {
+                countdown.left_ms(now)
+            };
             if left == 0 && !countdown.over {
                 countdown.over = true;
                 expired = true;
@@ -468,6 +484,9 @@ pub fn lockout_wake_ms(left_ms: u32) -> Option<u32> {
 /// the greeter shows of a PAM conversation's messages, each on its own
 /// [`MessageLine`] bounded by
 /// [`GREETER_MESSAGE`](crate::bound_text::GREETER_MESSAGE).
+///
+/// For a typed username, filter PAM's lockout text out of `messages`
+/// first: it says the account exists ([`MessageLine::set`]).
 pub fn newest_messages<T>(messages: &[T]) -> &[T] {
     let from = messages.len().saturating_sub(GREET_MAX_MESSAGES);
     messages.get(from..).unwrap_or(&[])
@@ -524,18 +543,35 @@ impl MessagePainter {
     /// ([`FieldView::row`](super::FieldView::row)): an error or a lockout
     /// is read first, its lines before "Caps Lock is on"; anything else
     /// follows it, in the layout hint's place.
+    ///
+    /// While one line fades out for another the row makes room for both,
+    /// the larger share winning, so "Caps Lock is on" never lands on the
+    /// line leaving: a quieter line moves to its own place once the fade
+    /// is over.
     pub fn row_share(&self, text: &Text, line: &MessageLine) -> RowShare {
-        match line.shown.kind {
-            Some(kind) if kind.first() => RowShare::First(self.lines(text, line).max(1)),
+        let share = |slot: &Slot| match slot.kind {
+            Some(kind) if kind.first() => {
+                let lines = self.breaks(text, &slot.text, self.run(kind)).count;
+                RowShare::First((lines as u8).max(1))
+            }
             Some(_) => RowShare::Last,
             None => RowShare::None,
+        };
+        match (share(&line.shown), share(&line.leaving)) {
+            (RowShare::First(a), RowShare::First(b)) => RowShare::First(a.max(b)),
+            (RowShare::First(n), _) | (_, RowShare::First(n)) => RowShare::First(n),
+            (RowShare::Last, _) | (_, RowShare::Last) => RowShare::Last,
+            (RowShare::None, RowShare::None) => RowShare::None,
         }
     }
 
     /// What a changed frame repaints, for the row whose first line's top
     /// is `row_top` ([`FieldPainter::message_tops`](super::FieldPainter::message_tops)'s
     /// first) and whose left is `x`: the message's two lines read first,
-    /// "Caps Lock is on" and the two read last.
+    /// "Caps Lock is on" and the two read last. "Caps Lock is on" is the
+    /// [`FieldPainter`](super::FieldPainter)'s to draw, and it moves when
+    /// the share does: repaint the field over this rect too, not only the
+    /// message.
     pub fn damage(&self, x: u32, row_top: u32) -> Rect {
         Rect {
             x,
@@ -598,10 +634,11 @@ impl MessagePainter {
             let last = i + 1 == breaks.count;
             let mut buf = [0u8; MAX_TEXT];
             let shown = if last && breaks.more {
-                // The rest of the paragraph, cut to the width with "…".
+                // The rest of the paragraph, cut to the width, and "…"
+                // even when it fits: a paragraph after it is left out.
                 let rest = words.get(start..).unwrap_or("");
                 let rest = rest.split('\n').next().unwrap_or("");
-                match cut_run(text, rest, run, self.width, &mut buf) {
+                match cut_run_more(text, rest, run, self.width, &mut buf) {
                     Cut::Fits => rest,
                     Cut::Blank => return,
                     Cut::Shown(cut) => cut,

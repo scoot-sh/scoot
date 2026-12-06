@@ -117,15 +117,85 @@ fn one_attempt_at_a_time_and_none_during_a_lockout() {
 
 #[test]
 fn a_failure_settles_and_never_shakes_again() {
+    // Near the top of the clock, so the stamps themselves wrap.
+    let since = u32::MAX - 100;
     let mut a = Attempt::new();
-    a.submit(0);
-    a.answer(10, Answer::Refused);
-    assert_eq!(a.observe(10).elapsed_ms, 0);
-    let f = a.observe(10 + SHAKE.ms);
+    a.submit(since.wrapping_sub(10));
+    a.answer(since, Answer::Refused);
+    assert_eq!(a.observe(since).elapsed_ms, 0);
+    let f = a.observe(since.wrapping_add(SHAKE.ms));
     assert!(f.elapsed_ms >= SHAKE.ms);
     assert_eq!(f.wake_ms, None);
-    // After the clock wraps, still past the shake.
-    assert!(a.observe(5).elapsed_ms >= SHAKE.ms);
+    // 2^32 ms later the clock reads 50 ms past the failure again: still
+    // past the shake.
+    let f = a.observe(since.wrapping_add(50));
+    assert!(f.elapsed_ms >= SHAKE.ms, "shook again: {}", f.elapsed_ms);
+}
+
+#[test]
+fn a_stalled_attempt_stays_stalled_when_the_clock_wraps() {
+    let since = u32::MAX - 100;
+    let mut a = Attempt::new();
+    a.submit(since);
+    assert_eq!(
+        a.observe(since.wrapping_add(BUSY_STOP_MS)).busy,
+        Some(Busy::Stalled)
+    );
+    // 2^32 ms later the clock reads 50 ms past Enter again.
+    let f = a.observe(since.wrapping_add(50));
+    assert_eq!(f.busy, Some(Busy::Stalled), "the spinner restarted");
+    assert_eq!(f.wake_ms, None);
+    assert!(f.elapsed_ms >= BUSY_STOP_MS);
+}
+
+#[test]
+fn a_refusal_at_the_delay_is_held_and_one_at_the_minimum_lands() {
+    // Exactly at the delay the spinner is showing: hold the refusal.
+    let mut a = Attempt::new();
+    a.submit(1000);
+    a.answer(1000 + BUSY_DELAY_MS, Answer::Refused);
+    let f = a.observe(1000 + BUSY_DELAY_MS);
+    assert_eq!(f.landed, None);
+    assert_eq!(f.busy, Some(Busy::Spinning));
+    assert_eq!(f.wake_ms, Some(BUSY_MIN_MS));
+    // A millisecond sooner it lands at once.
+    let mut b = Attempt::new();
+    b.submit(1000);
+    b.answer(1000 + BUSY_DELAY_MS - 1, Answer::Refused);
+    assert_eq!(
+        b.observe(1000 + BUSY_DELAY_MS - 1).landed,
+        Some(Answer::Refused)
+    );
+    // Exactly when the spinner has had its minimum the refusal lands at
+    // once, before any frame: a retry is open straight away.
+    let mut c = Attempt::new();
+    c.submit(1000);
+    let due = 1000 + BUSY_DELAY_MS + BUSY_MIN_MS;
+    c.answer(due, Answer::Refused);
+    assert!(c.submit(due), "the refusal is still held");
+}
+
+/// A frame stamped a little before the event it follows (two clocks read
+/// out of order) is "not started yet", never a huge elapsed time.
+#[test]
+fn a_frame_stamped_before_enter_is_not_a_stall() {
+    let mut a = Attempt::new();
+    a.submit(1000);
+    let f = a.observe(999);
+    assert_eq!((f.busy, f.elapsed_ms), (Some(Busy::Waiting), 0));
+    assert_eq!(f.wake_ms, Some(BUSY_DELAY_MS));
+    assert_eq!(a.observe(1000 + BUSY_DELAY_MS).busy, Some(Busy::Spinning));
+    // A held answer and a failure read the same way.
+    a.answer(1000 + BUSY_DELAY_MS + 10, Answer::Refused);
+    let f = a.observe(1000 + BUSY_DELAY_MS + 9);
+    assert_eq!(f.landed, None);
+    let due = 1000 + BUSY_DELAY_MS + BUSY_MIN_MS;
+    assert_eq!(a.observe(due).landed, Some(Answer::Refused));
+    let f = a.observe(due - 1);
+    assert_eq!(
+        (f.state, f.elapsed_ms),
+        (Some(PasswordFieldState::Failed), 0)
+    );
 }
 
 /// A whole attempt from a frame loop: frames only while something moves

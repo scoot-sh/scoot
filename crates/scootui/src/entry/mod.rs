@@ -100,6 +100,7 @@ mod attempt;
 mod auth_chain;
 mod button;
 mod clock;
+mod elapsed;
 mod field;
 mod field_geometry;
 mod field_glyph;

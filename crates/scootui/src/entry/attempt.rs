@@ -23,6 +23,7 @@
 //! Times are milliseconds on any clock the caller keeps, as a `u32` that
 //! wraps. Nothing here reads a clock or allocates.
 
+use super::elapsed::elapsed_ms;
 use super::field::PasswordFieldState;
 use crate::surface::auth::{BUSY_DELAY_MS, BUSY_MIN_MS, BUSY_STOP_MS, SHAKE};
 
@@ -34,6 +35,10 @@ pub enum Answer {
     /// It was refused: the field fails, shakes and says so.
     Refused,
     /// Refused, and too many times: the field locks out.
+    ///
+    /// For a typed username, only the greeter's own uniform backoff (the
+    /// brief's §1.5) may give this, never PAM or pam_faillock: a lockout
+    /// that only a real account gets confirms the account exists.
     LockedOut,
 }
 
@@ -131,7 +136,7 @@ impl Attempt {
         let elapsed = if stalled {
             u32::MAX
         } else {
-            now.wrapping_sub(since)
+            elapsed_ms(now, since)
         };
         let shown_until = BUSY_DELAY_MS + BUSY_MIN_MS;
         if answer == Answer::Accepted || elapsed < BUSY_DELAY_MS || elapsed >= shown_until {
@@ -173,7 +178,7 @@ impl Attempt {
             answer, at, left, ..
         } = self.phase
         {
-            let waited = now.wrapping_sub(at);
+            let waited = elapsed_ms(now, at);
             if waited >= left {
                 // It landed when it was due, so the shake starts there.
                 self.land(now.wrapping_sub(waited - left), answer);
@@ -181,7 +186,7 @@ impl Attempt {
         }
         let landed = self.landed.take();
         let checking = |since: u32, stalled: &mut bool| {
-            let elapsed = now.wrapping_sub(since);
+            let elapsed = elapsed_ms(now, since);
             if elapsed >= BUSY_STOP_MS {
                 *stalled = true;
             }
@@ -225,7 +230,7 @@ impl Attempt {
                 ..
             } => {
                 let (elapsed, busy, next) = checking(*since, stalled);
-                let due = left.saturating_sub(now.wrapping_sub(*at));
+                let due = left.saturating_sub(elapsed_ms(now, *at));
                 AttemptFrame {
                     state: Some(PasswordFieldState::Checking),
                     elapsed_ms: elapsed,
@@ -235,7 +240,7 @@ impl Attempt {
                 }
             }
             Phase::Failed { since, settled } => {
-                let elapsed = now.wrapping_sub(*since);
+                let elapsed = elapsed_ms(now, *since);
                 if elapsed >= SHAKE.ms {
                     *settled = true;
                 }
@@ -253,7 +258,7 @@ impl Attempt {
             }
             Phase::Locked { since } => AttemptFrame {
                 state: Some(PasswordFieldState::Lockout),
-                elapsed_ms: now.wrapping_sub(*since),
+                elapsed_ms: elapsed_ms(now, *since),
                 busy: None,
                 landed,
                 wake_ms: None,

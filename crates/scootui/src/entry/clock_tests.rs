@@ -12,6 +12,9 @@ use crate::color::Color;
 use crate::paint::{Canvas, Span};
 use crate::region::Rect;
 use crate::surface::auth::clock_px;
+use crate::testfont;
+use crate::text::Text;
+use ab_glyph::{FontArc, FontVec};
 
 const BACKDROP: Color = Color {
     r: 30,
@@ -73,6 +76,15 @@ fn diff_inside(a: &[u8], b: &[u8], w: u32, rect: Rect, what: &str) -> usize {
         }
     }
     n
+}
+
+/// Whether `outer` covers all of `inner`.
+fn contains(outer: Rect, inner: Rect) -> bool {
+    inner.width == 0
+        || (inner.x >= outer.x
+            && inner.y >= outer.y
+            && inner.x + inner.width <= outer.x + outer.width
+            && inner.y + inner.height <= outer.y + outer.height)
 }
 
 fn hash(pixels: &[u8]) -> u64 {
@@ -223,8 +235,19 @@ fn a_light_look_draws_bigger_dots_than_a_dark_one() {
 #[test]
 fn a_tick_repaints_only_inside_its_damage_at_fractional_scales() {
     let text = text();
-    for scale in [1.0f32, 1.25, 1.5, 2.25] {
-        let p = painter(scale);
+    let style = afterglow();
+    // The lab's 96 px clock, and a 40 px one whose date (at its 12 px
+    // floor) is wider than its time, so a date's rect is not hidden in
+    // the time's.
+    for (scale, size) in [
+        (1.0f32, 96),
+        (1.25, 96),
+        (1.5, 96),
+        (2.25, 96),
+        (1.25, 40),
+        (1.5, 40),
+    ] {
+        let p = ClockPainter::new(style.foreground, style.dark, size, scale);
         let (w, h) = ((420.0 * scale) as u32, (200.0 * scale) as u32);
         for align in [ClockAlign::Left, ClockAlign::Center, ClockAlign::Right] {
             let x = match align {
@@ -242,7 +265,10 @@ fn a_tick_repaints_only_inside_its_damage_at_fractional_scales() {
                 for cycle in [HourCycle::H24, HourCycle::H12] {
                     // 9:59 to 10:00 (one hour digit to two in 12-hour time),
                     // 12:59 to 13:00 (two to one), a plain minute, and
-                    // midnight (a new day).
+                    // two midnights: to a longer date (Tuesday to
+                    // Wednesday) and to a shorter one (Wednesday to
+                    // Thursday), so each day's rect is the only cover for
+                    // some pixel.
                     let ticks = [
                         (at(9, 59), at(10, 0), false),
                         (at(12, 59), at(13, 0), false),
@@ -250,6 +276,11 @@ fn a_tick_repaints_only_inside_its_damage_at_fractional_scales() {
                         (
                             ClockTime::new(23, 59, 2, 12, 1).unwrap(),
                             ClockTime::new(0, 0, 3, 12, 2).unwrap(),
+                            true,
+                        ),
+                        (
+                            ClockTime::new(23, 59, 3, 12, 2).unwrap(),
+                            ClockTime::new(0, 0, 4, 12, 3).unwrap(),
                             true,
                         ),
                     ];
@@ -264,7 +295,8 @@ fn a_tick_repaints_only_inside_its_damage_at_fractional_scales() {
                         let a = paint(&p, &before, (w, h), (x, y));
                         let b = paint(&p, &after, (w, h), (x, y));
                         let damage = p.damage(&text, &before, &after, x, y);
-                        let what = format!("{scale} {align:?} {layout:?} {cycle:?} {from:?}");
+                        let what =
+                            format!("{scale} {size} {align:?} {layout:?} {cycle:?} {from:?}");
                         assert!(
                             diff_inside(&a, &b, w, damage, &what) > 0,
                             "{what}: no change"
@@ -273,6 +305,16 @@ fn a_tick_repaints_only_inside_its_damage_at_fractional_scales() {
                         // (Inline, the date moves with the hour's digits.)
                         if !new_day && layout != ClockLayout::Inline {
                             assert_eq!(damage, p.time_rect(&text, &after, x, y), "{what}");
+                        }
+                        // A new day repaints both days' dates.
+                        if new_day {
+                            for v in [&before, &after] {
+                                let date = p.date_rect(&text, v, x, y);
+                                assert!(
+                                    contains(damage, date),
+                                    "{what}: {date:?} not in {damage:?}"
+                                );
+                            }
                         }
                         // And the first frame's rect holds everything drawn.
                         let blank = paint(
@@ -283,6 +325,74 @@ fn a_tick_repaints_only_inside_its_damage_at_fractional_scales() {
                         );
                         diff_inside(&blank, &a, w, p.rect(&text, &before, x, y), &what);
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Ink past the advances (a real font's round letters and italics) stays
+/// inside the rects: the test font's own glyphs keep 100 units clear of
+/// each side, so this font reaches [`testfont::OVERHANG`] past them.
+#[test]
+fn ink_past_the_advances_stays_inside_the_rects() {
+    let mut text = Text::new(FontArc::new(
+        FontVec::try_from_vec(testfont::build_overhang()).unwrap(),
+    ));
+    for scale in [1.5f32, 2.25] {
+        let p = painter(scale);
+        let (w, h) = ((420.0 * scale) as u32, (200.0 * scale) as u32);
+        for align in [ClockAlign::Left, ClockAlign::Center, ClockAlign::Right] {
+            let x = match align {
+                ClockAlign::Left => (30.0 * scale) as u32,
+                ClockAlign::Center => w / 2,
+                ClockAlign::Right => w - (30.0 * scale) as u32,
+            };
+            let y = (12.0 * scale) as u32;
+            for layout in [
+                ClockLayout::Kicker,
+                ClockLayout::Above,
+                ClockLayout::Below,
+                ClockLayout::Inline,
+            ] {
+                let what = format!("{scale} {align:?} {layout:?}");
+                let draw = |text: &mut Text, v: &ClockView, top: u32| {
+                    let mut pixels = vec![0u8; (w * h * 4) as usize];
+                    {
+                        let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+                        canvas.fill_rect(Span { x: 0, width: w }, 0, h, BACKDROP);
+                        p.paint(&mut canvas, text, v, x, top);
+                    }
+                    pixels
+                };
+                let v = ClockView {
+                    layout,
+                    align,
+                    ..view(at(14, 7))
+                };
+                let blank = draw(&mut text, &v, h + 100);
+                let drawn = draw(&mut text, &v, y);
+                // The time's rect alone, then the date's alone, then both.
+                let time = ClockView {
+                    time: at(10, 8),
+                    ..v
+                };
+                let ticked = draw(&mut text, &time, y);
+                if layout != ClockLayout::Inline {
+                    diff_inside(&drawn, &ticked, w, p.time_rect(&text, &v, x, y), &what);
+                }
+                diff_inside(&blank, &drawn, w, p.rect(&text, &v, x, y), &what);
+                let mut date_only = drawn.clone();
+                let time_rect = p.time_rect(&text, &v, x, y);
+                // Blank out the time: what is left is the date's.
+                for row in time_rect.y..(time_rect.y + time_rect.height).min(h) {
+                    for col in time_rect.x..(time_rect.x + time_rect.width).min(w) {
+                        let i = ((row * w + col) * 4) as usize;
+                        date_only[i..i + 4].copy_from_slice(&blank[i..i + 4]);
+                    }
+                }
+                if layout != ClockLayout::Inline {
+                    diff_inside(&blank, &date_only, w, p.date_rect(&text, &v, x, y), &what);
                 }
             }
         }
