@@ -197,7 +197,7 @@ fn print_locked() -> Result<(), Box<dyn Error>> {
 fn lock_timed_out(wait: Duration) -> Box<dyn Error> {
     format!(
         "the session did not lock within {} ms: the lock command may have exited \
-         without locking (the compositor log names what it ran)",
+         without locking or be stuck (the compositor log names what it ran)",
         wait.as_millis()
     )
     .into()

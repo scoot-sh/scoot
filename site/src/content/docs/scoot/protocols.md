@@ -783,7 +783,8 @@ hardware; elsewhere the mode is tracked and a screenshot of an off output is
 refused. Locking leaves dark screens dark, and a replugged monitor comes
 back on. With [`[lock] idle_timeout`](./configure.md#lock) on, switching the
 last lit screen off runs the lock command, and the screen stays on (its
-`mode` event waits too) until the lock is in place, for at most 10 seconds.
+`mode` event waits too) until the lock is in place or the locker exits, for
+at most 10 seconds.
 
 ## Clipboard and primary selection
 

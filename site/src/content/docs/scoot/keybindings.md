@@ -60,8 +60,8 @@ the `[switcher]` settings, are on [Windows](./windows.md#window-switcher).
 Two more actions take no key by default: `focus-recent N` switches straight
 to the Nth most recent window (`1` is the previous one), and `switcher
 commit` / `switcher cancel` close an open switcher. `repeat` and
-`allow_when_locked` are ignored on these binds, and they cannot be scroll
-binds.
+`allow_when_locked` are ignored on these binds and on `lock`, and none of
+them can be a scroll bind.
 
 ## Move windows
 
@@ -206,7 +206,7 @@ A bind can also be a table with the action under `action` and two opt-ins:
 |---|---|---|---|
 | `action` | string | required | The action string. |
 | `repeat` | bool | `false` | Re-fire while the key is held: after 200 ms, then 25 times a second. `quit` and `close` never repeat; flagging them warns and runs the bind once. |
-| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). Ignored on any other action. `scoot msg action ...` stays refused while locked. |
+| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). Ignored on any other action. `scoot msg action ...` stays refused while locked, except `action lock`, which answers `ok` and, over a crashed locker's red screen, runs the [`[lock] command`](./configure.md#lock). |
 
 A table missing its `action`, or with a non-boolean flag, warns and falls
 back; an unknown field warns and is ignored.

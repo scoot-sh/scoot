@@ -19,6 +19,9 @@
 //!   screens lit forever.
 //!
 //! The last two switch the screens off unlocked, as before, with a warning.
+//! So the hold is only as good as `[lock] command` being the locker itself:
+//! a launcher that exits at once (`loginctl lock-session`) ends it at the
+//! next sweep.
 //! A command that cannot start holds nothing. Switching a held output back
 //! on cancels its hold. Nothing here blocks the event loop: the hold is a
 //! list and one timer.

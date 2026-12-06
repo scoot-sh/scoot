@@ -170,7 +170,10 @@ started in the last 10 seconds has not locked yet. If the locker crashes
 and the screen turns red, `Super+Escape` or `scoot msg lock` starts it
 again to take the lock over.
 
-An empty `command` (`""` or `[]`) means `scootlock`. `idle_timeout` takes whole seconds up
+`command` must be the locker itself, staying up until it has locked: a
+launcher that exits at once, such as `loginctl lock-session` or a command
+that backgrounds the locker, leaves scoot nothing to wait for, so the last
+screen switches off without waiting for the lock. An empty `command` (`""` or `[]`) means `scootlock`. `idle_timeout` takes whole seconds up
 to 86400 (a day); a larger value is clamped, and a negative or fractional
 one leaves idle locking off. Both warn in the log. scootlock checks your
 password through PAM: [set up its service first](../scootlock/index.md#set-up-pam-first).
