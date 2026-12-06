@@ -348,6 +348,7 @@ struct Scene {
     caret_home: bool,
     selected: bool,
     prompt: &'static str,
+    reduced: bool,
 }
 
 /// What happens at `ms` into the session.
@@ -363,6 +364,8 @@ fn script(ms: u32, scene: &mut Scene) {
             scene.chars = 1;
         }
         140 | 160 | 180 => scene.chars += 1,
+        // Reduced motion turned on and off under a settled, lifted field.
+        300 | 360 => scene.reduced = !scene.reduced,
         400 => scene.caps = true,
         600 => scene.caps = false,
         700 => state(scene, Checking),
@@ -413,6 +416,7 @@ fn session(style: FieldStyle, scale: f32, reduced: bool) {
         caret_home: false,
         selected: false,
         prompt: "",
+        reduced,
     };
     let mut before: Option<(Vec<u8>, FieldFrame)> = None;
     let mut now = 0;
@@ -426,7 +430,7 @@ fn session(style: FieldStyle, scale: f32, reduced: bool) {
             scene.chars,
             scene.caret_home,
         );
-        let was = (was, scene.selected, scene.prompt);
+        let was = (was, scene.selected, scene.prompt, scene.reduced);
         for ms in now.saturating_sub(STEP_MS - 1)..=now {
             if ms > 0 || now == 0 {
                 script(ms, &mut scene);
@@ -443,6 +447,7 @@ fn session(style: FieldStyle, scale: f32, reduced: bool) {
                 ),
                 scene.selected,
                 scene.prompt,
+                scene.reduced,
             );
         let mut backing = [0u8; 64];
         let mut entry = PasswordEntry::new(&mut backing[..]);
@@ -464,7 +469,7 @@ fn session(style: FieldStyle, scale: f32, reduced: bool) {
             layout_switch: Some("2"),
             prompt: scene.prompt,
             elapsed_ms: now - scene.since,
-            reduced_motion: reduced,
+            reduced_motion: scene.reduced,
             compact: false,
             motion: FieldMotion::SETTLED,
         };
@@ -632,4 +637,79 @@ fn a_new_dot_lands_small_and_centered_in_its_place() {
     // The dot before it is full size: its edge as the first dot's.
     assert_eq!(at(X + 34, cy), at(X + 20, cy));
     assert_ne!(at(X + 34, cy), at(X + 48, cy));
+}
+
+#[test]
+fn a_scaling_dot_repaints_exactly_its_columns() {
+    for scale in [1.0f32, 1.5, 2.25] {
+        let painter = FieldPainter::new(afterglow(), scale);
+        let mut text = text();
+        let mut backing = [0u8; 64];
+        let mut entry = PasswordEntry::new(&mut backing[..]);
+        entry.insert_text("xx");
+        let (w, h) = ((W as f32 * scale) as u32, (H as f32 * scale) as u32);
+        let (x, y) = ((X as f32 * scale) as u32, (Y as f32 * scale) as u32);
+        let mut clock = FieldClock::new();
+        let mut v = view(PasswordFieldState::Typing);
+        clock.observe(&painter, 0, &v, MaskState::of(&entry), (x, y));
+        clock.observe(&painter, 500, &v, MaskState::of(&entry), (x, y));
+        entry.insert_text("x");
+        clock.observe(&painter, 1000, &v, MaskState::of(&entry), (x, y));
+        let mut render = |v: &FieldView<'_>| {
+            let mut pixels = vec![0u8; (w * h * 4) as usize];
+            {
+                let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+                canvas.fill_rect(Span { x: 0, width: w }, 0, h, BACKDROP);
+                painter.paint(&mut canvas, &mut text, &entry, v, x, y);
+            }
+            pixels
+        };
+        v.motion = clock
+            .observe(
+                &painter,
+                1000 + DOT_MS / 3,
+                &v,
+                MaskState::of(&entry),
+                (x, y),
+            )
+            .motion;
+        let scaling = render(&v);
+        v.motion = FieldMotion::SETTLED;
+        let landed = render(&v);
+        let (mut left, mut right, mut top, mut bottom) = (u32::MAX, 0, u32::MAX, 0);
+        for (i, (a, b)) in scaling.chunks(4).zip(landed.chunks(4)).enumerate() {
+            if a != b {
+                let (px, py) = (i as u32 % w, i as u32 / w);
+                (left, right) = (left.min(px), right.max(px + 1));
+                (top, bottom) = (top.min(py), bottom.max(py + 1));
+            }
+        }
+        let rect = painter.geometry(&v).dots_rect(x, y, 2, 3);
+        assert_eq!(
+            (left, right),
+            (rect.x, rect.x + rect.width),
+            "at {scale}: {rect:?}"
+        );
+        assert!(
+            top >= rect.y && bottom <= rect.y + rect.height,
+            "at {scale}: rows {top}..{bottom} outside {rect:?}"
+        );
+    }
+}
+
+#[test]
+fn a_landed_tween_never_replays_when_the_clock_comes_round() {
+    let s = afterglow();
+    let mut clock = FieldClock::new();
+    let idle = view(PasswordFieldState::Idle);
+    let typing = view(PasswordFieldState::Typing);
+    observe(&mut clock, s, 0, &idle, 0);
+    observe(&mut clock, s, 1000, &typing, 1);
+    // Landed, then the clock runs on past u32::MAX and comes round to
+    // just after the reveal began.
+    observe(&mut clock, s, 1000 + REVEAL_MS, &typing, 1);
+    observe(&mut clock, s, 1 << 31, &typing, 1);
+    let round = observe(&mut clock, s, 1000 + REVEAL_MS / 2, &typing, 1);
+    assert_eq!(round.motion.reveal, None);
+    assert_eq!(round.wake_ms, None);
 }

@@ -326,8 +326,9 @@ struct Picture {
     geometry: FieldGeometry,
     /// The field's box, its ring and shadow, the caret's focus, and so
     /// the row and label beside it: what the field shows (active, ring,
-    /// its tone, disabled), focus and state, the levels of the reveal,
-    /// ring, tone and dimming, and the shake.
+    /// its tone, disabled), focus, state and reduced motion (the lift,
+    /// the dots' scale), the levels of the reveal, ring, tone and
+    /// dimming, and the shake.
     whole: Whole,
     /// The placeholder and the prompt it says.
     interior: (Option<f32>, u64),
@@ -343,7 +344,7 @@ struct Picture {
 /// The parts of a [`Picture`] that move the whole field.
 type Whole = (
     (bool, bool, Tone, bool),
-    (bool, PasswordFieldState),
+    (bool, PasswordFieldState, bool),
     [Option<f32>; 3],
     Option<(Color, f32)>,
     i64,
@@ -390,6 +391,10 @@ impl FieldClock {
     /// [`MaskState::of_text`] for an echoed prompt), the field resting at
     /// `at`. Returns the motion to paint it with, the damage since the
     /// frame observed before, and when to come back.
+    ///
+    /// The damage covers what changed in `view`, `mask` and `at`: a new
+    /// look, style or painter changes pixels this cannot see, so after
+    /// one the caller repaints the whole field.
     pub fn observe(
         &mut self,
         painter: &FieldPainter,
@@ -507,7 +512,7 @@ impl FieldClock {
             geometry,
             whole: (
                 (shown.active, shown.ring, shown.tone, shown.disabled),
-                (view.focused, view.state),
+                (view.focused, view.state, view.reduced_motion),
                 [motion.reveal, motion.ring, motion.disabled],
                 motion.tone,
                 shake,

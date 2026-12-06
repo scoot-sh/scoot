@@ -110,6 +110,8 @@ pub(super) fn chip_label<'b>(code: &str, buf: &'b mut [u8; 12]) -> &'b str {
 /// accent when selected), tabular, one line, the newest end in view.
 /// Returns where the caret goes, when `caret` and it is in view: just
 /// after the text at the end, else centered on the character boundary.
+/// Past the room the newest end stays in view, so a caret in the start
+/// that scrolled out is not shown.
 pub(super) fn paint_echo(
     canvas: &mut Canvas<'_>,
     text: &mut Text,

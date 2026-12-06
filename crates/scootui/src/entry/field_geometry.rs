@@ -271,10 +271,12 @@ impl FieldGeometry {
         let half = self.dot.div_ceil(2) + 1;
         let cy = y.saturating_add(self.height / 2);
         let top = cy.saturating_sub(lift).saturating_sub(half);
+        // A dot at full size is the box of its diameter from a whole
+        // pixel (`draw_disc`), so the dots' columns are exact.
         Rect {
-            x: x.saturating_add(left).saturating_sub(1),
+            x: x.saturating_add(left),
             y: top,
-            width: right - left + 2,
+            width: right - left,
             height: cy.saturating_add(half) - top,
         }
     }

@@ -106,6 +106,8 @@ mod auth_chain_tests;
 #[cfg(test)]
 mod button_tests;
 #[cfg(test)]
+mod field_glyph_tests;
+#[cfg(test)]
 mod field_goldens;
 #[cfg(test)]
 mod field_motion_tests;

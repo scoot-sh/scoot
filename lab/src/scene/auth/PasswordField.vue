@@ -417,7 +417,7 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
             <span
               v-if="n === 0"
               class="placeholder"
-              :style="{ left: `${G.lead}px`, color: a.fg, opacity: placeholderAlpha, fontSize: `${a.px(compact ? 14 : 15)}px`, '--d': `${a.ms(REVEAL_MS)}ms`, '--e': a.easeOut }"
+              :style="{ left: `${G.lead}px`, color: a.fg, '--ph-alpha': placeholderAlpha, fontSize: `${a.px(compact ? 14 : 15)}px`, '--d': `${a.ms(REVEAL_MS)}ms`, '--e': a.easeOut }"
               data-ink
               :data-ink-color="a.fg"
               :data-ink-alpha="placeholderAlpha"
@@ -517,12 +517,15 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
   inset: 0;
   pointer-events: none;
 }
+/* Its alpha through a variable, not an inline opacity, which would beat
+   the ph-* classes and leave the fade nothing to animate. */
 .placeholder {
   position: absolute;
   top: 50%;
   translate: 0 -50%;
   white-space: nowrap;
   letter-spacing: -0.005em;
+  opacity: var(--ph-alpha);
 }
 .ph-enter-active,
 .ph-leave-active {

@@ -504,6 +504,9 @@ impl FieldPainter {
     /// kept in view, with the caret at the entry's caret. Every edit
     /// repaints [`FieldGeometry::interior`]. Allocates nothing once `text`
     /// has its glyphs cached.
+    ///
+    /// The plain [`Entry`] keeps what was typed: [`Entry::clear`] it once
+    /// the answer is submitted.
     pub fn paint_echo(
         &self,
         canvas: &mut Canvas<'_>,
@@ -782,12 +785,44 @@ impl FieldPainter {
                 turn,
                 s.accent,
             ),
-            Slot::Alert => draw_glyph(canvas, Glyph::Alert, left, top, g.slot, s.urgent, 255),
-            Slot::Lock => draw_glyph(canvas, Glyph::Lock, left, top, g.slot, s.dim(), 255),
-            Slot::Caps => draw_glyph(canvas, Glyph::Caps, left, top, g.slot, s.foreground, 255),
+            Slot::Alert => draw_glyph(
+                canvas,
+                Glyph::Alert,
+                left,
+                top,
+                (g.slot, g.scale()),
+                s.urgent,
+                255,
+            ),
+            Slot::Lock => draw_glyph(
+                canvas,
+                Glyph::Lock,
+                left,
+                top,
+                (g.slot, g.scale()),
+                s.dim(),
+                255,
+            ),
+            Slot::Caps => draw_glyph(
+                canvas,
+                Glyph::Caps,
+                left,
+                top,
+                (g.slot, g.scale()),
+                s.foreground,
+                255,
+            ),
             // ⇪ fading out keeps its place (and the chip's) until it is gone.
             Slot::Empty if fading > 0 => {
-                draw_glyph(canvas, Glyph::Caps, left, top, g.slot, s.foreground, fading);
+                draw_glyph(
+                    canvas,
+                    Glyph::Caps,
+                    left,
+                    top,
+                    (g.slot, g.scale()),
+                    s.foreground,
+                    fading,
+                );
             }
             Slot::Empty => drew = false,
         }

@@ -1,7 +1,8 @@
 //! The password field's slot glyphs (Caps Lock ⇪, the padlock, the
 //! failure mark) and the busy arc, drawn as round-capped strokes from
 //! their distance fields: the lab's `AuthGlyph` paths (a 24-unit viewbox,
-//! `stroke-linecap` and `stroke-linejoin` round) and its `Spinner`, with
+//! `stroke-linecap` and `stroke-linejoin` round, the stroke a width in
+//! pixels whatever the glyph's size) and its `Spinner`, with
 //! no path parsing, no raster buffer and no allocation. A pixel's
 //! coverage is how far its center sits inside half the stroke, clamped to
 //! one pixel, as the canvas's corners are.
@@ -15,16 +16,17 @@ const VIEW: f32 = 24.0;
 /// Which glyph the trailing slot shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Glyph {
-    /// ⇪, Caps Lock (stroke 1.6).
+    /// ⇪, Caps Lock (stroke 1.6 px).
     Caps,
-    /// A padlock, the lockout (stroke 1.6).
+    /// A padlock, the lockout (stroke 1.6 px).
     Lock,
-    /// A ring with "!", the failure (stroke 1.7).
+    /// A ring with "!", the failure (stroke 1.7 px).
     Alert,
 }
 
 impl Glyph {
-    /// The lab's stroke width, in viewbox units.
+    /// The lab's stroke width, in pixels at scale 1 (`AuthGlyph`'s
+    /// `stroke`, which it keeps in pixels at any size).
     fn stroke(self) -> f32 {
         match self {
             Glyph::Alert => 1.7,
@@ -108,14 +110,15 @@ pub(super) fn coverage(d: f32, half: f32) -> u8 {
     ((half - d + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// Draws `glyph` in `color` into the `side` x `side` square at `(x, y)`,
-/// clipped to the canvas, blended over what is there at `alpha`.
+/// Draws `glyph` in `color` into the `side` x `side` square at `(x, y)`
+/// at the `output` scale, clipped to the canvas, blended over what is there
+/// at `alpha`.
 pub(super) fn draw_glyph(
     canvas: &mut Canvas<'_>,
     glyph: Glyph,
     x: i64,
     y: i64,
-    side: u32,
+    (side, output): (u32, f32),
     color: Color,
     alpha: u8,
 ) {
@@ -123,7 +126,7 @@ pub(super) fn draw_glyph(
         return;
     }
     let units = VIEW / side as f32;
-    let half = glyph.stroke() / units / 2.0;
+    let half = glyph.stroke() * output / 2.0;
     let clip = Span {
         x: 0,
         width: canvas.width(),

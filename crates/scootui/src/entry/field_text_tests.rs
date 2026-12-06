@@ -197,6 +197,14 @@ fn a_long_echo_keeps_its_newest_end_in_view_inside_the_field() {
         height: 16,
     };
     assert_eq!(count_near(&pixels, before, s.foreground), 0);
+    // The caret at the end keeps its room: its right edge is the room's,
+    // not past it.
+    let accent = |x: u32| {
+        let at = px(&pixels, x, CY);
+        at.r.abs_diff(s.accent.r) <= 4 && at.g.abs_diff(s.accent.g) <= 4
+    };
+    assert!(accent(X + g.right - 1), "the caret ends at the room's end");
+    assert!(!accent(X + g.right + 1), "nothing of it past the room");
     // A selection sits on accent.
     entry.select_all();
     let selected = render_echo(&entry, &view(PasswordFieldState::Typing));
