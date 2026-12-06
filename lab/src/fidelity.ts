@@ -465,26 +465,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "auth-clock",
-    title: "Auth: big clock and date",
-    description:
-      "A minute-tick clock at 15 % of the output's height (72 to 200 px) in Inter Display, light on dark looks and regular on light ones, tabular, with the colon drawn as two dots about the stroke's width (8 % of the size light, 9.6 % regular) centered on the cap height at 70 %, and the date as an editorial kicker. Natively it needs a static Inter Display file (ab_glyph does not instance the opsz axis) and draws the colon's dots by hand as the lab does; the lab draws Inter Light with tighter tracking.",
-    cost: "free",
-    cheaperPath: "Digits and colon rasterized once per size into an atlas; a tick blits the clock's rect once a minute.",
-    tokens: [],
-    surfaces: ["lock", "greeter"],
-    rendered: true,
-  },
-  {
-    id: "auth-message-line",
-    title: "Auth: message line",
-    description: "Untrusted text in foreground under the field: info, error, warning, a quieter hint, and a lockout countdown that wakes once a minute until its last minute (PAM's lockout text only for a known account; a typed username gets scoot's uniform line). Up to two lines on the lock screen, so pam_faillock's wait time shows. The sanitizer is native (scootui bound_text, twin of the lab's boundText: controls and bidi controls become spaces, invisible format characters (ZWSP, LRM, RLM, ALM, the word joiner, the tag block) are removed while ZWJ stays, whitespace folds, and the cut lands on a character boundary: the lock's two lines of 120 characters, greeter messages 512 bytes, names 128, prompts 48 characters); the line itself is not drawn natively, except the password field's own two (\"Caps Lock is on\" and the layout hint, auth-password-field).",
-    cost: "free",
-    tokens: [],
-    surfaces: ["lock", "greeter"],
-    rendered: true,
-  },
-  {
     id: "auth-power-actions",
     title: "Auth: power row with inline confirm",
     description: "Suspend, Restart and Shut down; Restart and Shut down arm an inline confirm with Cancel focused, ignore an activation in the first 400 ms, revert after 10 s and never act on their own. The component emits the action; the app calls logind. Its icon buttons and the confirm's bare Cancel and danger action are native (scootui's IconButtonPainter and ButtonPainter, routed by AuthChain); the row, the confirm's capsule group and its 400 ms guard and 10 s revert are not.",
@@ -508,7 +488,7 @@ export const GAPS = [
     id: "auth-access-settings",
     title: "Auth: reduced motion, high contrast, text scale",
     description:
-      "Reduced motion (the setting, prefers-reduced-motion, or the lab switch): opacity and color only within 120 ms, no lift, dot scale, shake or spinner. High contrast: 3 px rings, 30 % hairlines, no glow, dim as foreground. Text scale 1.0 to 2.0 multiplies every size and falls back to the centered layout past 1.5. Native scootui's password field, buttons, icon buttons and ring take all three as inputs (reduced_motion, high_contrast, and the text scale folded into their scale). Still lab-only: where the settings come from (scootui reads no reduced-motion, high-contrast or text-scale setting; polish-gaps reduced-motion), the 120 ms opacity fades reduced motion keeps on the buttons and icon buttons (native switches them at once; the password field's FieldClock keeps its fades within 120 ms), and the centered-layout fallback past 1.5 (the screens' layout is lab-only).",
+      "Reduced motion (the setting, prefers-reduced-motion, or the lab switch): opacity and color only within 120 ms, no lift, dot scale, shake or spinner. High contrast: 3 px rings, 30 % hairlines, no glow, dim as foreground. Text scale 1.0 to 2.0 multiplies every size and falls back to the centered layout past 1.5. Native scootui's password field, message line, clock, buttons, icon buttons and ring take all three as inputs (reduced_motion, high_contrast, and the text scale folded into their scale). Still lab-only: where the settings come from (scootui reads no reduced-motion, high-contrast or text-scale setting; polish-gaps reduced-motion), the 120 ms opacity fades reduced motion keeps on the buttons and icon buttons (native switches them at once; the password field's FieldClock and the MessageLine keep their fades within 120 ms), and the centered-layout fallback past 1.5 (the screens' layout is lab-only).",
     cost: "free",
     tokens: [],
     surfaces: ["lock", "greeter"],
@@ -704,6 +684,14 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "auth-backdrop-blur",
     what: "The auth kit's backdrop is the look's wallpaper under a CSS blur (28 px over a box 60 px past each edge); natively it is scootbg's blurred copy (at most 320 px on its long side) upscaled once with bilinear and Repeat::Pad. Both are soft enough that no text sits on detail; the scrim solver samples the lab's own blur, so its alpha can differ from the native bake's by a step.",
+  },
+  {
+    id: "auth-clock-digits",
+    what: "The auth kit's clock (Clock.vue) is native as scootui's ClockPainter (crates/scootui/src/entry/clock.rs): the kicker, above, below and inline layouts, the hand-placed colon and the minute tick. Its tabular digits differ in kind: the lab asks the font for tnum (Inter's own tabular figures), native centers each digit in the widest digit's advance (Digits::Tabular), so a digit can sit up to a pixel or two apart at 160 px. Both draw Inter, not the brief's Inter Display, which neither bundles. The date's names are English natively; the lab formats them with Intl in the Clock's locale prop, en-US by default, which gives the same words.",
+  },
+  {
+    id: "auth-message-wrap",
+    what: "The auth kit's MessageLine is native as scootui's MessageLine and MessagePainter (crates/scootui/src/entry/message.rs). Lines break greedily at spaces measured with Text::advance, where the browser's line breaker can also break after a hyphen or a slash, so a long PAM message can wrap a word apart; a word wider than the field breaks between its characters natively, where the lab lets it run under the clip. Native draws without the lab's -0.003 em letter spacing. A line replaced while an older one is still fading out drops that older one at once natively (the lab fades all of them out together).",
   },
   {
     id: "ring-glow-falloff",

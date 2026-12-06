@@ -670,7 +670,7 @@ impl Text {
             (Run::new(em).with_face(face), tracking),
             x,
             baseline,
-            color,
+            (color, 255),
             clip,
         );
     }
@@ -689,7 +689,45 @@ impl Text {
         color: Color,
         clip: Span,
     ) {
-        self.draw_set(canvas, icon, text, (run, 0.0), x, baseline, color, clip);
+        self.draw_set(
+            canvas,
+            icon,
+            text,
+            (run, 0.0),
+            x,
+            baseline,
+            (color, 255),
+            clip,
+        );
+    }
+
+    /// [`Text::draw_run`] at `alpha` (0 to 255): each glyph's coverage
+    /// scaled by it, so the line fades over whatever is under it. At 255
+    /// it is `draw_run` exactly.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_run_alpha(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        text: &str,
+        run: Run,
+        x: i64,
+        baseline: i64,
+        (color, alpha): (Color, u8),
+        clip: Span,
+    ) {
+        if alpha == 0 {
+            return;
+        }
+        self.draw_set(
+            canvas,
+            None,
+            text,
+            (run, 0.0),
+            x,
+            baseline,
+            (color, alpha),
+            clip,
+        );
     }
 
     /// [`Text::draw_run`] with `tracking` extra device pixels after every
@@ -707,7 +745,7 @@ impl Text {
         color: Color,
         clip: Span,
     ) {
-        self.draw_set(canvas, icon, text, style, x, baseline, color, clip);
+        self.draw_set(canvas, icon, text, style, x, baseline, (color, 255), clip);
     }
 
     /// The one draw loop: `run` with `tracking` after every character.
@@ -720,7 +758,7 @@ impl Text {
         (run, tracking): (Run, f32),
         x: i64,
         baseline: i64,
-        color: Color,
+        ink: (Color, u8),
         clip: Span,
     ) {
         let tracking = finite_tracking(tracking);
@@ -738,7 +776,7 @@ impl Text {
             if origin >= i64::from(clip.end()) {
                 break;
             }
-            self.draw_glyph(canvas, glyph, origin, baseline, color, clip);
+            self.draw_glyph(canvas, glyph, origin, baseline, ink, clip);
             pen += advance + tracking;
         }
     }
@@ -758,7 +796,7 @@ impl Text {
         glyph: Resolved,
         x: i64,
         baseline: i64,
-        color: Color,
+        (color, alpha): (Color, u8),
         clip: Span,
     ) {
         let key = cache_key(glyph);
@@ -777,7 +815,7 @@ impl Text {
                     let y = baseline + i64::from(glyph.top) + gy as i64;
                     for (gx, &c) in row.iter().enumerate() {
                         let px = x + i64::from(glyph.left) + gx as i64;
-                        canvas.blend(px, y, c, color, clip);
+                        canvas.blend(px, y, faded(c, alpha), color, clip);
                     }
                 }
             }
@@ -796,7 +834,7 @@ impl Text {
                     canvas.blend(
                         x + left + slant + i64::from(gx),
                         baseline + top + i64::from(gy),
-                        coverage(c),
+                        faded(coverage(c), alpha),
                         color,
                         clip,
                     );
@@ -881,6 +919,16 @@ impl Text {
     #[cfg(test)]
     pub fn cached(&self) -> (usize, usize) {
         (self.entries.len(), self.arena.len())
+    }
+}
+
+/// `coverage` at `alpha`, both out of 255; full alpha is the coverage
+/// as it is.
+fn faded(coverage: u8, alpha: u8) -> u8 {
+    if alpha == 255 {
+        coverage
+    } else {
+        ((u32::from(coverage) * u32::from(alpha) + 127) / 255) as u8
     }
 }
 

@@ -6,7 +6,7 @@
 
 use scootbg_mem::count_allocations;
 
-use super::field::{FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState};
+use super::field::{FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState, RowShare};
 use super::field_motion::{FieldClock, FieldFrame, FieldMotion};
 use super::field_tests::{BACKDROP, afterglow, linen, text, view};
 use super::password::PasswordEntry;
@@ -472,6 +472,7 @@ fn session(style: FieldStyle, scale: f32, reduced: bool) {
             reduced_motion: scene.reduced,
             compact: false,
             motion: FieldMotion::SETTLED,
+            row: RowShare::None,
         };
         let frame = clock.observe(&painter, now, &v, MaskState::of(&entry), (x, y));
         v.motion = frame.motion;

@@ -7,7 +7,7 @@ use ab_glyph::{FontArc, FontVec};
 use scootbg_mem::count_allocations;
 
 use super::field::{
-    FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState,
+    FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState, RowShare,
     shake_offset, spinner_turn,
 };
 use super::field_motion::FieldMotion;
@@ -85,6 +85,7 @@ pub(super) fn view(state: PasswordFieldState) -> FieldView<'static> {
         reduced_motion: false,
         compact: false,
         motion: FieldMotion::SETTLED,
+        row: RowShare::None,
     }
 }
 

@@ -4,7 +4,8 @@
 // characters. Three failures lock out for 30 s. It keeps the brief's busy
 // timing: the spinner appears 300 ms after Enter and, once shown, stays
 // 400 ms; keys typed while checking are held and land after the answer,
-// under the failure, so its shake and message still show.
+// under the failure, so its shake and message still show. scootui's
+// Attempt (crates/scootui/src/entry/attempt.rs) is the native timing.
 
 import { BUSY_DELAY_MS, BUSY_MIN_MS } from "../../tokens/auth"
 import type { AuthKitState } from "./kit"
@@ -50,7 +51,7 @@ export function useAuthDemo(kit: AuthKitState) {
     pending = setTimeout(() => {
       // A spinner that appeared stays its minimum before the answer shows.
       const elapsed = performance.now() - asked
-      const wait = elapsed > BUSY_DELAY_MS ? Math.max(0, BUSY_DELAY_MS + BUSY_MIN_MS - elapsed) : 0
+      const wait = elapsed >= BUSY_DELAY_MS ? Math.max(0, BUSY_DELAY_MS + BUSY_MIN_MS - elapsed) : 0
       pending = setTimeout(() => answer(ok), wait)
     }, CHECK_MS)
   }

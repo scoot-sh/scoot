@@ -12,10 +12,11 @@
 // solved scrim; the caps and tracking already set it apart). `above` and `below` (centered): the date over or under it at
 // 14 % of the clock, weight 500. `inline` (outputs under 720 px): one line, "14:07 · Tue 1 Dec".
 //
-// The colon is two dots drawn by hand, as scootui will (no `case` or
-// `calt` there): about the stroke's width, centered on the cap height. The
-// lab draws Inter Light (Inter Display is not bundled; its tighter display
-// spacing is approximated by −0.03 em) (gap:auth-clock).
+// The colon is two dots drawn by hand, as scootui's ClockPainter does
+// (crates/scootui/src/entry/clock.rs; no `case` or `calt` there): about
+// the stroke's width, centered on the cap height. Both draw Inter Light
+// (Inter Display is not bundled; its tighter display spacing is
+// approximated by −0.03 em).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { COLON_DOT_LIGHT_PERMILLE, COLON_DOT_REGULAR_PERMILLE, COLON_GAP_PERMILLE, datePx, KICKER } from "../../tokens/auth"
 import { useAuthTheme } from "./theme"
@@ -74,7 +75,7 @@ const clockStyle = computed(() => ({
   fontFamily: a.value.display,
   color: a.value.fg,
 }))
-// The colon by hand, as scootui will draw it: two dots about the stroke's
+// The colon by hand, as scootui draws it: two dots about the stroke's
 // width, centered on the digits' cap height (Inter's 0.727 em), at 70 %.
 const colonStyle = computed(() => {
   const dot = Math.max(2, Math.round((px.value * (a.value.dark ? COLON_DOT_LIGHT_PERMILLE : COLON_DOT_REGULAR_PERMILLE)) / 1000))
