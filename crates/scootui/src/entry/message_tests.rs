@@ -297,10 +297,33 @@ fn a_lockout_neither_ends_early_nor_restarts() {
     );
     assert!(line.observe(6000).expired);
     assert_eq!(line.text(), Some(LOCKOUT_OVER));
-    // 2^31 ms on, the clock reads before the lockout's start again.
-    let frame = line.observe(1000u32.wrapping_add(1 << 31).wrapping_add(10));
+    // 2^32 ms on, the clock reads 2.5 s into the lockout again.
+    let frame = line.observe(3500);
     assert!(!frame.expired);
     assert_eq!(line.text(), Some(LOCKOUT_OVER), "the countdown restarted");
+}
+
+/// Weeks without a frame (the outputs asleep mid-fade) end the fade and
+/// the lockout: the next frame sees them over, and nothing asks for
+/// another frame.
+#[test]
+fn weeks_without_a_frame_end_the_fade_and_the_lockout() {
+    const DAYS_25: u32 = 25 * 86_400_000;
+    let mut line = MessageLine::new(LOCK_MESSAGE);
+    line.set(1000, MessageKind::Info, "hello");
+    let frame = line.observe(1000 + DAYS_25);
+    assert!(frame.changed);
+    assert_eq!(frame.wake_ms, None, "still fading 25 days on");
+    assert_eq!(line.observe(1000 + DAYS_25 + 16).wake_ms, None);
+
+    let mut lockout = MessageLine::new(LOCK_MESSAGE);
+    lockout.set_lockout(1000, 30_000, Account::Typed, None);
+    let frame = lockout.observe(1000 + DAYS_25);
+    assert!(frame.expired, "a 30 s lockout still running 25 days on");
+    assert_eq!(lockout.text(), Some(LOCKOUT_OVER));
+    // Its fade to the last line runs, then nothing.
+    let frame = lockout.observe(1000 + DAYS_25 + MESSAGE_IN_MS.max(MESSAGE_OUT_MS));
+    assert_eq!(frame.wake_ms, None);
 }
 
 #[test]
@@ -343,8 +366,17 @@ fn a_new_line_never_flashes_before_its_first_observe() {
     let shown = paint(&line, 1.0, (400, 120), (10, 10));
     line.set(2000, MessageKind::Error, FAILED);
     // Painted before any observe: the old line where its fade-out begins
-    // (full), the new one where its fade-in begins (nothing).
-    assert_eq!(paint(&line, 1.0, (400, 120), (10, 10)), shown);
+    // (full), the new one where its fade-in begins (nothing). The error's
+    // line moves the field's quieter place down a line; the leaving line
+    // stays where it was.
+    let painter = MessagePainter::new(&afterglow(), 1.0, false);
+    let mut pixels = vec![0u8; 400 * 120 * 4];
+    {
+        let mut canvas = Canvas::new(&mut pixels, 400, 120).unwrap();
+        canvas.fill_rect(Span { x: 0, width: 400 }, 0, 120, BACKDROP);
+        painter.paint(&mut canvas, &mut text(), &line, 10, (10, 50));
+    }
+    assert_eq!(pixels, shown);
 }
 
 #[test]
@@ -528,6 +560,42 @@ fn a_cross_fade_keeps_the_larger_share() {
     assert_eq!(painter.row_share(&text, &line), RowShare::First(1));
     line.observe(2050 + MESSAGE_OUT_MS);
     assert_eq!(painter.row_share(&text, &line), RowShare::None);
+}
+
+/// A quieter line leaving as an error arrives fades where it was, not a
+/// line lower where the field's tops now put a quieter line.
+#[test]
+fn a_quieter_line_leaving_fades_where_it_was() {
+    for caps in [false, true] {
+        let painter = MessagePainter::new(&afterglow(), 1.0, false);
+        let field = FieldPainter::new(afterglow(), 1.0);
+        let text = text();
+        let mut v = view(PasswordFieldState::Failed);
+        v.caps_lock = caps;
+        let (w, h, x, y) = (420u32, 200u32, 20u32, 10u32);
+        let mut line = settled(LOCK_MESSAGE, MessageKind::Info, UNLOCKING);
+        v.row = painter.row_share(&text, &line);
+        let before = field.message_tops(&v, y).1;
+        line.set(2000, MessageKind::Error, FAILED);
+        // The fades' first frame: the error not yet in, the leaving line
+        // at full strength, alone on the canvas.
+        line.observe(2000);
+        v.row = painter.row_share(&text, &line);
+        let tops = field.message_tops(&v, y);
+        assert_eq!(tops.1, before + 20, "the quieter place moved down");
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        {
+            let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+            canvas.fill_rect(Span { x: 0, width: w }, 0, h, BACKDROP);
+            painter.paint(&mut canvas, &mut self::text(), &line, x, tops);
+        }
+        let rows = inked_rows(&pixels, w);
+        assert!(!rows.is_empty(), "caps {caps}: the leaving line shows");
+        assert!(
+            *rows.first().unwrap() >= before && *rows.last().unwrap() < before + 20,
+            "caps {caps}: drawn at {rows:?}, it was at {before}"
+        );
+    }
 }
 
 #[test]

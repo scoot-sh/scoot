@@ -265,3 +265,30 @@ fn a_frame_loop_runs_the_spinner_then_the_shake_then_goes_idle() {
         assert!(now < 100 + BUSY_DELAY_MS + BUSY_MIN_MS + SHAKE.ms + 200);
     }
 }
+
+/// Weeks without a frame (the outputs asleep) end the shake, stall a
+/// hung check and keep a lockout: the next frame sees them settled, and
+/// nothing asks for another.
+#[test]
+fn weeks_without_a_frame_settle_every_phase() {
+    const DAYS_25: u32 = 25 * 86_400_000;
+    let mut failed = Attempt::new();
+    failed.submit(1000);
+    failed.answer(1010, Answer::Refused);
+    let f = failed.observe(1010 + DAYS_25);
+    assert_eq!(f.state, Some(PasswordFieldState::Failed));
+    assert!(f.elapsed_ms >= SHAKE.ms, "shaking 25 days on");
+    assert_eq!(f.wake_ms, None);
+
+    let mut hung = Attempt::new();
+    hung.submit(1000);
+    let f = hung.observe(1000 + DAYS_25);
+    assert_eq!((f.busy, f.wake_ms), (Some(Busy::Stalled), None));
+
+    let mut locked = Attempt::new();
+    locked.submit(1000);
+    locked.answer(1010, Answer::LockedOut);
+    let f = locked.observe(1010 + DAYS_25);
+    assert_eq!(f.state, Some(PasswordFieldState::Lockout));
+    assert_eq!(f.elapsed_ms, DAYS_25);
+}

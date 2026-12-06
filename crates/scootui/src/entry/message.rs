@@ -544,10 +544,11 @@ impl MessagePainter {
     /// is read first, its lines before "Caps Lock is on"; anything else
     /// follows it, in the layout hint's place.
     ///
-    /// While one line fades out for another the row makes room for both,
-    /// the larger share winning, so "Caps Lock is on" never lands on the
-    /// line leaving: a quieter line moves to its own place once the fade
-    /// is over.
+    /// While one line fades out for another the larger share wins: a
+    /// quieter line arriving as an error leaves is set after the error
+    /// and "Caps Lock is on", not on them, and moves to its own place
+    /// once the fade is over. A quieter line leaving as an error arrives
+    /// fades where it was ([`paint`](Self::paint)), as the lab's does.
     pub fn row_share(&self, text: &Text, line: &MessageLine) -> RowShare {
         let share = |slot: &Slot| match slot.kind {
             Some(kind) if kind.first() => {
@@ -584,7 +585,8 @@ impl MessagePainter {
     /// Draws `line` from `x`: a line read first (an error, a lockout) at
     /// `tops.0`, any other at `tops.1`
     /// ([`FieldPainter::message_tops`](super::FieldPainter::message_tops)),
-    /// the leaving one at its own kind's top. Over what the canvas holds;
+    /// the leaving one at its own kind's top (a quieter one where it was
+    /// before a line read first arrived). Over what the canvas holds;
     /// nothing outside each line's band. Allocates nothing once `text` has
     /// the glyphs cached.
     pub fn paint(
@@ -596,7 +598,20 @@ impl MessagePainter {
         tops: (u32, u32),
     ) {
         let (shown, leaving) = line.levels;
-        for (slot, level) in [(&line.leaving, leaving), (&line.shown, shown)] {
+        // A quieter line leaving keeps the top it had: when a line read
+        // first arrives, the field's tops move the quieter place down by
+        // that line's share, and the leaving one stays where it was.
+        let first_lines = match line.shown.kind {
+            Some(kind) if kind.first() => {
+                let lines = self.breaks(text, &line.shown.text, self.run(kind)).count;
+                self.line.saturating_mul((lines as u32).clamp(1, 2))
+            }
+            _ => 0,
+        };
+        for (slot, level, lift) in [
+            (&line.leaving, leaving, first_lines),
+            (&line.shown, shown, 0),
+        ] {
             let Some(kind) = slot.kind else { continue };
             let mut alpha = (level.clamp(0.0, 1.0) * 255.0).round() as u8;
             if kind == Kind::Plain(MessageKind::Hint) && !self.high_contrast {
@@ -605,7 +620,12 @@ impl MessagePainter {
             if alpha == 0 {
                 continue;
             }
-            let top = if kind.first() { tops.0 } else { tops.1 };
+            let top = if kind.first() {
+                tops.0
+            } else {
+                // Never above the row, whatever tops the caller passes.
+                tops.1.saturating_sub(lift).max(tops.0)
+            };
             self.paint_text(canvas, text, &slot.text, self.run(kind), alpha, (x, top));
         }
     }

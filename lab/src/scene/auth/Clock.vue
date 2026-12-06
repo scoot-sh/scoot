@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The big clock and its date (brief §1.2). Inter Display Light on dark
 // looks, a step heavier (400) on light ones where dark ink thins on paper;
-// tracking −0.02 em; tabular digits, so it never jitters. The colon is
+// tracking −0.03 em; tabular digits, so it never jitters. The colon is
 // `foreground` at 70 %: two dots about the stroke's width, centered on the
 // cap height. 24 h shows "14:07";
 // 12 h shows "2:07" with no AM/PM in the hero (the date anchors the day).
@@ -14,9 +14,9 @@
 //
 // The colon is two dots drawn by hand, as scootui's ClockPainter does
 // (crates/scootui/src/entry/clock.rs; no `case` or `calt` there): about
-// the stroke's width, centered on the cap height. Both draw Inter Light
-// (Inter Display is not bundled; its tighter display spacing is
-// approximated by −0.03 em).
+// the stroke's width, centered on the cap height. Both draw Inter, Light
+// (300) on dark looks and Regular (400) on light ones (Inter Display is
+// not bundled; its tighter display spacing is approximated by −0.03 em).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { COLON_DOT_LIGHT_PERMILLE, COLON_DOT_REGULAR_PERMILLE, COLON_GAP_PERMILLE, datePx, KICKER } from "../../tokens/auth"
 import { useAuthTheme } from "./theme"

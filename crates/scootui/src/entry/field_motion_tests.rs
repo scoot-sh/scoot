@@ -111,6 +111,21 @@ fn a_frame_stamped_before_a_tween_is_its_start() {
     assert_eq!(early.wake_ms, Some(0));
 }
 
+/// Weeks without a frame (the outputs asleep mid-tween) land the tween:
+/// the next frame is settled and asks for no other.
+#[test]
+fn weeks_without_a_frame_land_a_tween() {
+    const DAYS_25: u32 = 25 * 86_400_000;
+    let idle = view(PasswordFieldState::Idle);
+    let typing = view(PasswordFieldState::Typing);
+    let mut clock = FieldClock::new();
+    observe(&mut clock, spring(), 1000, &idle, 0);
+    observe(&mut clock, spring(), 2000, &typing, 1);
+    let late = observe(&mut clock, spring(), 2000 + DAYS_25, &typing, 1);
+    assert_eq!(late.motion, FieldMotion::SETTLED);
+    assert_eq!(late.wake_ms, None);
+}
+
 #[test]
 fn reduced_motion_eases_out_within_its_bound() {
     let mut idle = view(PasswordFieldState::Idle);

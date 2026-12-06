@@ -1,14 +1,20 @@
 //! Milliseconds since an event on the caller's clock, a `u32` that wraps.
 
-/// Milliseconds from `at` to `now`. The clock wraps, so a difference past
-/// `i32::MAX` (about 24.8 days) is read as `now` before `at`: a frame
-/// stamped a little earlier than the event it follows. That is 0, not
-/// started yet, never a huge elapsed time that would end a countdown or
-/// stall an attempt at once. Whatever must stay over once over (a settled
-/// fade, a stalled attempt, an ended lockout) latches it.
+/// How far before an event a frame's stamp may fall and still read as
+/// "not started yet": two clocks read out of order, or a stamp taken
+/// before the event was handled, are milliseconds apart; 5 s is ample.
+pub(super) const SKEW_MS: u32 = 5_000;
+
+/// Milliseconds from `at` to `now`, the clock wrapping. A difference
+/// within [`SKEW_MS`] of a whole wrap is `now` just before `at` and reads
+/// 0 (not started), never a 49.7-day gap that would end a countdown or
+/// stall an attempt at once. Any other difference is the real one, so a
+/// frame after weeks with none (the outputs asleep) sees its fades and
+/// countdowns over. Whatever must stay over once over (a settled fade, a
+/// stalled attempt, an ended lockout) latches it against the next wrap.
 pub(super) fn elapsed_ms(now: u32, at: u32) -> u32 {
     let elapsed = now.wrapping_sub(at);
-    if elapsed > i32::MAX as u32 {
+    if elapsed > u32::MAX - SKEW_MS {
         0
     } else {
         elapsed
