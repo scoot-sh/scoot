@@ -661,6 +661,10 @@ struct FileConfig {
     /// `switcher/settings.rs`).
     #[serde(default)]
     switcher: Option<super::switcher::SwitcherFile>,
+    /// `[lock]`: the lock command and the idle timeout (see
+    /// `lock_command.rs`).
+    #[serde(default)]
+    lock: Option<super::lock_command::LockFile>,
     /// `[[window_rule]]`, an array of tables: see `window_rules.rs`.
     #[serde(default)]
     window_rule: Vec<WindowRuleConfig>,
@@ -818,6 +822,9 @@ pub struct LoadedConfig {
     /// The `[switcher] scope` value, when it named no scope: startup warned
     /// and uses `all`; a reload refuses it by name and keeps the session's.
     pub invalid_switcher_scope: Option<String>,
+    /// `[lock]`: the lock command and the idle timeout (see
+    /// `lock_command.rs`). Re-applied live by a reload.
+    pub lock: super::lock_command::LockSettings,
 }
 
 impl LoadedConfig {
@@ -850,6 +857,7 @@ impl LoadedConfig {
             client_gestures: false,
             switcher: super::switcher::SwitcherSettings::default(),
             invalid_switcher_scope: None,
+            lock: super::lock_command::LockSettings::default(),
         }
     }
 
@@ -952,6 +960,7 @@ impl LoadedConfig {
             settings: switcher,
             invalid_scope: invalid_switcher_scope,
         } = file.switcher.unwrap_or_default().resolve();
+        let lock = file.lock.unwrap_or_default().resolve();
         let wallpaper =
             WallpaperSetting::resolve(file.wallpaper, path, std::env::var_os("HOME").as_deref());
         for skipped in &skipped_rules {
@@ -986,6 +995,7 @@ impl LoadedConfig {
                 client_gestures,
                 switcher,
                 invalid_switcher_scope,
+                lock,
             },
             shadowed,
             invalid,
@@ -1895,7 +1905,7 @@ pub fn default_config_toml() -> String {
          # Gap, column widths, the output scale, the ring/background/cursor\n\
          # appearance fields, binds, [floating] and [[window_rule]], new\n\
          # [autostart] spawn entries, [wallpaper], [xwayland] fractional,\n\
-         # [scroll], [gestures] and [animation]\n\
+         # [scroll], [gestures], [animation] and [lock]\n\
          # re-apply live with `scoot msg reload`; [tty] gpu, [renderer]\n\
          # backend, [xwayland] enabled, [virtual_input] enabled,\n\
          # [virtual_input] binds and [gestures] client_gestures take effect on\n\
@@ -2099,6 +2109,23 @@ pub fn default_config_toml() -> String {
             .collect();
         out.push_str(&format!("# scope = \"{}\"\n", defaults.scope.name()));
         out.push_str(&format!("# command = [{}]\n", command.join(", ")));
+    }
+
+    out.push_str("\n[lock]\n");
+    out.push_str(
+        "# The lock: `command` runs for the `lock` action (Super+Escape), `scoot msg lock`\n\
+         # and the idle timeout, with no shell: a string splits on whitespace, an array\n\
+         # (`[\"swaylock\", \"-f\"]`) is the arguments as written. `idle_timeout` locks\n\
+         # after that many seconds without input (0 is off; an idle inhibitor holds it\n\
+         # off). Re-applies live on reload.\n",
+    );
+    {
+        let defaults = super::lock_command::LockSettings::default();
+        out.push_str(&format!("# command = \"{}\"\n", defaults.command.join(" ")));
+        out.push_str(&format!(
+            "# idle_timeout = {}\n",
+            defaults.idle_timeout.as_secs()
+        ));
     }
 
     out.push_str("\n[gestures]\n");
@@ -2405,6 +2432,7 @@ pub(crate) fn shell_action_string(action: scoot_ipc::ShellAction) -> String {
     use scoot_ipc::{ShellAction, SwitcherStep};
     match action {
         ShellAction::FocusRecent { n } => format!("focus-recent {n}"),
+        ShellAction::Lock => "lock".to_owned(),
         ShellAction::Switcher { step, window } => {
             let step = match step {
                 SwitcherStep::Next => "next",
@@ -2933,15 +2961,16 @@ fn parse_bind(
     }
     let action: Action = match Action::try_from(action) {
         Ok(action) => action,
-        // `switcher ...` and `focus-recent N`: answered by scoot itself (see
-        // `switcher.rs`). Neither takes a flag -- a switcher step already
-        // repeats while its key is held, and nothing here may fire while
-        // locked -- and a scroll has no key to hold or release, so neither
-        // binds to one.
+        // `switcher ...`, `focus-recent N` and `lock`: answered by scoot
+        // itself (see `switcher.rs`, `lock_command.rs`). None takes a flag --
+        // a switcher step already repeats while its key is held, a held
+        // `lock` must not start locker after locker, and none fires while
+        // locked except `lock` over an abandoned lock, which needs no flag --
+        // and scroll binds run layout actions only, so none binds to one.
         Err(shell) => {
             if matches!(trigger, Trigger::Scroll(_)) {
                 return Err(format!(
-                    "`{}` cannot be bound to a scroll: the switcher needs a key",
+                    "`{}` cannot be bound to a scroll: it needs a key",
                     action_text.trim()
                 ));
             }
@@ -2949,8 +2978,9 @@ fn parse_bind(
                 tracing::warn!(
                     bind = key,
                     action = action_text,
-                    "`repeat`/`allow_when_locked` on `switcher` or `focus-recent` are ignored: \
-                     a switcher step repeats while held anyway, and neither fires while locked"
+                    "`repeat`/`allow_when_locked` on `switcher`, `focus-recent` or `lock` are \
+                     ignored: a switcher step repeats while held anyway, and none of them \
+                     takes either flag"
                 );
             }
             return Ok((
@@ -3202,6 +3232,7 @@ fn fold_letter(key: &str, shift_held: bool) -> (Cow<'_, str>, bool) {
 #[cfg(test)]
 mod tests {
     mod gestures;
+    mod lock;
     mod ring_glow;
     mod ring_tint;
     mod scroll;
@@ -5756,9 +5787,9 @@ mod tests {
             );
             binds += 1;
         }
-        // The docs promise "all 51" (site/src/content/docs/scoot/keybindings.md):
-        // a dropped default bind must fail loudly here, not just shrink the file.
-        assert_eq!(binds, 51, "a default bind was added or lost");
+        // Every default bind is emitted: a dropped one must fail loudly here,
+        // not just shrink the file.
+        assert_eq!(binds, 52, "a default bind was added or lost");
     }
 
     /// Commented scalar values are pinned to their live defaults, not just

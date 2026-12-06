@@ -59,6 +59,7 @@ const CONFIG_SECTIONS: &[&str] = &[
     "[floating]",
     "[[window_rule]]",
     "[switcher]",
+    "[lock]",
     "[wallpaper]",
 ];
 
@@ -704,6 +705,9 @@ pub enum Command {
         /// Whether a `binds` reply renders as JSON rather than the human
         /// table (see `scootctl::Msg`): presentation only, never on the wire.
         json: bool,
+        /// `lock --wait`: wait until the session is locked (see
+        /// `scootctl::msg::lock_and_wait`). Client-side only.
+        wait_locked: bool,
     },
 }
 
@@ -927,6 +931,7 @@ fn msg_alias(args: Vec<String>) -> Result<Command, Error> {
             request: msg.request,
             out: msg.out,
             json: msg.json,
+            wait_locked: msg.wait_locked,
         }),
     }
 }
@@ -1981,6 +1986,9 @@ mod tests {
             &["type", "hello", "there"],
             &["keyboard"],
             &["locked"],
+            &["lock"],
+            &["lock", "--wait"],
+            &["action", "lock"],
             &["binds"],
             &["binds", "--json"],
             &["action", "show-keymap"],
@@ -2009,10 +2017,19 @@ mod tests {
             let through_alias = parse_args(&aliased);
             let direct = scootctl::parse_msg(case.iter().map(|a| (*a).to_owned()));
             match (through_alias, direct) {
-                (Ok(Command::Msg { request, out, json }), Ok(msg)) => {
+                (
+                    Ok(Command::Msg {
+                        request,
+                        out,
+                        json,
+                        wait_locked,
+                    }),
+                    Ok(msg),
+                ) => {
                     assert_eq!(request, msg.request, "{case:?}");
                     assert_eq!(out, msg.out, "{case:?}");
                     assert_eq!(json, msg.json, "{case:?}");
+                    assert_eq!(wait_locked, msg.wait_locked, "{case:?}");
                 }
                 (Err(left), Err(right)) => assert_eq!(left, right, "{case:?}"),
                 (left, right) => panic!("msg/library diverged on {case:?}: {left:?} vs {right:?}"),

@@ -36,10 +36,11 @@ pub enum SwitcherStep {
     Cancel,
 }
 
-/// The actions scoot answers itself, from its own focus history, rather
-/// than passing to the layout core: what an [`Action`] that has no
-/// `scoot_core::Action` twin converts to (see `convert.rs`). Plain data, no
-/// heap, so a keybinding holding one costs nothing to fire.
+/// The actions scoot answers itself rather than passing to the layout core
+/// -- from its own focus history, or by running the lock command: what an
+/// [`Action`] that has no `scoot_core::Action` twin converts to (see
+/// `convert.rs`). Plain data, no heap, so a keybinding holding one costs
+/// nothing to fire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellAction {
     /// [`Action::FocusRecent`].
@@ -49,6 +50,8 @@ pub enum ShellAction {
         step: SwitcherStep,
         window: Option<u64>,
     },
+    /// [`Action::Lock`].
+    Lock,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -340,6 +343,17 @@ pub enum Action {
     /// any other action. Additive: a client that never sends this tag
     /// decodes exactly as before, so no `PROTOCOL_VERSION` bump.
     ShowKeymap,
+    /// Lock the session: run the compositor's `[lock] command` (scootlock
+    /// by default). Answered by scoot itself, never by the layout core. A
+    /// unit like `Quit`, bound by default to `Super+Escape`. The one action
+    /// not refused while locked: over a live locker it does nothing and
+    /// answers `ok`, so "make sure the session is locked" can be sent
+    /// blind; over an abandoned lock (the locker died) it runs the command,
+    /// whose locker takes the lock over. A command
+    /// that did not start answers an `error`. Additive: a client that never
+    /// sends this tag decodes exactly as before, so no `PROTOCOL_VERSION`
+    /// bump.
+    Lock,
     Quit,
 }
 
@@ -353,6 +367,7 @@ impl Action {
                 step: *step,
                 window: *window,
             }),
+            Self::Lock => Some(ShellAction::Lock),
             _ => None,
         }
     }
@@ -363,6 +378,7 @@ impl From<ShellAction> for Action {
         match action {
             ShellAction::FocusRecent { n } => Self::FocusRecent { n },
             ShellAction::Switcher { step, window } => Self::Switcher { step, window },
+            ShellAction::Lock => Self::Lock,
         }
     }
 }

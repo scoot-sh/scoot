@@ -90,7 +90,8 @@ pub enum EventKind {
     /// clipboard watcher leans on instead of its probe interval. No
     /// standard Wayland protocol reports this to an unfocused client --
     /// `ext-session-lock-v1` events go only to the lock client itself.
-    /// Read-only: nothing over IPC locks or unlocks the session.
+    /// The `lock` action (`scoot msg lock`) locks the session by running
+    /// the compositor's `[lock] command`; nothing over IPC unlocks it.
     Lock,
     /// The active look layer changed: what tells a bar or an agent "repaint
     /// in the new look" without polling. Fires when a reload sees the

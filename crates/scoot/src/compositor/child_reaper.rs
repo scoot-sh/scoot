@@ -290,6 +290,8 @@ impl State {
             #[cfg(not(feature = "xwayland"))]
             self.spawned_children
                 .retain(|&pid| wait(pid) == Waited::Running);
+            // A power-off held for a locker that just exited goes ahead.
+            self.note_locker_reaped();
         }
         if !self.wallpaper.is_idle() {
             self.reap_wallpaper();

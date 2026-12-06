@@ -60,6 +60,20 @@ fn actions_flatten_into_the_request() {
     );
 }
 
+/// The lock action: a bare tag, additive, so the protocol did not move.
+#[test]
+fn the_lock_action_travels_as_a_bare_tag() {
+    let request = Request::Action(Action::Lock);
+    assert_eq!(
+        json_of(&request),
+        json!({ "type": "action", "action": "lock" })
+    );
+    assert_eq!(
+        decode::<Request>(r#"{"type":"action","action":"lock"}"#).unwrap(),
+        request
+    );
+}
+
 #[test]
 fn the_indexed_workspace_actions_travel_as_snake_case_with_an_index() {
     // Both directions: the exact JSON shape a client sends, and the decode

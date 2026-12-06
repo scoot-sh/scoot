@@ -68,3 +68,28 @@ fn key_dispatch_cost() {
         runs.len(),
     );
 }
+
+/// The same with `[lock] idle_timeout` on: what the idle lock adds per key
+/// (a clock read and a store into the live timer's deadline -- see
+/// `lock_command.rs`). Run by hand like the one above:
+///
+/// ```text
+/// cargo test -p scoot --bin scoot key_dispatch_cost_with_idle_lock -- --ignored --nocapture --test-threads=1
+/// ```
+#[test]
+#[ignore = "prints per-key timings for a human; asserts nothing"]
+fn key_dispatch_cost_with_idle_lock() {
+    let mut fixture = rounded_scene(3, 1);
+    fixture.state.lock_command.settings.idle_timeout = Duration::from_secs(3600);
+    time_keys(&mut fixture, KEYS / 10);
+    let mut runs: Vec<Duration> = (0..RUNS).map(|_| time_keys(&mut fixture, KEYS)).collect();
+    runs.sort();
+    let per = |d: Duration| d / KEYS;
+    println!(
+        "key dispatch with idle locking on: median {:?} per key (min {:?}, max {:?}; {} runs x {KEYS})",
+        per(runs[runs.len() / 2]),
+        per(runs[0]),
+        per(runs[runs.len() - 1]),
+        runs.len(),
+    );
+}

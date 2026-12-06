@@ -28,6 +28,7 @@ The whole map on one card:
 | <kbd>Super</kbd>+<kbd>Space</kbd> / +<kbd>Shift</kbd>+<kbd>Space</kbd> | focus floating vs strip / float or un-float |
 | <kbd>Super</kbd>+<kbd>Return</kbd> / <kbd>q</kbd> / <kbd>Shift</kbd>+<kbd>e</kbd> | terminal / close window / quit |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | show the live keymap (this page, in a terminal) |
+| <kbd>Super</kbd>+<kbd>Escape</kbd> | lock the screen |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>t</kbd> | next look (wraps; nothing while locked) |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>p</kbd> | pick a look or wallpaper |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> or <kbd>Super</kbd>+<kbd>Tab</kbd> (+<kbd>Shift</kbd>) | window switcher: back to recent windows |
@@ -59,8 +60,8 @@ the `[switcher]` settings, are on [Windows](./windows.md#window-switcher).
 Two more actions take no key by default: `focus-recent N` switches straight
 to the Nth most recent window (`1` is the previous one), and `switcher
 commit` / `switcher cancel` close an open switcher. `repeat` and
-`allow_when_locked` are ignored on these binds, and they cannot be scroll
-binds.
+`allow_when_locked` are ignored on these binds and on `lock`, and none of
+them can be a scroll bind.
 
 ## Move windows
 
@@ -91,6 +92,7 @@ binds.
 | <kbd>Super</kbd>+<kbd>q</kbd> | Close the focused window | `close` |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>e</kbd> | Quit scoot | `quit` |
 | <kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>/</kbd> | Show the live keymap in a terminal pager | `show-keymap` |
+| <kbd>Super</kbd>+<kbd>Escape</kbd> | Lock the screen: the [`[lock] command`](./configure.md#lock), scootlock unless you name another. An agent injecting it over `scoot msg key` locks itself out: nothing over IPC unlocks. | `lock` |
 
 ## Looks
 
@@ -204,7 +206,7 @@ A bind can also be a table with the action under `action` and two opt-ins:
 |---|---|---|---|
 | `action` | string | required | The action string. |
 | `repeat` | bool | `false` | Re-fire while the key is held: after 200 ms, then 25 times a second. `quit` and `close` never repeat; flagging them warns and runs the bind once. |
-| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). Ignored on any other action. `scoot msg action ...` stays refused while locked. |
+| `allow_when_locked` | bool | `false` | Let a `spawn` bind fire while the session is locked (volume, brightness and media keys on the lock screen). Ignored on any other action. `scoot msg action ...` stays refused while locked, except `action lock`, which answers `ok` and, over a crashed locker's red screen, runs the [`[lock] command`](./configure.md#lock). |
 
 A table missing its `action`, or with a non-boolean flag, warns and falls
 back; an unknown field warns and is ignored.

@@ -69,7 +69,8 @@ scales and positions, `[[outputs]]` modes (a live resize per backend;
 (enabled, duration, easing), `[scroll] step`, `[gestures]` (all but `client_gestures`), the whole
 `[binds]` table (scroll binds included), the `[global_shortcuts]` chords, new `[autostart]` spawn entries, `[floating]` and the
 `[[window_rule]]`s (for windows that map after the reload), `[switcher]`
-(from the next switcher), `[wallpaper]`
+(from the next switcher), `[lock]` (a new `idle_timeout` starts the count
+over), `[wallpaper]`
 (handed to scootbg again), `[xwayland] fractional`. The reply names
 each applied field:
 
@@ -135,16 +136,64 @@ Nothing is supervised: an entry that exits is not restarted. A reload runs
 `spawn` entries the session has not seen yet, once each; any other new
 entry (`quit` included) is refused by name.
 
-### Idle: locking and screen power
+## Lock
 
-[The desktop profile](../desktop/idle-lock.md) sets this up for you.
-Without it, run swayidle yourself. `spawn` splits on whitespace with no
-shell, so put the swayidle line in a small script the session starts:
+| Field | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `command` | string or array of strings | `"scootlock"` | live | The locker scoot runs, with no shell. A string is split on whitespace, like `spawn`; an array is the arguments as written, like `[switcher] command`, for an argument with a space in it. |
+| `idle_timeout` | integer (seconds) | `0` (off) | live; the count starts over | Lock after this long without input. |
+
+```toml
+[lock]
+command = "scootlock"
+idle_timeout = 600   # lock after ten minutes without input
+# or, as arguments: command = ["swaylock", "-f", "-i", "/home/you/My Pictures/lock.png"]
+```
+
+Three things run the command:
+
+- `Super+Escape` (the `lock` [action](../msg/actions.md)) and `scoot msg
+  lock`. `scoot msg lock --wait` returns once the session is locked.
+- `idle_timeout` seconds with no keyboard, pointer or injected input. An app
+  holding an idle inhibitor, such as a video player, holds it off; the count
+  starts over when the app lets go.
+- With `idle_timeout` on, the last screen switching off (an idle daemon's
+  `wlopm --off`, or `scoot msg output-power all off`). That screen stays on
+  until the lock is in place, then switches off, so it wakes locked. If the
+  locker cannot start, exits without locking, or has not locked within 10
+  seconds, the screen switches off anyway, unlocked, and the log says why.
+  While it waits, `scoot msg outputs` still reports it on. Switching off
+  one screen of several locks nothing.
+
+Nothing runs while the session is already locked, or while the locker scoot
+started in the last 10 seconds has not locked yet. If the locker crashes
+and the screen turns red, `Super+Escape` or `scoot msg lock` starts it
+again to take the lock over.
+
+`command` must be the locker itself, staying up until it has locked: a
+launcher that exits at once, such as `loginctl lock-session` or a command
+that backgrounds the locker, leaves scoot nothing to wait for, so the last
+screen switches off without waiting for the lock. An empty `command` (`""` or `[]`) means `scootlock`. `idle_timeout` takes whole seconds up
+to 86400 (a day); a larger value is clamped, and a negative or fractional
+one leaves idle locking off. Both warn in the log. scootlock checks your
+password through PAM: [set up its service first](../scootlock/index.md#set-up-pam-first).
+
+> **Symptom:** `Super+Escape` does nothing.
+> Run `scoot msg lock`. An error there names the command that did not
+> start: install scootlock or set `command` to your locker. With the
+> [desktop profile](../desktop/idle-lock.md), `Super+Escape` runs the
+> profile's lock command instead.
+
+### Screens off
+
+scoot never switches screens off by itself. Run swayidle for that. `spawn`
+splits on whitespace with no shell, so put the swayidle line in a small
+script the session starts:
 
 ```sh
 #!/bin/sh
 # ~/.config/scoot/idle.sh
-exec swayidle timeout 600 'swaylock' timeout 900 'wlopm --off \*' resume 'wlopm --on \*'
+exec swayidle timeout 900 'wlopm --off \*' resume 'wlopm --on \*'
 ```
 
 The `\*` is required: swayidle runs each command through `sh -c`, which
@@ -158,8 +207,9 @@ commands = [
 ]
 ```
 
-Lock after ten minutes, panels off after fifteen, back on at the first
-input. `scoot msg output-power 1 off` does the same over IPC.
+Panels off after fifteen minutes, back on at the first input. With
+`idle_timeout = 600` the session locks at ten. `scoot msg output-power 1
+off` switches a panel off over IPC.
 
 ## Animation
 
@@ -318,6 +368,11 @@ scale = 1.0
 # [scroll]
 # Continuous scroll units per scroll-bind step (a wheel click is 15). Live on reload.
 # step = 60
+
+# [lock]
+# The locker Super+Escape and `scoot msg lock` run. Live on reload.
+# command = "scootlock"
+# idle_timeout = 600            # seconds without input; 0 (the default) is off
 
 # [gestures]
 # Multi-finger touchpad swipes. Live on reload.

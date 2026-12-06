@@ -435,8 +435,17 @@ impl State {
             // The only request refused while locked: `Spawn`, `Quit` and layout actions
             // would bypass the lock screen. Injected input is still served, since it goes
             // through the same focus paths as real input and can only reach the lock surface.
+            // `lock` is the exception: locking a locked session is already done, so it
+            // answers `ok` and runs nothing -- unless the locker is gone (the red screen),
+            // when it starts the configured one to take the lock over (`lock_command.rs`).
             Request::Action(action) => {
                 if self.session_lock.is_locked() {
+                    if action == scoot_ipc::Action::Lock {
+                        return match self.run_lock_command() {
+                            Ok(()) => self.ok(),
+                            Err(message) => Response::error(message),
+                        };
+                    }
                     return Response::error(
                         "refused: the session is locked; window-management actions are not \
                          available until the lock client unlocks it (injected keyboard and \

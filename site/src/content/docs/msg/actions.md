@@ -13,12 +13,12 @@ focus-column|move-column|consume-or-expel   left|right
 focus-window|move-window                    up|down
 focus-workspace|move-window-to-workspace    up|down
 focus-recent N | switcher next|prev|cancel | switcher commit [ID]
-focus-window-id ID | focus-workspace-index N [--output ID] | move-window-to-workspace-index N | focus-output ID | move-window-to-output ID | focus-output-index N | move-window-to-output-index N | focus-output-left | focus-output-right | move-window-to-output-left | move-window-to-output-right | cycle-column-width | set-column-width N | scroll-view-to-column N | toggle-fullscreen | set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off | close | spawn COMMAND... | show-keymap | quit
+focus-window-id ID | focus-workspace-index N [--output ID] | move-window-to-workspace-index N | focus-output ID | move-window-to-output ID | focus-output-index N | move-window-to-output-index N | focus-output-left | focus-output-right | move-window-to-output-left | move-window-to-output-right | cycle-column-width | set-column-width N | scroll-view-to-column N | toggle-fullscreen | set-fullscreen ID on|off | toggle-maximize | set-maximized ID on|off | close | spawn COMMAND... | show-keymap | lock | quit
 toggle-floating | set-floating ID on|off | toggle-floating-focus
 move-floating ID X Y | resize-floating ID WIDTH HEIGHT
 ```
 
-Every action is refused while the session is locked. An action naming
+Every action except `lock` is refused while the session is locked. An action naming
 an unknown id, or an index out of range, does nothing and answers `ok`.
 A `focus-window-id` that misses also leaves the keyboard where it was
 (see [the focus rules](./index.md#rules-an-agent-needs)). Indexes are
@@ -129,5 +129,13 @@ pager. The terminal is `xdg-terminal-exec` when it is on `PATH`, else
 the `Super+Return` bind's when that bind is a `spawn`, else `foot`;
 without `less` it prints plainly and waits for Enter. It never repeats,
 even when a bind asks it to. On the wire: `{"action":"show_keymap"}`.
+
+**Lock.** `lock` runs the `[lock] command`, scootlock unless the config
+names another ([Lock](../scoot/configure.md#lock)), like the default
+`Super+Escape` bind. While the session is locked it does nothing and
+answers `ok`, unless the locker has died (the red screen): then it starts
+the command again to take the lock over. A command that does not start
+answers `error`. `scoot msg lock --wait` waits until the session is locked
+([Requests](./requests.md#requests)). On the wire: `{"action":"lock"}`.
 
 See also [Requests](./requests.md).

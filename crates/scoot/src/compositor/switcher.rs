@@ -184,8 +184,10 @@ impl State {
     /// Runs a shell action from a keybinding: `mods` are the bind's
     /// modifiers, what a keyboard cycle waits on.
     pub(super) fn run_shell_bind(&mut self, action: ShellAction, mods: Modifiers) {
-        // Refused here as `act` refuses: nothing reaches a locked session.
-        if self.session_lock.is_locked() {
+        // Refused here as `act` refuses: nothing reaches a locked session --
+        // except `lock`, which `run_lock_command` answers itself (it starts a
+        // locker only when the one holding the lock is gone).
+        if self.session_lock.is_locked() && action != ShellAction::Lock {
             return;
         }
         let _ = self.run_shell(
@@ -221,6 +223,10 @@ impl State {
                     Ok(())
                 }
             },
+            // The bind path gets here locked only over an abandoned lock
+            // (`input.rs`); IPC answers a locked session's `lock` itself
+            // (`ipc.rs`). Either way `run_lock_command` decides what runs.
+            ShellAction::Lock => self.run_lock_command(),
         }
     }
 
@@ -238,7 +244,7 @@ impl State {
                 let cycle = &self.switcher.cycle;
                 cycle.is_open() && window.is_none_or(|id| cycle.windows().contains(&WindowId(id)))
             }
-            ShellAction::Switcher { .. } => false,
+            ShellAction::Switcher { .. } | ShellAction::Lock => false,
         }
     }
 
@@ -420,7 +426,7 @@ impl State {
                 (SwitcherStep::Commit, _) => Some(CycleKey::Commit),
                 (SwitcherStep::Cancel, _) => Some(CycleKey::Cancel),
             },
-            ShellAction::FocusRecent { .. } => None,
+            ShellAction::FocusRecent { .. } | ShellAction::Lock => None,
         };
         if let Some(key) = self
             .keybindings

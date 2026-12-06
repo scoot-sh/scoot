@@ -1275,6 +1275,9 @@ pub struct State {
     /// The window switcher: the focus history, the open cycle (if any),
     /// `[switcher]` and the UI client scoot started. See `switcher.rs`.
     pub(crate) switcher: super::switcher::Switcher,
+    /// `[lock]`: the lock command, the locker it started last, and the
+    /// idle-lock timer. See `lock_command.rs`.
+    pub(crate) lock_command: super::lock_command::LockCommand,
 
     /// Something changed that the framebuffer doesn't show yet.
     pub needs_render: bool,
@@ -1653,6 +1656,7 @@ impl State {
             bind_repeat: None,
             bind_repeat_timer_live: false,
             switcher: Default::default(),
+            lock_command: Default::default(),
             // `true` without `request_render()`, so the frame timer is not armed yet.
             // Safe only because `headless::init()` always calls `state.apply()` (which
             // does) before the event loop runs; otherwise the first frame never draws.
@@ -1924,9 +1928,14 @@ impl State {
     /// `warn!`: threading it out through `act`'s effect loop would widen
     /// both signatures to duplicate what the log already says.
     pub fn spawn(&mut self, command: &[String]) -> bool {
-        let Some((program, args)) = command.split_first() else {
-            return true;
-        };
+        command.is_empty() || self.spawn_child(command).is_some()
+    }
+
+    /// [`State::spawn`], answering the child's pid: `None` when nothing
+    /// started (an empty command, or a failed spawn, logged). What the lock
+    /// command needs to tell its own locker apart (see `lock_command.rs`).
+    pub(super) fn spawn_child(&mut self, command: &[String]) -> Option<u32> {
+        let (program, args) = command.split_first()?;
         let mut child = self.session_command(program.as_ref());
         child.args(args);
         let token = self.mint_spawn_token(program);
@@ -1963,9 +1972,10 @@ impl State {
                 // synchronously here, before the child can possibly exit and
                 // before any drain can run -- both this and the drain live on
                 // the loop thread -- so no reap is lost and none is doubled.
-                self.spawned_children.insert(child.id());
+                let pid = child.id();
+                self.spawned_children.insert(pid);
                 tracing::info!(?command, "spawned");
-                true
+                Some(pid)
             }
             Err(error) => {
                 // The child never started, so nothing will ever redeem this:
@@ -1975,7 +1985,7 @@ impl State {
                     self.xdg_activation.remove_token(&token);
                 }
                 tracing::warn!(?command, %error, "could not spawn");
-                false
+                None
             }
         }
     }

@@ -137,6 +137,7 @@ machine sleeps unlocked** and the lock comes up after resume.
 - *Closing the docked lid suspends.* Your own logind setting overrides
   the profile's docked-lid rule.
 
-Without the flake, write the same policy as a swayidle setup; see
-[Idle in the compositor
-reference](../scoot/configure.md#idle-locking-and-screen-power).
+Without the flake, scoot locks by itself: `Super+Escape` and `[lock]
+idle_timeout` run scootlock, and swayidle switches the screens off; see
+[Lock in the compositor reference](../scoot/configure.md#lock). With the
+profile, `Super+Escape` runs `lock.command` instead of scoot's own bind.

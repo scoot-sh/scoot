@@ -41,6 +41,7 @@ mod ipc;
 mod keybindings;
 mod keyboard_focus;
 mod layer_shell;
+mod lock_command;
 mod look_layer;
 mod nested;
 mod nested_dispatch;
@@ -430,6 +431,10 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     state.accessibility = loaded.accessibility;
     state.scroll_binds.step = loaded.scroll_step;
     state.switcher.settings = loaded.switcher.clone();
+    // The idle lock counts from startup, so a session nobody touches still
+    // locks (see `lock_command.rs`).
+    state.lock_command.settings = loaded.lock.clone();
+    state.restart_idle_lock(std::time::Instant::now());
     state.gestures.config = loaded.gestures;
     // Advertised once here, never mid-session (see `gesture/client.rs`); the
     // live `Option` is what reload diffs the file against.

@@ -360,7 +360,7 @@ let
   # swayidle parses each config line with wordexp (shell quoting), and
   # each command must be ONE quoted word: `sh -c` runs it, and the `"*"`
   # stays quoted so the shell never globs it into filenames (the same
-  # reason the hand recipe in site/src/content/docs/scoot/configure.md#idle-locking-and-screen-power backslashes its
+  # reason the hand recipe in site/src/content/docs/scoot/configure.md#screens-off backslashes its
   # star). A 0 timeout omits its line (that step is off).
   swayidleConfig = pkgs.writeText "swayidle-config" (
     lib.concatStringsSep "\n" (

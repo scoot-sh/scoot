@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use scoot_core::Action;
-use scoot_ipc::{KeyCombo, KeyboardLayout, Modifier, PointerButton};
+use scoot_ipc::{KeyCombo, KeyboardLayout, Modifier, PointerButton, ShellAction};
 use smithay::backend::input::{
     Axis, AxisRelativeDirection, AxisSource, ButtonState, InputTime, KeyState,
 };
@@ -1010,16 +1010,18 @@ impl State {
                             return FilterResult::Forward;
                         };
                         // While locked, keybindings must not fire; the key is forwarded instead, before
-                        // `suppressed_keys`, so its release is forwarded too. Two exceptions: `ChangeVt`,
-                        // the recovery path when a lock client wedges, and `spawn` binds flagged
-                        // `allow_when_locked` (volume, brightness, media), re-checked in `act_bind`.
-                        // Anything more, like a terminal, would bypass the lock.
+                        // `suppressed_keys`, so its release is forwarded too. Three exceptions: `ChangeVt`,
+                        // the recovery path when a lock client wedges, `spawn` binds flagged
+                        // `allow_when_locked` (volume, brightness, media), re-checked in `act_bind`, and
+                        // `lock` while the locker is gone (its red screen), which starts the configured
+                        // locker to take the lock over. Anything more, like a terminal, would bypass the lock.
                         if data.session_lock.is_locked() {
                             let allowed = match &bound {
                                 Bound::ChangeVt(_) => true,
                                 Bound::Action(action) => {
                                     flags.allow_when_locked && matches!(action, Action::Spawn(_))
                                 }
+                                Bound::Shell(ShellAction::Lock) => data.session_lock.abandoned(),
                                 // The switcher never runs behind a lock.
                                 Bound::Shell(_) => false,
                             };

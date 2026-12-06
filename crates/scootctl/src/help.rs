@@ -86,6 +86,13 @@ pub const REQUESTS: &[RequestDoc] = &[
         reply: "`{\"type\":\"locked\",\"locked\":false}`",
     },
     RequestDoc {
+        verb: "lock",
+        syntax: "lock [--wait]",
+        description: "lock the session: run the [lock] command (--wait: answer once it is locked, up to 10 s)",
+        example: "scoot msg lock --wait",
+        reply: "`{\"type\":\"ok\",...}` (with --wait, `{\"type\":\"locked\",\"locked\":true}`)",
+    },
+    RequestDoc {
         verb: "switcher",
         syntax: "switcher",
         description: "the window switcher's state: open or not, its windows and the selection",
@@ -389,6 +396,11 @@ pub const ACTIONS: &[ActionDoc] = &[
         name: "show-keymap",
         args: "(none)",
         description: "open the live keymap in a terminal (a pager; follows Super+Return)",
+    },
+    ActionDoc {
+        name: "lock",
+        args: "(none)",
+        description: "lock the session (the [lock] command); a no-op while locked",
     },
     ActionDoc {
         name: "quit",

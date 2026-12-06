@@ -15,9 +15,10 @@ work as `scoot msg <request>`.
 | `windows` | Every window: id, app id, title, icon, output, workspace, adoption, focus, popup grab. |
 | `keyboard` | The active keyboard layout's name and index: which layout the next `type` will produce. |
 | `locked` | Whether the session is locked: whether injected input would reach the lock screen instead of the desktop. Answered locked or not. |
+| `lock [--wait]` | Lock the session: the `lock` [action](./actions.md), which runs the `[lock] command` ([Lock](../scoot/configure.md#lock)). Answers `ok`, also when the session is already locked; a command that does not start answers `error`. With `--wait` it answers only once the session is locked, `{"type":"locked","locked":true}`, or fails after 10 seconds (a locker that exits without locking). Locked means the compositor has accepted the lock: input reaches only the lock screen from then on, and the screen shows it from the next frame drawn, which can come a refresh after the answer. Wire: `{"type":"action","action":"lock"}`; the wait is the client's (a `lock` subscription, then `locked`). |
 | `switcher` | The window switcher's state: whether one is open, its windows most recent first, the selection, and whether its UI is visible (the object the `switcher` [event](./events.md) carries). Answered locked or not. Drive the switcher with the `switcher` [action](./actions.md). |
 | `binds [--json]` | The live keymap: every combo, its action, where it came from, its flags, plus config binds that were skipped and why (see [Show the keymap](../scoot/keybindings.md#show-the-keymap)). Without `--json`, an aligned table grouped like the [keybindings page](../scoot/keybindings.md). Answered locked or not. |
-| `output-power ID\|all on\|off` | Switch an output's panel off or on, or every output's with `all` (see [Screen power](../scoot/protocols.md#screen-power)). An unknown id is refused. Applies while locked. Wire: `{"type":"output_power","output":1,"powered":false}`, `output` omitted for `all`. |
+| `output-power ID\|all on\|off` | Switch an output's panel off or on, or every output's with `all` (see [Screen power](../scoot/protocols.md#screen-power)). An unknown id is refused. Applies while locked. With [`[lock] idle_timeout`](../scoot/configure.md#lock) on, switching off the last lit output locks the session first, and nothing over IPC unlocks it. Wire: `{"type":"output_power","output":1,"powered":false}`, `output` omitted for `all`. |
 | `output-scale ID\|NAME SCALE\|reset` | Set an output's scale live, by id or connector name (`DP-1`), or `reset` it to the config file's. The scale is 0.5 to 4; anything else, and an unknown output, is refused rather than clamped. It beats the file's scale for that connector (a replugged monitor comes back at it) until a successful `reload` or a restart. Applies while locked; refused under `--nested`. What the [display profiles](../desktop/displays.md) watcher drives. Wire: `{"type":"output_scale","output":"DP-1","scale":1.5}`, `output` a number or a name, `scale` `null` for reset. |
 | `action ACTION [ARGUMENT...]` | Run a layout action; see [Actions](./actions.md). |
 | `reload [--look] [--wait-wallpaper]` | Re-read the config file the session started from and re-apply what can be re-applied live (see [Reloading the config](../scoot/configure.md#reloading-the-config)). `--look` re-reads only the look layer; `--wait-wallpaper` answers only once the wallpaper has changed. The two together are refused. See [`reloaded`](#what-the-replies-carry) below. |
@@ -102,6 +103,11 @@ layout needs AltGr, which `key` has no name for): use `type` for text
 and `key` for chords. Modifiers resolve from the active layout, so
 whichever key holds Shift, Control, Alt or Super there is the one held.
 
+Keybindings fire on an injected combination as on a real one. One to
+avoid from an agent: `key super+escape` is the default lock bind, and
+nothing over IPC unlocks the session, so an agent that sends it locks
+itself out until someone types the password.
+
 ## What the replies carry
 
 Every `ok` reply also carries a `locked` field: the session-lock state
@@ -162,7 +168,8 @@ own toggle keys (from the `XKB_DEFAULT_OPTIONS` the session started
 with, such as `grp:caps_toggle`).
 
 **`locked`**: `true` while the session is locked, `false` otherwise.
-Nothing over IPC locks or unlocks the session.
+`scoot msg lock` (the `lock` action) locks it by running the
+[`[lock] command`](../scoot/configure.md#lock); nothing over IPC unlocks it.
 
 ```sh
 $ scoot msg locked
