@@ -29,6 +29,7 @@
 
 use scoot_rt::easing::{Easing, bounce_factor, easing_factor};
 
+use super::elapsed::elapsed_ms;
 use super::field::{
     FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, NO_DAMAGE, PasswordFieldState,
     Shown, Slot, Tone, shake_offset, spinner_wake, union,
@@ -211,7 +212,7 @@ impl Flip {
 
     /// The switch's level at `now` while its tween runs.
     fn level(&self, now: u32, ease: Ease) -> Option<f32> {
-        let elapsed = now.wrapping_sub(self.at);
+        let elapsed = elapsed_ms(now, self.at);
         if elapsed >= self.ms {
             return None;
         }
@@ -237,7 +238,7 @@ impl Flip {
     /// Forgets a tween that has landed, so a clock that wraps never
     /// replays it.
     fn settle(&mut self, now: u32) {
-        if now.wrapping_sub(self.at) >= self.ms {
+        if elapsed_ms(now, self.at) >= self.ms {
             self.ms = 0;
         }
     }
@@ -267,7 +268,7 @@ impl Default for ToneFlip {
 
 impl ToneFlip {
     fn level(&self, now: u32, ease: Ease) -> Option<(Color, f32)> {
-        let elapsed = now.wrapping_sub(self.at);
+        let elapsed = elapsed_ms(now, self.at);
         if elapsed >= self.ms {
             return None;
         }
@@ -303,7 +304,7 @@ impl ToneFlip {
     }
 
     fn settle(&mut self, now: u32) {
-        if now.wrapping_sub(self.at) >= self.ms {
+        if elapsed_ms(now, self.at) >= self.ms {
             self.ms = 0;
         }
     }
@@ -472,7 +473,7 @@ impl FieldClock {
         }
         let mut hint_left = None;
         if let Hint::Since(since) = self.hint {
-            let elapsed = now.wrapping_sub(since);
+            let elapsed = elapsed_ms(now, since);
             if elapsed < LAYOUT_HINT_MS {
                 hint_left = Some(LAYOUT_HINT_MS - elapsed);
             } else {
@@ -483,7 +484,7 @@ impl FieldClock {
         let mut dots = [None; DOT_BATCHES];
         for (slot, batch) in dots.iter_mut().zip(self.dots) {
             *slot = batch.and_then(|(from, since)| {
-                let elapsed = now.wrapping_sub(since);
+                let elapsed = elapsed_ms(now, since);
                 (elapsed < DOT_MS).then(|| {
                     let eased = easing_factor(elapsed as f32 / DOT_MS as f32, Easing::EaseOut);
                     (from, DOT_FROM + (1.0 - DOT_FROM) * eased)
@@ -560,7 +561,7 @@ impl FieldClock {
         let mut kept = [None; DOT_BATCHES];
         let mut n = 0;
         for (from, since) in self.dots.into_iter().flatten() {
-            if !still && from < chars && now.wrapping_sub(since) < DOT_MS {
+            if !still && from < chars && elapsed_ms(now, since) < DOT_MS {
                 kept[n] = Some((from, since));
                 n += 1;
             }

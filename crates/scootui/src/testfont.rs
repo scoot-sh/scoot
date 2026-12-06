@@ -181,6 +181,26 @@ pub fn build_hostile() -> Vec<u8> {
     build_from(glyphs, 16, ADVANCE)
 }
 
+/// How far past its advance, in units, each glyph of [`build_overhang`]
+/// draws on either side: 0.02 em, inside a clock's ink slack (0.06 em,
+/// less the time's −0.03 em tracking after its last digit).
+pub const OVERHANG: i16 = 20;
+
+/// [`build`] with every glyph's ink reaching [`OVERHANG`] units left of
+/// its origin and right of its advance (a bar at mid height on each side),
+/// as a real font's italics and round letters do: for a test that a
+/// damage rect allows for ink past the advances.
+pub fn build_overhang() -> Vec<u8> {
+    let mut glyphs = glyphs();
+    for (_, rects) in &mut glyphs {
+        if !rects.is_empty() {
+            rects.push((-OVERHANG, 300, 0, 400));
+            rects.push((ADVANCE as i16, 300, ADVANCE as i16 + OVERHANG, 400));
+        }
+    }
+    build_from(glyphs, UNITS_PER_EM, ADVANCE)
+}
+
 /// A symbol font: `.notdef` (the same solid block) and one glyph for each
 /// of `chars`, a horizontal bar, so a test can tell which font drew a
 /// character. Every glyph is [`ADVANCE`] wide, as in [`build`].
@@ -366,8 +386,15 @@ fn build_tables(
     let mut maxp = Vec::new();
     u32be(&mut maxp, 0x0001_0000);
     u16be(&mut maxp, count);
-    u16be(&mut maxp, 28); // points
-    u16be(&mut maxp, 7); // contours
+    // Seven segments, or more for build_overhang's bars.
+    let contours = glyphs
+        .iter()
+        .map(|(_, r)| r.len())
+        .max()
+        .unwrap_or(0)
+        .max(7) as u16;
+    u16be(&mut maxp, contours * 4); // points
+    u16be(&mut maxp, contours); // contours
     maxp.extend_from_slice(&[0; 4]);
     u16be(&mut maxp, 2); // zones
     maxp.extend_from_slice(&[0; 16]);

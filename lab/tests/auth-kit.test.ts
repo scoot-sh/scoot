@@ -182,8 +182,9 @@ describe("the auth kit's fidelity entries", () => {
     // The Caps Lock mark and the layout chip are drawn natively (scootui's FieldPainter), and so
     // are the text and icon buttons (ButtonPainter, IconButtonPainter); what they leave is
     // auth-button-tweens, and auth-focus-ring is down to the field's bloom.
-    for (const gone of ["auth-caps-indicator", "auth-layout-chip", "auth-button", "auth-icon-button"]) expect(ids).not.toContain(gone)
-    for (const want of ["auth-password-field", "auth-button-tweens", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-clock", "auth-message-line", "auth-power-actions"])
+    // The clock and the message line are native too (ClockPainter, MessagePainter).
+    for (const gone of ["auth-caps-indicator", "auth-layout-chip", "auth-button", "auth-icon-button", "auth-clock", "auth-message-line"]) expect(ids).not.toContain(gone)
+    for (const want of ["auth-password-field", "auth-button-tweens", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-power-actions"])
       expect(ids).toContain(want)
   })
 })
@@ -222,7 +223,7 @@ describe("the auth kit in the fidelity gate", () => {
     state.surfaces.authkit = true
     const drawn = drawnGaps(state.look, "aspirational")
     for (const id of ["auth-backdrop", "auth-access-settings", "auth-password-field"]) expect(drawn).toContain(id)
-    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(11)
+    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(9)
     expect(drawnGaps(state.look, "native")).toEqual([])
     state.surfaces.authkit = false
     expect(drawnGaps(state.look, "aspirational").some((id) => id.startsWith("auth-"))).toBe(false)

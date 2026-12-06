@@ -45,6 +45,18 @@
 //! stops, Escape back to the field, Enter and Space to the focused control,
 //! and stray typing into the field.
 //!
+//! Under the field, a [`MessageLine`] (drawn by [`MessagePainter`]) says
+//! what happened: PAM's untrusted text bounded on arrival, the busy line,
+//! a failure, or a lockout counting down on the caller's clock (scoot's
+//! uniform line, never PAM's, for a typed username: [`Account`]). It
+//! shares the row with the field's own lines through
+//! [`FieldView::row`]. An [`Attempt`] times one submit: the busy line after
+//! [`BUSY_DELAY_MS`](crate::surface::auth::BUSY_DELAY_MS), a refusal held
+//! until the busy state has shown its minimum, then the field's failure
+//! and shake. Above it all, [`ClockPainter`] draws the big clock and its
+//! date, a minute at a time ([`next_tick_ms`], [`HourCycle`] from
+//! `LC_TIME`).
+//!
 //! ## The secret's path
 //!
 //! A [`SecretBuf`] holds the typed password (and, in the greeter, a second
@@ -84,8 +96,11 @@
 //! `panic!`, no indexing past what a length check allowed. Every fallible
 //! operation reports through `Option` or a small outcome enum.
 
+mod attempt;
 mod auth_chain;
 mod button;
+mod clock;
+mod elapsed;
 mod field;
 mod field_geometry;
 mod field_glyph;
@@ -96,15 +111,22 @@ mod icon_button;
 mod icon_glyph;
 mod line;
 mod list;
+mod message;
 mod paint;
 mod password;
 mod ring;
 mod secret;
 
 #[cfg(test)]
+mod attempt_tests;
+#[cfg(test)]
 mod auth_chain_tests;
+#[cfg(all(test, feature = "png"))]
+mod auth_previews;
 #[cfg(test)]
 mod button_tests;
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod field_glyph_tests;
 #[cfg(test)]
@@ -118,19 +140,25 @@ mod field_text_tests;
 #[cfg(test)]
 mod goldens;
 #[cfg(test)]
+mod message_tests;
+#[cfg(test)]
 mod password_tests;
 #[cfg(test)]
 mod round_tests;
 #[cfg(test)]
 mod tests;
 
+pub use attempt::{Answer, Attempt, AttemptFrame, Busy};
 pub use auth_chain::{
     AuthChain, ChainOutcome, KEY_ISO_LEFT_TAB, KEY_KP_SPACE, KEY_SPACE, KeyMods, MAX_STOPS, Stop,
     StopKind,
 };
 pub use button::{ButtonKind, ButtonPainter, ButtonView, ControlState, busy_turn};
+pub use clock::{
+    ClockAlign, ClockLayout, ClockPainter, ClockTime, ClockView, HourCycle, next_tick_ms,
+};
 pub use field::{
-    FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState,
+    FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState, RowShare,
     shake_offset, spinner_turn,
 };
 pub use field_motion::{FieldClock, FieldFrame, FieldMotion};
@@ -143,6 +171,10 @@ pub use line::{
     MASK_CHAR, MAX_ENTRY_BYTES,
 };
 pub use list::{Activate, Highlight, List, MAX_HIGHLIGHT_ROWS, MAX_SPANS_PER_ROW, Selector};
+pub use message::{
+    Account, FAILED, FAILED_TYPED_NAME, LOCKOUT_OVER, MessageFrame, MessageKind, MessageLine,
+    MessagePainter, SIGNING_IN, STILL_CHECKING, UNLOCKING, lockout_wake_ms, newest_messages,
+};
 pub use paint::{
     Geometry, paint_entry, paint_list, paint_list_over, paint_list_over_ink, paint_password,
     paint_selector,

@@ -41,6 +41,18 @@ pub fn cut_run<'b>(
     if text.measure_run(None, full, run) <= available {
         return Cut::Fits;
     }
+    cut_run_more(text, full, run, available, buf)
+}
+
+/// [`cut_run`] for a line with more after it (a clamped paragraph's last
+/// line): it always ends in the ellipsis, even when `full` itself fits.
+pub fn cut_run_more<'b>(
+    text: &Text,
+    full: &str,
+    run: Run,
+    available: u32,
+    buf: &'b mut [u8; MAX_TEXT],
+) -> Cut<'b> {
     const ELLIPSIS: char = '…';
     let ellipsis = text.measure_run(None, "…", run);
     if ellipsis > available {

@@ -28,16 +28,6 @@ fn twelve_hour_locales_drop_the_padding_and_wrap_at_noon() {
 }
 
 #[test]
-fn locales_pick_the_hour_cycle() {
-    assert_eq!(HourCycle::for_locale("en_US.UTF-8"), HourCycle::H12);
-    assert_eq!(HourCycle::for_locale("en_AU"), HourCycle::H12);
-    assert_eq!(HourCycle::for_locale("en_GB.UTF-8"), HourCycle::H24);
-    assert_eq!(HourCycle::for_locale("de_DE.UTF-8@euro"), HourCycle::H24);
-    assert_eq!(HourCycle::for_locale("C"), HourCycle::H24);
-    assert_eq!(HourCycle::for_locale(""), HourCycle::H24);
-}
-
-#[test]
 fn extreme_times_do_not_panic() {
     let mut clock = ClockText::default();
     for t in [i64::MIN, -1, 0, i64::MAX] {
