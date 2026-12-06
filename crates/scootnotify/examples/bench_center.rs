@@ -6,16 +6,20 @@
 //! cargo run --release -p scootnotify --example bench_center -- --font /path/to/font.ttf
 //! ```
 //!
-//! Prints one line per row: the history size, the scale, and the median
-//! (and the 95th percentile) of the layout, a full repaint (the chrome
+//! Prints one line per history size and scale: the median, the 95th
+//! percentile and the worst (max) of the layout, a full repaint (the chrome
 //! painted too), the center's repaint at rest (the kept blocks layer
-//! copied in, then the rows), a scrolled one, a dismissal (the layout without one entry,
-//! then the center's repaint of it) and one frame of the dismissal's
-//! motion (the row sliding out, the rows under it closing the gap) and
-//! the building of the kept blocks layer a hover repaints over, in
-//! microseconds. The repaint copies that layer in; a scroll and a
-//! dismissal's frames copy the chrome and paint the blocks themselves. Dev tooling only: never part of the shipped
-//! binary. Release builds only: a debug build says nothing about a repaint.
+//! copied in, then the rows), a scrolled one, a dismissal (the layout
+//! without one entry, then the center's repaint of it), one frame of the
+//! dismissal's motion (the row sliding out, the rows under it closing the
+//! gap), the building of the kept blocks layer a hover repaints over, the
+//! chrome, the body layer's band, and an open (the chrome painted, then the
+//! frame painted over it with the blocks in the frame: the body layer is
+//! built on the next frame or the scroll, never the open), in microseconds.
+//! The scales include 3:2, where the body layer does not apply: its row is
+//! the fallback the center then paints. Dev tooling only: never part of the
+//! shipped binary. Release builds only: a debug build says nothing about a
+//! repaint.
 
 use std::time::{Duration, Instant};
 
@@ -90,10 +94,11 @@ fn history(count: usize) -> History {
     history
 }
 
-fn percentiles(mut samples: Vec<Duration>) -> (f64, f64) {
+/// The median, 95th percentile and maximum of `samples`, in microseconds.
+fn percentiles(mut samples: Vec<Duration>) -> (f64, f64, f64) {
     samples.sort();
     let at = |q: f64| samples[((samples.len() - 1) as f64 * q) as usize].as_secs_f64() * 1e6;
-    (at(0.5), at(0.95))
+    (at(0.5), at(0.95), at(1.0))
 }
 
 fn main() {
@@ -107,9 +112,10 @@ fn main() {
     let mut text = Text::new(FontArc::new(FontVec::try_from_vec(bytes).expect("a font")));
     let look = Look::default();
     let config = Config::default();
+    let flat = scootnotify::center::body::flat(&look);
     let wall = Wall::utc();
     println!(
-        "entries scale layout_us(p50/p95) full_repaint_us(p50/p95) repaint_us(p50/p95) scrolled_us(p50/p95) dismiss_us(p50/p95) motion_frame_us(p50/p95) rebase_us(p50/p95) height"
+        "entries scale layout layout_cold full_repaint repaint scrolled dismiss motion rebase chrome band open height"
     );
     for count in [5usize, 64, 256] {
         let history = history(count);
@@ -142,6 +148,17 @@ fn main() {
                 took
             })
             .collect();
+        // The first layout after a font change: no character resolved yet.
+        let layouts_cold: Vec<Duration> = (0..200)
+            .map(|_| {
+                text.clear_advance_cache();
+                let start = Instant::now();
+                let panel = layout(&input, &text, &look, &wall);
+                let took = start.elapsed();
+                std::hint::black_box(panel);
+                took
+            })
+            .collect();
         let panel = layout(&input, &text, &look, &wall);
         let mut fewer = history.clone();
         let newest = fewer.iter().last().map(|entry| entry.key);
@@ -163,7 +180,7 @@ fn main() {
             newest.is_some_and(|newest| key == RowKey::Entry(newest))
         });
         let mid = start + Duration::from_millis(80);
-        for scale in [Scale::Integer(1), Scale::Integer(2)] {
+        for scale in [Scale::Integer(1), Scale::Integer(2), Scale::Fractional(150)] {
             let dims = scale
                 .buffer(Size {
                     width: panel.width,
@@ -182,8 +199,8 @@ fn main() {
                 hover: Some(&Target::Dnd),
             };
             let mut chrome = vec![0u8; pixels.len()];
-            {
-                let mut canvas = Canvas::new(&mut chrome, dims.0, dims.1).expect("a canvas");
+            let paint_chrome_into = |chrome: &mut [u8]| {
+                let mut canvas = Canvas::new(chrome, dims.0, dims.1).expect("a canvas");
                 paint_chrome(
                     &mut canvas,
                     &panel,
@@ -193,7 +210,8 @@ fn main() {
                     Dev::new(scale),
                     &mut scootnotify::view::under::Flat::default().under(),
                 );
-            }
+            };
+            paint_chrome_into(&mut chrome);
             // The blocks the center keeps at a scroll (chrome and blocks at
             // rest), built on the second frame there: its cost is `rebase`.
             let mut blocks = vec![0u8; pixels.len()];
@@ -244,13 +262,20 @@ fn main() {
             run(0, Base::Nothing);
             let full: Vec<Duration> = (0..200).map(|_| run(0, Base::Nothing)).collect();
             let still: Vec<Duration> = (0..200).map(|_| run(0, Base::Blocks)).collect();
+            // The chrome alone: the once-per-open paint the center keeps.
+            let chromes: Vec<Duration> = (0..200)
+                .map(|_| {
+                    let start = Instant::now();
+                    paint_chrome_into(&mut chrome);
+                    start.elapsed()
+                })
+                .collect();
             // A scroll: the body layer (painted once per band, see
             // `center::body`) spliced over the chrome, then the cut blocks,
             // the halos and the rows. The layer's own paint is in the
             // frames that move its band, as in the center.
             let max = panel.max_scroll().max(1);
             let mut body = scootnotify::center::body::Body::<u8>::default();
-            let flat = scootnotify::center::body::flat(&look);
             let scrolled: Vec<Duration> = (0..200)
                 .map(|i| {
                     let scroll = ((i * 37) % max).min(panel.max_scroll());
@@ -290,6 +315,57 @@ fn main() {
                         },
                         Dev::new(scale),
                         base,
+                    );
+                    start.elapsed()
+                })
+                .collect();
+            // The body layer's band, built for a new layout (three bodies
+            // and the chrome's row).
+            let mut band_body = scootnotify::center::body::Body::<u64>::default();
+            let band_times: Vec<Duration> = (0..200u64)
+                .map(|key| {
+                    let start = Instant::now();
+                    let ready = band_body.prepare(
+                        key,
+                        &chrome,
+                        dims,
+                        scale,
+                        &panel,
+                        flat,
+                        0,
+                        |canvas, band| {
+                            paint_body_band(canvas, &panel, &config, &look, Dev::new(scale), band);
+                        },
+                    );
+                    std::hint::black_box(ready);
+                    start.elapsed()
+                })
+                .collect();
+            // An open (or a content change): the chrome painted once, then
+            // the frame painted over a copy of it, the blocks into the
+            // frame. The body layer is built on the next frame (or the
+            // scroll), never on this one.
+            let opens: Vec<Duration> = (0..200)
+                .map(|_| {
+                    let start = Instant::now();
+                    paint_chrome_into(&mut chrome);
+                    pixels.copy_from_slice(&chrome);
+                    let mut canvas = Canvas::new(&mut pixels, dims.0, dims.1).expect("a canvas");
+                    paint(
+                        &mut canvas,
+                        &mut text,
+                        &panel,
+                        &config,
+                        &look,
+                        None,
+                        &moon,
+                        &Scene {
+                            marks,
+                            scroll: 0,
+                            ..Scene::default()
+                        },
+                        Dev::new(scale),
+                        Base::Chrome,
                     );
                     start.elapsed()
                 })
@@ -344,15 +420,20 @@ fn main() {
                     begin.elapsed()
                 })
                 .collect();
-            let (l50, l95) = percentiles(layouts.clone());
-            let (d50, d95) = percentiles(dismissed);
-            let (m50, m95) = percentiles(moving);
-            let (f50, f95) = percentiles(full);
-            let (r50, r95) = percentiles(still);
-            let (s50, s95) = percentiles(scrolled);
-            let (b50, b95) = percentiles(rebases);
+            let row = |(a, b, c): (f64, f64, f64)| format!("{a:.1}/{b:.1}/{c:.1}");
             println!(
-                "{count} {scale:?} {l50:.1}/{l95:.1} {f50:.1}/{f95:.1} {r50:.1}/{r95:.1} {s50:.1}/{s95:.1} {d50:.1}/{d95:.1} {m50:.1}/{m95:.1} {b50:.1}/{b95:.1} {}",
+                "{count} {scale:?} {} {} {} {} {} {} {} {} {} {} {} {}",
+                row(percentiles(layouts.clone())),
+                row(percentiles(layouts_cold.clone())),
+                row(percentiles(full)),
+                row(percentiles(still)),
+                row(percentiles(scrolled)),
+                row(percentiles(dismissed)),
+                row(percentiles(moving)),
+                row(percentiles(rebases)),
+                row(percentiles(chromes)),
+                row(percentiles(band_times)),
+                row(percentiles(opens)),
                 panel.height
             );
         }
