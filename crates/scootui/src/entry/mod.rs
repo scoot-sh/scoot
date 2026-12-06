@@ -32,6 +32,11 @@
 //! clock, and [`FieldGeometry`]'s damage rects per keystroke and per state
 //! change. [`paint_password`] stays the launcher's plain one-line mask.
 //!
+//! Around the field, both draw [`ButtonPainter`] (primary, quiet, danger
+//! and bare text buttons on the state ladder, busy with a bounded spinner) and
+//! [`IconButtonPainter`] (the power, switch-user and back circles), each
+//! with the shared [`FocusRing`] after keyboard navigation.
+//!
 //! ## The secret's path
 //!
 //! A [`SecretBuf`] holds the typed password (and, in the greeter, a second
@@ -71,15 +76,21 @@
 //! `panic!`, no indexing past what a length check allowed. Every fallible
 //! operation reports through `Option` or a small outcome enum.
 
+mod button;
 mod field;
 mod field_glyph;
 mod focus;
+mod icon_button;
+mod icon_glyph;
 mod line;
 mod list;
 mod paint;
 mod password;
+mod ring;
 mod secret;
 
+#[cfg(test)]
+mod button_tests;
 #[cfg(test)]
 mod field_tests;
 #[cfg(test)]
@@ -91,11 +102,14 @@ mod round_tests;
 #[cfg(test)]
 mod tests;
 
+pub use button::{ButtonKind, ButtonPainter, ButtonView, ControlState, busy_turn};
 pub use field::{
     FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState,
     shake_offset, spinner_turn,
 };
 pub use focus::FocusChain;
+pub use icon_button::{IconButtonPainter, IconButtonView};
+pub use icon_glyph::AuthIcon;
 pub use line::{
     Entry, InsertOutcome, KEY_BACKSPACE, KEY_DELETE, KEY_DOWN, KEY_END, KEY_ESCAPE, KEY_HOME,
     KEY_KP_ENTER, KEY_LEFT, KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_RETURN, KEY_RIGHT, KEY_TAB, KEY_UP,
@@ -107,4 +121,5 @@ pub use paint::{
     paint_selector,
 };
 pub use password::{KeyOutcome, PasswordEntry, PasteError, PastePolicy};
+pub use ring::FocusRing;
 pub use secret::{MAX_SECRET_BYTES, SecretBuf, SecretProtection, SecretStorage, SecretStore};

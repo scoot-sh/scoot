@@ -28,6 +28,24 @@ export const ICON_BUTTON = 40
 export const ICON_GLYPH = 20
 export const BUTTON_HEIGHT = 40
 export const CHIP_HEIGHT = 28
+/** A text button's pad either side of its label (the surface's PAD plus 2). */
+export const BUTTON_PAD = 18
+export const BUTTON_TEXT = 14
+/** The weight of a button's label and an icon button's label capsule. */
+export const CONTROL_WEIGHT = 500
+/** The spinner in a busy button. */
+export const BUTTON_SPINNER = 16
+/** A disabled control draws at this percentage of its opacity. */
+export const DISABLED_PCT = 45
+/** A pressed icon button's glyph, in percent of its size. */
+export const PRESSED_GLYPH_PCT = 96
+/** The icon glyphs' line, in px at ICON_GLYPH. */
+export const ICON_STROKE = 1.75
+/** The label capsule under a keyboard-focused icon button: height, gap below the button, pad, text size. */
+export const ICON_LABEL = 24
+export const ICON_LABEL_GAP = 10
+export const ICON_LABEL_PAD = 10
+export const ICON_LABEL_TEXT = 12
 
 export const AVATAR = 64
 export const AVATAR_SMALL = 40

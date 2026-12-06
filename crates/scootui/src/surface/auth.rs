@@ -66,6 +66,29 @@ pub const ICON_GLYPH: u32 = 20;
 pub const BUTTON_HEIGHT: u32 = 40;
 /// A chip's height (the session chip under the field).
 pub const CHIP_HEIGHT: u32 = 28;
+/// A text button's pad either side of its label (the surface's `PAD`
+/// plus 2).
+pub const BUTTON_PAD: u32 = 18;
+/// A text button's label size.
+pub const BUTTON_TEXT: u32 = 14;
+/// The weight of a button's label and an icon button's label capsule.
+pub const CONTROL_WEIGHT: u16 = 500;
+/// The spinner in a busy button.
+pub const BUTTON_SPINNER: u32 = 16;
+/// A disabled control draws at this percentage of its opacity.
+pub const DISABLED_PCT: u32 = 45;
+/// A pressed icon button's glyph, in percent of its size.
+pub const PRESSED_GLYPH_PCT: u32 = 96;
+/// The icon glyphs' line, in pixels at [`ICON_GLYPH`].
+pub const ICON_STROKE: f32 = 1.75;
+/// The label capsule under a keyboard-focused icon button: its height ...
+pub const ICON_LABEL: u32 = 24;
+/// ... its gap below the button ...
+pub const ICON_LABEL_GAP: u32 = 10;
+/// ... its pad either side of the text ...
+pub const ICON_LABEL_PAD: u32 = 10;
+/// ... and its text size.
+pub const ICON_LABEL_TEXT: u32 = 12;
 
 /// The chosen user's avatar diameter.
 pub const AVATAR: u32 = 64;

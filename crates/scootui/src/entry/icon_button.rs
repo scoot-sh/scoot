@@ -1,0 +1,274 @@
+//! The lock screen's and the greeter's icon buttons (power, switch user,
+//! back), drawn: the lab auth kit's `IconButton`.
+//!
+//! - A circle [`ICON_BUTTON`] across of the frosted `surface`, with a
+//!   hairline, the lit top edge on a dark look and the contact shadow,
+//!   holding an [`ICON_GLYPH`] glyph ([`AuthIcon`]) in `foreground`. No
+//!   ghost buttons: the glyph's contrast never depends on the wallpaper.
+//! - Hover lays `foreground` over the fill at the hover step, pressed at
+//!   the pressed step with the glyph at [`PRESSED_GLYPH_PCT`] (not under
+//!   reduced motion); disabled draws at [`DISABLED_PCT`].
+//! - Keyboard focus draws the shared [`FocusRing`] and, so no meaning
+//!   hangs on hover alone, the label in a small capsule
+//!   ([`ICON_LABEL`] tall) [`ICON_LABEL_GAP`] under the button.
+//!
+//! [`IconButtonPainter::paint`] allocates nothing once the label's glyphs
+//! are cached.
+
+use super::button::{
+    ControlState, WHITE, contact_shadow, control_alpha, dimmed, grown, hairline_alpha, reach,
+    shadow_ink,
+};
+use super::field::FieldStyle;
+use super::icon_glyph::{AuthIcon, draw_icon};
+use super::ring::{FocusRing, clamp_scale, px};
+use crate::paint::{Canvas, Shadow, Span};
+use crate::region::Rect;
+use crate::surface::auth::{
+    CONTROL_WEIGHT, ICON_BUTTON, ICON_GLYPH, ICON_LABEL, ICON_LABEL_GAP, ICON_LABEL_PAD,
+    ICON_LABEL_TEXT, ICON_STROKE, PRESSED_GLYPH_PCT,
+};
+use crate::text::{Face, Text};
+use crate::theme::StateColors;
+
+/// One frame of an icon button.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IconButtonView<'a> {
+    pub icon: AuthIcon,
+    /// What it does ("Shut down"): drawn under the button on keyboard
+    /// focus.
+    pub label: &'a str,
+    /// [`ControlState::Busy`] draws as [`ControlState::Rest`].
+    pub state: ControlState,
+    /// Keyboard focus is here: the ring and the label show.
+    pub focus_visible: bool,
+    /// Reduced motion: a press does not scale the glyph.
+    pub reduced_motion: bool,
+}
+
+/// Draws icon buttons. Build once per look and scale (the shadow's
+/// tables), paint every frame.
+#[derive(Debug, Clone)]
+pub struct IconButtonPainter {
+    style: FieldStyle,
+    shadow: Shadow,
+    scale: f32,
+}
+
+impl IconButtonPainter {
+    /// A painter for `style` at `scale` (clamped to 1..=4). Allocates the
+    /// contact shadow's tables; [`Self::paint`] does not.
+    pub fn new(style: FieldStyle, scale: f32) -> Self {
+        let scale = clamp_scale(scale);
+        let side = px(ICON_BUTTON, scale);
+        let label = px(ICON_LABEL, scale);
+        let mut shadow = contact_shadow(&style, scale);
+        // The circle, and the label capsule (never narrower than tall).
+        shadow.prepare(side / 2, [(side, side), (label, label)]);
+        Self {
+            style,
+            shadow,
+            scale,
+        }
+    }
+
+    pub fn style(&self) -> &FieldStyle {
+        &self.style
+    }
+
+    /// The button's diameter, in device pixels.
+    pub fn side(&self) -> u32 {
+        px(ICON_BUTTON, self.scale)
+    }
+
+    fn em(&self) -> f32 {
+        px(ICON_LABEL_TEXT, self.scale) as f32
+    }
+
+    /// The label capsule under the button whose top-left is `(x, y)`, and
+    /// the label's drawn width; `None` for an empty label.
+    fn label_box(&self, text: &Text, label: &str, x: u32, y: u32) -> Option<(Rect, u32)> {
+        if label.is_empty() {
+            return None;
+        }
+        let height = px(ICON_LABEL, self.scale);
+        let wide = text.measure_face(None, label, self.em(), Face::weight(CONTROL_WEIGHT));
+        let width = wide
+            .saturating_add(2 * px(ICON_LABEL_PAD, self.scale))
+            .max(height);
+        let side = self.side();
+        // Centered under the button; at the canvas's left edge it starts
+        // there rather than past it.
+        let center = x.saturating_add(side / 2);
+        Some((
+            Rect {
+                x: center.saturating_sub(width / 2),
+                y: y.saturating_add(side)
+                    .saturating_add(px(ICON_LABEL_GAP, self.scale)),
+                width,
+                height,
+            },
+            wide,
+        ))
+    }
+
+    /// What any change of state or focus repaints for the button labelled
+    /// `label` with its top-left at `(x, y)`: the circle, its ring, halo
+    /// and shadow, and the label capsule with its shadow.
+    pub fn damage(&self, text: &Text, label: &str, x: u32, y: u32) -> Rect {
+        let side = self.side();
+        let reach = reach(self.scale);
+        let button = grown(
+            Rect {
+                x,
+                y,
+                width: side,
+                height: side,
+            },
+            reach,
+        );
+        match self.label_box(text, label, x, y) {
+            Some((tip, _)) => union(button, grown(tip, reach)),
+            None => button,
+        }
+    }
+
+    /// Draws the button for `view` with its top-left at `(x, y)`, over
+    /// what the canvas holds. Anything past the canvas is clipped; a
+    /// button wholly past it draws nothing. Allocates nothing once `text`
+    /// has the label's glyphs cached.
+    pub fn paint(
+        &self,
+        canvas: &mut Canvas<'_>,
+        text: &mut Text,
+        view: &IconButtonView<'_>,
+        x: u32,
+        y: u32,
+    ) {
+        let (left, top, _, _) = reach(self.scale);
+        if x > canvas.width().saturating_add(left) || y > canvas.height().saturating_add(top) {
+            return;
+        }
+        let s = &self.style;
+        let side = self.side();
+        let rect = Rect {
+            x,
+            y,
+            width: side,
+            height: side,
+        };
+        let radius = side / 2;
+        let disabled = view.state == ControlState::Disabled;
+        let solid = s.surface.mix(s.foreground, view.state.step());
+        let alpha = dimmed(control_alpha(s), disabled);
+
+        // The lab keeps the contact shadow on a disabled icon button.
+        self.shadow.paint(canvas, rect, radius, shadow_ink(s));
+        canvas.fill_rounded_gradient(rect, radius, solid, solid, alpha);
+        let line = px(1, self.scale).max(1);
+        canvas.stroke_rounded(
+            rect,
+            radius,
+            line,
+            s.foreground,
+            dimmed(hairline_alpha(s), disabled),
+        );
+        if s.dark && !s.high_contrast {
+            canvas.edge_light(
+                rect,
+                radius,
+                WHITE,
+                dimmed(StateColors::HIGHLIGHT, disabled),
+            );
+        }
+
+        let glyph = px(ICON_GLYPH, self.scale);
+        let glyph = if view.state == ControlState::Pressed && !view.reduced_motion {
+            (glyph * PRESSED_GLYPH_PCT + 50) / 100
+        } else {
+            glyph
+        };
+        // The line keeps its width as the glyph scales, as the lab's
+        // stroke does.
+        let stroke = ICON_STROKE * self.scale;
+        let at = |o: u32| i64::from(o) + i64::from((side - glyph.min(side)) / 2);
+        draw_icon(
+            canvas,
+            view.icon,
+            at(x),
+            at(y),
+            glyph,
+            stroke,
+            s.foreground,
+            dimmed(255, disabled),
+        );
+
+        if view.focus_visible {
+            let ring = FocusRing {
+                tone: s.accent,
+                gap: solid,
+                gap_alpha: 255,
+            };
+            ring.paint(canvas, rect, radius, s, self.scale);
+            if let Some((tip, wide)) = self.label_box(text, view.label, x, y) {
+                self.paint_label(canvas, text, view.label, tip, wide);
+            }
+        }
+    }
+
+    /// The label capsule: the frosted surface with a hairline and the
+    /// contact shadow, the label centered in `foreground`.
+    fn paint_label(
+        &self,
+        canvas: &mut Canvas<'_>,
+        text: &mut Text,
+        label: &str,
+        tip: Rect,
+        wide: u32,
+    ) {
+        let s = &self.style;
+        let radius = tip.height / 2;
+        self.shadow.paint(canvas, tip, radius, shadow_ink(s));
+        canvas.fill_rounded_gradient(tip, radius, s.surface, s.surface, control_alpha(s));
+        canvas.stroke_rounded(
+            tip,
+            radius,
+            px(1, self.scale).max(1),
+            s.foreground,
+            hairline_alpha(s),
+        );
+        let em = self.em();
+        let pen = i64::from(tip.x) + i64::from(tip.width.saturating_sub(wide) / 2);
+        let baseline = i64::from(tip.y) + text.metrics(em).baseline(tip.height);
+        let clip = Span {
+            x: tip.x,
+            width: tip.width,
+        };
+        text.draw_tracked(
+            canvas,
+            None,
+            label,
+            (em, Face::weight(CONTROL_WEIGHT), 0.0),
+            pen,
+            baseline,
+            s.foreground,
+            clip,
+        );
+    }
+}
+
+/// The smallest rectangle holding `a` and `b`.
+fn union(a: Rect, b: Rect) -> Rect {
+    let x = a.x.min(b.x);
+    let y = a.y.min(b.y);
+    let right = a.x.saturating_add(a.width).max(b.x.saturating_add(b.width));
+    let bottom =
+        a.y.saturating_add(a.height)
+            .max(b.y.saturating_add(b.height));
+    Rect {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    }
+}

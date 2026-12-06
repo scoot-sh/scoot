@@ -83,7 +83,7 @@ impl Glyph {
 }
 
 /// The distance from `(x, y)` to the segment `a`..`b`.
-fn segment(x: f32, y: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
+pub(super) fn segment(x: f32, y: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len2 = dx * dx + dy * dy;
     let t = if len2 > 0.0 {
@@ -104,7 +104,7 @@ fn rounded_box(x: f32, y: f32, c: (f32, f32), half: (f32, f32), r: f32) -> f32 {
 
 /// A stroke's coverage, 0 to 255, at distance `d` from its centerline,
 /// `half` its half-width (both in pixels).
-fn coverage(d: f32, half: f32) -> u8 {
+pub(super) fn coverage(d: f32, half: f32) -> u8 {
     ((half - d + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
