@@ -9518,6 +9518,55 @@ let
       assert hmDeskBar.config.programs.scootbar.enable;
       true
     )
+    # ...the profile's bar is the crate's built-in layout (a rendered
+    # file replaces the built-in one, and an empty list would leave the
+    # clock alone, with no volume/brightness module to toast from)...
+    (
+      assert hmDeskBar.config.programs.scootbar.settings.left == [
+        "workspaces"
+        "minimap"
+        "window-title"
+      ];
+      true
+    )
+    (
+      assert hmDeskBar.config.programs.scootbar.settings.right == [
+        "network"
+        "volume"
+        "battery"
+        "bluetooth"
+        "media"
+        "brightness"
+        "tray"
+        "notifications"
+        "clock"
+      ];
+      true
+    )
+    # ...a user's own list wins over that default...
+    (
+      assert
+        (evalHomeDesktop
+          {
+            enable = true;
+            package = fakePkg;
+            wallpaper.package = fakeBg;
+            desktop.enable = true;
+            look = "linen";
+          }
+          {
+            package = fakeBar;
+            settings.right = [ "clock" ];
+          }
+        ).config.programs.scootbar.settings.right == [ "clock" ];
+      true
+    )
+    # ...and a standalone bar (no desktop profile) keeps the clock-only
+    # empty layout the option documents.
+    (
+      assert !(hmBarStandalone.config.programs.scootbar.settings ? right);
+      true
+    )
     (
       assert hmDeskBar.config.systemd.user.services ? scootbar;
       true

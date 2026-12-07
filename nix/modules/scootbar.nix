@@ -50,6 +50,14 @@ let
   # above), so the layer's own face shows.
   fallbackFont = "${pkgs.dejavu_fonts.minimal}/share/fonts/truetype/DejaVuSans.ttf";
 
+  # The crate's built-in layout (`crates/scootbar/default-bar.toml`). The
+  # profile renders a file, and a file replaces the built-in layout whole:
+  # without these defaults the desktop profile's bar would show the clock
+  # only (an empty `Layout::default`), and the volume/brightness modules
+  # would not exist to toast from. Defaults, so a user's list wins per
+  # section; only the sections the built-in names are set.
+  barBuiltIn = builtins.fromTOML (builtins.readFile ../../crates/scootbar/default-bar.toml);
+
   # The desktop profile (`programs.scoot.desktop` in the scoot modules),
   # when those are imported beside this one. Each `or` keeps this
   # evaluating with the scoot module absent (as in this file's own
@@ -384,6 +392,14 @@ in
     # `scoot look sync`), never as eval-time values here.
     (lib.mkIf (profileOn && profileManagesBar) {
       programs.scootbar.enable = lib.mkDefault true;
+    })
+
+    # The profile's bar is the built-in layout, not the clock-only layout
+    # an empty rendered file selects (see `barBuiltIn`). A user's own list
+    # wins per section; a build without a module drops it at start.
+    (lib.mkIf (profileOn && profileManagesBar) {
+      programs.scootbar.settings.left = lib.mkDefault barBuiltIn.left;
+      programs.scootbar.settings.right = lib.mkDefault barBuiltIn.right;
     })
 
     # The notification daemon's bar half. With scootnotify the feed
