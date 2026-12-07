@@ -393,13 +393,13 @@ in
     };
     # scootnotify or mako behind one switch (the native-replacement
     # contract: the daemon behind `daemon` is the only visible change
-    # when mako replaces scootnotify -- same `enable`, same bar module,
+    # when mako replaces scootnotify -- same `enable`, same module id,
     # same DND toggle). Filled by the `desktop-notifications` child:
     # the daemon as a user unit bound to `scoot-session.target`, its
     # popups on the `overlay` layer (so they show above fullscreen
     # windows) and themed by the look, plus the bar feed (DND state and
-    # the unread count into the bar's `push` module, a click toggling
-    # DND through the daemon's own command).
+    # the unread count into the bar: the bell for scootnotify, the push
+    # module for mako).
     #
     # On with the profile (still individually disable-able); without
     # it, `enable` works standalone (unthemed: a look needs the
@@ -435,8 +435,10 @@ in
           backend and cannot run on X11 -- a plain-text config the look
           themes per key). One line back:
           `desktop.notifications.daemon = "mako"` restores the previous
-          daemon, its config dialect, and its `makoctl` control. The option and
-          the bar module stay as they are either way.
+          daemon, its config dialect, and its `makoctl` control. The
+          option and the bar module id (`notifications`) stay either
+          way; the bar side defines the bell for scootnotify and the
+          push module for mako.
         '';
       };
 
@@ -469,30 +471,32 @@ in
         '';
       };
 
-      # The bar face of the daemon: one icon per state in the bar's
-      # `push` module (see `nix/modules/notifications-home.nix` for the
-      # mako feed that sends them, `nix/modules/scootbar.nix` for the
-      # static idle half). The names stay the same across the daemon
-      # switch (the native-replacement contract: the daemon changes,
-      # the options do not). Each is empty (no icon for that state) or exactly one
-      # glyph -- anything else fails evaluation, since the bar refuses
-      # a multi-character icon per update. The defaults are all in
-      # DejaVu Sans, the bar's default font, so they render with no
-      # symbol font: a hollow circle for idle (empty), a solid dot
-      # beside the count for unread (something here), and a crescent
-      # moon for do-not-disturb (quiet hours -- DejaVu has no bell, so
-      # no bell-slash; the envelope reads as a missing glyph at bar
-      # size). A Nerd Font glyph works wherever `bar.fallback-fonts`
-      # provides one.
+      # The mako bar face: one icon per state in the bar's `push`
+      # module (see `nix/modules/notifications-home.nix` for the mako
+      # feed that sends them, `nix/modules/scootbar.nix` for the static
+      # idle half). The default daemon, scootnotify, defines the bell
+      # instead, which draws its own bell and crescent and takes no icon
+      # keys: these options fall away with it, and the names stay the
+      # same wherever the push module is used. Each is empty (no icon
+      # for that state) or exactly one glyph -- anything else fails
+      # evaluation, since the bar refuses a multi-character icon per
+      # update. The defaults are all in DejaVu Sans, the bar's default
+      # font, so they render with no symbol font: a hollow circle for
+      # idle (empty), a solid dot beside the count for unread (something
+      # here), and a crescent moon for do-not-disturb (quiet hours --
+      # DejaVu has no bell, so no bell-slash; the envelope reads as a
+      # missing glyph at bar size). A Nerd Font glyph works wherever
+      # `bar.fallback-fonts` provides one.
       bar.icons = {
         idle = lib.mkOption {
           type = lib.types.str;
           default = "○";
           example = "✉";
           description = ''
-            The icon the bar shows with no notifications and DND off
-            (the push module's static icon). Empty shows nothing while
-            idle.
+            With `daemon = "mako"`, the icon the bar shows with no
+            notifications and DND off (the push module's static icon).
+            Empty shows nothing while idle. The bell (the default
+            scootnotify daemon) ignores this option: it draws its own.
           '';
         };
 
@@ -501,11 +505,11 @@ in
           default = "●";
           example = "✉";
           description = ''
-            The icon the feed sends beside the unread count (a
-            per-update icon, so it overrides `idle` while set). Empty
-            sends no icon for this state, so the static `idle` icon
-            shows beside the count (set `idle` empty too for the count
-            alone).
+            With `daemon = "mako"`, the icon the feed sends beside the
+            unread count (a per-update icon, so it overrides `idle`
+            while set). Empty sends no icon for this state, so the
+            static `idle` icon shows beside the count (set `idle` empty
+            too for the count alone). The bell ignores this option.
           '';
         };
 
@@ -514,11 +518,11 @@ in
           default = "☾";
           example = "Z";
           description = ''
-            The icon the feed sends while do-not-disturb is on (a
-            per-update icon, so it overrides `idle` while set). Empty
-            sends no icon for this state, so the static `idle` icon
-            shows beside the DND text (set `idle` empty too for the
-            text alone).
+            With `daemon = "mako"`, the icon the feed sends while
+            do-not-disturb is on (a per-update icon, so it overrides
+            `idle` while set). Empty sends no icon for this state, so
+            the static `idle` icon shows beside the DND text (set `idle`
+            empty too for the text alone). The bell ignores this option.
           '';
         };
       };

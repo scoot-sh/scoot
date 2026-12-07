@@ -873,8 +873,10 @@ right = ["notifications", "clock"]
 
 Name it `notifications`: scootnotify sends `set notifications …` on every
 change. The bell replaces a `[push.notifications]` table (keep one of the
-two). It reads the payload's `count` and `dnd` keys, and an older daemon's
-text (`3`, `DND 3`, `DND`) when they are absent.
+two). With `programs.scoot.desktop` the profile defines this table when
+`notifications.daemon = "scootnotify"`, and the push module when it is
+`"mako"`. It reads the payload's `count` and `dnd` keys, and an older
+daemon's text (`3`, `DND 3`, `DND`) when they are absent.
 
 - The bell and crescent are drawn paths, so no symbol font is needed.
   They take the foreground, `dim` while do-not-disturb is on, and the
