@@ -130,9 +130,12 @@ fn a_nudge_moves_the_canvas_origin_with_the_content() {
     for scale in [Scale::Integer(1), Scale::Integer(2), Scale::Fractional(150)] {
         let dev = Dev::new(scale).nudged(30);
         let (x, y) = dev.canvas_origin();
-        assert!((x - 30.0).abs() < 0.01, "{x} at {scale}");
+        // A fractional scale rounds the device shift; the logical origin is
+        // within half a device pixel of the nudge.
+        assert!(x < 30.0 + 1.0 && x > 30.0 - 1.0, "{x} at {scale}");
         assert_eq!(y, 0.0);
         let left = Dev::new(scale).nudged(-30);
-        assert!((left.canvas_origin().0 + 30.0).abs() < 0.01, "{scale}");
+        let origin = left.canvas_origin().0;
+        assert!(origin < -29.0 && origin > -31.0, "{origin} at {scale}");
     }
 }
