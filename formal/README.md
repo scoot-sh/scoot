@@ -311,7 +311,7 @@ in the test module as `distribute_reference`.
   windows and extreme totals/minimums. All agree.
 - The existing randomized world test (`random_sequences_keep_the_tree_consistent`,
   24 seeds × 2,600 steps, including the strip width/place comparison) passes.
-- `cargo test -p scoot-core`: 300 passed.
+- `cargo test -p scoot-core`: 303 passed.
 
 **Microbenchmark** (standalone, `formal/proto`, 9.6M calls over realistic
 column shapes, release):
