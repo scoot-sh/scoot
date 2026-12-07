@@ -46,7 +46,7 @@ const URGENT: &str = "#f38ba8";
 const FOREGROUND: &str = "#cdd6f4";
 
 /// The card ring: the state ladder's hairline (the foreground at 26/255)
-/// over the default surface, which is also the header rule's color.
+/// over the default surface.
 fn ring() -> [u8; 3] {
     let surface = scootui::color::Color::parse(SURFACE).unwrap();
     let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();

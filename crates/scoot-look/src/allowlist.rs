@@ -80,7 +80,7 @@ pub const BAR_STATE_KEYS: [&str; 5] = [
 ];
 
 /// The notification fragment's state-ladder tints, as dotted look keys:
-/// the hairline ring and header rule, a hovered button, close or image
+/// the card's hairline ring, a hovered quiet button, close or image
 /// placeholder, and the first button's fill. The card reads only these
 /// three of the ladder's five steps, so only these render into
 /// `notify.toml` when the look has `[state]`. Like the bar's, they are

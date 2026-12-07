@@ -7,10 +7,11 @@
 //! when the look has `[state]`, the ladder's `hairline`, `state-hover` and
 //! `state-selected` tints. Those three are the renderer's own keys, never
 //! an `[apps.scootnotify]` override: `[state]` is where a look tunes them.
-//! Every key passes the allowlist and the value grammar
-//! (`scoot_look::allowlist::check_app_value`); a refused key keeps its
-//! built-in default and is reported, never wedging the daemon. A missing
-//! or dangling layer is "no look", not an error.
+//! Every ordinary key passes the allowlist and the value grammar
+//! (`scoot_look::allowlist::check_app_value`); the three state tints are
+//! the renderer's own and are checked as tints instead. A refused key
+//! keeps its built-in default and is reported, never wedging the daemon. A
+//! missing or dangling layer is "no look", not an error.
 //!
 //! Onto the six-token [`Theme`](scootui::theme::Theme) the card paints
 //! read:
@@ -21,10 +22,10 @@
 //! | Summary | `foreground` | `theme.foreground` |
 //! | Body, app name | `dim`, or `foreground` under 4.5:1 | [`Look::body_ink`] |
 //! | Time, close glyph, "N more" | `dim` | `theme.dim` |
-//! | Ring (low, normal), header rule | the ladder's hairline over `surface` | [`Look::ladder`], [`Look::over_surface`] |
+//! | Ring (low, normal) | the ladder's hairline over `surface` | [`Look::ladder`], [`Look::over_surface`] |
 //! | Ring, critical | `urgent` | `theme.urgent` |
-//! | Tile, first button tint, mark | the app's accent, else `accent` | [`scootui::app_color::app_accent`] |
-//! | Hovered button, close, pill | the ladder's hover over `surface` | [`Look::ladder`] |
+//! | Tile, first button fill, mark | the app's accent, `urgent` critical, else `accent` | [`scootui::app_color::app_accent`] |
+//! | Hovered quiet button, close, pill | the ladder's hover over `surface` | [`Look::ladder`] |
 //! | Glow (`shadow = "glow"`) | `border` low, `focus` normal, `urgent` critical | [`Look::border`], [`Look::focus`] |
 //! | Progress bar | `accent` over a `dim` track (a quieter track when `accent` sits under 3:1 on `dim`) | `theme.accent`, [`Look::progress_track`] |
 //! | Link text (underlined) | `accent` | `theme.accent` |
@@ -270,9 +271,9 @@ impl Look {
             .unwrap_or_else(|| StateColors::ladder(self.theme.foreground))
     }
 
-    /// `tint` as it reads over the opaque card surface: the ring, the
-    /// header rule and the hover fills are resolved once against the
-    /// surface, so no pixel is blended at paint.
+    /// `tint` as it reads over the opaque card surface: the ring and the
+    /// hover fills are resolved once against the surface, so no pixel is
+    /// blended at paint.
     pub fn over_surface(&self, tint: Tint) -> Color {
         self.surface.mix(tint.color, tint.alpha)
     }

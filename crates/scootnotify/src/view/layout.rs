@@ -10,13 +10,14 @@
 //! A card, top to bottom (logical pixels at the look's text size):
 //!
 //! ```text
-//! ring ┬ pad 14
-//!      ├ header 20: [tile 20] 8 [app name …] 8 [21:06] [×] (22 box, 4 into the pad)
-//!      ├ 6, rule 1 (the hairline), 8
-//!      ├ summary (bold, 2 lines) · body (5 lines)
+//! ring ┬ pad 16
+//!      ├ tile 36 at the left; summary (bold, 2 lines) · body (5 lines)
+//!      │   (an image, when present, is a 44 px square at the right;
+//!      │    the close box shows in the top-right corner under the pointer)
 //!      ├ 6, progress 6            (with `value`)
 //!      ├ 10, buttons 26           (with actions)
-//!      └ pad 14
+//!      ├ 8, meta (11 px text): "app · now" (or "Go to app →" under the pointer)
+//!      └ pad 16
 //! ```
 //!
 //! Cards are [`GAP`] apart, newest first, and a stack of two or more ends
