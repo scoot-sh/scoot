@@ -7,7 +7,7 @@ nothing here is invoked by `cargo`, CI, or the Nix build.
 
 | # | Use case | Tool | Result |
 |---|----------|------|--------|
-| 1 | `scoot-core::layout` arithmetic: water-filling `distribute`, `starts`, `scroll_into_view` | Lean 4.36 | A complete, `sorry`-free proof of the water-filling contract, unbounded in the number of entries |
+| 1 | `scoot-core::layout` arithmetic: water-filling `distribute`, `starts`, `scroll_into_view` | Lean 4.36 | A complete, `sorry`-free proof of the water-filling contract and of its equivalence to the old fixed-point loop, unbounded in the number of entries |
 | 2 | The same code as it is compiled | Kani 0.68 | Found two latent overflow panics; both fixed, `column_width` proved total over all `i32` |
 | 3 | `scootbg` daemon claim protocol (`lock`, probe, bind, release) | TLA+ 1.7.4 / TLC | Proved one-daemon-per-socket under the intended lock semantics, and found the exact tamper boundary |
 
@@ -35,6 +35,12 @@ formulation:
 - `waterfill total mins` — clamp once, fall back to the clamped minimums when
   they do not fit, otherwise `atLevel`.
 
+It also models the old loop (`reference total mins`): the clamped minimums, a
+fixed flag per entry, a saturating fixed sum, the share `available / free`, the
+mark-entries-above-the-share step, and the final share-plus-remainder pass. The
+loop is given an explicit fuel of `mins.length`; each iteration either returns
+or fixes at least one free entry, so that budget is enough.
+
 **What is proved** (no `sorry`):
 
 - `levelSum_succ`: raising the level by one costs exactly one pixel per entry
@@ -49,12 +55,21 @@ formulation:
   `total` exactly — the property `column_heights` relies on.
 - `waterfill_sum_infeasible`: otherwise the output is exactly the clamped
   minimums, the documented overflow.
+- `loop_feasible`, `loop_infeasible`: the old loop, in the feasible case,
+  returns `atLevel` at the level with the loop's remainder; in the infeasible
+  case it returns the clamped minimums unchanged.
+- `reference_eq_waterfill`: the loop and `waterfill` produce the same list for
+  every list length and every `i32` total (the theorem takes the `i32` bounds
+  and the `len as i32` cast bound as explicit hypotheses).
 
 ```sh
-formal/lean/run.sh        # exits 0, no diagnostics
+formal/lean/run.sh        # exits 0, no diagnostics beyond style warnings
 ```
 
 The file has no Mathlib dependency: core Lean, `omega`, `simp`, induction.
+`reference_eq_waterfill` is the refinement link between the old loop kept as
+`distribute_reference` in `crates/scoot-core/src/layout.rs` and the shipping
+`distribute`; the differential Rust test remains a check of the transcription.
 
 ## 2. Kani: the same functions in real Rust
 
@@ -141,15 +156,17 @@ model, not this trial.
 
 ## The optimisation the Lean trial motivated
 
-The rewrite is in `crates/scoot-core/src/layout.rs` (uncommitted, on
-`feat/scratch`): clamp once, binary-search the level, hand out the remainder,
-one output allocation. The old loop is kept in the test module as
-`distribute_reference`.
+The rewrite is in `crates/scoot-core/src/layout.rs`: clamp once, binary-search
+the level, hand out the remainder, one output allocation. The old loop is kept
+in the test module as `distribute_reference`.
 
 **Equivalence evidence.**
 
-- The Lean file proves the water-filling *contract*; it does not yet prove the
-  old loop equals the new one for all `n` (see "what is not done").
+- `reference_eq_waterfill` in `formal/lean/ScootLayout.lean` proves the old
+  loop and the water-filling formulation produce the same list for every list
+  length and every `i32` total, with no bound on the number of entries. The
+  theorem models the loop's saturating fixed sum, its `saturating_sub().max(0)`
+  available space and its lowest-index remainder.
 - `waterfill_matches_the_reference_loop` in `layout.rs` compares the two
   implementations exhaustively over `n = 0..=3` with 16 edge minimums (both
   `i32` extremes) and 15 totals, plus 200,000 random shapes with up to 40
@@ -194,11 +211,6 @@ CARGO_TARGET_DIR=/tmp/scoot-layout-proto \
 
 ## What is not done
 
-- **Refinement proof.** Lean proves the water-filling contract, and one million
-  differential shapes plus the world invariant test agree. A proof that the old
-  loop and `atLevel` produce the same list for every `n` is the missing link.
-  That is a list/indices proof (~the size of the current file) and the natural
-  next step before this leaves `feat/scratch`.
 - **`column_heights`' `gap * (len - 1)`.** Kani did not target it; like the two
   fixed expressions it can overflow only with an absurd column or gap, but a
   `saturating_mul` there would close the family.
@@ -210,7 +222,7 @@ CARGO_TARGET_DIR=/tmp/scoot-layout-proto \
   (bounded) both fit better than TLA+.
 - **CI.** Do not wire these in yet: Lean/Kani downloads are hundreds of MB and
   the slow harnesses take minutes. A `formal` path filter on a nightly job is
-  the likely shape once the refinement proof lands.
+  the likely shape now that the refinement proof has landed.
 
 ## Tool pins
 
