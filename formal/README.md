@@ -7,7 +7,7 @@ nothing here is invoked by `cargo`, CI, or the Nix build.
 
 | # | Use case | Tool | Result |
 |---|----------|------|--------|
-| 1 | `scoot-core::layout` arithmetic: water-filling `distribute`, `starts`, `scroll_into_view` | Lean 4.36 | A complete, `sorry`-free proof of the water-filling contract and of its equivalence to the old fixed-point loop, unbounded in the number of entries |
+| 1 | `scoot-core::layout` arithmetic: water-filling `distribute`, `starts`, `scroll_into_view` | Lean 4.36 | A complete, `sorry`-free proof of the water-filling contract and of its equivalence to the old fixed-point loop, for every length the Rust `len as i32` cast can represent |
 | 2 | The same code as it is compiled | Kani 0.68 | Found two latent overflow panics; both fixed, `column_width` proved total over all `i32` |
 | 3 | `scootbg` daemon claim protocol (`lock`, probe, bind, release) | TLA+ 1.7.4 / TLC | Proved one-daemon-per-socket under the intended lock semantics, and found the exact tamper boundary |
 
@@ -63,7 +63,7 @@ or fixes at least one free entry, so that budget is enough.
   and the `len as i32` cast bound as explicit hypotheses).
 
 ```sh
-formal/lean/run.sh        # exits 0, no diagnostics beyond style warnings
+formal/lean/run.sh        # exits 0, no diagnostics
 ```
 
 The file has no Mathlib dependency: core Lean, `omega`, `simp`, induction.
@@ -163,8 +163,8 @@ in the test module as `distribute_reference`.
 **Equivalence evidence.**
 
 - `reference_eq_waterfill` in `formal/lean/ScootLayout.lean` proves the old
-  loop and the water-filling formulation produce the same list for every list
-  length and every `i32` total, with no bound on the number of entries. The
+  loop and the water-filling formulation produce the same list for every `i32`
+  total and every length up to the Rust `len as i32` cast bound. The
   theorem models the loop's saturating fixed sum, its `saturating_sub().max(0)`
   available space and its lowest-index remainder.
 - `waterfill_matches_the_reference_loop` in `layout.rs` compares the two

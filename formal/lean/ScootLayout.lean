@@ -929,13 +929,13 @@ theorem levelSum_eq_fixedSum_add_mul (l : List Slot) (c : List Int) (s : Int)
             (allFreeAtMost_true s (x :: xs)).mp hall x (by simp) hx
           have hmax : max x.2 s = s := Int.max_eq_right hle
           rw [hmax, ih']
-          simp [hx, Int.natCast_add, Int.natCast_one, Int.mul_add, Int.mul_one]
+          simp [Int.natCast_add, Int.mul_add, Int.mul_one]
           omega
       | true =>
           have hgt : s < x.2 := habove x (by simp) hx
           have hmax : max x.2 s = x.2 := Int.max_eq_left (by omega)
           rw [hmax, ih']
-          simp [hx, Int.natCast_add]
+          simp
           omega
 
 /-- The same split one level higher, after a marking step: the entries above
@@ -969,14 +969,14 @@ theorem levelSum_succ_eq_fixedSum_mul_mark (l : List Slot) (c : List Int) (s : I
             have hmax : max x.2 (s + 1) = s + 1 := Int.max_eq_right (by omega)
             have hm : markAll s (x :: xs) = x :: markAll s xs := by simp [markAll, hx, hgt]
             rw [hm, hmax, ih', fixedSum_cons, freeCount_cons]
-            simp [hx, Int.natCast_add, Int.natCast_one, Int.mul_add, Int.mul_one]
+            simp [hx, Int.natCast_add, Int.mul_add, Int.mul_one]
             omega
       | true =>
           have hgt : s < x.2 := habove x (by simp) hx
           have hmax : max x.2 (s + 1) = x.2 := Int.max_eq_left (by omega)
           have hm : markAll s (x :: xs) = x :: markAll s xs := by simp [markAll, hx]
           rw [hm, hmax, ih', fixedSum_cons, freeCount_cons]
-          simp [hx, Int.natCast_add]
+          simp [hx]
           omega
 
 /-- A lower bound: every entry raised to `s + 1` costs at least `s + 1`, and a
@@ -998,13 +998,13 @@ theorem levelSum_succ_ge (l : List Slot) (c : List Int) (s : Int)
       cases hx : x.1 with
       | false =>
           have hmax : s + 1 ≤ max x.2 (s + 1) := Int.le_max_right x.2 (s + 1)
-          simp [hx, Int.natCast_add, Int.natCast_one, Int.mul_add, Int.mul_one]
+          simp [Int.natCast_add, Int.mul_add, Int.mul_one]
           omega
       | true =>
           have hgt : s < x.2 := habove x (by simp) hx
           have hmax : max x.2 (s + 1) = x.2 := Int.max_eq_left (by omega)
           rw [hmax]
-          simp [hx, Int.natCast_add]
+          simp
           omega
 
 /-- `markAll` changes nothing when every free entry is already at most the
