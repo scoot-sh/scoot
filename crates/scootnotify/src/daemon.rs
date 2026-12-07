@@ -384,11 +384,34 @@ fn run_loop(
                 popup.as_mut().map(Popup::frost_mut),
             );
         }
+        // The turn's control events, from the bus, the pointer and `msg`
+        // alike, go to this turn's subscribers. Drained every turn, so a
+        // flood cannot grow the queue past one turn's worth.
+        for event in server.take_control_events() {
+            control.broadcast(event.kind as u8, &event.line);
+        }
+        if let Some(popup) = popup.as_mut() {
+            popup.draw();
+            // A landing is known only once the frame that moved the card
+            // is drawn. Carry its receipt in this same turn: waiting for
+            // the next one waits for a wake an idle desktop never gets.
+            for event in popup.dispatch() {
+                apply_popup(conn, server, feed, event, &mut hovered);
+                if conn.dead() {
+                    return LoopEnd::BusGone;
+                }
+            }
+            // Nothing frosted shows: the backdrops read so far go (the
+            // watch stays), so an idle daemon holds no picture.
+            if !popup.is_live() && !center.as_ref().is_some_and(Center::is_open) {
+                popup.frost_mut().release();
+            }
+        }
         // The bar feed pushes on change only: arrivals, expiries,
-        // dismissals, restores and DND toggles above all landed before
-        // this, so the pushed count is the turn's. The start never
-        // blocks (the poll set drives the push; `service` below
-        // advances it).
+        // dismissals, restores, DND toggles and the landings applied just
+        // above all happened before this, so the pushed state is the
+        // turn's. The start never blocks (the poll set drives the push;
+        // `service` advances it).
         if let Some(line) = feed.sync(server.store()) {
             warn(format_args!("{line}"));
         }
@@ -401,20 +424,6 @@ fn run_loop(
         // watch retry still waits for the poll's verdict below.
         if let Some(line) = feed.service(server.store(), false) {
             warn(format_args!("{line}"));
-        }
-        // The turn's control events, from the bus, the pointer and `msg`
-        // alike, go to this turn's subscribers. Drained every turn, so a
-        // flood cannot grow the queue past one turn's worth.
-        for event in server.take_control_events() {
-            control.broadcast(event.kind as u8, &event.line);
-        }
-        if let Some(popup) = popup.as_mut() {
-            popup.draw();
-            // Nothing frosted shows: the backdrops read so far go (the
-            // watch stays), so an idle daemon holds no picture.
-            if !popup.is_live() && !center.as_ref().is_some_and(Center::is_open) {
-                popup.frost_mut().release();
-            }
         }
         // The one timer: the next expiry, or the next relative time label
         // on screen turning over, whichever is first.

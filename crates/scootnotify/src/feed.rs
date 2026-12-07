@@ -15,7 +15,8 @@
 //!   `received` (a sequence) with `received-hue` (its app's hue).
 //!
 //! The counted `n` is live cards plus unseen history: a card on screen
-//! counts live; one held by DND or a rule counts unseen. Icons ride
+//! counts live; one held by DND or a rule, and one that expired rather than
+//! being read, counts unseen. Icons ride
 //! per update from `bar_icon_unread` / `bar_icon_dnd` (empty sends
 //! none, leaving the key out, exactly as the script does).
 //!
@@ -437,12 +438,17 @@ impl Feed {
     }
 
     /// The bar-visible state, with the receipt this feed holds: the store
-    /// knows the counts, only the feed knows what just landed.
-    fn current(&self, store: &Store) -> State {
-        State {
-            receipt: self.receipt,
-            ..State::of(store)
+    /// knows the counts, only the feed knows what just landed. A count of
+    /// zero drops the receipt: it has nothing left to mean, and sending it
+    /// again when the next card raises the count would let that card wear
+    /// the old landing's color.
+    fn current(&mut self, store: &Store) -> State {
+        let mut state = State::of(store);
+        if state.unread == 0 {
+            self.receipt = None;
         }
+        state.receipt = self.receipt;
+        state
     }
 
     /// Where the bar's bell is, per output, and a generation that changes

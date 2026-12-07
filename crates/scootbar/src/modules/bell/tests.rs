@@ -426,6 +426,36 @@ fn a_receipt_does_not_flash_under_dnd_or_at_zero() {
     assert_eq!(harness.source_count(), 0);
 }
 
+/// A stale landing sequence cannot paint the next arrival: an update
+/// without a receipt keeps the last one remembered, and an arrival outranks
+/// a receipt that happens to still be named.
+#[test]
+fn a_new_arrival_outranks_a_landing_and_a_cleared_badge() {
+    let foot = scoot_look::app_color::app_hue("foot");
+    let firefox = scoot_look::app_color::app_hue("firefox");
+    let mut foot_arrival = bell(Edge::Top);
+    let _ = foot_arrival.set(&json!({"count": 1, "latest-hue": foot}));
+    let foot_pixels = badge_pixels(&foot_arrival);
+    let mut firefox_arrival = bell(Edge::Top);
+    let _ = firefox_arrival.set(&json!({"count": 1, "latest-hue": firefox}));
+    let firefox_pixels = badge_pixels(&firefox_arrival);
+    assert_ne!(foot_pixels, firefox_pixels, "the two hues read apart");
+
+    let mut harness = bell(Edge::Top);
+    let _ = harness
+        .set(&json!({"count": 1, "received": 1, "received-hue": foot}))
+        .unwrap();
+    // The center emptied the badge: the payload carries no receipt, and the
+    // last sequence must stay remembered.
+    let _ = harness.set(&json!({"count": 0})).unwrap();
+    // The next arrival still names the old sequence; the arrival wins.
+    let _ = harness
+        .set(&json!({"count": 1, "received": 1, "received-hue": foot, "latest-hue": firefox}))
+        .unwrap();
+    assert_eq!(badge_pixels(&harness), firefox_pixels);
+    assert_ne!(badge_pixels(&harness), foot_pixels);
+}
+
 #[test]
 fn a_receipt_names_both_its_sequence_and_hue() {
     let receipt = |value: serde_json::Value| read_receipt(&value);

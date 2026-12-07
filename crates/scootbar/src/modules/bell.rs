@@ -366,14 +366,12 @@ impl Module for Bell {
         let arrived = state.count > self.state.count && !state.dnd;
         // A new sequence is a card that landed in the bell. The first
         // update only seeds it: a bar that started after the landing was
-        // never owed that flash.
+        // never owed that flash. An update without a receipt leaves the
+        // last one standing, so a sequence cannot come back as "new".
         let first = !self.seeded;
-        let moved = match (receipt, self.received) {
-            (Some((seq, _)), Some((last, _))) => seq != last,
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        if self.seeded && next == self.shown && state == self.state && receipt == self.received {
+        let moved = receipt.is_some_and(|receipt| Some(receipt) != self.received);
+        let same_receipt = receipt.is_none_or(|receipt| Some(receipt) == self.received);
+        if self.seeded && next == self.shown && state == self.state && same_receipt {
             return Ok(Update::Unchanged);
         }
         self.seeded = true;
@@ -381,15 +379,19 @@ impl Module for Bell {
         self.state = state;
         if state.count == 0 || state.dnd {
             self.flash = None;
+        } else if arrived && let Some(hue) = read_hue(value) {
+            // A new arrival outranks a landing in the same update: the
+            // card the user just got is the one to name.
+            self.start_flash(hue);
         } else if moved
             && !first
             && let Some((_, hue)) = receipt
         {
             self.start_flash(hue);
-        } else if arrived && let Some(hue) = read_hue(value) {
-            self.start_flash(hue);
         }
-        self.received = receipt;
+        if receipt.is_some() {
+            self.received = receipt;
+        }
         Ok(Update::Changed)
     }
 

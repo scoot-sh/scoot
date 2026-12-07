@@ -561,6 +561,70 @@ fn a_stow_cut_by_a_scale_change_still_receipts() {
     assert!(app.motion.landed().is_empty(), "drained once");
 }
 
+/// A restack hands the motion the bell on the new stack's surface: a new
+/// card grows out of it, not by its look style.
+#[test]
+fn a_restack_enters_a_new_card_from_the_bars_bell() {
+    use crate::feed::BellSpot;
+    use crate::view::motion::{Pose, STOW_TO, stow_target};
+    use crate::view::stow::{Placement, bell_point};
+    let mut app = App::new(
+        Config {
+            output: Some("DP-1".to_owned()),
+            ..Config::default()
+        },
+        moving_look(Curve::EaseOut),
+    );
+    app.bells = vec![BellSpot {
+        output: Some("DP-1".to_owned()),
+        origin: (0, 0),
+        size: Some((1600, 900)),
+        bar: (8, 6, 1584, 28),
+        bell: (1500, 6, 36, 28),
+    }];
+    let mut stack = stack_of(&app, &[1]);
+    let t0 = Instant::now();
+    app.restack(&mut stack, t0);
+    let pose = app.motion.pose(1, t0).expect("entering");
+    // The look's enter is `slide`; with a bell known the bell wins.
+    assert_ne!(
+        pose,
+        Pose {
+            dx: 40,
+            dy: 0,
+            alpha: 0,
+            scale: 1.0
+        },
+        "not the look's slide"
+    );
+    let card = stack.cards[0].rect;
+    let bell = bell_point(
+        &app.bells,
+        &Placement {
+            output: app.config.output.as_deref(),
+            one_output: false,
+            anchor: app.config.anchor,
+            margin: [app.config.margin(); 4],
+            surface: (stack.width, stack.height),
+        },
+    )
+    .expect("the bell on the stack's output");
+    let (tx, ty) = stow_target(
+        bell,
+        (card.width as f32, card.height as f32),
+        (stack.width as f32, stack.height as f32),
+    );
+    let dx = tx - (card.x as f32 + card.width as f32 / 2.0);
+    let dy = ty - (card.y as f32 + card.height as f32 / 2.0);
+    assert_eq!(
+        (pose.dx, pose.dy),
+        (dx.round() as i32, dy.round() as i32),
+        "at the bell's point"
+    );
+    assert!((pose.scale - STOW_TO).abs() < 1e-6);
+    assert_eq!(pose.alpha, 0);
+}
+
 #[test]
 fn a_card_in_motion_is_hit_where_it_is_seen() {
     let mut app = App::new(Config::default(), moving_look(Curve::EaseOut));

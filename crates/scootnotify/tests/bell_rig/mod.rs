@@ -97,8 +97,28 @@ pub fn write_notify_config(session: &Session, extra: &str) {
     .unwrap();
 }
 
+/// A look layer with motion on, so an expiry has a flight to land from.
+pub fn write_look_motion(session: &Session, duration_ms: u32) {
+    let dir = session.scratch.state_home().join("scoot/look");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("notify.toml"),
+        format!("motion = \"ease-out\"\nmotion-duration-ms = {duration_ms}\n"),
+    )
+    .unwrap();
+}
+
+pub fn scoot_bin() -> PathBuf {
+    notify_bin().with_file_name("scoot")
+}
+
 pub fn spawn_notify(session: &Session, bus: &Daemon) -> Child {
-    write_notify_config(session, "");
+    spawn_notify_with(session, bus, "")
+}
+
+/// [`spawn_notify`] with extra `notify.toml` keys (a timeout, an output).
+pub fn spawn_notify_with(session: &Session, bus: &Daemon, extra: &str) -> Child {
+    write_notify_config(session, extra);
     let log = std::fs::File::create(session.scratch.0.join("scootnotify.log")).unwrap();
     let mut command = Command::new(notify_bin());
     command
@@ -233,8 +253,13 @@ pub fn logs(session: &Session) -> String {
 }
 
 pub fn notify(client: &mut Conn, token: u64) {
+    notify_as(client, token, "Build", 0);
+}
+
+/// One `Notify` for `app`, expiring after `timeout_ms` (0 never).
+pub fn notify_as(client: &mut Conn, token: u64, app: &str, timeout_ms: i32) {
     let mut out = Writer::new();
-    out.str("Build");
+    out.str(app);
     out.u32(0);
     out.str("");
     out.str("Done");
@@ -243,7 +268,7 @@ pub fn notify(client: &mut Conn, token: u64) {
     out.close_array(cookie);
     let hints = out.open_array(8).unwrap();
     out.close_array(hints);
-    out.i32(0);
+    out.i32(timeout_ms);
     let body = out.take_body().unwrap();
     client
         .call(
@@ -261,6 +286,49 @@ pub fn notify(client: &mut Conn, token: u64) {
         client,
         |event| matches!(event, Event::Reply { token: got, .. } if *got == token),
     );
+}
+
+/// A screenshot of the compositor: width, height and RGBA pixels.
+pub fn scoot_shot(session: &Session, bus: &Daemon, tag: &str) -> (u32, u32, Vec<u8>) {
+    let path = session.scratch.0.join(format!("shot-{tag}.png"));
+    let mut command = Command::new(scoot_bin());
+    command
+        .args(["msg", "screenshot", "--no-cursor", "--out"])
+        .arg(&path);
+    env(&mut command, session, bus);
+    let out = command.output().expect("scoot runs");
+    assert!(
+        out.status.success(),
+        "screenshot: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(&path).expect("the screenshot"),
+    ));
+    let mut reader = decoder.read_info().expect("a png");
+    let mut buf = vec![0; reader.output_buffer_size().expect("a sized screenshot")];
+    let info = reader.next_frame(&mut buf).expect("a frame");
+    assert_eq!(info.color_type, png::ColorType::Rgba, "RGBA");
+    buf.truncate(info.buffer_size());
+    (info.width, info.height, buf)
+}
+
+/// A `[x, y, width, height]` rectangle of an RGBA screenshot, row by row.
+pub fn crop_rgba((width, _, pixels): &(u32, u32, Vec<u8>), [x, y, w, h]: [i64; 4]) -> Vec<u8> {
+    let (x, y, w, h) = (
+        x.max(0) as usize,
+        y.max(0) as usize,
+        w.max(0) as usize,
+        h.max(0) as usize,
+    );
+    let stride = *width as usize * 4;
+    let mut out = Vec::with_capacity(w * h * 4);
+    for row in 0..h {
+        let start = (y + row) * stride + x * 4;
+        let end = start + w * 4;
+        out.extend_from_slice(&pixels[start..end.min(pixels.len())]);
+    }
+    out
 }
 
 /// Context switches of `pid`, voluntary plus involuntary.

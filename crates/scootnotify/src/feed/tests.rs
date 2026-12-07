@@ -897,6 +897,48 @@ fn a_landing_pushes_even_though_the_count_did_not_move() {
     );
 }
 
+/// A receipt has nothing to mean once the count is zero: it is dropped, so
+/// the next arrival cannot wear the old landing's hue or sequence.
+#[test]
+fn a_receipt_does_not_outlive_the_count() {
+    let (_dir, socket) = scratch_socket("receipt-clear");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 3);
+    let mut store = store();
+    let id = shown(&mut store, ":1.1", "foot");
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    assert_eq!(
+        store.expired(now() + Duration::from_millis(10_000)).len(),
+        1
+    );
+    assert!(feed.sync(&store).is_none(), "the count holds, no change");
+    feed.received(scoot_look::app_color::app_hue("foot"));
+    assert!(feed.sync(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    // The center shows it: the count empties and the receipt goes with it.
+    assert!(store.mark_all_seen());
+    assert!(feed.sync(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    shown(&mut store, ":1.2", "firefox");
+    assert!(feed.sync(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+
+    let received = bar.received();
+    assert_eq!(received.len(), 3);
+    assert_eq!(get(&received[0], "received").as_u64(), Some(1));
+    assert!(received[1].get("received").is_none(), "count zero");
+    assert!(
+        received[2].get("received").is_none(),
+        "no stale receipt on the next arrival: {}",
+        received[2]
+    );
+    assert_eq!(
+        get(&received[2], "latest-hue").as_u64(),
+        Some(u64::from(scoot_look::app_color::app_hue("firefox")))
+    );
+    let _ = id;
+}
+
 const LAYOUT_REPLY: &str = r#"{"type":"layout","outputs":[{"output":"DP-1","origin":{"x":1920,"y":0},"size":{"width":1600,"height":900},"scale":1.0,"bar":{"x":1928,"y":6,"width":1584,"height":28},"modules":[{"id":"clock","section":"right","x":3440,"y":6,"width":64,"height":28},{"id":"notifications","section":"right","x":3400,"y":6,"width":36,"height":28}]},{"output":"HDMI-A-1","origin":{"x":0,"y":0},"scale":1.0,"bar":null,"modules":[]}]}"#;
 
 #[test]

@@ -715,6 +715,53 @@ impl App {
         }
     }
 
+    /// Hands a restack to the motion: a stowed card heads for the bell as
+    /// the surface is (the one the leaving cards are on); a new card grows
+    /// out of it on the surface it is entering. The restack can change the
+    /// stack's size, so each side has its own point and its own margins.
+    fn restack(&mut self, stack: &mut Stack, now: Instant) {
+        if !self.motion.enabled() {
+            return;
+        }
+        let spot = |bells: &[crate::feed::BellSpot], surface: (u32, u32), margin: [u32; 4]| {
+            crate::view::stow::bell_point(
+                bells,
+                &crate::view::stow::Placement {
+                    output: self.config.output.as_deref(),
+                    one_output: self.outputs.len() == 1,
+                    anchor: self.config.anchor,
+                    margin,
+                    surface,
+                },
+            )
+        };
+        self.motion.set_bell(spot(
+            &self.bells,
+            (self.stack.width, self.stack.height),
+            self.margin_sent,
+        ));
+        // The new stack's surface is about to be placed with the margins as
+        // configured (from its own shadow pad), not the ones the old
+        // surface (or none) last had.
+        let margin = self.config.margin();
+        let pad = stack.pad;
+        let entry_margin =
+            [pad.top, pad.right, pad.bottom, pad.left].map(|room| margin.saturating_sub(room));
+        self.motion.retarget_exits(
+            &self.stack,
+            stack,
+            now,
+            &self.exits,
+            spot(&self.bells, (stack.width, stack.height), entry_margin),
+        );
+        if stack.cards.is_empty() && self.motion.active() {
+            // The last cards are leaving: the surface keeps the stack's
+            // size until they are gone.
+            stack.width = self.stack.width;
+            stack.pad = self.stack.pad;
+        }
+    }
+
     /// Hands the motion's landings to the daemon: a stowed card whose
     /// flight ended is the bell's receipt. Called on every draw, moving or
     /// not: a scale change can drop a ghost between two frames, and that
@@ -767,6 +814,10 @@ impl App {
         }
         if self.motion.active() {
             self.advance(Instant::now());
+            // The last ghost can land right here, and that frame asks for
+            // no next one: hand its receipt over now, not on a draw that
+            // may never come on an idle desktop.
+            self.drain_landed();
             if self.live.is_none() {
                 return;
             }
@@ -1353,46 +1404,7 @@ impl Popup {
             }
         }
         if changed {
-            if app.motion.enabled() {
-                // A stowed card heads for the bell as the surface is (the
-                // one the leaving cards are on); a new card grows out of
-                // it on the surface it is entering (the restack can change
-                // the stack's size, so each side has its own point).
-                let spot = |surface: (u32, u32), margin: [u32; 4]| {
-                    crate::view::stow::bell_point(
-                        &app.bells,
-                        &crate::view::stow::Placement {
-                            output: app.config.output.as_deref(),
-                            one_output: app.outputs.len() == 1,
-                            anchor: app.config.anchor,
-                            margin,
-                            surface,
-                        },
-                    )
-                };
-                app.motion
-                    .set_bell(spot((app.stack.width, app.stack.height), app.margin_sent));
-                // The new stack's surface is about to be placed with the
-                // margins as configured (from its own shadow pad), not the
-                // ones the old surface (or none) last had.
-                let margin = app.config.margin();
-                let pad = stack.pad;
-                let entry_margin = [pad.top, pad.right, pad.bottom, pad.left]
-                    .map(|room| margin.saturating_sub(room));
-                app.motion.retarget_exits(
-                    &app.stack,
-                    &stack,
-                    Instant::now(),
-                    &app.exits,
-                    spot((stack.width, stack.height), entry_margin),
-                );
-                if stack.cards.is_empty() && app.motion.active() {
-                    // The last cards are leaving: the surface keeps the
-                    // stack's size until they are gone.
-                    stack.width = app.stack.width;
-                    stack.pad = app.stack.pad;
-                }
-            }
+            app.restack(&mut stack, Instant::now());
             app.stack = stack;
             app.exits.clear();
             app.dirty = true;
