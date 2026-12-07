@@ -12,8 +12,8 @@
 //! invokes `default` (or dismisses without one); a click on a button
 //! invokes that action, on the close button dismisses; a right click
 //! dismisses, a middle click dismisses all. A tap is a left click, and a
-//! touch-capable seat draws the close button on every card at rest (a
-//! finger cannot hover). Dragging a card body horizontally past a slop and
+//! touch-capable seat draws the close button on every card (a finger
+//! cannot hover). Dragging a card body horizontally past a slop and
 //! releasing past about a third of its width, or with a flick, dismisses
 //! it; under that it springs back. The pointer or a touch anywhere on the
 //! stack pauses every card's expiry. A click's activation token is minted
@@ -151,6 +151,14 @@ const DRAG_DISMISS_PCT: i64 = 35;
 /// A release faster than this, in logical pixels per millisecond, dismisses
 /// the card wherever it is: a flick.
 const DRAG_FLICK: f64 = 0.9;
+/// The window a release's speed is measured over, in event-time
+/// milliseconds: long enough that a 1 kHz pointer's per-event jitter does
+/// not read as a flick, short enough that a slow drag is not.
+const FLICK_WINDOW_MS: u32 = 50;
+/// Motion samples kept for that window: 32 covers 50 ms at 640 Hz and
+/// 4 ms at 8 kHz; the speed is positional, so a shorter span is still the
+/// gesture's own speed, not the polling rate's.
+const FLICK_SAMPLES: usize = 32;
 
 /// What the Wayland half asks the daemon to do: the daemon owns the bus
 /// connection and the store, this side owns the surface.
@@ -358,6 +366,14 @@ struct Click {
     serial: u32,
 }
 
+/// A motion sample for the flick's speed: the event's own time (ms) and the
+/// pointer's horizontal position (logical pixels, unrounded).
+#[derive(Debug, Clone, Copy)]
+struct Sample {
+    time: u32,
+    x: f64,
+}
+
 /// A press on a card, before it is known to be a tap or a drag: a body or
 /// a button press becomes a click on release unless it crosses
 /// [`DRAG_SLOP`] horizontally first, which makes it a drag of the card
@@ -374,17 +390,63 @@ struct Press {
     /// from on release.
     serial: u32,
     /// Where the press landed, in surface-local logical pixels.
-    start: (i64, i64),
-    /// The last motion, for the flick's speed.
-    last: (i64, i64),
-    last_at: Instant,
+    start: (f64, f64),
     /// Horizontal travel while dragging, in logical pixels (negative:
     /// left).
     offset: i64,
-    /// The last motion's horizontal speed, logical pixels per millisecond.
-    speed: f64,
     /// Past [`DRAG_SLOP`] on the body: the card follows the pointer.
     dragging: bool,
+    /// The recent motion samples (a ring), for the release velocity.
+    samples: [Sample; FLICK_SAMPLES],
+    next: usize,
+    len: usize,
+}
+
+impl Press {
+    /// The sample the ring writes next, the newest one.
+    fn newest(&self) -> Option<Sample> {
+        self.len
+            .checked_sub(1)
+            .map(|_| self.samples[(self.next + FLICK_SAMPLES - 1) % FLICK_SAMPLES])
+    }
+
+    /// Adds a motion sample, overwriting the oldest when full.
+    fn sample(&mut self, time: u32, x: f64) {
+        self.samples[self.next] = Sample { time, x };
+        self.next = (self.next + 1) % FLICK_SAMPLES;
+        self.len = (self.len + 1).min(FLICK_SAMPLES);
+    }
+
+    /// The horizontal speed over the last [`FLICK_WINDOW_MS`] before
+    /// release, in logical pixels per millisecond. Uses the event times,
+    /// so a high polling rate cannot turn a slow drag into a flick; a
+    /// gesture that stopped more than the window before the release has
+    /// no speed at all.
+    fn speed(&self, released: u32) -> f64 {
+        let Some(last) = self.newest() else {
+            return 0.0;
+        };
+        if released.wrapping_sub(last.time) > FLICK_WINDOW_MS {
+            return 0.0;
+        }
+        let mut first = None;
+        for index in 0..self.len {
+            let at = (self.next + FLICK_SAMPLES - self.len + index) % FLICK_SAMPLES;
+            let sample = self.samples[at];
+            if last.time.wrapping_sub(sample.time) <= FLICK_WINDOW_MS {
+                first = Some(sample);
+                break;
+            }
+        }
+        let Some(first) = first else {
+            return 0.0;
+        };
+        let millis = last.time.wrapping_sub(first.time) as f64;
+        if millis <= 0.0 {
+            return 0.0;
+        }
+        (last.x - first.x) / millis
+    }
 }
 
 impl App {
@@ -799,45 +861,43 @@ impl App {
     /// Records a press on what the pointer is over: the close box and the
     /// pill act at once, as they always have; a card body or button waits
     /// for its release, which makes it a click (or a drag, for the body).
-    /// `touch` says a finger made it.
-    fn press(&mut self, hit: Hover, serial: u32, now: Instant, touch: bool) {
+    /// `time` is the event's own time (ms); `touch` says a finger made it.
+    fn press(&mut self, hit: Hover, serial: u32, time: u32, touch: bool) {
         match hit {
             None => {}
             Some(Hit::Pill) => self.pending.push(Event::DismissAll),
             Some(Hit::Card(id, Some(Part::Close))) => self.pending.push(Event::Dismiss(id)),
             Some(Hit::Card(id, part)) => {
+                let start = (self.pointer_x as f64, self.pointer_y as f64);
+                let mut samples = [Sample { time: 0, x: 0.0 }; FLICK_SAMPLES];
+                samples[0] = Sample { time, x: start.0 };
                 self.press = Some(Press {
                     id,
                     part,
                     touch,
                     serial,
-                    start: (self.pointer_x, self.pointer_y),
-                    last: (self.pointer_x, self.pointer_y),
-                    last_at: now,
+                    start,
                     offset: 0,
-                    speed: 0.0,
                     dragging: false,
+                    samples,
+                    next: 1,
+                    len: 1,
                 });
             }
         }
     }
 
     /// Moves the press in flight: past [`DRAG_SLOP`] on a body it becomes
-    /// a drag of that card, and every later motion moves the card with the
-    /// pointer.
-    fn press_moved(&mut self, x: i64, y: i64, now: Instant) {
+    /// a drag of the card, and every later motion moves the card with the
+    /// pointer. `x` is the event's unrounded position and `time` its own
+    /// time (ms), so the release speed does not depend on the poll rate.
+    fn press_moved(&mut self, x: f64, time: u32) {
         let Some(press) = self.press.as_mut() else {
             return;
         };
-        let since = now.saturating_duration_since(press.last_at);
-        let millis = since.as_secs_f64() * 1000.0;
-        if millis > 0.0 {
-            press.speed = (x.saturating_sub(press.last.0)) as f64 / millis;
-        }
-        press.last = (x, y);
-        press.last_at = now;
-        let dx = x.saturating_sub(press.start.0);
-        if !press.dragging && press.part.is_none() && dx.unsigned_abs() > DRAG_SLOP as u64 {
+        press.sample(time, x);
+        let dx = x - press.start.0;
+        if !press.dragging && press.part.is_none() && dx.abs() > DRAG_SLOP as f64 {
             // A card in an entrance or exit is drawn between places; the
             // static hit and paint paths below assume it is at rest.
             if self.motion.active() {
@@ -847,7 +907,7 @@ impl App {
             self.dirty = true;
         }
         if press.dragging {
-            press.offset = dx;
+            press.offset = dx.round() as i64;
             self.dirty = true;
         }
     }
@@ -855,7 +915,7 @@ impl App {
     /// Releases the press in flight: a tap queues the click it would have
     /// made on press, and a drag dismisses the card past the threshold (or
     /// with a flick), else springs back to its place.
-    fn release(&mut self) {
+    fn release(&mut self, time: u32) {
         let Some(press) = self.press.take() else {
             return;
         };
@@ -868,7 +928,7 @@ impl App {
                 .map_or(0, |card| card.rect.width);
             let reach = i64::from(width).saturating_mul(DRAG_DISMISS_PCT) / 100;
             if press.offset.unsigned_abs() >= reach.unsigned_abs()
-                || press.speed.abs() >= DRAG_FLICK
+                || press.speed(time).abs() >= DRAG_FLICK
             {
                 self.pending.push(Event::Dismiss(press.id));
             } else {
@@ -922,6 +982,127 @@ impl App {
         }
         self.set_pointer_in(false);
         self.rehover();
+    }
+
+    /// The pointer entered the stack (or another surface): record where,
+    /// and whether it is ours.
+    fn pointer_enter(&mut self, ours: bool, x: f64, y: f64) {
+        (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
+        self.set_pointer_in(ours);
+        self.rehover();
+    }
+
+    /// The pointer moved. It drives a pointer press only: a finger's drag
+    /// is not the mouse's to move.
+    fn pointer_motion(&mut self, x: f64, y: f64, time: u32) {
+        (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
+        if !self.press.as_ref().is_some_and(|press| press.touch) {
+            self.press_moved(x, time);
+        }
+        self.rehover();
+    }
+
+    /// A pointer button went down.
+    fn pointer_pressed(&mut self, button: u32, serial: u32, time: u32) {
+        // A finger on the stack owns it until it lifts.
+        if self.touch_down {
+            return;
+        }
+        if button == BTN_MIDDLE {
+            self.pending.push(Event::DismissAll);
+            return;
+        }
+        // A click in a gap never arrives (the gaps click through); a
+        // click on a card dismisses or invokes.
+        if button == BTN_RIGHT {
+            if let Some(id) = hovered_card(self.hit()) {
+                self.pending.push(Event::Dismiss(id));
+            }
+            return;
+        }
+        if button != BTN_LEFT {
+            return;
+        }
+        self.press(self.hit(), serial, time, false);
+    }
+
+    /// A pointer button came up: only a pointer's own press is released.
+    fn pointer_released(&mut self, button: u32, time: u32) {
+        if button != BTN_LEFT {
+            return;
+        }
+        if !self.press.as_ref().is_some_and(|press| press.touch) {
+            self.release(time);
+            self.rehover();
+        }
+    }
+
+    /// A finger went down. A previous finger that never lifted (no `Up`
+    /// or `Cancel`) is started over rather than wedging every later tap.
+    fn touch_down(&mut self, ours: bool, id: i32, serial: u32, x: f64, y: f64, time: u32) {
+        if !ours {
+            return;
+        }
+        if self.touch_down {
+            self.cancel_press();
+            self.set_touch_down(false);
+        }
+        if self.press.as_ref().is_some_and(|press| !press.touch) {
+            return;
+        }
+        self.touch_id = Some(id);
+        (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
+        self.set_touch_down(true);
+        self.rehover();
+        self.press(self.hit(), serial, time, true);
+    }
+
+    /// The tracked finger moved.
+    fn touch_motion(&mut self, id: i32, x: f64, y: f64, time: u32) {
+        if self.touch_id != Some(id) {
+            return;
+        }
+        (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
+        self.press_moved(x, time);
+        self.rehover();
+    }
+
+    /// The tracked finger lifted.
+    fn touch_up(&mut self, id: i32, time: u32) {
+        if self.touch_id != Some(id) {
+            return;
+        }
+        self.touch_id = None;
+        if self.press.as_ref().is_none_or(|press| press.touch) {
+            self.release(time);
+        }
+        self.set_touch_down(false);
+        self.rehover();
+    }
+
+    /// The compositor cancelled the touch sequence.
+    fn touch_cancel(&mut self) {
+        self.touch_id = None;
+        self.set_touch_down(false);
+        if self.press.as_ref().is_none_or(|press| press.touch) {
+            self.cancel_press();
+        }
+        self.rehover();
+    }
+
+    /// The seat gained or lost touch. Losing it clears any gesture it
+    /// owned; either way the close glyph's always-on state changed.
+    fn set_touch_capable(&mut self, capable: bool) {
+        self.touch_capable = capable;
+        if !capable {
+            if self.touch_down {
+                self.set_touch_down(false);
+            }
+            if self.press.as_ref().is_some_and(|press| press.touch) {
+                self.cancel_press();
+            }
+        }
+        self.dirty = true;
     }
 
     /// A new layout moved the cards under the pointer. A drag is tied to
@@ -1089,7 +1270,7 @@ impl App {
             // not yet honored the shrink) paints through the same path, so
             // a bottom-anchored stack stays where it sits. The comparison
             // is in logical pixels: the buffer's height is not the layout's.
-            let mut static_paint = false;
+            let close_always = self.touch_capable;
             if self.motion.active()
                 || (self.motion.enabled() && frame.size.height != self.stack.height)
             {
@@ -1105,8 +1286,18 @@ impl App {
                 self.motion
                     .paint_layers(self.hover, |card, layer, button, dev| {
                         paint_picture(
-                            layer, text, card, config, look, urgencies, button, icons, shadow, dev,
+                            layer,
+                            text,
+                            card,
+                            config,
+                            look,
+                            urgencies,
+                            button,
+                            icons,
+                            shadow,
+                            dev,
                             &mut under,
+                            close_always,
                         );
                     });
                 render::paint_moving(
@@ -1123,6 +1314,7 @@ impl App {
                     Instant::now(),
                     &mut under,
                     drag,
+                    close_always,
                 );
             } else {
                 render::paint(
@@ -1138,22 +1330,7 @@ impl App {
                     dev,
                     &mut under,
                     drag,
-                );
-                static_paint = true;
-            }
-            // A touch seat gets the close glyph on every card: there is
-            // no hover to bring it out. A card in motion (or a surface
-            // held taller than its layout) carries its glyph with its
-            // layer, so this waits for the static paint.
-            if static_paint && self.touch_capable {
-                render::paint_closes(
-                    &mut canvas,
-                    &self.stack,
-                    &self.look,
-                    self.look.card_radius(self.config.radius),
-                    self.hover,
-                    dev,
-                    drag,
+                    close_always,
                 );
             }
         }
@@ -1689,10 +1866,21 @@ impl Popup {
                 .map(|(_, _, name)| name.as_str())
                 .filter(|name| !name.is_empty());
             let mut under = Under::new(&mut app.frost, output, place);
+            let close_always = app.touch_capable;
             app.motion.paint_layers(hover, |card, layer, button, dev| {
                 paint_picture(
-                    layer, text, card, config, look, urgencies, button, icons, shadow, dev,
+                    layer,
+                    text,
+                    card,
+                    config,
+                    look,
+                    urgencies,
+                    button,
+                    icons,
+                    shadow,
+                    dev,
                     &mut under,
+                    close_always,
                 );
             });
         }
@@ -1931,6 +2119,7 @@ fn paint_picture(
     shadow: Option<&Shadow>,
     dev: Dev,
     under: &mut Under<'_>,
+    close_always: bool,
 ) {
     let Some(mut canvas) = layer.canvas() else {
         return;
@@ -1948,6 +2137,7 @@ fn paint_picture(
         shadow,
         dev,
         under,
+        close_always,
     );
 }
 
@@ -2225,22 +2415,15 @@ impl Dispatch<wl_seat::WlSeat, ()> for App {
                 if app.touch.is_none() {
                     app.touch = Some(seat.get_touch(qh, ()));
                 }
-                app.touch_capable = true;
+                app.set_touch_capable(true);
             } else {
                 if let Some(touch) = app.touch.take()
                     && touch.version() >= 3
                 {
                     touch.release();
                 }
-                app.touch_capable = false;
-                if app.touch_down {
-                    app.set_touch_down(false);
-                    app.cancel_press();
-                }
+                app.set_touch_capable(false);
             }
-            // A touch seat draws the close button on every card, so its
-            // arrival must repaint cards that are already on screen.
-            app.dirty = true;
         }
     }
 }
@@ -2265,65 +2448,30 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                     .live
                     .as_ref()
                     .is_some_and(|live| live.surface() == &surface);
-                (app.pointer_x, app.pointer_y) = (surface_x as i64, surface_y as i64);
-                app.set_pointer_in(ours);
-                app.rehover();
+                app.pointer_enter(ours, surface_x, surface_y);
             }
-            wl_pointer::Event::Leave { .. } => {
-                app.pointer_left();
-            }
+            wl_pointer::Event::Leave { .. } => app.pointer_left(),
             wl_pointer::Event::Motion {
+                time,
                 surface_x,
                 surface_y,
                 ..
-            } => {
-                (app.pointer_x, app.pointer_y) = (surface_x as i64, surface_y as i64);
-                // A finger's drag is not the mouse's to move.
-                if !app.press.as_ref().is_some_and(|press| press.touch) {
-                    app.press_moved(app.pointer_x, app.pointer_y, Instant::now());
-                }
-                app.rehover();
-            }
+            } => app.pointer_motion(surface_x, surface_y, time),
             wl_pointer::Event::Button {
                 button,
                 state,
                 serial,
+                time,
                 ..
-            } => {
-                match state {
-                    WEnum::Value(wl_pointer::ButtonState::Pressed) => {}
-                    WEnum::Value(wl_pointer::ButtonState::Released) => {
-                        if button == BTN_LEFT
-                            && !app.press.as_ref().is_some_and(|press| press.touch)
-                        {
-                            app.release();
-                            app.rehover();
-                        }
-                        return;
-                    }
-                    _ => return,
+            } => match state {
+                WEnum::Value(wl_pointer::ButtonState::Pressed) => {
+                    app.pointer_pressed(button, serial, time)
                 }
-                // A finger on the stack owns it until it lifts.
-                if app.touch_down {
-                    return;
+                WEnum::Value(wl_pointer::ButtonState::Released) => {
+                    app.pointer_released(button, time)
                 }
-                if button == BTN_MIDDLE {
-                    app.pending.push(Event::DismissAll);
-                    return;
-                }
-                // A click in a gap never arrives (the gaps click
-                // through); a click on a card dismisses or invokes.
-                if button == BTN_RIGHT {
-                    if let Some(id) = hovered_card(app.hit()) {
-                        app.pending.push(Event::Dismiss(id));
-                    }
-                    return;
-                }
-                if button != BTN_LEFT {
-                    return;
-                }
-                app.press(app.hit(), serial, Instant::now(), false);
-            }
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -2342,6 +2490,7 @@ impl Dispatch<wl_touch::WlTouch, ()> for App {
             wl_touch::Event::Down {
                 surface,
                 serial,
+                time,
                 x,
                 y,
                 id,
@@ -2351,41 +2500,11 @@ impl Dispatch<wl_touch::WlTouch, ()> for App {
                     .live
                     .as_ref()
                     .is_some_and(|live| live.surface() == &surface);
-                // One finger owns the stack; a second (or a mouse already
-                // pressing) is scenery until the first lifts.
-                if !ours
-                    || app.touch_id.is_some()
-                    || app.press.as_ref().is_some_and(|press| !press.touch)
-                {
-                    return;
-                }
-                app.touch_id = Some(id);
-                (app.pointer_x, app.pointer_y) = (x as i64, y as i64);
-                app.set_touch_down(true);
-                app.rehover();
-                app.press(app.hit(), serial, Instant::now(), true);
+                app.touch_down(ours, id, serial, x, y, time);
             }
-            wl_touch::Event::Motion { id, x, y, .. } if app.touch_id == Some(id) => {
-                (app.pointer_x, app.pointer_y) = (x as i64, y as i64);
-                app.press_moved(app.pointer_x, app.pointer_y, Instant::now());
-                app.rehover();
-            }
-            wl_touch::Event::Up { id, .. } if app.touch_id == Some(id) => {
-                app.touch_id = None;
-                if app.press.as_ref().is_none_or(|press| press.touch) {
-                    app.release();
-                }
-                app.set_touch_down(false);
-                app.rehover();
-            }
-            wl_touch::Event::Cancel => {
-                app.touch_id = None;
-                app.set_touch_down(false);
-                if app.press.as_ref().is_none_or(|press| press.touch) {
-                    app.cancel_press();
-                }
-                app.rehover();
-            }
+            wl_touch::Event::Motion { time, id, x, y, .. } => app.touch_motion(id, x, y, time),
+            wl_touch::Event::Up { time, id, .. } => app.touch_up(id, time),
+            wl_touch::Event::Cancel => app.touch_cancel(),
             _ => {}
         }
     }

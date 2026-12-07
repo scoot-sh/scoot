@@ -268,6 +268,7 @@ fn main() {
                     scootnotify::view::dev::Dev::UNIT,
                     &mut scootnotify::view::under::Flat::default().under(),
                     None,
+                    false,
                 );
             };
             for _ in 0..20 {
@@ -395,6 +396,7 @@ fn thesis_rows(
                     scootnotify::view::dev::Dev::UNIT,
                     &mut scootnotify::view::under::Flat::default().under(),
                     None,
+                    false,
                 );
             };
             for _ in 0..20 {

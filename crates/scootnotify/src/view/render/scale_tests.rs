@@ -105,14 +105,16 @@ impl Scene {
     }
 
     fn paint(&mut self, stack: &layout::Stack) -> (Vec<u8>, u32, u32) {
-        self.paint_dragged(stack, None)
+        self.paint_dragged(stack, None, false)
     }
 
-    /// The stack with one card dragged `drag` (id, logical px).
+    /// The stack with one card dragged `drag` (id, logical px), and the
+    /// close glyphs drawn always when `close_always`.
     fn paint_dragged(
         &mut self,
         stack: &layout::Stack,
         drag: Option<(u32, i64)>,
+        close_always: bool,
     ) -> (Vec<u8>, u32, u32) {
         let (w, h) = self.buffer(stack);
         let mut pixels = vec![0u8; w as usize * h as usize * 4];
@@ -132,27 +134,16 @@ impl Scene {
                 dev,
                 &mut crate::view::under::Flat::default().under(),
                 drag,
+                close_always,
             );
         }
         (pixels, w, h)
     }
 
-    /// The stack painted, then its close glyphs drawn as a touch seat sees
-    /// them (no hover).
+    /// The stack painted as a touch seat sees it: the close glyph on every
+    /// card, with no hover.
     fn paint_closes(&mut self, stack: &layout::Stack) -> (Vec<u8>, u32, u32) {
-        let (mut pixels, w, h) = self.paint(stack);
-        if let Some(mut canvas) = Canvas::new(&mut pixels, w, h) {
-            super::paint_closes(
-                &mut canvas,
-                stack,
-                &self.look,
-                self.look.card_radius(self.config.radius),
-                None,
-                self.dev(),
-                None,
-            );
-        }
-        (pixels, w, h)
+        self.paint_dragged(stack, None, true)
     }
 }
 
@@ -365,6 +356,7 @@ fn a_layer_at_rest_is_the_static_card() {
                     scene.shadow.as_ref(),
                     dev.from_origin(origin.0, origin.1),
                     &mut crate::view::under::Flat::default().under(),
+                    false,
                 );
             }
             let mut pixels = vec![0u8; w as usize * h as usize * 4];
@@ -451,6 +443,7 @@ fn the_moving_path_with_nothing_in_flight_is_the_static_paint() {
             Instant::now(),
             &mut crate::view::under::Flat::default().under(),
             None,
+            false,
         );
         assert!(pixels == expected, "{scale}");
     }
@@ -520,6 +513,7 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                     shadow.as_ref(),
                     dev,
                     &mut crate::view::under::Flat::default().under(),
+                    false,
                 );
             });
         };
@@ -552,6 +546,7 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                 now,
                 &mut crate::view::under::Flat::default().under(),
                 None,
+                false,
             );
         };
         // Warm: glyphs rasterized, layers painted.
@@ -577,6 +572,7 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                 dev,
                 &mut crate::view::under::Flat::default().under(),
                 None,
+                false,
             );
         };
         run(&mut scene, &mut canvas);
@@ -684,6 +680,7 @@ fn a_moving_card_is_drawn_where_the_static_card_lands() {
                             shadow.as_ref(),
                             dev,
                             &mut crate::view::under::Flat::default().under(),
+                            false,
                         );
                     });
                     let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
@@ -701,6 +698,7 @@ fn a_moving_card_is_drawn_where_the_static_card_lands() {
                         now,
                         &mut crate::view::under::Flat::default().under(),
                         None,
+                        false,
                     );
                     pixels
                 };
@@ -758,7 +756,7 @@ fn a_dragged_card_is_painted_at_the_finger_offset_at_every_scale() {
             pixel(&rest, w, x_rest, y)[3] > 0,
             "the card covers its rest place at {scale}"
         );
-        let (dragged, w, _) = scene.paint_dragged(&stack, Some((1, 50)));
+        let (dragged, w, _) = scene.paint_dragged(&stack, Some((1, 50)), false);
         assert_eq!(
             pixel(&dragged, w, x_rest, y)[3],
             0,

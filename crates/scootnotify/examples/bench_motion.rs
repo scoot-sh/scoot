@@ -171,6 +171,7 @@ impl Scene {
                 shadow.as_ref(),
                 dev,
                 &mut scootnotify::view::under::Flat::default().under(),
+                false,
             );
         });
     }
@@ -266,6 +267,7 @@ fn main() {
                 dev,
                 &mut scootnotify::view::under::Flat::default().under(),
                 None,
+                false,
             );
             if i >= 20 {
                 samples.push(start.elapsed());
@@ -338,6 +340,7 @@ fn main() {
                     now,
                     &mut scootnotify::view::under::Flat::default().under(),
                     None,
+                    false,
                 );
                 if i >= 20 {
                     samples.push(start.elapsed());

@@ -3,15 +3,18 @@
 //! card's button the way `msg center` lets it aim at the panel's rows.
 //!
 //! Rectangles are `[x, y, width, height]` in logical pixels relative to
-//! the stack's surface (the shadow's room included), at rest. The
+//! the stack's surface (the shadow's room included), at rest. Only cards
+//! (and the pill) wholly inside the configured surface are listed: the
+//! compositor clamps a stack taller than its output, so a clipped
+//! rectangle would be a coordinate the pointer cannot land on. The
 //! compositor places a layer surface, so the reply names what decides
 //! that: the corner it is anchored to (`edge` and `side`), its `margin`,
 //! its `size` and the `output` it entered. `scootnotify msg stack` adds
 //! output-global rectangles (`global`) under scoot, which reports each
 //! output's usable area (`scoot msg outputs`); see the docs. A card in an
-//! entrance or exit animation is reported where the layout puts it, not
-//! where the animation draws it: aiming at the rectangle acts on the card
-//! when it lands.
+//! entrance animation is reported where the layout puts it and is a
+//! target when it settles; an exiting card is already closing. A card
+//! mid-drag is reported at its rest place.
 
 use serde::Serialize;
 
@@ -122,6 +125,18 @@ pub(super) fn view(app: &App) -> StackView {
         })
         .filter(|name| !name.is_empty())
         .or_else(|| app.config.output.clone());
+    // The compositor clamps a stack taller than its output. The configured
+    // size is that clamp; only a rectangle wholly inside it is a target a
+    // click can land on (the rest are clipped, not drawn).
+    let (width, height) = app
+        .configured_size
+        .or(app.content_size)
+        .map_or((app.stack.width, app.stack.height), |size| {
+            (size.width, size.height)
+        });
+    let inside = |rect: Rect| {
+        rect.x.saturating_add(rect.width) <= width && rect.y.saturating_add(rect.height) <= height
+    };
     StackView {
         open: app.live.is_some(),
         edge: match app.config.anchor {
@@ -135,9 +150,20 @@ pub(super) fn view(app: &App) -> StackView {
         output,
         margin: app.margin_sent,
         size: app.configured_size.map(|size| [size.width, size.height]),
-        cards: app.stack.cards.iter().map(card).collect(),
-        pill: app.stack.pill.as_ref().map(|pill| RectView {
-            rect: rect(pill.rect),
-        }),
+        cards: app
+            .stack
+            .cards
+            .iter()
+            .filter(|card| inside(card.rect))
+            .map(card)
+            .collect(),
+        pill: app
+            .stack
+            .pill
+            .as_ref()
+            .filter(|pill| inside(pill.rect))
+            .map(|pill| RectView {
+                rect: rect(pill.rect),
+            }),
     }
 }

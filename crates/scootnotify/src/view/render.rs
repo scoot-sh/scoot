@@ -123,6 +123,7 @@ pub fn paint(
     dev: Dev,
     under: &mut Under<'_>,
     drag: Option<(u32, i64)>,
+    close_always: bool,
 ) {
     canvas.clear();
     paint_stack(
@@ -140,35 +141,8 @@ pub fn paint(
         0,
         under,
         drag,
+        close_always,
     );
-}
-
-/// Paints the close glyph on every card: a touch seat has no hover to
-/// bring it out, so it is drawn always, exactly as the hover path draws
-/// it (dim, no fill). A card the pointer is on already has it. `drag` is
-/// the card a finger is moving and its horizontal offset, so the glyph
-/// travels with the card. Run after [`paint`], and only while the stack is
-/// at rest (a moving card's glyph belongs to its layer).
-pub fn paint_closes(
-    canvas: &mut Canvas<'_>,
-    stack: &Stack,
-    look: &Look,
-    card_radius: u32,
-    hover: Hover,
-    dev: Dev,
-    drag: Option<(u32, i64)>,
-) {
-    let clip = Span {
-        x: 0,
-        width: canvas.width(),
-    };
-    for card in &stack.cards {
-        if matches!(hover, Some(Hit::Card(id, _)) if id == card.id) {
-            continue;
-        }
-        let dev = card_dev(dev, drag, card.id);
-        paint_close(canvas, card, look, card_radius, false, clip, dev);
-    }
 }
 
 /// `dev` for `card`: a card being dragged is painted where the finger is,
@@ -207,6 +181,7 @@ pub fn paint_moving(
     now: Instant,
     under: &mut Under<'_>,
     drag: Option<(u32, i64)>,
+    close_always: bool,
 ) {
     canvas.clear();
     let dev = motion.dev();
@@ -239,6 +214,7 @@ pub fn paint_moving(
                 .map_or(0, |pose| pose.dy),
             &mut under.below(shift),
             drag,
+            close_always,
         );
     }
     motion.compose(canvas, stack.height, now);
@@ -262,6 +238,7 @@ pub fn paint_layer(
     shadow: Option<&Shadow>,
     dev: Dev,
     under: &mut Under<'_>,
+    close_always: bool,
 ) {
     let clip = Span {
         x: 0,
@@ -272,7 +249,17 @@ pub fn paint_layer(
     }
     let hover = part.map(|part| Hit::Card(card.id, Some(part)));
     paint_card(
-        canvas, text, card, config, look, clip, hover, icons, dev, under,
+        canvas,
+        text,
+        card,
+        config,
+        look,
+        clip,
+        hover,
+        icons,
+        dev,
+        under,
+        close_always,
     );
 }
 
@@ -331,6 +318,7 @@ fn paint_stack(
     pill_dy: i32,
     under: &mut Under<'_>,
     drag: Option<(u32, i64)>,
+    close_always: bool,
 ) {
     let clip = Span {
         x: 0,
@@ -360,7 +348,17 @@ fn paint_stack(
         .filter(|card| !skip(card.id) && !is_dragged(drag, card.id))
     {
         paint_card(
-            canvas, text, card, config, look, clip, hover, icons, dev, under,
+            canvas,
+            text,
+            card,
+            config,
+            look,
+            clip,
+            hover,
+            icons,
+            dev,
+            under,
+            close_always,
         );
     }
     // The card a finger is dragging rides over the others, where the
@@ -380,6 +378,7 @@ fn paint_stack(
             icons,
             dev.nudged(dx),
             under,
+            close_always,
         );
     }
     if let Some(pill) = &stack.pill {
@@ -399,7 +398,7 @@ fn paint_stack(
 
 /// Paints one card: the ring, the surface and wash, the mark, the tile (and
 /// badge), the lines, the image, the progress bar, the buttons, the meta
-/// line, and under the pointer the close glyph.
+/// line, and the close glyph (under the pointer, or always on a touch seat).
 #[allow(clippy::too_many_arguments)]
 fn paint_card(
     canvas: &mut Canvas<'_>,
@@ -412,6 +411,7 @@ fn paint_card(
     icons: &HashMap<u32, Art>,
     dev: Dev,
     under: &mut Under<'_>,
+    close_always: bool,
 ) {
     let em = dev.em(look.font_size_px);
     let meta = dev.em(lay::meta_em(look.font_size_px));
@@ -480,6 +480,15 @@ fn paint_card(
             BODY_INK,
             dev,
         );
+    } else {
+        paint_line(
+            text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
+        );
+    }
+    // The close glyph: under the pointer always, and on every card at
+    // rest when the seat has touch (a finger cannot hover). The hovered
+    // close gets its fill; the always-on one is the dim glyph.
+    if on || close_always {
         paint_close(
             canvas,
             card,
@@ -488,10 +497,6 @@ fn paint_card(
             part == Some(Part::Close),
             clip,
             dev,
-        );
-    } else {
-        paint_line(
-            text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
         );
     }
     let title = Ink {
