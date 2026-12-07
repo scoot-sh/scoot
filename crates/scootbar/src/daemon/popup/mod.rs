@@ -409,6 +409,23 @@ impl Popups {
     }
 }
 
+/// The bar's right end as a device-pixel span: one pixel at the rightmost
+/// logical column, so [`anchor_span`] turns it into `(width - 1, width)` at
+/// every scale. Scenes carry device pixels and `surface_size` is logical, so
+/// building the corner span directly from the logical width would put it in
+/// the middle of a HiDPI bar.
+fn corner_span(scale: Scale, bar_width: u32) -> crate::paint::Span {
+    let x =
+        u32::try_from(scale.to_device(i64::from(bar_width.saturating_sub(1)))).unwrap_or(u32::MAX);
+    crate::paint::Span { x, width: 1 }
+}
+
+/// Where the corner toast rests: `(width - 1, width)` in logical pixels,
+/// what `pump_toast` compares an open toast's anchor against.
+fn corner_anchor(scale: Scale, bar_width: u32) -> (u32, u32) {
+    anchor_span(scale, corner_span(scale, bar_width), bar_width)
+}
+
 /// A module's span on the bar as the positioner is anchored to it: logical
 /// pixels in the layer surface's own coordinates, at least one wide, held to
 /// the bar.
@@ -584,6 +601,12 @@ impl State {
             .output
             .surface_size(&entry.objects.bar)
             .ok_or("the bar is not configured yet")?;
+        let drawn = entry.output.scale();
+        let scale = if layer.viewport.is_some() {
+            drawn
+        } else {
+            Scale::Integer(drawn.integer())
+        };
         let (span, module) = match origin {
             Origin::Module(member) => {
                 let (Some(span), Some(module)) = (
@@ -599,20 +622,9 @@ impl State {
             }
             // The usual corner: the bar's right end, one pixel wide, so the
             // positioner's gravity puts the toast there exactly as a
-            // module's does.
-            Origin::Corner => (
-                crate::paint::Span {
-                    x: bar_size.width.saturating_sub(1),
-                    width: 1,
-                },
-                None,
-            ),
-        };
-        let drawn = entry.output.scale();
-        let scale = if layer.viewport.is_some() {
-            drawn
-        } else {
-            Scale::Integer(drawn.integer())
+            // module's does. Scenes carry spans in device pixels and
+            // `anchor_span` converts them to the bar's logical width.
+            Origin::Corner => (corner_span(scale, bar_size.width), None),
         };
         let name = entry.output.info().name.as_deref();
         let Some(text) = self.content.text.as_ref() else {

@@ -30,7 +30,9 @@ use std::time::{Duration, Instant};
 use wayland_client::QueueHandle;
 
 use super::super::surfaces::Objects;
-use super::{Flavor, Open, Origin, Popups, ToastSpec, anchor_span, draw_open, resized};
+use super::{
+    Flavor, Open, Origin, Popups, ToastSpec, anchor_span, corner_anchor, draw_open, resized,
+};
 use crate::daemon::wayland::State;
 use crate::density::Scale;
 use crate::outputs::{Entry, OutputId};
@@ -74,7 +76,7 @@ impl State {
         let span = member
             .and_then(|member| entry.objects.scene.spans().get(member).copied())
             .map(|span| anchor_span(scale, span, bar_width))
-            .unwrap_or((bar_width.saturating_sub(1), bar_width));
+            .unwrap_or_else(|| corner_anchor(scale, bar_width));
         let anchor = origin_of(module);
         let spec = ToastSpec {
             label: label(source),
@@ -192,11 +194,12 @@ impl State {
                 .output
                 .surface_size(&entry.objects.bar)
                 .map_or(0, |size| size.width);
+            let here = popup_scale(entry);
             let span = module
                 .and_then(|module| Popups::member_of(&entry.objects.scene, module))
                 .and_then(|member| entry.objects.scene.spans().get(member).copied())
-                .map(|span| anchor_span(popup_scale(entry), span, bar_width))
-                .unwrap_or((bar_width.saturating_sub(1), bar_width));
+                .map(|span| anchor_span(here, span, bar_width))
+                .unwrap_or_else(|| corner_anchor(here, bar_width));
             span != anchor
         };
         if open.leaving.is_none() && until.is_some_and(|until| now >= until) {
