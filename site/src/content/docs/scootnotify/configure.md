@@ -366,10 +366,11 @@ false`](../../desktop/notifications/) writes.
 | Summary | `foreground` |
 | Body, app name | `dim`; `foreground` when `dim` is under 4.5:1 on the card |
 | Time, close glyph, "N more" | `dim` |
-| Ring (low, normal) | `foreground` at 10% over the card |
+| Ring (low, normal) | the ladder's `hairline` over the card (default `foreground` at 10%) |
 | Ring, critical | `urgent` |
-| App tile and first button | the app's own color (see [Card styles](#card-styles)), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
-| Hovered button, close and pill | `foreground` at 8% over the card |
+| App tile | the app's own color (see [Card styles](#card-styles)), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
+| First button | the app's own color at the ladder's `selected` alpha (default 18%), or `accent` with `card.app-accent = false` |
+| Hovered button, close and pill | the ladder's `hover` over the card (default `foreground` at 8%) |
 | Glow (`shadow = "glow"`) | `border` on low cards, `focus` on normal ones, `urgent` on critical |
 | Progress bar | `accent` over a `dim` track |
 | Link text (not clickable) | `accent` |
@@ -380,6 +381,14 @@ false`](../../desktop/notifications/) writes.
 | Motion | `effects.motion`, `effects.motion-duration-ms`, `effects.motion-bounce`, `card.enter`, `card.exit` (see [Motion](#motion)) |
 | Accent marker, outline, per-app color | `card.mark`, `card.shape`, `card.app-accent` (see [Card styles](#card-styles)) |
 | Summary weight and spacing | `title.weight`, `title.spacing` (see [Title weight and spacing](#title-weight-and-spacing)) |
+
+A look with a [`[state]`
+table](../reference/look-format.md#state-ladder) themes the cards and the
+notification center: the ring and header rule take `hairline`, a hovered
+button, close, pill or center row takes `hover`, and the first button,
+the center's focused row and the off switch's track take `selected`.
+Without `[state]` the defaults in the table are the foreground ladder, so
+nothing changes.
 
 `colors.hover`, `colors.match`, `colors.selection`,
 `colors.selection-text` and `colors.accent-fg` are accepted and draw
