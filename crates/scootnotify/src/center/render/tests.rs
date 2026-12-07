@@ -815,3 +815,160 @@ fn a_solid_blocks_rows_are_the_row_by_row_fill_and_wash() {
     }
     assert!(fast == reference, "the copied rows differ from the fill's");
 }
+
+/// A look's `[state]` reaches the center the way the notifier page says:
+/// the frame's hairline, the Clear all button and the switch use the
+/// step's *tint* over the surface, while an entry row under the pointer
+/// fills with the step's *alpha over the foreground* (not its role color).
+/// A hover role of blue against a white foreground tells the two apart.
+#[test]
+fn a_state_ladder_tints_the_centers_chrome_but_only_alpha_fills_its_rows() {
+    let (look, notes) = crate::look::parse(
+        "[colors]\nforeground = \"#ffffff\"\ndim = \"#808080\"\nsurface = \"#101010\"\n\
+         background = \"#000000\"\naccent = \"#0000ff\"\n\
+         hairline = \"#ff0000ff\"\nstate-hover = \"#0000ff4d\"\n\
+         state-selected = \"#0000ff80\"\n",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    let ladder = look.ladder();
+    let history = sample();
+    let panel = panel_with_look(&history, &look, Dnd::On);
+    let hole = Marks::default();
+
+    // The frame is the hairline tint, opaque over the surface.
+    let chrome = paint_with_look(&panel, &look, hole);
+    assert_near(
+        pixel(
+            &chrome,
+            panel.width,
+            panel.frame.x + panel.frame.width / 2,
+            panel.frame.y,
+        ),
+        look.over_surface(ladder.hairline),
+    );
+
+    // Clear all lights with the hover tint over the surface, not its alpha.
+    let (clear, _) = panel.header.clear.as_ref().expect("a Clear all button");
+    let lit = paint_with_look(
+        &panel,
+        &look,
+        Marks {
+            focus: None,
+            hover: Some(&Target::ClearAll),
+        },
+    );
+    assert_near(
+        pixel(&lit, panel.width, clear.x + 4, clear.y + clear.height / 2),
+        look.over_surface(ladder.hover),
+    );
+
+    // An entry row under the pointer: foreground at the hover alpha, away
+    // from the text column, and emphatically not the hover role color.
+    let (row, key) = panel
+        .rows
+        .iter()
+        .find_map(|row| match &row.kind {
+            RowKind::Entry(entry) => Some((row, entry.key)),
+            _ => None,
+        })
+        .expect("an entry row");
+    let hovering = paint_with_look(
+        &panel,
+        &look,
+        Marks {
+            focus: None,
+            hover: Some(&Target::Entry(key)),
+        },
+    );
+    let (x, y) = (
+        row.rect.x + 4,
+        panel.body.y + row.rect.y + row.rect.height / 2,
+    );
+    let base = pixel(&chrome, panel.width, x, y);
+    let got = pixel(&hovering, panel.width, x, y);
+    assert_near(got, base.mix(look.theme.foreground, ladder.hover.alpha));
+    let role = base.mix(ladder.hover.color, ladder.hover.alpha);
+    assert!(
+        !near(got, role),
+        "the row took the hover role color: {got:?} vs {role:?}"
+    );
+
+    // The switch's off track is the selected tint over the surface.
+    let off = panel_with_look(&history, &look, Dnd::Off);
+    let off_px = paint_with_look(&off, &look, hole);
+    let switch = off.header.switch;
+    assert_near(
+        pixel(
+            &off_px,
+            off.width,
+            switch.x + switch.width - 4,
+            switch.y + switch.height / 2,
+        ),
+        look.over_surface(ladder.selected),
+    );
+}
+
+fn panel_with_look(history: &crate::model::history::History, look: &Look, dnd: Dnd) -> Panel {
+    let groups = group(history);
+    let input = Input {
+        groups: &groups,
+        collapsed: &[],
+        fresh: &[],
+        dnd: Status {
+            dnd,
+            source: Source::Default,
+            until: None,
+        },
+        schedule: None,
+        width: 400,
+        border: 1,
+        radius: 12,
+        max_height: 0,
+        min_height: 0,
+        pad: Pad::ZERO,
+        now_ms: 2_000,
+        time_style: crate::config::TimeStyle::Relative,
+    };
+    layout(&input, &text(), look, &Wall::utc())
+}
+
+fn paint_with_look(panel: &Panel, look: &Look, marks: Marks<'_>) -> Vec<u8> {
+    let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+    let mut glyphs = text();
+    let mut canvas = Canvas::new(&mut pixels, panel.width, panel.height).unwrap();
+    let moon = Moon::at(crate::center::layout::MOON_PX);
+    paint(
+        &mut canvas,
+        &mut glyphs,
+        panel,
+        &crate::config::Config::default(),
+        look,
+        None,
+        &moon,
+        &Scene {
+            marks,
+            ..Scene::default()
+        },
+        Dev::UNIT,
+        Base::Nothing,
+    );
+    pixels
+}
+
+fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> Color {
+    let at = (y as usize * width as usize + x as usize) * 4;
+    Color {
+        r: pixels[at + 2],
+        g: pixels[at + 1],
+        b: pixels[at],
+    }
+}
+
+fn near(got: Color, want: Color) -> bool {
+    let close = |a: u8, b: u8| a.abs_diff(b) <= 1;
+    close(got.r, want.r) && close(got.g, want.g) && close(got.b, want.b)
+}
+
+fn assert_near(got: Color, want: Color) {
+    assert!(near(got, want), "{got:?} is not {want:?}");
+}
