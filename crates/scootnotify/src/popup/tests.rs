@@ -625,6 +625,36 @@ fn a_restack_enters_a_new_card_from_the_bars_bell() {
     assert_eq!(pose.alpha, 0);
 }
 
+/// The step that lands the last ghost queues its receipt itself: the next
+/// draw that would drain it may never come (the surface is hidden).
+#[test]
+fn a_landing_is_queued_by_the_frame_that_lands_it() {
+    use crate::view::motion::Exit;
+    let mut app = App::new(Config::default(), moving_look(Curve::EaseOut));
+    let one = stack_of(&app, &[1]);
+    let t0 = Instant::now();
+    app.stack = one.clone();
+    app.motion.retarget(&Stack::empty(), &one, t0);
+    app.motion.settle(t0 + std::time::Duration::from_secs(5));
+    app.motion.set_bell(Some((20.0, -10.0)));
+    app.motion.retarget_exits(
+        &one,
+        &Stack::empty(),
+        t0 + std::time::Duration::from_secs(5),
+        &[(1, Exit::Stow)],
+        None,
+    );
+    app.stack = Stack::empty();
+    app.pending.clear();
+    app.step(t0 + std::time::Duration::from_secs(10));
+    assert!(
+        matches!(app.pending.last(), Some(Event::Landed(1))),
+        "queued by the landing step, not a later draw: {:?}",
+        app.pending
+    );
+    assert!(!app.motion.active());
+}
+
 #[test]
 fn a_card_in_motion_is_hit_where_it_is_seen() {
     let mut app = App::new(Config::default(), moving_look(Curve::EaseOut));

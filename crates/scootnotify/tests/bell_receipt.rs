@@ -62,10 +62,12 @@ fn bell_crop(
     bus: &scoot_dbus::testdaemon::Daemon,
     bar: &std::path::Path,
     output: &str,
+    ox: i64,
 ) -> [i64; 4] {
     let layout = wait_layout(session, bus, bar);
     let (bell, _) = bell_on(&layout, output).expect("the bell on the stack's output");
-    [bell[0] - 8, bell[1] - 6, bell[2] + 56, bell[3] + 12]
+    // The screenshot is output-local and the layout is global.
+    [bell[0] - ox - 8, bell[1] - 6, bell[2] + 56, bell[3] + 12]
 }
 
 fn wait_layout(
@@ -95,7 +97,7 @@ fn an_expiring_card_flashes_the_bell_without_another_wake() {
     let Some((bus, session, bar)) = setup("bell-receipt") else {
         return;
     };
-    let (output, _, _) = second_output(&session);
+    let (output, ox, _) = second_output(&session);
     write_look_motion(&session, 200);
     let mut bar_child = spawn_bar(&session, &bus, &bar);
     wait_layout(&session, &bus, &bar);
@@ -111,11 +113,11 @@ fn an_expiring_card_flashes_the_bell_without_another_wake() {
     let (shown, expires) = card_times(&session, &bus);
     // The arrival flash (2 s) has ended and the card is still up.
     wait_until_ms(shown + 2300);
-    let bell = bell_crop(&session, &bus, &bar, &output);
-    let before = scoot_shot(&session, &bus, "receipt-before");
+    let bell = bell_crop(&session, &bus, &bar, &output, ox);
+    let before = scoot_shot(&session, &bus, "receipt-before", Some(2));
     // Past the expiry and the 200 ms flight, inside the 2 s receipt.
     wait_until_ms(expires + 700);
-    let after = scoot_shot(&session, &bus, "receipt-after");
+    let after = scoot_shot(&session, &bus, "receipt-after", Some(2));
     assert_ne!(
         crop_rgba(&before, bell),
         crop_rgba(&after, bell),
@@ -146,7 +148,7 @@ fn a_receipt_cleared_by_the_center_does_not_paint_the_next_arrival() {
     let Some((bus, session, bar)) = setup("bell-stale") else {
         return;
     };
-    let (output, _, _) = second_output(&session);
+    let (output, ox, _) = second_output(&session);
     write_look_motion(&session, 200);
     let mut bar_child = spawn_bar(&session, &bus, &bar);
     wait_layout(&session, &bus, &bar);
@@ -162,13 +164,13 @@ fn a_receipt_cleared_by_the_center_does_not_paint_the_next_arrival() {
     notify_as(&mut client, 902, "foot", 4000);
     let (_, expires) = card_times(&session, &bus);
     wait_until_ms(expires + 700);
-    let bell = bell_crop(&session, &bus, &bar, &output);
-    let foot = scoot_shot(&session, &bus, "stale-foot");
+    let bell = bell_crop(&session, &bus, &bar, &output, ox);
+    let foot = scoot_shot(&session, &bus, "stale-foot", Some(2));
 
     // Read it: the center opens, marks it seen and empties the badge.
     assert!(notify_msg(&session, &bus, &["center", "open"]).is_some());
     std::thread::sleep(Duration::from_millis(1200));
-    let accent = scoot_shot(&session, &bus, "stale-accent");
+    let accent = scoot_shot(&session, &bus, "stale-accent", Some(2));
     assert_ne!(
         crop_rgba(&foot, bell),
         crop_rgba(&accent, bell),
@@ -179,7 +181,7 @@ fn a_receipt_cleared_by_the_center_does_not_paint_the_next_arrival() {
     // the foot landing's.
     notify_as(&mut client, 903, "firefox", 0);
     std::thread::sleep(Duration::from_millis(400));
-    let next = scoot_shot(&session, &bus, "stale-next");
+    let next = scoot_shot(&session, &bus, "stale-next", Some(2));
     assert_ne!(
         crop_rgba(&next, bell),
         crop_rgba(&accent, bell),

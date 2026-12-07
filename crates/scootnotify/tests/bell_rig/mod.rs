@@ -288,13 +288,21 @@ pub fn notify_as(client: &mut Conn, token: u64, app: &str, timeout_ms: i32) {
     );
 }
 
-/// A screenshot of the compositor: width, height and RGBA pixels.
-pub fn scoot_shot(session: &Session, bus: &Daemon, tag: &str) -> (u32, u32, Vec<u8>) {
+/// A screenshot of the compositor's `output` (scoot's 1-based index; `None`
+/// is the primary output): width, height and RGBA pixels.
+pub fn scoot_shot(
+    session: &Session,
+    bus: &Daemon,
+    tag: &str,
+    output: Option<u32>,
+) -> (u32, u32, Vec<u8>) {
     let path = session.scratch.0.join(format!("shot-{tag}.png"));
     let mut command = Command::new(scoot_bin());
-    command
-        .args(["msg", "screenshot", "--no-cursor", "--out"])
-        .arg(&path);
+    command.args(["msg", "screenshot", "--no-cursor"]);
+    if let Some(output) = output {
+        command.arg("--output").arg(output.to_string());
+    }
+    command.arg("--out").arg(&path);
     env(&mut command, session, bus);
     let out = command.output().expect("scoot runs");
     assert!(

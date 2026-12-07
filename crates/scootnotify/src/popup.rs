@@ -762,6 +762,14 @@ impl App {
         }
     }
 
+    /// Advances the motion one frame and hands over what landed in it.
+    /// The frame that lands the last ghost asks for no next one, so the
+    /// receipt must be queued here, not on a later draw.
+    fn step(&mut self, now: Instant) {
+        self.advance(now);
+        self.drain_landed();
+    }
+
     /// Hands the motion's landings to the daemon: a stowed card whose
     /// flight ended is the bell's receipt. Called on every draw, moving or
     /// not: a scale change can drop a ghost between two frames, and that
@@ -813,11 +821,7 @@ impl App {
             return;
         }
         if self.motion.active() {
-            self.advance(Instant::now());
-            // The last ghost can land right here, and that frame asks for
-            // no next one: hand its receipt over now, not on a draw that
-            // may never come on an idle desktop.
-            self.drain_landed();
+            self.step(Instant::now());
             if self.live.is_none() {
                 return;
             }
