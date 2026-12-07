@@ -128,6 +128,39 @@ fn a_card_has_its_ring_fill_and_ink() {
     assert!(ink, "the summary draws foreground ink");
 }
 
+/// A look's `[state]` reaches the repaint: the ring is its hairline over
+/// the surface, a quiet button's hover fill is its hover, and the first
+/// button's fill is its selected step over the app accent ([card]
+/// `app-accent = false`, so the accent is the look's own).
+#[test]
+fn a_look_state_ladder_paints_the_cards_ring_hover_and_first_button() {
+    let font_text = make_text();
+    let (look, notes) = crate::look::parse(
+        "[colors]\nforeground = \"#ffffff\"\ndim = \"#808080\"\nsurface = \"#101010\"\n\
+         accent = \"#0000ff\"\nhairline = \"#ff0000ff\"\n\
+         state-hover = \"#00ff00ff\"\nstate-selected = \"#0000ffff\"\n\
+         [card]\napp-accent = false\n",
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    let config = Config::default();
+    let single = note(1, "Hello", "World");
+    let stack = layout::layout_styled(
+        &[&single],
+        &config,
+        &font_text,
+        look.font_size_px,
+        2_000,
+        &look,
+        &crate::view::clock::Wall::utc(),
+    );
+    let card = &stack.cards[0];
+    assert_eq!(card.inks.hover, Color::parse("#00ff00").unwrap());
+    assert_eq!(card.primary.0, Color::parse("#0000ff").unwrap());
+    let (pixels, width, _) = painted(&stack, &look);
+    let ring = Color::parse("#ff0000").unwrap();
+    assert_eq!(at(&pixels, width, width / 2, 0), [ring.r, ring.g, ring.b]);
+}
+
 /// The corner radius is the look's, unless the config file sets one: the
 /// pixel 2 px in and 2 px down from the corner is inside the card at
 /// radius 8 (the built-in) and the desktop behind it at radius 40.

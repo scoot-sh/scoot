@@ -366,10 +366,11 @@ false`](../../desktop/notifications/) writes.
 | Summary | `foreground` |
 | Body, app name | `dim`; `foreground` when `dim` is under 4.5:1 on the card |
 | Time, close glyph, "N more" | `dim` |
-| Ring (low, normal) | `foreground` at 10% over the card |
+| Ring (low, normal) | the ladder's `hairline` over the card (default `foreground` at 10%) |
 | Ring, critical | `urgent` |
-| App tile and first button | the app's own color (see [Card styles](#card-styles)), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
-| Hovered button, close and pill | `foreground` at 8% over the card |
+| App tile | the app's own color (see [Card styles](#card-styles)), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
+| First button | the app's own color at the ladder's `selected` alpha (default 18%), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
+| Hovered quiet button, close and pill | the ladder's `hover` over the card (default `foreground` at 8%) |
 | Glow (`shadow = "glow"`) | `border` on low cards, `focus` on normal ones, `urgent` on critical |
 | Progress bar | `accent` over a `dim` track |
 | Link text (not clickable) | `accent` |
@@ -380,6 +381,18 @@ false`](../../desktop/notifications/) writes.
 | Motion | `effects.motion`, `effects.motion-duration-ms`, `effects.motion-bounce`, `card.enter`, `card.exit` (see [Motion](#motion)) |
 | Accent marker, outline, per-app color | `card.mark`, `card.shape`, `card.app-accent` (see [Card styles](#card-styles)) |
 | Summary weight and spacing | `title.weight`, `title.spacing` (see [Title weight and spacing](#title-weight-and-spacing)) |
+
+A look with a [`[state]`
+table](../reference/look-format.md#state-ladder) themes the cards and the
+notification center. On a card, the ring is the ladder's `hairline` over
+the surface, a hovered quiet button, close or pill is its `hover`, and the
+first button is the app color at its `selected` alpha (`urgent` on a
+critical card). In the center, the panel ring is `hairline` over the
+surface, the Clear all button and the switch's ring use `hover` and
+`selected`, and the switch's off track is `selected`; the center's rows
+(group heads and entries), dismiss buttons and quiet button fills take the
+step's **alpha over `foreground`**, not its role color. Without `[state]`
+the defaults in the table are the foreground ladder, so nothing changes.
 
 `colors.hover`, `colors.match`, `colors.selection`,
 `colors.selection-text` and `colors.accent-fg` are accepted and draw
@@ -550,7 +563,10 @@ Every card has the same anatomy, whatever the look:
   one that cannot be decoded leaves an empty square.
 - **Progress bar** from the `value` hint. A card updated in place
   (`replaces_id`) keeps its place in the stack.
-- **Buttons**, up to four. The first is tinted with the app's color.
+- **Buttons**, up to four. The first is filled with the app's color at the
+  ladder's `selected` alpha (`urgent` on a critical card, one more `hover`
+  step while hovered); the rest stay quiet until hovered, then take the
+  ladder's `hover` over the card.
 - **Meta line**: the app name and how long ago
   ([`time_style`](#limits)), "foot · now".
 

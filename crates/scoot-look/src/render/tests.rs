@@ -1725,3 +1725,103 @@ fn a_hand_built_look_with_a_bad_backdrop_is_refused_not_rendered() {
     assert!(render_notify(&look, &RenderInputs::default()).is_err());
     assert!(render_launch(&look, &RenderInputs::default()).is_ok());
 }
+
+/// A resolved look with `extra` inserted before `[cursor]` (the minimal
+/// look's last table): `[state]` and friends.
+fn with_state(extra: &str) -> ResolvedLook {
+    let text =
+        crate::schema::tests::minimal_toml().replacen("[cursor]", &format!("{extra}[cursor]"), 1);
+    let raw = parse_look_toml(text.as_bytes()).expect("parses");
+    let map = BTreeMap::from([("x".to_string(), (raw, Origin::User))]);
+    resolve(&map, "x").expect("resolves")
+}
+
+#[test]
+fn the_notify_fragment_carries_the_state_ladder_when_the_look_has_one() {
+    let look = with_state(
+        "[state]\nhover = { alpha = 0.4 }\nselected = { role = \"accent\", alpha = 0.5 }\n\
+         hairline = { alpha = 0.2 }\n",
+    );
+    let notify: toml::Table =
+        toml::from_str(&render_notify(&look, &RenderInputs::default()).expect("renders"))
+            .expect("TOML");
+    // The minimal look: foreground #F6EEDC, accent #FFA45C.
+    assert_eq!(notify["colors"]["state-hover"].as_str(), Some("#f6eedc66"));
+    assert_eq!(
+        notify["colors"]["state-selected"].as_str(),
+        Some("#ffa45c80")
+    );
+    assert_eq!(notify["colors"]["hairline"].as_str(), Some("#f6eedc33"));
+    // The launcher reads none of the three: no key, so no unknown-key
+    // refusal on the next open.
+    let launch = render_launch(&look, &RenderInputs::default()).expect("renders");
+    for key in ["state-hover", "state-selected", "hairline"] {
+        assert!(!launch.contains(key), "{key} in\n{launch}");
+    }
+}
+
+#[test]
+fn a_look_without_state_renders_no_notify_state_keys() {
+    let plain = render_notify(&moonrise(), &RenderInputs::default()).expect("renders");
+    for key in ["state-hover", "state-selected", "hairline"] {
+        assert!(!plain.contains(key), "{key} in\n{plain}");
+    }
+}
+
+#[test]
+fn an_app_overridden_role_color_moves_the_notify_state_tint() {
+    let mut look = with_state(
+        "[state]\nhover = { alpha = 0.5 }\nselected = { role = \"accent\", alpha = 0.5 }\n\
+         hairline = { alpha = 0.5 }\n",
+    );
+    look.apps
+        .entry("scootnotify".to_string())
+        .or_default()
+        .extend([
+            (
+                "colors.foreground".to_string(),
+                toml::Value::String("#010203".to_string()),
+            ),
+            (
+                "colors.accent".to_string(),
+                toml::Value::String("#040506".to_string()),
+            ),
+        ]);
+    let notify: toml::Table =
+        toml::from_str(&render_notify(&look, &RenderInputs::default()).expect("renders"))
+            .expect("TOML");
+    assert_eq!(notify["colors"]["foreground"].as_str(), Some("#010203"));
+    assert_eq!(notify["colors"]["accent"].as_str(), Some("#040506"));
+    assert_eq!(notify["colors"]["state-hover"].as_str(), Some("#01020380"));
+    assert_eq!(notify["colors"]["hairline"].as_str(), Some("#01020380"));
+    assert_eq!(
+        notify["colors"]["state-selected"].as_str(),
+        Some("#04050680")
+    );
+}
+
+#[test]
+fn a_notify_state_override_is_refused_and_points_at_the_state_table() {
+    for key in crate::allowlist::NOTIFY_STATE_KEYS {
+        let mut look = moonrise();
+        look.apps
+            .entry("scootnotify".to_string())
+            .or_default()
+            .insert(key.to_string(), toml::Value::String("#010203".to_string()));
+        let error = render_notify(&look, &RenderInputs::default()).expect_err(key);
+        let text = error.to_string();
+        assert!(text.contains(key), "{key}: {text}");
+        assert!(text.contains("[state]"), "{key}: {text}");
+    }
+}
+
+#[test]
+fn a_hand_built_look_with_a_bad_state_color_or_alpha_is_refused_not_rendered() {
+    let mut look = with_state("[state]\nhover = { alpha = 0.5 }\n");
+    look.palette.foreground = "not-a-color".to_string();
+    assert!(render_notify(&look, &RenderInputs::default()).is_err());
+
+    let mut look = with_state("[state]\nhover = { alpha = 0.5 }\n");
+    look.state.as_mut().expect("a ladder").hover.alpha = 2.0;
+    assert!(render_notify(&look, &RenderInputs::default()).is_err());
+}

@@ -44,7 +44,7 @@ const SURFACE: &str = "#1e1e2e";
 const MOTION_LOOK: &str = "motion = \"spring\"\nmotion-duration-ms = 300\nmotion-bounce = 0.5\n[card]\nenter = \"slide\"\nexit = \"fade\"\napp-accent = false\n";
 
 /// The card ring: the state ladder's hairline (the foreground at 26/255)
-/// over the default surface, which is also the header rule's color.
+/// over the default surface.
 fn ring() -> [u8; 3] {
     let surface = scootui::color::Color::parse(SURFACE).unwrap();
     let foreground = scootui::color::Color::parse(FOREGROUND).unwrap();
@@ -210,8 +210,7 @@ fn wait_until(server: &mut Child, log: &Path, what: &str, mut check: impl FnMut(
     }
 }
 
-/// The first row of every run of the ring color down column `x`: a card
-/// has three, its top edge, its header rule and its bottom edge.
+/// The first row of every run of the ring color down column `x`.
 fn ring_runs(session: &Session, x: u32) -> Vec<u32> {
     let shot = session.scoot_screenshot(1);
     let mut runs = Vec::new();

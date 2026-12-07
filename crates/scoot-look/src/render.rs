@@ -437,6 +437,43 @@ fn bar_state_colors(
     })
 }
 
+/// The notification fragment's `[colors]` keys for `state`: the three
+/// steps the cards read, as `#rrggbbaa` tints. The role colors are the
+/// colors the fragment ends up with, so an `[apps.scootnotify]` override of
+/// `colors.foreground` or `colors.accent` moves the tint with it, as the
+/// bar's does. A hand-built look with a malformed color or alpha is
+/// refused here, as the schema refuses it on parse.
+fn notify_state_colors(
+    look: &ResolvedLook,
+    state: &crate::ladder::State,
+) -> Result<[(&'static str, String); 3], GrammarError> {
+    let mut palette = look.palette.clone();
+    if let Some(overrides) = look.apps.get("scootnotify") {
+        for (key, role) in [
+            ("colors.foreground", &mut palette.foreground),
+            ("colors.accent", &mut palette.accent),
+        ] {
+            if let Some(toml::Value::String(color)) = overrides.get(key) {
+                color.clone_into(role);
+            }
+        }
+    }
+    let tint = |step: crate::ladder::Step| {
+        step.tint(&palette).ok_or_else(|| {
+            GrammarError::new(
+                "state",
+                "every color must be #rrggbb and every alpha 0.0 to 1.0",
+            )
+        })
+    };
+    // The `[colors]` key names, without the look's `colors.` prefix.
+    Ok([
+        ("hairline", tint(state.hairline)?),
+        ("state-hover", tint(state.hover)?),
+        ("state-selected", tint(state.selected)?),
+    ])
+}
+
 /// Render the greeter fragment (`greet.toml`): the thirteen color roles
 /// of the shell-app contract (design section 9), the look's UI sans at
 /// its app size, opaque, with the look's radius. scootgreet reads this at
@@ -690,6 +727,19 @@ fn render_shell_fragment(
             // other section rather than drop it, so a future key is
             // visible instead of silently lost.
             sections.entry(section).or_default().extend(keys);
+        }
+    }
+    // The notification cards' state ladder: the three steps the card reads,
+    // when the look opts into `[state]`. A look without it renders exactly
+    // the fragment it always did, and the daemon falls back to the ladder
+    // of the foreground. The role colors come after the overrides above, so
+    // an app's own `colors.foreground` or `colors.accent` moves the tint
+    // with it.
+    if app == "scootnotify"
+        && let Some(state) = &look.state
+    {
+        for (key, tint) in notify_state_colors(look, state)? {
+            colors.insert(key.to_string(), toml_str(&tint));
         }
     }
     // The resolved file for the family above: only while the family is the

@@ -70,12 +70,14 @@ impl Scene {
         let live: Vec<&Notification> = notes.iter().collect();
         let pad = self.logical.as_ref().map_or(Pad::ZERO, Shadow::pad);
         let stack = layout::inset(
-            layout::layout(
+            layout::layout_styled(
                 &live,
                 &self.config,
                 &self.text,
                 self.look.font_size_px,
                 2_000,
+                &self.look,
+                &crate::view::clock::Wall::utc(),
             ),
             pad,
         );
@@ -192,6 +194,30 @@ fn a_card_sits_where_the_layout_puts_it_at_every_scale() {
         // The card never leaves the buffer it was sized by.
         assert!(
             rect.x + rect.width <= w + 1 && rect.y + rect.height <= h + 1,
+            "{scale}"
+        );
+    }
+}
+
+/// The state ladder is resolved once at look load, before layout and
+/// device scaling: a card's ring is the look's hairline at scale 1 and 2
+/// alike.
+#[test]
+fn a_state_ladder_ring_is_the_looks_at_both_scales() {
+    let (look, notes) = crate::look::parse("[colors]\nhairline = \"#ff0000ff\"\n");
+    assert!(notes.is_empty(), "{notes:?}");
+    let notes = [note(1, "Hello", "World")];
+    for scale in [Scale::Integer(1), Scale::Integer(2)] {
+        let mut scene = Scene::new(ShadowStyle::None, scale);
+        scene.look = look.clone();
+        let stack = scene.stack(&notes);
+        let (pixels, w, _) = scene.paint(&stack);
+        let rect = scene.dev().rect(stack.cards[0].rect);
+        let middle = rect.x + rect.width * 3 / 4;
+        let ring = scene.look.over_surface(scene.look.ladder().hairline);
+        assert_eq!(
+            rgb_of(pixel(&pixels, w, middle, rect.y)),
+            bgr(ring),
             "{scale}"
         );
     }

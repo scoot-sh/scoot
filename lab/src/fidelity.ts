@@ -638,6 +638,10 @@ export const LAB_APPROXIMATIONS = [
     what: "A capsule bar's hairline and lit top edge (bar.shape islands or island, a look with [state]) are drawn by the lab's own hairline and top-highlight effects (lab.hairline, lab.highlight), not from the look's [state] ladder, as for the bar's popups: the lab does not read [state] yet. Native draws them only from [state], 1 device pixel wide, the lit row faded across the corners.",
   },
   {
+    id: "notify-card-ladder",
+    what: "A look's [state] ladder reaches the notification cards natively: notify.toml carries the hairline, state-hover and state-selected tints; the card's ring and hover fills paint the hairline and hover tints, and the first button paints the selected alpha over the app color. The lab does not model [state] yet, so its cards draw the default foreground ladder, as the bar's popups do above. No shipped look sets [state], so the default previews match.",
+  },
+  {
     id: "bell-badge-cutout",
     what: "The bell badge's cutout is a CSS mask on the icon: an ellipse through the outside of a max(1, height/8) ring around the badge pill, so the bar's fill or a chip shows through it as natively (scootbar fills the ring's pill from the pixels under the badge). For one digit the badge is round and the hole is the native ring; for two digits the ellipse runs a little thinner than the native pill's ring at the badge's flat sides.",
   },

@@ -646,3 +646,28 @@ fn a_look_sets_the_bar_shape_and_chrome_from_closed_sets() {
     assert_eq!(BAR_CHROMES, ["none", "chips", "separators"]);
     assert!(check_app_value("scootbar", "workspaces.pill-shape", &text("underline")).is_none());
 }
+
+#[test]
+fn the_notify_state_keys_are_the_bar_ladders_subset_and_refuse_as_overrides() {
+    assert_eq!(
+        NOTIFY_STATE_KEYS,
+        [
+            "colors.hairline",
+            "colors.state-hover",
+            "colors.state-selected",
+        ]
+    );
+    for key in NOTIFY_STATE_KEYS {
+        assert!(BAR_STATE_KEYS.contains(&key), "{key}");
+        assert!(!allows("scootnotify", key), "{key} is an override key");
+        let error =
+            check_app_value("scootnotify", key, &toml::Value::String("#010203".into())).expect(key);
+        let text = error.to_string();
+        assert!(
+            text.contains(key) && text.contains("[state]"),
+            "{key}: {text}"
+        );
+        // The same key as a bar override keeps the bar's message.
+        assert!(check_app_value("scootbar", key, &toml::Value::String("#010203".into())).is_some());
+    }
+}

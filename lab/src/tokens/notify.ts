@@ -62,11 +62,12 @@ export function cardColors(fill: string, fg: string, dim: string): CardColors {
 
 // --- scootnotify's own card (crates/scootnotify/src/view/layout.rs) -------
 //
-// The card scootnotify draws natively: a header row (a 20 px app tile, the
-// app name, the absolute time, a close glyph), a hairline, the summary and
-// body, a rounded progress bar, quiet buttons, and a "N more · Clear all"
-// pill under a stack of two or more. Every length is logical px at the
-// look's 13 px text; the header and button text scale with it.
+// The card scootnotify draws natively: a 36 px app tile at the left, the
+// summary and body, a rounded progress bar, quiet buttons, a quiet meta
+// line ("app · now") last, and a "N more · Clear all" pill under a stack
+// of two or more, all inside a hairline ring. An image, when present, is a
+// 44 px square at the right. Every length is logical px at the look's
+// 13 px text; the meta and button text scale with it.
 
 /** scootnotify's card geometry, logical px (view/layout.rs constants). */
 export const NATIVE_CARD = {
@@ -179,7 +180,7 @@ export interface NativeColors {
   body: string
   /** The time and the close glyph: dim. */
   faint: string
-  /** The ring and the header rule: fg at the ladder's hairline step. */
+  /** The ring: fg at the ladder's hairline step. */
   hairline: string
   /** A hovered button or close: fg at the hover step. */
   hover: string
