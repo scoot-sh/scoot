@@ -10,7 +10,7 @@ nothing here is invoked by `cargo`, CI, or the Nix build.
 | 1 | `scoot-core::layout` arithmetic: water-filling `distribute`, `starts`, `scroll_into_view` | Lean 4.36 | A complete, `sorry`-free proof of the water-filling contract and of its equivalence to the old fixed-point loop, for every length the Rust `len as i32` cast can represent |
 | 2 | The same code as it is compiled | Kani 0.68 | Found two latent overflow panics; both fixed, `column_width` proved total over all `i32` |
 | 3 | `scootbg` daemon claim protocol (`lock`, probe, bind, release) | TLA+ 1.7.4 / TLC | Proved one-daemon-per-socket under the intended lock semantics, and found the exact tamper boundary |
-| 4 | `scoot-core` output eviction/restore (`evict_output`, `restore_output`) | TLA+ 1.7.4 / TLC | Model-checked 17 placement, index, restore-count and origin invariants; no violation |
+| 4 | `scoot-core` output eviction/restore (`evict_output`, `restore_output`) | TLA+ 1.7.4 / TLC | Found a real hand-move/normalize bug in `restore_output`; fixed in `ef88ea0c0` and regression-tested, and the fixed model holds 17 invariants |
 
 Tool versions are pinned in `formal/scripts/fetch-tools.sh`; tools live outside
 the checkout. Run `formal/scripts/fetch-tools.sh` once, then the four
@@ -167,16 +167,20 @@ contract: TLA+ fits.
 workspaces (a set of tiled windows, a set of floating ones, an origin tag),
 the active index and `Output::normalize`; a pending `EvictedOutput` (the
 snapshot of non-empty workspaces, its raw active, the adopter, `adopted_at`,
-the origin and the view); and a ghost pin recording windows a hand move took
-off their adopted path. Actions are `AddOutput`, `Evict` (with or without the
-focus switch, and switching to any adopted workspace), `Restore(target,
-record)`, `HandMoveWithin`, `HandMoveOutput`, `HandFloat`, `Close` and
-`SwitchActive`. The index arithmetic of `remove_output` and `restore_output`
-is transcribed, including the `dropped_before` shift when the switch empties
-a non-trailing active workspace, the `rlen = 0` early return that still
-clears the origin, and the second normalize when the adopter returns to its
-old view. The switch target is nondeterministic over the block, which
-over-approximates the code's "the workspace holding the focused window".
+the origin and the view); and a ghost pin recording a window a hand move
+took off its adopted *workspace object*. Actions are `AddOutput`, `Evict`
+(with or without the focus switch, and switching to any adopted workspace),
+`Restore(target, record)`, `HandMoveWithin`, `HandMoveOutput`, `HandFloat`,
+`Close` and `SwitchActive`. The index arithmetic of `remove_output` and
+`restore_output` is transcribed, including the `dropped_before` shift when
+the switch empties a non-trailing active workspace, the `rlen = 0` early
+return that still clears the origin, and the second normalize when the
+adopter returns to its old view. The phase-1 carry check requires the
+workspace at the adopted index to carry the record's origin tag, and the tag
+is cleared only after phase 1 -- the `ef88ea0c0` fix. `TagCheck = FALSE` is
+the pre-fix variant; the main configs set it true. The switch target is
+nondeterministic over the block, which over-approximates the code's "the
+workspace holding the focused window".
 
 **What is checked.** 17 named invariants:
 
@@ -184,8 +188,8 @@ over-approximates the code's "the workspace holding the focused window".
   shape `Output::normalize` promises;
 - `EveryOpenWindowPlaced`, `NoDuplicates` -- every open window is in exactly
   one place, and no window is in two;
-- `NoYank` -- a window a hand move took off its adopted path is not moved by
-  a restore of that record;
+- `NoYank` -- a window a hand move took off its adopted workspace object (the
+  tagged workspace, not the index) is not moved by a restore of that record;
 - `RestoreOntoAdopterNoop`, `UnknownTargetNoop` -- restoring onto the adopter
   or an unknown output moves no window;
 - `RestoredOnTarget`, `RestoreCountHonest` -- everything a restore moves lands
@@ -203,15 +207,29 @@ over-approximates the code's "the workspace holding the focused window".
 
 ```sh
 formal/tla/run-eviction.sh small   # two windows, finishes in minutes
+formal/tla/run-eviction.sh prefix  # the pre-fix variant; finds the bug
 formal/tla/run-eviction.sh         # three windows, longer
 ```
 
-Two-window config (`ScootEvictionSmall.cfg`):
+Two-window fixed config (`ScootEvictionSmall.cfg`):
 
 ```
-41515731 states generated, 2952340 distinct states found, 0 states left on queue.
-The depth of the complete state graph search is 22.
-Finished in 04min 04s
+40057683 states generated, 2834980 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 23.
+Finished in 03min 16s
+```
+
+Pre-fix config (`ScootEvictionPreFix.cfg`, `TagCheck = FALSE`) -- TLC finds
+the hand-move/normalize bug in five states:
+
+```
+Error: Invariant NoYank is violated.
+State 1: <Initial predicate>   # output 1: [{1}, trailing], output 2: [{2}, trailing]
+State 2: <Evict>               # {2} adopted onto output 1 at index 1, tag 1
+State 3: <AddOutput>           # output 2 back
+State 4: <HandMoveWithin>      # 2 moved into the trailing empty; pin = {<<2, 1>>}
+State 5: <Restore>             # returned = 1, yanked = {2}: 2 carried home
+2535 states generated, 1220 distinct states found, 1059 states left on queue.
 ```
 
 Three-window config (`ScootEviction.cfg`): the graph is much larger. The run
@@ -224,11 +242,11 @@ Progress(15) at 2026-12-07 09:22:12: 185,174,560 states generated, 28,837,131 di
 ```
 (The run was stopped there; TLC had reached depth 15.)
 
-Coverage (`-coverage 1` on the small config) shows every action fires --
-`Evict`, `Restore`, `AddOutput`, `HandMoveWithin`, `HandMoveOutput`,
-`HandFloat`, `Close`, `SwitchActive` -- so the checks are not vacuous. For
-example `EvictedBlockPlaced`'s body ran 1,622 times and `OriginCleared`'s
-consequent 26,504 times, including the carries-empty case.
+Coverage (`-coverage 1` on the fixed small config) shows every action fires
+-- `Evict`, `Restore`, `AddOutput`, `HandMoveWithin`, `HandMoveOutput`,
+`HandFloat`, `Close`, `SwitchActive` -- so the checks are not vacuous:
+`OriginCleared`'s consequent ran 32,400 times (including the carries-empty
+case) and `EvictedBlockPlaced`'s body 1,627 times.
 
 **What the model abstracts.** Columns and window order inside a workspace:
 a workspace is two sets, so a same-workspace column reorder is invisible.
@@ -246,15 +264,31 @@ most two non-empty workspaces, and the configs keep at most two non-empty
 workspaces alive. These are real bounds, not a claim about the whole
 protocol.
 
-**A finding that was not a bug.** The first two `NoYank`
-counterexamples were the same normalization alias: a hand move carried a
-window from an adopted workspace into the trailing empty, `normalize` then
-dropped the emptied adopted workspace, and the window landed back on exactly
-the adopted path with only the active index changed. The record is positional
--- output, workspace index, layer -- so the restore cannot distinguish that
-window from an unmoved one, and carrying it is the documented behaviour. The
-ghost pin now only records a move that leaves the adopted path, and is
-dropped when a later normalize brings the window back. No Rust change.
+**A real finding: the hand move into the trailing empty.** The pre-fix
+variant above reproduces a real alias in `restore_output`. After the eviction,
+the adopted workspace is tagged and sits at `adopted_at = 1`. A hand move
+takes window 2 out of it into the trailing empty; `normalize` then drops the
+emptied adopted workspace, and the (untagged) trailing empty that now holds
+window 2 lands on index 1 -- the adopted index, in a different workspace
+object. Phase 1 checked only output, workspace index and layer, so it read
+window 2 as unmoved, carried it home (`returned = 1`, `yanked = {2}`), and
+undid the user's move. That breaks the documented "a hand move stays where it
+is" contract.
+
+Fixed in `ef88ea0c0` (`feat/scratch`): phase 1 now also requires the
+workspace at the adopted index to carry the record's origin tag, and
+`clear_origin` runs after phase 1 rather than before it. The regression test
+is `a_hand_move_into_the_trailing_empty_is_not_carried_back` in
+`crates/scoot-core/src/world/tests/reconnect.rs`. With `TagCheck = TRUE` the
+same scenario leaves window 2 on the adopter and the strict `NoYank`
+invariant holds.
+
+The strict pin also found one case that is *not* a bug: a float then unfloat
+round trip (same tagged workspace, same layer at restore) ends exactly where
+the window was adopted. The invariant is stated over the tagged workspace
+object, so a round trip is not "taken off" it; this wording still catches the
+real alias, whose window is in an untagged workspace even when the index
+aliases.
 
 **Still unproved.** More than one pending record and the two-origin chain;
 an eviction whose output holds three separate workspaces; exact column order,
@@ -324,7 +358,7 @@ CARGO_TARGET_DIR=/tmp/scoot-layout-proto \
   fixed expressions it can overflow only with an absurd column or gap, but a
   `saturating_mul` there would close the family.
 - **The eviction/restore protocol at full size.** The model in section 4
-  covers the state machine and the hand-move bias, but bounds the shell's
+  found and helped fix the hand-move/normalize bug, but bounds the shell's
   record store at one record and an eviction at two non-empty workspaces.
   A two-record chain (the earliest-origin rule) and a three-workspace
   snapshot are the next refinement.

@@ -20,8 +20,11 @@
 \*   - `adopted_at` (the block start *after* the switch's normalize),
 \*     `AdopterView::BeforeBlock(distance)` and `Trailing`, and their
 \*     verified-on-restore indices;
-\*   - carries (window still on its adopted workspace in the same layer),
-\*     the phase-2 takes, the return count, and the origin tag/clear;
+\*   - carries (window still on the *tagged* workspace at the adopted index,
+\*     in the same layer), the phase-2 takes, the return count, and the
+\*     origin tag/clear. The tag is read in phase 1 and cleared after it,
+\*     which is the `ef88ea0c0` fix; `TagCheck = FALSE` models the pre-fix
+\*     check and reproduces the hand-move/normalize counterexample;
 \*   - the active index clamp on the restored output.
 \*
 \* What it abstracts:
@@ -53,12 +56,14 @@
 \*     shape is modelled; the constraint keeps TLC's graph finite and small;
 \*   - one pending record (`MaxStash`), so a second unplug while one is
 \*     pending and the two-origin chain are out of scope;
-\*   - a small bounded set of origin and record tokens.
+\*   - a small bounded set of origin and record tokens;
+\*   - `TagCheck`, a knob for the pre-fix variant. The main configs set it
+\*     true, i.e. the code after `ef88ea0c0`.
 \* `ScootEvictionSmall.cfg` is the two-window instance that finishes in a few
 \* minutes; `ScootEviction.cfg` is the three-window one.
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
-CONSTANTS Windows, Outputs, MaxWs, MaxStash, MaxTokens, MaxOrigins
+CONSTANTS Windows, Outputs, MaxWs, MaxStash, MaxTokens, MaxOrigins, TagCheck
 
 Layers == {"tiled", "floating"}
 
@@ -162,38 +167,58 @@ SnapshotWindows(R) ==
       \E k \in 1..Len(R.snapshot) :
         x \in R.snapshot[k].tiled \union R.snapshot[k].floating }
 
-\* Is `x` still at exactly the path the adoption put it on? The restore's
-\* promise is positional: a workspace index and a layer, not a workspace
-\* identity. A hand move that normalizes back onto the same path has not
-\* left it.
-AtRecordPathIn(s, R, x) ==
+\* Does the workspace at the adopted index still carry the record's origin
+\* tag? `restore_output`'s phase 1 requires it (`still_adopted`), because a
+\* hand move into the trailing empty followed by a normalize can put that
+\* window on the adopted index in a *different* workspace object. The tag
+\* is the adoption association; an index alone aliases.
+StillAdopted(R, k) ==
+  R.origin = 0 \/
+  (R.adopted_at + k < Len(ws[R.adopted_by])
+   /\ WsAt(ws[R.adopted_by], R.adopted_at + k).origin = R.origin)
+
+\* Is `x` on the adopted *workspace object* it was carried into: the tagged
+\* workspace at its snapshot ordinal, in the snapshot's layer? This is
+\* deliberately identity by tag, not by index: a hand move into the trailing
+\* empty followed by a normalize can put the window on the adopted index in
+\* an untagged workspace, and that is still "off" the adopted workspace.
+AtAdoptedPlaceIn(s, R, x) ==
   /\ R.adopted_by # 0
   /\ \E k \in 1..Len(R.snapshot) :
-       (LocIn(s, x))[1] = R.adopted_by
-       /\ (LocIn(s, x))[2] = R.adopted_at + (k - 1)
-       /\ ( (x \in R.snapshot[k].tiled /\ (LocIn(s, x))[3] = "tiled")
-            \/ (x \in R.snapshot[k].floating /\ (LocIn(s, x))[3] = "floating") )
+       R.adopted_at + (k - 1) < Len(s[R.adopted_by])
+       /\ (R.origin = 0
+           \/ WsAt(s[R.adopted_by], R.adopted_at + (k - 1)).origin = R.origin)
+       /\ ( (x \in R.snapshot[k].tiled
+             /\ (LocIn(s, x))[1] = R.adopted_by
+             /\ (LocIn(s, x))[2] = R.adopted_at + (k - 1)
+             /\ (LocIn(s, x))[3] = "tiled")
+            \/ (x \in R.snapshot[k].floating
+                /\ (LocIn(s, x))[1] = R.adopted_by
+                /\ (LocIn(s, x))[2] = R.adopted_at + (k - 1)
+                /\ (LocIn(s, x))[3] = "floating") )
 
-\* Pin a window to each pending record's id when a hand move leaves that
-\* record's adopted path: a restore of the record must leave it alone.
+\* Pin a window to each pending record while the window is off the adopted
+\* workspace object: a restore of that record must leave it where the user
+\* put it. A move that leaves the index but not the tagged workspace (the
+\* pre-fix alias) stays pinned; a float-and-unfloat round trip ends back on
+\* the tagged workspace and is not a move off it.
 PinsFor(s, x) ==
   {<<x, stash[i].id>> :
      i \in {j \in 1..Len(stash) :
              x \in SnapshotWindows(stash[j])
-             /\ ~AtRecordPathIn(s, stash[j], x)}}
+             /\ ~AtAdoptedPlaceIn(s, stash[j], x)}}
 
-\* A pin only means something while the window is observably off the path.
-\* A later normalize can shift it back on (the protocol is positional), and
-\* then the restore may carry it like any other unmoved window.
 HasToken(t) == \E i \in 1..Len(stash) : stash[i].id = t
 
 RecOf(t) == CHOOSE r \in {stash[i] : i \in 1..Len(stash)} : r.id = t
 
-PinAlive(s, p) == HasToken(p[2]) /\ ~AtRecordPathIn(s, RecOf(p[2]), p[1])
+PinAlive(s, p) == HasToken(p[2]) /\ ~AtAdoptedPlaceIn(s, RecOf(p[2]), p[1])
 
-LivePins(s) == {p \in pin : PinAlive(s, p)}
+PinsAlive(s) == {p \in pin : PinAlive(s, p)}
 
-LivePinsExcept(s, t) == {p \in pin : p[2] # t /\ PinAlive(s, p)}
+PinsAliveExcept(s, t) == {p \in pin : p[2] # t /\ PinAlive(s, p)}
+
+PinsAfter(s, x) == PinsAlive(s) \union PinsFor(s, x)
 
 UsedOrigins ==
   UNION {{WsAt(ws[o], i).origin : i \in 0..Len(ws[o])-1} : o \in Outputs} \ {0}
@@ -261,7 +286,7 @@ Evict(o, t, switching, ordinal) ==
         /\ op' = "evict"
         /\ lastRec' = pre.record
         /\ lastTarget' = t
-        /\ pin' = LivePins(ws')
+        /\ pin' = PinsAlive(ws')
         /\ beforeOut' = [y \in Windows |-> OutOf(ws', y)]
         /\ targetWasFresh' = FALSE
         /\ UNCHANGED <<open, returned, yanked>>
@@ -273,8 +298,10 @@ Evict(o, t, switching, ordinal) ==
 \* The window is still where the adoption put it: on the adopter, on the
 \* adopted workspace ordinal `k`, in the same layer.
 EligibleIn(R, a, k, x, layer) ==
-  a # 0 /\ LET loc == LocIn(ws, x)
-             IN loc[1] = a /\ loc[2] = R.adopted_at + k /\ loc[3] = layer
+  a # 0
+  /\ (TagCheck => StillAdopted(R, k))
+  /\ LET loc == LocIn(ws, x)
+     IN loc[1] = a /\ loc[2] = R.adopted_at + k /\ loc[3] = layer
 
 CarriedTiled(R, a, k) ==
   {x \in R.snapshot[k+1].tiled : EligibleIn(R, a, k, x, "tiled")}
@@ -321,7 +348,7 @@ Restore(target, r) ==
      IN IF noop
         THEN /\ ws' = ws
              /\ active' = active
-             /\ pin' = LivePinsExcept(ws, R.id)
+             /\ pin' = PinsAliveExcept(ws, R.id)
              /\ stash' = RemoveAt(stash, r - 1)
              /\ returned' = 0
              /\ yanked' = {}
@@ -331,7 +358,10 @@ Restore(target, r) ==
              /\ beforeOut' = [y \in Windows |-> OutOf(ws, y)]
              /\ targetWasFresh' = (Len(ws[target]) = 1)
                /\ UNCHANGED <<up, open>>
-        ELSE LET cleared == IF liveAdopter /\ R.origin # 0
+        ELSE \* Phase 1 (`CarriedSet`/`Rebuilt`) reads the tags from `ws`,
+             \* before `cleared` below: the origin is cleared after the carry
+             \* decision, as `ef88ea0c0` made it.
+             LET cleared == IF liveAdopter /\ R.origin # 0
                             THEN [o \in Outputs |->
                                     IF o = a THEN ClearTagIn(ws[o], R.origin) ELSE ws[o]]
                             ELSE ws
@@ -378,7 +408,7 @@ Restore(target, r) ==
                 \* returns before any normalize.
                 THEN /\ ws' = cleared
                      /\ active' = active
-                     /\ pin' = LivePinsExcept(cleared, R.id)
+                     /\ pin' = PinsAliveExcept(cleared, R.id)
                      /\ stash' = RemoveAt(stash, r - 1)
                      /\ returned' = 0
                      /\ yanked' = {}
@@ -391,7 +421,7 @@ Restore(target, r) ==
                 ELSE /\ Len(tnorm.list) <= MaxWs
                      /\ ws' = newWs
                      /\ active' = newActive
-                     /\ pin' = LivePinsExcept(newWs, R.id)
+                     /\ pin' = PinsAliveExcept(newWs, R.id)
                      /\ stash' = RemoveAt(stash, r - 1)
                      /\ returned' = Cardinality(carried)
                      /\ yanked' = yankedNow
@@ -414,12 +444,11 @@ AddOutput(o) ==
   /\ ws' = [ws EXCEPT ![o] = <<EmptyWS>>]
   /\ active' = [active EXCEPT ![o] = 0]
   /\ op' = "add"
-  /\ pin' = LivePins(ws')
   /\ beforeOut' = [y \in Windows |-> OutOf(ws', y)]
   /\ targetWasFresh' = FALSE
   /\ lastRec' = NilRec
   /\ lastTarget' = 0
-  /\ UNCHANGED <<stash, open, returned, yanked>>
+  /\ UNCHANGED <<pin, stash, open, returned, yanked>>
 
 \* `Action::MoveWindowToWorkspaceIndex`: take within the same output,
 \* insert right of the focused column at `k2`, follow it there, normalize.
@@ -440,7 +469,7 @@ HandMoveWithin(x, k2) ==
            IN /\ Len(norm.list) <= MaxWs
               /\ ws' = [ws EXCEPT ![o] = norm.list]
               /\ active' = [active EXCEPT ![o] = norm.active]
-              /\ pin' = LivePins(ws') \union PinsFor(ws', x)
+              /\ pin' = PinsAfter(ws', x)
               /\ op' = "move"
               /\ beforeOut' = [y \in Windows |-> OutOf(ws', y)]
               /\ targetWasFresh' = FALSE
@@ -469,7 +498,7 @@ HandMoveOutput(x, o2) ==
               /\ Len(dstNorm.list) <= MaxWs
               /\ ws' = [ws EXCEPT ![srcO] = srcNorm.list, ![o2] = dstNorm.list]
               /\ active' = [active EXCEPT ![srcO] = srcNorm.active, ![o2] = dstNorm.active]
-              /\ pin' = LivePins(ws') \union PinsFor(ws', x)
+              /\ pin' = PinsAfter(ws', x)
               /\ op' = "move"
               /\ beforeOut' = [y \in Windows |-> OutOf(ws', y)]
               /\ targetWasFresh' = FALSE
@@ -491,7 +520,7 @@ HandFloat(x) ==
                           ELSE [w EXCEPT !.floating = @ \ {x}, !.tiled = @ \union {x}]
            IN /\ ws' = [ws EXCEPT ![o] = [j \in 1..Len(ws[o]) |->
                                             IF j = k + 1 THEN flipped ELSE ws[o][j]]]
-              /\ pin' = LivePins(ws') \union PinsFor(ws', x)
+              /\ pin' = PinsAfter(ws', x)
               /\ op' = "float"
               /\ beforeOut' = [y \in Windows |-> OutOf(ws', y)]
               /\ targetWasFresh' = FALSE
@@ -514,7 +543,7 @@ Close(x) ==
               /\ active' = [active EXCEPT ![o] = norm.active]
               /\ open' = open \ {x}
               /\ op' = "close"
-              /\ pin' = LivePins(ws')
+              /\ pin' = PinsAlive(ws')
               /\ beforeOut' = [y \in Windows |-> OutOf(ws', y)]
               /\ targetWasFresh' = FALSE
               /\ lastRec' = NilRec
@@ -531,7 +560,7 @@ SwitchActive(o, k) ==
      IN /\ ws' = [ws EXCEPT ![o] = norm.list]
         /\ active' = [active EXCEPT ![o] = norm.active]
         /\ op' = "switch"
-        /\ pin' = LivePins(ws')
+        /\ pin' = PinsAlive(ws')
         /\ beforeOut' = [y \in Windows |-> OutOf(ws', y)]
         /\ targetWasFresh' = FALSE
         /\ lastRec' = NilRec

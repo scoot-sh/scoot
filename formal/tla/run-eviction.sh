@@ -9,6 +9,7 @@ config=ScootEviction.cfg
 case "${1:-}" in
     ""|full) ;;
     small) config=ScootEvictionSmall.cfg ;;
+    prefix|pre-fix) config=ScootEvictionPreFix.cfg ;;
     *.cfg) config=$1 ;;
     *) config=$1.cfg ;;
 esac
