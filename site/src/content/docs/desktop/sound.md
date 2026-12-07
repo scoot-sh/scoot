@@ -30,9 +30,12 @@ With the bar running the level is a short popup from the module
 backlight): the shared surface's fill, radius and frame, the module's
 value and track, a slide out of the module's edge and back after 1.6 s.
 It takes no input and never enters the notification center. A second
-change retargets the one popup and extends its hold. If the module is not
-placed the popup enters from the bar's right end; if no bar is running
-(or the request fails) the profile falls back to the wob OSD.
+change retargets the one popup and extends its hold. The toast shows on
+the output whose bar the pointer is over (else the first bar): if the
+source module is not placed on *that* output — including when it is
+placed on another monitor — the popup enters from that bar's right end.
+If no bar is running (or the request fails) the profile falls back to the
+wob OSD.
 
 ![The volume toast emerging from the volume module on the default Afterglow desktop](../../../assets/audio-toast.png)
 
