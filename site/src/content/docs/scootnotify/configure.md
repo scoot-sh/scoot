@@ -625,7 +625,9 @@ or the only one); otherwise a new card enters by its `card.enter` style
 and an expired one glides toward the bar's edge. The bell's badge holds
 the count while the card flies, then flashes the app's color as it
 lands. With `motion = "none"` cards appear and go at rest, with no
-receipt flash: the count was already on the badge.
+receipt flash: the count was already on the badge. A `transient` card,
+or one a rule keeps out of history, has nowhere to be put away: its
+count drops at expiry and there is no receipt.
 
 ### Card styles
 
