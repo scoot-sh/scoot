@@ -325,6 +325,26 @@ fn hiding_the_bar_takes_the_toast_with_it() {
 }
 
 #[test]
+fn a_toast_with_motion_none_appears_and_goes_without_frames() {
+    let Some(mut rig) = Rig::start_placed_bar(
+        "toast-none",
+        "motion = \"none\"\n",
+        "",
+        &[],
+        &["--center", "volume"],
+    ) else {
+        return;
+    };
+    assert!(rig.msg(&["toast", "volume", "49"]).status.success());
+    rig.wait_popup(true, "the toast shown with no entrance");
+    // No room was reserved and no frame callback is owed; the hold alone
+    // takes it away.
+    rig.wait_popup(false, "the toast gone with no exit frames");
+    rig.alive();
+    rig.clean();
+}
+
+#[test]
 fn a_toast_draws_at_scale_2() {
     let Some(mut rig) = Rig::start_scaled("toast-2x") else {
         return;

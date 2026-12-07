@@ -324,3 +324,36 @@ fn origin_of(module: Option<usize>) -> Origin {
 fn close(open: Open) {
     open.destroy();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_name_the_osd_sources_and_fall_back_for_anything_else() {
+        assert_eq!(label("volume"), "Volume");
+        assert_eq!(label("microphone"), "Microphone");
+        assert_eq!(label("brightness"), "Brightness");
+        assert_eq!(label("battery"), "Battery");
+        assert_eq!(label("network"), "Value");
+    }
+
+    #[test]
+    fn the_content_is_the_value_its_track_and_the_mute_note() {
+        let content = toast_content(ToastSpec {
+            label: "Volume",
+            value: 49,
+            max: 100,
+            muted: false,
+        });
+        assert_eq!(content.widgets().len(), 2);
+        assert_eq!(content.label(&content.widgets()[0]), "Volume  49%");
+        let muted = toast_content(ToastSpec {
+            label: "Volume",
+            value: 0,
+            max: 100,
+            muted: true,
+        });
+        assert_eq!(muted.label(&muted.widgets()[0]), "Volume  0%  (muted)");
+    }
+}
