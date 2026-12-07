@@ -554,6 +554,10 @@ export const LAB_APPROXIMATIONS = [
     what: "The volume/brightness toast is a fixed 14 em wide in the lab; natively the popup is sized to its text plus the 13 em minimum (the same width for the values the scripts send, and it would grow rather than clip for a longer one). Both draw the same surface, text row and slider widget; the lab positions it from the volume module's measured rect (the bar's right end when the module is not placed), the same anchor the native popup is given.",
   },
   {
+    id: "toast-states",
+    what: "The lab's toast is always the volume source: it says `Volume`, infers `(muted)` from `osdValue === 0`, and enters with a fixed `translateY(-12px)`. Natively the label comes from the request's `source` (brightness, microphone, or a custom module), the mute note from its `muted` flag (a muted sink at 49 % says so), and the entrance from the look's motion (`motion = \"none\"` moves nothing). The default Afterglow picture with the volume at 49 % matches; a non-default source or a muted level above zero differs.",
+  },
+  {
     id: "keyboard-focus",
     what: "The lab's desktop mock takes keyboard focus where the native surfaces do not: scootbar and scootnotify ask for no keyboard (KeyboardInteractivity::None), so in the lab the bar's workspace and module buttons and the controls on a bar popup, a notification card and the center draw a 2 px outline in their own ink (the volume knob's in the accent), focus inside a notification card lifts it as the pointer would and focus inside the deck fans it, and the look picker's strip is a listbox that holds focus while it is open. The picker's accessibility roles are lab-only. scootlaunch and scootgreet do take the keyboard: the launcher's focus is its own accent field ring, and the greeter's focus ring is part of its design (the greeter gap). Nothing draws until a key moves focus there, so the unfocused mock is unchanged.",
   },
