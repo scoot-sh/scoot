@@ -42,6 +42,11 @@ notification center under the clicked bell; a right click toggles
 do-not-disturb. The profile defines the table empty, so those defaults
 (and the tooltip lines that name them) stand.
 
+With a look's motion on, a card grows out of that bell and, when it
+expires, shrinks back into it. The badge keeps the count while the card
+flies and flashes the app's color when it lands, so a timeout visibly
+puts the notification away in the center rather than losing it.
+
 The bell draws its own icons. With mako (the escape hatch below) the
 profile defines the `push` module instead: a hollow circle while idle, a
 solid dot beside the unread count, a crescent moon while do-not-disturb

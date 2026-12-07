@@ -193,8 +193,12 @@ invoke, clear or dismiss it, when it falls out of a full ring (reason
 *closed* entry: restoring it makes a new card with a new id, and none of
 its actions can reach the app.
 
-The unread count is live cards plus history entries never shown. Each
-`restore` marks one entry seen, and opening the center marks them all.
+The unread count is live cards plus history entries not yet seen in the
+center. An expired card was put away rather than read, so it stays
+counted until the center shows it: the bell's badge does not drop while
+the card flies to it. A card you dismiss or an app closes keeps the
+seen rule (seen when it was on screen). Each `restore` marks one entry
+seen, and opening the center marks them all.
 
 ## Do not disturb
 
@@ -250,11 +254,14 @@ also opens the notification center) or a `push` module (see
 Without one the daemon logs once and leaves the bar alone. A bar started
 later catches up when its socket appears.
 
-The payload is `{text, class, tooltip, icon?, count, dnd}`: `DND n` (or
-`DND`) with class `muted` while do-not-disturb is on, the count `n` with
-class `urgent` (any counted card is critical) or `normal` otherwise, and
-`{text: ""}` when idle. `count` (a whole number) and `dnd` (a boolean)
-are for the bell; a `push` module ignores them.
+The payload is `{text, class, tooltip, icon?, count, dnd, latest-hue?,
+received?, received-hue?}`: `DND n` (or `DND`) with class `muted` while
+do-not-disturb is on, the count `n` with class `urgent` (any counted card
+is critical) or `normal` otherwise, and `{text: ""}` when idle. `count` (a
+whole number) and `dnd` (a boolean) are for the bell, as are the flash
+keys: `latest-hue` is the newest arrival's app color, and a card landing
+in the bell adds `received` (a sequence that changes with every landing)
+with `received-hue` (that app's color). A `push` module ignores them.
 
 - `bar_icon_unread`: the icon sent beside the unread count, overriding
   the module's static icon while set. Type: empty or exactly one
@@ -609,13 +616,16 @@ sender has no process to match.
 > focused or the oldest one wins. Run the command in a standalone
 > terminal, or have it send a `default` action of its own.
 
-**How cards leave**, under a look with motion: a dismissed card slides
-out toward the screen edge, and an expired one shrinks and fades toward
-the bar's [bell](../scootbar/modules.md#the-bell), since it is kept in
-the [center](./center.md) the bell opens. That needs the bar on the same
-edge as the stack and the bell on the stack's output (the one `output`
-names, or the only one); otherwise the card glides toward the bar's
-edge. With `motion = "none"` cards simply go.
+**How cards arrive and leave**, under a look with motion: a new card
+grows out of the bar's [bell](../scootbar/modules.md#the-bell), and an
+expired one shrinks and fades back into it, since it is kept in the
+[center](./center.md) the bell opens. Both need the bar on the same edge
+as the stack and the bell on the stack's output (the one `output` names,
+or the only one); otherwise a new card enters by its `card.enter` style
+and an expired one glides toward the bar's edge. The bell's badge holds
+the count while the card flies, then flashes the app's color as it
+lands. With `motion = "none"` cards appear and go at rest, with no
+receipt flash: the count was already on the badge.
 
 ### Card styles
 
@@ -778,8 +788,8 @@ motion-bounce = 0.6        # 0 to 1, spring only
 | `motion` | `none`, `ease-out` or `spring` | `none` | The curve every move follows. `none` moves nothing. |
 | `motion-duration-ms` | whole number, 0 to 1000 | `250` | How long one move takes. `0` is the same as `none`. |
 | `motion-bounce` | number, 0 to 1 | `1` | How far a `spring` overshoots: `0` is the `ease-out` curve, `1` the compositor's own spring (about 9% past the target). Ignored by `ease-out`. |
-| `card.enter` | `slide`, `fade`, `scale` or `drop` | `slide` | How a new card arrives. |
-| `card.exit` | `slide`, `fade`, `scale` or `drop` | `fade` | How a closed or expired card leaves. |
+| `card.enter` | `slide`, `fade`, `scale` or `drop` | `slide` | How a new card arrives when no bell is known (see [The card](#the-card)). |
+| `card.exit` | `slide`, `fade`, `scale` or `drop` | `fade` | How a card its app closed, or a live-cap eviction, leaves. A dismissal always slides out; an expiry is stowed into the bell (up toward the bar without one). |
 
 Every style fades the card and adds a move: `slide` comes in 40 px from
 the stack's edge, `scale` grows from 88%, `drop` falls 24 px from above.
