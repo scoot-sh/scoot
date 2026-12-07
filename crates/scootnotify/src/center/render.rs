@@ -827,11 +827,29 @@ fn block_rows(
         bottom = bottom.max(i64::from(rect.y) + i64::from(rect.height));
     }
     let (top, bottom) = (top.max(0), bottom.min(i64::from(height)));
+    let straight =
+        |y: i64| shape.straight(y) && wash_band.as_ref().is_none_or(|band| band.contains(&y));
+    // The wash over a solid fill is the same on every straight row: copy
+    // one, and give the corner rows their corners. Only where the wash is
+    // the whole block's (never a cut one) and the fill one color.
+    let solid = matches!(shade, Shade::Rows { top, bottom, .. } if top == bottom);
+    let whole_block = wash.is_none_or(|(_, rect)| {
+        rect.x == shape.x0
+            && rect.width == shape.w
+            && i64::from(rect.y) == shape.y0
+            && i64::from(rect.height) == shape.h
+    });
+    let reference = (top..bottom).find(|y| straight(*y));
+    let fast = solid && whole_block && reference.is_some();
+    // Rows without a corner (the fill is the same on each): fill one and
+    // copy it, the wash included.
     let mut above: Option<Color> = None;
     for y in top..bottom {
+        if !straight(y) {
+            continue;
+        }
         let (color, _) = shade.at(y, 255);
-        let straight = shape.straight(y) && wash_band.as_ref().is_none_or(|band| band.contains(&y));
-        if straight && above == Some(color) {
+        if above == Some(color) {
             // `y` is a window row, at most the window's height.
             let row = y as u32;
             window.copy_row(row - 1, row, span);
@@ -856,7 +874,78 @@ fn block_rows(
                 );
             }
         }
-        above = straight.then_some(color);
+        above = Some(color);
+    }
+    if !fast {
+        for y in top..bottom {
+            if straight(y) {
+                continue;
+            }
+            fill_shaded_rows(
+                window,
+                dev,
+                block,
+                radius,
+                (shade, block_alpha),
+                (height, clip),
+                y..y + 1,
+            );
+            if let Some((wash, rect)) = wash {
+                window.fill_rounded_hfade_rows(
+                    region(rect),
+                    radius,
+                    wash,
+                    scootui::surface::WASH_ALPHA,
+                    scootui::surface::wash_reach(rect.width),
+                    y as u32..y as u32 + 1,
+                );
+            }
+        }
+        return;
+    }
+    // The corner rows: fill (the corners take the shape's coverage), take
+    // the straight middle from the reference row, then wash the corners
+    // only. The wash on the middle is the reference's, byte for byte.
+    let Some(reference) = reference else {
+        return;
+    };
+    let inner = {
+        let r = u32::try_from(shape.r).unwrap_or(u32::MAX);
+        let from = span.x.max(shape.x0.saturating_add(r));
+        let to = span
+            .end()
+            .min(shape.x0.saturating_add(shape.w).saturating_sub(r));
+        (from < to).then_some(Span {
+            x: from,
+            width: to - from,
+        })
+    };
+    for y in top..bottom {
+        if straight(y) {
+            continue;
+        }
+        fill_shaded_rows(
+            window,
+            dev,
+            block,
+            radius,
+            (shade, block_alpha),
+            (height, clip),
+            y..y + 1,
+        );
+        if let Some(inner) = inner {
+            window.copy_row(reference as u32, y as u32, inner);
+        }
+        if let Some((wash, rect)) = wash {
+            window.fill_rounded_hfade_corners(
+                region(rect),
+                radius,
+                wash,
+                scootui::surface::WASH_ALPHA,
+                scootui::surface::wash_reach(rect.width),
+                y as u32,
+            );
+        }
     }
 }
 

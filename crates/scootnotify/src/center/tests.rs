@@ -2,7 +2,7 @@
 //! toggle grace, collapse bookkeeping, and what activating each target
 //! asks the daemon for.
 
-use super::{Action, Center, SLIDE, TOGGLE_GRACE, entrance_pose};
+use super::{Action, Center, SLIDE, TOGGLE_GRACE, body_build_due, entrance_pose};
 use crate::center::nav::Target;
 use crate::config::Config;
 use crate::look::Look;
@@ -270,5 +270,18 @@ fn entries_a_few_seconds_apart_relabel_together_once_a_minute_at_most() {
         super::relabel_due(None, now),
         None,
         "nothing turns: no wake"
+    );
+}
+
+/// The body layer is built on the frame after a layout, or on the scroll
+/// that needs it, never on the frame that lays out.
+#[test]
+fn the_body_layer_is_built_after_the_layout_or_on_a_scroll() {
+    assert!(body_build_due(false, false), "a settled frame builds it");
+    assert!(body_build_due(false, true), "a settled scroll builds it");
+    assert!(body_build_due(true, true), "a scroll builds it at once");
+    assert!(
+        !body_build_due(true, false),
+        "the first frame after a layout paints the blocks instead"
     );
 }

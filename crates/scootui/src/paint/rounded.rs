@@ -285,7 +285,6 @@ impl Canvas<'_> {
         if rect.x >= x_end {
             return;
         }
-        let width = self.width() as usize;
         // Column `col`'s strength is `alpha × (2(reach − col) − 1) / 2reach`
         // (sampled at the column's center), as fixed point: one multiply
         // and shift a pixel instead of a division.
@@ -326,33 +325,32 @@ impl Canvas<'_> {
                 }
                 continue;
             }
-            let row = y as usize * width * 4;
-            let Some(run) = self
-                .pixels
-                .get_mut(row + rect.x as usize * 4..row + x_end as usize * 4)
-            else {
-                return;
-            };
-            for (col, pixel) in (0u32..).zip(run.as_chunks_mut::<4>().0) {
-                let mut strength = strength_of(col);
-                if in_corner_band && (col < radius || col >= right_corner) {
-                    let coverage = u32::from(rounded_coverage(rect.x + col, y, rect, radius));
-                    strength = (strength * coverage + 127) / 255;
-                }
+            // The corner columns alone need the shape's coverage; the
+            // straight columns between them take the same steps the
+            // straight rows do. Drawing the middle a step at a time keeps
+            // the corner rows as cheap as the rest (the coverage lookup is
+            // the cost), and the blend is the same arithmetic, byte for
+            // byte: only the columns' strengths decide it.
+            let left_end = radius.min(columns);
+            let right_start = right_corner.min(columns).max(left_end);
+            for col in (0..left_end).chain(right_start..columns) {
+                let strength = strength_of(col);
                 if strength == 0 {
                     continue;
                 }
-                let keep = 255 - strength;
-                let over = |source: u8, dest: u8| -> u8 {
-                    let sum = u32::from(source) * strength + u32::from(dest) * keep + 128;
-                    ((sum + (sum >> 8)) >> 8) as u8
-                };
-                *pixel = [
-                    over(color.b, pixel[0]),
-                    over(color.g, pixel[1]),
-                    over(color.r, pixel[2]),
-                    over(255, pixel[3]),
-                ];
+                let coverage = u32::from(rounded_coverage(rect.x + col, y, rect, radius));
+                let strength = ((strength * coverage + 127) / 255) as u8;
+                if strength > 0 {
+                    self.blend_covered_pixel(rect.x + col, y, strength, color);
+                }
+            }
+            let mut from = 0;
+            for &(end, strength) in &steps[..count] {
+                let (a, b) = (from.max(left_end), end.min(right_start));
+                if a < b {
+                    self.blend_run_faded(rect.x + a, rect.x + b, y, strength, color);
+                }
+                from = end;
             }
         }
     }
@@ -585,6 +583,112 @@ impl Canvas<'_> {
             color,
             clip,
         );
+    }
+
+    /// The corner columns of row `y` of a horizontal fade: what
+    /// [`Canvas::fill_rounded_hfade_rows`] draws on the shape's corners,
+    /// and nothing of the straight columns between them (a caller that
+    /// copied a straight row's middle first adds the corners to it).
+    pub fn fill_rounded_hfade_corners(
+        &mut self,
+        rect: Rect,
+        radius: u32,
+        color: Color,
+        alpha: u8,
+        reach: u32,
+        y: u32,
+    ) {
+        if rect.width == 0 || rect.height == 0 || alpha == 0 || reach == 0 {
+            return;
+        }
+        let radius = effective_radius(radius, rect.width, rect.height);
+        let reach = reach.min(rect.width);
+        if y < rect.y || y >= rect.y.saturating_add(rect.height) {
+            return;
+        }
+        let from_top = y - rect.y;
+        if radius == 0 || (from_top >= radius && from_top < rect.height - radius) {
+            return;
+        }
+        let x_end = rect.x.saturating_add(reach).min(self.width());
+        if rect.x >= x_end {
+            return;
+        }
+        let half_steps = 2 * u64::from(reach);
+        let inverse = (1u64 << 32) / half_steps;
+        let strength_of = |col: u32| -> u32 {
+            let numerator = u64::from(alpha) * (half_steps - 2 * u64::from(col) - 1);
+            ((numerator * inverse) >> 32) as u32
+        };
+        let columns = x_end - rect.x;
+        let right_corner = rect.width.saturating_sub(radius);
+        let left_end = radius.min(columns);
+        let right_start = right_corner.min(columns).max(left_end);
+        for col in (0..left_end).chain(right_start..columns) {
+            let strength = strength_of(col);
+            if strength == 0 {
+                continue;
+            }
+            let coverage = u32::from(rounded_coverage(rect.x + col, y, rect, radius));
+            let strength = ((strength * coverage + 127) / 255) as u8;
+            if strength > 0 {
+                self.blend_covered_pixel(rect.x + col, y, strength, color);
+            }
+        }
+    }
+
+    /// One pixel at `strength` (0 to 255) of a horizontal fade without the
+    /// coverage lookup: the corner columns' blend, byte for byte.
+    fn blend_covered_pixel(&mut self, x: u32, y: u32, strength: u8, color: Color) {
+        if strength == 0 || y >= self.height() || x >= self.width() {
+            return;
+        }
+        let index = (y as usize * self.width() as usize + x as usize) * 4;
+        let Some([blue, green, red, pad]) = self.pixels.get_mut(index..index + 4) else {
+            return;
+        };
+        let strength = u32::from(strength);
+        let keep = 255 - strength;
+        let over = |source: u8, dest: u8| -> u8 {
+            let sum = u32::from(source) * strength + u32::from(dest) * keep + 128;
+            ((sum + (sum >> 8)) >> 8) as u8
+        };
+        *blue = over(color.b, *blue);
+        *green = over(color.g, *green);
+        *red = over(color.r, *red);
+        *pad = over(255, *pad);
+    }
+
+    /// `color` at `alpha` over columns `from .. to` of row `y`, inside the
+    /// canvas, with the rounding of [`Canvas::blend`] (not
+    /// [`Canvas::blend_run`], whose 16-bit lane adds the rounding a step
+    /// earlier): the middle of a corner row, one constant-alpha run a step.
+    fn blend_run_faded(&mut self, from: u32, to: u32, y: u32, alpha: u8, color: Color) {
+        if alpha == 0 {
+            return;
+        }
+        let row = y as usize * self.width() as usize * 4;
+        let Some(run) = self
+            .pixels
+            .get_mut(row + from as usize * 4..row + to as usize * 4)
+        else {
+            return;
+        };
+        let a = u16::from(alpha);
+        let keep = 255 - a;
+        let pixel = [color.b, color.g, color.r, 0xff].map(|c| u16::from(c) * a + 128);
+        let over: [u16; 16] = std::array::from_fn(|i| pixel[i % 4]);
+        let mix = |bytes: &mut [u8], over: &[u16]| {
+            for (byte, over) in bytes.iter_mut().zip(over) {
+                let x = over + u16::from(*byte) * keep;
+                *byte = ((x + (x >> 8)) >> 8) as u8;
+            }
+        };
+        let (quads, rest) = run.as_chunks_mut::<16>();
+        for quad in quads {
+            mix(quad, &over);
+        }
+        mix(rest, &over);
     }
 
     /// `color` at `alpha` over columns `from .. to` of row `y`, both

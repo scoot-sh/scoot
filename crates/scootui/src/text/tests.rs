@@ -572,3 +572,23 @@ fn has_glyph_asks_the_whole_chain() {
     assert!(text.has_glyph('y'), "from the fallback");
     assert!(!text.has_glyph('\u{2192}'));
 }
+
+#[test]
+fn a_memoized_advance_is_the_fonts_advance() {
+    let text = Text::new(arc(testfont::build()));
+    let first = text.measure(None, "A memoized advance", 13.0);
+    let again = text.measure(None, "A memoized advance", 13.0);
+    assert_eq!(first, again);
+    text.clear_advance_cache();
+    assert_eq!(
+        text.measure(None, "A memoized advance", 13.0),
+        first,
+        "a cleared cache measures the same"
+    );
+    // The same character at two sizes is two entries, not one.
+    let small = text.measure(None, "Mm", 9.0);
+    let large = text.measure(None, "Mm", 27.0);
+    assert_ne!(small, large);
+    assert_eq!(text.measure(None, "Mm", 9.0), small);
+    assert_eq!(text.measure(None, "Mm", 27.0), large);
+}

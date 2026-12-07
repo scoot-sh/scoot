@@ -1004,9 +1004,42 @@ fn summary_runs(summary: &str) -> Vec<crate::markup::Span> {
     }]
 }
 
-/// Wraps markup spans into at most `max_lines` lines of styled runs.
-#[allow(clippy::too_many_arguments)]
+/// Wraps `spans` into at most `max_lines` lines of styled runs.
+/// A single plain span (the common body: no mark-up) takes a fast path that
+/// slices the source instead of rebuilding it character by character.
+#[allow(clippy::too_many_arguments)] // Grouped arguments, as the card's helpers.
 pub(crate) fn wrap_spans(
+    spans: &[crate::markup::Span],
+    text: &Text,
+    em: f32,
+    max_width: u32,
+    max_lines: usize,
+    x: u32,
+    y: u32,
+    ascent: u32,
+    line_h: u32,
+    tracking: f32,
+    heavy: Face,
+) -> Vec<Line> {
+    if let [span] = spans
+        && !span.bold
+        && !span.italic
+        && !span.underline
+        && !span.text.chars().any(char::is_control)
+    {
+        return wrap_plain(
+            &span.text, text, em, max_width, max_lines, x, y, ascent, line_h, tracking, heavy,
+        );
+    }
+    wrap_spans_general(
+        spans, text, em, max_width, max_lines, x, y, ascent, line_h, tracking, heavy,
+    )
+}
+
+/// [`wrap_spans`] for any runs: flattens the spans to characters, then
+/// breaks them line by line.
+#[allow(clippy::too_many_arguments)] // Grouped arguments, as the card's helpers.
+fn wrap_spans_general(
     spans: &[crate::markup::Span],
     text: &Text,
     em: f32,
@@ -1162,8 +1195,111 @@ fn is_cjk(c: char) -> bool {
         | '\u{ff00}'..='\u{ffef}')
 }
 
-/// Ellipsizes the last run to fit `max_width`: appends "…" to the
-/// longest fitting prefix.
+/// [`wrap_spans`] for one plain span: the source is sliced, never rebuilt a
+/// character at a time, and each line's run is one owned slice of it. Same
+/// lines, runs and baselines as [`wrap_spans_general`].
+#[allow(clippy::too_many_arguments)] // Grouped arguments, as the card's helpers.
+fn wrap_plain(
+    source: &str,
+    text: &Text,
+    em: f32,
+    max_width: u32,
+    max_lines: usize,
+    x: u32,
+    y: u32,
+    ascent: u32,
+    line_h: u32,
+    tracking: f32,
+    heavy: Face,
+) -> Vec<Line> {
+    let face = run_face(false, false, heavy);
+    let mut lines: Vec<Line> = Vec::new();
+    let mut at = 0usize;
+    while at < source.len() && lines.len() < max_lines {
+        let last = lines.len() + 1 == max_lines;
+        let (next, truncated) = take_line_plain(source, at, text, em, max_width, (tracking, face));
+        let mut runs = Vec::new();
+        if next > at {
+            runs.push(Run {
+                text: source[at..next].to_owned(),
+                bold: false,
+                italic: false,
+                underline: false,
+                link: false,
+            });
+        }
+        if truncated && last {
+            ellipsize_runs(&mut runs, text, em, max_width, (tracking, heavy));
+        }
+        if runs.is_empty() && next == at {
+            break;
+        }
+        lines.push(Line {
+            runs,
+            x: i64::from(x),
+            baseline: i64::from(y + lines.len() as u32 * line_h + ascent),
+        });
+        at = if next == at {
+            at + source[at..].chars().next().map_or(1, char::len_utf8)
+        } else {
+            next
+        };
+        if source[at..].starts_with('\n') {
+            at += 1;
+        }
+        while lines.len() < max_lines
+            && source[at..].starts_with(' ')
+            && source[..at].chars().any(|c| c != ' ' && c != '\n')
+        {
+            at += 1;
+        }
+    }
+    if lines.is_empty() && !source.is_empty() {
+        lines.push(Line {
+            runs: Vec::new(),
+            x: i64::from(x),
+            baseline: i64::from(y + ascent),
+        });
+    }
+    lines
+}
+
+/// [`take_line`] over a plain source's bytes: the byte index the line ends
+/// at (before its newline), and whether the wrap cut it.
+fn take_line_plain(
+    source: &str,
+    at: usize,
+    text: &Text,
+    em: f32,
+    max_width: u32,
+    (tracking, face): (f32, Face),
+) -> (usize, bool) {
+    let mut pen = 0.0f32;
+    let mut break_at: Option<usize> = None;
+    for (i, c) in source[at..].char_indices() {
+        if c == '\n' {
+            return (at + i, at + i + 1 < source.len());
+        }
+        pen += text.advance_face(c, em, face) + tracking;
+        if pen.round() > max_width as f32 {
+            // Over the edge: break at the last opportunity, else here (a
+            // hard break: an overlong word still shows).
+            if let Some(end) = break_at {
+                return (end, true);
+            }
+            return (if i == 0 { at + c.len_utf8() } else { at + i }, true);
+        }
+        if c == ' ' {
+            break_at = Some(at + i);
+        } else if is_cjk(c) {
+            break_at = Some(at + i + c.len_utf8());
+        }
+    }
+    (source.len(), false)
+}
+
+/// Ellipsizes the last run to fit `max_width`: appends "…" to the longest
+/// fitting prefix.
 fn ellipsize_runs(
     runs: &mut Vec<Run>,
     text: &Text,

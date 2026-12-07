@@ -298,3 +298,55 @@ fn a_band_always_holds_the_body_it_is_painted_for() {
         );
     }
 }
+
+/// The layer says which scroll it already holds, so a frame can splice it
+/// without painting the band again.
+#[test]
+fn the_layer_reports_the_scrolls_it_holds() {
+    let panel = panel(&long(), 300);
+    assert!(panel.max_scroll() > 0);
+    let scale = Scale::Integer(1);
+    let dims = scale
+        .buffer(scootui::output::Size {
+            width: panel.width,
+            height: panel.height,
+        })
+        .unwrap();
+    let look = Look::default();
+    let chrome = chrome_of(&panel, &look, Dev::UNIT, dims);
+    let mut body = Body::<u64>::default();
+    assert!(!body.ready(1, 0), "nothing built yet");
+    let ready = body.prepare(
+        1,
+        &chrome,
+        dims,
+        scale,
+        &panel,
+        flat(&look),
+        0,
+        |canvas, band| {
+            paint_body_band(
+                canvas,
+                &panel,
+                &crate::config::Config::default(),
+                &look,
+                Dev::UNIT,
+                band,
+            );
+        },
+    );
+    assert!(ready);
+    let band = body.band.unwrap();
+    let g = body.geometry.unwrap();
+    let held = (0..panel.max_scroll())
+        .filter(|scroll| body.ready(1, *scroll))
+        .collect::<Vec<_>>();
+    assert!(!held.is_empty());
+    assert_eq!(held.first(), Some(&band));
+    assert_eq!(held.len() as u32, g.band_h - g.body_h + 1);
+    assert!(!body.ready(2, 0), "another layout's key is not held");
+    assert!(
+        !body.ready(1, panel.max_scroll()),
+        "past the last scroll the band holds"
+    );
+}

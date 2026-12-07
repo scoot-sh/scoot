@@ -115,6 +115,13 @@ pub const MAX_FACES: usize = 4;
 /// The first face's font index: past the fallbacks, so no key collides.
 const FACE0: usize = MAX_FALLBACKS + 1;
 
+/// Character advances resolved at once: a direct-mapped table, so a line's
+/// repeated characters do not go back to the font. A power of two.
+const ADVANCES: usize = 256;
+
+/// One resolved character, keyed by [`advance_key`].
+type Advance = (u64, Option<Resolved>);
+
 /// A face of the primary's family beside it.
 struct Styled {
     weight: u16,
@@ -131,6 +138,17 @@ struct LazyItalic(Box<dyn FnOnce() -> Option<(u16, FontArc)> + Send>);
 struct Pick {
     font: usize,
     oblique: bool,
+}
+
+/// A character's cache key: the char, the size's bits, and the picked face,
+/// mixed so every one of them reaches the low bits the slot reads.
+fn advance_key(c: char, em: f32, pick: Pick) -> u64 {
+    let face = pick.font as u64 | (u64::from(pick.oblique) << 32);
+    let mut key = u64::from(c as u32) ^ (u64::from(em.to_bits()) << 32);
+    key ^= face.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    key ^= key >> 33;
+    key = key.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    key ^ (key >> 33)
 }
 
 impl Pick {
@@ -214,6 +232,8 @@ pub struct Text {
     /// Sorted by `key`.
     entries: Vec<Cached>,
     arena: Vec<u8>,
+    /// Resolved characters, direct-mapped ([`ADVANCES`]).
+    advances: std::cell::RefCell<[Advance; ADVANCES]>,
     /// Path and image icons at the sizes drawn (`crate::icon`).
     #[cfg(feature = "icons")]
     icons: icon::Cache,
@@ -259,6 +279,7 @@ impl Text {
             widest: [None; 1 + MAX_FACES],
             entries: Vec::new(),
             arena: Vec::new(),
+            advances: std::cell::RefCell::new([(0, None); ADVANCES]),
             #[cfg(feature = "icons")]
             icons: icon::Cache::default(),
         };
@@ -292,6 +313,7 @@ impl Text {
                 // The old face's glyphs are keyed by the same index.
                 self.entries.clear();
                 self.arena.clear();
+                self.advances.get_mut().fill((0, None));
             }
             None if self.faces.len() < MAX_FACES => self.faces.push(styled),
             None => return,
@@ -459,10 +481,33 @@ impl Text {
         PxScale::from(em.max(0.0) * font.height_unscaled() / units)
     }
 
+    /// Drops the memoized character advances. A layout after a font or face
+    /// change starts cold; otherwise they stay warm for the process, so a
+    /// content change only resolves the characters it has not seen.
+    pub fn clear_advance_cache(&self) {
+        self.advances.borrow_mut().fill((0, None));
+    }
+
     /// The font that draws `c` at `em` for `pick`, with its glyph, scale
     /// and advance: the picked face if it has a glyph for it, else the first
     /// of the regular chain that does, else the primary's `.notdef`.
     fn resolve(&self, c: char, em: f32, pick: Pick) -> Resolved {
+        let key = advance_key(c, em, pick);
+        let slot = (key as usize) & (ADVANCES - 1);
+        {
+            let advances = self.advances.borrow();
+            if let (stored, Some(resolved)) = advances[slot]
+                && stored == key
+            {
+                return resolved;
+            }
+        }
+        let resolved = self.resolve_uncached(c, em, pick);
+        self.advances.borrow_mut()[slot] = (key, Some(resolved));
+        resolved
+    }
+
+    fn resolve_uncached(&self, c: char, em: f32, pick: Pick) -> Resolved {
         let mut index = 0;
         let mut id = self.primary.glyph_id(c);
         if pick.font != 0 {
