@@ -30,6 +30,11 @@ wait with their clocks stopped.
   cards to history. Low urgency goes straight to history by default;
   critical shows through do-not-disturb and never expires. See
   [Timeouts and urgency](./configure.md#timeouts-and-urgency).
+- Moves cards to and from the bar's bell, once the bar has reported it:
+  a new card grows out of it and an expired one shrinks into it, and the
+  bell's badge holds the count while the card flies, then flashes its
+  app's color as it lands. See
+  [How cards arrive and leave](./configure.md#the-card).
 - Holds do-not-disturb, by hand or by quiet hours, and keeps a history
   ring you can list, restore and clear. See
   [Do not disturb](./configure.md#do-not-disturb) and

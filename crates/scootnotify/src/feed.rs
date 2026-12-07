@@ -9,10 +9,14 @@
 //! - DND: `{text: "DND n" | "DND", class: "muted", tooltip, icon?}`;
 //! - unread: `{text: "n", class: "urgent" | "normal", tooltip, icon?}`,
 //!   where `urgent` means at least one counted critical;
-//! - idle: `{text: ""}`.
+//! - idle: `{text: ""}`;
+//! - the bell's additions: `count`, `dnd`, `latest-hue` (the newest
+//!   arrival's app hue) and, when a card lands in the bell,
+//!   `received` (a sequence) with `received-hue` (its app's hue).
 //!
 //! The counted `n` is live cards plus unseen history: a card on screen
-//! counts live; one held by DND or a rule counts unseen. Icons ride
+//! counts live; one held by DND or a rule, and one that expired rather than
+//! being read, counts unseen. Icons ride
 //! per update from `bar_icon_unread` / `bar_icon_dnd` (empty sends
 //! none, leaving the key out, exactly as the script does).
 //!
@@ -31,7 +35,8 @@
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustix::event::PollFlags;
 
@@ -130,6 +135,28 @@ pub struct State {
     pub critical: bool,
     /// The newest live card's app hue, for the bell's arrival flash.
     pub latest_hue: Option<u32>,
+    /// The last card the bell received, for its landing flash.
+    pub receipt: Option<Receipt>,
+}
+
+/// One card landing in the bell: a sequence that changes with every receipt
+/// (the bell flashes on a new one) and the app's hue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Receipt {
+    pub seq: u64,
+    pub hue: u32,
+}
+
+/// Where a feed's receipt sequence starts: the wall clock, so a daemon
+/// restart cannot reuse a sequence the bar already flashed, plus a counter
+/// so two feeds in one process (the tests) still differ.
+fn receipt_seed() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let wall = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|daemon| daemon.as_nanos() as u64)
+        .unwrap_or(0);
+    wall.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 impl State {
@@ -141,6 +168,7 @@ impl State {
             unread: store.feed_count(),
             critical: store.feed_has_critical(),
             latest_hue: store.feed_latest_hue(),
+            receipt: None,
         }
     }
 }
@@ -212,6 +240,15 @@ pub fn payload(state: State, icon_unread: &str, icon_dnd: &str) -> serde_json::V
     {
         object.insert("latest-hue".to_owned(), Value::from(hue));
     }
+    // The card that just landed in the bell: its sequence says "new since
+    // the last update", its hue paints the badge. Only while it is still
+    // counted there (an unseen entry): a seen one is no receipt.
+    if state.unread > 0
+        && let Some(receipt) = state.receipt
+    {
+        object.insert("received".to_owned(), Value::from(receipt.seq));
+        object.insert("received-hue".to_owned(), Value::from(receipt.hue));
+    }
     Value::Object(object)
 }
 
@@ -262,6 +299,15 @@ pub struct Feed {
     /// timer re-dial make sense (an absent bar can only reappear,
     /// which the watch reports).
     reachable: bool,
+    /// The last landing sent, and the sequence it got: a new one rides
+    /// the next push even when the count did not change, and the bell
+    /// flashes only on a sequence it has not seen.
+    receipt: Option<Receipt>,
+    /// Bumped per receipt. It starts from the wall clock, so a daemon
+    /// restart never repeats a sequence the bar has already flashed; a bar
+    /// that started late seeds the first one it hears, and a retry cannot
+    /// flash twice.
+    receipt_seq: u64,
     /// The push deadline, retry interval and cap: the production
     /// constants above, compressed under test so the pins run fast.
     push_deadline: Duration,
@@ -356,6 +402,8 @@ impl Feed {
             redial: None,
             retries: 0,
             reachable: false,
+            receipt: None,
+            receipt_seq: receipt_seed(),
             push_deadline: PUSH_DEADLINE,
             retry_after: RETRY_AFTER,
             retry_cap: RETRY_CAP,
@@ -380,6 +428,8 @@ impl Feed {
             redial: None,
             retries: 0,
             reachable: false,
+            receipt: None,
+            receipt_seq: receipt_seed(),
             push_deadline: TEST_DEADLINE,
             retry_after: TEST_RETRY_AFTER,
             retry_cap: TEST_RETRY_CAP,
@@ -399,13 +449,37 @@ impl Feed {
     /// so the first push waits for the first change (a bar started
     /// later shows its placeholder until then).
     pub fn baseline(&mut self, store: &Store) {
-        self.last = Some(State::of(store));
+        self.last = Some(self.current(store));
+    }
+
+    /// The bar-visible state, with the receipt this feed holds: the store
+    /// knows the counts, only the feed knows what just landed. A count of
+    /// zero drops the receipt: it has nothing left to mean, and sending it
+    /// again when the next card raises the count would let that card wear
+    /// the old landing's color.
+    fn current(&mut self, store: &Store) -> State {
+        let mut state = State::of(store);
+        if state.unread == 0 {
+            self.receipt = None;
+        }
+        state.receipt = self.receipt;
+        state
     }
 
     /// Where the bar's bell is, per output, and a generation that changes
     /// with it.
     pub fn bells(&self) -> (&[BellSpot], u64) {
         (&self.bells, self.bells_gen)
+    }
+
+    /// Notes a landing: the bell flashes `hue` on the next push. A receipt
+    /// alone forces one even when the count did not change.
+    pub fn received(&mut self, hue: u32) {
+        self.receipt_seq = self.receipt_seq.wrapping_add(1);
+        self.receipt = Some(Receipt {
+            seq: self.receipt_seq,
+            hue: hue % 360,
+        });
     }
 
     /// Whether a push is owed: the last attempt found no bar.
@@ -456,7 +530,7 @@ impl Feed {
     /// attempt failed fast with no bar (one line per failed change;
     /// later attempts of the same change stay silent).
     pub fn sync(&mut self, store: &Store) -> Option<String> {
-        let current = State::of(store);
+        let current = self.current(store);
         if self.last == Some(current) {
             return None;
         }
@@ -478,7 +552,7 @@ impl Feed {
         if !self.owed || self.pending.is_some() || self.redial.is_some() {
             return None;
         }
-        let current = State::of(store);
+        let current = self.current(store);
         self.last = Some(current);
         self.start(current, false, false)
     }
@@ -519,7 +593,7 @@ impl Feed {
             }
         };
         self.redial = None;
-        let current = State::of(store);
+        let current = self.current(store);
         self.last = Some(current);
         if race {
             // Only the spell's first race speaks (it follows the loud
@@ -868,7 +942,7 @@ impl Feed {
         if self.owed {
             // The owed count wins: its own placed push carries the layout
             // ask, and `service`'s watch retry is left nothing to delay.
-            let current = State::of(store);
+            let current = self.current(store);
             self.last = Some(current);
             let _ = self.start(current, false, false);
             return;

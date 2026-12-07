@@ -9,8 +9,9 @@
 //!
 //! # What moves
 //!
-//! - A **new card** enters (`card.enter`): it fades in and, by style, slides
-//!   in from the anchored edge, grows, or drops in.
+//! - A **new card** enters: from the bar's bell when one is known
+//!   ([`Motion::retarget_exits`]'s `entry_bell`), growing out of the point
+//!   an expired card is stowed to, else by the look's `card.enter` style.
 //! - A **closed card** leaves (`card.exit`) as a *ghost*: a picture of the
 //!   card as it was, run backwards through the same style while the layout
 //!   has already moved on. A ghost is never hit-tested and has no input
@@ -216,13 +217,23 @@ struct Track {
     e: i32,
     /// How far the card is drawn from `e`, settling to zero.
     off: Settle,
-    /// When its entrance began, while it runs.
-    enter: Option<Instant>,
+    /// Its entrance, while it runs.
+    enter: Option<Enter>,
     picture: Picture,
+}
+
+/// An entrance in flight.
+#[derive(Debug, Clone, Copy)]
+struct Enter {
+    start: Instant,
+    /// Where it grows from, as an offset from its rest center: the bar's
+    /// bell ([`Motion::entry_from`]). `None` runs the look's style.
+    from: Option<(f32, f32)>,
 }
 
 /// A card leaving.
 struct Ghost {
+    id: u32,
     /// Where its top was drawn when it left, relative to the anchored
     /// edge.
     e: i32,
@@ -317,6 +328,11 @@ pub struct Motion {
     pool: Vec<Layer>,
     /// The surface height the current motion needs.
     hold: u32,
+    /// Stowed cards whose flight ended since the popup last drained them:
+    /// the bell's receipt. A flight cut short (a scale change, a reset, a
+    /// ghost evicted from a burst) still lands here, so the flash is never
+    /// lost, only the picture.
+    landed: Vec<u32>,
     /// The height of the surface the cards are drawn on, `0` until the
     /// popup says ([`fit`](Self::fit)): a card settling stops at the
     /// surface's edge instead of springing past it.
@@ -344,6 +360,7 @@ impl Motion {
             ghosts: Vec::new(),
             pool: Vec::new(),
             hold: 0,
+            landed: Vec::new(),
             surface: 0,
             scale: Scale::Integer(1),
             bell: None,
@@ -374,7 +391,7 @@ impl Motion {
             return;
         }
         self.scale = scale;
-        self.ghosts.clear();
+        self.land_ghosts();
         let dev = self.dev();
         let fits = |picture: &mut Picture| {
             let (width, height) = layer_dims(dev, picture.size);
@@ -418,12 +435,37 @@ impl Motion {
 
     /// Drops everything in flight and every pooled layer: the motion
     /// snaps. For a surface that went away, a re-theme, a new anchor.
+    /// Stowed cards keep their receipt: they were put away even though
+    /// their picture goes.
     pub fn reset(&mut self) {
+        self.land_ghosts();
         self.tracks.clear();
-        self.ghosts.clear();
         self.pool.clear();
         self.hold = 0;
         self.surface = 0;
+    }
+
+    /// Ends every leaving card's flight, reporting the stowed ones as
+    /// landed: the picture goes, the receipt stays.
+    fn land_ghosts(&mut self) {
+        self.landed.extend(
+            self.ghosts
+                .iter()
+                .filter(|ghost| matches!(ghost.away, Away::Toward { .. }))
+                .map(|ghost| ghost.id),
+        );
+        self.ghosts.clear();
+    }
+
+    /// The stowed cards that landed since the popup last drained them.
+    /// The popup sends one receipt each.
+    pub fn landed(&self) -> &[u32] {
+        &self.landed
+    }
+
+    /// Clears what [`landed`](Self::landed) listed.
+    pub fn clear_landed(&mut self) {
+        self.landed.clear();
     }
 
     /// A card's top relative to the anchored edge.
@@ -464,21 +506,51 @@ impl Motion {
     /// from where they are seen. Allocates (clones, layers): this runs on
     /// a content change, never per frame.
     pub fn retarget(&mut self, old: &Stack, new: &Stack, now: Instant) {
-        self.retarget_exits(old, new, now, &[]);
+        self.retarget_exits(old, new, now, &[], None);
+    }
+
+    /// The offset from `card`'s rest center to the point it grows out of:
+    /// the bell's point held inside `stack`'s surface, the mirror of
+    /// [`stow_target`]. Both ends are in the stack's own coordinates, so
+    /// the vector is the same at either anchor and at every scale.
+    fn entry_from(&self, card: &Card, stack: &Stack, bell: (f32, f32)) -> Option<(f32, f32)> {
+        let width = card.rect.width as f32;
+        let height = card.rect.height as f32;
+        if width <= 0.0 || height <= 0.0 || stack.width == 0 || stack.height == 0 {
+            return None;
+        }
+        let (x, y) = stow_target(
+            bell,
+            (width, height),
+            (stack.width as f32, stack.height as f32),
+        );
+        Some((
+            x - (card.rect.x as f32 + width / 2.0),
+            y - (card.rect.y as f32 + height / 2.0),
+        ))
     }
 
     /// [`Motion::retarget`], with `exits` naming a leaving card's own exit
     /// where it is not the look's (`card.exit`): why it left decides how it
     /// goes ([`exit_for`]). A card not named leaves the look's way.
+    /// `entry_bell` is where a new card grows from, in the new stack's
+    /// logical pixels: the point an expired card is stowed to
+    /// ([`stow_target`]); `None` runs the look's enter style.
     pub fn retarget_exits(
         &mut self,
         old: &Stack,
         new: &Stack,
         now: Instant,
         exits: &[(u32, Exit)],
+        entry_bell: Option<(f32, f32)>,
     ) {
         if !self.enabled() {
             return;
+        }
+        // Landings are bounded by the ghost cap between two drains; making
+        // room here (a content change) keeps a landing from allocating.
+        if self.landed.capacity() < MAX_GHOSTS {
+            self.landed.reserve(MAX_GHOSTS);
         }
         let tracks = std::mem::take(&mut self.tracks);
         let mut previous: Vec<Option<Track>> = tracks.into_iter().map(Some).collect();
@@ -518,13 +590,16 @@ impl Motion {
                             })
                         }
                     }
-                    None => self.picture(card, new).map(|picture| Track {
-                        id: card.id,
-                        e,
-                        off: Settle::new(0.0, now),
-                        enter: Some(now),
-                        picture,
-                    }),
+                    None => {
+                        let from = entry_bell.and_then(|bell| self.entry_from(card, new, bell));
+                        self.picture(card, new).map(|picture| Track {
+                            id: card.id,
+                            e,
+                            off: Settle::new(0.0, now),
+                            enter: Some(Enter { start: now, from }),
+                            picture,
+                        })
+                    }
                 },
             };
             if let Some(track) = track {
@@ -546,7 +621,7 @@ impl Motion {
                     let e = track.e as f32 + track.off.value(&self.timing, now);
                     let away = track
                         .enter
-                        .map_or(0.0, |start| 1.0 - self.timing.eased(start, now));
+                        .map_or(0.0, |enter| 1.0 - self.timing.eased(enter.start, now));
                     (e.round() as i32, away.clamp(0.0, 1.0))
                 }
                 None => (self.edge(before.rect.y, old.height), 0.0),
@@ -558,6 +633,9 @@ impl Motion {
             if let Some(picture) = picture {
                 if self.ghosts.len() >= MAX_GHOSTS {
                     let oldest = self.ghosts.remove(0);
+                    if matches!(oldest.away, Away::Toward { .. }) {
+                        self.landed.push(oldest.id);
+                    }
                     self.recycle(oldest.picture);
                 }
                 let exit = exits
@@ -592,6 +670,7 @@ impl Motion {
                     }
                 };
                 self.ghosts.push(Ghost {
+                    id: before.id,
                     e,
                     start: now,
                     away0,
@@ -652,7 +731,9 @@ impl Motion {
         let mut index = 0;
         while index < self.tracks.len() {
             let track = &self.tracks[index];
-            let entering = track.enter.is_some_and(|start| !timing.settled(start, now));
+            let entering = track
+                .enter
+                .is_some_and(|enter| !timing.settled(enter.start, now));
             if entering || !track.off.settled(&timing, now) {
                 index += 1;
             } else {
@@ -664,6 +745,9 @@ impl Motion {
         while index < self.ghosts.len() {
             if exit_timing.settled(self.ghosts[index].start, now) {
                 let ghost = self.ghosts.remove(index);
+                if matches!(ghost.away, Away::Toward { .. }) {
+                    self.landed.push(ghost.id);
+                }
                 self.recycle(ghost.picture);
             } else {
                 index += 1;
@@ -682,8 +766,14 @@ impl Motion {
     pub fn pose(&self, id: u32, now: Instant) -> Option<Pose> {
         let track = self.tracks.iter().find(|track| track.id == id)?;
         let mut pose = match track.enter {
-            Some(start) if !self.timing.settled(start, now) => {
-                Pose::of(self.enter, 1.0 - self.timing.eased(start, now), self.right)
+            Some(enter) if !self.timing.settled(enter.start, now) => {
+                let away = 1.0 - self.timing.eased(enter.start, now);
+                match enter.from {
+                    // The mirror of a stow: it grows out of the bell and
+                    // fades in.
+                    Some((dx, dy)) => Pose::toward(dx, dy, away),
+                    None => Pose::of(self.enter, away, self.right),
+                }
             }
             _ => Pose::REST,
         };
