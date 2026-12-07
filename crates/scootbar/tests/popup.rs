@@ -393,39 +393,45 @@ fn a_toast_follows_the_pointer_output_even_over_a_bar_gap() {
     std::thread::sleep(Duration::from_millis(400));
     session.scoot_ipc(r#"{"type":"pointer_move","x":1700,"y":20}"#);
     std::thread::sleep(Duration::from_millis(600));
-    let out = session
-        .scootbar()
-        .arg("msg")
-        .args(["toast", "missing", "49"])
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "scootbar msg toast failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let deadline = std::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        let two = session.scoot_screenshot(2);
-        let one = session.scoot_screenshot(1);
-        if toast_at(&two, 1580) {
-            // The toast follows the pointer's bar, not the first output.
-            assert!(
-                !toast_at(&one, 1580),
-                "the toast landed on output 1 while the pointer was on output 2"
-            );
-            save_shot("toast-two-outputs", &two);
-            break;
+    // A toast holds for 1.6 s from the request (`toast::HOLD`), while one
+    // screenshot costs ~0.6 s idle and up to ~2 s on a loaded runner, so a
+    // sample can land after the window. Re-issue the toast — a burst extends
+    // its hold — and sample only the pointer's output: a second capture per
+    // poll would outlast the window.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let two = loop {
+        let out = session
+            .scootbar()
+            .arg("msg")
+            .args(["toast", "missing", "49"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "scootbar msg toast failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let shot = session.scoot_screenshot(2);
+        if toast_at(&shot, 1580) {
+            break shot;
         }
         if std::time::Instant::now() > deadline {
+            save_shot("toast-two-outputs-fail-2", &shot);
+            save_shot("toast-two-outputs-fail-1", &session.scoot_screenshot(1));
             panic!(
                 "the toast never showed on the pointer's output; scootbar said: {}",
                 session.bar_stderr()
             );
         }
         assert!(bar.0.try_wait().unwrap().is_none(), "scootbar exited");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    };
+    save_shot("toast-two-outputs", &two);
+    // The toast follows the pointer's bar, not the first output.
+    let one = session.scoot_screenshot(1);
+    assert!(
+        !toast_at(&one, 1580),
+        "the toast landed on output 1 while the pointer was on output 2"
+    );
 }
 
 /// Encodes `shot` at `$SCOOTBAR_POPUP_SHOTS/NAME.png`, when that directory
