@@ -947,7 +947,7 @@ fn asking_alone_reads_the_layout_and_a_gone_bar_forgets_the_bells() {
     let store = store();
     let mut feed = Feed::for_test(socket.clone(), "", "");
     feed.baseline(&store);
-    feed.ask_layout();
+    feed.ask_layout(&store);
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
     let (bells, generation) = feed.bells();
     assert_eq!(
@@ -955,14 +955,14 @@ fn asking_alone_reads_the_layout_and_a_gone_bar_forgets_the_bells() {
         (1, 1),
         "the bell, from the answer"
     );
-    feed.ask_layout();
+    feed.ask_layout(&store);
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
     assert_eq!(
         feed.bells().1,
         1,
         "an unchanged answer keeps the generation"
     );
-    feed.ask_layout();
+    feed.ask_layout(&store);
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
     assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 2));
     let lines = thread.join().unwrap();
@@ -977,26 +977,30 @@ fn asking_alone_reads_the_layout_and_a_gone_bar_forgets_the_bells() {
 }
 
 #[test]
-fn no_bar_to_ask_or_to_push_to_forgets_where_the_bell_was() {
+fn no_bar_to_ask_forgets_where_the_bell_was() {
     let (_dir, socket) = scratch_socket("forget");
     let listener = UnixListener::bind(&socket).expect("the fake bar binds");
     let thread = answer_each(listener, &[LAYOUT_REPLY]);
-    let mut store = store();
+    let store = store();
     let mut feed = Feed::for_test(socket.clone(), "", "");
     feed.baseline(&store);
-    feed.ask_layout();
+    feed.ask_layout(&store);
     drive(&mut feed, &store, Duration::from_secs(5));
     thread.join().unwrap();
-    assert_eq!(feed.bells().0.len(), 1);
+    assert_eq!((feed.bells().0.len(), feed.bells().1), (1, 1));
     std::fs::remove_file(&socket).unwrap();
-    feed.ask_layout();
+    feed.ask_layout(&store);
     assert!(feed.pending_poll().is_none(), "nothing to wait for");
     assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 2));
     assert!(!feed.owed(), "asking owes nothing");
+}
 
-    // Bells again, then a push the bar refuses as unplaced (its bell
+#[test]
+fn a_push_the_bar_refuses_as_unplaced_forgets_where_the_bell_was() {
+    // Bells first, then a push the bar refuses as unplaced (its bell
     // module removed by a reload): forgotten.
-    let listener = UnixListener::bind(&socket).expect("the fake bar binds again");
+    let (_dir, socket) = scratch_socket("forget-unplaced");
+    let listener = UnixListener::bind(&socket).expect("the fake bar binds");
     let thread = answer_each(
         listener,
         &[
@@ -1004,25 +1008,36 @@ fn no_bar_to_ask_or_to_push_to_forgets_where_the_bell_was() {
             r#"{"type":"error","message":"`notifications` is not placed in this bar (it shows: clock)"}"#,
         ],
     );
-    feed.ask_layout();
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    feed.ask_layout(&store);
     drive(&mut feed, &store, Duration::from_secs(5));
-    assert_eq!((feed.bells().0.len(), feed.bells().1), (1, 3));
+    assert_eq!((feed.bells().0.len(), feed.bells().1), (1, 1));
     shown(&mut store, ":1.1", "a");
     feed.sync(&store);
     drive(&mut feed, &store, Duration::from_secs(5));
     thread.join().unwrap();
-    assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 4));
+    assert_eq!((feed.bells().0.len(), feed.bells().1), (0, 2));
+}
 
+#[test]
+fn a_push_the_bar_cannot_take_forgets_where_the_bell_was() {
     // A push to a bar killed with its socket left behind (a refused
-    // dial), and one to no socket at all: each forgets the bells.
+    // dial), and one to no socket at all: each forgets the bells. Each
+    // case gets its own feed: a refused dial parks owed, and this test is
+    // about the dial's forget, not the ask's owed path.
     for gone in ["killed", "absent"] {
-        let _ = std::fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket).expect("the fake bar binds again");
+        let (_dir, socket) = scratch_socket(gone);
+        let listener = UnixListener::bind(&socket).expect("the fake bar binds");
         let thread = answer_each(listener, &[LAYOUT_REPLY]);
-        feed.ask_layout();
+        let mut store = store();
+        let mut feed = Feed::for_test(socket.clone(), "", "");
+        feed.baseline(&store);
+        feed.ask_layout(&store);
         drive(&mut feed, &store, Duration::from_secs(5));
         thread.join().unwrap();
-        assert_eq!(feed.bells().0.len(), 1, "{gone}: bells again");
+        assert_eq!(feed.bells().0.len(), 1, "{gone}: bells first");
         let before = feed.bells().1;
         if gone == "absent" {
             std::fs::remove_file(&socket).unwrap();
@@ -1046,10 +1061,207 @@ fn asking_while_a_push_is_in_flight_waits_for_the_push_s_own_read() {
     feed.sync(&store);
     let before = feed.pending_poll().map(|(fd, _)| fd.as_raw_fd());
     assert!(before.is_some(), "the push is in flight");
-    feed.ask_layout();
+    feed.ask_layout(&store);
     assert_eq!(
         feed.pending_poll().map(|(fd, _)| fd.as_raw_fd()),
         before,
         "the push is left alone"
     );
+}
+
+/// The request lines each fake-bar connection carried, in arrival order.
+type Conversations = Arc<Mutex<Vec<Vec<String>>>>;
+
+/// A fake bar that serves `expect` connections, reads every request line
+/// on each until the client goes quiet, and answers a `set` with `ok` and
+/// a `layout` with `LAYOUT_REPLY`. Each connection's lines are recorded in
+/// arrival order: exactly what the daemon put on the wire.
+fn conversation_bar(
+    socket: &std::path::Path,
+    expect: usize,
+) -> (Conversations, std::thread::JoinHandle<usize>) {
+    let listener = UnixListener::bind(socket).expect("the fake bar binds");
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&recorded);
+    let thread = std::thread::spawn(move || {
+        listener.set_nonblocking(true).expect("nonblocking");
+        let start = Instant::now();
+        let mut served = 0;
+        while served < expect && start.elapsed() < Duration::from_secs(10) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    served += 1;
+                    // Short enough that a connection waiting for a second
+                    // request after the reply does not stall the join.
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+                    let mut reader = BufReader::new(&stream);
+                    let mut lines = Vec::new();
+                    loop {
+                        let mut line = String::new();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {
+                                let kind = serde_json::from_str::<serde_json::Value>(&line)
+                                    .ok()
+                                    .and_then(|request| request.get("type").cloned());
+                                let reply = if kind == Some(serde_json::json!("layout")) {
+                                    LAYOUT_REPLY
+                                } else {
+                                    "{\"type\":\"ok\"}"
+                                };
+                                lines.push(line);
+                                let _ = (&stream).write_all(reply.as_bytes());
+                                let _ = (&stream).write_all(b"\n");
+                                let _ = (&stream).flush();
+                            }
+                        }
+                    }
+                    sink.lock().expect("recorded locks").push(lines);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+        served
+    });
+    (recorded, thread)
+}
+
+/// Asserts the bar got one connection whose first request is the count
+/// push for `count`, with the `layout` request behind it.
+fn assert_one_push_then_layout(connections: &[Vec<String>], count: u64) {
+    assert_eq!(connections.len(), 1, "one connection: {connections:?}");
+    let lines = &connections[0];
+    let set: serde_json::Value =
+        serde_json::from_str(lines.first().expect("a push went out")).expect("the request is JSON");
+    assert_eq!(
+        set.get("type"),
+        Some(&serde_json::json!("set")),
+        "the count push goes first, not a layout-only ask: {lines:?}"
+    );
+    assert_eq!(
+        set.pointer("/value/count"),
+        Some(&serde_json::json!(count)),
+        "the owed count rides the first request: {lines:?}"
+    );
+    assert_eq!(
+        lines.get(1).map(|line| line.trim_end()),
+        Some(r#"{"protocol":1,"type":"layout"}"#),
+        "the placed push asks where the bell is: {lines:?}"
+    );
+}
+
+#[test]
+fn an_owed_push_wins_over_a_keyboard_open() {
+    // The ticket's order: the bar was killed, so the count is owed and the
+    // watch is armed; the bar restarts; the open's layout ask reaches the
+    // new socket before the watch turn is serviced. The owed count must
+    // ride the first request, not be delayed behind a layout-only ask.
+    let (_dir, socket) = scratch_socket("owed-open");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_some(), "nothing listens yet");
+    assert!(feed.owed());
+    let (recorded, thread) = conversation_bar(&socket, 1);
+    wait_readable(&mut feed);
+    feed.ask_layout(&store);
+    // A second LocateBell (the panel following a move) must not dial twice.
+    feed.ask_layout(&store);
+    assert!(feed.service(&store, true).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    assert!(!feed.owed(), "the owed count was placed");
+    assert!(feed.poll_fd().is_none(), "the watch retires with the debt");
+    thread.join().expect("the bar thread joins");
+    let connections = recorded.lock().expect("recorded locks").clone();
+    assert_one_push_then_layout(&connections, 1);
+    assert_eq!(feed.bells().0.len(), 1, "the bell answer landed");
+}
+
+#[test]
+fn a_watch_retry_before_the_open_leaves_one_push() {
+    // The benign order: the watch turn places the owed count before the
+    // open asks. The ask joins that push's own layout read: still one
+    // connection, one push, one count.
+    let (_dir, socket) = scratch_socket("retry-open");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_some(), "nothing listens yet");
+    assert!(feed.owed());
+    let (recorded, thread) = conversation_bar(&socket, 1);
+    wait_readable(&mut feed);
+    assert!(
+        feed.service(&store, true).is_none(),
+        "the watch places the owed count"
+    );
+    feed.ask_layout(&store);
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    assert!(!feed.owed());
+    thread.join().expect("the bar thread joins");
+    let connections = recorded.lock().expect("recorded locks").clone();
+    assert_one_push_then_layout(&connections, 1);
+    assert_eq!(feed.bells().0.len(), 1);
+}
+
+#[test]
+fn a_keyboard_open_while_still_absent_keeps_the_owed_push() {
+    // The bar never restarted: the open has nothing to ask, so it forgets
+    // the old bell and leaves the debt and its watch untouched. The count
+    // still lands on the later bind.
+    let (_dir, socket) = scratch_socket("owed-open-absent");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_some(), "nothing listens yet");
+    assert!(feed.owed());
+    feed.ask_layout(&store);
+    assert!(
+        feed.pending_poll().is_none(),
+        "no layout-only request to a gone bar"
+    );
+    assert!(feed.owed(), "the debt survives the open");
+    assert!(feed.poll_fd().is_some(), "the watch stays armed");
+    let (recorded, thread) = conversation_bar(&socket, 1);
+    wait_readable(&mut feed);
+    assert!(feed.retry(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    assert!(!feed.owed(), "the rebind placed the owed count");
+    thread.join().expect("the bar thread joins");
+    let connections = recorded.lock().expect("recorded locks").clone();
+    assert_one_push_then_layout(&connections, 1);
+}
+
+#[test]
+fn a_keyboard_open_after_a_refused_dial_keeps_the_owed_push() {
+    // A bar killed with its socket left behind: the first dial refuses and
+    // the grace re-dial is scheduled. The open must keep the debt and the
+    // grace; the bind over the stale file then places the count.
+    let (_dir, socket) = scratch_socket("owed-open-stale");
+    let stale = UnixListener::bind(&socket).expect("the stale file binds");
+    std::mem::drop(stale);
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(
+        feed.sync(&store).is_none(),
+        "a refused dial starts the grace"
+    );
+    assert!(feed.owed());
+    feed.ask_layout(&store);
+    assert!(feed.owed(), "refused: still owed");
+    assert!(feed.poll_fd().is_some(), "the watch stays armed");
+    std::fs::remove_file(&socket).expect("the stale socket unlinks");
+    let (recorded, thread) = conversation_bar(&socket, 1);
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    assert!(!feed.owed(), "the re-dial placed the owed count");
+    thread.join().expect("the bar thread joins");
+    let connections = recorded.lock().expect("recorded locks").clone();
+    assert_one_push_then_layout(&connections, 1);
 }

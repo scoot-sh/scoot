@@ -706,7 +706,7 @@ fn apply_center(
         center::Action::Closed => server.push_center(false),
         // Silent and best effort: the reply moves the open panel, no
         // reply leaves it where the last one said (or in its corner).
-        center::Action::LocateBell => feed.ask_layout(),
+        center::Action::LocateBell => feed.ask_layout(server.store()),
     }
 }
 
