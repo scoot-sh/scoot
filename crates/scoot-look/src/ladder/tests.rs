@@ -249,7 +249,7 @@ fn a_gradient_fill_or_another_background_changes_no_tint() {
 }
 
 #[test]
-fn without_popups_or_without_state_the_bar_fragment_has_no_ladder() {
+fn without_popups_or_without_state_only_the_intended_fragments_carry_a_ladder() {
     let laddered = look_with("[state]\n");
     let plain = look_with("");
     for (look, inputs) in [
@@ -263,14 +263,31 @@ fn without_popups_or_without_state_the_bar_fragment_has_no_ladder() {
         }
     }
     // A look that opts in renders every other fragment byte for byte as
-    // it would without `[state]`, and the bar's with only the five keys
-    // added.
-    for render in [render_notify, render_launch, render_scoot] {
+    // it would without `[state]`; the bar's with only the five keys added,
+    // and notify.toml with the card's three.
+    for render in [render_launch, render_scoot] {
         assert_eq!(
             render(&laddered, &popup_inputs()).expect("renders"),
             render(&plain, &popup_inputs()).expect("renders")
         );
     }
+    let without = render_notify(&plain, &popup_inputs()).expect("renders");
+    let with = render_notify(&laddered, &popup_inputs()).expect("renders");
+    let extra: Vec<&str> = with.lines().filter(|l| !without.contains(l)).collect();
+    assert_eq!(
+        extra.len(),
+        3,
+        "only the card's three keys are added: {extra:?}"
+    );
+    let kept: Vec<&str> = with
+        .lines()
+        .filter(|l| {
+            !crate::allowlist::NOTIFY_STATE_KEYS
+                .iter()
+                .any(|k| l.starts_with(&format!("{} =", k.strip_prefix("colors.").unwrap())))
+        })
+        .collect();
+    assert_eq!(kept, without.lines().collect::<Vec<_>>());
     assert_eq!(
         render_bar(&laddered, &RenderInputs::default()).expect("renders"),
         render_bar(&plain, &RenderInputs::default()).expect("renders")

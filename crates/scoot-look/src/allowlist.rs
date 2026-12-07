@@ -79,6 +79,21 @@ pub const BAR_STATE_KEYS: [&str; 5] = [
     "colors.highlight",
 ];
 
+/// The notification fragment's state-ladder tints, as dotted look keys:
+/// the hairline ring and header rule, a hovered button, close or image
+/// placeholder, and the first button's fill. The card reads only these
+/// three of the ladder's five steps, so only these render into
+/// `notify.toml` when the look has `[state]`. Like the bar's, they are
+/// never an `[apps.scootnotify]` override: a state tint is set through
+/// `[state]`'s role-and-alpha model, and an override would bypass it. The
+/// notify look layer still accepts them as the renderer's own keys, as the
+/// bar's loader does.
+pub const NOTIFY_STATE_KEYS: [&str; 3] = [
+    "colors.hairline",
+    "colors.state-hover",
+    "colors.state-selected",
+];
+
 pub const SCOOTBAR_ALLOWLIST: &[&str] = &[
     "colors.background",
     "colors.foreground",
@@ -652,6 +667,11 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
     let refused = |reason: String| Some(GrammarError::new(field.clone(), reason));
     let kind = match value_kind(app, key) {
         Some(kind) => kind,
+        None if app == "scootnotify" && NOTIFY_STATE_KEYS.contains(&key) => {
+            return refused(format!(
+                "`{key}` is a card state tint: set it with the look's `[state]` table, which renders it"
+            ));
+        }
         None if app == "scootbar" && BAR_STATE_KEYS.contains(&key) => {
             return refused(format!(
                 "`{key}` is a popup state tint: set it with the look's `[state]` table, which renders it and checks its contrast"

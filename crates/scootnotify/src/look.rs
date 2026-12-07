@@ -3,7 +3,10 @@
 //!
 //! The fragment carries the thirteen shell-app color roles plus the
 //! dotless `font`, `font-size`, `opacity` and `radius` (rendered by
-//! `scoot-look`, overridden per key through `[apps.scootnotify]`).
+//! `scoot-look`, overridden per key through `[apps.scootnotify]`), and,
+//! when the look has `[state]`, the ladder's `hairline`, `state-hover` and
+//! `state-selected` tints. Those three are the renderer's own keys, never
+//! an `[apps.scootnotify]` override: `[state]` is where a look tunes them.
 //! Every key passes the allowlist and the value grammar
 //! (`scoot_look::allowlist::check_app_value`); a refused key keeps its
 //! built-in default and is reported, never wedging the daemon. A missing
@@ -487,8 +490,33 @@ fn apply_table(look: &mut Look, table: &toml::Table, notes: &mut Vec<String>) {
                 notes.push(String::from("`colors` is not a table: skipped"));
                 continue;
             };
+            // The state ladder's three tints are assembled after the table,
+            // so the final `foreground` fills the steps the look leaves out
+            // (a rendered fragment carries all three; a hand-written one
+            // may carry none).
+            let mut ladder = NotifyLadder::default();
             for (name, color) in colors {
-                apply(look_color(look, name), "colors", name, color, notes);
+                match name.as_str() {
+                    "hairline" => ladder.hairline = state_tint("colors.hairline", color, notes),
+                    "state-hover" => ladder.hover = state_tint("colors.state-hover", color, notes),
+                    "state-selected" => {
+                        ladder.selected = state_tint("colors.state-selected", color, notes);
+                    }
+                    _ => apply(look_color(look, name), "colors", name, color, notes),
+                }
+            }
+            if ladder.any() {
+                // The pressed and highlight steps are not drawn by a card;
+                // they keep the foreground ladder's values so the type is
+                // complete, as the bar's parser does.
+                let base = StateColors::ladder(look.theme.foreground);
+                look.theme.state = Some(StateColors {
+                    hover: ladder.hover.unwrap_or(base.hover),
+                    pressed: base.pressed,
+                    selected: ladder.selected.unwrap_or(base.selected),
+                    hairline: ladder.hairline.unwrap_or(base.hairline),
+                    highlight: base.highlight,
+                });
             }
             continue;
         }
@@ -524,6 +552,36 @@ fn apply_table(look: &mut Look, table: &toml::Table, notes: &mut Vec<String>) {
         }
         apply(look_dotless(look, key), "", key, value, notes);
     }
+}
+
+/// The three state-ladder steps a notification card reads, as parsed from
+/// a fragment's `[colors]`: each `None` when the look leaves it out.
+#[derive(Default)]
+struct NotifyLadder {
+    hover: Option<Tint>,
+    selected: Option<Tint>,
+    hairline: Option<Tint>,
+}
+
+impl NotifyLadder {
+    fn any(&self) -> bool {
+        self.hover.is_some() || self.selected.is_some() || self.hairline.is_some()
+    }
+}
+
+/// One rendered state tint: `#rrggbb` or `#rrggbbaa`. A malformed value is
+/// a note and leaves its step to the foreground ladder, never a panic.
+fn state_tint(dotted: &str, value: &toml::Value, notes: &mut Vec<String>) -> Option<Tint> {
+    let parsed = value
+        .as_str()
+        .filter(|text| scoot_look::grammar::is_hex_tint(text))
+        .and_then(|text| Tint::parse(text).ok());
+    if parsed.is_none() {
+        notes.push(format!(
+            "`{dotted}` is not a tint, \"#rrggbb\" or \"#rrggbbaa\": value ignored"
+        ));
+    }
+    parsed
 }
 
 /// Applies one fragment value through the allowlist and the grammar: a
