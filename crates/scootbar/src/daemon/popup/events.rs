@@ -55,6 +55,13 @@ impl State {
             self.popup.close();
         } else if self.popup.tip.as_ref().is_some_and(|tip| tip.id == id) {
             self.popup.close_tip();
+        } else if self
+            .popup
+            .toast
+            .as_ref()
+            .is_some_and(|toast| toast.id == id)
+        {
+            self.popup.close_toast();
         }
     }
 
@@ -68,15 +75,27 @@ impl State {
         // enter it; a compositor that lets it anyway has the tooltip closed
         // (and held off until the pointer leaves its module), not made the
         // pointer's focus, which would end the hover that shows it.
-        if let wl_pointer::Event::Enter { surface, .. } = event
-            && self
+        if let wl_pointer::Event::Enter { surface, .. } = event {
+            if self
                 .popup
                 .tip
                 .as_ref()
                 .is_some_and(|tip| tip.surface == *surface)
-        {
-            self.popup.close_tip();
-            return true;
+            {
+                self.popup.close_tip();
+                return true;
+            }
+            // A toast's input region is empty; a compositor that lets the
+            // pointer in anyway closes it rather than making it the focus.
+            if self
+                .popup
+                .toast
+                .as_ref()
+                .is_some_and(|toast| toast.surface == *surface)
+            {
+                self.popup.close_toast();
+                return true;
+            }
         }
         let Some(open) = self.popup.open.as_mut() else {
             return false;
@@ -392,20 +411,23 @@ impl Dispatch<wayland_client::protocol::wl_callback::WlCallback, PopupId> for St
         ) {
             return;
         }
-        let Some(open) = state.popup.open.as_mut() else {
+        let now = std::time::Instant::now();
+        let Some(open) = state.popup.find_mut(*id) else {
             return;
         };
-        if open.id != *id {
-            return;
-        }
         open.frame_pending = false;
-        // While something still moves, the next frame is owed; once settled,
-        // no callback is asked for again.
-        if open.timing.active()
-            && open.entered.is_some_and(|start| {
-                !crate::popup_motion::settled(&open.timing, start, std::time::Instant::now())
-            })
-        {
+        // While something still moves (an entrance or a toast's exit), the
+        // next frame is owed; once settled, no callback is asked for again.
+        let moving = match open.leaving {
+            Some(start) => !crate::popup_motion::settled(&open.timing, start, now),
+            None => {
+                open.timing.active()
+                    && open.entered.is_some_and(|start| {
+                        !crate::popup_motion::settled(&open.timing, start, now)
+                    })
+            }
+        };
+        if moving {
             open.dirty = true;
         }
     }

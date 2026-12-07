@@ -349,7 +349,7 @@ defineExpose({ rgba })
           <div
             v-if="m.kind === 'ws'"
             :ref="(el) => setRef(m.id, el)"
-            class="module ws"
+            class="module ws" :data-module="m.id"
             :class="[wsPill.shape, { dots: t.bar.ws.display === 'dots', underline }]"
             :style="{ margin: `0 ${t.bar.ws.margin}px`, '--pill': `${wsPill.inner}px` }"
           >
@@ -377,7 +377,7 @@ defineExpose({ rgba })
             </template>
           </div>
           <!-- column minimap -->
-          <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" role="group" :aria-label="m.label">
+          <div v-else-if="m.kind === 'minimap'" :ref="(el) => setRef(m.id, el)" class="module minimap" :data-module="m.id" role="group" :aria-label="m.label">
             <svg class="mini" :width="mini.width" :height="mini.h" aria-label="Column minimap">
               <rect
                 v-for="r in mini.rects"
@@ -394,13 +394,13 @@ defineExpose({ rgba })
             </svg>
           </div>
           <!-- tray -->
-          <button v-else-if="m.kind === 'tray'" :ref="(el) => setRef(m.id, el)" type="button" class="module tray bound" :aria-label="m.label" @click="onModule(m)">
+          <button v-else-if="m.kind === 'tray'" :ref="(el) => setRef(m.id, el)" type="button" class="module tray bound" :data-module="m.id" :aria-label="m.label" @click="onModule(m)">
             <span class="tray-icon" style="background: linear-gradient(135deg, #4cc2ff, #2a6df4)" />
             <span class="tray-icon" style="background: linear-gradient(135deg, #8fd16a, #3c9a3a); border-radius: 50%" />
             <span class="tray-icon" style="background: linear-gradient(135deg, #ffb347, #e8671c)" />
           </button>
           <!-- the bell: an unread badge cut out of the bell's top right -->
-          <button v-else-if="m.kind === 'bell'" :ref="(el) => setRef(m.id, el)" type="button" class="module bell bound" :class="[m.cls, { open: state.surfaces.center }]" :aria-label="m.badge ? `${m.label} ${m.badge}` : m.label" @click="onModule(m)">
+          <button v-else-if="m.kind === 'bell'" :ref="(el) => setRef(m.id, el)" type="button" class="module bell bound" :data-module="m.id" :class="[m.cls, { open: state.surfaces.center }]" :aria-label="m.badge ? `${m.label} ${m.badge}` : m.label" @click="onModule(m)">
             <span class="bell-wrap" :style="{ width: iconSize + 'px', height: iconSize + 'px' }">
               <Icon :glyph="m.icon" :size="iconSize" :style="m.badge ? bellMask(m.badge) : undefined" />
               <span v-if="m.badge" class="badge" :class="{ urgent: m.badgeUrgent, quiet: m.cls === 'muted' }">{{ m.badge }}</span>
@@ -414,6 +414,7 @@ defineExpose({ rgba })
             :type="m.binding ? 'button' : undefined"
             :role="m.binding ? undefined : 'group'"
             class="module"
+            :data-module="m.id"
             :class="[m.cls, { bound: m.binding }]"
             :aria-label="m.text ? `${m.label} ${m.text}` : m.label"
             @click="onModule(m)"

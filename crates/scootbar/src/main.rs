@@ -223,6 +223,20 @@ fn run_msg(msg: cli::Msg) -> ExitCode {
             },
             false,
         ),
+        cli::Msg::Toast {
+            source,
+            value,
+            max,
+            muted,
+        } => send(
+            &control::protocol::Request::Toast {
+                source: Cow::Owned(source),
+                value,
+                max,
+                muted,
+            },
+            false,
+        ),
         cli::Msg::Subscribe { events } => {
             subscribe(&control::protocol::Request::Subscribe { events })
         }

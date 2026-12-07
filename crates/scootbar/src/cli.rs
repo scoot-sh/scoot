@@ -781,6 +781,7 @@ USAGE:
     scootbar msg query [ID]
     scootbar msg layout
     scootbar msg invoke ID ACTION [NUMBER] [--output NAME]
+    scootbar msg toast SOURCE VALUE [--max N] [--muted]
     scootbar msg subscribe [module] [output]
     scootbar msg reload [--look]
     scootbar msg hide
@@ -807,6 +808,11 @@ start-up and removes when it stops:
                middle-click, scroll-up, scroll-down, which runs the
                configured binding; NUMBER is a scroll's steps), on the
                output NAME shows it on (default: the first)
+    toast      show VALUE of --max (default 100) for module SOURCE as a
+               short popup emerging from that module on the bar (the bar's
+               usual corner when SOURCE is not placed), with --muted added
+               to the line; the OSD scripts use it, and a burst keeps one
+               popup
     subscribe  stay connected and print one JSON line per event of the kinds
                named (both by default): `module` (a module's view changed,
                at most once a frame) and `output` (one was added or removed);
@@ -924,6 +930,15 @@ pub enum Msg {
     Toggle,
     Version,
     Kill,
+    /// A short, history-free toast for module `source`: `value` of `max`,
+    /// `(muted)` when `muted`, emerging from that module's rectangle on the
+    /// bar (its usual corner when it is not placed).
+    Toast {
+        source: String,
+        value: u32,
+        max: u32,
+        muted: bool,
+    },
     /// A value for module `id` (a well-formed id; whether a module of that
     /// name is placed is the daemon's to say, since a config names its own):
     /// the raw JSON, validated but otherwise unread.
@@ -1188,13 +1203,21 @@ impl std::error::Error for Error {}
 pub enum MsgError {
     /// No command at all.
     Missing,
-    /// Not one of `query`, `layout`, `invoke`, `subscribe`, `reload`, `hide`, `show`, `toggle`, `version`, `kill` or `set`.
+    /// Not one of `query`, `layout`, `invoke`, `toast`, `subscribe`, `reload`, `hide`, `show`, `toggle`, `version`, `kill` or `set`.
     Unknown(String),
     /// `set` and `invoke` without their module id, or `set` without its JSON
     /// value, or `invoke` without its action.
     NeedsId,
     NeedsValue,
     NeedsAction,
+    /// `toast` without its source or its value.
+    NeedsSource,
+    NeedsToastValue,
+    /// `toast`'s value or `--max` is not a whole number in range.
+    BadToastValue(String),
+    BadToastMax(String),
+    /// `--max` without a number.
+    NeedsMax,
     /// `invoke`'s number is not a whole number that fits.
     BadArg(String),
     /// `--output` without a name.
@@ -1240,6 +1263,26 @@ impl fmt::Display for MsgError {
                 f,
                 "`{}` is not a whole number (`scootbar msg invoke ID ACTION [NUMBER]`)",
                 arg.escape_debug()
+            ),
+            Self::NeedsSource => write!(
+                f,
+                "`scootbar msg toast` needs a source module id (try `scootbar msg --help`)"
+            ),
+            Self::NeedsToastValue => write!(
+                f,
+                "`scootbar msg toast SOURCE` needs a whole-number value (try `scootbar msg --help`)"
+            ),
+            Self::BadToastValue(value) => write!(
+                f,
+                "`{}` is not a whole-number toast value (`scootbar msg toast SOURCE VALUE`)",
+                value.escape_debug()
+            ),
+            Self::NeedsMax => write!(f, "`--max` needs a whole number"),
+            Self::BadToastMax(value) => write!(
+                f,
+                "`{}` is not a toast max (1 to {})",
+                value.escape_debug(),
+                crate::control::protocol::TOAST_MAX_LIMIT
             ),
             Self::NeedsOutput => write!(f, "`--output` needs an output name"),
             Self::UnknownEvent(kind) => write!(
@@ -1513,6 +1556,57 @@ fn msg(mut args: impl Iterator<Item = OsString>) -> Result<Command, Error> {
                 output,
             }))
         }
+        "toast" => {
+            let Some(source) = next_arg(&mut args, "msg") else {
+                return Err(Error::Msg(MsgError::NeedsSource));
+            };
+            let source = source?;
+            if !crate::modules::custom::well_formed(&source) {
+                return Err(Error::Msg(MsgError::BadModuleId(source)));
+            }
+            let Some(value) = next_arg(&mut args, "msg") else {
+                return Err(Error::Msg(MsgError::NeedsToastValue));
+            };
+            let value = value?;
+            let value = value
+                .parse::<u32>()
+                .map_err(|_| Error::Msg(MsgError::BadToastValue(value.clone())))?;
+            let (mut max, mut muted) = (None, false);
+            while let Some(next) = next_arg(&mut args, "msg") {
+                let next = next?;
+                match next.as_str() {
+                    "--muted" => {
+                        if muted {
+                            return Err(Error::Repeated("--muted"));
+                        }
+                        muted = true;
+                    }
+                    "--max" => {
+                        let Some(raw) = next_arg(&mut args, "msg") else {
+                            return Err(Error::Msg(MsgError::NeedsMax));
+                        };
+                        let raw = raw?;
+                        let parsed = raw
+                            .parse::<u32>()
+                            .ok()
+                            .filter(|&max| {
+                                (1..=crate::control::protocol::TOAST_MAX_LIMIT).contains(&max)
+                            })
+                            .ok_or_else(|| Error::Msg(MsgError::BadToastMax(raw.clone())))?;
+                        if max.replace(parsed).is_some() {
+                            return Err(Error::Repeated("--max"));
+                        }
+                    }
+                    _ => return Err(extra(OsString::from(next))),
+                }
+            }
+            Ok(Command::Msg(Msg::Toast {
+                source,
+                value,
+                max: max.unwrap_or(crate::control::protocol::TOAST_MAX_DEFAULT),
+                muted,
+            }))
+        }
         "subscribe" => {
             let mut events = Vec::new();
             while let Some(kind) = next_arg(&mut args, "msg") {
@@ -1592,6 +1686,7 @@ fn msg(mut args: impl Iterator<Item = OsString>) -> Result<Command, Error> {
                             "query",
                             "layout",
                             "invoke",
+                            "toast",
                             "subscribe",
                             "reload",
                             "hide",

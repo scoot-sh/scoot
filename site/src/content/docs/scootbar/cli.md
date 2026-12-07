@@ -28,6 +28,7 @@ scootbar msg query                         # every placed module's state as JSON
 scootbar msg layout                        # where each module is on screen, for a click
 scootbar msg invoke volume set 50         # run a module's action, as its click would
 scootbar msg invoke volume popup           # open (or close) the volume slider popup
+scootbar msg toast volume 49               # a value as a short popup from the volume module
 scootbar msg subscribe                     # stream changes, one JSON line each
 scootbar msg reload                        # re-read the file and live-apply it
 scootbar msg toggle                        # hide the bar (and release its space), or show it
@@ -233,6 +234,7 @@ one daemon per display. Without a daemon, every command fails saying so
 scootbar msg query [ID]             # every placed module's state as JSON (or one module's)
 scootbar msg layout                 # each module's rectangle in global logical pixels
 scootbar msg invoke ID ACTION [N] [--output NAME]  # run an action as a click would
+scootbar msg toast SOURCE VALUE [--max N] [--muted]  # a value as a short popup from SOURCE
 scootbar msg subscribe [module] [output]           # stay connected, print events
 scootbar msg reload [--look]        # re-read the file and live-apply it (`--look`: the layer only)
 scootbar msg hide                   # remove the bar's surfaces and release its space
@@ -244,7 +246,7 @@ scootbar msg set ID JSON            # write a push module's text, class, tooltip
 ```
 
 `query`, `layout`, `version`, `reload`, `hide`, `show` and `toggle` print
-the reply; `kill`, `set` and `invoke` print nothing on success.
+the reply; `kill`, `set`, `invoke` and `toast` print nothing on success.
 
 - **`query`** prints one JSON object: one entry per placed module per
   output that shows it, with its `id`, `section` (`left`, `center` or
@@ -310,6 +312,16 @@ to 32, default 1); a module's own action takes the number it asks for.
 `--output` names the output whose module is meant (default: the first that
 shows it). Anything that does not apply is an error naming why and runs
 nothing.
+
+**`toast SOURCE VALUE [--max N] [--muted]`** shows `VALUE` of `--max`
+(default 100) as a short, input-transparent popup emerging from module
+`SOURCE` on the bar (the usual corner when `SOURCE` is not placed), with
+`(muted)` added to the line. A burst of requests keeps one popup and
+extends its hold; it never enters the notification center. Over the socket
+it is `{"type":"toast","source":"volume","value":49,"max":100,"muted":false}`,
+answered `ok` once the popup exists; no bar on screen is an error. The
+desktop audio profile uses it for the volume and brightness keys, and falls
+back to the wob OSD when no bar is running.
 
 **`subscribe [module] [output]`** keeps the connection open and prints one
 JSON line per event, after one `{"type":"subscribed","events":[...]}`

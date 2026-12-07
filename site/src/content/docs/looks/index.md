@@ -329,7 +329,7 @@ nothing to roll back to.
 | GTK `gtk.css` colors | Next launch: GTK 3 selection and libadwaita accent and surfaces follow; plain GTK 4 keeps its stock accent |
 | Qt style variant and palette | Next launch; under the Adwaita style, QWidget apps keep Adwaita's fixed palette |
 | Notification colors (mako, scootnotify) | Live, on apply (scootnotify keeps its cards) |
-| OSD colors (wob) | Live, on apply (the unit restarts) |
+| OSD colors (the wob fallback; the bar's toast takes the look's surface live) | Live, on apply (the unit restarts) |
 | Input-method candidate theme (fcitx5) | Live, on apply |
 | Night-light temperature | Live, on apply (the unit restarts) |
 | Launcher, picker and lock colors (`fuzzel.ini`, `swaylock`) | Next launch |

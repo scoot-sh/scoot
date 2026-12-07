@@ -47,6 +47,14 @@ use serde_json::Value;
 /// misread a new one.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// A `toast`'s full scale when the request names none: full volume, full
+/// brightness.
+pub const TOAST_MAX_DEFAULT: u32 = 100;
+/// The most a `toast`'s `max` takes. Past it a request is refused by name:
+/// the bar draws the value on a track, and a nonsensical bound is a bug, not
+/// a scale.
+pub const TOAST_MAX_LIMIT: u32 = 1000;
+
 /// What a client can ask for.
 ///
 /// ```text
@@ -64,6 +72,8 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// {"protocol":1,"type":"query","id":"status"}
 /// {"protocol":1,"type":"layout"}
 /// {"protocol":1,"type":"invoke","id":"volume","action":"raise","arg":5,"output":"DP-1"}
+/// {"protocol":1,"type":"toast","source":"volume","value":49,"max":100}
+/// {"protocol":1,"type":"toast","source":"volume","value":49,"max":100,"muted":true}
 /// {"protocol":1,"type":"subscribe","events":["module","output"]}
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +93,19 @@ pub enum Request<'a> {
         action: Cow<'a, str>,
         arg: Option<i32>,
         output: Option<Cow<'a, str>>,
+    },
+    /// A short, history-free toast: `value` of `max` for the module `source`
+    /// (a placed module's id), emerging from that module's rectangle on the
+    /// bar and sliding back into it. Without that module placed on the
+    /// chosen output it enters from the bar's usual corner; with no bar at
+    /// all the request is an error (the caller falls back to the OSD).
+    /// `muted` appends "(muted)" to the line. Answered `ok` once the toast
+    /// exists; a burst of requests keeps one popup and extends its hold.
+    Toast {
+        source: Cow<'a, str>,
+        value: u32,
+        max: u32,
+        muted: bool,
     },
     /// Dedicate this connection to events of these kinds.
     Subscribe { events: Vec<EventKind> },
@@ -174,6 +197,7 @@ impl Request<'_> {
         match self {
             Self::Query { .. } => "query",
             Self::Layout => "layout",
+            Self::Toast { .. } => "toast",
             Self::Invoke { .. } => "invoke",
             Self::Subscribe { .. } => "subscribe",
             Self::Reload { .. } => "reload",
@@ -198,7 +222,13 @@ impl Request<'_> {
             #[serde(skip_serializing_if = "Option::is_none")]
             id: Option<&'r str>,
             #[serde(skip_serializing_if = "Option::is_none")]
-            value: Option<&'r Value>,
+            value: Option<Value>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            source: Option<&'r str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            max: Option<u32>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            muted: Option<bool>,
             #[serde(skip_serializing_if = "Option::is_none")]
             action: Option<&'r str>,
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -219,6 +249,9 @@ impl Request<'_> {
             kind: self.name(),
             id: None,
             value: None,
+            source: None,
+            max: None,
+            muted: None,
             action: None,
             arg: None,
             output: None,
@@ -230,9 +263,20 @@ impl Request<'_> {
         match self {
             Self::Set { id, value } => {
                 line.id = Some(id.as_ref());
-                line.value = Some(value);
+                line.value = Some(value.clone());
             }
             Self::Query { id } => line.id = id.as_deref(),
+            Self::Toast {
+                source,
+                value,
+                max,
+                muted,
+            } => {
+                line.source = Some(source.as_ref());
+                line.value = Some(Value::from(*value));
+                line.max = Some(*max);
+                line.muted = Some(*muted);
+            }
             Self::Invoke {
                 id,
                 action,
@@ -285,6 +329,12 @@ pub enum RequestError {
     NoAction,
     /// `invoke`'s `arg` is not a whole number that fits.
     BadArg,
+    /// `toast` without a `source`.
+    NoSource,
+    /// `toast`'s `value` is not a whole number that fits.
+    BadToastValue,
+    /// `toast`'s `max` is not 1 to [`TOAST_MAX_LIMIT`].
+    BadToastMax,
     /// `subscribe` names a kind that does not exist.
     UnknownEvent(String),
     /// `reload` names a scope that does not exist.
@@ -318,6 +368,15 @@ impl fmt::Display for RequestError {
                  middle-click, scroll-up or scroll-down)"
             ),
             Self::BadArg => write!(f, "`arg` takes a whole number"),
+            Self::NoSource => write!(
+                f,
+                "`toast` needs a `source` (the module id it emerges from)"
+            ),
+            Self::BadToastValue => write!(f, "`toast`'s `value` takes a whole number"),
+            Self::BadToastMax => write!(
+                f,
+                "`toast`'s `max` takes a whole number, 1 to {TOAST_MAX_LIMIT}"
+            ),
             Self::UnknownEvent(kind) => write!(
                 f,
                 "unknown event kind `{}` (they are: module, output)",
@@ -351,6 +410,13 @@ struct Envelope<'a> {
     value: Option<Value>,
     #[serde(borrow)]
     action: Option<Cow<'a, str>>,
+    /// A `toast`'s module id: the module it emerges from.
+    #[serde(borrow)]
+    source: Option<Cow<'a, str>>,
+    /// A `toast`'s full-scale bound: any JSON number, checked like `arg`.
+    max: Option<Value>,
+    /// A `toast`'s mute note.
+    muted: Option<bool>,
     /// Any JSON number: whether it is a whole number that fits is checked,
     /// so a float or a huge one is refused by name, not as malformed.
     arg: Option<Value>,
@@ -419,6 +485,30 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
     match &*kind {
         "query" => Ok(Request::Query { id: envelope.id }),
         "layout" => Ok(Request::Layout),
+        "toast" => {
+            let source = envelope.source.ok_or(RequestError::NoSource)?;
+            let value = match envelope.value {
+                Some(value) => value
+                    .as_u64()
+                    .and_then(|value| u32::try_from(value).ok())
+                    .ok_or(RequestError::BadToastValue)?,
+                None => return Err(RequestError::BadToastValue),
+            };
+            let max = match envelope.max {
+                None | Some(Value::Null) => TOAST_MAX_DEFAULT,
+                Some(value) => value
+                    .as_u64()
+                    .and_then(|max| u32::try_from(max).ok())
+                    .filter(|&max| (1..=TOAST_MAX_LIMIT).contains(&max))
+                    .ok_or(RequestError::BadToastMax)?,
+            };
+            Ok(Request::Toast {
+                source,
+                value,
+                max,
+                muted: envelope.muted.unwrap_or(false),
+            })
+        }
         "invoke" => {
             let id = envelope.id.ok_or(RequestError::NoId)?;
             let action = envelope.action.ok_or(RequestError::NoAction)?;

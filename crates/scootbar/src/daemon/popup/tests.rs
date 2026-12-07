@@ -1,7 +1,7 @@
 //! The popup glue's pure parts: what is arithmetic, not protocol.
 
 use super::events::device;
-use super::{fits, popup_rects, resized, rest_origin};
+use super::{corner_anchor, fits, popup_rects, resized, rest_origin};
 use crate::density::Scale;
 use crate::popup::Layout;
 use scootui::paint::Pad;
@@ -33,6 +33,26 @@ fn a_hostile_coordinate_is_bounded_and_a_non_finite_one_is_zero() {
     }
     assert_eq!(device(1.0e300, Scale::Integer(8)), 1_000_000_000);
     assert_eq!(device(-1.0e300, Scale::Fractional(480)), -1_000_000_000);
+}
+
+#[test]
+fn the_corner_anchor_is_the_bars_right_end_at_every_scale() {
+    // The logical bar is 1600 wide; the anchor must be its last column
+    // whatever the output's scale, because the scene spans (the other
+    // toasts' anchors) are device pixels and `anchor_span` converts them.
+    for (scale, width) in [
+        (Scale::Integer(1), 1600),
+        (Scale::Integer(2), 1600),
+        (Scale::Fractional(180), 1600),
+        (Scale::Fractional(240), 800),
+        (Scale::Fractional(144), 1601),
+    ] {
+        assert_eq!(
+            corner_anchor(scale, width),
+            (width - 1, width),
+            "at {scale:?} on a {width}-pixel bar"
+        );
+    }
 }
 
 #[test]

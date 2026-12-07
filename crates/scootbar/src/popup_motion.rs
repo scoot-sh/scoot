@@ -62,6 +62,26 @@ pub fn entrance_dy(timing: &Timing, start: Instant, now: Instant, edge: Edge) ->
     }
 }
 
+/// The exit's vertical offset at `now`, in logical pixels, signed: zero at
+/// the start and the entrance's own starting offset at the end, so a toast
+/// slides back to where it came from instead of fading in place. `none`
+/// never moves.
+pub fn exit_dy(timing: &Timing, start: Instant, now: Instant, edge: Edge) -> f32 {
+    if !timing.active() {
+        return 0.0;
+    }
+    let eased = if timing.settled(start, now) {
+        1.0
+    } else {
+        timing.eased(start, now)
+    };
+    let toward = SLIDE_PX as f32 * eased;
+    match edge {
+        Edge::Top => -toward,
+        Edge::Bottom => toward,
+    }
+}
+
 /// Whether the entrance begun at `start` has landed at `now`: true for
 /// `motion = "none"` and from the deadline on.
 pub fn settled(timing: &Timing, start: Instant, now: Instant) -> bool {

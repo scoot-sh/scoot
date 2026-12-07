@@ -145,7 +145,12 @@ impl State {
         member: usize,
     ) -> bool {
         self.popup.close_tip();
-        match self.build_popup(qh, key.output, member, Flavor::Tooltip) {
+        match self.build_popup(
+            qh,
+            key.output,
+            super::Origin::Module(member),
+            Flavor::Tooltip,
+        ) {
             Ok(tip) => {
                 self.popup.tip = Some(tip);
                 true
@@ -160,7 +165,10 @@ impl State {
         let Some(tip) = self.popup.tip.as_mut() else {
             return;
         };
-        let (output, module) = (tip.output, tip.module);
+        let (output, Some(module)) = (tip.output, tip.module) else {
+            self.popup.close_tip();
+            return;
+        };
         let Some(entry) = self.outputs.get_mut(output) else {
             self.popup.close_tip();
             return;
