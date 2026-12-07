@@ -116,6 +116,17 @@ scootbar and scootbg: `crates/scootbar/TESTING.md`,
   exact commands, the SHA and raw output, not a summary. The reviewer checks
   the SHA first: if the code changed, redo the evidence for what it
   touched; if not, re-run the riskiest scenario live and audit the rest.
+- **Nix evidence has three traps.** A fresh worktree can serve `main`'s
+  cached derivation for the same file set, so pass `--option eval-cache
+  false` to any `nix` command whose result is evidence. To inspect a
+  module's rendered config or an eval-time assertion, use `nix eval` or
+  `nix derivation show`, not `nix build` of the check. The
+  `aarch64-darwin.scoot-modules` check is reduced: its bar and
+  notification sections are `lib.optionals isLinux`, so a Darwin pass is
+  not evidence for them. And `.#docs-site` builds only on x86_64-linux
+  (the `scoot-design-lab-pnpm-deps` FOD hash differs on macOS and on
+  aarch64), so do not build it on the Mac or the aarch64 builder; CI's
+  Docs site job is the gate.
 
 ## Dev environment
 
