@@ -20,4 +20,8 @@ config=ScootBgClaim.cfg
 if [ "${1:-}" = tamper ]; then
     config=ScootBgClaimTamper.cfg
 fi
-exec "$JAVA" -cp tla2tools.jar tlc2.TLC -config "$config" ScootBgClaim.tla
+mkdir -p states
+metadir="states/$(date +%s)-$$"
+mkdir -p "$metadir"
+
+exec "$JAVA" -cp tla2tools.jar tlc2.TLC -metadir "$metadir" -config "$config" ScootBgClaim.tla

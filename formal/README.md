@@ -10,7 +10,7 @@ nothing here is invoked by `cargo`, CI, or the Nix build.
 | 1 | `scoot-core::layout` arithmetic: water-filling `distribute`, `starts`, `scroll_into_view` | Lean 4.36 | A complete, `sorry`-free proof of the water-filling contract and of its equivalence to the old fixed-point loop, for every length the Rust `len as i32` cast can represent |
 | 2 | The same code as it is compiled | Kani 0.68 | Found two latent overflow panics; both fixed, `column_width` proved total over all `i32` |
 | 3 | `scootbg` daemon claim protocol (`lock`, probe, bind, release) | TLA+ 1.7.4 / TLC | Proved one-daemon-per-socket under the intended lock semantics, and found the exact tamper boundary |
-| 4 | `scoot-core` output eviction/restore (`evict_output`, `restore_output`) | TLA+ 1.7.4 / TLC | Found a real hand-move/normalize bug in `restore_output`; fixed in `ef88ea0c0` and regression-tested, and the fixed model holds 17 invariants |
+| 4 | `scoot-core` output eviction/restore (`evict_output`, `restore_output`) | TLA+ 1.7.4 / TLC | Found a real hand-move/normalize bug, plus sibling-workspace and chained-adoption cases the per-adoption tag cannot distinguish; tracked as [YAC-1166](https://linear.app/yackey-labs/issue/YAC-1166), not fixed here |
 
 Tool versions are pinned in `formal/scripts/fetch-tools.sh`; tools live outside
 the checkout. Run `formal/scripts/fetch-tools.sh` once, then the four
@@ -107,11 +107,13 @@ pub mod layout;
   stays in `[0, max(0, strip - view)]`, never moves past the span's left edge,
   and brings a fitting span fully into view.
 
-`formal/kani/slow.rs` holds the full `distribute` contract over every input
-shape for 1, 2, and 3 windows. They are opt-in: the old loop's one-window proof
-took about nine minutes, and the three-window overflow counterexample about
-eleven, because of symbolic `i32` division and `Vec` modelling. They are still
-useful as a bounded refinement check when the algorithm changes.
+`formal/kani/slow.rs` holds the feasible branch of the `distribute` contract
+over every input shape for 1, 2, and 3 windows; the documented infeasible
+branch is covered by the Lean proof and the Rust tests. They are opt-in: the
+old loop's one-window proof took about nine minutes, and the three-window
+overflow counterexample about eleven, because of symbolic `i32` division and
+`Vec` modelling. They are still useful as a bounded refinement check when the
+algorithm changes.
 
 ## 3. TLA+: the daemon claim protocol
 
@@ -188,8 +190,13 @@ workspace holding the focused window".
   shape `Output::normalize` promises;
 - `EveryOpenWindowPlaced`, `NoDuplicates` -- every open window is in exactly
   one place, and no window is in two;
-- `NoYank` -- a window a hand move took off its adopted workspace object (the
-  tagged workspace, not the index) is not moved by a restore of that record;
+- `NoYank` -- a window a hand move took off its adopted workspace object is
+  not moved by a restore of that record. The model's identity is the
+  per-adoption tag plus the index; the reviewer found that this misses a
+  sibling adopted workspace and regresses chained adoption (see the finding
+  below), so the invariant is not a proof of the whole class. The pre-fix
+  config catches the untagged case; the tag+index variant is the attempted
+  fix, not the shipped code;
 - `RestoreOntoAdopterNoop`, `UnknownTargetNoop` -- restoring onto the adopter
   or an unknown output moves no window;
 - `RestoredOnTarget`, `RestoreCountHonest` -- everything a restore moves lands
@@ -211,7 +218,7 @@ formal/tla/run-eviction.sh prefix  # the pre-fix variant; finds the bug
 formal/tla/run-eviction.sh         # three windows, longer
 ```
 
-Two-window fixed config (`ScootEvictionSmall.cfg`):
+Two-window tag-check model (`ScootEvictionSmall.cfg`; the attempted fix, not shipped):
 
 ```
 40057683 states generated, 2834980 distinct states found, 0 states left on queue.
@@ -245,9 +252,13 @@ case) and `EvictedBlockPlaced`'s body 1,627 times.
 
 **What the model abstracts.** Columns and window order inside a workspace:
 a workspace is two sets, so a same-workspace column reorder is invisible.
-The code deliberately *does* carry such a window back, so the model pins only
-hand moves that change the output, the workspace index or the layer, which is
-what "moved elsewhere by hand" means in the module comment. The session's
+The code deliberately *does* carry a same-workspace column reorder back, so
+the model pins hand moves that change the output, the workspace index or the
+layer. The pin uses the per-adoption tag plus the index; the reviewer showed
+that this is not a per-workspace identity, so a hand move into a sibling
+adopted workspace that shifts onto the same index is not pinned. That sibling
+case is outside the model's `NoYank`; the correct identity is per workspace
+([YAC-1166](https://linear.app/yackey-labs/issue/YAC-1166)). The session's
 focused window is abstracted: an eviction may or may not switch the adopter,
 and may switch to any adopted workspace (the code picks the one holding the
 focused window). That over-approximates, which is safe for safety
@@ -270,20 +281,31 @@ window 2 as unmoved, carried it home (`returned = 1`, `yanked = {2}`), and
 undid the user's move. That breaks the documented "a hand move stays where it
 is" contract.
 
-Fixed in `ef88ea0c0` (`feat/scratch`): phase 1 now also requires the
-workspace at the adopted index to carry the record's origin tag, and
-`clear_origin` runs after phase 1 rather than before it. The regression test
-is `a_hand_move_into_the_trailing_empty_is_not_carried_back` in
-`crates/scoot-core/src/world/tests/reconnect.rs`. With `TagCheck = TRUE` the
-same scenario leaves window 2 on the adopter and the strict `NoYank`
-invariant holds.
+The per-adoption `origin` tag is not a per-workspace identity. The first
+attempt (require the tag at the adopted index, `TagCheck = TRUE`) closes this
+untagged case, but a reviewer found two more:
 
-The strict pin also found one case that is *not* a bug: a float then unfloat
-round trip (same tagged workspace, same layer at restore) ends exactly where
-the window was adopted. The invariant is stated over the tagged workspace
-object, so a round trip is not "taken off" it; this wording still catches the
-real alias, whose window is in an untagged workspace even when the index
-aliases.
+- **Sibling adopted workspace.** Output 2 has `[10]` and `[11]` in two
+  adopted workspaces. Hand-moving 10 into 11's workspace and normalizing
+  drops 10's workspace; the tag+index check reads 10 as unmoved (the sibling
+  carries the same tag) and carries it, while 11's snapshot ordinal no longer
+  points at the merged workspace, so 11 is stranded. A hand move is undone
+  and an untouched window is left behind.
+- **Chained adoption.** A workspace adopted twice keeps the earliest origin.
+  A record with the fresh origin refuses that workspace on restore and
+  strands a window the old index/layer check carried.
+
+The correct fix needs a per-workspace adoption identity recorded in
+`WorkspaceSnapshot` and located by identity, not by index. It is tracked as
+[YAC-1166](https://linear.app/yackey-labs/issue/YAC-1166) and is not in this
+PR. The `TagCheck = FALSE` config matches the shipped code and reproduces the
+untagged case; `TagCheck = TRUE` is the rejected attempt. The model's
+`NoYank` uses tag + index, so it does not cover the sibling case either; the
+model needs the same identity.
+
+The attempted pin also treats a float then unfloat round trip as not a move:
+it ends on the same tagged workspace and layer, so carrying it is intended.
+That judgment is independent of the identity gap above.
 
 **Still unproved.** More than one pending record and the two-origin chain;
 an eviction whose output holds three separate workspaces; exact column order,
@@ -311,7 +333,7 @@ in the test module as `distribute_reference`.
   windows and extreme totals/minimums. All agree.
 - The existing randomized world test (`random_sequences_keep_the_tree_consistent`,
   24 seeds × 2,600 steps, including the strip width/place comparison) passes.
-- `cargo test -p scoot-core`: 303 passed.
+- `cargo test -p scoot-core`: 302 passed.
 
 **Microbenchmark** (standalone, `formal/proto`, 9.6M calls over realistic
 column shapes, release):
@@ -349,11 +371,12 @@ CARGO_TARGET_DIR=/tmp/scoot-layout-proto \
 
 ## What is not done
 
-- **`column_heights`' `gap * (len - 1)`.** Kani did not target it; like the two
-  fixed expressions it can overflow only with an absurd column or gap, but a
-  `saturating_mul` there would close the family.
-- **The eviction/restore protocol at full size.** The model in section 4
-  found and helped fix the hand-move/normalize bug, but bounds the shell's
+- **The eviction/restore identity fix.** Section 4 found a real bug, but the
+  per-adoption tag is not a per-workspace identity: the sibling and chained
+  cases need a new identity in `WorkspaceSnapshot`, sibling/chained tests, and
+  the same identity in the TLA model. Tracked as
+  [YAC-1166](https://linear.app/yackey-labs/issue/YAC-1166).
+- **The eviction/restore protocol at full size.** The model bounds the shell's
   record store at one record and an eviction at two non-empty workspaces.
   A two-record chain (the earliest-origin rule) and a three-workspace
   snapshot are the next refinement.

@@ -54,7 +54,7 @@ pub fn scroll_into_view(view: i32, view_len: i32, start: i32, len: i32, strip_le
 /// every shape: `formal/lean/ScootLayout.lean` proves the contract
 /// (`waterfill_sum_feasible`) and the refinement against the old loop
 /// (`reference_eq_waterfill`), and the differential test below checks the two
-/// implementations against each other. It is one pass and one allocation
+/// implementations against each other. It is one allocation
 /// instead of five to seven, which matters because `arrange` runs every frame.
 pub fn distribute(total: i32, mins: &[i32]) -> Vec<i32> {
     let cap = total

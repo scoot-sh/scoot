@@ -26,5 +26,9 @@ if [ -z "${JAVA:-}" ] || ! "$JAVA" -version >/dev/null 2>&1; then
     JAVA="$(nix build nixpkgs#jdk --print-out-paths --no-link)/bin/java"
 fi
 
-exec "$JAVA" -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC \
+mkdir -p states
+metadir="states/$(date +%s)-$$"
+mkdir -p "$metadir"
+
+exec "$JAVA" -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -metadir "$metadir" \
     -workers auto -config "$config" ScootEviction.tla

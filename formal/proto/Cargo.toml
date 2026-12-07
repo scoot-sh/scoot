@@ -4,8 +4,9 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-# Standalone: not a member of the scoot workspace. It includes the real
-# `layout.rs` by path and measures a water-filling replacement against it.
+# Standalone: not a member of the scoot workspace. It copies the old loop and
+# the water-filling prototype, and measures one against the other; the shipping
+# code is `crates/scoot-core/src/layout.rs`.
 [workspace]
 
 [profile.release]
