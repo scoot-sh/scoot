@@ -35,7 +35,8 @@
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustix::event::PollFlags;
 
@@ -144,6 +145,18 @@ pub struct State {
 pub struct Receipt {
     pub seq: u64,
     pub hue: u32,
+}
+
+/// Where a feed's receipt sequence starts: the wall clock, so a daemon
+/// restart cannot reuse a sequence the bar already flashed, plus a counter
+/// so two feeds in one process (the tests) still differ.
+fn receipt_seed() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let wall = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|daemon| daemon.as_nanos() as u64)
+        .unwrap_or(0);
+    wall.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 impl State {
@@ -290,8 +303,10 @@ pub struct Feed {
     /// the next push even when the count did not change, and the bell
     /// flashes only on a sequence it has not seen.
     receipt: Option<Receipt>,
-    /// Bumped per receipt. Never reset, so a bar that started late seeds
-    /// the first one it hears and a retry cannot flash twice.
+    /// Bumped per receipt. It starts from the wall clock, so a daemon
+    /// restart never repeats a sequence the bar has already flashed; a bar
+    /// that started late seeds the first one it hears, and a retry cannot
+    /// flash twice.
     receipt_seq: u64,
     /// The push deadline, retry interval and cap: the production
     /// constants above, compressed under test so the pins run fast.
@@ -388,7 +403,7 @@ impl Feed {
             retries: 0,
             reachable: false,
             receipt: None,
-            receipt_seq: 0,
+            receipt_seq: receipt_seed(),
             push_deadline: PUSH_DEADLINE,
             retry_after: RETRY_AFTER,
             retry_cap: RETRY_CAP,
@@ -414,7 +429,7 @@ impl Feed {
             retries: 0,
             reachable: false,
             receipt: None,
-            receipt_seq: 0,
+            receipt_seq: receipt_seed(),
             push_deadline: TEST_DEADLINE,
             retry_after: TEST_RETRY_AFTER,
             retry_cap: TEST_RETRY_CAP,

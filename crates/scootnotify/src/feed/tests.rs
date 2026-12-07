@@ -890,7 +890,7 @@ fn a_landing_pushes_even_though_the_count_did_not_move() {
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
     let received = bar.received();
     assert_eq!(received.len(), 1);
-    assert_eq!(get(&received[0], "received").as_u64(), Some(1));
+    assert!(get(&received[0], "received").as_u64().is_some());
     assert_eq!(
         get(&received[0], "received-hue").as_u64(),
         Some(u64::from(scoot_look::app_color::app_hue("a")))
@@ -925,7 +925,7 @@ fn a_receipt_does_not_outlive_the_count() {
 
     let received = bar.received();
     assert_eq!(received.len(), 3);
-    assert_eq!(get(&received[0], "received").as_u64(), Some(1));
+    assert!(get(&received[0], "received").as_u64().is_some());
     assert!(received[1].get("received").is_none(), "count zero");
     assert!(
         received[2].get("received").is_none(),
@@ -937,6 +937,28 @@ fn a_receipt_does_not_outlive_the_count() {
         Some(u64::from(scoot_look::app_color::app_hue("firefox")))
     );
     let _ = id;
+}
+
+/// A restart starts the sequence from the wall clock, so a landing on the
+/// same app and hue cannot look like the last one the bar flashed.
+#[test]
+fn a_restarted_feed_does_not_reuse_a_sequence() {
+    let mut first = Feed::for_test(std::path::PathBuf::from("/nonexistent"), "", "");
+    first.received(200);
+    let mut second = Feed::for_test(std::path::PathBuf::from("/nonexistent"), "", "");
+    second.received(200);
+    let (first_seq, second_seq) = (
+        first.receipt.expect("a receipt").seq,
+        second.receipt.expect("a receipt").seq,
+    );
+    assert_ne!(first_seq, second_seq, "a restart repeats no sequence");
+    assert!(second_seq > first_seq);
+    second.received(200);
+    assert_eq!(
+        second.receipt.expect("a receipt").seq,
+        second_seq.wrapping_add(1),
+        "and it advances within one feed"
+    );
 }
 
 const LAYOUT_REPLY: &str = r#"{"type":"layout","outputs":[{"output":"DP-1","origin":{"x":1920,"y":0},"size":{"width":1600,"height":900},"scale":1.0,"bar":{"x":1928,"y":6,"width":1584,"height":28},"modules":[{"id":"clock","section":"right","x":3440,"y":6,"width":64,"height":28},{"id":"notifications","section":"right","x":3400,"y":6,"width":36,"height":28}]},{"output":"HDMI-A-1","origin":{"x":0,"y":0},"scale":1.0,"bar":null,"modules":[]}]}"#;
