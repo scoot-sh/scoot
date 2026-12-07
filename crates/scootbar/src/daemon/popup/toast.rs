@@ -36,7 +36,7 @@ use super::{
 use crate::daemon::wayland::State;
 use crate::density::Scale;
 use crate::outputs::{Entry, OutputId};
-use crate::popup::{Content, Layout};
+use crate::popup::Content;
 use crate::render;
 
 /// How long a toast holds after the last request, before it slides back.
@@ -102,19 +102,26 @@ impl State {
                 && let Some(text) = self.content.text.as_mut()
             {
                 let style = self.content.style;
-                let content = toast_content(spec);
-                let mut layout = Layout::default();
-                layout.compute(
-                    &content,
+                {
+                    let spare = &mut self.popup.toast_spare;
+                    spare.clear();
+                    toast_content_into(spare, spec);
+                }
+                let content = &self.popup.toast_spare;
+                // Into the open layout: its rows are reused too, so a key
+                // repeat allocates nothing once the surface is warm.
+                open.layout.compute(
+                    content,
                     text,
                     open.em,
                     render::device(style.padding, open.scale),
                     render::device(1, open.scale).max(1),
                 );
-                if !resized(&layout, open.pad, open.dims) {
-                    open.dirty |= content != open.content;
-                    open.content = content;
-                    open.layout = layout;
+                // No label the OSD sends reaches the 13 em floor, so this
+                // rebuild is defensive (a longer source label would).
+                if !resized(&open.layout, open.pad, open.dims) {
+                    open.dirty |= *content != open.content;
+                    std::mem::swap(&mut self.popup.toast_spare, &mut open.content);
                     open.layout.width = open
                         .dims
                         .0
@@ -172,7 +179,7 @@ impl State {
         let until = self.popup.toast_until.take();
         let now = *now.get_or_insert_with(Instant::now);
         let (output, module, anchor, scale) = (open.output, open.module, open.anchor, open.scale);
-        let moved = {
+        let changed = {
             let Some(entry) = self.outputs.get_mut(output) else {
                 close(open);
                 return;
@@ -200,7 +207,8 @@ impl State {
                 .and_then(|member| entry.objects.scene.spans().get(member).copied())
                 .map(|span| anchor_span(here, span, bar_width))
                 .unwrap_or_else(|| corner_anchor(here, bar_width));
-            span != anchor
+            // The scale is part of the surface: a change remakes it too.
+            span != anchor || here != scale
         };
         if open.leaving.is_none() && until.is_some_and(|until| now >= until) {
             if open.timing.active() && open.entered.is_some() {
@@ -220,7 +228,7 @@ impl State {
         }
         // The bar moved under it (a neighbor grew, a geometry reload): make
         // it again where the module is now, with the same content and hold.
-        if moved && open.leaving.is_none() && scale == open.scale {
+        if changed && open.leaving.is_none() {
             let spec = open.toast;
             open.destroy();
             if let Some(spec) = spec
@@ -287,10 +295,12 @@ pub(super) fn label(source: &str) -> &'static str {
     }
 }
 
-/// The content a toast draws: the labelled value and its track, in the same
-/// widgets a module's popup uses (so the same paint, tokens and radius).
-fn toast_content(spec: ToastSpec) -> Content {
-    let mut content = Content::default();
+/// Refills `content` with what a toast draws: the labelled value and its
+/// track, in the same widgets a module's popup uses (so the same paint,
+/// tokens and radius). `clear` keeps the text and widget capacity, so the
+/// repeat path allocates nothing.
+fn toast_content_into(content: &mut Content, spec: ToastSpec) {
+    content.clear();
     content.text(format_args!(
         "{}  {}%{}",
         spec.label,
@@ -298,7 +308,6 @@ fn toast_content(spec: ToastSpec) -> Content {
         if spec.muted { "  (muted)" } else { "" }
     ));
     content.slider(spec.value, spec.max, "set");
-    content
 }
 
 /// The scale the bar draws at: the output's, or its integer part where the
@@ -343,20 +352,30 @@ mod tests {
 
     #[test]
     fn the_content_is_the_value_its_track_and_the_mute_note() {
-        let content = toast_content(ToastSpec {
-            label: "Volume",
-            value: 49,
-            max: 100,
-            muted: false,
-        });
+        let mut content = Content::default();
+        toast_content_into(
+            &mut content,
+            ToastSpec {
+                label: "Volume",
+                value: 49,
+                max: 100,
+                muted: false,
+            },
+        );
         assert_eq!(content.widgets().len(), 2);
         assert_eq!(content.label(&content.widgets()[0]), "Volume  49%");
-        let muted = toast_content(ToastSpec {
-            label: "Volume",
-            value: 0,
-            max: 100,
-            muted: true,
-        });
-        assert_eq!(muted.label(&muted.widgets()[0]), "Volume  0%  (muted)");
+        // Refilling the same buffer replaces the line without growing it.
+        let widgets = content.widgets().len();
+        toast_content_into(
+            &mut content,
+            ToastSpec {
+                label: "Volume",
+                value: 0,
+                max: 100,
+                muted: true,
+            },
+        );
+        assert_eq!(content.widgets().len(), widgets);
+        assert_eq!(content.label(&content.widgets()[0]), "Volume  0%  (muted)");
     }
 }

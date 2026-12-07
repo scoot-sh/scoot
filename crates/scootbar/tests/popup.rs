@@ -340,16 +340,17 @@ fn a_burst_keeps_one_toast_and_extends_its_hold() {
 }
 
 #[test]
-fn a_burst_across_a_digit_count_keeps_showing() {
+fn a_burst_across_more_digits_keeps_showing() {
     let Some(mut rig) = Rig::start("toast-digits") else {
         return;
     };
     assert!(rig.msg(&["toast", "volume", "99"]).status.success());
     rig.wait_popup(true, "the 99% toast shown");
-    // 99 -> 100 is one more digit: the popup is made again at the new size
-    // at the same anchor. It must not vanish in the gap.
+    // The popup floors at 13 em and the line at these sizes is narrower,
+    // so 99 -> 100 is an in-place retarget (`resized` stays false); the
+    // reopen branch is defensive for a longer label. It must not blink.
     assert!(rig.msg(&["toast", "volume", "100"]).status.success());
-    rig.wait_popup(true, "the 100% toast shown after the resize");
+    rig.wait_popup(true, "the 100% toast still shown");
     rig.wait_popup(false, "the 100% toast gone after its hold");
     rig.alive();
     rig.clean();

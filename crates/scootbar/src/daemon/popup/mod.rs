@@ -121,6 +121,9 @@ pub struct Popups {
     toast: Option<Open>,
     /// When the shown toast's hold ends.
     toast_until: Option<std::time::Instant>,
+    /// The toast's refill buffer: one request reuses its widgets and text,
+    /// so a key repeat allocates nothing once warm.
+    toast_spare: Content,
     /// When the tooltip shows and goes (`crate::popup::Hover`).
     hover: popup::Hover,
     next: u64,
