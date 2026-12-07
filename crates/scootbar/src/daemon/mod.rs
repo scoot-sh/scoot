@@ -307,6 +307,10 @@ pub fn run(
         // The tooltip after the draw, so the scene it reads is current.
         #[cfg(feature = "popup")]
         wayland.state.pump_tooltip(&wayland.qh, &mut now);
+        // The toast after both: it follows its module's current span and
+        // owns its own deadline and exit frames.
+        #[cfg(feature = "popup")]
+        wayland.state.pump_toast(&wayland.qh, &mut now);
         // What changed, to the subscribers (one branch with none).
         wayland.state.pump_events(&mut server, &mut now);
         scootui::wayland::flush(&wayland.conn, &mut wants_write).map_err(Error::Disconnected)?;
@@ -353,11 +357,18 @@ pub fn run(
         // Asleep no longer than the soonest of: the listener's rest, a
         // scroll held to its frame, a child on a kernel with no pidfds, a
         // stalled control peer's deadline.
+        // The toast's deadline only exists with popups; without the
+        // feature there is nothing to wake for.
+        #[cfg(feature = "popup")]
+        let toast_timeout = wayland.state.toast_wait(&mut now);
+        #[cfg(not(feature = "popup"))]
+        let toast_timeout = None;
         let timeout = [
             timeout,
             wayland.state.scroll_timeout(&mut now),
             wayland.state.fade_timeout(&mut now),
             wayland.state.tooltip_wait(&mut now),
+            toast_timeout,
             wayland.state.events_timeout(&mut now),
             wayland.state.spawner.poll_timeout(),
             server.stall_timeout(&mut now),

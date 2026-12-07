@@ -121,6 +121,46 @@ impl Rig {
         Some(rig)
     }
 
+    /// The 2x rig: the same bar on an output at scale 2, so the toast is
+    /// drawn at the scale every popup is.
+    fn start_scaled(tag: &str) -> Option<Self> {
+        let session = Session::scoot(&common::scootbar_bin(), tag, 1, "[output]\nscale = 2\n")?;
+        let server = pulse::Server::start(&session.runtime_dir().join("pulse"));
+        let file = session.runtime_dir().join("bar.toml");
+        fs::write(&file, config_bar("", BINDING)).unwrap();
+        let address = server.address();
+        let vars = vec![("PULSE_SERVER", address.as_str())];
+        let mut args = vec!["--config", file.to_str().unwrap()];
+        args.extend_from_slice(&["--center", "volume"]);
+        let bar = Reaper(session.bar_with_env(&args, &vars));
+        let mut rig = Self {
+            session,
+            bar,
+            server,
+            file,
+            bar_y: HEIGHT * 2,
+        };
+        // At 2x the bar is 80 device pixels tall and the module's glyphs
+        // sit anywhere in it; wait for any of the foreground in that band.
+        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        loop {
+            let shot = rig.shot();
+            if (0..3 * HEIGHT).any(|y| (0..shot.width).any(|x| shot.at(x, y) == rgb(FG))) {
+                break;
+            }
+            if std::time::Instant::now() > deadline {
+                rig.save("toast-2x-bar-failure");
+                panic!(
+                    "never the volume module shown at 2x: {}",
+                    rig.session.bar_stderr()
+                );
+            }
+            rig.alive();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Some(rig)
+    }
+
     fn shot(&self) -> Shot {
         self.session.scoot_screenshot(1)
     }
@@ -132,7 +172,9 @@ impl Rig {
         self.session
             .wait_for(&mut self.bar.0, "the volume module shown", |session| {
                 let shot = session.scoot_screenshot(1);
-                (0..1600).any(|x| shot.at(x, y) == rgb(FG)).then_some(())
+                (0..shot.width)
+                    .any(|x| shot.at(x, y) == rgb(FG))
+                    .then_some(())
             });
     }
 
@@ -222,6 +264,136 @@ impl Rig {
             .output()
             .unwrap()
     }
+}
+
+/// The toast's background at `(x, HEIGHT + 2)`: under the bar, where a
+/// popup anchored to it draws.
+fn toast_at(shot: &Shot, x: u32) -> bool {
+    shot.at(x, HEIGHT + 2) == rgb(BAR)
+}
+
+#[test]
+fn a_toast_emerges_under_its_module_and_goes_after_its_hold() {
+    let Some(mut rig) = Rig::start("toast-module") else {
+        return;
+    };
+    let out = rig.msg(&["toast", "volume", "49"]);
+    assert!(
+        out.status.success(),
+        "scootbar msg toast failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    rig.wait_popup(true, "the toast shown under the volume module");
+    rig.save("toast-module");
+    rig.wait_popup(false, "the toast gone after its hold");
+    rig.alive();
+    rig.clean();
+}
+
+#[test]
+fn a_burst_keeps_one_toast_and_extends_its_hold() {
+    let Some(mut rig) = Rig::start("toast-burst") else {
+        return;
+    };
+    assert!(rig.msg(&["toast", "volume", "49"]).status.success());
+    rig.wait_popup(true, "the first toast shown");
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(rig.msg(&["toast", "volume", "50"]).status.success());
+    // 1.9 s after the first and 0.9 s after the second: the one popup is
+    // still up because the second request extended its hold.
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(
+        rig.popup_shown(),
+        "the retargeted toast went at the first request's deadline"
+    );
+    rig.wait_popup(false, "the retargeted toast gone after the second hold");
+    rig.alive();
+    rig.clean();
+}
+
+#[test]
+fn hiding_the_bar_takes_the_toast_with_it() {
+    let Some(mut rig) = Rig::start("toast-hide") else {
+        return;
+    };
+    assert!(rig.msg(&["toast", "volume", "49"]).status.success());
+    rig.wait_popup(true, "the toast shown");
+    assert!(rig.msg(&["hide"]).status.success());
+    rig.wait_popup(false, "the toast gone with its bar");
+    rig.alive();
+    rig.clean();
+}
+
+#[test]
+fn a_toast_draws_at_scale_2() {
+    let Some(mut rig) = Rig::start_scaled("toast-2x") else {
+        return;
+    };
+    let out = rig.msg(&["toast", "volume", "49"]);
+    assert!(
+        out.status.success(),
+        "scootbar msg toast failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The popup's fill anywhere under the 2x bar (2 * HEIGHT device
+    // pixels down): the toast is drawn at the output's scale, the way
+    // every popup is.
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        let shot = rig.shot();
+        let shown = (2 * HEIGHT..2 * HEIGHT + 300).any(|y| {
+            (shot.width / 2 - 300..shot.width / 2 + 300).any(|x| shot.at(x, y) == rgb(BAR))
+        });
+        if shown {
+            rig.save("toast-2x");
+            break;
+        }
+        if std::time::Instant::now() > deadline {
+            rig.save("toast-2x-failure");
+            panic!(
+                "never showed at 2x; scootbar said: {}",
+                rig.session.bar_stderr()
+            );
+        }
+        rig.alive();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    rig.alive();
+    rig.clean();
+}
+
+#[test]
+fn a_toast_without_its_module_enters_from_the_bars_corner() {
+    let Some(mut rig) = Rig::start_placed("toast-corner", "", &[], &["--center", "clock"]) else {
+        return;
+    };
+    let out = rig.msg(&["toast", "volume", "49"]);
+    assert!(
+        out.status.success(),
+        "scootbar msg toast failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Not under the centre where the volume module would be, but at the
+    // bar's right end, the usual corner.
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        let shot = rig.shot();
+        if toast_at(&shot, 1580) && !toast_at(&shot, 800) {
+            rig.save("toast-corner");
+            break;
+        }
+        if std::time::Instant::now() > deadline {
+            rig.save("toast-corner-failure");
+            panic!(
+                "never showed at the corner; scootbar said: {}",
+                rig.session.bar_stderr()
+            );
+        }
+        rig.alive();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    rig.alive();
+    rig.clean();
 }
 
 #[test]

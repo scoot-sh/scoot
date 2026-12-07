@@ -118,6 +118,18 @@ fn every_request_round_trips_through_its_line() {
     let requests = [
         Request::Query { id: None },
         Request::Layout,
+        Request::Toast {
+            source: Cow::Borrowed("volume"),
+            value: 49,
+            max: 100,
+            muted: false,
+        },
+        Request::Toast {
+            source: Cow::Borrowed("microphone"),
+            value: 0,
+            max: 100,
+            muted: true,
+        },
         Request::Reload { scope: None },
         Request::Reload {
             scope: Some(ReloadScope::Look),
@@ -142,6 +154,25 @@ fn every_request_round_trips_through_its_line() {
         assert!(line.ends_with('\n'), "{line}");
         let parsed = protocol::parse(line.trim_end_matches('\n').as_bytes());
         match (request, parsed) {
+            (
+                Request::Toast {
+                    source,
+                    value,
+                    max,
+                    muted,
+                },
+                Ok(Request::Toast {
+                    source: got,
+                    value: got_value,
+                    max: got_max,
+                    muted: got_muted,
+                }),
+            ) => {
+                assert_eq!(source, &got);
+                assert_eq!(value, &got_value);
+                assert_eq!(max, &got_max);
+                assert_eq!(muted, &got_muted);
+            }
             (Request::Query { id: None }, Ok(Request::Query { id: None }))
             | (Request::Layout, Ok(Request::Layout))
             | (Request::Reload { scope: None }, Ok(Request::Reload { scope: None }))
@@ -184,6 +215,59 @@ fn a_set_without_a_value_is_refused_and_with_null_is_not() {
     match null {
         Ok(Request::Set { value, .. }) => assert_eq!(value, serde_json::Value::Null),
         other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_toast_takes_its_bound_and_its_note_and_refuses_a_bad_one() {
+    match protocol::parse(
+        br#"{"protocol":1,"type":"toast","source":"brightness","value":38,"max":120,"muted":true}"#,
+    ) {
+        Ok(Request::Toast {
+            source,
+            value,
+            max,
+            muted,
+        }) => {
+            assert_eq!(source, "brightness");
+            assert_eq!((value, max, muted), (38, 120, true));
+        }
+        other => panic!("{other:?}"),
+    }
+    // The defaults: full scale, not muted.
+    match protocol::parse(br#"{"protocol":1,"type":"toast","source":"volume","value":49}"#) {
+        Ok(Request::Toast {
+            value, max, muted, ..
+        }) => {
+            assert_eq!((value, max, muted), (49, 100, false));
+        }
+        other => panic!("{other:?}"),
+    }
+    let cases = [
+        (
+            r#"{"protocol":1,"type":"toast","value":49}"#,
+            "needs a `source`",
+        ),
+        (
+            r#"{"protocol":1,"type":"toast","source":"volume"}"#,
+            "`value` takes a whole number",
+        ),
+        (
+            r#"{"protocol":1,"type":"toast","source":"volume","value":-1}"#,
+            "`value` takes a whole number",
+        ),
+        (
+            r#"{"protocol":1,"type":"toast","source":"volume","value":49,"max":0}"#,
+            "`max` takes a whole number, 1 to 1000",
+        ),
+        (
+            r#"{"protocol":1,"type":"toast","source":"volume","value":49,"max":1001}"#,
+            "`max` takes a whole number, 1 to 1000",
+        ),
+    ];
+    for (line, says) in cases {
+        let error = protocol::parse(line.as_bytes()).unwrap_err().to_string();
+        assert!(error.contains(says), "{line}: {error}");
     }
 }
 
