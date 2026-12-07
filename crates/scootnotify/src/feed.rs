@@ -853,10 +853,24 @@ impl Feed {
     /// Asks the bar where its bell is now (the `layout` request alone),
     /// without blocking: the reply lands through the same poll as a push.
     /// A push in flight asks for it anyway once placed, so this waits for
-    /// that instead. No bar to dial: the bells are forgotten. Owes
-    /// nothing and schedules no re-dial: best effort, silent.
-    pub fn ask_layout(&mut self) {
+    /// that instead. When a send is owed, this starts the full push
+    /// instead: a placed push asks for the layout on the same connection,
+    /// so a keyboard open can never park an owed count behind a
+    /// layout-only read (the bar's bell would stay stale until the next
+    /// change). The started push carries the debt: its watch stays armed,
+    /// and its bounded re-dial still covers a bar that goes quiet again.
+    /// With nothing owed, no bar to dial just forgets the bells. Best
+    /// effort: a dial failure logs nothing.
+    pub fn ask_layout(&mut self, store: &Store) {
         if self.pending.is_some() {
+            return;
+        }
+        if self.owed {
+            // The owed count wins: its own placed push carries the layout
+            // ask, and `service`'s watch retry is left nothing to delay.
+            let current = State::of(store);
+            self.last = Some(current);
+            let _ = self.start(current, false, false);
             return;
         }
         let Some(socket) = self.socket_path() else {
