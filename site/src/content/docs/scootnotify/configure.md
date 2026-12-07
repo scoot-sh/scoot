@@ -622,7 +622,8 @@ expired one shrinks and fades back into it, since it is kept in the
 [center](./center.md) the bell opens. Both need the bar on the same edge
 as the stack and the bell on the stack's output (the one `output` names,
 or the only one); otherwise a new card enters by its `card.enter` style
-and an expired one glides up toward the bar. The first card after the
+and an expired one glides up toward the bar, with no landing flash (there
+is no bell to receive it). The first card after the
 daemon starts needs the bar's bell to have been reported already; a bar
 that starts later is known from the next card. The bell's badge holds
 the count while the card flies, then flashes the app's color as it

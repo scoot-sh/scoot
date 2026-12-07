@@ -889,13 +889,17 @@ two). With `programs.scoot.desktop` the profile defines this table when
 - **When a notification arrives**, the badge takes the app's color (its
   card and launcher tile color) for 2 seconds, sent by scootnotify as
   `latest-hue`. It does not flash under do-not-disturb or while a counted
-  notification is critical.
+  notification is critical. A bar that starts with the count already up
+  may flash once on its first update: there was no earlier count to
+  compare against.
 - **When a card times out**, it is put away in the center and the badge
   keeps the count while it flies. When the flight lands, the badge takes
   that app's color for 2 seconds again, sent as `received` (a sequence)
   and `received-hue`: a timeout visibly reaches the bell. The same quiet
   rules apply, and a counted critical keeps the `urgent` badge, so its
-  landing carries no visible color change.
+  landing carries no visible color change. The receipt needs a known
+  bell on the stack's output and edge: with none, the card glides up and
+  the badge does not flash.
 - The table takes `margin` and the five interaction keys; a binding wins
   over the defaults:
 
