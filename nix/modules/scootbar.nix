@@ -335,6 +335,23 @@ in
             the push module.
           '';
         }
+        {
+          # The mirror collision: a user who customized the bell and then
+          # switched to mako keeps their bell table, while the profile
+          # defines the push module. Both define the module id
+          # `notifications`; refuse it here rather than render a bar that
+          # cannot start.
+          assertion = !(notifMakoPush && cfg.settings ? bell.notifications);
+          message = ''
+            programs.scootbar.settings.bell.notifications collides with
+            the profile's [push.notifications] while
+            programs.scoot.desktop.notifications.daemon is "mako": both
+            define the bar module "notifications", which the bar refuses.
+            Drop or move programs.scootbar.settings.bell.notifications, or
+            set programs.scoot.desktop.notifications.daemon = "scootnotify"
+            to keep the bell.
+          '';
+        }
       ];
 
       # A font only when something draws text; the bar refuses to start

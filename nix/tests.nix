@@ -11529,6 +11529,50 @@ let
       );
       true
     )
+    # ...and the mirror: a bell table left behind after switching to
+    # mako collides with the profile's push module, refused the same
+    # way.
+    (
+      assert
+        builtins.length (
+          failing
+            (evalHomeDesktopWith [ ]
+              {
+                enable = true;
+                package = fakePkg;
+                wallpaper.package = fakeBg;
+                desktop.enable = true;
+                look = "linen";
+                desktop.notifications.daemon = "mako";
+              }
+              {
+                package = fakeBar;
+                settings.bell.notifications.on-click.exec = [ "true" ];
+              }
+            ).config
+        ) == 1;
+      true
+    )
+    (
+      assert lib.any (m: lib.hasInfix "collides" m) (
+        failing
+          (evalHomeDesktopWith [ ]
+            {
+              enable = true;
+              package = fakePkg;
+              wallpaper.package = fakeBg;
+              desktop.enable = true;
+              look = "linen";
+              desktop.notifications.daemon = "mako";
+            }
+            {
+              package = fakeBar;
+              settings.bell.notifications.on-click.exec = [ "true" ];
+            }
+          ).config
+      );
+      true
+    )
     # ...and on NixOS too, in that side's look.
     (
       assert allAssertionsHold osDeskBar.config;
@@ -11595,8 +11639,8 @@ let
         );
       true
     )
-    # ...and a two-glyph icon is refused at eval, naming the option
-    # (the bar refuses it per update at runtime).
+    # ...and a two-glyph icon is refused at eval on the mako path,
+    # naming the option (the bar refuses it per update at runtime)...
     (
       assert
         builtins.length (
@@ -11604,6 +11648,7 @@ let
             (evalHome {
               enable = true;
               desktop.notifications.enable = true;
+              desktop.notifications.daemon = "mako";
               desktop.notifications.bar.icons.dnd = "ab";
             }).config
         ) == 1;
@@ -11615,9 +11660,24 @@ let
           (evalHome {
             enable = true;
             desktop.notifications.enable = true;
+            desktop.notifications.daemon = "mako";
             desktop.notifications.bar.icons.dnd = "ab";
           }).config
       );
+      true
+    )
+    # ...while under scootnotify the bell ignores the option, so the
+    # same value is not refused for a setting that does nothing there.
+    (
+      assert
+        builtins.length (
+          failing
+            (evalHome {
+              enable = true;
+              desktop.notifications.enable = true;
+              desktop.notifications.bar.icons.dnd = "ab";
+            }).config
+        ) == 0;
       true
     )
     # With the daemon off, or the bar unmanaged, both tables stay

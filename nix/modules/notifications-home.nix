@@ -337,11 +337,13 @@ in
       home.packages = lib.optional (notif.package != null) notif.package;
     })
 
-    # The bar icons both daemons feed through (one glyph or empty --
-    # the bar refuses anything else where it is drawn): refused here
-    # whatever `daemon` names, so a standalone slot with no bar module
-    # beside it still fails loudly.
-    (lib.mkIf notif.enable {
+    # The mako push module's bar icons (one glyph or empty -- the bar
+    # refuses anything else where it is drawn). Only mako renders them:
+    # the bell draws its own and ignores `bar.icons`, so a value set
+    # under scootnotify is left alone rather than refused for an option
+    # that does nothing there. Switching to mako then refuses it, as the
+    # bar would refuse it at startup.
+    (lib.mkIf (notif.enable && isMako) {
       assertions = [
         {
           # The bar takes an update icon only as exactly one glyph (or
@@ -354,7 +356,8 @@ in
           ];
           message = ''
             programs.scoot.desktop.notifications.bar.icons values are
-            empty (no icon for that state) or exactly one glyph each:
+            empty (no icon for that state) or exactly one glyph each
+            (read only with daemon = "mako"):
             got idle=${notif.bar.icons.idle} unread=${notif.bar.icons.unread} dnd=${notif.bar.icons.dnd}.
           '';
         }
