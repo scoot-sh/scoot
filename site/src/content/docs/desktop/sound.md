@@ -3,17 +3,18 @@ title: Sound, brightness keys and the on-screen display
 description: "PipeWire, the volume and brightness keys, and the on-screen display."
 ---
 
-Press a volume or brightness key and a bar shows the level. The
-profile runs PipeWire with WirePlumber, routes the volume, brightness
-and mic-mute keys through small scripts that change the level and show
-the on-screen display (OSD), and adds a helper for switching sinks.
+Press a volume or brightness key and a toast shows the level, emerging
+from the bar module that shows the same value and sliding back into it.
+The profile runs PipeWire with WirePlumber, routes the volume, brightness
+and mic-mute keys through small scripts that change the level and ask the
+bar for that toast, and adds a helper for switching sinks.
 
 ```nix title="configuration.nix and home.nix"
 programs.scoot.desktop = {
   enable = true;
   # No sound or OSD on this box (the keys still work, silently):
   # audio.enable = false;
-  # A longer on-screen hold (default 1.5 s):
+  # A longer wob fallback hold (the bar's toast holds 1.6 s):
   # audio.osd.timeoutMs = 2500;
 };
 ```
@@ -24,11 +25,22 @@ the same amount and show the average. Past 100% the bar turns urgent;
 muted, it is washed out. Media keys show nothing (the bar's media
 module shows play state), and keyboard backlights are not bound.
 
-The OSD is wob, drawn in the look's colors above fullscreen windows:
+With the bar running the level is a short popup from the module
+(`volume` for the sink, `microphone` for the source, `brightness` for the
+backlight): the shared surface's fill, radius and frame, the module's
+value and track, a slide out of the module's edge and back after 1.6 s.
+It takes no input and never enters the notification center. A second
+change retargets the one popup and extends its hold. If the module is not
+placed the popup enters from the bar's right end; if no bar is running
+(or the request fails) the profile falls back to the wob OSD.
 
-![The volume OSD over a fullscreen terminal: the bar draws above the fullscreen window](../../../assets/audio-osd-fullscreen.png)
+![The volume toast emerging from the volume module on the default Afterglow desktop](../../../assets/audio-toast.png)
 
-Hidden, it keeps no surface and uses no CPU. The bar's `volume`,
+The wob fallback, drawn in the look's colors above fullscreen windows:
+
+![The wob fallback OSD over a fullscreen terminal: it draws above the fullscreen window](../../../assets/audio-osd-fullscreen.png)
+
+Hidden, neither keeps a surface and both use no CPU. The bar's `volume`,
 `brightness`, `media` and `microphone` modules are the persistent
 display. There are no audio effects and no per-app routing.
 
@@ -36,11 +48,11 @@ Changes apply on rebuild/switch, without logging out:
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `desktop.audio.enable` | bool | `true` with the profile | PipeWire with WirePlumber, the OSD, and the keys routed through it |
-| `desktop.audio.daemon` | enum (`"wob"`) | `"wob"` | the OSD program |
-| `desktop.audio.osd.timeoutMs` | int (ms, at least 0) | `1500` | how long the OSD stays after the last step |
+| `desktop.audio.enable` | bool | `true` with the profile | PipeWire with WirePlumber, the OSD fallback, and the keys routed through it |
+| `desktop.audio.daemon` | enum (`"wob"`) | `"wob"` | the wob fallback program |
+| `desktop.audio.osd.timeoutMs` | int (ms, at least 0) | `1500` | how long the wob fallback stays after the last step (the bar's toast holds 1.6 s) |
 | `desktop.audio.osd.package` / `.dumpPackage` | package or null | wob / pipewire (null off Linux) | your own builds; null with the switch on fails evaluation |
-| `desktop.theme.targets.osd.enable` | bool | `true` | theme the OSD from the look; `false` keeps wob's black and white |
+| `desktop.theme.targets.osd.enable` | bool | `true` | theme the wob fallback from the look; `false` keeps its black and white |
 
 Switch sinks (speakers, headphones, a Bluetooth headset) from a
 terminal; the Bluetooth picker's *Audio output…* row runs the same
@@ -52,7 +64,7 @@ scoot-audio-sink set 43        # by id, or by exact name
 scoot-audio-sink cycle         # next after the current default, wrapping
 ```
 
-`set` and `cycle` show the new sink's level on the OSD. The profile
+`set` and `cycle` show the new sink's level as the same toast. The profile
 does not tune speakers: Apple Silicon speaker setup stays yours.
 
 With no audio hardware (a headless box, a VM), each key prints its
@@ -62,12 +74,14 @@ error and the session carries on.
 
 - *A volume or brightness key does nothing.* Check the control first:
   `wpctl get-volume @DEFAULT_AUDIO_SINK@`, `brightnessctl -c backlight
-  -m -l`. Then `systemctl --user status scoot-osd` (a stopped unit
-  makes every step say "no OSD running"), then the bind in `[binds]`
-  of `~/.config/scoot/config.toml`.
-- *The level changes but no bar shows.* The OSD is not running: check
+  -m -l`. Then the bind in `[binds]` of `~/.config/scoot/config.toml`;
+  without a bar, `systemctl --user status scoot-osd` (a stopped unit
+  makes every step say "no OSD running").
+- *The level changes but nothing shows.* With a bar running, check that
+  the module is placed (`scootbar msg layout`) and that `scootbar msg toast
+  volume 49` succeeds; without a bar, the wob OSD is not running: check
   the unit as above.
-- *The bar never hides.* Something keeps feeding it, or the timeout is
+- *The wob bar never hides.* Something keeps feeding it, or the timeout is
   huge; the timeout is at the top of `~/.config/wob/wob.ini`.
 - *`scoot-audio-sink list` is empty.* PipeWire has no sinks (a VM, or
   Bluetooth reconnecting).
