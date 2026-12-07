@@ -651,12 +651,13 @@ fn a_frosted_card_s_dim_body_reads_on_the_washed_and_lifted_worst_fill() {
     }
 }
 
-/// A rendered fragment's state ladder: the renderer writes the three steps
-/// the card reads as tints, and the daemon reads them back into the ladder
-/// the card paints from.
-#[test]
-fn a_rendered_look_state_ladder_reads_back_as_the_card_draws_it() {
-    let look = r##"
+/// A complete `probe` look with `state` as its `[state]` body. The
+/// renderers are exercised through `scoot_look::render_notify`, never a
+/// hand-written fragment, so a ladder byte that changes in either crate
+/// shows up here.
+fn probe_look(state: &str) -> String {
+    format!(
+        r##"
 schema = 1
 name = "probe"
 title = "Probe"
@@ -681,17 +682,29 @@ radius = 8
 ring-width = 2
 
 [state]
-hover = { alpha = 0.5 }
-selected = { role = "accent", alpha = 0.4 }
-hairline = { alpha = 0.2 }
+{state}
 
 [cursor]
 theme = "Adwaita"
-"##;
-    let raw = scoot_look::parse_look_toml(look.as_bytes()).expect("look parses");
+"##
+    )
+}
+
+fn resolved_probe(state: &str) -> scoot_look::ResolvedLook {
+    let raw = scoot_look::parse_look_toml(probe_look(state).as_bytes()).expect("look parses");
     let sources =
         std::collections::BTreeMap::from([("probe".to_string(), (raw, scoot_look::Origin::User))]);
-    let resolved = scoot_look::resolve(&sources, "probe").expect("look resolves");
+    scoot_look::resolve(&sources, "probe").expect("look resolves")
+}
+
+/// A rendered fragment's state ladder: the renderer writes the three steps
+/// the card reads as tints, and the daemon reads them back into the ladder
+/// the card paints from.
+#[test]
+fn a_rendered_look_state_ladder_reads_back_as_the_card_draws_it() {
+    let resolved = resolved_probe(
+        "hover = { alpha = 0.5 }\nselected = { role = \"accent\", alpha = 0.4 }\nhairline = { alpha = 0.2 }\n",
+    );
     let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
         .expect("notify.toml renders");
     let (parsed, notes) = parse(&fragment);
@@ -730,18 +743,28 @@ fn the_state_ladder_lands_and_defaults_the_steps_it_omits() {
     assert_eq!(look.ladder(), state);
 }
 
-/// An empty `[state]` renders the default ladder's three tints; read back,
-/// they are byte for byte `scootui`'s default ladder of the foreground.
+/// An empty `[state]` renders the default ladder's three tints, not a
+/// hand-written copy of them: the emitted bytes are pinned, and the daemon
+/// reads back exactly `scootui`'s default ladder of the foreground. A
+/// default-alpha change in either crate that is not mirrored in the other
+/// fails here.
 #[test]
-fn the_defaults_of_an_empty_state_table_read_as_the_foreground_ladder() {
-    let (look, notes) = parse(
-        "[colors]\nforeground = \"#f6eedc\"\nhairline = \"#f6eedc1a\"\n\
-         state-hover = \"#f6eedc14\"\nstate-selected = \"#f6eedc2e\"\n",
-    );
+fn an_empty_state_table_renders_and_reads_back_as_the_foreground_ladder() {
+    let resolved = resolved_probe("");
+    let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
+        .expect("notify.toml renders");
+    let table: toml::Table = fragment.parse().expect("TOML");
+    let colors = &table["colors"];
+    // foreground #F6EEDC: hover 0.08 -> 0x14, selected 0.18 -> 0x2e,
+    // hairline 0.10 -> 0x1a.
+    assert_eq!(colors["state-hover"].as_str(), Some("#f6eedc14"));
+    assert_eq!(colors["state-selected"].as_str(), Some("#f6eedc2e"));
+    assert_eq!(colors["hairline"].as_str(), Some("#f6eedc1a"));
+    let (look, notes) = parse(&fragment);
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(
         look.theme.state,
-        Some(StateColors::ladder(Color::parse("#f6eedc").unwrap()))
+        Some(StateColors::ladder(Color::parse("#F6EEDC").unwrap()))
     );
 }
 
@@ -786,11 +809,13 @@ fn a_bad_state_tint_is_refused_and_leaves_its_step_to_the_ladder() {
     );
 }
 
-/// No shipped look sets `[state]`, so every rendered fragment carries no
-/// state keys and the daemon keeps the foreground ladder: the default
-/// desktop paints exactly what it did before the ladder could reach a card.
+/// Each shipped look's fragment carries a ladder exactly when the look opts
+/// into `[state]`. No shipped look does today, so the default desktop
+/// paints as before; a look that opts in must carry all three keys and
+/// pass the daemon's parser. This derives the expectation from the look,
+/// so it is not a frozen snapshot of the current eight.
 #[test]
-fn the_shipped_looks_render_no_state_keys() {
+fn the_shipped_looks_render_the_ladder_only_where_they_opt_in() {
     let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
     let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
     let sources = catalog.sources();
@@ -799,12 +824,17 @@ fn the_shipped_looks_render_no_state_keys() {
         let resolved = scoot_look::resolve(&sources, name).expect("a shipped look resolves");
         let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
             .expect("notify.toml renders");
-        for key in ["state-hover", "state-selected", "hairline"] {
-            assert!(!fragment.contains(key), "{name}: {key} in\n{fragment}");
-        }
         let (look, notes) = parse(&fragment);
         assert!(notes.is_empty(), "{name}: {notes:?}");
-        assert_eq!(look.theme.state, None, "{name}");
+        let opted_in = resolved.state.is_some();
+        assert_eq!(look.theme.state.is_some(), opted_in, "{name}");
+        for key in ["state-hover", "state-selected", "hairline"] {
+            assert_eq!(
+                fragment.contains(&format!("{key} = ")),
+                opted_in,
+                "{name}: {key} in\n{fragment}"
+            );
+        }
         checked += 1;
     }
     assert!(checked >= 8, "{checked}");
