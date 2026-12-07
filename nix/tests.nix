@@ -6493,8 +6493,9 @@ let
       dnd = "";
     };
   } { package = fakeBar; };
-  # ...with the daemon on but a bar built without the push module:
-  # refused at eval, naming it (pinned by message in `_notifPins`).
+  # ...with the daemon on but a bar built without the push module: a
+  # warning names the missing feature and the table/layout entry are left
+  # out (pinned in `_notifPins`).
   # The stand-in bar is a plain derivation, so it gains the `.override`
   # the features option asks of a real package (returning itself: only
   # the option plumbing is under test here, not a rebuild).

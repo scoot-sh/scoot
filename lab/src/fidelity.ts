@@ -551,11 +551,11 @@ export const NATIVE_EFFECTS = [
 export const LAB_APPROXIMATIONS = [
   {
     id: "toast-size",
-    what: "The volume/brightness toast is a fixed 14 em wide in the lab; natively the popup is sized to its text plus the 13 em minimum (the same width for the values the scripts send, and it would grow rather than clip for a longer one). Both draw the same surface, text row and slider widget; the lab positions it from the volume module's measured rect (the bar's right end when the module is not placed), the same anchor the native popup is given.",
+    what: "The volume/brightness toast is a fixed 14 em wide in the lab; natively the popup is sized to its text plus the 13 em minimum (close to 14 em for the volume/brightness values, and wider rather than clipped for a muted microphone line). Both draw the same surface, text row and slider widget; the lab positions it from the volume module's measured rect (the bar's right end when the module is not placed), the same anchor the native popup is given.",
   },
   {
     id: "toast-states",
-    what: "The lab's toast is always the volume source: it says `Volume`, infers `(muted)` from `osdValue === 0`, and enters with a fixed `translateY(-12px)`. Natively the label comes from the request's `source` (brightness, microphone, or a custom module), the mute note from its `muted` flag (a muted sink at 49 % says so), and the entrance from the look's motion (`motion = \"none\"` moves nothing). The default Afterglow picture with the volume at 49 % matches; a non-default source or a muted level above zero differs.",
+    what: "The lab's toast is always the volume source: it says `Volume`, infers `(muted)` from `osdValue === 0`, and enters with a fixed `translateY(-12px)`. Natively the label comes from the request's `source` (brightness, microphone, or a custom source labelled `Value`), the mute note from its `muted` flag (a muted sink at 49 % says so), and the entrance from the look's motion (`motion = \"none\"` moves nothing). The default Afterglow picture with the volume at 49 % matches; a non-default source or a muted level above zero differs.",
   },
   {
     id: "keyboard-focus",

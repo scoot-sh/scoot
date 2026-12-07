@@ -103,8 +103,9 @@ let
     }
     // (notifProfile.bar.icons or { });
   # The profile asked for a notification module (before the build's
-  # features are considered): the eval-time refusal below names a build
-  # without `push`, while the tables and layout only appear when it has it.
+  # features are considered): a build without `push` warns and leaves the
+  # tables and layout entry out rather than rendering a file the daemon
+  # refuses at start.
   notifWanted =
     profileOn
     && profileManagesBar
