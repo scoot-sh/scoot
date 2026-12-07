@@ -30,6 +30,7 @@ use crate::config::{self, Config};
 use crate::look::{self, Look};
 use crate::model::dnd::Dnd;
 use crate::model::store::EntryError;
+use crate::popup::Popup;
 
 /// What a successful reload applied: the config for the popup to lay out
 /// from (`None` for a scoped reload, which never touches it), the look to
@@ -62,6 +63,8 @@ pub struct Responder<'a> {
     subscribers: usize,
     /// The notification center (`None` headless: `center` is refused).
     center: Option<&'a mut Center>,
+    /// The card stack (`None` headless: `stack` is refused).
+    popup: Option<&'a Popup>,
     /// Set by a `subscribe` just handled: what the connection now carries.
     subscription: Option<Kinds>,
 }
@@ -87,12 +90,19 @@ impl<'a> Responder<'a> {
             subscribers,
             subscription: None,
             center: None,
+            popup: None,
         }
     }
 
     /// Serves `center` requests through `center`.
     pub fn with_center(mut self, center: Option<&'a mut Center>) -> Self {
         self.center = center;
+        self
+    }
+
+    /// Serves `stack` requests through `popup`.
+    pub fn with_stack(mut self, popup: Option<&'a Popup>) -> Self {
+        self.popup = popup;
         self
     }
 }
@@ -374,6 +384,15 @@ impl Handler for Responder<'_> {
                     self.subscribers += 1;
                 }
             }
+            Request::Stack => match self.popup {
+                Some(popup) => write_reply(out, &Reply::Stack(Box::new(popup.view()))),
+                None => write_reply(
+                    out,
+                    &Reply::Error {
+                        message: &"the card stack needs a compositor: this daemon runs headless",
+                    },
+                ),
+            },
             Request::Version => {
                 reply = Reply::Version {
                     protocol: PROTOCOL_VERSION,

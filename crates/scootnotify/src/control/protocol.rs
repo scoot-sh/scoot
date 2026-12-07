@@ -16,6 +16,7 @@
 //! {"type":"subscribed","events":["notify","close"]}
 //! {"type":"ok"}
 //! {"type":"ok","scope":"look"}
+//! {"type":"stack","open":true,"cards":[{...}]}
 //! {"type":"error","message":"..."}
 //! ```
 //!
@@ -53,6 +54,7 @@ use crate::bus::hints::Urgency;
 use crate::config::Edge;
 use crate::model::history::HistoryEntry;
 use crate::model::store::{CloseReason, Notification};
+use crate::popup::view::StackView;
 
 /// Bumped whenever a wire change would make an old client or daemon
 /// misread a new one. Compatibility rides on this number, never on the
@@ -60,7 +62,8 @@ use crate::model::store::{CloseReason, Notification};
 /// event and reply). 3 adds the notification center (`center`, its
 /// event and reply), `clear`, history entry keys (`restore` and
 /// `invoke` take an `entry`), and quiet hours in the `dnd` reply and
-/// event. A client asking a daemon of another version is refused with a
+/// event; `stack` (its reply) is additive and keeps the number. A client
+/// asking a daemon of another version is refused with a
 /// mismatch error, as is any speaker the daemon does not match — nothing
 /// is ever misread as something else.
 pub const PROTOCOL_VERSION: u32 = 3;
@@ -87,6 +90,7 @@ pub const PROTOCOL_VERSION: u32 = 3;
 /// {"protocol":3,"type":"clear","all":true}
 /// {"protocol":3,"type":"center","op":"toggle","edge":"top","output":"DP-1"}
 /// {"protocol":3,"type":"center"}
+/// {"protocol":3,"type":"stack"}
 /// {"protocol":3,"type":"version"}
 /// ```
 ///
@@ -143,6 +147,11 @@ pub enum Request<'a> {
         output: Option<Cow<'a, str>>,
         bell: Option<BellAt>,
     },
+    /// The card stack: the surface's placement and the rectangle of every
+    /// card, its close box and its buttons, so an agent can aim at what
+    /// it means as `center` lets it aim at the panel's rows. Refused
+    /// loudly, never an empty stack, when the daemon runs headless.
+    Stack,
     /// The daemon's version and protocol.
     Version,
 }
@@ -296,6 +305,7 @@ impl Request<'_> {
             Self::InvokeEntry { .. } => "invoke",
             Self::Clear(_) => "clear",
             Self::Center { .. } => "center",
+            Self::Stack => "stack",
             Self::Version => "version",
         }
     }
@@ -350,7 +360,7 @@ impl Request<'_> {
             events: None,
         };
         match self {
-            Self::List | Self::Version | Self::History => {}
+            Self::List | Self::Version | Self::History | Self::Stack => {}
             Self::Restore { entry } => line.entry = *entry,
             Self::InvokeEntry { entry, action } => {
                 line.entry = Some(*entry);
@@ -718,6 +728,7 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
             })
         }
         "version" => Ok(Request::Version),
+        "stack" => Ok(Request::Stack),
         _ => Err(RequestError::Unknown(kind.into_owned())),
     }
 }
@@ -1014,6 +1025,9 @@ pub enum Reply<'a> {
     /// The answer to `center`: where the panel stands after the request,
     /// with its rows' rectangles.
     Center(Box<crate::center::view::CenterView>),
+    /// The answer to `stack`: the surface's placement and every card's
+    /// rectangles, at rest.
+    Stack(Box<StackView>),
     Ok {
         /// The scoped-reload receipt: a look-scoped reload carries one
         /// (`"look"`), so the CLI can tell a scoped reply from a plain one.

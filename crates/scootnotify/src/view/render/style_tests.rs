@@ -88,6 +88,7 @@ fn paint_styled(
         shadow,
         Dev::UNIT,
         &mut crate::view::under::Flat::default().under(),
+        None,
     );
     pixels
 }
@@ -564,6 +565,7 @@ fn a_repaint_with_every_style_allocates_nothing_after_warm_up() {
                 tables.as_ref(),
                 Dev::UNIT,
                 &mut crate::view::under::Flat::default().under(),
+                None,
             );
         };
         for _ in 0..3 {
@@ -661,6 +663,7 @@ fn a_mark_travels_with_a_card_in_flight_and_lands_on_the_static_paint() {
                 &motion,
                 now,
                 &mut crate::view::under::Flat::default().under(),
+                None,
             );
         } else {
             paint(
@@ -675,6 +678,7 @@ fn a_mark_travels_with_a_card_in_flight_and_lands_on_the_static_paint() {
                 tables.as_ref(),
                 Dev::UNIT,
                 &mut crate::view::under::Flat::default().under(),
+                None,
             );
         }
         (pixels, stack)

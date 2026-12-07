@@ -148,6 +148,7 @@ fn frame(
             motion,
             now,
             &mut crate::view::under::Flat::default().under(),
+            None,
         );
     } else {
         paint(
@@ -162,6 +163,7 @@ fn frame(
             scene.shadow.as_ref(),
             Dev::UNIT,
             &mut crate::view::under::Flat::default().under(),
+            None,
         );
     }
     (pixels, w, h)
@@ -212,6 +214,7 @@ fn a_stack_between_animations_is_the_static_paint_byte_for_byte() {
             &idle,
             t0,
             &mut crate::view::under::Flat::default().under(),
+            None,
         );
         assert!(pixels == static_bytes, "{shadow:?}");
         idle.reset();
@@ -518,6 +521,7 @@ fn an_animated_frame_allocates_nothing() {
             motion,
             now,
             &mut crate::view::under::Flat::default().under(),
+            None,
         );
     };
     // Warm the glyph cache.

@@ -50,6 +50,7 @@ fn paint_with(text: &mut Text, stack: &layout::Stack, look: &Look) -> Vec<u8> {
         None,
         Dev::UNIT,
         &mut crate::view::under::Flat::default().under(),
+        None,
     );
     pixels
 }

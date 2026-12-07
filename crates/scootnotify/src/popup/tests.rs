@@ -542,16 +542,16 @@ fn a_card_in_motion_is_hit_where_it_is_seen() {
     app.pointer_in = true;
     // Card 1 is still drawn where it was (below its target); the point
     // the layout has it at is empty gap or the closing ghost, not it.
-    let seen_y = before.cards[1].rect.y;
+    let seen_y = i64::from(before.cards[1].rect.y);
     (app.pointer_x, app.pointer_y) = (180, seen_y + 4);
     assert_eq!(hovered_card(app.hit()), Some(1), "hit where it is drawn");
     // The ghost of card 2 is nowhere in the stack: a pointer on it hits
     // nothing.
-    (app.pointer_x, app.pointer_y) = (180, before.cards[0].rect.y + 4);
+    (app.pointer_x, app.pointer_y) = (180, i64::from(before.cards[0].rect.y) + 4);
     assert_ne!(hovered_card(app.hit()), Some(2));
     app.motion
         .settle(Instant::now() + std::time::Duration::from_secs(5));
-    (app.pointer_x, app.pointer_y) = (180, after.cards[0].rect.y + 4);
+    (app.pointer_x, app.pointer_y) = (180, i64::from(after.cards[0].rect.y) + 4);
     assert_eq!(hovered_card(app.hit()), Some(1));
 }
 
@@ -781,5 +781,335 @@ fn a_title_weight_change_rebuilds_the_text() {
     assert!(
         !rebuilds_text(&old, &family, true),
         "--font wins over the look"
+    );
+}
+
+/// An app with one laid-out card `id` 1 carrying `actions`, the pointer
+/// inside it, no compositor.
+fn app_with(actions: &[(&str, &str)]) -> App {
+    let mut app = App::new(Config::default(), Look::default());
+    let mut note = note(1, "Card", "A body that wraps");
+    note.actions = actions
+        .iter()
+        .map(|(key, label)| crate::bus::notify::Action {
+            key: (*key).to_owned(),
+            label: (*label).to_owned(),
+        })
+        .collect();
+    let notes = [note];
+    let live: Vec<&Notification> = notes.iter().collect();
+    app.stack = layout::layout(&live, &app.config, &make_text(), 13.0, 2_000);
+    app.pointer_in = true;
+    app
+}
+
+fn body_point(app: &App) -> (i64, i64) {
+    let card = &app.stack.cards[0];
+    (
+        i64::from(card.rect.x + card.rect.width / 2),
+        i64::from(card.rect.y + card.rect.height / 2),
+    )
+}
+
+#[test]
+fn a_touch_tap_on_the_close_dismisses_that_card() {
+    let mut app = app_with(&[]);
+    app.touch_capable = true;
+    app.set_touch_down(true);
+    let close = app.stack.cards[0].close;
+    (app.pointer_x, app.pointer_y) = (i64::from(close.x + 2), i64::from(close.y + 2));
+    assert_eq!(app.hit(), Some(Hit::Card(1, Some(Part::Close))));
+    app.press(app.hit(), 9, Instant::now());
+    assert!(
+        app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Dismiss(1))),
+        "a tap on the close dismisses card 1"
+    );
+    app.set_touch_down(false);
+}
+
+#[test]
+fn a_tap_on_a_body_or_button_is_the_click_it_was() {
+    let mut app = app_with(&[("open", "Open")]);
+    let (x, y) = body_point(&app);
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.set_touch_down(true);
+    app.press(app.hit(), 11, Instant::now());
+    app.release();
+    let click = app.clicks.back().expect("a body tap queues its click");
+    assert_eq!(
+        (click.id, click.key.as_deref(), click.serial),
+        (1, None, 11)
+    );
+
+    let button = app.stack.cards[0].buttons[0].rect;
+    (app.pointer_x, app.pointer_y) = (
+        i64::from(button.x + button.width / 2),
+        i64::from(button.y + button.height / 2),
+    );
+    app.press(app.hit(), 12, Instant::now());
+    app.release();
+    let click = app.clicks.back().expect("a button tap queues its click");
+    assert_eq!(
+        (click.id, click.key.as_deref(), click.serial),
+        (1, Some("open"), 12)
+    );
+    app.set_touch_down(false);
+}
+
+#[test]
+fn a_short_press_or_a_vertical_move_is_still_a_tap() {
+    let mut app = app_with(&[]);
+    let (x, y) = body_point(&app);
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.press(Some(Hit::Card(1, None)), 3, Instant::now());
+    app.press_moved(x + 5, y, Instant::now());
+    app.release();
+    assert!(app.press.is_none());
+    assert!(
+        app.clicks
+            .back()
+            .is_some_and(|click| click.id == 1 && click.key.is_none())
+    );
+    assert!(
+        !app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Dismiss(_)))
+    );
+
+    app.clicks.clear();
+    app.press(Some(Hit::Card(1, None)), 4, Instant::now());
+    app.press_moved(x, y + 200, Instant::now());
+    app.press_moved(x, y + 220, Instant::now());
+    app.release();
+    assert!(
+        app.clicks
+            .back()
+            .is_some_and(|click| click.id == 1 && click.key.is_none()),
+        "only horizontal travel drags a card"
+    );
+}
+
+#[test]
+fn a_body_drag_past_the_threshold_dismisses_on_release() {
+    let mut app = app_with(&[]);
+    let (x, y) = body_point(&app);
+    let width = i64::from(app.stack.cards[0].rect.width);
+    let t0 = Instant::now();
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.press(Some(Hit::Card(1, None)), 3, t0);
+    app.press_moved(
+        x + width * 40 / 100,
+        y,
+        t0 + std::time::Duration::from_millis(200),
+    );
+    assert!(app.press.as_ref().is_some_and(|press| press.dragging));
+    app.release();
+    assert!(app.press.is_none());
+    assert!(
+        app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Dismiss(1))),
+        "40% of the card's width dismisses it"
+    );
+    assert!(app.clicks.is_empty(), "a drag is not a click");
+}
+
+#[test]
+fn a_body_drag_below_the_threshold_springs_back() {
+    let mut app = app_with(&[]);
+    let (x, y) = body_point(&app);
+    let width = i64::from(app.stack.cards[0].rect.width);
+    let t0 = Instant::now();
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.press(Some(Hit::Card(1, None)), 3, t0);
+    app.press_moved(
+        x + width * 20 / 100,
+        y,
+        t0 + std::time::Duration::from_millis(300),
+    );
+    app.dirty = false;
+    app.release();
+    assert!(
+        !app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Dismiss(_)))
+    );
+    assert!(app.clicks.is_empty(), "a drag is not a click");
+    assert!(app.dirty, "the card is drawn back at its place");
+}
+
+#[test]
+fn a_flick_dismisses_even_under_the_distance() {
+    let mut app = app_with(&[]);
+    let (x, y) = body_point(&app);
+    let t0 = Instant::now();
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.press(Some(Hit::Card(1, None)), 3, t0);
+    app.press_moved(
+        x.saturating_sub(20),
+        y,
+        t0 + std::time::Duration::from_millis(2),
+    );
+    app.release();
+    assert!(
+        app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Dismiss(1))),
+        "20 px in 2 ms is a flick"
+    );
+}
+
+#[test]
+fn a_button_never_drags() {
+    let mut app = app_with(&[("open", "Open")]);
+    let button = app.stack.cards[0].buttons[0].rect;
+    let (x, y) = (
+        i64::from(button.x + button.width / 2),
+        i64::from(button.y + button.height / 2),
+    );
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.press(Some(Hit::Card(1, Some(Part::Button(0)))), 7, Instant::now());
+    app.press_moved(x + 300, y, Instant::now());
+    assert!(!app.press.as_ref().is_some_and(|press| press.dragging));
+    app.release();
+    assert!(
+        !app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Dismiss(_)))
+    );
+    assert!(
+        app.clicks
+            .back()
+            .is_some_and(|click| click.key.as_deref() == Some("open"))
+    );
+}
+
+#[test]
+fn a_dragged_card_is_hit_where_it_is_drawn() {
+    let mut app = app_with(&[]);
+    let card = app.stack.cards[0].clone();
+    let (x, y) = body_point(&app);
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.press(Some(Hit::Card(1, None)), 3, Instant::now());
+    app.press_moved(x + 50, y, Instant::now());
+    // The pointer is past the card's rest right edge; the card has moved
+    // 50 px with it, so it is still on the body.
+    (app.pointer_x, app.pointer_y) = (i64::from(card.rect.x + card.rect.width + 20), y);
+    assert_eq!(app.hit(), Some(Hit::Card(1, None)));
+    // The close box moved with it too.
+    (app.pointer_x, app.pointer_y) = (i64::from(card.close.x + 50), i64::from(card.close.y + 1));
+    assert_eq!(app.hit(), Some(Hit::Card(1, Some(Part::Close))));
+}
+
+#[test]
+fn a_cancelled_drag_leaves_no_click_and_returns_to_rest() {
+    let mut app = app_with(&[]);
+    let (x, y) = body_point(&app);
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.press(Some(Hit::Card(1, None)), 3, Instant::now());
+    app.press_moved(x + 40, y, Instant::now());
+    app.cancel_press();
+    assert!(app.press.is_none());
+    assert!(app.clicks.is_empty());
+    assert!(
+        app.pending
+            .iter()
+            .all(|event| !matches!(event, Event::Dismiss(_)))
+    );
+}
+
+#[test]
+fn the_stack_view_names_its_corner_and_every_rectangle() {
+    let mut app = app_with(&[("open", "Open")]);
+    app.margin_sent = [4, 0, 0, 0];
+    app.configured_size = Some(Size {
+        width: 360,
+        height: 200,
+    });
+    app.config.output = Some(String::from("DP-1"));
+    let view = super::view::view(&app);
+    assert!(!view.open, "no surface in the unit test");
+    assert_eq!((view.edge, view.side), ("top", "right"));
+    assert_eq!(view.output.as_deref(), Some("DP-1"));
+    assert_eq!(view.margin, [4, 0, 0, 0]);
+    assert_eq!(view.size, Some([360, 200]));
+    assert_eq!(view.cards.len(), 1);
+    let card = &view.cards[0];
+    assert_eq!(card.id, 1);
+    assert_eq!(
+        card.rect,
+        [
+            i64::from(app.stack.cards[0].rect.x),
+            i64::from(app.stack.cards[0].rect.y),
+            i64::from(app.stack.cards[0].rect.width),
+            i64::from(app.stack.cards[0].rect.height),
+        ]
+    );
+    assert_eq!(card.buttons.len(), 1);
+    assert_eq!(card.buttons[0].key, "open");
+    assert!(view.pill.is_none());
+}
+
+#[test]
+fn the_stack_view_counts_the_pill_and_an_empty_stack() {
+    let mut app = App::new(Config::default(), Look::default());
+    app.stack = stack_of(&app, &[1, 2]);
+    let view = super::view::view(&app);
+    assert_eq!(view.cards.len(), 2);
+    assert!(view.pill.is_some(), "two cards show the pill");
+    let empty = App::new(Config::default(), Look::default());
+    let view = super::view::view(&empty);
+    assert!(view.cards.is_empty());
+    assert!(view.pill.is_none());
+}
+
+#[test]
+fn touch_and_pointer_share_one_inside_state() {
+    let mut app = App::new(Config::default(), Look::default());
+    app.set_touch_down(true);
+    assert!(
+        app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Hover(true)))
+    );
+    app.pending.clear();
+    app.set_pointer_in(true);
+    assert!(app.pending.is_empty(), "already inside: no second event");
+    app.set_pointer_in(false);
+    assert!(
+        app.pending.is_empty(),
+        "the finger still holds the stack inside"
+    );
+    app.set_touch_down(false);
+    assert!(
+        app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Hover(false)))
+    );
+}
+
+#[test]
+fn a_card_in_flight_never_starts_a_drag() {
+    let mut app = App::new(Config::default(), moving_look(Curve::EaseOut));
+    app.stack = stack_of(&app, &[1]);
+    app.motion
+        .retarget(&Stack::empty(), &app.stack, Instant::now());
+    assert!(app.motion.active());
+    let (x, y) = body_point(&app);
+    (app.pointer_x, app.pointer_y) = (x, y);
+    app.press(Some(Hit::Card(1, None)), 3, Instant::now());
+    app.press_moved(x + 100, y, Instant::now());
+    assert!(
+        !app.press.as_ref().is_some_and(|press| press.dragging),
+        "the static paint the offset steers is not what draws a moving card"
+    );
+    app.release();
+    assert!(
+        app.clicks
+            .back()
+            .is_some_and(|click| click.id == 1 && click.key.is_none()),
+        "the press is still the tap it would have been"
     );
 }

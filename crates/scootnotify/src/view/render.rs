@@ -122,6 +122,7 @@ pub fn paint(
     shadow: Option<&Shadow>,
     dev: Dev,
     under: &mut Under<'_>,
+    drag: Option<(u32, i64)>,
 ) {
     canvas.clear();
     paint_stack(
@@ -138,7 +139,50 @@ pub fn paint(
         |_| false,
         0,
         under,
+        drag,
     );
+}
+
+/// Paints the close glyph on every card: a touch seat has no hover to
+/// bring it out, so it is drawn always, exactly as the hover path draws
+/// it (dim, no fill). A card the pointer is on already has it. `drag` is
+/// the card a finger is moving and its horizontal offset, so the glyph
+/// travels with the card. Run after [`paint`], and only while the stack is
+/// at rest (a moving card's glyph belongs to its layer).
+pub fn paint_closes(
+    canvas: &mut Canvas<'_>,
+    stack: &Stack,
+    look: &Look,
+    card_radius: u32,
+    hover: Hover,
+    dev: Dev,
+    drag: Option<(u32, i64)>,
+) {
+    let clip = Span {
+        x: 0,
+        width: canvas.width(),
+    };
+    for card in &stack.cards {
+        if matches!(hover, Some(Hit::Card(id, _)) if id == card.id) {
+            continue;
+        }
+        let dev = card_dev(dev, drag, card.id);
+        paint_close(canvas, card, look, card_radius, false, clip, dev);
+    }
+}
+
+/// `dev` for `card`: a card being dragged is painted where the finger is,
+/// every other card where the layout puts it.
+fn card_dev(dev: Dev, drag: Option<(u32, i64)>, id: u32) -> Dev {
+    match drag {
+        Some((dragged, dx)) if dragged == id => dev.nudged(dx),
+        _ => dev,
+    }
+}
+
+/// Whether `card` is the one a finger is dragging.
+fn is_dragged(drag: Option<(u32, i64)>, id: u32) -> bool {
+    matches!(drag, Some((dragged, _)) if dragged == id)
 }
 
 /// Paints `stack` while some cards are in motion: the cards at rest
@@ -162,6 +206,7 @@ pub fn paint_moving(
     motion: &Motion,
     now: Instant,
     under: &mut Under<'_>,
+    drag: Option<(u32, i64)>,
 ) {
     canvas.clear();
     let dev = motion.dev();
@@ -193,6 +238,7 @@ pub fn paint_moving(
                 .and_then(|card| motion.pose(card.id, now))
                 .map_or(0, |pose| pose.dy),
             &mut under.below(shift),
+            drag,
         );
     }
     motion.compose(canvas, stack.height, now);
@@ -284,6 +330,7 @@ fn paint_stack(
     skip: impl Fn(u32) -> bool,
     pill_dy: i32,
     under: &mut Under<'_>,
+    drag: Option<(u32, i64)>,
 ) {
     let clip = Span {
         x: 0,
@@ -292,16 +339,47 @@ fn paint_stack(
     if let Some(shadow) = shadow {
         for card in stack.cards.iter().filter(|card| !skip(card.id)) {
             let urgency = urgencies.get(&card.id).copied().unwrap_or(Urgency::Normal);
-            shadow_of(canvas, shadow, card, config, look, urgency, dev);
+            shadow_of(
+                canvas,
+                shadow,
+                card,
+                config,
+                look,
+                urgency,
+                card_dev(dev, drag, card.id),
+            );
         }
     }
     // The deck's sheets, back to front, under every card.
     for sheet in &stack.sheets {
         paint_sheet(canvas, sheet, config, look, dev, under);
     }
-    for card in stack.cards.iter().filter(|card| !skip(card.id)) {
+    for card in stack
+        .cards
+        .iter()
+        .filter(|card| !skip(card.id) && !is_dragged(drag, card.id))
+    {
         paint_card(
             canvas, text, card, config, look, clip, hover, icons, dev, under,
+        );
+    }
+    // The card a finger is dragging rides over the others, where the
+    // finger put it: the same card, mapped through a horizontal offset.
+    if let Some((id, dx)) = drag
+        && !skip(id)
+        && let Some(card) = stack.cards.iter().find(|card| card.id == id)
+    {
+        paint_card(
+            canvas,
+            text,
+            card,
+            config,
+            look,
+            clip,
+            hover,
+            icons,
+            dev.nudged(dx),
+            under,
         );
     }
     if let Some(pill) = &stack.pill {

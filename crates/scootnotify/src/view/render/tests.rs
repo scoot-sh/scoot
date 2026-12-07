@@ -75,6 +75,7 @@ fn painted_with(stack: &layout::Stack, look: &Look, config: &Config) -> (Vec<u8>
             None,
             Dev::UNIT,
             &mut crate::view::under::Flat::default().under(),
+            None,
         );
     }
     (pixels, dims.0, dims.1)
@@ -223,6 +224,7 @@ fn urgency_colors_the_ring() {
                 None,
                 Dev::UNIT,
                 &mut crate::view::under::Flat::default().under(),
+                None,
             );
         }
         assert_eq!(
@@ -282,6 +284,7 @@ fn a_repaint_allocates_nothing_after_warm_up() {
             None,
             Dev::UNIT,
             &mut crate::view::under::Flat::default().under(),
+            None,
         );
     }
     let (_, allocs) = scootbg_mem::count_allocations(|| {
@@ -298,6 +301,7 @@ fn a_repaint_allocates_nothing_after_warm_up() {
             None,
             Dev::UNIT,
             &mut crate::view::under::Flat::default().under(),
+            None,
         );
     });
     assert_eq!(allocs, 0, "a repaint allocates");
@@ -365,6 +369,7 @@ fn default_look_stack() -> (Vec<u8>, u32, u32) {
             None,
             Dev::UNIT,
             &mut crate::view::under::Flat::default().under(),
+            None,
         );
     }
     (pixels, stack.width, stack.height)

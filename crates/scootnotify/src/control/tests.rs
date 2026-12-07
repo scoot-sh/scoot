@@ -122,6 +122,10 @@ fn every_verb_parses() {
         }
     );
     assert_eq!(
+        parse_text(r#"{"protocol":3,"type":"stack"}"#).unwrap(),
+        Request::Stack
+    );
+    assert_eq!(
         parse_text(r#"{"protocol":3,"type":"version"}"#).unwrap(),
         Request::Version
     );
@@ -161,6 +165,7 @@ fn requests_round_trip_through_their_lines() {
         Request::Subscribe {
             events: vec![EventKind::Dnd],
         },
+        Request::Stack,
         Request::Version,
     ];
     for request in &requests {
@@ -708,6 +713,14 @@ fn version_names_the_protocol_and_the_build() {
     assert_eq!(reply["type"], "version");
     assert_eq!(reply["protocol"], PROTOCOL_VERSION);
     assert_eq!(reply["version"], env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn stack_is_refused_loudly_headless() {
+    let mut harness = Harness::new();
+    let reply = harness.ask(&Request::Stack.line());
+    assert_eq!(reply["type"], "error");
+    assert!(reply["message"].as_str().unwrap().contains("runs headless"));
 }
 
 #[test]

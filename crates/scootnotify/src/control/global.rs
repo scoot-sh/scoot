@@ -1,4 +1,5 @@
-//! Output-global rectangles for `msg center status`, under scoot.
+//! Output-global rectangles for `msg center status` and `msg stack`, under
+//! scoot.
 //!
 //! The daemon knows the panel's rectangles on its own surface, and what
 //! places the surface: the edge and side it is anchored to, its margins,
@@ -71,6 +72,35 @@ pub fn globalize(reply: &mut Value, outputs: &Value) -> bool {
                 shift(target, origin);
             }
         }
+    }
+    true
+}
+
+/// Adds `global` beside every rectangle a `stack` reply carries (each
+/// card, its close box, its buttons and the pill), and `origin` at the
+/// top, by the same rule [`globalize`] applies to a `center` reply.
+/// Returns whether it could (the surface is up on an output scoot reports,
+/// with a usable area and a configured size).
+pub fn globalize_stack(reply: &mut Value, outputs: &Value) -> bool {
+    let Some(origin) = origin(reply, outputs) else {
+        return false;
+    };
+    reply["origin"] = json!([origin.0, origin.1]);
+    if let Some(cards) = reply.get_mut("cards").and_then(Value::as_array_mut) {
+        for card in cards {
+            shift(card, origin);
+            if let Some(close) = card.get_mut("close") {
+                shift(close, origin);
+            }
+            if let Some(buttons) = card.get_mut("buttons").and_then(Value::as_array_mut) {
+                for button in buttons {
+                    shift(button, origin);
+                }
+            }
+        }
+    }
+    if let Some(pill) = reply.get_mut("pill") {
+        shift(pill, origin);
     }
     true
 }
