@@ -232,15 +232,10 @@ State 5: <Restore>             # returned = 1, yanked = {2}: 2 carried home
 2535 states generated, 1220 distinct states found, 1059 states left on queue.
 ```
 
-Three-window config (`ScootEviction.cfg`): the graph is much larger. The run
-below was stopped at 28.8M distinct states (depth 15) with no invariant
-violation and the queue still growing; it is a partial exploration, not a
-complete check. The raw tail:
-
-```
-Progress(15) at 2026-12-07 09:22:12: 185,174,560 states generated, 28,837,131 distinct states found, 17,176,661 states left on queue.
-```
-(The run was stopped there; TLC had reached depth 15.)
+The three-window config (`ScootEviction.cfg`) is included, but it was not
+exhaustively run on this revision: an earlier exploration passed 28.8M
+distinct states and was stopped for memory. The complete check is the
+two-window config.
 
 Coverage (`-coverage 1` on the fixed small config) shows every action fires
 -- `Evict`, `Restore`, `AddOutput`, `HandMoveWithin`, `HandMoveOutput`,
