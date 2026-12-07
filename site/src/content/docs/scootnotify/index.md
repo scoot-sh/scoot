@@ -27,7 +27,8 @@ wait with their clocks stopped.
   action. See [The card](./configure.md#the-card).
 - Takes a touch as a left click: a tap on a card's close box dismisses
   it, on a button invokes it, on the body goes. With a touch-capable
-  seat the close button is drawn on every card (a finger cannot hover).
+  seat the close button is drawn on every card at rest (a finger cannot
+  hover).
   Drag a card horizontally and release past about 35% of its width, or
   with a flick, to dismiss it; under that it springs back. See [Aim at a
   card](./cli.md#aim-at-a-card).

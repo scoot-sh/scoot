@@ -12,8 +12,8 @@
 //! invokes `default` (or dismisses without one); a click on a button
 //! invokes that action, on the close button dismisses; a right click
 //! dismisses, a middle click dismisses all. A tap is a left click, and a
-//! touch-capable seat draws the close button on every card (a finger
-//! cannot hover). Dragging a card body horizontally past a slop and
+//! touch-capable seat draws the close button on every card at rest (a
+//! finger cannot hover). Dragging a card body horizontally past a slop and
 //! releasing past about a third of its width, or with a flick, dismisses
 //! it; under that it springs back. The pointer or a touch anywhere on the
 //! stack pauses every card's expiry. A click's activation token is minted

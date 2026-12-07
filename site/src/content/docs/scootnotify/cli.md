@@ -186,8 +186,8 @@ scootnotify msg stack
 - The target matches a `msg` request: the body is `msg go ID`, the close
   box is `msg dismiss ID`, a button is `msg invoke ID KEY`, and the
   `pill` (under two or more cards) is `msg dismiss --all`.
-- A touch seat gets the close glyph on every card (a finger cannot
-  hover), and a tap is a left click: on the close box it dismisses that
+- A touch seat gets the close glyph on every card at rest (a finger
+  cannot hover), and a tap is a left click: on the close box it dismisses that
   card, on a button it invokes it, on the body it goes.
 - Drag a card horizontally and release past about 35% of its width, or
   with a flick, to dismiss it; release under that and it springs back.
