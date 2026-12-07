@@ -217,10 +217,29 @@ let
       desktop ? true,
       stylixEnable ? true,
       lookPackage ? fakeBar,
+      notifications ? true,
+      notificationPackage ? scootbar,
     }:
     {
       options.programs.scoot.enable = lib.mkEnableOption "scoot";
       options.programs.scoot.desktop.enable = lib.mkEnableOption "scoot desktop profile";
+      options.programs.scoot.desktop.bar.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+      };
+      options.programs.scoot.desktop.notifications = lib.mkOption {
+        type = lib.types.submodule {
+          options = {
+            enable = lib.mkOption { type = lib.types.bool; };
+            package = lib.mkOption { type = lib.types.nullOr lib.types.package; };
+          };
+        };
+        default = { };
+      };
+      options.programs.scoot.desktop.apps = lib.mkOption {
+        type = lib.types.raw;
+        default = { };
+      };
       options.programs.scoot.stylix.enable = lib.mkOption {
         type = lib.types.bool;
         default = true;
@@ -231,7 +250,15 @@ let
       };
       config.programs.scoot = {
         inherit enable lookPackage;
-        desktop.enable = desktop;
+        desktop = {
+          enable = desktop;
+          bar.enable = true;
+          notifications = {
+            enable = notifications;
+            package = if notifications then notificationPackage else null;
+          };
+          apps = { };
+        };
         stylix.enable = stylixEnable;
       };
     };
@@ -416,6 +443,19 @@ let
   } { enable = true; };
   osOff = evalNixos { };
 
+  # The desktop profile's own render: the case the real binary must accept
+  # in every documented state (the bell, notifications off, and a reduced
+  # `features` build). `evalHomeCataloged` supplies the profile stub.
+  profile = evalHomeCataloged { } { enable = true; };
+  profileNoNotif = evalHomeCataloged { notifications = false; } { enable = true; };
+  profileFeatures = evalHomeCataloged { } {
+    enable = true;
+    features = [
+      "clock"
+      "workspaces"
+    ];
+  };
+
   # Rendered files the real binary reads: every configuration that
   # renders a file, plus a hand-made one it must refuse.
   rendered = {
@@ -446,10 +486,38 @@ let
       }).config.programs.scootbar.configFile;
     nixos = os.config.programs.scootbar.configFile;
   };
+  # The profile's rendered file, paired with the package that build
+  # configured (the reduced `features` case must be checked by the reduced
+  # binary, not the full one, or an unfiltered entry would pass).
+  profileRuns = {
+    profile-bell = {
+      file = profile.config.programs.scootbar.configFile;
+      bar = profile.config.programs.scootbar.finalPackage;
+    };
+    profile-no-notifications = {
+      file = profileNoNotif.config.programs.scootbar.configFile;
+      bar = profileNoNotif.config.programs.scootbar.finalPackage;
+    };
+    profile-features = {
+      file = profileFeatures.config.programs.scootbar.configFile;
+      bar = profileFeatures.config.programs.scootbar.finalPackage;
+    };
+  };
   unknownKey = tomlFormat.generate "unknown-key.toml" { colors.backgroun = "#101010"; };
 
   is = a: b: a == b;
+  has = id: list: builtins.elem id list;
   checks = {
+    "profile: the default layout reaches volume and brightness" =
+      has "volume" (settingsOf profile).right
+      && has "brightness" (settingsOf profile).right
+      && has "workspaces" (settingsOf profile).left;
+    "profile with notifications off: the layout drops the bell/push id" =
+      !(has "notifications" (settingsOf profileNoNotif).right)
+      && has "volume" (settingsOf profileNoNotif).right;
+    "profile with features clock,workspaces: only those modules remain" =
+      (settingsOf profileFeatures).left == [ "workspaces" ]
+      && (settingsOf profileFeatures).right == [ "clock" ];
     "no Stylix: the plain-default font file and nothing else, silently" =
       settingsOf plain == {
         bar.font = dejavuFile;
@@ -571,11 +639,23 @@ let
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);
 
   # Text the shell then compares with what tomllib read back.
-  expectations = lib.mapAttrsToList (name: e: {
-    inherit name;
-    file = e.config.programs.scootbar.configFile;
-    settings = e.config.programs.scootbar.settings;
-  }) { inherit plain themed userWins; };
+  expectations =
+    lib.mapAttrsToList
+      (name: e: {
+        inherit name;
+        file = e.config.programs.scootbar.configFile;
+        settings = e.config.programs.scootbar.settings;
+      })
+      {
+        inherit
+          plain
+          themed
+          userWins
+          profile
+          profileNoNotif
+          profileFeatures
+          ;
+      };
 in
 assert lib.assertMsg (failed == [ ]) "scootbar module checks failed: ${builtins.toJSON failed}";
 runCommand "scootbar-modules"
@@ -590,6 +670,9 @@ runCommand "scootbar-modules"
     );
     passAsFile = [ "expectations" ];
     inherit unknownKey;
+    profileRuns = lib.concatStringsSep " " (
+      lib.mapAttrsToList (name: run: "${name}=${run.file}|${run.bar}") profileRuns
+    );
     # The bar-only layers whose fragments the pins below read: each build
     # runs the real `scoot-look` over the synthesized Stylix reads.
     themedLayer = layerOf themed;
@@ -683,6 +766,21 @@ runCommand "scootbar-modules"
         echo "scootbar refused the rendered $name ($file), exit $status:"; cat $TMPDIR/err; cat "$file"; exit 1
       fi
       echo "scootbar accepted: $name"
+    done
+    # The profile render, checked by the binary that build configured: a
+    # filtered layout must be accepted with `desktop.notifications.enable
+    # = false` and with a reduced `features` build, where an unfiltered
+    # entry would be refused at start.
+    for pair in $profileRuns; do
+      name=''${pair%%=*}; rest=''${pair#*=}; file=''${rest%%|*}; bar=''${rest#*|}
+      status=0
+      got=$("$bar/bin/scootbar" daemon --check --config "$file" 2>$TMPDIR/err) || status=$?
+      # Notes about modules this sandbox cannot have (no sound server, no
+      # battery, no scoot socket) are expected; a refusal is not.
+      if [ "$status" != 0 ] || [ "$got" != ok ]; then
+        echo "scootbar refused the profile $name ($file), exit $status:"; cat $TMPDIR/err; cat "$file"; exit 1
+      fi
+      echo "scootbar accepted the profile: $name"
     done
     [ -z "$(ls -A "$XDG_RUNTIME_DIR")" ] || { echo "--check left files in the runtime dir:"; ls -A "$XDG_RUNTIME_DIR"; exit 1; }
     status=0

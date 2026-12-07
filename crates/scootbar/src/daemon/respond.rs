@@ -142,6 +142,24 @@ impl Handler for Responder<'_> {
                 Ok(()) => write_reply(out, &Reply::Ok { scope: None }),
                 Err(message) => write_reply(out, &Reply::Error { message: &message }),
             },
+            Request::Toast {
+                source,
+                value,
+                max,
+                muted,
+            } => {
+                #[cfg(feature = "popup")]
+                let shown = self.state.show_toast(self.qh, &source, value, max, muted);
+                #[cfg(not(feature = "popup"))]
+                let shown: Result<(), String> = {
+                    let _ = (source, value, max, muted);
+                    Err("this build has no popups: rebuild with the `popup` feature".to_owned())
+                };
+                match shown {
+                    Ok(()) => write_reply(out, &Reply::Ok { scope: None }),
+                    Err(message) => write_reply(out, &Reply::Error { message: &message }),
+                }
+            }
             Request::Subscribe { events } => {
                 if self.subscribers >= MAX_SUBSCRIBERS {
                     write_reply(

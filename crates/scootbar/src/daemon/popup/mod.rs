@@ -73,6 +73,7 @@ mod buffers;
 mod events;
 #[cfg(test)]
 mod tests;
+mod toast;
 mod tooltip;
 
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -114,6 +115,15 @@ pub struct Popups {
     /// The tooltip, alive only while shown, never with a grab, a keyboard
     /// or an input region. Never both it and `open` (`tooltip`).
     tip: Option<Open>,
+    /// The one toast (`toast`): a module's value shown as a short,
+    /// input-transparent popup, retargeted by a burst and gone at
+    /// `toast_until`.
+    toast: Option<Open>,
+    /// When the shown toast's hold ends.
+    toast_until: Option<std::time::Instant>,
+    /// The toast's refill buffer: one request reuses its widgets and text,
+    /// so a key repeat allocates nothing once warm.
+    toast_spare: Content,
     /// When the tooltip shows and goes (`crate::popup::Hover`).
     hover: popup::Hover,
     next: u64,
@@ -125,8 +135,9 @@ pub struct Popups {
 struct Open {
     id: PopupId,
     output: OutputId,
-    /// The module's index among the placed ones, and its registry id.
-    module: usize,
+    /// The module's index among the placed ones, and its registry id. `None`
+    /// for a toast with no module to emerge from (its usual corner).
+    module: Option<usize>,
     /// The module's span on the bar, logical, as the positioner was told
     /// (`start`, `end`): a tooltip follows the module when it moves.
     anchor: (u32, u32),
@@ -190,6 +201,12 @@ struct Open {
     /// `None` before it starts and for `motion = "none"`. A look switch
     /// that changes the timing restarts it (see `restyle_open`).
     entered: Option<std::time::Instant>,
+    /// When a toast's exit began: it slides back into its module until this
+    /// settles, then the caller closes it. `None` while it holds.
+    leaving: Option<std::time::Instant>,
+    /// What a toast shows, kept so a move can make it again; `None` for a
+    /// popup or tooltip.
+    toast: Option<ToastSpec>,
     /// The bar's edge this popup hangs off: the slide runs away from it.
     edge: Edge,
     /// Whether a `wl_surface.frame` callback is outstanding: one at most,
@@ -257,6 +274,36 @@ enum Flavor {
     /// The module's tooltip, drawn from its view: no grab, no keyboard, and
     /// no input region, so the pointer and every click go to the bar below.
     Tooltip,
+    /// A module's value: no grab, no keyboard, and no input region (a
+    /// toast never takes a click), with the same surface and motion as a
+    /// popup so it emerges from the module instead of from nowhere.
+    Toast(ToastSpec),
+}
+
+/// What a toast shows, kept on the open surface so a move can make it again
+/// without the request that started it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ToastSpec {
+    pub label: &'static str,
+    pub value: u32,
+    pub max: u32,
+    pub muted: bool,
+}
+
+impl Flavor {
+    /// Whether it takes the click-popup surface treatment (shadow, motion,
+    /// frosting): both a popup and a toast do; a tooltip stays flat.
+    fn dressed(self) -> bool {
+        !matches!(self, Self::Tooltip)
+    }
+}
+
+/// What a popup emerges from: a module's span on the bar, or (a toast with
+/// no module placed) the bar's usual corner.
+#[derive(Debug, Clone, Copy)]
+enum Origin {
+    Module(usize),
+    Corner,
 }
 
 impl Popups {
@@ -268,9 +315,10 @@ impl Popups {
         }
     }
 
-    /// Whether a popup or a tooltip is up: what keeps `xdg_wm_base` bound.
+    /// Whether a popup, a tooltip or a toast is up: what keeps `xdg_wm_base`
+    /// bound.
     pub fn is_up(&self) -> bool {
-        self.open.is_some() || self.tip.is_some()
+        self.open.is_some() || self.tip.is_some() || self.toast.is_some()
     }
 
     /// Whether tooltips are on (`bar.tooltip-delay` is not 0).
@@ -300,6 +348,7 @@ impl Popups {
             .as_mut()
             .into_iter()
             .chain(self.tip.as_mut())
+            .chain(self.toast.as_mut())
             .find(|open| open.id == id)
     }
 
@@ -310,19 +359,28 @@ impl Popups {
         }
     }
 
+    /// Closes the toast, if shown. Idempotent.
+    pub fn close_toast(&mut self) {
+        if let Some(toast) = self.toast.take() {
+            toast.destroy();
+        }
+        self.toast_until = None;
+    }
+
     /// Whether the open popup belongs to this module on this output.
     pub fn is_for(&self, output: OutputId, module: usize) -> bool {
         self.open
             .as_ref()
-            .is_some_and(|open| open.output == output && open.module == module)
+            .is_some_and(|open| open.output == output && open.module == Some(module))
     }
 
-    /// Closes the popup and the tooltip, if open. Idempotent.
+    /// Closes the popup, the tooltip and the toast, if open. Idempotent.
     pub fn close(&mut self) {
         if let Some(open) = self.open.take() {
             open.destroy();
         }
         self.close_tip();
+        self.close_toast();
     }
 
     /// Closes what hangs off `output`'s bar: called wherever that surface is
@@ -333,6 +391,13 @@ impl Popups {
         }
         if self.tip.as_ref().is_some_and(|tip| tip.output == output) {
             self.close_tip();
+        }
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|toast| toast.output == output)
+        {
+            self.close_toast();
         }
     }
 
@@ -345,6 +410,23 @@ impl Popups {
             .find(|(member, span)| span.width > 0 && scene.module(*member) == Some(module))
             .map(|(member, _)| member)
     }
+}
+
+/// The bar's right end as a device-pixel span: one pixel at the rightmost
+/// logical column, so [`anchor_span`] turns it into `(width - 1, width)` at
+/// every scale. Scenes carry device pixels and `surface_size` is logical, so
+/// building the corner span directly from the logical width would put it in
+/// the middle of a HiDPI bar.
+fn corner_span(scale: Scale, bar_width: u32) -> crate::paint::Span {
+    let x =
+        u32::try_from(scale.to_device(i64::from(bar_width.saturating_sub(1)))).unwrap_or(u32::MAX);
+    crate::paint::Span { x, width: 1 }
+}
+
+/// Where the corner toast rests: `(width - 1, width)` in logical pixels,
+/// what `pump_toast` compares an open toast's anchor against.
+fn corner_anchor(scale: Scale, bar_width: u32) -> (u32, u32) {
+    anchor_span(scale, corner_span(scale, bar_width), bar_width)
 }
 
 /// A module's span on the bar as the positioner is anchored to it: logical
@@ -495,7 +577,8 @@ impl State {
         serial: Option<u32>,
     ) -> Result<(), String> {
         self.popup.close();
-        let open = self.build_popup(qh, output, member, Flavor::Popup { serial })?;
+        let open =
+            self.build_popup(qh, output, Origin::Module(member), Flavor::Popup { serial })?;
         self.popup.open = Some(open);
         Ok(())
     }
@@ -507,7 +590,7 @@ impl State {
         &mut self,
         qh: &QueueHandle<State>,
         output: OutputId,
-        member: usize,
+        origin: Origin,
         flavor: Flavor,
     ) -> Result<Open, String> {
         let Some(wm) = self.bind_xdg(qh) else {
@@ -521,27 +604,34 @@ impl State {
             .output
             .surface_size(&entry.objects.bar)
             .ok_or("the bar is not configured yet")?;
-        let (Some(span), Some(module)) = (
-            entry.objects.scene.spans().get(member).copied(),
-            entry.objects.scene.module(member),
-        ) else {
-            return Err("that module is not on the bar".to_owned());
-        };
-        if span.width == 0 {
-            return Err("the module has nothing on the bar to open from".to_owned());
-        }
         let drawn = entry.output.scale();
         let scale = if layer.viewport.is_some() {
             drawn
         } else {
             Scale::Integer(drawn.integer())
         };
+        let (span, module) = match origin {
+            Origin::Module(member) => {
+                let (Some(span), Some(module)) = (
+                    entry.objects.scene.spans().get(member).copied(),
+                    entry.objects.scene.module(member),
+                ) else {
+                    return Err("that module is not on the bar".to_owned());
+                };
+                if span.width == 0 {
+                    return Err("the module has nothing on the bar to open from".to_owned());
+                }
+                (span, Some(module))
+            }
+            // The usual corner: the bar's right end, one pixel wide, so the
+            // positioner's gravity puts the toast there exactly as a
+            // module's does. Scenes carry spans in device pixels and
+            // `anchor_span` converts them to the bar's logical width.
+            Origin::Corner => (corner_span(scale, bar_size.width), None),
+        };
         let name = entry.output.info().name.as_deref();
-        let (Some(placed), Some(text)) = (
-            self.content.modules.get_mut(module),
-            self.content.text.as_ref(),
-        ) else {
-            return Err("that module is not placed".to_owned());
+        let Some(text) = self.content.text.as_ref() else {
+            return Err("the bar has no font".to_owned());
         };
         let style = self.content.style;
         let mut content = Content::default();
@@ -550,14 +640,26 @@ impl State {
         let mut layout = Layout::default();
         let pad = render::device(style.padding, scale);
         let frame = render::device(1, scale).max(1);
-        match flavor {
+        // The word a toast's errors name, and the module revision a click
+        // popup keeps: a toast reads no module content, so it keeps none.
+        let (open_name, revision) = match flavor {
             Flavor::Popup { .. } => {
+                let Some(module) = module else {
+                    return Err("that module is not placed".to_owned());
+                };
+                let Some(placed) = self.content.modules.get_mut(module) else {
+                    return Err("that module is not placed".to_owned());
+                };
                 if !placed.module.popup(&OutputView { name }, &mut content) || content.is_empty() {
                     return Err(format!("`{}` has no popup to show now", placed.id));
                 }
                 layout.compute(&content, text, em, pad, frame);
+                (placed.id, placed.revision)
             }
             Flavor::Tooltip => {
+                let Origin::Module(member) = origin else {
+                    return Err("a tooltip needs a module".to_owned());
+                };
                 let tip = entry
                     .objects
                     .scene
@@ -568,12 +670,30 @@ impl State {
                 let wide = ((em * popup::TIP_MAX_EM) as u32).min(room).max(1);
                 content.wrap_tooltip(tip, wide, |line| text.measure(None, line, em));
                 if content.is_empty() {
-                    return Err(format!("`{}` has no tooltip to show now", placed.id));
+                    let id = module
+                        .and_then(|module| self.content.modules.get(module))
+                        .map_or("module", |placed| placed.id);
+                    return Err(format!("`{id}` has no tooltip to show now"));
                 }
                 layout.compute_tooltip(&content, text, em, pad, frame);
+                let id = module
+                    .and_then(|module| self.content.modules.get(module))
+                    .map_or("module", |placed| placed.id);
+                (id, 0)
             }
-        }
-        let is_popup = matches!(flavor, Flavor::Popup { .. });
+            Flavor::Toast(spec) => {
+                content.text(format_args!(
+                    "{}  {}%{}",
+                    spec.label,
+                    spec.value,
+                    if spec.muted { "  (muted)" } else { "" }
+                ));
+                content.slider(spec.value, spec.max, "set");
+                layout.compute(&content, text, em, pad, frame);
+                (spec.label, 0)
+            }
+        };
+        let is_popup = flavor.dressed();
         let edge = entry.objects.bar.edge;
         let timing = if is_popup {
             style.timing
@@ -739,7 +859,7 @@ impl State {
                 }
             }
             Flavor::Popup { serial: None } => {}
-            Flavor::Tooltip => {
+            Flavor::Tooltip | Flavor::Toast(_) => {
                 // An empty input region: the pointer never enters it and a
                 // click under it lands on the bar. (The region is copied by
                 // the request, so it is destroyed at once.)
@@ -806,14 +926,18 @@ impl State {
             .is_none_or(|pointer| pointer.version() >= 5);
         let serial = match flavor {
             Flavor::Popup { serial } => serial,
-            Flavor::Tooltip => None,
+            Flavor::Tooltip | Flavor::Toast(_) => None,
+        };
+        let toast_spec = match flavor {
+            Flavor::Toast(spec) => Some(spec),
+            _ => None,
         };
         Ok(Open {
             id,
             output,
             module,
             anchor: (start, end),
-            name: placed.id,
+            name: open_name,
             surface,
             xdg,
             popup,
@@ -843,6 +967,8 @@ impl State {
             },
             timing,
             entered: None,
+            leaving: None,
+            toast: toast_spec,
             edge,
             frame_pending: false,
             region_scratch: Vec::new(),
@@ -850,7 +976,7 @@ impl State {
             interaction: Interaction::default(),
             wheel: Wheel::default(),
             framed,
-            revision: placed.revision,
+            revision,
             dirty: false,
             focused: false,
             pointer: (0.0, 0.0),
@@ -888,6 +1014,9 @@ impl State {
         if self.popup.tip.is_some() {
             self.restyle_tip(qh);
         }
+        // A toast is a moment, not chrome: a look change takes it away
+        // rather than restyling a surface that is about to expire anyway.
+        self.popup.close_toast();
     }
 
     /// Brings the open click popup onto the new style: remeasured at the
@@ -896,6 +1025,10 @@ impl State {
     /// or the frame changed shape (see [`Self::restyle_popups`]).
     fn restyle_open(&mut self, qh: &QueueHandle<State>) {
         let Some(mut open) = self.popup.open.take() else {
+            return;
+        };
+        let Some(module) = open.module else {
+            open.destroy();
             return;
         };
         let style = self.content.style;
@@ -955,7 +1088,7 @@ impl State {
                 .saturating_add(render::device(motion_bottom, open.scale)),
         };
         if new_pad != open.pad {
-            let (output, module, serial) = (open.output, open.module, open.serial);
+            let (output, serial) = (open.output, open.serial);
             open.destroy();
             let member = self
                 .outputs
@@ -963,7 +1096,8 @@ impl State {
                 .find(|entry| entry.output.id() == output)
                 .and_then(|entry| Popups::member_of(&entry.objects.scene, module));
             if let Some(member) = member
-                && let Ok(fresh) = self.build_popup(qh, output, member, Flavor::Popup { serial })
+                && let Ok(fresh) =
+                    self.build_popup(qh, output, Origin::Module(member), Flavor::Popup { serial })
             {
                 self.popup.open = Some(fresh);
             }
@@ -978,7 +1112,7 @@ impl State {
         if !fits(open.scale, &open.layout, open.pad, open.dims)
             || round.rounded() != open.round.rounded()
         {
-            let (output, module, serial) = (open.output, open.module, open.serial);
+            let (output, serial) = (open.output, open.serial);
             open.destroy();
             let member = self
                 .outputs
@@ -986,7 +1120,8 @@ impl State {
                 .find(|entry| entry.output.id() == output)
                 .and_then(|entry| Popups::member_of(&entry.objects.scene, module));
             if let Some(member) = member
-                && let Ok(fresh) = self.build_popup(qh, output, member, Flavor::Popup { serial })
+                && let Ok(fresh) =
+                    self.build_popup(qh, output, Origin::Module(member), Flavor::Popup { serial })
             {
                 self.popup.open = Some(fresh);
             }
@@ -1100,10 +1235,14 @@ impl State {
         let Some(mut tip) = self.popup.tip.take() else {
             return;
         };
+        let Some(module) = tip.module else {
+            tip.destroy();
+            return;
+        };
         let style = self.content.style;
         let found = match self.outputs.get_mut(tip.output) {
             Some(entry) => {
-                let member = Popups::member_of(&entry.objects.scene, tip.module);
+                let member = Popups::member_of(&entry.objects.scene, module);
                 let line = member
                     .and_then(|member| entry.objects.scene.view(member))
                     .map_or("", |view| view.tooltip())
@@ -1152,7 +1291,7 @@ impl State {
             tip.dims.1,
         );
         if !fits(tip.scale, &layout, tip.pad, tip.dims) || round.rounded() != tip.round.rounded() {
-            let (output, module) = (tip.output, tip.module);
+            let output = tip.output;
             tip.destroy();
             let key = Key { output, module };
             if !self.open_tooltip(qh, key, member) {
@@ -1197,7 +1336,10 @@ impl State {
         let Some(open) = self.popup.open.as_ref() else {
             return;
         };
-        let (module, output) = (open.module, open.output);
+        let Some(module) = open.module else {
+            return;
+        };
+        let output = open.output;
         let name = self
             .outputs
             .iter()
@@ -1241,13 +1383,17 @@ impl State {
         let Some(open) = self.popup.open.as_mut() else {
             return;
         };
+        let Some(module) = open.module else {
+            self.popup.close();
+            return;
+        };
         let Some(entry) = self.outputs.get_mut(open.output) else {
             self.popup.close();
             return;
         };
         let live = entry.objects.layer.is_some()
-            && entry.objects.scene.section_of(open.module).is_some()
-            && Popups::member_of(&entry.objects.scene, open.module).is_some();
+            && entry.objects.scene.section_of(module).is_some()
+            && Popups::member_of(&entry.objects.scene, module).is_some();
         let drawn = entry.output.scale();
         let scale = if entry
             .objects
@@ -1265,7 +1411,7 @@ impl State {
         }
         let name = entry.output.info().name.as_deref();
         let (Some(placed), Some(text)) = (
-            self.content.modules.get_mut(open.module),
+            self.content.modules.get_mut(module),
             self.content.text.as_mut(),
         ) else {
             self.popup.close();
@@ -1300,8 +1446,8 @@ impl State {
                 // change, never in a loop. The surface is the content
                 // plus the shadow's pad.
                 if resized(&open.layout, open.pad, open.dims) {
-                    let (output, module, serial) = match self.popup.open.as_ref() {
-                        Some(open) => (open.output, open.module, open.serial),
+                    let (output, serial) = match self.popup.open.as_ref() {
+                        Some(open) => (open.output, open.serial),
                         None => return,
                     };
                     self.popup.close();
@@ -1360,20 +1506,34 @@ fn draw_open(
         return true;
     }
     let now = std::time::Instant::now();
-    // The entrance starts on the first mapped draw, once.
-    if open.timing.active() && open.entered.is_none() {
+    // The entrance starts on the first mapped draw, once. An exit keeps the
+    // entrance's timestamp: it runs the same timeline the other way.
+    if open.timing.active() && open.entered.is_none() && open.leaving.is_none() {
         open.entered = Some(now);
     }
-    let settled = match open.entered {
-        Some(start) => crate::popup_motion::settled(&open.timing, start, now),
-        None => true,
-    };
-    let dy_device: i32 = match open.entered {
-        Some(start) if !settled => {
-            let dy_logical = crate::popup_motion::entrance_dy(&open.timing, start, now, open.edge);
-            (f64::from(dy_logical) * open.scale.factor()).round() as i32
+    let (settled, dy_device): (bool, i32) = match (open.leaving, open.entered) {
+        // A toast's exit: slide from rest back toward the bar.
+        (Some(start), _) => {
+            let settled = crate::popup_motion::settled(&open.timing, start, now);
+            let dy_logical = crate::popup_motion::exit_dy(&open.timing, start, now, open.edge);
+            (
+                settled,
+                (f64::from(dy_logical) * open.scale.factor()).round() as i32,
+            )
         }
-        _ => 0,
+        (None, Some(start)) => {
+            let settled = crate::popup_motion::settled(&open.timing, start, now);
+            let dy_logical = if settled {
+                0.0
+            } else {
+                crate::popup_motion::entrance_dy(&open.timing, start, now, open.edge)
+            };
+            (
+                settled,
+                (f64::from(dy_logical) * open.scale.factor()).round() as i32,
+            )
+        }
+        (None, None) => (true, 0),
     };
     let (rest_ox, rest_oy) = open.origin;
     let cur_oy =
@@ -1476,9 +1636,10 @@ fn draw_open(
     // after a change sends nothing, in motion every frame sends its own.
     // No allocation once the pooled lists are warm. A square opaque still
     // popup keeps the default (no region).
-    if needs_alpha {
+    if needs_alpha && open.toast.is_none() {
         // Disjoint field borrows: `slot` holds `open.pool`, the region
-        // lists are separate.
+        // lists are separate. A toast keeps its empty input region: it
+        // never takes a click, however far its entrance moves it.
         let (scratch, sent) = (&mut open.region_scratch, &mut open.region_sent);
         update_popup_input_region(
             scratch,

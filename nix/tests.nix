@@ -6493,8 +6493,9 @@ let
       dnd = "";
     };
   } { package = fakeBar; };
-  # ...with the daemon on but a bar built without the push module:
-  # refused at eval, naming it (pinned by message in `_notifPins`).
+  # ...with the daemon on but a bar built without the push module: a
+  # warning names the missing feature and the table/layout entry are left
+  # out (pinned in `_notifPins`).
   # The stand-in bar is a plain derivation, so it gains the `.override`
   # the features option asks of a real package (returning itself: only
   # the option plumbing is under test here, not a rebuild).
@@ -9518,6 +9519,57 @@ let
       assert hmDeskBar.config.programs.scootbar.enable;
       true
     )
+    # ...the profile's bar is the crate's built-in layout (a rendered
+    # file replaces the built-in one, and an empty list would leave the
+    # clock alone, with no volume/brightness module to toast from)...
+    (
+      assert
+        hmDeskBar.config.programs.scootbar.settings.left == [
+          "workspaces"
+          "minimap"
+          "window-title"
+        ];
+      true
+    )
+    (
+      assert
+        hmDeskBar.config.programs.scootbar.settings.right == [
+          "network"
+          "volume"
+          "battery"
+          "bluetooth"
+          "media"
+          "brightness"
+          "tray"
+          "notifications"
+          "clock"
+        ];
+      true
+    )
+    # ...a user's own list wins over that default...
+    (
+      assert
+        (evalHomeDesktop
+          {
+            enable = true;
+            package = fakePkg;
+            wallpaper.package = fakeBg;
+            desktop.enable = true;
+            look = "linen";
+          }
+          {
+            package = fakeBar;
+            settings.right = [ "clock" ];
+          }
+        ).config.programs.scootbar.settings.right == [ "clock" ];
+      true
+    )
+    # ...and a standalone bar (no desktop profile) keeps the clock-only
+    # empty layout the option documents.
+    (
+      assert !(hmBarStandalone.config.programs.scootbar.settings ? right);
+      true
+    )
     (
       assert hmDeskBar.config.systemd.user.services ? scootbar;
       true
@@ -11701,15 +11753,21 @@ let
         && (osDeskBarOff.config.programs.scootbar.settings.push or { }) == { };
       true
     )
-    # With a bar built without the push feature: exactly one failing
-    # assertion, naming it (the bar itself would refuse the table at
-    # startup).
+    # With a bar built without the push feature: no eval failure; the
+    # table and layout entry are left out (the file would refuse the table
+    # at start), and one warning names the missing feature.
     (
-      assert builtins.length (failing hmDeskBarNoPush.config) == 1;
+      assert builtins.length (failing hmDeskBarNoPush.config) == 0;
       true
     )
     (
-      assert lib.hasInfix "needs the push" (builtins.head (failing hmDeskBarNoPush.config));
+      assert lib.any (w: lib.hasInfix "needs the push" w) hmDeskBarNoPush.config.warnings;
+      true
+    )
+    (
+      assert
+        (hmDeskBarNoPush.config.programs.scootbar.settings.bell or { }) == { }
+        && !(builtins.elem "notifications" hmDeskBarNoPush.config.programs.scootbar.settings.right);
       true
     )
   ];
@@ -20630,8 +20688,10 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q -- "bin/wpctl set-volume" ${audioBehaviorVolume}
     grep -F -q -- "bin/wpctl set-mute" ${audioBehaviorVolume}
     grep -F -q -- "bin/wpctl get-volume" ${audioBehaviorVolume}
+    grep -F -q -- 'msg toast "$source" "$vol" $muted' ${audioBehaviorVolume}
     grep -F -q -- "bin/scoot-osd show" ${audioBehaviorVolume}
     grep -F -q -- "bin/brightnessctl" ${audioBehaviorBrightness}
+    grep -F -q -- "msg toast brightness" ${audioBehaviorBrightness}
     grep -F -q -- "bin/scoot-osd show" ${audioBehaviorBrightness}
     grep -F -q -- "bin/pw-dump" ${audioBehaviorSink}
     grep -F -q -- "bin/wpctl set-default" ${audioBehaviorSink}

@@ -677,6 +677,57 @@ fn msg_set_takes_an_id_and_json() {
 }
 
 #[test]
+fn msg_toast_takes_its_source_its_value_and_its_options() {
+    assert_eq!(
+        run(&["msg", "toast", "volume", "49"]),
+        Ok(Command::Msg(Msg::Toast {
+            source: "volume".to_owned(),
+            value: 49,
+            max: 100,
+            muted: false,
+        }))
+    );
+    assert_eq!(
+        run(&[
+            "msg",
+            "toast",
+            "brightness",
+            "38",
+            "--max",
+            "120",
+            "--muted",
+        ]),
+        Ok(Command::Msg(Msg::Toast {
+            source: "brightness".to_owned(),
+            value: 38,
+            max: 120,
+            muted: true,
+        }))
+    );
+    assert_eq!(
+        run(&["msg", "toast"]),
+        Err(Error::Msg(MsgError::NeedsSource))
+    );
+    assert_eq!(
+        run(&["msg", "toast", "volume"]),
+        Err(Error::Msg(MsgError::NeedsToastValue))
+    );
+    let bad = run(&["msg", "toast", "volume", "loud"])
+        .unwrap_err()
+        .to_string();
+    assert!(bad.contains("loud"), "{bad}");
+    let bad = run(&["msg", "toast", "volume", "49", "--max", "0"])
+        .unwrap_err()
+        .to_string();
+    assert!(bad.contains("toast max"), "{bad}");
+    assert_eq!(
+        run(&["msg", "toast", "no way", "49"]).unwrap_err(),
+        Error::Msg(MsgError::BadModuleId("no way".to_owned()))
+    );
+    assert!(msg_help().contains("toast"));
+}
+
+#[test]
 fn msg_refusals_name_what_is_wrong() {
     assert_eq!(run(&["msg"]), Err(Error::Msg(MsgError::Missing)));
     let unknown = run(&["msg", "halt"]).unwrap_err().to_string();

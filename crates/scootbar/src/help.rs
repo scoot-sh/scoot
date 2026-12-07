@@ -178,6 +178,11 @@ pub const MSG_COMMANDS: &[MsgDoc] = &[
         description: "run module ID's ACTION as a click would",
     },
     MsgDoc {
+        name: "toast",
+        usage: "toast SOURCE VALUE [--max N] [--muted]",
+        description: "show a value as a short popup emerging from module SOURCE",
+    },
+    MsgDoc {
         name: "subscribe",
         usage: "subscribe [module] [output]",
         description: "stay connected and print one JSON line per event",
@@ -268,7 +273,7 @@ pub fn json_value() -> Value {
             command_entry(
                 "msg",
                 "scootbar msg COMMAND",
-                "ask the running daemon: query, reload, hide, show, toggle, version, kill, set",
+                "ask the running daemon: query, layout, invoke, toast, subscribe, reload, hide, show, toggle, version, kill, set",
             ),
         ]),
     );

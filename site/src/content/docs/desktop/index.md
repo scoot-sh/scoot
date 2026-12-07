@@ -268,7 +268,7 @@ rebuild/switch.
 | `desktop.launcher.enable` (+ `daemon`) | bool (+ enum, package) | `true` | [Launcher](./launcher.md): scootlaunch on `Super+d` and `Ctrl+Alt+Space` |
 | `desktop.capture.enable` | bool + packages | `true` | [Screenshots and screen sharing](./screenshots.md): portal backends, PipeWire, grim and slurp, the output chooser |
 | `desktop.auth.enable` / `desktop.secrets.enable` | bool + packages | `true` | [Privilege prompts and the keyring](./auth.md): the polkit agent, and gnome-keyring unlocked once per login |
-| `desktop.audio.enable` | bool + package | `true` | [Sound, brightness keys and the on-screen display](./sound.md): PipeWire with WirePlumber, the OSD and its key binds |
+| `desktop.audio.enable` | bool + package | `true` | [Sound, brightness keys and the on-screen display](./sound.md): PipeWire with WirePlumber, the volume/brightness toast (and the wob fallback) and its key binds |
 | `desktop.clipboard.enable` (+ `maxItems`, `dbPath`, three packages) | bool (+ int, path, packages) | `true` | [Clipboard](./clipboard.md): history kept, picker bound, wiped at lock |
 | `desktop.nightlight.enable` | bool + package | `true` | [Night light](./night-light.md): wlsunset on a schedule, gammastep for location mode |
 | `desktop.power.enable` | bool + package | `false` | [Power](./power.md): profiles on `Super+p`, lid and low-battery suspend, charge limit |

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use scootui::motion::{Curve, Timing};
 
 use crate::bar::Edge;
-use crate::popup_motion::{MOTION_ROOM, SLIDE_PX, entrance_dy, motion_pad, settled};
+use crate::popup_motion::{MOTION_ROOM, SLIDE_PX, entrance_dy, exit_dy, motion_pad, settled};
 
 fn spring() -> Timing {
     Timing::new(Curve::Spring, 250, 1.0)
@@ -83,6 +83,30 @@ fn entrance_moves_toward_rest_mid_flight() {
         );
         assert!(!settled(&timing, start, mid));
     }
+}
+
+#[test]
+fn the_exit_starts_at_rest_and_ends_where_the_entrance_started() {
+    let timing = spring();
+    let start = Instant::now();
+    let mid = start + Duration::from_millis(60);
+    let end = start + Duration::from_millis(240);
+    // At the start it has not moved; at the end it is back at the
+    // entrance's starting offset, so it lands where it came from.
+    assert_eq!(exit_dy(&timing, start, start, Edge::Top), 0.0);
+    assert!(exit_dy(&timing, start, mid, Edge::Top) < 0.0);
+    let landed = exit_dy(&timing, start, end, Edge::Top);
+    assert!(
+        (landed + SLIDE_PX as f32).abs() < 0.01,
+        "top exits to the entrance's start, got {landed}"
+    );
+    assert_eq!(exit_dy(&timing, start, start, Edge::Bottom), 0.0);
+    let landed = exit_dy(&timing, start, end, Edge::Bottom);
+    assert!(
+        (landed - SLIDE_PX as f32).abs() < 0.01,
+        "bottom mirrors it, got {landed}"
+    );
+    assert_eq!(exit_dy(&Timing::NONE, start, mid, Edge::Top), 0.0);
 }
 
 #[test]
