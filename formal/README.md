@@ -1,6 +1,6 @@
 # Formal-verification trials
 
-Three small experiments on the `feat/scratch` branch, each chosen because the
+Four small experiments on the `feat/scratch` branch, each chosen because the
 code has a property worth knowing *for every input*, not just the ones a test
 happens to try. They are evidence and tooling, not production dependencies:
 nothing here is invoked by `cargo`, CI, or the Nix build.
@@ -10,9 +10,10 @@ nothing here is invoked by `cargo`, CI, or the Nix build.
 | 1 | `scoot-core::layout` arithmetic: water-filling `distribute`, `starts`, `scroll_into_view` | Lean 4.36 | A complete, `sorry`-free proof of the water-filling contract, unbounded in the number of entries |
 | 2 | The same code as it is compiled | Kani 0.68 | Found two latent overflow panics; both fixed, `column_width` proved total over all `i32` |
 | 3 | `scootbg` daemon claim protocol (`lock`, probe, bind, release) | TLA+ 1.7.4 / TLC | Proved one-daemon-per-socket under the intended lock semantics, and found the exact tamper boundary |
+| 4 | `scoot-core` output eviction/restore (`evict_output`, `restore_output`) | TLA+ 1.7.4 / TLC | Model-checked 17 placement, index, restore-count and origin invariants; no violation |
 
 Tool versions are pinned in `formal/scripts/fetch-tools.sh`; tools live outside
-the checkout. Run `formal/scripts/fetch-tools.sh` once, then the three
+the checkout. Run `formal/scripts/fetch-tools.sh` once, then the four
 `run.sh` scripts.
 
 ---
@@ -132,10 +133,118 @@ processes on one display, the second bind unlinking the first socket; both are
 the same user, who could `kill` the daemon anyway. Worth a sentence in the
 comment, not a redesign.
 
-A more product-specific TLA+ target is the output eviction/restore state
-machine (`World::evict_output` / `restore_output`): it has more index arithmetic
-and a deliberate "never yank a window the user moved" bias. That is the next
-model, not this trial.
+## 4. TLA+: output eviction and restore
+
+**Why this code.** `World::evict_output` takes an output's non-empty
+workspaces, hands them to the focused output (`Output::adopt`), records where
+the block starts (`adopted_at`), which origin tag it gave them, and where the
+adopter was looking (`AdopterView::BeforeBlock(n)` or `Trailing`). When the
+same monitor returns, `World::restore_output` pulls back only the windows
+still at the adopted path, in the same layer, clamps the snapshot's raw
+active index, clears the origin tag even when nothing moves, and refuses to
+steal focus from a panel the user is working on. Every step is index
+arithmetic over a list whose `normalize` drops inactive empty workspaces, so
+a small mistake yanks a window, loses one, or strands an empty workspace.
+This is a state machine with interleaved user actions, not an arithmetic
+contract: TLA+ fits.
+
+**The model.** `formal/tla/ScootEviction.tla` keeps, per output, a list of
+workspaces (a set of tiled windows, a set of floating ones, an origin tag),
+the active index and `Output::normalize`; a pending `EvictedOutput` (the
+snapshot of non-empty workspaces, its raw active, the adopter, `adopted_at`,
+the origin and the view); and a ghost pin recording windows a hand move took
+off their adopted path. Actions are `AddOutput`, `Evict` (with or without the
+focus switch, and switching to any adopted workspace), `Restore(target,
+record)`, `HandMoveWithin`, `HandMoveOutput`, `HandFloat`, `Close` and
+`SwitchActive`. The index arithmetic of `remove_output` and `restore_output`
+is transcribed, including the `dropped_before` shift when the switch empties
+a non-trailing active workspace, the `rlen = 0` early return that still
+clears the origin, and the second normalize when the adopter returns to its
+old view. The switch target is nondeterministic over the block, which
+over-approximates the code's "the workspace holding the focused window".
+
+**What is checked.** 17 named invariants:
+
+- `TypeOK`; `ActiveInRange`; `LastEmpty`; `EmptyOnlyActiveOrLast` -- the tree
+  shape `Output::normalize` promises;
+- `EveryOpenWindowPlaced`, `NoDuplicates` -- every open window is in exactly
+  one place, and no window is in two;
+- `NoYank` -- a window a hand move took off its adopted path is not moved by
+  a restore of that record;
+- `RestoreOntoAdopterNoop`, `UnknownTargetNoop` -- restoring onto the adopter
+  or an unknown output moves no window;
+- `RestoredOnTarget`, `RestoreCountHonest` -- everything a restore moves lands
+  on the target, and the returned count is the number of windows whose output
+  really changed (index-only shifts after a normalize do not count);
+- `OriginCleared` -- the adopter's tag is gone after a restore onto another
+  output, even when the restore carries nothing;
+- `RestoreActiveClamped` -- on a freshly added target the active index is the
+  snapshot's, clamped;
+- `EvictedAtInRange`, `EvictedBlockPlaced`, `EvictedBlockTagged`,
+  `EvictEmptyRecordUntagged` -- `adopted_at` names the block that actually
+  moved, it is tagged, and an empty snapshot mints no origin.
+
+**Commands and results.**
+
+```sh
+formal/tla/run-eviction.sh small   # two windows, finishes in minutes
+formal/tla/run-eviction.sh         # three windows, longer
+```
+
+Two-window config (`ScootEvictionSmall.cfg`):
+
+```
+41515731 states generated, 2952340 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 22.
+Finished in 04min 04s
+```
+
+Three-window config (`ScootEviction.cfg`): the graph is much larger. The run
+below was stopped at 28.8M distinct states (depth 15) with no invariant
+violation and the queue still growing; it is a partial exploration, not a
+complete check. The raw tail:
+
+```
+Progress(15) at 2026-12-07 09:22:12: 185,174,560 states generated, 28,837,131 distinct states found, 17,176,661 states left on queue.
+```
+(The run was stopped there; TLC had reached depth 15.)
+
+Coverage (`-coverage 1` on the small config) shows every action fires --
+`Evict`, `Restore`, `AddOutput`, `HandMoveWithin`, `HandMoveOutput`,
+`HandFloat`, `Close`, `SwitchActive` -- so the checks are not vacuous. For
+example `EvictedBlockPlaced`'s body ran 1,622 times and `OriginCleared`'s
+consequent 26,504 times, including the carries-empty case.
+
+**What the model abstracts.** Columns and window order inside a workspace:
+a workspace is two sets, so a same-workspace column reorder is invisible.
+The code deliberately *does* carry such a window back, so the model pins only
+hand moves that change the output, the workspace index or the layer, which is
+what "moved elsewhere by hand" means in the module comment. The session's
+focused window is abstracted: an eviction may or may not switch the adopter,
+and may switch to any adopted workspace (the code picks the one holding the
+focused window). That over-approximates, which is safe for safety
+invariants. `unplaced` never occurs because the model never evicts the last
+output. Floating geometry, presets, fullscreen and maximize are out of scope.
+The shell's record store holds one record, so a chained two-record adoption
+and the earliest-origin rule are not covered; the evicted output must hold at
+most two non-empty workspaces, and the configs keep at most two non-empty
+workspaces alive. These are real bounds, not a claim about the whole
+protocol.
+
+**A finding that was not a bug.** The first two `NoYank`
+counterexamples were the same normalization alias: a hand move carried a
+window from an adopted workspace into the trailing empty, `normalize` then
+dropped the emptied adopted workspace, and the window landed back on exactly
+the adopted path with only the active index changed. The record is positional
+-- output, workspace index, layer -- so the restore cannot distinguish that
+window from an unmoved one, and carrying it is the documented behaviour. The
+ghost pin now only records a move that leaves the adopted path, and is
+dropped when a later normalize brings the window back. No Rust change.
+
+**Still unproved.** More than one pending record and the two-origin chain;
+an eviction whose output holds three separate workspaces; exact column order,
+presets and focus inside a workspace; liveness (that a restore happens); and
+the shell's connector-identity mapping, which is outside `scoot-core`.
 
 ---
 
@@ -202,9 +311,11 @@ CARGO_TARGET_DIR=/tmp/scoot-layout-proto \
 - **`column_heights`' `gap * (len - 1)`.** Kani did not target it; like the two
   fixed expressions it can overflow only with an absurd column or gap, but a
   `saturating_mul` there would close the family.
-- **The eviction/restore protocol.** The higher-value TLA+ model: 2 outputs,
-  3 workspaces, 3 windows, and the "user moved it by hand" bias, checking
-  exactly-once placement, active-index clamping, and origin clearing.
+- **The eviction/restore protocol at full size.** The model in section 4
+  covers the state machine and the hand-move bias, but bounds the shell's
+  record store at one record and an eviction at two non-empty workspaces.
+  A two-record chain (the earliest-origin rule) and a three-workspace
+  snapshot are the next refinement.
 - **Floating drawing order.** `drawing_order` is a permutation with a
   parent-before-child property and a loop-drop rule; Lean (lists) or Kani
   (bounded) both fit better than TLA+.
