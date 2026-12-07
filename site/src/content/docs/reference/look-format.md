@@ -203,14 +203,16 @@ highlight = { alpha = 0.10 }
 
 Each step renders as a `#rrggbbaa` tint that the bar blends over whatever
 the popup drew under it, on solid, gradient and translucent fills alike.
-A notification card resolves its three steps over its own `surface` once,
-when the card is laid out, so the card paints an opaque color and the tint
-reads the same on a solid, gradient or frosted fill.
-The role's color is the surface's own: the bar takes an
-`[apps.scootbar]` override of `colors.foreground` or `colors.accent`, and
-a card takes `[apps.scootnotify]`'s. Under `extends`, each key a child
-sets replaces the base's whole `{ role, alpha }`; keys it leaves out keep
-the base's.
+A notification card resolves its ring and hover tints over its own
+`surface` once, when the card is laid out, so the card paints an opaque
+color and the tint reads the same on a solid, gradient or frosted fill.
+The role's color is the surface's own where the tint is drawn: the bar
+takes an `[apps.scootbar]` override of `colors.foreground` or
+`colors.accent`, and a card takes `[apps.scootnotify]`'s. Where a surface
+fills a row with the step's alpha over the foreground (the notification
+center's rows), only the alpha enters and the role color is not drawn.
+Under `extends`, each key a child sets replaces the base's whole
+`{ role, alpha }`; keys it leaves out keep the base's.
 
 The five tints are set only through `[state]`. An `[apps.scootbar]`
 override of `colors.state-hover`, `colors.state-pressed`,
@@ -218,9 +220,10 @@ override of `colors.state-hover`, `colors.state-pressed`,
 Your own `bar.toml` can still set them
 ([popup and tooltip states](../scootbar/configure.md#popup-and-tooltip-states)).
 
-scootnotify's cards read three of the five: `hairline` (the card's ring
-and header rule), `hover` (a hovered button, close or image placeholder)
-and `selected` (the first button's fill). An `[apps.scootnotify]` override
+scootnotify's cards read three of the five: `hairline` (the card's ring),
+`hover` (a hovered quiet button, close or image placeholder) and
+`selected` (the first button's fill over the app color, or `urgent` on a
+critical card). An `[apps.scootnotify]` override
 of `colors.hairline`, `colors.state-hover` or `colors.state-selected`
 refuses for the same reason. `pressed` and `highlight` still render into
 the bar's fragment; a card draws nothing with them.
