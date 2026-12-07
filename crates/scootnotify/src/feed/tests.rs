@@ -13,7 +13,7 @@ use crate::config::Config;
 use crate::model::dnd::Dnd;
 use crate::model::store::{IdFile, Store};
 
-use super::{Feed, MODULE_ID, Outcome, State, parse_reply, payload, scan_names, set_line};
+use super::{Feed, MODULE_ID, Outcome, Receipt, State, parse_reply, payload, scan_names, set_line};
 
 fn now() -> Instant {
     Instant::now()
@@ -59,6 +59,7 @@ fn state(dnd: Dnd, unread: usize, critical: bool) -> State {
         unread,
         critical,
         latest_hue: None,
+        receipt: None,
     }
 }
 
@@ -850,6 +851,49 @@ fn the_payload_carries_the_newest_cards_app_hue_only_when_there_is_one() {
     assert_eq!(
         get(&loud, "latest-hue").as_u64(),
         Some(u64::from(scoot_look::app_color::app_hue("firefox")))
+    );
+}
+
+#[test]
+fn a_receipt_rides_the_payload_while_something_is_counted() {
+    let mut landed = state(Dnd::Off, 1, false);
+    landed.receipt = Some(Receipt { seq: 4, hue: 200 });
+    let value = payload(landed, "", "");
+    assert_eq!(get(&value, "received").as_u64(), Some(4));
+    assert_eq!(get(&value, "received-hue").as_u64(), Some(200));
+    let mut quiet = state(Dnd::Off, 1, false);
+    quiet.receipt = Some(Receipt { seq: 4, hue: 200 });
+    quiet.unread = 0;
+    let idle = payload(quiet, "", "");
+    assert!(
+        idle.get("received").is_none() && idle.get("received-hue").is_none(),
+        "nothing counted, nothing to receive: {idle}"
+    );
+    let fresh = payload(state(Dnd::Off, 1, false), "", "");
+    assert!(fresh.get("received").is_none(), "no landing yet: {fresh}");
+}
+
+#[test]
+fn a_landing_pushes_even_though_the_count_did_not_move() {
+    let (_dir, socket) = scratch_socket("receipt");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 2);
+    let mut store = store();
+    shown(&mut store, ":1.1", "a");
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    // The card expires: the count holds it while it flies (one live card
+    // becomes one unseen entry), so nothing changes on the wire.
+    store.expired(now() + Duration::from_millis(10_000));
+    assert!(feed.sync(&store).is_none(), "the count did not move");
+    feed.received(scoot_look::app_color::app_hue("a"));
+    assert!(feed.sync(&store).is_none(), "a receipt alone owes a push");
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    let received = bar.received();
+    assert_eq!(received.len(), 1);
+    assert_eq!(get(&received[0], "received").as_u64(), Some(1));
+    assert_eq!(
+        get(&received[0], "received-hue").as_u64(),
+        Some(u64::from(scoot_look::app_color::app_hue("a")))
     );
 }
 

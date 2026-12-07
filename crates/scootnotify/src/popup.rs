@@ -154,6 +154,9 @@ pub enum Event {
         key: String,
         token: Option<String>,
     },
+    /// A card put away in the bar's bell landed there: the daemon sends
+    /// the bell its receipt.
+    Landed(u32),
     /// A right click on a card.
     Dismiss(u32),
     /// A middle click: dismiss everything on screen.
@@ -712,6 +715,17 @@ impl App {
         }
     }
 
+    /// Hands the motion's landings to the daemon: a stowed card whose
+    /// flight ended is the bell's receipt. Called on every draw, moving or
+    /// not: a scale change can drop a ghost between two frames, and that
+    /// landing must still reach the bell.
+    fn drain_landed(&mut self) {
+        for &id in self.motion.landed() {
+            self.pending.push(Event::Landed(id));
+        }
+        self.motion.clear_landed();
+    }
+
     /// The surface size the stack and the motion in flight need: the
     /// layout's, or taller while a card travels beyond it. `None` for an
     /// empty stack with nothing leaving.
@@ -738,6 +752,9 @@ impl App {
     /// Draws the stack into a pooled buffer and commits it, requesting a
     /// frame callback for cards this commit first contains.
     fn draw(&mut self, qh: &QueueHandle<Self>) {
+        // Before the surface check: a teardown or a scale change can land a
+        // stowed card, and the receipt is still owed.
+        self.drain_landed();
         if self.live.is_none() {
             return;
         }
@@ -1337,25 +1354,38 @@ impl Popup {
         }
         if changed {
             if app.motion.enabled() {
-                if stack.cards.is_empty() && app.live.is_none() {
-                    // Nothing was ever drawn: nothing leaves.
-                } else {
-                    // A stowed card heads for the bar's bell, from the
-                    // surface as it is (the one the leaving cards are on).
-                    let bell = crate::view::stow::bell_point(
+                // A stowed card heads for the bell as the surface is (the
+                // one the leaving cards are on); a new card grows out of
+                // it on the surface it is entering (the restack can change
+                // the stack's size, so each side has its own point).
+                let spot = |surface: (u32, u32), margin: [u32; 4]| {
+                    crate::view::stow::bell_point(
                         &app.bells,
                         &crate::view::stow::Placement {
                             output: app.config.output.as_deref(),
                             one_output: app.outputs.len() == 1,
                             anchor: app.config.anchor,
-                            margin: app.margin_sent,
-                            surface: (app.stack.width, app.stack.height),
+                            margin,
+                            surface,
                         },
-                    );
-                    app.motion.set_bell(bell);
-                    app.motion
-                        .retarget_exits(&app.stack, &stack, Instant::now(), &app.exits);
-                }
+                    )
+                };
+                app.motion
+                    .set_bell(spot((app.stack.width, app.stack.height), app.margin_sent));
+                // The new stack's surface is about to be placed with the
+                // margins as configured (from its own shadow pad), not the
+                // ones the old surface (or none) last had.
+                let margin = app.config.margin();
+                let pad = stack.pad;
+                let entry_margin = [pad.top, pad.right, pad.bottom, pad.left]
+                    .map(|room| margin.saturating_sub(room));
+                app.motion.retarget_exits(
+                    &app.stack,
+                    &stack,
+                    Instant::now(),
+                    &app.exits,
+                    spot((stack.width, stack.height), entry_margin),
+                );
                 if stack.cards.is_empty() && app.motion.active() {
                     // The last cards are leaving: the surface keeps the
                     // stack's size until they are gone.

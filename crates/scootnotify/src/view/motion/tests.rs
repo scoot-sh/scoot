@@ -630,6 +630,7 @@ fn a_dismissed_card_slides_out_and_an_expired_one_glides_up() {
         &stack_of(&[1], Pad::ZERO),
         t1,
         &[(3, Exit::Style(CardMotion::Slide)), (2, Exit::Stow)],
+        None,
     );
     // No bell known: the stowed card glides up.
     let styles = motion.ghost_styles();
@@ -657,6 +658,7 @@ fn reduced_motion_removes_a_dismissed_card_at_once() {
         &stack_of(&[1], Pad::ZERO),
         t0,
         &[(2, Exit::Style(CardMotion::Slide))],
+        None,
     );
     assert!(!motion.active());
     assert!(motion.ghost_styles().is_empty());
@@ -675,7 +677,13 @@ fn an_expired_card_is_stowed_into_the_bell() {
     let card = two.cards.iter().find(|card| card.id == 2).unwrap().rect;
     let bell = (card.x as f32 + card.width as f32 - 20.0, -14.0);
     motion.set_bell(Some(bell));
-    motion.retarget_exits(&two, &stack_of(&[1], Pad::ZERO), t1, &[(2, Exit::Stow)]);
+    motion.retarget_exits(
+        &two,
+        &stack_of(&[1], Pad::ZERO),
+        t1,
+        &[(2, Exit::Stow)],
+        None,
+    );
     let [Away::Toward { dx, dy }] = motion.ghost_styles()[..] else {
         panic!("stowed toward the bell: {:?}", motion.ghost_styles());
     };
@@ -710,6 +718,201 @@ fn an_expired_card_is_stowed_into_the_bell() {
     assert!((end.scale - STOW_TO).abs() < 1e-6);
     assert!(motion.settle(at(t1, 3_000)));
     assert!(!motion.active());
+}
+
+/// The mirror of the stow: with the bell known, a new card starts shrunk
+/// at the point an expired one lands on and grows into its place, at either
+/// anchor.
+#[test]
+fn a_new_card_enters_from_the_bell() {
+    for anchor in [
+        Anchor::TopRight,
+        Anchor::BottomRight,
+        Anchor::TopLeft,
+        Anchor::BottomLeft,
+    ] {
+        let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Slide), anchor);
+        if matches!(anchor, Anchor::BottomLeft) {
+            // The pose is logical pixels and the same at any scale: the
+            // device mapping happens in the blit, after it.
+            motion.set_scale(scootui::density::Scale::Integer(2));
+        }
+        let t0 = Instant::now();
+        let one = stack_of(&[1], Pad::ZERO);
+        let card = one.cards[0].rect;
+        let bell = (card.x as f32 + card.width as f32 - 12.0, 4.0);
+        motion.retarget_exits(&empty(), &one, t0, &[], Some(bell));
+        let start = motion.pose(1, t0).expect("entering");
+        let (tx, ty) = stow_target(
+            bell,
+            (card.width as f32, card.height as f32),
+            (one.width as f32, one.height as f32),
+        );
+        let cx = card.x as f32 + card.width as f32 / 2.0;
+        let cy = card.y as f32 + card.height as f32 / 2.0;
+        assert_eq!(
+            (start.dx, start.dy),
+            ((tx - cx).round() as i32, (ty - cy).round() as i32),
+            "{anchor:?}"
+        );
+        assert!((start.scale - STOW_TO).abs() < 1e-6, "{anchor:?}");
+        assert_eq!(start.alpha, 0, "{anchor:?}: it fades in");
+        let mid = motion.pose(1, at(t0, 100)).expect("still entering");
+        assert!(mid.scale > STOW_TO && mid.scale < 1.0, "{anchor:?} {mid:?}");
+        assert!(mid.alpha > 0 && mid.alpha < 255, "{anchor:?} {mid:?}");
+        assert!(motion.settle(at(t0, 5_000)));
+        assert!(motion.pose(1, at(t0, 5_000)).is_none());
+        assert!(motion.landed().is_empty(), "an entry is no receipt");
+    }
+}
+
+/// A burst enters from the bell together: every card starts at the bell's
+/// clamped point, not at its neighbor's place.
+#[test]
+fn a_burst_of_new_cards_enters_from_the_bell_together() {
+    let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Fade), Anchor::TopRight);
+    let t0 = Instant::now();
+    let three = stack_of(&[1, 2, 3], Pad::ZERO);
+    let bell = (three.width as f32 - 4.0, 6.0);
+    motion.retarget_exits(&empty(), &three, t0, &[], Some(bell));
+    for card in &three.cards {
+        let start = motion.pose(card.id, t0).expect("entering");
+        assert!((start.scale - STOW_TO).abs() < 1e-6, "{start:?}");
+        assert_eq!(start.alpha, 0);
+        // Its own center plus the offset is the same point for every card.
+        let cx = card.rect.x as f32 + card.rect.width as f32 / 2.0 + start.dx as f32;
+        let cy = card.rect.y as f32 + card.rect.height as f32 / 2.0 + start.dy as f32;
+        let (tx, ty) = stow_target(
+            bell,
+            (card.rect.width as f32, card.rect.height as f32),
+            (three.width as f32, three.height as f32),
+        );
+        assert!((cx - tx).abs() < 1.0 && (cy - ty).abs() < 1.0, "{start:?}");
+    }
+    assert!(motion.settle(at(t0, 5_000)));
+    assert!(motion.landed().is_empty());
+}
+
+#[test]
+fn without_a_bell_a_new_card_enters_on_the_looks_style() {
+    let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Slide), Anchor::TopRight);
+    let t0 = Instant::now();
+    motion.retarget_exits(&empty(), &stack_of(&[1], Pad::ZERO), t0, &[], None);
+    let start = motion.pose(1, t0).unwrap();
+    assert_eq!((start.dx, start.dy), (SLIDE_PX as i32, 0));
+    assert_eq!(start.scale, 1.0);
+}
+
+/// A card put away in the bell lands once, for the receipt; a dismissal
+/// (or any exit that is not a stow) lands silently.
+#[test]
+fn only_a_stowed_card_lands_for_the_bell() {
+    let mut motion = Motion::new(&tokens(Curve::Spring, CardMotion::Fade), Anchor::TopRight);
+    let t0 = Instant::now();
+    let two = stack_of(&[1, 2], Pad::ZERO);
+    motion.retarget(&empty(), &two, t0);
+    motion.settle(at(t0, 400));
+    let t1 = at(t0, 400);
+    motion.set_bell(Some((200.0, -14.0)));
+    motion.retarget_exits(
+        &two,
+        &stack_of(&[1], Pad::ZERO),
+        t1,
+        &[(2, Exit::Stow)],
+        None,
+    );
+    assert!(motion.landed().is_empty(), "still in flight");
+    assert!(motion.settle(at(t1, 3_000)));
+    assert_eq!(motion.landed(), [2]);
+    motion.clear_landed();
+    assert!(motion.landed().is_empty(), "drained");
+    assert!(!motion.settle(at(t1, 4_000)), "nothing lands twice");
+
+    // Dismissed: slides out and is gone, no receipt.
+    let mut motion = Motion::new(&tokens(Curve::Spring, CardMotion::Fade), Anchor::TopRight);
+    motion.retarget(&empty(), &two, t0);
+    motion.settle(at(t0, 400));
+    motion.retarget_exits(
+        &two,
+        &stack_of(&[1], Pad::ZERO),
+        t1,
+        &[(2, Exit::Style(CardMotion::Slide))],
+        None,
+    );
+    assert!(motion.settle(at(t1, 3_000)));
+    assert!(motion.landed().is_empty());
+}
+
+/// More stows than ghosts kept: the evicted ones still land, and every
+/// card is receipted once.
+#[test]
+fn a_burst_of_stows_receipts_every_card_once() {
+    let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Fade), Anchor::TopRight);
+    let t0 = Instant::now();
+    let ids: Vec<u32> = (1..=MAX_GHOSTS as u32 + 2).collect();
+    let notes: Vec<Notification> = ids
+        .iter()
+        .map(|&id| note(id, &format!("Card {id}"), "Body"))
+        .collect();
+    let live: Vec<&Notification> = notes.iter().collect();
+    let many = layout::inset(
+        layout::layout(
+            &live,
+            &Config {
+                max_visible: 16,
+                ..Config::default()
+            },
+            &make_text(),
+            13.0,
+            2_000,
+        ),
+        Pad::ZERO,
+    );
+    assert_eq!(many.cards.len(), ids.len(), "every card is in the stack");
+    motion.retarget(&empty(), &many, t0);
+    motion.settle(at(t0, 500));
+    motion.set_bell(Some((200.0, -14.0)));
+    let exits: Vec<(u32, Exit)> = ids.iter().map(|id| (*id, Exit::Stow)).collect();
+    motion.retarget_exits(&many, &empty(), at(t0, 600), &exits, None);
+    assert!(motion.settle(at(t0, 3_000)));
+    let mut landed = motion.landed().to_vec();
+    landed.sort_unstable();
+    assert_eq!(landed, ids, "the evicted ones were noted when they went");
+}
+
+/// A flight cut short still lands: a change of scale or a reset drops the
+/// picture but keeps the receipt, or the bell would miss a card it did
+/// receive.
+#[test]
+fn a_stow_cut_short_still_lands() {
+    let t0 = Instant::now();
+    let two = stack_of(&[1, 2], Pad::ZERO);
+    let start_stow = |motion: &mut Motion| {
+        motion.retarget(&empty(), &two, t0);
+        motion.settle(at(t0, 400));
+        motion.set_bell(Some((200.0, -14.0)));
+        motion.retarget_exits(
+            &two,
+            &stack_of(&[1], Pad::ZERO),
+            at(t0, 400),
+            &[(2, Exit::Stow)],
+            None,
+        );
+        assert!(motion.active(), "the stow is in flight");
+        assert!(motion.landed().is_empty(), "not landed yet");
+    };
+
+    let mut scaled = Motion::new(&tokens(Curve::Spring, CardMotion::Fade), Anchor::TopRight);
+    start_stow(&mut scaled);
+    scaled.set_scale(scootui::density::Scale::Integer(2));
+    assert_eq!(scaled.landed(), [2]);
+    assert!(scaled.ghosts.is_empty());
+
+    let mut reset = Motion::new(&tokens(Curve::Spring, CardMotion::Fade), Anchor::TopRight);
+    start_stow(&mut reset);
+    reset.reset();
+    assert_eq!(reset.landed(), [2]);
+    assert!(reset.ghosts.is_empty());
 }
 
 #[test]

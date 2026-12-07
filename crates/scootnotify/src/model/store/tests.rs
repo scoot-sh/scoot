@@ -164,6 +164,99 @@ fn expiry_fires_from_presentation_with_reason_1() {
     assert!(store.get(id).is_none());
 }
 
+/// An expired card is put away in the center, not read: it stays counted
+/// until the center shows it, so the bell's badge does not drop while the
+/// card is on its way to it. A dismissal or an app's close is the seen
+/// rule as before.
+#[test]
+fn an_expired_card_stays_unread_until_the_center_shows_it() {
+    let mut store = store();
+    let start = now();
+    let id = shown(&mut store, ":1.1", "a");
+    assert_eq!(store.feed_count(), 1);
+    assert_eq!(
+        store.expired(start + Duration::from_millis(20_000)).len(),
+        1
+    );
+    assert_eq!(store.unread(), 1, "put away, not read");
+    assert_eq!(
+        store.feed_count(),
+        1,
+        "the badge holds it across the flight"
+    );
+    let entry = store
+        .history()
+        .iter()
+        .find(|entry| entry.id == id)
+        .expect("history keeps it");
+    assert!(!entry.seen);
+    assert!(store.mark_all_seen(), "opening the center marks it");
+    assert_eq!(store.feed_count(), 0);
+}
+
+#[test]
+fn a_landing_receipt_names_the_expired_cards_app_hue() {
+    let mut store = store();
+    let start = now();
+    let mut from_firefox = incoming(":1.1", "Firefox");
+    from_firefox.hints.desktop_entry = "org.mozilla.firefox".to_owned();
+    let (arrival, _) = store.notify(from_firefox, start, 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("a fresh card shows");
+    };
+    store.presented(id, start, 0);
+    assert_eq!(store.receipt(id), None, "a live card has not landed");
+    store.expired(start + Duration::from_millis(20_000));
+    // Keyed as every surface keys an app: the desktop entry, else the name.
+    assert_eq!(
+        store.receipt(id),
+        Some(scoot_look::app_color::app_hue("org.mozilla.firefox"))
+    );
+    assert_eq!(store.receipt(id.wrapping_add(1)), None, "no such entry");
+    // Seen by the open center before the flight ends: there is no receipt
+    // left to flash.
+    store.mark_all_seen();
+    assert_eq!(store.receipt(id), None);
+}
+
+#[test]
+fn a_dismissal_or_an_apps_close_is_seen_and_earns_no_receipt() {
+    let mut store = store();
+    let start = now();
+    let dismissed = shown(&mut store, ":1.1", "a");
+    store.dismiss(dismissed).unwrap();
+    let closed = shown(&mut store, ":1.2", "b");
+    store.close(closed, ":1.2", "b").unwrap();
+    for id in [dismissed, closed] {
+        let entry = store
+            .history()
+            .iter()
+            .find(|entry| entry.id == id)
+            .expect("history keeps it");
+        assert!(entry.seen, "shown and closed, not put away");
+        assert_eq!(store.receipt(id), None);
+    }
+    // An eviction keeps the same seen rule (the card was on screen).
+    let mut capped = Store::new(
+        Config {
+            max_live: 1,
+            ..Config::default()
+        },
+        IdFile::open(None),
+    );
+    let old = shown(&mut capped, ":1.1", "c");
+    let mut next = incoming(":1.2", "d");
+    next.expire_timeout = 0;
+    capped.notify(next, start, 0);
+    let entry = capped
+        .history()
+        .iter()
+        .find(|entry| entry.id == old)
+        .expect("the evicted card is kept");
+    assert!(entry.seen);
+    assert_eq!(capped.receipt(old), None);
+}
+
 #[test]
 fn critical_never_expires_unless_asked() {
     let mut store = store();

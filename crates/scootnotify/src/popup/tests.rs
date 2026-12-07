@@ -528,6 +528,39 @@ fn an_emptied_stack_keeps_its_surface_until_the_last_card_has_left() {
     assert_eq!(app.wanted_size(), None);
 }
 
+/// A stow cut short by a scale change has no picture left, but it did land:
+/// the receipt must still reach the daemon, even on a draw where nothing is
+/// moving any more.
+#[test]
+fn a_stow_cut_by_a_scale_change_still_receipts() {
+    use crate::view::motion::Exit;
+    let mut app = App::new(Config::default(), moving_look(Curve::Spring));
+    let one = stack_of(&app, &[1]);
+    let t0 = Instant::now();
+    app.stack = one.clone();
+    app.motion.retarget(&Stack::empty(), &one, t0);
+    app.motion.settle(t0 + std::time::Duration::from_secs(5));
+    app.motion.set_bell(Some((20.0, -10.0)));
+    app.motion.retarget_exits(
+        &one,
+        &Stack::empty(),
+        t0 + std::time::Duration::from_secs(5),
+        &[(1, Exit::Stow)],
+        None,
+    );
+    assert!(app.motion.active());
+    app.motion.set_scale(scootui::density::Scale::Integer(2));
+    assert!(!app.motion.active());
+    assert_eq!(app.motion.landed(), [1], "the cut flight still lands");
+    app.drain_landed();
+    assert!(
+        matches!(app.pending.last(), Some(Event::Landed(1))),
+        "the daemon is told: {:?}",
+        app.pending
+    );
+    assert!(app.motion.landed().is_empty(), "drained once");
+}
+
 #[test]
 fn a_card_in_motion_is_hit_where_it_is_seen() {
     let mut app = App::new(Config::default(), moving_look(Curve::EaseOut));

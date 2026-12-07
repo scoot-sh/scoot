@@ -483,8 +483,9 @@ impl Store {
     }
 
     /// Live cards plus unseen history: what the bar's feed counts. Live
-    /// cards show (seen or about to be); held ones wait in history
-    /// unseen. No allocation: the daemon reads this every turn.
+    /// cards show (seen or about to be); held and expired ones wait in
+    /// history unseen (an expiry is put away, not read). No allocation:
+    /// the daemon reads this every turn.
     pub fn feed_count(&self) -> usize {
         self.live.len() + self.history.unread()
     }
@@ -496,6 +497,20 @@ impl Store {
     /// arrival or for a nameless one. No allocation.
     pub fn feed_latest_hue(&self) -> Option<u32> {
         self.last_arrival_hue
+    }
+
+    /// The app hue of the closed, unseen history entry `id`: the card
+    /// that landed in the bell. `None` when the entry is gone or has been
+    /// seen (the center showed it). No allocation.
+    pub fn receipt(&self, id: u32) -> Option<u32> {
+        let entry = self
+            .history
+            .iter()
+            .find(|entry| entry.id == id && !entry.open && !entry.seen)?;
+        // Keyed as every surface keys an app: its desktop entry, else its
+        // name (the same key the arrival flash uses).
+        let app = crate::view::layout::identity(&entry.desktop_entry, &entry.app_name);
+        (!app.trim().is_empty()).then(|| scoot_look::app_color::app_hue(app))
     }
 
     /// Whether any counted card is critical: live or unseen in
@@ -1124,15 +1139,18 @@ impl Store {
         self.live.get(&id)
     }
 
-    /// Removes `id` with `reason`, invalidating before the signal.
     /// Removes `id` with `reason`, invalidating before the signal. A
-    /// closed card enters history (seen when it was ever presented),
-    /// unless `transient` or a rule's `history = false`.
+    /// closed card enters history, unless `transient` or a rule's
+    /// `history = false`. An expired card was put away, not read: it
+    /// enters unseen, so the bell keeps counting it until the center
+    /// shows it and its landing can be receipted. Every other close
+    /// keeps the seen rule (seen when it was ever presented).
     fn remove(&mut self, id: u32, reason: CloseReason) -> Option<Closure> {
         let note = self.live.remove(&id)?;
         self.order.retain(|queued| *queued != id);
         if !note.transient && note.keep_history {
-            self.push_history(HistoryEntry::of(&note, note.clock.shown()));
+            let seen = reason != CloseReason::Expired && note.clock.shown();
+            self.push_history(HistoryEntry::of(&note, seen));
         }
         Some(Closure { id, reason })
     }
