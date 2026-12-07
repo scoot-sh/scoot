@@ -109,7 +109,7 @@ impl Dev {
     /// the frosted backdrop is sampled from (`super::under`).
     pub fn canvas_origin(self) -> (f32, f32) {
         let factor = self.scale.factor() as f32;
-        let x = self.scale.to_device(self.ox) as f32;
+        let x = self.scale.to_device(self.ox).saturating_add(self.xshift) as f32;
         let y = self.scale.to_device(self.oy).saturating_sub(self.shift) as f32;
         (x / factor, y / factor)
     }
