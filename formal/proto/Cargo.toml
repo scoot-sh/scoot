@@ -1,0 +1,12 @@
+[package]
+name = "scoot-layout-proto"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: not a member of the scoot workspace. It includes the real
+# `layout.rs` by path and measures a water-filling replacement against it.
+[workspace]
+
+[profile.release]
+debug = true
