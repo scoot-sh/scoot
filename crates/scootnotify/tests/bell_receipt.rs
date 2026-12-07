@@ -121,7 +121,7 @@ fn an_expiring_card_flashes_the_bell_without_another_wake() {
     assert_ne!(
         crop_rgba(&before, bell),
         crop_rgba(&after, bell),
-        "the bell takes the landing's colour without another wake: {}",
+        "the bell takes the landing's color without another wake: {}",
         logs(&session)
     );
 
