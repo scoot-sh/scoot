@@ -117,8 +117,9 @@ impl State {
                     render::device(style.padding, open.scale),
                     render::device(1, open.scale).max(1),
                 );
-                // No label the OSD sends reaches the 13 em floor, so this
-                // rebuild is defensive (a longer source label would).
+                // The volume and brightness lines stay under the 13 em
+                // floor; a muted microphone line at 20 px exceeds it, so
+                // mic-mute takes this rebuild (any longer label would).
                 if !resized(&open.layout, open.pad, open.dims) {
                     open.dirty |= *content != open.content;
                     std::mem::swap(&mut self.popup.toast_spare, &mut open.content);
@@ -263,22 +264,22 @@ impl State {
         self.popup.toast_until = until;
     }
 
-    /// The output a toast lands on: the one whose bar the pointer is over,
-    /// else the first with a bar, else the first output. One surface, so a
-    /// second monitor never gets a duplicate.
+    /// The output a toast lands on: the one whose bar the pointer is over
+    /// (an empty stretch of the bar counts; a module under the pointer is
+    /// only the anchor), else the first with a bar. `None` with no bar on
+    /// screen. One surface, so a second monitor never gets a duplicate.
     fn toast_output(&self) -> Option<OutputId> {
-        if let Some(target) = self.target()
-            && self
+        if let Some(focus) = self.input.focus()
+            && let Some(entry) = self
                 .outputs
                 .iter()
-                .any(|entry| entry.output.id() == target.output && entry.objects.layer.is_some())
+                .find(|entry| entry.output.id() == focus.output && entry.objects.layer.is_some())
         {
-            return Some(target.output);
+            return Some(entry.output.id());
         }
         self.outputs
             .iter()
             .find(|entry| entry.objects.layer.is_some())
-            .or_else(|| self.outputs.iter().next())
             .map(|entry| entry.output.id())
     }
 }

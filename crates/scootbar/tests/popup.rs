@@ -229,25 +229,7 @@ impl Rig {
 
     /// `shot`, already read, as a PNG at `$SCOOTBAR_POPUP_SHOTS/NAME.png`.
     fn save_shot(&self, name: &str, shot: &Shot) {
-        let Some(dir) = std::env::var_os("SCOOTBAR_POPUP_SHOTS") else {
-            return;
-        };
-        let mut rgba = Vec::with_capacity((shot.width * shot.height * 3) as usize);
-        for y in 0..shot.height {
-            for x in 0..shot.width {
-                rgba.extend_from_slice(&shot.at(x, y));
-            }
-        }
-        fs::create_dir_all(&dir).unwrap();
-        let file = fs::File::create(PathBuf::from(dir).join(format!("{name}.png"))).unwrap();
-        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), shot.width, shot.height);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&rgba)
-            .unwrap();
+        save_shot(name, shot);
     }
 
     /// The output's screenshot as a PNG at `$SCOOTBAR_POPUP_SHOTS/NAME.png`,
@@ -367,6 +349,107 @@ fn hiding_the_bar_takes_the_toast_with_it() {
     rig.wait_popup(false, "the toast gone with its bar");
     rig.alive();
     rig.clean();
+}
+
+#[test]
+fn a_toast_follows_the_pointer_output_even_over_a_bar_gap() {
+    let Some(session) = Session::scoot(&common::scootbar_bin(), "toast-two-outputs", 2, "") else {
+        return;
+    };
+    let file = session.runtime_dir().join("bar.toml");
+    fs::write(&file, config_bar("", BINDING)).unwrap();
+    let mut bar = Reaper(session.bar_with_env(
+        &["--config", file.to_str().unwrap(), "--center", "workspaces"],
+        &[],
+    ));
+    // Both bars are up: the workspaces text is in each output's bar.
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let one = session.scoot_screenshot(1);
+        let two = session.scoot_screenshot(2);
+        let drawn = |shot: &Shot| {
+            (0..HEIGHT * 3).any(|y| (0..shot.width).any(|x| shot.at(x, y) == rgb(ACCENT)))
+        };
+        if drawn(&one) && drawn(&two) {
+            break;
+        }
+        if std::time::Instant::now() > deadline {
+            save_shot("two-outputs-fail-1", &one);
+            save_shot("two-outputs-fail-2", &two);
+            panic!(
+                "never both bars drawn; scootbar said: {}",
+                session.bar_stderr()
+            );
+        }
+        assert!(bar.0.try_wait().unwrap().is_none(), "scootbar exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Enter output 2's bar over its workspaces module first, then rest in
+    // its empty left stretch (the module is centred): no module under the
+    // pointer, but its bar is the output the toast belongs to. Two moves
+    // give a loaded compositor two chances to deliver the enter before the
+    // request, and a move inside a surface never leaves it.
+    session.scoot_ipc(r#"{"type":"pointer_move","x":2400,"y":20}"#);
+    std::thread::sleep(Duration::from_millis(400));
+    session.scoot_ipc(r#"{"type":"pointer_move","x":1700,"y":20}"#);
+    std::thread::sleep(Duration::from_millis(600));
+    let out = session
+        .scootbar()
+        .arg("msg")
+        .args(["toast", "missing", "49"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "scootbar msg toast failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let two = session.scoot_screenshot(2);
+        let one = session.scoot_screenshot(1);
+        if toast_at(&two, 1580) {
+            // The toast follows the pointer's bar, not the first output.
+            assert!(
+                !toast_at(&one, 1580),
+                "the toast landed on output 1 while the pointer was on output 2"
+            );
+            save_shot("toast-two-outputs", &two);
+            break;
+        }
+        if std::time::Instant::now() > deadline {
+            panic!(
+                "the toast never showed on the pointer's output; scootbar said: {}",
+                session.bar_stderr()
+            );
+        }
+        assert!(bar.0.try_wait().unwrap().is_none(), "scootbar exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Encodes `shot` at `$SCOOTBAR_POPUP_SHOTS/NAME.png`, when that directory
+/// is set.
+fn save_shot(name: &str, shot: &Shot) {
+    let Some(dir) = std::env::var_os("SCOOTBAR_POPUP_SHOTS") else {
+        return;
+    };
+    let mut rgb = Vec::with_capacity((shot.width * shot.height * 3) as usize);
+    for y in 0..shot.height {
+        for x in 0..shot.width {
+            rgb.extend_from_slice(&shot.at(x, y));
+        }
+    }
+    fs::create_dir_all(&dir).unwrap();
+    let file = fs::File::create(PathBuf::from(dir).join(format!("{name}.png"))).unwrap();
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), shot.width, shot.height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&rgb)
+        .unwrap();
 }
 
 #[test]
