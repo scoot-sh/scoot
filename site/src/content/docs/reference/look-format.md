@@ -82,7 +82,7 @@ color = "#2B3648"
 | `opacity` | `bar`, `popups`, `terminal`: 0.0 to 1.0, default 1.0. |
 | `shape` | `radius`: 0 to 64, default 0. `ring-width`: 0 to 64, required. `ring-inactive-width`: default `ring-width`. `ring-tint`: 0.0 to 1.0, how far the focused ring's hue turns toward its window's app hue (the compositor's `focus_ring_app_tint`); unset renders nothing. `ring-glow`: 0.0 to 1.0, a soft glow of the focused ring's color in the gaps (`focus_ring_glow`); unset means no glow. There is no `gap`: set it in the compositor's `[layout] gap`. |
 | `effects` | All optional and unset by default. `shadow`: `none`, `soft`, `deep` or `glow`. `fill`: `solid` or `gradient`. `motion`: `none`, `ease-out` or `spring`. `motion-duration-ms`: 0 to 1000. `motion-bounce`: 0.0 to 1.0. scootnotify, scootlaunch and scootbar read these. `backdrop`: `none` or `frosted`; `backdrop-tint`: 0.0 to 1.0; `backdrop-blur`: 0 to 64; scootnotify alone reads these ([Frosted backdrop](../scootnotify/configure.md#frosted-backdrop)). See [notification depth](../scootnotify/configure.md#depth) and [motion](../scootnotify/configure.md#motion), the [launcher's](../scootlaunch/panel.md#depth-and-motion) and the [bar's](../scootbar/configure.md#shape-opacity-and-depth). To set them for every look, use the `[effects]`, `[card]` and `[title]` tables of `notify.toml` and `launch.toml` ([notifier](../scootnotify/configure.md#effects-over-any-look), [launcher](../scootlaunch/panel.md#effects-over-any-look)) and the `[effects]` table of `bar.toml` ([bar](../scootbar/configure.md#effects-over-any-look)). |
-| `state` | Optional state ladder: popup row fills, the frame's hairline and a lit top edge, each a color role at an alpha. See [State ladder](#state-ladder). |
+| `state` | Optional state ladder: popup row fills, the frame's hairline and a lit top edge, and the notification cards' ring, hover fills and first button, each a color role at an alpha. See [State ladder](#state-ladder). |
 | `cursor` | `theme`: name, required. `size`: 4 to 256, default 24. `accent`: `#rrggbb` or `"none"`, default `focus`. `body`: optional `#rrggbb`, left alone unless set. |
 | `wallpaper` | One unit, never merged per key: `image` or `color`, never both. `image` is a path inside the look dir, or `https://` plus a required 64-hex `sha256`. `mode`: `fill`, `fit`, `stretch`, `center` or `tile` (image only). `fill`: default `background` (image only). `transition`: `none`, `fade`, `wipe`, `grow`, `bloom`, `curtain`, `dawn` or `dusk`, default `none` ([Transitions](../scootbg/transitions.md)). Only with an animating `transition`: `duration-ms`, 0 to 60000, default 500; `position`, `"X,Y"` fractions where a bloom or grow opens; `feather`, a wipe's or grow's soft edge in pixels, 0 to 8192, default 3 % of the shorter side, 0 for a hard edge; `glow`, a `#rrggbb` lit in the soft front, usually the accent. |
 | `icons` | `theme`: name, default `Adwaita`. |
@@ -173,8 +173,9 @@ place in an override.
 ## State ladder
 
 `[state]` makes each interactive state a color at an alpha over the
-surface. Only scootbar's popups and tooltips read it. Without the table
-nothing changes. An empty table turns the ladder on with every default:
+surface. scootbar's popups and tooltips read it, and so do scootnotify's
+cards. Without the table nothing changes. An empty table turns the ladder
+on with every default:
 
 ```toml
 [state]
@@ -202,16 +203,27 @@ highlight = { alpha = 0.10 }
 
 Each step renders as a `#rrggbbaa` tint that the bar blends over whatever
 the popup drew under it, on solid, gradient and translucent fills alike.
-The role's color is the bar's own: an `[apps.scootbar]` override of
-`colors.foreground` or `colors.accent` replaces the look's. Under
-`extends`, each key a child sets replaces the base's whole
-`{ role, alpha }`; keys it leaves out keep the base's.
+A notification card resolves its three steps over its own `surface` once
+at look load, so the card paints an opaque color and the tint reads the
+same on a solid, gradient or frosted fill.
+The role's color is the surface's own: the bar takes an
+`[apps.scootbar]` override of `colors.foreground` or `colors.accent`, and
+a card takes `[apps.scootnotify]`'s. Under `extends`, each key a child
+sets replaces the base's whole `{ role, alpha }`; keys it leaves out keep
+the base's.
 
 The five tints are set only through `[state]`. An `[apps.scootbar]`
 override of `colors.state-hover`, `colors.state-pressed`,
 `colors.state-selected`, `colors.hairline` or `colors.highlight` refuses.
 Your own `bar.toml` can still set them
 ([popup and tooltip states](../scootbar/configure.md#popup-and-tooltip-states)).
+
+scootnotify's cards read three of the five: `hairline` (the card's ring
+and header rule), `hover` (a hovered button, close or image placeholder)
+and `selected` (the first button's fill). An `[apps.scootnotify]` override
+of `colors.hairline`, `colors.state-hover` or `colors.state-selected`
+refuses for the same reason. `pressed` and `highlight` still render into
+the bar's fragment; a card draws nothing with them.
 
 On a translucent popup (`opacity.bar` below 1) a frame or lit-edge pixel
 ends at `op + alpha × (1 − op)`: never less opaque than the fill.
@@ -225,6 +237,8 @@ the next popup or tooltip it draws.
 
 > **Symptom:** `validate` refuses `apps.scootbar[colors.hairline]` (or
 > another state tint) with "set it with the look's `[state]` table".
+> The same applies to `apps.scootnotify[colors.hairline]`,
+> `[colors.state-hover]` and `[colors.state-selected]`.
 > Move it into `[state]` as a role and alpha:
 > `hairline = { alpha = 0.14 }`.
 
@@ -343,7 +357,9 @@ says to move the text color further from the fill.
   top-level `shadow`, `fill`, `motion`, `motion-duration-ms` and
   `motion-bounce`. `notify.toml` also gets a `[card]` table (`enter`,
   `exit`, `mark`, `shape`, `app-accent`) and a `[title]` table (`weight`,
-  `spacing`) for the keys the look sets. scootlaunch reads its fragment at
+  `spacing`) for the keys the look sets, and, with `[state]`, three
+  `[colors]` tints: `state-hover`, `state-selected` and `hairline`.
+  scootlaunch reads its fragment at
   every open; scootnotify at start and on `msg reload --look`, which
   `scoot look apply` sends.
 - `greet.toml`: the login screen's look, read at system build time only.
