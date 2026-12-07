@@ -104,6 +104,8 @@ If you had customized the old push table under the default daemon
 to `programs.scootbar.settings.bell.notifications`: the bell and the
 push table both define the module `notifications`, so having both is
 refused at evaluation rather than leaving a bar that will not start.
+The mirror applies when you switch to mako: drop a bell table left
+behind, or the evaluation refuses it against the profile's push module.
 
 Switching from mako to scootnotify stops mako's unit with
 home-manager's default `startServices = true`. If mako is still

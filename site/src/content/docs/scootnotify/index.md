@@ -133,8 +133,9 @@ settings, verbatim. The keys are the daemon's own (see
 `daemon --check` says which. The profile already imports the module.
 
 The profile runs scootnotify behind `Super+n` (dismiss),
-`Super+Shift+n` (do-not-disturb toggle) and `Super+Ctrl+n` (restore),
-and the bar's click behind `scootnotify msg dnd toggle`:
+`Super+Shift+n` (do-not-disturb toggle) and `Super+Ctrl+n` (restore);
+the bar's bell opens the center on a click and toggles do-not-disturb on
+a right click. The default daemon is scootnotify:
 
 ```nix title="configuration.nix and home.nix"
 programs.scoot.desktop.notifications.daemon = "scootnotify";  # the default; drop the line
