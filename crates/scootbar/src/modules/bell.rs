@@ -13,9 +13,11 @@
 //! `set notifications …`, so a `[bell.notifications]` table takes the place
 //! of a `[push.notifications]` one with nothing else to change. Besides the
 //! payload's own keys it reads two scootnotify adds and a `push` module
-//! ignores: `count` (the unread count, a whole number) and `dnd` (a
-//! boolean). An update without them (an older scootnotify) is read from its
-//! text the way scootnotify writes it: `"3"`, `"DND 3"`, `"DND"`, `""`.
+//! ignores: `count` (the unread count, a whole number), `dnd` (a boolean),
+//! and the two flash keys `latest-hue` (the newest arrival's app) and
+//! `received`/`received-hue` (a landing). An update without `count`/`dnd`
+//! (an older scootnotify) is read from its text the way scootnotify writes
+//! it: `"3"`, `"DND 3"`, `"DND"`, `""`.
 //!
 //! **Drawn, not typed.** The bell and the crescent are built-in paths (no
 //! symbol font needed), tinted like any icon: the foreground, `dim` while
@@ -33,6 +35,15 @@
 //! launcher give the app, then settles back to the accent. Not while
 //! do-not-disturb holds notifications, and a critical count keeps `urgent`.
 //! The flash timer is a timerfd polled only while a flash is on.
+//!
+//! **The landing receipt.** An expired card is put away in the center, so
+//! its count was already on the badge while it flew; the flash that says
+//! it arrived is driven by `received` (a sequence scootnotify bumps when
+//! the card lands) and `received-hue` (its app). The badge flashes on a
+//! sequence it has not seen, once per landing; the first update a bar ever
+//! reads only seeds the sequence, so a bar started after the landing does
+//! not flash a stale one. Not under do-not-disturb and not at zero, as the
+//! arrival flash.
 //!
 //! **Its defaults.** Without bindings, a click runs
 //! `scootnotify msg center toggle --edge EDGE --output NAME` with
@@ -122,6 +133,12 @@ pub struct Bell {
     moon: Option<Icon>,
     /// The arriving app's hue while its flash is on.
     flash: Option<u32>,
+    /// The last landing receipt read: its sequence and hue.
+    received: Option<(u64, u32)>,
+    /// Whether any update has been read yet: the first one only seeds the
+    /// receipt sequence (a bar that started after a landing must not flash
+    /// a stale one).
+    seeded: bool,
     /// The flash's one-shot timer; `None` if the timerfd could not be
     /// made, which leaves the badge unflashed rather than stuck.
     timer: Option<OwnedFd>,
@@ -143,6 +160,8 @@ pub fn start(settings: &Settings) -> Box<dyn Module> {
         bell: icon(BELL),
         moon: icon(MOON),
         flash: None,
+        received: None,
+        seeded: false,
         timer: timerfd_create(
             TimerfdClockId::Monotonic,
             TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
@@ -245,6 +264,16 @@ fn read_hue(value: &Value) -> Option<u32> {
     u32::try_from(hue % 360).ok()
 }
 
+/// The landing receipt in an update: its `received` sequence and
+/// `received-hue`, a whole number of degrees. Both are needed: a sequence
+/// alone has no color to paint, a hue alone no newness.
+fn read_receipt(value: &Value) -> Option<(u64, u32)> {
+    let object = value.as_object()?;
+    let seq = object.get("received")?.as_u64()?;
+    let hue = u32::try_from(object.get("received-hue")?.as_u64()? % 360).ok()?;
+    Some((seq, hue))
+}
+
 impl Bell {
     /// Starts (or restarts) the flash in `hue`'s color. With no timer it
     /// does not start: a flash nothing would end must not stick.
@@ -333,17 +362,34 @@ impl Module for Bell {
         let mut next = self.shown.clone();
         payload::from_value(value, &mut next).map_err(SetError::Invalid)?;
         let state = read_state(value, &next);
+        let receipt = read_receipt(value);
         let arrived = state.count > self.state.count && !state.dnd;
-        if next == self.shown && state == self.state {
+        // A new sequence is a card that landed in the bell. The first
+        // update only seeds it: a bar that started after the landing was
+        // never owed that flash.
+        let first = !self.seeded;
+        let moved = match (receipt, self.received) {
+            (Some((seq, _)), Some((last, _))) => seq != last,
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        if self.seeded && next == self.shown && state == self.state && receipt == self.received {
             return Ok(Update::Unchanged);
         }
+        self.seeded = true;
         self.shown = next;
         self.state = state;
         if state.count == 0 || state.dnd {
             self.flash = None;
+        } else if moved
+            && !first
+            && let Some((_, hue)) = receipt
+        {
+            self.start_flash(hue);
         } else if arrived && let Some(hue) = read_hue(value) {
             self.start_flash(hue);
         }
+        self.received = receipt;
         Ok(Update::Changed)
     }
 

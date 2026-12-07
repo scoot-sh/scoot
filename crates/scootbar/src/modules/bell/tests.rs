@@ -357,6 +357,96 @@ fn only_a_rising_count_out_of_dnd_flashes() {
     assert_eq!(harness.source_count(), 0, "no hue, no flash");
 }
 
+#[test]
+fn a_landed_card_flashes_the_badge_even_when_the_count_did_not_rise() {
+    let hue = scoot_look::app_color::app_hue("firefox");
+    let mut plain = bell(Edge::Top);
+    let _ = plain.set(&json!({"count": 1})).unwrap();
+    let settled = badge_pixels(&plain);
+
+    let mut harness = bell(Edge::Top);
+    let _ = harness.set(&json!({"count": 1})).unwrap();
+    // The card lands: the count was already 1 (held across the flight), so
+    // only `received` says the bell got it.
+    let _ = harness
+        .set(&json!({"count": 1, "received": 1, "received-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 1, "the flash timer is polled");
+    assert_ne!(badge_pixels(&harness), settled, "the app's color");
+    assert_eq!(harness.deliver(0, PollFlags::IN), Update::Changed);
+    assert_eq!(badge_pixels(&harness), settled, "back to the accent");
+    // A retry of the same sequence does not flash again.
+    let _ = harness
+        .set(&json!({"count": 1, "received": 1, "received-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 0, "the same receipt once");
+    // The next landing does.
+    let _ = harness
+        .set(&json!({"count": 1, "received": 2, "received-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 1);
+}
+
+#[test]
+fn a_late_bars_first_update_seeds_the_receipt_without_flashing() {
+    let hue = 200;
+    let mut plain = bell(Edge::Top);
+    let _ = plain.set(&json!({"count": 1})).unwrap();
+    let settled = badge_pixels(&plain);
+    let mut harness = bell(Edge::Top);
+    // The bar started after the card landed: its first update already
+    // carries the receipt, and a stale flash would be a lie.
+    let _ = harness
+        .set(&json!({"count": 1, "received": 7, "received-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 0);
+    assert_eq!(badge_pixels(&harness), settled);
+    // A later receipt is new to it and flashes.
+    let _ = harness
+        .set(&json!({"count": 1, "received": 8, "received-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 1);
+}
+
+#[test]
+fn a_receipt_does_not_flash_under_dnd_or_at_zero() {
+    let hue = 200;
+    let mut harness = bell(Edge::Top);
+    let _ = harness.set(&json!({"count": 1})).unwrap();
+    let _ = harness
+        .set(&json!({"count": 1, "dnd": true, "received": 1, "received-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 0, "do-not-disturb holds it quiet");
+    let _ = harness
+        .set(&json!({"count": 0, "received": 2, "received-hue": hue}))
+        .unwrap();
+    assert_eq!(harness.source_count(), 0, "nothing counted, nothing lands");
+    // The skipped sequences are not replayed when the count returns.
+    let _ = harness.set(&json!({"count": 1})).unwrap();
+    assert_eq!(harness.source_count(), 0);
+}
+
+#[test]
+fn a_receipt_names_both_its_sequence_and_hue() {
+    let receipt = |value: serde_json::Value| read_receipt(&value);
+    assert_eq!(
+        receipt(json!({"received": 3, "received-hue": 200})),
+        Some((3, 200))
+    );
+    assert_eq!(receipt(json!({"received": 3})), None, "no hue, no flash");
+    assert_eq!(receipt(json!({"received-hue": 3})), None, "no sequence");
+    assert_eq!(
+        receipt(json!({"received": 3, "received-hue": 560})),
+        Some((3, 200)),
+        "a hue past the wheel wraps, as latest-hue does"
+    );
+    assert_eq!(
+        receipt(json!({"received": -1, "received-hue": 20})),
+        None,
+        "a negative sequence is not one"
+    );
+}
+
 /// The badge's cutout puts back what was under the module (a chip over a
 /// translucent bar, here one premultiplied pixel), never an opaque ring
 /// of the bar's background color; and it still draws allocation-free.
