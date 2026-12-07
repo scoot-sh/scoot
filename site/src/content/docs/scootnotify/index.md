@@ -25,6 +25,12 @@ wait with their clocks stopped.
   four action buttons and a "foot · now" meta line. A click on the card
   focuses the window the notification came from, then runs its `default`
   action. See [The card](./configure.md#the-card).
+- Takes a touch as a left click: a tap on a card's close box dismisses
+  it, on a button invokes it, on the body goes. With a touch-capable
+  seat the close button is drawn on every card (a finger cannot hover).
+  Drag a card horizontally and release past about 35% of its width, or
+  with a flick, to dismiss it; under that it springs back. See [Aim at a
+  card](./cli.md#aim-at-a-card).
 - Starts each card's expiry clock when the card first appears, pauses it
   while the pointer is on the stack or input is idle, and sends expired
   cards to history. Low urgency goes straight to history by default;
@@ -43,8 +49,9 @@ wait with their clocks stopped.
 - Takes its colors, font and effects from the active look. See
   [The look layer](./configure.md#the-look-layer).
 
-Every pointer target has a `scootnotify msg` equivalent, and every flag
-is in the [CLI reference](./cli.md).
+Every pointer target has a `scootnotify msg` equivalent, `msg stack`
+reports where each one is, and every flag is in the [CLI
+reference](./cli.md).
 
 ## Install
 
