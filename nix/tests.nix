@@ -20630,8 +20630,10 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q -- "bin/wpctl set-volume" ${audioBehaviorVolume}
     grep -F -q -- "bin/wpctl set-mute" ${audioBehaviorVolume}
     grep -F -q -- "bin/wpctl get-volume" ${audioBehaviorVolume}
+    grep -F -q -- 'msg toast "$source" "$vol" $muted' ${audioBehaviorVolume}
     grep -F -q -- "bin/scoot-osd show" ${audioBehaviorVolume}
     grep -F -q -- "bin/brightnessctl" ${audioBehaviorBrightness}
+    grep -F -q -- "msg toast brightness" ${audioBehaviorBrightness}
     grep -F -q -- "bin/scoot-osd show" ${audioBehaviorBrightness}
     grep -F -q -- "bin/pw-dump" ${audioBehaviorSink}
     grep -F -q -- "bin/wpctl set-default" ${audioBehaviorSink}

@@ -16,6 +16,14 @@ let
   cfg = config.programs.scoot;
   audio = cfg.desktop.audio;
 
+  # The bar, when this profile also imports `programs.scootbar`: the OSD
+  # scripts ask it for a toast first (the value emerges from the module
+  # that shows it) and fall back to wob on its own corner when no bar is
+  # running. `or {}` keeps this evaluating without the bar module, the
+  # way `notifications-home.nix` reads it.
+  barBin = (config.programs.scootbar or { }).finalPackage or null;
+  scootbarBin = if barBin != null then lib.getExe barBin else "scootbar";
+
   # The one helper that reads look-derived values (never hand-mapped here).
   themeLook = import ../lib/look-shipped.nix { inherit lib; };
   look = themeLook.lookFor cfg;
@@ -239,7 +247,18 @@ let
       *%) vol="''${vol%\%}" ;;
       *) vol="$(${awkBin} -v v="$vol" 'BEGIN { printf "%d", v * 100 + 0.5 }')" ;;
     esac
-    ${scootOsd}/bin/scoot-osd show "$vol" "$style" || echo "scoot-volume: the step landed, the OSD did not show" >&2
+    source="volume"
+    if [ "$cmd" = "mic-mute" ]; then source="microphone"; fi
+    muted=""
+    if [ "$style" = "muted" ]; then muted="--muted"; fi
+    # The bar's toast first: it emerges from the module that shows the
+    # same value (the usual corner when that module is not placed). With
+    # no bar running the request fails and wob still shows the level.
+    if ${scootbarBin} msg toast "$source" "$vol" $muted >/dev/null 2>&1; then
+      :
+    else
+      ${scootOsd}/bin/scoot-osd show "$vol" "$style" || echo "scoot-volume: the step landed, the OSD did not show" >&2
+    fi
   '';
 
   # Brightness across every backlight device (laptop panel plus
@@ -275,7 +294,11 @@ let
       echo "scoot-brightness: reading the level back failed" >&2
       exit 1
     }
-    ${scootOsd}/bin/scoot-osd show "$avg" || echo "scoot-brightness: the step landed, the OSD did not show" >&2
+    if ${scootbarBin} msg toast brightness "$avg" >/dev/null 2>&1; then
+      :
+    else
+      ${scootOsd}/bin/scoot-osd show "$avg" || echo "scoot-brightness: the step landed, the OSD did not show" >&2
+    fi
   '';
 
   # Sink switching without a picker (the Bluetooth picker in
