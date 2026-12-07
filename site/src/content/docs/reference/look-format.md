@@ -203,9 +203,9 @@ highlight = { alpha = 0.10 }
 
 Each step renders as a `#rrggbbaa` tint that the bar blends over whatever
 the popup drew under it, on solid, gradient and translucent fills alike.
-A notification card resolves its three steps over its own `surface` once
-at look load, so the card paints an opaque color and the tint reads the
-same on a solid, gradient or frosted fill.
+A notification card resolves its three steps over its own `surface` once,
+when the card is laid out, so the card paints an opaque color and the tint
+reads the same on a solid, gradient or frosted fill.
 The role's color is the surface's own: the bar takes an
 `[apps.scootbar]` override of `colors.foreground` or `colors.accent`, and
 a card takes `[apps.scootnotify]`'s. Under `extends`, each key a child
