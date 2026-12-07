@@ -477,7 +477,8 @@ impl Store {
         &self.history
     }
 
-    /// The entries not yet seen on screen.
+    /// The entries not yet seen: held ones, and ones whose card expired
+    /// without the center showing them.
     pub fn unread(&self) -> usize {
         self.history.unread()
     }

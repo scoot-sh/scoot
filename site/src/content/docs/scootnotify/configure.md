@@ -622,12 +622,16 @@ expired one shrinks and fades back into it, since it is kept in the
 [center](./center.md) the bell opens. Both need the bar on the same edge
 as the stack and the bell on the stack's output (the one `output` names,
 or the only one); otherwise a new card enters by its `card.enter` style
-and an expired one glides toward the bar's edge. The bell's badge holds
+and an expired one glides up toward the bar. The first card after the
+daemon starts needs the bar's bell to have been reported already; a bar
+that starts later is known from the next card. The bell's badge holds
 the count while the card flies, then flashes the app's color as it
-lands. With `motion = "none"` cards appear and go at rest, with no
-receipt flash: the count was already on the badge. A `transient` card,
-or one a rule keeps out of history, has nowhere to be put away: its
-count drops at expiry and there is no receipt.
+lands. A counted critical keeps the `urgent` badge, so its landing flash
+is there but the urgent badge is what shows. With `motion = "none"`
+cards appear and go at rest, with no receipt flash: the count was
+already on the badge. A `transient` card, or one a rule keeps out of
+history, has nowhere to be put away: with a bell it still shrinks into
+it, but its count drops at expiry and there is no receipt.
 
 ### Card styles
 

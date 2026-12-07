@@ -255,8 +255,11 @@ frame is on screen (`open: true`) or that it closed.
 - `open` says whether that id is still the app's (held by
   do-not-disturb or a rule, never closed): only an open entry lists its
   `actions` and can have them invoked.
-- `seen` says whether the card was ever on screen or shown in the open
-  center; the unread count is the entries with `seen: false`.
+- `seen` says whether you have seen the entry: it was shown in the open
+  center, or its card was on screen and closed for a reason other than
+  expiry. An expired card is put away unseen, so its entry stays counted
+  until the center shows it. The unread count is the entries with
+  `seen: false`.
 
 New keys may be added; none is removed or changes meaning within a
 protocol version.

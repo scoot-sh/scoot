@@ -74,9 +74,10 @@ until their next start or end. While do-not-disturb is on, new cards go
 to history, except critical ones (while `dnd_allows_critical` holds) and
 cards a rule lets through with `dnd_bypass`. Turning it off shows
 nothing retroactively, but the bar's `DND n` becomes `n` at once. The
-unread count is live cards plus history entries never shown: each
-`restore` marks one seen, and opening the
-[notification center](./center.md) marks them all.
+unread count is live cards plus history entries not yet seen: a card
+that timed out is put away unseen, while one you dismissed or an app
+closed is seen once it was on screen. Each `restore` marks one seen, and
+opening the [notification center](./center.md) marks them all.
 
 > **Symptom:** `msg restore` says the history is empty.
 
