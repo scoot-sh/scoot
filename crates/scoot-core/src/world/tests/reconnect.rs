@@ -570,3 +570,46 @@ fn returning_leaves_no_emptied_adopted_workspace_behind() {
     assert_eq!(world.focused_output(), Some(OutputId(3)));
     assert_eq!(focused(&world), Some(12));
 }
+
+/// A hand move into the adopter's trailing empty must stay there. Dropping
+/// the emptied adopted workspace puts that trailing empty on the adopted
+/// index; a workspace-index-only check would read the moved window as
+/// unmoved and carry it home, undoing the user's move.
+#[test]
+fn a_hand_move_into_the_trailing_empty_is_not_carried_back() {
+    let mut world = two_workspace_world();
+    let evicted = evict_second(&mut world);
+    // Move both windows of the adopted second workspace down into the
+    // trailing empty; normalize drops the emptied adopted workspace, and the
+    // trailing empty lands on its index.
+    world.handle_action(Action::FocusWindowId(WindowId(11)));
+    world.handle_action(Action::MoveWindowToWorkspace(Vertical::Down));
+    world.handle_action(Action::FocusWindowId(WindowId(12)));
+    world.handle_action(Action::MoveWindowToWorkspace(Vertical::Down));
+    add_output(&mut world, 3, SECOND);
+    let moved = world.restore_output(OutputId(3), evicted);
+    assert_eq!(
+        placement(&world, 11).output,
+        OutputId(1),
+        "a hand-moved window must not be carried home"
+    );
+    assert_eq!(
+        placement(&world, 12).output,
+        OutputId(1),
+        "a hand-moved window must not be carried home"
+    );
+    assert_eq!(
+        placement(&world, 10).output,
+        OutputId(3),
+        "an unmoved window must be restored"
+    );
+    assert_eq!(
+        placement(&world, 13).output,
+        OutputId(3),
+        "an unmoved window must be restored"
+    );
+    assert_eq!(
+        moved, 2,
+        "only the windows still on the tagged adopted workspace carry"
+    );
+}

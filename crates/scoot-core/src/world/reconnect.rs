@@ -201,12 +201,6 @@ impl World {
             return 0;
         }
         let a = adopted_by.and_then(|by| self.output_index(by));
-        // A restore against a live adopter ends the association, whatever
-        // moves: the adopter's leftovers stop naming the returned monitor.
-        if let (Some(ax), Some(origin)) = (a, origin) {
-            self.outputs[ax].clear_origin(origin);
-            self.cleared_origin();
-        }
         // Decided before the takes, which empty the block and let normalize
         // move the active workspace: focus follows a carried window home,
         // and the adopter returns to its pre-adopt view while it is still
@@ -224,9 +218,20 @@ impl World {
         //
         // Workspace-level, not exact paths: taking a hand-moved window out of its
         // column shifts its old neighbours, and an exact check would strand them
-        // too. A window counts as unmoved while it is on the adopted workspace it
-        // landed on, in the same layer (a window the user floated or un-floated by
-        // hand keeps that state). Anything else stays where it is.
+        // too. A window counts as unmoved while it is on the workspace *object*
+        // the adoption tagged, at the adopted index, in the same layer (a window
+        // the user floated or un-floated by hand keeps that state). The tag is
+        // what stops a hand move into the trailing empty from being read as
+        // unmoved when a normalize drops the emptied adopted workspace and
+        // shifts the trailing empty onto its index; without it the restore would
+        // undo the user's move. Anything else stays where it is.
+        let still_adopted = |ax: usize, at: usize| match origin {
+            Some(tag) => self.outputs[ax]
+                .workspaces
+                .get(at)
+                .is_some_and(|ws| ws.origin == Some(tag)),
+            None => true,
+        };
         let mut carries: Vec<Carry> = Vec::new();
         let mut rebuilt: Vec<Rebuilt> = Vec::with_capacity(snapshot.workspaces.len());
         for ws in snapshot.workspaces.iter() {
@@ -242,7 +247,9 @@ impl World {
                     // by id), so it carries a dummy.
                     match (a, self.locate(*wid)) {
                         (Some(ax), Some(loc))
-                            if loc.output == ax && loc.workspace == adopted_here =>
+                            if loc.output == ax
+                                && loc.workspace == adopted_here
+                                && still_adopted(ax, adopted_here) =>
                         {
                             if let Slot::Tiled { column, index } = loc.slot {
                                 carries.push(Carry {
@@ -278,7 +285,11 @@ impl World {
             let mut floating = Vec::with_capacity(ws.floating.len());
             for wid in ws.floating.iter() {
                 match (a, self.locate(*wid)) {
-                    (Some(ax), Some(loc)) if loc.output == ax && loc.workspace == adopted_here => {
+                    (Some(ax), Some(loc))
+                        if loc.output == ax
+                            && loc.workspace == adopted_here
+                            && still_adopted(ax, adopted_here) =>
+                    {
                         if let Slot::Floating { index } = loc.slot {
                             carries.push(Carry {
                                 wid: *wid,
@@ -311,6 +322,13 @@ impl World {
                 floating,
                 floating_focused: ws.floating_focused,
             });
+        }
+        // A restore against a live adopter ends the association, whatever
+        // moves: the adopter's leftovers stop naming the returned monitor.
+        // Cleared after phase 1, whose adopted-workspace check reads the tag.
+        if let (Some(ax), Some(origin)) = (a, origin) {
+            self.outputs[ax].clear_origin(origin);
+            self.cleared_origin();
         }
         if carries.is_empty() {
             return 0;
