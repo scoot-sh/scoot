@@ -102,12 +102,16 @@ let
       dnd = iconDefaults.dnd.default;
     }
     // (notifProfile.bar.icons or { });
-  notifBarModuleNeeded =
+  # The profile asked for a notification module (before the build's
+  # features are considered): the eval-time refusal below names a build
+  # without `push`, while the tables and layout only appear when it has it.
+  notifWanted =
     profileOn
     && profileManagesBar
     && notifOn
     && notifPkg != null
     && (notifDaemon == "mako" || notifDaemon == "scootnotify");
+  notifBarModuleNeeded = notifWanted && builtIn "push";
   # The bell for scootnotify: its click opens the center, its right
   # click toggles do-not-disturb, both the module's own defaults. The
   # push module for mako: mako's feed has no center, so the click
@@ -129,6 +133,20 @@ let
   appsProfile = desktopProfile.apps or { };
   appsScripts = appsProfile.scripts or { };
   builtIn = feature: cfg.features == null || builtins.elem feature cfg.features;
+
+  # A built-in layout entry is kept only when this build has the module it
+  # names and, for `notifications`, when the profile defines the table
+  # (the bell for scootnotify, the push module for mako). A file naming an
+  # unknown id is refused at start, unlike the crate's built-in path which
+  # drops it. `notifications` is carried by the `push` feature.
+  layoutKept =
+    id:
+    let
+      feature = if id == "notifications" then "push" else id;
+    in
+    builtIn feature && (id != "notifications" || notifBarModuleNeeded);
+  barLeft = lib.filter layoutKept barBuiltIn.left;
+  barRight = lib.filter layoutKept barBuiltIn.right;
   pickerWired =
     slot: feature:
     profileOn
@@ -202,8 +220,12 @@ in
         listed in site/src/content/docs/scootbar/cli.md ("The config file").
         Any file here replaces the bar's built-in default layout whole
         (site/src/content/docs/scootbar/configure.md, "The built-in
-        default"): with no `left`/`center`/`right` set, the bar shows
-        only the clock. What is not set takes the binary's plain default,
+        default"): a standalone bar with no `left`/`center`/`right` set
+        shows only the clock. With `programs.scoot.desktop` managing the
+        bar, the profile supplies the crate's built-in `left`/`right`
+        lists as defaults, filtered to the build's features and to the
+        notification daemon it defines, so an empty table still shows the
+        default bar. What is not set takes the binary's plain default,
         unless a look layer carries it at runtime: the `stylix` look's fragment while `stylix.enable`
         renders one, else the active look through `scoot look sync`.
       '';
@@ -299,20 +321,6 @@ in
           '';
         }
         {
-          # The notification feed writes this module: a build without
-          # it refuses the table at startup, naming it. Loud here
-          # instead, at eval. Null `features` keeps the default build,
-          # which has it. The `push` feature carries both the bell and
-          # the push module.
-          assertion = !notifBarModuleNeeded || cfg.features == null || builtins.elem "push" cfg.features;
-          message = ''
-            programs.scoot.desktop.notifications.enable needs the push
-            feature (the bell and the push module): add "push" to
-            programs.scootbar.features (or leave features null for the
-            default build, which has it).
-          '';
-        }
-        {
           # The static idle icon is the push module's; the bell draws
           # its own. Only mako's push table carries it, so only that
           # path has to obey the one-glyph rule (the bar refuses
@@ -386,6 +394,16 @@ in
       warnings = [ barOnly.warning ];
     })
 
+    # The profile wants a notification module but the bar was built
+    # without `push`: the table and the layout entry are left out (a
+    # rendered file naming an unknown module is refused at start), and the
+    # loss is said once at eval rather than a dead bar at login.
+    (lib.mkIf (notifWanted && !builtIn "push") {
+      warnings = [
+        "programs.scoot.desktop.notifications.enable needs the push feature (the bell and the push module): add \"push\" to programs.scootbar.features; the notification module is left out of the bar"
+      ];
+    })
+
     # The desktop profile's bar half: the profile turns this bar on (at
     # `mkDefault`, so an explicit value still wins). The look reaches
     # the bar as a runtime layer under the user's own file (see
@@ -396,10 +414,14 @@ in
 
     # The profile's bar is the built-in layout, not the clock-only layout
     # an empty rendered file selects (see `barBuiltIn`). A user's own list
-    # wins per section; a build without a module drops it at start.
+    # wins per section. Entries are filtered to what this build has and
+    # what the profile actually defines: a rendered file is refused at
+    # startup for an unknown module id, and `notifications` exists only
+    # while a bell/push table does (or a reduced-feature build has no
+    # `workspaces`, `volume`, ... at all).
     (lib.mkIf (profileOn && profileManagesBar) {
-      programs.scootbar.settings.left = lib.mkDefault barBuiltIn.left;
-      programs.scootbar.settings.right = lib.mkDefault barBuiltIn.right;
+      programs.scootbar.settings.left = lib.mkDefault barLeft;
+      programs.scootbar.settings.right = lib.mkDefault barRight;
     })
 
     # The notification daemon's bar half. With scootnotify the feed
