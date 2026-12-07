@@ -177,17 +177,28 @@ scootnotify msg stack
   takes. `origin` is the surface's top-left there. Both are absent under
   another compositor, and `global` waits until the surface is configured
   (`size` is not null).
+- Only cards (and the pill) wholly inside the configured surface are
+  listed. A stack taller than its output is clamped by the compositor, and
+  a clipped rectangle would be a coordinate the pointer cannot land on.
+  A clipped card is still reachable by its id (`msg go`, `msg dismiss`,
+  `msg invoke`), just not by a pointer.
+- `open` is whether the surface is up. It can be `open: true` with
+  `"cards": []` during the last card's exit animation; no surface is
+  `open: false`.
 - `edge` and `side` are the corner the stack is anchored to; `margin`,
   `size` and `output` are what place the surface, as in `msg center`.
-- Every card carries its close box and its buttons whether or not the
-  glyph or the buttons are drawn. A card in an entrance or exit
-  animation is reported where the layout puts it; aim at it when it
-  lands.
+- Every card carries its close box and up to four action buttons (the
+  layout draws at most four; `default` is the card body, not a button),
+  whether or not the glyph or the buttons are drawn. A card in an
+  entrance animation is reported where the layout puts it and is a target
+  when it settles; an exiting card is already closing and is not a
+  target. A card mid-drag is reported at its rest place, not at the
+  offset it is drawn at.
 - The target matches a `msg` request: the body is `msg go ID`, the close
   box is `msg dismiss ID`, a button is `msg invoke ID KEY`, and the
   `pill` (under two or more cards) is `msg dismiss --all`.
-- A touch seat gets the close glyph on every card at rest (a finger
-  cannot hover), and a tap is a left click: on the close box it dismisses that
+- A touch seat gets the close glyph on every card (a finger cannot
+  hover), and a tap is a left click: on the close box it dismisses that
   card, on a button it invokes it, on the body it goes.
 - Drag a card horizontally and release past about 35% of its width, or
   with a flick, to dismiss it; release under that and it springs back.
