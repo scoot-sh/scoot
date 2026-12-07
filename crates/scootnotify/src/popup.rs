@@ -367,6 +367,9 @@ struct Press {
     id: u32,
     /// The part pressed, `None` for the body.
     part: Option<Part>,
+    /// A finger owns the press; a pointer's motion must not move it (and
+    /// the reverse), so a hybrid device never fights itself.
+    touch: bool,
     /// The button or touch-down serial the activation token is minted
     /// from on release.
     serial: u32,
@@ -796,7 +799,8 @@ impl App {
     /// Records a press on what the pointer is over: the close box and the
     /// pill act at once, as they always have; a card body or button waits
     /// for its release, which makes it a click (or a drag, for the body).
-    fn press(&mut self, hit: Hover, serial: u32, now: Instant) {
+    /// `touch` says a finger made it.
+    fn press(&mut self, hit: Hover, serial: u32, now: Instant, touch: bool) {
         match hit {
             None => {}
             Some(Hit::Pill) => self.pending.push(Event::DismissAll),
@@ -805,6 +809,7 @@ impl App {
                 self.press = Some(Press {
                     id,
                     part,
+                    touch,
                     serial,
                     start: (self.pointer_x, self.pointer_y),
                     last: (self.pointer_x, self.pointer_y),
@@ -906,6 +911,26 @@ impl App {
     fn cancel_press(&mut self) {
         if self.press.take().is_some_and(|press| press.dragging) {
             self.dirty = true;
+        }
+    }
+
+    /// The pointer left the stack: it does not lift a finger, but a press
+    /// it made is gone with it.
+    fn pointer_left(&mut self) {
+        if !self.touch_down {
+            self.cancel_press();
+        }
+        self.set_pointer_in(false);
+        self.rehover();
+    }
+
+    /// A new layout moved the cards under the pointer. A drag is tied to
+    /// the old one and goes; a press that is still a tap stays, because
+    /// its card id and part still name what the finger pressed (a deck
+    /// fans out under the tap that caused it).
+    fn layout_changed(&mut self) {
+        if self.press.as_ref().is_some_and(|press| press.dragging) {
+            self.cancel_press();
         }
     }
 
@@ -1610,9 +1635,11 @@ impl Popup {
             app.stack = stack;
             app.exits.clear();
             app.dirty = true;
-            // A press or a drag belongs to the layout it started on: a
-            // new one moved the card under the pointer.
-            app.cancel_press();
+            // A drag belongs to the layout it started on: a new one moved
+            // the card under the pointer. A press that is still a tap
+            // survives (its card id is all the release needs, and a deck
+            // fans out under the finger that tapped it).
+            app.layout_changed();
         }
         // Whatever moved the size (this layout, a re-theme that dropped
         // the held height, a new look): the surface follows the stack and
@@ -2243,13 +2270,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 app.rehover();
             }
             wl_pointer::Event::Leave { .. } => {
-                // A pointer leaving does not lift a finger: a touch drag
-                // carries on.
-                if !app.touch_down {
-                    app.cancel_press();
-                }
-                app.set_pointer_in(false);
-                app.rehover();
+                app.pointer_left();
             }
             wl_pointer::Event::Motion {
                 surface_x,
@@ -2257,7 +2278,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 ..
             } => {
                 (app.pointer_x, app.pointer_y) = (surface_x as i64, surface_y as i64);
-                app.press_moved(app.pointer_x, app.pointer_y, Instant::now());
+                // A finger's drag is not the mouse's to move.
+                if !app.press.as_ref().is_some_and(|press| press.touch) {
+                    app.press_moved(app.pointer_x, app.pointer_y, Instant::now());
+                }
                 app.rehover();
             }
             wl_pointer::Event::Button {
@@ -2269,13 +2293,19 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 match state {
                     WEnum::Value(wl_pointer::ButtonState::Pressed) => {}
                     WEnum::Value(wl_pointer::ButtonState::Released) => {
-                        if button == BTN_LEFT {
+                        if button == BTN_LEFT
+                            && !app.press.as_ref().is_some_and(|press| press.touch)
+                        {
                             app.release();
                             app.rehover();
                         }
                         return;
                     }
                     _ => return,
+                }
+                // A finger on the stack owns it until it lifts.
+                if app.touch_down {
+                    return;
                 }
                 if button == BTN_MIDDLE {
                     app.pending.push(Event::DismissAll);
@@ -2292,7 +2322,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 if button != BTN_LEFT {
                     return;
                 }
-                app.press(app.hit(), serial, Instant::now());
+                app.press(app.hit(), serial, Instant::now(), false);
             }
             _ => {}
         }
@@ -2321,16 +2351,19 @@ impl Dispatch<wl_touch::WlTouch, ()> for App {
                     .live
                     .as_ref()
                     .is_some_and(|live| live.surface() == &surface);
-                // One finger owns the stack; a second is scenery until
-                // the first lifts.
-                if !ours || app.touch_id.is_some() {
+                // One finger owns the stack; a second (or a mouse already
+                // pressing) is scenery until the first lifts.
+                if !ours
+                    || app.touch_id.is_some()
+                    || app.press.as_ref().is_some_and(|press| !press.touch)
+                {
                     return;
                 }
                 app.touch_id = Some(id);
                 (app.pointer_x, app.pointer_y) = (x as i64, y as i64);
                 app.set_touch_down(true);
                 app.rehover();
-                app.press(app.hit(), serial, Instant::now());
+                app.press(app.hit(), serial, Instant::now(), true);
             }
             wl_touch::Event::Motion { id, x, y, .. } if app.touch_id == Some(id) => {
                 (app.pointer_x, app.pointer_y) = (x as i64, y as i64);
@@ -2339,14 +2372,18 @@ impl Dispatch<wl_touch::WlTouch, ()> for App {
             }
             wl_touch::Event::Up { id, .. } if app.touch_id == Some(id) => {
                 app.touch_id = None;
-                app.release();
+                if app.press.as_ref().is_none_or(|press| press.touch) {
+                    app.release();
+                }
                 app.set_touch_down(false);
                 app.rehover();
             }
             wl_touch::Event::Cancel => {
                 app.touch_id = None;
                 app.set_touch_down(false);
-                app.cancel_press();
+                if app.press.as_ref().is_none_or(|press| press.touch) {
+                    app.cancel_press();
+                }
                 app.rehover();
             }
             _ => {}
