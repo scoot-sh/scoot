@@ -230,10 +230,12 @@ const mini = computed(() => {
       const y = MINI.pad + k * (each + 1)
       const rows = k === n - 1 ? MINI.pad + innerH - y : each
       const marked = block.column === markColumn
-      const fill = marked
-        ? markFill
-        : focused
-          ? (color ?? b.colors.accent)
+      // As native: the focused column keeps its focused fill (including a
+      // configured active color); the mark lights another column.
+      const fill = focused
+        ? (color ?? b.colors.accent)
+        : marked
+          ? markFill
           : color
             ? rgba(color, UNFOCUSED_APP_ALPHA / 255)
             : rgba(b.colors.foreground, 0.22)

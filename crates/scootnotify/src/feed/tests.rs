@@ -442,6 +442,23 @@ fn a_highlight_is_one_best_effort_line_and_clears() {
 }
 
 #[test]
+fn a_restart_clears_a_mark_left_by_the_previous_daemon() {
+    let (_dir, socket) = scratch_socket("highlight-startup");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 1);
+    let store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    feed.clear_mark();
+    let requests = bar.requests_until(1);
+    assert_eq!(
+        requests[0],
+        serde_json::json!({"protocol": 1, "type": "highlight-window"}),
+        "the bar starts with no mark"
+    );
+    assert_eq!(bar.served(), 1);
+}
+
+#[test]
 fn a_highlight_without_a_bar_is_dropped_not_owed() {
     let (_dir, socket) = scratch_socket("highlight-nobar");
     let store = store();
@@ -449,7 +466,7 @@ fn a_highlight_without_a_bar_is_dropped_not_owed() {
     feed.baseline(&store);
     feed.highlight(Some(12), Some(280));
     assert!(!feed.owed(), "a best-effort mark never owes a count push");
-    assert!(feed.poll_fd().is_none());
+    assert!(feed.poll_fd().is_none(), "a missing bar costs no watch");
     assert!(feed.poll_timeout().is_none());
 }
 

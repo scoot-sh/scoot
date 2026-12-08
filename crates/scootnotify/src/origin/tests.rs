@@ -227,6 +227,54 @@ fn the_column_counts_tiled_windows_left_to_right_on_their_workspace() {
 }
 
 #[test]
+fn a_scoot_with_a_full_backlog_gives_up_within_the_timeout() {
+    use std::time::Instant;
+
+    use rustix::net::{
+        AddressFamily, SocketAddrUnix, SocketFlags, SocketType, bind, connect, listen, socket_with,
+    };
+
+    let path = std::env::temp_dir().join(format!("scootnotify-wedged-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    let address = SocketAddrUnix::new(&path).unwrap();
+    bind(&listener, &address).unwrap();
+    listen(&listener, 0).unwrap();
+    // Fill the zero-deep accept queue with non-blocking connects that
+    // stay pending: a blocking connect here would never return.
+    let mut held = Vec::new();
+    for _ in 0..16 {
+        let fd = socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )
+        .unwrap();
+        match connect(&fd, &address) {
+            Ok(()) => held.push(fd),
+            Err(error) if error == rustix::io::Errno::INPROGRESS => held.push(fd),
+            Err(_) => break,
+        }
+    }
+    let start = Instant::now();
+    assert!(
+        connect_within(&path, Duration::from_millis(50)).is_none(),
+        "a full backlog must not complete"
+    );
+    let waited = start.elapsed();
+    assert!(waited < Duration::from_secs(1), "{waited:?}");
+    drop(held);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn a_mark_finds_only_the_source_window_from_one_query() {
     let windows = json!({"type": "windows", "windows": [
         {"id": 11, "app_id": "foot", "pid": 7, "output": 1, "workspace": 0, "rect": {"x": 0}},

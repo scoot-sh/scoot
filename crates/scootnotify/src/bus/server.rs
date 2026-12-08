@@ -862,21 +862,16 @@ impl Server {
         }
     }
 
-    /// The window a card's source is, for the bar's minimap mark: `None`
-    /// with origins off, without scoot, or without a match. One bounded
-    /// `windows` query per call; the daemon asks only when the hovered
-    /// card or the center's focused row changes, so this never runs on an
-    /// arrival, a frame or an idle turn.
-    pub fn source_window(&self, chain: &[u32], names: &[&str]) -> Option<u64> {
-        if self.origin_timeout.is_zero() {
-            return None;
-        }
-        match &self.scoot_socket {
-            Some(socket) => {
-                crate::origin::source_window_at(socket, chain, names, crate::origin::LOCATE_TIMEOUT)
-            }
-            None => crate::origin::source_window(chain, names),
-        }
+    /// Whether origins can be resolved at all: `false` when the config
+    /// turned the bus pid query off, which also turns the minimap mark off.
+    pub fn sources_enabled(&self) -> bool {
+        !self.origin_timeout.is_zero()
+    }
+
+    /// The scoot socket a source query uses: `None` means the
+    /// environment's (`SCOOT_SOCKET`, else `XDG_RUNTIME_DIR/scoot.sock`).
+    pub fn source_socket(&self) -> Option<std::path::PathBuf> {
+        self.scoot_socket.clone()
     }
 
     /// Points `list`'s window query at `socket` instead of the

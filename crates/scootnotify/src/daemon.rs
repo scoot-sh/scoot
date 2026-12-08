@@ -11,6 +11,11 @@
 //! no cards. The control socket adds a poll timeout only while a stalled
 //! peer's deadline or the listener's rest lapses, never at idle.
 //!
+//! The bar minimap's source lookup runs on one worker thread (`source`),
+//! never on this loop: a hover or a center arrow key queues a request,
+//! and a bounded scoot query wakes the loop through a pipe with the
+//! answer. A slow or wedged scoot can delay the mark, not the cards.
+//!
 //! Exit statuses: 0 done (only `--check` exits on its own; the daemon
 //! runs until killed), 1 failed, 3 the name is owned.
 
@@ -29,8 +34,9 @@ use crate::config::{self, Config};
 use crate::control::respond::{AppliedReload, Responder};
 use crate::feed::Feed;
 use crate::look::{self, Look};
-use crate::model::store::IdFile;
+use crate::model::store::{IdFile, Store};
 use crate::popup::{self, Popup};
+use crate::source::{self, Resolver};
 
 /// Runs the daemon: owns the name, serves until killed or the bus goes
 /// away. Returns the exit status (3 when the name is owned).
@@ -139,6 +145,9 @@ pub fn serve(config_path: Option<&str>, font_path: Option<&str>) -> i32 {
     // started later shows its placeholder until then).
     let mut feed = Feed::new(&config);
     feed.baseline(server.store());
+    // A mark is the bar's module state and survives this daemon: clear
+    // whatever a previous run left, even with nothing hovered yet.
+    feed.clear_mark();
     // Ask where the bar's bell is before the first card needs it: a card
     // can only enter from (or expire into) a bell the feed has heard.
     feed.ask_layout(server.store());
@@ -228,6 +237,75 @@ struct Marked {
     hue: Option<u32>,
 }
 
+/// A resolution the worker has not answered yet: the source it belongs to,
+/// the sequence the daemon wants, and the hue that goes with the answer.
+struct Pending {
+    source: SourceKey,
+    seq: u64,
+    hue: Option<u32>,
+}
+
+/// The mark the bar holds, the request in flight, and the sequence that
+/// tells a stale answer from the current one.
+#[derive(Default)]
+struct Marks {
+    marked: Option<Marked>,
+    pending: Option<Pending>,
+    seq: u64,
+}
+
+impl Marks {
+    fn next_seq(&mut self) -> u64 {
+        self.seq = self.seq.wrapping_add(1);
+        self.seq
+    }
+
+    fn marked_source(&self) -> Option<SourceKey> {
+        self.marked.as_ref().map(|marked| marked.source)
+    }
+
+    fn pending_source(&self) -> Option<SourceKey> {
+        self.pending.as_ref().map(|pending| pending.source)
+    }
+
+    /// No visible mark and no request: what a close, a clear or a refused
+    /// source leaves.
+    fn clear(&mut self) {
+        self.marked = None;
+        self.pending = None;
+        self.next_seq();
+    }
+
+    /// The card or entry the mark or request names is gone: clear the
+    /// visible mark once and cancel the request. Returns whether a visible
+    /// mark was cleared, so the caller sends exactly one clear.
+    fn clear_gone(&mut self, store: &Store) -> bool {
+        let gone = |source| !source_alive(store, source);
+        let stale = self
+            .marked
+            .as_ref()
+            .is_some_and(|marked| gone(marked.source))
+            || self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| gone(pending.source));
+        if !stale {
+            return false;
+        }
+        let had = self
+            .marked
+            .as_ref()
+            .is_some_and(|marked| marked.window.is_some());
+        if let Some(marked) = self.marked.as_mut() {
+            marked.window = None;
+            marked.hue = None;
+        }
+        self.pending = None;
+        self.next_seq();
+        had
+    }
+}
+
 /// The source the minimap marks now: the center's keyboard focus wins over
 /// a card hovered under the panel.
 fn wanted_source(center_entry: Option<u64>, hovered_card: Option<u32>) -> Option<SourceKey> {
@@ -236,10 +314,13 @@ fn wanted_source(center_entry: Option<u64>, hovered_card: Option<u32>) -> Option
         .or(hovered_card.map(SourceKey::Card))
 }
 
-/// Resolves `source` to its window and app hue: one bounded scoot
-/// `windows` query, and the app identity whose color the card's tile and
-/// wash carry. `None` when the source is gone or nothing matches.
-fn resolve_source(server: &Server, source: SourceKey) -> Option<(u64, Option<u32>)> {
+/// The request the worker should run for `source`, or `None` when the
+/// source is gone or origins are off (which clears the mark). The chain,
+/// names and hue are copied once here, so the worker owns them.
+fn request_for(server: &Server, source: SourceKey, seq: u64) -> Option<source::Request> {
+    if !server.sources_enabled() {
+        return None;
+    }
     let (chain, desktop_entry, app_name) = match source {
         SourceKey::Card(id) => {
             let note = server.store().get(id)?;
@@ -264,10 +345,21 @@ fn resolve_source(server: &Server, source: SourceKey) -> Option<(u64, Option<u32
         desktop_entry.as_str()
     };
     let hue = (!name.trim().is_empty()).then(|| scootui::app_color::app_hue(name));
-    let names = [desktop_entry.as_str(), app_name.as_str()];
-    server
-        .source_window(&chain, &names)
-        .map(|window| (window, hue))
+    Some(source::Request {
+        seq,
+        socket: server.source_socket(),
+        chain,
+        names: [desktop_entry, app_name],
+        hue,
+    })
+}
+
+/// Whether the store still has the card or history entry `source` names.
+fn source_alive(store: &Store, source: SourceKey) -> bool {
+    match source {
+        SourceKey::Card(id) => store.get(id).is_some(),
+        SourceKey::Entry(key) => store.history().get(key).is_some(),
+    }
 }
 
 /// Serves until the bus or the compositor goes away: pumps method calls
@@ -292,8 +384,18 @@ fn run_loop(
         None => return LoopEnd::BusGone,
     };
     let mut hovered = false;
-    // The source column the bar's minimap was last asked to mark.
-    let mut marked: Option<Marked> = None;
+    // The minimap mark and the source query in flight. The query runs on
+    // its own thread: this loop never waits on scoot.
+    let mut marks = Marks::default();
+    let mut resolver = match Resolver::new() {
+        Ok(resolver) => Some(resolver),
+        Err(error) => {
+            warn(format_args!(
+                "scootnotify: no source resolver ({error}); the minimap mark is off"
+            ));
+            None
+        }
+    };
     // The turn's closes, handed to the popup for its exit motion (kept
     // across turns, so a warm turn allocates nothing for it).
     let mut closed = Vec::new();
@@ -469,34 +571,54 @@ fn run_loop(
             }
         }
         // The bar's minimap marks the source column of the card under the
-        // pointer, else the center row the keyboard is on. One bounded
-        // scoot `windows` query per source change (the same match a click
-        // makes); a card or entry that goes while still marked clears at
-        // once rather than waiting for the next hover.
+        // pointer, else the center row the keyboard is on. A card or
+        // entry that goes while still marked clears at once; a new source
+        // is one request to the worker, never a query on this loop.
         let wanted = wanted_source(
             center.as_ref().and_then(Center::focused_entry),
             popup.as_ref().and_then(Popup::hovered_card),
         );
-        if let Some(held) = marked.as_mut() {
-            let gone = match held.source {
-                SourceKey::Card(id) => server.store().get(id).is_none(),
-                SourceKey::Entry(key) => server.store().history().get(key).is_none(),
-            };
-            if gone && held.window.is_some() {
-                feed.highlight(None, None);
-                held.window = None;
-                held.hue = None;
-            }
+        if marks.clear_gone(server.store()) {
+            feed.highlight(None, None);
         }
-        if marked.as_ref().map(|held| held.source) != wanted {
-            let resolved = wanted.and_then(|source| resolve_source(server, source));
-            let (window, hue) = resolved.map_or((None, None), |(window, hue)| (Some(window), hue));
-            feed.highlight(window, hue);
-            marked = wanted.map(|source| Marked {
-                source,
-                window,
-                hue,
-            });
+        if marks.pending_source() != wanted && marks.marked_source() != wanted {
+            match wanted {
+                Some(source) => match request_for(server, source, marks.next_seq()) {
+                    Some(request) if resolver.is_some() => {
+                        marks.pending = Some(Pending {
+                            source,
+                            seq: request.seq,
+                            hue: request.hue,
+                        });
+                        if let Some(resolver) = resolver.as_mut() {
+                            resolver.request(request);
+                        }
+                    }
+                    // Origins off, the source vanished, or no worker: a
+                    // silent marked "no window" stops a retry every turn.
+                    _ => {
+                        feed.highlight(None, None);
+                        marks.pending = None;
+                        marks.marked = Some(Marked {
+                            source,
+                            window: None,
+                            hue: None,
+                        });
+                        marks.next_seq();
+                    }
+                },
+                None => {
+                    if marks
+                        .marked
+                        .as_ref()
+                        .is_some_and(|marked| marked.window.is_some())
+                        || marks.pending.is_some()
+                    {
+                        feed.highlight(None, None);
+                    }
+                    marks.clear();
+                }
+            }
         }
         // The bar feed pushes on change only: arrivals, expiries,
         // dismissals, restores, DND toggles and the landings applied just
@@ -564,6 +686,7 @@ fn run_loop(
                 center: center.as_ref().and_then(Center::fd),
                 dnd: dnd_timer.as_ref().map(|timer| timer.as_fd()),
                 frost: frost_fds,
+                resolve: resolver.as_ref().map(Resolver::poll_fd),
             },
             control,
             listener,
@@ -577,6 +700,24 @@ fn run_loop(
             && let Some(timer) = dnd_timer.as_ref()
         {
             drain_timer(timer);
+        }
+        // The worker resolved a source: mark it only if its sequence is
+        // still the one the loop waits for. A newer hover may have
+        // replaced it while the answer was in flight.
+        if woke.resolve
+            && let Some(found) = resolver.as_mut().and_then(Resolver::take)
+            && marks
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.seq == found.seq)
+            && let Some(pending) = marks.pending.take()
+        {
+            feed.highlight(found.window, pending.hue);
+            marks.marked = Some(Marked {
+                source: pending.source,
+                window: found.window,
+                hue: pending.hue,
+            });
         }
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);
         wayland_only = woke.only_wayland;
@@ -936,6 +1077,9 @@ struct Extra<'fd> {
     /// open (`scootui::frost`): readable only on a wallpaper or setting
     /// change.
     frost: [Option<BorrowedFd<'fd>>; 2],
+    /// The source resolver's answer pipe, always present; readable when a
+    /// worker has finished a request.
+    resolve: Option<BorrowedFd<'fd>>,
 }
 
 /// What one poll found.
@@ -946,6 +1090,7 @@ struct Woke {
     center: bool,
     dnd: bool,
     frost: bool,
+    resolve: bool,
 }
 
 /// Polls the bus fd, the timerfd, the Wayland fd (when there is one),
@@ -1045,6 +1190,12 @@ fn poll_turn(
             *slot = Some(fds.len() - 1);
         }
     }
+    let resolve_fd = extra.resolve.unwrap_or(bus);
+    let mut resolve_at = None;
+    if extra.resolve.is_some() {
+        fds.push(PollFd::new(&resolve_fd, PollFlags::IN));
+        resolve_at = Some(fds.len() - 1);
+    }
     let rest = rest_until.and_then(|until| until.checked_duration_since(Instant::now()));
     let timeout = [stall, server.exec_poll_timeout(), rest, feed.poll_timeout()]
         .into_iter()
@@ -1070,6 +1221,7 @@ fn poll_turn(
         center: fired(center_at),
         dnd: fired(dnd_at),
         frost: frost_at.into_iter().any(fired),
+        resolve: fired(resolve_at),
     }
 }
 

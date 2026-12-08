@@ -265,12 +265,26 @@ with `received-hue` (that app's color). A `push` module ignores them.
 
 A card hovered on the stack, or a row focused in the notification
 center, sends one more line besides the count:
-`{"type":"highlight-window","window":12,"hue":280}` (no `window` clears
-it). It asks the bar's [`minimap`](../scootbar/modules.md#column-minimap)
-to fill the column whose focused window is `window` in the card's app
-hue. It is best effort and never waits on the bar, so a missing or
-wedged bar costs the daemon nothing; a source on another workspace or
-output draws nothing.
+`{"protocol":1,"type":"highlight-window","window":12,"hue":280}` (no
+`window` clears it). It asks the bar's
+[`minimap`](../scootbar/modules.md#column-minimap) to fill the column
+whose focused window is `window` in the card's app hue. When the center
+is open with a row focused, that row wins over a card hovered under the
+panel. The look's `card.app-accent = false` and a critical card's
+`urgent` tile do not change the app hue; the bar's own `app-colors`
+decides whether the mark uses the hue or the accent, and a focused
+column keeps its focused fill (`active-color` included).
+
+Both the bar write and the scoot `windows` query are off the daemon's
+loop: the mark goes on its own non-blocking connection, and the query
+runs on one worker thread with a bounded connect and read, so a missing,
+slow or wedged bar or scoot costs the daemon nothing. A source on
+another workspace or output draws nothing on this bar; the held window
+id stays, so switching to that workspace or output lets the mark appear
+there. A source in a clipped minimap column, a floating window, or a
+stacked window that is not its column's focused window marks nothing.
+The daemon sends one clear at startup, so a mark left by a previous run
+cannot outlive it.
 
 - `bar_icon_unread`: the icon sent beside the unread count, overriding
   the module's static icon while set. Type: empty or exactly one

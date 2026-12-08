@@ -432,11 +432,15 @@ impl Minimap {
         changed
     }
 
-    /// Forgets every strip: whether any was shown.
+    /// Forgets every strip and the source mark: whether any was shown or
+    /// marked. A reconnected scoot may reuse a window id for another
+    /// window, so the id kept for the mark goes with the strip that
+    /// matched it.
     fn forget(&mut self) -> bool {
         let had = !self.outputs.is_empty();
+        let marked = self.highlight.take().is_some();
         self.outputs.clear();
-        had
+        had || marked
     }
 
     /// Drops the connection and every strip it delivered (stale from here

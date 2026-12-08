@@ -219,12 +219,27 @@ left = ["workspaces", "minimap", "window-title"]
   bar `highlight-window` with the card's source window and app hue. The
   column whose focused window is that window is filled in the card's app
   color at full strength, so a click's destination shows before the
-  click. A source on another workspace or output is not on this bar's
-  strip, so nothing is marked; a column stacking several windows marks
-  only when the card's window is the column's focused one (what scoot's
-  `columns` event carries). The mark clears when the pointer leaves the
-  card, the card or the center closes, or the bar restarts. With
-  `app-colors = false` the mark uses the accent.
+  click. This is the app's hue, not a critical card's `urgent` tile and
+  not the look's accent when the notifier's `card.app-accent` is off;
+  the bar's own `app-colors` setting decides whether the mark uses the
+  hue (`true`) or the accent (`false`). A focused column keeps its
+  focused fill, including a configured `active-color`; the mark is for
+  the other columns, and a source in the focused column is already
+  visible. When the notification center is open with a row focused, that
+  row wins over a card hovered under the panel.
+- **What is not marked.** A source on another workspace or output is not
+  on this bar's strip, so nothing is marked. A column stacking several
+  windows marks only when the card's window is the column's focused one
+  (what scoot's `columns` event carries), and a floating window has no
+  column. When the strip is wider than the capsule, the blocks shown are
+  the ones around the focused column; a source in a clipped column marks
+  nothing (the `more` dots say where it is). A source that is not on the
+  current strip is kept: switching to its workspace or output lets the
+  held window id match and the mark appears.
+- **Clearing.** The mark clears when the pointer leaves the card, the
+  card or the center closes, the source is gone, the bar's scoot
+  subscription drops, or the bar restarts; a restarted scootnotify sends
+  one clear at startup so a mark cannot outlive it.
 - **Needs scoot.** The module subscribes to scoot's `columns` event on
   its control socket (`$SCOOT_SOCKET`, else `scoot.sock` in
   `$XDG_RUNTIME_DIR`; see [events](../msg/events.md)). Under another

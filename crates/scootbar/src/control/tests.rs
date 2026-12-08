@@ -257,13 +257,32 @@ fn a_highlight_names_a_window_and_a_hue_or_clears() {
             other => panic!("{other:?}"),
         }
     }
+    for line in [
+        br#"{"protocol":1,"type":"highlight-window","window":-1}"#.as_slice(),
+        br#"{"protocol":1,"type":"highlight-window","window":1.5}"#,
+        br#"{"protocol":1,"type":"highlight-window","window":18446744073709551616}"#,
+    ] {
+        assert!(
+            matches!(
+                protocol::parse(line),
+                Err(protocol::RequestError::BadWindow)
+            ),
+            "{line:?}"
+        );
+    }
+    for line in [
+        br#"{"protocol":1,"type":"highlight-window","window":12,"hue":"red"}"#.as_slice(),
+        br#"{"protocol":1,"type":"highlight-window","window":12,"hue":-1}"#,
+        br#"{"protocol":1,"type":"highlight-window","window":12,"hue":1.5}"#,
+    ] {
+        assert!(
+            matches!(protocol::parse(line), Err(protocol::RequestError::BadHue)),
+            "{line:?}"
+        );
+    }
     assert!(matches!(
-        protocol::parse(br#"{"protocol":1,"type":"highlight-window","window":-1}"#),
-        Err(protocol::RequestError::BadWindow)
-    ));
-    assert!(matches!(
-        protocol::parse(br#"{"protocol":1,"type":"highlight-window","window":12,"hue":"red"}"#),
-        Err(protocol::RequestError::BadHue)
+        protocol::parse(br#"{"type":"highlight-window","window":12}"#),
+        Err(protocol::RequestError::NoProtocol)
     ));
 }
 

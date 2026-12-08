@@ -161,7 +161,7 @@ impl Handler for Responder<'_> {
                 }
             }
             Request::HighlightWindow { window, hue } => {
-                agent::highlight_window(self.state, window, hue);
+                agent::highlight_window(&mut self.state.content.modules, window, hue);
                 write_reply(out, &Reply::Ok { scope: None });
             }
             Request::Subscribe { events } => {

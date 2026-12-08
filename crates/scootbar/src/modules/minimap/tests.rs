@@ -18,7 +18,9 @@ use super::{Minimap, Settings};
 use crate::action::{Action, ModuleAction, Trigger};
 use crate::density::Scale;
 use crate::modules::harness::Harness;
-use crate::modules::{ClickCtx, CustomDraw, Input, InvokeError, Measure, OutputView, Update};
+use crate::modules::{
+    ClickCtx, CustomDraw, Input, InvokeError, Measure, Module, OutputView, Update,
+};
 use crate::paint::{Canvas, Span};
 use crate::testfont;
 use crate::text::Text;
@@ -508,6 +510,21 @@ fn a_marked_column_is_the_cards_app_color_at_full_strength() {
     assert_eq!(draw(&harness, &theme, false)(x, middle), before);
     assert_eq!(harness.highlight_window(None, None), Update::Changed);
     assert_eq!(draw(&harness, &theme, false)(x, middle), before);
+}
+
+#[test]
+fn a_dropped_subscription_clears_the_source_mark() {
+    let settings = crate::modules::Settings {
+        minimap: Settings::default(),
+        ..Default::default()
+    };
+    let mut module = Minimap::new(&settings, None, None);
+    assert_eq!(
+        module.highlight_window(Some(10), Some(280)),
+        Update::Changed
+    );
+    assert!(module.forget(), "the mark alone is worth a redraw");
+    assert_eq!(module.highlight_window(None, None), Update::Unchanged);
 }
 
 #[test]

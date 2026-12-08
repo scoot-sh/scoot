@@ -247,18 +247,16 @@ fn clamp_i32(value: i64) -> i32 {
 /// or neither to clear. A bar without the minimap (or built without the
 /// feature) accepts it and marks nothing. The module's revision moves
 /// only when the mark changes, so a repeated hover costs no redraw.
-pub(super) fn highlight_window(state: &mut State, window: Option<u64>, hue: Option<u32>) {
+pub(super) fn highlight_window(modules: &mut [Placed], window: Option<u64>, hue: Option<u32>) {
     #[cfg(feature = "minimap")]
-    if let Some(placed) = state
-        .content
-        .modules
+    if let Some(placed) = modules
         .iter_mut()
         .find(|placed| placed.id == crate::modules::minimap::ID)
     {
         placed.highlight_window(window, hue);
     }
     #[cfg(not(feature = "minimap"))]
-    let _ = (state, window, hue);
+    let _ = (modules, window, hue);
 }
 
 /// The `layout` reply: every output's bar and the modules it shows, as last

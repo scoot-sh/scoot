@@ -1,11 +1,14 @@
 //! The one timer's deadline: armed only while a visible card owes an
 //! expiry or a relabel, disarmed otherwise.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::{SourceKey, next_wake, wanted_source};
+use super::{Marked, Marks, SourceKey, next_wake, request_for, wanted_source};
+use crate::bus::notify::Incoming;
+use crate::bus::server::Server;
 use crate::config::{Config, TimeStyle};
-use crate::model::store::Notification;
+use crate::model::store::{Arrival, IdFile, Notification, Store};
 use crate::popup::relabel_wait;
 use crate::view::layout;
 
@@ -19,9 +22,6 @@ fn card(id: u32, created_ms: u64) -> Notification {
     note
 }
 
-/// The relabel a stack owes, as the daemon reads it: none without a live
-/// surface, none for a stack with nothing on it or only absolute times,
-/// one at the label's boundary while a relative card shows.
 #[test]
 fn a_center_focus_wins_over_a_hovered_card() {
     assert_eq!(wanted_source(None, None), None);
@@ -34,6 +34,69 @@ fn a_center_focus_wins_over_a_hovered_card() {
     );
 }
 
+fn incoming(sender: &str, app: &str) -> Incoming {
+    Incoming {
+        app_name: app.to_owned(),
+        replaces_id: 0,
+        app_icon: String::new(),
+        summary: "s".to_owned(),
+        body: "b".to_owned(),
+        actions: Vec::new(),
+        hints: Default::default(),
+        expire_timeout: -1,
+        sender: sender.to_owned(),
+    }
+}
+
+#[test]
+fn a_mark_clears_once_when_its_card_goes() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let (arrival, _) = store.notify(incoming(":1.1", "foot"), Instant::now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("a fresh card shows");
+    };
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(id),
+            window: Some(7),
+            hue: Some(280),
+        }),
+        ..Marks::default()
+    };
+    assert!(!marks.clear_gone(&store), "a live card keeps its mark");
+    store.dismiss(id);
+    assert!(marks.clear_gone(&store), "a gone card clears once");
+    assert_eq!(marks.marked.as_ref().and_then(|marked| marked.window), None);
+    assert!(!marks.clear_gone(&store), "a cleared mark stays quiet");
+}
+
+#[test]
+fn a_request_copies_the_source_before_the_worker_runs() {
+    let mut server = Server::new(Config::default(), IdFile::open(None));
+    server.set_scoot_socket(std::path::PathBuf::from("/nonexistent-scoot.sock"));
+    let (arrival, _) = server
+        .store_mut()
+        .notify(incoming(":1.1", "Firefox"), Instant::now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("a fresh card shows");
+    };
+    let request = request_for(&server, SourceKey::Card(id), 7).expect("a request");
+    assert_eq!(request.seq, 7);
+    assert_eq!(request.names, [String::new(), String::from("Firefox")]);
+    assert_eq!(request.hue, Some(scootui::app_color::app_hue("Firefox")));
+    assert_eq!(
+        request.socket.as_deref(),
+        Some(Path::new("/nonexistent-scoot.sock"))
+    );
+    assert!(
+        request_for(&server, SourceKey::Card(id + 1), 8).is_none(),
+        "a card that is gone needs no request"
+    );
+}
+
+/// The relabel a stack owes, as the daemon reads it: none without a live
+/// surface, none for a stack with nothing on it or only absolute times,
+/// one at the label's boundary while a relative card shows.
 #[test]
 fn the_timer_is_armed_only_while_a_visible_card_owes_a_relabel_or_an_expiry() {
     let text = text();

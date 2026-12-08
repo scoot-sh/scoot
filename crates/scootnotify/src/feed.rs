@@ -556,6 +556,15 @@ impl Feed {
         }
     }
 
+    /// Clears a mark a previous daemon left on the bar: the bar keeps the
+    /// mark as module state, so a restarted daemon must say so even
+    /// though it has nothing hovered yet. Best effort like
+    /// [`Feed::highlight`]; a missing bar arms the watch and the clear
+    /// goes when it appears.
+    pub fn clear_mark(&mut self) {
+        self.highlight(None, None);
+    }
+
     /// Whether a push is owed: the last attempt found no bar.
     pub fn owed(&self) -> bool {
         self.owed

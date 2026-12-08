@@ -1,0 +1,88 @@
+//! The resolver's contract: the loop's request never waits, the worker
+//! answers off it, and a wedged scoot cannot hold the caller.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixListener;
+use std::time::{Duration, Instant};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+use super::{Found, Request, Resolver};
+
+fn request(seq: u64, socket: std::path::PathBuf) -> Request {
+    Request {
+        seq,
+        socket: Some(socket),
+        chain: vec![42],
+        names: [String::new(), String::from("foot")],
+        hue: Some(280),
+    }
+}
+
+fn wait(resolver: &mut Resolver, timeout: Duration) -> Option<Found> {
+    let start = Instant::now();
+    loop {
+        if let Some(found) = resolver.take() {
+            return Some(found);
+        }
+        let left = timeout.checked_sub(start.elapsed())?;
+        let fd = resolver.poll_fd();
+        let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+        let spec = Timespec {
+            tv_sec: left.as_secs() as i64,
+            tv_nsec: i64::from(left.subsec_nanos()),
+        };
+        let _ = poll(&mut fds, Some(&spec));
+    }
+}
+
+#[test]
+fn the_worker_answers_off_the_calling_thread() {
+    let dir = tempfile::TempDir::with_prefix("scootnotify-source").unwrap();
+    let socket = dir.path().join("scoot.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        assert_eq!(line.trim_end(), r#"{"type":"windows"}"#);
+        (&stream)
+            .write_all(
+                br#"{"type":"windows","windows":[{"id":7,"app_id":"foot","pid":42,"output":0,"workspace":0,"floating":false,"rect":{"x":0}}]}
+"#,
+            )
+            .unwrap();
+    });
+    let mut resolver = Resolver::new().unwrap();
+    resolver.request(request(1, socket));
+    assert_eq!(
+        wait(&mut resolver, Duration::from_secs(2)),
+        Some(Found {
+            seq: 1,
+            window: Some(7)
+        })
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn a_request_never_waits_even_when_the_worker_is_wedged() {
+    // A listener that accepts and then never replies: the worker waits
+    // out its read timeout, but the caller must not wait at all.
+    let dir = tempfile::TempDir::with_prefix("scootnotify-source-wedged").unwrap();
+    let socket = dir.path().join("scoot.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        drop(stream);
+    });
+    let mut resolver = Resolver::new().unwrap();
+    let start = Instant::now();
+    for seq in 0..100 {
+        resolver.request(request(seq, socket.clone()));
+    }
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+    let _ = server.join();
+}
