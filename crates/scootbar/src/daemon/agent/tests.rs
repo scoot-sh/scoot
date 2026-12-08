@@ -430,3 +430,25 @@ fn a_spot_is_the_modules_center_from_its_outputs_left_edge() {
     assert_eq!(spot(module(3600, 36), 1920, 1600), None);
     assert_eq!(spot(module(i32::MIN, u32::MAX), i32::MAX, u32::MAX), None);
 }
+
+#[cfg(feature = "minimap")]
+#[test]
+fn a_highlight_reaches_the_minimap_and_bumps_only_on_change() {
+    let settings = crate::modules::Settings {
+        minimap: crate::modules::minimap::Settings::default(),
+        ..Default::default()
+    };
+    let module = crate::modules::minimap::stand_in(&settings);
+    let mut placed = vec![Placed {
+        id: crate::modules::minimap::ID,
+        module,
+        bindings: crate::action::Bindings::default(),
+        revision: 0,
+    }];
+    highlight_window(&mut placed, Some(12), Some(280));
+    assert_eq!(placed[0].revision, 1);
+    highlight_window(&mut placed, Some(12), Some(280));
+    assert_eq!(placed[0].revision, 1, "the same mark is no redraw");
+    highlight_window(&mut placed, None, None);
+    assert_eq!(placed[0].revision, 2);
+}

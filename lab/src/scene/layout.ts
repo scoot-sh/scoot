@@ -178,6 +178,18 @@ export interface MiniPlan {
 const idiv = (a: number, b: number) => Math.trunc(a / Math.max(1, b))
 
 /**
+ * The minimap block to mark for a card's source: the card's 1-based
+ * column when it is on this workspace, else none. A source on another
+ * workspace or output is not on this bar's strip, so nothing is marked
+ * (the native rule: the window id must be a column's focused window).
+ */
+export function minimapMark(column: number | null | undefined, columns: number, workspace: number, activeWorkspace: number): number | null {
+  return workspace === activeWorkspace && column !== null && column !== undefined && Number.isInteger(column) && column >= 1 && column <= columns
+    ? column - 1
+    : null
+}
+
+/**
  * scootbar's minimap plan (crates/scootbar/src/modules/minimap/layout.rs),
  * ported number for number so the lab draws what the bar draws: a fixed
  * capsule, blocks at their columns' share of it (the screen's share when

@@ -18,7 +18,9 @@ use super::{Minimap, Settings};
 use crate::action::{Action, ModuleAction, Trigger};
 use crate::density::Scale;
 use crate::modules::harness::Harness;
-use crate::modules::{ClickCtx, CustomDraw, Input, InvokeError, Measure, OutputView, Update};
+use crate::modules::{
+    ClickCtx, CustomDraw, Input, InvokeError, Measure, Module, OutputView, Update,
+};
 use crate::paint::{Canvas, Span};
 use crate::testfont;
 use crate::text::Text;
@@ -462,6 +464,136 @@ fn the_focused_block_is_the_accent_and_the_rest_a_tint_over_the_bar() {
     assert_eq!(at(edge.0, inset), rgb(theme.dim));
     let hovered = draw(&harness, &theme, true);
     assert_eq!(hovered(edge.0, inset), rgb(theme.hover));
+}
+
+#[test]
+fn a_marked_column_is_the_cards_app_color_at_full_strength() {
+    let (mut harness, mut scoot) = started();
+    let mut snapshot = snapshot("DP-1", &[936, 936], Some(1));
+    snapshot.columns[0].app_id = String::from("foot");
+    snapshot.columns[1].app_id = String::from("firefox");
+    send(&mut scoot, snapshot);
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let theme = Theme::default();
+    let x = PAD + 3 + 6;
+    let middle = HEIGHT / 2;
+    let before = draw(&harness, &theme, false)(x, middle);
+    let foot = scootui::app_color::app_accent("foot", theme.background, theme.foreground)
+        .expect("foot has a color")
+        .fill;
+    let claude = scootui::app_color::app_accent("claude", theme.background, theme.foreground)
+        .expect("claude has a color")
+        .fill;
+    assert_ne!(
+        before,
+        rgb(foot),
+        "an unmarked column is a half-strength tint"
+    );
+    assert_ne!(before, rgb(theme.background));
+
+    // The card's own hue, not the column's app: the mark says whose card
+    // this is, the same color its tile and wash carry.
+    assert_eq!(
+        harness.highlight_window(Some(10), Some(scootui::app_color::app_hue("claude"))),
+        Update::Changed
+    );
+    assert_eq!(draw(&harness, &theme, false)(x, middle), rgb(claude));
+    assert_eq!(
+        harness.highlight_window(Some(10), Some(scootui::app_color::app_hue("claude"))),
+        Update::Unchanged
+    );
+    // A window no column holds marks nothing, and says so.
+    assert_eq!(
+        harness.highlight_window(Some(999), Some(0)),
+        Update::Changed
+    );
+    assert_eq!(draw(&harness, &theme, false)(x, middle), before);
+    assert_eq!(harness.highlight_window(None, None), Update::Changed);
+    assert_eq!(draw(&harness, &theme, false)(x, middle), before);
+}
+
+#[test]
+fn a_dropped_subscription_clears_the_source_mark() {
+    let settings = crate::modules::Settings {
+        minimap: Settings::default(),
+        ..Default::default()
+    };
+    let mut module = Minimap::new(&settings, None, None);
+    assert_eq!(
+        module.highlight_window(Some(10), Some(280)),
+        Update::Changed
+    );
+    assert!(module.forget(), "the mark alone is worth a redraw");
+    assert_eq!(module.highlight_window(None, None), Update::Unchanged);
+}
+
+#[test]
+fn a_focused_column_keeps_its_own_fill_under_a_mark() {
+    let (mut harness, mut scoot) = started();
+    let mut strip = snapshot("DP-1", &[936, 936], Some(0));
+    strip.columns[0].app_id = String::from("foot");
+    strip.columns[1].app_id = String::from("firefox");
+    send(&mut scoot, strip);
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let theme = Theme::default();
+    let foot = scootui::app_color::app_accent("foot", theme.background, theme.foreground)
+        .expect("foot has a color")
+        .fill;
+    assert_eq!(
+        harness.highlight_window(Some(10), Some(scootui::app_color::app_hue("claude"))),
+        Update::Changed
+    );
+    assert_eq!(
+        draw(&harness, &theme, false)(PAD + 3 + 6, HEIGHT / 2),
+        rgb(foot),
+        "the focused column keeps its app color, not the card's hue"
+    );
+
+    // A configured active color also wins over the mark.
+    let color = crate::color::Color::parse("#ff0088").unwrap();
+    let (mut harness, mut scoot) = started_with(
+        Settings {
+            active_color: Some(color),
+            ..Settings::default()
+        },
+        None,
+    );
+    let mut strip = snapshot("DP-1", &[936, 936], Some(0));
+    strip.columns[0].app_id = String::from("foot");
+    send(&mut scoot, strip);
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(
+        harness.highlight_window(Some(10), Some(scootui::app_color::app_hue("claude"))),
+        Update::Changed
+    );
+    assert_eq!(
+        draw(&harness, &Theme::default(), false)(PAD + 3 + 6, HEIGHT / 2),
+        rgb(color)
+    );
+}
+
+#[test]
+fn a_mark_without_app_colors_uses_the_accent() {
+    let (mut harness, mut scoot) = started_with(
+        Settings {
+            app_colors: false,
+            ..Settings::default()
+        },
+        None,
+    );
+    let mut snapshot = snapshot("DP-1", &[936, 936], Some(1));
+    snapshot.columns[0].app_id = String::from("foot");
+    send(&mut scoot, snapshot);
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let theme = Theme::default();
+    assert_eq!(
+        harness.highlight_window(Some(10), Some(scootui::app_color::app_hue("claude"))),
+        Update::Changed
+    );
+    assert_eq!(
+        draw(&harness, &theme, false)(PAD + 3 + 6, HEIGHT / 2),
+        rgb(theme.accent)
+    );
 }
 
 #[test]

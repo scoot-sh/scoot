@@ -14,7 +14,7 @@
 // (native); "tether" adds a column map under each card (gap:notify-tether,
 // not native). Native but not mocked here: the exit motions (a dismissed
 // card slides to the edge, an expired one glides up toward the bar).
-import { computed, ref } from "vue"
+import { computed, ref, watchEffect } from "vue"
 import { OUTPUTS, state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
 import { cardAccent, NATIVE_CARD as C, nativeColors, primaryFill } from "../tokens/notify"
@@ -32,8 +32,9 @@ const t = useTheme()
 interface Card {
   id: string
   app: string
-  /** The column the sender's window sits in (tether). */
+  /** The column the sender's window sits in (tether), and its workspace. */
   column?: number
+  workspace?: number
   summary: string
   body?: string
   emoji?: string
@@ -92,6 +93,13 @@ const fanned = computed(() => !deck.value || state.notifyFan)
 const live = computed(() => liveAfter(Math.max(1, state.notifyCount)))
 const shown = computed(() => live.value.slice(0, 3))
 const hidden = computed(() => live.value.length - shown.value.length)
+// The card under the pointer (or keyboard focus) feeds the bar minimap's
+// source mark: its column on this workspace and the app color the mark
+// carries, as scootnotify sends them to the bar.
+watchEffect(() => {
+  const card = state.surfaces.notifications && state.notifyHover >= 0 ? shown.value[state.notifyHover] : undefined
+  state.notifySource = card?.column ? { column: card.column, workspace: card.workspace ?? state.activeWorkspace, app: card.app } : null
+})
 // The deck: critical cards break out and show in full above it; the rest
 // collapse behind the newest, at most two sheets deep.
 const broken = computed(() => (deck.value ? shown.value.filter((c) => c.urgency === "critical") : []))

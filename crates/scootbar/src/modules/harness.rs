@@ -96,6 +96,13 @@ impl Harness {
         self.module.on_set(value)
     }
 
+    /// A `highlight-window` request, as the daemon hands it over.
+    #[cfg(feature = "minimap")]
+    #[allow(dead_code)]
+    pub fn highlight_window(&mut self, window: Option<u64>, hue: Option<u32>) -> Update {
+        self.module.highlight_window(window, hue)
+    }
+
     /// Whether the module says it may show a tooltip (`Module::tooltips`).
     #[cfg(feature = "popup")]
     pub fn tooltips(&self) -> bool {

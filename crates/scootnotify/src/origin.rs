@@ -31,8 +31,10 @@
 //! is not an error: the click dismisses, as it always did.
 //!
 //! The scoot requests are hand-written lines with a timeout each way, as
-//! scootbar's `scoot.rs` does: a wedged scoot costs one bounded wait, on a
-//! click or a `list`, never on an arrival or the loop's idle path.
+//! scootbar's `scoot.rs` does, and the connect itself is bounded
+//! ([`connect_within`]): a wedged scoot costs one bounded wait, on a
+//! click, a `list`, or the minimap mark's worker (`crate::source`), never
+//! on an arrival or the daemon loop's idle path.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -216,15 +218,58 @@ fn socket() -> Option<PathBuf> {
 /// One request line to scoot at `socket` and its one-line reply, or
 /// `None` on any failure or past `timeout` either way.
 fn ask(socket: &Path, line: &[u8], timeout: Duration) -> Option<Value> {
-    let mut stream = UnixStream::connect(socket).ok()?;
-    stream.set_read_timeout(Some(timeout)).ok()?;
-    stream.set_write_timeout(Some(timeout)).ok()?;
+    let mut stream = connect_within(socket, timeout)?;
     stream.write_all(line).ok()?;
     let mut reply = String::new();
     BufReader::new((&stream).take(MAX_REPLY))
         .read_line(&mut reply)
         .ok()?;
     serde_json::from_str(&reply).ok()
+}
+
+/// Connects to scoot at `socket`, giving up at `timeout`: a non-blocking
+/// connect polled for writability, then a peer check, with the same
+/// timeout on the reads and writes that follow. A blocking `connect` to a
+/// wedged peer with a full accept backlog can wait forever; this bounds
+/// every caller of [`ask`], including the minimap mark's worker.
+fn connect_within(socket: &Path, timeout: Duration) -> Option<UnixStream> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::net::{
+        AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, getpeername, socket_with,
+    };
+    let address = SocketAddrUnix::new(socket).ok()?;
+    let fd = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )
+    .ok()?;
+    match connect(&fd, &address) {
+        Ok(()) => {}
+        Err(error) if error == rustix::io::Errno::INPROGRESS => {
+            let mut fds = [PollFd::new(&fd, PollFlags::OUT)];
+            let spec = Timespec {
+                tv_sec: timeout.as_secs().min(i64::MAX as u64) as i64,
+                tv_nsec: i64::from(timeout.subsec_nanos()),
+            };
+            match poll(&mut fds, Some(&spec)) {
+                Ok(0) | Err(_) => return None,
+                Ok(_) => {
+                    // Writable after a refused connect still says no peer.
+                    getpeername(&fd).ok()?;
+                }
+            }
+        }
+        Err(_) => return None,
+    }
+    let stream = UnixStream::from(fd);
+    // The fd was non-blocking for the connect; the timeout-bearing reads
+    // and writes below want blocking semantics.
+    stream.set_nonblocking(false).ok()?;
+    stream.set_read_timeout(Some(timeout)).ok()?;
+    stream.set_write_timeout(Some(timeout)).ok()?;
+    Some(stream)
 }
 
 /// The compositor's layout gap, which an unset `margin_px` follows: the
@@ -272,6 +317,27 @@ pub(crate) fn focus_source_at(socket: &Path, chain: &[u32], names: &[&str]) -> O
     let id = pick(&windows, chain, names)?;
     let answer = ask(socket, focus_line(id).as_bytes(), TIMEOUT)?;
     (answer.get("type")? != "error").then_some(id)
+}
+
+/// The window a card's source is among scoot's windows, without focusing
+/// it: what the bar's minimap marks while the card is hovered or a center
+/// row focused. `None` without scoot, an answer, or a match. One bounded
+/// `windows` query, asked only when the source changes.
+pub fn source_window(chain: &[u32], names: &[&str]) -> Option<u64> {
+    source_window_at(&socket()?, chain, names, LOCATE_TIMEOUT)
+}
+
+/// [`source_window`] through scoot's socket at `socket`.
+pub(crate) fn source_window_at(
+    socket: &Path,
+    chain: &[u32],
+    names: &[&str],
+    timeout: Duration,
+) -> Option<u64> {
+    let windows = windows_at(socket, timeout)?;
+    // The window alone: no column count is needed for the mark, and
+    // `pick` does not build or sort the windows' x values.
+    pick(&windows, chain, names)
 }
 
 /// scoot's windows, asked once (at most [`LOCATE_TIMEOUT`] each way):

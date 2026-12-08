@@ -3,7 +3,7 @@
 //! Every request is answered at once, from the daemon's state: `query`
 //! and `layout` read what is drawn (`agent`), `invoke` runs an action as a
 //! click would, `subscribe` dedicates the connection to events (`events`),
-//! `reload` re-reads the
+//! `highlight-window` marks the minimap's source column, `reload` re-reads the
 //! config file and live-applies it, `version` and `kill` are what they
 //! sound like, and `set` goes to the module (only `push` takes one).
 //!
@@ -159,6 +159,10 @@ impl Handler for Responder<'_> {
                     Ok(()) => write_reply(out, &Reply::Ok { scope: None }),
                     Err(message) => write_reply(out, &Reply::Error { message: &message }),
                 }
+            }
+            Request::HighlightWindow { window, hue } => {
+                agent::highlight_window(&mut self.state.content.modules, window, hue);
+                write_reply(out, &Reply::Ok { scope: None });
             }
             Request::Subscribe { events } => {
                 if self.subscribers >= MAX_SUBSCRIBERS {

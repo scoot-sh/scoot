@@ -1,11 +1,14 @@
 //! The one timer's deadline: armed only while a visible card owes an
 //! expiry or a relabel, disarmed otherwise.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::next_wake;
+use super::{Marked, Marks, Move, Pending, SourceKey, Sources, next_wake, wanted_source};
+use crate::bus::notify::Incoming;
+use crate::bus::server::Server;
 use crate::config::{Config, TimeStyle};
-use crate::model::store::Notification;
+use crate::model::store::{Arrival, IdFile, Notification, Store};
 use crate::popup::relabel_wait;
 use crate::view::layout;
 
@@ -17,6 +20,218 @@ fn card(id: u32, created_ms: u64) -> Notification {
     let mut note = crate::view::render::tests::note(id, "Build finished", "ok");
     note.created_ms = created_ms;
     note
+}
+
+#[test]
+fn a_center_focus_wins_over_a_hovered_card() {
+    assert_eq!(wanted_source(None, None), None);
+    assert_eq!(wanted_source(Some(3), None), Some(SourceKey::Entry(3)));
+    assert_eq!(wanted_source(None, Some(9)), Some(SourceKey::Card(9)));
+    assert_eq!(
+        wanted_source(Some(3), Some(9)),
+        Some(SourceKey::Entry(3)),
+        "the keyboard's row is the one being read"
+    );
+}
+
+fn shown(store: &mut Store, app: &str) -> u32 {
+    let (arrival, _) = store.notify(incoming(":1.1", app), Instant::now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("a fresh card shows");
+    };
+    id
+}
+
+fn incoming(sender: &str, app: &str) -> Incoming {
+    Incoming {
+        app_name: app.to_owned(),
+        replaces_id: 0,
+        app_icon: String::new(),
+        summary: "s".to_owned(),
+        body: "b".to_owned(),
+        actions: Vec::new(),
+        hints: Default::default(),
+        expire_timeout: -1,
+        sender: sender.to_owned(),
+    }
+}
+
+#[test]
+fn a_gone_marked_source_clears_once() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let (arrival, _) = store.notify(incoming(":1.1", "foot"), Instant::now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("a fresh card shows");
+    };
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(id),
+            window: Some(7),
+        }),
+        ..Marks::default()
+    };
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(id)), &store),
+        Move::None
+    ));
+    store.dismiss(id);
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(id)), &store),
+        Move::Clear
+    ));
+    assert_eq!(marks.marked.as_ref().and_then(|marked| marked.window), None);
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(id)), &store),
+        Move::None
+    ));
+}
+
+#[test]
+fn a_live_mark_survives_a_pending_source_that_goes() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(a),
+            window: Some(7),
+        }),
+        pending: Some(Pending {
+            source: SourceKey::Card(b),
+            seq: 2,
+            hue: None,
+        }),
+        seq: 2,
+    };
+    store.dismiss(b);
+    assert!(
+        matches!(marks.step(Some(SourceKey::Card(a)), &store), Move::None),
+        "a dead pending source must not clear the live mark"
+    );
+    assert_eq!(
+        marks.marked.as_ref().and_then(|marked| marked.window),
+        Some(7)
+    );
+    assert!(marks.pending.is_none());
+}
+
+#[test]
+fn a_wanted_source_that_is_gone_clears_another_visible_mark() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(a),
+            window: Some(7),
+        }),
+        ..Marks::default()
+    };
+    store.dismiss(b);
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(b)), &store),
+        Move::Clear
+    ));
+    assert_eq!(marks.marked.as_ref().and_then(|marked| marked.window), None);
+}
+
+#[test]
+fn returning_to_the_marked_source_cancels_the_answer_between() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(a),
+            window: Some(7),
+        }),
+        pending: Some(Pending {
+            source: SourceKey::Card(b),
+            seq: 2,
+            hue: None,
+        }),
+        seq: 2,
+    };
+    // A -> B -> A before the worker answers B: the B answer must be
+    // invalidated, and A's mark must stay.
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(a)), &store),
+        Move::None
+    ));
+    assert!(marks.pending.is_none(), "B's request is cancelled");
+    assert_eq!(
+        marks.marked.as_ref().and_then(|marked| marked.window),
+        Some(7)
+    );
+    assert_eq!(marks.seq, 3, "the stale answer's sequence is retired");
+    assert!(
+        !marks.accepts(2),
+        "the in-flight B answer cannot apply after A comes back"
+    );
+}
+
+#[test]
+fn returning_to_a_source_without_a_mark_requests_it_again() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let mut marks = Marks {
+        pending: Some(Pending {
+            source: SourceKey::Card(b),
+            seq: 2,
+            hue: None,
+        }),
+        seq: 2,
+        ..Marks::default()
+    };
+    // A was never marked: coming back to it must ask for A, not leave B's
+    // answer pending.
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(a)), &store),
+        Move::Request(SourceKey::Card(id)) if id == a
+    ));
+    assert!(marks.pending.is_none());
+    assert!(!marks.accepts(2));
+}
+
+#[test]
+fn a_repeated_source_request_reuses_its_data_without_allocating() {
+    let mut server = Server::new(Config::default(), IdFile::open(None));
+    server.set_scoot_socket(std::path::PathBuf::from("/nonexistent-scoot.sock"));
+    let (arrival, _) = server
+        .store_mut()
+        .notify(incoming(":1.1", "Firefox"), Instant::now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("a fresh card shows");
+    };
+    let mut sources = Sources::default();
+    let first = sources
+        .request(&server, SourceKey::Card(id), 7)
+        .expect("a request");
+    assert_eq!(first.seq, 7);
+    assert_eq!(first.data.names, [String::new(), String::from("Firefox")]);
+    assert_eq!(first.data.hue, Some(scootui::app_color::app_hue("Firefox")));
+    assert_eq!(
+        first.data.socket.as_deref(),
+        Some(Path::new("/nonexistent-scoot.sock"))
+    );
+    let (second, allocs) = scootbg_mem::count_allocations(|| {
+        sources
+            .request(&server, SourceKey::Card(id), 8)
+            .expect("a request")
+    });
+    assert_eq!(
+        allocs, 0,
+        "the warm source request is one Arc clone, no allocation"
+    );
+    assert_eq!(second.seq, 8);
+    assert!(std::sync::Arc::ptr_eq(&first.data, &second.data));
+    assert!(
+        sources
+            .request(&server, SourceKey::Card(id + 1), 9)
+            .is_none(),
+        "a card that is gone needs no request"
+    );
 }
 
 /// The relabel a stack owes, as the daemon reads it: none without a live

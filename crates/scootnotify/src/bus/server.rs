@@ -862,6 +862,18 @@ impl Server {
         }
     }
 
+    /// Whether origins can be resolved at all: `false` when the config
+    /// turned the bus pid query off, which also turns the minimap mark off.
+    pub fn sources_enabled(&self) -> bool {
+        !self.origin_timeout.is_zero()
+    }
+
+    /// The scoot socket a source query uses: `None` means the
+    /// environment's (`SCOOT_SOCKET`, else `XDG_RUNTIME_DIR/scoot.sock`).
+    pub fn source_socket(&self) -> Option<std::path::PathBuf> {
+        self.scoot_socket.clone()
+    }
+
     /// Points `list`'s window query at `socket` instead of the
     /// environment's scoot.
     #[cfg(test)]

@@ -323,6 +323,18 @@ answered `ok` once the popup exists; no bar on screen is an error. The
 desktop audio profile uses it for the volume and brightness keys, and falls
 back to the wob OSD when no bar is running.
 
+**`highlight-window [WINDOW]`** (a raw request, not a `msg` verb) marks
+the [minimap](./modules.md#column-minimap) column whose focused window is
+`WINDOW`. The request is
+`{"protocol":1,"type":"highlight-window","window":12,"hue":280}` and
+answers `ok`; no `window` (or `null`, or `0`) clears the mark. `hue` is optional,
+the card's app color in degrees: without it the bar uses the column's own
+app hue, and with `app-colors = false` it uses the accent either way. A
+focused column keeps its focused fill (`active-color` included); the mark
+lights another column, and a source in a clipped column marks nothing
+(see [Column minimap](./modules.md#column-minimap)). scootnotify sends it
+while a card is hovered or a notification center row is focused.
+
 **`subscribe [module] [output]`** keeps the connection open and prints one
 JSON line per event, after one `{"type":"subscribed","events":[...]}`
 line. With no kind named, it is both. A `module` event is a `query` entry

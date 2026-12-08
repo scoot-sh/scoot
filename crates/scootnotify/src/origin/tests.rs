@@ -227,6 +227,118 @@ fn the_column_counts_tiled_windows_left_to_right_on_their_workspace() {
 }
 
 #[test]
+fn a_scoot_with_a_full_backlog_gives_up_within_the_timeout() {
+    use std::time::Instant;
+
+    use rustix::net::{
+        AddressFamily, SocketAddrUnix, SocketFlags, SocketType, bind, connect, listen, socket_with,
+    };
+
+    let path = std::env::temp_dir().join(format!("scootnotify-wedged-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    let address = SocketAddrUnix::new(&path).unwrap();
+    bind(&listener, &address).unwrap();
+    listen(&listener, 0).unwrap();
+    // Fill the zero-deep accept queue with non-blocking connects that
+    // stay pending: a blocking connect here would never return.
+    let mut held = Vec::new();
+    for _ in 0..16 {
+        let fd = socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )
+        .unwrap();
+        match connect(&fd, &address) {
+            Ok(()) => held.push(fd),
+            Err(error) if error == rustix::io::Errno::INPROGRESS => held.push(fd),
+            Err(_) => break,
+        }
+    }
+    let start = Instant::now();
+    assert!(
+        connect_within(&path, Duration::from_millis(50)).is_none(),
+        "a full backlog must not complete"
+    );
+    let waited = start.elapsed();
+    assert!(waited < Duration::from_secs(1), "{waited:?}");
+    drop(held);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_wedged_source_query_is_bounded_for_the_worker() {
+    use std::time::Instant;
+
+    use std::io::BufReader;
+    use std::os::unix::net::UnixListener;
+
+    let path = std::env::temp_dir().join(format!(
+        "scootnotify-wedged-query-{}.sock",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        let _ = BufReader::new(&stream).read_line(&mut line);
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        drop(stream);
+    });
+    let start = Instant::now();
+    assert!(
+        source_window_at(
+            &path,
+            &[4242],
+            &["foot"],
+            std::time::Duration::from_millis(50)
+        )
+        .is_none()
+    );
+    let waited = start.elapsed();
+    eprintln!("BENCH wedged_source_query_ms={}", waited.as_millis());
+    assert!(waited < std::time::Duration::from_secs(1), "{waited:?}");
+    let _ = server.join();
+}
+
+#[test]
+fn a_mark_finds_only_the_source_window_from_one_query() {
+    let windows = json!({"type": "windows", "windows": [
+        {"id": 11, "app_id": "foot", "pid": 7, "output": 1, "workspace": 0, "rect": {"x": 0}},
+        {"id": 12, "app_id": "foot", "pid": 4242, "output": 1, "workspace": 0, "rect": {"x": 800}},
+    ]});
+    let (path, scoot) = fake_scoot("source-window", windows, json!({"type": "ok"}));
+    assert_eq!(
+        source_window_at(&path, &[9000, 4242], &[], LOCATE_TIMEOUT),
+        Some(12)
+    );
+    drop(UnixStream::connect(&path));
+    let _ = scoot.join();
+    let _ = std::fs::remove_file(&path);
+    // A name match works too, and no match is none, not an error.
+    let windows = json!({"type": "windows", "windows": [
+        {"id": 1, "app_id": "mpv", "pid": 3, "output": 1, "workspace": 0, "rect": {"x": 0}},
+    ]});
+    let (path, scoot) = fake_scoot("source-window-name", windows, json!({"type": "ok"}));
+    assert_eq!(
+        source_window_at(&path, &[], &["mpv"], LOCATE_TIMEOUT),
+        Some(1)
+    );
+    drop(UnixStream::connect(&path));
+    let _ = scoot.join();
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn a_list_finds_the_window_and_its_column_from_one_query() {
     let windows = json!({"type": "windows", "windows": [
         {"id": 11, "app_id": "foot", "pid": 7, "output": 1, "workspace": 0, "rect": {"x": 0}},

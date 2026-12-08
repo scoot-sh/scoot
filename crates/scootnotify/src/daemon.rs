@@ -11,12 +11,18 @@
 //! no cards. The control socket adds a poll timeout only while a stalled
 //! peer's deadline or the listener's rest lapses, never at idle.
 //!
+//! The bar minimap's source lookup runs on one worker thread (`source`),
+//! never on this loop: a hover or a center arrow key queues a request,
+//! and a bounded scoot query wakes the loop through a pipe with the
+//! answer. A slow or wedged scoot can delay the mark, not the cards.
+//!
 //! Exit statuses: 0 done (only `--check` exits on its own; the daemon
 //! runs until killed), 1 failed, 3 the name is owned.
 
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use scoot_dbus::conn::{self, Conn, Event};
@@ -29,8 +35,9 @@ use crate::config::{self, Config};
 use crate::control::respond::{AppliedReload, Responder};
 use crate::feed::Feed;
 use crate::look::{self, Look};
-use crate::model::store::IdFile;
+use crate::model::store::{IdFile, Store};
 use crate::popup::{self, Popup};
+use crate::source::{self, Resolver};
 
 /// Runs the daemon: owns the name, serves until killed or the bus goes
 /// away. Returns the exit status (3 when the name is owned).
@@ -139,6 +146,9 @@ pub fn serve(config_path: Option<&str>, font_path: Option<&str>) -> i32 {
     // started later shows its placeholder until then).
     let mut feed = Feed::new(&config);
     feed.baseline(server.store());
+    // A mark is the bar's module state and survives this daemon: clear
+    // whatever a previous run left, even with nothing hovered yet.
+    feed.clear_mark();
     // Ask where the bar's bell is before the first card needs it: a card
     // can only enter from (or expire into) a bell the feed has heard.
     feed.ask_layout(server.store());
@@ -212,6 +222,250 @@ enum LoopEnd {
     CompositorGone,
 }
 
+/// The card or center row whose source column the bar's minimap marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceKey {
+    Card(u32),
+    Entry(u64),
+}
+
+/// What the minimap was last told to mark: the source it came from and
+/// the window it resolved to (`None` when nothing matched, which clears
+/// the mark).
+struct Marked {
+    source: SourceKey,
+    window: Option<u64>,
+}
+
+/// What one turn's mark bookkeeping asks the caller to do.
+enum Move {
+    None,
+    Clear,
+    Request(SourceKey),
+}
+
+/// A resolution the worker has not answered yet: the source it belongs to,
+/// the sequence the daemon wants, and the hue that goes with the answer.
+struct Pending {
+    source: SourceKey,
+    seq: u64,
+    hue: Option<u32>,
+}
+
+/// The mark the bar holds, the request in flight, and the sequence that
+/// tells a stale answer from the current one.
+#[derive(Default)]
+struct Marks {
+    marked: Option<Marked>,
+    pending: Option<Pending>,
+    seq: u64,
+}
+
+impl Marks {
+    fn next_seq(&mut self) -> u64 {
+        self.seq = self.seq.wrapping_add(1);
+        self.seq
+    }
+
+    fn marked_source(&self) -> Option<SourceKey> {
+        self.marked.as_ref().map(|marked| marked.source)
+    }
+
+    fn pending_source(&self) -> Option<SourceKey> {
+        self.pending.as_ref().map(|pending| pending.source)
+    }
+
+    /// Whether `seq` is the answer the loop is still waiting for: a
+    /// cancelled or replaced request's answer is dropped here.
+    fn accepts(&self, seq: u64) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.seq == seq)
+    }
+
+    /// No visible mark and no request: what a close, a clear or a refused
+    /// source leaves.
+    fn clear(&mut self) {
+        self.marked = None;
+        self.pending = None;
+        self.next_seq();
+    }
+
+    /// One turn of the mark state machine.
+    ///
+    /// A request for a source that is no longer wanted is invalidated
+    /// before anything else, so a return to the marked source cannot be
+    /// overwritten by the answer for the source in between. Only the
+    /// *marked* source's disappearance clears the visible mark; a dead
+    /// pending source only cancels its own request.
+    fn step(&mut self, wanted: Option<SourceKey>, store: &Store) -> Move {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| Some(pending.source) != wanted)
+        {
+            self.pending = None;
+            self.next_seq();
+        }
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| !source_alive(store, pending.source))
+        {
+            self.pending = None;
+            self.next_seq();
+        }
+        if self
+            .marked
+            .as_ref()
+            .is_some_and(|marked| marked.window.is_some() && !source_alive(store, marked.source))
+        {
+            if let Some(marked) = self.marked.as_mut() {
+                marked.window = None;
+            }
+            return Move::Clear;
+        }
+        match wanted {
+            None => {
+                let had = self
+                    .marked
+                    .as_ref()
+                    .is_some_and(|marked| marked.window.is_some())
+                    || self.pending.is_some();
+                self.clear();
+                if had { Move::Clear } else { Move::None }
+            }
+            Some(source) if !source_alive(store, source) => {
+                let had = self
+                    .marked
+                    .as_ref()
+                    .is_some_and(|marked| marked.window.is_some());
+                self.pending = None;
+                self.marked = Some(Marked {
+                    source,
+                    window: None,
+                });
+                if had { Move::Clear } else { Move::None }
+            }
+            Some(source) => {
+                if self.marked_source() == Some(source) || self.pending_source() == Some(source) {
+                    Move::None
+                } else {
+                    Move::Request(source)
+                }
+            }
+        }
+    }
+}
+
+/// The source the minimap marks now: the center's keyboard focus wins over
+/// a card hovered under the panel.
+fn wanted_source(center_entry: Option<u64>, hovered_card: Option<u32>) -> Option<SourceKey> {
+    center_entry
+        .map(SourceKey::Entry)
+        .or(hovered_card.map(SourceKey::Card))
+}
+
+/// Sources whose request data is kept: a hover, a key repeat through the
+/// center, or a return through another card reuses the entry instead of
+/// copying the ancestry and names again.
+const MAX_SOURCE_CACHE: usize = 16;
+
+/// The request data for `source`, or `None` when the source is gone or
+/// origins are off (which clears the mark). This is the one copy of the
+/// ancestry, names and socket; [`Sources`] keeps it for the next hover.
+fn source_data(server: &Server, source: SourceKey) -> Option<source::Data> {
+    if !server.sources_enabled() {
+        return None;
+    }
+    let (chain, desktop_entry, app_name) = match source {
+        SourceKey::Card(id) => {
+            let note = server.store().get(id)?;
+            (
+                note.origin.clone(),
+                note.desktop_entry.clone(),
+                note.app_name.clone(),
+            )
+        }
+        SourceKey::Entry(key) => {
+            let entry = server.store().history().get(key)?;
+            (
+                entry.origin.clone(),
+                entry.desktop_entry.clone(),
+                entry.app_name.clone(),
+            )
+        }
+    };
+    let name = if desktop_entry.trim().is_empty() {
+        app_name.as_str()
+    } else {
+        desktop_entry.as_str()
+    };
+    let hue = (!name.trim().is_empty()).then(|| scootui::app_color::app_hue(name));
+    Some(source::Data {
+        socket: server.source_socket(),
+        chain,
+        names: [desktop_entry, app_name],
+        hue,
+    })
+}
+
+/// Whether cached data still describes `source`: a replace can change the
+/// app names or add an ancestry, and the request must follow it.
+fn source_data_matches(server: &Server, source: SourceKey, data: &source::Data) -> bool {
+    let matches = |origin: &[u32], desktop_entry: &str, app_name: &str| {
+        origin == data.chain.as_slice()
+            && desktop_entry == data.names[0].as_str()
+            && app_name == data.names[1].as_str()
+    };
+    match source {
+        SourceKey::Card(id) => server
+            .store()
+            .get(id)
+            .is_some_and(|note| matches(&note.origin, &note.desktop_entry, &note.app_name)),
+        SourceKey::Entry(key) => server
+            .store()
+            .history()
+            .get(key)
+            .is_some_and(|entry| matches(&entry.origin, &entry.desktop_entry, &entry.app_name)),
+    }
+}
+
+/// The request data kept per source: repeated hovers and center key repeats
+/// reuse the shared copy, so only the first visit to a source allocates.
+#[derive(Default)]
+struct Sources {
+    cache: Vec<(SourceKey, Arc<source::Data>)>,
+}
+
+impl Sources {
+    fn request(&mut self, server: &Server, source: SourceKey, seq: u64) -> Option<source::Request> {
+        if let Some((_, data)) = self.cache.iter().find(|(key, _)| *key == source)
+            && source_data_matches(server, source, data)
+        {
+            return Some(source::Request {
+                seq,
+                data: Arc::clone(data),
+            });
+        }
+        let data = Arc::new(source_data(server, source)?);
+        self.cache.retain(|(key, _)| *key != source);
+        if self.cache.len() >= MAX_SOURCE_CACHE {
+            self.cache.remove(0);
+        }
+        self.cache.push((source, Arc::clone(&data)));
+        Some(source::Request { seq, data })
+    }
+}
+
+/// Whether the store still has the card or history entry `source` names.
+fn source_alive(store: &Store, source: SourceKey) -> bool {
+    match source {
+        SourceKey::Card(id) => store.get(id).is_some(),
+        SourceKey::Entry(key) => store.history().get(key).is_some(),
+    }
+}
+
 /// Serves until the bus or the compositor goes away: pumps method calls
 /// into the server, serves the control clients (`list`, `dismiss`,
 /// `invoke`, `reload`, `subscribe`, `version`), arms one timerfd to the
@@ -234,6 +488,19 @@ fn run_loop(
         None => return LoopEnd::BusGone,
     };
     let mut hovered = false;
+    // The minimap mark and the source query in flight. The query runs on
+    // its own thread: this loop never waits on scoot.
+    let mut marks = Marks::default();
+    let mut sources = Sources::default();
+    let mut resolver = match Resolver::new() {
+        Ok(resolver) => Some(resolver),
+        Err(error) => {
+            warn(format_args!(
+                "scootnotify: no source resolver ({error}); the minimap mark is off"
+            ));
+            None
+        }
+    };
     // The turn's closes, handed to the popup for its exit motion (kept
     // across turns, so a warm turn allocates nothing for it).
     let mut closed = Vec::new();
@@ -484,6 +751,41 @@ fn run_loop(
                 popup.frost_mut().release();
             }
         }
+        // The bar's minimap marks the source column of the card under the
+        // pointer, else the center row the keyboard is on. A card or
+        // entry that goes while still marked clears at once; a new source
+        // is one request to the worker, never a query on this loop.
+        let wanted = wanted_source(
+            center.as_ref().and_then(Center::focused_entry),
+            popup.as_ref().and_then(Popup::hovered_card),
+        );
+        match marks.step(wanted, server.store()) {
+            Move::None => {}
+            Move::Clear => feed.highlight(None, None),
+            Move::Request(source) => match sources.request(server, source, marks.next_seq()) {
+                Some(request) if resolver.is_some() => {
+                    marks.pending = Some(Pending {
+                        source,
+                        seq: request.seq,
+                        hue: request.data.hue,
+                    });
+                    if let Some(resolver) = resolver.as_mut() {
+                        resolver.request(request);
+                    }
+                }
+                // Origins off, the source vanished, or no worker: a
+                // silent marked "no window" stops a retry every turn.
+                _ => {
+                    feed.highlight(None, None);
+                    marks.pending = None;
+                    marks.marked = Some(Marked {
+                        source,
+                        window: None,
+                    });
+                    marks.next_seq();
+                }
+            },
+        }
         // The bar feed pushes on change only: arrivals, expiries,
         // dismissals, restores, DND toggles and the landings applied just
         // above all happened before this, so the pushed state is the
@@ -566,6 +868,7 @@ fn run_loop(
                 center: center.as_ref().and_then(Center::fd),
                 dnd: dnd_timer.as_ref().map(|timer| timer.as_fd()),
                 frost: frost_fds,
+                resolve: resolver.as_ref().map(Resolver::poll_fd),
                 toasts: toasts.as_ref().map(crate::toast::subscribe::Feed::fd),
                 toast_surface: toast_surface.as_ref().map(|surface| surface.fd()),
             },
@@ -581,6 +884,20 @@ fn run_loop(
             && let Some(timer) = dnd_timer.as_ref()
         {
             drain_timer(timer);
+        }
+        // The worker resolved a source: mark it only if its sequence is
+        // still the one the loop waits for. A newer hover may have
+        // replaced it while the answer was in flight.
+        if woke.resolve
+            && let Some(found) = resolver.as_mut().and_then(Resolver::take)
+            && marks.accepts(found.seq)
+            && let Some(pending) = marks.pending.take()
+        {
+            feed.highlight(found.window, pending.hue);
+            marks.marked = Some(Marked {
+                source: pending.source,
+                window: found.window,
+            });
         }
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);
         // A toast wake is drained at the top of the next turn.
@@ -946,6 +1263,9 @@ struct Extra<'fd> {
     /// open (`scootui::frost`): readable only on a wallpaper or setting
     /// change.
     frost: [Option<BorrowedFd<'fd>>; 2],
+    /// The source resolver's answer pipe, always present; readable when a
+    /// worker has finished a request.
+    resolve: Option<BorrowedFd<'fd>>,
     /// The toast subscription's wake pipe.
     toasts: Option<BorrowedFd<'fd>>,
     /// The toast surface's Wayland fd, while one is up.
@@ -960,6 +1280,7 @@ struct Woke {
     center: bool,
     dnd: bool,
     frost: bool,
+    resolve: bool,
     toasts: bool,
     toast_surface: bool,
 }
@@ -992,7 +1313,12 @@ fn poll_turn(
     feed: &Feed,
 ) -> Woke {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    let mut fds = Vec::with_capacity(11 + control.conns().len());
+    // Upper bound over every fd this poll can add: the bus and timer, the
+    // optional Wayland fd, up to MAX_CHILDREN rule pidfds, the listener,
+    // the control clients, the feed's push and watch, the center, quiet
+    // hours, the two frost fds, the source resolver, and the toast feed
+    // and surface. A poll never reallocates.
+    let mut fds = Vec::with_capacity(18 + control.conns().len());
     fds.push(PollFd::new(&bus, PollFlags::IN));
     fds.push(PollFd::new(&timer, PollFlags::IN));
     // Unwrapped beside the bus: the binding lives for the poll, and the
@@ -1061,6 +1387,12 @@ fn poll_turn(
             *slot = Some(fds.len() - 1);
         }
     }
+    let resolve_fd = extra.resolve.unwrap_or(bus);
+    let mut resolve_at = None;
+    if extra.resolve.is_some() {
+        fds.push(PollFd::new(&resolve_fd, PollFlags::IN));
+        resolve_at = Some(fds.len() - 1);
+    }
     let toast_fd = extra.toasts.unwrap_or(bus);
     let mut toasts_at = None;
     if extra.toasts.is_some() {
@@ -1099,6 +1431,7 @@ fn poll_turn(
         center: fired(center_at),
         dnd: fired(dnd_at),
         frost: frost_at.into_iter().any(fired),
+        resolve: fired(resolve_at),
         toasts: fired(toasts_at),
         toast_surface,
     }

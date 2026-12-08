@@ -109,6 +109,12 @@ impl Popup {
     pub fn view(&self) -> StackView {
         view(&self.app)
     }
+
+    /// The card the pointer or a touch rests on, if any: the daemon asks
+    /// so the bar's minimap can mark its source column. Cheap, no I/O.
+    pub fn hovered_card(&self) -> Option<u32> {
+        super::hovered_card(self.app.hover)
+    }
 }
 
 /// The view of `app`: the socket's reply body, and what the unit tests

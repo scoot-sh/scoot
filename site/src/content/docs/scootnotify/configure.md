@@ -264,6 +264,34 @@ keys: `latest-hue` is the newest arrival's app color, and a card landing
 in the bell adds `received` (a sequence that changes with every landing)
 with `received-hue` (that app's color). A `push` module ignores them.
 
+A card hovered on the stack, or a row focused in the notification
+center, sends one more line besides the count:
+`{"protocol":1,"type":"highlight-window","window":12,"hue":280}` (no
+`window`, `null`, or `0` clears it). It asks the bar's
+[`minimap`](../scootbar/modules.md#column-minimap) to fill the column
+whose focused window is `window` in the card's app hue. When the center
+is open with a row focused, that row wins over a card hovered under the
+panel. The look's `card.app-accent = false` and a critical card's
+`urgent` tile do not change the app hue; the bar's own `app-colors`
+decides whether the mark uses the hue or the accent, and a focused
+column keeps its focused fill (`active-color` included).
+
+The bar write is non-blocking on the daemon's loop: one short line on
+its own connection, closed without waiting for the reply. The scoot
+`windows` query is off the loop on one worker thread with a bounded
+connect and read, so a slow or wedged scoot cannot hold up cards,
+expiry, signals or input; a missing or wedged bar costs the loop no
+wait either. A source on another workspace draws nothing on the current
+strip; the held window id stays, so switching to that workspace lets the
+mark appear. A source on another output is marked on that output's bar
+at once: one scootbar process draws every output's strip, and the strip
+that holds the window matches. A source in a clipped minimap column, a
+floating window, or a stacked window that is not its column's focused
+window marks nothing.
+The daemon sends one clear at startup, so a mark left by a previous run
+cannot outlive it while the bar is running; a clear attempted while no
+bar answers is dropped, and a bar started later has no mark to clear.
+
 - `bar_icon_unread`: the icon sent beside the unread count, overriding
   the module's static icon while set. Type: empty or exactly one
   character. Default: empty (no icon sent). Example:

@@ -47,6 +47,10 @@ wait with their clocks stopped.
   [History](./configure.md#history).
 - Shows the history in a [notification center](./center.md) under the
   bar's bell.
+- Marks the source column on the bar's [column
+  minimap](../scootbar/modules.md#column-minimap) while a card is
+  hovered or a center row is focused: where the card's click will go,
+  before the click.
 - Draws scoot's own brief confirmations -- "Screenshot copied", a reload
   warning, a look change, the no-bar volume level -- on a corner surface,
   one line at a time. A toast drawn at a card's corner sits above the card

@@ -210,7 +210,11 @@ fn push_event(buf: &mut Vec<u8>, name: &str) {
 /// records the values it was sent. Runs until `expect` connections are
 /// served or the deadline passes.
 struct FakeBar {
+    /// Every request line's `value`, for the `set` pushes.
     received: Arc<Mutex<Vec<serde_json::Value>>>,
+    /// Every request line as parsed, so a verb with no `value` (the
+    /// minimap's highlight) is visible too.
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
     thread: Option<std::thread::JoinHandle<usize>>,
 }
 
@@ -274,11 +278,15 @@ impl FakeBar {
         answer: Answer,
     ) -> Self {
         let received = Arc::new(Mutex::new(Vec::new()));
+        let requests = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&received);
-        let thread =
-            std::thread::spawn(move || serve_loop(listener, &recorded, reply, expect, answer));
+        let logged = Arc::clone(&requests);
+        let thread = std::thread::spawn(move || {
+            serve_loop(listener, &recorded, &logged, reply, expect, answer)
+        });
         Self {
             received,
+            requests,
             thread: Some(thread),
         }
     }
@@ -289,6 +297,7 @@ impl FakeBar {
 fn serve_loop(
     listener: UnixListener,
     recorded: &Arc<Mutex<Vec<serde_json::Value>>>,
+    logged: &Arc<Mutex<Vec<serde_json::Value>>>,
     reply: &'static str,
     expect: usize,
     answer: Answer,
@@ -306,9 +315,11 @@ fn serve_loop(
                 let mut line = String::new();
                 if reader.read_line(&mut line).is_ok()
                     && let Ok(request) = serde_json::from_str::<serde_json::Value>(&line)
-                    && let Some(value) = request.get("value").cloned()
                 {
-                    recorded.lock().expect("received locks").push(value);
+                    if let Some(value) = request.get("value").cloned() {
+                        recorded.lock().expect("received locks").push(value);
+                    }
+                    logged.lock().expect("requests lock").push(request);
                 }
                 match answer {
                     Answer::Immediate => {}
@@ -341,6 +352,27 @@ fn serve_loop(
 impl FakeBar {
     fn received(&self) -> Vec<serde_json::Value> {
         self.received.lock().expect("received locks").clone()
+    }
+
+    fn requests(&self) -> Vec<serde_json::Value> {
+        self.requests.lock().expect("requests lock").clone()
+    }
+
+    /// Waits for `count` request lines, then returns them: the bar's
+    /// accept thread runs beside the test, so a just-written line can
+    /// still be in flight.
+    fn requests_until(&self, count: usize) -> Vec<serde_json::Value> {
+        for _ in 0..2000 {
+            let requests = self.requests();
+            if requests.len() >= count {
+                return requests;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!(
+            "the fake bar saw {} of {count} requests",
+            self.requests().len()
+        );
     }
 
     fn served(mut self) -> usize {
@@ -382,6 +414,98 @@ fn baseline_sends_nothing_and_change_pushes_once() {
     let received = bar.received();
     assert_eq!(received.len(), 1, "exactly one push for one change");
     assert_eq!(received[0], payload(State::of(&store), "", ""));
+    assert_eq!(bar.served(), 1);
+}
+
+#[test]
+fn a_highlight_is_one_best_effort_line_and_clears() {
+    let (_dir, socket) = scratch_socket("highlight");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 2);
+    let store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    feed.highlight(Some(12), Some(280));
+    feed.highlight(None, None);
+    let requests = bar.requests_until(2);
+    assert_eq!(
+        requests[0],
+        serde_json::json!({"protocol": 1, "type": "highlight-window", "window": 12, "hue": 280})
+    );
+    assert_eq!(
+        requests[1],
+        serde_json::json!({"protocol": 1, "type": "highlight-window"}),
+        "no window clears, with no hue"
+    );
+    assert!(!feed.owed(), "the count push is untouched");
+    assert!(feed.poll_fd().is_none(), "a mark costs no watch");
+    assert_eq!(bar.served(), 2);
+}
+
+#[test]
+fn a_placed_push_re_marks_a_bar_that_restarted_mid_hover() {
+    let (_dir, socket) = scratch_socket("highlight-restart");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 5);
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    feed.highlight(Some(12), Some(280));
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    shown(&mut store, ":1.1", "b");
+    assert!(feed.sync(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    let requests = bar.requests_until(5);
+    let marks = requests
+        .iter()
+        .filter(|request| request.get("type") == Some(&serde_json::json!("highlight-window")))
+        .count();
+    assert_eq!(
+        marks, 3,
+        "the first mark plus one per placed count push: {requests:?}"
+    );
+    assert_eq!(bar.served(), 5);
+}
+
+#[test]
+fn a_restart_clears_a_mark_left_by_the_previous_daemon() {
+    let (_dir, socket) = scratch_socket("highlight-startup");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 1);
+    let store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    feed.clear_mark();
+    let requests = bar.requests_until(1);
+    assert_eq!(
+        requests[0],
+        serde_json::json!({"protocol": 1, "type": "highlight-window"}),
+        "the bar starts with no mark"
+    );
+    assert_eq!(bar.served(), 1);
+}
+
+#[test]
+fn a_highlight_without_a_bar_is_dropped_not_owed() {
+    let (_dir, socket) = scratch_socket("highlight-nobar");
+    let store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    feed.highlight(Some(12), Some(280));
+    assert!(!feed.owed(), "a best-effort mark never owes a count push");
+    assert!(feed.poll_fd().is_none(), "a missing bar costs no watch");
+    assert!(feed.poll_timeout().is_none());
+}
+
+#[test]
+fn a_cleared_highlight_does_not_resend_an_old_one() {
+    let (_dir, socket) = scratch_socket("highlight-same");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 1);
+    let store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    feed.highlight(Some(12), None);
+    feed.highlight(Some(12), None);
+    assert_eq!(bar.requests_until(1).len(), 1);
     assert_eq!(bar.served(), 1);
 }
 

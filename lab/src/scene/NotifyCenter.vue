@@ -24,7 +24,7 @@
 // Three directions are mocked (state.center.variant): "wash" (the native
 // choice), "islands" (each group its own floating card, no panel) and
 // "rail" (one plain panel, each group joined by a spine in its color).
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from "vue"
 import { state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
 import { cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, nativeColors } from "../tokens/notify"
@@ -47,6 +47,8 @@ interface Entry {
   /** Still open (held by do-not-disturb): its actions can be invoked. */
   actions?: string[]
   critical?: boolean
+  /** The source window's column on its workspace (1-based), for the bar minimap's keyboard-focus mark. */
+  column?: number
 }
 interface Group {
   app: string
@@ -62,13 +64,13 @@ const SAMPLE: Group[] = [
   {
     app: "foot",
     entries: [
-      { key: 6, summary: "cargo clippy", body: "No warnings in 14 crates", time: "now" },
-      { key: 5, summary: "Tests passed", body: "333 tests run: 333 passed, 0 skipped", time: "now" },
-      { key: 3, summary: "Compiling scoot", body: "212 of 336 crates", time: "now", progress: 63 },
+      { key: 6, summary: "cargo clippy", body: "No warnings in 14 crates", time: "now", column: 2 },
+      { key: 5, summary: "Tests passed", body: "333 tests run: 333 passed, 0 skipped", time: "now", column: 2 },
+      { key: 3, summary: "Compiling scoot", body: "212 of 336 crates", time: "now", progress: 63, column: 2 },
     ],
   },
-  { app: "claude", entries: [{ key: 2, summary: "Waiting for your review", body: "3 files changed in crates/scootui", time: "now" }] },
-  { app: "Firefox", entries: [{ key: 1, summary: "Download complete", body: "scoot-default-desktop.png, 2.4 MB", time: "now" }] },
+  { app: "claude", entries: [{ key: 2, summary: "Waiting for your review", body: "3 files changed in crates/scootui", time: "now", column: 4 }] },
+  { app: "Firefox", entries: [{ key: 1, summary: "Download complete", body: "scoot-default-desktop.png, 2.4 MB", time: "now", column: 3 }] },
 ]
 
 /** Entries dismissed in the lab (the dismiss button): they slide out. */
@@ -90,6 +92,19 @@ const groups = computed(() =>
     : SAMPLE.map((g) => ({ ...g, entries: g.entries.filter((e) => !dismissed.has(e.key)) })).filter((g) => g.entries.length),
 )
 const unread = computed(() => groups.value.reduce((k, g) => k + g.entries.filter((e) => e.unread).length, 0))
+// The focused entry's source, for the bar minimap: native marks the column
+// of the window the focused history row came from, so the lab does the
+// same from its sample entries' columns.
+watchEffect(() => {
+  const focus = state.center.focus
+  if (!state.surfaces.center || typeof focus !== "number") {
+    state.centerSource = null
+    return
+  }
+  const group = groups.value.find((g) => g.entries.some((e) => e.key === focus))
+  const entry = group?.entries.find((e) => e.key === focus)
+  state.centerSource = group && entry?.column ? { column: entry.column, workspace: state.activeWorkspace, app: group.app } : null
+})
 
 function accent(app: string) {
   const nn = n.value

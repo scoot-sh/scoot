@@ -214,6 +214,37 @@ left = ["workspaces", "minimap", "window-title"]
   app, and every block with `app-colors = false`, falls back to `accent`
   for the focused block and the foreground at the `pressed` state step
   for the others; the outline and overflow dots are `dim`.
+- **The source column is marked.** While a notification card is hovered,
+  or a row in the notification center is focused, scootnotify sends the
+  bar `highlight-window` with the card's source window and app hue. The
+  column whose focused window is that window is filled in the card's app
+  color at full strength, so a click's destination shows before the
+  click. This is the app's hue, not a critical card's `urgent` tile and
+  not the look's accent when the notifier's `card.app-accent` is off;
+  the bar's own `app-colors` setting decides whether the mark uses the
+  hue (`true`) or the accent (`false`). A focused column keeps its
+  focused fill, including a configured `active-color`; the mark is for
+  the other columns, and a source in the focused column is already
+  visible. When the notification center is open with a row focused, that
+  row wins over a card hovered under the panel.
+- **What is not marked.** A source on another workspace is not on the
+  current workspace's strip, so that strip marks nothing; switching to
+  the workspace lets the held window id match and the mark appears. A
+  source on another **output** is different: scootbar draws one bar
+  process with a strip per output, so that output's minimap is marked at
+  once, while this output's strip still marks nothing. A column stacking
+  several windows marks only when the card's window is the column's
+  focused one (what scoot's `columns` event carries), and a floating
+  window has no column. When the strip is wider than the capsule, the
+  blocks shown are the ones around the focused column; a source in a
+  clipped column marks nothing (the `more` dots say where it is).
+- **Clearing.** The mark clears when the pointer leaves the card, the
+  card closes, the source is gone, the bar's scoot subscription drops, or
+  the bar restarts; when the center closes (or its focus moves to a
+  header) a card still hovered under it takes the mark. A restarted
+  scootnotify sends
+  one clear at startup, so a mark cannot outlive it while the bar is
+  running; a bar that appears after that clear has no mark to clear.
 - **Needs scoot.** The module subscribes to scoot's `columns` event on
   its control socket (`$SCOOT_SOCKET`, else `scoot.sock` in
   `$XDG_RUNTIME_DIR`; see [events](../msg/events.md)). Under another
