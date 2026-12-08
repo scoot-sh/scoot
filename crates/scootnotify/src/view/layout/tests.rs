@@ -230,7 +230,7 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
         assert_eq!(now.rect, moved(was.rect));
         assert_eq!(now.progress_bar, was.progress_bar.map(moved));
         assert_eq!(
-            now.capsule.map(|capsule| moved(capsule.ring)),
+            now.capsule.map(|capsule| capsule.ring),
             was.capsule.map(|capsule| moved(capsule.ring))
         );
         assert_eq!(now.id, was.id);
