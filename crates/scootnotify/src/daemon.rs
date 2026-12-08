@@ -366,6 +366,26 @@ fn wanted_source(center_entry: Option<u64>, hovered_card: Option<u32>) -> Option
         .or(hovered_card.map(SourceKey::Card))
 }
 
+/// The tether a resolved source draws: only a card's map, never a center
+/// row's, and only when the map names a real column. The bar mark still
+/// uses the window for a floating source; the card tether has none.
+fn tether_for(
+    source: SourceKey,
+    map: Option<crate::origin::ColumnMap>,
+) -> Option<crate::view::layout::Tether> {
+    let SourceKey::Card(card) = source else {
+        return None;
+    };
+    let map = map?;
+    (map.column >= 1 && map.column <= map.columns && map.columns >= 1).then_some(
+        crate::view::layout::Tether {
+            card,
+            column: map.column,
+            columns: map.columns,
+        },
+    )
+}
+
 /// Sources whose request data is kept: a hover, a key repeat through the
 /// center, or a return through another card reuses the entry instead of
 /// copying the ancestry and names again.
@@ -761,30 +781,46 @@ fn run_loop(
         );
         match marks.step(wanted, server.store()) {
             Move::None => {}
-            Move::Clear => feed.highlight(None, None),
-            Move::Request(source) => match sources.request(server, source, marks.next_seq()) {
-                Some(request) if resolver.is_some() => {
-                    marks.pending = Some(Pending {
-                        source,
-                        seq: request.seq,
-                        hue: request.data.hue,
-                    });
-                    if let Some(resolver) = resolver.as_mut() {
-                        resolver.request(request);
+            Move::Clear => {
+                feed.highlight(None, None);
+                if let Some(popup) = popup.as_mut() {
+                    popup.set_tether(None);
+                }
+            }
+            Move::Request(source) => {
+                // A card that is no longer hovered must not keep its row
+                // while the new source resolves: the answer sets the new
+                // tether, and a center row never draws one.
+                if let Some(popup) = popup.as_mut() {
+                    popup.set_tether(None);
+                }
+                match sources.request(server, source, marks.next_seq()) {
+                    Some(request) if resolver.is_some() => {
+                        marks.pending = Some(Pending {
+                            source,
+                            seq: request.seq,
+                            hue: request.data.hue,
+                        });
+                        if let Some(resolver) = resolver.as_mut() {
+                            resolver.request(request);
+                        }
+                    }
+                    // Origins off, the source vanished, or no worker: a
+                    // silent marked "no window" stops a retry every turn.
+                    _ => {
+                        feed.highlight(None, None);
+                        if let Some(popup) = popup.as_mut() {
+                            popup.set_tether(None);
+                        }
+                        marks.pending = None;
+                        marks.marked = Some(Marked {
+                            source,
+                            window: None,
+                        });
+                        marks.next_seq();
                     }
                 }
-                // Origins off, the source vanished, or no worker: a
-                // silent marked "no window" stops a retry every turn.
-                _ => {
-                    feed.highlight(None, None);
-                    marks.pending = None;
-                    marks.marked = Some(Marked {
-                        source,
-                        window: None,
-                    });
-                    marks.next_seq();
-                }
-            },
+            }
         }
         // The bar feed pushes on change only: arrivals, expiries,
         // dismissals, restores, DND toggles and the landings applied just
@@ -898,6 +934,9 @@ fn run_loop(
                 source: pending.source,
                 window: found.window,
             });
+            if let Some(popup) = popup.as_mut() {
+                popup.set_tether(tether_for(pending.source, found.map));
+            }
         }
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);
         // A toast wake is drained at the top of the next turn.

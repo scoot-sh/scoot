@@ -805,3 +805,177 @@ fn a_plain_body_wraps_as_the_general_wrap_does() {
         }
     }
 }
+
+#[test]
+fn the_tether_plan_is_pinned_for_the_lab() {
+    // The same fixture the lab's signature test reads, so the two plans
+    // stay one.
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("tether-fixture.json")).unwrap();
+    let metrics = &fixture["metrics"];
+    assert_eq!(metrics["cell"], TETHER_CELL);
+    assert_eq!(metrics["height"], TETHER_H);
+    assert_eq!(metrics["gap"], TETHER_GAP);
+    assert_eq!(metrics["min_cell"], TETHER_MIN_CELL);
+    assert_eq!(metrics["max_cells"], TETHER_MAX_CELLS);
+    assert_eq!(metrics["hint"], TETHER_HINT);
+    for case in fixture["cases"].as_array().unwrap() {
+        let columns = case["columns"].as_u64().unwrap() as u32;
+        let column = case["column"].as_u64().unwrap() as u32;
+        let available = case["available"].as_u64().unwrap() as u32;
+        let plan = tether_plan(columns, column, available);
+        assert_eq!(plan.first, case["first"].as_u64().unwrap() as u32, "{case}");
+        assert_eq!(plan.count, case["count"].as_u64().unwrap() as u32, "{case}");
+        assert_eq!(plan.cell, case["cell"].as_u64().unwrap() as u32, "{case}");
+        assert_eq!(
+            plan.more_left,
+            case["more_left"].as_bool().unwrap(),
+            "{case}"
+        );
+        assert_eq!(
+            plan.more_right,
+            case["more_right"].as_bool().unwrap(),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn the_tether_adds_a_row_to_its_card_alone() {
+    let text = text();
+    let config = Config::default();
+    let first = note(1, "a", "first", "one");
+    let second = note(2, "b", "second", "two");
+    let plain = layout(&[&first, &second], &config, &text, 13.0, 2_000);
+    let tethered = layout_with_tether(
+        &[&first, &second],
+        &config,
+        &text,
+        13.0,
+        2_000,
+        &Look::default(),
+        &Wall::utc(),
+        Some(Tether {
+            card: 1,
+            column: 2,
+            columns: 3,
+        }),
+    );
+    assert!(tethered.cards[1].tether.is_some(), "card 1 carries it");
+    assert!(tethered.cards[0].tether.is_none(), "card 2 does not");
+    let row = tethered.cards[1].tether.as_ref().unwrap();
+    assert_eq!(row.cells.len(), 3);
+    assert_eq!(row.lit, 1);
+    assert!(row.left.is_none() && row.right.is_none());
+    // Below the meta line, at the text column, left to right.
+    let base = &plain.cards[1];
+    assert!(row.cells[0].y >= base.app.baseline as u32);
+    assert!(row.cells[0].x > base.rect.x);
+    assert!(row.cells.windows(2).all(|pair| pair[0].x < pair[1].x));
+    assert!(row.cells.iter().all(|cell| cell.height == TETHER_H));
+    // The row is inside the card, and the card grew by exactly its height
+    // plus the space above.
+    let card = &tethered.cards[1];
+    let last = row.cells.last().unwrap();
+    assert!(last.y + last.height < card.rect.y + card.rect.height);
+    assert_eq!(card.rect.height, base.rect.height + TETHER_ABOVE + TETHER_H);
+}
+
+#[test]
+fn a_tether_with_no_column_or_card_draws_nothing() {
+    let text = text();
+    let config = Config::default();
+    let note = note(1, "a", "first", "one");
+    for tether in [
+        Tether {
+            card: 99,
+            column: 2,
+            columns: 3,
+        },
+        Tether {
+            card: 1,
+            column: 0,
+            columns: 3,
+        },
+        Tether {
+            card: 1,
+            column: 2,
+            columns: 0,
+        },
+        Tether {
+            card: 1,
+            column: 4,
+            columns: 3,
+        },
+    ] {
+        let stack = layout_with_tether(
+            &[&note],
+            &config,
+            &text,
+            13.0,
+            2_000,
+            &Look::default(),
+            &Wall::utc(),
+            Some(tether),
+        );
+        assert!(stack.cards[0].tether.is_none(), "{tether:?}");
+    }
+}
+
+#[test]
+fn the_tether_moves_with_its_card() {
+    let text = text();
+    let config = Config::default();
+    let note = note(1, "a", "first", "one");
+    let stack = layout_with_tether(
+        &[&note],
+        &config,
+        &text,
+        13.0,
+        2_000,
+        &Look::default(),
+        &Wall::utc(),
+        Some(Tether {
+            card: 1,
+            column: 2,
+            columns: 3,
+        }),
+    );
+    let card = &stack.cards[0];
+    let row = card.tether.as_ref().unwrap();
+    let moved = card.translated(5, 7);
+    let moved_row = moved.tether.as_ref().unwrap();
+    assert_eq!(moved_row.lit, row.lit);
+    for (before, after) in row.cells.iter().zip(&moved_row.cells) {
+        assert_eq!(after.x, before.x - 5);
+        assert_eq!(after.y, before.y - 7);
+    }
+}
+
+#[test]
+fn a_long_tether_clips_around_its_source_with_hints() {
+    let text = text();
+    let config = Config::default();
+    let note = note(1, "a", "first", "one");
+    let stack = layout_with_tether(
+        &[&note],
+        &config,
+        &text,
+        13.0,
+        2_000,
+        &Look::default(),
+        &Wall::utc(),
+        Some(Tether {
+            card: 1,
+            column: 100,
+            columns: 100,
+        }),
+    );
+    let row = stack.cards[0].tether.as_ref().unwrap();
+    assert_eq!(row.cells.len(), TETHER_MAX_CELLS as usize);
+    assert_eq!(row.lit, row.cells.len() - 1, "the source is the last cell");
+    assert!(row.left.is_some(), "columns clipped on the left");
+    assert!(row.right.is_none(), "nothing past the source");
+    let left = row.left.unwrap();
+    assert!(left.x < row.cells[0].x);
+}

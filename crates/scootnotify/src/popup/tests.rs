@@ -202,6 +202,7 @@ fn hit_tests_buttons_before_bodies() {
             fill: Look::default().fill_stops(),
             wash: None,
             lifted: Look::default().fill_stops(),
+            tether: None,
         }],
         hidden: 0,
         pill: Some(crate::view::layout::Pill {
@@ -928,6 +929,75 @@ fn app_with(actions: &[(&str, &str)]) -> App {
     app.stack = layout::layout(&live, &app.config, &make_text(), 13.0, 2_000);
     app.pointer_in = true;
     app
+}
+
+#[test]
+fn a_tether_dirties_the_layout_only_when_it_changes() {
+    let mut app = App::new(Config::default(), Look::default());
+    app.text = Some(make_text());
+    let notes = [note(1, "Card", "A body that wraps")];
+    let live: Vec<&Notification> = notes.iter().collect();
+    let tether = layout::Tether {
+        card: 1,
+        column: 2,
+        columns: 3,
+    };
+    let laid_out = |app: &App| {
+        layout::layout_with_tether(
+            &live,
+            &app.config,
+            app.text.as_ref().unwrap(),
+            13.0,
+            2_000,
+            &app.look,
+            &app.wall,
+            app.tether,
+        )
+    };
+    app.set_tether(Some(tether));
+    assert!(app.refresh_due, "a new map asks for a layout");
+    assert!(laid_out(&app).cards[0].tether.is_some());
+    app.refresh_due = false; // what the layout pass does
+    app.set_tether(Some(tether));
+    assert!(!app.refresh_due, "the same map costs no layout");
+    app.set_tether(None);
+    assert!(app.refresh_due);
+    assert!(laid_out(&app).cards[0].tether.is_none());
+}
+
+#[test]
+fn a_click_on_the_tether_is_the_body_go() {
+    let mut app = app_with(&[]);
+    let notes = [note(1, "Card", "A body that wraps")];
+    let live: Vec<&Notification> = notes.iter().collect();
+    app.stack = layout::layout_with_tether(
+        &live,
+        &app.config,
+        &make_text(),
+        13.0,
+        2_000,
+        &app.look,
+        &app.wall,
+        Some(layout::Tether {
+            card: 1,
+            column: 2,
+            columns: 3,
+        }),
+    );
+    let cell = app.stack.cards[0]
+        .tether
+        .as_ref()
+        .expect("the tether row")
+        .cells[0];
+    (app.pointer_x, app.pointer_y) = (
+        i64::from(cell.x + cell.width / 2),
+        i64::from(cell.y + cell.height / 2),
+    );
+    assert_eq!(app.hit(), Some(Hit::Card(1, None)));
+    app.press(app.hit(), 21, 0, false);
+    app.release(0);
+    let click = app.clicks.back().expect("a tether click queues the go");
+    assert_eq!((click.id, click.key.as_deref()), (1, None));
 }
 
 fn body_point(app: &App) -> (i64, i64) {

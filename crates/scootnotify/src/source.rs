@@ -12,10 +12,11 @@
 //! longer wants is dropped. The worker is single, so two hovers cannot
 //! pile up threads or queries.
 //!
-//! The worker's query uses [`origin::source_window_at`], whose connect,
-//! read and write are all bounded by [`origin::LOCATE_TIMEOUT`]: a scoot
-//! with a full accept backlog makes the worker wait that long, never the
-//! loop.
+//! The worker's query uses [`origin::locate_at`], whose connect, read and
+//! write are all bounded by [`origin::LOCATE_TIMEOUT`]: a scoot with a
+//! full accept backlog makes the worker wait that long, never the loop.
+//! Its one `windows` reply answers both the bar's mark and the hovered
+//! card's tether (the source column and its workspace's column count).
 
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
@@ -45,12 +46,14 @@ pub struct Request {
     pub data: Arc<Data>,
 }
 
-/// The worker's answer: the sequence it answers and the source window
-/// (`None` for no match, no scoot, or origins off).
+/// The worker's answer: the sequence it answers, the source window
+/// (`None` for no match, no scoot, or origins off), and its column map
+/// (`None` for no match or a floating source).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Found {
     pub seq: u64,
     pub window: Option<u64>,
+    pub map: Option<origin::ColumnMap>,
 }
 
 #[derive(Default)]
@@ -152,18 +155,20 @@ fn worker(shared: &Arc<Mutex<Shared>>, wake: &UnixStream, results: &UnixStream) 
             request.data.names[0].as_str(),
             request.data.names[1].as_str(),
         ];
-        let window = match &request.data.socket {
-            Some(socket) => origin::source_window_at(
-                socket,
-                &request.data.chain,
-                &names,
-                origin::LOCATE_TIMEOUT,
-            ),
-            None => origin::source_window(&request.data.chain, &names),
+        let located = match &request.data.socket {
+            Some(socket) => {
+                origin::locate_at(socket, &request.data.chain, &names, origin::LOCATE_TIMEOUT)
+            }
+            None => origin::locate(&request.data.chain, &names),
+        };
+        let (window, map) = match located {
+            Some(located) => (Some(located.window), located.map),
+            None => (None, None),
         };
         lock(shared).result = Some(Found {
             seq: request.seq,
             window,
+            map,
         });
         let _ = rustix::io::write(results.as_fd(), &[1]);
     }

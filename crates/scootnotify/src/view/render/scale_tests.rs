@@ -67,10 +67,18 @@ impl Scene {
     }
 
     fn stack(&mut self, notes: &[Notification]) -> layout::Stack {
+        self.stack_with_tether(notes, None)
+    }
+
+    fn stack_with_tether(
+        &mut self,
+        notes: &[Notification],
+        tether: Option<layout::Tether>,
+    ) -> layout::Stack {
         let live: Vec<&Notification> = notes.iter().collect();
         let pad = self.logical.as_ref().map_or(Pad::ZERO, Shadow::pad);
         let stack = layout::inset(
-            layout::layout_styled(
+            layout::layout_with_tether(
                 &live,
                 &self.config,
                 &self.text,
@@ -78,6 +86,7 @@ impl Scene {
                 2_000,
                 &self.look,
                 &crate::view::clock::Wall::utc(),
+                tether,
             ),
             pad,
         );
@@ -790,6 +799,42 @@ fn the_close_glyph_is_painted_without_hover() {
         assert!(
             changed > 0,
             "the close glyph is drawn with no hover at {scale}"
+        );
+    }
+}
+
+#[test]
+fn the_tether_is_the_same_map_at_every_scale() {
+    for scale in [Scale::Integer(1), Scale::Integer(2)] {
+        let mut scene = Scene::new(ShadowStyle::None, scale);
+        let single = note(1, "Hello", "World");
+        let stack = scene.stack_with_tether(
+            &[single],
+            Some(layout::Tether {
+                card: 1,
+                column: 2,
+                columns: 3,
+            }),
+        );
+        let card = &stack.cards[0];
+        let row = card.tether.as_ref().expect("the tether row");
+        let dev = scene.dev();
+        // The logical map is the same; only its device mapping changes.
+        assert_eq!(row.cells.len(), 3);
+        assert_eq!(row.lit, 1);
+        let cell = dev.rect(row.cells[1]);
+        assert_eq!(cell.x, dev.len(row.cells[1].x));
+        assert_eq!(cell.width, dev.len(row.cells[1].width));
+        let (pixels, width, _) = scene.paint(&stack);
+        let x = cell.x + cell.width / 2;
+        let y = cell.y + cell.height / 2;
+        let at = (y as usize * width as usize + x as usize) * 4;
+        let got = [pixels[at + 2], pixels[at + 1], pixels[at]];
+        let want = card.accent.fill;
+        let close = |a: u8, b: u8| a.abs_diff(b) <= 1;
+        assert!(
+            close(got[0], want.r) && close(got[1], want.g) && close(got[2], want.b),
+            "{scale:?}: {got:?} is not {want:?}"
         );
     }
 }

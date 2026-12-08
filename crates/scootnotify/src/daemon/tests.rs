@@ -4,7 +4,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::{Marked, Marks, Move, Pending, SourceKey, Sources, next_wake, wanted_source};
+use super::{
+    Marked, Marks, Move, Pending, SourceKey, Sources, next_wake, tether_for, wanted_source,
+};
 use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
 use crate::config::{Config, TimeStyle};
@@ -31,6 +33,39 @@ fn a_center_focus_wins_over_a_hovered_card() {
         wanted_source(Some(3), Some(9)),
         Some(SourceKey::Entry(3)),
         "the keyboard's row is the one being read"
+    );
+}
+
+#[test]
+fn only_a_card_with_a_real_column_gets_a_tether() {
+    let map = crate::origin::ColumnMap {
+        column: 2,
+        columns: 3,
+    };
+    assert_eq!(
+        tether_for(SourceKey::Card(7), Some(map)),
+        Some(layout::Tether {
+            card: 7,
+            column: 2,
+            columns: 3
+        })
+    );
+    assert_eq!(
+        tether_for(SourceKey::Entry(7), Some(map)),
+        None,
+        "a center row has no card to draw under"
+    );
+    assert_eq!(tether_for(SourceKey::Card(7), None), None, "a float");
+    assert_eq!(
+        tether_for(
+            SourceKey::Card(7),
+            Some(crate::origin::ColumnMap {
+                column: 0,
+                columns: 0
+            })
+        ),
+        None,
+        "no column"
     );
 }
 
