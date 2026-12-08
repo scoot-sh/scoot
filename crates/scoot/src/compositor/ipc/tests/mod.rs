@@ -23,6 +23,7 @@ mod global_shortcuts;
 mod keyboard;
 mod lock;
 mod targeted;
+mod toast;
 mod workspace;
 
 /// Shrinks how much unread data the kernel will hold for writes to `stream`.

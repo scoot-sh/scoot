@@ -5,7 +5,7 @@ use scoot_ipc::{
     Action, BindRow, EventKind, Horizontal, KeyboardLayout, LookEntry, OutputAdded, OutputChanged,
     OutputRemoved, OutputRestored, OutputSnapshot, OutputTarget, PROTOCOL_VERSION, PointerButton,
     Rect, ReloadScope, Request, Response, SCREENSHOT_CURSOR_DEFAULT, Screenshot, ShortcutInfo,
-    SkippedBind, WindowSnapshot, WorkspaceSnapshot, decode, encode,
+    SkippedBind, Toast, ToastPosition, WindowSnapshot, WorkspaceSnapshot, decode, encode,
 };
 use serde_json::{Value, json};
 fn json_of<T: serde::Serialize>(value: &T) -> Value {
@@ -508,8 +508,8 @@ fn a_reload_report_round_trips_with_both_lists() {
 #[test]
 fn reworded_reload_refusals_are_payload_not_wire_format() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
+        PROTOCOL_VERSION, 18,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let response = Response::Reloaded {
         applied: vec!["autostart.commands".into()],
@@ -1328,8 +1328,8 @@ fn an_output_changed_event_round_trips_with_the_new_mode() {
 #[test]
 fn an_output_added_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
+        PROTOCOL_VERSION, 18,
+        "the output-added event moved the protocol 9 → 10 (and the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let response = Response::OutputAdded(OutputAdded {
         output: 3,
@@ -1467,8 +1467,8 @@ fn a_locked_query_round_trips_with_the_live_state() {
 #[test]
 fn a_binds_query_round_trips_rows_and_skipped() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
+        PROTOCOL_VERSION, 18,
+        "the binds reply moved the protocol 8 → 9 (and the output-added event 9 → 10, the look-layer event 10 → 11, the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let request = Request::Binds;
     assert_eq!(json_of(&request), json!({ "type": "binds" }));
@@ -1601,8 +1601,8 @@ fn a_lock_changed_event_round_trips_for_both_transitions() {
 #[test]
 fn a_look_changed_event_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
+        PROTOCOL_VERSION, 18,
+        "the look-layer event moved the protocol 10 → 11 (and the look IPC 11 → 12, the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Look],
@@ -1645,8 +1645,8 @@ fn a_look_changed_event_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_look_apply_round_trips_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
+        PROTOCOL_VERSION, 18,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let request = Request::LookApply {
         name: "moonrise".into(),
@@ -1706,8 +1706,8 @@ fn a_look_apply_round_trips_and_moved_the_protocol() {
 #[test]
 fn a_looks_query_round_trips_catalog_active_and_state_dir() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
+        PROTOCOL_VERSION, 18,
+        "the look IPC moved the protocol 11 → 12 (and the global shortcuts 12 → 13, the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let request = Request::Looks;
     assert_eq!(json_of(&request), json!({ "type": "looks" }));
@@ -1958,9 +1958,10 @@ fn a_wallpaper_wait_reload_round_trips_as_its_own_tag() {
 #[test]
 fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
+        PROTOCOL_VERSION, 18,
         "the wallpaper-wait reload is additive: the request half is a new tag, \
-         the reply half the existing Reloaded, so the protocol does not move"
+         the reply half the existing Reloaded, so that tag does not move the protocol \
+         (later reply tags, the toast among them, did)"
     );
     #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(tag = "type", rename_all = "snake_case")]
@@ -2001,8 +2002,8 @@ fn a_wallpaper_wait_reload_against_an_older_server_is_an_error_never_immediate()
 #[test]
 fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17)"
+        PROTOCOL_VERSION, 18,
+        "the global shortcuts moved the protocol 12 → 13 (and the strip event 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let register = Request::ShortcutRegister {
         app_id: "org.obs-studio".into(),
@@ -2145,8 +2146,8 @@ fn global_shortcut_requests_and_events_round_trip_and_moved_the_protocol() {
 #[test]
 fn a_columns_subscribe_and_snapshot_round_trip() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the strip event moved the protocol 13 → 14, the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17"
+        PROTOCOL_VERSION, 18,
+        "the strip event moved the protocol 13 → 14 (and the columns' app_id 14 → 15, the switcher 15 → 16, the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Columns],
@@ -2230,8 +2231,8 @@ fn a_column_without_an_app_id_decodes_empty() {
 #[test]
 fn the_switcher_actions_request_and_event_round_trip() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the switcher moved the protocol 15 → 16, the accessibility event 16 → 17"
+        PROTOCOL_VERSION, 18,
+        "the switcher moved the protocol 15 → 16 (and the accessibility event 16 → 17, the toast event 17 → 18)"
     );
     let recent = Request::Action(Action::FocusRecent { n: 1 });
     assert_eq!(
@@ -2402,8 +2403,8 @@ fn reloaded_carries_the_fade_additively() {
 #[test]
 fn an_accessibility_subscribe_and_snapshot_round_trip() {
     assert_eq!(
-        PROTOCOL_VERSION, 17,
-        "the accessibility event moved it 16 → 17"
+        PROTOCOL_VERSION, 18,
+        "the accessibility event moved it 16 → 17 (and the toast event 17 → 18)"
     );
     let request = Request::Subscribe {
         events: vec![EventKind::Accessibility],
@@ -2430,4 +2431,89 @@ fn an_accessibility_subscribe_and_snapshot_round_trip() {
         panic!("a bare accessibility event decodes");
     };
     assert!(!bare.reduce_transparency);
+}
+
+/// The toast request, its reply and its event kind: one line, an optional
+/// value bar, and the position/duration the config applied. Both optional
+/// fields are omitted (not null) when absent, so the compact shape is the
+/// common one. A new reply tag, so it moved the protocol 17 → 18; the
+/// request half stays additive.
+#[test]
+fn a_toast_request_reply_and_event_round_trip() {
+    let request = Request::Toast {
+        source: "volume".to_owned(),
+        message: Some("Volume 49 %".to_owned()),
+        value: Some(49),
+        max: Some(100),
+        muted: false,
+    };
+    assert_eq!(
+        json_of(&request),
+        json!({
+            "type": "toast",
+            "source": "volume",
+            "message": "Volume 49 %",
+            "value": 49,
+            "max": 100,
+            "muted": false,
+        })
+    );
+    assert_eq!(
+        decode::<Request>(&encode(&request).unwrap()).unwrap(),
+        request
+    );
+    // The bare shape: no message (the source names its own), no bar.
+    let bare = Request::Toast {
+        source: "screenshot".to_owned(),
+        message: None,
+        value: None,
+        max: None,
+        muted: false,
+    };
+    assert_eq!(
+        json_of(&bare),
+        json!({ "type": "toast", "source": "screenshot", "muted": false })
+    );
+    assert_eq!(decode::<Request>(&encode(&bare).unwrap()).unwrap(), bare);
+
+    let toast = Toast {
+        source: "reload".to_owned(),
+        message: "Reload failed: unknown key `gapx`".to_owned(),
+        value: None,
+        max: None,
+        muted: false,
+        position: ToastPosition::TopRight,
+        duration_ms: 2200,
+    };
+    assert_eq!(
+        json_of(&Response::Toast(toast.clone())),
+        json!({
+            "type": "toast",
+            "source": "reload",
+            "message": "Reload failed: unknown key `gapx`",
+            "muted": false,
+            "position": "top_right",
+            "duration_ms": 2200,
+        })
+    );
+    assert_eq!(
+        decode::<Response>(&encode(&Response::Toast(toast.clone())).unwrap()).unwrap(),
+        Response::Toast(toast)
+    );
+    // A newer server's event with fields this build does not know still
+    // decodes, and a bare one defaults its optionals.
+    let Ok(Response::Toast(bare)) = decode::<Response>(
+        r#"{"type":"toast","source":"look","message":"Look changed","position":"bottom_left","duration_ms":900,"future":1}"#,
+    ) else {
+        panic!("a toast event with an unknown field decodes");
+    };
+    assert_eq!(bare.value, None);
+    assert!(bare.position == ToastPosition::BottomLeft);
+
+    assert_eq!(
+        json_of(&Request::Subscribe {
+            events: vec![EventKind::Toast]
+        }),
+        json!({ "type": "subscribe", "events": ["toast"] })
+    );
 }

@@ -259,6 +259,48 @@ off.
 > `"reduce_transparency":true`. A scootnotify started before scoot (or
 > against another compositor) has no link to it: restart scootnotify.
 
+## Toasts
+
+`[toast]` controls scoot's own brief confirmations: the one-line "Screenshot
+saved" a capture script asks for, the warning a reload with a broken key
+shows, the "Look changed" after a swap. They are **not** notifications:
+they never enter the notification center or its history, never take focus,
+and take no input. scootnotify draws one on a corner for `duration` and
+drops it. A session with no toast surface (no scootnotify running) shows
+nothing; the volume and brightness scripts fall back to the wob OSD in
+that case.
+
+| Field | Type | Default | Reload | Meaning |
+|---|---|---|---|---|
+| `enable` | boolean | `true` | live | The master switch: `false` turns every toast off. |
+| `duration` | integer | `2200` | live | How long a toast holds, in milliseconds. Clamped `500..=10000`; a negative value warns and uses the default. |
+| `position` | string | `"top-right"` | live | The corner: `"top-right"`, `"top-left"`, `"bottom-right"` or `"bottom-left"`. Anything else warns and uses the default. |
+| `screenshot` | boolean | `true` | live | The capture scripts' "Screenshot saved"/"Screenshot copied". |
+| `clipboard` | boolean | `true` | live | A capture copied to the clipboard. |
+| `reload` | boolean | `true` | live | A reload that failed, or found a key to refuse or an invalid value. A clean reload says nothing. |
+| `look` | boolean | `true` | live | A look identity change. |
+| `volume` / `brightness` / `microphone` | boolean | `true` | live | The no-bar OSD fallback (the bar's module toast, when one runs, is not this table's). |
+
+```toml
+[toast]
+# enable = true
+# duration = 2200
+# position = "top-right"
+# screenshot = true
+# clipboard = true
+# reload = true
+# look = true
+# volume = true
+# brightness = true
+# microphone = true
+```
+
+`scoot msg toast SOURCE [MESSAGE] [--value N] [--max N] [--muted]` asks
+for one from a script; the reply is the composed `toast` object when a
+subscriber took it, or a `warning` when none is running (a script with an
+OSD fallback reads that as "show the OSD"). Workspace switches have no
+toast: they are too frequent, and the bar already shows the workspace.
+
 ## Scroll
 
 `[scroll]` tunes [scroll binds](./keybindings.md#scroll-binds), the

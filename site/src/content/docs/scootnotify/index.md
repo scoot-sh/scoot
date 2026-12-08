@@ -47,6 +47,11 @@ wait with their clocks stopped.
   [History](./configure.md#history).
 - Shows the history in a [notification center](./center.md) under the
   bar's bell.
+- Draws scoot's own brief confirmations -- "Screenshot copied", a reload
+  warning, a look change, the no-bar volume level -- on a corner surface,
+  one line at a time. They are not notifications: nothing enters the
+  center or history, and the surface takes no input. Where and how long is
+  scoot's [`[toast]`](../scoot/configure.md#toasts).
 - Matches `[[rule]]` tables to hide, reroute or let through cards, or
   run a command on arrival. See [Rules](./configure.md#rules).
 - Pushes do-not-disturb and the unread count to the bar. See

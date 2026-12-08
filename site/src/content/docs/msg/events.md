@@ -1,18 +1,18 @@
 ---
 title: Events
-description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut, columns, switcher and accessibility events over IPC."
+description: "Subscribe to output, keyboard, workspace, lock, look, global-shortcut, columns, switcher, accessibility and toast events over IPC."
 ---
 
 Subscribe instead of polling: dedicate a connection to the event stream
 for outputs, keyboard layouts, workspaces, the session lock, the active
 look, portal global shortcuts, each output's columns, the window
-switcher and the accessibility settings.
+switcher, the accessibility settings and scoot's own toasts.
 
 ## Events
 
 `subscribe` names the event kinds it wants: `output`, `keyboard`,
 `workspace`, `lock`, `look`, `global-shortcut`, `columns`, `switcher`,
-`accessibility`. `scoot msg subscribe` with no names sends `output`; an
+`accessibility`, `toast`. `scoot msg subscribe` with no names sends `output`; an
 empty `events` list on the raw socket is refused. The reply echoes the
 subscription, and afterwards that connection carries events until the
 session ends:
@@ -48,6 +48,9 @@ $ scoot msg subscribe lock
 $ scoot msg subscribe look
 {"type":"subscribed","events":["look"]}
 {"type":"look_changed","name":"hearth","source_hash":"9f2c"}
+$ scoot msg subscribe toast
+{"type":"subscribed","events":["toast"]}
+{"type":"toast","source":"clipboard","message":"Screenshot copied","muted":false,"position":"top_right","duration_ms":2200}
 $ scoot msg subscribe global-shortcut
 {"type":"subscribed","events":["global_shortcut"]}
 {"type":"shortcut_activated","app_id":"org.example.recorder","shortcut_id":"toggle-record","timestamp_ms":4242}
@@ -66,7 +69,8 @@ clean end of stream; run it again to resubscribe.
   events after it: `outputs` for `output`, `keyboard` for `keyboard`,
   `windows` for `workspace`, `locked` for `lock`, `shortcuts` for
   `global-shortcut`. `columns`, `switcher` and `accessibility` start with
-  the current state instead. A `look` subscription has no baseline: the
+  the current state instead; `toast` starts silent (a toast is an event,
+  never state). A `look` subscription has no baseline: the
   current look is whatever the last `look_changed` said.
 - **A subscriber that stops reading is disconnected**, past 1 MiB of
   queued events or with no byte leaving for the socket's stall window
@@ -251,3 +255,19 @@ An unknown kind in a `subscribe` is answered with an ordinary `error`,
 so an older server meets a newer subscriber with an error, not a
 disconnect. `scoot msg` from the same build as the session is always in
 step.
+
+**`toast`**: a brief, history-free confirmation scoot just produced (a
+screenshot saved or copied, a reload with a warning, a look change) or a
+script asked for with [`toast`](./requests.md#requests). It is not a
+notification: nothing is stored and nothing enters the center. A shell app
+draws it on the configured corner; the config lives in scoot's
+[`[toast]`](../scoot/configure.md#toasts).
+
+| Field | Meaning |
+| --- | --- |
+| `source` | What produced it: `screenshot`, `clipboard`, `reload`, `look`, `volume`, `brightness`, `microphone`, or a custom name. The drawer colors its dot from it. |
+| `message` | The one line to draw, already composed and bounded (control characters become spaces, long lines end in `...`). |
+| `value` / `max` | A level to draw as a thin bar, when present; `max` is never 0. Absent means a plain line. |
+| `muted` | The level is muted: the bar draws quiet. The line says it too, so color never carries the meaning alone. |
+| `position` | `top_right` (the default), `top_left`, `bottom_right` or `bottom_left`. |
+| `duration_ms` | How long it holds, `500` to `10000`. |

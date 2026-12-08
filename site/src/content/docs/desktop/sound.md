@@ -34,8 +34,10 @@ change retargets the one popup and extends its hold. The toast shows on
 the output whose bar the pointer is over (else the first bar): if the
 source module is not placed on *that* output — including when it is
 placed on another monitor — the popup enters from that bar's right end.
-If no bar is running (or the request fails) the profile falls back to the
-wob OSD.
+If no bar is running (or the request fails), scootnotify's corner toast
+draws the same level -- the same surface as scoot's own confirmations, in
+the [`[toast]`](../scoot/configure.md#toasts) colors and corner. Only with
+no toast surface either does the profile fall back to the wob OSD.
 
 ![The volume toast emerging from the volume module on the default Afterglow desktop](../../../assets/audio-toast.png)
 
@@ -82,8 +84,10 @@ error and the session carries on.
   makes every step say "no OSD running").
 - *The level changes but nothing shows.* With a bar running, check that
   the module is placed (`scootbar msg layout`) and that `scootbar msg toast
-  volume 49` succeeds; without a bar, the wob OSD is not running: check
-  the unit as above.
+  volume 49` succeeds. Without a bar, check that scootnotify runs
+  (`scoot msg toast volume --value 49 --max 100` answers a `toast`, not a
+  `warning`); with no toast surface, the wob OSD is not running: check the
+  unit as above.
 - *The wob bar never hides.* Something keeps feeding it, or the timeout is
   huge; the timeout is at the top of `~/.config/wob/wob.ini`.
 - *`scoot-audio-sink list` is empty.* PipeWire has no sinks (a VM, or

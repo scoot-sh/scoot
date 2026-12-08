@@ -127,6 +127,112 @@ pub enum EventKind {
     /// reply, so an app needs no query first; later events come only when
     /// a reload changes a value. New in protocol 17.
     Accessibility,
+    /// A brief, history-free toast for something scoot itself just did (a
+    /// screenshot copied, a config reload with warnings, a look change) or
+    /// for a shell script that asked through
+    /// [`Request::Toast`](crate::Request::Toast): see [`Toast`] for what
+    /// the payload carries. What a shell app draws on a corner surface;
+    /// never a notification and never stored. New in protocol 18.
+    Toast,
+}
+
+/// Where a [`Toast`] sits on its output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToastPosition {
+    /// The top-right corner (the default, matching the notification stack).
+    #[default]
+    TopRight,
+    /// The top-left corner.
+    TopLeft,
+    /// The bottom-right corner.
+    BottomRight,
+    /// The bottom-left corner.
+    BottomLeft,
+}
+
+impl ToastPosition {
+    /// The spelling `scoot`'s config file accepts: the same four corners
+    /// with a dash (`top-right`), as every other kebab-case value there.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "top-right" | "top_right" => Some(Self::TopRight),
+            "top-left" | "top_left" => Some(Self::TopLeft),
+            "bottom-right" | "bottom_right" => Some(Self::BottomRight),
+            "bottom-left" | "bottom_left" => Some(Self::BottomLeft),
+            _ => None,
+        }
+    }
+
+    /// The config-file spelling (`top-right`).
+    pub fn config_name(self) -> &'static str {
+        match self {
+            Self::TopRight => "top-right",
+            Self::TopLeft => "top-left",
+            Self::BottomRight => "bottom-right",
+            Self::BottomLeft => "bottom-left",
+        }
+    }
+}
+
+/// The shortest a toast holds, in milliseconds: long enough to read one
+/// line, never a flicker.
+pub const TOAST_DURATION_MIN_MS: u32 = 500;
+/// The longest a toast holds, in milliseconds: a glance, not a card.
+pub const TOAST_DURATION_MAX_MS: u32 = 10_000;
+/// The hold used when a config file does not say.
+pub const TOAST_DURATION_DEFAULT_MS: u32 = 2200;
+
+/// What a [`Response::Toast`](crate::Response::Toast) carries: one line of
+/// confirmation, with an optional level for a value toast (volume,
+/// brightness).
+///
+/// `source` names what produced it (`screenshot`, `clipboard`, `reload`,
+/// `look`, `volume`, `brightness`, `microphone`, or a client's own name);
+/// the shell app colors its glyph from it. `message` is the whole line,
+/// already composed: a newline in it is replaced by a space before it is
+/// sent, and the app ellipsizes it to fit. `value`/`max` draw a thin bar
+/// (0..=max); both absent mean a plain line. `muted` quiets the bar, never
+/// carries meaning alone (the message says it too).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Toast {
+    /// What produced it.
+    pub source: String,
+    /// The one line to draw.
+    pub message: String,
+    /// The current level, with [`Toast::max`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<u32>,
+    /// The level's full scale; ignored without `value`, and zero is never
+    /// a scale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<u32>,
+    /// A muted state: the value bar draws quiet.
+    #[serde(default)]
+    pub muted: bool,
+    /// Which corner of its output.
+    pub position: ToastPosition,
+    /// How long it holds.
+    pub duration_ms: u32,
+}
+
+impl Toast {
+    /// Whether the toast carries a value bar: a value with a non-zero
+    /// scale. Both come from a client, so neither is trusted to be sane.
+    pub fn bar(&self) -> Option<(u32, u32)> {
+        let max = self.max.filter(|max| *max > 0)?;
+        Some((self.value?, max))
+    }
+
+    /// The bar's filled share, 0 to 100, without overflowing on a large
+    /// client-supplied value. A level past its scale fills the bar.
+    pub fn percent(&self) -> u32 {
+        let Some((value, max)) = self.bar() else {
+            return 0;
+        };
+        let percent = u64::from(value) * 100 / u64::from(max);
+        u32::try_from(percent.min(100)).unwrap_or(100)
+    }
 }
 
 /// The session's accessibility settings: what an
