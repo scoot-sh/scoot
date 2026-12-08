@@ -419,9 +419,10 @@ pixels down. The margin on the edge opposite the bar's does nothing.
 To line the bar up with scoot's tiling, set `margin = "gap"`: the margin
 is scoot's `[layout] gap` on every side, so the bar sits one gap from the
 screen's edges and windows sit one gap below it. The built-in default bar
-does this. Type: `"gap"`, or numbers as above. Default in a `bar.toml`
-that sets no `margin`: `0` (flush). Reload: `msg reload`, which also asks
-scoot for its gap again.
+does this, and so does the bar of the scoot desktop profile (the Nix
+modules) until you set `margin` yourself, `0` included. Type: `"gap"`, or
+numbers as above. Default in a `bar.toml` that sets no `margin`: `0`
+(flush). Reload: `msg reload`, which also asks scoot for its gap again.
 
 ```toml
 # ~/.config/scoot/bar.toml: a floating bar on the windows' grid

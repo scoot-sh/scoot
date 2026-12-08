@@ -215,6 +215,7 @@ let
     {
       enable ? true,
       desktop ? true,
+      barEnable ? true,
       stylixEnable ? true,
       lookPackage ? fakeBar,
       notifications ? true,
@@ -252,7 +253,7 @@ let
         inherit enable lookPackage;
         desktop = {
           enable = desktop;
-          bar.enable = true;
+          bar.enable = barEnable;
           notifications = {
             enable = notifications;
             package = if notifications then notificationPackage else null;
@@ -503,6 +504,24 @@ let
       bar = profileFeatures.config.programs.scootbar.finalPackage;
     };
   };
+  profileMargin0 = evalHomeCataloged { } {
+    enable = true;
+    settings.bar.margin = 0;
+  };
+  profileMarginStr = evalHomeCataloged { } {
+    enable = true;
+    settings.bar.margin = "8,4";
+  };
+  # The profile on but its bar left to the user: their own bar, so no
+  # profile default (the margin included) is written.
+  profileBarOff = evalHomeCataloged { barEnable = false; } { enable = true; };
+  profileLookKeys = evalHomeCataloged { } {
+    enable = true;
+    settings.bar = {
+      radius = 3;
+      opacity = 0.5;
+    };
+  };
   unknownKey = tomlFormat.generate "unknown-key.toml" { colors.backgroun = "#101010"; };
 
   is = a: b: a == b;
@@ -518,6 +537,27 @@ let
     "profile with features clock,workspaces: only those modules remain" =
       (settingsOf profileFeatures).left == [ "workspaces" ]
       && (settingsOf profileFeatures).right == [ "clock" ];
+    "profile: the bar floats one layout gap in, the built-in's margin" =
+      (settingsOf profile).bar.margin == "gap"
+      && (settingsOf profileNoNotif).bar.margin == "gap"
+      && (settingsOf profileFeatures).bar.margin == "gap";
+    "profile: only margin is carried from the built-in [bar], not look keys" =
+      !((settingsOf profile).bar ? radius)
+      && !((settingsOf profile).bar ? opacity)
+      && !((settingsOf profile).bar ? padding)
+      && !((settingsOf profile).bar ? spacing);
+    "profile: a user margin of 0 wins over the built-in gap" =
+      (settingsOf profileMargin0).bar.margin == 0;
+    "profile: a user margin string wins over the built-in gap" =
+      (settingsOf profileMarginStr).bar.margin == "8,4";
+    "profile: user radius and opacity are kept beside the carried margin" =
+      (settingsOf profileLookKeys).bar.radius == 3
+      && (settingsOf profileLookKeys).bar.opacity == 0.5
+      && (settingsOf profileLookKeys).bar.margin == "gap";
+    "profile with desktop.bar.enable off: no margin default is written" =
+      !((settingsOf profileBarOff) ? bar && (settingsOf profileBarOff).bar ? margin);
+    "no profile (scoot beside the bar, desktop off): no margin default" =
+      !((settingsOf standaloneWithScoot) ? bar && (settingsOf standaloneWithScoot).bar ? margin);
     "no Stylix: the plain-default font file and nothing else, silently" =
       settingsOf plain == {
         bar.font = dejavuFile;
