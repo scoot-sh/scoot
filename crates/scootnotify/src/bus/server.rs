@@ -1088,6 +1088,20 @@ impl Server {
         self.store.earliest_deadline()
     }
 
+    /// Stores a card of the daemon's own (a refused config), as a
+    /// `Notify` is stored: it shows, expires and enters history alike. For
+    /// startup, with nothing live, so it can evict nothing.
+    pub(crate) fn post_local(&mut self, incoming: notify::Incoming, now_ms: u64) {
+        let now = Instant::now();
+        let (arrival, _) = self.store.notify(incoming, now, now_ms);
+        if let crate::model::store::Arrival::Shown { id, .. } = arrival {
+            if self.present_on_arrival {
+                self.store.presented(id, now, now_ms);
+            }
+            self.push_notify(id, now, now_ms);
+        }
+    }
+
     /// Remembers a sender's app for the close policy, pruning idle
     /// senders past the bound.
     fn remember_app(&mut self, sender: &str, app: &str) {

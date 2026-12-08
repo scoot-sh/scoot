@@ -51,8 +51,11 @@ scootnotify daemon
 ## Configure
 
 `$XDG_CONFIG_HOME/scoot/notify.toml`, or `--config PATH`. A bad file at
-daemon start runs on the built-in defaults and logs the error;
-`--check` and `msg reload` exit 1 on it. A bad value in the
+daemon start runs on the built-in defaults, logs the error and shows one
+card naming the file, the error and the `--check` command. The card
+expires and stays in history like any other.
+`--check` and `msg reload` exit 1 on a bad file; a refused reload keeps
+the running config and shows no card. A bad value in the
 `[effects]`, `[card]` or `[title]` tables is the exception: `--check`
 prints it and still exits 0, and the daemon ignores it. Every key is in
 [Configure](./configure.md).

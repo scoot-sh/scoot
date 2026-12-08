@@ -10,8 +10,8 @@ logical pixels, drawn at the output's scale: `width_px = 400` is 800
 pixels on a 2x output.
 
 A typo'd key or an out-of-range value refuses the whole file. At start
-the daemon then runs on the defaults and logs why; `daemon --check`
-refuses loudly instead:
+the daemon then runs on the defaults, logs why and shows a card naming
+the error; `daemon --check` refuses loudly instead:
 
 ```sh
 scootnotify daemon --check --config ./notify.toml

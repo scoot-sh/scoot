@@ -37,6 +37,7 @@ pub mod model;
 pub mod origin;
 pub mod popup;
 pub mod quiet;
+mod refused;
 mod source;
 pub mod toast;
 pub mod toast_surface;
