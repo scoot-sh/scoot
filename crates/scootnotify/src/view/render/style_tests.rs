@@ -193,17 +193,17 @@ fn each_style_paints_its_golden() {
 }
 
 const GOLDENS: [(&str, u64); 11] = [
-    ("look-accent", 0xb569_59e2_a7ae_9291),
-    ("stripe", 0x0650_ee5d_b79f_7e71),
-    ("dot", 0x698f_ee41_626b_a1f9),
-    ("stripe-app-accent", 0x0f49_ab21_65e6_412c),
-    ("dot-app-accent", 0x9024_c351_ff36_a31d),
-    ("pill", 0xc1b4_41ac_1a44_2ad2),
-    ("pill-stripe-soft", 0x16c8_0411_07ed_3683),
-    ("pill-accent-glow", 0x75f0_f6b1_4844_c53a),
-    ("title-regular", 0x32a3_baf8_514d_91f9),
-    ("title-heavy-spaced", 0xf9a7_9df9_bae2_7b5b),
-    ("title-tight", 0x8c7d_5470_2ba8_b8df),
+    ("look-accent", 0xcb96_626f_2542_5a22),
+    ("stripe", 0xeeda_309e_dcf4_b640),
+    ("dot", 0x22e2_1eb0_a6f8_9132),
+    ("stripe-app-accent", 0xf588_aaf5_7435_8534),
+    ("dot-app-accent", 0xd1da_6c22_2d2f_3b6d),
+    ("pill", 0x31f6_10c2_9827_69d8),
+    ("pill-stripe-soft", 0x45ff_fa3d_3d4a_ae47),
+    ("pill-accent-glow", 0x364f_7f5f_fdbf_cd1c),
+    ("title-regular", 0x6389_e681_bf96_ec0c),
+    ("title-heavy-spaced", 0xab96_f7be_2cdf_4b6a),
+    ("title-tight", 0xe996_3108_22e6_2073),
 ];
 
 #[test]
@@ -383,6 +383,12 @@ fn the_dot_makes_room_in_the_header_and_only_there() {
         assert_eq!(a.summary, b.summary);
         assert_eq!(a.body, b.body);
         assert_eq!(a.time_label, b.time_label);
+        if a.capsule.is_some() {
+            // A capsule has no meta line to mark.
+            assert!(b.dot.is_none());
+            assert_eq!(a.app, b.app);
+            continue;
+        }
         assert_eq!(b.app.x - a.app.x, 14, "the app name steps past the dot");
         let dot = b.dot.expect("a dot");
         assert_eq!((dot.width, dot.height), (8, 8));
@@ -579,14 +585,16 @@ fn a_repaint_with_every_style_allocates_nothing_after_warm_up() {
     }
 }
 
-/// A progress bar runs the card's content width under the body, and the
-/// card closes a pad below it.
+/// A critical card keeps the full card's progress bar: it runs the content
+/// width under the body, and the card closes a pad below it. (Other
+/// urgencies with a hint draw as the capsule instead.)
 #[test]
-fn a_progress_bar_runs_under_the_body() {
+fn a_critical_progress_bar_runs_under_the_body() {
     let config = Config::default();
     let mut osd = note(1, "Volume", "");
     osd.icon = crate::model::store::Icon::Name("audio-volume-high".to_owned());
     osd.value = Some(30);
+    osd.urgency = Urgency::Critical;
     let stack = layout::layout(&[&osd], &config, &make_text(), 13.0, 2_000);
     let card = &stack.cards[0];
     let bar = card.progress_bar.expect("a bar");

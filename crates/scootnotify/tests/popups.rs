@@ -688,8 +688,8 @@ fn pixels_per_card_state() {
             .any(|y| (x0 + 70..x0 + 90).all(|x| pixels.at(x, y) == [fill.r, fill.g, fill.b]))
     });
 
-    // Progress: the `value` fill draws `selection` (accent by default)
-    // below the top ring, above the older cards.
+    // Progress: the `value` capsule is one row with the accent ring at the
+    // right, before the reserved close box (not a bar under a body).
     let _ = notify(
         &mut client,
         &mut server,
@@ -703,9 +703,9 @@ fn pixels_per_card_state() {
         0,
         104,
     );
-    wait_shown(&mut server, &log, "the progress bar", || {
+    wait_shown(&mut server, &log, "the capsule ring", || {
         let pixels = session.scoot_screenshot(1);
-        (y0 + 10..y0 + 140).any(|y| (0..400u32).any(|dx| pixels.at(x0 + dx, y) == rgb(ACCENT)))
+        (y0 + 10..y0 + 70).any(|y| (x0 + 300..x0 + 400).any(|x| pixels.at(x, y) == rgb(ACCENT)))
     });
 
     // Low: the same hairline ring (only critical cards change it).

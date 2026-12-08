@@ -462,3 +462,65 @@ fn the_tether_lights_the_source_cell_in_the_app_color() {
     assert!(plain.cards[0].tether.is_none());
     assert!(plain.cards[0].rect.height < card.rect.height);
 }
+
+/// A value card paints as the capsule: the ring's right is the accent at
+/// half progress, its left the track, its hole the card's own fill, and the
+/// card is one row high.
+#[test]
+fn a_capsule_paints_its_progress_ring() {
+    let config = Config::default();
+    let look = Look::default();
+    let text = make_text();
+    let mut build = note(1, "cargo build --release", "Compiling 212 of 336");
+    build.value = Some(50);
+    let stack = layout::layout(&[&build], &config, &text, look.font_size_px, 2_000);
+    let card = &stack.cards[0];
+    let capsule = card.capsule.expect("a capsule");
+    let (pixels, width, height) = painted(&stack, &look);
+    assert_eq!(height, card.rect.height, "one row, no body");
+    let ring = capsule.ring;
+    let y = ring.y + ring.height / 2;
+    // Halfway: the arc covers the right side, the track the left.
+    assert_near(
+        at(&pixels, width, ring.x + ring.width - 1, y),
+        look.theme.accent,
+    );
+    assert_near(at(&pixels, width, ring.x + 1, y), look.progress_track());
+    // The hole is the card's fill, not the ring.
+    let middle = at(&pixels, width, ring.x + ring.width / 2, y);
+    assert_ne!(
+        middle,
+        [
+            look.theme.accent.r,
+            look.theme.accent.g,
+            look.theme.accent.b
+        ]
+    );
+    assert_ne!(
+        middle,
+        [
+            look.progress_track().r,
+            look.progress_track().g,
+            look.progress_track().b
+        ]
+    );
+}
+
+/// At a full value the ring closes: the whole annulus is the accent, the
+/// left included; at zero it is all track.
+#[test]
+fn a_full_ring_is_all_accent_and_an_empty_one_all_track() {
+    let config = Config::default();
+    let look = Look::default();
+    let text = make_text();
+    for (value, want) in [(100, look.theme.accent), (0, look.progress_track())] {
+        let mut build = note(1, "cargo build --release", "Compiling");
+        build.value = Some(value);
+        let stack = layout::layout(&[&build], &config, &text, look.font_size_px, 2_000);
+        let ring = stack.cards[0].capsule.expect("a capsule").ring;
+        let (pixels, width, _) = painted(&stack, &look);
+        let y = ring.y + ring.height / 2;
+        assert_near(at(&pixels, width, ring.x + 1, y), want);
+        assert_near(at(&pixels, width, ring.x + ring.width - 1, y), want);
+    }
+}

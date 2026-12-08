@@ -27,7 +27,7 @@
 //! | Tile, first button fill, mark | the app's accent, `urgent` critical, else `accent` | [`scootui::app_color::app_accent`] |
 //! | Hovered quiet button, close, pill | the ladder's hover over `surface` | [`Look::ladder`] |
 //! | Glow (`shadow = "glow"`) | `border` low, `focus` normal, `urgent` critical | [`Look::border`], [`Look::focus`] |
-//! | Progress bar | `accent` over a `dim` track (a quieter track when `accent` sits under 3:1 on `dim`) | `theme.accent`, [`Look::progress_track`] |
+//! | Progress bar (a critical card), capsule ring | `accent` over a `dim` track (a quieter track when `accent` sits under 3:1 on `dim`) | `theme.accent`, [`Look::progress_track`] |
 //! | Link text (underlined) | `accent` | `theme.accent` |
 //!
 //! `hover` and `match` (the card's hover fills come from the state

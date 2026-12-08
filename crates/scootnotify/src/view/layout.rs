@@ -20,6 +20,13 @@
 //!      └ pad 16
 //! ```
 //!
+//! A card whose latest update carries `value` (and is not critical) is a
+//! **capsule** instead: one row, a 24 px tile, one summary line and a 20 px
+//! progress ring, with the action row, the close box and the tether in the
+//! same places they take on a card. The body and the meta line wait for the
+//! update that drops `value`, which lays out the full card above and
+//! animates the growth in `view::motion`.
+//!
 //! Cards are [`GAP`] apart, newest first, and a stack of two or more ends
 //! in a "N more · Clear all" pill on the anchored side.
 
@@ -63,6 +70,21 @@ pub const CLOSE_PX: u32 = 26;
 pub const CLOSE_INSET: u32 = 8;
 /// The close glyph, in logical pixels on a side, centered in its box.
 pub const CLOSE_GLYPH: u32 = 10;
+/// A capsule's vertical pad, in logical pixels: 12 above and below the
+/// one row, so the pill's content is 48 high. The horizontal pad is the
+/// card's [`PAD`], so a capsule and a card start their content on the
+/// same left edge.
+pub const CAPSULE_PAD: u32 = 12;
+/// The app tile on a capsule, in logical pixels on a side.
+pub const CAPSULE_TILE: u32 = 24;
+/// The gap between a capsule's tile and its summary, in logical pixels.
+pub const CAPSULE_GAP: u32 = 12;
+/// The progress ring's outer diameter, in logical pixels.
+pub const CAPSULE_RING: u32 = 20;
+/// The progress ring's stroke width, in logical pixels.
+pub const CAPSULE_RING_STROKE: u32 = 2;
+/// The gap between a capsule's ring and the reserved close box.
+pub const CAPSULE_RING_GAP: u32 = 8;
 /// The space above the meta line ("app · now"), in logical pixels.
 pub const META_ABOVE: u32 = 8;
 /// The space above the progress bar, in logical pixels.
@@ -227,6 +249,21 @@ pub struct TetherPlan {
     pub more_right: bool,
 }
 
+/// The capsule a card with a progress hint draws as: one row, a ring.
+///
+/// A non-critical card whose latest update carries `value` is a pill
+/// rather than a full card: its app tile, one summary line and the ring,
+/// plus any action row, the close box (under the pointer) and the source
+/// tether. The body and the meta line wait for the update that drops
+/// `value` (the result), when the card grows to its full shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capsule {
+    /// The progress ring's outer square, in surface-local logical pixels.
+    pub ring: Rect,
+    /// The ring's fill, 0 to 100.
+    pub value: u8,
+}
+
 /// One visible card: every rectangle the paint and the pointer need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
@@ -265,11 +302,16 @@ pub struct Card {
     pub body: Vec<Line>,
     /// At most 4 buttons (`default` is never a button).
     pub buttons: Vec<Button>,
-    /// The progress bar fill, 0 to 100 (`value`).
+    /// The progress bar fill, 0 to 100 (`value`): a critical card's bar;
+    /// every other card with a hint is a [`Capsule`].
     pub progress: Option<u8>,
     /// The progress bar's rectangle (the track; the fill is the first
     /// `progress` percent of it).
     pub progress_bar: Option<Rect>,
+    /// Some when a non-critical card's latest update carries `value`: it
+    /// draws as the one-row capsule and the ring replaces the progress bar.
+    /// The body and the meta line are not drawn and wait for the result.
+    pub capsule: Option<Capsule>,
     /// The card's accent: the app's own color (`card.app-accent`, on by
     /// default), else the look's `accent`, or `urgent` on a critical card;
     /// and the tile letter's ink. Resolved once at layout: the repaint
@@ -406,6 +448,9 @@ impl Card {
         self.badge.iter_mut().for_each(&mut rect);
         self.image.iter_mut().for_each(&mut rect);
         self.progress_bar.iter_mut().for_each(&mut rect);
+        if let Some(capsule) = &mut self.capsule {
+            rect(&mut capsule.ring);
+        }
         for button in &mut self.buttons {
             rect(&mut button.rect);
         }
@@ -699,14 +744,24 @@ pub fn layout_with_tether(
     // within RELABEL_SNAP_MS of the first ([`snap_relabel`]).
     let mut boundaries: Vec<u64> = Vec::new();
     for note in live.iter().rev().take(max_visible) {
-        let top = y + border + PAD;
+        // A progress hint makes the card a one-row capsule; critical stays
+        // a full card, because its message, "!" and ring must not be hidden
+        // behind a pill (the thesis's urgency treatment).
+        let capsule_value = note.value.filter(|_| note.urgency != Urgency::Critical);
+        let capsule = capsule_value.is_some();
+        let top = y + border + if capsule { CAPSULE_PAD } else { PAD };
+        let (tile_px, tile_gap) = if capsule {
+            (CAPSULE_TILE, CAPSULE_GAP)
+        } else {
+            (TILE_PX, TILE_GAP)
+        };
         let icon = Rect {
             x: content_x,
             y: top,
-            width: TILE_PX,
-            height: TILE_PX,
+            width: tile_px,
+            height: tile_px,
         };
-        let text_x = content_x + TILE_PX + TILE_GAP;
+        let text_x = content_x + tile_px + tile_gap;
         let column_w = content_right.saturating_sub(text_x);
         // The close button in the card's top-right corner, shown on hover.
         // (A card narrower than the box keeps it inside the card.)
@@ -721,27 +776,51 @@ pub fn layout_with_tether(
             TimeStyle::Relative => wall.relative(note.created_ms, now_ms),
             TimeStyle::Absolute => (wall.label(note.created_ms, now_ms), None),
         };
-        if let Some(next) = next {
+        // A capsule shows no time: its label turning over must not wake
+        // the loop for a row that is not drawn.
+        if !capsule && let Some(next) = next {
             boundaries.push(next);
         }
         let mut card_y = top;
         // The image, when there is one, takes its own column at the right,
-        // beside the summary, body, progress and buttons alike.
-        let has_image = note.image != crate::model::store::Icon::None
+        // beside the summary, body, progress and buttons alike. A capsule
+        // has no image column: it is one line.
+        let has_image = !capsule
+            && note.image != crate::model::store::Icon::None
             && column_w > IMAGE_PX + IMAGE_GAP + IMAGE_PX;
         let text_w = if has_image {
             column_w - IMAGE_PX - IMAGE_GAP
         } else {
             column_w
         };
-        // The summary also keeps clear of the close button.
-        let title_w = column_w.saturating_sub(CLOSE_PX.saturating_sub(CLOSE_INSET));
+        // The capsule's ring sits before the reserved close box, so the
+        // pointer landing on the close never moves it; its summary stops
+        // short of both.
+        let capsule_shape = capsule_value.map(|value| {
+            let x = close.x.saturating_sub(CAPSULE_RING_GAP + CAPSULE_RING);
+            let y = top + CAPSULE_TILE.saturating_sub(CAPSULE_RING) / 2;
+            Capsule {
+                ring: Rect {
+                    x,
+                    y,
+                    width: CAPSULE_RING,
+                    height: CAPSULE_RING,
+                },
+                value,
+            }
+        });
+        // The summary also keeps clear of the close button (a card) or of
+        // the ring and the close box (a capsule).
+        let title_w = match capsule_shape {
+            Some(capsule) => capsule.ring.x.saturating_sub(text_x + CAPSULE_RING_GAP),
+            None => column_w.saturating_sub(CLOSE_PX.saturating_sub(CLOSE_INSET)),
+        };
         let summary = wrap_spans(
             &summary_runs(&note.summary),
             text,
             em,
             title_w.min(text_w),
-            2,
+            if capsule { 1 } else { 2 },
             text_x,
             card_y,
             body_m.line_baseline(),
@@ -749,33 +828,47 @@ pub fn layout_with_tether(
             tracking,
             look.title_face(),
         );
-        card_y += summary.len() as u32 * body_m.line_h;
-        let spans = crate::markup::parse(&note.body);
-        let body = wrap_spans(
-            &spans,
-            text,
-            em,
-            text_w,
-            body_lines,
-            text_x,
-            card_y,
-            body_m.line_baseline(),
-            body_m.line_h,
-            0.0,
-            Face::BOLD,
-        );
-        card_y += body.len() as u32 * body_m.line_h;
-        let progress_bar = note.value.map(|_| {
-            card_y += PROGRESS_ABOVE;
-            let bar = Rect {
-                x: text_x,
-                y: card_y,
-                width: text_w,
-                height: PROGRESS_H,
-            };
-            card_y += PROGRESS_H;
-            bar
-        });
+        if capsule {
+            // One row as tall as the tile, whatever the summary's lines.
+            card_y = top + CAPSULE_TILE;
+        } else {
+            card_y += summary.len() as u32 * body_m.line_h;
+        }
+        let body = if capsule {
+            Vec::new()
+        } else {
+            let spans = crate::markup::parse(&note.body);
+            let body = wrap_spans(
+                &spans,
+                text,
+                em,
+                text_w,
+                body_lines,
+                text_x,
+                card_y,
+                body_m.line_baseline(),
+                body_m.line_h,
+                0.0,
+                Face::BOLD,
+            );
+            card_y += body.len() as u32 * body_m.line_h;
+            body
+        };
+        let progress_bar = if capsule {
+            None
+        } else {
+            note.value.map(|_| {
+                card_y += PROGRESS_ABOVE;
+                let bar = Rect {
+                    x: text_x,
+                    y: card_y,
+                    width: text_w,
+                    height: PROGRESS_H,
+                };
+                card_y += PROGRESS_H;
+                bar
+            })
+        };
         let shown: Vec<_> = note
             .actions
             .iter()
@@ -786,6 +879,11 @@ pub fn layout_with_tether(
         if !shown.is_empty() {
             card_y += BUTTON_ABOVE;
             let gaps = BUTTON_GAP * (shown.len() as u32 - 1);
+            let row_w = if capsule {
+                content_right.saturating_sub(text_x)
+            } else {
+                text_w
+            };
             let natural: Vec<u32> = shown
                 .iter()
                 .map(|pair| text.measure(None, &pair.label, label_em) + 2 * BUTTON_PAD_X)
@@ -793,7 +891,7 @@ pub fn layout_with_tether(
             let total = natural.iter().fold(gaps, |sum, w| sum.saturating_add(*w));
             // Each button as wide as its label when they all fit on one
             // row, else an equal share each with the label ellipsized.
-            let share = (total > text_w).then(|| text_w.saturating_sub(gaps) / shown.len() as u32);
+            let share = (total > row_w).then(|| row_w.saturating_sub(gaps) / shown.len() as u32);
             let mut bx = text_x;
             for (pair, natural) in shown.iter().zip(natural) {
                 let bw = share.unwrap_or(natural).max(1);
@@ -829,65 +927,76 @@ pub fn layout_with_tether(
             card_y = card_y.max(image.y + image.height);
         }
         // The quiet meta line last: "app · now", or under the pointer
-        // "Go to app →".
-        card_y += META_ABOVE;
-        let baseline = i64::from(card_y) + i64::from(meta_m.line_baseline());
-        let mut meta_x = text_x;
-        let dot = (look.mark == CardMark::Dot).then(|| {
-            let dot = Rect {
-                x: meta_x,
-                y: (card_y + meta_m.line_h / 2).saturating_sub(DOT_PX / 2),
-                width: DOT_PX,
-                height: DOT_PX,
-            };
-            meta_x += DOT_PX + DOT_GAP;
-            dot
-        });
-        let meta_room = content_right.saturating_sub(meta_x);
-        let time_part = format!(" · {time_text}");
-        let name_room = meta_room.saturating_sub(text.measure(None, &time_part, meta));
-        let name = ellipsize(&note.app_name, text, meta, name_room);
-        let app = Line {
-            runs: vec![
-                Run {
-                    text: name,
-                    bold: false,
-                    italic: false,
-                    underline: false,
-                    link: false,
-                },
-                Run {
-                    text: time_part,
-                    bold: false,
-                    italic: false,
-                    underline: false,
-                    link: false,
-                },
-            ],
-            x: i64::from(meta_x),
-            baseline,
-        };
-        // The arrow when the font has one, else a guillemet every Latin
-        // font carries (never a .notdef box).
-        let arrow = if text.has_glyph('\u{2192}') {
-            '\u{2192}'
+        // "Go to app →". A capsule has none: the one line is its summary,
+        // and the card tells the rest when the result arrives.
+        let (app, go, dot) = if capsule {
+            let baseline = body_m.centered(top, CAPSULE_TILE);
+            (
+                plain(String::new(), text_x, baseline),
+                plain(String::new(), text_x, baseline),
+                None,
+            )
         } else {
-            '\u{203a}'
+            card_y += META_ABOVE;
+            let baseline = i64::from(card_y) + i64::from(meta_m.line_baseline());
+            let mut meta_x = text_x;
+            let dot = (look.mark == CardMark::Dot).then(|| {
+                let dot = Rect {
+                    x: meta_x,
+                    y: (card_y + meta_m.line_h / 2).saturating_sub(DOT_PX / 2),
+                    width: DOT_PX,
+                    height: DOT_PX,
+                };
+                meta_x += DOT_PX + DOT_GAP;
+                dot
+            });
+            let meta_room = content_right.saturating_sub(meta_x);
+            let time_part = format!(" · {time_text}");
+            let name_room = meta_room.saturating_sub(text.measure(None, &time_part, meta));
+            let name = ellipsize(&note.app_name, text, meta, name_room);
+            let app = Line {
+                runs: vec![
+                    Run {
+                        text: name,
+                        bold: false,
+                        italic: false,
+                        underline: false,
+                        link: false,
+                    },
+                    Run {
+                        text: time_part,
+                        bold: false,
+                        italic: false,
+                        underline: false,
+                        link: false,
+                    },
+                ],
+                x: i64::from(meta_x),
+                baseline,
+            };
+            // The arrow when the font has one, else a guillemet every Latin
+            // font carries (never a .notdef box).
+            let arrow = if text.has_glyph('\u{2192}') {
+                '\u{2192}'
+            } else {
+                '\u{203a}'
+            };
+            let arrow = if text.has_glyph(arrow) { arrow } else { '>' };
+            let go = plain(
+                ellipsize(
+                    &format!("Go to {} {arrow}", note.app_name),
+                    text,
+                    meta,
+                    meta_room,
+                ),
+                meta_x,
+                baseline,
+            );
+            card_y += meta_m.line_h;
+            (app, go, dot)
         };
-        let arrow = if text.has_glyph(arrow) { arrow } else { '>' };
-        let go = plain(
-            ellipsize(
-                &format!("Go to {} {arrow}", note.app_name),
-                text,
-                meta,
-                meta_room,
-            ),
-            meta_x,
-            baseline,
-        );
-        card_y += meta_m.line_h;
         // The tile is never taller than the card's content.
-        card_y = card_y.max(top + TILE_PX);
+        card_y = card_y.max(top + tile_px);
         // The source column map, on its card alone: a row of the workspace's
         // columns under the meta line, shrunk or clipped to the text column,
         // the source lit. The row is inside the card body, so its click is
@@ -902,8 +1011,14 @@ pub fn layout_with_tether(
             .and_then(|map| {
                 let top = card_y.saturating_add(TETHER_ABOVE);
                 // The body's text column: an image keeps its own column at
-                // the right, so the cells must stop before it.
-                let available = text_w;
+                // the right, so the cells must stop before it. A capsule
+                // has no image column, and the row under it may use the
+                // whole width.
+                let available = if capsule {
+                    content_right.saturating_sub(text_x)
+                } else {
+                    text_w
+                };
                 let plan = tether_plan(map.columns, map.column, available);
                 if plan.count == 0 {
                     return None;
@@ -947,7 +1062,7 @@ pub fn layout_with_tether(
                     right,
                 })
             });
-        let h = card_y + PAD + border - y;
+        let h = card_y + if capsule { CAPSULE_PAD } else { PAD } + border - y;
         let rect = Rect {
             x: 0,
             y,
@@ -984,7 +1099,7 @@ pub fn layout_with_tether(
             image,
             dot,
             badge: (note.urgency == Urgency::Critical).then(|| Rect {
-                x: icon.x + TILE_PX + BADGE_OVERLAP - BADGE_PX,
+                x: icon.x + tile_px + BADGE_OVERLAP - BADGE_PX,
                 y: icon.y.saturating_sub(BADGE_OVERLAP),
                 width: BADGE_PX,
                 height: BADGE_PX,
@@ -992,8 +1107,9 @@ pub fn layout_with_tether(
             summary,
             body,
             buttons,
-            progress: note.value,
+            progress: if capsule { None } else { note.value },
             progress_bar,
+            capsule: capsule_shape,
             accent,
             primary,
             inks: Inks::of(
@@ -1063,6 +1179,11 @@ pub fn snap_relabel(boundaries: &[u64]) -> Option<u64> {
 pub(crate) fn dedupe_times(cards: &mut [Card]) {
     let mut shown: Option<&str> = None;
     for card in cards.iter_mut() {
+        // A capsule has no meta line: its time is not said, so it neither
+        // shows nor suppresses the next card's.
+        if card.capsule.is_some() {
+            continue;
+        }
         let same = shown == Some(card.time_label.as_str());
         if let Some(run) = card.app.runs.get_mut(1) {
             run.text.clear();

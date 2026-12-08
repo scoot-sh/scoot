@@ -181,6 +181,7 @@ fn hit_tests_buttons_before_bodies() {
             }],
             progress: None,
             progress_bar: None,
+            capsule: None,
             tile: 'T',
             accent: scootui::app_color::Accent {
                 fill: scootui::color::Color { r: 0, g: 0, b: 0 },

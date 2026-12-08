@@ -1882,6 +1882,13 @@ impl Popup {
         let card_radius = app.look.card_radius(app.config.radius);
         for card in &stack.cards {
             let art = app.icons.entry(card.id).or_default();
+            // A capsule's 24 px tile has no halo; drop any the card had
+            // before it shrunk, and build it again if it grows back.
+            if card.capsule.is_some() {
+                art.glow = None;
+                art.glow_color = None;
+                continue;
+            }
             let fresh = art.glow_color == Some(card.accent.fill)
                 && art.glow.as_ref().is_some_and(|glow| glow.side == glow_side);
             if !fresh {

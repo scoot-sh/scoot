@@ -2,8 +2,8 @@
 //!
 //! Replays a [`Stack`](super::layout::Stack): the ring, fill and wash, the
 //! tile (and a critical card's badge), the text, image, progress, buttons,
-//! the meta line, the close button under the pointer, the deck's sheets and
-//! the "N more · Clear all" pill. No layout, no
+//! the meta line, the close button under the pointer, a capsule's progress
+//! ring, the deck's sheets and the "N more · Clear all" pill. No layout, no
 //! allocation: every string and rectangle it reads was built at layout
 //! time, and the glyph cache is warm after the first paint, which is
 //! what the zero-allocation pin measures.
@@ -416,7 +416,13 @@ fn paint_card(
     let em = dev.em(look.font_size_px);
     let meta = dev.em(lay::meta_em(look.font_size_px));
     let inks = card.inks;
-    let card_radius = look.card_radius(config.radius);
+    // A capsule is 50 px high: the look's card radius is cut back to what
+    // the shape holds, as the shadow already does.
+    let card_radius = scootui::region::effective_radius(
+        look.card_radius(config.radius),
+        card.rect.width,
+        card.rect.height,
+    );
     let radius = dev.len(card_radius);
     let rect = dev.rect(card.rect);
     // The ring is one width all round: the border's own mapped length, not
@@ -468,22 +474,25 @@ fn paint_card(
         paint_image(canvas, card, slot, card_radius, clip, icons, dev);
     }
     let body_ink = inks.body;
-    if on {
-        paint_line(
-            text,
-            canvas,
-            &card.go,
-            look.theme.foreground,
-            look,
-            meta,
-            clip,
-            BODY_INK,
-            dev,
-        );
-    } else {
-        paint_line(
-            text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
-        );
+    // A capsule has one line (the summary) and no meta line.
+    if card.capsule.is_none() {
+        if on {
+            paint_line(
+                text,
+                canvas,
+                &card.go,
+                look.theme.foreground,
+                look,
+                meta,
+                clip,
+                BODY_INK,
+                dev,
+            );
+        } else {
+            paint_line(
+                text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
+            );
+        }
     }
     if let Some(tether) = &card.tether {
         paint_tether(canvas, card, tether, dev);
@@ -525,6 +534,16 @@ fn paint_card(
     }
     if let (Some(value), Some(bar)) = (card.progress, card.progress_bar) {
         paint_progress(canvas, dev.rect(bar), look, value);
+    }
+    if let Some(capsule) = &card.capsule {
+        paint_ring(
+            canvas,
+            dev.rect(capsule.ring),
+            dev.len(lay::CAPSULE_RING_STROKE),
+            look,
+            capsule.value,
+            clip,
+        );
     }
     let label_em = dev.em(lay::button_em(look.font_size_px));
     let button_radius = dev.len(lay::BUTTON_RADIUS.min(card_radius));
@@ -785,8 +804,11 @@ fn paint_tile(
 ) {
     let slot = dev.rect(card.icon);
     // The app color's soft halo, pre-rendered once per card
-    // ([`tile_glow`]): a blit, never a blur, per repaint.
-    if let Some(glow) = icons.get(&card.id).and_then(|art| art.glow.as_ref()) {
+    // ([`tile_glow`]): a blit, never a blur, per repaint. The halo is built
+    // for the card's 36 px tile; a capsule's 24 px tile has none.
+    if card.icon.width == lay::TILE_PX
+        && let Some(glow) = icons.get(&card.id).and_then(|art| art.glow.as_ref())
+    {
         let reach = dev.len(TILE_GLOW_BLUR);
         canvas.blit_rounded(
             slot.x.saturating_sub(reach),
@@ -1145,6 +1167,90 @@ fn paint_progress(canvas: &mut Canvas<'_>, bar: Rect, look: &Look, value: u8) {
             radius,
             look.theme.accent,
         );
+    }
+}
+
+/// Paints a capsule's progress ring: the full annulus in
+/// [`Look::progress_track`] and the `accent` arc for the first `value`
+/// percent, clockwise from the top. Both edges and the arc's ends are
+/// antialiased by sampling each pixel four times; the hole stays the card's
+/// own fill. Runs only when the card is rasterized (a content, hover or
+/// scale change), never per frame, and allocates nothing.
+fn paint_ring(
+    canvas: &mut Canvas<'_>,
+    ring: Rect,
+    stroke: u32,
+    look: &Look,
+    value: u8,
+    clip: Span,
+) {
+    if ring.width == 0 || ring.height == 0 || stroke == 0 {
+        return;
+    }
+    let cx = f64::from(ring.x) + f64::from(ring.width) / 2.0;
+    let cy = f64::from(ring.y) + f64::from(ring.height) / 2.0;
+    let outer = f64::from(ring.width.min(ring.height)) / 2.0;
+    let inner = (outer - f64::from(stroke)).max(0.0);
+    let fraction = f64::from(value.min(100)) / 100.0;
+    let track = look.progress_track();
+    let accent = look.theme.accent;
+    // Two samples an axis: a quarter-pixel grid, enough for a 20 px ring
+    // at every scale, and cheap enough that a repaint never notices it.
+    const SAMPLES: [(f64, f64); 4] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
+    for y in ring.y..ring.y.saturating_add(ring.height) {
+        for x in ring.x..ring.x.saturating_add(ring.width) {
+            if x < clip.x || x >= clip.end() {
+                continue;
+            }
+            let mut track_cov = 0u32;
+            let mut fill_cov = 0u32;
+            for (sx, sy) in SAMPLES {
+                let dx = f64::from(x) + sx - cx;
+                let dy = f64::from(y) + sy - cy;
+                let distance = (dx * dx + dy * dy).sqrt();
+                if distance < inner || distance > outer {
+                    continue;
+                }
+                if fraction > 0.0 {
+                    if fraction >= 1.0 {
+                        fill_cov += 1;
+                    } else {
+                        // 0 at the top, a quarter turn at the right, a
+                        // half at the bottom: clockwise in screen space.
+                        let mut turn =
+                            (dy.atan2(dx) + std::f64::consts::FRAC_PI_2) / std::f64::consts::TAU;
+                        if turn < 0.0 {
+                            turn += 1.0;
+                        }
+                        if turn <= fraction {
+                            fill_cov += 1;
+                        } else {
+                            track_cov += 1;
+                        }
+                    }
+                } else {
+                    track_cov += 1;
+                }
+            }
+            if track_cov > 0 {
+                canvas.blend(
+                    i64::from(x),
+                    i64::from(y),
+                    (track_cov * 255 / 4) as u8,
+                    track,
+                    clip,
+                );
+            }
+            if fill_cov > 0 {
+                canvas.blend(
+                    i64::from(x),
+                    i64::from(y),
+                    (fill_cov * 255 / 4) as u8,
+                    accent,
+                    clip,
+                );
+            }
+        }
     }
 }
 

@@ -229,6 +229,10 @@ fn an_inset_stack_is_the_same_stack_moved_by_the_pad() {
     for (was, now) in bare.cards.iter().zip(&padded.cards) {
         assert_eq!(now.rect, moved(was.rect));
         assert_eq!(now.progress_bar, was.progress_bar.map(moved));
+        assert_eq!(
+            now.capsule.map(|capsule| moved(capsule.ring)),
+            was.capsule.map(|capsule| moved(capsule.ring))
+        );
         assert_eq!(now.id, was.id);
         for (a, b) in was.buttons.iter().zip(&now.buttons) {
             assert_eq!(b.rect, moved(a.rect));
@@ -1038,5 +1042,226 @@ fn an_image_card_keeps_the_tether_out_of_the_image() {
     assert!(
         last.x + last.width <= image.x,
         "cells stop before the image column: {last:?} vs {image:?}"
+    );
+}
+
+/// A notification whose latest update carries `value` is the one-row
+/// capsule: the tile, one summary line and the ring, no body, no meta line
+/// and no progress bar.
+#[test]
+fn a_progress_hint_lays_out_a_capsule() {
+    let text = text();
+    let config = Config::default();
+    let mut build = note(1, "foot", "cargo build --release", "Compiling 212 of 336");
+    build.value = Some(63);
+    let stack = layout(&[&build], &config, &text, 13.0, 2_000);
+    let card = &stack.cards[0];
+    let capsule = card.capsule.expect("a capsule");
+    assert_eq!(capsule.value, 63);
+    assert_eq!(
+        card.rect.height,
+        2 * config.border_px + 2 * CAPSULE_PAD + CAPSULE_TILE,
+        "one row, the tile and the pad"
+    );
+    assert_eq!(card.icon.width, CAPSULE_TILE);
+    assert_eq!(card.summary.len(), 1);
+    assert!(card.body.is_empty());
+    assert!(card.progress.is_none() && card.progress_bar.is_none());
+    // The ring is inside the card, on the tile's row, left of the close
+    // box.
+    let ring = capsule.ring;
+    assert_eq!((ring.width, ring.height), (CAPSULE_RING, CAPSULE_RING));
+    assert_eq!(
+        ring.y,
+        card.rect.y + config.border_px + CAPSULE_PAD + (CAPSULE_TILE - CAPSULE_RING) / 2
+    );
+    assert!(ring.x + ring.width < card.close.x);
+    assert!(ring.x > card.icon.x + card.icon.width);
+    // The ring's room comes out of the summary's line, whose first run
+    // starts left of it.
+    assert!(card.summary[0].x < i64::from(ring.x));
+    // No meta line: nothing to draw, and nothing the next card's time
+    // could be deduplicated against.
+    assert!(card.app.runs.iter().all(|run| run.text.is_empty()));
+    assert!(card.go.runs.iter().all(|run| run.text.is_empty()));
+}
+
+/// A capsule's buttons are still there, one row under the line, and the
+/// card closes a pad below them: a running task can still be cancelled.
+#[test]
+fn a_capsules_actions_stay_reachable() {
+    let text = text();
+    let config = Config::default();
+    let mut build = note(1, "foot", "cargo build --release", "Compiling");
+    build.value = Some(63);
+    build.actions = vec![Action {
+        key: "cancel".to_owned(),
+        label: "Cancel".to_owned(),
+    }];
+    let stack = layout(&[&build], &config, &text, 13.0, 2_000);
+    let card = &stack.cards[0];
+    assert!(card.capsule.is_some());
+    let button = &card.buttons[0];
+    assert_eq!(
+        card.rect.height,
+        2 * config.border_px + 2 * CAPSULE_PAD + CAPSULE_TILE + BUTTON_ABOVE + BUTTON_H
+    );
+    assert!(button.rect.y >= card.rect.y + config.border_px + CAPSULE_PAD + CAPSULE_TILE);
+    assert!(button.rect.y + button.rect.height <= card.rect.y + card.rect.height - CAPSULE_PAD);
+    assert_eq!(
+        button.rect.x,
+        card.icon.x + CAPSULE_TILE + CAPSULE_GAP,
+        "the row starts in the text column"
+    );
+}
+
+/// The close box and the source tether still land on a capsule: the close
+/// in the corner, the map as a row under the line.
+#[test]
+fn a_capsule_keeps_the_close_and_the_tether() {
+    let text = text();
+    let config = Config::default();
+    let mut build = note(1, "foot", "cargo build --release", "Compiling");
+    build.value = Some(63);
+    let stack = layout_with_tether(
+        &[&build],
+        &config,
+        &text,
+        13.0,
+        2_000,
+        &Look::default(),
+        &Wall::utc(),
+        Some(Tether {
+            card: 1,
+            column: 2,
+            columns: 3,
+        }),
+    );
+    let card = &stack.cards[0];
+    assert!(card.capsule.is_some());
+    assert!(
+        card.close.x > card.rect.x
+            && card.close.x + card.close.width <= card.rect.x + card.rect.width
+    );
+    assert!(
+        card.close.y >= card.rect.y
+            && card.close.y + card.close.height <= card.rect.y + card.rect.height
+    );
+    let row = card.tether.as_ref().expect("the tether row");
+    assert_eq!(row.cells.len(), 3);
+    let first = row.cells[0];
+    assert!(first.y >= card.rect.y + config.border_px + CAPSULE_PAD + CAPSULE_TILE);
+    assert_eq!(
+        card.rect.height,
+        2 * config.border_px + 2 * CAPSULE_PAD + CAPSULE_TILE + TETHER_ABOVE + TETHER_H
+    );
+}
+
+/// A burst of progress updates keeps the same capsule rectangle: only the
+/// ring (and the summary) change, so nothing restacks.
+#[test]
+fn progress_updates_keep_the_capsule_rect() {
+    let text = text();
+    let config = Config::default();
+    let mut build = note(1, "foot", "cargo build --release", "Compiling");
+    build.value = Some(10);
+    let a = layout(&[&build], &config, &text, 13.0, 2_000);
+    build.value = Some(64);
+    let b = layout(&[&build], &config, &text, 13.0, 2_000);
+    assert_eq!(a.cards[0].rect, b.cards[0].rect);
+    assert_eq!(a.cards[0].capsule.map(|c| c.value), Some(10));
+    assert_eq!(b.cards[0].capsule.map(|c| c.value), Some(64));
+}
+
+/// Without a progress hint the card stays a card.
+#[test]
+fn no_progress_hint_keeps_the_full_card() {
+    let text = text();
+    let config = Config::default();
+    let done = note(1, "foot", "Build finished", "0 warnings · 1m 12s");
+    let stack = layout(&[&done], &config, &text, 13.0, 2_000);
+    let card = &stack.cards[0];
+    assert!(card.capsule.is_none());
+    assert!(!card.body.is_empty());
+    assert!(card.app.runs.iter().any(|run| !run.text.is_empty()));
+    assert!(card.progress.is_none() && card.progress_bar.is_none());
+    assert!(card.rect.height > 2 * config.border_px + 2 * CAPSULE_PAD + CAPSULE_TILE);
+}
+
+/// A critical card keeps its full shape and its progress bar: the message,
+/// the "!" tile and the urgent ring are never hidden behind a pill.
+#[test]
+fn a_critical_progress_hint_stays_a_full_card() {
+    let text = text();
+    let config = Config::default();
+    let mut critical = note(
+        1,
+        "UPower",
+        "Battery at 6%",
+        "Suspending at 5%. Plug in now.",
+    );
+    critical.value = Some(6);
+    critical.urgency = Urgency::Critical;
+    let stack = layout(&[&critical], &config, &text, 13.0, 2_000);
+    let card = &stack.cards[0];
+    assert!(card.capsule.is_none());
+    assert!(card.progress_bar.is_some());
+    assert_eq!(card.progress, Some(6));
+    assert_eq!(card.tile, '!');
+    assert_eq!(card.inks.ring, Look::default().theme.urgent);
+}
+
+/// A progress hint arriving on a card that was already a card (a replace
+/// that adds `value`) shrinks it into the capsule, and the next update
+/// without one grows it back.
+#[test]
+fn a_value_arriving_on_a_card_turns_it_into_a_capsule() {
+    let text = text();
+    let config = Config::default();
+    let mut task = note(1, "foot", "cargo build --release", "Compiling");
+    let card = layout(&[&task], &config, &text, 13.0, 2_000);
+    assert!(card.cards[0].capsule.is_none());
+    task.value = Some(12);
+    let capsule = layout(&[&task], &config, &text, 13.0, 2_000);
+    assert!(capsule.cards[0].capsule.is_some());
+    assert!(capsule.cards[0].rect.height < card.cards[0].rect.height);
+    task.value = None;
+    let back = layout(&[&task], &config, &text, 13.0, 2_000);
+    assert!(back.cards[0].capsule.is_none());
+    assert_eq!(back.cards[0].rect, card.cards[0].rect);
+}
+
+/// A capsule between cards is a shorter row, never an overlap: the next
+/// card starts a gap under it.
+#[test]
+fn a_capsule_between_cards_keeps_the_stack_apart() {
+    let text = text();
+    let config = Config::default();
+    let mut build = note(2, "foot", "cargo build", "Compiling");
+    build.value = Some(50);
+    let chat = note(1, "chat", "Hello", "World");
+    let stack = layout(&[&chat, &build], &config, &text, 13.0, 2_000);
+    assert!(stack.cards[0].capsule.is_some());
+    assert!(stack.cards[1].capsule.is_none());
+    assert!(stack.cards[1].rect.y >= stack.cards[0].rect.y + stack.cards[0].rect.height);
+    assert_eq!(stack.cards[1].rect.y, stack.cards[0].rect.height + GAP);
+}
+
+/// A capsule shows no time, so it neither dedupes nor hides the time of
+/// the card under it.
+#[test]
+fn a_capsule_does_not_suppress_the_next_cards_time() {
+    let text = text();
+    let config = Config::default();
+    let mut build = note(2, "foot", "cargo build", "Compiling");
+    build.value = Some(50);
+    let chat = note(1, "chat", "Hello", "World");
+    let stack = layout(&[&chat, &build], &config, &text, 13.0, 2_000);
+    let below = &stack.cards[1];
+    assert!(below.capsule.is_none());
+    assert!(
+        below.app.runs[1].text.contains("now"),
+        "the card under the capsule still says when: {:?}",
+        below.app.runs
     );
 }

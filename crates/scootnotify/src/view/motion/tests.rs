@@ -929,3 +929,99 @@ fn a_stow_target_stays_inside_the_surface() {
     // A surface narrower than the shrunk card: its middle.
     assert_eq!(stow_target((500.0, -20.0), card, (40.0, 300.0)).0, 20.0);
 }
+
+/// A capsule whose result arrives grows into the full card: the new card is
+/// a track that scales out of the pill's height, its anchored edge held,
+/// while a ghost of the pill fades under it.
+#[test]
+fn a_capsule_grows_into_its_card_from_the_pills_bounds() {
+    let mut build = note(1, "cargo build --release", "Compiling 212 of 336");
+    build.value = Some(63);
+    let layout_one = |build: &Notification| {
+        layout::inset(
+            layout::layout(&[build], &Config::default(), &make_text(), 13.0, 2_000),
+            Pad::ZERO,
+        )
+    };
+    let old = layout_one(&build);
+    build.value = None;
+    let new = layout_one(&build);
+    let ratio = old.cards[0].rect.height as f32 / new.cards[0].rect.height as f32;
+    assert!(ratio < 1.0, "the card is taller than its pill");
+
+    for (anchor, sign) in [(Anchor::TopRight, -1), (Anchor::BottomRight, 1)] {
+        let t0 = Instant::now();
+        let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Slide), anchor);
+        motion.retarget(&old, &new, t0);
+        assert!(motion.moving(1), "{anchor:?}: the card is the grow");
+        // The pill is a ghost, fading, never hit.
+        assert!(
+            motion
+                .ghost_styles()
+                .contains(&Away::Style(CardMotion::Fade)),
+            "{anchor:?}: a fading pill"
+        );
+        let start = motion.pose(1, t0).expect("entering");
+        assert_eq!(start.alpha, 0, "{anchor:?}");
+        assert!((start.scale - ratio).abs() < 1e-6, "{anchor:?} {start:?}");
+        assert!(
+            start.dy.signum() == sign && start.dy != 0,
+            "{anchor:?}: the anchored edge holds: {start:?}"
+        );
+        let mid = motion.pose(1, at(t0, 100)).expect("still entering");
+        assert!(mid.alpha > 0 && mid.alpha < 255, "{anchor:?}");
+        assert!(mid.scale > ratio && mid.scale < 1.0, "{anchor:?}");
+        assert!(motion.settle(at(t0, 5_000)), "{anchor:?}");
+        assert!(!motion.active() && motion.pose(1, at(t0, 5_000)).is_none());
+        assert!(
+            motion.pool.is_empty(),
+            "{anchor:?}: an idle stack holds no layers"
+        );
+    }
+}
+
+/// Without motion the value drop snaps: no track, no ghost, no layer.
+#[test]
+fn a_capsule_without_motion_snaps_to_its_card() {
+    let mut build = note(1, "cargo build --release", "Compiling");
+    build.value = Some(40);
+    let old = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    build.value = None;
+    let new = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    let mut motion = Motion::new(&MotionTokens::default(), Anchor::TopRight);
+    motion.retarget(&old, &new, Instant::now());
+    assert!(!motion.active());
+    assert!(!motion.moving(1));
+    assert!(motion.tracks.is_empty() && motion.ghosts.is_empty());
+}
+
+/// A progress update inside the capsule changes no shape: no track, no
+/// ghost, so a burst of values never animates.
+#[test]
+fn a_progress_update_inside_the_capsule_does_not_move() {
+    let mut build = note(1, "cargo build --release", "Compiling");
+    build.value = Some(10);
+    let old = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    build.value = Some(20);
+    let new = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Slide), Anchor::TopRight);
+    motion.retarget(&old, &new, Instant::now());
+    assert!(!motion.moving(1));
+    assert!(motion.ghosts.is_empty());
+}
+
+/// A card that gains a value shrinks into its capsule at rest, on either
+/// anchor: it is a new shape, not a card the stack moved.
+#[test]
+fn a_card_gaining_a_value_snaps_to_its_capsule() {
+    let mut build = note(1, "cargo build --release", "Compiling");
+    let old = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    build.value = Some(40);
+    let new = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    for anchor in [Anchor::TopRight, Anchor::BottomRight] {
+        let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Slide), anchor);
+        motion.retarget(&old, &new, Instant::now());
+        assert!(!motion.active(), "{anchor:?}: the capsule just appears");
+        assert!(!motion.moving(1) && motion.ghosts.is_empty(), "{anchor:?}");
+    }
+}
