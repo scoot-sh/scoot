@@ -616,7 +616,7 @@ pointer anywhere on the stack pauses every card's expiry.
 
 While the pointer is on a card, a small map of its source window's
 workspace appears under the card: one cell per tiled column. The source
-column is lit in the card's accent — the app's own colour by default,
+column is lit in the card's accent — the app's own color by default,
 the look's accent with `card.app-accent = false`, and `urgent` on a
 critical card. The other cells use the look's `pressed` step over the
 card surface, the same tint the bar's minimap uses when its
