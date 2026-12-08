@@ -59,15 +59,14 @@ full schema, the exit codes and the troubleshooting boxes are in the
 `scootnotify msg wait` blocks until a notification matches, so an agent
 learns that a download finished or mail arrived without taking
 screenshots in a loop. It asks the running
-[notification daemon](../scootnotify/index.md), found through
-`WAYLAND_DISPLAY`.
+[notification daemon](../scootnotify/index.md), whose socket is found
+through `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`; set both over SSH.
 
 ```sh
 if note=$(scootnotify msg wait --app Thunderbird --summary-contains "New mail" --timeout 60); then
   printf '%s\n' "$note"
-  scootnotify msg dismiss "$(printf '%s' "$note" | jq .id)"   # or the next wait matches it again
 else
-  scootnotify msg history                                   # a held notification shows here
+  scootnotify msg history   # held notifications, while history keeps them
 fi
 ```
 
@@ -84,11 +83,15 @@ the summary, both case-sensitive. A match prints one line of
 - A notification already on screen matches at once, however old. With
   several, the first in `msg list` order is printed. An app updating its
   notification (a progress bar reaching 100%) can match too.
+- A match stays live until it expires or is closed (critical ones do not
+  expire by default), so the next wait can match it again.
+  `msg dismiss ID` clears it, for the person at the desk too: it counts
+  as read and its actions are gone.
 - One that expired or was dismissed before the wait started does not
   match. For a short-lived one, start the wait before the action:
 
   ```sh
-  scootnotify msg wait --app Firefox --timeout 120 &
+  scootnotify msg wait --app Firefox --summary-contains "Download complete" --timeout 120 &
   waiting=$!
   scoot msg pointer click 640 480   # whatever starts the download
   wait "$waiting"
@@ -97,8 +100,10 @@ the summary, both case-sensitive. A match prints one line of
 - A notification held back never matches: low urgency (by default),
   do-not-disturb, a rule with `hide`, or a sender over its rate limit.
   Turning do-not-disturb off does not release it. A timeout does not
-  prove nothing was sent; check `msg history`, which keeps all but
-  `transient` ones and those a rule keeps out of history.
+  prove nothing was sent. Check `msg history`, but it holds only the
+  newest [`history_max`](../scootnotify/configure.md#history) entries (64
+  by default), is emptied by a daemon restart, and never holds
+  `transient` ones or those a rule keeps out.
 
 `--timeout 0` checks what is on screen now without blocking. To follow
 every arrival, close and action instead of one match, use
