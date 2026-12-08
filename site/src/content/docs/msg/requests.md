@@ -29,6 +29,7 @@ work as `scoot msg <request>`.
 | `shortcuts` | Every registered shortcut: app and shortcut id, description, preferred trigger, the user-assigned chord if bound, and whether it is `conflicted` (a compositor bind holds the chord, or another registration won it). |
 | `shortcut-bind APP_ID SHORTCUT_ID COMBO\|reset` | Bind a registered shortcut to a chord (`reset`, `null` on the wire, clears it). A chord a compositor bind holds, or a losing collision with another registration, leaves the shortcut listed as conflicted, never firing. Unknown ids and bad chords are refused. Answers `shortcuts`. |
 | `screenshot [--output ID] [--out FILE] [--no-cursor]` | Capture an output as PNG, to stdout without `--out`; see [Screenshots](./screenshots.md) and [The pointer in a screenshot](./screenshots.md#the-pointer-in-a-screenshot). |
+| `toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]` | Ask for a brief, history-free confirmation on a corner (see [`[toast]`](../scoot/configure.md#toasts)). `SOURCE` names the event (`screenshot`, `clipboard`, `volume`, `brightness`, `microphone`, or a custom name); without a `MESSAGE` the known sources get their own line, and `--value`/`--max` add a level bar. The reply is the composed `toast` object when a toast surface took it, `ok` when the config turns that source off, or a `warning` when no subscriber is running (a script with an OSD fallback shows the OSD then). Never a notification: nothing enters the center or history, and no focus is taken. |
 | `pointer move X Y` | Move the pointer to logical coordinates. |
 | `pointer click X Y [left\|right\|middle\|back\|forward]` | Move, then press and release (default button `left`). |
 | `pointer button left\|right\|middle\|back\|forward press\|release` | Half a click, for drags. |
@@ -46,6 +47,7 @@ scoot msg reload --wait-wallpaper
 scoot msg look-apply hearth
 scoot msg looks
 scoot msg screenshot --out /tmp/shot.png
+scoot msg toast clipboard "Screenshot copied"
 scoot msg type "hello"
 scoot msg keyboard
 scoot msg locked

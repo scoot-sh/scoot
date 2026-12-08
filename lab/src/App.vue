@@ -62,6 +62,7 @@ const SURFACE_LABEL: Record<SurfaceKey, string> = {
   center: "Notification center",
   picker: "Look picker",
   osd: "OSD",
+  toast: "Toast",
   lock: "Lock",
   greeter: "Greeter",
   agent: "Agent",

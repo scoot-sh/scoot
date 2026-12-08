@@ -84,6 +84,7 @@ mod subsurface_depth;
 mod subsurface_role;
 mod switcher;
 mod tablet;
+mod toast;
 mod toplevel_cap;
 mod toplevel_icon;
 mod tty;
@@ -429,6 +430,7 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     state.virtual_input_binds = loaded.virtual_input_binds;
     state.animation = loaded.animation;
     state.accessibility = loaded.accessibility;
+    state.toast = loaded.toast;
     state.scroll_binds.step = loaded.scroll_step;
     state.switcher.settings = loaded.switcher.clone();
     // The idle lock counts from startup, so a session nobody touches still

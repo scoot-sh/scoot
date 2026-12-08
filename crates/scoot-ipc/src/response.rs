@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::event::{
     Accessibility, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded, OutputChanged,
-    OutputRemoved, OutputRestored, SwitcherState, WorkspaceSnapshot,
+    OutputRemoved, OutputRestored, SwitcherState, Toast, WorkspaceSnapshot,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -709,6 +709,16 @@ pub enum Response {
     /// A new variant, sharing the 12 → 13 `PROTOCOL_VERSION` move with
     /// `Shortcuts` above.
     ShortcutsChanged,
+    /// A brief, history-free confirmation: the reply to
+    /// [`Request::Toast`](crate::Request::Toast), and the event sent to
+    /// connections subscribed to [`EventKind::Toast`]. See [`Toast`] for
+    /// what it carries.
+    ///
+    /// A new variant, so this moves `PROTOCOL_VERSION` 17 → 18 (see that
+    /// constant's doc): an older client handed one would fail its decode,
+    /// which can only happen to a client new enough to have asked or
+    /// subscribed.
+    Toast(Toast),
     Error {
         message: String,
     },

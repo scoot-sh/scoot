@@ -135,6 +135,13 @@ pub const REQUESTS: &[RequestDoc] = &[
         reply: "prints `800x600, 12345 bytes -> /tmp/shot.png`; without `--out`, raw PNG on stdout",
     },
     RequestDoc {
+        verb: "toast",
+        syntax: "toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]",
+        description: "a brief, history-free confirmation on a corner (the [toast] config gates it)",
+        example: "scoot msg toast clipboard \"Screenshot copied\"",
+        reply: "`{\"type\":\"toast\",\"source\":\"clipboard\",...}` (or `{\"type\":\"ok\"}` when the config turns it off)",
+    },
+    RequestDoc {
         verb: "pointer",
         syntax: "pointer move X Y | pointer click X Y [left|right|middle|back|forward]",
         description: "move, click, press/release, or scroll (also: pointer button, pointer scroll)",

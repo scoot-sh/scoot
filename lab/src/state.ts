@@ -38,7 +38,7 @@ export interface WorkspaceModel {
   view: number
 }
 
-export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "lock", "greeter", "agent", "authkit"] as const
+export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "toast", "lock", "greeter", "agent", "authkit"] as const
 export type SurfaceKey = (typeof SURFACES)[number]
 
 export const OUTPUTS = {
@@ -131,6 +131,8 @@ export const state = reactive({
     /** The look picker (scene/picker/, scootlaunch --looks). */
     picker: false,
     osd: false,
+    /** scoot's own brief confirmation (scene/Toast.vue). */
+    toast: false,
     lock: false,
     /** scootgreet's login screen (lab-only): it replaces the whole desktop, as the greeter runs before any session. */
     greeter: false,
@@ -211,6 +213,16 @@ export const state = reactive({
   /** A fixed clock for reproducible screenshots; null = live. */
   clock: "9:06 pm" as string | null,
   osdValue: 49,
+  /** The compositor toast (scene/Toast.vue): what a script asked scoot for. */
+  toast: {
+    source: "clipboard",
+    message: "Screenshot copied",
+    position: "top-right" as "top-right" | "top-left" | "bottom-right" | "bottom-left",
+    durationMs: 2200,
+    /** A level 0..100, or null for a plain line. */
+    value: null as number | null,
+    muted: false,
+  },
   /** User-uploaded wallpapers by file name (object URLs). */
   uploads: {} as Record<string, string>,
   /** Edited looks set aside when slot A switches to another preset, by preset name. */

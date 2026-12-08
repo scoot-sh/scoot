@@ -20,6 +20,10 @@ publish = false
 # the tree for this ticket (https://linear.app/yackey-labs/document/scootnotify-design-39cab4b0ff06, Tickets).
 
 [dependencies]
+# The compositor's control protocol: the one blocking `subscribe` thread
+# parses its events with the same types the server encodes, so a new field
+# cannot drift.
+scoot-ipc.workspace = true
 # The shared D-Bus client: the wire, the connection with its per-message
 # cap and the LimitsExceeded reply, and the reconnect lifecycle.
 scoot-dbus.workspace = true

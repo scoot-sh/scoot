@@ -169,6 +169,10 @@ pub struct State {
     /// `[accessibility]`: what `accessibility` subscribers are told (see
     /// `ipc/accessibility.rs`). Set at startup and swapped by a reload.
     pub accessibility: scoot_ipc::Accessibility,
+    /// `[toast]`: the live gates, hold and corner for scoot's own brief
+    /// confirmations (see `toast.rs`). Set at startup and swapped by a
+    /// reload; read only when a toast is composed.
+    pub toast: super::toast::ToastSettings,
     /// The `accessibility` snapshot is owed to its subscribers: a new
     /// subscription's baseline, or a reload's change. Sent by the tick.
     pub(super) accessibility_pending: bool,
@@ -1541,6 +1545,7 @@ impl State {
             workspace_counts: Vec::new(),
             accessibility: scoot_ipc::Accessibility::default(),
             accessibility_pending: false,
+            toast: super::toast::ToastSettings::default(),
             columns_published: Vec::new(),
             columns_pending: Vec::new(),
             columns_spare: Vec::new(),

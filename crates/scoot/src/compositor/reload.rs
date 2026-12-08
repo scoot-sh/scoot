@@ -312,6 +312,7 @@ mod field {
     pub const ANIMATION_DURATION: &str = "animation.duration_ms";
     pub const ANIMATION_EASING: &str = "animation.easing";
     pub const REDUCE_TRANSPARENCY: &str = "accessibility.reduce-transparency";
+    pub const TOAST: &str = "toast";
     pub const SCROLL_STEP: &str = "scroll.step";
     pub const SWITCHER_SCOPE: &str = "switcher.scope";
     pub const SWITCHER_COMMAND: &str = "switcher.command";
@@ -375,6 +376,7 @@ impl State {
             tracing::error!(
                 "config reload refused: no resolvable config path; keeping the running config"
             );
+            self.toast_reload_failed("no config file could be resolved");
             return Response::error(
                 "refused: this session started with no resolvable config path \
                  (neither XDG_CONFIG_HOME nor HOME is set), so there is no \
@@ -385,6 +387,7 @@ impl State {
             LookLayerState::Absent => None,
             LookLayerState::Broken(reason) => {
                 tracing::error!(%reason, "config reload failed");
+                self.toast_reload_failed(&format!("the look layer is refused ({reason})"));
                 return Response::error(format!(
                     "refused: the look layer is refused ({reason}); keeping the running config"
                 ));
@@ -402,6 +405,7 @@ impl State {
             Ok(fresh) => fresh,
             Err(error) => {
                 tracing::error!(%error, "config reload failed");
+                self.toast_reload_failed(&error.to_string());
                 return Response::error(error.to_string());
             }
         };
@@ -419,12 +423,19 @@ impl State {
         // the next reload diffs against what this one did -- which is the
         // same commit-after-apply ordering scootbar's look reload uses.
         self.user_snapshot = fresh.user_text;
+        // One toast per reload at most: a warning it found is more useful
+        // than "the look changed" when both happened.
+        let mentioned = !report.refused.is_empty() || !fresh.invalid.is_empty();
+        self.toast_reload_report(&report.refused, &fresh.invalid);
         if identity != self.look_identity {
             self.look_identity = identity.clone();
             let (name, source_hash) = match &identity {
                 Some(identity) => (identity.name.clone(), identity.source_hash.clone()),
                 None => (None, String::new()),
             };
+            if !mentioned {
+                self.toast_look_changed(name.as_deref());
+            }
             self.emit_look_changed(name, source_hash);
         }
         tracing::info!(
@@ -454,6 +465,7 @@ impl State {
             tracing::error!(
                 "config reload refused: no resolvable config path; keeping the running config"
             );
+            self.toast_reload_failed("no config file could be resolved");
             return Err(
                 "refused: this session started with no resolvable config path \
                  (neither XDG_CONFIG_HOME nor HOME is set), so there is no \
@@ -465,6 +477,7 @@ impl State {
             LookLayerState::Absent => None,
             LookLayerState::Broken(reason) => {
                 tracing::error!(%reason, "config reload failed");
+                self.toast_reload_failed(&format!("the look layer is refused ({reason})"));
                 return Err(format!(
                     "refused: the look layer is refused ({reason}); keeping the running config"
                 ));
@@ -482,6 +495,7 @@ impl State {
             Ok(fresh) => fresh,
             Err(error) => {
                 tracing::error!(%error, "config reload failed");
+                self.toast_reload_failed(&error.to_string());
                 return Err(error.to_string());
             }
         };
@@ -490,12 +504,17 @@ impl State {
             .flatten();
         let report = self.apply_reload(&fresh.loaded, fade);
         self.user_snapshot = fresh.user_text;
+        let mentioned = !report.refused.is_empty() || !fresh.invalid.is_empty();
+        self.toast_reload_report(&report.refused, &fresh.invalid);
         if identity != self.look_identity {
             self.look_identity = identity.clone();
             let (name, source_hash) = match &identity {
                 Some(identity) => (identity.name.clone(), identity.source_hash.clone()),
                 None => (None, String::new()),
             };
+            if !mentioned {
+                self.toast_look_changed(name.as_deref());
+            }
             self.emit_look_changed(name, source_hash);
         }
         tracing::info!(
@@ -522,6 +541,7 @@ impl State {
             tracing::error!(
                 "config reload refused: no resolvable config path; keeping the running config"
             );
+            self.toast_reload_failed("no config file could be resolved");
             return Response::error(
                 "refused: this session started with no resolvable config path \
                  (neither XDG_CONFIG_HOME nor HOME is set), so there is no \
@@ -532,6 +552,7 @@ impl State {
             LookLayerState::Absent => {
                 let reason = "no look layer is configured, refusing the look-scoped reload";
                 tracing::error!("config reload failed: {reason}");
+                self.toast_reload_failed(reason);
                 return Response::error(format!("refused: {reason}; keeping the running config"));
             }
             LookLayerState::Broken(reason) => {
@@ -543,6 +564,7 @@ impl State {
                     .strip_suffix("; continuing without it")
                     .unwrap_or(&reason);
                 tracing::error!(%reason, "config reload failed");
+                self.toast_reload_failed(&format!("the look layer is refused ({cleaned})"));
                 return Response::error(format!("refused: {cleaned}; keeping the running config"));
             }
             LookLayerState::Present(fragment) => fragment,
@@ -557,6 +579,7 @@ impl State {
             Ok(fresh) => fresh,
             Err(error) => {
                 tracing::error!(%error, "config reload failed");
+                self.toast_reload_failed(&error.to_string());
                 return Response::error(error.to_string());
             }
         };
@@ -565,12 +588,17 @@ impl State {
         // never moves here -- it advances only on a successful plain load,
         // so a later scoped reload still merges under the file the session
         // runs, not under anything this swap saw.
+        let mentioned = !report.refused.is_empty() || !fresh.invalid.is_empty();
+        self.toast_reload_report(&report.refused, &fresh.invalid);
         if identity != self.look_identity {
             self.look_identity = identity.clone();
             let (name, source_hash) = match &identity {
                 Some(identity) => (identity.name.clone(), identity.source_hash.clone()),
                 None => (None, String::new()),
             };
+            if !mentioned {
+                self.toast_look_changed(name.as_deref());
+            }
             self.emit_look_changed(name, source_hash);
         }
         tracing::info!(
@@ -618,6 +646,7 @@ impl State {
         self.apply_binds_reload(fresh, &mut report);
         self.apply_animation_reload(fresh, &mut report);
         self.apply_accessibility_reload(fresh, &mut report);
+        self.apply_toast_reload(fresh, &mut report);
         self.apply_scroll_reload(fresh, &mut report);
         self.apply_switcher_reload(fresh, &mut report);
         self.apply_lock_reload(fresh, &mut report);
@@ -1516,6 +1545,15 @@ impl State {
             && before.reduce_transparency != fresh.accessibility.reduce_transparency
         {
             report.applied.push(field::REDUCE_TRANSPARENCY.to_owned());
+        }
+    }
+
+    /// `[toast]`: swaps the live gates, hold and corner. Nothing that is
+    /// already up changes; the next toast reads them.
+    fn apply_toast_reload(&mut self, fresh: &LoadedConfig, report: &mut Report) {
+        if self.toast != fresh.toast {
+            self.toast = fresh.toast;
+            report.applied.push(field::TOAST.to_owned());
         }
     }
 

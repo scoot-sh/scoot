@@ -406,4 +406,32 @@ pub enum Request {
         #[serde(deserialize_with = "Option::deserialize")]
         combo: Option<KeyCombo>,
     },
+    /// Show a brief, history-free toast for something a script just did
+    /// (a screenshot copied, a clipboard paste restored). Answered with
+    /// [`Response::Toast`](crate::Response::Toast) -- the composed line and
+    /// the position/duration the `[toast]` config applies -- so the caller
+    /// can log what landed; a toast the config turns off answers
+    /// [`Response::Ok`](crate::Response::Ok) with no event sent.
+    ///
+    /// `source` names the event (`screenshot`, `clipboard`, `volume`,
+    /// `brightness`, `microphone`, or a custom name). `message` is the one
+    /// line; absent, a known source gets its own line ("Volume 49 %") and
+    /// an unknown one is refused. `value`/`max` add a level bar. A newline
+    /// in the message becomes a space and the line is capped, so a toast
+    /// is always one line.
+    ///
+    /// Additive like `Reload` for the request half; the reply is a new
+    /// `Response` variant, which is what moves `PROTOCOL_VERSION` -- see
+    /// its doc.
+    Toast {
+        source: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<u32>,
+        #[serde(default)]
+        muted: bool,
+    },
 }

@@ -54,10 +54,14 @@
 //! its notification center is focused: the source window and the card's
 //! app hue. The block whose column's focused window is that window fills
 //! at full strength in the card's hue (the column's own app color when the
-//! request names none), and with `app-colors = false` in the accent. A
-//! source on another workspace or output is not in this output's snapshot,
-//! so nothing is marked; clearing the request clears the mark. It changes
-//! the module's revision, so the bar redraws once and never per frame.
+//! request names none), and with `app-colors = false` in the accent. The
+//! exception is the focused column: it keeps its own fill (the configured
+//! `active-color`, else its app color, else the accent), because focus is
+//! the primary cue and the mark is for what is not focused. A source on
+//! another workspace is not in this output's snapshot, so nothing is
+//! marked there; another output's minimap has its own snapshot and marks
+//! at once. Clearing the request clears the mark. It changes the module's
+//! revision, so the bar redraws once and never per frame.
 //!
 //! ## Input
 //!

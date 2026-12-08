@@ -38,6 +38,8 @@ pub mod origin;
 pub mod popup;
 pub mod quiet;
 mod source;
+pub mod toast;
+pub mod toast_surface;
 pub mod view;
 
 /// Replays a committed fuzz corpus (`fuzz/corpus/<kind>` plus

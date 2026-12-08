@@ -227,15 +227,17 @@ left = ["workspaces", "minimap", "window-title"]
   the other columns, and a source in the focused column is already
   visible. When the notification center is open with a row focused, that
   row wins over a card hovered under the panel.
-- **What is not marked.** A source on another workspace or output is not
-  on this bar's strip, so nothing is marked. A column stacking several
-  windows marks only when the card's window is the column's focused one
-  (what scoot's `columns` event carries), and a floating window has no
-  column. When the strip is wider than the capsule, the blocks shown are
-  the ones around the focused column; a source in a clipped column marks
-  nothing (the `more` dots say where it is). A source that is not on the
-  current strip is kept: switching to its workspace or output lets the
-  held window id match and the mark appears.
+- **What is not marked.** A source on another workspace is not on the
+  current workspace's strip, so that strip marks nothing; switching to
+  the workspace lets the held window id match and the mark appears. A
+  source on another **output** is different: scootbar draws one bar
+  process with a strip per output, so that output's minimap is marked at
+  once, while this output's strip still marks nothing. A column stacking
+  several windows marks only when the card's window is the column's
+  focused one (what scoot's `columns` event carries), and a floating
+  window has no column. When the strip is wider than the capsule, the
+  blocks shown are the ones around the focused column; a source in a
+  clipped column marks nothing (the `more` dots say where it is).
 - **Clearing.** The mark clears when the pointer leaves the card, the
   card closes, the source is gone, the bar's scoot subscription drops, or
   the bar restarts; when the center closes (or its focus moves to a

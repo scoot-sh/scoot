@@ -37,6 +37,7 @@ pub(crate) mod reload_wait;
 mod slots;
 #[cfg(test)]
 mod tests;
+mod toast;
 mod workspace;
 
 use std::io::Write;
@@ -327,6 +328,36 @@ impl State {
             // it with an unknown-request error rather than a plain reload.
             Request::Reload => self.reload(),
             Request::ReloadLook => self.reload_scoped(),
+            // A brief confirmation a script just earned (a screenshot
+            // written or copied). The `[toast]` table gates it; an off
+            // source answers success without an event, because the caller
+            // asked for a confirmation, not for the settings. Composed
+            // before the gate so a malformed request is still refused.
+            Request::Toast {
+                source,
+                message,
+                value,
+                max,
+                muted,
+            } => match self.compose_toast(&source, message.as_deref(), value, max, muted) {
+                Ok(toast) if self.toast.allows(&toast.source) => {
+                    let response = Response::Toast(toast);
+                    if self.emit_toast_response(&response) {
+                        response
+                    } else {
+                        // A script with an OSD fallback reads this as
+                        // "nobody is drawing toasts"; the request itself
+                        // was fine.
+                        Response::Warning {
+                            message: String::from(
+                                "no toast subscriber is running; nothing was shown",
+                            ),
+                        }
+                    }
+                }
+                Ok(_) => self.ok(),
+                Err(message) => Response::error(message),
+            },
             // `Connection::step()` parks this variant before `handle_request` is called. If
             // it reaches here the interception was bypassed: answer an error rather than run
             // a second, synchronous wait.

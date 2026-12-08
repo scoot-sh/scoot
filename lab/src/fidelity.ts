@@ -535,6 +535,7 @@ export const NATIVE_EFFECTS = [
   "Notification center groups as Wash blocks on the one gap (center/layout.rs, NotifyCenter.vue): the panel's fill lifted half a hover step, the app's wash, a lit top edge on dark looks, the card's glowing tile, no hairlines; under the pointer \"Go to app →\" and a dismiss button; a critical row on the urgent tint with its \"!\" badge; a progress bar",
   "The notification center opens centered under the bar's bell on its output, held the stack's margin from the output's sides; without a bell, in its configured corner (center/anchor.rs, tokens/notify.ts centerSideMargin)",
   "A dismissed center row slides 56 px toward the near edge, fading, and the rows under it close the gap once it is half out (center/motion.rs); none with motion = \"none\"",
+  "The compositor toast (scootnotify toast.rs, Toast.vue): one line on the [toast] corner, the Wash fill/ring/radius/shadow, a source-colored dot and wash, an optional 4 px value bar, no tile and no history",
   "Shared surface tokens (scootui surface.rs, tokens/surface.ts): 8 px step, 16 px floating pad, 8 px compact pad, radius 8 when the look names none, row radius 8 and inset 6, control radius 7, the 56/255 wash over 58 %",
   "Translucent text surfaces held legible over any wallpaper (scoot-look contrast/wallpaper.rs, tokens/wallpaper-contrast.ts): a translucent bar, terminal or popup measured against the worst wallpaper, foreground 4.5:1 (refusing a shipped look), the quiet inks reported; --from-image raises an opacity only as far as its colors need",
   "A photo in place of the look's wallpaper (scootbg set PHOTO --mode fill; the lab's Photo control and lab.setPhoto)",
@@ -556,6 +557,14 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "toast-states",
     what: "The lab's toast is always the volume source: it says `Volume`, infers `(muted)` from `osdValue === 0`, and enters with a fixed `translateY(-12px)`. Natively the label comes from the request's `source` (brightness, microphone, or a custom source labelled `Value`), the mute note from its `muted` flag (a muted sink at 49 % says so), and the entrance from the look's motion (`motion = \"none\"` moves nothing). The default Afterglow picture with the volume at 49 % matches; a non-default source or a muted level above zero differs.",
+  },
+  {
+    id: "toast-width",
+    what: "The compositor toast is a fixed 14 em wide in the lab; natively the surface is the text plus its 16 px pad and 10 px source dot, never under 14 em and never over 420 px (a longer line is ellipsized at layout). The default 'Screenshot copied' and 'Volume 49%' fit under the floor, so the default picture matches; a long reload warning or a custom source differs.",
+  },
+  {
+    id: "toast-motion",
+    what: "The native toast slides in and out by moving its layer surface's margin 12 px toward the edge on the look's motion, and with `motion = \"none\"` it appears at rest and vanishes at the deadline. The lab draws it at rest (the screenshots are of the held state) and does not animate the entrance.",
   },
   {
     id: "keyboard-focus",

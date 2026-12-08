@@ -164,6 +164,10 @@ fn returning_to_the_marked_source_cancels_the_answer_between() {
         Some(7)
     );
     assert_eq!(marks.seq, 3, "the stale answer's sequence is retired");
+    assert!(
+        !marks.accepts(2),
+        "the in-flight B answer cannot apply after A comes back"
+    );
 }
 
 #[test]

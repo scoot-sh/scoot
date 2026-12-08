@@ -26,6 +26,7 @@ pub use codec::{decode, encode, encode_into, read_message, read_message_buffered
 pub use event::{
     Accessibility, ColumnInfo, ColumnsSnapshot, EventKind, KeyboardLayout, OutputAdded,
     OutputChanged, OutputRemoved, OutputRestored, ShortcutEvent, SwitcherState, SwitcherWindow,
+    TOAST_DURATION_DEFAULT_MS, TOAST_DURATION_MAX_MS, TOAST_DURATION_MIN_MS, Toast, ToastPosition,
     WorkspaceSnapshot,
 };
 pub use help::{DOCS_URL, docs_tail, suggest};
@@ -138,4 +139,10 @@ pub use socket::{SOCKET_ENV, socket_path};
 /// `Response::Accessibility`, under the same rule -- only a subscriber to
 /// that kind ever receives one. An older server meets the new kind with an
 /// ordinary `Error`, which a shell app reads as "the setting is off".
-pub const PROTOCOL_VERSION: u32 = 17;
+///
+/// And again 17 → 18 for toasts (2026-12): one new request tag,
+/// `Request::Toast`, and its reply/event tag `Response::Toast`, under the
+/// same rule -- only a client new enough to ask or subscribe ever receives
+/// one. The request half is additive (an older server meets it with an
+/// ordinary `Error`); the reply half is what moves the version.
+pub const PROTOCOL_VERSION: u32 = 18;

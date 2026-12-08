@@ -62,7 +62,8 @@ page](./center.md#configure-it).
 
 - `width_px`: the card width. Type: integer, 10 to 1024. Default:
   `400`. Example: `width_px = 440`.
-- `margin_px`: the stack's distance from the screen edges. Type:
+- `margin_px`: the stack's and the toast's distance from the screen
+  edges. Type:
   integer, 0 to 128. Default: unset, which follows scoot's
   `[layout] gap` (12 by default), so the stack lines up with the
   windows; 12 under another compositor. Example: `margin_px = 24`.
@@ -280,10 +281,13 @@ its own connection, closed without waiting for the reply. The scoot
 `windows` query is off the loop on one worker thread with a bounded
 connect and read, so a slow or wedged scoot cannot hold up cards,
 expiry, signals or input; a missing or wedged bar costs the loop no
-wait either. A source on another workspace or output draws nothing on
-this bar; the held window id stays, so switching to that workspace or
-output lets the mark appear there. A source in a clipped minimap column, a floating window, or a
-stacked window that is not its column's focused window marks nothing.
+wait either. A source on another workspace draws nothing on the current
+strip; the held window id stays, so switching to that workspace lets the
+mark appear. A source on another output is marked on that output's bar
+at once: one scootbar process draws every output's strip, and the strip
+that holds the window matches. A source in a clipped minimap column, a
+floating window, or a stacked window that is not its column's focused
+window marks nothing.
 The daemon sends one clear at startup, so a mark left by a previous run
 cannot outlive it while the bar is running; a clear attempted while no
 bar answers is dropped, and a bar started later has no mark to clear.

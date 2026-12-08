@@ -54,6 +54,13 @@ pub const REQUESTS_HELP: &str = "\
     screenshot [--output ID] [--out FILE] [--no-cursor]
                                     the pointer is drawn in unless
                                     --no-cursor
+    toast SOURCE [MESSAGE...] [--value N] [--max N] [--muted]
+                                    a brief, history-free confirmation on a
+                                    corner (the [toast] config gates it) --
+                                    what a script says after copying a
+                                    screenshot; no MESSAGE derives one for
+                                    screenshot, clipboard, reload, look,
+                                    volume, brightness and microphone
     pointer move X Y | pointer click X Y [left|right|middle|back|forward]
     pointer button left|right|middle|back|forward press|release | pointer scroll DX DY
     key COMBO                       e.g. Return, ctrl+shift+t -- name the key
@@ -65,7 +72,7 @@ pub const REQUESTS_HELP: &str = "\
     subscribe [EVENT...]          stream events until killed (default: output;
                                     known events: output, keyboard, workspace,
                                     lock, look, global-shortcut, columns,
-                                    switcher, accessibility)
+                                    switcher, accessibility, toast)
     look-apply NAME                   swap the active look and wait for the
                                     swap to land (answered when the swap's
                                     child exits: `look_applied`, or `error`)
@@ -342,6 +349,42 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
             }
             Request::OutputScale { output, scale }
         }
+        "toast" => {
+            let mut source: Option<String> = None;
+            let mut words: Vec<String> = Vec::new();
+            let mut value = None;
+            let mut max = None;
+            let mut muted = false;
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--value" => value = Some(number::<u32>("--value", args.next())?),
+                    "--max" => max = Some(number::<u32>("--max", args.next())?),
+                    "--muted" => muted = true,
+                    other if other.starts_with("--") => {
+                        return Err(hinted(
+                            "flag",
+                            other.to_owned(),
+                            &["--value", "--max", "--muted"],
+                            "help toast",
+                        ));
+                    }
+                    other => {
+                        if source.is_none() {
+                            source = Some(other.to_owned());
+                        } else {
+                            words.push(other.to_owned());
+                        }
+                    }
+                }
+            }
+            Request::Toast {
+                source: source.ok_or(Error::Missing("a toast source"))?,
+                message: (!words.is_empty()).then(|| words.join(" ")),
+                value,
+                max,
+                muted,
+            }
+        }
         "action" => Request::Action(action(&mut args)?),
         "screenshot" => {
             let mut output = None;
@@ -415,6 +458,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                     "columns" => events.push(EventKind::Columns),
                     "switcher" => events.push(EventKind::Switcher),
                     "accessibility" => events.push(EventKind::Accessibility),
+                    "toast" => events.push(EventKind::Toast),
                     other => {
                         return Err(
                             match scoot_ipc::suggest(
@@ -429,6 +473,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     "columns",
                                     "switcher",
                                     "accessibility",
+                                    "toast",
                                 ],
                             ) {
                                 Some(suggestion) => Error::Hinted {
@@ -438,7 +483,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     topic: "help subscribe",
                                 },
                                 None => Error::Unknown(format!(
-                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns, switcher, accessibility)"
+                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns, switcher, accessibility, toast)"
                                 )),
                             },
                         );
@@ -1360,6 +1405,32 @@ mod tests {
     }
 
     #[test]
+    fn subscribe_takes_the_toast_kind() {
+        assert_eq!(
+            parse_msg_args(&["subscribe", "toast"]),
+            Ok(Msg {
+                request: Request::Subscribe {
+                    events: vec![EventKind::Toast],
+                },
+                out: None,
+                json: false,
+                wait_locked: false,
+            })
+        );
+        assert_eq!(
+            parse_msg_args(&["subscribe", "output", "toast"]),
+            Ok(Msg {
+                request: Request::Subscribe {
+                    events: vec![EventKind::Output, EventKind::Toast],
+                },
+                out: None,
+                json: false,
+                wait_locked: false,
+            })
+        );
+    }
+
+    #[test]
     fn subscribe_takes_the_global_shortcut_kind() {
         assert_eq!(
             parse_msg_args(&["subscribe", "global-shortcut"]),
@@ -1840,6 +1911,60 @@ mod tests {
         }
         assert!(parse_msg_args(&["action", "focus-output", "left"]).is_err());
         assert!(parse_msg_args(&["action", "move-window-to-output", "right"]).is_err());
+    }
+
+    #[test]
+    fn toast_takes_a_source_a_message_and_a_value() {
+        assert_eq!(
+            parse_msg_args(&["toast", "clipboard", "Screenshot", "copied"]),
+            Ok(Msg {
+                request: Request::Toast {
+                    source: "clipboard".into(),
+                    message: Some("Screenshot copied".into()),
+                    value: None,
+                    max: None,
+                    muted: false,
+                },
+                out: None,
+                json: false,
+                wait_locked: false,
+            })
+        );
+        assert_eq!(
+            parse_msg_args(&[
+                "toast", "volume", "--value", "49", "--max", "100", "--muted"
+            ]),
+            Ok(Msg {
+                request: Request::Toast {
+                    source: "volume".into(),
+                    message: None,
+                    value: Some(49),
+                    max: Some(100),
+                    muted: true,
+                },
+                out: None,
+                json: false,
+                wait_locked: false,
+            })
+        );
+        // Flags may follow the message too.
+        assert_eq!(
+            parse_msg_args(&["toast", "agent", "Task", "done", "--value", "1"]),
+            Ok(Msg {
+                request: Request::Toast {
+                    source: "agent".into(),
+                    message: Some("Task done".into()),
+                    value: Some(1),
+                    max: None,
+                    muted: false,
+                },
+                out: None,
+                json: false,
+                wait_locked: false,
+            })
+        );
+        assert!(parse_msg_args(&["toast"]).is_err());
+        assert!(parse_msg_args(&["toast", "agent", "--bogus"]).is_err());
     }
 
     #[test]
