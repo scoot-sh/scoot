@@ -341,8 +341,9 @@ impl State {
                 muted,
             } => match self.compose_toast(&source, message.as_deref(), value, max, muted) {
                 Ok(toast) if self.toast.allows(&toast.source) => {
-                    if self.emit_toast(toast.clone()) {
-                        Response::Toast(toast)
+                    let response = Response::Toast(toast);
+                    if self.emit_toast_response(&response) {
+                        response
                     } else {
                         // A script with an OSD fallback reads this as
                         // "nobody is drawing toasts"; the request itself

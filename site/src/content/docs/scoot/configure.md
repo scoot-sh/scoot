@@ -268,18 +268,19 @@ they never enter the notification center or its history, never take focus,
 and take no input. scootnotify draws one on a corner for `duration` and
 drops it. A session with no toast surface (no scootnotify running) shows
 nothing; the volume, brightness and mic-mute scripts fall back to the
-wob OSD in that case.
+wob OSD in that case; turning a level source off in `[toast]` also falls
+back to wob, because that table gates the toast, not the OSD.
 
 | Field | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
 | `enable` | boolean | `true` | live | The master switch: `false` turns every toast off. |
 | `duration` | integer | `2200` | live | How long a toast holds, in milliseconds. Clamped `500..=10000`; a negative value warns and uses the default. |
 | `position` | string | `"top-right"` | live | The corner: `"top-right"`, `"top-left"`, `"bottom-right"` or `"bottom-left"`. Anything else warns and uses the default. |
-| `screenshot` | boolean | `true` | live | The capture scripts' "Screenshot saved"/"Screenshot copied". |
-| `clipboard` | boolean | `true` | live | A capture copied to the clipboard. |
+| `screenshot` | boolean | `true` | live | A capture written to a file: the scripts' "Screenshot saved". |
+| `clipboard` | boolean | `true` | live | A capture copied to the clipboard: "Screenshot copied". |
 | `reload` | boolean | `true` | live | A reload that failed, or found a key to refuse or an invalid value. A clean reload says nothing. |
 | `look` | boolean | `true` | live | A look identity change. |
-| `volume` / `brightness` / `microphone` | boolean | `true` | live | The no-bar OSD fallback (the bar's module toast, when one runs, is not this table's). |
+| `volume` / `brightness` / `microphone` | boolean | `true` | live | The no-bar corner toast. With it off the wob OSD still shows the level; the bar's module toast, when one runs, is not this table's either. |
 
 ```toml
 [toast]
@@ -299,9 +300,16 @@ A position changed while a toast is up applies when the surface next
 opens: the toast already on screen keeps its corner. `scoot msg toast SOURCE [MESSAGE] [--value N]
 [--max N] [--muted]` asks
 for one from a script; the reply is the composed `toast` object when a
-subscriber took it, or a `warning` when none is running (a script with an
-OSD fallback reads that as "show the OSD"). Workspace switches have no
-toast: they are too frequent, and the bar already shows the workspace.
+subscriber took it, `ok` when the `[toast]` table turns that source off, or
+a `warning` when no subscriber is running (a script with an OSD fallback
+reads that as "show the OSD"). Workspace switches have no toast: they are
+too frequent, and the bar already shows the workspace.
+
+> **Symptom:** a toast never shows although `scoot msg toast` answers
+> `toast`. scootnotify subscribes to scoot's socket and reconnects once a
+> second, so a daemon started before the compositor catches up; if it does
+> not, check that both run in the same session (`SCOOT_SOCKET`,
+> `WAYLAND_DISPLAY`) and that the `[toast]` source is not off.
 
 ## Scroll
 

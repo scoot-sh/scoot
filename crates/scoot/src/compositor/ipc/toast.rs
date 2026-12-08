@@ -47,15 +47,12 @@ impl State {
         })
     }
 
-    /// Shows `toast` to every `toast` subscriber, unless the `[toast]` table
-    /// turns its source off. Returns whether a subscriber was there to take
-    /// it: a caller that has a fallback (the volume OSD) can tell "nobody
-    /// is drawing toasts" from "the user turned this one off". One encode,
-    /// no allocation per subscriber.
-    pub(crate) fn emit_toast(&mut self, toast: Toast) -> bool {
-        if !self.toast.allows(&toast.source) {
-            return false;
-        }
+    /// Shows an already-composed `toast` to every `toast` subscriber. The
+    /// caller has applied the `[toast]` gate. Returns whether a subscriber
+    /// was there to take it: a caller that has a fallback (the volume OSD)
+    /// can tell "nobody is drawing toasts" from "the user turned this one
+    /// off". One encode of the caller's response, no clone.
+    pub(crate) fn emit_toast_response(&mut self, response: &Response) -> bool {
         if !self
             .subscribers
             .iter()
@@ -63,11 +60,20 @@ impl State {
         {
             return false;
         }
-        let Ok(line) = encode(&Response::Toast(toast)) else {
+        let Ok(line) = encode(response) else {
             return false;
         };
         self.emit(EventKind::Toast, &line);
         true
+    }
+
+    /// [`emit_toast_response`](State::emit_toast_response) for a composed
+    /// [`Toast`], applying the `[toast]` gate first.
+    pub(crate) fn emit_toast(&mut self, toast: Toast) -> bool {
+        if !self.toast.allows(&toast.source) {
+            return false;
+        }
+        self.emit_toast_response(&Response::Toast(toast))
     }
 
     /// A reload that could not load or validate its file: the user gets a
@@ -86,7 +92,10 @@ impl State {
     /// be noise).
     pub(crate) fn toast_reload_report(&mut self, refused: &[String], invalid: &[String]) {
         let line = if let Some(first) = refused.first() {
-            format!("Reload: {first} needs a restart")
+            // `refused` entries are full sentences (`field (reason)`),
+            // including failures that are not restart-only, so say them
+            // as they are rather than inventing a restart.
+            format!("Reload: {first}")
         } else if let Some(first) = invalid.first() {
             format!("Reload: `{first}` is invalid, using the look's value")
         } else {

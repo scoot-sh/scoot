@@ -188,13 +188,28 @@ fn a_failed_reload_toasts_even_with_no_client_to_see_the_error() {
 fn a_reload_report_names_the_first_refusal_or_invalid_key() {
     let mut fixture = fixture();
     let mut reader = subscribed(&mut fixture.state, vec![EventKind::Toast]);
-    fixture
-        .state
-        .toast_reload_report(&["toast position".to_owned()], &[]);
+    fixture.state.toast_reload_report(
+        &[String::from(
+            "output.eDP-1.mode (could not switch to 2560x1440; kept 1920x1080)",
+        )],
+        &[],
+    );
     let Response::Toast(toast) = next_event(&mut reader) else {
         panic!("a report toasts");
     };
-    assert_eq!(toast.message, "Reload: toast position needs a restart");
+    // The refusal is already a sentence; it is neither a bare field nor
+    // necessarily a restart, so it travels as written.
+    assert_eq!(
+        toast.message,
+        "Reload: output.eDP-1.mode (could not switch to 2560x1440; kept 1920x1080)"
+    );
+    fixture
+        .state
+        .toast_reload_report(&[String::from("tty.gpu (takes effect on restart)")], &[]);
+    let Response::Toast(toast) = next_event(&mut reader) else {
+        panic!("a report toasts");
+    };
+    assert_eq!(toast.message, "Reload: tty.gpu (takes effect on restart)");
     fixture
         .state
         .toast_reload_report(&[], &[String::from("appearance.focus_ring")]);

@@ -36,7 +36,11 @@ fn bus_or_skip() -> Option<Daemon> {
 }
 
 fn scoot_or_skip(tag: &str) -> Option<Session> {
-    let session = Session::scoot_requiring(&notify_bin(), tag, 1, "", REQUIRE_SCOOT);
+    scoot_with_config(tag, "")
+}
+
+fn scoot_with_config(tag: &str, config: &str) -> Option<Session> {
+    let session = Session::scoot_requiring(&notify_bin(), tag, 1, config, REQUIRE_SCOOT);
     if session.is_none() {
         eprintln!("skipped: no scoot binary (set {REQUIRE_SCOOT}=1 to fail)");
     }
@@ -158,9 +162,8 @@ fn a_toast_shows_on_its_corner_and_leaves_the_store_alone() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    // A newly mapped layer surface is positioned by the commit after its
-    // first buffer; the daemon owes one deferred draw, and without it this
-    // single toast never paints.
+    // One request, one surface: the draw flushes before the turn ends, so
+    // a single toast paints without a second request retargeting it.
     let start = Instant::now();
     let mut shown = None;
     while start.elapsed() < Duration::from_secs(3) {
@@ -288,11 +291,12 @@ fn a_click_through_the_toast_reaches_the_window_under_it() {
     let Some(bus) = bus_or_skip() else {
         return;
     };
-    let Some(session) = scoot_or_skip("toast-click") else {
+    // A long hold in scoot's own config, so the window setup cannot
+    // outlive the toast (scootnotify's config does not read `[toast]`).
+    let Some(session) = scoot_with_config("toast-click", "[toast]\nduration = 10000\n") else {
         return;
     };
-    // A long hold so the window setup cannot outlive the toast.
-    let (mut daemon, log) = spawn_daemon_with(&session, &bus, "[toast]\nduration = 10000\n");
+    let (mut daemon, log) = spawn_daemon(&session, &bus);
     wait_serving(&session, &bus, &mut daemon, &log);
     // Two windows: id 2 floats under the toast, id 1 stays focused.
     for _ in 0..2 {

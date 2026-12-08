@@ -269,7 +269,13 @@ let
     fi
   '';
   captureClipboard = pkgs.writeShellScriptBin "scoot-capture-clipboard" ''
-    if ${grimBin} -g "$(${slurpBin}${slurpRegionFlags})" - | ${clipCopyBin}; then
+    # `wl-copy` exits 0 on empty stdin, so without pipefail a cancelled
+    # picker (grim failing) still "succeeds" and toasts a copy that never
+    # happened. The selection is checked too: an empty one is a cancel.
+    set -o pipefail
+    sel="$(${slurpBin}${slurpRegionFlags})" || exit 0
+    [ -n "$sel" ] || exit 0
+    if ${grimBin} -g "$sel" - | ${clipCopyBin}; then
       ${scootBin} msg toast clipboard "Screenshot copied" >/dev/null 2>&1 || true
     fi
   '';
