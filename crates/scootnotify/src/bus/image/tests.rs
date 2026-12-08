@@ -44,7 +44,7 @@ fn a_small_image_converts_without_scaling() {
     let raw = read(&mut reader).unwrap();
     let image = downscale(&validate(&raw).unwrap());
     assert_eq!((image.width, image.height), (2, 2));
-    assert_eq!(image.pixels, vec![0x11; 16]);
+    assert_eq!(image.pixels.to_vec(), vec![0x11; 16]);
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn three_channels_gain_opaque_alpha() {
     let mut reader = Reader::le(&bytes);
     let raw = read(&mut reader).unwrap();
     let image = downscale(&validate(&raw).unwrap());
-    assert_eq!(image.pixels, vec![0x40, 0x40, 0x40, 255]);
+    assert_eq!(image.pixels.to_vec(), vec![0x40, 0x40, 0x40, 255]);
 }
 
 #[test]

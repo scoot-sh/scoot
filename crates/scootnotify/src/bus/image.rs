@@ -45,8 +45,9 @@ pub struct Image {
     pub width: u32,
     /// The icon's height, in pixels.
     pub height: u32,
-    /// Row-major RGBA, `width * height * 4` bytes.
-    pub pixels: Vec<u8>,
+    /// Row-major RGBA, `width * height * 4` bytes. Shared, so a card that
+    /// remembers what it drew holds no second copy.
+    pub pixels: std::sync::Arc<[u8]>,
 }
 
 /// Reads the struct's fields from a variant value (whose signature the
@@ -171,7 +172,7 @@ pub fn downscale(valid: &ValidImage<'_>) -> Image {
     Image {
         width: out_w,
         height: out_h,
-        pixels,
+        pixels: pixels.into(),
     }
 }
 

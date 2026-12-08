@@ -122,11 +122,11 @@ Notifications Specification:
 | Urgency (§7) | Low 5 s, normal 10 s, critical never (an explicit timeout is honored) |
 | Actions (§2) | 16 pairs read, 4 shown as buttons; `default` is never a button but the body invokes it; `resident` keeps the card after an invoke |
 | Body markup (§4) | `b` bold, `i` italic (slanted when the family has none), `u` underlined, `a` underlined accent text (not clickable), `img` dropped with `alt` kept; other tags stripped with their text kept; entities decoded |
-| Icons and images (§5.1) | `image-data` over `image-path` over `app_icon`, plus the 1.1 spellings; theme icon names are looked up ([Icons](./configure.md#icons)), PNG only |
+| Icons and images (§5.1) | `image-data` over `image-path` over `app_icon`, plus the 1.1 spellings; theme icon names are looked up ([Icons](./configure.md#icons)), PNG only; a name in `image-path` with no `app_icon` is the app's icon |
 | `image-data` (§5.2) | Validated, downscaled to 128 px on arrival |
 | Hints (§8) | `urgency`, `category`, `desktop-entry`, `image-data`/`image_data`, `image-path`/`image_path`, `transient`, `resident` and `value` read; `suppress-sound`, sound, position and `action-icons` ignored; `x-` hints skipped. Unknown hints are ignored, malformed ones keep their defaults |
 | `transient` (§8) | Honored: the card never enters history |
-| Categories (§6), `desktop-entry` (§8) | Stored; `[[rule]]` tables match on them, JSON carries them; `desktop-entry` also supplies the icon when `app_icon` is empty |
+| Categories (§6), `desktop-entry` (§8) | Stored; `[[rule]]` tables match on them, JSON carries them; `desktop-entry` also supplies the icon when no other icon is found |
 
 Cards draw at the output's real device pixels, fractional scales
 included, and redraw when the scale changes. Arabic, Hebrew and

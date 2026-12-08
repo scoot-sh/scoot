@@ -592,8 +592,14 @@ fn fixture_icon(path: &Path, [r, g, b]: [u8; 3]) {
         .unwrap();
 }
 
-/// A `Notify` that names its icon by `app_icon` and `desktop-entry`.
-fn notify_icon(client: &mut Conn, replaces: u32, app_icon: &str, entry: &str, token: u64) -> u32 {
+/// A `Notify` that names its icon by `app_icon` and by hints.
+fn notify_icon(
+    client: &mut Conn,
+    replaces: u32,
+    app_icon: &str,
+    hint: (&str, &str),
+    token: u64,
+) -> u32 {
     let mut out = Writer::new();
     out.str("icons");
     out.u32(replaces);
@@ -603,11 +609,12 @@ fn notify_icon(client: &mut Conn, replaces: u32, app_icon: &str, entry: &str, to
     let actions = out.open_array(4).unwrap();
     out.close_array(actions);
     let hints = out.open_array(8).unwrap();
-    if !entry.is_empty() {
+    let (name, value) = hint;
+    if !value.is_empty() {
         assert!(out.open_struct());
-        out.str("desktop-entry");
+        out.str(name);
         out.variant("s");
-        out.str(entry);
+        out.str(value);
         out.close_struct();
     }
     out.close_array(hints);
@@ -627,6 +634,8 @@ fn notify_icon(client: &mut Conn, replaces: u32, app_icon: &str, entry: &str, to
         other => panic!("not a reply: {other:?}"),
     }
 }
+
+const NO_HINT: (&str, &str) = ("", "");
 
 /// Theme names and a desktop entry's `Icon=` reach the tile, through the
 /// daemon's own environment; a name nothing has stays the letter tile.
@@ -659,33 +668,47 @@ fn theme_and_desktop_entry_icons_draw_on_the_tile() {
     let mut client = conn::connect(&bus.path()).expect("the bus accepts");
     wait_serving(&mut client, &mut server, &log);
     let (x0, y0) = stack_origin();
-    // Pixels of `color` where the tile is.
-    let count = |color: [u8; 3]| {
+    // Pixels of `color` in a band of the card, `from` its left edge.
+    let band = |color: [u8; 3], from: u32, width: u32| {
         let shot = session.scoot_screenshot(1);
         (y0..y0 + 90)
-            .flat_map(|y| (x0..x0 + 70).map(move |x| (x, y)))
+            .flat_map(|y| (x0 + from..x0 + from + width).map(move |x| (x, y)))
             .filter(|&(x, y)| shot.at(x, y) == color)
             .count()
     };
+    // Where the tile is, and where an image would be.
+    let count = |color| band(color, 0, 70);
+    let beside = |color| band(color, 70, 330);
 
-    let id = notify_icon(&mut client, 0, "yac-named", "", 201);
+    let id = notify_icon(&mut client, 0, "yac-named", NO_HINT, 201);
     wait_shown(&mut server, &log, "the theme icon", || count(NAMED) > 400);
     // A replace that changes nothing but the icon redraws.
-    notify_icon(&mut client, id, "yac-art", "", 204);
+    notify_icon(&mut client, id, "yac-art", NO_HINT, 204);
     wait_shown(&mut server, &log, "the replaced icon", || {
         count(ENTRY) > 400
     });
     assert_eq!(count(NAMED), 0);
-    notify_icon(&mut client, id, "yac-named", "", 205);
+    notify_icon(&mut client, id, "yac-named", NO_HINT, 205);
     wait_shown(&mut server, &log, "the first icon again", || {
         count(NAMED) > 400
     });
     // A replace with no `app_icon` takes the entry's `Icon=`.
-    notify_icon(&mut client, id, "", "org.example.Mail", 202);
+    notify_icon(
+        &mut client,
+        id,
+        "",
+        ("desktop-entry", "org.example.Mail"),
+        202,
+    );
     wait_shown(&mut server, &log, "the entry's icon", || count(ENTRY) > 400);
     assert_eq!(count(NAMED), 0);
+    // `notify-send -i NAME` (libnotify, GLib): no `app_icon`, the name in
+    // `image-path`. On the tile, and nowhere else.
+    notify_icon(&mut client, id, "", ("image-path", "yac-named"), 206);
+    wait_shown(&mut server, &log, "libnotify's icon", || count(NAMED) > 400);
+    assert_eq!(beside(NAMED), 0);
     // A name nothing has: back to the letter tile.
-    notify_icon(&mut client, id, "yac-nothing", "", 203);
+    notify_icon(&mut client, id, "yac-nothing", NO_HINT, 203);
     wait_shown(&mut server, &log, "the letter tile", || count(ENTRY) == 0);
     assert_eq!(count(NAMED), 0);
     kill(server);

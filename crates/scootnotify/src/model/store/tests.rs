@@ -443,7 +443,7 @@ fn icon_precedence_is_data_over_path_over_name() {
     in_.hints.image_data = Some(Image {
         width: 1,
         height: 1,
-        pixels: vec![1, 2, 3, 4],
+        pixels: vec![1, 2, 3, 4].into(),
     });
     let (arrival, _) = store.notify(in_, now(), 0);
     let Arrival::Shown { id, .. } = arrival else {
@@ -479,6 +479,35 @@ fn an_image_path_that_is_the_app_icon_is_no_image() {
     let note = store.get(id).unwrap();
     assert_eq!(note.image, Icon::Path("/photo.png".to_owned()));
     assert_eq!(note.icon, Icon::None);
+}
+
+/// What libnotify (`notify-send -i firefox`) and GLib send for a named icon:
+/// no `app_icon`, the name in `image-path`. It is the tile's.
+#[test]
+fn a_theme_name_in_image_path_with_no_app_icon_is_the_tile() {
+    use crate::bus::image::Image;
+    let mut store = store();
+    let named = Icon::Name("firefox".to_owned());
+    let mut in_ = incoming(":1.1", "notify-send");
+    in_.hints.image_path = "firefox".to_owned();
+    let (arrival, _) = store.notify(in_.clone(), now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("shows");
+    };
+    let note = store.get(id).unwrap();
+    assert_eq!((&note.icon, &note.image), (&named, &Icon::None));
+    assert_eq!(note.shown_icon(), &named);
+    // A replace of the same shape reads the same way.
+    in_.replaces_id = id;
+    in_.hints.image_data = Some(Image {
+        width: 1,
+        height: 1,
+        pixels: vec![1, 2, 3, 4].into(),
+    });
+    store.notify(in_, now(), 0);
+    let note = store.get(id).unwrap();
+    assert_eq!(note.icon, named);
+    assert!(matches!(note.image, Icon::Data(_)));
 }
 
 #[test]

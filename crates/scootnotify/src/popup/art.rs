@@ -4,6 +4,7 @@
 //! never on a repaint.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use scootui::icon::theme::{self, Formats, Lookup};
 
@@ -35,8 +36,8 @@ impl Sources {
     /// Brings `art` up to date with `note`, under the icon theme `theme`;
     /// true when a picture changed, which the layout cannot see.
     ///
-    /// The tile is `app_icon`; a card without one takes its
-    /// `desktop-entry`'s icon. The image is the notification's own.
+    /// The tile is the app's icon; with none, or a theme name nothing has,
+    /// the `desktop-entry`'s icon. The image is the notification's own.
     pub(super) fn load(
         &mut self,
         art: &mut Art,
@@ -46,7 +47,7 @@ impl Sources {
         image_side: u32,
     ) -> bool {
         let entry = match note.icon {
-            Icon::None => note.desktop_entry.as_str(),
+            Icon::None | Icon::Name(_) => note.desktop_entry.as_str(),
             _ => "",
         };
         let tile = self.slot(
@@ -84,6 +85,7 @@ impl Sources {
         let theme = if looked_up { theme } else { "" };
         match asked {
             Some(last) if last.icon == *icon && last.entry == entry && last.theme == theme => {
+                adopt(&mut last.icon, icon);
                 // A theme lookup that found nothing is not walked again; a
                 // file that was not there yet is tried again.
                 if last.side == side && (bits.is_some() || looked_up) {
@@ -111,14 +113,22 @@ impl Sources {
 
     fn resolve(&mut self, icon: &Icon, entry: &str, theme: &str, side: u32) -> Option<IconBits> {
         match icon {
-            Icon::Name(name) => self.themed(name, theme, side),
-            // The sender's string: a plain name, never a path.
-            Icon::None if theme::is_valid_name(entry) => {
-                let named = theme::entry_icon(entry, &self.data_dirs);
-                self.themed(named.as_deref().unwrap_or(entry), theme, side)
-            }
+            Icon::Name(name) => self
+                .themed(name, theme, side)
+                .or_else(|| self.entry(entry, theme, side)),
+            Icon::None => self.entry(entry, theme, side),
             icon => decode_icon(icon, side),
         }
+    }
+
+    /// The icon of the desktop entry `id` names: its `Icon=`, else `id` as
+    /// a name. `id` is the sender's string: a plain name, never a path.
+    fn entry(&mut self, id: &str, theme: &str, side: u32) -> Option<IconBits> {
+        if !theme::is_valid_name(id) {
+            return None;
+        }
+        let named = theme::entry_icon(id, &self.data_dirs);
+        self.themed(named.as_deref().unwrap_or(id), theme, side)
     }
 
     /// The PNG `name` (a theme name, or an entry's absolute `Icon=` path)
@@ -128,6 +138,17 @@ impl Sources {
             .lookup
             .find(theme, name, side, &self.icon_bases, Formats::Png)?;
         decode_file(&path, side)
+    }
+}
+
+/// Takes the card's current copy of equal pixels, so the old one is freed
+/// and the next comparison is a pointer's. A name or path would allocate,
+/// and has nothing to free.
+fn adopt(kept: &mut Icon, now: &Icon) {
+    if let (Icon::Data(old), Icon::Data(new)) = (&*kept, now)
+        && !Arc::ptr_eq(&old.pixels, &new.pixels)
+    {
+        *kept = now.clone();
     }
 }
 

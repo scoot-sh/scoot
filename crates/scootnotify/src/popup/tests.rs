@@ -61,14 +61,14 @@ fn icon_decode_refuses_garbage() {
     note.icon = crate::model::store::Icon::Data(crate::bus::image::Image {
         width: 4,
         height: 4,
-        pixels: vec![255u8; 10],
+        pixels: vec![255u8; 10].into(),
     });
     assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);
     // Absurd dimensions are refused before any allocation.
     note.icon = crate::model::store::Icon::Data(crate::bus::image::Image {
         width: 5000,
         height: 5000,
-        pixels: Vec::new(),
+        pixels: Vec::new().into(),
     });
     assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);
     // A missing path is a tile, not an error.
@@ -89,7 +89,8 @@ fn a_2x2_image_decodes_to_the_square() {
             height: 2,
             pixels: vec![
                 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255,
-            ],
+            ]
+            .into(),
         }),
         image: crate::model::store::Icon::None,
         summary: String::new(),

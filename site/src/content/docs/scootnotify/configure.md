@@ -597,8 +597,10 @@ Every card has the same anatomy, whatever the look:
   icon carries `!` on its corner.
 - **Summary** (two lines at most), then the **body** (`body_lines`).
 - **Image** (`image-data`, else `image-path`): a 44 px rounded square
-  at the right. An image the same file as `app_icon` is not drawn twice;
-  one that cannot be decoded leaves an empty square.
+  at the right. An image the same file as `app_icon` is not drawn twice,
+  and a theme name in `image-path` with no `app_icon` is the tile's
+  [icon](#icons), not an image. One that cannot be decoded leaves an empty
+  square.
 - **Progress**. A card whose latest update carries the `value` hint is a
   compact **capsule** while the work runs: one line (a 24 px app tile and
   the summary) and a progress ring, with any action buttons, the close
@@ -698,13 +700,18 @@ The tile draws the first of these that applies:
 
 1. `app_icon`: a PNG file (a path or `file://` URI), or a theme name such
    as `firefox`.
-2. With `app_icon` empty (or neither a path nor a name), the
-   `desktop-entry` hint: the `Icon=` of
-   `applications/<id>.desktop` in `$XDG_DATA_HOME` or `$XDG_DATA_DIRS`, or
-   the id itself as a theme name when there is no such file or line.
-3. The app's initial.
+2. With no `app_icon`, a theme name in the `image-path` hint. This is how
+   `notify-send -i NAME` and GLib apps send a named icon.
+3. The `desktop-entry` hint, when neither of those gives an icon: the
+   `Icon=` of `applications/<id>.desktop` in `$XDG_DATA_HOME` or
+   `$XDG_DATA_DIRS`, or the id itself as a theme name when there is no such
+   file or line.
+4. The app's initial.
 
-The image at the right can be a theme name too (`image-path`).
+An `app_icon` that is a file which cannot be read goes straight to the
+initial.
+
+Any other `image-path`, and `image-data`, is the image at the right.
 
 A theme name is looked up in the look's icon theme (`[icons] theme`,
 default `Adwaita`), the themes it inherits, `hicolor`, then

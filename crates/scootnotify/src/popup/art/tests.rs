@@ -244,6 +244,36 @@ fn a_miss_is_remembered_until_the_theme_or_the_scale_changes() {
 }
 
 #[test]
+fn a_tile_name_that_misses_takes_the_desktop_entrys_icon() {
+    let mut rig = Rig::new();
+    png(&rig.icon("hicolor", "mail-art"), RED);
+    rig.entry("org.example.Mail", "Icon=mail-art");
+    assert_eq!(rig.tile(&note("nothing", "org.example.Mail")), Some(RED));
+    assert_eq!(rig.tile(&note("nothing", "no-such-entry")), None);
+}
+
+#[test]
+fn a_card_keeps_one_copy_of_the_senders_pixels() {
+    let mut rig = Rig::new();
+    let mut art = Art::default();
+    let mut shown = note("", "");
+    // Two arrivals of the same picture: two allocations, equal bytes.
+    for _ in 0..2 {
+        let pixels: std::sync::Arc<[u8]> = [9u8, 9, 9, 255].repeat(16).into();
+        shown.image = Icon::Data(Image {
+            width: 4,
+            height: 4,
+            pixels: pixels.clone(),
+        });
+        rig.load(&mut art, &shown);
+        let Some(Icon::Data(kept)) = art.image_asked.as_ref().map(|asked| &asked.icon) else {
+            panic!("remembered");
+        };
+        assert!(std::sync::Arc::ptr_eq(&kept.pixels, &pixels));
+    }
+}
+
+#[test]
 fn only_a_load_that_changes_a_picture_asks_for_a_draw() {
     let mut rig = Rig::new();
     png(&rig.icon("hicolor", "one"), GREEN);
@@ -269,7 +299,7 @@ fn a_new_picture_replaces_the_pixels_of_the_old_one() {
         playing.image = Icon::Data(Image {
             width: 4,
             height: 4,
-            pixels: [r, g, b, 255].repeat(16),
+            pixels: [r, g, b, 255].repeat(16).into(),
         });
         rig.load(&mut art, &playing);
         assert_eq!(color(&art.image), Some(rgb));

@@ -693,7 +693,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "notification-theme-icons",
-    what: "The lab's notification tiles always draw the app's initial; scootnotify draws the app's icon where it finds a PNG (app_icon as a file or theme name, else the desktop entry's Icon=), with the same tile, halo and critical badge around it. The initial is what native draws too when there is no such file.",
+    what: "The lab does no icon-theme or desktop-entry lookup: only a sample card carrying its own drawing (the UPower battery) shows an icon, and the rest draw the app's initial. scootnotify draws the app's icon where it finds a PNG (app_icon as a file or theme name, a theme name in image-path with no app_icon, else the desktop entry's Icon=), with the same tile, halo and critical badge around it, and the initial where it finds none.",
   },
   {
     id: "weight-between-faces",
