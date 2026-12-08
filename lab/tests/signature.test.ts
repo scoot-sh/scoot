@@ -9,7 +9,7 @@ import { GAP, PAD, ROW_INSET, ROW_RADIUS, WASH_ALPHA, WASH_REACH_PCT } from "../
 import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
 import { notifyLook, resolveLook } from "../src/tokens/resolve"
-import { minimap } from "../src/scene/layout"
+import { minimap, minimapMark } from "../src/scene/layout"
 
 describe("header-first notification card", () => {
   it("resolves its roles as opaque colors over the fill, faint at 3:1 or more", () => {
@@ -86,6 +86,15 @@ describe("column minimap", () => {
   it("is empty-safe and gives tiny columns a visible width", () => {
     expect(minimap([], null, 0, 1888, M).blocks).toEqual([])
     expect(minimap(strip([1, 1888]), 0, 0, 1888, M).blocks[0]!.w).toBe(3)
+  })
+
+  it("marks only a source column on this workspace", () => {
+    expect(minimapMark(1, 4)).toBe(0)
+    expect(minimapMark(4, 4)).toBe(3)
+    expect(minimapMark(5, 4)).toBe(null)
+    expect(minimapMark(0, 4)).toBe(null)
+    expect(minimapMark(null, 4)).toBe(null)
+    expect(minimapMark(1.5, 4)).toBe(null)
   })
 
   it("clips many columns around focus, with a dot each clipped side", () => {

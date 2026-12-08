@@ -155,6 +155,10 @@ export const state = reactive({
   notifyFan: false,
   /** Which shown card the pointer rests on (-1: none): the hover state. */
   notifyHover: -1,
+  /** The hovered card's source: its 1-based column and app, for the bar minimap's mark (null: none). */
+  notifySource: null as null | { column: number; app: string },
+  /** The notification center's focused row's source, for the same mark; it wins while the center is open. */
+  centerSource: null as null | { column: number; app: string },
   /** The notification center mock: direction, do-not-disturb, collapsed groups, the keyboard's row, the pointer's. */
   center: {
     variant: "wash" as "wash" | "islands" | "rail",

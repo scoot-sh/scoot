@@ -14,7 +14,7 @@
 // `separators` draws the line in the ladder's hairline, at least 1 px.
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
 import { focusedWindow, state, focusWorkspace, workspace, type PopupKind } from "../../state"
-import { minimap } from "../layout"
+import { minimap, minimapMark } from "../layout"
 import { useStrip } from "../strip"
 import { contrastRatio, rgba } from "../../tokens/color"
 import { cssEasing } from "../motion"
@@ -213,6 +213,14 @@ const mini = computed(() => {
   // scootbar's `app-colors`: each column in its app's color (the focused
   // one whole, the others at half strength), the accent where no app reads.
   const tint = (app: string) => appColor(app, b.colors.background, b.colors.foreground)?.fill ?? null
+  // The hovered/focused notification's source column, when it is on this
+  // workspace's strip: scootnotify sends the bar a window id (and the
+  // card's app hue), and a source on another workspace or output marks
+  // nothing here. The lab models the card's column directly; the center's
+  // focused row wins while the panel is open, as the daemon's does.
+  const source = state.surfaces.center && state.centerSource ? state.centerSource : state.notifySource
+  const markColumn = minimapMark(source?.column, ws.columns.length)
+  const markFill = tint(source?.app ?? "") ?? b.colors.accent
   const rects = plan.blocks.flatMap((block) => {
     const focused = block.column === ws.focused
     const color = tint(columns[block.column]!.app)
@@ -221,7 +229,14 @@ const mini = computed(() => {
     return Array.from({ length: n }, (_, k) => {
       const y = MINI.pad + k * (each + 1)
       const rows = k === n - 1 ? MINI.pad + innerH - y : each
-      const fill = focused ? (color ?? b.colors.accent) : color ? rgba(color, UNFOCUSED_APP_ALPHA / 255) : rgba(b.colors.foreground, 0.22)
+      const marked = block.column === markColumn
+      const fill = marked
+        ? markFill
+        : focused
+          ? (color ?? b.colors.accent)
+          : color
+            ? rgba(color, UNFOCUSED_APP_ALPHA / 255)
+            : rgba(b.colors.foreground, 0.22)
       return { key: `${block.column}-${k}`, x: MINI.pad + block.x, y, w: block.w, h: rows, focused, fill }
     })
   })
