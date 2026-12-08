@@ -394,7 +394,7 @@ fn chain(configured: &str, bases: &[PathBuf]) -> Vec<Installed> {
     order
 }
 
-/// How long a read of the installed themes answers before it is read
+/// How old a read of the installed themes may be before a miss reads them
 /// again, so an icon installed while a daemon runs is found.
 const FRESH: Duration = Duration::from_secs(60);
 
@@ -456,21 +456,23 @@ impl Lookup {
         if !is_valid_name(name) {
             return None;
         }
-        let current = self.read.as_ref().is_some_and(|read| {
-            read.configured == configured
-                && read.bases == bases
-                && now.saturating_duration_since(read.at) < FRESH
-        });
-        if !current {
-            self.read = Some(Read {
-                configured: configured.to_owned(),
-                bases: bases.to_vec(),
-                at: now,
-                themes: chain(configured, bases),
-            });
-        }
-        let read = self.read.as_ref()?;
         let side = side.clamp(1, MAX_LOOKUP_SIDE);
+        if let Some(read) = &self.read
+            && read.configured == configured
+            && read.bases == bases
+        {
+            let found = search(&read.themes, name, side, bases, formats);
+            // Only a miss pays for a stale read: what was found is there.
+            if found.is_some() || now.saturating_duration_since(read.at) < FRESH {
+                return found;
+            }
+        }
+        let read = self.read.insert(Read {
+            configured: configured.to_owned(),
+            bases: bases.to_vec(),
+            at: now,
+            themes: chain(configured, bases),
+        });
         search(&read.themes, name, side, bases, formats)
     }
 }

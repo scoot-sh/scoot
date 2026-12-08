@@ -67,6 +67,22 @@ fn a_read_of_the_themes_is_reused_until_it_goes_stale() {
 }
 
 #[test]
+fn a_hit_never_reads_the_themes_again() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let base = tmp.path().join("icons");
+    put(&base.join("hicolor/index.theme"), INDEX);
+    put(&base.join("hicolor/48x48/apps/here.png"), "png");
+    let bases = [base];
+    let mut lookup = Lookup::default();
+    let start = Instant::now();
+    for at in [Duration::ZERO, FRESH * 10] {
+        let found = lookup.find_at(start + at, "hicolor", "here", 48, &bases, Formats::Png);
+        assert!(found.is_some());
+    }
+    assert_eq!(lookup.read.as_ref().map(|read| read.at), Some(start));
+}
+
+#[test]
 fn png_only_never_answers_an_svg() {
     let tmp = tempfile::tempdir().expect("tmp");
     let base = tmp.path().join("icons");
