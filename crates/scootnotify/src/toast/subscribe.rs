@@ -11,6 +11,11 @@
 //! A missed toast across a reconnect is accepted: it is a transient
 //! confirmation, not state. Anything durable is a notification, which
 //! takes the bus, not this channel.
+//!
+//! On a compositor that is not scoot the socket never appears and the
+//! thread retries once a second for the session's life: there are no scoot
+//! toasts there, and that one sleeping wake is the whole cost. The daemon
+//! itself still polls no timer at idle.
 
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};

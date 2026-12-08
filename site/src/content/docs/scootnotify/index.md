@@ -49,9 +49,10 @@ wait with their clocks stopped.
   bar's bell.
 - Draws scoot's own brief confirmations -- "Screenshot copied", a reload
   warning, a look change, the no-bar volume level -- on a corner surface,
-  one line at a time. They are not notifications: nothing enters the
-  center or history, and the surface takes no input. Where and how long is
-  scoot's [`[toast]`](../scoot/configure.md#toasts).
+  one line at a time. A toast drawn at a card's corner sits above the card
+  for its hold; it is not part of the stack. They are not notifications:
+  nothing enters the center or history, and the surface takes no input.
+  Where and how long is scoot's [`[toast]`](../scoot/configure.md#toasts).
 - Matches `[[rule]]` tables to hide, reroute or let through cards, or
   run a command on arrival. See [Rules](./configure.md#rules).
 - Pushes do-not-disturb and the unread count to the bar. See

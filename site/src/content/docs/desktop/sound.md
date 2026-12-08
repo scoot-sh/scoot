@@ -46,7 +46,10 @@ The wob fallback, drawn in the look's colors above fullscreen windows:
 
 ![The wob fallback OSD over a fullscreen terminal: it draws above the fullscreen window](../../../assets/audio-osd-fullscreen.png)
 
-Hidden, neither keeps a surface and both use no CPU. The bar's `volume`,
+Hidden, neither keeps a surface and both use no CPU. With no bar, each
+step that reaches the corner toast spends a `scoot msg toast` child and a
+`jq` check (about 13 ms on the dev VM, against about 4 ms for the check
+alone); the bar's module toast stays in-process. The bar's `volume`,
 `brightness`, `media` and `microphone` modules are the persistent
 display. There are no audio effects and no per-app routing.
 

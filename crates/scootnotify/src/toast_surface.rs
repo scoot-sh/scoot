@@ -13,6 +13,11 @@
 //! through to what is below. It is `overlay`, so it sits above windows and
 //! fullscreen alike, and reserves no space (`exclusive_zone = 0`).
 //!
+//! Opening does two synchronous `roundtrip`s on the daemon thread (globals,
+//! then outputs) with no timeout. That is bounded in practice by the event
+//! that opened it: a toast comes from scoot, so scoot is answering. A
+//! wedged compositor is the same startup risk the card stack takes.
+//!
 //! Nothing here panics on a missing global, a refused buffer or a gone
 //! compositor: the surface reports itself gone and the daemon carries on.
 

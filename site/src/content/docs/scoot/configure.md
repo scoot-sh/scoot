@@ -266,14 +266,19 @@ saved" a capture script asks for, the warning a reload with a broken key
 shows, the "Look changed" after a swap. They are **not** notifications:
 they never enter the notification center or its history, never take focus,
 and take no input. scootnotify draws one on a corner for `duration` and
-drops it. A session with no toast surface (no scootnotify running) shows
-nothing; the volume, brightness and mic-mute scripts fall back to the
-wob OSD in that case; turning a level source off in `[toast]` also falls
-back to wob, because that table gates the toast, not the OSD.
+drops it.
+
+With a bar running (the default desktop) the volume, brightness and
+mic-mute scripts ask the bar first, so its module toast is what shows --
+`enable = false` turns off the toasts this table gates, not the bar's
+module toast. With no bar and no toast surface (no scootnotify running)
+those scripts fall back to the wob OSD. With no bar but a toast surface,
+the corner toast shows unless that source is off in `[toast]`, and then
+wob shows the level.
 
 | Field | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
-| `enable` | boolean | `true` | live | The master switch: `false` turns every toast off. |
+| `enable` | boolean | `true` | live | The master switch for the toasts this table gates: `false` turns them all off, leaving the bar's module toast alone. |
 | `duration` | integer | `2200` | live | How long a toast holds, in milliseconds. Clamped `500..=10000`; a negative value warns and uses the default. |
 | `position` | string | `"top-right"` | live | The corner: `"top-right"`, `"top-left"`, `"bottom-right"` or `"bottom-left"`. Anything else warns and uses the default. |
 | `screenshot` | boolean | `true` | live | A capture written to a file: the scripts' "Screenshot saved". |
@@ -306,9 +311,10 @@ reads that as "show the OSD"). Workspace switches have no toast: they are
 too frequent, and the bar already shows the workspace.
 
 > **Symptom:** a toast never shows although `scoot msg toast` answers
-> `toast`. scootnotify subscribes to scoot's socket and reconnects once a
-> second, so a daemon started before the compositor catches up; if it does
-> not, check that both run in the same session (`SCOOT_SOCKET`,
+> `toast`. scootnotify subscribes only when it started with a compositor:
+> a daemon that came up headless never retries, so restart it once the
+> compositor is up. With a compositor, a missing scoot socket is retried
+> once a second. Check that both run in the same session (`SCOOT_SOCKET`,
 > `WAYLAND_DISPLAY`) and that the `[toast]` source is not off.
 
 ## Scroll
