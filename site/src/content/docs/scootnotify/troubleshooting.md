@@ -26,14 +26,25 @@ scootnotify daemon --check
 - Exit 3 at start means the name is taken: mako (or dunst, swaync)
   still runs. Stop it (`systemctl --user stop mako`) and remove or mask
   its D-Bus activation file, or it comes back on the next notification.
-- A bad config runs on the built-in defaults and logs why; `--check`
-  says which key.
 - Cards that arrive while locked or with no outputs wait, with their
   clocks stopped, until they can show.
 - Some cards go to history without showing: low urgency (by default),
   a sender past its rate limit (20 per second, burst 40), a `hide` rule,
   or do-not-disturb. Past 128 live cards the oldest non-critical one
   closes (`max_live`).
+
+> **Symptom:** a card says `notify.toml refused`, or your settings are
+> ignored.
+
+The daemon could not use the file at start and is running on the built-in
+defaults. The card and the log carry the error; this prints it in full:
+
+```sh
+scootnotify daemon --check
+```
+
+Add `--config PATH` if the daemon was started with one. Fix the file, then
+apply it with `scootnotify msg reload`.
 
 > **Symptom:** popups vanish under fullscreen.
 
