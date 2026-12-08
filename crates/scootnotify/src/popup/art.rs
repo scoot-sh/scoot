@@ -32,7 +32,8 @@ impl Sources {
         }
     }
 
-    /// Brings `art` up to date with `note`, under the icon theme `theme`.
+    /// Brings `art` up to date with `note`, under the icon theme `theme`;
+    /// true when a picture changed, which the layout cannot see.
     ///
     /// The tile is `app_icon`; a card without one takes its
     /// `desktop-entry`'s icon. The image is the notification's own.
@@ -43,23 +44,24 @@ impl Sources {
         theme: &str,
         tile_side: u32,
         image_side: u32,
-    ) {
+    ) -> bool {
         let entry = match note.icon {
             Icon::None => note.desktop_entry.as_str(),
             _ => "",
         };
-        self.slot(
+        let tile = self.slot(
             (&mut art.tile, &mut art.tile_asked),
             (&note.icon, entry),
             theme,
             tile_side,
         );
-        self.slot(
+        let image = self.slot(
             (&mut art.image, &mut art.image_asked),
             (&note.image, ""),
             theme,
             image_side,
         );
+        tile || image
     }
 
     /// One picture and the note of what it was loaded for. Allocates only
@@ -70,12 +72,11 @@ impl Sources {
         (icon, entry): (&Icon, &str),
         theme: &str,
         side: u32,
-    ) {
+    ) -> bool {
         if *icon == Icon::None && entry.is_empty() {
             // A replace that dropped its picture drops the pixels too.
-            *bits = None;
             *asked = None;
-            return;
+            return bits.take().is_some();
         }
         // The theme matters only to what is looked up in one: a file or
         // pixels the sender gave are not reread when the look changes.
@@ -86,22 +87,24 @@ impl Sources {
                 // A theme lookup that found nothing is not walked again; a
                 // file that was not there yet is tried again.
                 if last.side == side && (bits.is_some() || looked_up) {
-                    return;
+                    return false;
                 }
                 last.side = side;
                 // A refused picture at the new size keeps the one it had.
-                if let Some(new) = self.resolve(icon, entry, theme, side) {
-                    *bits = Some(new);
+                match self.resolve(icon, entry, theme, side) {
+                    Some(new) => replace(bits, Some(new)),
+                    None => false,
                 }
             }
             _ => {
-                *bits = self.resolve(icon, entry, theme, side);
+                let changed = replace(bits, self.resolve(icon, entry, theme, side));
                 *asked = Some(Asked {
                     icon: icon.clone(),
                     entry: entry.to_owned(),
                     theme: theme.to_owned(),
                     side,
                 });
+                changed
             }
         }
     }
@@ -126,4 +129,11 @@ impl Sources {
             .find(theme, name, side, &self.icon_bases, Formats::Png)?;
         decode_file(&path, side)
     }
+}
+
+/// Sets `bits` to `new`; true when that changed the pixels.
+fn replace(bits: &mut Option<IconBits>, new: Option<IconBits>) -> bool {
+    let changed = *bits != new;
+    *bits = new;
+    changed
 }

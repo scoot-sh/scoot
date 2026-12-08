@@ -1857,7 +1857,10 @@ impl Popup {
         let (tile_side, image_side) = (render::icon_side(scale), render::image_side(scale));
         for note in live {
             let art = app.icons.entry(note.id).or_default();
-            app.sources
+            // A replace can change a picture and nothing the layout
+            // compares: draw it.
+            app.dirty |= app
+                .sources
                 .load(art, note, &app.look.icon_theme, tile_side, image_side);
         }
         // The tiles' halos, once per card color and scale (a blit per

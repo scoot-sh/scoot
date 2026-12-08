@@ -244,6 +244,23 @@ fn a_miss_is_remembered_until_the_theme_or_the_scale_changes() {
 }
 
 #[test]
+fn only_a_load_that_changes_a_picture_asks_for_a_draw() {
+    let mut rig = Rig::new();
+    png(&rig.icon("hicolor", "one"), GREEN);
+    let mut art = Art::default();
+    let mut draw = |art: &mut Art, icon: &str| {
+        rig.sources
+            .load(art, &note(icon, ""), "Fixture", SIDE, SIDE)
+    };
+    assert!(draw(&mut art, "one"));
+    assert!(!draw(&mut art, "one"));
+    assert!(draw(&mut art, "nothing"), "back to the letter tile");
+    assert!(!draw(&mut art, "nothing-else"), "still the letter tile");
+    assert!(draw(&mut art, "one"));
+    assert!(draw(&mut art, ""), "the pixels are dropped");
+}
+
+#[test]
 fn a_new_picture_replaces_the_pixels_of_the_old_one() {
     let mut rig = Rig::new();
     let mut playing = note("", "");

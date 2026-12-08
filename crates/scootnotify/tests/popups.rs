@@ -670,6 +670,16 @@ fn theme_and_desktop_entry_icons_draw_on_the_tile() {
 
     let id = notify_icon(&mut client, 0, "yac-named", "", 201);
     wait_shown(&mut server, &log, "the theme icon", || count(NAMED) > 400);
+    // A replace that changes nothing but the icon redraws.
+    notify_icon(&mut client, id, "yac-art", "", 204);
+    wait_shown(&mut server, &log, "the replaced icon", || {
+        count(ENTRY) > 400
+    });
+    assert_eq!(count(NAMED), 0);
+    notify_icon(&mut client, id, "yac-named", "", 205);
+    wait_shown(&mut server, &log, "the first icon again", || {
+        count(NAMED) > 400
+    });
     // A replace with no `app_icon` takes the entry's `Icon=`.
     notify_icon(&mut client, id, "", "org.example.Mail", 202);
     wait_shown(&mut server, &log, "the entry's icon", || count(ENTRY) > 400);
