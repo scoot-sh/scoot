@@ -431,7 +431,9 @@ in
     # plain bar floats one layout gap in. Only layout is carried: the
     # look's runtime layer owns radius, opacity, padding and spacing, and
     # a `margin` set in `settings` (a number too, `0` included) wins
-    # over this default.
+    # over this default. File keys beat the look layer per key, so a
+    # future look setting `bar.margin` in `[apps.scootbar]` would be
+    # shadowed under the profile, as `left` and `right` are today.
     (lib.mkIf (profileOn && profileManagesBar) {
       programs.scootbar.settings.bar.margin = lib.mkDefault barBuiltIn.bar.margin;
     })

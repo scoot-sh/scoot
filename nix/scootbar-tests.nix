@@ -215,6 +215,7 @@ let
     {
       enable ? true,
       desktop ? true,
+      barEnable ? true,
       stylixEnable ? true,
       lookPackage ? fakeBar,
       notifications ? true,
@@ -252,7 +253,7 @@ let
         inherit enable lookPackage;
         desktop = {
           enable = desktop;
-          bar.enable = true;
+          bar.enable = barEnable;
           notifications = {
             enable = notifications;
             package = if notifications then notificationPackage else null;
@@ -511,6 +512,9 @@ let
     enable = true;
     settings.bar.margin = "8,4";
   };
+  # The profile on but its bar left to the user: their own bar, so no
+  # profile default (the margin included) is written.
+  profileBarOff = evalHomeCataloged { barEnable = false; } { enable = true; };
   profileLookKeys = evalHomeCataloged { } {
     enable = true;
     settings.bar = {
@@ -550,6 +554,10 @@ let
       (settingsOf profileLookKeys).bar.radius == 3
       && (settingsOf profileLookKeys).bar.opacity == 0.5
       && (settingsOf profileLookKeys).bar.margin == "gap";
+    "profile with desktop.bar.enable off: no margin default is written" =
+      !((settingsOf profileBarOff) ? bar && (settingsOf profileBarOff).bar ? margin);
+    "no profile (scoot beside the bar, desktop off): no margin default" =
+      !((settingsOf standaloneWithScoot) ? bar && (settingsOf standaloneWithScoot).bar ? margin);
     "no Stylix: the plain-default font file and nothing else, silently" =
       settingsOf plain == {
         bar.font = dejavuFile;
