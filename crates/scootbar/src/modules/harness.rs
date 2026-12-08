@@ -97,6 +97,7 @@ impl Harness {
     }
 
     /// A `highlight-window` request, as the daemon hands it over.
+    #[cfg(feature = "minimap")]
     #[allow(dead_code)]
     pub fn highlight_window(&mut self, window: Option<u64>, hue: Option<u32>) -> Update {
         self.module.highlight_window(window, hue)

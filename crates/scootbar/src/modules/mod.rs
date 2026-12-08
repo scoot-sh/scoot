@@ -273,6 +273,7 @@ pub trait Module {
     /// clear the mark when `window` is `None`. Only the minimap takes
     /// one; the default ignores it, and a bar without the minimap answers
     /// the request having marked nothing.
+    #[cfg(feature = "minimap")]
     fn highlight_window(&mut self, window: Option<u64>, hue: Option<u32>) -> Update {
         let _ = (window, hue);
         Update::Unchanged
@@ -641,6 +642,7 @@ impl Placed {
     /// Marks the minimap's source column (see
     /// [`Module::highlight_window`]), bumping the revision when it changed
     /// so the bar redraws once.
+    #[cfg(feature = "minimap")]
     pub fn highlight_window(&mut self, window: Option<u64>, hue: Option<u32>) {
         if self.module.highlight_window(window, hue) == Update::Changed {
             self.revision = self.revision.wrapping_add(1);

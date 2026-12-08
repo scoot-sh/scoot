@@ -171,6 +171,30 @@ fn returning_to_the_marked_source_cancels_the_answer_between() {
 }
 
 #[test]
+fn returning_to_a_source_without_a_mark_requests_it_again() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let mut marks = Marks {
+        pending: Some(Pending {
+            source: SourceKey::Card(b),
+            seq: 2,
+            hue: None,
+        }),
+        seq: 2,
+        ..Marks::default()
+    };
+    // A was never marked: coming back to it must ask for A, not leave B's
+    // answer pending.
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(a)), &store),
+        Move::Request(SourceKey::Card(id)) if id == a
+    ));
+    assert!(marks.pending.is_none());
+    assert!(!marks.accepts(2));
+}
+
+#[test]
 fn a_repeated_source_request_reuses_its_data_without_allocating() {
     let mut server = Server::new(Config::default(), IdFile::open(None));
     server.set_scoot_socket(std::path::PathBuf::from("/nonexistent-scoot.sock"));
