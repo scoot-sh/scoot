@@ -591,13 +591,16 @@ backdrop-blur = 30     # logical pixels, 0 to 64
 
 Every card has the same anatomy, whatever the look:
 
-- **App tile** at the left, 36 px: the app's icon (`app_icon`), or its
+- **App tile** at the left, 36 px: the app's [icon](#icons), or its
   initial on the app's own color, in a soft halo of that color. A
-  critical card's tile is `!` on `urgent`.
+  critical card's tile is `!` on `urgent` when there is no icon, and an
+  icon carries `!` on its corner.
 - **Summary** (two lines at most), then the **body** (`body_lines`).
 - **Image** (`image-data`, else `image-path`): a 44 px rounded square
-  at the right. An image the same file as `app_icon` is not drawn twice;
-  one that cannot be decoded leaves an empty square.
+  at the right. An image the same file as `app_icon` is not drawn twice,
+  and a theme name in `image-path` with no `app_icon` is the tile's
+  [icon](#icons), not an image. One that cannot be decoded leaves an empty
+  square.
 - **Progress**. A card whose latest update carries the `value` hint is a
   compact **capsule** while the work runs: one line (a 24 px app tile and
   the summary) and a progress ring, with any action buttons, the close
@@ -690,6 +693,42 @@ cards appear and go at rest, with no receipt flash: the count was
 already on the badge. A `transient` card, or one a rule keeps out of
 history, has nowhere to be put away: with a bell it still shrinks into
 it, but its count drops at expiry and there is no receipt.
+
+### Icons
+
+The tile draws the first of these that applies:
+
+1. `app_icon`: a PNG file (a path or `file://` URI), or a theme name such
+   as `firefox`.
+2. With no `app_icon`, a theme name in the `image-path` hint. This is how
+   `notify-send -i NAME` and GLib apps send a named icon.
+3. The `desktop-entry` hint, when neither of those gives an icon: the
+   `Icon=` of `applications/<id>.desktop` in `$XDG_DATA_HOME` or
+   `$XDG_DATA_DIRS`, or the id itself as a theme name when there is no such
+   file or line.
+4. The app's initial.
+
+An `app_icon` that is a file which cannot be read goes straight to the
+initial.
+
+Any other `image-path`, and `image-data`, is the image at the right.
+
+A theme name is looked up in the look's icon theme (`[icons] theme`,
+default `Adwaita`), the themes it inherits, `hicolor`, then
+`/usr/share/pixmaps`. Only PNG files are drawn.
+
+```bash
+notify-send -i firefox 'Download finished'
+notify-send -h string:desktop-entry:org.gnome.Nautilus 'Copy finished'
+```
+
+> **Symptom:** an app shows its initial although it has an icon.
+>
+> The theme only has it as SVG, which scootnotify does not draw. Check
+> with `find /usr/share/icons ~/.local/share/icons -name '<name>.*'` (on
+> NixOS, `/run/current-system/sw/share/icons`). A PNG at any size is
+> enough: put one in `~/.local/share/icons/hicolor/48x48/apps/`. A newly
+> installed icon is picked up within a minute, by the next notification.
 
 ### Card styles
 

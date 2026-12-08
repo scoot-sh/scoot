@@ -25,7 +25,7 @@ test inputs only, and are never built into the binary.
   (malformed UTF-8, an overlong line, too many groups, no
   `[Desktop Entry]`) or accepts without a panic; whatever it accepts
   re-reads within bounds (at most 32 groups, every string within
-  1 KiB, lists split on `;`). Compiles `src/index/parse.rs` by
+  1 KiB, lists split on `;`). Compiles `crates/scootui/src/desktop_entry.rs` by
   `#[path]`, and uses nothing but `std`.
 - **`exec`**: arbitrary bytes as an `Exec` value (skipped unless
   UTF-8). Expansion refuses or accepts without a panic, in both the

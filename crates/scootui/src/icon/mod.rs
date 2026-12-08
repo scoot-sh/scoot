@@ -33,6 +33,8 @@ pub mod path;
 pub mod raster;
 #[cfg(any(feature = "png", feature = "tray"))]
 pub mod sample;
+#[cfg(feature = "png")]
+pub mod theme;
 #[cfg(feature = "tray")]
 pub mod tray;
 

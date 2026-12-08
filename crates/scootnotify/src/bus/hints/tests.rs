@@ -53,7 +53,7 @@ fn image_data_reads_inline() {
     let hints = read_of(&bytes);
     let image = hints.image_data.unwrap();
     assert_eq!((image.width, image.height), (2, 2));
-    assert_eq!(image.pixels, vec![9u8; 16]);
+    assert_eq!(image.pixels.to_vec(), vec![9u8; 16]);
 }
 
 #[test]

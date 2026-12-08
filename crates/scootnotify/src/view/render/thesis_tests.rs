@@ -175,6 +175,7 @@ fn a_deck_with_an_image_and_layered_depth_repaints_without_allocating() {
             image: Some(solid(layout::IMAGE_PX, [0, 0, 255, 255])),
             glow: Some(tile_glow(stack.cards[0].accent.fill, false, 12, Dev::UNIT)),
             glow_color: Some(stack.cards[0].accent.fill),
+            ..Art::default()
         },
     )]);
     let mut text = make_text();

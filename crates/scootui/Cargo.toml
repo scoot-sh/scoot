@@ -27,7 +27,8 @@ entry = ["scootbg-mem/wipe"]
 # Off unless an app asks, so the launcher's `--password` and every other
 # app build no mlock code.
 locked-secret = ["entry", "scootbg-mem/locked"]
-# PNG image icons, decoded once and cached.
+# PNG image icons, decoded once and cached, and the icon-theme lookup
+# (`icon::theme`) the launcher and the notification cards find them with.
 png = ["dep:png", "icons"]
 # Tray pixmaps, scaled through the shared resampler.
 tray = ["icons"]
@@ -118,6 +119,9 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Scratch dirs for the icon-theme lookup's fixtures: the same version the
+# apps' tests carry (same lock entry).
+tempfile = "3"
 # bound_text's tests read the fixture the design lab's twin reads.
 serde_json.workspace = true
 # The pin that `frost::SUBSCRIBE` is what scoot-ipc encodes a subscription

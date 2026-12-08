@@ -80,11 +80,10 @@ impl CloseReason {
 pub enum Icon {
     None,
     Data(Image),
-    /// A `file://` URI or absolute path, validated at shape (loaded at
-    /// draw time, in the popups ticket).
+    /// A `file://` URI or absolute path, validated at shape (the popups
+    /// load it).
     Path(String),
-    /// A theme name (looked up through the launcher's index when it
-    /// exists; until then tried as a name).
+    /// A theme name, which the popups look up in the icon theme.
     Name(String),
 }
 
@@ -145,7 +144,8 @@ pub struct Notification {
     pub app_name: String,
     /// The unique sender at arrival: the replaces/close policy.
     pub sender: String,
-    /// The app's own icon (`app_icon`): the header tile.
+    /// The app's own icon, for the header tile: `app_icon`, else a theme
+    /// name sent in `image-path`.
     pub icon: Icon,
     /// The notification's image (`image-data`, else `image-path`): the
     /// rounded square at the right of the text. None when it is only the
@@ -580,8 +580,7 @@ impl Store {
                 Some(Timeout::Ms(ms)) => Some(ms),
                 None => resolve_timeout(incoming.expire_timeout, urgency, &self.config),
             };
-            let icon = classify_icon(&incoming.app_icon);
-            let image = image_of(&incoming);
+            let (icon, image) = pictures_of(&incoming);
             let plain = crate::markup::plain(&crate::markup::parse(&incoming.body));
             if let Some(current) = self.live.get_mut(&id) {
                 current.app_name = incoming.app_name;
@@ -686,8 +685,7 @@ impl Store {
         now_ms: u64,
     ) {
         self.seq += 1;
-        let icon = classify_icon(&incoming.app_icon);
-        let image = image_of(&incoming);
+        let (icon, image) = pictures_of(&incoming);
         self.order.push_back(id);
         self.live.insert(
             id,
@@ -1205,16 +1203,26 @@ impl Store {
 /// `app_icon`, the spec's §5.1 order (with the deprecated `image_data`
 /// and `image_path` spellings read as their modern twins where they
 /// arrive — they share the hint keys here).
-/// The notification's image, apart from the app's icon: `image-data`,
-/// else `image-path`; none when it names the app icon's own file.
-fn image_of(incoming: &Incoming) -> Icon {
-    if let Some(image) = &incoming.hints.image_data {
-        return Icon::Data(image.clone());
+/// A live card's two pictures: the app's icon for the tile, and the
+/// notification's image (`image-data`, else `image-path`; none when it
+/// names the app icon's own file).
+///
+/// A theme name in `image-path` with no `app_icon` is the app's icon:
+/// libnotify (`notify-send -i NAME`) and GLib send a named icon that way.
+fn pictures_of(incoming: &Incoming) -> (Icon, Icon) {
+    let mut icon = classify_icon(&incoming.app_icon);
+    let mut path = Icon::None;
+    if incoming.hints.image_path != incoming.app_icon {
+        path = classify_icon(&incoming.hints.image_path);
+        if icon == Icon::None && matches!(path, Icon::Name(_)) {
+            icon = std::mem::replace(&mut path, Icon::None);
+        }
     }
-    if !incoming.hints.image_path.is_empty() && incoming.hints.image_path != incoming.app_icon {
-        return classify_icon(&incoming.hints.image_path);
-    }
-    Icon::None
+    let image = match &incoming.hints.image_data {
+        Some(image) => Icon::Data(image.clone()),
+        None => path,
+    };
+    (icon, image)
 }
 
 impl Notification {

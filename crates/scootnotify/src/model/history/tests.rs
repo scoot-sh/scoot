@@ -81,7 +81,7 @@ fn pixels_never_cross_into_history() {
     in_.hints.image_data = Some(Image {
         width: 1,
         height: 1,
-        pixels: vec![1, 2, 3, 4],
+        pixels: vec![1, 2, 3, 4].into(),
     });
     let start = std::time::Instant::now();
     let (arrival, _) = store.notify(in_, start, 0);

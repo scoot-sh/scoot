@@ -579,6 +579,141 @@ fn a_click_in_a_cut_corner_reaches_the_window_behind() {
 
 /// The card's top edge reads the urgency ring: low the `border` role,
 /// normal `focus`, critical `urgent`.
+/// A solid 48 px PNG: a fixture icon told apart by its color.
+fn fixture_icon(path: &Path, [r, g, b]: [u8; 3]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(file, 48, 48);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&[r, g, b, 255].repeat(48 * 48))
+        .unwrap();
+}
+
+/// A `Notify` that names its icon by `app_icon` and by hints.
+fn notify_icon(
+    client: &mut Conn,
+    replaces: u32,
+    app_icon: &str,
+    hint: (&str, &str),
+    token: u64,
+) -> u32 {
+    let mut out = Writer::new();
+    out.str("icons");
+    out.u32(replaces);
+    out.str(app_icon);
+    out.str("Icon");
+    out.str("");
+    let actions = out.open_array(4).unwrap();
+    out.close_array(actions);
+    let hints = out.open_array(8).unwrap();
+    let (name, value) = hint;
+    if !value.is_empty() {
+        assert!(out.open_struct());
+        out.str(name);
+        out.variant("s");
+        out.str(value);
+        out.close_struct();
+    }
+    out.close_array(hints);
+    out.i32(0);
+    let body = out.take_body().unwrap();
+    client
+        .call(
+            BUS_NAME, OBJECT, INTERFACE, "Notify", NOTIFY_SIG, &body, 0, token,
+        )
+        .expect("the call queues");
+    let reply = until(
+        client,
+        |event| matches!(event, Event::Reply { token: got, .. } if *got == token),
+    );
+    match reply {
+        Event::Reply { body, .. } => Reader::le(&body).u32().unwrap(),
+        other => panic!("not a reply: {other:?}"),
+    }
+}
+
+const NO_HINT: (&str, &str) = ("", "");
+
+/// Theme names and a desktop entry's `Icon=` reach the tile, through the
+/// daemon's own environment; a name nothing has stays the letter tile.
+#[test]
+fn theme_and_desktop_entry_icons_draw_on_the_tile() {
+    const NAMED: [u8; 3] = [255, 0, 255];
+    const ENTRY: [u8; 3] = [0, 255, 0];
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("theme-icons", 1) else {
+        return;
+    };
+    // Under the daemon's `HOME`, with no `index.theme` of its own beside
+    // the system's.
+    let data = session.scratch.0.join(".local/share");
+    let apps = data.join("icons/hicolor/48x48/apps");
+    fixture_icon(&apps.join("yac-named.png"), NAMED);
+    fixture_icon(&apps.join("yac-art.png"), ENTRY);
+    std::fs::write(
+        data.join("icons/hicolor/index.theme"),
+        "[Icon Theme]\nDirectories=48x48/apps\n[48x48/apps]\nSize=48\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(data.join("applications")).unwrap();
+    std::fs::write(
+        data.join("applications/org.example.Mail.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Mail\nIcon=yac-art\n",
+    )
+    .unwrap();
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    let (x0, y0) = stack_origin();
+    // Pixels of `color` in a band of the card, `from` its left edge.
+    let band = |color: [u8; 3], from: u32, width: u32| {
+        let shot = session.scoot_screenshot(1);
+        (y0..y0 + 90)
+            .flat_map(|y| (x0 + from..x0 + from + width).map(move |x| (x, y)))
+            .filter(|&(x, y)| shot.at(x, y) == color)
+            .count()
+    };
+    // Where the tile is, and where an image would be.
+    let count = |color| band(color, 0, 70);
+    let beside = |color| band(color, 70, 330);
+
+    let id = notify_icon(&mut client, 0, "yac-named", NO_HINT, 201);
+    wait_shown(&mut server, &log, "the theme icon", || count(NAMED) > 400);
+    // A replace that changes nothing but the icon redraws.
+    notify_icon(&mut client, id, "yac-art", NO_HINT, 204);
+    wait_shown(&mut server, &log, "the replaced icon", || {
+        count(ENTRY) > 400
+    });
+    assert_eq!(count(NAMED), 0);
+    notify_icon(&mut client, id, "yac-named", NO_HINT, 205);
+    wait_shown(&mut server, &log, "the first icon again", || {
+        count(NAMED) > 400
+    });
+    // A replace with no `app_icon` takes the entry's `Icon=`.
+    notify_icon(
+        &mut client,
+        id,
+        "",
+        ("desktop-entry", "org.example.Mail"),
+        202,
+    );
+    wait_shown(&mut server, &log, "the entry's icon", || count(ENTRY) > 400);
+    assert_eq!(count(NAMED), 0);
+    // `notify-send -i NAME` (libnotify, GLib): no `app_icon`, the name in
+    // `image-path`. On the tile, and nowhere else.
+    notify_icon(&mut client, id, "", ("image-path", "yac-named"), 206);
+    wait_shown(&mut server, &log, "libnotify's icon", || count(NAMED) > 400);
+    assert_eq!(beside(NAMED), 0);
+    // A name nothing has: back to the letter tile.
+    notify_icon(&mut client, id, "yac-nothing", NO_HINT, 203);
+    wait_shown(&mut server, &log, "the letter tile", || count(ENTRY) == 0);
+    assert_eq!(count(NAMED), 0);
+    kill(server);
+}
+
 #[test]
 fn pixels_per_card_state() {
     let Some(bus) = bus_or_skip() else { return };
