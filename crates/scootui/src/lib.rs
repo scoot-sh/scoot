@@ -62,6 +62,7 @@ pub mod bound_text;
 pub mod class;
 pub mod color;
 pub mod density;
+pub mod desktop_entry;
 pub mod effects;
 pub mod ellipsis;
 pub mod font;

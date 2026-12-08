@@ -1,6 +1,7 @@
 //! Icon lookup tests: order, bounds, hostile input and the cache.
 
 use super::*;
+use scootui::icon::theme::is_valid_path;
 use std::fs;
 use std::os::unix::fs::symlink;
 
@@ -136,7 +137,7 @@ fn hostile_inputs_never_resolve_or_panic() {
     let link = base.join("loop.png");
     let _ = symlink(&link, &link);
     assert!(find_file("Adwaita", "/nonexistent-loop-check", 16, &bases).is_none());
-    let _ = is_usable_file(&link);
+    assert_eq!(find_file("Adwaita", &link.to_string_lossy(), 16, &[]), None);
     let bad = home.path().join("bad.png");
     fs::write(&bad, b"not a png at all").expect("bad");
     assert!(decode_file(&bad, 16).is_none());
