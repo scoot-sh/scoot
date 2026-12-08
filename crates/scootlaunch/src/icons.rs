@@ -75,8 +75,9 @@ const FORMATS: Formats = if cfg!(feature = "svg") {
 };
 
 /// The icon file for `name` at `side` device pixels
-/// ([`theme::find_file`]).
-pub fn find_file(configured: &str, name: &str, side: u32, bases: &[PathBuf]) -> Option<PathBuf> {
+/// ([`theme::find_file`]): one search with nothing kept.
+#[cfg(test)]
+fn find_file(configured: &str, name: &str, side: u32, bases: &[PathBuf]) -> Option<PathBuf> {
     theme::find_file(configured, name, side, bases, FORMATS)
 }
 
@@ -117,6 +118,8 @@ pub struct Cache {
     /// Entries across every side, for the [`MAX_ENTRIES`] bound.
     count: usize,
     bytes: usize,
+    /// The installed themes, read once for all the rows of a draw.
+    lookup: theme::Lookup,
 }
 
 impl Cache {
@@ -147,8 +150,10 @@ impl Cache {
                 None => Icon::Tile(tile_letter(label)),
             };
         }
-        let decoded =
-            find_file(configured, name, side, bases).and_then(|path| decode_file(&path, side));
+        let decoded = self
+            .lookup
+            .find(configured, name, side, bases, FORMATS)
+            .and_then(|path| decode_file(&path, side));
         let bytes = decoded.as_ref().map_or(0, |decoded| decoded.pixels.len());
         if self.count + 1 > MAX_ENTRIES || self.bytes + bytes > MAX_BYTES {
             self.entries.clear();

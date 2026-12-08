@@ -14,7 +14,7 @@
 //! Features: `widgets` (the popup and the ellipsis cut), `entry` (the
 //! text entry with its password mode, the virtualized list, the inline
 //! selector and the focus chain), `icons` (path
-//! icons and the cache), `png` (PNG image icons), `tray` (tray pixmaps),
+//! icons and the cache), `png` (PNG image icons and the icon-theme lookup), `tray` (tray pixmaps),
 //! `surfaces` (the on-demand layer and full-screen toplevel surfaces with
 //! their buffer pool), `wayland` (the poll loop's Wayland primitives:
 //! flush, the gone check, the read after a poll), `control` (the control

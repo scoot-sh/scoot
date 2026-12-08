@@ -13,10 +13,11 @@
 //! leading dot (no traversal, no absolute path smuggled as a name). An
 //! absolute path has no `..` component. Every file is opened
 //! `O_NONBLOCK` and must be a regular file within its format's size cap;
-//! `index.theme` is read up to 64 KiB.
+//! `index.theme` is read up to 256 KiB and 1024 directories.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,10 @@ pub const MAX_PNG_FILE: u64 = super::image::MAX_FILE;
 pub const MAX_SVG_FILE: u64 = 512 * 1024;
 /// The longest side looked up, in device pixels.
 pub const MAX_LOOKUP_SIDE: u32 = 256;
+/// The largest `index.theme` read, and the most directories taken from it:
+/// the real `hicolor` is 55 KB and lists 649.
+const MAX_INDEX_FILE: u64 = 256 * 1024;
+const MAX_THEME_DIRS: usize = 1024;
 /// The fallback theme when the chain names nothing usable.
 pub const HICOLOR: &str = "hicolor";
 
@@ -74,23 +79,16 @@ pub fn is_valid_path(path: &str) -> bool {
         .all(|c| !matches!(c, Component::ParentDir))
 }
 
-/// The search bases for theme directories: `$HOME/.icons` (legacy,
-/// themes directly under it), `$XDG_DATA_HOME/icons`, each of
-/// `$XDG_DATA_DIRS/icons`, in order.
-pub fn theme_bases() -> Vec<PathBuf> {
-    let mut bases = Vec::new();
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
-        && home.is_absolute()
-    {
-        bases.push(home.join(".icons"));
-    }
+/// The XDG data directories, in order: `$XDG_DATA_HOME` (default
+/// `~/.local/share`), then each of `$XDG_DATA_DIRS` (default
+/// `/usr/local/share` and `/usr/share`). Relative entries are skipped.
+pub fn data_dirs() -> Vec<PathBuf> {
+    let mut found = Vec::new();
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
-    if let Some(home) = data_home {
-        bases.push(home.join("icons"));
-    }
+    found.extend(data_home);
     let dirs = std::env::var_os("XDG_DATA_DIRS")
         .map(|raw| {
             std::env::split_paths(&raw)
@@ -104,9 +102,20 @@ pub fn theme_bases() -> Vec<PathBuf> {
                 PathBuf::from("/usr/share"),
             ]
         });
-    for dir in dirs {
-        bases.push(dir.join("icons"));
+    found.extend(dirs);
+    found
+}
+
+/// The search bases for theme directories: `$HOME/.icons` (legacy,
+/// themes directly under it), then `icons` under each of [`data_dirs`].
+pub fn theme_bases() -> Vec<PathBuf> {
+    let mut bases = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
+        && home.is_absolute()
+    {
+        bases.push(home.join(".icons"));
     }
+    bases.extend(data_dirs().into_iter().map(|dir| dir.join("icons")));
     bases
 }
 
@@ -135,18 +144,106 @@ struct Theme {
     inherits: Vec<String>,
 }
 
-/// Reads `<base>/<theme>/index.theme` if present: the `Directories`
-/// list and each directory's type/size bounds, plus `Inherits`. Any
-/// parse failure is an empty theme (no dirs, no parents): the lookup
-/// falls through to the next theme, never an error.
-fn read_theme(base: &Path, theme: &str) -> Theme {
-    let path = base.join(theme).join("index.theme");
-    let bytes = read_capped(&path, 64 * 1024);
-    let Some(bytes) = bytes else {
-        return Theme::default();
+/// The largest desktop file read for its `Icon=` (as the launcher's).
+const MAX_ENTRY_FILE: u64 = 64 * 1024;
+
+/// The `Icon=` of the desktop entry `id` names (a notification's
+/// `desktop-entry` hint).
+///
+/// `<data dir>/applications/<id>.desktop`, the first data dir that has the
+/// file winning, so a user's entry shadows the system's. A hint that
+/// carries the `.desktop` suffix is also tried as the file name. `None`
+/// when there is no such file, it has no `Icon=`, or `id` is no plain
+/// name (never a path). Ids that come from a subdirectory of
+/// `applications/` are not resolved.
+pub fn entry_icon(id: &str, data_dirs: &[PathBuf]) -> Option<String> {
+    if !is_valid_name(id) {
+        return None;
+    }
+    let suffixed = format!("{id}.desktop");
+    let files = [suffixed.as_str(), id];
+    let files = &files[..if id.ends_with(".desktop") { 2 } else { 1 }];
+    for file in files {
+        for dir in data_dirs {
+            let path = dir.join("applications").join(file);
+            // A symlink counts: what it points at is the entry.
+            if path.symlink_metadata().is_err() {
+                continue;
+            }
+            let bytes = read_capped(&path, MAX_ENTRY_FILE)?;
+            let parsed = crate::desktop_entry::parse(&bytes).ok()?;
+            let icon = parsed.groups.first()?.get("Icon")?;
+            return (!icon.is_empty()).then(|| icon.to_owned());
+        }
+    }
+    None
+}
+
+/// One theme of the chain: what its `index.theme` says, and the bases
+/// that hold a directory of its name. The first `index.theme` found
+/// describes the theme in all of them (Icon Theme §2): an installer that
+/// drops icons under `~/.local/share/icons/hicolor` writes none.
+struct Installed {
+    name: String,
+    theme: Theme,
+    roots: Vec<Root>,
+}
+
+/// A base's directory for one theme, and which of the theme's directories
+/// hold anything there (indices into [`Theme::dirs`]): `hicolor` lists
+/// hundreds and an install fills a handful, so the rest are never probed.
+struct Root {
+    path: PathBuf,
+    filled: Vec<usize>,
+}
+
+fn filled(root: &Path, dirs: &[(String, DirRule)]) -> Vec<usize> {
+    (0..dirs.len())
+        .filter(|&at| has_entries(&root.join(&dirs[at].0)))
+        .collect()
+}
+
+/// Whether `dir` holds anything. `getdents` into a stack buffer: libc's
+/// `opendir` allocates a block per directory, which over hundreds of them
+/// is most of the read.
+fn has_entries(dir: &Path) -> bool {
+    use rustix::fs::{Mode, OFlags, RawDir};
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let Ok(fd) = rustix::fs::open(dir, flags, Mode::empty()) else {
+        return false;
     };
-    let text = String::from_utf8_lossy(&bytes);
-    parse_index_theme(&text)
+    let mut buffer = [std::mem::MaybeUninit::uninit(); 1024];
+    let mut entries = RawDir::new(fd, &mut buffer);
+    while let Some(Ok(entry)) = entries.next() {
+        if !matches!(entry.file_name().to_bytes(), b"." | b"..") {
+            return true;
+        }
+    }
+    false
+}
+
+/// Reads `name` from `bases`. A missing or unreadable `index.theme` is an
+/// empty theme (no dirs, no parents): the lookup falls through to the
+/// next theme, never an error.
+fn read_theme(name: String, bases: &[PathBuf]) -> Installed {
+    let paths: Vec<PathBuf> = bases
+        .iter()
+        .map(|base| base.join(&name))
+        .filter(|root| root.is_dir())
+        .collect();
+    let theme = paths
+        .iter()
+        .find_map(|root| read_capped(&root.join("index.theme"), MAX_INDEX_FILE))
+        .map(|bytes| parse_index_theme(&String::from_utf8_lossy(&bytes)))
+        .unwrap_or_default();
+    let roots = paths
+        .into_iter()
+        .map(|path| Root {
+            filled: filled(&path, &theme.dirs),
+            path,
+        })
+        .collect();
+    Installed { name, theme, roots }
 }
 
 /// Reads at most `cap` bytes of a regular file, following symlinks
@@ -216,7 +313,7 @@ fn parse_index_theme(text: &str) -> Theme {
         dirs: Vec::new(),
         inherits,
     };
-    for dir in dirs.into_iter().take(256) {
+    for dir in dirs.into_iter().take(MAX_THEME_DIRS) {
         let table = sections.get(&dir);
         let kind = match table
             .and_then(|table| table.get("Type"))
@@ -275,42 +372,110 @@ fn dir_matches(rule: &DirRule, side: u32) -> bool {
 }
 
 /// The theme chain: the configured theme, its `Inherits` closure in
-/// order, then `hicolor`. Loops cut by the visited set; at most 16
-/// themes deep.
-fn chain(configured: &str, bases: &[PathBuf]) -> Vec<String> {
-    let mut order = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+/// order, then `hicolor`, each read once. Loops cut by the visited set; at
+/// most 16 themes deep.
+fn chain(configured: &str, bases: &[PathBuf]) -> Vec<Installed> {
+    let mut order: Vec<Installed> = Vec::new();
+    let mut seen = HashSet::new();
     let mut stack = vec![configured.to_string()];
     while let Some(name) = stack.pop() {
         if order.len() >= 16 || !seen.insert(name.clone()) {
             continue;
         }
+        let installed = read_theme(name, bases);
         // Parents resolve after the child: push inherits reversed so
         // the first parent pops first.
-        let mut parents = Vec::new();
-        for base in bases {
-            let theme = read_theme(base, &name);
-            if !theme.inherits.is_empty() {
-                parents = theme.inherits.clone();
-                break;
-            }
-        }
-        order.push(name);
-        for parent in parents.into_iter().rev() {
-            stack.push(parent);
-        }
+        stack.extend(installed.theme.inherits.iter().rev().cloned());
+        order.push(installed);
     }
-    if !order.iter().any(|name| name == HICOLOR) {
-        order.push(HICOLOR.to_string());
+    if !order.iter().any(|installed| installed.name == HICOLOR) {
+        order.push(read_theme(HICOLOR.to_string(), bases));
     }
     order
 }
 
-/// Finds the icon file for `name` at `side` device pixels: the theme
-/// chain's size-matching directories first (PNG before SVG), then any
-/// size in the chain (closest wins), then the base directories and
-/// `/usr/share/pixmaps`. An absolute path is used directly.
-/// `None` when nothing usable is installed.
+/// How long a read of the installed themes answers before it is read
+/// again, so an icon installed while a daemon runs is found.
+const FRESH: Duration = Duration::from_secs(60);
+
+/// The icon lookup, holding the last read of the installed themes. Reading
+/// them costs a probe of every directory they list (the real `hicolor` has
+/// 649); a search of what was read costs only the filled ones.
+#[derive(Default)]
+pub struct Lookup {
+    read: Option<Read>,
+}
+
+struct Read {
+    configured: String,
+    bases: Vec<PathBuf>,
+    at: Instant,
+    themes: Vec<Installed>,
+}
+
+impl std::fmt::Debug for Lookup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let theme = self.read.as_ref().map(|read| read.configured.as_str());
+        f.debug_struct("Lookup").field("theme", &theme).finish()
+    }
+}
+
+impl Lookup {
+    /// Finds the icon file for `name` at `side` device pixels under the
+    /// theme `configured`: the theme chain's size-matching directories
+    /// first (PNG before SVG), then any size in the chain (closest wins),
+    /// then the base directories and `/usr/share/pixmaps`. An absolute
+    /// path is used directly. `None` when nothing usable is installed.
+    pub fn find(
+        &mut self,
+        configured: &str,
+        name: &str,
+        side: u32,
+        bases: &[PathBuf],
+        formats: Formats,
+    ) -> Option<PathBuf> {
+        self.find_at(Instant::now(), configured, name, side, bases, formats)
+    }
+
+    fn find_at(
+        &mut self,
+        now: Instant,
+        configured: &str,
+        name: &str,
+        side: u32,
+        bases: &[PathBuf],
+        formats: Formats,
+    ) -> Option<PathBuf> {
+        if name.contains('/') {
+            if !is_valid_path(name) {
+                return None;
+            }
+            let path = PathBuf::from(name);
+            return is_usable_file(&path, formats).then_some(path);
+        }
+        if !is_valid_name(name) {
+            return None;
+        }
+        let current = self.read.as_ref().is_some_and(|read| {
+            read.configured == configured
+                && read.bases == bases
+                && now.saturating_duration_since(read.at) < FRESH
+        });
+        if !current {
+            self.read = Some(Read {
+                configured: configured.to_owned(),
+                bases: bases.to_vec(),
+                at: now,
+                themes: chain(configured, bases),
+            });
+        }
+        let read = self.read.as_ref()?;
+        let side = side.clamp(1, MAX_LOOKUP_SIDE);
+        search(&read.themes, name, side, bases, formats)
+    }
+}
+
+/// One search with nothing kept: [`Lookup::find`].
 pub fn find_file(
     configured: &str,
     name: &str,
@@ -318,31 +483,26 @@ pub fn find_file(
     bases: &[PathBuf],
     formats: Formats,
 ) -> Option<PathBuf> {
-    if name.contains('/') {
-        if !is_valid_path(name) {
-            return None;
-        }
-        let path = PathBuf::from(name);
-        return is_usable_file(&path, formats).then_some(path);
-    }
-    if !is_valid_name(name) {
-        return None;
-    }
-    let side = side.clamp(1, MAX_LOOKUP_SIDE);
-    let themes = chain(configured, bases);
+    Lookup::default().find(configured, name, side, bases, formats)
+}
+
+/// The search of one read chain: see [`Lookup::find`].
+fn search(
+    themes: &[Installed],
+    name: &str,
+    side: u32,
+    bases: &[PathBuf],
+    formats: Formats,
+) -> Option<PathBuf> {
     // Pass one: a size-matching file, PNG before SVG.
     for extension in formats.extensions() {
-        for theme in &themes {
-            for base in bases {
-                let parsed = read_theme(base, theme);
-                for (dir, rule) in &parsed.dirs {
+        for installed in themes {
+            for root in &installed.roots {
+                for (dir, rule) in root.filled.iter().map(|&at| &installed.theme.dirs[at]) {
                     if !dir_matches(rule, side) {
                         continue;
                     }
-                    let candidate = base
-                        .join(theme)
-                        .join(dir)
-                        .join(format!("{name}.{extension}"));
+                    let candidate = root.path.join(dir).join(format!("{name}.{extension}"));
                     if is_usable_file(&candidate, formats) {
                         return Some(candidate);
                     }
@@ -354,14 +514,10 @@ pub fn find_file(
     // the larger, which downscales sharper than the smaller stretches).
     let mut best: Option<(u32, u32, PathBuf)> = None;
     for extension in formats.extensions() {
-        for theme in &themes {
-            for base in bases {
-                let parsed = read_theme(base, theme);
-                for (dir, rule) in &parsed.dirs {
-                    let candidate = base
-                        .join(theme)
-                        .join(dir)
-                        .join(format!("{name}.{extension}"));
+        for installed in themes {
+            for root in &installed.roots {
+                for (dir, rule) in root.filled.iter().map(|&at| &installed.theme.dirs[at]) {
+                    let candidate = root.path.join(dir).join(format!("{name}.{extension}"));
                     if !is_usable_file(&candidate, formats) {
                         continue;
                     }
