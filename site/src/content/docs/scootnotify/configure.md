@@ -597,8 +597,17 @@ Every card has the same anatomy, whatever the look:
 - **Image** (`image-data`, else `image-path`): a 44 px rounded square
   at the right. An image the same file as `app_icon` is not drawn twice;
   one that cannot be decoded leaves an empty square.
-- **Progress bar** from the `value` hint. A card updated in place
-  (`replaces_id`) keeps its place in the stack.
+- **Progress**. A card whose latest update carries the `value` hint is a
+  compact **capsule** while the work runs: one line (a 24 px app tile and
+  the summary) and a progress ring, with any action buttons, the close
+  button and the source map still where they are on a card. The body and
+  the meta line wait. The update that drops `value` (the result) grows the
+  capsule into the full card in place, on the look's motion; without
+  motion it snaps. A burst of `value` updates keeps the capsule's place;
+  the ring redraws in place. A
+  critical card keeps its full shape and its progress bar, so its message
+  and "!" are never hidden. A card updated in place (`replaces_id`) keeps
+  its place in the stack.
 - **Buttons**, up to four. The first is filled with the app's color at the
   ladder's `selected` alpha (`urgent` on a critical card, one more `hover`
   step while hovered); the rest stay quiet until hovered, then take the

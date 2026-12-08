@@ -21,10 +21,13 @@ wait with their clocks stopped.
 ## What it does
 
 - Shows one card per notification: the app's icon or initial on the
-  app's own color, the summary, the body, an image, a progress bar, up to
-  four action buttons and a "foot · now" meta line. A click on the card
-  focuses the window the notification came from, then runs its `default`
-  action. See [The card](./configure.md#the-card).
+  app's own color, the summary, the body, an image, up to four action
+  buttons and a "foot · now" meta line. A non-critical card whose latest
+  update carries a progress hint (`value`) is a one-line capsule with a
+  progress ring instead; the update that drops the hint grows it into the
+  full card, and a critical card stays full. A
+  click on the card focuses the window the notification came from, then
+  runs its `default` action. See [The card](./configure.md#the-card).
 - Takes a touch as a left click: a tap on a card's close box dismisses
   it, on a button invokes it, on the body goes. With a touch-capable
   seat the close button is drawn on every card (a finger cannot hover).
