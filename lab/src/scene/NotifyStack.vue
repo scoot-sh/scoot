@@ -6,9 +6,12 @@
 // tokens/notify.ts; https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9): no header row and
 // no rule; a 36 px app tile with a soft halo of the app's color at the left,
 // the app's color washed faintly into the fill, the summary at title.weight (600) over the
-// body, a rounded progress bar, quiet buttons, and a meta line last
-// ("app · now"). Under the pointer the card lifts, the meta line reads
-// "Go to app →" and a close button shows in the top-right corner.
+// body, quiet buttons, and a meta line last ("app · now"). A non-critical
+// card whose latest update carries a value is the one-row capsule: a 24 px
+// tile, one summary line and a progress ring, with the buttons, the close
+// and the tether where the card keeps them. Under the pointer the card
+// lifts, the meta line reads "Go to app →" and a close button shows in the
+// top-right corner.
 //
 // lab.notify-direction: "deck" draws scootnotify's opt-in `stack = "deck"`,
 // and "tether" names the native column map the hovered card carries (both
@@ -244,9 +247,19 @@ function cardStyle(c: Card, i: number) {
   const nn = n.value
   const ring = c.urgency === "critical" ? nn.colors.urgent : col.value.hairline
   const a = accent(c)
+  // A value hint (not critical) draws the one-row capsule; its radius is
+  // the shared card radius cut back to half its height, as native does.
+  const capsule = c.progress !== undefined && c.urgency !== "critical"
+  const tetherH = tether.value?.card === c.id ? 12 + 14 : 0
+  const capsuleH =
+    2 * C.ring +
+    2 * C.capsule.padY +
+    C.capsule.tile +
+    (c.actions ? C.button.above + C.button.height : 0) +
+    tetherH
   const s: Record<string, string> = {
-    borderRadius: `${R.value}px`,
-    padding: `${C.pad}px`,
+    borderRadius: `${capsule ? Math.min(R.value, capsuleH / 2) : R.value}px`,
+    padding: capsule ? `${C.capsule.padY}px ${C.pad}px` : `${C.pad}px`,
     "--accent-fill": a.fill,
     "--accent-ink": a.ink,
     "--card-fill": nn.fillStops[0],
@@ -262,7 +275,7 @@ function cardStyle(c: Card, i: number) {
       border: { width: C.ring, color: ring, keep: true },
       surface: "notifications",
     }),
-    ...cornerShape(t.value),
+    ...cornerShape(t.value, capsule),
   }
   // The wash: the app's color across the card's left (WASH_ALPHA at the
   // edge, gone WASH_REACH_PCT across) over the look's fill; the fill lifted

@@ -446,12 +446,16 @@ Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in
 the decision is in `https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9`): no header row and
 no rule; a 36 px app tile with a soft halo of the app's OKLCH accent at the
 left; the accent washed faintly across the card's left; the summary at
-`title.weight` 600 (a real SemiBold face) over a regular body; a 44 px image in its own column at the right; a rounded progress bar; quiet buttons, the
+`title.weight` 600 (a real SemiBold face) over a regular body; a 44 px image in its own column at the right; quiet buttons, the
 first tinted; a meta line last ("foot · now", said once for a burst); a lit
 top edge on dark looks; a 1 px ring (urgent, with a `!` tile, for critical);
-and a "N more · Clear all" pill. `lab.setNotifyHover(0)` rests the pointer
-on a card: it lifts, the meta line reads "Go to foot →", and the close button
-shows. The hovered card also draws its source workspace's column map under
+and a "N more · Clear all" pill. A non-critical card whose latest update
+carries a `value` is the one-row capsule instead: a 24 px tile, one summary
+line and a 20 px progress ring, with any buttons, the close and the source
+map where the card keeps them; the update that drops `value` grows it into
+the full card (natively on the motion layers, a snap in the lab).
+`lab.setNotifyHover(0)` rests the pointer on a card: it lifts, the meta line
+reads "Go to foot →", and the close button shows. The hovered card also draws its source workspace's column map under
 itself, the source column lit (native since YAC-524; it shows in every
 direction). `lab.notify-direction = "deck"` draws the opt-in `stack = "deck"`
 (`lab.setNotifyFan(true)` fans it out); `"tether"` names the same native map.

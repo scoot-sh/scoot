@@ -3,8 +3,10 @@
 // twin of scootnotify's native card (view/layout.rs): the app tile with its
 // halo at the left; the summary, body, image, progress and buttons beside
 // it; a quiet meta line last ("app · now", "Go to app →" under the pointer);
-// the close button in the top-right corner under the pointer. `hide`
-// blanks the content of a deck sheet behind the front card.
+// the close button in the top-right corner under the pointer. A value hint
+// (not critical) is the capsule instead: one 24 px tile, one summary line
+// and the ring, then the buttons. `hide` blanks the content of a deck sheet
+// behind the front card.
 import { NATIVE_CARD as C } from "../tokens/notify"
 
 defineProps<{
@@ -30,10 +32,49 @@ defineProps<{
 }>()
 
 const CLOSE = "M5 5 19 19M19 5 5 19"
+/** The capsule's ring: the native annulus (outer 10, inner 8) as an arc. */
+const RING_R = (C.capsule.ring - C.capsule.ringStroke) / 2
+const RING_C = 2 * Math.PI * RING_R
+const arc = (value: number) => (Math.min(100, Math.max(0, value)) / 100) * RING_C
 </script>
 
 <template>
-  <div class="inner" :class="{ hidden: hide, on: hovered }">
+  <div
+    v-if="c.progress !== undefined && c.urgency !== 'critical'"
+    class="inner capsule"
+    :class="{ hidden: hide, on: hovered }"
+  >
+    <i v-if="mark === 'stripe'" class="stripe" />
+    <button type="button" class="close" aria-label="Dismiss">
+      <svg viewBox="0 0 24 24" :width="C.closeGlyph" :height="C.closeGlyph" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
+    </button>
+    <!-- The 24 px tile, one summary line, and the progress ring before the
+         reserved close box; the body and the meta line wait for the result. -->
+    <span v-if="c.icon" class="tile icon" :style="{ background: c.icon }" />
+    <span v-else class="tile">{{ c.app[0]!.toUpperCase() }}</span>
+    <div class="capsule-column">
+      <div class="capsule-row">
+        <div class="summary">{{ c.summary }}</div>
+        <svg class="ring" :width="C.capsule.ring" :height="C.capsule.ring" :viewBox="`0 0 ${C.capsule.ring} ${C.capsule.ring}`" aria-hidden="true">
+          <circle :cx="C.capsule.ring / 2" :cy="C.capsule.ring / 2" :r="RING_R" fill="none" :stroke="track" :stroke-width="C.capsule.ringStroke" />
+          <circle
+            :cx="C.capsule.ring / 2"
+            :cy="C.capsule.ring / 2"
+            :r="RING_R"
+            fill="none"
+            :stroke="accentColor"
+            :stroke-width="C.capsule.ringStroke"
+            :stroke-dasharray="`${arc(c.progress ?? 0)} ${RING_C}`"
+            :transform="`rotate(-90 ${C.capsule.ring / 2} ${C.capsule.ring / 2})`"
+          />
+        </svg>
+      </div>
+      <div v-if="c.actions" class="actions">
+        <button v-for="(a, k) in c.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
+      </div>
+    </div>
+  </div>
+  <div v-else class="inner" :class="{ hidden: hide, on: hovered }">
     <i v-if="mark === 'stripe'" class="stripe" />
     <button type="button" class="close" aria-label="Dismiss">
       <svg viewBox="0 0 24 24" :width="C.closeGlyph" :height="C.closeGlyph" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
@@ -71,6 +112,37 @@ const CLOSE = "M5 5 19 19M19 5 5 19"
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 14px;
+}
+/* The capsule: one 24 px row, the summary and the ring, then any actions. */
+.inner.capsule {
+  gap: 12px;
+}
+.inner.capsule .tile {
+  width: 24px;
+  height: 24px;
+}
+.capsule-column {
+  min-width: 0;
+}
+.capsule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* The reserved close box (26) and its inset (8), less the card's 16 px
+     pad, plus the ring's 8 px gap: the ring stops where the native one
+     does and never moves when the close shows. */
+  padding-right: 26px;
+}
+.ring {
+  flex: none;
+  display: block;
+}
+.inner.capsule .summary {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .inner.hidden {
   visibility: hidden;

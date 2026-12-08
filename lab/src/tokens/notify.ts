@@ -96,6 +96,13 @@ export const NATIVE_CARD = {
   washReach: 58,
   image: { size: 44, gap: 10, radius: 8 },
   progress: { above: 6, height: 6 },
+  /**
+   * The capsule a card with a `value` hint draws as (view/layout.rs
+   * CAPSULE_*): one row, a 24 px tile, one summary line and a 20 px ring
+   * before the reserved close box, then the action row and the tether like
+   * a card. The horizontal pad stays the card's 16.
+   */
+  capsule: { padY: 12, tile: 24, gap: 12, ring: 20, ringStroke: 2, ringGap: 8 },
   button: { above: 10, height: 26, padX: 12, gap: 6, radius: 7, scale: 12 / 13 },
   gap: 12,
   pill: { height: 26, padX: 12 },
