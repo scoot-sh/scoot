@@ -75,7 +75,8 @@ export type LabKey = keyof LabExt
 
 export interface LabLeaf {
   key: LabKey
-  gap: GapId
+  /** The gap this token shows; `undefined` when the token picks a native presentation. */
+  gap?: GapId
   kind: "color" | "alpha" | "int" | "float" | "enum" | "bool" | "text" | "colors" | "color-pair" | "scene"
   min?: number
   max?: number
@@ -112,7 +113,10 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "corners", gap: "continuous-corners", kind: "enum", options: ["circular", "continuous"], help: "continuous = squircle on every rounded shape" },
   { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
   { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = the card with its gap extras (600 title, image, lit edge)" },
-  { key: "notify-direction", gap: "notify-tether", kind: "enum", options: ["wash", "deck", "tether"], help: "wash list (native), deck (native stack = \"deck\"), tether (column map, gap)" },
+  // A native presentation switch, not a gap: both the deck and the tether
+  // ship (crates/scootnotify view/, YAC-524). The tether draws on the
+  // hovered card.
+  { key: "notify-direction", kind: "enum", options: ["wash", "deck", "tether"], help: "wash list (native), deck (native stack = \"deck\"), tether (native column map on hover)" },
   { key: "color-emoji", gap: "color-emoji", kind: "bool", help: "color emoji in notification text" },
   { key: "parallax", gap: "wallpaper-parallax", kind: "float", min: 0, max: 0.5, step: 0.01, help: "wallpaper scroll / strip scroll" },
   { key: "notify-origin", gap: "notify-origin", kind: "bool", help: "column glyph in notification headers" },
@@ -163,7 +167,7 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
     case "notify-card":
       return v === "header"
     case "notify-direction":
-      return v === "tether"
+      return false // a native presentation switch, not a gap
     case "launcher-style":
       return v === "spotlight"
     case "window-shadow":
@@ -190,18 +194,22 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
 export function activeGaps(ext: LabExt | undefined): GapId[] {
   if (!ext) return []
   const out = new Set<GapId>()
-  for (const leaf of LAB_LEAVES) if (labKeyActive(ext, leaf.key)) out.add(gapOf(leaf, ext[leaf.key]))
+  for (const leaf of LAB_LEAVES) {
+    if (!labKeyActive(ext, leaf.key)) continue
+    const gap = gapOf(leaf, ext[leaf.key])
+    if (gap) out.add(gap)
+  }
   return [...out]
 }
 
 /** Whether a leaf can switch on gap `id` (its own gap or one of its values'). */
 export function leafTouches(leaf: LabLeaf, id: string): boolean {
-  return leaf.gap === id || Object.values(leaf.gapByValue ?? {}).some((g) => g === id)
+  return (leaf.gap !== undefined && leaf.gap === id) || Object.values(leaf.gapByValue ?? {}).some((g) => g === id)
 }
 
-/** The gap a set leaf switches on: its value's own gap, else the leaf's. */
-export function gapOf(leaf: LabLeaf, value: unknown): GapId {
-  return (typeof value === "string" && leaf.gapByValue && Object.prototype.hasOwnProperty.call(leaf.gapByValue, value) && leaf.gapByValue[value]) || leaf.gap
+/** The gap a set leaf switches on: its value's own gap, else the leaf's (none for a native switch). */
+export function gapOf(leaf: LabLeaf, value: unknown): GapId | null {
+  return (typeof value === "string" && leaf.gapByValue && Object.prototype.hasOwnProperty.call(leaf.gapByValue, value) && leaf.gapByValue[value]) || leaf.gap || null
 }
 
 /**

@@ -10,14 +10,15 @@
 // ("app · now"). Under the pointer the card lifts, the meta line reads
 // "Go to app →" and a close button shows in the top-right corner.
 //
-// lab.notify-direction: "deck" draws scootnotify's opt-in `stack = "deck"`
-// (native); "tether" adds a column map under each card (gap:notify-tether,
-// not native). Native but not mocked here: the exit motions (a dismissed
-// card slides to the edge, an expired one glides up toward the bar).
+// lab.notify-direction: "deck" draws scootnotify's opt-in `stack = "deck"`,
+// and "tether" names the native column map the hovered card carries (both
+// native). Native but not mocked here: the exit motions (a dismissed card
+// slides to the edge, an expired one glides up toward the bar).
 import { computed, ref, watchEffect } from "vue"
 import { OUTPUTS, state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
-import { cardAccent, NATIVE_CARD as C, nativeColors, primaryFill } from "../tokens/notify"
+import { cardAccent, LADDER, NATIVE_CARD as C, nativeColors, primaryFill } from "../tokens/notify"
+import { tetherPlan } from "./layout"
 import { cssEasing } from "./motion"
 import NotifyCardBody from "./NotifyCardBody.vue"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
@@ -32,8 +33,9 @@ const t = useTheme()
 interface Card {
   id: string
   app: string
-  /** The column the sender's window sits in (tether), and its workspace. */
+  /** The column the sender's window sits in (tether), its workspace and the tiled columns there. */
   column?: number
+  columns?: number
   workspace?: number
   summary: string
   body?: string
@@ -56,10 +58,10 @@ const BATTERY_ICON = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='
 // agent waiting, a compositor event, a build in a terminal (all within a few
 // seconds, so one "now"); then the build turns into its result in place and
 // a critical battery warning with an icon arrives.
-const AGENT: Card = { id: "agent", app: "claude", column: 4, summary: "Waiting for your approval", body: "<b>git push</b> to feat/notify-thesis", ago: 0, urgency: "normal", actions: ["Review"] }
-const SHOT: Card = { id: "shot", app: "scoot", column: 3, summary: "Screenshot of column 3 saved", body: "~/Pictures/scoot/column-3.png", ago: 0, urgency: "normal", image: true, actions: ["Open", "Copy path"] }
-const BUILD: Card = { id: "build", app: "foot", column: 2, summary: "cargo build --release", body: "Compiling <b>scootnotify</b> · 212 of 336", ago: 0, urgency: "normal", progress: 63 }
-const DONE: Card = { id: "build", app: "foot", column: 2, summary: "Build finished", body: "scootnotify · 0 warnings · 1m 12s", ago: 0, urgency: "normal" }
+const AGENT: Card = { id: "agent", app: "claude", column: 4, columns: 4, summary: "Waiting for your approval", body: "<b>git push</b> to feat/notify-thesis", ago: 0, urgency: "normal", actions: ["Review"] }
+const SHOT: Card = { id: "shot", app: "scoot", column: 3, columns: 4, workspace: 3, summary: "Screenshot of column 3 saved", body: "~/Pictures/scoot/column-3.png", ago: 0, urgency: "normal", image: true, actions: ["Open", "Copy path"] }
+const BUILD: Card = { id: "build", app: "foot", column: 2, columns: 3, summary: "cargo build --release", body: "Compiling <b>scootnotify</b> · 212 of 336", ago: 0, urgency: "normal", progress: 63 }
+const DONE: Card = { id: "build", app: "foot", column: 2, columns: 3, summary: "Build finished", body: "scootnotify · 0 warnings · 1m 12s", ago: 0, urgency: "normal" }
 const POWER: Card = { id: "power", app: "UPower", summary: "Battery at 6%", body: "Suspending at 5%. Plug in now.", ago: 0, urgency: "critical", icon: BATTERY_ICON }
 
 /** The live cards, newest first, after the first `count` sample events. */
@@ -86,7 +88,6 @@ function relative(ago: number): string {
 const n = computed(() => t.value.notify)
 const direction = computed(() => t.value.lab["notify-direction"] ?? "wash")
 const deck = computed(() => direction.value === "deck")
-const tether = computed(() => direction.value === "tether" && t.value.fx("notify-tether"))
 const fanned = computed(() => !deck.value || state.notifyFan)
 // state.notifyCount sample events; past the three shown (the default
 // max_visible), the rest fold into the overflow pill, as the native stack.
@@ -172,6 +173,9 @@ const stackStyle = computed(() => {
     "--body": c.body,
     "--faint": c.faint,
     "--hair": c.hairline,
+    // A tether cell that is not the source: the bar minimap's unfocused
+    // block, the ladder's pressed step over the card surface.
+    "--tether": mix(c.surface, c.fg, LADDER.pressed),
     "--hover": c.hover,
     "--title-weight": String(n.value.titleWeight),
     "--badge": `${C.badge.size}px`,
@@ -200,6 +204,27 @@ const keep = (key: string | number) => (el: unknown) => {
 
 /** The pointer is on this card (the lab's stand-in: state.notifyHover). */
 const hoveredId = computed(() => (state.notifyHover >= 0 ? (shown.value[state.notifyHover]?.id ?? null) : null))
+
+/**
+ * The hovered card's tether: the source workspace's columns under that card
+ * alone, the source lit, with a hint dot at each clipped side. The native
+ * row is inside the card body, so a click on it is the card's own go.
+ */
+const tether = computed(() => {
+  const card = shown.value.find((c) => c.id === hoveredId.value)
+  if (!card || !card.column || !card.columns) return null
+  // The card's content box less the tile column: the native row's width.
+  const available = Math.max(0, t.value.desktop.notify.widthPx - 2 * (C.ring + C.pad) - (C.tile + C.tileGap))
+  const plan = tetherPlan(card.columns, card.column, available)
+  if (!plan.count) return null
+  return {
+    card: card.id,
+    cells: Array.from({ length: plan.count }, () => plan.cell),
+    lit: card.column - 1 - plan.first,
+    moreLeft: plan.moreLeft,
+    moreRight: plan.moreRight,
+  }
+})
 // Keyboard focus does what the pointer does (lab chrome): focus inside a
 // card rests the pointer on it, and focus inside the deck fans it out.
 const leaving = (e: FocusEvent) => !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)
@@ -314,12 +339,21 @@ defineExpose({ OUTPUTS })
     <article v-for="(c, i) in broken" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)" @focusin="onCardFocus(c.id)" @focusout="onCardBlur">
       <div v-if="frostStyle(c.id)" class="frost" aria-hidden="true"><div :style="frostStyle(c.id)!" /><i /></div>
       <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" />
+      <div v-if="tether?.card === c.id" class="tether" aria-hidden="true">
+        <i v-if="tether?.moreLeft" class="hint" />
+        <i v-for="(w, k) in tether?.cells ?? []" :key="k" :class="{ on: k === tether?.lit }" :style="{ width: `${w}px` }" />
+        <i v-if="tether?.moreRight" class="hint" />
+      </div>
     </article>
     <div class="deck" :class="{ collapsed: !fanned }" :style="deckStyle" @mouseenter="state.notifyFan = true" @mouseleave="state.notifyFan = false" @focusin="state.notifyFan = true" @focusout="onDeckBlur">
       <article v-for="(c, i) in decked" :key="c.id" :ref="keep(c.id)" class="card" :class="[c.urgency, `mark-${n.mark}`]" :style="cardStyle(c, i)" @focusin="onCardFocus(c.id)" @focusout="onCardBlur">
         <div v-if="frostStyle(c.id)" class="frost" aria-hidden="true"><div :style="frostStyle(c.id)!" /><i /></div>
         <NotifyCardBody :c="c" :time="times[c.id] ?? ''" :emoji="emoji" :thumb="thumb" :track="track" :accent-color="n.colors.accent" :mark="n.mark" :hovered="hoveredId === c.id" :hide="deck && !fanned && i > 0" />
-        <div v-if="tether && c.column" class="tether" aria-hidden="true"><i v-for="k in 5" :key="k" :class="{ on: k === c.column }" /><em>Go to column {{ c.column }} →</em></div>
+        <div v-if="tether?.card === c.id" class="tether" aria-hidden="true">
+          <i v-if="tether?.moreLeft" class="hint" />
+          <i v-for="(w, k) in tether?.cells ?? []" :key="k" :class="{ on: k === tether?.lit }" :style="{ width: `${w}px` }" />
+          <i v-if="tether?.moreRight" class="hint" />
+        </div>
       </article>
     </div>
     <div v-if="shown.length + hidden >= 2" :ref="keep('pill')" class="pill" :style="pillStyle"><div v-if="frostStyle('pill')" class="frost" aria-hidden="true"><div :style="frostStyle('pill')!" /><i /></div><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">{{ hidden + (deck && !fanned ? Math.max(0, decked.length - 1) : 0) }} more</span><span v-if="hidden || (deck && !fanned && decked.length > 1)" class="more">·</span><span class="clear">Clear all</span></div>
@@ -395,21 +429,20 @@ defineExpose({ OUTPUTS })
   gap: 4px;
   align-items: center;
   margin: 12px 0 0 50px;
-  font-size: var(--meta);
-  color: var(--body);
 }
 .tether i {
-  width: 22px;
+  flex: none;
   height: 14px;
   border-radius: 4px;
-  background: var(--hair);
+  background: var(--tether);
 }
 .tether i.on {
   background: var(--accent-fill);
 }
-.tether em {
-  font-style: normal;
-  margin-left: 8px;
+.tether i.hint {
+  width: 3px;
+  height: 3px;
+  border-radius: 1.5px;
 }
 </style>
 

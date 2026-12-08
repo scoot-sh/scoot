@@ -104,7 +104,7 @@ export function describeTokens() {
   }))
   const desktop = Object.entries(DESKTOP_LEAVES).map(([k, d]) => ({ path: `desktop.${k}`, ...kindOf(d.kind), optional: !!d.optional }))
   return {
-    note: "Set with lab.setToken(path, value) or lab.setTokens({ path: value }); null unsets an optional path. look paths export to look.toml, apps.* to its [apps.<app>] tables, lab.* are proposed tokens (gap effects, drawn only in aspirational mode, exported as comments), desktop.* is user config exported only in look.nix.",
+    note: "Set with lab.setToken(path, value) or lab.setTokens({ path: value }); null unsets an optional path. look paths export to look.toml, apps.* to its [apps.<app>] tables, lab.* are lab tokens (a gap effect, drawn only in aspirational mode, or a native presentation switch, exported as comments), desktop.* is user config exported only in look.nix.",
     palette: paletteRoles(),
     fonts: { bundled: [...BUNDLED_FONTS], note: FONT_ENUM.note },
     look: [...look, ...ansi],

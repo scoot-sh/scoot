@@ -16,6 +16,12 @@ describe("value-dependent gaps", () => {
     expect(validateLab({ ["workspace-style" as never]: "underline" })).not.toEqual([])
   })
 
+  it("notify-direction is a native presentation switch: no gap", () => {
+    expect(activeGaps({ "notify-direction": "tether" })).toEqual([])
+    expect(activeGaps({ "notify-direction": "deck" })).toEqual([])
+    expect(gapOf(LAB_LEAF_BY_KEY.get("notify-direction")!, "tether")).toBe(null)
+  })
+
   it("corners and concentric switch on their gaps", () => {
     expect(activeGaps({ corners: "continuous", concentric: true }).sort()).toEqual(["concentric-radii", "continuous-corners"])
     expect(activeGaps({ corners: "circular", concentric: false })).toEqual([])
@@ -23,7 +29,7 @@ describe("value-dependent gaps", () => {
 
   it("every gap a leaf can switch on is a known gap", () => {
     for (const leaf of LAB_LEAF_BY_KEY.values()) {
-      expect(GAP_BY_ID.has(leaf.gap), leaf.key).toBe(true)
+      if (leaf.gap !== undefined) expect(GAP_BY_ID.has(leaf.gap), leaf.key).toBe(true)
       for (const id of Object.values(leaf.gapByValue ?? {})) expect(GAP_BY_ID.has(id), `${leaf.key}=${id}`).toBe(true)
     }
   })
