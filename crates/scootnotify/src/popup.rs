@@ -853,7 +853,6 @@ impl App {
         self.refresh_inside();
     }
 
-    /// Pushes the inside state the pointer and any touch make, once.
     /// Sets the tether drawn under the hovered card: a change asks for the
     /// next layout; the same map costs nothing.
     fn set_tether(&mut self, tether: Option<layout::Tether>) {
@@ -863,6 +862,7 @@ impl App {
         }
     }
 
+    /// Pushes the inside state the pointer and any touch make, once.
     fn refresh_inside(&mut self) {
         let inside = self.pointer_in || self.touch_down;
         if inside == self.hover_inside {

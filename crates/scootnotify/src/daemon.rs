@@ -229,12 +229,15 @@ enum SourceKey {
     Entry(u64),
 }
 
-/// What the minimap was last told to mark: the source it came from and
-/// the window it resolved to (`None` when nothing matched, which clears
-/// the mark).
+/// What the minimap was last told to mark: the source it came from, the
+/// window it resolved to (`None` when nothing matched, which clears the
+/// mark), and its column map for the card tether. Keeping the map lets a
+/// return to this source before the next answer restores its tether
+/// without asking the worker again.
 struct Marked {
     source: SourceKey,
     window: Option<u64>,
+    map: Option<crate::origin::ColumnMap>,
 }
 
 /// What one turn's mark bookkeeping asks the caller to do.
@@ -322,6 +325,7 @@ impl Marks {
         {
             if let Some(marked) = self.marked.as_mut() {
                 marked.window = None;
+                marked.map = None;
             }
             return Move::Clear;
         }
@@ -344,6 +348,7 @@ impl Marks {
                 self.marked = Some(Marked {
                     source,
                     window: None,
+                    map: None,
                 });
                 if had { Move::Clear } else { Move::None }
             }
@@ -384,6 +389,31 @@ fn tether_for(
             columns: map.columns,
         },
     )
+}
+
+/// The tether the popup should draw from the mark state: the marked card's
+/// saved map, unless a request for another source is in flight. A request
+/// keeps the old mark so the bar's minimap holds its column, but the card
+/// row must not linger on a source the pointer has left.
+fn current_tether(marks: &Marks) -> Option<crate::view::layout::Tether> {
+    if marks.pending.is_some() {
+        return None;
+    }
+    marks
+        .marked
+        .as_ref()
+        .and_then(|marked| tether_for(marked.source, marked.map))
+}
+
+/// The tether a `step` movement leaves: a new request or a clear empties
+/// it at once, while an unchanged mark restores the saved map — which is
+/// how a return to the still-marked source before the intervening answer
+/// gets its row back.
+fn tether_after(marks: &Marks, movement: &Move) -> Option<crate::view::layout::Tether> {
+    match movement {
+        Move::None => current_tether(marks),
+        Move::Request(_) | Move::Clear => None,
+    }
 }
 
 /// Sources whose request data is kept: a hover, a key repeat through the
@@ -779,21 +809,17 @@ fn run_loop(
             center.as_ref().and_then(Center::focused_entry),
             popup.as_ref().and_then(Popup::hovered_card),
         );
-        match marks.step(wanted, server.store()) {
+        let movement = marks.step(wanted, server.store());
+        // The bar keeps its mark while a new source resolves; the card row
+        // does not. A return to the still-marked source before the answer
+        // restores the saved map here, without another query.
+        if let Some(popup) = popup.as_mut() {
+            popup.set_tether(tether_after(&marks, &movement));
+        }
+        match movement {
             Move::None => {}
-            Move::Clear => {
-                feed.highlight(None, None);
-                if let Some(popup) = popup.as_mut() {
-                    popup.set_tether(None);
-                }
-            }
+            Move::Clear => feed.highlight(None, None),
             Move::Request(source) => {
-                // A card that is no longer hovered must not keep its row
-                // while the new source resolves: the answer sets the new
-                // tether, and a center row never draws one.
-                if let Some(popup) = popup.as_mut() {
-                    popup.set_tether(None);
-                }
                 match sources.request(server, source, marks.next_seq()) {
                     Some(request) if resolver.is_some() => {
                         marks.pending = Some(Pending {
@@ -809,13 +835,11 @@ fn run_loop(
                     // silent marked "no window" stops a retry every turn.
                     _ => {
                         feed.highlight(None, None);
-                        if let Some(popup) = popup.as_mut() {
-                            popup.set_tether(None);
-                        }
                         marks.pending = None;
                         marks.marked = Some(Marked {
                             source,
                             window: None,
+                            map: None,
                         });
                         marks.next_seq();
                     }
@@ -933,9 +957,10 @@ fn run_loop(
             marks.marked = Some(Marked {
                 source: pending.source,
                 window: found.window,
+                map: found.map,
             });
             if let Some(popup) = popup.as_mut() {
-                popup.set_tether(tether_for(pending.source, found.map));
+                popup.set_tether(current_tether(&marks));
             }
         }
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);

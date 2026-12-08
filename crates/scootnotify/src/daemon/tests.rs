@@ -5,7 +5,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{
-    Marked, Marks, Move, Pending, SourceKey, Sources, next_wake, tether_for, wanted_source,
+    Marked, Marks, Move, Pending, SourceKey, Sources, current_tether, next_wake, tether_after,
+    tether_for, wanted_source,
 };
 use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
@@ -102,6 +103,7 @@ fn a_gone_marked_source_clears_once() {
         marked: Some(Marked {
             source: SourceKey::Card(id),
             window: Some(7),
+            map: None,
         }),
         ..Marks::default()
     };
@@ -130,6 +132,7 @@ fn a_live_mark_survives_a_pending_source_that_goes() {
         marked: Some(Marked {
             source: SourceKey::Card(a),
             window: Some(7),
+            map: None,
         }),
         pending: Some(Pending {
             source: SourceKey::Card(b),
@@ -159,6 +162,7 @@ fn a_wanted_source_that_is_gone_clears_another_visible_mark() {
         marked: Some(Marked {
             source: SourceKey::Card(a),
             window: Some(7),
+            map: None,
         }),
         ..Marks::default()
     };
@@ -171,14 +175,19 @@ fn a_wanted_source_that_is_gone_clears_another_visible_mark() {
 }
 
 #[test]
-fn returning_to_the_marked_source_cancels_the_answer_between() {
+fn returning_to_the_marked_source_restores_its_tether() {
     let mut store = Store::new(Config::default(), IdFile::open(None));
     let a = shown(&mut store, "a");
     let b = shown(&mut store, "b");
+    let map = crate::origin::ColumnMap {
+        column: 2,
+        columns: 3,
+    };
     let mut marks = Marks {
         marked: Some(Marked {
             source: SourceKey::Card(a),
             window: Some(7),
+            map: Some(map),
         }),
         pending: Some(Pending {
             source: SourceKey::Card(b),
@@ -187,12 +196,14 @@ fn returning_to_the_marked_source_cancels_the_answer_between() {
         }),
         seq: 2,
     };
+    // While B is in flight the old card's row must not linger, even though
+    // A's mark (and its saved map) is still there.
+    assert_eq!(current_tether(&marks), None, "B's request hides A's row");
     // A -> B -> A before the worker answers B: the B answer must be
-    // invalidated, and A's mark must stay.
-    assert!(matches!(
-        marks.step(Some(SourceKey::Card(a)), &store),
-        Move::None
-    ));
+    // invalidated, A's mark must stay, and A's tether must come back
+    // without another query.
+    let movement = marks.step(Some(SourceKey::Card(a)), &store);
+    assert!(matches!(movement, Move::None));
     assert!(marks.pending.is_none(), "B's request is cancelled");
     assert_eq!(
         marks.marked.as_ref().and_then(|marked| marked.window),
@@ -202,6 +213,50 @@ fn returning_to_the_marked_source_cancels_the_answer_between() {
     assert!(
         !marks.accepts(2),
         "the in-flight B answer cannot apply after A comes back"
+    );
+    assert_eq!(
+        tether_after(&marks, &movement),
+        Some(layout::Tether {
+            card: a,
+            column: 2,
+            columns: 3,
+        }),
+        "A's saved map is re-applied on the return"
+    );
+}
+
+#[test]
+fn a_new_request_hides_the_old_tether_at_once() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let map = crate::origin::ColumnMap {
+        column: 2,
+        columns: 3,
+    };
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(a),
+            window: Some(7),
+            map: Some(map),
+        }),
+        ..Marks::default()
+    };
+    let movement = marks.step(Some(SourceKey::Card(b)), &store);
+    assert!(matches!(movement, Move::Request(SourceKey::Card(id)) if id == b));
+    assert_eq!(
+        tether_after(&marks, &movement),
+        None,
+        "the old card's row clears while B resolves"
+    );
+    assert_eq!(
+        current_tether(&marks),
+        Some(layout::Tether {
+            card: a,
+            column: 2,
+            columns: 3,
+        }),
+        "the mark keeps A's map for a return"
     );
 }
 

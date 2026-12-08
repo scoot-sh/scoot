@@ -901,7 +901,9 @@ pub fn layout_with_tether(
             })
             .and_then(|map| {
                 let top = card_y.saturating_add(TETHER_ABOVE);
-                let available = content_right.saturating_sub(text_x);
+                // The body's text column: an image keeps its own column at
+                // the right, so the cells must stop before it.
+                let available = text_w;
                 let plan = tether_plan(map.columns, map.column, available);
                 if plan.count == 0 {
                     return None;

@@ -819,6 +819,8 @@ fn the_tether_plan_is_pinned_for_the_lab() {
     assert_eq!(metrics["min_cell"], TETHER_MIN_CELL);
     assert_eq!(metrics["max_cells"], TETHER_MAX_CELLS);
     assert_eq!(metrics["hint"], TETHER_HINT);
+    assert_eq!(metrics["above"], TETHER_ABOVE);
+    assert_eq!(metrics["radius"], TETHER_RADIUS);
     for case in fixture["cases"].as_array().unwrap() {
         let columns = case["columns"].as_u64().unwrap() as u32;
         let column = case["column"].as_u64().unwrap() as u32;
@@ -978,4 +980,63 @@ fn a_long_tether_clips_around_its_source_with_hints() {
     assert!(row.right.is_none(), "nothing past the source");
     let left = row.left.unwrap();
     assert!(left.x < row.cells[0].x);
+}
+
+#[test]
+fn a_mid_window_source_lights_its_own_cell() {
+    let text = text();
+    let config = Config::default();
+    let note = note(1, "a", "first", "one");
+    let stack = layout_with_tether(
+        &[&note],
+        &config,
+        &text,
+        13.0,
+        2_000,
+        &Look::default(),
+        &Wall::utc(),
+        Some(Tether {
+            card: 1,
+            column: 50,
+            columns: 100,
+        }),
+    );
+    let row = stack.cards[0].tether.as_ref().expect("the tether row");
+    assert_eq!(row.cells.len(), TETHER_MAX_CELLS as usize);
+    // The 50th column (index 49) is the 13th cell of the window that starts
+    // at index 37, not the window's last cell: the clamp must not hide a
+    // dropped `first`.
+    assert_eq!(row.cells[12].x, row.cells[row.lit].x);
+    assert_eq!(row.lit, 12);
+    assert!(row.left.is_some() && row.right.is_some());
+}
+
+#[test]
+fn an_image_card_keeps_the_tether_out_of_the_image() {
+    let text = text();
+    let config = Config::default();
+    let mut note = note(1, "a", "first", "one");
+    note.image = Icon::Name("icon".to_owned());
+    let stack = layout_with_tether(
+        &[&note],
+        &config,
+        &text,
+        13.0,
+        2_000,
+        &Look::default(),
+        &Wall::utc(),
+        Some(Tether {
+            card: 1,
+            column: 6,
+            columns: 11,
+        }),
+    );
+    let card = &stack.cards[0];
+    let image = card.image.expect("the image keeps its column");
+    let row = card.tether.as_ref().expect("the tether row");
+    let last = row.cells.last().unwrap();
+    assert!(
+        last.x + last.width <= image.x,
+        "cells stop before the image column: {last:?} vs {image:?}"
+    );
 }
