@@ -220,7 +220,9 @@ an error, never an empty stack.
 prints its JSON, or until `--timeout` (30 s by default) and exits 1.
 `--app` names the app exactly; `--summary-contains` is a substring of
 the plain-text summary. Cards already live match at once, and nothing
-that arrives while it starts is missed.
+that arrives while it starts is missed. A notification held back (low
+urgency by default, do-not-disturb, a rule with `hide`, the rate limit)
+is never matched; it may still be in [`msg history`](./configure.md#history).
 
 ```sh
 scootnotify msg wait --app Thunderbird --summary-contains "New mail" --timeout 60
