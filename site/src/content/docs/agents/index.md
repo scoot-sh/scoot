@@ -54,6 +54,56 @@ object (`invalid-id`, `unknown-id`, `ambiguous-id`,
 full schema, the exit codes and the troubleshooting boxes are in the
 [launcher CLI reference](../scootlaunch/cli.md#run-one-entry-headlessly).
 
+## Wait for a notification
+
+`scootnotify msg wait` blocks until a notification matches, so an agent
+learns that a download finished or mail arrived without taking
+screenshots in a loop. It asks the running
+[notification daemon](../scootnotify/index.md), found through
+`WAYLAND_DISPLAY`.
+
+```sh
+if note=$(scootnotify msg wait --app Thunderbird --summary-contains "New mail" --timeout 60); then
+  printf '%s\n' "$note"
+  scootnotify msg dismiss "$(printf '%s' "$note" | jq .id)"   # or the next wait matches it again
+else
+  scootnotify msg history                                   # a held notification shows here
+fi
+```
+
+`--app` is the exact app name and `--summary-contains` a substring of
+the summary, both case-sensitive. A match prints one line of
+[JSON](../scootnotify/cli.md#the-json-view).
+
+| Exit | Meaning |
+|---|---|
+| 0 | A notification matched; its JSON is on stdout. |
+| 1 | No match: `--timeout` passed (30 s by default), no daemon is running, or the daemon refused or ended the wait (at most 4 subscribers, each pending wait being one). stderr says which. |
+| 2 | Bad flag or value. |
+
+- A notification already on screen matches at once, however old. With
+  several, the first in `msg list` order is printed. An app updating its
+  notification (a progress bar reaching 100%) can match too.
+- One that expired or was dismissed before the wait started does not
+  match. For a short-lived one, start the wait before the action:
+
+  ```sh
+  scootnotify msg wait --app Firefox --timeout 120 &
+  waiting=$!
+  scoot msg pointer click 640 480   # whatever starts the download
+  wait "$waiting"
+  ```
+
+- A notification held back never matches: low urgency (by default),
+  do-not-disturb, a rule with `hide`, or a sender over its rate limit.
+  Turning do-not-disturb off does not release it. A timeout does not
+  prove nothing was sent; check `msg history`, which keeps all but
+  `transient` ones and those a rule keeps out of history.
+
+`--timeout 0` checks what is on screen now without blocking. To follow
+every arrival, close and action instead of one match, use
+[`msg subscribe`](../scootnotify/cli.md#ask-the-running-daemon).
+
 ## Machine-readable docs
 
 Every page ships as plain Markdown: the three bundles
