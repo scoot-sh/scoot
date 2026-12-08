@@ -536,11 +536,13 @@ impl Feed {
     /// waits, never logs: a bar with no minimap (or a build without it)
     /// answers an error that nothing reads. `force` re-sends a mark the
     /// feed already believes placed: a cleanly restarted bar has lost it,
-    /// and only a placed count push tells the feed the bar answered.
+    /// and only a placed count push tells the feed the bar answered. A
+    /// clear is never forced: a fresh bar already has no mark.
     fn send_highlight(&mut self, force: bool) {
         let Some(wanted) = self.highlight else {
             return;
         };
+        let force = force && wanted.window.is_some();
         if !force && self.highlight_sent == Some(wanted) {
             return;
         }
