@@ -862,6 +862,23 @@ impl Server {
         }
     }
 
+    /// The window a card's source is, for the bar's minimap mark: `None`
+    /// with origins off, without scoot, or without a match. One bounded
+    /// `windows` query per call; the daemon asks only when the hovered
+    /// card or the center's focused row changes, so this never runs on an
+    /// arrival, a frame or an idle turn.
+    pub fn source_window(&self, chain: &[u32], names: &[&str]) -> Option<u64> {
+        if self.origin_timeout.is_zero() {
+            return None;
+        }
+        match &self.scoot_socket {
+            Some(socket) => {
+                crate::origin::source_window_at(socket, chain, names, crate::origin::LOCATE_TIMEOUT)
+            }
+            None => crate::origin::source_window(chain, names),
+        }
+    }
+
     /// Points `list`'s window query at `socket` instead of the
     /// environment's scoot.
     #[cfg(test)]

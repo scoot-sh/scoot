@@ -274,6 +274,25 @@ pub(crate) fn focus_source_at(socket: &Path, chain: &[u32], names: &[&str]) -> O
     (answer.get("type")? != "error").then_some(id)
 }
 
+/// The window a card's source is among scoot's windows, without focusing
+/// it: what the bar's minimap marks while the card is hovered or a center
+/// row focused. `None` without scoot, an answer, or a match. One bounded
+/// `windows` query, asked only when the source changes.
+pub fn source_window(chain: &[u32], names: &[&str]) -> Option<u64> {
+    source_window_at(&socket()?, chain, names, LOCATE_TIMEOUT)
+}
+
+/// [`source_window`] through scoot's socket at `socket`.
+pub(crate) fn source_window_at(
+    socket: &Path,
+    chain: &[u32],
+    names: &[&str],
+    timeout: Duration,
+) -> Option<u64> {
+    let windows = windows_at(socket, timeout)?;
+    source_in(&windows, chain, names).map(|source| source.window)
+}
+
 /// scoot's windows, asked once (at most [`LOCATE_TIMEOUT`] each way):
 /// `None` without scoot or an answer.
 pub fn windows() -> Option<Vec<Window>> {

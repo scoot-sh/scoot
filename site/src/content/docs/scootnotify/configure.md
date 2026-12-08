@@ -263,6 +263,15 @@ keys: `latest-hue` is the newest arrival's app color, and a card landing
 in the bell adds `received` (a sequence that changes with every landing)
 with `received-hue` (that app's color). A `push` module ignores them.
 
+A card hovered on the stack, or a row focused in the notification
+center, sends one more line besides the count:
+`{"type":"highlight-window","window":12,"hue":280}` (no `window` clears
+it). It asks the bar's [`minimap`](../scootbar/modules.md#column-minimap)
+to fill the column whose focused window is `window` in the card's app
+hue. It is best effort and never waits on the bar, so a missing or
+wedged bar costs the daemon nothing; a source on another workspace or
+output draws nothing.
+
 - `bar_icon_unread`: the icon sent beside the unread count, overriding
   the module's static icon while set. Type: empty or exactly one
   character. Default: empty (no icon sent). Example:

@@ -44,6 +44,16 @@ pub enum Target {
 }
 
 impl Target {
+    /// The history key this target belongs to: an entry's body, an action
+    /// button in it, or its dismiss button. `None` for the title row and a
+    /// group's header, which are not notifications.
+    pub(crate) fn entry_key(&self) -> Option<u64> {
+        match self {
+            Self::Entry(key) | Self::Action(key, _) | Self::Dismiss(key) => Some(*key),
+            Self::ClearAll | Self::Dnd | Self::Group(_) | Self::GroupClear(_) => None,
+        }
+    }
+
     /// The row-level target this one belongs to, for Delete: an entry's
     /// action clears the entry, a group's clear button the group.
     fn clearable(&self) -> Option<Target> {

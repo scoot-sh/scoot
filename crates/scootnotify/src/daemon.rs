@@ -212,6 +212,64 @@ enum LoopEnd {
     CompositorGone,
 }
 
+/// The card or center row whose source column the bar's minimap marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceKey {
+    Card(u32),
+    Entry(u64),
+}
+
+/// What the minimap was last told to mark: the source it came from, and
+/// the window and app hue it resolved to (both `None` when nothing
+/// matched, which clears the mark).
+struct Marked {
+    source: SourceKey,
+    window: Option<u64>,
+    hue: Option<u32>,
+}
+
+/// The source the minimap marks now: the center's keyboard focus wins over
+/// a card hovered under the panel.
+fn wanted_source(center_entry: Option<u64>, hovered_card: Option<u32>) -> Option<SourceKey> {
+    center_entry
+        .map(SourceKey::Entry)
+        .or(hovered_card.map(SourceKey::Card))
+}
+
+/// Resolves `source` to its window and app hue: one bounded scoot
+/// `windows` query, and the app identity whose color the card's tile and
+/// wash carry. `None` when the source is gone or nothing matches.
+fn resolve_source(server: &Server, source: SourceKey) -> Option<(u64, Option<u32>)> {
+    let (chain, desktop_entry, app_name) = match source {
+        SourceKey::Card(id) => {
+            let note = server.store().get(id)?;
+            (
+                note.origin.clone(),
+                note.desktop_entry.clone(),
+                note.app_name.clone(),
+            )
+        }
+        SourceKey::Entry(key) => {
+            let entry = server.store().history().get(key)?;
+            (
+                entry.origin.clone(),
+                entry.desktop_entry.clone(),
+                entry.app_name.clone(),
+            )
+        }
+    };
+    let name = if desktop_entry.trim().is_empty() {
+        app_name.as_str()
+    } else {
+        desktop_entry.as_str()
+    };
+    let hue = (!name.trim().is_empty()).then(|| scootui::app_color::app_hue(name));
+    let names = [desktop_entry.as_str(), app_name.as_str()];
+    server
+        .source_window(&chain, &names)
+        .map(|window| (window, hue))
+}
+
 /// Serves until the bus or the compositor goes away: pumps method calls
 /// into the server, serves the control clients (`list`, `dismiss`,
 /// `invoke`, `reload`, `subscribe`, `version`), arms one timerfd to the
@@ -234,6 +292,8 @@ fn run_loop(
         None => return LoopEnd::BusGone,
     };
     let mut hovered = false;
+    // The source column the bar's minimap was last asked to mark.
+    let mut marked: Option<Marked> = None;
     // The turn's closes, handed to the popup for its exit motion (kept
     // across turns, so a warm turn allocates nothing for it).
     let mut closed = Vec::new();
@@ -407,6 +467,36 @@ fn run_loop(
             if !popup.is_live() && !center.as_ref().is_some_and(Center::is_open) {
                 popup.frost_mut().release();
             }
+        }
+        // The bar's minimap marks the source column of the card under the
+        // pointer, else the center row the keyboard is on. One bounded
+        // scoot `windows` query per source change (the same match a click
+        // makes); a card or entry that goes while still marked clears at
+        // once rather than waiting for the next hover.
+        let wanted = wanted_source(
+            center.as_ref().and_then(Center::focused_entry),
+            popup.as_ref().and_then(Popup::hovered_card),
+        );
+        if let Some(held) = marked.as_mut() {
+            let gone = match held.source {
+                SourceKey::Card(id) => server.store().get(id).is_none(),
+                SourceKey::Entry(key) => server.store().history().get(key).is_none(),
+            };
+            if gone && held.window.is_some() {
+                feed.highlight(None, None);
+                held.window = None;
+                held.hue = None;
+            }
+        }
+        if marked.as_ref().map(|held| held.source) != wanted {
+            let resolved = wanted.and_then(|source| resolve_source(server, source));
+            let (window, hue) = resolved.map_or((None, None), |(window, hue)| (Some(window), hue));
+            feed.highlight(window, hue);
+            marked = wanted.map(|source| Marked {
+                source,
+                window,
+                hue,
+            });
         }
         // The bar feed pushes on change only: arrivals, expiries,
         // dismissals, restores, DND toggles and the landings applied just

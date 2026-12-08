@@ -498,6 +498,14 @@ impl Center {
         }
     }
 
+    /// The history entry whose row the panel's focus is on, if any: the
+    /// daemon marks its source column on the bar's minimap while the
+    /// center is open. `None` when the panel is closed or the title or a
+    /// group header holds the focus.
+    pub fn focused_entry(&self) -> Option<u64> {
+        self.open.as_ref()?.nav.focus().and_then(Target::entry_key)
+    }
+
     /// The connection's fd while open.
     pub fn fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         self.open.as_ref().map(|open| open.surface.fd())

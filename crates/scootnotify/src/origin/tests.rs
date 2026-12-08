@@ -227,6 +227,34 @@ fn the_column_counts_tiled_windows_left_to_right_on_their_workspace() {
 }
 
 #[test]
+fn a_mark_finds_only_the_source_window_from_one_query() {
+    let windows = json!({"type": "windows", "windows": [
+        {"id": 11, "app_id": "foot", "pid": 7, "output": 1, "workspace": 0, "rect": {"x": 0}},
+        {"id": 12, "app_id": "foot", "pid": 4242, "output": 1, "workspace": 0, "rect": {"x": 800}},
+    ]});
+    let (path, scoot) = fake_scoot("source-window", windows, json!({"type": "ok"}));
+    assert_eq!(
+        source_window_at(&path, &[9000, 4242], &[], LOCATE_TIMEOUT),
+        Some(12)
+    );
+    drop(UnixStream::connect(&path));
+    let _ = scoot.join();
+    let _ = std::fs::remove_file(&path);
+    // A name match works too, and no match is none, not an error.
+    let windows = json!({"type": "windows", "windows": [
+        {"id": 1, "app_id": "mpv", "pid": 3, "output": 1, "workspace": 0, "rect": {"x": 0}},
+    ]});
+    let (path, scoot) = fake_scoot("source-window-name", windows, json!({"type": "ok"}));
+    assert_eq!(
+        source_window_at(&path, &[], &["mpv"], LOCATE_TIMEOUT),
+        Some(1)
+    );
+    drop(UnixStream::connect(&path));
+    let _ = scoot.join();
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn a_list_finds_the_window_and_its_column_from_one_query() {
     let windows = json!({"type": "windows", "windows": [
         {"id": 11, "app_id": "foot", "pid": 7, "output": 1, "workspace": 0, "rect": {"x": 0}},

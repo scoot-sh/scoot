@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::next_wake;
+use super::{SourceKey, next_wake, wanted_source};
 use crate::config::{Config, TimeStyle};
 use crate::model::store::Notification;
 use crate::popup::relabel_wait;
@@ -22,6 +22,18 @@ fn card(id: u32, created_ms: u64) -> Notification {
 /// The relabel a stack owes, as the daemon reads it: none without a live
 /// surface, none for a stack with nothing on it or only absolute times,
 /// one at the label's boundary while a relative card shows.
+#[test]
+fn a_center_focus_wins_over_a_hovered_card() {
+    assert_eq!(wanted_source(None, None), None);
+    assert_eq!(wanted_source(Some(3), None), Some(SourceKey::Entry(3)));
+    assert_eq!(wanted_source(None, Some(9)), Some(SourceKey::Card(9)));
+    assert_eq!(
+        wanted_source(Some(3), Some(9)),
+        Some(SourceKey::Entry(3)),
+        "the keyboard's row is the one being read"
+    );
+}
+
 #[test]
 fn the_timer_is_armed_only_while_a_visible_card_owes_a_relabel_or_an_expiry() {
     let text = text();

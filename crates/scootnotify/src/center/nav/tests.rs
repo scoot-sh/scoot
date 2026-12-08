@@ -137,6 +137,17 @@ fn the_focus_follows_its_target_and_falls_back_when_it_goes() {
 }
 
 #[test]
+fn an_entry_target_names_its_history_key() {
+    assert_eq!(Target::Entry(7).entry_key(), Some(7));
+    assert_eq!(Target::Action(7, "reply".into()).entry_key(), Some(7));
+    assert_eq!(Target::Dismiss(7).entry_key(), Some(7));
+    assert_eq!(Target::ClearAll.entry_key(), None);
+    assert_eq!(Target::Dnd.entry_key(), None);
+    assert_eq!(Target::Group("a".into()).entry_key(), None);
+    assert_eq!(Target::GroupClear("a".into()).entry_key(), None);
+}
+
+#[test]
 fn evdev_codes_map_to_keys() {
     assert_eq!(Key::from_evdev(108, false), Some(Key::Down));
     assert_eq!(Key::from_evdev(103, false), Some(Key::Up));

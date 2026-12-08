@@ -20,6 +20,14 @@
 //! per update from `bar_icon_unread` / `bar_icon_dnd` (empty sends
 //! none, leaving the key out, exactly as the script does).
 //!
+//! Beside the count, the bar's minimap is told which column a card comes
+//! from: `highlight-window` with the source window and the card's app hue
+//! while a card is hovered or a notification center row is focused, and
+//! without a window to clear. It is best effort on its own non-blocking
+//! connection (one line, no reply awaited), so a missing or wedged bar
+//! costs the loop nothing; a failure goes again when the count push next
+//! reaches the bar or the watch fires.
+//!
 //! A bar that is not running fails the send, and the owed send is
 //! retried: by the socket watch when the bar is absent (nothing polls),
 //! and by a bounded, capped re-dial while the bar stays reachable but
@@ -32,6 +40,7 @@
 //! run. No `unwrap`, `expect` or panic on any path: every refusal
 //! degrades to a line and an owed send.
 
+use std::fmt::Write as _;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -145,6 +154,16 @@ pub struct State {
 pub struct Receipt {
     pub seq: u64,
     pub hue: u32,
+}
+
+/// The minimap mark the daemon wants on the bar: the source window of the
+/// hovered card or focused center row, and that card's app hue in degrees.
+/// `window` `None` clears. Best effort: sent on its own non-blocking
+/// connection and never waited on, so a wedged bar costs no push.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Highlight {
+    pub window: Option<u64>,
+    pub hue: Option<u32>,
 }
 
 /// Where a feed's receipt sequence starts: the wall clock, so a daemon
@@ -308,6 +327,13 @@ pub struct Feed {
     /// that started late seeds the first one it hears, and a retry cannot
     /// flash twice.
     receipt_seq: u64,
+    /// The minimap mark wanted now, and the one the bar was last told:
+    /// `None` before any message, so a clear is sent when it is first
+    /// asked for. A bar found absent clears the sent record: a restarted
+    /// bar starts unmarked, and the wanted mark goes again when the feed
+    /// next reaches it.
+    highlight: Option<Highlight>,
+    highlight_sent: Option<Highlight>,
     /// The push deadline, retry interval and cap: the production
     /// constants above, compressed under test so the pins run fast.
     push_deadline: Duration,
@@ -404,6 +430,8 @@ impl Feed {
             reachable: false,
             receipt: None,
             receipt_seq: receipt_seed(),
+            highlight: None,
+            highlight_sent: None,
             push_deadline: PUSH_DEADLINE,
             retry_after: RETRY_AFTER,
             retry_cap: RETRY_CAP,
@@ -430,6 +458,8 @@ impl Feed {
             reachable: false,
             receipt: None,
             receipt_seq: receipt_seed(),
+            highlight: None,
+            highlight_sent: None,
             push_deadline: TEST_DEADLINE,
             retry_after: TEST_RETRY_AFTER,
             retry_cap: TEST_RETRY_CAP,
@@ -480,6 +510,50 @@ impl Feed {
             seq: self.receipt_seq,
             hue: hue % 360,
         });
+    }
+
+    /// Marks the minimap's source column on the bar (a card's source
+    /// window and its app hue), or clears the mark when `window` is
+    /// `None`. Best effort: one non-blocking connection and one line, no
+    /// reply awaited, so neither a slow nor a missing bar ever stalls the
+    /// loop. A change goes at once; a failure leaves it owed until the
+    /// count push next reaches the bar, the watch fires, or a re-dial
+    /// lands. Repeating the same mark sends nothing.
+    pub fn highlight(&mut self, window: Option<u64>, hue: Option<u32>) {
+        let wanted = Highlight {
+            window,
+            hue: window.and(hue),
+        };
+        if self.highlight == Some(wanted) {
+            return;
+        }
+        self.highlight = Some(wanted);
+        self.send_highlight();
+    }
+
+    /// Puts the wanted mark on the bar when a non-blocking write takes
+    /// it whole, and otherwise leaves it for the next retry edge. Never
+    /// waits, never logs: a bar with no minimap (or a build without it)
+    /// answers an error that nothing reads.
+    fn send_highlight(&mut self) {
+        let Some(wanted) = self.highlight else {
+            return;
+        };
+        if self.highlight_sent == Some(wanted) {
+            return;
+        }
+        let Some(socket) = self.socket_path() else {
+            return;
+        };
+        let (Dial::Connected(stream) | Dial::Connecting(stream)) = dial(&socket) else {
+            return;
+        };
+        let line = highlight_line(wanted);
+        if let Ok(written) = rustix::io::write(stream.as_fd(), line.as_bytes())
+            && written == line.len()
+        {
+            self.highlight_sent = Some(wanted);
+        }
     }
 
     /// Whether a push is owed: the last attempt found no bar.
@@ -563,8 +637,14 @@ impl Feed {
     /// when an attempt finished loudly. Cheap at idle (no pending,
     /// nothing owed): a few branches, no I/O, no allocation.
     pub fn service(&mut self, store: &Store, watch_fired: bool) -> Option<String> {
-        if watch_fired && let Some(line) = self.retry(store) {
-            return Some(line);
+        if watch_fired {
+            let line = self.retry(store);
+            // The socket may have appeared: put a wanted mark on it even
+            // when the count push had nothing owed.
+            self.send_highlight();
+            if line.is_some() {
+                return line;
+            }
         }
         if self.pending.is_none() {
             return self.fire_redial(store);
@@ -655,8 +735,10 @@ impl Feed {
                 });
             }
             Dial::Absent(detail) => {
-                // No bar: whatever it said about its bell no longer holds.
+                // No bar: whatever it said about its bell no longer holds,
+                // and a bar that comes back starts unmarked.
                 self.forget_bells();
+                self.highlight_sent = None;
                 self.owed = true;
                 self.arm();
                 if loud {
@@ -668,8 +750,10 @@ impl Feed {
             }
             Dial::Stale => {
                 // A refused dial (a bar killed with its socket left
-                // behind, or one mid-bind): its old answer no longer holds.
+                // behind, or one mid-bind): its old answer no longer holds,
+                // and a restarted bar starts unmarked.
                 self.forget_bells();
+                self.highlight_sent = None;
                 self.owed = true;
                 self.arm();
                 // The bar may be mid-bind (the socket file lands before
@@ -852,6 +936,9 @@ impl Feed {
                     race: false,
                     layout: true,
                 });
+                // The bar is up: a mark that could not go earlier (or
+                // went to a previous bar) goes now.
+                self.send_highlight();
                 None
             }
             // Only a layout read finishes this way, handled above.
@@ -865,6 +952,8 @@ impl Feed {
                 self.redial = None;
                 self.reachable = false;
                 self.disarm();
+                // The bar is up: the minimap may still be placed.
+                self.send_highlight();
                 if self.placed_logged {
                     None
                 } else {
@@ -882,6 +971,8 @@ impl Feed {
                 self.redial = None;
                 self.reachable = false;
                 self.disarm();
+                // The socket answered: a mark can still go.
+                self.send_highlight();
                 Some(format!(
                     "scootnotify: cannot reach the bar ({detail}); leaving it"
                 ))
@@ -889,6 +980,7 @@ impl Feed {
             Outcome::Stale => {
                 self.pending = None;
                 self.owed = true;
+                self.highlight_sent = None;
                 self.arm();
                 if race {
                     // The grace re-dial refused too: a stale socket, or
@@ -912,6 +1004,7 @@ impl Feed {
                 self.pending = None;
                 self.owed = true;
                 self.reachable = true;
+                self.highlight_sent = None;
                 self.arm();
                 // A reachable-but-quiet bar may just be slow: the
                 // bounded retry converges without a new change, while
@@ -1232,6 +1325,20 @@ fn guidance() -> String {
     String::from(
         "scootnotify: the bar shows no notifications module (add \"notifications\" to a bar list in programs.scootbar.settings); leaving it",
     )
+}
+
+/// The `highlight-window` line: the bar's protocol version, the verb, and
+/// the source window with the card's app hue; no window clears.
+fn highlight_line(highlight: Highlight) -> String {
+    let mut line = String::from(r#"{"protocol":1,"type":"highlight-window""#);
+    if let Some(window) = highlight.window {
+        let _ = write!(line, r#","window":{window}"#);
+        if let Some(hue) = highlight.hue {
+            let _ = write!(line, r#","hue":{hue}"#);
+        }
+    }
+    line.push_str("}\n");
+    line
 }
 
 /// The request line: the bar's protocol version, `set`, our module.
