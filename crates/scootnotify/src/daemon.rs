@@ -45,16 +45,18 @@ pub fn serve(config_path: Option<&str>, font_path: Option<&str>) -> i32 {
     let path = config_path
         .map(PathBuf::from)
         .unwrap_or_else(config::default_path);
+    let mut refused = None;
     let config = match load_or_defaults(&path) {
         Ok(config) => config,
         Err(error) => {
             // A bad config at start runs on built-in defaults and
             // reports the error: an exit would restart-loop with no
-            // notification daemon at all. (Headless, stderr is the
-            // report; with a surface, a card says so.)
+            // notification daemon at all. The report is this line and,
+            // once the daemon serves, a card (`refused`).
             warn(format_args!(
                 "scootnotify: {error}; running on built-in defaults"
             ));
+            refused = Some(crate::refused::notification(&path, config_path, &error));
             Config::default()
         }
     };
@@ -165,6 +167,12 @@ pub fn serve(config_path: Option<&str>, font_path: Option<&str>) -> i32 {
             None
         }
     };
+    // A refused config says so on screen. After the popup, which decides
+    // when a card counts as shown, and after the feed's baseline, so the
+    // bell hears of it.
+    if let Some(card) = refused {
+        server.post_local(card, now_ms());
+    }
     // The notification center needs a compositor as the cards do; closed
     // it holds nothing (no connection, no surface, no font).
     let center = popup
