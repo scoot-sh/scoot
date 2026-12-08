@@ -237,9 +237,9 @@ fn a_headless_daemon_does_not_consume_toasts() {
         .stderr(std::fs::File::create(&log).unwrap());
     sandbox(&mut command, &session, &bus);
     // A display that cannot be connected: the daemon stays headless.
-    command.env("WAYLAND_DISPLAY", "no-such-wayland-display");
+    command.env("WAYLAND_DISPLAY", "n");
     let mut daemon = command.spawn().expect("the headless daemon starts");
-    wait_serving_on(&session, &bus, &mut daemon, &log, "no-such-wayland-display");
+    wait_serving_on(&session, &bus, &mut daemon, &log, "n");
     let reply = session.scoot_ipc(r#"{"type":"toast","source":"clipboard","message":"Copied"}"#);
     assert_eq!(reply["type"], "warning", "{reply}");
     assert!(
