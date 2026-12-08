@@ -74,6 +74,8 @@ pub const TOAST_MAX_LIMIT: u32 = 1000;
 /// {"protocol":1,"type":"invoke","id":"volume","action":"raise","arg":5,"output":"DP-1"}
 /// {"protocol":1,"type":"toast","source":"volume","value":49,"max":100}
 /// {"protocol":1,"type":"toast","source":"volume","value":49,"max":100,"muted":true}
+/// {"protocol":1,"type":"highlight-window","window":12,"hue":280}
+/// {"protocol":1,"type":"highlight-window"}
 /// {"protocol":1,"type":"subscribe","events":["module","output"]}
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +108,16 @@ pub enum Request<'a> {
         value: u32,
         max: u32,
         muted: bool,
+    },
+    /// Mark the minimap column whose focused window is `window` (a
+    /// notification card's source) in `hue`, the card's app color in
+    /// degrees; without a `window` it clears the mark. A bar without the
+    /// minimap, or with `app-colors = false`, accepts it and marks
+    /// nothing (or in the accent). Best effort: scootnotify sends it on
+    /// hover and does not wait for the reply.
+    HighlightWindow {
+        window: Option<u64>,
+        hue: Option<u32>,
     },
     /// Dedicate this connection to events of these kinds.
     Subscribe { events: Vec<EventKind> },
@@ -198,6 +210,7 @@ impl Request<'_> {
             Self::Query { .. } => "query",
             Self::Layout => "layout",
             Self::Toast { .. } => "toast",
+            Self::HighlightWindow { .. } => "highlight-window",
             Self::Invoke { .. } => "invoke",
             Self::Subscribe { .. } => "subscribe",
             Self::Reload { .. } => "reload",
@@ -230,6 +243,10 @@ impl Request<'_> {
             #[serde(skip_serializing_if = "Option::is_none")]
             muted: Option<bool>,
             #[serde(skip_serializing_if = "Option::is_none")]
+            window: Option<u64>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            hue: Option<u32>,
+            #[serde(skip_serializing_if = "Option::is_none")]
             action: Option<&'r str>,
             #[serde(skip_serializing_if = "Option::is_none")]
             arg: Option<i32>,
@@ -252,6 +269,8 @@ impl Request<'_> {
             source: None,
             max: None,
             muted: None,
+            window: None,
+            hue: None,
             action: None,
             arg: None,
             output: None,
@@ -276,6 +295,10 @@ impl Request<'_> {
                 line.value = Some(Value::from(*value));
                 line.max = Some(*max);
                 line.muted = Some(*muted);
+            }
+            Self::HighlightWindow { window, hue } => {
+                line.window = *window;
+                line.hue = *hue;
             }
             Self::Invoke {
                 id,
@@ -335,6 +358,10 @@ pub enum RequestError {
     BadToastValue,
     /// `toast`'s `max` is not 1 to [`TOAST_MAX_LIMIT`].
     BadToastMax,
+    /// `highlight-window`'s `window` is not a whole number that fits.
+    BadWindow,
+    /// `highlight-window`'s `hue` is not a whole number that fits.
+    BadHue,
     /// `subscribe` names a kind that does not exist.
     UnknownEvent(String),
     /// `reload` names a scope that does not exist.
@@ -377,6 +404,11 @@ impl fmt::Display for RequestError {
                 f,
                 "`toast`'s `max` takes a whole number, 1 to {TOAST_MAX_LIMIT}"
             ),
+            Self::BadWindow => write!(f, "`highlight-window`'s `window` takes a whole window id"),
+            Self::BadHue => write!(
+                f,
+                "`highlight-window`'s `hue` takes a whole number of degrees"
+            ),
             Self::UnknownEvent(kind) => write!(
                 f,
                 "unknown event kind `{}` (they are: module, output)",
@@ -417,6 +449,12 @@ struct Envelope<'a> {
     max: Option<Value>,
     /// A `toast`'s mute note.
     muted: Option<bool>,
+    /// A `highlight-window`'s source window: any JSON value, checked like
+    /// `arg`, and `null` or absent clears.
+    window: Option<Value>,
+    /// A `highlight-window`'s app hue in degrees: any JSON number, checked
+    /// like `arg`.
+    hue: Option<Value>,
     /// Any JSON number: whether it is a whole number that fits is checked,
     /// so a float or a huge one is refused by name, not as malformed.
     arg: Option<Value>,
@@ -508,6 +546,22 @@ pub fn parse(line: &[u8]) -> Result<Request<'_>, RequestError> {
                 max,
                 muted: envelope.muted.unwrap_or(false),
             })
+        }
+        "highlight-window" => {
+            let window = match envelope.window {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(value.as_u64().ok_or(RequestError::BadWindow)?),
+            };
+            let hue = match envelope.hue {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(
+                    value
+                        .as_u64()
+                        .and_then(|hue| u32::try_from(hue).ok())
+                        .ok_or(RequestError::BadHue)?,
+                ),
+            };
+            Ok(Request::HighlightWindow { window, hue })
         }
         "invoke" => {
             let id = envelope.id.ok_or(RequestError::NoId)?;

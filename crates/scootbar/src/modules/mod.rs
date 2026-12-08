@@ -268,6 +268,16 @@ pub trait Module {
         Err(SetError::Unsupported)
     }
 
+    /// The bar's `highlight-window` request: mark the minimap column whose
+    /// focused window is `window` in the card's app `hue` (degrees), or
+    /// clear the mark when `window` is `None`. Only the minimap takes
+    /// one; the default ignores it, and a bar without the minimap answers
+    /// the request having marked nothing.
+    fn highlight_window(&mut self, window: Option<u64>, hue: Option<u32>) -> Update {
+        let _ = (window, hue);
+        Update::Unchanged
+    }
+
     /// What the module holds that is not its text, for `query` (`value`):
     /// the workspaces module's active workspace, a volume's percent. `None`
     /// (the default) for a module with nothing but its text.
@@ -626,6 +636,15 @@ impl Placed {
     /// [`Module::tints_on_hover`]).
     pub fn hoverable(&self) -> bool {
         !self.bindings.is_empty() && self.module.tints_on_hover()
+    }
+
+    /// Marks the minimap's source column (see
+    /// [`Module::highlight_window`]), bumping the revision when it changed
+    /// so the bar redraws once.
+    pub fn highlight_window(&mut self, window: Option<u64>, hue: Option<u32>) {
+        if self.module.highlight_window(window, hue) == Update::Changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
     }
 
     /// Hands source `source` to the module, and bumps the revision if the

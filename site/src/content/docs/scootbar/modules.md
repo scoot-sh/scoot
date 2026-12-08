@@ -214,6 +214,17 @@ left = ["workspaces", "minimap", "window-title"]
   app, and every block with `app-colors = false`, falls back to `accent`
   for the focused block and the foreground at the `pressed` state step
   for the others; the outline and overflow dots are `dim`.
+- **The source column is marked.** While a notification card is hovered,
+  or a row in the notification center is focused, scootnotify sends the
+  bar `highlight-window` with the card's source window and app hue. The
+  column whose focused window is that window is filled in the card's app
+  color at full strength, so a click's destination shows before the
+  click. A source on another workspace or output is not on this bar's
+  strip, so nothing is marked; a column stacking several windows marks
+  only when the card's window is the column's focused one (what scoot's
+  `columns` event carries). The mark clears when the pointer leaves the
+  card, the card or the center closes, or the bar restarts. With
+  `app-colors = false` the mark uses the accent.
 - **Needs scoot.** The module subscribes to scoot's `columns` event on
   its control socket (`$SCOOT_SOCKET`, else `scoot.sock` in
   `$XDG_RUNTIME_DIR`; see [events](../msg/events.md)). Under another

@@ -243,6 +243,24 @@ fn clamp_i32(value: i64) -> i32 {
     i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX })
 }
 
+/// Marks the minimap's source column: the window and the card's app hue,
+/// or neither to clear. A bar without the minimap (or built without the
+/// feature) accepts it and marks nothing. The module's revision moves
+/// only when the mark changes, so a repeated hover costs no redraw.
+pub(super) fn highlight_window(state: &mut State, window: Option<u64>, hue: Option<u32>) {
+    #[cfg(feature = "minimap")]
+    if let Some(placed) = state
+        .content
+        .modules
+        .iter_mut()
+        .find(|placed| placed.id == crate::modules::minimap::ID)
+    {
+        placed.highlight_window(window, hue);
+    }
+    #[cfg(not(feature = "minimap"))]
+    let _ = (state, window, hue);
+}
+
 /// The `layout` reply: every output's bar and the modules it shows, as last
 /// drawn, written straight into `out` (no list built first).
 pub(super) fn write_layout(out: &mut Vec<u8>, state: &State) {

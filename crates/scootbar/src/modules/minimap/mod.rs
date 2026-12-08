@@ -49,6 +49,16 @@
 //! overflow dots are `dim`. A column stacking several windows is split
 //! into that many segments (up to [`MAX_SEGMENTS`]) with `stack`.
 //!
+//! **A notification's source column is marked.** scootnotify sends a
+//! `highlight-window` control request while a card is hovered, or a row in
+//! its notification center is focused: the source window and the card's
+//! app hue. The block whose column's focused window is that window fills
+//! at full strength in the card's hue (the column's own app color when the
+//! request names none), and with `app-colors = false` in the accent. A
+//! source on another workspace or output is not in this output's snapshot,
+//! so nothing is marked; clearing the request clears the mark. It changes
+//! the module's revision, so the bar redraws once and never per frame.
+//!
 //! ## Input
 //!
 //! A click on a block focuses that column, scroll moves focus a column
@@ -266,6 +276,11 @@ pub struct Minimap {
     active_color: Option<Color>,
     inset: u32,
     app_colors: bool,
+    /// The source window the bar was told to mark (a hovered card's, or a
+    /// focused center row's), and the card's app hue in degrees: drawn at
+    /// full strength on the column whose focused window it is. `None`
+    /// marks nothing.
+    highlight: Option<(u64, Option<u32>)>,
     /// The app colors on the bar's background and foreground, built on the
     /// first draw that needs them and again only when the theme moves:
     /// a draw reads a column's color as a table index.
@@ -314,6 +329,7 @@ impl Minimap {
             active_color: own.active_color,
             inset: own.inset.unwrap_or(pill_inset),
             app_colors: own.app_colors,
+            highlight: None,
             palette: Cell::new(None),
             retry: None,
             armed: false,
@@ -670,17 +686,27 @@ impl Module for Minimap {
                 continue;
             };
             let focused = strip.focused == Some(block.column);
+            let mark = self
+                .highlight
+                .filter(|(window, _)| *window == column.window);
             let app = palette
                 .zip(column.hue)
                 .map(|(palette, hue)| palette.of_hue(hue).fill);
-            let (color, alpha) = match (focused, app) {
-                (true, _) if self.active_color.is_some() => {
+            let (color, alpha) = match (focused, mark, app) {
+                (true, _, _) if self.active_color.is_some() => {
                     (self.active_color.unwrap_or(theme.accent), 255)
                 }
-                (true, Some(app)) => (app, 255),
-                (true, None) => (theme.accent, 255),
-                (false, Some(app)) => (app, UNFOCUSED_APP_ALPHA),
-                (false, None) => (ladder.pressed.color, ladder.pressed.alpha),
+                (_, Some(_), _) if !self.app_colors => (theme.accent, 255),
+                (_, Some((_, hue)), _) => (
+                    hue.and_then(|hue| palette.map(|palette| palette.of_hue(hue).fill))
+                        .or(app)
+                        .unwrap_or(theme.accent),
+                    255,
+                ),
+                (true, _, Some(app)) => (app, 255),
+                (true, _, None) => (theme.accent, 255),
+                (false, _, Some(app)) => (app, UNFOCUSED_APP_ALPHA),
+                (false, _, None) => (ladder.pressed.color, ladder.pressed.alpha),
             };
             let x = inner_x.saturating_add(block.x);
             let segments = if self.stack {
@@ -796,6 +822,20 @@ impl Module for Minimap {
         }
         // The strip's own event redraws once scoot has moved focus.
         Ok(Update::Unchanged)
+    }
+
+    fn highlight_window(&mut self, window: Option<u64>, hue: Option<u32>) -> Update {
+        // Window 0 is no window: a request that names it clears, like
+        // one that names none.
+        let mark = window
+            .filter(|window| *window != 0)
+            .map(|window| (window, hue));
+        if self.highlight == mark {
+            Update::Unchanged
+        } else {
+            self.highlight = mark;
+            Update::Changed
+        }
     }
 
     fn value(&self, output: &OutputView<'_>) -> Option<serde_json::Value> {

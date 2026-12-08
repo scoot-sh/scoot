@@ -323,6 +323,13 @@ answered `ok` once the popup exists; no bar on screen is an error. The
 desktop audio profile uses it for the volume and brightness keys, and falls
 back to the wob OSD when no bar is running.
 
+**`highlight-window [WINDOW]`** (a raw request, not a `msg` verb) marks
+the [minimap](./modules.md#column-minimap) column whose focused window is
+`WINDOW` in `hue`, the card's app color in degrees; no `window` clears the
+mark. The request is `{"type":"highlight-window","window":12,"hue":280}`
+and answers `ok`. scootnotify sends it while a card is hovered or a
+notification center row is focused.
+
 **`subscribe [module] [output]`** keeps the connection open and prints one
 JSON line per event, after one `{"type":"subscribed","events":[...]}`
 line. With no kind named, it is both. A `module` event is a `query` entry

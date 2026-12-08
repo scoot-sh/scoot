@@ -130,6 +130,14 @@ fn every_request_round_trips_through_its_line() {
             max: 100,
             muted: true,
         },
+        Request::HighlightWindow {
+            window: Some(12),
+            hue: Some(280),
+        },
+        Request::HighlightWindow {
+            window: None,
+            hue: None,
+        },
         Request::Reload { scope: None },
         Request::Reload {
             scope: Some(ReloadScope::Look),
@@ -172,6 +180,16 @@ fn every_request_round_trips_through_its_line() {
                 assert_eq!(value, &got_value);
                 assert_eq!(max, &got_max);
                 assert_eq!(muted, &got_muted);
+            }
+            (
+                Request::HighlightWindow { window, hue },
+                Ok(Request::HighlightWindow {
+                    window: got_window,
+                    hue: got_hue,
+                }),
+            ) => {
+                assert_eq!(window, &got_window);
+                assert_eq!(hue, &got_hue);
             }
             (Request::Query { id: None }, Ok(Request::Query { id: None }))
             | (Request::Layout, Ok(Request::Layout))
@@ -216,6 +234,37 @@ fn a_set_without_a_value_is_refused_and_with_null_is_not() {
         Ok(Request::Set { value, .. }) => assert_eq!(value, serde_json::Value::Null),
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn a_highlight_names_a_window_and_a_hue_or_clears() {
+    match protocol::parse(br#"{"protocol":1,"type":"highlight-window","window":12,"hue":280}"#) {
+        Ok(Request::HighlightWindow { window, hue }) => {
+            assert_eq!(window, Some(12));
+            assert_eq!(hue, Some(280));
+        }
+        other => panic!("{other:?}"),
+    }
+    for line in [
+        br#"{"protocol":1,"type":"highlight-window"}"#.as_slice(),
+        br#"{"protocol":1,"type":"highlight-window","window":null}"#,
+    ] {
+        match protocol::parse(line) {
+            Ok(Request::HighlightWindow {
+                window: None,
+                hue: None,
+            }) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(matches!(
+        protocol::parse(br#"{"protocol":1,"type":"highlight-window","window":-1}"#),
+        Err(protocol::RequestError::BadWindow)
+    ));
+    assert!(matches!(
+        protocol::parse(br#"{"protocol":1,"type":"highlight-window","window":12,"hue":"red"}"#),
+        Err(protocol::RequestError::BadHue)
+    ));
 }
 
 #[test]
