@@ -452,8 +452,10 @@ top edge on dark looks; a 1 px ring (urgent, with a `!` tile, for critical);
 and a "N more · Clear all" pill. A non-critical card whose latest update
 carries a `value` is the one-row capsule instead: a 24 px tile, one summary
 line and a 20 px progress ring, with any buttons, the close and the source
-map where the card keeps them; the update that drops `value` grows it into
-the full card (natively on the motion layers, a snap in the lab).
+map where the card keeps them (an empty summary borrows the body's first line,
+else the app's name; the ring's track is the foreground at 22%); the update
+that drops `value` grows it into the full card (natively on the motion layers,
+at the pill's width, in height only; a snap in the lab).
 `lab.setNotifyHover(0)` rests the pointer on a card: it lifts, the meta line
 reads "Go to foot →", and the close button shows. The hovered card also draws its source workspace's column map under
 itself, the source column lit (native since YAC-524; it shows in every

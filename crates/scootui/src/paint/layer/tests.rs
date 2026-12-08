@@ -436,3 +436,34 @@ fn the_pixel_slice_is_the_layer_and_empty_when_it_is_empty() {
     assert!(layer.begin(1, 1));
     assert_eq!(layer.pixels_mut().len(), 4);
 }
+
+#[test]
+fn composite_rows_draws_only_those_rows_where_they_belong() {
+    let layer = filled(2, 6, [10, 20, 30, 255]);
+    let mut pixels = Vec::new();
+    let mut canvas = canvas_of(&mut pixels, 2, 6, [0, 0, 0, 255]);
+    layer.composite_rows(&mut canvas, 0, 1, 2..4, 255);
+    for y in 0..6 {
+        let want = if (3..5).contains(&y) {
+            [10, 20, 30, 255]
+        } else {
+            [0, 0, 0, 255]
+        };
+        assert_eq!(at(&pixels, 2, 0, y), want, "row {y}");
+    }
+}
+
+#[test]
+fn composite_rows_clips_at_every_edge_without_panicking() {
+    let layer = filled(4, 4, [10, 20, 30, 255]);
+    let mut pixels = Vec::new();
+    let mut canvas = canvas_of(&mut pixels, 3, 3, [0, 0, 0, 255]);
+    for (x, y) in [(-9, 0), (9, 0), (0, -9), (0, 9), (i32::MIN, i32::MAX)] {
+        layer.composite_rows(&mut canvas, x, y, 0..u32::MAX, 255);
+    }
+    layer.composite_rows(&mut canvas, 0, 0, 9..9, 255);
+    layer.composite_rows(&mut canvas, -3, -3, 0..u32::MAX, 255);
+    assert_eq!(at(&pixels, 3, 0, 0), [10, 20, 30, 255]);
+    assert_eq!(at(&pixels, 3, 1, 0), [0, 0, 0, 255]);
+    assert_eq!(at(&pixels, 3, 0, 1), [0, 0, 0, 255]);
+}

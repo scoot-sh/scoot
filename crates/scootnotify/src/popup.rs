@@ -1174,6 +1174,8 @@ impl App {
                 },
             )
         };
+        self.motion
+            .set_corner(self.look.card_radius(self.config.radius));
         self.motion.set_bell(spot(
             &self.bells,
             (self.stack.width, self.stack.height),

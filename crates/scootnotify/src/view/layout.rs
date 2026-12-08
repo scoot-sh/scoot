@@ -30,6 +30,8 @@
 //! Cards are [`GAP`] apart, newest first, and a stack of two or more ends
 //! in a "N more · Clear all" pill on the anchored side.
 
+use std::borrow::Cow;
+
 use scootui::paint::Pad;
 use scootui::text::{Face, Text};
 
@@ -815,8 +817,15 @@ pub fn layout_with_tether(
             Some(capsule) => capsule.ring.x.saturating_sub(text_x + CAPSULE_RING_GAP),
             None => column_w.saturating_sub(CLOSE_PX.saturating_sub(CLOSE_INSET)),
         };
+        // A capsule's one line is all it says, so an empty summary borrows
+        // the body's first line (else the app's name).
+        let line = if capsule && note.summary.trim().is_empty() {
+            Cow::Owned(stand_in_line(&note.body, &note.app_name))
+        } else {
+            Cow::Borrowed(note.summary.as_str())
+        };
         let summary = wrap_spans(
-            &summary_runs(&note.summary),
+            &summary_runs(&line),
             text,
             em,
             title_w.min(text_w),
@@ -1324,6 +1333,17 @@ pub(crate) fn tile_letter(app: &str) -> char {
 /// body's; italic or upright.
 pub fn run_face(bold: bool, italic: bool, heavy: Face) -> Face {
     if bold { heavy } else { Face::BODY }.with_italic(italic)
+}
+
+/// What a capsule with no summary says: the body's first line of text,
+/// without its mark-up, else the app's name.
+fn stand_in_line(body: &str, app: &str) -> String {
+    let text = crate::markup::plain(&crate::markup::parse(body));
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or(app)
+        .to_owned()
 }
 
 /// The summary as one run in the title's face: "bold" here means drawn in

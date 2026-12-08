@@ -20,7 +20,7 @@
 import { computed, ref, watchEffect } from "vue"
 import { OUTPUTS, state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
-import { cardAccent, LADDER, NATIVE_CARD as C, nativeColors, primaryFill } from "../tokens/notify"
+import { cardAccent, LADDER, NATIVE_CARD as C, nativeColors, primaryFill, dedupeTimes, isCapsule } from "../tokens/notify"
 import { tetherPlan } from "./layout"
 import { cssEasing } from "./motion"
 import NotifyCardBody from "./NotifyCardBody.vue"
@@ -109,16 +109,7 @@ watchEffect(() => {
 const broken = computed(() => (deck.value ? shown.value.filter((c) => c.urgency === "critical") : []))
 const decked = computed(() => (deck.value ? shown.value.filter((c) => c.urgency !== "critical") : shown.value))
 /** Each card's time, blank when the card above says the same (dedupe_times). */
-const times = computed(() => {
-  const out: Record<string, string> = {}
-  let last = ""
-  for (const c of [...broken.value, ...decked.value]) {
-    const label = relative(c.ago)
-    out[c.id] = label === last ? "" : label
-    last = label
-  }
-  return out
-})
+const times = computed(() => dedupeTimes([...broken.value, ...decked.value], (c: Card) => relative(c.ago)))
 const lineH = computed(() => Math.ceil(n.value.fontSize * 1.18 + 4))
 const meta = computed(() => n.value.fontSize * C.metaScale)
 const col = computed(() => {
@@ -249,7 +240,7 @@ function cardStyle(c: Card, i: number) {
   const a = accent(c)
   // A value hint (not critical) draws the one-row capsule; its radius is
   // the shared card radius cut back to half its height, as native does.
-  const capsule = c.progress !== undefined && c.urgency !== "critical"
+  const capsule = isCapsule(c)
   const tetherH = tether.value?.card === c.id ? 12 + 14 : 0
   const capsuleH =
     2 * C.ring +

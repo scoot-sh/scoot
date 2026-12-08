@@ -7,7 +7,7 @@
 // (not critical) is the capsule instead: one 24 px tile, one summary line
 // and the ring, then the buttons. `hide` blanks the content of a deck sheet
 // behind the front card.
-import { NATIVE_CARD as C } from "../tokens/notify"
+import { NATIVE_CARD as C, RING_TRACK_ALPHA, capsuleLine, isCapsule } from "../tokens/notify"
 
 defineProps<{
   c: {
@@ -40,7 +40,7 @@ const arc = (value: number) => (Math.min(100, Math.max(0, value)) / 100) * RING_
 
 <template>
   <div
-    v-if="c.progress !== undefined && c.urgency !== 'critical'"
+    v-if="isCapsule(c)"
     class="inner capsule"
     :class="{ hidden: hide, on: hovered }"
   >
@@ -54,9 +54,9 @@ const arc = (value: number) => (Math.min(100, Math.max(0, value)) / 100) * RING_
     <span v-else class="tile">{{ c.app[0]!.toUpperCase() }}</span>
     <div class="capsule-column">
       <div class="capsule-row">
-        <div class="summary">{{ c.summary }}</div>
+        <div class="summary">{{ capsuleLine(c) }}</div>
         <svg class="ring" :width="C.capsule.ring" :height="C.capsule.ring" :viewBox="`0 0 ${C.capsule.ring} ${C.capsule.ring}`" aria-hidden="true">
-          <circle :cx="C.capsule.ring / 2" :cy="C.capsule.ring / 2" :r="RING_R" fill="none" :stroke="track" :stroke-width="C.capsule.ringStroke" />
+          <circle :cx="C.capsule.ring / 2" :cy="C.capsule.ring / 2" :r="RING_R" fill="none" stroke="var(--fg)" :stroke-opacity="RING_TRACK_ALPHA / 255" :stroke-width="C.capsule.ringStroke" />
           <circle
             :cx="C.capsule.ring / 2"
             :cy="C.capsule.ring / 2"

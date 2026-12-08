@@ -428,6 +428,15 @@ fn links_and_progress_read_in_every_shipped_look() {
             progress >= 3.0,
             "{name}: progress fill on its track is {progress:.2}:1 (bar 3.0)"
         );
+        // The capsule's ring: the track must show on the card (it is all
+        // there is at 0%), and the arc must still stand off it.
+        let track = look.surface.mix(look.theme.foreground, RING_TRACK_ALPHA);
+        let on_card = track.contrast_ratio(look.surface);
+        let arc = look.theme.accent.contrast_ratio(track);
+        assert!(
+            on_card >= 1.5 && arc >= 2.0,
+            "{name}: ring track {on_card:.2}:1 on the card (bar 1.5), arc {arc:.2}:1 on it (bar 2.0)"
+        );
     }
 }
 

@@ -857,10 +857,18 @@ fn a_capsule_ring_is_the_same_at_scale_two() {
             bgr(scene.look.theme.accent),
             "{scale}: the arc's right"
         );
-        assert_eq!(
+        // The track is the foreground over what is under the ring (the
+        // hole).
+        let hole = rgb_of(pixel(&pixels, width, r.x + r.width / 2, y));
+        assert_ne!(
             rgb_of(pixel(&pixels, width, r.x + 1, y)),
-            bgr(scene.look.progress_track()),
-            "{scale}: the track's left"
+            hole,
+            "{scale}: the track's left shows"
+        );
+        assert_ne!(
+            rgb_of(pixel(&pixels, width, r.x + 1, y)),
+            bgr(scene.look.theme.accent),
+            "{scale}: and is not the arc"
         );
     }
 }

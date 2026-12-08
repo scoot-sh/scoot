@@ -23,7 +23,7 @@ use super::under::Under;
 use crate::bus::hints::Urgency;
 use crate::config::Config;
 use crate::look::style::{DOT_PX, STRIPE_PX};
-use crate::look::{CardMark, Look, ShadowStyle};
+use crate::look::{CardMark, Look, RING_TRACK_ALPHA, ShadowStyle};
 
 /// The decoded icon size, in device pixels, at scales up to 2: the 36 px
 /// tile at scale 2. Scale 1 averages it down at draw time (a 2×2 box, no
@@ -1170,8 +1170,8 @@ fn paint_progress(canvas: &mut Canvas<'_>, bar: Rect, look: &Look, value: u8) {
     }
 }
 
-/// Paints a capsule's progress ring: the full annulus in
-/// [`Look::progress_track`] and the `accent` arc for the first `value`
+/// Paints a capsule's progress ring: the full annulus in the foreground at
+/// [`RING_TRACK_ALPHA`] over the card and the `accent` arc for the first `value`
 /// percent, clockwise from the top. Both edges and the arc's ends are
 /// antialiased by sampling each pixel four times; the hole stays the card's
 /// own fill. Runs only when the card is rasterized (a content, hover or
@@ -1192,7 +1192,7 @@ fn paint_ring(
     let outer = f64::from(ring.width.min(ring.height)) / 2.0;
     let inner = (outer - f64::from(stroke)).max(0.0);
     let fraction = f64::from(value.min(100)) / 100.0;
-    let track = look.progress_track();
+    let track = look.theme.foreground;
     let accent = look.theme.accent;
     // Two samples an axis: a quarter-pixel grid, enough for a 20 px ring
     // at every scale, and cheap enough that a repaint never notices it.
@@ -1236,7 +1236,7 @@ fn paint_ring(
                 canvas.blend(
                     i64::from(x),
                     i64::from(y),
-                    (track_cov * 255 / 4) as u8,
+                    (track_cov * u32::from(RING_TRACK_ALPHA) / 4) as u8,
                     track,
                     clip,
                 );

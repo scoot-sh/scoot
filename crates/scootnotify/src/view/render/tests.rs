@@ -485,7 +485,8 @@ fn a_capsule_paints_its_progress_ring() {
         at(&pixels, width, ring.x + ring.width - 1, y),
         look.theme.accent,
     );
-    assert_near(at(&pixels, width, ring.x + 1, y), look.progress_track());
+    let hole = at(&pixels, width, ring.x + ring.width / 2, y);
+    assert_near(at(&pixels, width, ring.x + 1, y), ring_track(&look, hole));
     // The hole is the card's fill, not the ring.
     let middle = at(&pixels, width, ring.x + ring.width / 2, y);
     assert_ne!(
@@ -496,14 +497,8 @@ fn a_capsule_paints_its_progress_ring() {
             look.theme.accent.b
         ]
     );
-    assert_ne!(
-        middle,
-        [
-            look.progress_track().r,
-            look.progress_track().g,
-            look.progress_track().b
-        ]
-    );
+    let track = ring_track(&look, middle);
+    assert_ne!(middle, [track.r, track.g, track.b]);
 }
 
 /// At a full value the ring closes: the whole annulus is the accent, the
@@ -513,14 +508,25 @@ fn a_full_ring_is_all_accent_and_an_empty_one_all_track() {
     let config = Config::default();
     let look = Look::default();
     let text = make_text();
-    for (value, want) in [(100, look.theme.accent), (0, look.progress_track())] {
+    for value in [100, 0] {
         let mut build = note(1, "cargo build --release", "Compiling");
         build.value = Some(value);
         let stack = layout::layout(&[&build], &config, &text, look.font_size_px, 2_000);
         let ring = stack.cards[0].capsule.expect("a capsule").ring;
         let (pixels, width, _) = painted(&stack, &look);
         let y = ring.y + ring.height / 2;
+        let want = if value == 100 {
+            look.theme.accent
+        } else {
+            ring_track(&look, at(&pixels, width, ring.x + ring.width / 2, y))
+        };
         assert_near(at(&pixels, width, ring.x + 1, y), want);
         assert_near(at(&pixels, width, ring.x + ring.width - 1, y), want);
     }
+}
+
+/// The ring's track over a card pixel of `under`.
+fn ring_track(look: &Look, under: [u8; 3]) -> Color {
+    let [r, g, b] = under;
+    Color { r, g, b }.mix(look.theme.foreground, RING_TRACK_ALPHA)
 }

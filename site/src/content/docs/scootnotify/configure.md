@@ -408,7 +408,8 @@ false`](../../desktop/notifications/) writes.
 | First button | the app's own color at the ladder's `selected` alpha (default 18%), or `accent` with `card.app-accent = false`; `urgent` on a critical card |
 | Hovered quiet button, close and pill | the ladder's `hover` over the card (default `foreground` at 8%) |
 | Glow (`shadow = "glow"`) | `border` on low cards, `focus` on normal ones, `urgent` on critical |
-| Progress bar | `accent` over a `dim` track |
+| Progress bar (a critical card, the center) | `accent` over a `dim` track |
+| Capsule progress ring | `accent` over a track of `foreground` at 22% |
 | Link text (not clickable) | `accent` |
 | Font | `fonts.ui` (see [Fonts](#fonts)), at `fonts.popup-size` |
 | Corners | the file's `radius` if set, else `shape.radius` (0 when the look sets none); or `card.shape` |
@@ -601,9 +602,11 @@ Every card has the same anatomy, whatever the look:
   compact **capsule** while the work runs: one line (a 24 px app tile and
   the summary) and a progress ring, with any action buttons, the close
   button and the source map still where they are on a card. The body and
-  the meta line wait. The update that drops `value` (the result) grows the
-  capsule into the full card in place, on the look's motion; without
-  motion it snaps. A burst of `value` updates keeps the capsule's place;
+  the meta line wait; with an empty summary the line is the body's first
+  line, else the app's name. The update that drops `value` (the result)
+  grows the capsule into the full card on the look's motion: same width,
+  growing downward (upward with a bottom `anchor`). Without motion it
+  snaps. A burst of `value` updates keeps the capsule's place;
   the ring redraws in place. A
   critical card keeps its full shape and its progress bar, so its message
   and "!" are never hidden. A card updated in place (`replaces_id`) keeps

@@ -1265,3 +1265,47 @@ fn a_capsule_does_not_suppress_the_next_cards_time() {
         below.app.runs
     );
 }
+
+/// A capsule has only its line, so an empty summary borrows the body's first
+/// line of text, and with no body either, the app's name.
+#[test]
+fn a_capsule_with_no_summary_says_the_bodys_first_line() {
+    let text = text();
+    for (body, want) in [
+        (
+            "\n<b>Downloading</b> ubuntu.iso\nfrom a mirror",
+            "Downloading ubuntu.iso",
+        ),
+        ("", "foot"),
+        ("<b></b>\n  ", "foot"),
+    ] {
+        let mut get = note(1, "foot", "  ", body);
+        get.value = Some(41);
+        let stack = layout(&[&get], &Config::default(), &text, 13.0, 2_000);
+        let said: String = stack.cards[0].summary[0]
+            .runs
+            .iter()
+            .map(|run| run.text.as_str())
+            .collect();
+        assert_eq!(said, want, "{body:?}");
+        assert!(stack.cards[0].body.is_empty());
+    }
+}
+
+/// A capsule draws no time, so its age never wakes the loop to relabel.
+#[test]
+fn a_capsule_schedules_no_time_label_wake() {
+    let text = text();
+    let config = Config::default();
+    let mut build = note(1, "foot", "cargo build", "Compiling");
+    assert!(
+        layout(&[&build], &config, &text, 13.0, 2_000)
+            .relabel_ms
+            .is_some()
+    );
+    build.value = Some(50);
+    assert_eq!(
+        layout(&[&build], &config, &text, 13.0, 2_000).relabel_ms,
+        None
+    );
+}

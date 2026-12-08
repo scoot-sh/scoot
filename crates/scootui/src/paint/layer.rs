@@ -285,6 +285,53 @@ impl Layer {
             }
         }
     }
+
+    /// Composites only the layer's `rows`, unscaled, each where it would
+    /// land with the whole layer at `(x, y)`: row `r` at `y + r`. Rows past
+    /// the layer or the canvas are dropped. For drawing a layer with a band
+    /// of rows cut out (two calls). Allocates nothing.
+    pub fn composite_rows(
+        &self,
+        dst: &mut Canvas<'_>,
+        x: i32,
+        y: i32,
+        rows: std::ops::Range<u32>,
+        alpha: u8,
+    ) {
+        if self.is_empty() || alpha == 0 {
+            return;
+        }
+        let (left, top) = (i64::from(x), i64::from(y));
+        let x0 = left.max(0);
+        let x1 = (left + i64::from(self.width)).min(i64::from(dst.width));
+        let first = i64::from(rows.start).max(-top);
+        let last = i64::from(rows.end.min(self.height)).min(i64::from(dst.height) - top);
+        if x0 >= x1 || first >= last {
+            return;
+        }
+        let g = u32::from(alpha);
+        let src_stride = self.width as usize * 4;
+        let dst_stride = dst.width as usize * 4;
+        let len = (x1 - x0) as usize * 4;
+        for sy in first..last {
+            let from = sy as usize * src_stride + (x0 - left) as usize * 4;
+            let to = (top + sy) as usize * dst_stride + x0 as usize * 4;
+            let (Some(src), Some(out)) = (
+                self.pixels.get(from..from + len),
+                dst.pixels.get_mut(to..to + len),
+            ) else {
+                continue;
+            };
+            for (d, s) in out
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(src.as_chunks::<4>().0)
+            {
+                over(d, *s, g);
+            }
+        }
+    }
 }
 
 /// The two source rows (or columns) a fixed-point position `f` blends, and

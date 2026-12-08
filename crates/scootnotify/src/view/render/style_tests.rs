@@ -193,17 +193,17 @@ fn each_style_paints_its_golden() {
 }
 
 const GOLDENS: [(&str, u64); 11] = [
-    ("look-accent", 0xcb96_626f_2542_5a22),
-    ("stripe", 0xeeda_309e_dcf4_b640),
-    ("dot", 0x22e2_1eb0_a6f8_9132),
-    ("stripe-app-accent", 0xf588_aaf5_7435_8534),
-    ("dot-app-accent", 0xd1da_6c22_2d2f_3b6d),
-    ("pill", 0x31f6_10c2_9827_69d8),
-    ("pill-stripe-soft", 0x45ff_fa3d_3d4a_ae47),
-    ("pill-accent-glow", 0x364f_7f5f_fdbf_cd1c),
-    ("title-regular", 0x6389_e681_bf96_ec0c),
-    ("title-heavy-spaced", 0xab96_f7be_2cdf_4b6a),
-    ("title-tight", 0xe996_3108_22e6_2073),
+    ("look-accent", 0x40c0_a934_3a4d_80af),
+    ("stripe", 0x31c4_7b7b_0f95_ed59),
+    ("dot", 0x13d7_da2d_a1e7_25af),
+    ("stripe-app-accent", 0x84a4_41e8_b69f_0411),
+    ("dot-app-accent", 0xd8e2_7513_cc67_28b0),
+    ("pill", 0xcdfb_9d72_16b6_4f75),
+    ("pill-stripe-soft", 0xabb2_9b13_ae25_72e2),
+    ("pill-accent-glow", 0xbd4b_1e43_e3f7_5a9d),
+    ("title-regular", 0x3cb4_563d_bab0_0135),
+    ("title-heavy-spaced", 0x7c36_c412_2a1d_93bb),
+    ("title-tight", 0x3d16_55c1_3bd6_6156),
 ];
 
 #[test]

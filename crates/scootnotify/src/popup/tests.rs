@@ -595,7 +595,7 @@ fn a_restack_enters_a_new_card_from_the_bars_bell() {
             dx: 40,
             dy: 0,
             alpha: 0,
-            scale: 1.0
+            ..Pose::REST
         },
         "not the look's slide"
     );
