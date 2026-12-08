@@ -70,7 +70,7 @@ use scootui::paint::{Canvas, Layer};
 use scootui::region;
 
 use super::dev::Dev;
-use super::layout::{Card, Part, Stack};
+use super::layout::{Card, PAD, Part, Stack};
 use super::render::{Hover, part_of};
 use crate::config::Anchor;
 use crate::look::{CardMotion, MotionTokens};
@@ -159,6 +159,12 @@ pub struct Pose {
     pub alpha: u8,
     /// Size about the card's center, `1.0` at rest.
     pub scale: f32,
+    /// Logical rows cut out of the card's height (a capsule still growing):
+    /// the card is drawn `trim` shorter, from `dy` down, at its full width.
+    pub trim: u32,
+    /// With `trim`, the rows at the card's bottom (its padding and corners)
+    /// that are kept whole; the cut is just above them.
+    pub cap: u32,
 }
 
 impl Pose {
@@ -168,6 +174,8 @@ impl Pose {
         dy: 0,
         alpha: 255,
         scale: 1.0,
+        trim: 0,
+        cap: 0,
     };
 
     /// The pose of a card `away` of the way to its off-stage state: `0.0`
@@ -190,6 +198,22 @@ impl Pose {
         pose
     }
 
+    /// The pose of a card `away` of the way back to the capsule it grows
+    /// from, which is `short` rows lower than it: its full width, that much
+    /// of its height cut away, fading in. A bottom-anchored stack holds the
+    /// bottom edge, so the card's top starts that far down.
+    fn grow(short: u32, cap: u32, bottom: bool, away: f32) -> Pose {
+        let away = away.clamp(0.0, 1.0);
+        let trim = (short as f32 * away).round() as u32;
+        Pose {
+            dy: if bottom { trim as i32 } else { 0 },
+            alpha: ((1.0 - away) * 255.0).round() as u8,
+            trim,
+            cap,
+            ..Pose::REST
+        }
+    }
+
     /// The pose of a card `away` of the way to the point `(dx, dy)` from
     /// its center: it travels there, shrinks to [`STOW_TO`], and fades
     /// late (it stays readable for most of the way, then goes).
@@ -200,6 +224,7 @@ impl Pose {
             dy: (dy * away).round() as i32,
             alpha: ((1.0 - away * away) * 255.0).round() as u8,
             scale: (1.0 - (1.0 - STOW_TO) * away).max(0.05),
+            ..Pose::REST
         }
     }
 
@@ -222,13 +247,25 @@ struct Track {
     picture: Picture,
 }
 
+/// Where a card's entrance grows from.
+#[derive(Debug, Clone, Copy)]
+enum Origin {
+    /// The look's `card.enter` style.
+    Style,
+    /// A point in the surface, as an offset from the card's rest center:
+    /// the bar's bell ([`Motion::entry_from`]).
+    Point(f32, f32),
+    /// The capsule this card was, `from` logical pixels high: the card
+    /// keeps its width and unfolds downward (or upward, under a bottom
+    /// anchor) from that height.
+    Grow { from: u32 },
+}
+
 /// An entrance in flight.
 #[derive(Debug, Clone, Copy)]
 struct Enter {
     start: Instant,
-    /// Where it grows from, as an offset from its rest center: the bar's
-    /// bell ([`Motion::entry_from`]). `None` runs the look's style.
-    from: Option<(f32, f32)>,
+    from: Origin,
 }
 
 /// A card leaving.
@@ -343,6 +380,9 @@ pub struct Motion {
     /// origin): a stowed card heads for it. `None` while the bar has not
     /// said, or the bell is not where the stack can reach it.
     bell: Option<(f32, f32)>,
+    /// The cards' corner radius in logical pixels ([`Motion::set_corner`]):
+    /// how many rows of a growing card's bottom are kept whole.
+    corner: u32,
 }
 
 impl Motion {
@@ -364,6 +404,7 @@ impl Motion {
             surface: 0,
             scale: Scale::Integer(1),
             bell: None,
+            corner: 0,
         }
     }
 
@@ -372,6 +413,12 @@ impl Motion {
     /// Cards already leaving keep their course.
     pub fn set_bell(&mut self, bell: Option<(f32, f32)>) {
         self.bell = bell;
+    }
+
+    /// The corner radius cards are drawn with, for a capsule that grows
+    /// from now on.
+    pub fn set_corner(&mut self, radius: u32) {
+        self.corner = radius;
     }
 
     /// The scale cards are drawn at, as a mapper from logical pixels.
@@ -554,19 +601,63 @@ impl Motion {
         }
         let tracks = std::mem::take(&mut self.tracks);
         let mut previous: Vec<Option<Track>> = tracks.into_iter().map(Some).collect();
+        // Pills caught still arriving by their result: how far from at rest
+        // each was, so its ghost fades from what was on screen.
+        let mut arriving: Vec<(u32, f32)> = Vec::new();
         for card in &new.cards {
             let e = self.edge(card.rect.y, new.height);
+            let before = old.cards.iter().find(|before| before.id == card.id);
+            // A capsule becoming its full card grows out of the pill's
+            // height on the existing layer path, with the pill's ghost
+            // fading under it.
+            let grow = before
+                .filter(|before| before.capsule.is_some() && card.capsule.is_none())
+                .map(|before| before.rect.height);
+            // A card becoming a capsule is a new shape, not a card that
+            // moved: it snaps, with whatever was still in flight for it.
+            let snap = grow.is_none()
+                && before.is_some_and(|before| before.capsule.is_some() != card.capsule.is_some());
+            if snap {
+                self.drop_ghosts(card.id);
+            }
             let existing = previous
                 .iter_mut()
                 .find(|track| track.as_ref().is_some_and(|track| track.id == card.id))
                 .and_then(Option::take);
             let track = match existing {
+                Some(track) if snap => {
+                    self.recycle(track.picture);
+                    None
+                }
                 Some(mut track) => {
                     // Continue from what is on screen, not from where the
                     // card was headed.
                     let seen = track.e as f32 + track.off.value(&self.timing, now);
+                    let running = track
+                        .enter
+                        .filter(|enter| !self.timing.settled(enter.start, now));
+                    let growing = grow.is_some()
+                        || running.is_some_and(|enter| matches!(enter.from, Origin::Grow { .. }));
+                    // A growing card holds its anchored edge, which under a
+                    // bottom anchor is its bottom: a height change is not a
+                    // move there.
+                    let held = if growing {
+                        self.held(track.picture.local.rect.height, card.rect.height)
+                    } else {
+                        0
+                    };
                     track.e = e;
-                    track.off = Settle::new(seen - e as f32, now);
+                    track.off = Settle::new(seen - e as f32 + held as f32, now);
+                    if let Some(from) = grow {
+                        if let Some(enter) = running {
+                            let away = 1.0 - self.timing.eased(enter.start, now);
+                            arriving.push((card.id, away.clamp(0.0, 1.0)));
+                        }
+                        track.enter = Some(Enter {
+                            start: now,
+                            from: Origin::Grow { from },
+                        });
+                    }
                     if track.picture.refit(card, new, self.scale) {
                         Some(track)
                     } else {
@@ -575,19 +666,26 @@ impl Motion {
                         None
                     }
                 }
-                None => match old.cards.iter().find(|before| before.id == card.id) {
+                None => match before {
                     Some(before) => {
                         let from = self.edge(before.rect.y, old.height);
-                        if from == e {
-                            None
-                        } else {
+                        let off = match grow {
+                            Some(_) => from - e + self.held(before.rect.height, card.rect.height),
+                            None => from - e,
+                        };
+                        if grow.is_some() || (off != 0 && !snap) {
                             self.picture(card, new).map(|picture| Track {
                                 id: card.id,
                                 e,
-                                off: Settle::new((from - e) as f32, now),
-                                enter: None,
+                                off: Settle::new(off as f32, now),
+                                enter: grow.map(|from| Enter {
+                                    start: now,
+                                    from: Origin::Grow { from },
+                                }),
                                 picture,
                             })
+                        } else {
+                            None
                         }
                     }
                     None => {
@@ -596,7 +694,10 @@ impl Motion {
                             id: card.id,
                             e,
                             off: Settle::new(0.0, now),
-                            enter: Some(Enter { start: now, from }),
+                            enter: Some(Enter {
+                                start: now,
+                                from: from.map_or(Origin::Style, |(dx, dy)| Origin::Point(dx, dy)),
+                            }),
                             picture,
                         })
                     }
@@ -607,15 +708,23 @@ impl Motion {
             }
         }
         // What was in flight or on screen and is no longer in the stack
-        // leaves.
+        // leaves. A capsule whose card replaced it is still live: its ghost
+        // fades under the card that is growing out of its place.
         for before in &old.cards {
-            if new.cards.iter().any(|card| card.id == before.id) {
+            let after = new.cards.iter().find(|card| card.id == before.id);
+            let morph =
+                before.capsule.is_some() && after.is_some_and(|card| card.capsule.is_none());
+            if after.is_some() && !morph {
                 continue;
             }
-            let track = previous
-                .iter_mut()
-                .find(|track| track.as_ref().is_some_and(|track| track.id == before.id))
-                .and_then(Option::take);
+            let track = if morph {
+                None
+            } else {
+                previous
+                    .iter_mut()
+                    .find(|track| track.as_ref().is_some_and(|track| track.id == before.id))
+                    .and_then(Option::take)
+            };
             let (e, away0) = match &track {
                 Some(track) => {
                     let e = track.e as f32 + track.off.value(&self.timing, now);
@@ -624,7 +733,13 @@ impl Motion {
                         .map_or(0.0, |enter| 1.0 - self.timing.eased(enter.start, now));
                     (e.round() as i32, away.clamp(0.0, 1.0))
                 }
-                None => (self.edge(before.rect.y, old.height), 0.0),
+                None => {
+                    let away = arriving
+                        .iter()
+                        .find(|(id, _)| morph && *id == before.id)
+                        .map_or(0.0, |(_, away)| *away);
+                    (self.edge(before.rect.y, old.height), away)
+                }
             };
             let picture = match track {
                 Some(track) => Some(track.picture),
@@ -643,29 +758,35 @@ impl Motion {
                     .rev()
                     .find(|(id, _)| *id == before.id)
                     .map_or(Exit::Style(self.exit), |(_, exit)| *exit);
-                let away = match (exit, self.bell) {
-                    (Exit::Style(style), _) => Away::Style(style),
-                    (Exit::Stow, None) => Away::Style(CardMotion::Drop),
-                    (Exit::Stow, Some(bell)) => {
-                        // From the card's center where it was drawn: its
-                        // top is `e` from the anchored edge.
-                        let rect = &before.rect;
-                        let height = self.surface.max(old.height) as f32;
-                        let top = if self.bottom {
-                            e as f32 + height
-                        } else {
-                            e as f32
-                        };
-                        let cx = rect.x as f32 + rect.width as f32 / 2.0;
-                        let cy = top + rect.height as f32 / 2.0;
-                        let (tx, ty) = stow_target(
-                            bell,
-                            (rect.width as f32, rect.height as f32),
-                            (old.width as f32, height),
-                        );
-                        Away::Toward {
-                            dx: tx - cx,
-                            dy: ty - cy,
+                let away = if morph {
+                    // The card that replaced it carries the growth; the
+                    // pill just gives up its pixels.
+                    Away::Style(CardMotion::Fade)
+                } else {
+                    match (exit, self.bell) {
+                        (Exit::Style(style), _) => Away::Style(style),
+                        (Exit::Stow, None) => Away::Style(CardMotion::Drop),
+                        (Exit::Stow, Some(bell)) => {
+                            // From the card's center where it was drawn:
+                            // its top is `e` from the anchored edge.
+                            let rect = &before.rect;
+                            let height = self.surface.max(old.height) as f32;
+                            let top = if self.bottom {
+                                e as f32 + height
+                            } else {
+                                e as f32
+                            };
+                            let cx = rect.x as f32 + rect.width as f32 / 2.0;
+                            let cy = top + rect.height as f32 / 2.0;
+                            let (tx, ty) = stow_target(
+                                bell,
+                                (rect.width as f32, rect.height as f32),
+                                (old.width as f32, height),
+                            );
+                            Away::Toward {
+                                dx: tx - cx,
+                                dy: ty - cy,
+                            }
                         }
                     }
                 };
@@ -683,6 +804,37 @@ impl Motion {
             self.recycle(track.picture);
         }
         self.hold = self.hold.max(self.reach(old, new));
+        self.release();
+    }
+
+    /// What a growing card's offset gains when its height goes from `was`
+    /// to `now`: under a bottom anchor its bottom edge is what holds, so the
+    /// change in height is taken out of its top's move.
+    fn held(&self, was: u32, now: u32) -> i32 {
+        if self.bottom {
+            i32::try_from(i64::from(was) - i64::from(now)).unwrap_or(0)
+        } else {
+            0
+        }
+    }
+
+    /// Drops the ghosts of a card that is still live (the pill fading under
+    /// a growth that was called off).
+    fn drop_ghosts(&mut self, id: u32) {
+        while let Some(index) = self.ghosts.iter().position(|ghost| ghost.id == id) {
+            let ghost = self.ghosts.remove(index);
+            self.recycle(ghost.picture);
+        }
+    }
+
+    /// With nothing in flight, lets go of the pooled layers and the held
+    /// height: an idle stack holds no motion memory.
+    fn release(&mut self) {
+        if !self.active() {
+            self.pool.clear();
+            self.pool.shrink_to_fit();
+            self.hold = 0;
+        }
     }
 
     /// The surface height every card in flight needs at either end of its
@@ -753,11 +905,7 @@ impl Motion {
                 index += 1;
             }
         }
-        if !self.active() {
-            self.pool.clear();
-            self.pool.shrink_to_fit();
-            self.hold = 0;
-        }
+        self.release();
         self.tracks.len() + self.ghosts.len() != in_flight
     }
 
@@ -771,8 +919,16 @@ impl Motion {
                 match enter.from {
                     // The mirror of a stow: it grows out of the bell and
                     // fades in.
-                    Some((dx, dy)) => Pose::toward(dx, dy, away),
-                    None => Pose::of(self.enter, away, self.right),
+                    Origin::Point(dx, dy) => Pose::toward(dx, dy, away),
+                    // A capsule's full card unfolds from the pill's height.
+                    Origin::Grow { from } => {
+                        let short = track.picture.local.rect.height.saturating_sub(from);
+                        // The bottom padding, or the corners if rounder:
+                        // never more than half the pill.
+                        let cap = self.corner.max(PAD).min(from / 2);
+                        Pose::grow(short, cap, self.bottom, away)
+                    }
+                    Origin::Style => Pose::of(self.enter, away, self.right),
                 }
             }
             _ => Pose::REST,
@@ -934,7 +1090,17 @@ impl Motion {
         let scale = f64::from(pose.scale).max(0.05);
         let unscale =
             |p: i64, c: i64, d: i32| c + (((p - i64::from(d) - c) as f64) / scale).round() as i64;
-        (unscale(px, cx, pose.dx), unscale(py, cy, pose.dy))
+        let (x, mut y) = (unscale(px, cx, pose.dx), unscale(py, cy, pose.dy));
+        // Below a growth's cut, what is seen is the card's bottom rows.
+        let cut = i64::from(rect.y)
+            + i64::from(
+                rect.height
+                    .saturating_sub(pose.trim.saturating_add(pose.cap)),
+            );
+        if pose.trim > 0 && y >= cut {
+            y += i64::from(pose.trim);
+        }
+        (x, y)
     }
 
     /// Appends to `out` the rectangles `card`'s shape covers on the
@@ -955,15 +1121,14 @@ impl Motion {
         let rect = card.rect;
         let pose = self.pose(card.id, now).unwrap_or(Pose::REST);
         let scale = f64::from(pose.scale).max(0.05);
+        let height = rect.height.saturating_sub(pose.trim);
         let (w, h) = (
             (f64::from(rect.width) * scale).round() as i64,
-            (f64::from(rect.height) * scale).round() as i64,
+            (f64::from(height) * scale).round() as i64,
         );
         let x = i64::from(rect.x) + i64::from(pose.dx) + (i64::from(rect.width) - w) / 2;
-        let y = i64::from(rect.y)
-            + i64::from(pose.dy)
-            + i64::from(shift)
-            + (i64::from(rect.height) - h) / 2;
+        let y =
+            i64::from(rect.y) + i64::from(pose.dy) + i64::from(shift) + (i64::from(height) - h) / 2;
         let radius = (f64::from(radius) * scale).round() as u32;
         let start = out.len();
         region::push_input_rects(
@@ -1008,12 +1173,27 @@ fn blit(canvas: &mut Canvas<'_>, dev: Dev, picture: &Picture, pose: &Pose, top: 
         )
         .unwrap_or(0)
     };
-    let left = device(i64::from(picture.origin.0));
-    picture.layer.composite(
+    let left = device(i64::from(picture.origin.0)).saturating_add(device(i64::from(pose.dx)));
+    let top = top.saturating_add(device(i64::from(pose.dy)));
+    let layer = &picture.layer;
+    if pose.trim == 0 {
+        layer.composite(canvas, left, top, pose.scale, pose.alpha);
+        return;
+    }
+    // A growing card: the layer with a band cut out above its bottom rows,
+    // which close up under what is left (never scaled).
+    let rect = picture.local.rect;
+    let resume = rect.y + rect.height.saturating_sub(pose.cap);
+    let split = resume.saturating_sub(pose.trim);
+    let row = |logical: u32| u32::try_from(device(i64::from(logical))).unwrap_or(0);
+    let (split, resume) = (row(split), row(resume));
+    let cut = i32::try_from(resume.saturating_sub(split)).unwrap_or(0);
+    layer.composite_rows(canvas, left, top, 0..split, pose.alpha);
+    layer.composite_rows(
         canvas,
-        left.saturating_add(device(i64::from(pose.dx))),
-        top.saturating_add(device(i64::from(pose.dy))),
-        pose.scale,
+        left,
+        top.saturating_sub(cut),
+        resume..layer.height(),
         pose.alpha,
     );
 }

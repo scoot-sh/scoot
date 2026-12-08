@@ -838,3 +838,37 @@ fn the_tether_is_the_same_map_at_every_scale() {
         );
     }
 }
+
+/// A capsule's ring maps with the rest: at 1x and 2x, half progress puts
+/// the accent on the right of the annulus and the track on the left.
+#[test]
+fn a_capsule_ring_is_the_same_at_scale_two() {
+    for scale in [Scale::Integer(1), Scale::Integer(2)] {
+        let mut scene = Scene::new(ShadowStyle::None, scale);
+        let mut build = note(1, "cargo build --release", "Compiling");
+        build.value = Some(50);
+        let stack = scene.stack(&[build]);
+        let ring = stack.cards[0].capsule.expect("a capsule").ring;
+        let (pixels, width, _) = scene.paint(&stack);
+        let r = scene.dev().rect(ring);
+        let y = r.y + r.height / 2;
+        assert_eq!(
+            rgb_of(pixel(&pixels, width, r.x + r.width - 1, y)),
+            bgr(scene.look.theme.accent),
+            "{scale}: the arc's right"
+        );
+        // The track is the foreground over what is under the ring (the
+        // hole).
+        let hole = rgb_of(pixel(&pixels, width, r.x + r.width / 2, y));
+        assert_ne!(
+            rgb_of(pixel(&pixels, width, r.x + 1, y)),
+            hole,
+            "{scale}: the track's left shows"
+        );
+        assert_ne!(
+            rgb_of(pixel(&pixels, width, r.x + 1, y)),
+            bgr(scene.look.theme.accent),
+            "{scale}: and is not the arc"
+        );
+    }
+}

@@ -929,3 +929,235 @@ fn a_stow_target_stays_inside_the_surface() {
     // A surface narrower than the shrunk card: its middle.
     assert_eq!(stow_target((500.0, -20.0), card, (40.0, 300.0)).0, 20.0);
 }
+
+/// The pill and the result card it becomes, laid out alone.
+fn pill_and_card() -> (Stack, Stack) {
+    let mut build = note(1, "cargo build --release", "Compiling 212 of 336");
+    let layout_one = |build: &Notification| {
+        layout::inset(
+            layout::layout(&[build], &Config::default(), &make_text(), 13.0, 2_000),
+            Pad::ZERO,
+        )
+    };
+    build.value = Some(63);
+    let pill = layout_one(&build);
+    build.value = None;
+    (pill, layout_one(&build))
+}
+
+/// A look whose exit is not a fade, so the pill's ghost has to ask for one.
+fn sliding() -> MotionTokens {
+    MotionTokens {
+        exit: CardMotion::Slide,
+        ..tokens(Curve::EaseOut, CardMotion::Slide)
+    }
+}
+
+/// Where card `1` is seen at `now`: its input region's bounds (square
+/// corners), on a surface `surface` tall.
+fn seen(motion: &Motion, stack: &Stack, surface: u32, now: Instant) -> (u32, u32, u32, u32) {
+    let mut rows = Vec::new();
+    let shift = motion.shift(surface, stack.height);
+    motion.push_input_rects(
+        &stack.cards[0],
+        0,
+        shift,
+        (stack.width, surface),
+        now,
+        &mut rows,
+    );
+    let left = rows.iter().map(|r| r.x).min().expect("seen");
+    let top = rows.iter().map(|r| r.y).min().expect("seen");
+    let right = rows.iter().map(|r| r.x + r.width).max().expect("seen");
+    let bottom = rows.iter().map(|r| r.y + r.height).max().expect("seen");
+    (left, top, right - left, bottom - top)
+}
+
+#[test]
+fn a_capsule_grows_into_its_card_from_the_pills_bounds() {
+    let (old, new) = pill_and_card();
+    let (pill, card) = (old.cards[0].rect, new.cards[0].rect);
+    assert!(
+        pill.height < card.height,
+        "the card is taller than its pill"
+    );
+
+    for anchor in [Anchor::TopRight, Anchor::BottomRight] {
+        let bottom = anchor == Anchor::BottomRight;
+        let t0 = Instant::now();
+        let mut motion = Motion::new(&sliding(), anchor);
+        motion.retarget(&old, &new, t0);
+        let surface = new.height.max(motion.hold());
+        motion.fit(surface);
+        assert!(motion.moving(1), "{anchor:?}: the card is the grow");
+        // The pill is a ghost, fading (not the look's exit), never hit.
+        assert_eq!(
+            motion.ghost_styles(),
+            [Away::Style(CardMotion::Fade)],
+            "{anchor:?}: a fading pill"
+        );
+        // The first frame is the pill's own rectangle: full width, the
+        // pill's height, on the anchored edge.
+        let pill_top = if bottom { surface - pill.height } else { 0 };
+        assert_eq!(
+            seen(&motion, &new, surface, t0),
+            (pill.x, pill_top, pill.width, pill.height),
+            "{anchor:?}"
+        );
+        let start = motion.pose(1, t0).expect("entering");
+        assert_eq!((start.alpha, start.scale, start.dx), (0, 1.0, 0));
+        // Halfway: still full width, taller, the same edge held.
+        let (_, y, w, h) = seen(&motion, &new, surface, at(t0, 100));
+        assert_eq!(w, card.width, "{anchor:?}");
+        assert!(h > pill.height && h < card.height, "{anchor:?}: {h}");
+        assert_eq!(
+            if bottom { y + h } else { y },
+            if bottom { surface } else { 0 }
+        );
+        let mid = motion.pose(1, at(t0, 100)).expect("still entering");
+        assert!(mid.alpha > 0 && mid.alpha < 255, "{anchor:?}");
+        assert!(motion.settle(at(t0, 5_000)), "{anchor:?}");
+        assert!(!motion.active() && motion.pose(1, at(t0, 5_000)).is_none());
+        assert!(
+            motion.pool.is_empty(),
+            "{anchor:?}: an idle stack holds no layers"
+        );
+    }
+}
+
+/// Mid-growth, the pointer lands on what is drawn: the top rows as they
+/// are, the bottom rows moved up with the cut.
+#[test]
+fn the_pointer_maps_through_a_growth() {
+    let (old, new) = pill_and_card();
+    let card = &new.cards[0];
+    let t0 = Instant::now();
+    let mut motion = Motion::new(&sliding(), Anchor::TopRight);
+    motion.retarget(&old, &new, t0);
+    let now = at(t0, 100);
+    let pose = motion.pose(1, now).expect("growing");
+    assert!(pose.trim > 0 && pose.cap > 0);
+    assert_eq!(motion.unproject(card, 20, 5, 0, now), (20, 5));
+    let last = i64::from(card.rect.height - pose.trim) - 1;
+    assert_eq!(
+        motion.unproject(card, 20, last, 0, now),
+        (20, i64::from(card.rect.height) - 1)
+    );
+}
+
+/// The value returning while the card is still growing calls the growth off:
+/// the capsule is drawn at rest, with nothing of the growth or the old pill's
+/// ghost left.
+#[test]
+fn a_value_returning_mid_growth_snaps_to_the_capsule() {
+    let (pill, card) = pill_and_card();
+    for anchor in [Anchor::TopRight, Anchor::BottomRight] {
+        let t0 = Instant::now();
+        let mut motion = Motion::new(&sliding(), anchor);
+        motion.retarget(&pill, &card, t0);
+        motion.retarget(&card, &pill, at(t0, 60));
+        assert_eq!(motion.pose(1, at(t0, 60)), None, "{anchor:?}");
+        assert!(!motion.active() && motion.ghosts.is_empty(), "{anchor:?}");
+        assert!(motion.pool.is_empty(), "{anchor:?}");
+        assert_eq!(motion.hold(), 0);
+    }
+}
+
+/// The result landing while the capsule is still entering starts the growth
+/// on the anchored edge, with no leftover travel, and the pill's ghost fades
+/// from as faint as the pill was.
+#[test]
+fn a_result_mid_entrance_grows_from_the_anchored_edge() {
+    let (pill, card) = pill_and_card();
+    for anchor in [Anchor::TopRight, Anchor::BottomRight] {
+        let bottom = anchor == Anchor::BottomRight;
+        let t0 = Instant::now();
+        let mut motion = Motion::new(&sliding(), anchor);
+        motion.retarget(&empty(), &pill, t0);
+        let now = at(t0, 60);
+        let pill_alpha = motion.pose(1, now).expect("entering").alpha;
+        assert!(pill_alpha < 255);
+        motion.retarget(&pill, &card, now);
+        let surface = card.height.max(motion.hold());
+        motion.fit(surface);
+        let (_, y, w, h) = seen(&motion, &card, surface, now);
+        assert_eq!(
+            (w, h),
+            (card.cards[0].rect.width, pill.cards[0].rect.height)
+        );
+        let top = if bottom { surface - h } else { 0 };
+        assert_eq!(y, top, "{anchor:?}");
+        let ghost = &motion.ghosts[0];
+        let ghost_alpha = Pose::of(CardMotion::Fade, ghost.away0, true).alpha;
+        assert!(ghost_alpha.abs_diff(pill_alpha) <= 1, "{anchor:?}");
+    }
+}
+
+/// A taller result replacing the card mid-growth keeps growing on the same
+/// edge: a bottom anchor must not drop it below.
+#[test]
+fn a_replace_mid_growth_keeps_the_anchored_edge() {
+    let (pill, card) = pill_and_card();
+    let note = note(
+        1,
+        "Build finished",
+        "A much longer body that has to wrap onto a second line and then a third one",
+    );
+    let taller = layout::layout(&[&note], &Config::default(), &make_text(), 13.0, 2_000);
+    assert!(taller.height > card.height);
+    let t0 = Instant::now();
+    let mut motion = Motion::new(&sliding(), Anchor::BottomRight);
+    motion.retarget(&pill, &card, t0);
+    let now = at(t0, 60);
+    motion.retarget(&card, &taller, now);
+    let surface = taller.height.max(motion.hold());
+    motion.fit(surface);
+    let (_, y, _, h) = seen(&motion, &taller, surface, now);
+    assert_eq!(y + h, surface);
+}
+
+/// Without motion the value drop snaps: no track, no ghost, no layer.
+#[test]
+fn a_capsule_without_motion_snaps_to_its_card() {
+    let mut build = note(1, "cargo build --release", "Compiling");
+    build.value = Some(40);
+    let old = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    build.value = None;
+    let new = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    let mut motion = Motion::new(&MotionTokens::default(), Anchor::TopRight);
+    motion.retarget(&old, &new, Instant::now());
+    assert!(!motion.active());
+    assert!(!motion.moving(1));
+    assert!(motion.tracks.is_empty() && motion.ghosts.is_empty());
+}
+
+/// A progress update inside the capsule changes no shape: no track, no
+/// ghost, so a burst of values never animates.
+#[test]
+fn a_progress_update_inside_the_capsule_does_not_move() {
+    let mut build = note(1, "cargo build --release", "Compiling");
+    build.value = Some(10);
+    let old = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    build.value = Some(20);
+    let new = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Slide), Anchor::TopRight);
+    motion.retarget(&old, &new, Instant::now());
+    assert!(!motion.moving(1));
+    assert!(motion.ghosts.is_empty());
+}
+
+/// A card that gains a value shrinks into its capsule at rest, on either
+/// anchor: it is a new shape, not a card the stack moved.
+#[test]
+fn a_card_gaining_a_value_snaps_to_its_capsule() {
+    let mut build = note(1, "cargo build --release", "Compiling");
+    let old = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    build.value = Some(40);
+    let new = layout::layout(&[&build], &Config::default(), &make_text(), 13.0, 2_000);
+    for anchor in [Anchor::TopRight, Anchor::BottomRight] {
+        let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Slide), anchor);
+        motion.retarget(&old, &new, Instant::now());
+        assert!(!motion.active(), "{anchor:?}: the capsule just appears");
+        assert!(!motion.moving(1) && motion.ghosts.is_empty(), "{anchor:?}");
+    }
+}

@@ -538,3 +538,58 @@ fn an_animated_frame_allocates_nothing() {
     });
     assert_eq!(allocations, 0);
 }
+
+/// A growing capsule is drawn at the card's full width from the first
+/// frame, only as tall as it has grown, on the anchored edge, and lands on
+/// the static paint. The cut is made of unscaled rows.
+#[test]
+fn a_growing_capsule_is_drawn_full_width_and_only_so_tall() {
+    for anchor in [Anchor::TopRight, Anchor::BottomRight] {
+        let mut scene = scene(ShadowStyle::None);
+        let mut build = note(1, "cargo build --release", "Compiling 212 of 336");
+        let layout_one = |scene: &Scene, build: &Notification| {
+            layout::layout(
+                &[build],
+                &scene.config,
+                &scene.text,
+                scene.look.font_size_px,
+                2_000,
+            )
+        };
+        build.value = Some(63);
+        let pill = layout_one(&scene, &build);
+        build.value = None;
+        let card = layout_one(&scene, &build);
+        let t0 = Instant::now();
+        let mut motion = Motion::new(&tokens(Curve::EaseOut, CardMotion::Slide), anchor);
+        motion.retarget(&pill, &card, t0);
+        let (pixels, w, h) = frame(&mut scene, &card, &mut motion, t0, 100);
+        let pose = motion
+            .pose(1, t0 + Duration::from_millis(100))
+            .expect("growing");
+        let visible = card.height - pose.trim;
+        assert!(visible > pill.height && visible < card.height, "{visible}");
+        let top = if anchor == Anchor::BottomRight {
+            h - visible
+        } else {
+            0
+        };
+        let ink = |x: u32, y: u32| pixel(&pixels, w, x, y)[3] != 0;
+        // Both side edges and both ends are drawn.
+        assert!(ink(0, top + visible / 2), "{anchor:?}: the left edge");
+        assert!(ink(w - 1, top + visible / 2), "{anchor:?}: the right edge");
+        assert!(
+            ink(w / 2, top) && ink(w / 2, top + visible - 1),
+            "{anchor:?}"
+        );
+        // Nothing past the grown height.
+        for y in (0..h).filter(|y| *y < top || *y >= top + visible) {
+            assert!((0..w).all(|x| !ink(x, y)), "{anchor:?}: row {y}");
+        }
+        dump(&format!("grow-{anchor:?}"), &pixels, w, h);
+        let (landed, _, _) = frame(&mut scene, &card, &mut motion, t0, 5_000);
+        let mut still = Motion::new(&MotionTokens::default(), anchor);
+        let (rest, _, _) = frame(&mut scene, &card, &mut still, t0, 0);
+        assert!(landed == rest, "{anchor:?}");
+    }
+}

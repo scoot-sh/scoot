@@ -181,6 +181,7 @@ fn hit_tests_buttons_before_bodies() {
             }],
             progress: None,
             progress_bar: None,
+            capsule: None,
             tile: 'T',
             accent: scootui::app_color::Accent {
                 fill: scootui::color::Color { r: 0, g: 0, b: 0 },
@@ -594,7 +595,7 @@ fn a_restack_enters_a_new_card_from_the_bars_bell() {
             dx: 40,
             dy: 0,
             alpha: 0,
-            scale: 1.0
+            ..Pose::REST
         },
         "not the look's slide"
     );

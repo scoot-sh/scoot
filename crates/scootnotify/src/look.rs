@@ -27,7 +27,8 @@
 //! | Tile, first button fill, mark | the app's accent, `urgent` critical, else `accent` | [`scootui::app_color::app_accent`] |
 //! | Hovered quiet button, close, pill | the ladder's hover over `surface` | [`Look::ladder`] |
 //! | Glow (`shadow = "glow"`) | `border` low, `focus` normal, `urgent` critical | [`Look::border`], [`Look::focus`] |
-//! | Progress bar | `accent` over a `dim` track (a quieter track when `accent` sits under 3:1 on `dim`) | `theme.accent`, [`Look::progress_track`] |
+//! | Progress bar (a critical card) | `accent` over a `dim` track (a quieter track when `accent` sits under 3:1 on `dim`) | `theme.accent`, [`Look::progress_track`] |
+//! | Capsule ring | `accent` over a track of `foreground` at 22% of what is under it | `theme.accent`, [`RING_TRACK_ALPHA`] |
 //! | Link text (underlined) | `accent` | `theme.accent` |
 //!
 //! `hover` and `match` (the card's hover fills come from the state
@@ -166,6 +167,11 @@ impl MotionTokens {
         Timing::new(self.curve, self.duration_ms, self.bounce)
     }
 }
+
+/// How much of the foreground a capsule's ring track mixes into the card
+/// under it, out of 255 (22%). Relative to the pixels there, not to
+/// `surface`, so it stays visible on a washed, lifted or frosted card.
+pub const RING_TRACK_ALPHA: u8 = 56;
 
 /// The cards' resolved look: the widget theme plus the cards' own fill,
 /// borders, size, opacity and radius.

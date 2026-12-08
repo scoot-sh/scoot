@@ -96,6 +96,13 @@ export const NATIVE_CARD = {
   washReach: 58,
   image: { size: 44, gap: 10, radius: 8 },
   progress: { above: 6, height: 6 },
+  /**
+   * The capsule a card with a `value` hint draws as (view/layout.rs
+   * CAPSULE_*): one row, a 24 px tile, one summary line and a 20 px ring
+   * before the reserved close box, then the action row and the tether like
+   * a card. The horizontal pad stays the card's 16.
+   */
+  capsule: { padY: 12, tile: 24, gap: 12, ring: 20, ringStroke: 2, ringGap: 8 },
   button: { above: 10, height: 26, padX: 12, gap: 6, radius: 7, scale: 12 / 13 },
   gap: 12,
   pill: { height: 26, padX: 12 },
@@ -202,3 +209,38 @@ export function primaryFill(surface: string, accent: string, hovered = false): s
   return mix255(surface, accent, LADDER.selected + (hovered ? LADDER.hover : 0))
 }
 
+
+/** How much of the foreground the capsule's ring track mixes in (look.rs RING_TRACK_ALPHA, of 255). */
+export const RING_TRACK_ALPHA = 56
+
+/** Whether a card draws as the capsule: a value hint, and not critical. */
+export function isCapsule(c: { progress?: number; urgency: string }): boolean {
+  return c.progress !== undefined && c.urgency !== "critical"
+}
+
+/**
+ * The capsule's one line (view/layout.rs stand_in_line): the summary, else
+ * the body's first line of text without mark-up, else the app's name.
+ */
+export function capsuleLine(c: { summary: string; body?: string; app: string }): string {
+  if (c.summary.trim()) return c.summary
+  const lines = (c.body ?? "").replace(/<[^>]*>/g, "").split("\n")
+  return lines.map((line) => line.trim()).find(Boolean) ?? c.app
+}
+
+/**
+ * Each card's time label, top to bottom, blank when the card above says the
+ * same (view/layout.rs dedupe_times). A capsule says no time: it neither
+ * shows one nor suppresses the next card's.
+ */
+export function dedupeTimes<T extends { id: string; progress?: number; urgency: string }>(cards: T[], label: (c: T) => string): Record<string, string> {
+  const out: Record<string, string> = {}
+  let last = ""
+  for (const c of cards) {
+    if (isCapsule(c)) continue
+    const text = label(c)
+    out[c.id] = text === last ? "" : text
+    last = text
+  }
+  return out
+}

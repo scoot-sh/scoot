@@ -580,6 +580,10 @@ export const LAB_APPROXIMATIONS = [
     what: "A dismissed center row fades natively by mixing its inks toward the block's color (no layer to composite) and its block drops the tile's halo while it leaves; the lab fades the row with CSS opacity. Over a washed block the native ink lands a few levels off the lab's mid-flight; at rest the two match.",
   },
   {
+    id: "capsule-growth",
+    what: "The lab draws a progress card as the capsule and the result as the full card, but does not animate between them: natively, with the look's motion on, the pill's ghost fades while the full card fades in at the pill's width and unfolds from the pill's height to its own (downward under a top anchor, upward under a bottom one; nothing is scaled), and with motion = none it snaps. The capsule's one row, ring, buttons, close and source map match; the lab's ring is an SVG arc where native samples an annulus, same shape.",
+  },
+  {
     id: "center-held-height",
     what: "While rows close a dismissal's gap, scootnotify holds the panel's height and shrinks it in one step once they land (a resize per frame would repaint the shadow every frame); the lab's panel follows its content as the rows move.",
   },
