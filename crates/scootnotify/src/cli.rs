@@ -3,7 +3,7 @@
 //! Two subcommands: `daemon` owns `org.freedesktop.Notifications` until
 //! killed, and `msg` asks the running daemon over its control socket
 //! (`list`, `dismiss`, `go`, `invoke`, `reload`, `subscribe`, `wait`,
-//! `version`). Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is
+//! `center`, `stack`, `version`). Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is
 //! owned (the unit's `RestartPreventExitStatus=3` turns that into a
 //! stopped unit, never a restart loop).
 
@@ -60,6 +60,9 @@ pub enum Msg {
         bell: Option<crate::center::anchor::BellAt>,
         json: bool,
     },
+    /// The card stack: the surface's placement and every card's
+    /// rectangles, as JSON (`--json` is accepted and changes nothing).
+    Stack,
     /// Close one card, or every live card with `--all`, as a click would.
     Dismiss { id: Option<u32>, all: bool },
     /// "Go" to a card (the newest without an id) as a click on its body
@@ -139,6 +142,7 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     \tscootnotify msg restore [ENTRY]\n\
     \tscootnotify msg clear (ENTRY | --app APP | --all)\n\
     \tscootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json]\n\
+    \tscootnotify msg stack [--json]\n\
     \tscootnotify msg dismiss [ID | --all]\n\
     \tscootnotify msg go [ID]\n\
     \tscootnotify msg invoke ID [ACTION]\n\
@@ -153,7 +157,7 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     Commands:\n\
     \tdaemon\t\town org.freedesktop.Notifications and serve it\n\
     \tmsg\t\task the running daemon: list, history, dnd, restore, clear,\n\
-    \t\t\tcenter, dismiss, go, invoke, reload, subscribe, wait, version\n\
+    \t\t\tcenter, stack, dismiss, go, invoke, reload, subscribe, wait, version\n\
     \n\
     Flags:\n\
     \t--check\t\tvalidate the config file and exit (0 valid, 1 refused)\n\
@@ -176,6 +180,8 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     (logical pixels: the bell's center from the output's left, the output's\n\
     width), else at $SCOOTNOTIFY_BELL (the same, set by the bar's bell), else\n\
     where the bar says its bell is.\n\
+    `msg stack` prints the card stack's placement and the rectangle of every\n\
+    card, its close box and its buttons as JSON, output-global under scoot.\n\
     \n\
     Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is already owned.\n\
     The full reference is in the scootnotify section of the docs site.\n";
@@ -248,7 +254,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
 fn parse_msg(words: &[String]) -> Result<Msg, String> {
     let command = words.first().map(String::as_str).ok_or_else(|| {
         String::from(
-            "a msg command is required (they are: list, history, dnd, restore, clear, center, dismiss, go, invoke, reload, subscribe, wait, version)",
+            "a msg command is required (they are: list, history, dnd, restore, clear, center, stack, dismiss, go, invoke, reload, subscribe, wait, version)",
         )
     })?;
     let rest = &words[1..];
@@ -318,6 +324,11 @@ fn parse_msg(words: &[String]) -> Result<Msg, String> {
             )),
         },
         "center" => parse_center(rest),
+        "stack" => match rest {
+            [] => Ok(Msg::Stack),
+            [flag] if flag == "--json" => Ok(Msg::Stack),
+            _ => Err(String::from("`msg stack` takes no arguments (or --json)")),
+        },
         "go" => match rest {
             [] => Ok(Msg::Go { id: None }),
             [word] => word

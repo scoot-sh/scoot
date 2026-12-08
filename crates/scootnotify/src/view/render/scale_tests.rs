@@ -105,6 +105,17 @@ impl Scene {
     }
 
     fn paint(&mut self, stack: &layout::Stack) -> (Vec<u8>, u32, u32) {
+        self.paint_dragged(stack, None, false)
+    }
+
+    /// The stack with one card dragged `drag` (id, logical px), and the
+    /// close glyphs drawn always when `close_always`.
+    fn paint_dragged(
+        &mut self,
+        stack: &layout::Stack,
+        drag: Option<(u32, i64)>,
+        close_always: bool,
+    ) -> (Vec<u8>, u32, u32) {
         let (w, h) = self.buffer(stack);
         let mut pixels = vec![0u8; w as usize * h as usize * 4];
         {
@@ -122,9 +133,17 @@ impl Scene {
                 self.shadow.as_ref(),
                 dev,
                 &mut crate::view::under::Flat::default().under(),
+                drag,
+                close_always,
             );
         }
         (pixels, w, h)
+    }
+
+    /// The stack painted as a touch seat sees it: the close glyph on every
+    /// card, with no hover.
+    fn paint_closes(&mut self, stack: &layout::Stack) -> (Vec<u8>, u32, u32) {
+        self.paint_dragged(stack, None, true)
     }
 }
 
@@ -337,6 +356,7 @@ fn a_layer_at_rest_is_the_static_card() {
                     scene.shadow.as_ref(),
                     dev.from_origin(origin.0, origin.1),
                     &mut crate::view::under::Flat::default().under(),
+                    false,
                 );
             }
             let mut pixels = vec![0u8; w as usize * h as usize * 4];
@@ -422,6 +442,8 @@ fn the_moving_path_with_nothing_in_flight_is_the_static_paint() {
             &motion,
             Instant::now(),
             &mut crate::view::under::Flat::default().under(),
+            None,
+            false,
         );
         assert!(pixels == expected, "{scale}");
     }
@@ -491,6 +513,7 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                     shadow.as_ref(),
                     dev,
                     &mut crate::view::under::Flat::default().under(),
+                    false,
                 );
             });
         };
@@ -522,6 +545,8 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                 motion,
                 now,
                 &mut crate::view::under::Flat::default().under(),
+                None,
+                false,
             );
         };
         // Warm: glyphs rasterized, layers painted.
@@ -546,6 +571,8 @@ fn a_warm_frame_allocates_nothing_after_a_scale_change() {
                 scene.shadow.as_ref(),
                 dev,
                 &mut crate::view::under::Flat::default().under(),
+                None,
+                false,
             );
         };
         run(&mut scene, &mut canvas);
@@ -653,6 +680,7 @@ fn a_moving_card_is_drawn_where_the_static_card_lands() {
                             shadow.as_ref(),
                             dev,
                             &mut crate::view::under::Flat::default().under(),
+                            false,
                         );
                     });
                     let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
@@ -669,6 +697,8 @@ fn a_moving_card_is_drawn_where_the_static_card_lands() {
                         motion,
                         now,
                         &mut crate::view::under::Flat::default().under(),
+                        None,
+                        false,
                     );
                     pixels
                 };
@@ -708,5 +738,58 @@ fn a_moving_card_is_drawn_where_the_static_card_lands() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn a_dragged_card_is_painted_at_the_finger_offset_at_every_scale() {
+    let notes = [note(1, "Card", "A body that wraps")];
+    for scale in scales() {
+        let mut scene = Scene::new(ShadowStyle::None, scale);
+        let stack = scene.stack(&notes);
+        let card = stack.cards[0].rect;
+        let dev = scene.dev();
+        let x_rest = dev.x_at(card.x + 2);
+        let y = dev.y_at(card.y + card.height / 2);
+        let (rest, w, _) = scene.paint(&stack);
+        assert!(
+            pixel(&rest, w, x_rest, y)[3] > 0,
+            "the card covers its rest place at {scale}"
+        );
+        let (dragged, w, _) = scene.paint_dragged(&stack, Some((1, 50)), false);
+        assert_eq!(
+            pixel(&dragged, w, x_rest, y)[3],
+            0,
+            "the card left its rest place at {scale}"
+        );
+        let x_moved = dev.x_at(card.x + 50 + 2);
+        assert!(
+            pixel(&dragged, w, x_moved, y)[3] > 0,
+            "the card is drawn 50 px over at {scale}"
+        );
+    }
+}
+
+#[test]
+fn the_close_glyph_is_painted_without_hover() {
+    let notes = [note(1, "Card", "A body that wraps")];
+    for scale in [Scale::Integer(1), Scale::Integer(2)] {
+        let mut scene = Scene::new(ShadowStyle::None, scale);
+        let stack = scene.stack(&notes);
+        let close = stack.cards[0].close;
+        let dev = scene.dev();
+        let (before, w, _) = scene.paint(&stack);
+        let (after, w2, h2) = scene.paint_closes(&stack);
+        let (x0, y0) = (dev.x_at(close.x), dev.y_at(close.y));
+        let x1 = (x0 + dev.len(close.width)).min(w2);
+        let y1 = (y0 + dev.len(close.height)).min(h2);
+        let changed = (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| pixel(&before, w, x, y) != pixel(&after, w2, x, y))
+            .count();
+        assert!(
+            changed > 0,
+            "the close glyph is drawn with no hover at {scale}"
+        );
     }
 }

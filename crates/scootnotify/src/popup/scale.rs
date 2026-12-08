@@ -75,6 +75,7 @@ impl Dispatch<wl_surface::WlSurface, ()> for App {
             }
             wl_surface::Event::Enter { output } => {
                 app.scales.enter(&output);
+                app.entered = Some(output.clone());
                 app.rescale_to_outputs();
                 // The output the frosted backdrop is sampled from: a frame
                 // drawn before this landed is flat, so draw again.
@@ -84,6 +85,13 @@ impl Dispatch<wl_surface::WlSurface, ()> for App {
             }
             wl_surface::Event::Leave { output } => {
                 app.scales.leave(&output);
+                if app
+                    .entered
+                    .as_ref()
+                    .is_some_and(|entered| *entered == output)
+                {
+                    app.entered = None;
+                }
                 app.rescale_to_outputs();
                 if app.frost.frosting() {
                     app.dirty = true;

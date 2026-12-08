@@ -326,6 +326,7 @@ fn run_loop(
             now_ms,
             &mut rest_until,
             center.as_mut(),
+            popup.as_ref(),
         );
         if let Some(applied) = applied {
             quiet = false;
@@ -536,6 +537,7 @@ fn serve_control(
     now_ms: u64,
     rest_until: &mut Option<Instant>,
     center: Option<&mut Center>,
+    popup: Option<&Popup>,
 ) -> Option<AppliedReload> {
     use rustix::event::PollFlags;
     if rest_until.is_some_and(|until| now < until) {
@@ -558,7 +560,8 @@ fn serve_control(
         now_ms,
         control.subscribers(),
     )
-    .with_center(center);
+    .with_center(center)
+    .with_stack(popup);
     // Served optimistically (see above): readiness is assumed, and the
     // non-blocking reads refuse clients with nothing to say.
     let ready = PollFlags::IN | PollFlags::OUT | PollFlags::HUP | PollFlags::ERR;

@@ -380,6 +380,22 @@ fn msg_clear_takes_an_entry_an_app_or_all() {
 }
 
 #[test]
+fn msg_stack_is_a_read_and_takes_only_json() {
+    assert_eq!(
+        parse(&["scootnotify", "msg", "stack"]).unwrap().command,
+        Command::Msg(Msg::Stack)
+    );
+    assert_eq!(
+        parse(&["scootnotify", "msg", "stack", "--json"])
+            .unwrap()
+            .command,
+        Command::Msg(Msg::Stack)
+    );
+    assert!(parse(&["scootnotify", "msg", "stack", "extra"]).is_err());
+    assert!(parse(&["scootnotify", "msg", "stack", "--wrong"]).is_err());
+}
+
+#[test]
 fn msg_center_takes_an_op_an_edge_an_output_and_json() {
     use crate::config::Edge;
     use crate::control::protocol::CenterOp;

@@ -65,6 +65,8 @@ fn paint_styled(
         shadow,
         Dev::UNIT,
         &mut crate::view::under::Flat::default().under(),
+        None,
+        false,
     );
     pixels
 }
@@ -331,6 +333,8 @@ fn a_repaint_with_depth_allocates_nothing_after_warm_up() {
                 tables.as_ref(),
                 Dev::UNIT,
                 &mut crate::view::under::Flat::default().under(),
+                None,
+                false,
             );
         };
         for _ in 0..3 {

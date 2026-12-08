@@ -400,6 +400,22 @@ fn version_and_list_answer() {
 }
 
 #[test]
+fn stack_is_refused_headless_end_to_end() {
+    let Some(bus) = bus_or_skip() else { return };
+    let runtime = scratch("stack");
+    let mut server = spawn_server(&bus, &runtime);
+    let mut client = connect(&bus);
+    wait_serving(&mut client, &mut server);
+
+    let out = msg(&runtime, &["stack"]);
+    assert!(!out.status.success(), "headless has no stack to report");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("headless"), "stderr: {stderr}");
+
+    kill(server);
+}
+
+#[test]
 fn dnd_holds_history_keeps_and_restore_re_shows_end_to_end() {
     let Some(bus) = bus_or_skip() else { return };
     let runtime = scratch("dnd-hist");

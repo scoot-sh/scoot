@@ -1,6 +1,6 @@
 ---
 title: scootnotify CLI reference
-description: "Every scootnotify command and flag: daemon, --check, --config, --font, and msg (list, history, dnd, restore, dismiss, invoke, reload, subscribe, wait, version)."
+description: "Every scootnotify command and flag: daemon, --check, --config, --font, and msg (list, history, dnd, restore, dismiss, invoke, reload, subscribe, wait, stack, version)."
 ---
 
 Every `scootnotify` command and flag. What scootnotify does is in
@@ -20,6 +20,7 @@ scootnotify msg dnd [on|off|toggle|status]  # read or steer do-not-disturb
 scootnotify msg restore [ENTRY]             # re-show a history entry (the newest without one)
 scootnotify msg clear ENTRY|--app APP|--all # remove history entries
 scootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json]
+scootnotify msg stack [--json]             # the cards' rectangles, as JSON
 scootnotify msg dismiss ID|--all            # close cards, as a click would
 scootnotify msg go [ID]                     # a click on a card's body (the newest without an id)
 scootnotify msg invoke ID [ACTION]          # run a card's action (default: "default")
@@ -66,9 +67,9 @@ scootnotify daemon --check --config ./notify.toml
 `msg` talks to the daemon over its control socket, one request per
 invocation. `dismiss`, `go`, `invoke`, `restore`, `clear` and
 `center open|close|toggle` print nothing on success (`center … --json`
-prints the reply); `list`, `history`, `reload`, `version` and `center` (status)
-print the reply; `subscribe` prints the `subscribed` reply and then one
-JSON event per line until the daemon closes the connection.
+prints the reply); `list`, `history`, `reload`, `version`, `center` (status)
+and `stack` print the reply; `subscribe` prints the `subscribed` reply and
+then one JSON event per line until the daemon closes the connection.
 
 ```sh
 scootnotify msg list
@@ -93,6 +94,7 @@ scootnotify msg center toggle --edge top --output DP-1
 scootnotify msg center toggle --output DP-1 --bell 1594,1920   # under a bell 1594 px in
 SCOOTNOTIFY_BELL=1594,1920 scootnotify msg center toggle       # the same, as the bar's bell passes it
 scootnotify msg center              # its state and rectangles, as JSON
+scootnotify msg stack               # the cards' rectangles, as JSON
 scootnotify msg dismiss 3
 scootnotify msg dismiss --all
 scootnotify msg go                  # the newest card, as a click on its body
@@ -144,6 +146,73 @@ scootnotify msg dismiss 999
   bad file keeps the running config and cards, and the reply says why.
   `--look` re-reads only the look layer and never the file, so a look
   swap under a half-edited file still applies.
+
+## Aim at a card
+
+`msg stack` prints the stack's placement and every card's rectangle as
+JSON, so an agent can aim the pointer at a card's body, its close box or
+one of its buttons the way `msg center` lets it aim at the panel's rows:
+
+```sh
+scootnotify msg stack
+```
+
+```json
+{
+  "type": "stack", "open": true, "edge": "top", "side": "right",
+  "output": "DP-1", "margin": [4, 0, 0, 0], "size": [380, 246],
+  "origin": [1540, 40],
+  "cards": [{
+    "id": 7, "rect": [12, 12, 356, 100], "global": [1552, 52, 356, 100],
+    "close": {"rect": [332, 20, 26, 26], "global": [1872, 60, 26, 26]},
+    "buttons": [{"key": "reply", "label": "Reply",
+                 "rect": [20, 82, 70, 26], "global": [1560, 122, 70, 26]}]
+  }]
+}
+```
+
+- `rect` is `[x, y, width, height]` in logical pixels on the stack's
+  surface, the shadow's room included; `global` is the same rectangle in
+  output-global logical pixels, the space `scoot msg pointer click`
+  takes. `origin` is the surface's top-left there. Both are absent under
+  another compositor, and `global` waits until the surface is configured
+  (`size` is not null).
+- Only cards (and the pill) wholly inside the configured surface are
+  listed. A stack taller than its output is clamped by the compositor, and
+  a clipped rectangle would be a coordinate the pointer cannot land on.
+  A clipped card is still reachable by its id (`msg go`, `msg dismiss`,
+  `msg invoke`), just not by a pointer.
+- `open` is whether the surface is up. It can be `open: true` with
+  `"cards": []` during the last card's exit animation; no surface is
+  `open: false`.
+- `edge` and `side` are the corner the stack is anchored to; `margin`,
+  `size` and `output` are what place the surface, as in `msg center`.
+- Every card carries its close box and up to four action buttons (the
+  layout draws at most four; `default` is the card body, not a button),
+  whether or not the glyph or the buttons are drawn. A card in an
+  entrance animation is reported where the layout puts it and is a target
+  when it settles; an exiting card is already closing and is not a
+  target. A card mid-drag is reported at its rest place, not at the
+  offset it is drawn at.
+- The target matches a `msg` request: the body is `msg go ID`, the close
+  box is `msg dismiss ID`, a button is `msg invoke ID KEY`, and the
+  `pill` (under two or more cards) is `msg dismiss --all`.
+- A touch seat gets the close glyph on every card (a finger cannot
+  hover), and a tap is a left click: on the close box it dismisses that
+  card, on a button it invokes it, on the body it goes.
+- Drag a card horizontally and release past about 35% of its width, or
+  with a flick, to dismiss it; release under that and it springs back.
+  The drag never starts from a button or the close box.
+
+```sh
+# Click card 7's close box, the way a user would.
+xy=$(scootnotify msg stack | jq -r '.cards[] | select(.id == 7)
+  | .close.global | "\(.[0] + .[2] / 2) \(.[1] + .[3] / 2)"')
+scoot msg pointer click $xy
+```
+
+A daemon without a compositor runs headless and answers `msg stack` with
+an error, never an empty stack.
 
 ## Wait for one
 

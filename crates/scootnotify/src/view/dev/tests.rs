@@ -122,3 +122,20 @@ fn nothing_wraps_at_the_extremes() {
     let negative = Dev::new(Scale::Fractional(150));
     assert!(negative.x(-5) < 0);
 }
+
+#[test]
+fn a_nudge_moves_the_canvas_origin_with_the_content() {
+    // The frosted backdrop is sampled from the canvas origin: a row (or a
+    // dragged card) slid 30 logical px right must sample 30 px right.
+    for scale in [Scale::Integer(1), Scale::Integer(2), Scale::Fractional(150)] {
+        let dev = Dev::new(scale).nudged(30);
+        let (x, y) = dev.canvas_origin();
+        // A fractional scale rounds the device shift; the logical origin is
+        // within half a device pixel of the nudge.
+        assert!(x < 30.0 + 1.0 && x > 30.0 - 1.0, "{x} at {scale}");
+        assert_eq!(y, 0.0);
+        let left = Dev::new(scale).nudged(-30);
+        let origin = left.canvas_origin().0;
+        assert!(origin < -29.0 && origin > -31.0, "{origin} at {scale}");
+    }
+}

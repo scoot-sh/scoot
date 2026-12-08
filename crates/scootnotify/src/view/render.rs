@@ -122,6 +122,8 @@ pub fn paint(
     shadow: Option<&Shadow>,
     dev: Dev,
     under: &mut Under<'_>,
+    drag: Option<(u32, i64)>,
+    close_always: bool,
 ) {
     canvas.clear();
     paint_stack(
@@ -138,7 +140,23 @@ pub fn paint(
         |_| false,
         0,
         under,
+        drag,
+        close_always,
     );
+}
+
+/// `dev` for `card`: a card being dragged is painted where the finger is,
+/// every other card where the layout puts it.
+fn card_dev(dev: Dev, drag: Option<(u32, i64)>, id: u32) -> Dev {
+    match drag {
+        Some((dragged, dx)) if dragged == id => dev.nudged(dx),
+        _ => dev,
+    }
+}
+
+/// Whether `card` is the one a finger is dragging.
+fn is_dragged(drag: Option<(u32, i64)>, id: u32) -> bool {
+    matches!(drag, Some((dragged, _)) if dragged == id)
 }
 
 /// Paints `stack` while some cards are in motion: the cards at rest
@@ -162,6 +180,8 @@ pub fn paint_moving(
     motion: &Motion,
     now: Instant,
     under: &mut Under<'_>,
+    drag: Option<(u32, i64)>,
+    close_always: bool,
 ) {
     canvas.clear();
     let dev = motion.dev();
@@ -193,6 +213,8 @@ pub fn paint_moving(
                 .and_then(|card| motion.pose(card.id, now))
                 .map_or(0, |pose| pose.dy),
             &mut under.below(shift),
+            drag,
+            close_always,
         );
     }
     motion.compose(canvas, stack.height, now);
@@ -216,6 +238,7 @@ pub fn paint_layer(
     shadow: Option<&Shadow>,
     dev: Dev,
     under: &mut Under<'_>,
+    close_always: bool,
 ) {
     let clip = Span {
         x: 0,
@@ -226,7 +249,17 @@ pub fn paint_layer(
     }
     let hover = part.map(|part| Hit::Card(card.id, Some(part)));
     paint_card(
-        canvas, text, card, config, look, clip, hover, icons, dev, under,
+        canvas,
+        text,
+        card,
+        config,
+        look,
+        clip,
+        hover,
+        icons,
+        dev,
+        under,
+        close_always,
     );
 }
 
@@ -284,6 +317,8 @@ fn paint_stack(
     skip: impl Fn(u32) -> bool,
     pill_dy: i32,
     under: &mut Under<'_>,
+    drag: Option<(u32, i64)>,
+    close_always: bool,
 ) {
     let clip = Span {
         x: 0,
@@ -292,16 +327,58 @@ fn paint_stack(
     if let Some(shadow) = shadow {
         for card in stack.cards.iter().filter(|card| !skip(card.id)) {
             let urgency = urgencies.get(&card.id).copied().unwrap_or(Urgency::Normal);
-            shadow_of(canvas, shadow, card, config, look, urgency, dev);
+            shadow_of(
+                canvas,
+                shadow,
+                card,
+                config,
+                look,
+                urgency,
+                card_dev(dev, drag, card.id),
+            );
         }
     }
     // The deck's sheets, back to front, under every card.
     for sheet in &stack.sheets {
         paint_sheet(canvas, sheet, config, look, dev, under);
     }
-    for card in stack.cards.iter().filter(|card| !skip(card.id)) {
+    for card in stack
+        .cards
+        .iter()
+        .filter(|card| !skip(card.id) && !is_dragged(drag, card.id))
+    {
         paint_card(
-            canvas, text, card, config, look, clip, hover, icons, dev, under,
+            canvas,
+            text,
+            card,
+            config,
+            look,
+            clip,
+            hover,
+            icons,
+            dev,
+            under,
+            close_always,
+        );
+    }
+    // The card a finger is dragging rides over the others, where the
+    // finger put it: the same card, mapped through a horizontal offset.
+    if let Some((id, dx)) = drag
+        && !skip(id)
+        && let Some(card) = stack.cards.iter().find(|card| card.id == id)
+    {
+        paint_card(
+            canvas,
+            text,
+            card,
+            config,
+            look,
+            clip,
+            hover,
+            icons,
+            dev.nudged(dx),
+            under,
+            close_always,
         );
     }
     if let Some(pill) = &stack.pill {
@@ -321,7 +398,7 @@ fn paint_stack(
 
 /// Paints one card: the ring, the surface and wash, the mark, the tile (and
 /// badge), the lines, the image, the progress bar, the buttons, the meta
-/// line, and under the pointer the close glyph.
+/// line, and the close glyph (under the pointer, or always on a touch seat).
 #[allow(clippy::too_many_arguments)]
 fn paint_card(
     canvas: &mut Canvas<'_>,
@@ -334,6 +411,7 @@ fn paint_card(
     icons: &HashMap<u32, Art>,
     dev: Dev,
     under: &mut Under<'_>,
+    close_always: bool,
 ) {
     let em = dev.em(look.font_size_px);
     let meta = dev.em(lay::meta_em(look.font_size_px));
@@ -402,6 +480,15 @@ fn paint_card(
             BODY_INK,
             dev,
         );
+    } else {
+        paint_line(
+            text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
+        );
+    }
+    // The close glyph: under the pointer always, and on every card at
+    // rest when the seat has touch (a finger cannot hover). The hovered
+    // close gets its fill; the always-on one is the dim glyph.
+    if on || close_always {
         paint_close(
             canvas,
             card,
@@ -410,10 +497,6 @@ fn paint_card(
             part == Some(Part::Close),
             clip,
             dev,
-        );
-    } else {
-        paint_line(
-            text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
         );
     }
     let title = Ink {

@@ -151,6 +151,7 @@ fn run_msg(msg: cli::Msg) -> i32 {
             bell,
             json,
         } => center(op, edge, output, bell, json),
+        cli::Msg::Stack => stack(),
         cli::Msg::Dismiss { id, all } => send(&Request::Dismiss { id, all }, false),
         cli::Msg::Go { id } => send(&Request::Go { id }, false),
         cli::Msg::Invoke { id, action } => send(
@@ -240,6 +241,39 @@ fn center(
     };
     if let Some(outputs) = scootnotify::control::global::scoot_outputs() {
         scootnotify::control::global::globalize(&mut parsed, &outputs);
+    }
+    let mut line = serde_json::to_string(&parsed).unwrap_or(reply);
+    if !line.ends_with('\n') {
+        line.push('\n');
+    }
+    match print(&line) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// `stack`: the card stack's placement and every card's, close box's and
+/// button's rectangle, with output-global rectangles added under scoot
+/// (as `msg center` adds them). Always JSON: an agent reads it.
+fn stack() -> i32 {
+    let reply = match client::send(&Request::Stack) {
+        Ok(reply) => reply,
+        Err(error) => {
+            warn(format_args!("scootnotify: {error}"));
+            return 1;
+        }
+    };
+    let mut parsed: serde_json::Value = match serde_json::from_str(&reply) {
+        Ok(parsed) => parsed,
+        Err(_) => {
+            return match print(&reply) {
+                Ok(()) => 0,
+                Err(_) => 1,
+            };
+        }
+    };
+    if let Some(outputs) = scootnotify::control::global::scoot_outputs() {
+        scootnotify::control::global::globalize_stack(&mut parsed, &outputs);
     }
     let mut line = serde_json::to_string(&parsed).unwrap_or(reply);
     if !line.ends_with('\n') {
