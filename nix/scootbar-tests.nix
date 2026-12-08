@@ -503,6 +503,21 @@ let
       bar = profileFeatures.config.programs.scootbar.finalPackage;
     };
   };
+  profileMargin0 = evalHomeCataloged { } {
+    enable = true;
+    settings.bar.margin = 0;
+  };
+  profileMarginStr = evalHomeCataloged { } {
+    enable = true;
+    settings.bar.margin = "8,4";
+  };
+  profileLookKeys = evalHomeCataloged { } {
+    enable = true;
+    settings.bar = {
+      radius = 3;
+      opacity = 0.5;
+    };
+  };
   unknownKey = tomlFormat.generate "unknown-key.toml" { colors.backgroun = "#101010"; };
 
   is = a: b: a == b;
@@ -518,6 +533,23 @@ let
     "profile with features clock,workspaces: only those modules remain" =
       (settingsOf profileFeatures).left == [ "workspaces" ]
       && (settingsOf profileFeatures).right == [ "clock" ];
+    "profile: the bar floats one layout gap in, the built-in's margin" =
+      (settingsOf profile).bar.margin == "gap"
+      && (settingsOf profileNoNotif).bar.margin == "gap"
+      && (settingsOf profileFeatures).bar.margin == "gap";
+    "profile: only margin is carried from the built-in [bar], not look keys" =
+      !((settingsOf profile).bar ? radius)
+      && !((settingsOf profile).bar ? opacity)
+      && !((settingsOf profile).bar ? padding)
+      && !((settingsOf profile).bar ? spacing);
+    "profile: a user margin of 0 wins over the built-in gap" =
+      (settingsOf profileMargin0).bar.margin == 0;
+    "profile: a user margin string wins over the built-in gap" =
+      (settingsOf profileMarginStr).bar.margin == "8,4";
+    "profile: user radius and opacity are kept beside the carried margin" =
+      (settingsOf profileLookKeys).bar.radius == 3
+      && (settingsOf profileLookKeys).bar.opacity == 0.5
+      && (settingsOf profileLookKeys).bar.margin == "gap";
     "no Stylix: the plain-default font file and nothing else, silently" =
       settingsOf plain == {
         bar.font = dejavuFile;

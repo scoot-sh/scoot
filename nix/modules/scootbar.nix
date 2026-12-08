@@ -425,6 +425,17 @@ in
       programs.scootbar.settings.right = lib.mkDefault barRight;
     })
 
+    # The built-in's one layout-only `[bar]` key rides along too: a
+    # rendered file replaces the built-in whole, so without it the
+    # profile's bar would sit flush (`margin` falls back to 0) where the
+    # plain bar floats one layout gap in. Only layout is carried: the
+    # look's runtime layer owns radius, opacity, padding and spacing, and
+    # a `margin` set in `settings` (a number too, `0` included) wins
+    # over this default.
+    (lib.mkIf (profileOn && profileManagesBar) {
+      programs.scootbar.settings.bar.margin = lib.mkDefault barBuiltIn.bar.margin;
+    })
+
     # The notification daemon's bar half. With scootnotify the feed
     # writes the `bell` module (DND state and the unread count through
     # the daemon's own push: see `nix/modules/notifications-home.nix`):
