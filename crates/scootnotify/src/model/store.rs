@@ -80,11 +80,10 @@ impl CloseReason {
 pub enum Icon {
     None,
     Data(Image),
-    /// A `file://` URI or absolute path, validated at shape (loaded at
-    /// draw time, in the popups ticket).
+    /// A `file://` URI or absolute path, validated at shape (the popups
+    /// load it).
     Path(String),
-    /// A theme name (looked up through the launcher's index when it
-    /// exists; until then tried as a name).
+    /// A theme name, which the popups look up in the icon theme.
     Name(String),
 }
 

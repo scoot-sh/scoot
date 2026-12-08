@@ -692,6 +692,10 @@ export const LAB_APPROXIMATIONS = [
     what: "The lab's switcher orders its cards from the scene (the active workspace's focused window, the rest of its strip, then the other workspaces) because the lab has no focus history; scoot orders them by real recency. The selection, sizes, colors and the position strip match. Its letter tile is cut from the window's app key; scootlaunch cuts it from the desktop entry's Name, which starts with the same letter for every app the lab names.",
   },
   {
+    id: "notification-theme-icons",
+    what: "The lab's notification tiles always draw the app's initial; scootnotify draws the app's icon where it finds a PNG (app_icon as a file or theme name, else the desktop entry's Icon=), with the same tile, halo and critical badge around it. The initial is what native draws too when there is no such file.",
+  },
+  {
     id: "weight-between-faces",
     what: "The lab's Inter is fontsource's static 400, 500, 600 and 700 files, so a weight between them (510, 550) draws the face CSS's rule picks (600). scootui picks the same face from static files, but instances a variable font (NixOS's InterVariable.ttf) at the exact weight. The shipped looks use 500 and 600 only, which every install has.",
   },

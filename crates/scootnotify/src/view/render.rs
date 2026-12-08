@@ -65,6 +65,22 @@ pub struct Art {
     /// it was built in (a replace can change the app).
     pub glow: Option<IconBits>,
     pub glow_color: Option<Color>,
+    /// What `tile` and `image` were loaded for.
+    pub tile_asked: Option<Asked>,
+    pub image_asked: Option<Asked>,
+}
+
+/// What a card's picture was last loaded for: a change loads it again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub icon: crate::model::store::Icon,
+    /// The `desktop-entry` hint, where it names the picture (the tile of a
+    /// card with no `app_icon`), else empty.
+    pub entry: String,
+    /// The icon theme, where the picture is looked up in one, else empty.
+    pub theme: String,
+    /// The side it was loaded at, in device pixels.
+    pub side: u32,
 }
 
 /// The side the image at the right is decoded at for cards drawn at

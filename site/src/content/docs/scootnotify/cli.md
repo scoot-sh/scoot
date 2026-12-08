@@ -382,5 +382,6 @@ a second, or pace the sender.
 `image-data` must be 8-bit, 3 or 4 channels agreeing with its alpha
 flag, sides 1 to 2048, with pixels covering every row. `image-path` and
 `app_icon` take a `file://` URI, an absolute path, or a theme name; any
-other scheme means no image. A theme name draws the app's initial as a
-letter tile.
+other scheme means no image. A theme name that has no PNG in the icon
+theme, its parents or `hicolor` draws the app's initial as a letter tile:
+SVG-only icons are not drawn. See [Icons](./configure.md#icons).

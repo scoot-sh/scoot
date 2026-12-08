@@ -53,7 +53,7 @@ fn icon_decode_refuses_garbage() {
         origin: Vec::new(),
         clock: crate::model::expiry::Clock::waiting(),
     };
-    // No icon, and a theme name, decode to the tile (nothing).
+    // No icon, and a theme name (`art` looks it up), decode to nothing here.
     assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);
     note.icon = crate::model::store::Icon::Name("firefox".to_owned());
     assert_eq!(decode_icon(&note.icon, ICON_SIDE), None);

@@ -312,6 +312,8 @@ pub struct App {
     /// The input region's rectangles, built and sent only on a change.
     region: region::InputRegion,
     icons: HashMap<u32, Art>,
+    /// Where the cards' theme icons are looked up.
+    sources: art::Sources,
     urgencies: HashMap<u32, Urgency>,
     /// Cards in the last commit(s), awaiting their frame callback.
     unpresented: Vec<u32>,
@@ -520,6 +522,7 @@ impl App {
             stack: Stack::empty(),
             tether: None,
             icons: HashMap::new(),
+            sources: art::Sources::from_env(),
             urgencies: HashMap::new(),
             unpresented: Vec::new(),
             presented: std::collections::HashSet::new(),
@@ -1848,34 +1851,14 @@ impl Popup {
         // cards are painted below.
         app.urgencies
             .extend(live.iter().map(|note| (note.id, note.urgency)));
-        // Decode icons for cards without any (arrival-priced, once), at
-        // the size the scale draws them: a change of scale decodes again.
+        // Load the cards' pictures (arrival-priced, once), at the size the
+        // scale draws them: a replace, a new icon theme or a change of
+        // scale loads again.
         let (tile_side, image_side) = (render::icon_side(scale), render::image_side(scale));
         for note in live {
             let art = app.icons.entry(note.id).or_default();
-            // A refused picture at the new size keeps the one it had.
-            if note.icon != crate::model::store::Icon::None
-                && art.tile.as_ref().is_none_or(|bits| bits.side != tile_side)
-                && let Some(bits) = decode_icon(&note.icon, tile_side)
-            {
-                art.tile = Some(bits);
-            }
-            if note.image != crate::model::store::Icon::None
-                && art
-                    .image
-                    .as_ref()
-                    .is_none_or(|bits| bits.side != image_side)
-                && let Some(bits) = decode_icon(&note.image, image_side)
-            {
-                art.image = Some(bits);
-            }
-            // A replace that dropped its picture drops the pixels too.
-            if note.icon == crate::model::store::Icon::None {
-                art.tile = None;
-            }
-            if note.image == crate::model::store::Icon::None {
-                art.image = None;
-            }
+            app.sources
+                .load(art, note, &app.look.icon_theme, tile_side, image_side);
         }
         // The tiles' halos, once per card color and scale (a blit per
         // repaint after this).
@@ -2286,21 +2269,24 @@ fn hovered_card(hover: Hover) -> Option<u32> {
     }
 }
 
-/// Decodes a card's icon once, at arrival scale: `image-data` is
-/// premultiplied and fitted into the decoded square, a path reads
-/// through the tray's icon discipline (regular files only, capped), a
-/// theme name draws the letter tile (`None`). Never fails loudly: a
-/// refused image is a tile, not an error.
+/// The PNG at `path` fitted into a `side` square, read through the tray's
+/// icon discipline (regular files only, `O_NONBLOCK`, size caps).
+fn decode_file(path: &std::path::Path, side: u32) -> Option<IconBits> {
+    let image = scootui::icon::image::load(path).ok()?;
+    let mut pixels = vec![0u8; side as usize * side as usize * 4];
+    image.scale_into(side, &mut pixels);
+    Some(IconBits { side, pixels })
+}
+
+/// Decodes what the sender gave: `image-data` is premultiplied and fitted
+/// into the decoded square, a path reads through [`decode_file`]. A theme
+/// name is [`art`]'s to look up first (`None` here). Never fails loudly:
+/// a refused image is a tile, not an error.
 fn decode_icon(icon: &crate::model::store::Icon, side: u32) -> Option<IconBits> {
     match icon {
         crate::model::store::Icon::None => None,
         crate::model::store::Icon::Name(_) => None,
-        crate::model::store::Icon::Path(path) => {
-            let image = scootui::icon::image::load(std::path::Path::new(path)).ok()?;
-            let mut pixels = vec![0u8; side as usize * side as usize * 4];
-            image.scale_into(side, &mut pixels);
-            Some(IconBits { side, pixels })
-        }
+        crate::model::store::Icon::Path(path) => decode_file(std::path::Path::new(path), side),
         crate::model::store::Icon::Data(image) => {
             let side_px = side;
             let side = side as usize;
@@ -2749,6 +2735,7 @@ impl Dispatch<ExtIdleNotificationV1, ()> for App {
     }
 }
 
+mod art;
 mod region;
 mod scale;
 pub mod view;
