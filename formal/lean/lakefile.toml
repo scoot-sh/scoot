@@ -1,0 +1,6 @@
+name = "scoot-formal"
+version = "0.0.0"
+defaultTargets = ["ScootLayout"]
+
+[[lean_lib]]
+name = "ScootLayout"

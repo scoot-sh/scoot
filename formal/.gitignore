@@ -1,0 +1,7 @@
+tla/tla2tools.jar
+tla/states/
+tla/*.out
+lean/.lake/
+lean/lake-manifest.json
+kani/target/
+proto/target/

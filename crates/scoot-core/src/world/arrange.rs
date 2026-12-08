@@ -290,8 +290,11 @@ impl World {
             .iter()
             .map(|id| self.windows.get(id).map_or(0, |w| w.min().h))
             .collect();
-        let gaps = self.config.gap * (column.windows.len() as i32 - 1);
-        layout::distribute(available - gaps, &mins)
+        let gaps = gap_total(self.config.gap, column.windows.len());
+        // Saturating too: a saturated `gaps` against a negative `available`
+        // is the only way this subtraction can pass `i32::MIN`, and a panicked
+        // arrangement takes the session down.
+        layout::distribute(available.saturating_sub(gaps), &mins)
     }
 
     /// Scrolls the active workspace of output `o` so its focused column is in
@@ -381,6 +384,23 @@ impl World {
         let view = start.clamp(0, (strip - available).max(0));
         self.outputs[o].workspaces[active].view_x = view;
     }
+}
+
+/// Total height of the gaps between `count` windows stacked in one column:
+/// none for an empty or single-window column, `count - 1` gaps otherwise.
+///
+/// Saturating, because this is the one gap-derived expression
+/// [`Config::MAX_GAP`](crate::Config::MAX_GAP) cannot bound: the cap stops a
+/// single gap from overflowing, but 10,000 px times a column of `usize::MAX`
+/// windows is still far past `i32`. A plain multiply panics in a debug build
+/// and wraps negative in a release one, handing `layout::distribute` a huge
+/// positive total instead of the starved one the column really has.
+fn gap_total(gap: i32, count: usize) -> i32 {
+    // `usize` can be wider than `i64`; every count past `i64::MAX` saturates
+    // the product anyway.
+    let between = i64::try_from(count.saturating_sub(1)).unwrap_or(i64::MAX);
+    let total = i64::from(gap).saturating_mul(between);
+    total.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 /// Where a fullscreen column sits, as `place_workspace` measured it.
@@ -509,5 +529,39 @@ fn place_maximized_column(
             floating: false,
             requested: Some(rect.size()),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gap_total_counts_only_the_gaps_between_windows() {
+        // None above the first window or below the last: an empty or
+        // single-window column has no gap at all.
+        assert_eq!(gap_total(10, 0), 0);
+        assert_eq!(gap_total(10, 1), 0);
+        // Normal values are the old plain product, unchanged.
+        assert_eq!(gap_total(10, 2), 10);
+        assert_eq!(gap_total(10, 4), 30);
+        assert_eq!(gap_total(crate::Config::MAX_GAP, 3), 20_000);
+        // A zero gap stays zero however many windows share the column.
+        assert_eq!(gap_total(0, usize::MAX), 0);
+    }
+
+    #[test]
+    fn gap_total_saturates_instead_of_overflowing() {
+        // The product `MAX_GAP` cannot bound: 10,000 px times a column of
+        // `usize::MAX` windows. Plain `i32` arithmetic panics here in a debug
+        // build and wraps negative in a release one.
+        assert_eq!(gap_total(crate::Config::MAX_GAP, usize::MAX), i32::MAX);
+        // Past `i32` but not past `i64`, and past `i64` too.
+        assert_eq!(gap_total(i32::MAX, 2), i32::MAX);
+        assert_eq!(gap_total(i32::MAX, i64::MAX as usize), i32::MAX);
+        assert_eq!(gap_total(i32::MAX, usize::MAX), i32::MAX);
+        // The other end saturates too, for a gap no config can produce.
+        assert_eq!(gap_total(i32::MIN, 2), i32::MIN);
+        assert_eq!(gap_total(i32::MIN, usize::MAX), i32::MIN);
     }
 }

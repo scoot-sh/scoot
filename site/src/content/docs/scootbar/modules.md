@@ -875,8 +875,9 @@ Name it `notifications`: scootnotify sends `set notifications …` on every
 change. The bell replaces a `[push.notifications]` table (keep one of the
 two). With `programs.scoot.desktop` the profile defines this table when
 `notifications.daemon = "scootnotify"`, and the push module when it is
-`"mako"`. It reads the payload's `count` and `dnd` keys, and an older
-daemon's text (`3`, `DND 3`, `DND`) when they are absent.
+`"mako"`. It reads the payload's `count` and `dnd` keys (the flash keys
+`latest-hue`, `received` and `received-hue`), and an older daemon's text
+(`3`, `DND 3`, `DND`) when the first two are absent.
 
 - The bell and crescent are drawn paths, so no symbol font is needed.
   They take the foreground, `dim` while do-not-disturb is on, and the
@@ -888,7 +889,17 @@ daemon's text (`3`, `DND 3`, `DND`) when they are absent.
 - **When a notification arrives**, the badge takes the app's color (its
   card and launcher tile color) for 2 seconds, sent by scootnotify as
   `latest-hue`. It does not flash under do-not-disturb or while a counted
-  notification is critical.
+  notification is critical. A bar that starts with the count already up
+  may flash once on its first update: there was no earlier count to
+  compare against.
+- **When a card times out**, it is put away in the center and the badge
+  keeps the count while it flies. When the flight lands, the badge takes
+  that app's color for 2 seconds again, sent as `received` (a sequence)
+  and `received-hue`: a timeout visibly reaches the bell. The same quiet
+  rules apply, and a counted critical keeps the `urgent` badge, so its
+  landing carries no visible color change. The receipt needs a known
+  bell on the stack's output and edge: with none, the card glides up and
+  the badge does not flash.
 - The table takes `margin` and the five interaction keys; a binding wins
   over the defaults:
 

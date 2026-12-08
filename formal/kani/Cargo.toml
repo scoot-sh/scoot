@@ -1,0 +1,12 @@
+[package]
+name = "scoot-kani"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: deliberately not a member of the scoot workspace. The harnesses
+# include the real source files by path, so `cargo kani` verifies the exact
+# layout arithmetic that ships, with no copy to drift.
+[workspace]
+
+[dependencies]

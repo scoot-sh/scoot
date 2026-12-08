@@ -22,7 +22,8 @@ pub struct Group<'h> {
 }
 
 impl Group<'_> {
-    /// Entries not yet seen.
+    /// Entries not yet seen: a card that expired or was held, which the
+    /// center has not shown yet.
     pub fn unread(&self) -> usize {
         self.entries.iter().filter(|entry| !entry.seen).count()
     }

@@ -44,7 +44,9 @@ impl Config {
     /// It deliberately does *not* claim to bound `gap * (windows - 1)` in
     /// `World::column_heights`: that product is bounded by how many windows
     /// one column holds, not by this cap, and a cap low enough to bound it
-    /// for an arbitrary window count would be too low to be a gap.
+    /// for an arbitrary window count would be too low to be a gap. That
+    /// product saturates instead (`gap_total` in `world/arrange.rs`), so a
+    /// column of any size still lays out rather than panicking.
     pub const MAX_GAP: i32 = 10_000;
 
     /// Brings a configured gap into the range the layout's arithmetic is

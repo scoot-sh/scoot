@@ -176,6 +176,9 @@ pub enum Event {
         key: String,
         token: Option<String>,
     },
+    /// A card put away in the bar's bell landed there: the daemon sends
+    /// the bell its receipt.
+    Landed(u32),
     /// A right click on a card.
     Dismiss(u32),
     /// A middle click: dismiss everything on screen.
@@ -1135,6 +1138,72 @@ impl App {
         }
     }
 
+    /// Hands a restack to the motion: a stowed card heads for the bell as
+    /// the surface is (the one the leaving cards are on); a new card grows
+    /// out of it on the surface it is entering. The restack can change the
+    /// stack's size, so each side has its own point and its own margins.
+    fn restack(&mut self, stack: &mut Stack, now: Instant) {
+        if !self.motion.enabled() {
+            return;
+        }
+        let spot = |bells: &[crate::feed::BellSpot], surface: (u32, u32), margin: [u32; 4]| {
+            crate::view::stow::bell_point(
+                bells,
+                &crate::view::stow::Placement {
+                    output: self.config.output.as_deref(),
+                    one_output: self.outputs.len() == 1,
+                    anchor: self.config.anchor,
+                    margin,
+                    surface,
+                },
+            )
+        };
+        self.motion.set_bell(spot(
+            &self.bells,
+            (self.stack.width, self.stack.height),
+            self.margin_sent,
+        ));
+        // The new stack's surface is about to be placed with the margins as
+        // configured (from its own shadow pad), not the ones the old
+        // surface (or none) last had.
+        let margin = self.config.margin();
+        let pad = stack.pad;
+        let entry_margin =
+            [pad.top, pad.right, pad.bottom, pad.left].map(|room| margin.saturating_sub(room));
+        self.motion.retarget_exits(
+            &self.stack,
+            stack,
+            now,
+            &self.exits,
+            spot(&self.bells, (stack.width, stack.height), entry_margin),
+        );
+        if stack.cards.is_empty() && self.motion.active() {
+            // The last cards are leaving: the surface keeps the stack's
+            // size until they are gone.
+            stack.width = self.stack.width;
+            stack.pad = self.stack.pad;
+        }
+    }
+
+    /// Advances the motion one frame and hands over what landed in it.
+    /// The frame that lands the last ghost asks for no next one, so the
+    /// receipt must be queued here, not on a later draw.
+    fn step(&mut self, now: Instant) {
+        self.advance(now);
+        self.drain_landed();
+    }
+
+    /// Hands the motion's landings to the daemon: a stowed card whose
+    /// flight ended is the bell's receipt. Called on every draw, moving or
+    /// not: a scale change can drop a ghost between two frames, and that
+    /// landing must still reach the bell.
+    fn drain_landed(&mut self) {
+        for &id in self.motion.landed() {
+            self.pending.push(Event::Landed(id));
+        }
+        self.motion.clear_landed();
+    }
+
     /// The surface size the stack and the motion in flight need: the
     /// layout's, or taller while a card travels beyond it. `None` for an
     /// empty stack with nothing leaving.
@@ -1161,6 +1230,9 @@ impl App {
     /// Draws the stack into a pooled buffer and commits it, requesting a
     /// frame callback for cards this commit first contains.
     fn draw(&mut self, qh: &QueueHandle<Self>) {
+        // Before the surface check: a teardown or a scale change can land a
+        // stowed card, and the receipt is still owed.
+        self.drain_landed();
         if self.live.is_none() {
             return;
         }
@@ -1172,7 +1244,7 @@ impl App {
             return;
         }
         if self.motion.active() {
-            self.advance(Instant::now());
+            self.step(Instant::now());
             if self.live.is_none() {
                 return;
             }
@@ -1782,33 +1854,7 @@ impl Popup {
             }
         }
         if changed {
-            if app.motion.enabled() {
-                if stack.cards.is_empty() && app.live.is_none() {
-                    // Nothing was ever drawn: nothing leaves.
-                } else {
-                    // A stowed card heads for the bar's bell, from the
-                    // surface as it is (the one the leaving cards are on).
-                    let bell = crate::view::stow::bell_point(
-                        &app.bells,
-                        &crate::view::stow::Placement {
-                            output: app.config.output.as_deref(),
-                            one_output: app.outputs.len() == 1,
-                            anchor: app.config.anchor,
-                            margin: app.margin_sent,
-                            surface: (app.stack.width, app.stack.height),
-                        },
-                    );
-                    app.motion.set_bell(bell);
-                    app.motion
-                        .retarget_exits(&app.stack, &stack, Instant::now(), &app.exits);
-                }
-                if stack.cards.is_empty() && app.motion.active() {
-                    // The last cards are leaving: the surface keeps the
-                    // stack's size until they are gone.
-                    stack.width = app.stack.width;
-                    stack.pad = app.stack.pad;
-                }
-            }
+            app.restack(&mut stack, Instant::now());
             app.stack = stack;
             app.exits.clear();
             app.dirty = true;

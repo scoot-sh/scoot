@@ -6,7 +6,8 @@
 //! pixels. An entry enters when its card closes for any reason, or
 //! when it skips the screen (DND, a rule's `hide`, past the sender's
 //! rate limit); `transient` notifications never enter. The unread count
-//! is the entries not yet seen on screen (or in the notification center).
+//! is the entries not yet seen: held ones, and ones whose card expired
+//! (an expiry is put away, not read), until the center shows them.
 //!
 //! **Open entries.** A card DND or a rule's `hide` held never closed: the
 //! client was told its id and never got a `NotificationClosed`, so the
@@ -70,8 +71,10 @@ pub struct HistoryEntry {
     pub origin: Vec<u32>,
     /// CLOCK_REALTIME ms at arrival.
     pub created_ms: u64,
-    /// Whether the card was ever on screen, or the entry shown in the
-    /// open notification center.
+    /// Whether the entry has been seen: shown in the open notification
+    /// center, or its card was on screen and closed for a reason other
+    /// than expiry. An expiry is put away unseen, so it stays counted
+    /// until the center shows it.
     pub seen: bool,
 }
 
@@ -308,7 +311,8 @@ impl History {
         changed
     }
 
-    /// The entries not yet seen on screen.
+    /// The entries not yet seen: held ones, and ones whose card expired
+    /// without the center showing them.
     pub fn unread(&self) -> usize {
         self.entries.iter().filter(|entry| !entry.seen).count()
     }

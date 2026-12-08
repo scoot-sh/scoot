@@ -887,7 +887,9 @@ pub struct HistoryView<'a> {
     pub icon: Option<IconView<'a>>,
     /// CLOCK_REALTIME ms at arrival.
     pub created: u64,
-    /// Whether the card was ever on screen.
+    /// Whether the entry has been seen: shown in the open center, or its
+    /// card was on screen and closed for a reason other than expiry (an
+    /// expiry is put away unseen).
     pub seen: bool,
 }
 
