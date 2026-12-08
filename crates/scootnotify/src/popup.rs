@@ -343,7 +343,7 @@ pub(crate) fn rebuilds_text(old: &Look, new: &Look, font_given: bool) -> bool {
 /// that the summary (`title.weight`), `<b>` runs (bold) and `<i>` runs
 /// (italic) draw. The body stays regular. A note about the look's font
 /// goes to stderr.
-fn build_text(given: Option<&Path>, look: &Look) -> Result<Text, scootui::font::Error> {
+pub(crate) fn build_text(given: Option<&Path>, look: &Look) -> Result<Text, scootui::font::Error> {
     let spec = scootui::font::Spec {
         given,
         file: look.font_file.as_deref(),
@@ -1687,6 +1687,16 @@ impl Popup {
         // transparency only with a compositor to show cards on.
         app.frost = Frost::new(look.frost);
         Ok(Self { conn, queue, app })
+    }
+
+    /// The look the stack currently draws with (a reload swaps it).
+    pub fn look(&self) -> &Look {
+        &self.app.look
+    }
+
+    /// The `--font` file, which wins over the look's family.
+    pub fn font(&self) -> Option<&std::path::PathBuf> {
+        self.app.font_path.as_ref()
     }
 
     /// The frost, for its fds.

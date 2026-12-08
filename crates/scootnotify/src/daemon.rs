@@ -251,6 +251,16 @@ fn run_loop(
     // Quiet hours' boundary timer: CLOCK_REALTIME, absolute, cancelled on
     // a clock change, held only while the mode will change by itself.
     let mut dnd_timer: Option<rustix::fd::OwnedFd> = None;
+    // The toast subscription and its one live surface: opened on the
+    // first event, dropped with the last. A daemon with no compositor has
+    // no surface to draw a toast on, so it never subscribes: scoot then
+    // answers the script a `warning` and the script's OSD fallback runs
+    // instead of the value being dropped.
+    let mut toasts = popup
+        .as_ref()
+        .and_then(|_| crate::toast::subscribe::Feed::start());
+    let mut toast: Option<crate::toast::Showing> = None;
+    let mut toast_surface: Option<crate::toast_surface::Surface> = None;
     loop {
         let tick = std::mem::take(&mut wayland_only);
         let (events, capped) = conn.pump();
@@ -287,6 +297,56 @@ fn run_loop(
                     return LoopEnd::BusGone;
                 }
             }
+        }
+        // Toasts from scoot: one surface, retargeted, never a stack. The
+        // look is the stack's own (a reload swaps it), so a headless
+        // daemon with no stack has nothing to draw with and drops them.
+        if let Some(feed) = toasts.as_mut() {
+            for incoming in feed.drain() {
+                quiet = false;
+                let Some(look) = popup.as_ref().map(Popup::look) else {
+                    break;
+                };
+                let font = popup.as_ref().and_then(Popup::font);
+                let margin = server.store().config().margin();
+                match toast_surface.as_mut() {
+                    Some(surface) => surface.retarget(&incoming, look),
+                    None => {
+                        match crate::toast_surface::Surface::open(
+                            &incoming,
+                            look,
+                            font.map(|path| path.as_path()),
+                            margin,
+                        ) {
+                            Ok(surface) => toast_surface = Some(surface),
+                            Err(error) => {
+                                warn(format_args!("scootnotify: no toast surface: {error}"));
+                                continue;
+                            }
+                        }
+                    }
+                }
+                let duration = u64::from(incoming.duration_ms.clamp(
+                    scoot_ipc::TOAST_DURATION_MIN_MS,
+                    scoot_ipc::TOAST_DURATION_MAX_MS,
+                ));
+                toast = Some(crate::toast::Showing {
+                    opened: now,
+                    until: now + Duration::from_millis(duration),
+                    timing: look.motion.timing(),
+                    leaving: None,
+                });
+            }
+        }
+        let toast_gone = if let Some(surface) = toast_surface.as_mut() {
+            surface.dispatch();
+            surface.gone()
+        } else {
+            false
+        };
+        if toast_gone {
+            toast_surface = None;
+            toast = None;
         }
         // Quiet hours and a lapsing manual choice: the mode as of now
         // (one comparison without either).
@@ -391,6 +451,22 @@ fn run_loop(
         for event in server.take_control_events() {
             control.broadcast(event.kind as u8, &event.line);
         }
+        let toast_departed =
+            if let (Some(surface), Some(show)) = (toast_surface.as_mut(), toast.as_mut()) {
+                let now = Instant::now();
+                if show.leaving.is_none() && now >= show.until {
+                    show.leaving = Some(now);
+                }
+                let animating = show.animating(now);
+                surface.draw(show.slide(now), animating);
+                show.departed(now)
+            } else {
+                false
+            };
+        if toast_departed {
+            toast_surface = None;
+            toast = None;
+        }
         if let Some(popup) = popup.as_mut() {
             popup.draw();
             // A landing is known only once the frame that moved the card
@@ -433,7 +509,20 @@ fn run_loop(
             popup.as_ref().and_then(|popup| popup.relabel_at(now_ms)),
             center.as_ref().and_then(|center| center.relabel_at(now_ms)),
         );
-        arm_timer(&timer, next_wake(server.earliest_deadline(), relabel));
+        // A toast moving needs a frame; a toast waiting needs its
+        // deadline. At idle neither is held.
+        let toast_wake = toast.as_ref().map(|show| {
+            let now = Instant::now();
+            if show.animating(now) {
+                now + Duration::from_millis(16)
+            } else {
+                show.until
+            }
+        });
+        arm_timer(
+            &timer,
+            next_wake(next_wake(server.earliest_deadline(), relabel), toast_wake),
+        );
         arm_dnd_timer(&mut dnd_timer, server.dnd_wake());
         if conn.dead() {
             return LoopEnd::BusGone;
@@ -462,6 +551,9 @@ fn run_loop(
         // read-after-poll shape: the next turn collects it).
         let guard = popup.as_ref().and_then(|popup| popup.prepare_read());
         let center_guard = center.as_ref().and_then(Center::prepare_read);
+        let toast_guard = toast_surface
+            .as_ref()
+            .and_then(crate::toast_surface::Surface::prepare_read);
         let frost_fds = popup.as_ref().map_or([None, None], |popup| {
             let mut fds = popup.frost().fds();
             [fds.next(), fds.next()]
@@ -474,6 +566,8 @@ fn run_loop(
                 center: center.as_ref().and_then(Center::fd),
                 dnd: dnd_timer.as_ref().map(|timer| timer.as_fd()),
                 frost: frost_fds,
+                toasts: toasts.as_ref().map(crate::toast::subscribe::Feed::fd),
+                toast_surface: toast_surface.as_ref().map(|surface| surface.fd()),
             },
             control,
             listener,
@@ -489,12 +583,18 @@ fn run_loop(
             drain_timer(timer);
         }
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);
-        wayland_only = woke.only_wayland;
+        // A toast wake is drained at the top of the next turn.
+        wayland_only = woke.only_wayland && !woke.toasts && !woke.toast_surface;
         if wayland && let Some(guard) = guard {
             let _ = guard.read();
         }
         if woke.center
             && let Some(guard) = center_guard
+        {
+            let _ = guard.read();
+        }
+        if woke.toast_surface
+            && let Some(guard) = toast_guard
         {
             let _ = guard.read();
         }
@@ -846,6 +946,10 @@ struct Extra<'fd> {
     /// open (`scootui::frost`): readable only on a wallpaper or setting
     /// change.
     frost: [Option<BorrowedFd<'fd>>; 2],
+    /// The toast subscription's wake pipe.
+    toasts: Option<BorrowedFd<'fd>>,
+    /// The toast surface's Wayland fd, while one is up.
+    toast_surface: Option<BorrowedFd<'fd>>,
 }
 
 /// What one poll found.
@@ -856,6 +960,8 @@ struct Woke {
     center: bool,
     dnd: bool,
     frost: bool,
+    toasts: bool,
+    toast_surface: bool,
 }
 
 /// Polls the bus fd, the timerfd, the Wayland fd (when there is one),
@@ -955,6 +1061,18 @@ fn poll_turn(
             *slot = Some(fds.len() - 1);
         }
     }
+    let toast_fd = extra.toasts.unwrap_or(bus);
+    let mut toasts_at = None;
+    if extra.toasts.is_some() {
+        fds.push(PollFd::new(&toast_fd, PollFlags::IN));
+        toasts_at = Some(fds.len() - 1);
+    }
+    let toast_surface_fd = extra.toast_surface.unwrap_or(bus);
+    let mut toast_surface_at = None;
+    if extra.toast_surface.is_some() {
+        fds.push(PollFd::new(&toast_surface_fd, PollFlags::IN));
+        toast_surface_at = Some(fds.len() - 1);
+    }
     let rest = rest_until.and_then(|until| until.checked_duration_since(Instant::now()));
     let timeout = [stall, server.exec_poll_timeout(), rest, feed.poll_timeout()]
         .into_iter()
@@ -972,6 +1090,7 @@ fn poll_turn(
             .iter()
             .enumerate()
             .all(|(at, fd)| Some(at) == wayland_at || fd.revents().is_empty());
+    let toast_surface = toast_surface_at.is_some_and(|at| !fds[at].revents().is_empty());
     let fired = |at: Option<usize>| at.is_some_and(|at| !fds[at].revents().is_empty());
     Woke {
         wayland: spoke,
@@ -980,6 +1099,8 @@ fn poll_turn(
         center: fired(center_at),
         dnd: fired(dnd_at),
         frost: frost_at.into_iter().any(fired),
+        toasts: fired(toasts_at),
+        toast_surface,
     }
 }
 

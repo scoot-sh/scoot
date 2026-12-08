@@ -63,6 +63,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use scoot_core::{Action, Config};
+use scoot_ipc::{TOAST_DURATION_DEFAULT_MS, TOAST_DURATION_MAX_MS, TOAST_DURATION_MIN_MS};
 use serde::Deserialize;
 use smithay::input::keyboard::{Keysym, xkb};
 
@@ -576,6 +577,85 @@ impl AccessibilityConfig {
     }
 }
 
+/// `[toast]`: brief, history-free confirmations for scoot's own actions and
+/// for shell scripts that ask over IPC. A reload applies it live; the toast
+/// itself is drawn by scootnotify (see `toast.rs`).
+///
+/// Bad values degrade the way every other field in this file does: a warning
+/// naming the key and the default for that field only. `duration` is a
+/// whole number of milliseconds, clamped into the ranges the emitter uses; a
+/// negative number warns and takes the default (a clamp would silently turn
+/// "0 = forever" into half a second).
+#[derive(Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct ToastConfig {
+    enable: Option<bool>,
+    duration: Option<i64>,
+    position: Option<String>,
+    screenshot: Option<bool>,
+    clipboard: Option<bool>,
+    reload: Option<bool>,
+    look: Option<bool>,
+    volume: Option<bool>,
+    brightness: Option<bool>,
+    microphone: Option<bool>,
+}
+
+impl ToastConfig {
+    fn into_settings(self) -> super::toast::ToastSettings {
+        let defaults = super::toast::ToastSettings::default();
+        let duration_ms = match self.duration {
+            None => defaults.duration_ms,
+            Some(ms) if ms < 0 => {
+                tracing::warn!(
+                    duration = ms,
+                    "[toast] duration must not be negative; using the default"
+                );
+                defaults.duration_ms
+            }
+            Some(ms) => {
+                let clamped = u32::try_from(ms)
+                    .unwrap_or(u32::MAX)
+                    .clamp(TOAST_DURATION_MIN_MS, TOAST_DURATION_MAX_MS);
+                if clamped != u32::try_from(ms).unwrap_or(u32::MAX) {
+                    tracing::warn!(
+                        duration = ms,
+                        "[toast] duration is outside {}..={} ms; clamped",
+                        TOAST_DURATION_MIN_MS,
+                        TOAST_DURATION_MAX_MS
+                    );
+                }
+                clamped
+            }
+        };
+        let position = match self.position.as_deref() {
+            None => defaults.position,
+            Some(name) => match scoot_ipc::ToastPosition::parse(name) {
+                Some(position) => position,
+                None => {
+                    tracing::warn!(
+                        position = %name,
+                        "[toast] position is not one of top-right, top-left, bottom-right or bottom-left; using the default"
+                    );
+                    defaults.position
+                }
+            },
+        };
+        super::toast::ToastSettings {
+            enable: self.enable.unwrap_or(defaults.enable),
+            duration_ms,
+            position,
+            screenshot: self.screenshot.unwrap_or(defaults.screenshot),
+            clipboard: self.clipboard.unwrap_or(defaults.clipboard),
+            reload: self.reload.unwrap_or(defaults.reload),
+            look: self.look.unwrap_or(defaults.look),
+            volume: self.volume.unwrap_or(defaults.volume),
+            brightness: self.brightness.unwrap_or(defaults.brightness),
+            microphone: self.microphone.unwrap_or(defaults.microphone),
+        }
+    }
+}
+
 /// `[scroll]`: how scroll binds count continuous motion into steps (see
 /// `scroll_binds.rs`). `step` is a number (integer or float) of scroll units
 /// per step; kept as a raw value so a wrong type warns and falls back to the
@@ -651,6 +731,8 @@ struct FileConfig {
     animation: Option<AnimationConfig>,
     #[serde(default)]
     accessibility: Option<AccessibilityConfig>,
+    #[serde(default)]
+    toast: Option<ToastConfig>,
     #[serde(default)]
     scroll: Option<ScrollConfig>,
     #[serde(default)]
@@ -803,6 +885,10 @@ pub struct LoadedConfig {
     /// `[accessibility]`: what the shell apps are told over IPC
     /// (`reduce-transparency`), all off by default.
     pub accessibility: scoot_ipc::Accessibility,
+    /// `[toast]`: the live gates, hold and corner for scoot's own brief
+    /// confirmations (see `toast.rs`). Every source is on by default; a
+    /// reload applies it live.
+    pub toast: super::toast::ToastSettings,
     /// `[animation]`: the optional window slide, disabled by default.
     /// Re-applied live by a reload; disabling snaps any live slide.
     pub animation: super::animation::AnimationSettings,
@@ -852,6 +938,7 @@ impl LoadedConfig {
             wallpaper: WallpaperSetting::Absent,
             animation: super::animation::AnimationSettings::default(),
             accessibility: scoot_ipc::Accessibility::default(),
+            toast: super::toast::ToastSettings::default(),
             scroll_step: super::scroll_binds::DEFAULT_STEP,
             gestures: super::gesture::GestureConfig::default(),
             client_gestures: false,
@@ -952,6 +1039,7 @@ impl LoadedConfig {
             FloatingRules::from_config(file.floating, &file.window_rule);
         let animation = file.animation.unwrap_or_default().into_settings();
         let accessibility = file.accessibility.unwrap_or_default().into_settings();
+        let toast = file.toast.unwrap_or_default().into_settings();
         let scroll_step = file.scroll.unwrap_or_default().step();
         let gestures_file = file.gestures.unwrap_or_default();
         let gestures = gestures_file.resolve();
@@ -990,6 +1078,7 @@ impl LoadedConfig {
                 wallpaper,
                 animation,
                 accessibility,
+                toast,
                 scroll_step,
                 gestures,
                 client_gestures,
@@ -2080,6 +2169,34 @@ pub fn default_config_toml() -> String {
          # It follows the setting over IPC the moment a reload changes it.\n",
     );
     out.push_str("# reduce-transparency = false\n");
+
+    out.push_str("\n[toast]\n");
+    out.push_str(
+        "# Brief, history-free confirmations for scoot's own actions: a screenshot or\n\
+         # clipboard copy (the capture scripts ask over IPC), a reload that failed or\n\
+         # found something to report, a look change, and (with no bar) a volume,\n\
+         # brightness or microphone level. They never enter the notification center.\n\
+         # Every source is on; `enable = false` turns them all off, and each key\n\
+         # turns one off. `position` is top-right, top-left, bottom-right or\n\
+         # bottom-left; `duration` is milliseconds. Re-applies live on reload.\n",
+    );
+    out.push_str("# enable = true\n");
+    out.push_str(&format!(
+        "# duration = {}  # clamped {}..={}\n",
+        TOAST_DURATION_DEFAULT_MS, TOAST_DURATION_MIN_MS, TOAST_DURATION_MAX_MS,
+    ));
+    out.push_str("# position = \"top-right\"\n");
+    for source in [
+        "screenshot",
+        "clipboard",
+        "reload",
+        "look",
+        "volume",
+        "brightness",
+        "microphone",
+    ] {
+        out.push_str(&format!("# {source} = true\n"));
+    }
 
     out.push_str("\n[scroll]\n");
     out.push_str(
@@ -3236,6 +3353,7 @@ mod tests {
     mod ring_glow;
     mod ring_tint;
     mod scroll;
+    mod toast;
 
     use std::io::Write;
 

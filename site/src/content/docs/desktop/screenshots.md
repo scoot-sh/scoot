@@ -29,6 +29,10 @@ start on demand and run only while something asks.
 | `Shift+Print` | screenshot a picked region | dated file in `~/Pictures` |
 | `Ctrl+Print` | screenshot a picked region | the clipboard |
 
+A capture that lands shows a brief "Screenshot saved" (or "copied") toast
+on a corner: a confirmation, not a notification, so it never enters the
+notification center. Turn it off with [`[toast]`](../scoot/configure.md#toasts).
+
 The binds never fire while the session is locked. The region picker
 dims the screens and draws in the look's colors.
 

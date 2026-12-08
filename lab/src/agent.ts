@@ -154,6 +154,33 @@ export const lab = {
     state.surfaces.popup = true
     return { ok: true }
   },
+  /**
+   * The compositor toast: `source` colors the dot and names the event
+   * (`clipboard`, `screenshot`, `reload`, `look`, `volume`, ...);
+   * `message` is the one line; `value` (0..100) adds a bar; `position` is
+   * a corner. Shows the surface.
+   */
+  setToast(opts: {
+    source?: string
+    message?: string
+    position?: "top-right" | "top-left" | "bottom-right" | "bottom-left"
+    value?: number | null
+    muted?: boolean
+    durationMs?: number
+  }) {
+    const position = opts.position ?? "top-right"
+    if (!["top-right", "top-left", "bottom-right", "bottom-left"].includes(position)) {
+      return { ok: false, error: "position: top-right | top-left | bottom-right | bottom-left" }
+    }
+    if (opts.source !== undefined) state.toast.source = String(opts.source)
+    if (opts.message !== undefined) state.toast.message = String(opts.message)
+    state.toast.position = position
+    state.toast.value = opts.value === undefined ? state.toast.value : opts.value
+    if (opts.muted !== undefined) state.toast.muted = !!opts.muted
+    if (opts.durationMs !== undefined) state.toast.durationMs = Number(opts.durationMs)
+    state.surfaces.toast = true
+    return { ok: true, toast: { ...state.toast } }
+  },
   /** "native" draws only what scoot draws today; "aspirational" adds badged gap effects. */
   setFidelity(mode: "native" | "aspirational") {
     if (mode !== "native" && mode !== "aspirational") return { ok: false, error: "native | aspirational" }

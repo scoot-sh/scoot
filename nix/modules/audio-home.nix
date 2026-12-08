@@ -23,6 +23,12 @@ let
   # way `notifications-home.nix` reads it.
   barBin = (config.programs.scootbar or { }).finalPackage or null;
   scootbarBin = if barBin != null then lib.getExe barBin else "scootbar";
+  # The compositor's own control command: its `toast` request reaches
+  # scootnotify through the `toast` event when a bar is not the one
+  # drawing. The answer says whether a subscriber took it (see
+  # `scoot msg toast`), so a session with no toast surface still falls
+  # through to wob rather than showing nothing.
+  scootBin = if cfg.package != null then lib.getExe' cfg.package "scoot" else "scoot";
 
   # The one helper that reads look-derived values (never hand-mapped here).
   themeLook = import ../lib/look-shipped.nix { inherit lib; };
@@ -253,8 +259,13 @@ let
     if [ "$style" = "muted" ]; then muted="--muted"; fi
     # The bar's toast first: it emerges from the module that shows the
     # same value (the usual corner when that module is not placed). With
-    # no bar running the request fails and wob still shows the level.
+    # no bar, scoot's toast event reaches scootnotify's corner surface;
+    # the reply is a `toast` only when a subscriber took it, so a session
+    # with neither falls through to wob rather than showing nothing.
     if ${scootbarBin} msg toast "$source" "$vol" $muted >/dev/null 2>&1; then
+      :
+    elif ${scootBin} msg toast "$source" --value "$vol" --max 100 $muted 2>/dev/null \
+      | ${jqBin} -e '.type == "toast"' >/dev/null 2>&1; then
       :
     else
       ${scootOsd}/bin/scoot-osd show "$vol" "$style" || echo "scoot-volume: the step landed, the OSD did not show" >&2
@@ -295,6 +306,9 @@ let
       exit 1
     }
     if ${scootbarBin} msg toast brightness "$avg" >/dev/null 2>&1; then
+      :
+    elif ${scootBin} msg toast brightness --value "$avg" --max 100 2>/dev/null \
+      | ${jqBin} -e '.type == "toast"' >/dev/null 2>&1; then
       :
     else
       ${scootOsd}/bin/scoot-osd show "$avg" || echo "scoot-brightness: the step landed, the OSD did not show" >&2

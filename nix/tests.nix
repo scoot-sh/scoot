@@ -1349,6 +1349,23 @@ let
     echo '#!/bin/sh' > $out/bin/scootbg
     chmod +x $out/bin/scootbg
   '';
+  # The capture scripts' toast/skip behavior, with tools that can be made
+  # to fail or cancel from the environment: `SLURP_CANCEL`/`SLURP_OUT`
+  # and `GRIM_FAIL` for the cancelled-picker and failed-grim cases, and a
+  # `scoot` that records the toast it was asked for.
+  toastStub = name: body: pkgs.writeShellScriptBin name body;
+  toastScootStub = toastStub "scoot" ''
+    echo "$*" >> "$SCOOT_TOAST_LOG"
+  '';
+  toastSlurpStub = toastStub "slurp" ''
+    if [ "''${SLURP_CANCEL:-0}" = 1 ]; then exit 1; fi
+    if [ "''${SLURP_OUT+x}" = x ]; then echo "$SLURP_OUT"; else echo "0,0 10x10"; fi
+  '';
+  toastGrimStub = toastStub "grim" ''
+    if [ "''${GRIM_FAIL:-0}" = 1 ]; then exit 1; fi
+    printf png
+  '';
+  toastCopyStub = toastStub "wl-copy" "cat >/dev/null";
   # A stand-in `scootlaunch` for the opt-in evaluations: named like the
   # real package, so `lib.getExe` resolves the binary the scripts name.
   fakeLaunchScoot =
@@ -3986,6 +4003,16 @@ let
     enable = true;
     desktop.enable = true;
     look = "linen";
+  };
+  # ...with tools that can cancel or fail, to pin the capture scripts'
+  # confirmations (no toast after a cancelled picker or a failed grim).
+  hmCaptureToast = evalHome {
+    enable = true;
+    desktop.enable = true;
+    package = toastScootStub;
+    desktop.capture.grimPackage = toastGrimStub;
+    desktop.capture.slurpPackage = toastSlurpStub;
+    desktop.capture.wlClipboardPackage = toastCopyStub;
   };
   # ...on the fuzzel escape hatch (linen, like `hmCapture`): the
   # fuzzel-shape chooser the content checks read.
@@ -8261,6 +8288,7 @@ let
   captureRegionScript = slotScriptBin hmCapture "scoot-capture-region";
   captureRegionNoLook = slotScriptBin hmCaptureNoLook "scoot-capture-region";
   captureClipboardScript = slotScriptBin hmCapture "scoot-capture-clipboard";
+  captureToastClipboard = slotScriptBin hmCaptureToast "scoot-capture-clipboard";
   launchMoon = slotScriptBin hmLaunchLookMoon "scoot-launcher";
   launchGinger = slotScriptBin hmLaunchLookGinger "scoot-launcher";
   # The opt-in's generated files: the launcher wrapper, the clipboard
@@ -20156,7 +20184,33 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q -- " -c '#2f5596ff'" ${captureRegionScript}
     grep -F -q -- " -s '#2f5596ff'" ${captureRegionScript}
     grep -F -q -- "| ${pkgs.wl-clipboard}/bin/wl-copy" ${captureClipboardScript}
-    echo "ok: the screenshot scripts name the slot's tools absolutely"
+    # The confirmation is best-effort and only after a real capture: a
+    # cancelled picker (slurp fails, or empty) and a failed grim must
+    # not toast. `wl-copy` exits 0 on empty stdin, hence pipefail and the
+    # explicit selection check.
+    grep -F -q -- "set -o pipefail" ${captureClipboardScript}
+    grep -F -q -- 'sel="$(${pkgs.slurp}/bin/slurp' ${captureClipboardScript}
+    grep -F -q -- '[ -n "$sel" ] || exit 0' ${captureClipboardScript}
+    grep -F -q -- "msg toast clipboard" ${captureClipboardScript}
+    grep -F -q -- "msg toast screenshot" ${captureOutputScript}
+    grep -F -q -- "msg toast screenshot" ${captureRegionScript}
+    # Behavior: a cancelled picker, an empty selection and a failed grim
+    # leave wl-copy with empty stdin (which exits 0) but must not toast.
+    toastlog=$(mktemp)
+    : > "$toastlog"
+    SCOOT_TOAST_LOG=$toastlog SLURP_CANCEL=1 ${captureToastClipboard} || true
+    if [ -s "$toastlog" ]; then echo "a cancelled picker toasted" >&2; exit 1; fi
+    : > "$toastlog"
+    SCOOT_TOAST_LOG=$toastlog SLURP_OUT= ${captureToastClipboard}
+    if [ -s "$toastlog" ]; then echo "an empty selection toasted" >&2; exit 1; fi
+    : > "$toastlog"
+    SCOOT_TOAST_LOG=$toastlog GRIM_FAIL=1 ${captureToastClipboard} || true
+    if [ -s "$toastlog" ]; then echo "a failed grim toasted" >&2; exit 1; fi
+    : > "$toastlog"
+    SCOOT_TOAST_LOG=$toastlog ${captureToastClipboard}
+    grep -q -- "msg toast clipboard" "$toastlog"
+    rm -f "$toastlog"
+    echo "ok: the clipboard capture toasts only after a real copy"
 
     # 20f. Session identity for screen sharing: every login -- greeter
     #      or console -- exports the Wayland session type (the

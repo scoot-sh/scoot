@@ -257,15 +257,27 @@ let
   captureOutput = pkgs.writeShellScriptBin "scoot-capture-output" ''
     d="$HOME/Pictures"
     mkdir -p "$d"
-    ${grimBin} "$d/scoot-$(date +%Y%m%d-%H%M%S).png"
+    if ${grimBin} "$d/scoot-$(date +%Y%m%d-%H%M%S).png"; then
+      ${scootBin} msg toast screenshot "Screenshot saved" >/dev/null 2>&1 || true
+    fi
   '';
   captureRegion = pkgs.writeShellScriptBin "scoot-capture-region" ''
     d="$HOME/Pictures"
     mkdir -p "$d"
-    ${grimBin} -g "$(${slurpBin}${slurpRegionFlags})" "$d/scoot-$(date +%Y%m%d-%H%M%S).png"
+    if ${grimBin} -g "$(${slurpBin}${slurpRegionFlags})" "$d/scoot-$(date +%Y%m%d-%H%M%S).png"; then
+      ${scootBin} msg toast screenshot "Screenshot saved" >/dev/null 2>&1 || true
+    fi
   '';
   captureClipboard = pkgs.writeShellScriptBin "scoot-capture-clipboard" ''
-    ${grimBin} -g "$(${slurpBin}${slurpRegionFlags})" - | ${clipCopyBin}
+    # `wl-copy` exits 0 on empty stdin, so without pipefail a cancelled
+    # picker (grim failing) still "succeeds" and toasts a copy that never
+    # happened. The selection is checked too: an empty one is a cancel.
+    set -o pipefail
+    sel="$(${slurpBin}${slurpRegionFlags})" || exit 0
+    [ -n "$sel" ] || exit 0
+    if ${grimBin} -g "$sel" - | ${clipCopyBin}; then
+      ${scootBin} msg toast clipboard "Screenshot copied" >/dev/null 2>&1 || true
+    fi
   '';
 
   # The power-profile switch: `powerprofilesctl` by absolute store

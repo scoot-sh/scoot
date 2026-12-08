@@ -62,7 +62,8 @@ page](./center.md#configure-it).
 
 - `width_px`: the card width. Type: integer, 10 to 1024. Default:
   `400`. Example: `width_px = 440`.
-- `margin_px`: the stack's distance from the screen edges. Type:
+- `margin_px`: the stack's and the toast's distance from the screen
+  edges. Type:
   integer, 0 to 128. Default: unset, which follows scoot's
   `[layout] gap` (12 by default), so the stack lines up with the
   windows; 12 under another compositor. Example: `margin_px = 24`.
