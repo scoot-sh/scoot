@@ -252,14 +252,15 @@ fn run_loop(
     // a clock change, held only while the mode will change by itself.
     let mut dnd_timer: Option<rustix::fd::OwnedFd> = None;
     // The toast subscription and its one live surface: opened on the
-    // first event, dropped with the last. A headless daemon (no popup)
-    // has no look to draw with and drops the events.
-    let mut toasts = crate::toast::subscribe::Feed::start();
+    // first event, dropped with the last. A daemon with no compositor has
+    // no surface to draw a toast on, so it never subscribes: scoot then
+    // answers the script a `warning` and the script's OSD fallback runs
+    // instead of the value being dropped.
+    let mut toasts = popup
+        .as_ref()
+        .and_then(|_| crate::toast::subscribe::Feed::start());
     let mut toast: Option<crate::toast::Showing> = None;
     let mut toast_surface: Option<crate::toast_surface::Surface> = None;
-    // The visible frame of a newly mapped toast is the one after its first
-    // buffer, so one draw is owed a moment later.
-    let mut toast_redraw: Option<Instant> = None;
     loop {
         let tick = std::mem::take(&mut wayland_only);
         let (events, capped) = conn.pump();
@@ -300,40 +301,42 @@ fn run_loop(
         // Toasts from scoot: one surface, retargeted, never a stack. The
         // look is the stack's own (a reload swaps it), so a headless
         // daemon with no stack has nothing to draw with and drops them.
-        for incoming in toasts.drain() {
-            quiet = false;
-            let Some(look) = popup.as_ref().map(Popup::look) else {
-                break;
-            };
-            let font = popup.as_ref().and_then(Popup::font);
-            let margin = server.store().config().margin();
-            match toast_surface.as_mut() {
-                Some(surface) => surface.retarget(&incoming, look),
-                None => {
-                    match crate::toast_surface::Surface::open(
-                        &incoming,
-                        look,
-                        font.map(|path| path.as_path()),
-                        margin,
-                    ) {
-                        Ok(surface) => toast_surface = Some(surface),
-                        Err(error) => {
-                            warn(format_args!("scootnotify: no toast surface: {error}"));
-                            continue;
+        if let Some(feed) = toasts.as_mut() {
+            for incoming in feed.drain() {
+                quiet = false;
+                let Some(look) = popup.as_ref().map(Popup::look) else {
+                    break;
+                };
+                let font = popup.as_ref().and_then(Popup::font);
+                let margin = server.store().config().margin();
+                match toast_surface.as_mut() {
+                    Some(surface) => surface.retarget(&incoming, look),
+                    None => {
+                        match crate::toast_surface::Surface::open(
+                            &incoming,
+                            look,
+                            font.map(|path| path.as_path()),
+                            margin,
+                        ) {
+                            Ok(surface) => toast_surface = Some(surface),
+                            Err(error) => {
+                                warn(format_args!("scootnotify: no toast surface: {error}"));
+                                continue;
+                            }
                         }
                     }
                 }
+                let duration = u64::from(incoming.duration_ms.clamp(
+                    scoot_ipc::TOAST_DURATION_MIN_MS,
+                    scoot_ipc::TOAST_DURATION_MAX_MS,
+                ));
+                toast = Some(crate::toast::Showing {
+                    opened: now,
+                    until: now + Duration::from_millis(duration),
+                    timing: look.motion.timing(),
+                    leaving: None,
+                });
             }
-            let duration = u64::from(incoming.duration_ms.clamp(
-                scoot_ipc::TOAST_DURATION_MIN_MS,
-                scoot_ipc::TOAST_DURATION_MAX_MS,
-            ));
-            toast = Some(crate::toast::Showing {
-                opened: now,
-                until: now + Duration::from_millis(duration),
-                timing: look.motion.timing(),
-                leaving: None,
-            });
         }
         let toast_gone = if let Some(surface) = toast_surface.as_mut() {
             surface.dispatch();
@@ -344,7 +347,6 @@ fn run_loop(
         if toast_gone {
             toast_surface = None;
             toast = None;
-            toast_redraw = None;
         }
         // Quiet hours and a lapsing manual choice: the mode as of now
         // (one comparison without either).
@@ -452,17 +454,11 @@ fn run_loop(
         let toast_departed =
             if let (Some(surface), Some(show)) = (toast_surface.as_mut(), toast.as_mut()) {
                 let now = Instant::now();
-                if toast_redraw.is_some_and(|at| now >= at) {
-                    toast_redraw = None;
-                    surface.mark_dirty();
-                }
                 if show.leaving.is_none() && now >= show.until {
                     show.leaving = Some(now);
                 }
                 let animating = show.animating(now);
-                if surface.draw(show.slide(now), animating) && surface.take_first_frame() {
-                    toast_redraw = Some(now + Duration::from_millis(16));
-                }
+                surface.draw(show.slide(now), animating);
                 show.departed(now)
             } else {
                 false
@@ -470,7 +466,6 @@ fn run_loop(
         if toast_departed {
             toast_surface = None;
             toast = None;
-            toast_redraw = None;
         }
         if let Some(popup) = popup.as_mut() {
             popup.draw();
@@ -524,10 +519,6 @@ fn run_loop(
                 show.until
             }
         });
-        let toast_wake = match (toast_wake, toast_redraw) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
         arm_timer(
             &timer,
             next_wake(next_wake(server.earliest_deadline(), relabel), toast_wake),
@@ -575,7 +566,7 @@ fn run_loop(
                 center: center.as_ref().and_then(Center::fd),
                 dnd: dnd_timer.as_ref().map(|timer| timer.as_fd()),
                 frost: frost_fds,
-                toasts: Some(toasts.fd()),
+                toasts: toasts.as_ref().map(crate::toast::subscribe::Feed::fd),
                 toast_surface: toast_surface.as_ref().map(|surface| surface.fd()),
             },
             control,

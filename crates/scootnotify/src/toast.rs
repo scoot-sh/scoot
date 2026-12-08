@@ -37,8 +37,8 @@ pub const PAD: u32 = scootui::surface::PAD;
 pub const DOT: u32 = 10;
 /// The gap between the dot and the line.
 pub const DOT_GAP: u32 = 10;
-/// The minimum width, in ems: the bar toast's own 14 em floor, so the two
-/// read as the same family.
+/// The minimum width, in ems: one em over the bar toast's 13 em floor, so
+/// the two read as the same family.
 pub const MIN_WIDTH_EM: u32 = 14;
 /// The widest a toast grows before the line is ellipsized.
 pub const MAX_WIDTH: u32 = 420;
@@ -102,7 +102,10 @@ pub fn layout(toast: &Toast, look: &Look, text: &Text, shadow_room: Pad) -> Buil
         + PAD * 2
         + DOT
         + DOT_GAP;
-    let width = natural.clamp(min_width, MAX_WIDTH);
+    // A large `font-size` (the look allows up to 256 px) can put the 14 em
+    // floor above the cap: clamp the floor first instead of asking
+    // `clamp` for min > max.
+    let width = natural.clamp(min_width.min(MAX_WIDTH), MAX_WIDTH);
     let line_room = width.saturating_sub(PAD * 2 + DOT + DOT_GAP).max(1);
     let line = ellipsize(&toast.message, text, em, line_room);
     let bar = toast.bar().map(|_| Rect {
@@ -162,7 +165,7 @@ fn colors(look: &Look, source: &str, muted: bool) -> Colors {
         ink,
         surface,
     ));
-    let fill = (surface, surface);
+    let fill = look.fill_stops();
     let wash = look.app_accent.then_some(accent.fill);
     let card = crate::view::layout::Inks::of(
         look,

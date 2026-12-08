@@ -458,6 +458,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                     "columns" => events.push(EventKind::Columns),
                     "switcher" => events.push(EventKind::Switcher),
                     "accessibility" => events.push(EventKind::Accessibility),
+                    "toast" => events.push(EventKind::Toast),
                     other => {
                         return Err(
                             match scoot_ipc::suggest(
@@ -472,6 +473,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     "columns",
                                     "switcher",
                                     "accessibility",
+                                    "toast",
                                 ],
                             ) {
                                 Some(suggestion) => Error::Hinted {
@@ -481,7 +483,7 @@ fn message(mut args: impl Iterator<Item = String>) -> Result<Msg, Error> {
                                     topic: "help subscribe",
                                 },
                                 None => Error::Unknown(format!(
-                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns, switcher, accessibility)"
+                                    "event {other} (known events: output, keyboard, workspace, lock, look, global-shortcut, columns, switcher, accessibility, toast)"
                                 )),
                             },
                         );
@@ -1399,6 +1401,32 @@ mod tests {
             help.lines()
                 .any(|line| line.trim().starts_with("subscribe [EVENT...]")),
             "--help hides the subscribe verb"
+        );
+    }
+
+    #[test]
+    fn subscribe_takes_the_toast_kind() {
+        assert_eq!(
+            parse_msg_args(&["subscribe", "toast"]),
+            Ok(Msg {
+                request: Request::Subscribe {
+                    events: vec![EventKind::Toast],
+                },
+                out: None,
+                json: false,
+                wait_locked: false,
+            })
+        );
+        assert_eq!(
+            parse_msg_args(&["subscribe", "output", "toast"]),
+            Ok(Msg {
+                request: Request::Subscribe {
+                    events: vec![EventKind::Output, EventKind::Toast],
+                },
+                out: None,
+                json: false,
+                wait_locked: false,
+            })
         );
     }
 

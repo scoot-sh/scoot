@@ -88,10 +88,10 @@ struct App {
     shadow: Option<scootui::paint::Shadow>,
     /// The margin last sent (the shadow's room comes out of it).
     margin_sent: [u32; 4],
-    /// The surface has not had its visible frame yet: a newly mapped layer
-    /// surface is positioned by the commit after its first buffer, so the
-    /// daemon draws one more frame a moment later.
-    first_frame: bool,
+    /// A draw was skipped because both buffers were held: the next release
+    /// retries it. Releases otherwise never dirty the surface (a commit
+    /// would release, which would redraw, which would commit: a busy loop).
+    draw_skipped: bool,
     /// The configured distance from the output's edges.
     margin: u32,
     /// The corner the surface is anchored to.
@@ -141,7 +141,7 @@ impl Surface {
             built,
             shadow: None,
             margin_sent: [0; 4],
-            first_frame: true,
+            draw_skipped: false,
             margin,
             position: toast.position,
             sized: (0, 0),
@@ -187,18 +187,6 @@ impl Surface {
     /// Whether the surface has been configured and has a draw owed.
     pub fn wants_draw(&self) -> bool {
         self.app.live.is_some() && self.app.configured && self.app.dirty
-    }
-
-    /// Marks a draw owed (the deferred second frame).
-    pub fn mark_dirty(&mut self) {
-        self.app.dirty = true;
-    }
-
-    /// Takes the "one more frame is owed" flag, so only one extra draw is
-    /// scheduled. A newly mapped layer surface is positioned by the commit
-    /// after its first buffer; the second frame is the one that shows.
-    pub fn take_first_frame(&mut self) -> bool {
-        std::mem::take(&mut self.app.first_frame)
     }
 
     /// Prepares a read from the connection, to be consumed after the poll
@@ -282,9 +270,6 @@ impl Surface {
         let Some(shm) = self.app.shm.clone() else {
             return false;
         };
-        let Some(compositor) = self.app.compositor.clone() else {
-            return false;
-        };
         // The slide moves the layer surface's margin toward the screen
         // edge; the buffer never redraws for it and nothing is clipped.
         let margin = slid_margin(self.app.margin_sent, self.app.position, slide);
@@ -292,10 +277,6 @@ impl Surface {
             return false;
         };
         live.set_margin(margin);
-        // Empty input region: the toast never takes a click or a key.
-        let region = compositor.create_region(&qh, ());
-        live.surface().set_input_region(Some(&region));
-        region.destroy();
         let slot = match self
             .app
             .buffers
@@ -303,6 +284,7 @@ impl Surface {
         {
             Ok(Some(slot)) => slot,
             Ok(None) => {
+                self.app.draw_skipped = true;
                 self.app.dirty = true;
                 return false;
             }
@@ -340,7 +322,16 @@ impl Surface {
         live.surface().commit();
         slot.mark_committed();
         self.app.demand.drew(frame);
+        self.app.draw_skipped = false;
         self.app.dirty = false;
+        // The commit is only queued until the socket is flushed: without
+        // this the first (or only) buffer can sit unsent until the next
+        // unrelated turn, and a toast with `motion = "none"` only has the
+        // deadline turn left.
+        if self.queue.flush().is_err() {
+            self.app.gone = true;
+            return false;
+        }
         true
     }
 }
@@ -393,6 +384,11 @@ impl App {
         // the pointer, else its primary.
         let live = LayerLive::create(&globals, None, &spec, qh, ())
             .map_err(|error| OpenError(error.to_string()))?;
+        // Empty input region, set once: every click and key passes through.
+        // A layer surface without a region takes input everywhere.
+        let region = compositor.create_region(qh, ());
+        live.surface().set_input_region(Some(&region));
+        region.destroy();
         self.live = Some(live);
         self.sized = (width, height);
         self.margin_sent = margin;
@@ -618,7 +614,9 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for App {
     ) {
         if let wl_buffer::Event::Release = event {
             app.buffers.released(buffer);
-            app.dirty = true;
+            if app.draw_skipped {
+                app.dirty = true;
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::view::render::tests::make_text;
 use scoot_ipc::{Toast, ToastPosition};
+use scootui::density::Scale;
 use scootui::motion::Timing;
 
 fn toast(message: &str, value: Option<(u32, u32)>, muted: bool, duration_ms: u32) -> Toast {
@@ -181,4 +182,53 @@ fn motion_none_never_moves_and_ease_out_starts_inside() {
     assert_eq!(leaving.slide(at), 0);
     assert!(leaving.animating(at + Duration::from_millis(50)));
     assert!(leaving.departed(at + Duration::from_millis(200)));
+}
+
+#[test]
+fn a_large_font_cannot_put_the_floor_above_the_cap() {
+    let text = make_text();
+    for size in [30.0, 31.0, 40.0, 256.0] {
+        let look = Look {
+            font_size_px: size,
+            ..Look::default()
+        };
+        let built = layout(
+            &toast("a line that has to fit", None, false, 900),
+            &look,
+            &text,
+            shadow_room(&look),
+        );
+        let floor = ((MIN_WIDTH_EM as f32 * size).ceil() as u32).min(MAX_WIDTH);
+        assert!(
+            built.fill.width <= MAX_WIDTH,
+            "{size}: {}",
+            built.fill.width
+        );
+        assert!(built.fill.width >= floor, "{size}: {}", built.fill.width);
+    }
+}
+
+#[test]
+fn the_paint_maps_the_logical_toast_at_a_fractional_scale() {
+    let mut text = make_text();
+    let look = Look::default();
+    let built = layout(
+        &toast("Screenshot copied", Some((49, 100)), false, 900),
+        &look,
+        &text,
+        shadow_room(&look),
+    );
+    let dev = crate::view::dev::Dev::new(Scale::Fractional(180));
+    let (width, height) = (dev.len(built.width), dev.len(built.height));
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    let mut canvas = scootui::paint::Canvas::new(&mut pixels, width, height).unwrap();
+    paint(&mut canvas, &built, &look, &mut text, None, dev);
+    // Inside the fill's top-left corner (two device pixels in) is opaque;
+    // the top-right corner of the surface is outside the rounded fill.
+    let inside = canvas
+        .pixel(dev.x_at(built.fill.x + 2), dev.y_at(built.fill.y + 2))
+        .unwrap();
+    assert!(inside[3] > 0);
+    let outside = canvas.pixel(width - 1, 0).unwrap();
+    assert_eq!(outside[3], 0);
 }

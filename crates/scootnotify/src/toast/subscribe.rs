@@ -39,17 +39,20 @@ impl Feed {
     /// (`SCOOT_SOCKET`, else `$XDG_RUNTIME_DIR/scoot.sock`). A session with
     /// no compositor simply reconnects once a second in the thread; the
     /// daemon never waits on it.
-    pub fn start() -> Self {
+    pub fn start() -> Option<Self> {
         Self::spawn(None)
     }
 
     /// [`Feed::start`] on an explicit socket path, for tests.
-    pub fn start_at(path: &std::path::Path) -> Self {
+    pub fn start_at(path: &std::path::Path) -> Option<Self> {
         Self::spawn(Some(path.to_path_buf()))
     }
 
-    fn spawn(path: Option<std::path::PathBuf>) -> Self {
-        let (wake, writer) = UnixStream::pair().expect("a socketpair for the toast wake");
+    fn spawn(path: Option<std::path::PathBuf>) -> Option<Self> {
+        // A descriptor shortage is a reason to serve no toasts (the
+        // compositor's reply then says "no subscriber" and a script's OSD
+        // fallback runs), never to panic the notification daemon.
+        let (wake, writer) = UnixStream::pair().ok()?;
         let _ = wake.set_nonblocking(true);
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -57,13 +60,13 @@ impl Feed {
         let thread = thread::Builder::new()
             .name(String::from("scootnotify-toasts"))
             .spawn(move || run(path.as_deref(), &tx, writer, &stop_thread))
-            .ok();
-        Self {
+            .ok()?;
+        Some(Self {
             wake,
             rx,
             stop,
-            thread,
-        }
+            thread: Some(thread),
+        })
     }
 
     /// The wake pipe's read end: what the daemon polls.

@@ -758,8 +758,9 @@ in
         description = ''
           Run the audio baseline: PipeWire with WirePlumber (their
           packages beside this), the keymap's volume, brightness and
-          mic-mute binds through the OSD scripts, the bar's toast for
-          the value, and the wob OSD fallback on the `overlay` layer.
+          mic-mute binds through the OSD scripts, a toast for the value
+          (the bar's module first, else scootnotify's corner), and the
+          wob OSD fallback on the `overlay` layer.
           Without it nothing answers the volume binds' `wpctl` calls and
           the hardware binds run silent.
         '';
@@ -769,8 +770,9 @@ in
         type = lib.types.enum [ "wob" ];
         default = "wob";
         description = ''
-          The program behind the OSD fallback, used when no bar is
-          running (with a bar, the value is a toast from the module).
+          The program behind the OSD fallback, used when neither the
+          bar's module toast nor scootnotify's corner toast can show
+          (with a bar, the value is a toast from the module).
           Only wob today (a single-purpose overlay bar with no toolkit
           -- see site/src/content/docs/desktop/sound.md for the measured
           pick); a future scoot OSD widens this enum, the option and the

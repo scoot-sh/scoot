@@ -36,8 +36,9 @@ source module is not placed on *that* output — including when it is
 placed on another monitor — the popup enters from that bar's right end.
 If no bar is running (or the request fails), scootnotify's corner toast
 draws the same level -- the same surface as scoot's own confirmations, in
-the [`[toast]`](../scoot/configure.md#toasts) colors and corner. Only with
-no toast surface either does the profile fall back to the wob OSD.
+the look's colors, at the [`[toast]`](../scoot/configure.md#toasts) corner
+and for its duration. Only with no toast surface either does the profile
+fall back to the wob OSD.
 
 ![The volume toast emerging from the volume module on the default Afterglow desktop](../../../assets/audio-toast.png)
 

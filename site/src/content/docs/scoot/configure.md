@@ -267,8 +267,8 @@ shows, the "Look changed" after a swap. They are **not** notifications:
 they never enter the notification center or its history, never take focus,
 and take no input. scootnotify draws one on a corner for `duration` and
 drops it. A session with no toast surface (no scootnotify running) shows
-nothing; the volume and brightness scripts fall back to the wob OSD in
-that case.
+nothing; the volume, brightness and mic-mute scripts fall back to the
+wob OSD in that case.
 
 | Field | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
@@ -295,7 +295,9 @@ that case.
 # microphone = true
 ```
 
-`scoot msg toast SOURCE [MESSAGE] [--value N] [--max N] [--muted]` asks
+A position changed while a toast is up applies when the surface next
+opens: the toast already on screen keeps its corner. `scoot msg toast SOURCE [MESSAGE] [--value N]
+[--max N] [--muted]` asks
 for one from a script; the reply is the composed `toast` object when a
 subscriber took it, or a `warning` when none is running (a script with an
 OSD fallback reads that as "show the OSD"). Workspace switches have no

@@ -71,7 +71,11 @@ const style = computed(() => {
 
 <template>
   <div class="toast" :style="style" data-surface="toast" role="status" :aria-label="toast.message">
-    <div class="wash" :style="{ background: `linear-gradient(90deg, ${rgba(accent, C.wash / 255)}, transparent ${C.washReach}%)` }" />
+    <div
+      v-if="n.appAccent"
+      class="wash"
+      :style="{ background: `linear-gradient(90deg, ${rgba(accent, C.wash / 255)}, transparent ${C.washReach}%)` }"
+    />
     <div class="row">
       <div class="dot" :style="{ width: `${dot}px`, height: `${dot}px`, background: accent }" />
       <div class="line" :style="{ color: col.fg, fontWeight: String(n.titleWeight) }">{{ toast.message }}</div>
