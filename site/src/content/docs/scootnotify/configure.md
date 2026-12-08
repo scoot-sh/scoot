@@ -614,6 +614,22 @@ faintly across the card from its left edge. A critical card keeps the
 foot →", and a close button (×) appears in the top-right corner. The
 pointer anywhere on the stack pauses every card's expiry.
 
+While the pointer is on a card, a small map of its source window's
+workspace appears under the card: one cell per tiled column. The source
+column is lit in the card's accent — the app's own color by default,
+the look's accent with `card.app-accent = false`, and `urgent` on a
+critical card. The other cells use the look's `pressed` step over the
+card surface, the same tint the bar's minimap uses when its
+`app-colors` is off; with `app-colors` on (the bar's default) the bar
+paints unmarked columns in each app's own hue, so the two surfaces can
+differ there. It says where the click will land before the click,
+including for a source on another workspace (the bar's minimap marks
+only the current strip). Up to 24 cells are drawn: past that the map
+clips around the source and a small dot at each clipped side says so.
+A click on the map is a click on the card's body, so it goes to the
+same window. There is no map for a floating window (it sits in no
+column), for no match, or with origins off.
+
 **Clicks:** a click on the card's body goes to the app: under scoot the
 window the notification came from is focused and scrolled into view,
 then the notification's `default` action runs, or the card closes when

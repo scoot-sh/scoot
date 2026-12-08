@@ -451,9 +451,11 @@ first tinted; a meta line last ("foot · now", said once for a burst); a lit
 top edge on dark looks; a 1 px ring (urgent, with a `!` tile, for critical);
 and a "N more · Clear all" pill. `lab.setNotifyHover(0)` rests the pointer
 on a card: it lifts, the meta line reads "Go to foot →", and the close button
-shows. `lab.notify-direction = "deck"` draws the opt-in `stack = "deck"`
-(`lab.setNotifyFan(true)` fans it out); `"tether"` adds a column map under
-each card (`gap:notify-tether`, not native). The samples are the thesis's: a
+shows. The hovered card also draws its source workspace's column map under
+itself, the source column lit (native since YAC-524; it shows in every
+direction). `lab.notify-direction = "deck"` draws the opt-in `stack = "deck"`
+(`lab.setNotifyFan(true)` fans it out); `"tether"` names the same native map.
+The samples are the thesis's: a
 build updating in place, a compositor screenshot event, an agent waiting, a
 critical battery. Native but not mocked here: the exit motions (dismissed
 slides to the edge, expired glides up toward the bar).

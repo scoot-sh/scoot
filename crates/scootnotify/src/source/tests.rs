@@ -62,7 +62,74 @@ fn the_worker_answers_off_the_calling_thread() {
         wait(&mut resolver, Duration::from_secs(2)),
         Some(Found {
             seq: 1,
-            window: Some(7)
+            window: Some(7),
+            map: Some(crate::origin::ColumnMap {
+                column: 1,
+                columns: 1
+            }),
+        })
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn one_windows_query_answers_the_mark_and_the_tether() {
+    let dir = tempfile::TempDir::with_prefix("scootnotify-source-map").unwrap();
+    let socket = dir.path().join("scoot.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        assert_eq!(line.trim_end(), r#"{"type":"windows"}"#);
+        (&stream)
+            .write_all(
+                br#"{"type":"windows","windows":[{"id":6,"app_id":"foot","pid":42,"output":0,"workspace":1,"floating":false,"rect":{"x":0}},{"id":7,"app_id":"foot","pid":43,"output":0,"workspace":1,"floating":false,"rect":{"x":900}},{"id":8,"app_id":"foot","pid":44,"output":0,"workspace":1,"floating":false,"rect":{"x":1800}}]}
+"#,
+            )
+            .unwrap();
+    });
+    let mut resolver = Resolver::new().unwrap();
+    resolver.request(request(2, socket));
+    assert_eq!(
+        wait(&mut resolver, Duration::from_secs(2)),
+        Some(Found {
+            seq: 2,
+            window: Some(6),
+            map: Some(crate::origin::ColumnMap {
+                column: 1,
+                columns: 3,
+            }),
+        })
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn a_floating_source_marks_its_window_without_a_tether() {
+    let dir = tempfile::TempDir::with_prefix("scootnotify-source-float").unwrap();
+    let socket = dir.path().join("scoot.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        assert_eq!(line.trim_end(), r#"{"type":"windows"}"#);
+        (&stream)
+            .write_all(
+                br#"{"type":"windows","windows":[{"id":7,"app_id":"foot","pid":42,"output":0,"workspace":0,"floating":true,"rect":{"x":600}}]}
+"#,
+            )
+            .unwrap();
+    });
+    let mut resolver = Resolver::new().unwrap();
+    resolver.request(request(3, socket));
+    assert_eq!(
+        wait(&mut resolver, Duration::from_secs(2)),
+        Some(Found {
+            seq: 3,
+            window: Some(7),
+            map: None,
         })
     );
     server.join().unwrap();

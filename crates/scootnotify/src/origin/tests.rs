@@ -227,6 +227,60 @@ fn the_column_counts_tiled_windows_left_to_right_on_their_workspace() {
 }
 
 #[test]
+fn the_column_map_is_the_source_workspace_and_output() {
+    let tiled = |id, x, output, workspace| Window {
+        x,
+        output,
+        workspace,
+        ..window(id, Some(id as u32), "a", false)
+    };
+    let windows = [
+        tiled(1, 0, 1, 0),
+        tiled(2, 900, 1, 0),
+        tiled(3, 1800, 1, 0),
+        // Another workspace on the same output: its own two columns.
+        tiled(4, 0, 1, 1),
+        tiled(5, 900, 1, 1),
+        // Another output: never counted with the first's.
+        tiled(6, 0, 2, 0),
+        Window {
+            floating: true,
+            ..tiled(7, 600, 1, 0)
+        },
+    ];
+    assert_eq!(
+        locate_in(&windows, &[2], &[]),
+        Some(Located {
+            window: 2,
+            map: Some(ColumnMap {
+                column: 2,
+                columns: 3,
+            }),
+        })
+    );
+    assert_eq!(
+        locate_in(&windows, &[5], &[]),
+        Some(Located {
+            window: 5,
+            map: Some(ColumnMap {
+                column: 2,
+                columns: 2,
+            }),
+        }),
+        "a source on another workspace maps that workspace"
+    );
+    assert_eq!(
+        locate_in(&windows, &[7], &[]),
+        Some(Located {
+            window: 7,
+            map: None,
+        }),
+        "a floating source has no column map"
+    );
+    assert_eq!(locate_in(&windows, &[99], &[]), None);
+}
+
+#[test]
 fn a_scoot_with_a_full_backlog_gives_up_within_the_timeout() {
     use std::time::Instant;
 
@@ -296,7 +350,7 @@ fn a_wedged_source_query_is_bounded_for_the_worker() {
     });
     let start = Instant::now();
     assert!(
-        source_window_at(
+        locate_at(
             &path,
             &[4242],
             &["foot"],
@@ -318,8 +372,14 @@ fn a_mark_finds_only_the_source_window_from_one_query() {
     ]});
     let (path, scoot) = fake_scoot("source-window", windows, json!({"type": "ok"}));
     assert_eq!(
-        source_window_at(&path, &[9000, 4242], &[], LOCATE_TIMEOUT),
-        Some(12)
+        locate_at(&path, &[9000, 4242], &[], LOCATE_TIMEOUT),
+        Some(Located {
+            window: 12,
+            map: Some(ColumnMap {
+                column: 2,
+                columns: 2
+            }),
+        })
     );
     drop(UnixStream::connect(&path));
     let _ = scoot.join();
@@ -330,8 +390,14 @@ fn a_mark_finds_only_the_source_window_from_one_query() {
     ]});
     let (path, scoot) = fake_scoot("source-window-name", windows, json!({"type": "ok"}));
     assert_eq!(
-        source_window_at(&path, &[], &["mpv"], LOCATE_TIMEOUT),
-        Some(1)
+        locate_at(&path, &[], &["mpv"], LOCATE_TIMEOUT),
+        Some(Located {
+            window: 1,
+            map: Some(ColumnMap {
+                column: 1,
+                columns: 1
+            }),
+        })
     );
     drop(UnixStream::connect(&path));
     let _ = scoot.join();

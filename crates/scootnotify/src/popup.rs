@@ -277,6 +277,9 @@ pub struct App {
     /// a busy loop at full CPU).
     draw_skipped: bool,
     stack: Stack,
+    /// The hovered card's source column map, drawn under that card alone.
+    /// Set by the daemon from the resolved source; `None` at rest.
+    tether: Option<layout::Tether>,
     /// Cards in flight between layouts (entrances, exits, restacks); empty
     /// and memory-free whenever the look moves nothing or nothing moves.
     motion: Motion,
@@ -515,6 +518,7 @@ impl App {
             sized_to: None,
             draw_skipped: false,
             stack: Stack::empty(),
+            tether: None,
             icons: HashMap::new(),
             urgencies: HashMap::new(),
             unpresented: Vec::new(),
@@ -746,6 +750,9 @@ impl App {
         // (their pause was the pointer's, which is gone with the pixels).
         self.set_pointer_in(false);
         self.hover = None;
+        // No card can be hovered on a surface that is gone, so its row
+        // cannot carry into the next stack.
+        self.tether = None;
     }
 
     /// The surface's height in logical pixels: what the layout is drawn
@@ -844,6 +851,15 @@ impl App {
         }
         self.touch_down = down;
         self.refresh_inside();
+    }
+
+    /// Sets the tether drawn under the hovered card: a change asks for the
+    /// next layout; the same map costs nothing.
+    fn set_tether(&mut self, tether: Option<layout::Tether>) {
+        if self.tether != tether {
+            self.tether = tether;
+            self.refresh_due = true;
+        }
     }
 
     /// Pushes the inside state the pointer and any touch make, once.
@@ -1746,6 +1762,12 @@ impl Popup {
         self.app.refresh_due
     }
 
+    /// Sets the source column map drawn under the hovered card, or clears
+    /// it. A change asks for the next layout; the same map costs nothing.
+    pub fn set_tether(&mut self, tether: Option<layout::Tether>) {
+        self.app.set_tether(tether);
+    }
+
     /// Whether the compositor went away: the daemon exits 1 (the unit
     /// goes with the session), like the bus-gone path.
     pub fn gone(&self) -> bool {
@@ -1782,7 +1804,16 @@ impl Popup {
             app.wall.set_tz(tz);
         }
         let pad = app.shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
-        let list = layout::layout_styled(live, &app.config, text, em, now_ms, &app.look, &app.wall);
+        let list = layout::layout_with_tether(
+            live,
+            &app.config,
+            text,
+            em,
+            now_ms,
+            &app.look,
+            &app.wall,
+            app.tether,
+        );
         let deck = app.config.stack == crate::config::StackStyle::Deck;
         let list = if deck && !app.fanned {
             let critical = |id: u32| {

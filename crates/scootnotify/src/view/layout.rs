@@ -96,6 +96,25 @@ pub const IMAGE_GAP: u32 = 10;
 /// The image's corner radius, in logical pixels (never past the card's).
 pub const IMAGE_RADIUS: u32 = 8;
 
+/// The space above the tether's column map, in logical pixels.
+pub const TETHER_ABOVE: u32 = 12;
+/// A tether cell's widest size, in logical pixels: the same 22 x 14 block
+/// the lab's sketch drew, shrunk to fit more columns.
+pub const TETHER_CELL: u32 = 22;
+/// A tether cell's height, in logical pixels.
+pub const TETHER_H: u32 = 14;
+/// The gap between tether cells, in logical pixels.
+pub const TETHER_GAP: u32 = 4;
+/// The narrowest a tether cell shrinks to before the map clips.
+pub const TETHER_MIN_CELL: u32 = 4;
+/// The most tether cells drawn at once: a map of 100 columns keeps this
+/// window around the source, with a hint dot at each clipped side.
+pub const TETHER_MAX_CELLS: u32 = 24;
+/// The clipped-side hint dot's side, in logical pixels.
+pub const TETHER_HINT: u32 = 3;
+/// A tether cell's corner radius, in logical pixels.
+pub const TETHER_RADIUS: u32 = 4;
+
 /// The header's text size over the body's (11 px at 13).
 pub fn meta_em(em: f32) -> f32 {
     em * 11.0 / 13.0
@@ -168,6 +187,46 @@ pub enum Part {
     Close,
 }
 
+/// The source column map a hovered card draws: the card it belongs to, the
+/// source's 1-based column and how many tiled columns its workspace has.
+/// Resolved by the daemon from the same `windows` reply as the bar's mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tether {
+    pub card: u32,
+    pub column: u32,
+    pub columns: u32,
+}
+
+/// A laid-out tether: the cell rectangles left to right and which one is
+/// the source, with a hint dot when the map clips a side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TetherRow {
+    pub cells: Vec<Rect>,
+    /// The source cell's index in [`TetherRow::cells`].
+    pub lit: usize,
+    /// A dot beyond the first cell when columns were clipped on the left.
+    pub left: Option<Rect>,
+    /// A dot beyond the last cell when columns were clipped on the right.
+    pub right: Option<Rect>,
+}
+
+/// A tether map's plan over its available width: which range of columns is
+/// drawn, how wide each cell is, and whether a side was clipped. Pure, so
+/// the lab pins the same cases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TetherPlan {
+    /// The 0-based first column drawn.
+    pub first: u32,
+    /// How many columns are drawn.
+    pub count: u32,
+    /// Each cell's width, in logical pixels.
+    pub cell: u32,
+    /// Columns before the drawn window: a dot goes at the row's left.
+    pub more_left: bool,
+    /// Columns past the drawn window: a dot goes at the row's right.
+    pub more_right: bool,
+}
+
 /// One visible card: every rectangle the paint and the pointer need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
@@ -230,6 +289,9 @@ pub struct Card {
     pub wash: Option<Color>,
     /// The fill under the pointer: a hover step lighter (the card lifts).
     pub lifted: (Color, Color),
+    /// The source column map under the card, drawn only while the card is
+    /// hovered: `None` at rest, with no source, or for a floating source.
+    pub tether: Option<TetherRow>,
 }
 
 /// The app color washed across a card's left: the shared surface wash
@@ -272,6 +334,9 @@ pub struct Inks {
     /// The lit top edge's alpha: [`EDGE_LIGHT_ALPHA`] on a dark surface, 0
     /// (none drawn) on a light one.
     pub edge: u8,
+    /// A tether cell that is not the source: the bar minimap's unfocused
+    /// block, the ladder's pressed step over the card surface.
+    pub tether: Color,
 }
 
 impl Inks {
@@ -320,6 +385,7 @@ impl Inks {
             } else {
                 0
             },
+            tether: look.over_surface(ladder.pressed),
         }
     }
 }
@@ -342,6 +408,13 @@ impl Card {
         self.progress_bar.iter_mut().for_each(&mut rect);
         for button in &mut self.buttons {
             rect(&mut button.rect);
+        }
+        if let Some(tether) = &mut self.tether {
+            for cell in &mut tether.cells {
+                rect(cell);
+            }
+            tether.left.iter_mut().for_each(&mut rect);
+            tether.right.iter_mut().for_each(&mut rect);
         }
         line(&mut self.app);
         line(&mut self.go);
@@ -441,6 +514,68 @@ impl Stack {
     }
 }
 
+/// The columns a tether draws in `available` logical pixels: all of them
+/// when they fit (cells shrink from [`TETHER_CELL`] to
+/// [`TETHER_MIN_CELL`]), else at most [`TETHER_MAX_CELLS`] around `column`
+/// with a hint dot at each clipped side. `columns` and `column` are the
+/// source's workspace count and 1-based column; an out-of-range map or no
+/// room is an empty plan.
+pub fn tether_plan(columns: u32, column: u32, available: u32) -> TetherPlan {
+    let empty = TetherPlan {
+        first: 0,
+        count: 0,
+        cell: 0,
+        more_left: false,
+        more_right: false,
+    };
+    if columns == 0 || column == 0 || column > columns || available == 0 {
+        return empty;
+    }
+    // How many cells of `width` fit in `room`, capped at the drawn maximum.
+    let fit = |width: u32, room: u32| {
+        ((room.saturating_add(TETHER_GAP)) / (width.saturating_add(TETHER_GAP)))
+            .clamp(1, TETHER_MAX_CELLS)
+    };
+    let natural = columns.min(fit(TETHER_CELL, available));
+    let (count, cell) = if natural >= columns {
+        // One column on a card narrower than a cell shrinks the cell instead
+        // of overflowing the text column.
+        (columns, TETHER_CELL.min(available).max(1))
+    } else {
+        // Reserve a dot and its gap at each clipped side, then shrink the
+        // cells to fit as many columns as that room allows. No room for a
+        // cell between the dots is no map at all.
+        let room = available.saturating_sub(2 * (TETHER_HINT + TETHER_GAP));
+        if room < TETHER_MIN_CELL {
+            return empty;
+        }
+        let mut count = columns.min(fit(TETHER_MIN_CELL, room)).max(1);
+        let mut cell = ((room.saturating_sub(TETHER_GAP * (count - 1))) / count)
+            .clamp(TETHER_MIN_CELL, TETHER_CELL);
+        while count > 1 && count * cell + TETHER_GAP * (count - 1) > room {
+            count -= 1;
+            cell = ((room.saturating_sub(TETHER_GAP * (count - 1))) / count)
+                .clamp(TETHER_MIN_CELL, TETHER_CELL);
+        }
+        (count, cell)
+    };
+    let index = column - 1;
+    let first = if count >= columns {
+        0
+    } else {
+        index
+            .saturating_sub(count / 2)
+            .min(columns.saturating_sub(count))
+    };
+    TetherPlan {
+        first,
+        count,
+        cell,
+        more_left: first > 0,
+        more_right: first.saturating_add(count) < columns,
+    }
+}
+
 /// Lays out `live` (oldest first) newest-on-top with the default look and
 /// times in UTC: at most `config.max_visible` cards, the rest counted
 /// hidden. `now_ms` decides whether a time or a date shows (CLOCK_REALTIME
@@ -521,6 +656,23 @@ pub fn layout_styled(
     now_ms: u64,
     look: &Look,
     wall: &Wall,
+) -> Stack {
+    layout_with_tether(live, config, text, em, now_ms, look, wall, None)
+}
+
+/// [`layout_styled`], with the source column map drawn under `tether`'s
+/// card (the hovered one): a row is added to that card alone, at layout
+/// time, so no card pays for it at rest.
+#[allow(clippy::too_many_arguments)] // The styled layout's inputs plus the one row.
+pub fn layout_with_tether(
+    live: &[&Notification],
+    config: &Config,
+    text: &Text,
+    em: f32,
+    now_ms: u64,
+    look: &Look,
+    wall: &Wall,
+    tether: Option<Tether>,
 ) -> Stack {
     let tracking = look.title_tracking();
     let body_m = Metrics::of(text, em);
@@ -736,6 +888,65 @@ pub fn layout_styled(
         card_y += meta_m.line_h;
         // The tile is never taller than the card's content.
         card_y = card_y.max(top + TILE_PX);
+        // The source column map, on its card alone: a row of the workspace's
+        // columns under the meta line, shrunk or clipped to the text column,
+        // the source lit. The row is inside the card body, so its click is
+        // the card's own "go".
+        let tether_row = tether
+            .filter(|map| {
+                map.card == note.id
+                    && map.column >= 1
+                    && map.columns >= 1
+                    && map.column <= map.columns
+            })
+            .and_then(|map| {
+                let top = card_y.saturating_add(TETHER_ABOVE);
+                // The body's text column: an image keeps its own column at
+                // the right, so the cells must stop before it.
+                let available = text_w;
+                let plan = tether_plan(map.columns, map.column, available);
+                if plan.count == 0 {
+                    return None;
+                }
+                let mut x = text_x;
+                let dot_y = top + (TETHER_H - TETHER_HINT) / 2;
+                let left = plan.more_left.then(|| {
+                    let dot = Rect {
+                        x,
+                        y: dot_y,
+                        width: TETHER_HINT,
+                        height: TETHER_HINT,
+                    };
+                    x = x.saturating_add(TETHER_HINT + TETHER_GAP);
+                    dot
+                });
+                let mut cells = Vec::with_capacity(plan.count as usize);
+                for _ in 0..plan.count {
+                    cells.push(Rect {
+                        x,
+                        y: top,
+                        width: plan.cell,
+                        height: TETHER_H,
+                    });
+                    x = x.saturating_add(plan.cell + TETHER_GAP);
+                }
+                let right = plan.more_right.then_some(Rect {
+                    x,
+                    y: dot_y,
+                    width: TETHER_HINT,
+                    height: TETHER_HINT,
+                });
+                card_y = top + TETHER_H;
+                let lit = usize::try_from(map.column - 1 - plan.first)
+                    .unwrap_or(0)
+                    .min(cells.len().saturating_sub(1));
+                Some(TetherRow {
+                    cells,
+                    lit,
+                    left,
+                    right,
+                })
+            });
         let h = card_y + PAD + border - y;
         let rect = Rect {
             x: 0,
@@ -801,6 +1012,7 @@ pub fn layout_styled(
             fill,
             wash,
             lifted,
+            tether: tether_row,
         });
         y += h + GAP;
     }

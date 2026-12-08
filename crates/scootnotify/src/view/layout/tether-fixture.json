@@ -1,0 +1,29 @@
+{
+  "metrics": {
+    "cell": 22,
+    "height": 14,
+    "gap": 4,
+    "min_cell": 4,
+    "max_cells": 24,
+    "hint": 3,
+    "above": 12,
+    "radius": 4
+  },
+  "cases": [
+    { "columns": 1, "column": 1, "available": 316, "first": 0, "count": 1, "cell": 22, "more_left": false, "more_right": false },
+    { "columns": 3, "column": 2, "available": 316, "first": 0, "count": 3, "cell": 22, "more_left": false, "more_right": false },
+    { "columns": 13, "column": 7, "available": 316, "first": 0, "count": 13, "cell": 19, "more_left": false, "more_right": false },
+    { "columns": 14, "column": 7, "available": 316, "first": 0, "count": 14, "cell": 17, "more_left": false, "more_right": false },
+    { "columns": 30, "column": 15, "available": 316, "first": 2, "count": 24, "cell": 8, "more_left": true, "more_right": true },
+    { "columns": 100, "column": 1, "available": 316, "first": 0, "count": 24, "cell": 8, "more_left": false, "more_right": true },
+    { "columns": 100, "column": 50, "available": 316, "first": 37, "count": 24, "cell": 8, "more_left": true, "more_right": true },
+    { "columns": 100, "column": 100, "available": 316, "first": 76, "count": 24, "cell": 8, "more_left": true, "more_right": false },
+    { "columns": 5, "column": 3, "available": 40, "first": 1, "count": 3, "cell": 6, "more_left": true, "more_right": true },
+    { "columns": 1, "column": 1, "available": 10, "first": 0, "count": 1, "cell": 10, "more_left": false, "more_right": false },
+    { "columns": 3, "column": 2, "available": 10, "first": 0, "count": 0, "cell": 0, "more_left": false, "more_right": false },
+    { "columns": 0, "column": 0, "available": 316, "first": 0, "count": 0, "cell": 0, "more_left": false, "more_right": false },
+    { "columns": 3, "column": 0, "available": 316, "first": 0, "count": 0, "cell": 0, "more_left": false, "more_right": false },
+    { "columns": 3, "column": 4, "available": 316, "first": 0, "count": 0, "cell": 0, "more_left": false, "more_right": false },
+    { "columns": 3, "column": 2, "available": 0, "first": 0, "count": 0, "cell": 0, "more_left": false, "more_right": false }
+  ]
+}

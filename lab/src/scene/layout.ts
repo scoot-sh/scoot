@@ -258,3 +258,51 @@ export function minimap(columns: MiniColumn[], focused: number | null, viewX: nu
   plan.viewport = { from: left, to: right }
   return plan
 }
+
+/** The tether's cell geometry, in logical px: the twin of scootnotify's view/layout.rs. */
+export const TETHER = { cell: 22, height: 14, gap: 4, minCell: 4, maxCells: 24, hint: 3, radius: 4, above: 12 } as const
+
+export interface TetherPlan {
+  /** The 0-based first column drawn. */
+  first: number
+  count: number
+  /** Each cell's width. */
+  cell: number
+  moreLeft: boolean
+  moreRight: boolean
+}
+
+/**
+ * The columns a tether draws in `available` px: all of them when they fit
+ * (cells shrink from `TETHER.cell` to `TETHER.minCell`), else at most
+ * `TETHER.maxCells` around `column` with a hint dot at each clipped side.
+ * Ported from crates/scootnotify/src/view/layout.rs `tether_plan`, and the
+ * shared fixture pins both.
+ */
+export function tetherPlan(columns: number, column: number, available: number): TetherPlan {
+  const empty: TetherPlan = { first: 0, count: 0, cell: 0, moreLeft: false, moreRight: false }
+  if (!(columns >= 1) || !(column >= 1) || column > columns || !(available > 0)) return empty
+  const fit = (width: number, room: number) =>
+    Math.max(1, Math.min(TETHER.maxCells, Math.floor(Math.max(0, room + TETHER.gap) / (width + TETHER.gap))))
+  const natural = Math.min(columns, fit(TETHER.cell, available))
+  let count: number
+  let cell: number
+  if (natural >= columns) {
+    count = columns
+    // One column on a card narrower than a cell shrinks the cell instead
+    // of overflowing the text column.
+    cell = Math.max(1, Math.min(TETHER.cell, available))
+  } else {
+    const room = Math.max(0, available - 2 * (TETHER.hint + TETHER.gap))
+    if (room < TETHER.minCell) return empty
+    count = Math.max(1, Math.min(columns, fit(TETHER.minCell, room)))
+    cell = Math.max(TETHER.minCell, Math.min(TETHER.cell, Math.floor(Math.max(0, room - TETHER.gap * (count - 1)) / count)))
+    while (count > 1 && count * cell + TETHER.gap * (count - 1) > room) {
+      count -= 1
+      cell = Math.max(TETHER.minCell, Math.min(TETHER.cell, Math.floor(Math.max(0, room - TETHER.gap * (count - 1)) / count)))
+    }
+  }
+  const index = column - 1
+  const first = count >= columns ? 0 : Math.min(Math.max(0, index - Math.floor(count / 2)), columns - count)
+  return { first, count, cell, moreLeft: first > 0, moreRight: first + count < columns }
+}

@@ -50,7 +50,8 @@ wait with their clocks stopped.
 - Marks the source column on the bar's [column
   minimap](../scootbar/modules.md#column-minimap) while a card is
   hovered or a center row is focused: where the card's click will go,
-  before the click.
+  before the click. A hovered card also draws that workspace's column
+  map under itself, the source column lit in the card's accent.
 - Draws scoot's own brief confirmations -- "Screenshot copied", a reload
   warning, a look change, the no-bar volume level -- on a corner surface,
   one line at a time. A toast drawn at a card's corner sits above the card

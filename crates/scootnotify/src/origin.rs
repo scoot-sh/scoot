@@ -116,6 +116,22 @@ pub struct Source {
     pub column: u32,
 }
 
+/// A source's column map: the 1-based column it sits in and how many tiled
+/// columns its workspace has on its output. What the card's tether draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColumnMap {
+    pub column: u32,
+    pub columns: u32,
+}
+
+/// A matched source: the window (for the bar's mark) and its column map
+/// (`None` for a floating window, which sits in no column).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Located {
+    pub window: u64,
+    pub map: Option<ColumnMap>,
+}
+
 /// The column `window` sits in among `windows` (see [`Source`]).
 pub fn column_of(windows: &[Window], window: &Window) -> u32 {
     if window.floating {
@@ -132,6 +148,22 @@ pub fn column_of(windows: &[Window], window: &Window) -> u32 {
         .iter()
         .position(|x| *x == window.x)
         .map_or(0, |at| u32::try_from(at + 1).unwrap_or(u32::MAX))
+}
+
+/// How many tiled columns `window`'s workspace has on its output (0 for a
+/// floating window, which sits in no column): the tether's map width.
+pub fn columns_of(windows: &[Window], window: &Window) -> u32 {
+    if window.floating {
+        return 0;
+    }
+    let mut lefts: Vec<i64> = windows
+        .iter()
+        .filter(|w| !w.floating && w.output == window.output && w.workspace == window.workspace)
+        .map(|w| w.x)
+        .collect();
+    lefts.sort_unstable();
+    lefts.dedup();
+    u32::try_from(lefts.len()).unwrap_or(u32::MAX)
 }
 
 /// The windows in a `windows` reply; a malformed entry is skipped.
@@ -319,25 +351,35 @@ pub(crate) fn focus_source_at(socket: &Path, chain: &[u32], names: &[&str]) -> O
     (answer.get("type")? != "error").then_some(id)
 }
 
-/// The window a card's source is among scoot's windows, without focusing
-/// it: what the bar's minimap marks while the card is hovered or a center
-/// row focused. `None` without scoot, an answer, or a match. One bounded
+/// The source window a card points at, with its column map, without
+/// focusing it: what the bar's minimap marks and the hovered card's tether
+/// draws. `None` without scoot, an answer, or a match. One bounded
 /// `windows` query, asked only when the source changes.
-pub fn source_window(chain: &[u32], names: &[&str]) -> Option<u64> {
-    source_window_at(&socket()?, chain, names, LOCATE_TIMEOUT)
+pub fn locate(chain: &[u32], names: &[&str]) -> Option<Located> {
+    locate_at(&socket()?, chain, names, LOCATE_TIMEOUT)
 }
 
-/// [`source_window`] through scoot's socket at `socket`.
-pub(crate) fn source_window_at(
+/// [`locate`] through scoot's socket at `socket`.
+pub(crate) fn locate_at(
     socket: &Path,
     chain: &[u32],
     names: &[&str],
     timeout: Duration,
-) -> Option<u64> {
+) -> Option<Located> {
     let windows = windows_at(socket, timeout)?;
-    // The window alone: no column count is needed for the mark, and
-    // `pick` does not build or sort the windows' x values.
-    pick(&windows, chain, names)
+    locate_in(&windows, chain, names)
+}
+
+/// The match in `windows`, with its column map: the one `windows` query
+/// serves both the bar's mark and the card's tether.
+pub fn locate_in(windows: &[Window], chain: &[u32], names: &[&str]) -> Option<Located> {
+    let id = pick(windows, chain, names)?;
+    let window = windows.iter().find(|window| window.id == id)?;
+    let map = (!window.floating).then(|| ColumnMap {
+        column: column_of(windows, window),
+        columns: columns_of(windows, window),
+    });
+    Some(Located { window: id, map })
 }
 
 /// scoot's windows, asked once (at most [`LOCATE_TIMEOUT`] each way):

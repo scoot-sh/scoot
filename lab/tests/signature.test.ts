@@ -9,7 +9,7 @@ import { GAP, PAD, ROW_INSET, ROW_RADIUS, WASH_ALPHA, WASH_REACH_PCT } from "../
 import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
 import { notifyLook, resolveLook } from "../src/tokens/resolve"
-import { minimap, minimapMark } from "../src/scene/layout"
+import { minimap, minimapMark, tetherPlan, TETHER } from "../src/scene/layout"
 
 describe("header-first notification card", () => {
   it("resolves its roles as opaque colors over the fill, faint at 3:1 or more", () => {
@@ -105,6 +105,37 @@ describe("column minimap", () => {
     expect(plan.moreLeft).toBe(true)
     expect(plan.moreRight).toBe(true)
     expect(plan.blocks[0]!.x).toBeGreaterThanOrEqual(M.hint)
+  })
+})
+
+describe("notification tether", () => {
+  it("pins the same column plan as scootnotify's layout", () => {
+    // The one fixture both the Rust test and this one read.
+    const f = JSON.parse(
+      readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/view/layout/tether-fixture.json", import.meta.url)), "utf8"),
+    ) as {
+      metrics: { cell: number; height: number; gap: number; min_cell: number; max_cells: number; hint: number; above: number; radius: number }
+      cases: { columns: number; column: number; available: number; first: number; count: number; cell: number; more_left: boolean; more_right: boolean }[]
+    }
+    expect(TETHER).toMatchObject({ cell: f.metrics.cell, height: f.metrics.height, gap: f.metrics.gap, minCell: f.metrics.min_cell, maxCells: f.metrics.max_cells, hint: f.metrics.hint, above: f.metrics.above, radius: f.metrics.radius })
+    for (const c of f.cases) {
+      expect(tetherPlan(c.columns, c.column, c.available), JSON.stringify(c)).toEqual({
+        first: c.first,
+        count: c.count,
+        cell: c.cell,
+        moreLeft: c.more_left,
+        moreRight: c.more_right,
+      })
+    }
+  })
+
+  it("draws one lit cell for one column and a window with hints for a hundred", () => {
+    expect(tetherPlan(1, 1, 316)).toMatchObject({ first: 0, count: 1, moreLeft: false, moreRight: false })
+    const many = tetherPlan(100, 50, 316)
+    expect(many.count).toBe(TETHER.maxCells)
+    expect(many.moreLeft && many.moreRight).toBe(true)
+    expect(many.first).toBeLessThan(49)
+    expect(many.first + many.count).toBeGreaterThan(49)
   })
 })
 

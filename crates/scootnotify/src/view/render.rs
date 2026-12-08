@@ -485,6 +485,9 @@ fn paint_card(
             text, canvas, &card.app, body_ink, look, meta, clip, BODY_INK, dev,
         );
     }
+    if let Some(tether) = &card.tether {
+        paint_tether(canvas, card, tether, dev);
+    }
     // The close glyph: under the pointer always, and on every card at
     // rest when the seat has touch (a finger cannot hover). The hovered
     // close gets its fill; the always-on one is the dim glyph.
@@ -543,6 +546,26 @@ fn paint_card(
             clip,
             dev,
         );
+    }
+}
+
+/// Paints the tether's column map: every cell the bar minimap's unfocused
+/// block color, the source cell in the card's app color, and a small dot
+/// where the map clipped a side. Cell rectangles are logical; the scale is
+/// the card's.
+fn paint_tether(canvas: &mut Canvas<'_>, card: &Card, tether: &lay::TetherRow, dev: Dev) {
+    let radius = dev.len(lay::TETHER_RADIUS);
+    for (index, cell) in tether.cells.iter().enumerate() {
+        let color = if index == tether.lit {
+            card.accent.fill
+        } else {
+            card.inks.tether
+        };
+        fill_card(canvas, dev.rect(*cell), radius, color, 255);
+    }
+    let dot = dev.len(lay::TETHER_HINT / 2);
+    for hint in [tether.left, tether.right].into_iter().flatten() {
+        fill_card(canvas, dev.rect(hint), dot, card.inks.tether, 255);
     }
 }
 

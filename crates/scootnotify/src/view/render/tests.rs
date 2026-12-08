@@ -420,3 +420,45 @@ fn the_pill_takes_the_cards_opacity() {
     assert!(card_alpha < 255, "the card is translucent: {card_alpha}");
     assert_eq!(pill_alpha, card_alpha);
 }
+
+#[test]
+fn the_tether_lights_the_source_cell_in_the_app_color() {
+    let font_text = make_text();
+    let config = Config::default();
+    let look = Look::default();
+    let single = note(1, "Hello", "World");
+    let stack = layout::layout_with_tether(
+        &[&single],
+        &config,
+        &font_text,
+        look.font_size_px,
+        2_000,
+        &look,
+        &crate::view::clock::Wall::utc(),
+        Some(layout::Tether {
+            card: 1,
+            column: 2,
+            columns: 3,
+        }),
+    );
+    let (pixels, width, _) = painted(&stack, &look);
+    let card = &stack.cards[0];
+    let row = card.tether.as_ref().expect("the hovered card's tether");
+    assert_eq!(row.lit, 1);
+    let centre = |cell: &layout::Rect| {
+        at(
+            &pixels,
+            width,
+            cell.x + cell.width / 2,
+            cell.y + cell.height / 2,
+        )
+    };
+    assert_near(centre(&row.cells[0]), card.inks.tether);
+    assert_near(centre(&row.cells[1]), card.accent.fill);
+    assert_near(centre(&row.cells[2]), card.inks.tether);
+    // At rest there is no row: the same card is shorter and the tether's
+    // top is the meta line's own padding.
+    let plain = layout::layout(&[&single], &config, &font_text, look.font_size_px, 2_000);
+    assert!(plain.cards[0].tether.is_none());
+    assert!(plain.cards[0].rect.height < card.rect.height);
+}

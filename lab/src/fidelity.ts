@@ -98,17 +98,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "notify-tether",
-    title: "Notification tether",
-    description:
-      "A column map under each card with the source column lit in the app's color, clickable: liked in the Wash review, not chosen (https://linear.app/yackey-labs/issue/YAC-524). The Wash card, the deck and the click that goes to the source window are native.",
-    cost: "cheap",
-    cheaperPath: "Five rects per card from the card's source (window and column, found at arrival); the click is the existing go.",
-    tokens: ["lab.notify-direction"],
-    surfaces: ["notifications"],
-    rendered: true,
-  },
-  {
     id: "color-emoji",
     title: "Color emoji",
     description:

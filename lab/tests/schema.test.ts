@@ -173,7 +173,7 @@ describe("lab extensions", () => {
   it("every lab token points at a known gap id", async () => {
     const { LAB_LEAVES } = await import("../src/tokens/lab-ext")
     const ids = new Set(GAPS.map((g) => g.id))
-    for (const leaf of LAB_LEAVES) expect(ids.has(leaf.gap)).toBe(true)
+    for (const leaf of LAB_LEAVES) if (leaf.gap !== undefined) expect(ids.has(leaf.gap)).toBe(true)
     expect(new Set(GAPS.map((g) => g.id)).size).toBe(GAPS.length)
   })
 })
