@@ -114,10 +114,10 @@ describe("notification tether", () => {
     const f = JSON.parse(
       readFileSync(fileURLToPath(new URL("../../crates/scootnotify/src/view/layout/tether-fixture.json", import.meta.url)), "utf8"),
     ) as {
-      metrics: { cell: number; height: number; gap: number; min_cell: number; max_cells: number; hint: number }
+      metrics: { cell: number; height: number; gap: number; min_cell: number; max_cells: number; hint: number; above: number; radius: number }
       cases: { columns: number; column: number; available: number; first: number; count: number; cell: number; more_left: boolean; more_right: boolean }[]
     }
-    expect(TETHER).toMatchObject({ cell: f.metrics.cell, height: f.metrics.height, gap: f.metrics.gap, minCell: f.metrics.min_cell, maxCells: f.metrics.max_cells, hint: f.metrics.hint })
+    expect(TETHER).toMatchObject({ cell: f.metrics.cell, height: f.metrics.height, gap: f.metrics.gap, minCell: f.metrics.min_cell, maxCells: f.metrics.max_cells, hint: f.metrics.hint, above: f.metrics.above, radius: f.metrics.radius })
     for (const c of f.cases) {
       expect(tetherPlan(c.columns, c.column, c.available), JSON.stringify(c)).toEqual({
         first: c.first,

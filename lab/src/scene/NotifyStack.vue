@@ -213,8 +213,10 @@ const hoveredId = computed(() => (state.notifyHover >= 0 ? (shown.value[state.no
 const tether = computed(() => {
   const card = shown.value.find((c) => c.id === hoveredId.value)
   if (!card || !card.column || !card.columns) return null
-  // The card's content box less the tile column: the native row's width.
-  const available = Math.max(0, t.value.desktop.notify.widthPx - 2 * (C.ring + C.pad) - (C.tile + C.tileGap))
+  // The card's content box less the tile column and, when present, the
+  // image's own column: the native row's width.
+  const image = card.image ? C.image.size + C.image.gap : 0
+  const available = Math.max(0, t.value.desktop.notify.widthPx - 2 * (C.ring + C.pad) - (C.tile + C.tileGap) - image)
   const plan = tetherPlan(card.columns, card.column, available)
   if (!plan.count) return null
   return {
