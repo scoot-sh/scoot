@@ -528,18 +528,20 @@ impl Feed {
             return;
         }
         self.highlight = Some(wanted);
-        self.send_highlight();
+        self.send_highlight(false);
     }
 
     /// Puts the wanted mark on the bar when a non-blocking write takes
     /// it whole, and otherwise leaves it for the next retry edge. Never
     /// waits, never logs: a bar with no minimap (or a build without it)
-    /// answers an error that nothing reads.
-    fn send_highlight(&mut self) {
+    /// answers an error that nothing reads. `force` re-sends a mark the
+    /// feed already believes placed: a cleanly restarted bar has lost it,
+    /// and only a placed count push tells the feed the bar answered.
+    fn send_highlight(&mut self, force: bool) {
         let Some(wanted) = self.highlight else {
             return;
         };
-        if self.highlight_sent == Some(wanted) {
+        if !force && self.highlight_sent == Some(wanted) {
             return;
         }
         let Some(socket) = self.socket_path() else {
@@ -559,8 +561,10 @@ impl Feed {
     /// Clears a mark a previous daemon left on the bar: the bar keeps the
     /// mark as module state, so a restarted daemon must say so even
     /// though it has nothing hovered yet. Best effort like
-    /// [`Feed::highlight`]; a missing bar arms the watch and the clear
-    /// goes when it appears.
+    /// [`Feed::highlight`]: with the bar running it goes at once; a
+    /// missing bar drops it (a bar started later has no mark to clear),
+    /// and the next source change or placed count push sends the current
+    /// state again.
     pub fn clear_mark(&mut self) {
         self.highlight(None, None);
     }
@@ -650,7 +654,7 @@ impl Feed {
             let line = self.retry(store);
             // The socket may have appeared: put a wanted mark on it even
             // when the count push had nothing owed.
-            self.send_highlight();
+            self.send_highlight(false);
             if line.is_some() {
                 return line;
             }
@@ -946,8 +950,9 @@ impl Feed {
                     layout: true,
                 });
                 // The bar is up: a mark that could not go earlier (or
-                // went to a previous bar) goes now.
-                self.send_highlight();
+                // went to a previous bar) goes now, even when the feed
+                // already believes it placed.
+                self.send_highlight(true);
                 None
             }
             // Only a layout read finishes this way, handled above.
@@ -962,7 +967,7 @@ impl Feed {
                 self.reachable = false;
                 self.disarm();
                 // The bar is up: the minimap may still be placed.
-                self.send_highlight();
+                self.send_highlight(true);
                 if self.placed_logged {
                     None
                 } else {
@@ -981,7 +986,7 @@ impl Feed {
                 self.reachable = false;
                 self.disarm();
                 // The socket answered: a mark can still go.
-                self.send_highlight();
+                self.send_highlight(true);
                 Some(format!(
                     "scootnotify: cannot reach the bar ({detail}); leaving it"
                 ))

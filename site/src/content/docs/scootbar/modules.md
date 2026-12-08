@@ -237,9 +237,12 @@ left = ["workspaces", "minimap", "window-title"]
   current strip is kept: switching to its workspace or output lets the
   held window id match and the mark appears.
 - **Clearing.** The mark clears when the pointer leaves the card, the
-  card or the center closes, the source is gone, the bar's scoot
-  subscription drops, or the bar restarts; a restarted scootnotify sends
-  one clear at startup so a mark cannot outlive it.
+  card closes, the source is gone, the bar's scoot subscription drops, or
+  the bar restarts; when the center closes (or its focus moves to a
+  header) a card still hovered under it takes the mark. A restarted
+  scootnotify sends
+  one clear at startup, so a mark cannot outlive it while the bar is
+  running; a bar that appears after that clear has no mark to clear.
 - **Needs scoot.** The module subscribes to scoot's `columns` event on
   its control socket (`$SCOOT_SOCKET`, else `scoot.sock` in
   `$XDG_RUNTIME_DIR`; see [events](../msg/events.md)). Under another

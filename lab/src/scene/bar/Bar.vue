@@ -219,7 +219,7 @@ const mini = computed(() => {
   // nothing here. The lab models the card's column directly; the center's
   // focused row wins while the panel is open, as the daemon's does.
   const source = state.surfaces.center && state.centerSource ? state.centerSource : state.notifySource
-  const markColumn = minimapMark(source?.column, ws.columns.length)
+  const markColumn = minimapMark(source?.column, ws.columns.length, source?.workspace ?? state.activeWorkspace, state.activeWorkspace)
   const markFill = tint(source?.app ?? "") ?? b.colors.accent
   const rects = plan.blocks.flatMap((block) => {
     const focused = block.column === ws.focused

@@ -275,6 +275,42 @@ fn a_scoot_with_a_full_backlog_gives_up_within_the_timeout() {
 }
 
 #[test]
+fn a_wedged_source_query_is_bounded_for_the_worker() {
+    use std::time::Instant;
+
+    use std::io::BufReader;
+    use std::os::unix::net::UnixListener;
+
+    let path = std::env::temp_dir().join(format!(
+        "scootnotify-wedged-query-{}.sock",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        let _ = BufReader::new(&stream).read_line(&mut line);
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        drop(stream);
+    });
+    let start = Instant::now();
+    assert!(
+        source_window_at(
+            &path,
+            &[4242],
+            &["foot"],
+            std::time::Duration::from_millis(50)
+        )
+        .is_none()
+    );
+    let waited = start.elapsed();
+    eprintln!("BENCH wedged_source_query_ms={}", waited.as_millis());
+    assert!(waited < std::time::Duration::from_secs(1), "{waited:?}");
+    let _ = server.join();
+}
+
+#[test]
 fn a_mark_finds_only_the_source_window_from_one_query() {
     let windows = json!({"type": "windows", "windows": [
         {"id": 11, "app_id": "foot", "pid": 7, "output": 1, "workspace": 0, "rect": {"x": 0}},

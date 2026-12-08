@@ -32,8 +32,9 @@ const t = useTheme()
 interface Card {
   id: string
   app: string
-  /** The column the sender's window sits in (tether). */
+  /** The column the sender's window sits in (tether), and its workspace. */
   column?: number
+  workspace?: number
   summary: string
   body?: string
   emoji?: string
@@ -97,7 +98,7 @@ const hidden = computed(() => live.value.length - shown.value.length)
 // carries, as scootnotify sends them to the bar.
 watchEffect(() => {
   const card = state.surfaces.notifications && state.notifyHover >= 0 ? shown.value[state.notifyHover] : undefined
-  state.notifySource = card?.column ? { column: card.column, app: card.app } : null
+  state.notifySource = card?.column ? { column: card.column, workspace: card.workspace ?? state.activeWorkspace, app: card.app } : null
 })
 // The deck: critical cards break out and show in full above it; the rest
 // collapse behind the newest, at most two sheets deep.

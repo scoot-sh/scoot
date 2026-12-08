@@ -183,8 +183,8 @@ const idiv = (a: number, b: number) => Math.trunc(a / Math.max(1, b))
  * workspace or output is not on this bar's strip, so nothing is marked
  * (the native rule: the window id must be a column's focused window).
  */
-export function minimapMark(column: number | null | undefined, columns: number): number | null {
-  return column !== null && column !== undefined && Number.isInteger(column) && column >= 1 && column <= columns
+export function minimapMark(column: number | null | undefined, columns: number, workspace: number, activeWorkspace: number): number | null {
+  return workspace === activeWorkspace && column !== null && column !== undefined && Number.isInteger(column) && column >= 1 && column <= columns
     ? column - 1
     : null
 }

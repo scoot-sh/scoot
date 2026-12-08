@@ -442,6 +442,32 @@ fn a_highlight_is_one_best_effort_line_and_clears() {
 }
 
 #[test]
+fn a_placed_push_re_marks_a_bar_that_restarted_mid_hover() {
+    let (_dir, socket) = scratch_socket("highlight-restart");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 5);
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    feed.highlight(Some(12), Some(280));
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    shown(&mut store, ":1.1", "b");
+    assert!(feed.sync(&store).is_none());
+    assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
+    let requests = bar.requests_until(5);
+    let marks = requests
+        .iter()
+        .filter(|request| request.get("type") == Some(&serde_json::json!("highlight-window")))
+        .count();
+    assert_eq!(
+        marks, 3,
+        "the first mark plus one per placed count push: {requests:?}"
+    );
+    assert_eq!(bar.served(), 5);
+}
+
+#[test]
 fn a_restart_clears_a_mark_left_by_the_previous_daemon() {
     let (_dir, socket) = scratch_socket("highlight-startup");
     let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 1);

@@ -25,16 +25,24 @@ use std::thread::JoinHandle;
 
 use crate::origin;
 
-/// One resolution: scoot's socket (`None` uses the environment's), the
-/// sender's ancestry and names, and the card's app hue. `seq` says which
-/// answer the daemon still wants.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Request {
-    pub seq: u64,
+/// The parts of a source that do not change between hovers: scoot's socket
+/// (`None` uses the environment's), the sender's ancestry and names, and
+/// the card's app hue. Shared by every request for the same source, so a
+/// repeated hover or a return through another card allocates nothing.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Data {
     pub socket: Option<PathBuf>,
     pub chain: Vec<u32>,
     pub names: [String; 2],
     pub hue: Option<u32>,
+}
+
+/// One resolution: the shared source data and the sequence that says which
+/// answer the daemon still wants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    pub seq: u64,
+    pub data: Arc<Data>,
 }
 
 /// The worker's answer: the sequence it answers and the source window
@@ -140,12 +148,18 @@ fn worker(shared: &Arc<Mutex<Shared>>, wake: &UnixStream, results: &UnixStream) 
         let Some(request) = request else {
             continue;
         };
-        let names = [request.names[0].as_str(), request.names[1].as_str()];
-        let window = match &request.socket {
-            Some(socket) => {
-                origin::source_window_at(socket, &request.chain, &names, origin::LOCATE_TIMEOUT)
-            }
-            None => origin::source_window(&request.chain, &names),
+        let names = [
+            request.data.names[0].as_str(),
+            request.data.names[1].as_str(),
+        ];
+        let window = match &request.data.socket {
+            Some(socket) => origin::source_window_at(
+                socket,
+                &request.data.chain,
+                &names,
+                origin::LOCATE_TIMEOUT,
+            ),
+            None => origin::source_window(&request.data.chain, &names),
         };
         lock(shared).result = Some(Found {
             seq: request.seq,

@@ -103,7 +103,7 @@ watchEffect(() => {
   }
   const group = groups.value.find((g) => g.entries.some((e) => e.key === focus))
   const entry = group?.entries.find((e) => e.key === focus)
-  state.centerSource = group && entry?.column ? { column: entry.column, app: group.app } : null
+  state.centerSource = group && entry?.column ? { column: entry.column, workspace: state.activeWorkspace, app: group.app } : null
 })
 
 function accent(app: string) {

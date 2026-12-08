@@ -327,7 +327,7 @@ back to the wob OSD when no bar is running.
 the [minimap](./modules.md#column-minimap) column whose focused window is
 `WINDOW`. The request is
 `{"protocol":1,"type":"highlight-window","window":12,"hue":280}` and
-answers `ok`; no `window` (or `null`) clears the mark. `hue` is optional,
+answers `ok`; no `window` (or `null`, or `0`) clears the mark. `hue` is optional,
 the card's app color in degrees: without it the bar uses the column's own
 app hue, and with `app-colors = false` it uses the accent either way. A
 focused column keeps its focused fill (`active-color` included); the mark

@@ -22,6 +22,7 @@
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use scoot_dbus::conn::{self, Conn, Event};
@@ -228,13 +229,19 @@ enum SourceKey {
     Entry(u64),
 }
 
-/// What the minimap was last told to mark: the source it came from, and
-/// the window and app hue it resolved to (both `None` when nothing
-/// matched, which clears the mark).
+/// What the minimap was last told to mark: the source it came from and
+/// the window it resolved to (`None` when nothing matched, which clears
+/// the mark).
 struct Marked {
     source: SourceKey,
     window: Option<u64>,
-    hue: Option<u32>,
+}
+
+/// What one turn's mark bookkeeping asks the caller to do.
+enum Move {
+    None,
+    Clear,
+    Request(SourceKey),
 }
 
 /// A resolution the worker has not answered yet: the source it belongs to,
@@ -276,33 +283,70 @@ impl Marks {
         self.next_seq();
     }
 
-    /// The card or entry the mark or request names is gone: clear the
-    /// visible mark once and cancel the request. Returns whether a visible
-    /// mark was cleared, so the caller sends exactly one clear.
-    fn clear_gone(&mut self, store: &Store) -> bool {
-        let gone = |source| !source_alive(store, source);
-        let stale = self
+    /// One turn of the mark state machine.
+    ///
+    /// A request for a source that is no longer wanted is invalidated
+    /// before anything else, so a return to the marked source cannot be
+    /// overwritten by the answer for the source in between. Only the
+    /// *marked* source's disappearance clears the visible mark; a dead
+    /// pending source only cancels its own request.
+    fn step(&mut self, wanted: Option<SourceKey>, store: &Store) -> Move {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| Some(pending.source) != wanted)
+        {
+            self.pending = None;
+            self.next_seq();
+        }
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| !source_alive(store, pending.source))
+        {
+            self.pending = None;
+            self.next_seq();
+        }
+        if self
             .marked
             .as_ref()
-            .is_some_and(|marked| gone(marked.source))
-            || self
-                .pending
-                .as_ref()
-                .is_some_and(|pending| gone(pending.source));
-        if !stale {
-            return false;
+            .is_some_and(|marked| marked.window.is_some() && !source_alive(store, marked.source))
+        {
+            if let Some(marked) = self.marked.as_mut() {
+                marked.window = None;
+            }
+            return Move::Clear;
         }
-        let had = self
-            .marked
-            .as_ref()
-            .is_some_and(|marked| marked.window.is_some());
-        if let Some(marked) = self.marked.as_mut() {
-            marked.window = None;
-            marked.hue = None;
+        match wanted {
+            None => {
+                let had = self
+                    .marked
+                    .as_ref()
+                    .is_some_and(|marked| marked.window.is_some())
+                    || self.pending.is_some();
+                self.clear();
+                if had { Move::Clear } else { Move::None }
+            }
+            Some(source) if !source_alive(store, source) => {
+                let had = self
+                    .marked
+                    .as_ref()
+                    .is_some_and(|marked| marked.window.is_some());
+                self.pending = None;
+                self.marked = Some(Marked {
+                    source,
+                    window: None,
+                });
+                if had { Move::Clear } else { Move::None }
+            }
+            Some(source) => {
+                if self.marked_source() == Some(source) || self.pending_source() == Some(source) {
+                    Move::None
+                } else {
+                    Move::Request(source)
+                }
+            }
         }
-        self.pending = None;
-        self.next_seq();
-        had
     }
 }
 
@@ -314,10 +358,15 @@ fn wanted_source(center_entry: Option<u64>, hovered_card: Option<u32>) -> Option
         .or(hovered_card.map(SourceKey::Card))
 }
 
-/// The request the worker should run for `source`, or `None` when the
-/// source is gone or origins are off (which clears the mark). The chain,
-/// names and hue are copied once here, so the worker owns them.
-fn request_for(server: &Server, source: SourceKey, seq: u64) -> Option<source::Request> {
+/// Sources whose request data is kept: a hover, a key repeat through the
+/// center, or a return through another card reuses the entry instead of
+/// copying the ancestry and names again.
+const MAX_SOURCE_CACHE: usize = 16;
+
+/// The request data for `source`, or `None` when the source is gone or
+/// origins are off (which clears the mark). This is the one copy of the
+/// ancestry, names and socket; [`Sources`] keeps it for the next hover.
+fn source_data(server: &Server, source: SourceKey) -> Option<source::Data> {
     if !server.sources_enabled() {
         return None;
     }
@@ -345,13 +394,60 @@ fn request_for(server: &Server, source: SourceKey, seq: u64) -> Option<source::R
         desktop_entry.as_str()
     };
     let hue = (!name.trim().is_empty()).then(|| scootui::app_color::app_hue(name));
-    Some(source::Request {
-        seq,
+    Some(source::Data {
         socket: server.source_socket(),
         chain,
         names: [desktop_entry, app_name],
         hue,
     })
+}
+
+/// Whether cached data still describes `source`: a replace can change the
+/// app names or add an ancestry, and the request must follow it.
+fn source_data_matches(server: &Server, source: SourceKey, data: &source::Data) -> bool {
+    let matches = |origin: &[u32], desktop_entry: &str, app_name: &str| {
+        origin == data.chain.as_slice()
+            && desktop_entry == data.names[0].as_str()
+            && app_name == data.names[1].as_str()
+    };
+    match source {
+        SourceKey::Card(id) => server
+            .store()
+            .get(id)
+            .is_some_and(|note| matches(&note.origin, &note.desktop_entry, &note.app_name)),
+        SourceKey::Entry(key) => server
+            .store()
+            .history()
+            .get(key)
+            .is_some_and(|entry| matches(&entry.origin, &entry.desktop_entry, &entry.app_name)),
+    }
+}
+
+/// The request data kept per source: repeated hovers and center key repeats
+/// reuse the shared copy, so only the first visit to a source allocates.
+#[derive(Default)]
+struct Sources {
+    cache: Vec<(SourceKey, Arc<source::Data>)>,
+}
+
+impl Sources {
+    fn request(&mut self, server: &Server, source: SourceKey, seq: u64) -> Option<source::Request> {
+        if let Some((_, data)) = self.cache.iter().find(|(key, _)| *key == source)
+            && source_data_matches(server, source, data)
+        {
+            return Some(source::Request {
+                seq,
+                data: Arc::clone(data),
+            });
+        }
+        let data = Arc::new(source_data(server, source)?);
+        self.cache.retain(|(key, _)| *key != source);
+        if self.cache.len() >= MAX_SOURCE_CACHE {
+            self.cache.remove(0);
+        }
+        self.cache.push((source, Arc::clone(&data)));
+        Some(source::Request { seq, data })
+    }
 }
 
 /// Whether the store still has the card or history entry `source` names.
@@ -387,6 +483,7 @@ fn run_loop(
     // The minimap mark and the source query in flight. The query runs on
     // its own thread: this loop never waits on scoot.
     let mut marks = Marks::default();
+    let mut sources = Sources::default();
     let mut resolver = match Resolver::new() {
         Ok(resolver) => Some(resolver),
         Err(error) => {
@@ -578,47 +675,32 @@ fn run_loop(
             center.as_ref().and_then(Center::focused_entry),
             popup.as_ref().and_then(Popup::hovered_card),
         );
-        if marks.clear_gone(server.store()) {
-            feed.highlight(None, None);
-        }
-        if marks.pending_source() != wanted && marks.marked_source() != wanted {
-            match wanted {
-                Some(source) => match request_for(server, source, marks.next_seq()) {
-                    Some(request) if resolver.is_some() => {
-                        marks.pending = Some(Pending {
-                            source,
-                            seq: request.seq,
-                            hue: request.hue,
-                        });
-                        if let Some(resolver) = resolver.as_mut() {
-                            resolver.request(request);
-                        }
+        match marks.step(wanted, server.store()) {
+            Move::None => {}
+            Move::Clear => feed.highlight(None, None),
+            Move::Request(source) => match sources.request(server, source, marks.next_seq()) {
+                Some(request) if resolver.is_some() => {
+                    marks.pending = Some(Pending {
+                        source,
+                        seq: request.seq,
+                        hue: request.data.hue,
+                    });
+                    if let Some(resolver) = resolver.as_mut() {
+                        resolver.request(request);
                     }
-                    // Origins off, the source vanished, or no worker: a
-                    // silent marked "no window" stops a retry every turn.
-                    _ => {
-                        feed.highlight(None, None);
-                        marks.pending = None;
-                        marks.marked = Some(Marked {
-                            source,
-                            window: None,
-                            hue: None,
-                        });
-                        marks.next_seq();
-                    }
-                },
-                None => {
-                    if marks
-                        .marked
-                        .as_ref()
-                        .is_some_and(|marked| marked.window.is_some())
-                        || marks.pending.is_some()
-                    {
-                        feed.highlight(None, None);
-                    }
-                    marks.clear();
                 }
-            }
+                // Origins off, the source vanished, or no worker: a
+                // silent marked "no window" stops a retry every turn.
+                _ => {
+                    feed.highlight(None, None);
+                    marks.pending = None;
+                    marks.marked = Some(Marked {
+                        source,
+                        window: None,
+                    });
+                    marks.next_seq();
+                }
+            },
         }
         // The bar feed pushes on change only: arrivals, expiries,
         // dismissals, restores, DND toggles and the landings applied just
@@ -716,7 +798,6 @@ fn run_loop(
             marks.marked = Some(Marked {
                 source: pending.source,
                 window: found.window,
-                hue: pending.hue,
             });
         }
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);

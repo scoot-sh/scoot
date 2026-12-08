@@ -89,12 +89,13 @@ describe("column minimap", () => {
   })
 
   it("marks only a source column on this workspace", () => {
-    expect(minimapMark(1, 4)).toBe(0)
-    expect(minimapMark(4, 4)).toBe(3)
-    expect(minimapMark(5, 4)).toBe(null)
-    expect(minimapMark(0, 4)).toBe(null)
-    expect(minimapMark(null, 4)).toBe(null)
-    expect(minimapMark(1.5, 4)).toBe(null)
+    expect(minimapMark(1, 4, 3, 3)).toBe(0)
+    expect(minimapMark(4, 4, 3, 3)).toBe(3)
+    expect(minimapMark(5, 4, 3, 3)).toBe(null)
+    expect(minimapMark(0, 4, 3, 3)).toBe(null)
+    expect(minimapMark(null, 4, 3, 3)).toBe(null)
+    expect(minimapMark(1.5, 4, 3, 3)).toBe(null)
+    expect(minimapMark(1, 4, 0, 3)).toBe(null)
   })
 
   it("clips many columns around focus, with a dot each clipped side", () => {

@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::{Marked, Marks, SourceKey, next_wake, request_for, wanted_source};
+use super::{Marked, Marks, Move, Pending, SourceKey, Sources, next_wake, wanted_source};
 use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
 use crate::config::{Config, TimeStyle};
@@ -34,6 +34,14 @@ fn a_center_focus_wins_over_a_hovered_card() {
     );
 }
 
+fn shown(store: &mut Store, app: &str) -> u32 {
+    let (arrival, _) = store.notify(incoming(":1.1", app), Instant::now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("a fresh card shows");
+    };
+    id
+}
+
 fn incoming(sender: &str, app: &str) -> Incoming {
     Incoming {
         app_name: app.to_owned(),
@@ -49,7 +57,7 @@ fn incoming(sender: &str, app: &str) -> Incoming {
 }
 
 #[test]
-fn a_mark_clears_once_when_its_card_goes() {
+fn a_gone_marked_source_clears_once() {
     let mut store = Store::new(Config::default(), IdFile::open(None));
     let (arrival, _) = store.notify(incoming(":1.1", "foot"), Instant::now(), 0);
     let Arrival::Shown { id, .. } = arrival else {
@@ -59,19 +67,107 @@ fn a_mark_clears_once_when_its_card_goes() {
         marked: Some(Marked {
             source: SourceKey::Card(id),
             window: Some(7),
-            hue: Some(280),
         }),
         ..Marks::default()
     };
-    assert!(!marks.clear_gone(&store), "a live card keeps its mark");
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(id)), &store),
+        Move::None
+    ));
     store.dismiss(id);
-    assert!(marks.clear_gone(&store), "a gone card clears once");
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(id)), &store),
+        Move::Clear
+    ));
     assert_eq!(marks.marked.as_ref().and_then(|marked| marked.window), None);
-    assert!(!marks.clear_gone(&store), "a cleared mark stays quiet");
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(id)), &store),
+        Move::None
+    ));
 }
 
 #[test]
-fn a_request_copies_the_source_before_the_worker_runs() {
+fn a_live_mark_survives_a_pending_source_that_goes() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(a),
+            window: Some(7),
+        }),
+        pending: Some(Pending {
+            source: SourceKey::Card(b),
+            seq: 2,
+            hue: None,
+        }),
+        seq: 2,
+    };
+    store.dismiss(b);
+    assert!(
+        matches!(marks.step(Some(SourceKey::Card(a)), &store), Move::None),
+        "a dead pending source must not clear the live mark"
+    );
+    assert_eq!(
+        marks.marked.as_ref().and_then(|marked| marked.window),
+        Some(7)
+    );
+    assert!(marks.pending.is_none());
+}
+
+#[test]
+fn a_wanted_source_that_is_gone_clears_another_visible_mark() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(a),
+            window: Some(7),
+        }),
+        ..Marks::default()
+    };
+    store.dismiss(b);
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(b)), &store),
+        Move::Clear
+    ));
+    assert_eq!(marks.marked.as_ref().and_then(|marked| marked.window), None);
+}
+
+#[test]
+fn returning_to_the_marked_source_cancels_the_answer_between() {
+    let mut store = Store::new(Config::default(), IdFile::open(None));
+    let a = shown(&mut store, "a");
+    let b = shown(&mut store, "b");
+    let mut marks = Marks {
+        marked: Some(Marked {
+            source: SourceKey::Card(a),
+            window: Some(7),
+        }),
+        pending: Some(Pending {
+            source: SourceKey::Card(b),
+            seq: 2,
+            hue: None,
+        }),
+        seq: 2,
+    };
+    // A -> B -> A before the worker answers B: the B answer must be
+    // invalidated, and A's mark must stay.
+    assert!(matches!(
+        marks.step(Some(SourceKey::Card(a)), &store),
+        Move::None
+    ));
+    assert!(marks.pending.is_none(), "B's request is cancelled");
+    assert_eq!(
+        marks.marked.as_ref().and_then(|marked| marked.window),
+        Some(7)
+    );
+    assert_eq!(marks.seq, 3, "the stale answer's sequence is retired");
+}
+
+#[test]
+fn a_repeated_source_request_reuses_its_data_without_allocating() {
     let mut server = Server::new(Config::default(), IdFile::open(None));
     server.set_scoot_socket(std::path::PathBuf::from("/nonexistent-scoot.sock"));
     let (arrival, _) = server
@@ -80,16 +176,32 @@ fn a_request_copies_the_source_before_the_worker_runs() {
     let Arrival::Shown { id, .. } = arrival else {
         panic!("a fresh card shows");
     };
-    let request = request_for(&server, SourceKey::Card(id), 7).expect("a request");
-    assert_eq!(request.seq, 7);
-    assert_eq!(request.names, [String::new(), String::from("Firefox")]);
-    assert_eq!(request.hue, Some(scootui::app_color::app_hue("Firefox")));
+    let mut sources = Sources::default();
+    let first = sources
+        .request(&server, SourceKey::Card(id), 7)
+        .expect("a request");
+    assert_eq!(first.seq, 7);
+    assert_eq!(first.data.names, [String::new(), String::from("Firefox")]);
+    assert_eq!(first.data.hue, Some(scootui::app_color::app_hue("Firefox")));
     assert_eq!(
-        request.socket.as_deref(),
+        first.data.socket.as_deref(),
         Some(Path::new("/nonexistent-scoot.sock"))
     );
+    let (second, allocs) = scootbg_mem::count_allocations(|| {
+        sources
+            .request(&server, SourceKey::Card(id), 8)
+            .expect("a request")
+    });
+    assert_eq!(
+        allocs, 0,
+        "the warm source request is one Arc clone, no allocation"
+    );
+    assert_eq!(second.seq, 8);
+    assert!(std::sync::Arc::ptr_eq(&first.data, &second.data));
     assert!(
-        request_for(&server, SourceKey::Card(id + 1), 8).is_none(),
+        sources
+            .request(&server, SourceKey::Card(id + 1), 9)
+            .is_none(),
         "a card that is gone needs no request"
     );
 }

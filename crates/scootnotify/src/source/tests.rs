@@ -7,15 +7,18 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-use super::{Found, Request, Resolver};
+use super::{Data, Found, Request, Resolver};
+use std::sync::Arc;
 
 fn request(seq: u64, socket: std::path::PathBuf) -> Request {
     Request {
         seq,
-        socket: Some(socket),
-        chain: vec![42],
-        names: [String::new(), String::from("foot")],
-        hue: Some(280),
+        data: Arc::new(Data {
+            socket: Some(socket),
+            chain: vec![42],
+            names: [String::new(), String::from("foot")],
+            hue: Some(280),
+        }),
     }
 }
 
@@ -63,6 +66,36 @@ fn the_worker_answers_off_the_calling_thread() {
         })
     );
     server.join().unwrap();
+}
+
+#[test]
+fn a_warm_hover_request_is_allocation_free_and_microseconds() {
+    // A listener that accepts and then holds: the worker waits out its
+    // read timeout off the loop; the loop's own request must not.
+    let dir = tempfile::TempDir::with_prefix("scootnotify-source-measure").unwrap();
+    let socket = dir.path().join("scoot.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        drop(stream);
+    });
+    let mut resolver = Resolver::new().unwrap();
+    let requests: Vec<Request> = (0..1000).map(|seq| request(seq, socket.clone())).collect();
+    let start = Instant::now();
+    let ((), allocations) = scootbg_mem::count_allocations(|| {
+        for request in requests {
+            resolver.request(request);
+        }
+    });
+    let elapsed = start.elapsed();
+    eprintln!(
+        "BENCH hover_request_us={} allocations={allocations} requests=1000",
+        elapsed.as_micros()
+    );
+    assert_eq!(allocations, 0, "the queued request allocates nothing");
+    assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+    let _ = server.join();
 }
 
 #[test]

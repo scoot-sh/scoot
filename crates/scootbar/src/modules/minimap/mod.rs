@@ -696,19 +696,22 @@ impl Module for Minimap {
             let app = palette
                 .zip(column.hue)
                 .map(|(palette, hue)| palette.of_hue(hue).fill);
+            // Focus first: the mark lights another column, and a focused
+            // column keeps its own fill (the configured active color, then
+            // its app, then the accent) even when a card names it.
             let (color, alpha) = match (focused, mark, app) {
                 (true, _, _) if self.active_color.is_some() => {
                     (self.active_color.unwrap_or(theme.accent), 255)
                 }
-                (_, Some(_), _) if !self.app_colors => (theme.accent, 255),
-                (_, Some((_, hue)), _) => (
+                (true, _, Some(app)) => (app, 255),
+                (true, _, None) => (theme.accent, 255),
+                (false, Some(_), _) if !self.app_colors => (theme.accent, 255),
+                (false, Some((_, hue)), _) => (
                     hue.and_then(|hue| palette.map(|palette| palette.of_hue(hue).fill))
                         .or(app)
                         .unwrap_or(theme.accent),
                     255,
                 ),
-                (true, _, Some(app)) => (app, 255),
-                (true, _, None) => (theme.accent, 255),
                 (false, _, Some(app)) => (app, UNFOCUSED_APP_ALPHA),
                 (false, _, None) => (ladder.pressed.color, ladder.pressed.alpha),
             };
