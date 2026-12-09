@@ -165,3 +165,37 @@ fn a_hostile_id_or_file_answers_nothing() {
     );
     assert_eq!(entry_icon("big", &dirs), None);
 }
+
+#[test]
+fn a_read_of_the_themes_moves_to_another_thread_and_answers_there() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let base = tmp.path().join("icons");
+    put(&base.join("hicolor/index.theme"), INDEX);
+    let icon = base.join("hicolor/48x48/apps/moved.png");
+    put(&icon, "png");
+    let bases = vec![base];
+    let themes = std::thread::spawn({
+        let bases = bases.clone();
+        move || Themes::read("hicolor", &bases)
+    })
+    .join()
+    .expect("read");
+    assert_eq!(themes.configured(), "hicolor");
+    assert_eq!(themes.search("moved", 48, Formats::Png), Some(icon));
+    assert_eq!(themes.search("absent", 48, Formats::Png), None);
+    // What is no plain name is no theme lookup.
+    assert_eq!(themes.search("../moved", 48, Formats::Png), None);
+    assert_eq!(themes.search("", 48, Formats::Png), None);
+}
+
+#[test]
+fn a_direct_path_reads_no_theme_and_refuses_what_a_lookup_would() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let file = tmp.path().join("logo.png");
+    put(&file, "png");
+    let path = file.to_str().expect("utf-8");
+    assert_eq!(direct(path, Formats::Png), Some(file.clone()));
+    assert_eq!(direct(&format!("{path}/../logo.png"), Formats::Png), None);
+    assert_eq!(direct("relative/logo.png", Formats::Png), None);
+    assert_eq!(direct(&format!("{path}.png"), Formats::Png), None);
+}

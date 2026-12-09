@@ -81,6 +81,9 @@ pub struct Asked {
     pub theme: String,
     /// The side it was loaded at, in device pixels.
     pub side: u32,
+    /// Set when the lookup could not answer until the icon themes were
+    /// read: how many reads had landed then. Another landing is the answer.
+    pub awaiting: Option<u64>,
 }
 
 /// The side the image at the right is decoded at for cards drawn at

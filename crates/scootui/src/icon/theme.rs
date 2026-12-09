@@ -396,26 +396,84 @@ fn chain(configured: &str, bases: &[PathBuf]) -> Vec<Installed> {
 
 /// How old a read of the installed themes may be before a miss reads them
 /// again, so an icon installed while a daemon runs is found.
-const FRESH: Duration = Duration::from_secs(60);
+pub const FRESH: Duration = Duration::from_secs(60);
 
-/// The icon lookup, holding the last read of the installed themes. Reading
-/// them costs a probe of every directory they list (the real `hicolor` has
-/// 649); a search of what was read costs only the filled ones.
+/// One read of the installed themes: the chain under a configured theme
+/// and the bases it was read from. Reading costs a probe of every
+/// directory the themes list (the real `hicolor` has 649: 3 ms on tmpfs,
+/// 175 to 350 ms on virtiofs); a search of what was read costs only the
+/// filled ones. Owned, so a thread can read one and hand it over.
+pub struct Themes {
+    configured: String,
+    bases: Vec<PathBuf>,
+    chain: Vec<Installed>,
+}
+
+impl Themes {
+    /// Reads the chain under `configured` from `bases`: the slow part of a
+    /// lookup, to run where waiting is free.
+    pub fn read(configured: &str, bases: &[PathBuf]) -> Self {
+        Self {
+            configured: configured.to_owned(),
+            bases: bases.to_vec(),
+            chain: chain(configured, bases),
+        }
+    }
+
+    /// The theme this was read for.
+    pub fn configured(&self) -> &str {
+        &self.configured
+    }
+
+    fn matches(&self, configured: &str, bases: &[PathBuf]) -> bool {
+        self.configured == configured && self.bases == bases
+    }
+
+    /// Finds the icon file for the theme name `name` at `side` device
+    /// pixels: [`Lookup::find`] over this read, without ever reading
+    /// again. `None` for a name that is no plain name (an absolute path is
+    /// [`direct`]'s).
+    pub fn search(&self, name: &str, side: u32, formats: Formats) -> Option<PathBuf> {
+        if !is_valid_name(name) {
+            return None;
+        }
+        let side = side.clamp(1, MAX_LOOKUP_SIDE);
+        search(&self.chain, name, side, &self.bases, formats)
+    }
+}
+
+impl std::fmt::Debug for Themes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Themes")
+            .field("theme", &self.configured)
+            .finish()
+    }
+}
+
+/// An absolute icon path, used as it is when it is a usable file of
+/// `formats`: no theme is read.
+pub fn direct(path: &str, formats: Formats) -> Option<PathBuf> {
+    if !is_valid_path(path) {
+        return None;
+    }
+    let path = PathBuf::from(path);
+    is_usable_file(&path, formats).then_some(path)
+}
+
+/// The icon lookup, holding the last read of the installed themes.
 #[derive(Default)]
 pub struct Lookup {
     read: Option<Read>,
 }
 
 struct Read {
-    configured: String,
-    bases: Vec<PathBuf>,
     at: Instant,
-    themes: Vec<Installed>,
+    themes: Themes,
 }
 
 impl std::fmt::Debug for Lookup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let theme = self.read.as_ref().map(|read| read.configured.as_str());
+        let theme = self.read.as_ref().map(|read| read.themes.configured());
         f.debug_struct("Lookup").field("theme", &theme).finish()
     }
 }
@@ -447,33 +505,25 @@ impl Lookup {
         formats: Formats,
     ) -> Option<PathBuf> {
         if name.contains('/') {
-            if !is_valid_path(name) {
-                return None;
-            }
-            let path = PathBuf::from(name);
-            return is_usable_file(&path, formats).then_some(path);
+            return direct(name, formats);
         }
         if !is_valid_name(name) {
             return None;
         }
-        let side = side.clamp(1, MAX_LOOKUP_SIDE);
         if let Some(read) = &self.read
-            && read.configured == configured
-            && read.bases == bases
+            && read.themes.matches(configured, bases)
         {
-            let found = search(&read.themes, name, side, bases, formats);
+            let found = read.themes.search(name, side, formats);
             // Only a miss pays for a stale read: what was found is there.
             if found.is_some() || now.saturating_duration_since(read.at) < FRESH {
                 return found;
             }
         }
         let read = self.read.insert(Read {
-            configured: configured.to_owned(),
-            bases: bases.to_vec(),
             at: now,
-            themes: chain(configured, bases),
+            themes: Themes::read(configured, bases),
         });
-        search(&read.themes, name, side, bases, formats)
+        read.themes.search(name, side, formats)
     }
 }
 

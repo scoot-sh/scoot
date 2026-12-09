@@ -1,0 +1,3 @@
+test popup::art::bench::first_lookup_cost ... load, themes not yet read: n=30 min 0.057 ms  median 0.077 ms  p95 0.093 ms  max 0.223 ms
+icon drawn, from the call: n=30 min 3.241 ms  median 3.878 ms  p95 5.003 ms  max 5.299 ms
+load, themes read     : n=30 min 0.032 ms  median 0.068 ms  p95 0.109 ms  max 0.112 ms

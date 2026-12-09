@@ -719,6 +719,12 @@ A theme name is looked up in the look's icon theme (`[icons] theme`,
 default `Adwaita`), the themes it inherits, `hicolor`, then
 `/usr/share/pixmaps`. Only PNG files are drawn.
 
+The themes are read in the background, never while a notification is
+arriving. The first card that names a theme icon, after start or after
+the look's icon theme changes, shows its initial, and the icon replaces
+it when the read ends: a few milliseconds on a local disk, up to a few
+hundred on a network or virtual file system. A path is drawn at once.
+
 ```bash
 notify-send -i firefox 'Download finished'
 notify-send -h string:desktop-entry:org.gnome.Nautilus 'Copy finished'
@@ -730,7 +736,9 @@ notify-send -h string:desktop-entry:org.gnome.Nautilus 'Copy finished'
 > with `find /usr/share/icons ~/.local/share/icons -name '<name>.*'` (on
 > NixOS, `/run/current-system/sw/share/icons`). A PNG at any size is
 > enough: put one in `~/.local/share/icons/hicolor/48x48/apps/`. A newly
-> installed icon is picked up within a minute, by the next notification.
+> installed icon is picked up within a minute: the next notification that
+> misses it shows its initial, and the icon replaces it once the themes
+> are read again in the background.
 
 ### Card styles
 

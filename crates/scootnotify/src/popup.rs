@@ -856,6 +856,15 @@ impl App {
         self.refresh_inside();
     }
 
+    /// See [`Popup::service_icons`].
+    fn service_icons(&mut self) -> bool {
+        let landed = self.sources.landed();
+        if landed {
+            self.refresh_due = true;
+        }
+        landed
+    }
+
     /// Sets the tether drawn under the hovered card: a change asks for the
     /// next layout; the same map costs nothing.
     fn set_tether(&mut self, tether: Option<layout::Tether>) {
@@ -1740,6 +1749,19 @@ impl Popup {
             self.app.dirty = true;
         }
         changed
+    }
+
+    /// The fd that speaks when a read of the icon themes is ready, once a
+    /// card has asked for one: the daemon polls it beside the Wayland fd.
+    pub fn icons_fd(&self) -> Option<BorrowedFd<'_>> {
+        self.app.sources.poll_fd()
+    }
+
+    /// Takes a finished read of the icon themes. True when cards waiting
+    /// for it load again at the next layout (which this asks for, and which
+    /// draws what changed): the card showed its letter tile until now.
+    pub fn service_icons(&mut self) -> bool {
+        self.app.service_icons()
     }
 
     /// The Wayland fd: the daemon polls this beside the bus and the
