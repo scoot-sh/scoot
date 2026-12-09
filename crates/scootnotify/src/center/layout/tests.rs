@@ -697,3 +697,29 @@ fn a_newline_in_a_summary_is_a_space_in_the_center() {
     };
     assert_eq!(line_text(group.peek.as_ref().unwrap()), "one two");
 }
+
+/// YAC-1178: every line-break control in a body breaks it, in a summary
+/// reads as a space, in the open entry and the collapsed peek.
+#[test]
+fn a_break_control_acts_as_a_newline_in_the_center() {
+    for c in ['\r', '\x0b', '\x0c', '\u{85}'] {
+        let mut entry = entry("foot", &format!("one{c}two"), false, &[], true);
+        entry.body = format!("a{c}b");
+        let history = history(vec![entry]);
+        let open = panel(&history, &[], 0);
+        let RowKind::Entry(row) = &open.rows[1].kind else {
+            panic!()
+        };
+        assert_eq!(line_text(&row.summary), "one two", "{c:?}");
+        assert_eq!(
+            row.body.iter().map(line_text).collect::<Vec<_>>(),
+            ["a", "b"],
+            "{c:?}"
+        );
+        let collapsed = panel(&history, &[String::from("foot")], 0);
+        let RowKind::Group(group) = &collapsed.rows[0].kind else {
+            panic!()
+        };
+        assert_eq!(line_text(group.peek.as_ref().unwrap()), "one two", "{c:?}");
+    }
+}

@@ -1407,3 +1407,200 @@ fn a_newline_in_a_summary_is_a_space() {
         assert_eq!(said(&stack.cards[0].summary), ["one two"], "{value:?}");
     }
 }
+
+/// `body` wrapped in a box `width` px wide.
+fn wrapped_in(body: &str, width: u32, max_lines: usize) -> Vec<Line> {
+    wrapped_with(&text(), body, width, max_lines)
+}
+
+/// [`wrapped_in`] with the text's font built once.
+fn wrapped_with(text: &Text, body: &str, width: u32, max_lines: usize) -> Vec<Line> {
+    wrap_spans(
+        &crate::markup::parse(body),
+        text,
+        13.0,
+        width,
+        max_lines,
+        4,
+        5,
+        11,
+        16,
+        0.0,
+        Face::BOLD,
+    )
+}
+
+/// A width that holds a space but not the space and a `W`.
+fn narrower_than_space_and_w() -> u32 {
+    let text = text();
+    let both = text.advance(' ', 13.0) + text.advance('W', 13.0);
+    both.round() as u32 - 1
+}
+
+/// Whether any run of `lines` draws a character.
+fn draws_something(lines: &[Line]) -> bool {
+    lines
+        .iter()
+        .any(|line| line.runs.iter().any(|run| !run.text.is_empty()))
+}
+
+/// YAC-1177: a leading space was the line's only break opportunity, so a
+/// first word wider than the line cut the line before it: nothing drew.
+#[test]
+fn a_leading_space_does_not_hide_a_word_wider_than_the_line() {
+    let width = narrower_than_space_and_w();
+    // The plain path, and the general path (a newline sends it there).
+    for body in [" Wb.b", "\tWb.b", "  Wb.b", " Wb.b\n", "\n Wb.b", " W\nb"] {
+        for max_lines in [1, 2, 5] {
+            let lines = wrapped_in(body, width, max_lines);
+            assert!(draws_something(&lines), "{body:?} in {max_lines} lines");
+        }
+    }
+    // Free lines show the word whole, hard-broken, with no blank line first.
+    let lines = wrapped_in(" Wb.b", width, 5);
+    assert!(!said(&lines)[0].trim().is_empty(), "{:?}", said(&lines));
+    assert_eq!(said(&lines).concat(), "Wb.b");
+    // The last line says it is cut.
+    let lines = wrapped_in(" Wb.b", width, 1);
+    assert!(said(&lines)[0].ends_with('…'), "{:?}", said(&lines));
+}
+
+/// The fuzz behind YAC-1177: every short body over an alphabet of words,
+/// spaces and breaks, in boxes from the ellipsis's width up: a body with
+/// text draws text or an ellipsis, in no more than the lines it has, and
+/// the wrap ends.
+#[test]
+fn a_body_with_text_always_draws_text_or_an_ellipsis() {
+    let alphabet = ['W', 'b', '.', ' ', '\t', '\n', '\r', '\u{85}'];
+    let text = text();
+    let ellipsis = text.measure(None, "…", 13.0);
+    let w = text.advance('W', 13.0).round() as u32;
+    let widths = [
+        ellipsis,
+        ellipsis + w / 2,
+        w + 1,
+        2 * w,
+        narrower_than_space_and_w(),
+    ];
+    let mut body = String::new();
+    let mut checked = 0u32;
+    for len in 1..=5u32 {
+        for n in 0..(alphabet.len() as u32).pow(len) {
+            body.clear();
+            let mut rest = n;
+            for _ in 0..len {
+                body.push(alphabet[(rest % alphabet.len() as u32) as usize]);
+                rest /= alphabet.len() as u32;
+            }
+            if !body.contains(['W', 'b', '.']) {
+                continue;
+            }
+            for width in widths {
+                for max_lines in [1usize, 2, 3] {
+                    let lines = wrapped_with(&text, &body, width, max_lines);
+                    assert!(lines.len() <= max_lines, "{body:?} {width} {max_lines}");
+                    assert!(
+                        draws_something(&lines),
+                        "{body:?} in {width} px, {max_lines} lines drew nothing"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 100_000, "{checked}");
+}
+
+/// YAC-1178: the line-break controls other than \n joined two words.
+const BREAKS: [char; 5] = ['\n', '\r', '\x0b', '\x0c', '\u{85}'];
+
+#[test]
+fn every_line_break_control_breaks_a_body() {
+    for c in BREAKS {
+        assert_eq!(said(&wrapped(&format!("a{c}b"), 5)), ["a", "b"], "{c:?}");
+        assert_eq!(said(&wrapped(&format!("a{c}{c}b"), 5)), ["a", "b"], "{c:?}");
+        assert_eq!(said(&wrapped(&format!("a {c} b"), 5)), ["a", "b"], "{c:?}");
+        assert_eq!(said(&wrapped(&format!("{c}a{c}"), 5)), ["a"], "{c:?}");
+        assert_eq!(
+            said(&wrapped(&format!("a{c}b{c}c"), 2)),
+            ["a", "b…"],
+            "{c:?}"
+        );
+        assert!(wrapped(&format!("{c}{c} {c}"), 5).is_empty(), "{c:?}");
+    }
+    // CRLF is one break, not two lines, and mixes with the rest.
+    assert_eq!(said(&wrapped("a\r\nb", 5)), ["a", "b"]);
+    assert_eq!(said(&wrapped("a\r\n\r\nb\n\rc", 5)), ["a", "b", "c"]);
+    assert_eq!(said(&wrapped("<b>a\rb</b>", 5)), ["a", "b"]);
+    assert_eq!(said(&wrapped("a&#13;b&#12;c", 5)), ["a", "b", "c"]);
+}
+
+/// A space-like character that is not a break stays text, as it always
+/// did: a line of non-breaking spaces is a line.
+#[test]
+fn other_whitespace_is_not_a_break() {
+    assert_eq!(said(&wrapped("a\u{a0}b", 5)), ["a\u{a0}b"]);
+    assert_eq!(said(&wrapped("\u{a0}\na", 5)), ["\u{a0}", "a"]);
+    assert_eq!(said(&wrapped("\u{3000}\na", 5)), ["\u{3000}", "a"]);
+}
+
+#[test]
+fn every_line_break_control_in_a_summary_is_a_space() {
+    for c in BREAKS {
+        assert_eq!(one_line(&format!("a{c}b")), "a b", "{c:?}");
+        assert_eq!(one_line(&format!("a {c} b")), "a b", "{c:?}");
+        assert_eq!(one_line(&format!("{c}a{c}{c}b{c}")), "a b", "{c:?}");
+        assert_eq!(one_line(&format!("a{c}")), "a", "{c:?}");
+    }
+    assert_eq!(one_line("a\r\nb"), "a b");
+    assert!(matches!(one_line("a b"), Cow::Borrowed(_)));
+    assert_eq!(one_line("a\u{a0}b"), "a\u{a0}b");
+}
+
+#[test]
+fn a_break_control_in_a_summary_is_a_space_on_a_card() {
+    let text = text();
+    let config = Config::default();
+    for c in BREAKS {
+        let mut note = note(1, "a", &format!("one{c}two"), "");
+        for value in [None, Some(40)] {
+            note.value = value;
+            let stack = layout(&[&note], &config, &text, 13.0, 2_000);
+            assert_eq!(
+                said(&stack.cards[0].summary),
+                ["one two"],
+                "{c:?} {value:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_break_control_in_a_body_breaks_a_card_and_a_capsules_line() {
+    let text = text();
+    let config = Config::default();
+    for c in BREAKS {
+        let note = note(1, "a", "s", &format!("one{c}two"));
+        let stack = layout(&[&note], &config, &text, 13.0, 2_000);
+        assert_eq!(said(&stack.cards[0].body), ["one", "two"], "{c:?}");
+        assert_eq!(
+            stand_in_line(&format!("{c}{c}one{c}two"), "app"),
+            "one",
+            "{c:?}"
+        );
+    }
+}
+
+/// A body of nothing but spaces, wider than the box, ends at once: the
+/// wrap skips them in one pass, not one cut line at a time.
+#[test]
+fn a_body_of_spaces_wraps_in_one_pass() {
+    let body = " ".repeat(8_000);
+    let width = narrower_than_space_and_w();
+    assert!(said(&wrapped_in(&body, width, 5)).len() <= 1);
+    assert!(
+        said(&wrapped_in(&format!("{body}W"), width, 5))
+            .concat()
+            .contains('W')
+    );
+}

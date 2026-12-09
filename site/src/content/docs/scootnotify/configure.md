@@ -596,8 +596,10 @@ Every card has the same anatomy, whatever the look:
   critical card's tile is `!` on `urgent` when there is no icon, and an
   icon carries `!` on its corner.
 - **Summary** (two lines at most), then the **body** (`body_lines`). A
-  newline in the body starts a new line, and blank lines are skipped. A
-  newline in the summary reads as a space.
+  line break in the body (a newline, or a lone CR, VT, FF or NEL) starts a
+  new line, and blank lines are skipped. A line break in the summary
+  reads as a space. A body that starts with spaces and then a word wider
+  than the card still draws that word, cut at the card's edge.
 - **Image** (`image-data`, else `image-path`): a 44 px rounded square
   at the right. An image the same file as `app_icon` is not drawn twice,
   and a theme name in `image-path` with no `app_icon` is the tile's

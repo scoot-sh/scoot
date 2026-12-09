@@ -6,7 +6,7 @@ use scoot_dbus::proto::Reader;
 use super::super::testutils::{Val, notify_bytes};
 use super::{
     MAX_ACTION_LABEL, MAX_ACTION_PAIRS, MAX_APP_ICON, MAX_APP_NAME, MAX_BODY, MAX_SUMMARY,
-    NOTIFY_SIGNATURE, drop_controls, fuzz_check, parse,
+    NOTIFY_SIGNATURE, drop_controls, fuzz_check, line_controls, parse,
 };
 
 fn parse_of(bytes: &[u8]) -> super::Incoming {
@@ -86,6 +86,26 @@ fn control_characters_drop() {
     assert_eq!(incoming.summary, "xy");
     assert_eq!(incoming.body, "pq");
     assert_eq!(drop_controls("a\tb\nc"), "a\tb\nc");
+}
+
+/// YAC-1178: a CR, VT or FF in a summary or body ends a line, so it is a
+/// newline, not nothing; elsewhere it still drops.
+#[test]
+fn line_break_controls_become_newlines_in_text() {
+    let incoming = parse_of(&notify_bytes(
+        "a\rb",
+        0,
+        "",
+        "one\rtwo\x0b3\x0c4",
+        "x\r\ny\x07z",
+        &[],
+        &[],
+        0,
+    ));
+    assert_eq!(incoming.app_name, "ab");
+    assert_eq!(incoming.summary, "one\ntwo\n3\n4");
+    assert_eq!(incoming.body, "x\n\nyz");
+    assert_eq!(line_controls("a\tb\nc\u{85}"), "a\tb\nc\u{85}");
 }
 
 #[test]

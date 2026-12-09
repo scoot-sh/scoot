@@ -142,15 +142,20 @@ impl Parser<'_> {
     }
 
     fn text(&mut self, piece: &str) {
-        // Control characters other than tab and newline never reach the
-        // screen: dropped here as at the field caps.
+        // Control characters other than tab and the line breaks never
+        // reach the screen: dropped here as at the field caps.
         if piece
             .bytes()
             .any(|byte| byte < 0x20 && !matches!(byte, b'\n' | b'\t') || byte == 0x7f)
         {
+            // CR, VT and FF end a line like a newline, so they become one.
             let kept: String = piece
                 .chars()
-                .filter(|char| !matches!(*char, '\0'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{7f}'))
+                .filter_map(|char| match char {
+                    '\r' | '\u{b}' | '\u{c}' => Some('\n'),
+                    '\0'..='\u{8}' | '\u{e}'..='\u{1f}' | '\u{7f}' => None,
+                    char => Some(char),
+                })
                 .collect();
             self.current().text.push_str(&kept);
         } else {

@@ -65,8 +65,8 @@ pub fn parse(reader: &mut Reader<'_>, sender: &str) -> Result<Incoming, ()> {
     let app_name = capped_str(reader, MAX_APP_NAME)?;
     let replaces_id = reader.u32()?;
     let app_icon = capped_str(reader, MAX_APP_ICON)?;
-    let summary = capped_str(reader, MAX_SUMMARY)?;
-    let body = capped_str(reader, MAX_BODY)?;
+    let summary = capped_text(reader, MAX_SUMMARY)?;
+    let body = capped_text(reader, MAX_BODY)?;
     let actions = read_actions(reader)?;
     let hints = hints::read(reader)?;
     let expire_timeout = reader.i32()?;
@@ -90,6 +90,13 @@ pub fn parse(reader: &mut Reader<'_>, sender: &str) -> Result<Incoming, ()> {
 fn capped_str(reader: &mut Reader<'_>, max: usize) -> Result<String, ()> {
     let text = reader.str()?;
     Ok(drop_controls(&cut(text, max)))
+}
+
+/// [`capped_str`] for the text a card draws: a CR, VT or FF becomes a
+/// newline instead of vanishing, so it still ends a line.
+fn capped_text(reader: &mut Reader<'_>, max: usize) -> Result<String, ()> {
+    let text = reader.str()?;
+    Ok(line_controls(&cut(text, max)))
 }
 
 /// The action array to at most [`MAX_ACTION_PAIRS`] pairs: a trailing odd
@@ -123,6 +130,24 @@ pub fn drop_controls(text: &str) -> String {
     }
     text.chars()
         .filter(|char| !matches!(*char, '\0'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{7f}'))
+        .collect()
+}
+
+/// [`drop_controls`], except that CR, VT and FF become newlines (NEL is
+/// not a C0 control and passes): they end a line, and `a\rb` is two words.
+pub fn line_controls(text: &str) -> String {
+    if !text
+        .bytes()
+        .any(|byte| (byte < 0x20 && !matches!(byte, b'\n' | b'\t')) || byte == 0x7f)
+    {
+        return text.to_owned();
+    }
+    text.chars()
+        .filter_map(|char| match char {
+            '\r' | '\u{b}' | '\u{c}' => Some('\n'),
+            '\0'..='\u{8}' | '\u{e}'..='\u{1f}' | '\u{7f}' => None,
+            char => Some(char),
+        })
         .collect()
 }
 
