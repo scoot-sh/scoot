@@ -52,8 +52,12 @@ scootnotify daemon
 
 `$XDG_CONFIG_HOME/scoot/notify.toml`, or `--config PATH`. A bad file at
 daemon start runs on the built-in defaults, logs the error and shows one
-card naming the file, the error and the `--check` command. The card
-expires and stays in history like any other.
+card naming the file, the error and the `--check` command, which comes
+first so a narrow card or a long error never cuts it off. The error is
+cut at 80 characters; `--check` prints the rest. The card has no window
+to go to, so its meta line stays as it is under the pointer, instead of
+reading "Go to scootnotify". It expires and stays in history like any
+other.
 `--check` and `msg reload` exit 1 on a bad file; a refused reload keeps
 the running config and shows no card. A bad value in the
 `[effects]`, `[card]` or `[title]` tables is the exception: `--check`

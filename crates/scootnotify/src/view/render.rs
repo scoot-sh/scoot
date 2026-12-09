@@ -495,7 +495,7 @@ fn paint_card(
     let body_ink = inks.body;
     // A capsule has one line (the summary) and no meta line.
     if card.capsule.is_none() {
-        if on {
+        if on && card.goes {
             paint_line(
                 text,
                 canvas,

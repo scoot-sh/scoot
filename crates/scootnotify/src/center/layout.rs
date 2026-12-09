@@ -919,16 +919,22 @@ fn entry_row(
     } else {
         '>'
     };
-    let go = plain(
-        ellipsize(
-            &format!("Go to {} {arrow}", groups::label(&entry.app_name)),
-            f.text,
-            f.meta,
-            meta_room,
-        ),
-        meta_x,
-        meta_base,
-    );
+    // The daemon's own card has no window to go to: the pointer leaves
+    // its meta line as it is.
+    let go = if crate::refused::is_own(&entry.app_name) {
+        time.clone()
+    } else {
+        plain(
+            ellipsize(
+                &format!("Go to {} {arrow}", groups::label(&entry.app_name)),
+                f.text,
+                f.meta,
+                meta_room,
+            ),
+            meta_x,
+            meta_base,
+        )
+    };
     y += meta_h;
     let rect = Rect {
         x: x.saturating_sub(FOCUS_INSET),
