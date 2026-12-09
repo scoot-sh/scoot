@@ -1309,3 +1309,101 @@ fn a_capsule_schedules_no_time_label_wake() {
         None
     );
 }
+
+/// Each wrapped line's text.
+fn said(lines: &[Line]) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| line.runs.iter().map(|run| run.text.as_str()).collect())
+        .collect()
+}
+
+/// `body` parsed and wrapped as a card's body is, wide enough that only
+/// its newlines can break it.
+fn wrapped(body: &str, max_lines: usize) -> Vec<Line> {
+    wrap_spans(
+        &crate::markup::parse(body),
+        &text(),
+        13.0,
+        4_000,
+        max_lines,
+        4,
+        5,
+        11,
+        16,
+        0.0,
+        Face::BOLD,
+    )
+}
+
+#[test]
+fn a_newline_breaks_the_line() {
+    let lines = wrapped("a\nb", 5);
+    assert_eq!(said(&lines), ["a", "b"]);
+    assert_eq!(lines[0].baseline, 16);
+    assert_eq!(lines[1].baseline, 32);
+}
+
+/// A body has few lines to spend, and a blank one must neither take one
+/// nor end the text.
+#[test]
+fn blank_lines_are_skipped() {
+    for body in [
+        "a\n\nb",
+        "a\n \t \nb",
+        "\n\na\nb\n\n",
+        "a  \n  b  \n",
+        "a<b>\n</b>\nb",
+        "a&#10;&#10;b",
+    ] {
+        assert_eq!(said(&wrapped(body, 5)), ["a", "b"], "{body:?}");
+    }
+    for body in ["\n", "\n\n\n", " \n \n", "\n\n ", "\n \t"] {
+        assert!(wrapped(body, 5).is_empty(), "{body:?}");
+    }
+}
+
+#[test]
+fn text_past_the_last_line_is_an_ellipsis() {
+    assert_eq!(said(&wrapped("a\nb\nc", 2)), ["a", "b…"]);
+    assert_eq!(said(&wrapped("a\n\nc", 1)), ["a…"]);
+    assert_eq!(said(&wrapped("a\nb\n\n \n", 2)), ["a", "b"]);
+    assert_eq!(said(&wrapped("a\n\n", 1)), ["a"]);
+}
+
+#[test]
+fn a_style_spans_the_newline_inside_it() {
+    let lines = wrapped("<b>one\ntwo</b> three", 5);
+    assert_eq!(said(&lines), ["one", "two three"]);
+    assert!(lines[0].runs[0].bold);
+    assert!(lines[1].runs[0].bold);
+    assert!(!lines[1].runs[1].bold);
+}
+
+#[test]
+fn a_cards_body_takes_a_line_per_newline() {
+    let text = text();
+    let config = Config::default();
+    let one = note(1, "a", "s", "one");
+    let two = note(1, "a", "s", "one\ntwo");
+    let one = layout(&[&one], &config, &text, 13.0, 2_000);
+    let two = layout(&[&two], &config, &text, 13.0, 2_000);
+    let card = &two.cards[0];
+    assert_eq!(said(&card.body), ["one", "two"]);
+    let step = card.body[1].baseline - card.body[0].baseline;
+    assert_eq!(i64::from(card.rect.height - one.cards[0].rect.height), step);
+}
+
+/// The spec's summary is one line: a newline in it is a space, not a break
+/// and not two words run together.
+#[test]
+fn a_newline_in_a_summary_is_a_space() {
+    let text = text();
+    let config = Config::default();
+    let mut note = note(1, "a", "one\ntwo", "");
+    for value in [None, Some(40)] {
+        note.value = value;
+        let stack = layout(&[&note], &config, &text, 13.0, 2_000);
+        assert_eq!(said(&stack.cards[0].summary), ["one two"], "{value:?}");
+    }
+}

@@ -27,7 +27,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from "vue"
 import { state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
-import { cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, nativeColors } from "../tokens/notify"
+import { bodyLines, cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, nativeColors } from "../tokens/notify"
 import { washAt, WASH_ALPHA, WASH_REACH_PCT } from "../tokens/surface"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
@@ -381,7 +381,7 @@ const status = computed(() => {
             :class="{ focus: isFocus(e.key), critical: e.critical, go: isHover(e.key, 'go'), off: isHover(e.key, 'dismiss') }"
           >
             <div class="summary">{{ e.summary }}</div>
-            <div v-if="e.body" class="body">{{ e.body }}</div>
+            <div v-if="e.body" class="body">{{ bodyLines(e.body) }}</div>
             <div v-if="e.progress !== undefined" class="progress"><i :style="{ width: `${Math.min(100, e.progress)}%` }" /></div>
             <div v-if="e.actions" class="actions">
               <button v-for="(a, k) in e.actions" :key="a" type="button" class="btn" :class="{ primary: k === 0 }">{{ a }}</button>
@@ -626,6 +626,7 @@ const status = computed(() => {
 }
 .body {
   color: var(--body-ink);
+  white-space: pre-line;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

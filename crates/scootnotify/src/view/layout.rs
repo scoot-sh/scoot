@@ -1346,12 +1346,22 @@ fn stand_in_line(body: &str, app: &str) -> String {
         .to_owned()
 }
 
+/// A summary as the one line the spec makes it: a newline reads as a space.
+pub(crate) fn one_line(summary: &str) -> Cow<'_, str> {
+    if !summary.contains('\n') {
+        return Cow::Borrowed(summary);
+    }
+    let parts = summary.split('\n').map(str::trim);
+    let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
+    Cow::Owned(parts.join(" "))
+}
+
 /// The summary as one run in the title's face: "bold" here means drawn in
 /// `heavy`, the face at `title.weight`, whatever that weight is (a weight
 /// at or under 500 never adds a strike, [`crate::look::style::title_strikes`]).
 fn summary_runs(summary: &str) -> Vec<crate::markup::Span> {
     vec![crate::markup::Span {
-        text: summary.to_owned(),
+        text: one_line(summary).into_owned(),
         bold: true,
         italic: false,
         underline: false,
@@ -1409,23 +1419,42 @@ fn wrap_spans_general(
     // Flatten to characters with their style: the wrap owns this (layout
     // time, never the repaint).
     let mut chars: Vec<(char, Style)> = Vec::new();
+    let mut broke = false;
     for span in spans {
         // `img` alt text already reads as text; control characters other
-        // than tab never reach the screen.
-        for c in span.text.chars().filter(|c| !c.is_control() || *c == '\t') {
-            chars.push((
-                if c == '\t' { ' ' } else { c },
-                Style {
-                    bold: span.bold,
-                    italic: span.italic,
-                    underline: span.underline,
-                    link: span_is_link(span),
-                },
-            ));
+        // than tab and newline never reach the screen.
+        let style = Style {
+            bold: span.bold,
+            italic: span.italic,
+            underline: span.underline,
+            link: span_is_link(span),
+        };
+        for c in span.text.chars() {
+            match c {
+                // A break. A body has few lines to spend, so a blank one
+                // is dropped, with the spaces around the break.
+                '\n' => {
+                    broke = true;
+                    while chars.last().is_some_and(|(c, _)| *c == ' ') {
+                        chars.pop();
+                    }
+                    if chars.last().is_some_and(|(c, _)| *c != '\n') {
+                        chars.push((c, style));
+                    }
+                }
+                // Indentation, also under blank lines that opened the text.
+                ' ' | '\t' if broke && chars.last().is_none_or(|(c, _)| *c == '\n') => {}
+                '\t' => chars.push((' ', style)),
+                c if c.is_control() => {}
+                c => chars.push((c, style)),
+            }
         }
     }
-    // Hard newlines in the body break lines (the spec's bodies carry
-    // them); `\n` never draws.
+    // A break with nothing after it is not one.
+    if chars.last().is_some_and(|(c, _)| *c == '\n') {
+        chars.pop();
+    }
+    // `\n` breaks the line and never draws.
     let mut lines: Vec<Line> = Vec::new();
     let mut at = 0usize;
     while at < chars.len() && lines.len() < max_lines {
@@ -1479,8 +1508,6 @@ fn wrap_spans_general(
             at += 1;
         }
     }
-    // Trailing newline: the ellipsis already covers the overflow; a body
-    // of only newlines draws one blank line.
     if lines.is_empty() && !chars.is_empty() {
         lines.push(Line {
             runs: Vec::new(),
@@ -1549,9 +1576,10 @@ fn is_cjk(c: char) -> bool {
         | '\u{ff00}'..='\u{ffef}')
 }
 
-/// [`wrap_spans`] for one plain span: the source is sliced, never rebuilt a
-/// character at a time, and each line's run is one owned slice of it. Same
-/// lines, runs and baselines as [`wrap_spans_general`].
+/// [`wrap_spans`] for one plain span with no control characters (so no
+/// hard breaks): the source is sliced, never rebuilt a character at a time,
+/// and each line's run is one owned slice of it. Same lines, runs and
+/// baselines as [`wrap_spans_general`].
 #[allow(clippy::too_many_arguments)] // Grouped arguments, as the card's helpers.
 fn wrap_plain(
     source: &str,
@@ -1598,12 +1626,9 @@ fn wrap_plain(
         } else {
             next
         };
-        if source[at..].starts_with('\n') {
-            at += 1;
-        }
         while lines.len() < max_lines
             && source[at..].starts_with(' ')
-            && source[..at].chars().any(|c| c != ' ' && c != '\n')
+            && source[..at].chars().any(|c| c != ' ')
         {
             at += 1;
         }
@@ -1619,7 +1644,7 @@ fn wrap_plain(
 }
 
 /// [`take_line`] over a plain source's bytes: the byte index the line ends
-/// at (before its newline), and whether the wrap cut it.
+/// at, and whether the wrap cut it.
 fn take_line_plain(
     source: &str,
     at: usize,
@@ -1631,9 +1656,6 @@ fn take_line_plain(
     let mut pen = 0.0f32;
     let mut break_at: Option<usize> = None;
     for (i, c) in source[at..].char_indices() {
-        if c == '\n' {
-            return (at + i, at + i + 1 < source.len());
-        }
         pen += text.advance_face(c, em, face) + tracking;
         if pen.round() > max_width as f32 {
             // Over the edge: break at the last opportunity, else here (a

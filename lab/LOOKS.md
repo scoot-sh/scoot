@@ -446,7 +446,8 @@ Every look draws scootnotify's Wash card (spec `NATIVE_CARD` in
 the decision is in `https://linear.app/yackey-labs/document/notifications-in-scoot-design-thesis-4743ed8309d9`): no header row and
 no rule; a 36 px app tile with a soft halo of the app's OKLCH accent at the
 left; the accent washed faintly across the card's left; the summary at
-`title.weight` 600 (a real SemiBold face) over a regular body; a 44 px image in its own column at the right; quiet buttons, the
+`title.weight` 600 (a real SemiBold face) over a regular body (a newline
+starts a line, blank lines dropped; one in a summary reads as a space); a 44 px image in its own column at the right; quiet buttons, the
 first tinted; a meta line last ("foot · now", said once for a burst); a lit
 top edge on dark looks; a 1 px ring (urgent, with a `!` tile, for critical);
 and a "N more · Clear all" pill. A non-critical card whose latest update

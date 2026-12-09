@@ -664,3 +664,36 @@ fn a_summary_is_cut_in_the_face_it_draws_in() {
         );
     }
 }
+
+fn line_text(line: &Line) -> String {
+    line.runs.iter().map(|run| run.text.as_str()).collect()
+}
+
+#[test]
+fn an_entrys_body_breaks_at_its_newlines() {
+    let mut entry = entry("foot", "build", false, &[], true);
+    entry.body = String::from("a\n\nb");
+    let panel = panel(&history(vec![entry]), &[], 0);
+    let RowKind::Entry(row) = &panel.rows[1].kind else {
+        panic!()
+    };
+    assert_eq!(
+        row.body.iter().map(line_text).collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+}
+
+#[test]
+fn a_newline_in_a_summary_is_a_space_in_the_center() {
+    let history = history(vec![entry("foot", "one\ntwo", false, &[], true)]);
+    let open = panel(&history, &[], 0);
+    let RowKind::Entry(row) = &open.rows[1].kind else {
+        panic!()
+    };
+    assert_eq!(line_text(&row.summary), "one two");
+    let collapsed = panel(&history, &[String::from("foot")], 0);
+    let RowKind::Group(group) = &collapsed.rows[0].kind else {
+        panic!()
+    };
+    assert_eq!(line_text(group.peek.as_ref().unwrap()), "one two");
+}

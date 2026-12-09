@@ -680,11 +680,12 @@ fn group_rows(
     };
     let peek = collapsed.then(|| {
         let newest = group.entries.first().map_or("", |e| e.summary.as_str());
+        let newest = card::one_line(newest);
         let more = group.entries.len().saturating_sub(1);
         let line = if more > 0 {
             format!("{newest} · {more} more")
         } else {
-            newest.to_owned()
+            newest.into_owned()
         };
         let peek = plain(
             ellipsize(&line, f.text, f.em, text_w),
@@ -779,7 +780,13 @@ fn entry_row(
     // The summary never runs under the dismiss button, shown or not, so
     // nothing reflows under the pointer.
     let summary_room = w.saturating_sub(ICON_BOX);
-    let summary_text = ellipsize_title(&entry.summary, f.text, f.em, f.title, summary_room);
+    let summary_text = ellipsize_title(
+        &card::one_line(&entry.summary),
+        f.text,
+        f.em,
+        f.title,
+        summary_room,
+    );
     let summary = card_line(
         &summary_text,
         x,

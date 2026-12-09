@@ -229,6 +229,29 @@ export function capsuleLine(c: { summary: string; body?: string; app: string }):
 }
 
 /**
+ * A body as its lines draw (view/layout.rs wrap_spans): a newline breaks,
+ * blank lines and the spaces around a break are dropped. Mark-up stays; a
+ * line of tags alone joins its neighbor.
+ */
+export function bodyLines(body: string): string {
+  let out = ""
+  let tags = ""
+  let said = false
+  for (const line of body.split("\n").map((line) => line.trim())) {
+    if (!line.replace(/<[^>]*>/g, "").trim()) {
+      tags += line
+      continue
+    }
+    // Tags waiting from blank lines: closers belong to the text before.
+    const closers = /^(?:<\/[^>]*>)*/.exec(tags)![0]
+    out += closers + (said ? "\n" : "") + tags.slice(closers.length) + line
+    tags = ""
+    said = true
+  }
+  return out + tags
+}
+
+/**
  * Each card's time label, top to bottom, blank when the card above says the
  * same (view/layout.rs dedupe_times). A capsule says no time: it neither
  * shows one nor suppresses the next card's.
