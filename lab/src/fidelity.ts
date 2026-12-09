@@ -524,7 +524,7 @@ export const NATIVE_EFFECTS = [
   "Notification center groups as Wash blocks on the one gap (center/layout.rs, NotifyCenter.vue): the panel's fill lifted half a hover step, the app's wash, a lit top edge on dark looks, the card's glowing tile, no hairlines; under the pointer \"Go to app →\" and a dismiss button; a critical row on the urgent tint with its \"!\" badge; a progress bar",
   "The notification center opens centered under the bar's bell on its output, held the stack's margin from the output's sides; without a bell, in its configured corner (center/anchor.rs, tokens/notify.ts centerSideMargin)",
   "A dismissed center row slides 56 px toward the near edge, fading, and the rows under it close the gap once it is half out (center/motion.rs); none with motion = \"none\"",
-  "A newline in a notification body starts a line, blank lines dropped; one in a summary reads as a space (view/layout.rs wrap_spans, tokens/notify.ts bodyLines)",
+  "A line break (newline, CR, VT, FF or NEL) in a notification body starts a line, blank lines dropped; one in a summary reads as a space (view/layout.rs wrap_spans and one_line, tokens/notify.ts bodyLines and oneLine)",
   "The compositor toast (scootnotify toast.rs, Toast.vue): one line on the [toast] corner, the Wash fill/ring/radius/shadow, a source-colored dot and wash, an optional 4 px value bar, no tile and no history",
   "Shared surface tokens (scootui surface.rs, tokens/surface.ts): 8 px step, 16 px floating pad, 8 px compact pad, radius 8 when the look names none, row radius 8 and inset 6, control radius 7, the 56/255 wash over 58 %",
   "Translucent text surfaces held legible over any wallpaper (scoot-look contrast/wallpaper.rs, tokens/wallpaper-contrast.ts): a translucent bar, terminal or popup measured against the worst wallpaper, foreground 4.5:1 (refusing a shipped look), the quiet inks reported; --from-image raises an opacity only as far as its colors need",
@@ -691,6 +691,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "switcher-sample-history",
     what: "The lab's switcher orders its cards from the scene (the active workspace's focused window, the rest of its strip, then the other workspaces) because the lab has no focus history; scoot orders them by real recency. The selection, sizes, colors and the position strip match. Its letter tile is cut from the window's app key; scootlaunch cuts it from the desktop entry's Name, which starts with the same letter for every app the lab names.",
+  },
+  {
+    id: "notification-text-controls",
+    what: "Natively a notification's other control characters (a bell, an escape) are dropped when the notification arrives (bus/notify.rs) and a body's mark-up is parsed into styled runs (markup.rs); the lab hands the browser the sample text as written. The center's lab body is text, so a sample with mark-up in the center would show its tags; the card's body is HTML and draws them as styles. U+2028 and U+2029 are not line breaks in either.",
   },
   {
     id: "notification-theme-icons",

@@ -27,7 +27,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from "vue"
 import { state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
-import { bodyLines, cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, nativeColors } from "../tokens/notify"
+import { bodyLines, cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, nativeColors, oneLine } from "../tokens/notify"
 import { washAt, WASH_ALPHA, WASH_REACH_PCT } from "../tokens/surface"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
@@ -372,7 +372,7 @@ const status = computed(() => {
             <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path :d="CLOSE" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" /></svg>
           </button>
         </div>
-        <div v-if="collapsed(g.app)" class="peek">{{ g.entries[0]!.summary }}<template v-if="g.entries.length > 1"> · {{ g.entries.length - 1 }} more</template></div>
+        <div v-if="collapsed(g.app)" class="peek">{{ oneLine(g.entries[0]!.summary) }}<template v-if="g.entries.length > 1"> · {{ g.entries.length - 1 }} more</template></div>
         <TransitionGroup v-else name="row" tag="div" class="rows">
           <div
             v-for="e in g.entries"
@@ -380,7 +380,7 @@ const status = computed(() => {
             class="entry"
             :class="{ focus: isFocus(e.key), critical: e.critical, go: isHover(e.key, 'go'), off: isHover(e.key, 'dismiss') }"
           >
-            <div class="summary">{{ e.summary }}</div>
+            <div class="summary">{{ oneLine(e.summary) }}</div>
             <div v-if="e.body" class="body">{{ bodyLines(e.body) }}</div>
             <div v-if="e.progress !== undefined" class="progress"><i :style="{ width: `${Math.min(100, e.progress)}%` }" /></div>
             <div v-if="e.actions" class="actions">
