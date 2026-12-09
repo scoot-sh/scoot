@@ -61,7 +61,8 @@ until you close it.
   button for the whole group. A collapsed group shows its newest summary
   and how many more, and stays collapsed until the daemon restarts.
   `card.app-accent = false` turns the app colors off.
-- **Entries**, newest first: the summary, two lines of body, a progress
+- **Entries**, newest first: the summary, two lines of body (broken at its
+  newlines, [as on a card](./configure.md#the-card)), a progress
   bar (the `value` hint), the action buttons of an open entry (below),
   and how long ago it arrived, in the cards'
   [`time_style`](./configure.md#limits). An unread entry has a dot

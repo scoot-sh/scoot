@@ -28,7 +28,8 @@ pub(crate) fn notification(path: &Path, asked: Option<&str>, error: &str) -> Inc
         check.push_str(" --config ");
         check.push_str(&shell_word(&one_line(asked)));
     }
-    // Sentences, not lines: the card's wrap drops a body's newlines.
+    // Sentences, not lines: one paragraph shows more of itself in the
+    // center's two body lines.
     let error = error_line(path, error);
     let stop = if error.ends_with(['.', '…']) {
         ""

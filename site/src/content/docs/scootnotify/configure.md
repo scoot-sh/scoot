@@ -595,7 +595,9 @@ Every card has the same anatomy, whatever the look:
   initial on the app's own color, in a soft halo of that color. A
   critical card's tile is `!` on `urgent` when there is no icon, and an
   icon carries `!` on its corner.
-- **Summary** (two lines at most), then the **body** (`body_lines`).
+- **Summary** (two lines at most), then the **body** (`body_lines`). A
+  newline in the body starts a new line, and blank lines are skipped. A
+  newline in the summary reads as a space.
 - **Image** (`image-data`, else `image-path`): a 44 px rounded square
   at the right. An image the same file as `app_icon` is not drawn twice,
   and a theme name in `image-path` with no `app_icon` is the tile's
