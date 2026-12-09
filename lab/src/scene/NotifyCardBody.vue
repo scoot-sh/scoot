@@ -7,7 +7,7 @@
 // (not critical) is the capsule instead: one 24 px tile, one summary line
 // and the ring, then the buttons. `hide` blanks the content of a deck sheet
 // behind the front card.
-import { NATIVE_CARD as C, RING_TRACK_ALPHA, bodyLines, capsuleLine, isCapsule } from "../tokens/notify"
+import { NATIVE_CARD as C, RING_TRACK_ALPHA, bodyLines, capsuleLine, isCapsule, oneLine } from "../tokens/notify"
 
 defineProps<{
   c: {
@@ -88,7 +88,7 @@ const arc = (value: number) => (Math.min(100, Math.max(0, value)) / 100) * RING_
            buttons: the card is as tall as the taller of the two. -->
       <div class="content">
         <div class="text">
-          <div class="summary">{{ c.summary }}</div>
+          <div class="summary">{{ oneLine(c.summary) }}</div>
           <!-- eslint-disable-next-line vue/no-v-html -- fixed sample markup -->
           <div v-if="c.body" class="body"><span v-html="bodyLines(c.body)" /><template v-if="c.emoji && emoji">&nbsp;{{ c.emoji }}</template></div>
           <div v-if="c.progress !== undefined" class="progress" :style="{ background: track }"><i :style="{ width: `${c.progress}%`, background: accentColor }" /></div>

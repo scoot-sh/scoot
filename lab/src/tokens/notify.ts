@@ -219,26 +219,68 @@ export function isCapsule(c: { progress?: number; urgency: string }): boolean {
 }
 
 /**
+ * What Rust's `str::trim` strips (the White_Space property): JavaScript's
+ * `trim` also strips U+FEFF, which native keeps.
+ */
+const SPACE = "\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000"
+const TRIM = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g")
+
+/** The characters that end a line (view/layout.rs is_line_break): LF, CR, VT, FF and NEL. */
+const LINE_BREAK = /[\n\r\v\f\u0085]/g
+
+/** `text` cut at its line breaks. */
+const cut = (text: string): string[] => text.split(LINE_BREAK)
+
+/**
+ * A summary as its one line (view/layout.rs one_line): a line break reads
+ * as a space, and each part is trimmed (what native's `trim` strips).
+ */
+export function oneLine(summary: string): string {
+  const parts = cut(summary)
+  if (parts.length === 1) return summary
+  return parts
+    .map((part) => part.replace(TRIM, ""))
+    .filter(Boolean)
+    .join(" ")
+}
+
+/**
+ * Mark-up as the parser leaves it (markup.rs): an `img` is gone and its
+ * `alt` stays as text; the other tags are left for the page to read.
+ */
+const IMG = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi
+const ALT = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*))/i
+function withAlt(text: string): string {
+  return text.replace(IMG, (tag) => {
+    const alt = ALT.exec(tag)
+    return alt ? (alt[1] ?? alt[2] ?? alt[3] ?? "") : ""
+  })
+}
+
+/**
  * The capsule's one line (view/layout.rs stand_in_line): the summary, else
  * the body's first line of text without mark-up, else the app's name.
  */
 export function capsuleLine(c: { summary: string; body?: string; app: string }): string {
-  if (c.summary.trim()) return c.summary
-  const lines = (c.body ?? "").replace(/<[^>]*>/g, "").split("\n")
-  return lines.map((line) => line.trim()).find(Boolean) ?? c.app
+  if (c.summary.replace(TRIM, "")) return oneLine(c.summary)
+  const lines = cut(withAlt(c.body ?? "").replace(/<[^>]*>/g, ""))
+  return lines.map((line) => line.replace(TRIM, "")).find(Boolean) ?? c.app
 }
 
 /**
- * A body as its lines draw (view/layout.rs wrap_spans): a newline breaks,
- * blank lines and the spaces around a break are dropped. Mark-up stays; a
- * line of tags alone joins its neighbor.
+ * A body as its lines draw (view/layout.rs wrap_spans): a line break
+ * (LF, CR, VT, FF, NEL) breaks, blank lines and the spaces and tabs around a
+ * break are dropped (a line of other white space, such as NBSP, is a line).
+ * Mark-up stays, except that an `img` is its alt text; a line of tags alone
+ * joins its neighbor.
  */
 export function bodyLines(body: string): string {
   let out = ""
   let tags = ""
   let said = false
-  for (const line of body.split("\n").map((line) => line.trim())) {
-    if (!line.replace(/<[^>]*>/g, "").trim()) {
+  for (const raw of cut(withAlt(body))) {
+    const line = raw.replace(/^[ \t]+|[ \t]+$/g, "")
+    if (!line.replace(/<[^>]*>/g, "").replace(/[ \t]/g, "")) {
       tags += line
       continue
     }

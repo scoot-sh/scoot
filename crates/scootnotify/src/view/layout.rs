@@ -1339,19 +1339,27 @@ pub fn run_face(bold: bool, italic: bool, heavy: Face) -> Face {
 /// without its mark-up, else the app's name.
 fn stand_in_line(body: &str, app: &str) -> String {
     let text = crate::markup::plain(&crate::markup::parse(body));
-    text.lines()
+    text.split(is_line_break)
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or(app)
         .to_owned()
 }
 
-/// A summary as the one line the spec makes it: a newline reads as a space.
+/// The characters that end a line: a newline, and the controls that mean
+/// the same (CR, VT, FF and NEL). CRLF is two of them, and the blank line
+/// between is dropped like any other.
+pub(crate) fn is_line_break(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\u{85}')
+}
+
+/// A summary as the one line the spec makes it: a line break reads as a
+/// space.
 pub(crate) fn one_line(summary: &str) -> Cow<'_, str> {
-    if !summary.contains('\n') {
+    if !summary.contains(is_line_break) {
         return Cow::Borrowed(summary);
     }
-    let parts = summary.split('\n').map(str::trim);
+    let parts = summary.split(is_line_break).map(str::trim);
     let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
     Cow::Owned(parts.join(" "))
 }
@@ -1432,8 +1440,10 @@ fn wrap_spans_general(
         for c in span.text.chars() {
             match c {
                 // A break. A body has few lines to spend, so a blank one
-                // is dropped, with the spaces around the break.
-                '\n' => {
+                // is dropped, with the spaces around the break. Whatever
+                // the control, the line is stored as `\n`.
+                c if is_line_break(c) => {
+                    let c = '\n';
                     broke = true;
                     while chars.last().is_some_and(|(c, _)| *c == ' ') {
                         chars.pop();
@@ -1460,6 +1470,16 @@ fn wrap_spans_general(
     while at < chars.len() && lines.len() < max_lines {
         let last = lines.len() + 1 == max_lines;
         let (next, truncated) = take_line(&chars, at, text, em, max_width, (tracking, heavy));
+        // A line of spaces that was cut (a space was its one break
+        // opportunity, the word after it too wide): not a line; the word
+        // starts the next, and breaks there.
+        if truncated && chars[at..next].iter().all(|(c, _)| *c == ' ') {
+            at = next.max(at + 1);
+            while chars.get(at).is_some_and(|(c, _)| *c == ' ') {
+                at += 1;
+            }
+            continue;
+        }
         let mut runs: Vec<Run> = Vec::new();
         for &(c, style) in &chars[at..next] {
             if c == '\n' {
@@ -1501,12 +1521,7 @@ fn wrap_spans_general(
         if chars.get(at).is_some_and(|(c, _)| *c == '\n') {
             at += 1;
         }
-        while lines.len() < max_lines
-            && chars.get(at).is_some_and(|(c, _)| *c == ' ')
-            && chars[..at].iter().any(|(c, _)| *c != ' ' && *c != '\n')
-        {
-            at += 1;
-        }
+        skip_indent(&chars, &mut at, lines.len(), max_lines);
     }
     if lines.is_empty() && !chars.is_empty() {
         lines.push(Line {
@@ -1516,6 +1531,17 @@ fn wrap_spans_general(
         });
     }
     lines
+}
+
+/// Moves `at` past the spaces that would start a wrapped line (a wrapped
+/// line never starts with a space), once some text has come before them.
+fn skip_indent(chars: &[(char, Style)], at: &mut usize, lines: usize, max_lines: usize) {
+    while lines < max_lines
+        && chars.get(*at).is_some_and(|(c, _)| *c == ' ')
+        && chars[..*at].iter().any(|(c, _)| *c != ' ' && *c != '\n')
+    {
+        *at += 1;
+    }
 }
 
 /// One character's style in the wrap: what a [`Run`] carries besides its
@@ -1600,6 +1626,14 @@ fn wrap_plain(
     while at < source.len() && lines.len() < max_lines {
         let last = lines.len() + 1 == max_lines;
         let (next, truncated) = take_line_plain(source, at, text, em, max_width, (tracking, face));
+        // A line of spaces that was cut: see [`wrap_spans_general`].
+        if truncated && source[at..next].bytes().all(|b| b == b' ') {
+            at = next.max(at + 1);
+            while source[at..].starts_with(' ') {
+                at += 1;
+            }
+            continue;
+        }
         let mut runs = Vec::new();
         if next > at {
             runs.push(Run {
@@ -1626,12 +1660,7 @@ fn wrap_plain(
         } else {
             next
         };
-        while lines.len() < max_lines
-            && source[at..].starts_with(' ')
-            && source[..at].chars().any(|c| c != ' ')
-        {
-            at += 1;
-        }
+        skip_plain_indent(source, &mut at, lines.len(), max_lines);
     }
     if lines.is_empty() && !source.is_empty() {
         lines.push(Line {
@@ -1641,6 +1670,16 @@ fn wrap_plain(
         });
     }
     lines
+}
+
+/// [`skip_indent`] over a plain source's bytes.
+fn skip_plain_indent(source: &str, at: &mut usize, lines: usize, max_lines: usize) {
+    while lines < max_lines
+        && source[*at..].starts_with(' ')
+        && source[..*at].chars().any(|c| c != ' ')
+    {
+        *at += 1;
+    }
 }
 
 /// [`take_line`] over a plain source's bytes: the byte index the line ends

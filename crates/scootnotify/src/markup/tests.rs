@@ -134,6 +134,14 @@ fn control_characters_drop() {
     assert_eq!(plain(&parse("a\x07b\tc\nd")), "ab\tc\nd");
 }
 
+/// YAC-1178: CR, VT and FF end a line, so they stay as newlines.
+#[test]
+fn line_break_controls_become_newlines() {
+    assert_eq!(plain(&parse("a\rb\x0bc\x0cd\r\ne")), "a\nb\nc\nd\n\ne");
+    assert_eq!(plain(&parse("<b>a\rb</b>")), "a\nb");
+    assert_eq!(plain(&parse("a\u{85}b")), "a\u{85}b");
+}
+
 #[test]
 fn past_64_spans_the_tail_is_text_not_lost() {
     // Alternating styles: every number differs from the last, so each
