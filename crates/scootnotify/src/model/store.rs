@@ -860,7 +860,15 @@ impl Store {
             None => self.history.newest()?.key,
         };
         let entry = self.history.get(key)?.clone();
-        let icon = entry.icon.as_ref().map_or(Icon::None, IconName::icon);
+        // The app's icon is the tile again; a picture the card kept beside
+        // it goes back to the image column (else it would be the tile, and
+        // the next close would keep it as the app's icon).
+        let shown = entry.icon.as_ref().map_or(Icon::None, IconName::icon);
+        let (icon, image) = match entry.tile.as_ref().map(IconName::icon) {
+            Some(tile) if shown != tile => (tile, shown),
+            Some(tile) => (tile, Icon::None),
+            None => (shown, Icon::None),
+        };
         let timeout = resolve_timeout(-1, entry.urgency, &self.config);
         let evicted = self.evict_if_capped();
         let (id, sender, actions, resident) = if entry.open {
@@ -881,7 +889,7 @@ impl Store {
                 app_name: entry.app_name,
                 sender,
                 icon,
-                image: Icon::None,
+                image,
                 summary: entry.summary,
                 body: entry.body.clone(),
                 plain_body: entry.body,
@@ -1284,6 +1292,7 @@ fn held_entry(
         category: incoming.hints.category.clone(),
         desktop_entry: incoming.hints.desktop_entry.clone(),
         icon: IconName::of(&icon_of(incoming)),
+        tile: IconName::of(&pictures_of(incoming).0),
         value: incoming.hints.value,
         origin: Vec::new(),
         created_ms: now_ms,
