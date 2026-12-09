@@ -309,3 +309,10 @@ export function dedupeTimes<T extends { id: string; progress?: number; urgency: 
   }
   return out
 }
+
+/**
+ * The battery icon UPower sends in the samples (the native shots send the
+ * same drawing as a PNG, scratch battery-icon.py): on its card, and on its
+ * group's tile in the notification center when `state.center.icons` is on.
+ */
+export const BATTERY_ICON = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'><rect width='36' height='36' rx='9' fill='#2f9e5b'/><rect x='7' y='12' width='19' height='12' rx='2.5' fill='none' stroke='#fff' stroke-width='2'/><rect x='27' y='15.5' width='2.5' height='5' rx='1' fill='#fff'/><rect x='9.5' y='14.5' width='3.5' height='7' rx='1' fill='#ff5a4e'/></svg>")}") center / cover`

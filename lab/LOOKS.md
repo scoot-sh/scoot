@@ -471,7 +471,8 @@ The notification center (spec `NATIVE_CENTER`, twin of
 `crates/scootnotify/src/center/layout.rs`) carries the same language into
 its groups: each app is one block on the one 12 px gap, with no hairlines
 (the panel's fill lifted half a hover step, the app's wash, a lit top edge
-on dark looks), led by the card's glowing tile, with the app and its count
+on dark looks), led by the card's glowing tile (the app's icon where one is found, else its initial;
+the lab shows the Power sample's with `lab.setCenter({ icons: true })`), with the app and its count
 on a head line beside it. Its rows read title, body, progress, then a meta
 line with the time; under the pointer the meta line says "Go to foot →"
 and the row's dismiss button shows, so where a click goes and how to
