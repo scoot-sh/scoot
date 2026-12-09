@@ -16,6 +16,12 @@
 //! and a bounded scoot query wakes the loop through a pipe with the
 //! answer. A slow or wedged scoot can delay the mark, not the cards.
 //!
+//! The installed icon themes are read on one worker thread too
+//! (`popup::art`), never on this loop: the first card that names a theme
+//! icon draws its letter tile and the icon when the read lands, which
+//! wakes the loop through a pipe. `Notify` to commit does not wait for the
+//! filesystem.
+//!
 //! Exit statuses: 0 done (only `--check` exits on its own; the daemon
 //! runs until killed), 1 failed, 3 the name is owned.
 
@@ -937,6 +943,7 @@ fn run_loop(
                 dnd: dnd_timer.as_ref().map(|timer| timer.as_fd()),
                 frost: frost_fds,
                 resolve: resolver.as_ref().map(Resolver::poll_fd),
+                icons: popup.as_ref().and_then(Popup::icons_fd),
                 toasts: toasts.as_ref().map(crate::toast::subscribe::Feed::fd),
                 toast_surface: toast_surface.as_ref().map(|surface| surface.fd()),
             },
@@ -970,6 +977,14 @@ fn run_loop(
             if let Some(popup) = popup.as_mut() {
                 popup.set_tether(current_tether(&marks));
             }
+        }
+        // A read of the icon themes landed: the cards that showed a letter
+        // tile while it ran load their icons at the next layout (this turn
+        // is not a frame tick, so it runs), and draw them.
+        if woke.icons
+            && let Some(popup) = popup.as_mut()
+        {
+            popup.service_icons();
         }
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);
         // A toast wake is drained at the top of the next turn.
@@ -1338,6 +1353,9 @@ struct Extra<'fd> {
     /// The source resolver's answer pipe, always present; readable when a
     /// worker has finished a request.
     resolve: Option<BorrowedFd<'fd>>,
+    /// The icon reader's answer pipe, once a card has asked for a theme
+    /// icon; readable when a read of the themes has finished.
+    icons: Option<BorrowedFd<'fd>>,
     /// The toast subscription's wake pipe.
     toasts: Option<BorrowedFd<'fd>>,
     /// The toast surface's Wayland fd, while one is up.
@@ -1353,6 +1371,7 @@ struct Woke {
     dnd: bool,
     frost: bool,
     resolve: bool,
+    icons: bool,
     toasts: bool,
     toast_surface: bool,
 }
@@ -1388,9 +1407,9 @@ fn poll_turn(
     // Upper bound over every fd this poll can add: the bus and timer, the
     // optional Wayland fd, up to MAX_CHILDREN rule pidfds, the listener,
     // the control clients, the feed's push and watch, the center, quiet
-    // hours, the two frost fds, the source resolver, and the toast feed
-    // and surface. A poll never reallocates.
-    let mut fds = Vec::with_capacity(18 + control.conns().len());
+    // hours, the two frost fds, the source resolver, the icon reader, and
+    // the toast feed and surface. A poll never reallocates.
+    let mut fds = Vec::with_capacity(19 + control.conns().len());
     fds.push(PollFd::new(&bus, PollFlags::IN));
     fds.push(PollFd::new(&timer, PollFlags::IN));
     // Unwrapped beside the bus: the binding lives for the poll, and the
@@ -1465,6 +1484,12 @@ fn poll_turn(
         fds.push(PollFd::new(&resolve_fd, PollFlags::IN));
         resolve_at = Some(fds.len() - 1);
     }
+    let icons_fd = extra.icons.unwrap_or(bus);
+    let mut icons_at = None;
+    if extra.icons.is_some() {
+        fds.push(PollFd::new(&icons_fd, PollFlags::IN));
+        icons_at = Some(fds.len() - 1);
+    }
     let toast_fd = extra.toasts.unwrap_or(bus);
     let mut toasts_at = None;
     if extra.toasts.is_some() {
@@ -1504,6 +1529,7 @@ fn poll_turn(
         dnd: fired(dnd_at),
         frost: frost_at.into_iter().any(fired),
         resolve: fired(resolve_at),
+        icons: fired(icons_at),
         toasts: fired(toasts_at),
         toast_surface,
     }
