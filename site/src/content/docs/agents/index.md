@@ -78,7 +78,7 @@ the summary, both case-sensitive. A match prints one line of
 |---|---|
 | 0 | A notification matched; its JSON is on stdout. |
 | 1 | No match: `--timeout` passed (30 s by default), no daemon is running, or the daemon refused or ended the wait (at most 4 subscribers, each pending wait being one). stderr says which. |
-| 2 | Bad flag or value. |
+| 2 | Bad flag or value, including a `--timeout` over 31536000 (a year). |
 
 - A notification already on screen matches at once, however old. With
   several, the first in `msg list` order is printed. An app updating its

@@ -220,7 +220,8 @@ an error, never an empty stack.
 ## Wait for one
 
 `msg wait` blocks until a notification matches every filter given and
-prints its JSON, or until `--timeout` (30 s by default) and exits 1.
+prints its JSON, or until `--timeout` (30 s by default, at most 31536000 s, a year) and exits 1.
+A longer value is refused with exit 2.
 `--app` names the app exactly; `--summary-contains` is a substring of
 the plain-text summary. Cards already live match at once, and nothing
 that arrives while it starts is missed. A notification held back (low

@@ -98,6 +98,11 @@ pub enum ClearCli {
 /// download to finish, short enough that a forgotten wait does not linger.
 pub const DEFAULT_WAIT_TIMEOUT_SECS: u64 = 30;
 
+/// The longest `msg wait --timeout`, one year of seconds. A fixed limit,
+/// so the accepted range does not depend on the platform's clock; the
+/// full `u64` cannot be added to `Instant::now()`.
+pub const MAX_WAIT_TIMEOUT_SECS: u64 = 365 * 24 * 60 * 60;
+
 /// How one `msg dnd` steers the mode: `status` (and no argument) reads
 /// it, the rest set or flip it. The protocol's absent-`mode` reads too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,7 +174,7 @@ pub const HELP: &str = "scootnotify: the notification daemon\n\
     `msg wait` blocks until a live or arriving notification matches every\n\
     filter given (`--app` names its app exactly, `--summary-contains` a\n\
     substring of its summary), prints its JSON, and exits 0; on `--timeout`\n\
-    (30 s when absent) it exits 1. `msg subscribe` prints the `subscribed`\n\
+    (30 s when absent, at most 31536000) it exits 1. `msg subscribe` prints the `subscribed`\n\
     reply and then one JSON event per line until the daemon closes the\n\
     connection. `msg dnd` with no argument reads the mode; `msg history`\n\
     lists the ring with each entry's key, unseen entries marked with a `*`\n\
@@ -560,9 +565,24 @@ fn parse_wait(words: &[String]) -> Result<Msg, String> {
             let value = words
                 .get(at + 1)
                 .ok_or_else(|| String::from("`--timeout` needs a value (seconds to wait)"))?;
-            timeout_secs = value.parse::<u64>().map_err(|_| {
-                format!("`--timeout` needs a whole number of seconds, not '{value}'")
-            })?;
+            let too_long = || {
+                format!(
+                    "`--timeout` is at most {MAX_WAIT_TIMEOUT_SECS} seconds (one year), not {value}"
+                )
+            };
+            timeout_secs = match value.parse::<u64>() {
+                Ok(secs) if secs > MAX_WAIT_TIMEOUT_SECS => return Err(too_long()),
+                Ok(secs) => secs,
+                // Digits that overflow a u64 are a number too long, not a typo.
+                Err(_) if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
+                    return Err(too_long());
+                }
+                Err(_) => {
+                    return Err(format!(
+                        "`--timeout` needs a whole number of seconds, not '{value}'"
+                    ));
+                }
+            };
             at += 2;
         } else {
             return Err(format!(

@@ -281,6 +281,26 @@ fn msg_wait_filters_are_optional_and_the_timeout_has_a_default() {
 }
 
 #[test]
+fn msg_wait_timeout_stops_at_a_year_and_refuses_anything_past_it() {
+    let wait = |secs: &str| parse(&["scootnotify", "msg", "wait", "--timeout", secs]);
+    assert_eq!(
+        wait("31536000").unwrap().command,
+        Command::Msg(Msg::Wait {
+            app: None,
+            summary: None,
+            timeout_secs: 31_536_000
+        })
+    );
+    for past in ["31536001", "18446744073709551615", "18446744073709551616"] {
+        let error = wait(past).unwrap_err();
+        assert!(
+            error.contains("31536000"),
+            "{past}: the refusal names the limit: {error}"
+        );
+    }
+}
+
+#[test]
 fn msg_version_takes_no_arguments() {
     assert_eq!(
         parse(&["scootnotify", "msg", "version"]).unwrap().command,
