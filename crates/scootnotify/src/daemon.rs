@@ -770,6 +770,7 @@ fn run_loop(
                 server.quiet().schedule(),
                 || crate::view::clock::Wall::new(tz.clone(), format),
                 now_ms,
+                popup.as_mut().map(Popup::sources_mut),
             );
             center.draw(
                 server.store().config(),

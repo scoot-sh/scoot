@@ -30,6 +30,7 @@ pub mod motion;
 pub mod nav;
 pub mod render;
 pub mod surface;
+pub mod tiles;
 pub mod view;
 
 #[cfg(test)]
@@ -48,7 +49,7 @@ use scootui::text::Text;
 use self::layout::{Input as LayoutInput, Panel, RowKey, RowKind};
 use self::motion::Motion;
 use self::nav::{Command, Nav, Target};
-use self::render::{Base, Glow, Marks, Moon, Moving, Scene};
+use self::render::{Base, Glow, Marks, Moon, Moving, Scene, Tile};
 use self::surface::{Input, Spec, Surface};
 use self::view::{CenterView, TargetView};
 use crate::config::{Config, Edge, Side};
@@ -56,8 +57,10 @@ use crate::look::Look;
 use crate::model::dnd::Status;
 use crate::model::history::History;
 use crate::model::schedule::Schedule;
+use crate::popup::art::Sources;
 use crate::view::clock::Wall;
 use crate::view::dev::Dev;
+use crate::view::render::icon_side;
 use crate::view::under::{Flat, Under};
 
 /// How far the panel slides in from the bar's edge, logical pixels.
@@ -137,6 +140,10 @@ struct Built {
     now_day: i64,
     /// The height held while rows close a gap ([`layout::Input::min_height`]).
     hold: u32,
+    /// How many reads of the icon themes had landed, and the side the tile
+    /// icons decode at: a landing, or a scale that needs another decode,
+    /// loads the tiles again.
+    icons: (u64, u32),
 }
 
 /// What the kept chrome was painted for: the buffer's size, the shadow's
@@ -258,6 +265,9 @@ struct Open {
     /// A new layout or scale may show a color no halo is built for yet:
     /// the next draw looks (and only then, never per frame).
     glows_due: bool,
+    /// The groups' tile icons ([`tiles`]), one per group: loaded with the
+    /// layout, so a repaint blits and looks nothing up.
+    tiles: Vec<Tile>,
     /// Where the click that opened the panel said the bell is, and the
     /// bells' generation then: it places the panel until the bar reports
     /// again.
@@ -406,6 +416,7 @@ impl Center {
             glows: Vec::new(),
             glow_scale: None,
             glows_due: true,
+            tiles: Vec::new(),
             clicked: bell.map(|bell| (bell, self.bells_gen)),
         });
         if bell.is_none() {
@@ -724,13 +735,14 @@ impl Center {
     /// Cheap otherwise: a comparison. A new layout while the look moves
     /// starts the rows' motion: the rows that stay glide to their new place
     /// and the ones that left the ring slide out.
-    pub fn refresh(
+    pub(crate) fn refresh(
         &mut self,
         history: &History,
         dnd: Status,
         schedule: Option<Schedule>,
         wall: impl FnOnce() -> Wall,
         now_ms: u64,
+        sources: Option<&mut Sources>,
     ) {
         self.place();
         let Some(open) = self.open.as_mut() else {
@@ -745,6 +757,10 @@ impl Center {
             look: self.look_revision,
             now_day: i64::try_from(now_ms / 86_400_000).unwrap_or(0),
             hold: open.hold,
+            icons: (
+                sources.as_deref().map_or(0, Sources::reads),
+                icon_side(open.surface.scale()),
+            ),
         };
         let relabel = open
             .panel
@@ -817,6 +833,21 @@ impl Center {
         }
         if !open.motion.moving() {
             open.hold = 0;
+        }
+        // The tiles' icons: a group's lookup is asked again only when what
+        // names it changed. Pictures of groups that left stay while their
+        // rows slide out.
+        if let Some(sources) = sources {
+            tiles::load(
+                &mut open.tiles,
+                &grouped,
+                sources,
+                &self.look.icon_theme,
+                built.icons.1,
+            );
+        }
+        if !open.motion.moving() {
+            tiles::keep(&mut open.tiles, &grouped);
         }
         open.scroll = open.scroll.min(panel.max_scroll());
         open.nav.retain(&panel.target_rows());
@@ -1033,6 +1064,7 @@ impl Center {
                 side,
             }),
             glows: &open.glows,
+            tiles: &open.tiles,
         };
         // Only the body changes while rows move under a settled entrance:
         // the compositor is told so.

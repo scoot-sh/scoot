@@ -144,6 +144,9 @@ fn a_repaint_allocates_nothing() {
             _ => None,
         })
         .collect();
+    // Every group draws an icon, so the repaint that blits them (the fade
+    // included) is the one counted.
+    let tiles = icon_tiles(&panel, [200, 40, 40]);
     let focus = Target::Entry(4);
     let hover = Target::Dismiss(3);
     let scene = Scene {
@@ -160,6 +163,7 @@ fn a_repaint_allocates_nothing() {
             side: 1.0,
         }),
         glows: &glows,
+        tiles: &tiles,
     };
     // The first paint warms the glyph cache (and the kept config, look and
     // moon).
@@ -971,4 +975,99 @@ fn near(got: Color, want: Color) -> bool {
 
 fn assert_near(got: Color, want: Color) {
     assert!(near(got, want), "{got:?} is not {want:?}");
+}
+
+/// A solid-color icon (`rgb`) for every group of `panel`.
+fn icon_tiles(panel: &Panel, [r, g, b]: [u8; 3]) -> Vec<Tile> {
+    panel
+        .rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            RowKind::Group(group) => Some(Tile {
+                app: group.app.clone(),
+                bits: Some(IconBits {
+                    side: 72,
+                    pixels: [b, g, r, 255].repeat(72 * 72),
+                }),
+                asked: None,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The panel's BGRA pixel at the middle of `app`'s tile.
+fn tile_middle(panel: &Panel, pixels: &[u8], app: &str) -> [u8; 4] {
+    let group = panel
+        .rows
+        .iter()
+        .find_map(|row| match &row.kind {
+            RowKind::Group(group) if group.app == app => Some(group),
+            _ => None,
+        })
+        .expect("the group");
+    let x = (group.tile.x + group.tile.width / 2) as usize;
+    let y = (group.tile.y + panel.body.y + group.tile.height / 2) as usize;
+    let at = (y * panel.width as usize + x) * 4;
+    pixels[at..at + 4].try_into().unwrap()
+}
+
+/// A group with an icon draws it where its letter was; one without keeps
+/// the letter tile on its accent.
+#[test]
+fn a_tile_with_an_icon_draws_it_in_place_of_the_letter() {
+    let panel = panel(&sample(), 0);
+    let mut tiles = icon_tiles(&panel, [255, 0, 0]);
+    tiles.retain(|tile| tile.app != "foot");
+    let mut pixels = vec![0u8; (panel.width * panel.height * 4) as usize];
+    paint_scene(
+        &mut pixels,
+        &mut text(),
+        &panel,
+        &Scene {
+            tiles: &tiles,
+            ..Scene::default()
+        },
+    );
+    assert_eq!(
+        tile_middle(&panel, &pixels, "Signal"),
+        [0, 0, 255, 255],
+        "the icon's red, whole"
+    );
+    // No plate under it: the icon's corner pixel (transparent here would
+    // show the halo, never the accent fill).
+    let mut bare = vec![0u8; pixels.len()];
+    paint_scene(&mut bare, &mut text(), &panel, &Scene::default());
+    assert_ne!(
+        tile_middle(&panel, &bare, "Signal"),
+        [0, 0, 255, 255],
+        "the letter tile is the accent, not red"
+    );
+    // The group without a tile is painted as it was.
+    let foot = |pixels: &[u8]| tile_middle(&panel, pixels, "foot");
+    assert_eq!(foot(&pixels), foot(&bare), "a miss is the letter tile");
+}
+
+/// A pixel of an icon on a fading row is as faded as the row.
+#[test]
+fn a_faded_icon_is_as_faded_as_its_row() {
+    let bits = IconBits {
+        side: 8,
+        pixels: [0, 0, 255, 255].repeat(64),
+    };
+    let draw = |alpha: u8| {
+        let mut pixels = vec![0u8; 8 * 8 * 4];
+        let mut canvas = Canvas::new(&mut pixels, 8, 8).unwrap();
+        crate::view::render::blit(
+            &mut canvas,
+            &bits,
+            (0, 0, 8),
+            alpha,
+            Span { x: 0, width: 8 },
+        );
+        pixels[(4 * 8 + 4) * 4..][..4].to_vec()
+    };
+    assert_eq!(draw(255), [0, 0, 255, 255]);
+    assert_eq!(draw(128), [0, 0, 128, 128]);
+    assert_eq!(draw(0), [0, 0, 0, 0]);
 }

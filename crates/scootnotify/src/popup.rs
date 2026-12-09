@@ -1751,6 +1751,13 @@ impl Popup {
         changed
     }
 
+    /// The icon lookup the cards use, which the notification center draws
+    /// its group tiles with: one worker and one read of the themes serve
+    /// both.
+    pub(crate) fn sources_mut(&mut self) -> &mut art::Sources {
+        &mut self.app.sources
+    }
+
     /// The fd that speaks when a read of the icon themes is ready, once a
     /// card has asked for one: the daemon polls it beside the Wayland fd.
     pub fn icons_fd(&self) -> Option<BorrowedFd<'_>> {
@@ -2760,7 +2767,7 @@ impl Dispatch<ExtIdleNotificationV1, ()> for App {
     }
 }
 
-mod art;
+pub(crate) mod art;
 mod region;
 mod scale;
 pub mod view;

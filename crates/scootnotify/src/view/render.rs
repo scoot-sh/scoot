@@ -839,7 +839,7 @@ fn paint_tile(
         );
     }
     if let Some(bits) = icons.get(&card.id).and_then(|art| art.tile.as_ref()) {
-        blit(canvas, bits, slot.x, slot.y, slot.width, clip);
+        blit(canvas, bits, (slot.x, slot.y, slot.width), 255, clip);
         // An icon hides the "!" letter: a critical card says it again on
         // the tile's corner, so urgency is never color alone.
         if let (Some(badge), Some(ring)) = (card.badge, badge_ring) {
@@ -1036,8 +1036,15 @@ pub(crate) fn paint_cross(
 /// pixels), clipped, premultiplied BGRA over whatever the card fill drew.
 /// Each box pixel averages the source pixels it covers (a 2×2 box when a
 /// 40-pixel decode draws at scale 1), so a downsampled icon keeps its thin
-/// lines; one it does not shrink is sampled nearest. No allocation.
-fn blit(canvas: &mut Canvas<'_>, bits: &IconBits, ix: u32, iy: u32, side: u32, clip: Span) {
+/// lines; one it does not shrink is sampled nearest. `alpha` fades the whole
+/// icon (a row on its way out); 255 draws it as it is. No allocation.
+pub(crate) fn blit(
+    canvas: &mut Canvas<'_>,
+    bits: &IconBits,
+    (ix, iy, side): (u32, u32, u32),
+    alpha: u8,
+    clip: Span,
+) {
     if bits.side == 0
         || side == 0
         || bits.pixels.len() < bits.side as usize * bits.side as usize * 4
@@ -1069,7 +1076,15 @@ fn blit(canvas: &mut Canvas<'_>, bits: &IconBits, ix: u32, iy: u32, side: u32, c
             if n == 0 {
                 continue;
             }
-            let avg = |c: u32| ((c + n / 2) / n) as u8;
+            let avg = |c: u32| {
+                let mean = (c + n / 2) / n;
+                // Premultiplied: every channel scales with the alpha.
+                if alpha == 255 {
+                    mean as u8
+                } else {
+                    ((mean * u32::from(alpha) + 127) / 255) as u8
+                }
+            };
             canvas.blend_premultiplied(
                 ix as i64 + dx as i64,
                 iy as i64 + dy as i64,

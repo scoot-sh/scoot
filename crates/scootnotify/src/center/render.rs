@@ -31,7 +31,8 @@ use crate::look::{Look, ShadowStyle};
 use crate::view::dev::Dev;
 use crate::view::layout::{self as card, EDGE_LIGHT_ALPHA, EDGE_LIGHT_MAX_LUMINANCE, Rect};
 use crate::view::render::{
-    BODY_INK, IconBits, Ink, TILE_GLOW_BLUR, fill_card, paint_cross, paint_line, region,
+    Asked, BODY_INK, IconBits, Ink, TILE_GLOW_BLUR, blit, fill_card, paint_cross, paint_line,
+    region,
 };
 use crate::view::under::{Flat, Under};
 
@@ -147,14 +148,27 @@ pub struct Glow {
     pub bits: IconBits,
 }
 
+/// One group's tile icon, decoded once at the scale drawn (see
+/// `Center::refresh`): a repaint blits it and looks nothing up.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tile {
+    /// The app the group shares.
+    pub app: String,
+    /// The decoded icon; none draws the letter tile.
+    pub bits: Option<IconBits>,
+    /// What `bits` was loaded for: a change loads it again.
+    pub asked: Option<Asked>,
+}
+
 /// What one repaint shows past the panel itself: the marks, the scroll,
-/// the rows in motion (none at rest) and the tiles' halos.
+/// the rows in motion (none at rest), the tiles' halos and their icons.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Scene<'a> {
     pub marks: Marks<'a>,
     pub scroll: u32,
     pub moving: Option<Moving<'a>>,
     pub glows: &'a [Glow],
+    pub tiles: &'a [Tile],
 }
 
 /// How a row is faded: its opacity, and the color under it its inks fade
@@ -188,6 +202,7 @@ struct Ctx<'a> {
     look: &'a Look,
     marks: Marks<'a>,
     glows: &'a [Glow],
+    tiles: &'a [Tile],
     em: f32,
     meta: f32,
     label_em: f32,
@@ -225,6 +240,7 @@ fn context<'a>(
         look,
         marks: scene.marks,
         glows: scene.glows,
+        tiles: scene.tiles,
         em: dev.em(look.font_size_px),
         meta: dev.em(card::meta_em(look.font_size_px)),
         label_em: dev.em(card::button_em(look.font_size_px)),
@@ -998,7 +1014,43 @@ fn row_mark(ctx: &Ctx<'_>, is: impl Fn(&Target) -> bool) -> Option<u8> {
     }
 }
 
-/// A group's head: its focus or hover fill, the tile and its letter, the
+/// A group's letter tile: the app's initial in its ink on the accent,
+/// rounded as the card's. What a group draws when it has no icon.
+fn paint_letter(
+    window: &mut Canvas<'_>,
+    text: &mut Text,
+    ctx: &Ctx<'_>,
+    group: &GroupRow,
+    rect: Rect,
+    dev: Dev,
+    fade: Fade,
+) {
+    fill_in(
+        window,
+        ctx.clip,
+        rect,
+        ctx.small,
+        group.accent.fill,
+        fade.of(255),
+    );
+    let mut buf = [0u8; 4];
+    let letter = group.letter.encode_utf8(&mut buf);
+    let face = scootui::text::Face::BOLD;
+    let w = text.measure_face(None, letter, ctx.em, face) as i64;
+    let baseline = dev.y(i64::from(group.tile.y)) + text.metrics(ctx.em).baseline(rect.height);
+    text.draw_tracked(
+        window,
+        None,
+        letter,
+        (ctx.em, face, 0.0),
+        i64::from(rect.x) + (i64::from(rect.width) - w) / 2,
+        baseline,
+        fade.ink(group.accent.ink),
+        ctx.clip,
+    );
+}
+
+/// A group's head: its focus or hover fill, the tile (its icon, else its letter), the
 /// app name and count (two entries or more), the chevron (likewise, or
 /// collapsed), the clear button while the head is under the pointer or
 /// the focus, and a collapsed group's peek.
@@ -1027,29 +1079,24 @@ fn paint_head(
         );
     }
     if let Some(rect) = whole(dev, group.tile, height) {
-        fill_in(
-            window,
-            ctx.clip,
-            rect,
-            ctx.small,
-            group.accent.fill,
-            fade.of(255),
-        );
-        let mut buf = [0u8; 4];
-        let letter = group.letter.encode_utf8(&mut buf);
-        let face = scootui::text::Face::BOLD;
-        let w = text.measure_face(None, letter, ctx.em, face) as i64;
-        let baseline = dev.y(i64::from(group.tile.y)) + text.metrics(ctx.em).baseline(rect.height);
-        text.draw_tracked(
-            window,
-            None,
-            letter,
-            (ctx.em, face, 0.0),
-            i64::from(rect.x) + (i64::from(rect.width) - w) / 2,
-            baseline,
-            fade.ink(group.accent.ink),
-            ctx.clip,
-        );
+        // The icon alone, as a card's tile draws it (its own corners, no
+        // plate); a group with none is the app's letter on its accent.
+        let icon = ctx
+            .tiles
+            .iter()
+            .find(|tile| tile.app == group.app)
+            .and_then(|tile| tile.bits.as_ref());
+        if let Some(bits) = icon {
+            blit(
+                window,
+                bits,
+                (rect.x, rect.y, rect.width),
+                fade.of(255),
+                ctx.clip,
+            );
+        } else {
+            paint_letter(window, text, ctx, group, rect, dev, fade);
+        }
     }
     paint_line(
         text,
