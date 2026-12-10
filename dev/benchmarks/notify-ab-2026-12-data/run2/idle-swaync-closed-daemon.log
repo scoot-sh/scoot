@@ -1,0 +1,27 @@
+Starting SwayNotificationCenter version swaync 0.12.6
+
+(process:1479588): Gdk-WARNING **: 03:16:43.962: Cannot get portal org.freedesktop.portal.Settings version: GDBus.Error:org.freedesktop.DBus.Error.Spawn.ExecFailed: Failed to execute program org.freedesktop.portal.Desktop: No such file or directory
+** Message: 03:16:43.981: configModel.vala:513: Loading Config: "/dev/shm/nab/idle-swaync-closed.cS6iUf/cfg/swaync/config.json"
+
+(process:1479588): Gdk-WARNING **: 03:16:44.471: Cannot get portal org.freedesktop.host.portal.Registry version: GDBus.Error:org.freedesktop.DBus.Error.Spawn.ExecFailed: Failed to execute program org.freedesktop.portal.Desktop: No such file or directory
+
+(process:1479588): Gdk-WARNING **: 03:16:44.476: Cannot get portal org.freedesktop.portal.Inhibit version: GDBus.Error:org.freedesktop.DBus.Error.Spawn.ExecFailed: Failed to execute program org.freedesktop.portal.Desktop: No such file or directory
+** Message: 03:16:45.146: functions.vala:104: Loading CSS: "/tmp/claude-1000/s/774896519927/scratchpad/libs/etc/xdg/swaync/style.css"
+** Message: 03:16:45.149: functions.vala:117: Loading CSS: "/dev/shm/nab/idle-swaync-closed.cS6iUf/cfg/swaync/style.css"
+
+(swaync:1479588): Gtk-WARNING **: 03:16:45.227: Unable to acquire the address of the accessibility bus: GDBus.Error:org.a11y.Bus.Error: Failed to spawn child process “/usr/bin/dbus-daemon” (No such file or directory). If you are attempting to run GTK without a11y support, GTK_A11Y should be set to 'none'.
+
+** (swaync:1479588): WARNING **: 03:16:45.242: baseWidget.vala:47: notifications: Config not found! Using default config...
+
+
+** (swaync:1479588): WARNING **: 03:16:45.244: baseWidget.vala:47: title: Config not found! Using default config...
+
+** Message: 03:16:45.244: factory.vala:55: Loading widget: title
+
+** (swaync:1479588): WARNING **: 03:16:45.245: baseWidget.vala:47: dnd: Config not found! Using default config...
+
+** Message: 03:16:45.245: factory.vala:55: Loading widget: dnd
+** Message: 03:16:45.246: factory.vala:17: Loading widget: widget-notifications
+
+** (swaync:1479588): WARNING **: 03:16:45.247: baseWidget.vala:47: notifications: Config not found! Using default config...
+

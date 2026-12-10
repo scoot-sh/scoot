@@ -1,0 +1,212 @@
+# Notification daemon resource ratchet: scootnotify vs mako, dunst and swaync (x86_64 box, 2026-12-10)
+
+Run on an **x86_64 Fedora 44 container** (8 vCPU, kernel 6.18.56, virtiofs
+root), not the Asahi M2 and not the aarch64 dev VM of the
+[2026-11 A/B](notify-ab-2026-11.md). The M2 was not reachable, so every
+M2-only row below is marked not measured. Do not set these absolute numbers
+against the M2 or dev-VM numbers; read the ordering and the ratios. This
+note is kept next to the 2026-11 one, not over it.
+
+Two full passes, the second with the daemon order reversed (run1:
+scootnotify, mako, dunst, swaync; run2: the opposite). Every cell shows
+`run1 / run2`. The box was quiet: load average 0.76 at the start of run1
+and 0.01 at the start of run2, no other scoot, mako, dunst, swaync or
+dbus-daemon process (`meta.txt` in each run directory records the process
+list, load at start and end, and parameters). Wall time about 38 minutes per
+pass.
+
+Binaries:
+
+* `scoot 0.8.1` and `scootnotify 0.8.1`: the x86_64 release downloads,
+  SHA256SUMS-checked (full sums in `meta.txt`).
+* `mako 1.11.0`, `dunst 1.13.2`, `swaync 0.12.6`: the Fedora 44 RPMs,
+  unpacked into a user directory with their dependency RPMs (everything but
+  glibc) and run with `LD_LIBRARY_PATH` pointing at it. Nothing was installed
+  system-wide. Packaged defaults apart from the card geometry and font below.
+  mako is the stock build, not the design's "lean mako".
+
+Per-iteration values are in `dev/benchmarks/notify-ab-2026-12-data/run1/` and
+`run2/`, with `run1.log` and `run2.log` beside them. Stats as in the
+2026-11 note:
+
+```sh
+awk -f scripts/launcher-ab-bench/stats.awk dev/benchmarks/notify-ab-2026-12-data/run1/mako-cold.txt
+```
+
+## What changed in the harness
+
+`scripts/notify-ab-bench/bench.sh` now takes dunst and swaync (`DUNST`,
+`SWAYNC`; `ORDER` picks the daemons, so `ORDER="scootnotify mako"` is the old
+A/B). It adds start-up to owning the bus name, fd and thread counts at idle
+and with a card up, a static section (binary size as shipped, symbols,
+shared-library closure by `ldd`) and the **flood row**. The flood sender is
+`scripts/notify-ab-bench/flood.py`: one bus connection, 10,000 `Notify` in
+10 s on an absolute schedule (stdlib python, hand-written D-Bus framing),
+counting replies and their latency. A `busctl` loop cannot do it: each call
+is a new process and connection (about 21 ms here).
+
+All four draw top-right, 360 px wide, 12 px margin, in DejaVu Sans 10 points
+(dunst and mako through their config, swaync through an appended
+`* { font-family ... }` rule in its stylesheet). swaync runs with
+`GSK_RENDERER=cairo` and `GSETTINGS_BACKEND=memory` (no GPU, no dconf). The
+detector is still the screenshot-diff poll; the cards still differ (see
+Caveats).
+
+## Budget rows (design: Architecture, Budgets)
+
+Targets are the design's. "scootnotify here" is this x86_64 box.
+
+| Row | Target | scootnotify here | mako / dunst / swaync here | Verdict |
+|---|---|---|---|---|
+| Idle RSS, no cards | at most 3.0 MB | 3,670 / 3,656 kB | 4,520 / 6,134 / 34,880 kB (run1) | **misses the target**, beats all three ([YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184)) |
+| Idle PSS | at most 1.6 MB | 3,662 / 3,648 kB | 4,512 / 6,130 / 34,347 kB | **misses**; read the PSS note below |
+| Idle wakeups | 0 in 60 s | windows 2-30: 0 in every cell of both passes; window 1: 2 fresh, 8 and 11 after one card | mako 0 in every window; dunst and swaync 0 in windows 2-30 (their window 1 is invalid, see below) | steady state met; **start-up tail loses to mako** ([YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182)) |
+| Threads at idle | 1 | 1 (1 with a card) | 1 / 5 / 6 (mako 2 with a card) | met, ties mako |
+| fds at idle | at most 8 | 10 (11 with a card) | 8 / 9 / 8 | **misses, and loses to all three** ([YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183)) |
+| One card on screen, scale 1 | at most +0.6 MB | +200 / +212 kB Rss | +5,528 / +5,516 / +8,624 kB | met |
+| `Notify` to commit | at most 3 ms on the M2 | **not measured**: needs the M2 and a debug log stamp | not measured | open |
+| Startup to name owned | at most 15 ms | 42 / 42 ms median (p95 59 / 77, min 33) | 56 / 71 / 1,291 ms | **inconclusive, probably over**: the poll period is one bus round trip, about 21 ms here, so a 15 ms target cannot be resolved |
+| Stripped binary | at most 1.6 MB (aarch64) | 2,036,376 B aarch64 (v0.8.1 release, size only), 2,382,520 B x86_64 | 103,560 / 228,768 / 686,280 B x86_64 | **misses the target** ([YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184)); the competitors' binaries are small because they link their toolkits dynamically |
+| Closure | glibc, libgcc_s, the font | 3 shared libs, 3.8 MB by `ldd` (libc, libm, libgcc_s), plus the font | 45 libs 25.9 MB / 47 libs 24.7 MB / 147 libs 89.1 MB | met; the Nix closure (design: mako's 183.4 MiB) was not built here |
+
+PSS note: on this box scootnotify's PSS equals its RSS because its resident
+pages are mostly its own 2.4 MB executable (`Private_Clean` 2,408 kB in
+`smaps_rollup`), which no other process maps. On the aarch64 dev VM the same
+daemon showed PSS at 55 % of RSS (1,989 of 3,600 kB). That difference was not
+isolated, so the 1.6 MB PSS target is neither cleanly met nor cleanly failed
+by this run; RSS is the figure to compare.
+
+## A/B rows (N=30 per pass; medians, run1 / run2)
+
+| row (run1 / run2) | scootnotify | mako | dunst | swaync |
+|---|---|---|---|---|
+| idle Rss kB | 3670 / 3656 | 4520 / 4524 | 6134 / 6110 | 34880 / 34890 |
+| idle Pss kB | 3662 / 3648 | 4512 / 4516 | 6130 / 6106 | 34347 / 34351 |
+| idle USS kB | 3662 / 3648 | 4512 / 4516 | 6130 / 6106 | 33822 / 33820 |
+| card showing, Rss kB | 3870 / 3868 | 10048 / 10012 | 11650 / 11496 | 43504 / 43606 |
+| card showing, Pss kB | 3784 / 3782 | 9606 / 9576 | 11204 / 11102 | 41576 / 41562 |
+| card cost, Rss kB (showing minus idle, medians) | 200 / 212 | 5528 / 5488 | 5516 / 5386 | 8624 / 8716 |
+| Rss after 33 cards shown and closed, kB | 3324 / 3288 | 10032 / 9860 | 11600 / 11752 | 46816 / 46632 |
+| idle threads | 1 / 1 | 1 / 1 | 5 / 5 | 6 / 6 |
+| card-showing threads | 1 / 1 | 2 / 2 | 7 / 7 | 6 / 6 |
+| idle fds | 10 / 10 | 8 / 8 | 9 / 9 | 8 / 8 |
+| card-showing fds | 11 / 11 | 8 / 8 | 9 / 9 | 9 / 9 |
+| start-up to name owned, ms, median | 42 / 42 | 56 / 61 | 71 / 67 | 1291 / 1194 |
+| start-up to name owned, ms, p95 | 59 / 77 | 138 / 124 | 165 / 132 | 1937 / 1414 |
+| warm notify to first frame, ms, median | 64 / 61 | 62 / 62 | 60 / 61 | 96 / 92 |
+| cold first card, ms, median | 56 / 59 | 77 / 82 | 99 / 103 | 106 / 105 |
+| cold first card, ms, p95 | 76 / 69 | 122 / 130 | 129 / 208 | 168 / 186 |
+| idle, fresh: voluntary ctxt switches in window 1, max over windows 2-30, cpu ticks in 30 windows | 2, 0, 0 / 2, 0, 0 | 0, 0, 0 / 0, 0, 0 | -23, 0, 0 / -18, 0, 0 | -6640, 0, 0 / -6360, 0, 0 |
+| idle, closed: voluntary ctxt switches in window 1, max over windows 2-30, cpu ticks in 30 windows | 8, 0, 0 / 11, 0, 0 | 0, 0, 0 / 0, 0, 0 | -34, 0, 0 / -32, 0, 0 | -6664, 0, 0 / -6502, 0, 0 |
+
+Reading it:
+
+* **Memory.** scootnotify has the smallest idle (0.81x mako, 0.60x dunst,
+  0.11x swaync) and the only nearly free card (+0.2 MB; the others +5.5 to
+  +8.7 MB). After 33 cards shown and closed it is at 3.3 MB, below its idle
+  figure. mako and dunst stay at their card-showing size (10.0 and 11.6 MB);
+  swaync grows to 46.8 MB.
+* **Threads.** scootnotify 1, tied with mako; dunst runs 5 to 7 threads, swaync 6.
+* **Latency.** Warm is a tie across scootnotify, mako and dunst (60 to 64 ms
+  median including a harness floor of about 41 ms); swaync is about 30 ms
+  slower (92 to 96). Cold, scootnotify's first card lands at 56 to 59 ms
+  against 77 to 82 (mako), 99 to 103 (dunst) and 105 to 106 (swaync). The
+  floors are larger than in the dev-VM run (bus round trip 21 ms against
+  7 ms), so differences under about 20 ms are ties.
+* **Idle wakeups.** Window 1 of the dunst and swaync cells is negative: a
+  start-up thread exited between the first and second sample and took its
+  counter with it, so that window is not a measurement. Windows 2-30 are 0
+  for all four daemons in all 16 cells, and cpu ticks over 30 windows are 0
+  everywhere.
+
+## Flood row: 10,000 `Notify` in 10 s from one sender
+
+Replies are counted until 5 s after the last send. The expiry and dismiss
+samples are taken 2 s, 17 s and 20 s after the send; the dismiss is each
+daemon's own tool. One run per pass (a stress shape, not a distribution).
+
+| row (run1 / run2) | scootnotify | mako | dunst | swaync |
+|---|---|---|---|---|
+| calls answered of 10,000 (within 5 s of the last send) | 10000 / 10000 | 10000 / 10000 | 4194 / 4167 | 10000 / 10000 |
+| reply latency, ms, median and max | 0.3 and 14.6 / 0.3 and 14.4 | 0.5 and 18.7 / 0.4 and 17.9 | 4893.7 and 10808.9 / 5146.8 and 10834.1 | 2089.3 and 4428.2 / 2149.6 and 4401.9 |
+| CPU over the send window, ticks (10 ms) | 212 / 229 | 486 / 449 | 1609 / 1618 | 1593 / 1591 |
+| voluntary ctxt switches over the send window | 30743 / 30343 | 7655 / 7945 | 41262 / 40727 | 25974 / 25723 |
+| Rss before, kB | 3720 / 3684 | 4376 / 4264 | 5812 / 6036 | 33820 / 33704 |
+| Rss right after the last send, kB | 7448 / 7424 | 22836 / 22560 | 37444 / 37428 | 2004800 / 2004520 |
+| peak Rss (VmHWM), kB | 8404 / 8660 | 24076 / 23612 | 45044 / 44736 | 2193052 / 2186412 |
+| Rss after 15 s more (default expiries), kB | 6160 / 6136 | 22836 / 22560 | 40824 / 39164 | 2165964 / 2159584 |
+| Rss 3 s after dismiss-all, kB | 5316 / 5444 | 22856 / 22568 | 44312 / 43988 | 2120092 / 2113668 |
+| CPU over the whole row (flood, 15 s wait, dismiss-all), ticks | 232 / 251 | 547 / 512 | 4867 / 4757 | 3094 / 3026 |
+| a new Notify afterwards is answered and its card shows | yes / yes | yes / yes | yes / yes | yes / yes |
+
+Reading it:
+
+* scootnotify answered every call (median 0.3 ms, max 14.6 ms), used the
+  fewest CPU ticks (2x fewer than mako, 7x fewer than dunst and swaync),
+  peaked at 8.4 to 8.7 MB against mako 24 MB, dunst 45 MB and swaync
+  **2.2 GB**, and gave about 2 MB back after the expiries and dismiss-all.
+* **scootnotify loses one flood sub-row**: voluntary context switches, about
+  3 per call (30.3 to 30.7 thousand) against mako 0.8 per call and swaync 2.6
+  ([YAC-1181](https://linear.app/yackey-labs/issue/YAC-1181)). dunst is worse (4.1 per call).
+* dunst answered only 4,167 to 4,194 of 10,000 calls within 5 s of the last
+  send (reply latency median about 5 s). swaync answered all, with a 2.1 s
+  median, and grew to 2.0 GB resident. Neither is ours to fix.
+* No daemon died, and every one answered a new `Notify` and showed its card
+  after the flood and a dismiss-all.
+
+## Findings filed
+
+| Ticket | Row | Result |
+|---|---|---|
+| [YAC-1181](https://linear.app/yackey-labs/issue/YAC-1181) | flood wakeups | 3 switches per call, mako 0.8 |
+| [YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182) | first-window idle wakeups | 2 to 11 against mako 0 |
+| [YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183) | fds at idle | 10 against a budget of 8, mako 8 |
+| [YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184) | idle RSS and binary size | 3.66 MB and 2.0 to 2.4 MB against 3.0 MB and 1.6 MB |
+
+Open and not measured here: `Notify` to commit (M2 and a debug log stamp),
+the Nix closure, PSS on aarch64 for this release.
+
+## Caveats
+
+* **Not the M2.** x86_64, virtiofs root, 8 vCPU. The bus round trip is 21 ms
+  (7 ms on the dev VM), so the latency cells carry a floor of about 40 ms.
+* **The cards are not identical.** scootnotify draws three lines (summary, app
+  and time, body); mako and dunst two; swaync a rounded card with its own
+  padding. Buffer sizes and work per frame differ.
+* **Start-up** is spawn to the first successful `NameHasOwner` poll, polled
+  back to back, so it is quantized by one bus round trip (about 21 ms here).
+  It includes exec and library loading. swaync's 1.2 to 1.3 s is GTK 4 and
+  libadwaita start-up.
+* **Memory** is Rss, Pss and USS of one process. The competitors link a
+  different set of libraries (Fedora builds), and the closure row counts them
+  by `ldd` including glibc, which is not the Nix closure.
+* **Flood**: one run per pass, one connection, 1,000 calls per second on an
+  absolute schedule, the same for all four. "Answered" means a reply within
+  5 s of the last send. Each call passes `expire_timeout -1` (the daemon's
+  default expiry).
+* Not covered: a bar attached, pause-when-idle, icons and images, markup,
+  rendering quality, a real GPU or scaled output, many monitors, the M2.
+
+## Reproduce
+
+```sh
+# BIN_DIR holds scoot and scootnotify; mako, dunst, swaync (and their ctl tools) on PATH
+BIN_DIR=~/nab/bin OUT=~/nab/run1 scripts/notify-ab-bench/bench.sh
+ORDER="swaync dunst mako scootnotify" BIN_DIR=~/nab/bin OUT=~/nab/run2 scripts/notify-ab-bench/bench.sh
+# smoke (about 2 minutes, proves the harness, not a result):
+N=2 IDLE_N=1 IDLE_SECS=3 FLOOD_N=500 FLOOD_SECS=1 FLOOD_WAIT=2 ...
+# one daemon's flood row alone, on a session bus:
+dbus-run-session -- scripts/notify-ab-bench/bench.sh --phase flood mako
+```
+
+Needs `busctl`, `dbus-run-session` and, for the flood row, `python3`
+(`FLOOD=0` skips it).
+
+## Conclusion
+
+scootnotify has the lowest resource use of the four on every row that is a
+resource: idle and card memory, threads (tied with mako), CPU and peak memory
+under a flood, shared-library closure, and it is first on cold start. It loses
+four rows, each filed above: fds at idle, wakeups under a flood, the
+first-minute wakeups, and its own targets for idle RSS and binary size. The
+M2-only `Notify` to commit row is still open.

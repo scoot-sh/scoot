@@ -1,0 +1,1 @@
+scootnotify-0.8.1-aarch64-linux, sha256 checked against the v0.8.1 release SHA256SUMS; stat -c %s = 2036376

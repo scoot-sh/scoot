@@ -1,0 +1,177 @@
+--- machine ---
+Linux workstation 6.18.56 #1 SMP Fri Oct 16 18:41:32 UTC 2026 x86_64 GNU/Linux
+date: 2026-12-10T02:30:21Z
+load at start: 0.76 0.56 0.33 1/285 1446597
+nproc: 8
+--- other compositors/daemons already running (not ours; left alone) ---
+--- binaries ---
+61cdd1ab92d55789ceff374c9bbd7b0414818eff54dc809f4f2bedf0ed9894ef  /tmp/claude-1000/s/774896519927/scratchpad/bin/scoot
+c996495322ffededc85bcd059b5247358bf453b39203c291c7c265530540c8a2  /tmp/claude-1000/s/774896519927/scratchpad/bin/scootnotify
+scoot 0.8.1 (ipc protocol 17)
+scootnotify 0.8.1
+c996495322ffededc85bcd059b5247358bf453b39203c291c7c265530540c8a2  /tmp/claude-1000/s/774896519927/scratchpad/bin/scootnotify
+scootnotify: /tmp/claude-1000/s/774896519927/scratchpad/bin/scootnotify
+15243f841da7d4bd42ebe570a45a4b266c7f8beb3afd6e3cc59f02e0b277dc63  /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/mako
+mako: /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/mako
+2018d39e62a90b316cec1f2d1636a709f0692f2afe6e283d2446b374e04d38c2  /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/dunst
+dunst: /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/dunst
+0a760a5eaf5d0721b6f1d9331bf3de49d9242d6f2c27dfd982d519229c9e1839  /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/swaync
+swaync: /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/swaync
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2382520 symbols=stripped libs=3 libs_bytes=3822464
+static mako binary_bytes=103560 symbols=stripped libs=45 libs_bytes=25927368
+static dunst binary_bytes=228768 symbols=stripped libs=47 libs_bytes=24707152
+static swaync binary_bytes=686280 symbols=stripped libs=147 libs_bytes=89124464
+--- font ---
+FONT=/tmp/claude-1000/s/774896519927/scratchpad/libs/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=30 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify mako dunst swaync
+FLOOD=1 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+=== latency scootnotify ===
+floor screenshot RTT (ms): timeouts=0 n=30 min=25 median=29 p95=39 max=44 mean=29
+floor bus round trip (ms): timeouts=0 n=30 min=19 median=22 p95=32 max=38 mean=23
+floor bus+screenshot (ms): timeouts=0 n=30 min=37 median=41 p95=57 max=108 mean=45
+warm notify-to-first-frame (ms): timeouts=0 n=30 min=52 median=64 p95=117 max=133 mean=69
+cold first card (ms): timeouts=0 n=30 min=52 median=56 p95=76 max=105 mean=60
+cold idle Rss kB: timeouts=0 n=30 min=3612 median=3670 p95=3760 max=3760 mean=3667
+cold idle Pss kB: timeouts=0 n=30 min=3604 median=3662 p95=3752 max=3752 mean=3659
+cold idle USS kB: timeouts=0 n=30 min=3604 median=3662 p95=3752 max=3752 mean=3659
+card-showing Rss kB: timeouts=0 n=30 min=3828 median=3870 p95=3960 max=3960 mean=3876
+card-showing Pss kB: timeouts=0 n=30 min=3742 median=3784 p95=3874 max=3874 mean=3790
+card-showing USS kB: timeouts=0 n=30 min=3664 median=3706 p95=3796 max=3796 mean=3712
+after the warm run (N+3 cards shown and closed) rss/pss/uss kB: 3324 3316 3316
+start-up to owning the name (ms, bus-poll quantized): timeouts=0 n=30 min=34 median=42 p95=59 max=96 mean=44
+idle fds: timeouts=0 n=30 min=10 median=10 p95=10 max=10 mean=10
+idle threads: timeouts=0 n=30 min=1 median=1 p95=1 max=1 mean=1
+card-showing fds: timeouts=0 n=30 min=11 median=11 p95=11 max=11 mean=11
+card-showing threads: timeouts=0 n=30 min=1 median=1 p95=1 max=1 mean=1
+=== latency mako ===
+floor screenshot RTT (ms): timeouts=0 n=30 min=25 median=28 p95=32 max=33 mean=28
+floor bus round trip (ms): timeouts=0 n=30 min=19 median=21 p95=35 max=37 mean=22
+floor bus+screenshot (ms): timeouts=0 n=30 min=38 median=42 p95=51 max=53 mean=43
+warm notify-to-first-frame (ms): timeouts=0 n=30 min=52 median=62 p95=120 max=120 mean=70
+cold first card (ms): timeouts=0 n=30 min=68 median=77 p95=122 max=138 mean=85
+cold idle Rss kB: timeouts=0 n=30 min=4392 median=4520 p95=4600 max=4616 mean=4511
+cold idle Pss kB: timeouts=0 n=30 min=4384 median=4512 p95=4592 max=4608 mean=4503
+cold idle USS kB: timeouts=0 n=30 min=4384 median=4512 p95=4592 max=4608 mean=4503
+card-showing Rss kB: timeouts=0 n=30 min=9828 median=10048 p95=10284 max=10284 mean=10068
+card-showing Pss kB: timeouts=0 n=30 min=9434 median=9606 p95=9734 max=9742 mean=9604
+card-showing USS kB: timeouts=0 n=30 min=8968 median=9138 p95=9288 max=9380 mean=9149
+after the warm run (N+3 cards shown and closed) rss/pss/uss kB: 10032 9582 9140
+start-up to owning the name (ms, bus-poll quantized): timeouts=0 n=30 min=37 median=56 p95=138 max=143 mean=71
+idle fds: timeouts=0 n=30 min=8 median=8 p95=8 max=8 mean=8
+idle threads: timeouts=0 n=30 min=1 median=1 p95=1 max=1 mean=1
+card-showing fds: timeouts=0 n=30 min=8 median=8 p95=8 max=8 mean=8
+card-showing threads: timeouts=0 n=30 min=2 median=2 p95=2 max=2 mean=2
+=== latency dunst ===
+floor screenshot RTT (ms): timeouts=0 n=30 min=26 median=28 p95=35 max=46 mean=29
+floor bus round trip (ms): timeouts=0 n=30 min=19 median=22 p95=28 max=31 mean=22
+floor bus+screenshot (ms): timeouts=0 n=30 min=38 median=42 p95=55 max=61 mean=43
+warm notify-to-first-frame (ms): timeouts=0 n=30 min=53 median=60 p95=97 max=105 mean=64
+cold first card (ms): timeouts=0 n=30 min=80 median=99 p95=129 max=154 mean=102
+cold idle Rss kB: timeouts=0 n=30 min=5932 median=6134 p95=6320 max=6324 mean=6137
+cold idle Pss kB: timeouts=0 n=30 min=5928 median=6130 p95=6316 max=6320 mean=6133
+cold idle USS kB: timeouts=0 n=30 min=5928 median=6130 p95=6316 max=6320 mean=6133
+card-showing Rss kB: timeouts=0 n=30 min=11248 median=11650 p95=11800 max=11812 mean=11596
+card-showing Pss kB: timeouts=0 n=30 min=10878 median=11204 p95=11326 max=11374 mean=11162
+card-showing USS kB: timeouts=0 n=30 min=10512 median=10724 p95=10976 max=10988 mean=10731
+after the warm run (N+3 cards shown and closed) rss/pss/uss kB: 11600 11222 10848
+start-up to owning the name (ms, bus-poll quantized): timeouts=0 n=30 min=50 median=71 p95=165 max=179 mean=88
+idle fds: timeouts=0 n=30 min=9 median=9 p95=9 max=9 mean=9
+idle threads: timeouts=0 n=30 min=5 median=5 p95=5 max=5 mean=5
+card-showing fds: timeouts=0 n=30 min=9 median=9 p95=9 max=9 mean=9
+card-showing threads: timeouts=0 n=30 min=7 median=7 p95=7 max=7 mean=7
+=== latency swaync ===
+floor screenshot RTT (ms): timeouts=0 n=30 min=26 median=29 p95=37 max=39 mean=29
+floor bus round trip (ms): timeouts=0 n=30 min=20 median=22 p95=31 max=48 mean=23
+floor bus+screenshot (ms): timeouts=0 n=30 min=39 median=43 p95=54 max=60 mean=44
+warm notify-to-first-frame (ms): timeouts=0 n=30 min=74 median=96 p95=138 max=139 mean=100
+cold first card (ms): timeouts=0 n=30 min=82 median=106 p95=168 max=174 mean=108
+cold idle Rss kB: timeouts=0 n=30 min=34676 median=34880 p95=35084 max=35228 mean=34885
+cold idle Pss kB: timeouts=0 n=30 min=34156 median=34347 p95=34544 max=34698 mean=34357
+cold idle USS kB: timeouts=0 n=30 min=33644 median=33822 p95=34012 max=34176 mean=33837
+card-showing Rss kB: timeouts=0 n=30 min=43168 median=43504 p95=43796 max=43856 mean=43509
+card-showing Pss kB: timeouts=0 n=30 min=41292 median=41576 p95=41792 max=41836 mean=41566
+card-showing USS kB: timeouts=0 n=30 min=39380 median=39642 p95=39824 max=39880 mean=39631
+after the warm run (N+3 cards shown and closed) rss/pss/uss kB: 46816 45922 45036
+start-up to owning the name (ms, bus-poll quantized): timeouts=0 n=30 min=945 median=1291 p95=1937 max=1966 mean=1347
+idle fds: timeouts=0 n=30 min=8 median=8 p95=8 max=8 mean=8
+idle threads: timeouts=0 n=30 min=6 median=6 p95=6 max=6 mean=6
+card-showing fds: timeouts=0 n=30 min=9 median=9 p95=9 max=9 mean=9
+card-showing threads: timeouts=0 n=30 min=6 median=6 p95=6 max=6 mean=6
+=== flood scootnotify (10000 Notify in 10s, one sender) ===
+client: sent=10000 replies=10000 errors=0 first_error=- unanswered=0 reply_ms_median=0.3 reply_ms_p99=1.6 reply_ms_max=14.6 window_s=10.00
+samples (rss pss uss kB, fds, threads, vol ctxt switches, cpu ticks, peak rss kB):
+  before 3720 3712 3712 10 1 173 0 5688
+  after-flood 7448 6876 6312 11 1 30916 212 8404
+  settled-2s 7448 6876 6312 11 1 30916 212 8404
+  after-expiry 6160 6152 6152 11 1 31880 231 8404
+  after-dismiss-all 5316 5308 5308 11 1 31898 232 8404
+  alive probe=shown id=10001
+flood cpu ticks (10 ms each)=212 voluntary ctxt switches=30743 peak rss kB=8404
+=== flood mako (10000 Notify in 10s, one sender) ===
+client: sent=10000 replies=10000 errors=0 first_error=- unanswered=0 reply_ms_median=0.5 reply_ms_p99=8.3 reply_ms_max=18.7 window_s=10.00
+samples (rss pss uss kB, fds, threads, vol ctxt switches, cpu ticks, peak rss kB):
+  before 4376 4368 4368 8 1 479 1 8208
+  after-flood 22836 21576 20324 8 2 8134 487 24076
+  settled-2s 22836 21576 20324 8 2 8134 487 24076
+  after-expiry 22836 21576 20324 8 2 8134 487 24076
+  after-dismiss-all 22856 21564 20280 8 2 8137 548 24076
+  alive probe=shown id=10465
+flood cpu ticks (10 ms each)=486 voluntary ctxt switches=7655 peak rss kB=24076
+=== flood dunst (10000 Notify in 10s, one sender) ===
+client: sent=10000 replies=4194 errors=0 first_error=- unanswered=5806 reply_ms_median=4893.7 reply_ms_p99=10673.6 reply_ms_max=10808.9 window_s=10.00
+samples (rss pss uss kB, fds, threads, vol ctxt switches, cpu ticks, peak rss kB):
+  before 5812 5808 5808 9 5 563 1 9220
+  after-flood 37444 36010 34732 10 7 41825 1610 38924
+  settled-2s 37620 36070 34764 10 7 46100 1822 39040
+  after-expiry 40824 39269 37968 9 7 73158 3371 40736
+  after-dismiss-all 44312 43324 42340 9 7 104020 4868 45044
+  alive probe=shown id=10002
+flood cpu ticks (10 ms each)=1609 voluntary ctxt switches=41262 peak rss kB=38924
+=== flood swaync (10000 Notify in 10s, one sender) ===
+client: sent=10000 replies=10000 errors=0 first_error=- unanswered=0 reply_ms_median=2089.3 reply_ms_p99=4402.5 reply_ms_max=4428.2 window_s=10.00
+samples (rss pss uss kB, fds, threads, vol ctxt switches, cpu ticks, peak rss kB):
+  before 33820 33052 32292 8 6 15446 32 38056
+  after-flood 2004800 2003103 2001420 9 5 41420 1625 2005464
+  settled-2s 2004224 2002686 2001156 9 5 41462 1834 2005464
+  after-expiry 2165964 2164004 2162052 9 6 41552 2839 2193052
+  after-dismiss-all 2120092 2119022 2117960 9 5 79017 3126 2193052
+  alive probe=shown id=10001
+flood cpu ticks (10 ms each)=1593 voluntary ctxt switches=25974 peak rss kB=2005464
+=== idle scootnotify fresh (30 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=0 n=30 min=0 median=0 p95=0 max=2 mean=0
+cpu ticks per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=30 min=1 median=1 p95=1 max=1 mean=1
+=== idle scootnotify closed (30 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=0 n=30 min=0 median=0 p95=0 max=8 mean=0
+cpu ticks per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=30 min=1 median=1 p95=1 max=1 mean=1
+=== idle mako fresh (30 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+cpu ticks per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=30 min=1 median=1 p95=1 max=1 mean=1
+=== idle mako closed (30 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+cpu ticks per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=30 min=2 median=2 p95=2 max=2 mean=2
+=== idle dunst fresh (30 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=1 n=29 min=0 median=0 p95=0 max=0 mean=0
+cpu ticks per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=30 min=4 median=4 p95=4 max=4 mean=4
+=== idle dunst closed (30 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=1 n=29 min=0 median=0 p95=0 max=0 mean=0
+cpu ticks per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=30 min=5 median=5 p95=5 max=5 mean=5
+=== idle swaync fresh (30 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=1 n=29 min=0 median=0 p95=0 max=0 mean=0
+cpu ticks per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=30 min=5 median=5 p95=5 max=5 mean=5
+=== idle swaync closed (30 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=1 n=29 min=0 median=0 p95=0 max=0 mean=0
+cpu ticks per window: timeouts=0 n=30 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=30 min=5 median=5 p95=5 max=5 mean=5
+load at end: 0.01 0.01 0.05 2/282 1464363
+--- leftovers (ours should be none) ---
+=== done ===
