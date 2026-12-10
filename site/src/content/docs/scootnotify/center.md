@@ -56,7 +56,8 @@ until you close it.
   07:00", "Do not disturb until 22:00", "Do not disturb is on") or quiet
   hours are set ("Quiet hours 22:00–07:00").
 - **One block per app**, the group with the newest entry first, drawn
-  like the app's cards: its tile, its name, the entry count, a chevron
+  like the app's cards: its tile (the app's [icon](./configure.md#icons),
+  or its initial where there is none), its name, the entry count, a chevron
   that collapses or expands the group, and, under the pointer, a clear
   button for the whole group. A collapsed group shows its newest summary
   and how many more, and stays collapsed until the daemon restarts.

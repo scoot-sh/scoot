@@ -27,7 +27,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from "vue"
 import { state } from "../state"
 import { contrastRatio, luminance, mix, rgba } from "../tokens/color"
-import { bodyLines, cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, nativeColors, oneLine } from "../tokens/notify"
+import { BATTERY_ICON, bodyLines, cardAccent, centerSideMargin, LADDER, NATIVE_CARD, NATIVE_CENTER as C, nativeColors, oneLine } from "../tokens/notify"
 import { washAt, WASH_ALPHA, WASH_REACH_PCT } from "../tokens/surface"
 import { cssEasing } from "./motion"
 import { cornerShape, surfaceStyle, useTheme } from "./theme"
@@ -53,6 +53,8 @@ interface Entry {
 interface Group {
   app: string
   entries: Entry[]
+  /** The app's own icon (scootnotify finds it in the icon theme or the desktop entry): drawn on the tile in place of the letter while `state.center.icons` is on. */
+  icon?: string
 }
 
 // Sample history: what scripts/default-desktop-shot.sh CENTER=rich puts in
@@ -60,7 +62,7 @@ interface Group {
 // critical one from Power, the newest, so its group leads), so the two can
 // be compared side by side.
 const SAMPLE: Group[] = [
-  { app: "Power", entries: [{ key: 7, summary: "Battery low", body: "6% left. Plug in within 10 minutes.", time: "now", critical: true }] },
+  { app: "Power", icon: BATTERY_ICON, entries: [{ key: 7, summary: "Battery low", body: "6% left. Plug in within 10 minutes.", time: "now", critical: true }] },
   {
     app: "foot",
     entries: [
@@ -324,6 +326,8 @@ function groupStyle(g: Group) {
   }
   return s
 }
+/** A group's icon where the lab shows icons (native: found in the theme; a miss is the letter). */
+const tileIcon = (g: Group) => (state.center.icons ? g.icon : undefined)
 const collapsed = (app: string) => state.center.collapsed.includes(app)
 const isFocus = (key: number | string) => state.center.focus === key
 const isHover = (key: number, part: "go" | "dismiss") => state.center.hover?.key === key && state.center.hover.part === part
@@ -360,7 +364,8 @@ const status = computed(() => {
     </div>
     <TransitionGroup name="group" tag="div" class="groups">
       <section v-for="g in groups" :key="g.app" class="group" :class="{ collapsed: collapsed(g.app) }" :style="groupStyle(g)">
-        <span class="tile">{{ g.app[0]!.toUpperCase() }}</span>
+        <span v-if="tileIcon(g)" class="tile pic" :style="{ background: tileIcon(g) }" />
+        <span v-else class="tile">{{ g.app[0]!.toUpperCase() }}</span>
         <div class="head" :class="{ focus: isFocus(g.app) }">
           <span class="app">{{ g.app }}</span>
           <span v-if="g.entries.length > 1" class="n">{{ g.entries.length }}</span>

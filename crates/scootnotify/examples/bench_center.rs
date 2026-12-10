@@ -82,6 +82,7 @@ fn history(count: usize) -> History {
                 category: String::new(),
                 desktop_entry: String::new(),
                 icon: None,
+                tile: None,
                 value: None,
                 origin: Vec::new(),
                 created_ms: 1_000,

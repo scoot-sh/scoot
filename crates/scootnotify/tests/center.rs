@@ -677,3 +677,115 @@ fn a_history_taller_than_the_output_is_capped_shown_and_scrolled() {
     });
     kill(daemon);
 }
+
+/// A solid 48 px PNG: a fixture icon told apart by its color.
+fn fixture_icon(path: &Path, [r, g, b]: [u8; 3]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(file, 48, 48);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&[r, g, b, 255].repeat(48 * 48))
+        .unwrap();
+}
+
+/// A `Notify` from `app` naming `app_icon` (a theme name), no actions.
+fn notify_with_icon(client: &mut Conn, app: &str, app_icon: &str, token: u64) -> u32 {
+    let mut out = Writer::new();
+    out.str(app);
+    out.u32(0);
+    out.str(app_icon);
+    out.str("Summary");
+    out.str("Body text");
+    let actions = out.open_array(4).unwrap();
+    out.close_array(actions);
+    let hints = out.open_array(8).unwrap();
+    out.close_array(hints);
+    out.i32(0);
+    let body = out.take_body().unwrap();
+    client
+        .call(
+            BUS_NAME,
+            OBJECT,
+            INTERFACE,
+            "Notify",
+            "susssasa{sv}i",
+            &body,
+            0,
+            token,
+        )
+        .unwrap();
+    match until(
+        client,
+        |event| matches!(event, Event::Reply { token: got, .. } if *got == token),
+    ) {
+        Event::Reply { body, .. } => Reader::le(&body).u32().unwrap(),
+        other => panic!("Notify {token}: {other:?}"),
+    }
+}
+
+/// An app's theme icon is on its group's tile in the open panel, and an
+/// app with no icon keeps its initial: the tile's pixels, not the rows.
+#[test]
+fn a_group_tile_draws_the_apps_theme_icon() {
+    const ICON: [u8; 3] = [255, 0, 255];
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("center-icons") else {
+        return;
+    };
+    // Under the daemon's `HOME`, with an index of its own.
+    let data = session.scratch.0.join(".local/share");
+    fixture_icon(&data.join("icons/hicolor/48x48/apps/yac-chat.png"), ICON);
+    std::fs::write(
+        data.join("icons/hicolor/index.theme"),
+        "[Icon Theme]\nDirectories=48x48/apps\n[48x48/apps]\nSize=48\n",
+    )
+    .unwrap();
+    let (mut daemon, log) = spawn_daemon(&session, &bus);
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    support::wait_serving(&mut client, &mut daemon, support::LogSource::File(&log));
+    assert!(msg(&session, &bus, &["dnd", "on"]).status.success());
+    notify_with_icon(&mut client, "Plain", "", 601);
+    notify_with_icon(&mut client, "Chat", "yac-chat", 602);
+    assert!(msg(&session, &bus, &["center", "open"]).status.success());
+    let shown = wait_status(
+        &session,
+        &bus,
+        &mut daemon,
+        &log,
+        "the panel on screen",
+        |s| s["shown"] == true && s["rows"].as_array().is_some_and(|r| r.len() > 4),
+    );
+    // Pixels of the icon's color left of a group head: its tile.
+    let tile = |app: &str| {
+        let rows = shown["rows"].as_array().unwrap();
+        let head = rows
+            .iter()
+            .find(|r| r["kind"] == "group" && r["app"] == app)
+            .unwrap_or_else(|| panic!("a {app} group in {shown}"));
+        let (x, y, h) = (
+            head["global"][0].as_f64().unwrap() as u32,
+            head["global"][1].as_f64().unwrap() as u32,
+            head["global"][3].as_f64().unwrap() as u32,
+        );
+        let shot = session.scoot_screenshot(1);
+        (y.saturating_sub(8)..y + h + 36)
+            .flat_map(|py| (x.saturating_sub(64)..x).map(move |px| (px, py)))
+            .filter(|&(px, py)| shot.at(px, py) == ICON)
+            .count()
+    };
+    // The entrance settles over a few frames: wait for the icon.
+    let start = Instant::now();
+    while tile("Chat") < 400 {
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "the Chat tile never drew its icon; the daemon said: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(tile("Plain"), 0, "an app with no icon keeps its initial");
+    kill(daemon);
+}

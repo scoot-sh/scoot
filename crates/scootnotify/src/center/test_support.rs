@@ -42,6 +42,7 @@ pub fn entry(app: &str, summary: &str, open: bool, actions: &[&str], seen: bool)
         category: String::new(),
         desktop_entry: String::new(),
         icon: None,
+        tile: None,
         value: None,
         origin: Vec::new(),
         created_ms: 1_000,

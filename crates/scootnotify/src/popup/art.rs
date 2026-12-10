@@ -29,7 +29,7 @@ mod bench;
 mod tests;
 
 /// Where theme names and desktop entries are looked up.
-pub(super) struct Sources {
+pub(crate) struct Sources {
     icon_bases: Vec<PathBuf>,
     data_dirs: Vec<PathBuf>,
     /// The installed themes as last read, for a burst of cards.
@@ -61,7 +61,7 @@ impl Sources {
         Self::new(theme::theme_bases(), theme::data_dirs())
     }
 
-    pub(super) fn new(icon_bases: Vec<PathBuf>, data_dirs: Vec<PathBuf>) -> Self {
+    pub(crate) fn new(icon_bases: Vec<PathBuf>, data_dirs: Vec<PathBuf>) -> Self {
         Self::with_read(icon_bases, data_dirs, reader::read_themes())
     }
 
@@ -80,16 +80,42 @@ impl Sources {
         }
     }
 
+    /// How many reads of the themes have landed: what a picture that waited
+    /// for one compares to know its answer may have come.
+    pub(crate) fn reads(&self) -> u64 {
+        self.reads
+    }
+
+    /// One picture for an app (a group's tile in the notification center),
+    /// looked up as a card's tile is: `icon`, the app's own, else (with
+    /// none, or a theme name nothing has) the icon of the desktop entry
+    /// `entry`. `bits` and `asked` are the picture and the note of what it
+    /// was loaded for, kept by the caller; an unchanged ask costs nothing
+    /// and allocates nothing. True when the pixels changed.
+    pub(crate) fn load_tile(
+        &mut self,
+        (bits, asked): (&mut Option<IconBits>, &mut Option<Asked>),
+        (icon, entry): (&Icon, &str),
+        theme: &str,
+        side: u32,
+    ) -> bool {
+        let entry = match icon {
+            Icon::None | Icon::Name(_) => entry,
+            _ => "",
+        };
+        self.slot((bits, asked), (icon, entry), theme, side)
+    }
+
     /// The fd that speaks when a read of the themes is ready, once one was
     /// asked for (the worker starts with the first ask, not before).
-    pub(super) fn poll_fd(&self) -> Option<BorrowedFd<'_>> {
+    pub(crate) fn poll_fd(&self) -> Option<BorrowedFd<'_>> {
         self.reader.as_ref().map(reader::Reader::poll_fd)
     }
 
     /// Takes a finished read: true when it is the theme the look names, so
     /// cards that waited load again. A read of a theme no longer wanted is
     /// dropped, never searched.
-    pub(super) fn landed(&mut self) -> bool {
+    pub(crate) fn landed(&mut self) -> bool {
         let Some(reader) = self.reader.as_ref() else {
             return false;
         };

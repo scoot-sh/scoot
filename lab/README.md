@@ -237,7 +237,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.setReducedMotion(on)` | the lab's reduced-motion switch |
   | `lab.setNotifyFan(on)` | fan the notification deck out (`lab.notify-direction = "deck"`), as the pointer on it does |
   | `lab.setNotifyHover(index)` | rest the pointer on notification card `index` (0 the newest, -1 none): the lift, "Go to …" and the close button |
-  | `lab.setCenter({ open?, variant?, ... })` | the notification center mock: its direction (see [LOOKS.md](LOOKS.md#notifications)), do-not-disturb, collapsed apps, focus, the pointer on an entry, the empty state |
+  | `lab.setCenter({ open?, variant?, ... })` | the notification center mock: its direction (see [LOOKS.md](LOOKS.md#notifications)), do-not-disturb, collapsed apps, focus, the pointer on an entry, the empty state, `icons` (the sample Power group's app icon on its tile) |
   | `lab.setGreeter({ open?, variant?, scenario?, ... })` | the login greeter mock (lab-only; see [LOOKS.md](LOOKS.md#the-greeter)): its direction, scenario, users, session, power confirm, lockout and PAM messages. A bad key changes nothing. Returns the settings and what they show (`view`) |
   | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
   | `lab.setLock({ open?, variant?, state?, ... })` | the lock screen mock (`gap:scootlock`; see [LOOKS.md](LOOKS.md#lock-screen)): its direction, the field's state, caps lock, layout, a PAM message, the focused or another output; refused input changes nothing |

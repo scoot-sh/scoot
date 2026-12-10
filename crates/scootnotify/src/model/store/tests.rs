@@ -869,3 +869,90 @@ fn live_ids_come_in_arrival_order_whatever_the_map_holds() {
     }
     assert_eq!(store.live_ids(), ids);
 }
+
+/// A card that carried a picture beside its app icon leaves both in
+/// history: `icon` is what `msg history` shows (the picture), `tile` the
+/// app's own, which is what a group's tile in the center draws.
+#[test]
+fn history_keeps_the_apps_icon_beside_the_picture_a_card_carried() {
+    use super::super::history::IconName;
+    let mut store = store();
+    let mut in_ = incoming(":1.1", "a");
+    in_.app_icon = "themename".to_owned();
+    in_.hints.image_path = "/photo.png".to_owned();
+    let (arrival, _) = store.notify(in_, now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("shows");
+    };
+    store.dismiss(id);
+    let entry = store.history().newest().expect("kept");
+    assert_eq!(entry.icon, Some(IconName::Path("/photo.png".to_owned())));
+    assert_eq!(entry.tile, Some(IconName::Name("themename".to_owned())));
+    // A card with only a picture has no app icon.
+    let mut photo = incoming(":1.1", "b");
+    photo.hints.image_path = "/photo.png".to_owned();
+    let (arrival, _) = store.notify(photo, now(), 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("shows");
+    };
+    store.dismiss(id);
+    assert_eq!(store.history().newest().expect("kept").tile, None);
+}
+
+/// A card held by do-not-disturb never showed: its entry still keeps the
+/// app's icon apart from its picture.
+#[test]
+fn a_held_entry_keeps_the_apps_icon_too() {
+    use super::super::dnd::Dnd;
+    use super::super::history::IconName;
+    let mut store = store();
+    store.set_dnd(Dnd::On);
+    let mut in_ = incoming(":1.1", "a");
+    in_.app_icon = "themename".to_owned();
+    in_.hints.image_path = "/photo.png".to_owned();
+    store.notify(in_, now(), 0);
+    let entry = store.history().newest().expect("held");
+    assert_eq!(entry.tile, Some(IconName::Name("themename".to_owned())));
+    assert_eq!(entry.icon, Some(IconName::Path("/photo.png".to_owned())));
+}
+
+/// Restoring a card puts the app's icon back on the tile and the picture
+/// back in the image's place, so closing it again keeps the app's icon as
+/// the app's (a restore round trip never turns a photo into an app icon).
+#[test]
+fn a_restored_card_keeps_the_apps_icon_and_its_picture_apart() {
+    use super::super::history::IconName;
+    let mut store = store();
+    let start = now();
+    let mut in_ = incoming(":1.1", "a");
+    in_.app_icon = "themename".to_owned();
+    in_.hints.image_path = "/photo.png".to_owned();
+    let (arrival, _) = store.notify(in_, start, 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("shows");
+    };
+    store.dismiss(id);
+    let (restored, _) = store.restore(None, start, 0).expect("kept");
+    let note = store.get(restored).unwrap();
+    assert_eq!(note.icon, Icon::Name("themename".to_owned()));
+    assert_eq!(note.image, Icon::Path("/photo.png".to_owned()));
+    store.dismiss(restored);
+    let entry = store.history().newest().expect("kept again");
+    assert_eq!(entry.tile, Some(IconName::Name("themename".to_owned())));
+    assert_eq!(entry.icon, Some(IconName::Path("/photo.png".to_owned())));
+    // An entry from before the tile was kept (no tile) restores as it did:
+    // its one icon is the tile.
+    let mut older = incoming(":1.1", "b");
+    older.hints.image_path = "/only.png".to_owned();
+    let (arrival, _) = store.notify(older, start, 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("shows");
+    };
+    store.dismiss(id);
+    let (restored, _) = store.restore(None, start, 0).expect("kept");
+    let note = store.get(restored).unwrap();
+    assert_eq!(
+        (&note.icon, &note.image),
+        (&Icon::Path("/only.png".to_owned()), &Icon::None)
+    );
+}

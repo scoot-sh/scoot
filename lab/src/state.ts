@@ -170,6 +170,8 @@ export const state = reactive({
     /** The pointer on an entry: its text (where a click goes) or its dismiss button. */
     hover: null as { key: number; part: "go" | "dismiss" } | null,
     empty: false,
+    /** The sample's Power group draws its app icon on the tile, as scootnotify does where the icon theme (or the desktop entry) has one; off, every tile is the app's letter (the default shot installs no icons). */
+    icons: false,
     /** Place the bell on the example bar when it has none. */
     bell: true,
   },

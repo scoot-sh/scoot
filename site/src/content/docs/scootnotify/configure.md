@@ -176,7 +176,8 @@ Every closed card lands in the history ring (newest last, at most
 `history_max`), and so does every card that skips the screen: held by
 do-not-disturb, hidden by a rule, low urgency, or past the rate limit.
 `transient` notifications never enter. Entries keep the app, summary,
-body, urgency, category, time and an icon name or path. The ring is in
+body, urgency, category, time and an icon name or path, and the app's own
+icon apart from a picture the card carried. The ring is in
 memory: it survives a reload, never a restart.
 
 Browse it in the [notification center](./center.md), list it with
@@ -715,6 +716,12 @@ The tile draws the first of these that applies:
 An `app_icon` that is a file which cannot be read goes straight to the
 initial.
 
+The [notification center](./center.md) draws the same icon on each app's
+tile, looked up the same way from the app's newest entry that names an
+icon or a desktop entry. `image-data` is never kept in history, so an app
+that sends only pixels has its initial there, and a picture a card carried
+is never the app's icon.
+
 Any other `image-path`, and `image-data`, is the image at the right.
 
 A theme name is looked up in the look's icon theme (`[icons] theme`,
@@ -725,7 +732,10 @@ The themes are read in the background, never while a notification is
 arriving. The first card that names a theme icon, after start or after
 the look's icon theme changes, shows its initial, and the icon replaces
 it when the read ends: a few milliseconds on a local disk, up to a few
-hundred on a network or virtual file system. A path is drawn at once.
+hundred on a network or virtual file system. A path is drawn at once. The
+center shares that read: a panel opened after a card has shown an icon
+draws it at once, and one opened on a cold start shows initials until the
+read ends.
 
 ```bash
 notify-send -i firefox 'Download finished'

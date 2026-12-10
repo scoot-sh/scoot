@@ -61,6 +61,11 @@ pub struct HistoryEntry {
     pub desktop_entry: String,
     /// A name or path, never pixels: `Icon::Data` reads as none.
     pub icon: Option<IconName>,
+    /// The app's own icon, the card's tile (a card's `icon` slot, never
+    /// its picture): what a group's tile in the notification center draws.
+    /// `icon` above is the picture when the card had one, so it cannot
+    /// say which icon was the app's.
+    pub tile: Option<IconName>,
     /// The progress it showed (the `value` hint, 0 to 100), if any: the
     /// notification center draws it as the card did.
     pub value: Option<u8>,
@@ -123,6 +128,7 @@ impl HistoryEntry {
             category: note.category.clone(),
             desktop_entry: note.desktop_entry.clone(),
             icon: IconName::of(note.shown_icon()),
+            tile: IconName::of(&note.icon),
             value: note.value,
             origin: note.origin.clone(),
             created_ms: note.created_ms,
