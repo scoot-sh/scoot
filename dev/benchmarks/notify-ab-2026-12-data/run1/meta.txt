@@ -1,0 +1,32 @@
+--- machine ---
+Linux workstation 6.18.56 #1 SMP Fri Oct 16 18:41:32 UTC 2026 x86_64 GNU/Linux
+date: 2026-12-10T02:30:21Z
+load at start: 0.76 0.56 0.33 1/285 1446597
+nproc: 8
+--- other compositors/daemons already running (not ours; left alone) ---
+--- binaries ---
+61cdd1ab92d55789ceff374c9bbd7b0414818eff54dc809f4f2bedf0ed9894ef  /tmp/claude-1000/s/774896519927/scratchpad/bin/scoot
+c996495322ffededc85bcd059b5247358bf453b39203c291c7c265530540c8a2  /tmp/claude-1000/s/774896519927/scratchpad/bin/scootnotify
+scoot 0.8.1 (ipc protocol 17)
+scootnotify 0.8.1
+c996495322ffededc85bcd059b5247358bf453b39203c291c7c265530540c8a2  /tmp/claude-1000/s/774896519927/scratchpad/bin/scootnotify
+scootnotify: /tmp/claude-1000/s/774896519927/scratchpad/bin/scootnotify
+15243f841da7d4bd42ebe570a45a4b266c7f8beb3afd6e3cc59f02e0b277dc63  /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/mako
+mako: /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/mako
+2018d39e62a90b316cec1f2d1636a709f0692f2afe6e283d2446b374e04d38c2  /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/dunst
+dunst: /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/dunst
+0a760a5eaf5d0721b6f1d9331bf3de49d9242d6f2c27dfd982d519229c9e1839  /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/swaync
+swaync: /tmp/claude-1000/s/774896519927/scratchpad/libs/usr/bin/swaync
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2382520 symbols=stripped libs=3 libs_bytes=3822464
+static mako binary_bytes=103560 symbols=stripped libs=45 libs_bytes=25927368
+static dunst binary_bytes=228768 symbols=stripped libs=47 libs_bytes=24707152
+static swaync binary_bytes=686280 symbols=stripped libs=147 libs_bytes=89124464
+--- font ---
+FONT=/tmp/claude-1000/s/774896519927/scratchpad/libs/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=30 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify mako dunst swaync
+FLOOD=1 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+load at end: 0.01 0.01 0.05 2/282 1464363
+--- leftovers (ours should be none) ---
