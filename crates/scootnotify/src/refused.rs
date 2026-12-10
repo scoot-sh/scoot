@@ -9,9 +9,20 @@ use std::path::Path;
 use crate::bus::hints::Hints;
 use crate::bus::notify::{Incoming, drop_controls};
 
-/// The most characters of the error the card keeps, so what follows
-/// (the command that shows the rest) stays inside the card's body lines.
-const MAX_ERROR: usize = 120;
+/// The app name the daemon's own cards carry.
+pub(crate) const OWN_APP: &str = "scootnotify";
+
+/// Whether a card of `app_name` is the daemon's own: it has no window to go
+/// to, so its layouts keep the meta line the pointer would otherwise swap
+/// for "Go to app".
+pub(crate) fn is_own(app_name: &str) -> bool {
+    app_name == OWN_APP
+}
+
+/// The most characters of the error the card keeps. The check command
+/// opens the body, so it survives however narrow the card; the cap keeps
+/// the error to a few lines on a roomy toast.
+const MAX_ERROR: usize = 80;
 
 /// The notification for `error`, refusing the file at `path`. `asked` is
 /// the `--config` argument, if one was given: the check command has to name
@@ -29,20 +40,16 @@ pub(crate) fn notification(path: &Path, asked: Option<&str>, error: &str) -> Inc
         check.push_str(&shell_word(&one_line(asked)));
     }
     // Sentences, not lines: one paragraph shows more of itself in the
-    // center's two body lines.
-    let error = error_line(path, error);
-    let stop = if error.ends_with(['.', '…']) {
-        ""
-    } else {
-        "."
-    };
+    // center's two body lines. The check command comes first: a body that
+    // does not fit is cut at its end, and the command is what shows the
+    // rest of the error.
     let body = format!(
-        "{}{stop} Using built-in defaults. Check: {}",
-        escape(&error),
-        escape(&check)
+        "Check: {}; using built-in defaults. {}",
+        escape(&check),
+        escape(&error_line(path, error))
     );
     Incoming {
-        app_name: String::from("scootnotify"),
+        app_name: String::from(OWN_APP),
         replaces_id: 0,
         app_icon: String::new(),
         summary,

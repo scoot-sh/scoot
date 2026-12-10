@@ -160,6 +160,7 @@ fn hit_tests_buttons_before_bodies() {
                 x: 0,
                 baseline: 0,
             },
+            goes: true,
             time_label: String::new(),
             image: None,
             close: crate::view::layout::Rect {

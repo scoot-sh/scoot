@@ -6,6 +6,8 @@
 //! compositor row also needs a `scoot` binary beside the test binary
 //! (`SCOOTNOTIFY_REQUIRE_SCOOT`).
 
+#[path = "lockclient/mod.rs"]
+mod lockclient;
 #[path = "support/mod.rs"]
 mod support;
 
@@ -141,7 +143,7 @@ fn a_refused_config_shows_one_card_that_lands_in_history() {
     assert_eq!(card["summary"], "notify.toml refused");
     assert_eq!(
         card["body"],
-        "Line 1: unknown field `max_lvie`. Using built-in defaults. Check: scootnotify daemon --check"
+        "Check: scootnotify daemon --check; using built-in defaults. Line 1: unknown field `max_lvie`"
     );
     // The default normal timeout: 10 s from presentation.
     let shown = card["shown"].as_u64().expect("headless, shown on arrival");
@@ -195,5 +197,47 @@ fn the_card_is_presented_on_a_compositor() {
             .cards("list", "notifications")
             .first()
             .is_some_and(|card| card["shown"].is_u64())
+    });
+}
+
+/// A session already locked when the daemon starts: the card is posted
+/// (it is in the list at once) but not presented, so its ten-second clock
+/// has not started and it cannot expire unseen under the lock; unlocked,
+/// it is shown and the clock starts.
+#[test]
+fn the_card_is_not_presented_under_a_lock_until_unlock() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = Session::scoot_requiring(
+        Path::new(binary()),
+        "refused-lock",
+        1,
+        "",
+        "SCOOTNOTIFY_REQUIRE_SCOOT",
+    ) else {
+        eprintln!("skipped: no scoot binary (set SCOOTNOTIFY_REQUIRE_SCOOT=1 to fail)");
+        return;
+    };
+    let locker = lockclient::Locker::start(&session.wayland_socket());
+    wait_for("the session is locked", || locker.is_locked());
+    let daemon = Running::start(
+        &bus,
+        &session.scratch.0,
+        &session.wayland_display,
+        Some("max_lvie = 3\n"),
+    );
+    let live = daemon.cards("list", "notifications");
+    assert_eq!(live.len(), 1, "{live:?}");
+    // Past the card's whole timeout and more: still unshown, still there.
+    std::thread::sleep(Duration::from_millis(11_000));
+    let live = daemon.cards("list", "notifications");
+    assert_eq!(live.len(), 1, "expired unseen under the lock: {live:?}");
+    assert!(live[0]["shown"].is_null(), "{live:?}");
+    assert!(live[0]["expires"].is_null(), "{live:?}");
+    drop(locker);
+    wait_for("the card is shown after unlock", || {
+        daemon
+            .cards("list", "notifications")
+            .first()
+            .is_some_and(|card| card["shown"].is_u64() && card["expires"].is_u64())
     });
 }

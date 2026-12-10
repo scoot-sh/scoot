@@ -285,6 +285,9 @@ pub struct Card {
     pub app: Line,
     /// What the meta line says under the pointer: "Go to app →".
     pub go: Line,
+    /// Whether the pointer swaps the meta line for [`Card::go`]: not on
+    /// the daemon's own card, which has no window to go to.
+    pub goes: bool,
     /// The card's time label in full, written at this layout: "now", "4m"
     /// or the arrival time.
     pub time_label: String,
@@ -991,16 +994,22 @@ pub fn layout_with_tether(
                 '\u{203a}'
             };
             let arrow = if text.has_glyph(arrow) { arrow } else { '>' };
-            let go = plain(
-                ellipsize(
-                    &format!("Go to {} {arrow}", note.app_name),
-                    text,
-                    meta,
-                    meta_room,
-                ),
-                meta_x,
-                baseline,
-            );
+            // The daemon's own card has no window to go to: the pointer
+            // leaves its meta line as it is.
+            let go = if crate::refused::is_own(&note.app_name) {
+                plain(String::new(), meta_x, baseline)
+            } else {
+                plain(
+                    ellipsize(
+                        &format!("Go to {} {arrow}", note.app_name),
+                        text,
+                        meta,
+                        meta_room,
+                    ),
+                    meta_x,
+                    baseline,
+                )
+            };
             card_y += meta_m.line_h;
             (app, go, dot)
         };
@@ -1103,6 +1112,7 @@ pub fn layout_with_tether(
             },
             app,
             go,
+            goes: !crate::refused::is_own(&note.app_name),
             time_label: time_text,
             close,
             image,

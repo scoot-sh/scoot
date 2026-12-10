@@ -723,3 +723,76 @@ fn a_break_control_acts_as_a_newline_in_the_center() {
         assert_eq!(line_text(group.peek.as_ref().unwrap()), "one two", "{c:?}");
     }
 }
+
+/// The daemon's own card for a refused config, as the notification center
+/// keeps it: the markup read as the history stores it.
+fn refused_entry(asked: Option<&str>, error: &str) -> crate::model::history::HistoryEntry {
+    let path = std::path::Path::new("/home/u/.config/scoot/notify.toml");
+    let card = crate::refused::notification(path, asked, error);
+    let mut own = entry(&card.app_name, &card.summary, true, &[], false);
+    own.body = crate::markup::plain(&crate::markup::parse(&card.body));
+    own.sender = card.sender;
+    own
+}
+
+fn said_lines(lines: &[Line]) -> String {
+    lines
+        .iter()
+        .map(|line| {
+            line.runs
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_refused_configs_check_command_stays_in_the_two_body_lines() {
+    let long_error = format!(
+        "TOML parse error at line 1, column 1\n  |\n1 | x\n  | ^\n{}",
+        "e".repeat(4000)
+    );
+    let long_path = format!("/home/u/{}/notify.toml", "d".repeat(300));
+    for width in [280, 400, 720] {
+        for (asked, error) in [
+            (None, long_error.as_str()),
+            (Some(long_path.as_str()), long_error.as_str()),
+            (Some(long_path.as_str()), "config is not UTF-8"),
+        ] {
+            let history = history(vec![refused_entry(asked, error)]);
+            let groups = group(&history);
+            let mut at = input(&groups, &[], 0);
+            at.width = width;
+            let panel = layout(&at, &text(), &Look::default(), &Wall::utc());
+            let RowKind::Entry(card) = &panel.rows[1].kind else {
+                panic!()
+            };
+            assert!(card.body.len() <= BODY_LINES, "{width}");
+            let said = said_lines(&card.body);
+            assert!(
+                said.replace('\n', " ")
+                    .contains("scootnotify daemon --check"),
+                "width {width}: {said}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_daemons_own_card_has_no_go_label_under_the_pointer() {
+    let go_is_time = |entry| {
+        let panel = panel(&history(vec![entry]), &[], 0);
+        let RowKind::Entry(card) = &panel.rows[1].kind else {
+            panic!()
+        };
+        card.go == card.time
+    };
+    assert!(go_is_time(refused_entry(None, "config is not UTF-8")));
+    assert!(!go_is_time(entry("foot", "cargo build", true, &[], false)));
+    // A card that merely closed keeps the rule: it is still the daemon's.
+    let mut closed = refused_entry(None, "config is not UTF-8");
+    closed.open = false;
+    assert!(go_is_time(closed));
+}

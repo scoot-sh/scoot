@@ -1604,3 +1604,55 @@ fn a_body_of_spaces_wraps_in_one_pass() {
             .contains('W')
     );
 }
+
+fn refused_note(asked: Option<&str>, error: &str) -> Notification {
+    let path = std::path::Path::new("/home/u/.config/scoot/notify.toml");
+    let card = crate::refused::notification(path, asked, error);
+    let mut own = note(1, &card.app_name, &card.summary, &card.body);
+    own.plain_body = crate::markup::plain(&crate::markup::parse(&card.body));
+    own.sender = card.sender;
+    own
+}
+
+#[test]
+fn a_refused_configs_check_command_stays_on_the_card() {
+    let text = text();
+    let long_error = "e".repeat(4000);
+    let long_path = format!("/home/u/{}/notify.toml", "d".repeat(300));
+    for body_lines in [1, 2, 5] {
+        let config = Config {
+            body_lines,
+            ..Config::default()
+        };
+        for (asked, error) in [
+            (None, long_error.as_str()),
+            (Some(long_path.as_str()), long_error.as_str()),
+        ] {
+            let card = refused_note(asked, error);
+            let stack = layout(&[&card], &config, &text, 13.0, 2_000);
+            let body = &stack.cards[0].body;
+            assert!(body.len() <= body_lines as usize, "{body_lines}");
+            let said = said(body).join(" ");
+            let shown = if body_lines == 1 {
+                "scootnotify daemon"
+            } else {
+                "scootnotify daemon --check"
+            };
+            assert!(said.contains(shown), "{body_lines} lines: {said}");
+        }
+    }
+}
+
+#[test]
+fn the_daemons_own_card_has_no_go_label_under_the_pointer() {
+    let text = text();
+    let own = refused_note(None, "config is not UTF-8");
+    let other = note(2, "foot", "cargo build", "done");
+    let stack = layout(&[&own, &other], &Config::default(), &text, 13.0, 2_000);
+    for card in &stack.cards {
+        let own = card.app.runs[0].text == "scootnotify";
+        assert_eq!(card.goes, !own);
+        let go: String = card.go.runs.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(go.is_empty(), own, "no go label to draw: {go:?}");
+    }
+}

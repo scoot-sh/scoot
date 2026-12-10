@@ -15,12 +15,11 @@ fn refused(file: &str) -> String {
     read(None, &error)
 }
 
-/// The error sentence the body opens with.
+/// The error sentence the body ends with.
 fn error_part(body: &str) -> &str {
-    body.split_once(". Using built-in defaults. ")
-        .or_else(|| body.split_once(" Using built-in defaults. "))
+    body.split_once("; using built-in defaults. ")
         .expect("the body says what applies")
-        .0
+        .1
 }
 
 #[test]
@@ -33,8 +32,8 @@ fn the_card_names_the_file_the_line_and_the_check() {
     assert!(!card.hints.transient);
     assert_eq!(
         read(None, &error),
-        "Line 2: unknown field `max_lvie`. \
-         Using built-in defaults. Check: scootnotify daemon --check"
+        "Check: scootnotify daemon --check; using built-in defaults. \
+         Line 2: unknown field `max_lvie`"
     );
 }
 
@@ -42,11 +41,11 @@ fn the_card_names_the_file_the_line_and_the_check() {
 fn the_check_names_the_config_that_was_asked_for() {
     let body = read(Some("./my.toml"), "config is not UTF-8");
     assert!(
-        body.ends_with("scootnotify daemon --check --config ./my.toml"),
+        body.starts_with("Check: scootnotify daemon --check --config ./my.toml;"),
         "{body}"
     );
     let body = read(Some("/tmp/a b's.toml"), "config is not UTF-8");
-    assert!(body.ends_with(r"--config '/tmp/a b'\''s.toml'"), "{body}");
+    assert!(body.contains(r"--config '/tmp/a b'\''s.toml';"), "{body}");
 }
 
 #[test]
@@ -88,7 +87,15 @@ fn a_long_error_is_cut_and_the_check_stays() {
     assert_eq!(first.chars().count(), MAX_ERROR + 1, "{first}");
     assert!(first.ends_with('…'), "{first}");
     assert!(
-        body.ends_with("… Using built-in defaults. Check: scootnotify daemon --check"),
+        body.starts_with("Check: scootnotify daemon --check; using built-in defaults. "),
         "{body}"
     );
+}
+
+#[test]
+fn the_cards_own_app_name_is_the_one_the_layouts_test() {
+    let card = notification(Path::new(PATH), None, "config is not UTF-8");
+    assert!(is_own(&card.app_name));
+    assert!(!is_own("foot"));
+    assert!(!is_own("scootnotify-extra"));
 }

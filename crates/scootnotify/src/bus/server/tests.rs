@@ -584,3 +584,32 @@ fn going_to_a_history_entry_invokes_its_default_or_restores_it() {
             .go_entry_and_signal(&mut harness.conn, 9_999, None, 0)
     );
 }
+
+/// A card the daemon posts itself (the refused-config card) starts its
+/// expiry clock only when it is presented: with a popup that decides when
+/// (`set_present_on_arrival(false)`), a locked-at-start session shows it
+/// after unlock, and it cannot expire unseen before.
+#[test]
+fn a_local_card_waits_for_the_popup_to_present_it() {
+    let card = || {
+        crate::refused::notification(
+            std::path::Path::new("/c/notify.toml"),
+            None,
+            "config is not UTF-8",
+        )
+    };
+    let mut waiting = Server::new(Config::default(), IdFile::open(None));
+    waiting.set_present_on_arrival(false);
+    waiting.post_local(card(), 5_000);
+    let id = waiting.store().live_ids()[0];
+    assert_eq!(waiting.store().get(id).unwrap().shown_ms, None);
+    waiting
+        .store_mut()
+        .presented(id, std::time::Instant::now(), 6_000);
+    assert_eq!(waiting.store().get(id).unwrap().shown_ms, Some(6_000));
+
+    let mut headless = Server::new(Config::default(), IdFile::open(None));
+    headless.post_local(card(), 5_000);
+    let id = headless.store().live_ids()[0];
+    assert_eq!(headless.store().get(id).unwrap().shown_ms, Some(5_000));
+}
