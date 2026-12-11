@@ -57,6 +57,9 @@ color = "#101014"
 | `output."NAME"` | table | live | The same keys for one output, by connector name (as `scootbg query` lists them). Each output table stands alone: an output's `image` does not take the top level's `mode`. An empty table is nothing on that output. |
 | `workspace."NAME"` | table | live | The same keys while workspace `NAME` is active, on every output (the name is what the compositor announces: `"1"`, `"2"`, ... on scoot). Each workspace table stands alone: it takes no other table's `mode` or `transition`. An empty table takes that mapping back off. Absent tables leave live mappings alone. |
 | `output."NAME".workspace."WS"` | table | live | The same keys while workspace `WS` is active on output `NAME` alone. Within one section, where both it and `workspace."WS"` name one output, this table wins for that output (it applies after the global one). Against `set --workspace` the newest change wins. |
+| `variant."NAME"` | table | live | Another image that stands in for the top-level `image` at a time of day or in a scheme: `image` (a file, resolved like `image`), and `time` (`dawn`, `day`, `dusk` or `night`), `scheme` (`dark` or `light`), or both. Needs a file `image` at the top level. See [Variants by time of day](#variants-by-time-of-day). |
+| `scheme` | string | live | `dark` or `light`: the scheme a `scheme` variant is matched against. A look sets it from its polarity. |
+| `times` | table | live | When each time of day starts, `"HH:MM"` local time: `dawn` (default `06:00`), `day` (`08:00`), `dusk` (`18:00`), `night` (`20:00`), in that order through the day. |
 | `command` | string | live | The `scootbg` to run. Default `"scootbg"` on `PATH`; the Nix modules set it to the installed package's store path. |
 
 Limits: at most 256 outputs, 64 workspace mappings in a section, and
@@ -72,6 +75,46 @@ next change `[wallpaper]` itself. A workspace table you remove from the
 section leaves its live mapping alone (write it empty to take it off, as
 `clear --workspace` does); a mapping a `set --workspace` changed since
 keeps showing until the section itself changes.
+
+## Variants by time of day
+
+A section can name variants of its image: a night picture, a light one.
+Afterglow ships one; your own section can too.
+
+```toml
+[wallpaper]
+image = "~/Pictures/hills.jpg"
+transition = "fade"
+
+[wallpaper.variant.night]
+image = "~/Pictures/hills-night.jpg"
+time = "night"
+
+[wallpaper.times]                # optional; these are the defaults
+dawn = "06:00"
+day = "08:00"
+dusk = "18:00"
+night = "20:00"
+```
+
+- **Which one shows.** A variant shows while every condition it names
+  holds; with several, the one naming more wins (a time outweighs a
+  scheme, a time and a scheme outweigh a time). Otherwise the top-level
+  `image` shows.
+- **The switch comes on its own** at the next time of day, through the
+  section's `transition`, local time (`TZ`, else `/etc/localtime`), and
+  safe across daylight-saving changes. scootbg wakes once per time of day
+  and not otherwise.
+- **A `scootbg set` since wins.** The switch happens only while the
+  section's own image is what was last chosen.
+- **A variant file that is missing** shows the top-level `image` instead,
+  with a warning in scootbg's log.
+- **Under a look,** `[wallpaper.times]` alone in your config keeps the
+  look's wallpaper and its variants, with your times. Any other
+  `[wallpaper]` key makes the whole section yours, as before.
+
+Two variants naming the same conditions, a variant naming none, more than
+eight, and a variant beside a `color` or a URL `image` are refused.
 
 ## One wallpaper per workspace
 
