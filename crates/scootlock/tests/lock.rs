@@ -574,3 +574,26 @@ fn the_looks_text_side_moves_the_card_to_that_side() {
     key(&session, "Return");
     assert_eq!(wait_exit(&mut child.0).code(), Some(0));
 }
+
+#[test]
+fn an_output_name_that_matches_nothing_still_shows_the_field() {
+    let Some(session) = session("output", 2) else {
+        return;
+    };
+    // `--output NAME` for an output that is not there: the lock still
+    // happens and the field is still on a screen.
+    let mut command = locker_command(&session, "password:hunter2");
+    command.env("SCOOTLOCK_CHILD_OUTPUT", "no-such-output");
+    let mut child = Reaper(command.spawn().unwrap());
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 2);
+    let (x, y) = ring_probe();
+    type_text(&session, "x");
+    wait("the field's ring on an output", || {
+        (1..=2).any(|id| session.scoot_screenshot(id).at(x, y) == ACCENT)
+    });
+    key(&session, "Escape");
+    type_text(&session, "hunter2");
+    key(&session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+}
