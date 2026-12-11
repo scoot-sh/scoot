@@ -5,7 +5,8 @@
 //! nothing and is dropped.
 //!
 //! Bound: `wl_compositor`, `wl_shm`, `wl_output` (v4 for its name),
-//! `wl_seat` (for the keyboard only) and `ext_session_lock_manager_v1`.
+//! `wl_seat` (for the keyboard only), `ext_session_lock_manager_v1` and,
+//! when offered, `wp_presentation` (for the ready signal only).
 //! Never a text-input or input-method protocol: see `input.rs`.
 
 use wayland_client::globals::GlobalListContents;
@@ -17,6 +18,7 @@ use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::ext::session_lock::v1::client::{
     ext_session_lock_manager_v1, ext_session_lock_surface_v1, ext_session_lock_v1,
 };
+use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
 
 use super::app::App;
 
@@ -42,6 +44,9 @@ pub fn bind_global(
         }
         "ext_session_lock_manager_v1" if app.manager.is_none() => {
             app.manager = Some(registry.bind(name, 1, &qh, ()));
+        }
+        "wp_presentation" if app.presentation.is_none() => {
+            app.presentation = Some(registry.bind(name, 1, &qh, ()));
         }
         "wl_seat" if app.seat.is_none() => {
             if let Some(bound) = scootui::keyboard::negotiate_version(version) {
@@ -98,6 +103,27 @@ ignore!(wl_compositor::WlCompositor, ());
 ignore!(wl_shm::WlShm, ());
 ignore!(wl_shm_pool::WlShmPool, ());
 ignore!(ext_session_lock_manager_v1::ExtSessionLockManagerV1, ());
+// `clock_id` only: the ready signal needs "presented", not when.
+ignore!(wp_presentation::WpPresentation, ());
+
+impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, u32> for App {
+    fn event(
+        app: &mut App,
+        _: &wp_presentation_feedback::WpPresentationFeedback,
+        event: wp_presentation_feedback::Event,
+        global: &u32,
+        _: &Connection,
+        _: &QueueHandle<App>,
+    ) {
+        // `presented` and `discarded` each end the feedback object (the
+        // compositor destroys it); `sync_output` carries nothing needed.
+        if let wp_presentation_feedback::Event::Presented { .. } = event
+            && let Some(lock) = app.output_mut(*global).and_then(|o| o.lock.as_mut())
+        {
+            lock.shown = true;
+        }
+    }
+}
 
 impl Dispatch<wl_output::WlOutput, u32> for App {
     fn event(
@@ -195,10 +221,16 @@ impl Dispatch<wl_callback::WlCallback, u32> for App {
         _: &Connection,
         _: &QueueHandle<App>,
     ) {
+        let presentation = app.presentation.is_some();
         if let wl_callback::Event::Done { .. } = event
             && let Some(lock) = app.output_mut(*global).and_then(|o| o.lock.as_mut())
         {
             lock.frame_pending = false;
+            // Without `wp_presentation`, the frame callback is the best
+            // word a compositor gives that the frame was shown.
+            if !presentation {
+                lock.shown = true;
+            }
         }
     }
 }

@@ -15,6 +15,8 @@ enum Mode {
     Password(String),
     /// Writes the marker file when a check starts, then never returns.
     Block(PathBuf),
+    /// Panics inside the check: the auth thread dies.
+    Panic,
 }
 
 struct Scripted(Mode);
@@ -27,6 +29,7 @@ impl Authenticator for Scripted {
                 wrong_password: true,
                 message: String::new(),
             }),
+            Mode::Panic => panic!("the scripted auth thread dies"),
             Mode::Block(marker) => {
                 let _ = std::fs::write(marker, b"checking");
                 loop {
@@ -44,7 +47,11 @@ pub fn child() {
     };
     let mode = mode.to_string_lossy().into_owned();
     let font = std::env::var_os("SCOOTLOCK_CHILD_FONT").map(PathBuf::from);
-    let options = scootlock::Options { font };
+    // The ready descriptor the parent left open across exec.
+    let ready_fd = std::env::var("SCOOTLOCK_CHILD_READY_FD")
+        .ok()
+        .map(|fd| fd.parse().unwrap());
+    let options = scootlock::Options { font, ready_fd };
     let code = if let Some(dir) = mode.strip_prefix("pam:") {
         let dir = CString::new(dir).unwrap();
         scootlock::run_with(&options, |user| {
@@ -55,6 +62,8 @@ pub fn child() {
             Mode::Password(password.to_owned())
         } else if let Some(marker) = mode.strip_prefix("block:") {
             Mode::Block(PathBuf::from(marker))
+        } else if mode == "panic" {
+            Mode::Panic
         } else {
             panic!("unknown child mode {mode}");
         };
