@@ -19,7 +19,10 @@
 //! goes away takes the Wayland connection (and so this daemon) with it.
 //! On a compositor that is not scoot there is no socket and no link.
 //!
-//! A missed toast is accepted: it is a transient confirmation, not state.
+//! The lines are decoded by [`wire`], not `scoot_ipc::Response`, whose
+//! decoder for everything scoot can send would grow the binary by about a
+//! fifth. A missed toast is accepted: it is a transient confirmation, not
+//! state.
 
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -27,11 +30,13 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
-use scoot_ipc::{EventKind, Request, Response, Toast};
-use scootui::frost::{Refused, event_of};
+use scoot_ipc::Toast;
+
+use wire::Message;
 
 #[cfg(test)]
 mod tests;
+mod wire;
 
 /// The longest line taken: a toast is one line of text and a few fields,
 /// so anything past this is not an event and ends the link.
@@ -141,13 +146,13 @@ impl Link {
         .ok()?;
         connect(&fd, &address).ok()?;
         let stream = UnixStream::from(fd);
-        let mut events = vec![EventKind::Accessibility];
-        if toasts {
-            events.push(EventKind::Toast);
-        }
-        let line = scoot_ipc::encode(&Request::Subscribe { events }).ok()?;
+        let line = if toasts {
+            wire::SUBSCRIBE
+        } else {
+            wire::SUBSCRIBE_SETTING
+        };
         // A few dozen bytes on a fresh socket: the buffer takes them whole.
-        (&stream).write_all(line.as_bytes()).ok()?;
+        (&stream).write_all(line).ok()?;
         Some(Self {
             stream,
             pending: Vec::with_capacity(256),
@@ -190,14 +195,15 @@ impl Link {
         while let Some(end) = self.pending[start..].iter().position(|&b| b == b'\n') {
             let line = &self.pending[start..start + end];
             start += end + 1;
-            match event_of(line) {
-                Err(Refused) => return Err(Lost::Refused),
-                Ok(Some(value)) => *reduce = value,
-                Ok(None) => {
-                    if let Ok(Response::Toast(toast)) = serde_json::from_slice(line) {
-                        toasts.push(toast);
-                    }
-                }
+            match wire::decode(line) {
+                Some(Message::Error {}) => return Err(Lost::Refused),
+                Some(Message::Accessibility {
+                    reduce_transparency,
+                }) => *reduce = reduce_transparency,
+                Some(Message::Toast(toast)) => toasts.push(toast),
+                // The subscribed reply, a kind this build does not act on,
+                // or a line that is no message: skipped.
+                Some(Message::Subscribed {} | Message::Other) | None => {}
             }
         }
         self.pending.drain(..start);

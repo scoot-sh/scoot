@@ -1,0 +1,1 @@
+sent=10000 replies=10000 errors=0 first_error=- unanswered=0 reply_ms_median=0.2 reply_ms_p99=0.9 reply_ms_max=2.4 window_s=10.00
