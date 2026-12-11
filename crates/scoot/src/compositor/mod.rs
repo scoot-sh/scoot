@@ -84,6 +84,8 @@ mod subsurface_depth;
 mod subsurface_role;
 mod switcher;
 mod tablet;
+#[cfg(debug_assertions)]
+mod test_hotplug;
 mod toast;
 mod toplevel_cap;
 mod toplevel_icon;
@@ -501,6 +503,11 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         )?;
     }
     ipc::init(&mut event_loop, &mut state, options.socket.clone())?;
+    // A test's hotplug control (debug builds, `--headless` only).
+    #[cfg(debug_assertions)]
+    if !options.tty && !options.nested {
+        test_hotplug::init(&mut event_loop, options.width, options.height)?;
+    }
 
     // Children reach both the compositor and its control socket through the
     // environment, so `scoot msg` works from inside the session too.
@@ -512,6 +519,10 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     // read.
     unsafe {
         std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
+        // The test hotplug control is this process's alone (see
+        // `test_hotplug.rs`); no child inherits it.
+        #[cfg(debug_assertions)]
+        std::env::remove_var(test_hotplug::ENV);
         // The X display, iff our server is believed live (see
         // `xwayland/mod.rs`): `None` leaves `DISPLAY` untouched, so a
         // host-provided value under `--nested` survives an XWayland-off
