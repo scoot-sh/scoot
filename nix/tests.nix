@@ -84,10 +84,10 @@
 #   services whenever scoot is on, and the home side warns through
 #   `osConfig` when the chosen locker's is missing;
 #   swaylock `lock.settings` beside it warn; and the locker script,
-#   run for real against stand-ins, returns 0 quickly and quietly once
-#   the compositor reports the lock held (never waiting for the
-#   unlock), passes scootlock's exit 3 through, and exits nonzero at
-#   its 5 s bound.
+#   run for real against a stand-in, returns 0 quickly and quietly on
+#   scootlock's `--ready-fd` line (never waiting for the unlock, never
+#   polling `scoot msg locked`), passes scootlock's exits 1, 3 and 4
+#   through, and exits 1 at its 5 s bound.
 # - scootnotify (`https://linear.app/yackey-labs/issue/YAC-1034`): the overlay
 #   provides `pkgs.scootnotify` on Linux, the flake's own build; on
 #   Darwin neither the overlay nor `packages` has one; the module
@@ -6086,31 +6086,30 @@ let
         look = null;
         desktop.idle.lock.daemon = "scootlock";
       };
-  # The scootlock locker script run for real, against stand-ins: a
-  # `scootlock` that marks the lock held (or exits 3, another locker
-  # holding it; or never locks) and a `scoot` whose `msg locked`
-  # answers from that mark, as the real one pretty-prints it.
+  # The scootlock locker script run for real, against a stand-in
+  # `scootlock` that speaks `--ready-fd`: it writes the ready line after
+  # 0.2 s and keeps running (`ok`), exits before it is ready (`busy`: 3,
+  # another locker; `left`: 4, stopped after asking for the lock;
+  # `early`: 1, did not lock), or never gets ready (`hang`).
   fakeLockRunner = pkgs.writeShellScriptBin "scootlock" ''
     echo "$$" > "$LOCK_T/pid"
+    [ "$1" = --ready-fd ] && [ "$#" = 2 ] || exit 9
+    fd=$2
     case "$LOCK_T_MODE" in
       busy) exit 3 ;;
+      left) exit 4 ;;
+      early) exit 1 ;;
       hang) exec ${pkgs.coreutils}/bin/sleep 30 ;;
     esac
     ${pkgs.coreutils}/bin/sleep 0.2
     : > "$LOCK_T/locked"
+    printf '\n' >&"$fd"
+    exec {fd}>&-
     exec ${pkgs.coreutils}/bin/sleep 30
-  '';
-  fakeScootLocked = pkgs.writeShellScriptBin "scoot" ''
-    [ "$1 $2" = "msg locked" ] || exit 2
-    if [ -e "$LOCK_T/locked" ]; then
-      printf '{\n  "type": "locked",\n  "locked": true\n}\n'
-    else
-      printf '{\n  "type": "locked",\n  "locked": false\n}\n'
-    fi
   '';
   hmScootlockRun = evalHome {
     enable = true;
-    package = fakeScootLocked;
+    package = fakePkg;
     desktop.enable = true;
     look = null;
     desktop.idle.lock.daemon = "scootlock";
@@ -18986,18 +18985,19 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # 11a. scootlock as the locker: swayidle's lock and before-sleep
     #      lines run the same locker script (before-sleep with
     #      `--before-sleep`, its longer bound), which runs scootlock
-    #      with no swaylock flags and waits on the `locked` query. Run
-    #      for real against stand-ins: it returns 0 once the lock is
-    #      held while scootlock keeps running (swayidle `-w` is not
-    #      held until the unlock) -- well under the bound and saying
-    #      nothing, so a probe that never matches fails here instead of
-    #      passing on the bound -- passes scootlock's own status through
-    #      when it exits first (3: another locker), and exits nonzero,
-    #      logging, at its bound when nothing ever locks.
+    #      with `--ready-fd` and no swaylock flags, and waits on that
+    #      pipe, never on a `scoot msg locked` poll. Run for real against
+    #      a stand-in: it returns 0 on the ready line while scootlock
+    #      keeps running (swayidle `-w` is not held until the unlock) --
+    #      well under the bound and saying nothing, so a read that never
+    #      matches fails here instead of passing on the bound -- passes
+    #      scootlock's own status through when it exits before ready (1,
+    #      3, 4), and exits 1, logging, at its bound when it never gets
+    #      ready.
     grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker}'" ${idleScootlockConf}
     grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker} --before-sleep'" ${idleScootlockConf}
-    grep -F -q '${fakeLockScoot}/bin/scootlock &' ${idleScootlockLocker}
-    grep -F -q '${fakePkg}/bin/scoot msg locked' ${idleScootlockLocker}
+    grep -F -q '${fakeLockScoot}/bin/scootlock --ready-fd 3 3>&1' ${idleScootlockLocker}
+    if grep -F -q 'msg locked' ${idleScootlockLocker}; then echo "the scootlock locker still polls the compositor" >&2; exit 1; fi
     if grep -E -q 'swaylock| -f | -C ' ${idleScootlockLocker}; then echo "the scootlock locker carries swaylock flags" >&2; exit 1; fi
     (
       export LOCK_T="$(mktemp -d)"
@@ -19007,22 +19007,26 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
         LOCK_T_MODE=ok ${idleScootlockRunLocker} $arg 2>"$LOCK_T/okerr"
         t1=$(date +%s%N)
         ms=$(( (t1 - t0) / 1000000 ))
-        [ "$ms" -lt 2000 ] || { echo "the held lock took $ms ms ($arg) (11a)" >&2; exit 1; }
-        [ ! -s "$LOCK_T/okerr" ] || { echo "the held lock logged ($arg): $(cat "$LOCK_T/okerr") (11a)" >&2; exit 1; }
-        [ -e "$LOCK_T/locked" ] || { echo "the scootlock locker returned before the lock was held ($arg) (11a)" >&2; exit 1; }
+        [ "$ms" -lt 2000 ] || { echo "the ready lock took $ms ms ($arg) (11a)" >&2; exit 1; }
+        [ ! -s "$LOCK_T/okerr" ] || { echo "the ready lock logged ($arg): $(cat "$LOCK_T/okerr") (11a)" >&2; exit 1; }
+        [ -e "$LOCK_T/locked" ] || { echo "the scootlock locker returned before the ready line ($arg) (11a)" >&2; exit 1; }
         kill -0 "$(cat "$LOCK_T/pid")" || { echo "scootlock did not outlive the locker script ($arg) (11a)" >&2; exit 1; }
         kill "$(cat "$LOCK_T/pid")"
       done
       rm -f "$LOCK_T/locked"
-      status=0
-      LOCK_T_MODE=busy ${idleScootlockRunLocker} || status=$?
-      [ "$status" = 3 ] || { echo "the scootlock locker hid scootlock's exit 3 (got $status) (11a)" >&2; exit 1; }
+      for pair in busy:3 left:4 early:1; do
+        status=0
+        t0=$(date +%s)
+        LOCK_T_MODE=''${pair%%:*} ${idleScootlockRunLocker} || status=$?
+        [ "$status" = "''${pair#*:}" ] || { echo "the scootlock locker hid scootlock's exit ''${pair#*:} (got $status) (11a)" >&2; exit 1; }
+        [ $(( $(date +%s) - t0 )) -le 2 ] || { echo "the locker waited out its bound after scootlock exited (''${pair%%:*}) (11a)" >&2; exit 1; }
+      done
       start=$(date +%s)
       status=0
       LOCK_T_MODE=hang ${idleScootlockRunLocker} 2>"$LOCK_T/err" || status=$?
       end=$(date +%s)
-      [ "$status" != 0 ] || { echo "the bound returned 0 (11a)" >&2; exit 1; }
-      grep -q "not locked after 5 s" "$LOCK_T/err" || { echo "no give-up message (11a): $(cat "$LOCK_T/err")" >&2; exit 1; }
+      [ "$status" = 1 ] || { echo "the bound returned $status, not 1 (11a)" >&2; exit 1; }
+      grep -q "not ready after 5 s" "$LOCK_T/err" || { echo "no give-up message (11a): $(cat "$LOCK_T/err")" >&2; exit 1; }
       [ $((end - start)) -ge 4 ] || { echo "the bound came early: $((end - start)) s (11a)" >&2; exit 1; }
       [ $((end - start)) -le 20 ] || { echo "the bound did not hold: $((end - start)) s (11a)" >&2; exit 1; }
       kill "$(cat "$LOCK_T/pid")"

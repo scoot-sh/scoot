@@ -252,55 +252,43 @@ let
   # nothing above (config, merge, live pictures) applies to it.
   scootlockDaemon = idle.lock.daemon == "scootlock";
 
-  # The compositor client for the lock probe below: absolute when scoot
-  # itself is known, bare otherwise (as the clipboard guard does).
-  scootBin = if cfg.package != null then lib.getExe' cfg.package "scoot" else "scoot";
-
   # scootlock locks in the foreground and exits 0 only after the
-  # unlock: it has no `-f` (swaylock forks once the lock is up) and no
-  # ready signal of its own. swayidle runs with `-w`, which blocks its
-  # whole loop on each command until it exits, so a foreground
-  # scootlock would hold swayidle until the unlock (no screens-off
-  # step while locked, and a before-sleep that never returns, so
-  # logind sleeps on its inhibit timeout, not on the lock). So it runs
-  # in the background, and this waits on the compositor instead: the
-  # side-effect-free `locked` query answers true once the compositor
-  # has ACCEPTED a lock (scootlock's, or another locker's) -- the
-  # session lock's owner is set at accept, and the blanked frame that
-  # confirms it can still be in flight for up to `LOCK_VBLANK_TIMEOUT`
-  # (1 s, crates/scoot/src/compositor/session_lock.rs). About
-  # equivalent to swaylock's `-f`, then, except a frame may still be in
-  # flight; a real ready signal from scootlock (a notify fd, or a fork
-  # once its frames are shown) is a follow-up.
+  # unlock: it has no `-f` (swaylock forks once the lock is up). swayidle
+  # runs with `-w`, which blocks its whole loop on each command until it
+  # exits, so a foreground scootlock would hold swayidle until the unlock
+  # (no screens-off step while locked, and a before-sleep that never
+  # returns, so logind sleeps on its inhibit timeout, not on the lock).
+  # So it runs in the background with `--ready-fd`: a pipe it writes one
+  # line to once the compositor has confirmed the lock and every output
+  # has shown the lock screen (or 2 s after the confirmation, for an
+  # output that shows nothing, such as one powered off), and closes. This
+  # returns 0 on that line -- the lock is up, scootlock keeps running.
   #
-  # The wait is bounded, so a hung locker never wedges swayidle: about
-  # 5 s for the `lock` event, about 30 s with `--before-sleep` (at
-  # least logind's default `InhibitDelayMaxSec` of 5 s, which caps the
-  # sleep delay anyway: past it the machine sleeps whether or not the
-  # lock is up). At the bound it logs and exits 1 -- the lock was not
-  # confirmed. It returns earlier, with scootlock's own status, when
-  # scootlock exits (it could not lock: 1; another locker holds the
-  # lock: 3). A failing query (IPC down) counts as not locked.
+  # EOF with no line means scootlock exited first: its own status passes
+  # through (1: it did not lock; 3: another locker holds the lock; 4: it
+  # stopped after asking for the lock, so the session stays locked). The
+  # wait is bounded, so a hung locker never wedges swayidle: 5 s for the
+  # `lock` event, 30 s with `--before-sleep` (at least logind's default
+  # `InhibitDelayMaxSec` of 5 s, which caps the sleep delay anyway: past
+  # it the machine sleeps whether or not the lock is up). At the bound it
+  # logs and exits 1, and scootlock keeps running: if it locks later, the
+  # lock still comes up.
+  #
+  # Inside the process substitution stdout is the pipe: `3>&1` hands it
+  # to scootlock as fd 3, then `>&2` points its stdout back at stderr.
+  # bash (5.1 and later) can `wait` the substitution's `$!`.
   scootlockScript = ''
-    limit=100
-    if [ "''${1-}" = --before-sleep ]; then limit=600; fi
-    ${lib.getExe idle.lock.package} &
+    limit=5
+    if [ "''${1-}" = --before-sleep ]; then limit=30; fi
+    exec 3< <(exec ${lib.getExe idle.lock.package} --ready-fd 3 3>&1 >&2 </dev/null)
     pid=$!
-    tries=0
-    while [ "$tries" -lt "$limit" ]; do
-      if ! kill -0 "$pid" 2>/dev/null; then
-        wait "$pid"
-        exit $?
-      fi
-      if probe="$(${scootBin} msg locked 2>/dev/null)"; then
-        case "$probe" in
-          *'"locked":true'*|*'"locked": true'*) exit 0 ;;
-        esac
-      fi
-      ${lib.getExe' pkgs.coreutils "sleep"} 0.05
-      tries=$((tries + 1))
-    done
-    echo "scoot-locker: scootlock is not locked after $((limit / 20)) s, not waiting longer" >&2
+    if IFS= read -r -t "$limit" _ <&3; then
+      exit 0
+    elif [ "$?" -le 128 ]; then
+      wait "$pid"
+      exit $?
+    fi
+    echo "scoot-locker: scootlock is not ready after $limit s, not waiting longer" >&2
     exit 1
   '';
 

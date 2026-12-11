@@ -103,11 +103,13 @@ look; `lock.settings` and `theme.targets.lock.enable` do not apply.
 Without the scoot NixOS module, provide the `scootlock` PAM service
 yourself ([Set up PAM first](../scootlock/index.md#set-up-pam-first)).
 
-The lock paths wait until scoot reports the session locked (`scoot msg
-locked`): up to about 5 seconds when locking, about 30 before sleep.
-logind stops waiting for sleep after its `InhibitDelayMaxSec` (5
-seconds by default), so if scootlock has not locked by then, **the
-machine sleeps unlocked** and the lock comes up after resume.
+The lock paths wait until scootlock reports the lock up (its
+[`--ready-fd`](../scootlock/index.md#options)): locked, and the lock
+screen on every output. They wait up to 5 seconds when locking and 30
+before sleep. logind stops waiting for sleep after its
+`InhibitDelayMaxSec` (5 seconds by default), so if scootlock has not
+locked by then, **the machine sleeps unlocked** and the lock comes up
+after resume.
 
 ## Troubleshooting
 
