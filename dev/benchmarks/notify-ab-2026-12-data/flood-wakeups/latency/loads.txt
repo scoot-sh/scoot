@@ -1,0 +1,12 @@
+base-a start load=0.78 0.81 2.63 2/182 3551
+base-a end load=0.95 0.86 2.55 2/178 5482 warm=timeouts=0 n=30 min=13 median=13 p95=14 max=15 mean=13
+new-a start load=0.95 0.86 2.55 2/178 5490
+new-a end load=0.98 0.88 2.47 2/177 7419 warm=timeouts=0 n=30 min=13 median=14 p95=15 max=15 mean=14
+new-b start load=0.98 0.88 2.47 2/177 7427
+new-b end load=1.21 0.97 2.41 2/178 9346 warm=timeouts=0 n=30 min=11 median=12 p95=13 max=14 mean=12
+base-b start load=0.85 0.93 2.31 1/177 9403
+base-b end load=0.94 0.94 2.24 2/178 11336 warm=timeouts=0 n=30 min=13 median=13 p95=15 max=15 mean=13
+base-c start load=0.94 0.94 2.24 2/178 11344
+base-c end load=1.04 0.98 2.17 2/181 13279 warm=timeouts=0 n=30 min=14 median=15 p95=16 max=17 mean=15
+new-c start load=0.95 0.97 2.15 1/169 13301
+new-c end load=0.49 0.83 2.04 1/180 15468 warm=timeouts=0 n=30 min=15 median=15 p95=17 max=19 mean=15

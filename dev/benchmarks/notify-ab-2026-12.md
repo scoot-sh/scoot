@@ -158,13 +158,61 @@ Reading it:
 
 | Ticket | Row | Result |
 |---|---|---|
-| [YAC-1181](https://linear.app/yackey-labs/issue/YAC-1181) | flood wakeups | 3 switches per call, mako 0.8 |
+| [YAC-1181](https://linear.app/yackey-labs/issue/YAC-1181) | flood wakeups | 3 switches per call, mako 0.8; fixed for slow filesystems, see the 2026-12-11 follow-up |
 | [YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182) | first-window idle wakeups | 2 to 11 against mako 0 |
 | [YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183) | fds at idle | 10 against a budget of 8, mako 8 |
 | [YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184) | idle RSS and binary size | 3.66 MB and 2.0 to 2.4 MB against 3.0 MB and 1.6 MB |
 
 Open and not measured here: `Notify` to commit (M2 and a debug log stamp),
 the Nix closure, PSS on aarch64 for this release.
+
+## Follow-up 2026-12-11: flood wakeups ([YAC-1181](https://linear.app/yackey-labs/issue/YAC-1181))
+
+**Re-run on a different box:** a 4-vCPU x86_64 cloud sandbox (kernel 6.18.44, ext4 root, no virtiofs). Do not compare these numbers with the tables above; compare base and fix with each other, and each with mako on the same box. The scootnotify binaries are release builds:
+
+* base: `origin/main` at `1bb28a35`.
+* fix: this branch.
+
+mako 1.11.0 comes from the pinned nixpkgs, the same version as above. Every run started with no `rustc` running, no other bench in a latency or flood phase (sibling idle phases ran meanwhile), and a 1-minute load under 1.0. The load at start and end is in `loads.txt`. Raw data: `dev/benchmarks/notify-ab-2026-12-data/flood-wakeups/`.
+
+**Cause.** The loop laid the popup stack out on every turn that was not an animation frame tick. A flood call takes two turns: one answers the call, and one flushes the reply. Each layout `statx`es the zone file (`/etc/localtime`), lays out every live card, and allocates the live list.
+
+Past the per-sender rate limit (20/s, burst 40), a `Notify` changes nothing the stack shows. That covers about 9,760 of the flood's 10,000 calls. In strace of 1,000 calls in 1 s on base, the main thread made 1,258 `statx` calls and 507 `ppoll` calls, and the other threads made no system calls. With the fix it made 103 `statx` calls, all for cards that were shown (`strace/`).
+
+On ext4, `statx` never sleeps, so base already costs about 1 switch per call here. On a filesystem where `statx` is a round trip, each one sleeps. The ratchet box had a virtiofs root, which gives 1 poll plus 2 zone checks, or 3 per call.
+
+To show this without a virtiofs box, the `fuse` rows point `TZ` at the same zone file through a bindfs FUSE mount with `attr_timeout=0,entry_timeout=0`. One uncached `statx` there costs several FUSE round trips, so base reaches 10 to 11 per call.
+
+**The fix.** The store keeps a revision of its live set. A turn that only the bus started lays the stack out only when that revision moved or the popup asked for a layout.
+
+Flood row: 10,000 `Notify` in 10 s from one sender, two runs per cell (`bench.sh --phase flood`, run order base, fix, mako, then fuse base, fix, fix, base, then fix, base, mako).
+
+| row (run 1 / run 2) | base | fix | mako |
+|---|---|---|---|
+| calls answered | 10000 / 10000 | 10000 / 10000 | 10000 / 10000 |
+| voluntary switches, ext4 zone file | 10081 / 10175 | 10267 / 10301 | 7768 / 7601 |
+| voluntary switches, FUSE zone file | 110800 / 102046 | 13598 / 13545 | not run |
+| CPU ticks (10 ms), ext4 | 157 / 135 | 48 / 46 | 443 / 452 |
+| CPU ticks (10 ms), FUSE | 235 / 212 | 51 / 51 | not run |
+| peak Rss (VmHWM) kB, ext4 | 10848 / 10736 | 10908 / 10920 | 26800 / 26512 |
+| peak Rss (VmHWM) kB, FUSE | 10904 / 10972 | 10904 / 10932 | not run |
+| reply ms, median and max, ext4 | 0.2 and 4.1 / 0.2 and 4.9 | 0.2 and 2.2 / 0.1 and 2.9 | 0.4 and 7.5 / 0.4 and 8.4 |
+| a new Notify afterwards shows its card | yes / yes | yes / yes | yes / yes |
+
+`Notify` to first frame (`bench.sh --phase latency`, N=30 per run, three runs each, interleaved base, fix, fix, base, base, fix; ms, pooled median and p95):
+
+| row | base | fix |
+|---|---|---|
+| warm | 14, p95 16 | 14, p95 16 |
+| cold first card | 15, p95 17 | 13, p95 16 |
+| floor (bus call + screenshot), median per run | 10, 10, 10 | 10, 10, 11 |
+
+Reading it:
+
+* With the zone file on FUSE, the flood costs 1.36 switches per call instead of 10.2 to 11.1. What is left is the layouts of the roughly 240 cards the rate limit let through.
+* On ext4 the switch count is unchanged at about 1.0 per call, since nothing slept there before. CPU over the flood falls from 135 to 157 ticks to 46 to 48, which is a tenth of mako's.
+* Latency and peak Rss are unchanged within run-to-run spread.
+* **Still above mako on ext4: 1.03 against 0.77 per call.** The sender paces one call a millisecond. A daemon that answers each call as it arrives wakes once per call; it reads two calls in one wake only when the second is already queued, which means it was still busy with the first. mako batches about 22 % of the calls that way because it spends nine times the CPU per call. Matching it would mean delaying replies on purpose, which trades latency for the counter, so this change does not.
 
 ## Caveats
 
