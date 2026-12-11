@@ -601,14 +601,16 @@ Frostline and Sumi; a centred subject (no shipped look has one) or an output
 narrower than 1.25:1 falls back to a centred hero clock. Down that one edge: the date in spaced
 capitals, the clock at 15 % of the output height (light weight on dark
 looks, regular on light ones), the user's initials tile in their own color
-beside the name, the 360x48 capsule field and a two-line message row. The
+beside the name, and the auth kit's password field (the 360x48 capsule
+and its two-line message row, scootui's on the native side). The
 backdrop is the pre-blurred wallpaper under a scrim of the look's
 background that is heaviest behind the text and lightest over the subject
 (0.55 to 0.25 on dark looks, 0.30 to 0.10 on light ones, raised until every
-ink of the column, the 80 % kicker included, reaches its contrast over the
+ink of the column, the full-foreground kicker included, reaches its contrast over the
 pixels under it), plus a faint accent bloom behind the clock. Nothing from
-the session shows. `lab.setLock({ state, caps, layout, message, output })`
-draws each field state and the clock-only view of other outputs.
+the session shows. `lab.setLock({ state, caps, layout, message, lockoutSeconds, output })`
+draws each field state (`lockoutSeconds: 0` is a lockout that has run out:
+"You can try again now.") and the clock-only view of other outputs.
 
 ## Window switcher
 

@@ -1,5 +1,9 @@
+use scootui::bound_text::LOCK_MESSAGE;
+use scootui::entry::{
+    FAILED, LOCKOUT_OVER, MessageKind, MessageLine, PasswordEntry, STILL_CHECKING, UNLOCKING,
+};
 use scootui::paint::Canvas;
-use scootui::text::{Face, Text};
+use scootui::text::Text;
 
 use super::*;
 use crate::auth::policy::{Progress, UiState};
@@ -21,117 +25,150 @@ fn test_text() -> Text {
     scootui::font::text(Some(test_font()), &[]).unwrap()
 }
 
-fn content(state: UiState) -> CardContent<'static> {
-    CardContent {
-        name: "Ada Lovelace",
-        typed: 0,
-        state,
-        message: None,
-        caps_lock: false,
-        layout: None,
-    }
-}
+const WORKING: UiState = UiState::Checking {
+    progress: Progress::Working,
+};
 
-fn message(content: &CardContent<'_>) -> (String, Face) {
-    let mut buf = [0u8; 200];
-    let (s, face) = message_line(&mut buf, content);
-    (s.to_owned(), face)
+/// What the row's line says for `row`, once its fade has landed.
+fn said(row: Row<'_>) -> Option<String> {
+    let mut line = MessageLine::new(LOCK_MESSAGE);
+    show_row(&mut line, 0, row);
+    line.observe(1);
+    line.text().map(str::to_owned)
 }
 
 #[test]
-fn every_state_says_the_specs_line() {
+fn every_state_says_the_kits_line() {
+    let hint = Row::Line(MessageKind::Hint, REST_HINT);
+    assert_eq!(row_for(UiState::Idle, false, None), hint);
+    assert_eq!(row_for(UiState::Typing, false, None), Row::Empty);
+    assert_eq!(row_for(UiState::Disabled, false, None), Row::Empty);
     assert_eq!(
-        message(&content(UiState::Idle)).0,
-        "Type your password to unlock"
-    );
-    let caps = CardContent {
-        caps_lock: true,
-        ..content(UiState::Idle)
-    };
-    assert_eq!(message(&caps), ("Caps Lock is on".into(), MEDIUM_FACE));
-    assert_eq!(message(&content(UiState::Typing)).0, "");
-    assert_eq!(
-        message(&CardContent {
-            caps_lock: true,
-            ..content(UiState::Typing)
-        })
-        .0,
-        "Caps Lock is on"
-    );
-    let quiet = UiState::Checking {
-        progress: Progress::Quiet,
-    };
-    assert_eq!(message(&content(quiet)).0, "");
-    assert_eq!(
-        message(&content(UiState::Checking {
-            progress: Progress::Working
-        }))
-        .0,
-        "Unlocking…"
+        row_for(
+            UiState::Checking {
+                progress: Progress::Quiet
+            },
+            false,
+            None
+        ),
+        Row::Empty,
+        "a quick check flashes nothing"
     );
     assert_eq!(
-        message(&content(UiState::Checking {
-            progress: Progress::Slow
-        }))
-        .0,
-        "Still checking…"
+        row_for(WORKING, false, None),
+        Row::Line(MessageKind::Info, UNLOCKING)
+    );
+    // A module speaking while it works ("place your finger") is shown.
+    assert_eq!(
+        row_for(WORKING, false, Some("Place your finger")),
+        Row::Line(MessageKind::Info, "Place your finger")
     );
     assert_eq!(
-        message(&content(UiState::Failed { failures: 2 })).0,
-        "That password didn't work. Try again."
+        row_for(
+            UiState::Checking {
+                progress: Progress::Slow
+            },
+            false,
+            Some("Place your finger")
+        ),
+        Row::Line(MessageKind::Info, STILL_CHECKING)
     );
     assert_eq!(
-        message(&CardContent {
-            message: Some("Account locked"),
-            ..content(UiState::Failed { failures: 0 })
-        })
-        .0,
-        "Account locked"
+        row_for(UiState::Failed { failures: 1 }, false, None),
+        Row::Line(MessageKind::Error, FAILED)
     );
     assert_eq!(
-        message(&content(UiState::Lockout {
-            seconds: 1,
-            failures: 3
-        }))
-        .0,
-        "Too many attempts. Try again in 1 second."
+        row_for(
+            UiState::Failed { failures: 0 },
+            false,
+            Some("PAM cannot start")
+        ),
+        Row::Line(MessageKind::Error, "PAM cannot start")
     );
     assert_eq!(
-        message(&content(UiState::Lockout {
-            seconds: 12,
-            failures: 3
-        }))
-        .0,
-        "Too many attempts. Try again in 12 seconds."
+        said(row_for(
+            UiState::Lockout {
+                seconds: 8,
+                failures: 3
+            },
+            false,
+            None
+        ))
+        .as_deref(),
+        Some("Too many attempts. Try again in 8 seconds.")
     );
     assert_eq!(
-        message(&content(UiState::Lockout {
-            seconds: 61,
-            failures: 9
-        }))
-        .0,
-        "Too many attempts. Try again in 2 minutes."
+        said(row_for(
+            UiState::Lockout {
+                seconds: 90,
+                failures: 9
+            },
+            false,
+            None
+        ))
+        .as_deref(),
+        Some("Too many attempts. Try again in 2 minutes.")
     );
-    assert_eq!(message(&content(UiState::Disabled)).0, "");
+    // pam_faillock's own words win for the lock's (known) account.
+    let faillock = "Account temporarily locked (10 minutes left to unlock)";
+    assert_eq!(
+        said(row_for(
+            UiState::Lockout {
+                seconds: 8,
+                failures: 3
+            },
+            false,
+            Some(faillock)
+        ))
+        .as_deref(),
+        Some(faillock)
+    );
+}
+
+#[test]
+fn a_finished_lockout_says_you_can_try_again_now() {
+    assert_eq!(LOCKOUT_OVER, "You can try again now.");
+    for state in [UiState::Idle, UiState::Typing] {
+        assert_eq!(
+            row_for(state, true, None),
+            Row::Line(MessageKind::Info, LOCKOUT_OVER)
+        );
+        assert_eq!(
+            said(row_for(state, true, None)).as_deref(),
+            Some(LOCKOUT_OVER)
+        );
+    }
+    // A new attempt's own lines still take over.
+    assert_eq!(
+        row_for(WORKING, true, None),
+        Row::Line(MessageKind::Info, UNLOCKING)
+    );
 }
 
 #[test]
 fn no_line_ever_carries_a_count_of_attempts_or_the_secret() {
-    let (line, _) = message(&content(UiState::Failed { failures: 7 }));
+    let line = said(row_for(UiState::Failed { failures: 7 }, false, None)).unwrap();
     assert!(!line.contains('7'));
 }
 
 #[test]
-fn a_long_message_is_cut_on_a_character_boundary() {
+fn a_long_message_is_bounded_on_a_character_boundary() {
     let long: String = "é".repeat(500);
-    let c = CardContent {
-        message: Some(&long),
-        ..content(UiState::Failed { failures: 1 })
-    };
-    let mut buf = [0u8; 201];
-    let (s, _) = message_line(&mut buf, &c);
-    assert!(s.len() <= 201);
-    assert!(s.chars().all(|ch| ch == 'é'));
+    let line = said(Row::Line(MessageKind::Error, &long)).unwrap();
+    assert!(line.chars().count() <= 120);
+    assert!(line.ends_with('…'));
+    assert!(line.chars().all(|ch| ch == 'é' || ch == '…'));
+}
+
+#[test]
+fn the_kicker_is_full_foreground_and_nothing_draws_bold() {
+    let look = Look::default();
+    let inks = Inks::new(&look, look.background, true);
+    assert_eq!(inks.kicker, look.foreground);
+    // The colon stays translucent.
+    assert_ne!(inks.colon, look.foreground);
+    assert_eq!(WEIGHTS, [450, 500, 600]);
+    assert!(!WEIGHTS.contains(&scootui::text::face::BOLD));
 }
 
 #[test]
@@ -205,11 +242,17 @@ fn restore_and_capture_round_trip_and_clip() {
     restore(&mut scene, w, &[], rect, rect);
 }
 
+/// One card on a 1920x1080 output, painted fresh: the field holds
+/// `typed` characters (`disabled` while a check runs).
+#[allow(clippy::too_many_arguments)]
 fn frame(
     look: &Look,
     state: UiState,
     typed: usize,
+    disabled: bool,
     caps: bool,
+    row: Row<'_>,
+    name: &str,
     text: Option<&mut Text>,
 ) -> (Vec<u8>, layout::Card) {
     let (w, h) = (1920u32, 1080u32);
@@ -217,14 +260,21 @@ fn frame(
     let card = l.card.unwrap();
     let mut scene = vec![0u8; (w * h * 4) as usize];
     let mut canvas = Canvas::new(&mut scene, w, h).unwrap();
+    let mut store = [0u8; 256];
+    let mut entry = PasswordEntry::new(&mut store[..]);
+    entry.insert_text(&"x".repeat(typed.min(256)));
+    entry.set_disabled(disabled);
+    let mut line = MessageLine::new(LOCK_MESSAGE);
+    show_row(&mut line, 0, row);
+    line.observe(1);
     let c = CardContent {
-        typed,
-        caps_lock: caps,
-        layout: Some("US"),
-        ..content(state)
+        name,
+        entry: &entry,
+        field: field_view(state, caps, Some("US")),
+        message: &line,
     };
-    let inks = Inks::new(look, look.background, true);
-    paint_card(&mut canvas, text, look, &card, &c, inks);
+    let kit = Kit::new(look, true, 1, card.compact);
+    paint_card(&mut canvas, text, look, &card, &c, &kit);
     (scene, card)
 }
 
@@ -237,71 +287,165 @@ fn rgb(c: scootui::color::Color) -> [u8; 3] {
     [c.r, c.g, c.b]
 }
 
+/// The kit's ring: 2 px wide, 2 px outside the field, which lifts 4 px
+/// when active. Its middle row, halfway along.
+fn ring_probe(card: &layout::Card) -> (u32, u32) {
+    (card.field.x + card.field.w / 2, card.field.y - 4 - 2 - 1)
+}
+
 #[test]
 fn the_ring_says_the_state() {
     let look = Look::default();
     let mut text = test_text();
-    // The ring's middle, just outside the field's top edge, halfway along.
-    let probe = |card: &layout::Card| (card.field.x + card.field.w / 2, card.field.y - 1);
-    let (typing, card) = frame(&look, UiState::Typing, 3, false, Some(&mut text));
-    let (x, y) = probe(&card);
-    assert_eq!(px(&typing, x, y), rgb(look.accent));
-    let (failed, _) = frame(
-        &look,
-        UiState::Failed { failures: 1 },
-        0,
-        false,
-        Some(&mut text),
+    let at = |state, typed, disabled, text: &mut Text| {
+        let (scene, card) = frame(
+            &look,
+            state,
+            typed,
+            disabled,
+            false,
+            Row::Empty,
+            "A",
+            Some(text),
+        );
+        let (x, y) = ring_probe(&card);
+        px(&scene, x, y)
+    };
+    assert_eq!(at(UiState::Typing, 3, false, &mut text), rgb(look.accent));
+    assert_eq!(
+        at(UiState::Failed { failures: 1 }, 0, false, &mut text),
+        rgb(look.urgent)
     );
-    assert_eq!(px(&failed, x, y), rgb(look.urgent));
-    let (idle, _) = frame(&look, UiState::Idle, 0, false, Some(&mut text));
-    assert_ne!(px(&idle, x, y), rgb(look.accent));
-    assert_ne!(px(&idle, x, y), rgb(look.urgent));
-    let (checking, _) = frame(
-        &look,
-        UiState::Checking {
-            progress: Progress::Working,
-        },
-        3,
-        false,
-        Some(&mut text),
-    );
-    assert_eq!(px(&checking, x, y), rgb(look.dim));
+    assert_eq!(at(WORKING, 3, true, &mut text), rgb(look.dim));
+    let idle = at(UiState::Idle, 0, false, &mut text);
+    assert_ne!(idle, rgb(look.accent));
+    assert_ne!(idle, rgb(look.urgent));
 }
 
-#[test]
-fn one_dot_per_character_never_more_than_fit() {
-    let look = Look::default();
-    let count_dots = |scene: &[u8], card: &layout::Card| {
-        let y = card.field.y + card.field.h / 2;
+/// The dots the field shows: on each row inside the field, the runs of
+/// pixels between the dots' lead and their right edge that are neither
+/// the field's fill nor the caret, at most over all rows (so a dimmed
+/// dot counts, the lift does not matter, and the chip is never reached).
+fn count_dots(scene: &[u8], card: &layout::Card, look: &Look) -> usize {
+    let kit = Kit::new(look, true, 1, card.compact);
+    let view = FieldView {
+        compact: card.compact,
+        ..field_view(UiState::Typing, false, Some("US"))
+    };
+    let g = kit.field.geometry(&view);
+    let accent = rgb(look.accent);
+    let (from, to) = (card.field.x + g.lead, card.field.x + g.right + g.dot);
+    let mut best = 0;
+    for y in card.field.y.saturating_sub(8)..card.field.y + g.height {
+        let fill = px(scene, card.field.x + g.lead - 3, y);
         let mut dots = 0;
         let mut inside = false;
-        for x in card.field.x..card.field.right() {
-            let on = px(scene, x, y) == rgb(look.foreground);
+        for x in from..to {
+            let c = px(scene, x, y);
+            let on = c != fill && c != accent;
             if on && !inside {
                 dots += 1;
             }
             inside = on;
         }
-        dots
-    };
-    for typed in [1, 5, 12] {
-        let (scene, card) = frame(&look, UiState::Typing, typed, false, None);
-        assert_eq!(count_dots(&scene, &card), typed);
+        best = best.max(dots);
     }
-    let (scene, card) = frame(&look, UiState::Typing, 10_000, true, None);
-    let fits = ((card.field.w - 2 * card.pad) / card.dot_step) as usize;
-    assert!(count_dots(&scene, &card) <= fits);
+    best
 }
 
 #[test]
-fn painting_without_a_font_still_draws_the_field() {
+fn the_field_draws_one_dot_per_character_from_the_entry_never_more_than_fit() {
     let look = Look::default();
-    let (scene, card) = frame(&look, UiState::Typing, 4, true, None);
-    assert_eq!(
-        px(&scene, card.field.x + card.field.w / 2, card.field.y - 1),
-        rgb(look.accent)
+    let mut text = test_text();
+    for typed in [1, 5, 12] {
+        let (scene, card) = frame(
+            &look,
+            UiState::Typing,
+            typed,
+            false,
+            false,
+            Row::Empty,
+            "A",
+            Some(&mut text),
+        );
+        assert_eq!(count_dots(&scene, &card, &look), typed);
+    }
+    let (scene, card) = frame(
+        &look,
+        UiState::Typing,
+        200,
+        false,
+        true,
+        Row::Empty,
+        "A",
+        Some(&mut text),
     );
+    let kit = Kit::new(&look, true, 1, card.compact);
+    let view = FieldView {
+        compact: card.compact,
+        ..field_view(UiState::Typing, true, Some("US"))
+    };
+    let fit = kit.field.geometry(&view).fit as usize;
+    let shown = count_dots(&scene, &card, &look);
+    assert!(shown > 0 && shown <= fit, "{shown} dots, {fit} fit");
+}
+
+#[test]
+fn a_running_check_keeps_the_dots_of_the_held_entry() {
+    let look = Look::default();
+    let mut text = test_text();
+    let (scene, card) = frame(
+        &look,
+        WORKING,
+        6,
+        true,
+        false,
+        Row::Empty,
+        "A",
+        Some(&mut text),
+    );
+    assert_eq!(count_dots(&scene, &card, &look), 6);
+}
+
+#[test]
+fn painting_without_a_font_still_draws_the_field_its_ring_and_dots() {
+    let look = Look::default();
+    let (scene, card) = frame(
+        &look,
+        UiState::Typing,
+        4,
+        false,
+        true,
+        Row::Empty,
+        "A",
+        None,
+    );
+    let (cx, cy) = (
+        card.avatar.x + card.avatar.w / 2,
+        card.avatar.y + card.avatar.h / 2,
+    );
+    assert_eq!(px(&scene, cx, cy), rgb(look.accent));
+    // The ring, 2 px outside the field (settled: no lift).
+    let ring = (card.field.x + card.field.w / 2, card.field.y - 3);
+    assert_eq!(px(&scene, ring.0, ring.1), rgb(look.accent));
+    assert_eq!(count_dots(&scene, &card, &look), 4);
+    let (scene, card) = frame(
+        &look,
+        UiState::Failed { failures: 1 },
+        0,
+        false,
+        false,
+        Row::Empty,
+        "A",
+        None,
+    );
+    let ring = (card.field.x + card.field.w / 2, card.field.y - 3);
+    assert_eq!(px(&scene, ring.0, ring.1), rgb(look.urgent));
+    // A failure wipes the field: its middle row is the plain fill.
+    let mid = card.field.y + card.field.h / 2;
+    let fill = px(&scene, card.field.x + card.field.h / 2, mid);
+    let inner = card.field.x + card.field.h / 2..card.field.x + card.field.w / 2;
+    assert!(inner.into_iter().all(|x| px(&scene, x, mid) == fill));
 }
 
 #[test]
@@ -315,27 +459,39 @@ fn a_keystroke_repaint_allocates_nothing_after_warm_up() {
     let mut under = vec![0u8; (card.rect.w * card.rect.h * 4) as usize];
     capture(&scene, w, &mut under, card.rect);
     let inks = Inks::new(&look, look.background, true);
+    let kit = Kit::new(&look, true, 1, card.compact);
     let mut clock = crate::clock::ClockText::default();
     clock.update(1_796_134_050, &scoot_rt::tz::tzif::Tz::utc());
-    let paint = |typed: usize, scene: &mut Vec<u8>, text: &mut Text| {
+    let mut store = [0u8; 64];
+    let mut entry = PasswordEntry::new(&mut store[..]);
+    let mut line = MessageLine::new(LOCK_MESSAGE);
+    let paint = |entry: &PasswordEntry<&mut [u8]>,
+                 line: &mut MessageLine,
+                 now: u32,
+                 scene: &mut Vec<u8>,
+                 text: &mut Text| {
+        show_row(line, now, row_for(UiState::Typing, false, None));
+        line.observe(now);
         restore(scene, w, &under, card.rect, card.rect);
         let mut canvas = Canvas::new(scene, w, h).unwrap();
         let c = CardContent {
-            typed,
-            caps_lock: true,
-            layout: Some("US"),
-            ..content(UiState::Typing)
+            name: "Ada Lovelace",
+            entry,
+            field: field_view(UiState::Typing, true, Some("US")),
+            message: line,
         };
-        paint_card(&mut canvas, Some(text), &look, &card, &c, inks);
+        paint_card(&mut canvas, Some(text), &look, &card, &c, &kit);
         paint_clock(&mut canvas, Some(text), &look, &l, &clock, inks);
     };
     // Warm the glyph cache with every glyph the frames draw.
-    for typed in 0..3 {
-        paint(typed, &mut scene, &mut text);
+    for now in 0..3 {
+        entry.insert_text("x");
+        paint(&entry, &mut line, now, &mut scene, &mut text);
     }
     let ((), count) = scootbg_mem::count_allocations(|| {
-        for typed in 3..20 {
-            paint(typed, &mut scene, &mut text);
+        for now in 3..20 {
+            entry.insert_text("x");
+            paint(&entry, &mut line, now, &mut scene, &mut text);
         }
     });
     assert_eq!(count, 0, "a keystroke frame allocated");
@@ -346,30 +502,19 @@ const LONG_NOTE: &str = "The account is locked due to 3 failed logins. (10 minut
      Supercalifragilisticexpialidociousandthensomeuntilitcannotfit";
 const LONG_NAME: &str = "Maximiliana Wilhelmina Theodora von Hohenzollern-Sigmaringen der Dritte";
 
-fn card_scene(
-    message: Option<&str>,
-    name: &'static str,
-    text: &mut Text,
-) -> (Vec<u8>, layout::Card) {
+fn card_scene(message: &str, name: &str, text: &mut Text) -> (Vec<u8>, layout::Card) {
     let look = Look::default();
-    let (w, h) = (1920u32, 1080u32);
-    let card = layout::layout(w, h, 1, Side::Left, true).card.unwrap();
-    let mut scene = vec![0u8; (w * h * 4) as usize];
-    let mut canvas = Canvas::new(&mut scene, w, h).unwrap();
-    let c = CardContent {
-        name,
-        message,
-        ..content(UiState::Failed { failures: 1 })
-    };
-    paint_card(
-        &mut canvas,
-        Some(text),
+    let row = Row::Line(MessageKind::Error, message);
+    frame(
         &look,
-        &card,
-        &c,
-        Inks::new(&look, look.background, true),
-    );
-    (scene, card)
+        UiState::Failed { failures: 1 },
+        0,
+        false,
+        true,
+        row,
+        name,
+        Some(text),
+    )
 }
 
 /// Every pixel painted outside `rect`.
@@ -395,9 +540,9 @@ fn a_long_note_and_a_long_name_stay_inside_the_card() {
     } else {
         test_text()
     };
-    let (scene, card) = card_scene(Some(LONG_NOTE), LONG_NAME, &mut text);
+    let (scene, card) = card_scene(LONG_NOTE, LONG_NAME, &mut text);
     assert_eq!(outside(&scene, card.rect), 0, "pixels outside the card");
-    // The message stays in its two lines, the name in its one.
+    // The row stays in its band under the field: nothing below it.
     let below = Rect {
         y: card.message.rect.bottom(),
         h: card
@@ -413,54 +558,30 @@ fn a_long_note_and_a_long_name_stay_inside_the_card() {
             scene[at..at + 3] != [0, 0, 0]
         })
         .count();
-    assert_eq!(painted_below, 0, "the message ran past its second line");
+    assert_eq!(painted_below, 0, "the message ran past its band");
 }
 
 #[test]
 fn a_shorter_message_after_a_long_one_leaves_nothing_behind() {
     let mut text = test_text();
     let (w, h) = (1920u32, 1080u32);
-    let look = Look::default();
-    let card = layout::layout(w, h, 1, Side::Left, true).card.unwrap();
-    let inks = Inks::new(&look, look.background, true);
-    let paint = |scene: &mut Vec<u8>, message: &str, text: &mut Text| {
-        let mut canvas = Canvas::new(scene, w, h).unwrap();
-        let c = CardContent {
-            message: Some(message),
-            ..content(UiState::Failed { failures: 1 })
-        };
-        paint_card(&mut canvas, Some(text), &look, &card, &c, inks);
-    };
+    let (long, card) = card_scene(LONG_NOTE, "A", &mut text);
     // The repaint path: restore the card's region from the pristine
     // strip, paint again.
     let blank = vec![0u8; (w * h * 4) as usize];
     let mut under = vec![0u8; (card.rect.w * card.rect.h * 4) as usize];
     capture(&blank, w, &mut under, card.rect);
-    let mut scene = blank.clone();
-    paint(&mut scene, LONG_NOTE, &mut text);
+    let mut scene = long;
     restore(&mut scene, w, &under, card.rect, card.rect);
-    paint(&mut scene, "Short.", &mut text);
-    let mut fresh = blank;
-    paint(&mut fresh, "Short.", &mut text);
-    assert!(scene == fresh, "the long message left pixels behind");
-}
-
-#[test]
-fn wrapping_breaks_at_spaces_then_inside_long_words() {
-    let text = test_text();
-    let em = 14.0;
-    let room = text.advance(' ', em) * 10.0;
-    assert_eq!(wrap_point(&text, "short", em, Face::BODY, room), None);
-    let (end, next) = wrap_point(&text, "aaaa bbbb cccc", em, Face::BODY, room).unwrap();
-    assert_eq!((end, next), (9, 10));
-    let (end, next) = wrap_point(&text, &"x".repeat(40), em, Face::BODY, room).unwrap();
-    assert_eq!(end, next);
-    assert!(end > 0 && end < 40);
-    // A combining mark stays with its base.
-    let accented = "e\u{0301}".repeat(30);
-    let (end, _) = wrap_point(&text, &accented, em, Face::BODY, room).unwrap();
-    assert!(accented.is_char_boundary(end));
-    assert_ne!(accented[end..].chars().next(), Some('\u{0301}'));
+    let (short, _) = card_scene("Short.", "A", &mut text);
+    // What the restore left, painted over, must equal a fresh paint:
+    // the restored region is blank everywhere the long one drew.
+    assert_eq!(outside(&scene, card.rect), 0);
+    assert!(
+        scene.iter().all(|&b| b == 0),
+        "the restore left pixels behind"
+    );
+    assert_ne!(short, scene);
 }
 
 #[test]

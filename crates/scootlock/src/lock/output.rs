@@ -87,6 +87,9 @@ pub struct LockSurface {
     card_shown: bool,
     /// The translucent inks, mixed over this output's backdrop at bake.
     inks: view::Inks,
+    /// The auth kit's painters for the card at this scale, made the first
+    /// time the card is drawn here.
+    kit: Option<view::Kit>,
     /// Scene damage not yet copied into any buffer, by buffer: the
     /// `wl_buffer` protocol id and what it has missed. A buffer not in
     /// here gets a full copy.
@@ -148,6 +151,7 @@ impl LockSurface {
                 kicker: scootui::color::Color { r: 0, g: 0, b: 0 },
                 dark: true,
             },
+            kit: None,
             missed: [(0, Rect::default()); 2],
             frame_damage: Rect::default(),
             frame_pending: false,
@@ -378,6 +382,10 @@ impl LockSurface {
             && let (Some(card), Some(content)) = (self.layout.card, inputs.card.as_ref())
         {
             self.restore(card.rect);
+            let kit = match self.kit.take() {
+                Some(kit) if kit.fits(self.scale, card.compact) => kit,
+                _ => view::Kit::new(inputs.look, self.inks.dark, self.scale, card.compact),
+            };
             if let Some(mut canvas) = Canvas::new(&mut self.scene, width, height) {
                 view::paint_card(
                     &mut canvas,
@@ -385,9 +393,10 @@ impl LockSurface {
                     inputs.look,
                     &card,
                     content,
-                    self.inks,
+                    &kit,
                 );
             }
+            self.kit = Some(kit);
             self.frame_damage = self.frame_damage.union(card.rect);
         }
         self.repaint = Repaint::default();

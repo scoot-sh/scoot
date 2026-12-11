@@ -93,17 +93,13 @@ pub fn lookup(uid: u32) -> Result<Account, String> {
     }
 }
 
-/// The full name in a GECOS field: its first comma-separated part,
-/// trimmed, valid UTF-8 (lossy), control characters dropped and capped at
-/// 64 characters. `None` when that leaves nothing.
+/// The full name in a GECOS field: its first comma-separated part, valid
+/// UTF-8 (lossy), through the shared sanitizer with the name bound
+/// (`scootui::bound_text::NAME`: one line, 128 bytes). `None` when that
+/// leaves nothing.
 pub fn full_name(gecos: &[u8]) -> Option<String> {
     let first = gecos.split(|&b| b == b',').next().unwrap_or(&[]);
     let text = String::from_utf8_lossy(first);
-    let clean: String = text
-        .trim()
-        .chars()
-        .filter(|c| !c.is_control() && !crate::auth::note::is_format_control(*c))
-        .take(64)
-        .collect();
+    let clean = scootui::bound_text::bound_text(&text, &scootui::bound_text::NAME);
     (!clean.is_empty()).then_some(clean)
 }
