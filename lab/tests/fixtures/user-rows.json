@@ -1,0 +1,372 @@
+{
+ "comment": "userRows (lab/src/scene/auth/user-rows.ts) and scootui's UserPicker::set_users read these cases: each user is [login, full name], each row [title, login line].",
+ "cases": [
+  {
+   "name": "a name equal to another user's login is caught when that user has a name of their own",
+   "users": [
+    [
+     "admin",
+     "Administrator"
+    ],
+    [
+     "mallory",
+     "admin"
+    ]
+   ],
+   "expected": [
+    [
+     "Administrator",
+     "admin"
+    ],
+    [
+     "admin",
+     "mallory"
+    ]
+   ]
+  },
+  {
+   "name": "case and invisibles fold for a name against a login",
+   "users": [
+    [
+     "admin",
+     "Administrator"
+    ],
+    [
+     "mallory",
+     "AD\u200bMIN"
+    ]
+   ],
+   "expected": [
+    [
+     "Administrator",
+     "admin"
+    ],
+    [
+     "ADMIN",
+     "mallory"
+    ]
+   ]
+  },
+  {
+   "name": "a bidi override cannot hide a name that reads as a login",
+   "users": [
+    [
+     "root",
+     "Superuser"
+    ],
+    [
+     "eve",
+     "\u202eroot"
+    ]
+   ],
+   "expected": [
+    [
+     "Superuser",
+     "root"
+    ],
+    [
+     "root",
+     "eve"
+    ]
+   ]
+  },
+  {
+   "name": "a login that folds to another row's title is caught",
+   "users": [
+    [
+     "admin",
+     "Administrator"
+    ],
+    [
+     "administrator",
+     ""
+    ]
+   ],
+   "expected": [
+    [
+     "Administrator",
+     "admin"
+    ],
+    [
+     "administrator",
+     "administrator"
+    ]
+   ]
+  },
+  {
+   "name": "two logins that fold alike both show, revealed",
+   "users": [
+    [
+     "admin",
+     "Admin One"
+    ],
+    [
+     "ad\u200bmin",
+     "Admin Two"
+    ]
+   ],
+   "expected": [
+    [
+     "Admin One",
+     "admin"
+    ],
+    [
+     "Admin Two",
+     "ad\u2039U+200B\u203amin"
+    ]
+   ]
+  },
+  {
+   "name": "two logins that differ only by case both show",
+   "users": [
+    [
+     "Admin",
+     "A"
+    ],
+    [
+     "admin",
+     "B"
+    ]
+   ],
+   "expected": [
+    [
+     "A",
+     "Admin"
+    ],
+    [
+     "B",
+     "admin"
+    ]
+   ]
+  },
+  {
+   "name": "two all-invisible logins both show, revealed",
+   "users": [
+    [
+     "\u200b",
+     ""
+    ],
+    [
+     "\u2060",
+     ""
+    ]
+   ],
+   "expected": [
+    [
+     "\u2039U+200B\u203a",
+     "\u2039U+200B\u203a"
+    ],
+    [
+     "\u2039U+2060\u203a",
+     "\u2039U+2060\u203a"
+    ]
+   ]
+  },
+  {
+   "name": "a login that folds to Other\u2026 shows",
+   "users": [
+    [
+     "other\u2026",
+     "Olive"
+    ],
+    [
+     "ada",
+     "Ada"
+    ]
+   ],
+   "expected": [
+    [
+     "Olive",
+     "other\u2026"
+    ],
+    [
+     "Ada",
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "a login equal to Other\u2026's text shows",
+   "users": [
+    [
+     "Other\u2026",
+     ""
+    ]
+   ],
+   "expected": [
+    [
+     "Other\u2026",
+     "Other\u2026"
+    ]
+   ]
+  },
+  {
+   "name": "a name that folds to Other\u2026 shows its login",
+   "users": [
+    [
+     "eve",
+     "OTHER\u2026"
+    ]
+   ],
+   "expected": [
+    [
+     "OTHER\u2026",
+     "eve"
+    ]
+   ]
+  },
+  {
+   "name": "a user named as their own login is no clash",
+   "users": [
+    [
+     "ada",
+     "ada"
+    ],
+    [
+     "bob",
+     ""
+    ],
+    [
+     "cy",
+     "CY"
+    ]
+   ],
+   "expected": [
+    [
+     "ada",
+     ""
+    ],
+    [
+     "bob",
+     ""
+    ],
+    [
+     "CY",
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "a login spelling an escape out does not pass for a revealed one",
+   "users": [
+    [
+     "ad\u200bmin",
+     "Admin"
+    ],
+    [
+     "ad\u2039U+200B\u203amin",
+     "Admin"
+    ]
+   ],
+   "expected": [
+    [
+     "Admin",
+     "ad\u2039U+200B\u203amin"
+    ],
+    [
+     "Admin",
+     "ad\u2039U+2039\u203aU+200B\u2039U+203A\u203amin"
+    ]
+   ]
+  },
+  {
+   "name": "unique names show no login",
+   "users": [
+    [
+     "sam",
+     "Sam Okafor"
+    ],
+    [
+     "ada",
+     "Ada Lovelace"
+    ]
+   ],
+   "expected": [
+    [
+     "Sam Okafor",
+     ""
+    ],
+    [
+     "Ada Lovelace",
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "a lone login with an invisible is not flagged",
+   "users": [
+    [
+     "ad\u200bmin",
+     "Alice"
+    ]
+   ],
+   "expected": [
+    [
+     "Alice",
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "a lone all-invisible login is titled by its escapes",
+   "users": [
+    [
+     "\u200b",
+     ""
+    ]
+   ],
+   "expected": [
+    [
+     "\u2039U+200B\u203a",
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "two look-alike names both show their logins",
+   "users": [
+    [
+     "sam",
+     "Sam Okafor"
+    ],
+    [
+     "sam2",
+     "SAM\u200d OKAFOR"
+    ],
+    [
+     "ada",
+     "Ada"
+    ]
+   ],
+   "expected": [
+    [
+     "Sam Okafor",
+     "sam"
+    ],
+    [
+     "SAM\u200d OKAFOR",
+     "sam2"
+    ],
+    [
+     "Ada",
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "a long all-invisible name falls back to the login, not a lone ellipsis",
+   "users": [
+    [
+     "ada",
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b"
+    ]
+   ],
+   "expected": [
+    [
+     "ada",
+     ""
+    ]
+   ]
+  }
+ ]
+}

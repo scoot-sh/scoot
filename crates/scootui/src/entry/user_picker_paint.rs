@@ -6,7 +6,9 @@
 //!
 //! - The row: the chosen user's [`AVATAR_SMALL`] avatar (or "Other…"'s
 //!   plus tile), the name at 20 px in `foreground` (cut with an ellipsis
-//!   past [`NAME_MAX`]), and a quiet chevron at 70 %, which points up
+//!   past [`NAME_MAX`]) over the login at 12 px in `foreground` (the
+//!   backdrop's scrim is solved for it; `dim` falls short) whenever the
+//!   menu row shows it (a look-alike), and a quiet chevron at 70 %, which points up
 //!   while the menu is open (at once: the lab turns it in 160 ms, and not
 //!   at all under reduced motion). Keyboard focus rings the whole row.
 //! - The menu, open, [`MENU_GAP`] under the avatar: a
@@ -31,7 +33,7 @@ use super::button::{
 use super::field::FieldStyle;
 use super::icon_glyph::{AuthIcon, draw_icon};
 use super::ring::{FocusRing, clamp_scale, px};
-use super::user_picker::{OTHER_TITLE, PickerUser, UserPicker};
+use super::user_picker::{OTHER_TITLE, UserPicker};
 use crate::class::MAX_TEXT;
 use crate::color::Color;
 use crate::ellipsis::{Cut, cut_run};
@@ -42,9 +44,12 @@ use crate::surface::{RADIUS, ROW_INSET, ROW_RADIUS};
 use crate::text::{Face, Run, Text};
 use crate::theme::StateColors;
 
-/// The row's name: size and weight.
+/// The row's name: size, weight, and its line when the login line
+/// stacks under it (the two fit the avatar's 40 px).
 const NAME_SIZE: u32 = 20;
 const NAME_WEIGHT: u16 = 500;
+const NAME_LINE: u32 = 24;
+const _: () = assert!(NAME_LINE + SUB_LINE <= AVATAR_SMALL);
 /// The row's gaps: avatar to name, name to chevron, and after the chevron.
 const ROW_GAP: u32 = 12;
 /// The row's padding round the avatar (the lab's `4px` with a `-4px`
@@ -158,12 +163,27 @@ impl UserPickerPainter {
         Run::new(self.px(NAME_SIZE) as f32).with_face(Face::weight(NAME_WEIGHT))
     }
 
-    /// The row's name as drawn, and its width: the chosen user's title,
-    /// or "Other…".
+    fn sub_run(&self) -> Run {
+        Run::new(self.px(SUB_SIZE) as f32).with_face(Face::weight(SUB_WEIGHT))
+    }
+
+    /// The row's text as drawn: the chosen user's title, or "Other…", and
+    /// the login line under it (empty when the menu row shows none).
+    fn row_text(picker: &UserPicker) -> (&str, &str) {
+        picker
+            .chosen_user()
+            .map_or((OTHER_TITLE, ""), |u| (u.title(), u.sub()))
+    }
+
+    /// The row's text width: the wider of the title and its login line,
+    /// at most [`NAME_MAX`].
     fn name_width(&self, text: &Text, picker: &UserPicker) -> u32 {
-        let name = picker.chosen_user().map_or(OTHER_TITLE, PickerUser::title);
-        text.measure_run(None, name, self.name_run())
-            .min(self.px(NAME_MAX))
+        let (name, sub) = Self::row_text(picker);
+        let mut wide = text.measure_run(None, name, self.name_run());
+        if !sub.is_empty() {
+            wide = wide.max(text.measure_run(None, sub, self.sub_run()));
+        }
+        wide.min(self.px(NAME_MAX))
     }
 
     /// The row's box with its avatar's top-left at `(x, y)`, in device
@@ -346,17 +366,29 @@ impl UserPickerPainter {
                 self.paint_plus(canvas, d, PLUS_ROW, true, x, y);
             }
         }
-        let name = picker.chosen_user().map_or(OTHER_TITLE, PickerUser::title);
+        let (name, sub) = Self::row_text(picker);
         let run = self.name_run();
         let left = x.saturating_add(d + self.px(ROW_GAP));
         let room = self.px(NAME_MAX);
+        let clip = Span {
+            x: left,
+            width: room,
+        };
         let mut buf = [0u8; MAX_TEXT];
         let shown = match cut_run(text, name, run, room, &mut buf) {
             Cut::Fits => name,
             Cut::Blank => "",
             Cut::Shown(cut) => cut,
         };
-        let baseline = i64::from(y) + text.metrics(run.em).baseline(d);
+        // Alone, the name centres on the avatar; with the login line, the
+        // two lines centre as a block.
+        let (nl, sl) = (self.px(NAME_LINE), self.px(SUB_LINE));
+        let baseline = if sub.is_empty() {
+            i64::from(y) + text.metrics(run.em).baseline(d)
+        } else {
+            let top = y + d.saturating_sub(nl + sl) / 2;
+            i64::from(top) + text.metrics(run.em).baseline(nl)
+        };
         text.draw_run(
             canvas,
             None,
@@ -365,11 +397,31 @@ impl UserPickerPainter {
             i64::from(left),
             baseline,
             s.foreground,
-            Span {
-                x: left,
-                width: room,
-            },
+            clip,
         );
+        if !sub.is_empty() {
+            let sub_run = self.sub_run();
+            let mut buf = [0u8; MAX_TEXT];
+            let shown = match cut_run(text, sub, sub_run, room, &mut buf) {
+                Cut::Fits => sub,
+                Cut::Blank => "",
+                Cut::Shown(cut) => cut,
+            };
+            // In `foreground`, not the menu's `dim`: the row sits on the
+            // backdrop, whose scrim is solved for `foreground` alone.
+            let top = y + d.saturating_sub(nl + sl) / 2 + nl;
+            let baseline = i64::from(top) + text.metrics(sub_run.em).baseline(sl);
+            text.draw_run(
+                canvas,
+                None,
+                shown,
+                sub_run,
+                i64::from(left),
+                baseline,
+                s.foreground,
+                clip,
+            );
+        }
         let name_w = self.name_width(text, picker);
         let chevron = self.px(CHEVRON);
         let cx = left.saturating_add(name_w + self.px(ROW_GAP));
@@ -545,7 +597,7 @@ impl UserPickerPainter {
             None => (OTHER_TITLE, ""),
         };
         let title_run = Run::new(self.px(TITLE_SIZE) as f32).with_face(Face::weight(TITLE_WEIGHT));
-        let sub_run = Run::new(self.px(SUB_SIZE) as f32).with_face(Face::weight(SUB_WEIGHT));
+        let sub_run = self.sub_run();
         let (tl, sl) = (self.px(TITLE_LINE), self.px(SUB_LINE));
         let block = if sub.is_empty() { tl } else { tl + sl };
         let top = row.y + row.height.saturating_sub(block) / 2;

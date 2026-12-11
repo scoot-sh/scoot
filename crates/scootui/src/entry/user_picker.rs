@@ -18,12 +18,17 @@
 //! returns the login, or [`OTHER_USER`] for "Other…", which no login can
 //! be (a login cannot hold NUL). Every name is untrusted (GECOS): bounded
 //! with [`bound_text::NAME`](crate::bound_text::NAME) when the list
-//! arrives, and two whose [`name_key`] matches (they look alike) both show
-//! their login under the name.
+//! arrives. Titles and logins share one look-alike check: when a row's
+//! title or login folds ([`name_key`]) to another row's title or login,
+//! or to "Other…", every row involved shows its login under the name, on
+//! the menu row and on the closed row alike. That login line is
+//! [`reveal`]ed, never stripped: an invisible, format, bidi or control
+//! character in it draws as `‹U+XXXX›`.
 //!
 //! Built on [`Selector`]: its [`List`](super::List) holds the menu's cursor
 //! and scroll. Setting the list allocates once per user (the bounded
-//! name, its fold, the avatar); a key allocates nothing.
+//! name, its fold, the revealed login line, the avatar); a key and a
+//! paint allocate nothing.
 
 use std::collections::HashMap;
 
@@ -31,16 +36,20 @@ use super::auth_chain::{KEY_KP_SPACE, KEY_SPACE, KeyMods, Stop, StopKind};
 use super::avatar::Avatar;
 use super::line::{Entry, KEY_DOWN, KEY_ESCAPE, KEY_KP_ENTER, KEY_RETURN, KEY_UP};
 use super::list::Selector;
-use crate::bound_text::{NAME, bound_text, name_key};
+use crate::bound_text::{NAME, bound_text, head, name_key, reveal};
 use crate::surface::auth::USER_ROWS_SHOWN;
 
 /// The "Other…" choice: never a login name (a login cannot hold NUL).
 pub const OTHER_USER: &str = "\0other";
 /// "Other…"'s title.
 pub const OTHER_TITLE: &str = "Other…";
-/// [`OTHER_TITLE`]'s [`name_key`]: a user whose name folds to it shows
-/// their login under it.
+/// [`OTHER_TITLE`]'s [`name_key`]: a user whose title or login folds to
+/// it shows their login.
 const OTHER_KEY: &str = "other…";
+/// How much of a login its clash key folds: the head [`bound_text`]
+/// reads for a name. Two logins alike that far are cut alike on screen
+/// too, so they are a clash.
+const LOGIN_KEY_BYTES: usize = NAME.max_bytes * 8 + 64;
 /// The typed name's capacity, in bytes: 32 characters of up to four.
 pub const TYPED_NAME_BYTES: usize = 128;
 
@@ -62,8 +71,9 @@ pub struct PickerUser {
     /// The bounded full name, or the bounded login when the name has
     /// nothing in it.
     title: String,
-    /// The bounded login under the title, or empty: shown when the name
-    /// is empty or looks like another user's.
+    /// The login line under the title ([`reveal`]: every invisible drawn
+    /// as `‹U+XXXX›`, bounded), or empty: shown when the title or the
+    /// login looks like another row's title or login, or like "Other…".
     sub: String,
     /// The title lowercased, for type-ahead.
     fold: String,
@@ -141,6 +151,12 @@ fn starts_with_folded(fold: &str, c: char) -> bool {
     c.to_lowercase().all(|want| have.next() == Some(want))
 }
 
+/// Whether bounded text draws nothing but, at most, the ellipsis of a
+/// cut: a long run of invisibles bounds to a lone `…`.
+fn draws_nothing(bounded: &str) -> bool {
+    name_key(bounded.trim_end_matches('\u{2026}')).is_empty()
+}
+
 impl UserPicker {
     /// A typed-name picker: nobody listed.
     pub fn typed() -> Self {
@@ -168,39 +184,53 @@ impl UserPicker {
     pub fn set_users<'a>(&mut self, users: impl IntoIterator<Item = (&'a str, &'a str)>) {
         let keep = self.identity_login().map(str::to_owned);
         self.users.clear();
-        // Each row's key: the fold of what it shows as its title (the
-        // name, or the login for a user with no name), so a name that
-        // looks like another user's login is caught too.
-        let mut keys: Vec<String> = Vec::new();
+        // Each row's keys: the fold of its title and of its login (a
+        // bounded head of it). Titles and logins share one namespace, so
+        // a name that reads as another user's login is caught whatever
+        // that user's own name is.
+        let mut keys: Vec<(String, String)> = Vec::new();
         for (login, name) in users {
             let shown = bound_text(name, &NAME);
-            let login_shown = bound_text(login, &NAME);
+            // The login line: every invisible revealed, never stripped.
+            let revealed = reveal(login, NAME.max_bytes);
             // A name that draws nothing (empty, or only fillers and
-            // invisibles) shows the login instead.
-            let title = if name_key(&shown).is_empty() {
-                login_shown.clone()
-            } else {
+            // invisibles) shows the cleaned login instead, and a login
+            // that cleans to nothing shows its revealed form, so no row
+            // is blank.
+            let title = if !draws_nothing(&shown) {
                 shown
+            } else {
+                let cleaned = bound_text(login, &NAME);
+                if draws_nothing(&cleaned) {
+                    revealed.clone()
+                } else {
+                    cleaned
+                }
             };
-            keys.push(name_key(&title));
+            keys.push((name_key(&title), name_key(head(login, LOGIN_KEY_BYTES))));
             self.users.push(PickerUser {
                 login: login.to_owned(),
                 fold: title.to_lowercase(),
                 title,
-                sub: login_shown,
+                sub: revealed,
                 avatar: Avatar::new(login, name),
             });
         }
-        // The login shows under the title only when the title folds to
-        // another row's, Other… included (they look alike). Counted once,
-        // so a long list stays linear.
-        let mut counts: HashMap<&str, u32> = HashMap::with_capacity(keys.len() + 1);
+        // A key held by two owners (two rows, or a row and Other…) flags
+        // every owner: each row counts its distinct keys once, so a user
+        // named as their own login is no clash. Counted once, so a long
+        // list stays linear.
+        let mut counts: HashMap<&str, u32> = HashMap::with_capacity(2 * keys.len() + 1);
         *counts.entry(OTHER_KEY).or_default() += 1;
-        for key in &keys {
-            *counts.entry(key.as_str()).or_default() += 1;
+        for (title, login) in &keys {
+            *counts.entry(title.as_str()).or_default() += 1;
+            if login != title {
+                *counts.entry(login.as_str()).or_default() += 1;
+            }
         }
-        for (user, key) in self.users.iter_mut().zip(&keys) {
-            if counts.get(key.as_str()).copied().unwrap_or(0) < 2 {
+        let held = |key: &String| counts.get(key.as_str()).copied().unwrap_or(0) >= 2;
+        for (user, (title, login)) in self.users.iter_mut().zip(&keys) {
+            if !held(title) && !held(login) {
                 user.sub.clear();
             }
         }

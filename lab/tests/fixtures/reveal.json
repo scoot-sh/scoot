@@ -1,0 +1,203 @@
+{
+ "comment": "revealText (lab/src/scene/auth/text.ts) and scootui::bound_text::reveal_into read these cases; change both twins with them.",
+ "cases": [
+  {
+   "name": "a plain ASCII login is itself",
+   "input": "admin",
+   "max_bytes": 128,
+   "expected": "admin"
+  },
+  {
+   "name": "visible non-ASCII letters stay as they are",
+   "input": "jos\u00e9.\u043f\u0451\u0442\u0440",
+   "max_bytes": 128,
+   "expected": "jos\u00e9.\u043f\u0451\u0442\u0440"
+  },
+  {
+   "name": "an empty login is empty",
+   "input": "",
+   "max_bytes": 128,
+   "expected": ""
+  },
+  {
+   "name": "a zero width space is revealed",
+   "input": "ad\u200bmin",
+   "max_bytes": 128,
+   "expected": "ad\u2039U+200B\u203amin"
+  },
+  {
+   "name": "a zero width joiner is revealed",
+   "input": "a\u200db",
+   "max_bytes": 128,
+   "expected": "a\u2039U+200D\u203ab"
+  },
+  {
+   "name": "a right-to-left override is revealed",
+   "input": "evil\u202etxt",
+   "max_bytes": 128,
+   "expected": "evil\u2039U+202E\u203atxt"
+  },
+  {
+   "name": "a bidi isolate is revealed",
+   "input": "\u2066x\u2069",
+   "max_bytes": 128,
+   "expected": "\u2039U+2066\u203ax\u2039U+2069\u203a"
+  },
+  {
+   "name": "a C0 control is revealed",
+   "input": "a\u0001b",
+   "max_bytes": 128,
+   "expected": "a\u2039U+0001\u203ab"
+  },
+  {
+   "name": "NUL is revealed",
+   "input": "\u0000other",
+   "max_bytes": 128,
+   "expected": "\u2039U+0000\u203aother"
+  },
+  {
+   "name": "DEL and a C1 control are revealed",
+   "input": "a\u007f\u0085",
+   "max_bytes": 128,
+   "expected": "a\u2039U+007F\u203a\u2039U+0085\u203a"
+  },
+  {
+   "name": "a tab is revealed",
+   "input": "\tadmin",
+   "max_bytes": 128,
+   "expected": "\u2039U+0009\u203aadmin"
+  },
+  {
+   "name": "a space is revealed",
+   "input": "ad min",
+   "max_bytes": 128,
+   "expected": "ad\u2039U+0020\u203amin"
+  },
+  {
+   "name": "a no-break space is revealed",
+   "input": "admin\u00a0",
+   "max_bytes": 128,
+   "expected": "admin\u2039U+00A0\u203a"
+  },
+  {
+   "name": "an ideographic space is revealed",
+   "input": "a\u3000",
+   "max_bytes": 128,
+   "expected": "a\u2039U+3000\u203a"
+  },
+  {
+   "name": "a line separator is revealed",
+   "input": "a\u2028",
+   "max_bytes": 128,
+   "expected": "a\u2039U+2028\u203a"
+  },
+  {
+   "name": "a soft hyphen is revealed",
+   "input": "ad\u00admin",
+   "max_bytes": 128,
+   "expected": "ad\u2039U+00AD\u203amin"
+  },
+  {
+   "name": "a variation selector is revealed",
+   "input": "a\ufe0f",
+   "max_bytes": 128,
+   "expected": "a\u2039U+FE0F\u203a"
+  },
+  {
+   "name": "a byte order mark is revealed",
+   "input": "\ufeffadmin",
+   "max_bytes": 128,
+   "expected": "\u2039U+FEFF\u203aadmin"
+  },
+  {
+   "name": "an Arabic number sign is revealed",
+   "input": "\u0600x",
+   "max_bytes": 128,
+   "expected": "\u2039U+0600\u203ax"
+  },
+  {
+   "name": "a Hangul filler is revealed",
+   "input": "\u3164",
+   "max_bytes": 128,
+   "expected": "\u2039U+3164\u203a"
+  },
+  {
+   "name": "the Braille blank is revealed",
+   "input": "a\u2800",
+   "max_bytes": 128,
+   "expected": "a\u2039U+2800\u203a"
+  },
+  {
+   "name": "a tag character takes five digits",
+   "input": "a\udb40\udc41",
+   "max_bytes": 128,
+   "expected": "a\u2039U+E0041\u203a"
+  },
+  {
+   "name": "an all-invisible login is all escapes",
+   "input": "\u200b\u2060",
+   "max_bytes": 128,
+   "expected": "\u2039U+200B\u203a\u2039U+2060\u203a"
+  },
+  {
+   "name": "a login that fits exactly has no ellipsis",
+   "input": "abcdefghij",
+   "max_bytes": 10,
+   "expected": "abcdefghij"
+  },
+  {
+   "name": "one byte over is cut with the ellipsis inside the bytes",
+   "input": "abcdefghijk",
+   "max_bytes": 10,
+   "expected": "abcdefg\u2026"
+  },
+  {
+   "name": "the cut never splits an escape",
+   "input": "abcd\u200befgh",
+   "max_bytes": 16,
+   "expected": "abcd\u2026"
+  },
+  {
+   "name": "an escape that fits exactly is kept whole",
+   "input": "abcd\u200b",
+   "max_bytes": 16,
+   "expected": "abcd\u2039U+200B\u203a"
+  },
+  {
+   "name": "the cut never splits a character",
+   "input": "\u00e9\u00e9\u00e9\u00e9",
+   "max_bytes": 7,
+   "expected": "\u00e9\u00e9\u2026"
+  },
+  {
+   "name": "an escape too long for the bound leaves only the ellipsis",
+   "input": "\u200b",
+   "max_bytes": 11,
+   "expected": "\u2026"
+  },
+  {
+   "name": "a literal opening and closing bracket are revealed",
+   "input": "a\u2039b\u203a",
+   "max_bytes": 128,
+   "expected": "a\u2039U+2039\u203ab\u2039U+203A\u203a"
+  },
+  {
+   "name": "a login spelling an escape out never reads as one",
+   "input": "ad\u2039U+200B\u203amin",
+   "max_bytes": 128,
+   "expected": "ad\u2039U+2039\u203aU+200B\u2039U+203A\u203amin"
+  },
+  {
+   "name": "no room for the ellipsis is empty",
+   "input": "abcdef",
+   "max_bytes": 2,
+   "expected": ""
+  },
+  {
+   "name": "a short login fits a tiny bound",
+   "input": "ab",
+   "max_bytes": 2,
+   "expected": "ab"
+  }
+ ]
+}

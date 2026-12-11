@@ -295,6 +295,97 @@ fn a_huge_hostile_name_is_bounded_on_arrival() {
     assert!(!p.users()[0].title().contains('\u{202e}'));
 }
 
+// Look-alikes across titles and logins, and the revealed login line.
+
+#[test]
+fn the_shared_user_rows_fixture_holds() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../lab/tests/fixtures/user-rows.json");
+    let text = std::fs::read_to_string(&path).expect("the shared fixture");
+    let fixture: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+    let cases = fixture["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 12);
+    for case in cases {
+        let name = case["name"].as_str().expect("name");
+        let pair = |v: &serde_json::Value| {
+            (
+                v[0].as_str().expect("first").to_owned(),
+                v[1].as_str().expect("second").to_owned(),
+            )
+        };
+        let users: Vec<(String, String)> = case["users"]
+            .as_array()
+            .expect("users")
+            .iter()
+            .map(pair)
+            .collect();
+        let expected: Vec<(String, String)> = case["expected"]
+            .as_array()
+            .expect("expected")
+            .iter()
+            .map(pair)
+            .collect();
+        let p = UserPicker::listed(users.iter().map(|(l, n)| (l.as_str(), n.as_str())));
+        let rows: Vec<(String, String)> = p
+            .users()
+            .iter()
+            .map(|u| (u.title().to_owned(), u.sub().to_owned()))
+            .collect();
+        assert_eq!(rows, expected, "{name}");
+    }
+}
+
+#[test]
+fn a_name_equal_to_another_users_login_is_flagged_when_that_user_has_a_name() {
+    let p = UserPicker::listed([("admin", "Administrator"), ("mallory", "admin")]);
+    assert_eq!(p.users()[0].sub(), "admin");
+    assert_eq!(p.users()[1].sub(), "mallory");
+}
+
+#[test]
+fn two_logins_that_differ_by_an_invisible_both_show_the_revealed_login() {
+    let p = UserPicker::listed([("admin", "Admin"), ("ad\u{200b}min", "Admin")]);
+    assert_eq!(p.users()[0].sub(), "admin");
+    assert_eq!(p.users()[1].sub(), "ad\u{2039}U+200B\u{203a}min");
+    // The identity stays the raw login.
+    assert_eq!(p.users()[1].login(), "ad\u{200b}min");
+}
+
+#[test]
+fn a_hostile_ten_kilobyte_login_shows_a_bounded_cut_login_line() {
+    let invisible = "\u{200b}".repeat(3_400);
+    let plain = "a".repeat(10_000);
+    let p = UserPicker::listed([(invisible.as_str(), ""), ("x", ""), (plain.as_str(), "x")]);
+    // The invisible one has no visible title of its own: its escapes are.
+    assert!(p.users()[0].title().starts_with("\u{2039}U+200B\u{203a}"));
+    assert!(p.users()[0].title().ends_with('\u{2026}'));
+    assert!(p.users()[0].title().len() <= 128);
+    // "x" names the third user and is the second's login: both flagged.
+    let sub = p.users()[2].sub();
+    assert!(sub.len() <= 128 && sub.ends_with('\u{2026}'), "{sub}");
+    assert_eq!(p.users()[1].sub(), "x");
+}
+
+#[test]
+fn an_all_invisible_login_alone_is_titled_by_its_escapes() {
+    let p = UserPicker::listed([("\u{200b}\u{2060}", ""), ("ada", "Ada")]);
+    assert_eq!(
+        p.users()[0].title(),
+        "\u{2039}U+200B\u{203a}\u{2039}U+2060\u{203a}"
+    );
+    assert_eq!(p.users()[0].sub(), "");
+}
+
+#[test]
+fn a_login_equal_to_others_visible_text_is_flagged_and_never_the_sentinel() {
+    let mut p = UserPicker::listed([("Other\u{2026}", ""), ("ada", "Ada")]);
+    assert_eq!(p.users()[0].sub(), "Other\u{2026}");
+    assert_eq!(p.users()[1].sub(), "");
+    p.pick(0);
+    assert_eq!(p.identity(), Some("Other\u{2026}"));
+    assert_ne!(p.identity(), Some(OTHER_USER));
+}
+
 // Outcome 7 (state): five rows, then a scroll that follows the cursor.
 
 #[test]

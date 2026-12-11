@@ -596,6 +596,79 @@ fn painting_the_pickers_allocates_nothing_after_warm_up() {
     assert_eq!(allocs, 0);
 }
 
+// The closed row shows the login line whenever its menu row does.
+
+/// Whether any pixel in `rows` right of the row's avatar is light ink.
+fn inked(pixels: &[u8], rows: std::ops::Range<u32>) -> bool {
+    rows.into_iter().any(|y| {
+        (X + AVATAR_SMALL + 12..X + AVATAR_SMALL + 140).any(|x| at(pixels, W, x, y)[0] > 120)
+    })
+}
+
+#[test]
+fn the_closed_row_shows_the_login_line_when_the_menu_row_would() {
+    let s = afterglow();
+    // mallory is named "admin", another user's login: flagged.
+    let mut clash = UserPicker::listed([("admin", "Administrator"), ("mallory", "admin")]);
+    clash.pick(1);
+    let mut plain = UserPicker::listed([("root", "Administrator"), ("mallory", "admin")]);
+    plain.pick(1);
+    assert_eq!(clash.users()[1].sub(), "mallory");
+    assert_eq!(plain.users()[1].sub(), "");
+    let shown = paint_users(s, 1.0, &clash, UserPickerView::default());
+    let quiet = paint_users(s, 1.0, &plain, UserPickerView::default());
+    // The login sits under the title, inside the avatar's height.
+    assert!(inked(&shown, Y + 30..Y + AVATAR_SMALL), "the login line");
+    assert!(!inked(&quiet, Y + 30..Y + AVATAR_SMALL), "no login line");
+    // Other… never has one.
+    let mut other = clash.clone();
+    other.pick(2);
+    let none = paint_users(s, 1.0, &other, UserPickerView::default());
+    assert!(!inked(&none, Y + 30..Y + AVATAR_SMALL), "Other…");
+}
+
+#[test]
+fn the_closed_rows_ring_spans_a_login_line_wider_than_the_title() {
+    let s = afterglow();
+    let painter = UserPickerPainter::new(s, 1.0);
+    let t = text();
+    let mut wide = UserPicker::listed([("bo", "Ann"), ("ann-with-a-long-login", "Ann")]);
+    wide.pick(1);
+    let mut narrow = UserPicker::listed([("bo", "Ann"), ("ann-with-a-long-login", "Ann Two")]);
+    narrow.pick(1);
+    assert!(narrow.users()[1].sub().is_empty());
+    let with_login = painter.row_rect(&t, &wide, X, Y);
+    let title_only = painter.row_rect(&t, &narrow, X, Y);
+    assert!(
+        with_login.width > title_only.width,
+        "{with_login:?} {title_only:?}"
+    );
+    assert!(painter.row_damage(X, Y).width >= with_login.width);
+}
+
+#[test]
+fn painting_a_closed_row_with_its_login_line_allocates_nothing() {
+    let s = linen();
+    let mut painter = UserPickerPainter::new(s, 2.0);
+    let mut picker = UserPicker::listed([("admin", "Administrator"), ("ad\u{200b}min", "admin")]);
+    picker.pick(1);
+    let mut text = text();
+    let mut pixels = canvas_pixels(W * 2, H);
+    let mut canvas = Canvas::new(&mut pixels, W * 2, H).unwrap();
+    let view = UserPickerView {
+        focus_visible: true,
+        reduced_motion: false,
+    };
+    painter.paint(&mut canvas, &mut text, &picker, &view, X, Y);
+    let (_, allocs) = count_allocations(|| {
+        for _ in 0..8 {
+            painter.paint(&mut canvas, &mut text, &picker, &view, X, Y);
+            let _ = painter.row_rect(&text, &picker, X, Y);
+        }
+    });
+    assert_eq!(allocs, 0);
+}
+
 // Outcome 10: absurd input.
 
 #[test]
