@@ -444,6 +444,13 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     // live `Option` is what reload diffs the file against.
     gesture::init_client_gestures(&mut state, loaded.client_gestures);
     virtual_input::init(&mut state, loaded.virtual_input);
+    // A test's hotplug control (debug builds): taken out of the environment
+    // here, before Xwayland or any other child can inherit it.
+    //
+    // SAFETY: still single-threaded (see the `set_var` block below): no
+    // child or loop thread exists yet.
+    #[cfg(debug_assertions)]
+    let test_hotplug_path = unsafe { test_hotplug::take_path() };
     if xwayland {
         #[cfg(feature = "xwayland")]
         match xwayland::start(state.loop_handle.clone(), &mut state) {
@@ -506,7 +513,12 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     // A test's hotplug control (debug builds, `--headless` only).
     #[cfg(debug_assertions)]
     if !options.tty && !options.nested {
-        test_hotplug::init(&mut event_loop, options.width, options.height)?;
+        test_hotplug::init(
+            &mut event_loop,
+            test_hotplug_path,
+            options.width,
+            options.height,
+        )?;
     }
 
     // Children reach both the compositor and its control socket through the
@@ -519,10 +531,6 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
     // read.
     unsafe {
         std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
-        // The test hotplug control is this process's alone (see
-        // `test_hotplug.rs`); no child inherits it.
-        #[cfg(debug_assertions)]
-        std::env::remove_var(test_hotplug::ENV);
         // The X display, iff our server is believed live (see
         // `xwayland/mod.rs`): `None` leaves `DISPLAY` untouched, so a
         // host-provided value under `--nested` survives an XWayland-off

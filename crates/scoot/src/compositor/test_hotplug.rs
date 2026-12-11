@@ -13,7 +13,8 @@
 //! Compiled out of release builds (`cfg(debug_assertions)` at the module
 //! declaration), unset by default, never reachable from the IPC socket, and
 //! only for `--headless` (the caller skips `--tty` and `--nested`). The
-//! variable is removed from the environment before any child is spawned.
+//! variable is removed from the environment ([`take_path`]) before Xwayland
+//! or any other child is started.
 //!
 //! [`headless::add_output`]: super::headless::add_output
 
@@ -28,29 +29,55 @@ use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
 use super::State;
 use super::headless;
 
-/// The FIFO's path. Read once at startup.
+/// The FIFO's path. Read once at startup, by [`take_path`].
 pub const ENV: &str = "SCOOT_TEST_HOTPLUG";
 
-/// Opens the FIFO [`ENV`] names, if any, and starts reading it. A path that
-/// is not a FIFO is an error: this is a test's request, and a typo must
-/// fail the test loudly rather than leave a session that never hotplugs.
+/// [`ENV`]'s value, removed from the environment so that no child (Xwayland,
+/// a session command) inherits it.
+///
+/// # Safety
+///
+/// As for [`std::env::remove_var`]: no other thread may read or write the
+/// environment meanwhile. `run` calls this while the process is still
+/// single-threaded, before Xwayland or any other child is started.
+pub unsafe fn take_path() -> Option<std::ffi::OsString> {
+    let path = std::env::var_os(ENV)?;
+    // SAFETY: the caller's contract above.
+    unsafe { std::env::remove_var(ENV) };
+    Some(path)
+}
+
+/// Opens the FIFO at `path` ([`take_path`]'s), if any, and starts reading it.
+/// A path that is not a FIFO is an error: this is a test's request, and a
+/// typo must fail the test loudly rather than leave a session that never
+/// hotplugs.
 pub fn init(
     event_loop: &mut EventLoop<'static, State>,
+    path: Option<std::ffi::OsString>,
     width: i32,
     height: i32,
 ) -> Result<(), Box<dyn Error>> {
-    let Some(path) = std::env::var_os(ENV) else {
+    let Some(path) = path else {
         return Ok(());
     };
+    // The type first, so nothing that is not a FIFO is ever opened (a
+    // device or a terminal named by mistake). The open below still checks
+    // the file it got, in case the path was replaced in between.
+    let is_fifo = |kind: std::fs::FileType| kind.is_fifo();
+    let named = std::fs::metadata(&path)
+        .map_err(|error| format!("{ENV}: {}: {error}", path.to_string_lossy()))?;
+    if !is_fifo(named.file_type()) {
+        return Err(format!("{ENV}: {} is not a FIFO", path.to_string_lossy()).into());
+    }
     // Read and write, so the FIFO never reads as end-of-file while no test
     // holds it open (a read-only end would wake the loop forever).
     let fifo = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .custom_flags(libc::O_NONBLOCK)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(&path)
         .map_err(|error| format!("{ENV}: cannot open {}: {error}", path.to_string_lossy()))?;
-    if !fifo.metadata()?.file_type().is_fifo() {
+    if !is_fifo(fifo.metadata()?.file_type()) {
         return Err(format!("{ENV}: {} is not a FIFO", path.to_string_lossy()).into());
     }
     tracing::warn!(
