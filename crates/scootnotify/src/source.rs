@@ -4,8 +4,9 @@
 //! focused notification-center row can change as fast as the pointer or a
 //! key repeats, and a slow or wedged scoot would otherwise hold up card
 //! animation, expiries, signals and input. So a request is only a slot and
-//! a wake byte here; one worker thread runs the bounded `windows` query
-//! and wakes the loop through a pipe with the answer.
+//! a wake byte here; one worker thread, started by the first request,
+//! runs the bounded `windows` query and wakes the loop with the answer
+//! over the same socketpair the wake came on.
 //!
 //! **The newest request wins.** A request that arrives while the worker
 //! is busy replaces the queued one; a result whose sequence the daemon no
@@ -65,83 +66,125 @@ struct Shared {
 }
 
 /// The daemon's end of the resolver: queue a request, poll its result,
-/// take the answer. Dropping it closes the worker's wake pipe, which ends
+/// take the answer. The worker starts with the first request, never at
+/// idle (an idle daemon that was never hovered holds no thread and no
+/// fd). Dropping it closes the daemon's end of the socketpair, which ends
 /// the thread.
 pub struct Resolver {
+    worker: Option<Worker>,
+    /// The worker could not be started once: no retry every hover.
+    no_worker: bool,
+}
+
+/// A started worker: the shared slots and the daemon's end of one duplex
+/// socketpair (the loop writes a wake byte into it, the worker writes an
+/// answer byte back), two fds in all where a pipe each way would be four.
+struct Worker {
     shared: Arc<Mutex<Shared>>,
-    /// The loop writes one byte here to wake the worker.
-    wake: UnixStream,
-    /// The worker writes one byte here when a result is ready.
-    results: UnixStream,
-    worker: Option<JoinHandle<()>>,
+    end: UnixStream,
+    _thread: JoinHandle<()>,
+}
+
+impl Default for Resolver {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Resolver {
-    /// Starts the worker. A failure is only a missing feature (the caller
-    /// marks nothing); it is never a daemon failure.
-    pub fn new() -> std::io::Result<Self> {
-        let (wake, wake_worker) = UnixStream::pair()?;
-        let (results_worker, results) = UnixStream::pair()?;
-        wake.set_nonblocking(true)?;
-        results.set_nonblocking(true)?;
-        let shared = Arc::new(Mutex::new(Shared::default()));
-        let worker_shared = Arc::clone(&shared);
-        let worker = std::thread::Builder::new()
-            .name(String::from("scootnotify-source"))
-            .spawn(move || worker(&worker_shared, &wake_worker, &results_worker))?;
-        Ok(Self {
-            shared,
-            wake,
-            results,
-            worker: Some(worker),
-        })
+    /// A resolver with no worker yet.
+    pub fn new() -> Self {
+        Self {
+            worker: None,
+            no_worker: false,
+        }
     }
 
-    /// The fd the daemon's poll watches for a finished answer.
-    pub fn poll_fd(&self) -> BorrowedFd<'_> {
-        self.results.as_fd()
+    /// Whether the worker is running (a request has started it).
+    #[cfg(test)]
+    pub fn started(&self) -> bool {
+        self.worker.is_some()
+    }
+
+    /// The fd the daemon's poll watches for a finished answer, once the
+    /// worker runs.
+    pub fn poll_fd(&self) -> Option<BorrowedFd<'_>> {
+        self.worker.as_ref().map(|worker| worker.end.as_fd())
     }
 
     /// Queues `request`, replacing one the worker has not taken, and
-    /// wakes it. Never waits: a full wake pipe already has a wake coming.
-    pub fn request(&mut self, request: Request) {
-        let mut shared = lock(&self.shared);
+    /// wakes it, starting it first if this is the first request. Never
+    /// waits: a full socket buffer already has a wake coming. `false`
+    /// when there is no worker and none can be started (said once): a
+    /// missing feature, never a daemon failure, and the caller marks
+    /// nothing.
+    pub fn request(&mut self, request: Request) -> bool {
+        if self.worker.is_none() && !self.no_worker {
+            match Worker::start() {
+                Ok(worker) => self.worker = Some(worker),
+                Err(error) => {
+                    scoot_rt::print::warn(format_args!(
+                        "scootnotify: no source resolver ({error}); the minimap mark is off"
+                    ));
+                    self.no_worker = true;
+                }
+            }
+        }
+        let Some(worker) = self.worker.as_ref() else {
+            return false;
+        };
+        let mut shared = lock(&worker.shared);
         shared.request = Some(request);
         drop(shared);
-        let _ = rustix::io::write(self.wake.as_fd(), &[1]);
+        let _ = rustix::io::write(worker.end.as_fd(), &[1]);
+        true
     }
 
-    /// Takes the latest answer, if one is ready: drains the wake pipe and
-    /// leaves only the newest result.
+    /// Takes the latest answer, if one is ready: drains the answer bytes
+    /// and leaves only the newest result.
     pub fn take(&mut self) -> Option<Found> {
+        let worker = self.worker.as_ref()?;
         let mut buf = [0u8; 64];
         loop {
-            match rustix::io::read(self.results.as_fd(), &mut buf) {
+            match rustix::io::read(worker.end.as_fd(), &mut buf) {
                 Ok(0) => break,
                 Ok(_) => {}
                 Err(rustix::io::Errno::INTR) => {}
                 Err(_) => break,
             }
         }
-        lock(&self.shared).result.take()
+        lock(&worker.shared).result.take()
     }
 }
 
-impl Drop for Resolver {
-    fn drop(&mut self) {
-        // Closing the wake end ends the worker's blocking read. Joining
-        // could wait for a query's bounded timeout, so the thread is left
-        // to finish on its own; it owns nothing the daemon needs.
-        let _ = self.worker.take();
+impl Worker {
+    /// Spawns the thread on one end of a fresh socketpair. Joining it on
+    /// drop could wait for a query's bounded timeout, so the thread is
+    /// left to finish on its own once the daemon's end closes; it owns
+    /// nothing the daemon needs.
+    fn start() -> std::io::Result<Self> {
+        let (end, worker_end) = UnixStream::pair()?;
+        // Only the daemon's end: the worker blocks on its own.
+        end.set_nonblocking(true)?;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let worker_shared = Arc::clone(&shared);
+        let thread = std::thread::Builder::new()
+            .name(String::from("scootnotify-source"))
+            .spawn(move || worker(&worker_shared, &worker_end))?;
+        Ok(Self {
+            shared,
+            end,
+            _thread: thread,
+        })
     }
 }
 
 /// One worker's loop: wait for a wake, take the newest request, resolve
 /// it, publish the answer, wake the daemon.
-fn worker(shared: &Arc<Mutex<Shared>>, wake: &UnixStream, results: &UnixStream) {
+fn worker(shared: &Arc<Mutex<Shared>>, end: &UnixStream) {
     let mut one = [0u8; 1];
     loop {
-        match rustix::io::read(wake.as_fd(), &mut one) {
+        match rustix::io::read(end.as_fd(), &mut one) {
             Ok(0) => break,
             Ok(_) => {}
             Err(rustix::io::Errno::INTR) => continue,
@@ -170,7 +213,7 @@ fn worker(shared: &Arc<Mutex<Shared>>, wake: &UnixStream, results: &UnixStream) 
             window,
             map,
         });
-        let _ = rustix::io::write(results.as_fd(), &[1]);
+        let _ = rustix::io::write(end.as_fd(), &[1]);
     }
 }
 

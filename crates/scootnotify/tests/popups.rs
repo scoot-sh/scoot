@@ -1370,6 +1370,226 @@ fn empty_holds_no_surface_or_buffers() {
     kill(server);
 }
 
+/// What each of `pid`'s fds is, by its `/proc/PID/fd` link: `stdio` for
+/// 0 to 2, else the link's kind (`socket`, `timerfd`, `inotify`, ...) or,
+/// for a file, its name. Sorted, so a test compares whole sets.
+fn fd_kinds(pid: u32) -> Vec<String> {
+    let mut kinds: Vec<String> = std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .unwrap()
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let fd: u32 = entry.file_name().to_str()?.parse().ok()?;
+            let link = std::fs::read_link(entry.path()).ok()?;
+            let link = link.to_string_lossy().into_owned();
+            Some(if fd <= 2 {
+                String::from("stdio")
+            } else if link.starts_with("socket:") {
+                String::from("socket")
+            } else if let Some(kind) = link.strip_prefix("anon_inode:") {
+                kind.trim_matches(['[', ']']).to_owned()
+            } else {
+                Path::new(&link)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or(link)
+            })
+        })
+        .collect();
+    kinds.sort();
+    kinds
+}
+
+/// The threads `pid` runs.
+fn threads(pid: u32) -> usize {
+    std::fs::read_dir(format!("/proc/{pid}/task"))
+        .unwrap()
+        .count()
+}
+
+/// The fds any child of this test process starts with, by kind: stdio set
+/// up as `spawn_popup` sets it, plus whatever this process holds without
+/// close-on-exec (a CI runner hands its test processes a lock file and a
+/// pipe pair, say). A trivial child shows them; the daemon inherits the
+/// same set.
+fn inherited_fd_kinds() -> Vec<String> {
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("sleep starts");
+    // Exec'd once its comm reads `sleep`: the fds are the inherited set.
+    let start = Instant::now();
+    while std::fs::read_to_string(format!("/proc/{}/comm", child.id()))
+        .map_or(true, |comm| comm.trim() != "sleep")
+    {
+        assert!(start.elapsed() < Duration::from_secs(5), "sleep never ran");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let kinds = fd_kinds(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+    kinds
+}
+
+/// A fresh daemon under scoot holds nine fds and one thread: stdio, the
+/// session bus, the control socket's lock, listener and spare, the
+/// Wayland connection and the one scoot subscription (toasts and reduced
+/// transparency). No timer, no worker pipes, no second scoot connection.
+/// Whatever the test process hands every child on top is counted on both
+/// sides.
+#[test]
+fn a_fresh_daemon_holds_nine_fds_and_one_thread() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("fds", 1) else {
+        return;
+    };
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    std::thread::sleep(Duration::from_secs(1));
+    let pid = server.id();
+    let lock = format!("scootnotify-{}.lock", session.wayland_display);
+    // The inherited set includes the three stdio fds.
+    let mut want = inherited_fd_kinds();
+    assert_eq!(
+        want.iter().filter(|kind| *kind == "stdio").count(),
+        3,
+        "the baseline child's stdio: {want:?}"
+    );
+    want.push(lock);
+    want.extend(std::iter::repeat_n(String::from("socket"), 5));
+    want.sort();
+    assert_eq!(fd_kinds(pid), want, "the idle daemon's fds");
+    assert_eq!(threads(pid), 1, "the idle daemon's threads");
+    kill(server);
+}
+
+/// A card that owes an expiry adds the one timerfd while it shows; once
+/// it closes and nothing is owed, the timer is closed again. The expiry
+/// is long so a slow screenshot poll cannot outlive it; the close is a
+/// `CloseNotification`.
+#[test]
+fn the_expiry_timer_lives_only_while_a_card_owes_it() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("timerfd", 1) else {
+        return;
+    };
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    let pid = server.id();
+    let count = |kind: &str| fd_kinds(pid).iter().filter(|k| *k == kind).count();
+    assert_eq!(count("timerfd"), 0, "an idle daemon holds no timer");
+    let (x0, y0) = stack_origin();
+    let id = notify(
+        &mut client,
+        &mut server,
+        &log,
+        "a",
+        0,
+        "Hello",
+        "World",
+        &[],
+        &[],
+        10_000,
+        151,
+    );
+    wait_shown(&mut server, &log, "the card", || {
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
+    });
+    assert_eq!(
+        count("timerfd"),
+        1,
+        "a card that will expire arms one timer"
+    );
+    assert_eq!(threads(pid), 1, "a card starts no thread");
+    let mut body = Writer::new();
+    body.u32(id);
+    client
+        .call(
+            BUS_NAME,
+            OBJECT,
+            INTERFACE,
+            "CloseNotification",
+            "u",
+            &body.take_body().unwrap(),
+            0,
+            152,
+        )
+        .unwrap();
+    let Event::Reply { .. } = until(&mut client, |event| {
+        matches!(event, Event::Reply { token: 152, .. })
+    }) else {
+        unreachable!()
+    };
+    let start = Instant::now();
+    while count("timerfd") != 0 {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the timer outlived the card"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    kill(server);
+}
+
+/// scoot's reduced transparency reaches the cards through the daemon's
+/// one scoot subscription: with a half-opaque look, a card's fill is the
+/// look's surface exactly while scoot asks for it, and blends with the
+/// desktop again once a reload turns it off.
+#[test]
+fn scoots_reduced_transparency_turns_a_translucent_card_opaque_and_back() {
+    let Some(bus) = bus_or_skip() else { return };
+    let reduced = "[accessibility]\nreduce-transparency = true\n";
+    let Some(session) =
+        Session::scoot_requiring(&notify_bin(), "reduce", 1, reduced, REQUIRE_SCOOT)
+    else {
+        eprintln!("skipped: no scoot binary (set {REQUIRE_SCOOT}=1 to fail)");
+        return;
+    };
+    let look_dir = session.scratch.state_home().join("scoot").join("look");
+    std::fs::create_dir_all(&look_dir).unwrap();
+    std::fs::write(look_dir.join("notify.toml"), "opacity = 0.5\n").unwrap();
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    let (x0, y0) = stack_origin();
+    // Inside the card's right-hand padding, clear of text and ring.
+    let (x, y) = (x0 + 352, y0 + 30);
+    let desktop = session.scoot_screenshot(1).at(x, y);
+    assert_ne!(
+        desktop,
+        rgb(SURFACE),
+        "the desktop must differ from the card for a blend to show"
+    );
+    let _ = notify(
+        &mut client,
+        &mut server,
+        &log,
+        "a",
+        0,
+        "Hello",
+        "World",
+        &[],
+        &[],
+        0,
+        171,
+    );
+    wait_shown(&mut server, &log, "the card, opaque", || {
+        session.scoot_screenshot(1).at(x, y) == rgb(SURFACE)
+    });
+    std::fs::write(session.scratch.0.join("config.toml"), "").unwrap();
+    let reply = session.scoot_ipc(r#"{"type":"reload"}"#);
+    assert_eq!(reply["type"], "reloaded", "{reply}");
+    wait_shown(&mut server, &log, "the card, translucent again", || {
+        let now = session.scoot_screenshot(1).at(x, y);
+        now != rgb(SURFACE) && now != desktop
+    });
+    kill(server);
+}
+
 /// No cards, no wakeups: the timerfd disarms and the loop sleeps on
 /// its fds alone.
 #[test]

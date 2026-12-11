@@ -430,6 +430,65 @@ fn expiry_closes_with_reason_1() {
     kill(server);
 }
 
+/// A daemon that cannot open one more fd still expires a card on time:
+/// the expiry timer it could not make is stood in for by the poll's
+/// timeout. The running daemon's fd limit is lowered to its first free
+/// fd number, so no new fd (the timerfd, the bar feed's watch) can be
+/// made; the card must still close as expired, and well before the
+/// next thing that would wake an idle daemon.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_out_of_fds_still_expires_a_card() {
+    use rustix::process::{Pid, Resource, Rlimit, getrlimit, prlimit};
+    let Some(daemon) = bus_or_skip() else {
+        return;
+    };
+    let runtime = runtime_dir("nofds");
+    let mut server = spawn_server(&daemon, &runtime);
+    let mut client = connect(&daemon);
+    wait_serving(&mut client, &mut server);
+    watch_signals(&mut client);
+    let fd_dir = format!("/proc/{}/fd", server.id());
+    let open_fds = || -> Vec<(u32, String)> {
+        std::fs::read_dir(&fd_dir)
+            .expect("the daemon's fd table")
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let number = entry.file_name().to_str()?.parse().ok()?;
+                let target = std::fs::read_link(entry.path()).ok()?;
+                Some((number, target.display().to_string()))
+            })
+            .collect()
+    };
+    let numbers: Vec<u32> = open_fds().into_iter().map(|(number, _)| number).collect();
+    let first_free = (0..).find(|n| !numbers.contains(n)).unwrap();
+    let pid = Pid::from_raw(server.id() as i32).expect("a live pid");
+    let limit = Rlimit {
+        current: Some(u64::from(first_free)),
+        // The hard limit stays as inherited: raising it needs a privilege.
+        maximum: getrlimit(Resource::Nofile).maximum,
+    };
+    prlimit(Some(pid), Resource::Nofile, limit).expect("the daemon's fd limit lowers");
+    let sent = Instant::now();
+    let id = notify(&mut client, "Mail", 0, 300, 31);
+    // The premise: the card is owed an expiry and the daemon holds no
+    // timer for it.
+    let timers = open_fds()
+        .iter()
+        .filter(|(_, target)| target.contains("timerfd"))
+        .count();
+    assert_eq!(timers, 0, "the daemon made a timerfd past its fd limit");
+    assert_eq!(wait_closed(&mut client, id), 1, "closed as expired");
+    let took = sent.elapsed();
+    assert!(
+        took < Duration::from_secs(3),
+        "a 300 ms card took {took:?} to expire without its timer"
+    );
+    // Still serving: a bus call answers after the run without fds.
+    bus_info(&mut client, 32);
+    kill(server);
+}
+
 #[test]
 fn refusal_names_the_running_owner_and_exits_3() {
     let Some(daemon) = bus_or_skip() else {

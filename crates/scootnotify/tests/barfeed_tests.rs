@@ -666,7 +666,8 @@ fn switches(pid: u32) -> (u64, u64) {
     (voluntary, involuntary)
 }
 
-/// Whether every timerfd of `pid` is disarmed (`it_value` zero): the
+/// Whether every timerfd of `pid` is disarmed (`it_value` zero) or
+/// closed (the daemon closes its expiry timer when nothing is owed): the
 /// load-independent core of "the daemon sleeps" — no expiry arm, so no
 /// timer wakeup whatever the load. (The feed holds no watch either,
 /// asserted at the call site, and adds no poll timeout while nothing
@@ -675,7 +676,6 @@ fn timer_disarmed(pid: u32) -> bool {
     let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
         return false;
     };
-    let mut found = false;
     for entry in fds.filter_map(|entry| entry.ok()) {
         let Ok(target) = std::fs::read_link(entry.path()) else {
             continue;
@@ -683,7 +683,6 @@ fn timer_disarmed(pid: u32) -> bool {
         if target.to_string_lossy() != "anon_inode:[timerfd]" {
             continue;
         }
-        found = true;
         let name = entry.file_name();
         let info =
             std::fs::read_to_string(format!("/proc/{pid}/fdinfo/{}", name.to_string_lossy()))
@@ -692,9 +691,7 @@ fn timer_disarmed(pid: u32) -> bool {
             return false;
         }
     }
-    // The daemon always holds its expiry timerfd: finding none means
-    // the scan missed, not that the daemon sleeps.
-    found
+    true
 }
 
 /// Whether `pid` holds an inotify fd: the feed's watch, armed only
@@ -730,7 +727,7 @@ fn idle_holds_no_watch_and_wakes_nothing() {
     );
     let pid = notify_child.id();
     // The load-independent core: no watch fd, and the expiry timerfd
-    // disarmed — so neither the feed nor an expiry can have woken the
+    // closed or disarmed — so neither the feed nor an expiry can have woken the
     // daemon, whatever the load.
     assert!(!has_inotify(pid), "no watch while nothing is owed");
     assert!(timer_disarmed(pid), "no timer while nothing is owed");

@@ -1735,8 +1735,10 @@ impl Popup {
             return Err(format!("no compositor ({error:?}): headless"));
         }
         // Frosting reads scootbg's backdrops and follows scoot's reduced
-        // transparency only with a compositor to show cards on.
-        app.frost = Frost::new(look.frost);
+        // transparency only with a compositor to show cards on. The
+        // setting comes over the daemon's one scoot subscription
+        // (`scoot_events`), not a connection of the frost's own.
+        app.frost = Frost::unlinked(look.frost);
         Ok(Self { conn, queue, app })
     }
 
@@ -1770,6 +1772,13 @@ impl Popup {
             self.app.dirty = true;
         }
         changed
+    }
+
+    /// Takes scoot's reduced-transparency setting from the daemon's
+    /// subscription and repaints the stack over it.
+    pub fn set_reduce_transparency(&mut self, reduce: bool) {
+        self.app.frost.set_reduce_transparency(reduce);
+        self.app.dirty = true;
     }
 
     /// The icon lookup the cards use, which the notification center draws

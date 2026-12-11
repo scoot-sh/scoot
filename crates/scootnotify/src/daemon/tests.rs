@@ -5,8 +5,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{
-    LayoutGate, LayoutInputs, Marked, Marks, Move, Pending, SourceKey, Sources, current_tether,
-    next_wake, spoke_alone, stack_layout_due, tether_after, tether_for, wanted_source,
+    LayoutGate, LayoutInputs, Marked, Marks, Move, Pending, SourceKey, Sources, arm_timer,
+    current_tether, expiry_fallback, next_wake, poll_timeout, spoke_alone, stack_layout_due,
+    tether_after, tether_for, wanted_source,
 };
 use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
@@ -366,6 +367,46 @@ fn the_timer_is_armed_only_while_a_visible_card_owes_a_relabel_or_an_expiry() {
     assert_eq!(next_wake(Some(later), Some(soon)), Some(soon));
 }
 
+#[test]
+fn the_expiry_timer_exists_only_while_a_deadline_is_owed() {
+    let mut timer = None;
+    arm_timer(&mut timer, None);
+    assert!(timer.is_none(), "nothing owed opens nothing");
+    let at = Instant::now() + Duration::from_secs(5);
+    arm_timer(&mut timer, Some(at));
+    assert!(timer.is_some(), "a deadline opens the timer");
+    arm_timer(&mut timer, Some(at + Duration::from_secs(1)));
+    assert!(timer.is_some(), "a new deadline re-arms the same timer");
+    arm_timer(&mut timer, None);
+    assert!(timer.is_none(), "the last deadline gone closes it");
+}
+
+#[test]
+fn without_a_timer_the_poll_waits_no_longer_than_the_deadline() {
+    let now = Instant::now();
+    let at = now + Duration::from_millis(250);
+    assert_eq!(
+        expiry_fallback(false, Some(at), now),
+        Some(Duration::from_millis(250)),
+        "a timer that could not be made leaves the poll to keep the deadline"
+    );
+    assert_eq!(
+        expiry_fallback(false, Some(now - Duration::from_secs(1)), now),
+        Some(Duration::ZERO),
+        "a deadline already past polls at once"
+    );
+    assert_eq!(
+        expiry_fallback(true, Some(at), now),
+        None,
+        "the timer keeps it"
+    );
+    assert_eq!(
+        expiry_fallback(false, None, now),
+        None,
+        "nothing owed, no timeout"
+    );
+}
+
 /// Every cell of the layout decision: of the 32, a turn skips the layout
 /// only when the bus alone or a frame tick started it and nothing asked
 /// (no live change, no `refresh_due`, no label at its boundary).
@@ -489,6 +530,54 @@ fn a_moved_revision_or_a_due_label_lays_out_a_bus_turn() {
     assert!(
         !gate.due(3, true, false, false),
         "a frame tick that changed nothing"
+    );
+}
+
+#[test]
+fn an_expiry_the_timer_could_not_hold_bounds_the_poll() {
+    let now = Instant::now();
+    let soon = Duration::from_millis(40);
+    let later = Duration::from_secs(5);
+    let none = [None; 4];
+    assert_eq!(
+        poll_timeout(none, false, Some(now + soon), now),
+        Some(soon),
+        "without a timer the deadline alone sets the timeout"
+    );
+    assert_eq!(
+        poll_timeout(none, true, Some(now + soon), now),
+        None,
+        "a held timer wakes the poll itself"
+    );
+    assert_eq!(
+        poll_timeout(
+            [Some(later), None, None, Some(later)],
+            false,
+            Some(now + soon),
+            now
+        ),
+        Some(soon),
+        "the deadline wins when it is soonest"
+    );
+    assert_eq!(
+        poll_timeout(
+            [None, Some(soon), None, None],
+            false,
+            Some(now + later),
+            now
+        ),
+        Some(soon),
+        "a sooner wait wins over the deadline"
+    );
+    assert_eq!(
+        poll_timeout(none, false, Some(now - soon), now),
+        Some(Duration::ZERO),
+        "a deadline already past polls at once"
+    );
+    assert_eq!(
+        poll_timeout(none, false, None, now),
+        None,
+        "idle sleeps until an fd speaks"
     );
 }
 

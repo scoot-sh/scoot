@@ -1,20 +1,22 @@
-//! The daemon: one `poll(2)` loop over the bus fd, one timerfd, the
-//! popup's Wayland fd, and the control socket's listener and clients.
+//! The daemon: one `poll(2)` loop over the bus fd, the popup's Wayland
+//! fd, the control socket's listener and clients, scoot's event
+//! subscription, and one timerfd while a deadline is owed.
 //!
 //! With a compositor the daemon shows the card stack on an on-demand
 //! overlay surface (clocks start on the frame callback; hover and input
 //! idle pause them); without one it stays headless (arrival is display,
 //! cards wait for no surface). At idle — no cards with deadlines, no
-//! surface, nothing staged — the timerfd disarms, and the loop sleeps on
-//! the bus fd, the control listener and the clients (the Wayland fd, which
-//! speaks only for pointer, idle and output events) alone: 0 wakeups with
+//! surface, nothing staged — the timerfd is closed, and the loop sleeps on
+//! the bus fd, the control listener and the clients, the Wayland fd (which
+//! speaks only for pointer, idle and output events) and scoot's
+//! subscription (toasts and reduced transparency) alone: 0 wakeups with
 //! no cards. The control socket adds a poll timeout only while a stalled
 //! peer's deadline or the listener's rest lapses, never at idle.
 //!
 //! The bar minimap's source lookup runs on one worker thread (`source`),
-//! never on this loop: a hover or a center arrow key queues a request,
-//! and a bounded scoot query wakes the loop through a pipe with the
-//! answer. A slow or wedged scoot can delay the mark, not the cards.
+//! never on this loop, started by the first hover: a hover or a center
+//! arrow key queues a request, and a bounded scoot query wakes the loop
+//! through a socketpair with the answer. A slow or wedged scoot can delay the mark, not the cards.
 //!
 //! The installed icon themes are read on one worker thread too
 //! (`popup::art`), never on this loop: the first card that names a theme
@@ -547,24 +549,17 @@ fn run_loop(
     look_state: Option<&PathBuf>,
     feed: &mut Feed,
 ) -> LoopEnd {
-    let timer = match timerfd() {
-        Some(timer) => timer,
-        None => return LoopEnd::BusGone,
-    };
+    // The one expiry timer, open only while a deadline is owed (as quiet
+    // hours' below): an idle daemon holds no timer.
+    let mut timer: Option<rustix::fd::OwnedFd> = None;
     let mut hovered = false;
     // The minimap mark and the source query in flight. The query runs on
     // its own thread: this loop never waits on scoot.
     let mut marks = Marks::default();
     let mut sources = Sources::default();
-    let mut resolver = match Resolver::new() {
-        Ok(resolver) => Some(resolver),
-        Err(error) => {
-            warn(format_args!(
-                "scootnotify: no source resolver ({error}); the minimap mark is off"
-            ));
-            None
-        }
-    };
+    // Its worker starts with the first request: an idle daemon that was
+    // never hovered holds neither the thread nor its socketpair.
+    let mut resolver = Resolver::new();
     // The turn's closes, handed to the popup for its exit motion (kept
     // across turns, so a warm turn allocates nothing for it).
     let mut closed = Vec::new();
@@ -589,9 +584,18 @@ fn run_loop(
     // no surface to draw a toast on, so it never subscribes: scoot then
     // answers the script a `warning` and the script's OSD fallback runs
     // instead of the value being dropped.
-    let mut toasts = popup
+    // The same connection carries scoot's reduced-transparency setting
+    // for the popup's frost (`scoot_events`), so it is opened with the
+    // popup for both.
+    let mut scoot_link = popup
         .as_ref()
-        .and_then(|_| crate::toast::subscribe::Feed::start());
+        .and_then(|_| crate::scoot_events::Events::connect());
+    // The poll found the subscription readable: serviced at the top of the
+    // next turn, never read speculatively.
+    let mut events_ready = false;
+    // The turn's toasts, taken off the subscription (kept across turns, so
+    // a warm turn allocates nothing for it).
+    let mut incoming_toasts: Vec<scoot_ipc::Toast> = Vec::new();
     let mut toast: Option<crate::toast::Showing> = None;
     let mut toast_surface: Option<crate::toast_surface::Surface> = None;
     loop {
@@ -636,10 +640,22 @@ fn run_loop(
         // Toasts from scoot: one surface, retargeted, never a stack. The
         // look is the stack's own (a reload swaps it), so a headless
         // daemon with no stack has nothing to draw with and drops them.
-        if let Some(feed) = toasts.as_mut() {
-            for incoming in feed.drain() {
-                quiet = false;
-                gate.stir();
+        if std::mem::take(&mut events_ready)
+            && let Some(link) = scoot_link.as_mut()
+        {
+            quiet = false;
+            gate.stir();
+            // Reduced transparency turned on or off: the stack and the
+            // center repaint over it.
+            if let Some(reduce) = link.service(&mut incoming_toasts)
+                && let Some(popup) = popup.as_mut()
+            {
+                popup.set_reduce_transparency(reduce);
+                if let Some(center) = center.as_mut() {
+                    center.frost_changed();
+                }
+            }
+            for incoming in incoming_toasts.drain(..) {
                 let Some(look) = popup.as_ref().map(Popup::look) else {
                     break;
                 };
@@ -854,20 +870,22 @@ fn run_loop(
             Move::None => {}
             Move::Clear => feed.highlight(None, None),
             Move::Request(source) => {
-                match sources.request(server, source, marks.next_seq()) {
-                    Some(request) if resolver.is_some() => {
-                        marks.pending = Some(Pending {
-                            source,
-                            seq: request.seq,
-                            hue: request.data.hue,
+                let queued =
+                    sources
+                        .request(server, source, marks.next_seq())
+                        .and_then(|request| {
+                            let pending = Pending {
+                                source,
+                                seq: request.seq,
+                                hue: request.data.hue,
+                            };
+                            resolver.request(request).then_some(pending)
                         });
-                        if let Some(resolver) = resolver.as_mut() {
-                            resolver.request(request);
-                        }
-                    }
+                match queued {
+                    Some(pending) => marks.pending = Some(pending),
                     // Origins off, the source vanished, or no worker: a
                     // silent marked "no window" stops a retry every turn.
-                    _ => {
+                    None => {
                         feed.highlight(None, None);
                         marks.pending = None;
                         marks.marked = Some(Marked {
@@ -915,10 +933,8 @@ fn run_loop(
                 show.until
             }
         });
-        arm_timer(
-            &timer,
-            next_wake(next_wake(server.earliest_deadline(), relabel), toast_wake),
-        );
+        let deadline = next_wake(next_wake(server.earliest_deadline(), relabel), toast_wake);
+        arm_timer(&mut timer, deadline);
         arm_dnd_timer(&mut dnd_timer, server.dnd_wake());
         if conn.dead() {
             return LoopEnd::BusGone;
@@ -957,15 +973,18 @@ fn run_loop(
         });
         let woke = poll_turn(
             conn.as_fd(),
-            timer.as_fd(),
+            timer.as_ref().map(|timer| timer.as_fd()),
+            deadline,
             popup.as_ref().map(|popup| popup.fd()),
             Extra {
                 center: center.as_ref().and_then(Center::fd),
                 dnd: dnd_timer.as_ref().map(|timer| timer.as_fd()),
                 frost: frost_fds,
-                resolve: resolver.as_ref().map(Resolver::poll_fd),
+                resolve: resolver.poll_fd(),
                 icons: popup.as_ref().and_then(Popup::icons_fd),
-                toasts: toasts.as_ref().map(crate::toast::subscribe::Feed::fd),
+                events: scoot_link
+                    .as_ref()
+                    .and_then(crate::scoot_events::Events::fd),
                 toast_surface: toast_surface.as_ref().map(|surface| surface.fd()),
             },
             control,
@@ -975,7 +994,9 @@ fn run_loop(
             server,
             feed,
         );
-        drain_timer(&timer);
+        if let Some(timer) = timer.as_ref() {
+            drain_timer(timer);
+        }
         if woke.dnd
             && let Some(timer) = dnd_timer.as_ref()
         {
@@ -985,7 +1006,7 @@ fn run_loop(
         // still the one the loop waits for. A newer hover may have
         // replaced it while the answer was in flight.
         if woke.resolve
-            && let Some(found) = resolver.as_mut().and_then(Resolver::take)
+            && let Some(found) = resolver.take()
             && marks.accepts(found.seq)
             && let Some(pending) = marks.pending.take()
         {
@@ -1008,8 +1029,9 @@ fn run_loop(
             popup.service_icons();
         }
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);
-        // A toast wake is drained at the top of the next turn.
-        wayland_only = woke.only_wayland && !woke.toasts && !woke.toast_surface;
+        // The subscription is read at the top of the next turn.
+        events_ready = woke.events;
+        wayland_only = woke.only_wayland && !woke.events && !woke.toast_surface;
         gate.polled(woke.only_bus);
         if wayland && let Some(guard) = guard {
             let _ = guard.read();
@@ -1273,16 +1295,6 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// One timerfd, nonblocking: the expiry arm.
-fn timerfd() -> Option<rustix::fd::OwnedFd> {
-    use rustix::time::{TimerfdClockId, TimerfdFlags, timerfd_create};
-    timerfd_create(
-        TimerfdClockId::Monotonic,
-        TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
-    )
-    .ok()
-}
-
 /// The one timer's deadline: the earlier of the next expiry and the next
 /// relabel on screen, or `None`, which disarms it, when neither is owed.
 fn next_wake(expiry: Option<Instant>, relabel: Option<Instant>) -> Option<Instant> {
@@ -1292,10 +1304,30 @@ fn next_wake(expiry: Option<Instant>, relabel: Option<Instant>) -> Option<Instan
     }
 }
 
-/// Arms `timer` to `deadline` (disarmed for `None`): one timer for the
-/// earliest expiry across all cards, re-armed on change.
-fn arm_timer(timer: &rustix::fd::OwnedFd, deadline: Option<Instant>) {
-    use rustix::time::{Itimerspec, TimerfdTimerFlags, Timespec, timerfd_settime};
+/// Arms `timer` to `deadline`: one timer for the earliest expiry across
+/// all cards, re-armed on change, created on first need and closed when
+/// nothing is owed (`None`), so an idle daemon holds no timer. A timer
+/// that cannot be made (out of fds) stays `None`, and the poll keeps the
+/// deadline instead ([`expiry_fallback`]).
+pub(crate) fn arm_timer(timer: &mut Option<rustix::fd::OwnedFd>, deadline: Option<Instant>) {
+    use rustix::time::{
+        Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
+        timerfd_settime,
+    };
+    let Some(at) = deadline else {
+        *timer = None;
+        return;
+    };
+    if timer.is_none() {
+        *timer = timerfd_create(
+            TimerfdClockId::Monotonic,
+            TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+        )
+        .ok();
+    }
+    let Some(fd) = timer.as_ref() else {
+        return;
+    };
     let to_spec = |left: Duration| {
         let secs = left.as_secs().min(i64::MAX as u64) as i64;
         Itimerspec {
@@ -1309,16 +1341,25 @@ fn arm_timer(timer: &rustix::fd::OwnedFd, deadline: Option<Instant>) {
             },
         }
     };
-    let spec = match deadline {
-        Some(at) => {
-            let left = at.saturating_duration_since(Instant::now());
-            // A zero arm fires at once: the loop fires what is due
-            // before it waits, so expiry never strands.
-            to_spec(left.max(Duration::from_millis(1)))
-        }
-        None => to_spec(Duration::ZERO),
-    };
-    let _ = timerfd_settime(timer, TimerfdTimerFlags::empty(), &spec);
+    let left = at.saturating_duration_since(Instant::now());
+    // A zero arm would disarm: the loop fires what is due before it
+    // waits, so a millisecond's arm never strands an expiry.
+    let spec = to_spec(left.max(Duration::from_millis(1)));
+    let _ = timerfd_settime(fd, TimerfdTimerFlags::empty(), &spec);
+}
+
+/// The poll timeout that stands in for the expiry timer when it could not
+/// be made: the time to `deadline` (zero once past), and nothing while the
+/// timer holds the deadline or none is owed.
+pub(crate) fn expiry_fallback(
+    timer_held: bool,
+    deadline: Option<Instant>,
+    now: Instant,
+) -> Option<Duration> {
+    if timer_held {
+        return None;
+    }
+    deadline.map(|at| at.saturating_duration_since(now))
 }
 
 /// Arms quiet hours' timer to `wake` (Unix seconds, CLOCK_REALTIME,
@@ -1372,14 +1413,15 @@ struct Extra<'fd> {
     /// open (`scootui::frost`): readable only on a wallpaper or setting
     /// change.
     frost: [Option<BorrowedFd<'fd>>; 2],
-    /// The source resolver's answer pipe, always present; readable when a
-    /// worker has finished a request.
+    /// The source resolver's socketpair, once a hover started its worker;
+    /// readable when the worker has finished a request.
     resolve: Option<BorrowedFd<'fd>>,
     /// The icon reader's answer pipe, once a card has asked for a theme
     /// icon; readable when a read of the themes has finished.
     icons: Option<BorrowedFd<'fd>>,
-    /// The toast subscription's wake pipe.
-    toasts: Option<BorrowedFd<'fd>>,
+    /// scoot's event subscription (toasts and reduced transparency),
+    /// while it lives.
+    events: Option<BorrowedFd<'fd>>,
     /// The toast surface's Wayland fd, while one is up.
     toast_surface: Option<BorrowedFd<'fd>>,
 }
@@ -1396,11 +1438,13 @@ struct Woke {
     frost: bool,
     resolve: bool,
     icons: bool,
-    toasts: bool,
+    events: bool,
     toast_surface: bool,
 }
 
-/// Polls the bus fd, the timerfd, the Wayland fd (when there is one),
+/// Polls the bus fd, the timerfd (while one is open; without one, a
+/// deadline it could not hold bounds the timeout), the Wayland fd (when
+/// there is one),
 /// the bar feed's in-flight push and socket watch (a push only while
 /// one is owed, the watch only while a send is owed), the
 /// control listener (unless it is resting after a failed accept)
@@ -1417,7 +1461,8 @@ struct Woke {
 #[allow(clippy::too_many_arguments)] // The loop's one poll wiring: every fd and timeout in one place.
 fn poll_turn(
     bus: BorrowedFd<'_>,
-    timer: BorrowedFd<'_>,
+    timer: Option<BorrowedFd<'_>>,
+    deadline: Option<Instant>,
     wayland: Option<BorrowedFd<'_>>,
     extra: Extra<'_>,
     control: &ControlServer,
@@ -1431,11 +1476,15 @@ fn poll_turn(
     // Upper bound over every fd this poll can add: the bus and timer, the
     // optional Wayland fd, up to MAX_CHILDREN rule pidfds, the listener,
     // the control clients, the feed's push and watch, the center, quiet
-    // hours, the two frost fds, the source resolver, the icon reader, and
-    // the toast feed and surface. A poll never reallocates.
+    // hours, the two frost fds, the source resolver, the icon reader,
+    // scoot's subscription and the toast surface. A poll never
+    // reallocates.
     let mut fds = Vec::with_capacity(19 + control.conns().len());
     fds.push(PollFd::new(&bus, PollFlags::IN));
-    fds.push(PollFd::new(&timer, PollFlags::IN));
+    let timer_fd = timer.unwrap_or(bus);
+    if timer.is_some() {
+        fds.push(PollFd::new(&timer_fd, PollFlags::IN));
+    }
     // Unwrapped beside the bus: the binding lives for the poll, and the
     // index records whether it is the Wayland fd or a second bus slot.
     let wayland_fd = wayland.unwrap_or(bus);
@@ -1514,11 +1563,11 @@ fn poll_turn(
         fds.push(PollFd::new(&icons_fd, PollFlags::IN));
         icons_at = Some(fds.len() - 1);
     }
-    let toast_fd = extra.toasts.unwrap_or(bus);
-    let mut toasts_at = None;
-    if extra.toasts.is_some() {
-        fds.push(PollFd::new(&toast_fd, PollFlags::IN));
-        toasts_at = Some(fds.len() - 1);
+    let events_fd = extra.events.unwrap_or(bus);
+    let mut events_at = None;
+    if extra.events.is_some() {
+        fds.push(PollFd::new(&events_fd, PollFlags::IN));
+        events_at = Some(fds.len() - 1);
     }
     let toast_surface_fd = extra.toast_surface.unwrap_or(bus);
     let mut toast_surface_at = None;
@@ -1527,10 +1576,12 @@ fn poll_turn(
         toast_surface_at = Some(fds.len() - 1);
     }
     let rest = rest_until.and_then(|until| until.checked_duration_since(Instant::now()));
-    let timeout = [stall, server.exec_poll_timeout(), rest, feed.poll_timeout()]
-        .into_iter()
-        .flatten()
-        .min();
+    let timeout = poll_timeout(
+        [stall, server.exec_poll_timeout(), rest, feed.poll_timeout()],
+        timer.is_some(),
+        deadline,
+        Instant::now(),
+    );
     let timespec = timeout.map(|left| Timespec {
         tv_sec: left.as_secs() as _,
         tv_nsec: left.subsec_nanos() as _,
@@ -1551,9 +1602,28 @@ fn poll_turn(
         frost: frost_at.into_iter().any(fired),
         resolve: fired(resolve_at),
         icons: fired(icons_at),
-        toasts: fired(toasts_at),
+        events: fired(events_at),
         toast_surface,
     }
+}
+
+/// The poll's timeout: the soonest of `waits` (a stalled control peer's
+/// deadline, a rule child without a pidfd, the listener's rest, the bar
+/// feed's push or re-dial) and, when no expiry timer is held, the time to
+/// `deadline` itself ([`expiry_fallback`]): the next expiry or relabel
+/// still wakes a daemon that could not make its timerfd. `None` (sleep
+/// until an fd speaks) when nothing is due.
+pub(crate) fn poll_timeout(
+    waits: [Option<Duration>; 4],
+    timer_held: bool,
+    deadline: Option<Instant>,
+    now: Instant,
+) -> Option<Duration> {
+    waits
+        .into_iter()
+        .chain([expiry_fallback(timer_held, deadline, now)])
+        .flatten()
+        .min()
 }
 
 /// Whether the poll entry at `at` spoke and no other did.

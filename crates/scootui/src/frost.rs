@@ -141,18 +141,39 @@ pub fn socket_path(explicit: Option<OsString>, runtime_dir: Option<OsString>) ->
     })
 }
 
+/// This session's scoot socket, from the environment.
+fn env_socket() -> Option<PathBuf> {
+    socket_path(
+        std::env::var_os("SCOOT_SOCKET"),
+        std::env::var_os("XDG_RUNTIME_DIR"),
+    )
+}
+
 impl Frost {
     /// The app's frost, for this session's scoot and scootbg (from the
     /// environment). Subscribes to scoot's reduced-transparency setting
     /// whatever `settings` say: an app with frosting off still turns its
     /// translucent fills opaque when asked.
     pub fn new(settings: Settings) -> Self {
-        let socket = socket_path(
-            std::env::var_os("SCOOT_SOCKET"),
-            std::env::var_os("XDG_RUNTIME_DIR"),
-        );
+        Self::live(settings, env_socket(), true)
+    }
+
+    /// [`Frost::new`] without its own subscription: an app that already
+    /// holds a scoot subscription asks for `accessibility` on it and hands
+    /// the value over with [`Frost::set_reduce_transparency`], so the two
+    /// share one connection (one fd, where two would do the same work).
+    /// The backdrops and the usable areas are read as `new` reads them.
+    pub fn unlinked(settings: Settings) -> Self {
+        Self::live(settings, env_socket(), false)
+    }
+
+    /// A frost for the scoot at `socket`, with its own subscription when
+    /// `link`.
+    fn live(settings: Settings, socket: Option<PathBuf>, link: bool) -> Self {
         let mut frost = Self::detached(settings);
-        frost.link = socket.as_deref().and_then(Link::open);
+        if link {
+            frost.link = socket.as_deref().and_then(Link::open);
+        }
         frost.socket = socket;
         frost.live = true;
         frost.set_settings(settings);

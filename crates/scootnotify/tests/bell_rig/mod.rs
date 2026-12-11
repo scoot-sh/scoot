@@ -352,19 +352,18 @@ pub fn switches(pid: u32) -> u64 {
         .sum()
 }
 
-/// Whether every timerfd of `pid` is disarmed.
+/// Whether every timerfd of `pid` is disarmed. The daemon closes its
+/// expiry timer when nothing is owed, so holding none counts.
 pub fn timers_disarmed(pid: u32) -> bool {
     let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
         return false;
     };
-    let mut found = false;
     for entry in fds.filter_map(Result::ok) {
         let is_timer = std::fs::read_link(entry.path())
             .is_ok_and(|to| to.to_string_lossy() == "anon_inode:[timerfd]");
         if !is_timer {
             continue;
         }
-        found = true;
         let info = std::fs::read_to_string(format!(
             "/proc/{pid}/fdinfo/{}",
             entry.file_name().to_string_lossy()
@@ -374,7 +373,7 @@ pub fn timers_disarmed(pid: u32) -> bool {
             return false;
         }
     }
-    found
+    true
 }
 
 pub fn kill(child: &mut Child) {

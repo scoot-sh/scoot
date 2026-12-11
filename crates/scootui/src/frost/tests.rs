@@ -343,3 +343,25 @@ fn the_link_follows_scoot_and_lets_go_when_it_goes() {
     assert!(frost.link.is_none());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_unlinked_frost_never_dials_scoot() {
+    let dir = std::env::temp_dir().join(format!("scootui-frost-unlinked-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("scoot.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut frost = Frost::live(Settings::OFF, Some(path.clone()), false);
+    assert_eq!(frost.fds().count(), 0, "no subscription to poll");
+    assert!(
+        listener.accept().is_err(),
+        "nothing connected: the app's own subscription carries the setting"
+    );
+    frost.set_reduce_transparency(true);
+    assert!(frost.reduce_transparency());
+    assert!(!frost.service(), "nothing of its own to read");
+    let linked = Frost::live(Settings::OFF, Some(path), true);
+    assert_eq!(linked.fds().count(), 1, "the linked frost subscribes");
+    fs::remove_dir_all(dir).unwrap();
+}

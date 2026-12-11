@@ -29,7 +29,7 @@ fn wait(resolver: &mut Resolver, timeout: Duration) -> Option<Found> {
             return Some(found);
         }
         let left = timeout.checked_sub(start.elapsed())?;
-        let fd = resolver.poll_fd();
+        let fd = resolver.poll_fd().expect("a request started the worker");
         let mut fds = [PollFd::new(&fd, PollFlags::IN)];
         let spec = Timespec {
             tv_sec: left.as_secs() as i64,
@@ -37,6 +37,34 @@ fn wait(resolver: &mut Resolver, timeout: Duration) -> Option<Found> {
         };
         let _ = poll(&mut fds, Some(&spec));
     }
+}
+
+#[test]
+fn a_new_resolver_starts_no_worker_and_holds_no_fd() {
+    let resolver = Resolver::new();
+    assert!(!resolver.started());
+    assert!(
+        resolver.poll_fd().is_none(),
+        "nothing to poll before a hover"
+    );
+}
+
+#[test]
+fn the_first_request_starts_the_worker() {
+    let dir = tempfile::TempDir::with_prefix("scootnotify-source").unwrap();
+    let mut resolver = Resolver::new();
+    assert!(resolver.request(request(1, dir.path().join("none.sock"))));
+    assert!(resolver.started());
+    assert!(resolver.poll_fd().is_some());
+    assert_eq!(
+        wait(&mut resolver, Duration::from_secs(2)),
+        Some(Found {
+            seq: 1,
+            window: None,
+            map: None,
+        }),
+        "no scoot is an answer too"
+    );
 }
 
 #[test]
@@ -56,7 +84,7 @@ fn the_worker_answers_off_the_calling_thread() {
             )
             .unwrap();
     });
-    let mut resolver = Resolver::new().unwrap();
+    let mut resolver = Resolver::new();
     resolver.request(request(1, socket));
     assert_eq!(
         wait(&mut resolver, Duration::from_secs(2)),
@@ -89,7 +117,7 @@ fn one_windows_query_answers_the_mark_and_the_tether() {
             )
             .unwrap();
     });
-    let mut resolver = Resolver::new().unwrap();
+    let mut resolver = Resolver::new();
     resolver.request(request(2, socket));
     assert_eq!(
         wait(&mut resolver, Duration::from_secs(2)),
@@ -122,7 +150,7 @@ fn a_floating_source_marks_its_window_without_a_tether() {
             )
             .unwrap();
     });
-    let mut resolver = Resolver::new().unwrap();
+    let mut resolver = Resolver::new();
     resolver.request(request(3, socket));
     assert_eq!(
         wait(&mut resolver, Duration::from_secs(2)),
@@ -147,8 +175,11 @@ fn a_warm_hover_request_is_allocation_free_and_microseconds() {
         std::thread::sleep(Duration::from_secs(2));
         drop(stream);
     });
-    let mut resolver = Resolver::new().unwrap();
-    let requests: Vec<Request> = (0..1000).map(|seq| request(seq, socket.clone())).collect();
+    let mut resolver = Resolver::new();
+    // The first hover starts the worker (a thread and a socketpair): the
+    // warm path is every request after it.
+    assert!(resolver.request(request(0, socket.clone())));
+    let requests: Vec<Request> = (1..1001).map(|seq| request(seq, socket.clone())).collect();
     let start = Instant::now();
     let ((), allocations) = scootbg_mem::count_allocations(|| {
         for request in requests {
@@ -177,7 +208,7 @@ fn a_request_never_waits_even_when_the_worker_is_wedged() {
         std::thread::sleep(Duration::from_secs(2));
         drop(stream);
     });
-    let mut resolver = Resolver::new().unwrap();
+    let mut resolver = Resolver::new();
     let start = Instant::now();
     for seq in 0..100 {
         resolver.request(request(seq, socket.clone()));
