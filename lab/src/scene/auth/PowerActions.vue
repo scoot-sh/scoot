@@ -70,7 +70,7 @@ watch(
     armRevert()
     // Mounted armed, the confirm is in the DOM by the next tick. Armed from
     // the row, `out-in` mounts it only once the row has faded out, so
-    // onEnter focuses Cancel then.
+    // onEnter focuses Cancel as it is inserted.
     nextTick(() => cancel.value?.focus())
   },
   { immediate: true },
@@ -81,15 +81,29 @@ watch(
   () => !!props.armed && !allowed(props.armed),
   (gone) => gone && emit("update:armed", null),
 )
-/** The row or the confirm has finished entering: focus Cancel, or give it back to the opener. */
-function onEnter() {
+const rootEl = ref<HTMLElement | null>(null)
+/**
+ * The row or the confirm was just inserted (the Transition's `enter`, the
+ * same patch as the insert, so no frame shows it with focus on the body):
+ * focus Cancel, or give focus back to the opener. Only while focus is still
+ * the widget's (on the body, the row just removed, or inside): if the user
+ * moved it elsewhere during the fade-out, a confirm arming closes instead,
+ * as focus leaving it does, and a closing one gives nothing back.
+ */
+function onEnter(el: Element) {
+  const at = document.activeElement
+  const ours = !at || at === document.body || !!rootEl.value?.contains(at)
+  // The entering element's own buttons, read from the DOM: the components'
+  // refs are set after the patch, later than this hook.
+  const focus = (b: HTMLElement | null | undefined) => b?.focus({ focusVisible: true } as FocusOptions)
   if (props.armed) {
-    cancel.value?.focus()
+    if (ours) focus(el.querySelector<HTMLElement>("button[data-confirm-cancel]"))
+    else emit("update:armed", null)
     return
   }
-  if (!refocus) return
-  rowButtons[refocus]?.focus()
+  const back = refocus
   refocus = null
+  if (back && ours) focus(el.querySelector<HTMLElement>(`button[aria-label="${LABEL[back]}"]`))
 }
 function onFocusOut(e: FocusEvent) {
   // Focus moved to another control (a Tab out, a click on the field):
@@ -141,8 +155,8 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
 </script>
 
 <template>
-  <div class="power" :style="{ '--fade': `${a.ms(CONFIRM_FADE_MS)}ms` }" @keydown="onKey" @pointerdown="armed && armRevert()">
-    <Transition name="swap" mode="out-in" @after-enter="onEnter">
+  <div ref="rootEl" class="power" :style="{ '--fade': `${a.ms(CONFIRM_FADE_MS)}ms` }" @keydown="onKey" @pointerdown="armed && armRevert()">
+    <Transition name="swap" mode="out-in" @enter="onEnter">
       <div v-if="!armed" key="row" class="row" :style="{ gap: `${a.px(12)}px` }" role="group" aria-label="Power">
         <slot name="lead" />
         <IconButton
@@ -158,7 +172,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
       </div>
       <div v-else key="confirm" ref="confirmEl" class="confirm" :style="confirmStyle" @focusout="onFocusOut" role="alertdialog" :aria-label="`${LABEL[armed]} now?`">
         <span class="q" :style="{ fontSize: `${a.px(14)}px`, marginRight: `${a.px(10)}px` }" data-ink :data-ink-color="a.fg" :data-ink-fill="a.controlSolid" :data-ink-fill-alpha="a.controlAlpha">{{ LABEL[armed] }} now?</span>
-        <Button ref="cancel" kind="bare" label="Cancel" :force="forceFocus === 'cancel' ? 'focus' : undefined" @activate="emit('update:armed', null)" />
+        <Button ref="cancel" kind="bare" label="Cancel" data-confirm-cancel :force="forceFocus === 'cancel' ? 'focus' : undefined" @activate="emit('update:armed', null)" />
         <Button kind="danger" :label="LABEL[armed]" @activate="confirm" />
       </div>
     </Transition>

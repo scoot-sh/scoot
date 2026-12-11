@@ -143,8 +143,10 @@ pub enum ConfirmFocus {
 /// What a press, key or tick did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerOutcome {
-    /// Nothing changed (a disabled action, a guarded activation, a key the
-    /// confirm swallows).
+    /// No action, and nothing the caller must act on or repaint (a
+    /// disabled action, a guarded activation, a key the confirm swallows).
+    /// The revert's wait may have restarted: input while armed does that,
+    /// and [`PowerActions::next_wake`] says when it is due.
     Ignored,
     /// Not the confirm's key: a Tab leaving it, or any key with nothing
     /// armed. Give it to the focus chain.
