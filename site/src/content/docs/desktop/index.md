@@ -116,7 +116,7 @@ on [Install](../start/install.md#use-it-every-day), under **Nix on
 another Linux**.
 
 A home-manager-only setup still needs two things from the system: a
-`/etc/pam.d/swaylock` service, or no password unlocks the locker (see
+`/etc/pam.d/scootlock` service, or no password unlocks the locker (see
 [Idle and lock](./idle-lock.md)), and backlight rights, or dimming
 does nothing.
 

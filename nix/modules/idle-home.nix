@@ -146,7 +146,7 @@ let
   # The locker's prompt leaves (no colors, no background): keep the
   # indicator always visible, say what to do in it, and compose the
   # message banner over the background image. Read only with
-  # `lock.daemon = "swaylock-effects"` (the default): stock swaylock
+  # `lock.daemon = "swaylock-effects"`: stock swaylock
   # refuses these keys, so beside it the set is empty and the config
   # stays colors plus the shared background above.
   lockEffects = lib.optionalAttrs (idle.lock.daemon == "swaylock-effects") {
@@ -456,7 +456,7 @@ in
             )
           else
             null;
-        defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.swaylock-effects or null by default, pkgs.swaylock or null beside daemon = \"swaylock\", pkgs.scootlock or null beside daemon = \"scootlock\" -- the flake's own build through its wrapper or overlay) else null";
+        defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.scootlock or null by default -- the flake's own build through its wrapper or overlay -- pkgs.swaylock-effects or null beside daemon = \"swaylock-effects\", pkgs.swaylock or null beside daemon = \"swaylock\") else null";
         description = ''
           The locker package behind `daemon` (must speak its flags:
           the default follows the daemon, so the two never disagree).

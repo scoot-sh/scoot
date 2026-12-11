@@ -78,8 +78,13 @@
 #   "scootlaunch"`) behind the launcher and every menu with no
 #   color flags (`daemon = "fuzzel"` stays one line away).
 # - scootlock as the locker (`desktop.idle.lock.daemon = "scootlock"`,
-#   opt-in): the overlay and the flake wrappers make the flake's own
-#   build the locker's package on both sides; no swaylock config; the
+#   the default since swaylock-effects became the escape hatch): the
+#   profile with nothing set runs it from the lock event and
+#   before-sleep alike; the overlay and the flake wrappers make the
+#   flake's own build the locker's package on both sides (and without
+#   either, the lock refuses loudly naming the fix); `daemon =
+#   "swaylock-effects"` keeps the swaylock config, package and script
+#   it had as the default; no swaylock config with scootlock; the
 #   NixOS side declares both the `scootlock` and `swaylock` PAM
 #   services whenever scoot is on, and the home side warns through
 #   `osConfig` when the chosen locker's is missing;
@@ -1844,6 +1849,14 @@ let
     look = null;
     desktop.idle.lock.daemon = "scootlock";
   };
+  # ...and swaylock-effects chosen by hand: no flake definition lands,
+  # nixpkgs' own package stands.
+  hmFlakeSwaylock = evalHomeWith flake.homeModule pkgs {
+    enable = true;
+    desktop.enable = true;
+    look = null;
+    desktop.idle.lock.daemon = "swaylock-effects";
+  };
   darwinOverlaid = darwinPkgs.appendOverlays [ flake.overlays.default ];
   # `lib.hasInfix` over strings that name store paths: the check is of
   # text, so their context (the derivations they refer to) is dropped, which
@@ -2558,11 +2571,20 @@ let
   # --- idle policy (`programs.scoot.desktop.idle`) evaluations ---
   #
   # The profile with a look: the whole policy on (swayidle unit, audio
-  # inhibitor, locker config), themed by the look.
+  # inhibitor, the default locker: scootlock).
   hmIdle = evalHome {
     enable = true;
     desktop.enable = true;
     look = "linen";
+  };
+  # ...with swaylock-effects chosen by hand (the escape hatch): the
+  # swaylock config, themed by the look, and the swaylock locker script.
+  # Every swaylock pin below reads this one or one like it.
+  hmIdleSwaylock = evalHome {
+    enable = true;
+    desktop.enable = true;
+    look = "linen";
+    desktop.idle.lock.daemon = "swaylock-effects";
   };
   # ...without a look: the policy runs on the fallback leaves (navy
   # screen, white ring and text, blur and message still on -- pinned
@@ -2571,6 +2593,7 @@ let
     enable = true;
     desktop.enable = true;
     look = null;
+    desktop.idle.lock.daemon = "swaylock-effects";
   };
   # ...the policy off (each of the three switches back off: the
   # profile turns the set on, and the lock and inhibitor refuse to run
@@ -2582,9 +2605,9 @@ let
     desktop.idle.lock.enable = false;
     desktop.idle.mediaInhibit.enable = false;
   };
-  # ...scootlock as the locker (opt-in): its package by default (the
-  # overlay's, a stand-in here), no swaylock config, a locker script
-  # that backgrounds it and waits on the compositor's `locked` query.
+  # ...scootlock named by hand (the default, spelled out): its package
+  # by default (the overlay's, a stand-in here), no swaylock config, a
+  # locker script that backgrounds it and waits on its ready pipe.
   hmIdleScootlock = evalHome {
     enable = true;
     package = fakePkg;
@@ -2664,6 +2687,7 @@ let
     enable = true;
     desktop.enable = true;
     look = "linen";
+    desktop.idle.lock.daemon = "swaylock-effects";
     desktop.idle.lock.settings = {
       ring-color = "#123456";
       show-failed-attempts = "";
@@ -2675,6 +2699,7 @@ let
     enable = true;
     desktop.enable = true;
     look = "linen";
+    desktop.idle.lock.daemon = "swaylock-effects";
     desktop.idle.lock.settings.image = "/home/me/lock.png";
   };
   # ...opted out of locker theming (the look leaves the locker alone,
@@ -2683,6 +2708,7 @@ let
     enable = true;
     desktop.enable = true;
     look = "linen";
+    desktop.idle.lock.daemon = "swaylock-effects";
     desktop.theme.targets.lock.enable = false;
     desktop.idle.lock.settings = {
       ring-color = "#123456";
@@ -6066,8 +6092,9 @@ let
   # The home side's PAM warning for scootlock, seen through an
   # `osConfig` (a home configuration inside NixOS): a system with only
   # the swaylock service (no scoot NixOS module, or the user's own PAM
-  # setup) gets a warning naming `scootlock`; with the service it is
-  # quiet.
+  # setup) gets a warning naming `scootlock` under the default daemon
+  # (nothing set: the case a swaylock-era setup meets once scootlock
+  # became the default); with the service it is quiet.
   hmScootlockOsNoPam =
     evalHomeModules [ { _module.args.osConfig.security.pam.services.swaylock = { }; } ]
       {
@@ -6075,7 +6102,6 @@ let
         package = fakePkg;
         desktop.enable = true;
         look = null;
-        desktop.idle.lock.daemon = "scootlock";
       };
   hmScootlockOsPam =
     evalHomeModules [ { _module.args.osConfig.security.pam.services.scootlock = { }; } ]
@@ -7557,11 +7583,10 @@ let
       (
         assert osRealIdle.config.services.logind.settings.Login.HandleLidSwitchDocked == "lock";
         assert osRealIdle.config.security.pam.services ? swaylock;
+        assert osRealIdle.config.security.pam.services ? scootlock;
         assert osRealIdle.config.services.displayManager.defaultSession == null;
         assert lib.any (p: (p.pname or "") == "swayidle") osRealIdle.config.environment.systemPackages;
-        assert lib.any (
-          p: (p.pname or "") == "swaylock-effects"
-        ) osRealIdle.config.environment.systemPackages;
+        assert lib.any (p: (p.pname or "") == "scootlock") osRealIdle.config.environment.systemPackages;
         true
       )
       # The policy's power half in a real NixOS evaluation too: the
@@ -7887,8 +7912,8 @@ let
         true
       )
       # ...and scootlock, which the flake wrappers make the locker's
-      # package once `lock.daemon = "scootlock"` (and only then: the
-      # default daemon keeps nixpkgs' swaylock-effects)...
+      # package while `lock.daemon = "scootlock"` (the default; with
+      # `daemon = "swaylock-effects"` nixpkgs' swaylock-effects stands)...
       (
         assert overlaid.scootlock.drvPath == built.scootlock.drvPath;
         true
@@ -7913,7 +7938,12 @@ let
       )
       (
         assert
-          hmDocsDesktop.config.programs.scoot.desktop.idle.lock.package.drvPath
+          hmDocsDesktop.config.programs.scoot.desktop.idle.lock.package.drvPath == built.scootlock.drvPath;
+        true
+      )
+      (
+        assert
+          hmFlakeSwaylock.config.programs.scoot.desktop.idle.lock.package.drvPath
           == pkgs.swaylock-effects.drvPath;
         true
       )
@@ -8184,7 +8214,7 @@ let
   # plus the lock-off, zeroed, retimed, rebound, recolored, unthemed
   # and opt-out variants the content checks read.
   idleConf = hmIdle.config.xdg.configFile."swayidle/config".source;
-  idleLockConf = hmIdle.config.xdg.configFile."swaylock/config".source;
+  idleLockConf = hmIdleSwaylock.config.xdg.configFile."swaylock/config".source;
   idleNoLockConf = hmLockOff.config.xdg.configFile."swayidle/config".source;
   idleTimeoutsConf = hmIdleTimeouts.config.xdg.configFile."swayidle/config".source;
   idleStandaloneConf = hmIdleStandalone.config.xdg.configFile."swayidle/config".source;
@@ -8193,7 +8223,9 @@ let
   idleSettingsConf = hmLockSettings.config.xdg.configFile."swaylock/config".source;
   idleTargetOffConf = hmThemeTargetOff.config.xdg.configFile."swaylock/config".source;
   idleNoLookConf = hmIdleNoLook.config.xdg.configFile."swaylock/config".source;
-  idleLocker = slotScriptBin hmIdle "scoot-locker";
+  idleLocker = slotScriptBin hmIdleSwaylock "scoot-locker";
+  idleSwaylockConf = hmIdleSwaylock.config.xdg.configFile."swayidle/config".source;
+  idleDefaultLocker = slotScriptBin hmIdle "scoot-locker";
   idleScootlockConf = hmIdleScootlock.config.xdg.configFile."swayidle/config".source;
   idleScootlockLocker = slotScriptBin hmIdleScootlock "scoot-locker";
   idleScootlockRunLocker = slotScriptBin hmScootlockRun "scoot-locker";
@@ -8737,10 +8769,10 @@ let
       assert hmDesk.config.programs.scoot.desktop.idle.offTimeout == 300;
       true
     )
-    # ...the swaylock-effects daemon behind the lock, and the locker theme
+    # ...the scootlock daemon behind the lock, and the locker theme
     # opt-out on (with the filled `theme` slot on beside it)...
     (
-      assert hmDesk.config.programs.scoot.desktop.idle.lock.daemon == "swaylock-effects";
+      assert hmDesk.config.programs.scoot.desktop.idle.lock.daemon == "scootlock";
       true
     )
     (
@@ -9022,7 +9054,7 @@ let
           pkgs.swayidle
           pkgs.brightnessctl
           pkgs.wlopm
-          pkgs.swaylock-effects
+          fakeLockScoot
           (slotScriptDrv hmDeskLookMusic "scoot-locker")
           pkgs.sway-audio-idle-inhibit
           fakeNotifyScoot
@@ -10051,6 +10083,34 @@ let
   # policy, whose tools refuse evaluation on Darwin (the null
   # degradation itself is pinned in `_darwinIdlePins`).
   _idlePins = lib.optionals isLinux [
+    # The default locker is scootlock: the profile with nothing set
+    # runs it (its package, no swaylock config, the `--ready-fd` locker
+    # script behind both the lock event and before-sleep), and the
+    # system side declares its PAM service beside swaylock's.
+    (
+      assert hmIdle.config.programs.scoot.desktop.idle.lock.daemon == "scootlock";
+      true
+    )
+    (
+      assert hmIdle.config.programs.scoot.desktop.idle.lock.package == fakeLockScoot;
+      true
+    )
+    (
+      assert lib.elem fakeLockScoot hmIdle.config.home.packages;
+      true
+    )
+    (
+      assert !(hmIdle.config.xdg.configFile ? "swaylock/config");
+      true
+    )
+    (
+      assert osIdle.config.programs.scoot.desktop.idle.lock.daemon == "scootlock";
+      true
+    )
+    (
+      assert lib.elem fakeLockScoot osIdle.config.environment.systemPackages;
+      true
+    )
     # scootlock as the locker (`lock.daemon = "scootlock"`): every
     # assertion holds, its package is the default (the overlay's), it
     # is installed, no swaylock config is written, and the swayidle
@@ -10157,7 +10217,7 @@ let
       true
     )
     (
-      assert hmIdle.config.xdg.configFile ? "swaylock/config";
+      assert hmIdleSwaylock.config.xdg.configFile ? "swaylock/config";
       true
     )
     # ...bound to scoot's own session scope (`scoot-session.target`,
@@ -10223,7 +10283,7 @@ let
           pkgs.swayidle
           pkgs.brightnessctl
           pkgs.wlopm
-          pkgs.swaylock-effects
+          fakeLockScoot
           (slotScriptDrv hmIdle "scoot-locker")
           pkgs.sway-audio-idle-inhibit
           fakeNotifyScoot
@@ -10550,7 +10610,7 @@ let
           pkgs.swayidle
           pkgs.brightnessctl
           pkgs.wlopm
-          pkgs.swaylock-effects
+          fakeLockScoot
           pkgs.sway-audio-idle-inhibit
           fakeNotifyScoot
           fakeLaunchScoot
@@ -11360,6 +11420,21 @@ let
       assert lib.any (m: lib.hasInfix "notifications.package is null" m) (
         failing hmNotifNoOverlay.config
       );
+      true
+    )
+    # ...and the same for the default locker: scootlock resolves to
+    # nothing without the overlay, so the lock refuses loudly naming
+    # the fix rather than locking with no locker.
+    (
+      assert hmNotifNoOverlay.config.programs.scoot.desktop.idle.lock.daemon == "scootlock";
+      true
+    )
+    (
+      assert hmNotifNoOverlay.config.programs.scoot.desktop.idle.lock.package == null;
+      true
+    )
+    (
+      assert lib.any (m: lib.hasInfix "idle.lock.package is null" m) (failing hmNotifNoOverlay.config);
       true
     )
 
@@ -17073,7 +17148,7 @@ let
           pkgs.swayidle
           pkgs.brightnessctl
           pkgs.wlopm
-          pkgs.swaylock-effects
+          fakeLockScoot
           (slotScriptDrv hmKeys "scoot-locker")
           pkgs.sway-audio-idle-inhibit
           fakeNotifyScoot
@@ -17343,7 +17418,7 @@ let
           pkgs.swayidle
           pkgs.brightnessctl
           pkgs.wlopm
-          pkgs.swaylock-effects
+          fakeLockScoot
           (slotScriptDrv hmKeysOff "scoot-locker")
           pkgs.sway-audio-idle-inhibit
           fakeNotifyScoot
@@ -17394,7 +17469,7 @@ let
           pkgs.swayidle
           pkgs.brightnessctl
           pkgs.wlopm
-          pkgs.swaylock-effects
+          fakeLockScoot
           pkgs.sway-audio-idle-inhibit
           fakeNotifyScoot
           fakeLaunchScoot
@@ -18980,9 +19055,21 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F "timeout 300 '${pkgs.wlopm}/bin/wlopm --off \"*\"' resume '${pkgs.wlopm}/bin/wlopm --on \"*\"; ${hmIdle.config.programs.scoot.desktop.displays.watcher}/bin/scoot-displays apply'" ${idleConf}
     grep -F "resume '${pkgs.wlopm}/bin/wlopm --on \"*\"'" ${idleStandaloneConf}
     if grep -F -q "scoot-displays" ${idleStandaloneConf}; then echo "the idle resume calls the watcher with display profiles off" >&2; exit 1; fi
-    grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleLocker}'" ${idleConf}
-    grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleLocker}'" ${idleConf}
+    grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleDefaultLocker} --before-sleep'" ${idleConf}
+    grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleDefaultLocker}'" ${idleConf}
     echo "ok: swayidle config carries the idle timeouts, the sleep lock and the lock event"
+
+    # 11-default. The default locker is scootlock: the profile's own
+    #      locker script runs it with `--ready-fd` and no swaylock
+    #      flags. swaylock-effects chosen by hand keeps its own script
+    #      on the same two lines, with no `--before-sleep` (swaylock
+    #      forks once locked and has no bound to take).
+    grep -F -q '${fakeLockScoot}/bin/scootlock --ready-fd 3 3>&1' ${idleDefaultLocker}
+    if grep -E -q 'swaylock| -f | -C ' ${idleDefaultLocker}; then echo "the default locker carries swaylock flags" >&2; exit 1; fi
+    grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleLocker}'" ${idleSwaylockConf}
+    grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleLocker}'" ${idleSwaylockConf}
+    grep -F -q '${pkgs.swaylock-effects}/bin/swaylock -f -C' ${idleLocker}
+    echo "ok: the default locker is scootlock; swaylock-effects by hand keeps its script"
 
     # 11a. scootlock as the locker: swayidle's lock and before-sleep
     #      lines run the same locker script (before-sleep with
@@ -19790,8 +19877,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #     CLI colors, opaque), unthemed without a look or opted out;
     #     the store entry bounds the history and guards the lock; the
     #     lean manager carries no picker fat.
-    grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleLocker}'" ${idleConf}
-    grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleLocker}'" ${idleConf}
+    grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleDefaultLocker}'" ${idleConf}
+    grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleDefaultLocker} --before-sleep'" ${idleConf}
     echo "ok: the lock lines wipe the history before the locker"
     if grep -F "lock '" ${idleClipOffConf} | grep -q cliphist; then echo "wipe present with the slot off" >&2; exit 1; fi
     grep -F "lock '${idleClipOffLocker}'" ${idleClipOffConf}

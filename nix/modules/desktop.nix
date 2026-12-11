@@ -354,19 +354,19 @@ in
             "swaylock-effects"
             "scootlock"
           ];
-          default = "swaylock-effects";
+          default = "scootlock";
           description = ''
-            The locker behind `command`. `swaylock-effects` (the default:
-            stock swaylock plus image effects, same MIT license) shows
+            The locker behind `command`. `scootlock` (the default) is
+            scoot's own lock screen: it reads the look itself (no
+            swaylock config is generated) and checks the password
+            through the `scootlock` PAM service. `swaylock-effects`
+            (stock swaylock plus image effects, same MIT license) shows
             the look's wallpaper blurred behind the lock, keeps the
             indicator always visible, and shows an unlock message over
-            every output; `swaylock` is one line back (the same blurred
-            screen, but its own hidden-until-you-type indicator and no
-            message -- see
-            site/src/content/docs/desktop/idle-lock.md). `scootlock`
-            is scoot's own lock screen: it reads the look itself (no
-            swaylock config is generated) and checks the password
-            through the `scootlock` PAM service.
+            every output, through the `swaylock` PAM service; `swaylock`
+            is one line back from it (the same blurred screen, but its
+            own hidden-until-you-type indicator and no message -- see
+            site/src/content/docs/desktop/idle-lock.md).
           '';
         };
 
