@@ -279,7 +279,7 @@ fn every_shipped_look_validates_and_renders() {
         // The greeter fragment renders for every shipped look too: all
         // thirteen shell-app roles, the UI sans, opaque, with the look's
         // radius. scootgreet reads it at system build time, never live.
-        let greet = render_greet(&look)
+        let greet = render_greet(&look, &scoot_look::RenderInputs::default())
             .unwrap_or_else(|e| panic!("{name}: greet.toml does not render: {e}"));
         let greet: toml::Value =
             toml::from_str(&greet).unwrap_or_else(|e| panic!("{name}: greet.toml reparse: {e}"));
@@ -707,7 +707,7 @@ fn each_look_renders_exactly_its_depth_and_motion() {
                 "{name}: `card` without an opt-in"
             );
         }
-        let greet = render_greet(&look).expect("renders");
+        let greet = render_greet(&look, &scoot_look::RenderInputs::default()).expect("renders");
         let table: toml::Table = toml::from_str(&greet).expect("TOML");
         for key in SHELL_EFFECT_KEYS {
             assert!(

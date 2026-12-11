@@ -282,6 +282,10 @@ pub struct Spec<'a> {
     /// clock), most wanted first: a display face is loaded for each, as far
     /// as [`faces::load_display`] finds one and its caps allow. Empty: none.
     pub display: &'a [u16],
+    /// The family the `display` weights draw in (a look's `fonts.display`),
+    /// looked for in the font directories like `family`. Empty, not found,
+    /// or with `given` set: `family`'s own display faces, as above.
+    pub display_family: &'a str,
 }
 
 impl Default for Spec<'_> {
@@ -295,6 +299,7 @@ impl Default for Spec<'_> {
             weights: &[],
             italic: false,
             display: &[],
+            display_family: "",
         }
     }
 }
@@ -318,6 +323,10 @@ fn build(
     dirs: impl FnOnce() -> Vec<PathBuf>,
 ) -> Result<(Text, Option<String>), Error> {
     let looked_up = spec.given.is_none();
+    let mut dirs = Dirs {
+        list: Some(dirs),
+        dirs: Vec::new(),
+    };
     // The weights to load faces for, most wanted first: the body's, then
     // the app's others. Bounded by what an app passes (a handful).
     let mut wanted: Vec<u16> = Vec::with_capacity(1 + spec.weights.len());
@@ -348,7 +357,7 @@ fn build(
         }
     }
     if primary.is_none() && looked_up && !spec.family.is_empty() {
-        match family::find_family(spec.family, &dirs(), want_bold) {
+        match family::find_family(spec.family, dirs.get(), want_bold) {
             Some(found) => match load(&found.regular) {
                 Ok(font) => {
                     primary = Some(font);
@@ -381,7 +390,10 @@ fn build(
     };
     let regular = primary.regular_weight();
     let mut loaded = faces::load(&primary, regular, bold_path.as_deref(), &wanted);
-    let display = faces::load_display(&primary, spec.display);
+    let display = match display_family(spec, looked_up, &mut dirs, &mut notes) {
+        Some(faces) => faces,
+        None => faces::load_display(&primary, spec.display),
+    };
     // The italic loads at the first italic run (`Text::load_italic`), so an
     // app that never draws one never holds it.
     let italic = spec
@@ -413,6 +425,85 @@ fn build(
         format!("{}{tail}", notes.join("; "))
     });
     Ok((text, note))
+}
+
+/// The font directories, listed at most once and only when asked.
+struct Dirs<F> {
+    list: Option<F>,
+    dirs: Vec<PathBuf>,
+}
+
+impl<F: FnOnce() -> Vec<PathBuf>> Dirs<F> {
+    fn get(&mut self) -> &[PathBuf] {
+        if let Some(list) = self.list.take() {
+            self.dirs = list();
+        }
+        &self.dirs
+    }
+}
+
+/// The display faces from `spec.display_family`, when it names a family
+/// the font directories hold: its display optical size where it has one,
+/// else its text faces nearest each wanted weight, at most
+/// [`faces::MAX_DISPLAY`]. `None` (with a note when the family was not
+/// found or did not load) leaves the display faces to `spec.family`.
+fn display_family(
+    spec: &Spec<'_>,
+    looked_up: bool,
+    dirs: &mut Dirs<impl FnOnce() -> Vec<PathBuf>>,
+    notes: &mut Vec<String>,
+) -> Option<Vec<faces::Loaded>> {
+    if !looked_up || spec.display.is_empty() || spec.display_family.is_empty() {
+        return None;
+    }
+    let want_bold = spec.display.iter().any(|&weight| weight > 500);
+    let Some(found) = family::find_family(spec.display_family, dirs.get(), want_bold) else {
+        notes.push(format!(
+            "the look's display font `{}` has no .ttf or .otf file in the font directories; the clock draws `{}`",
+            spec.display_family, spec.family
+        ));
+        return None;
+    };
+    let font = match load(&found.regular) {
+        Ok(font) => font,
+        Err(error) => {
+            notes.push(format!(
+                "the look's display font `{}`: {}: {error}",
+                spec.display_family,
+                found.regular.display()
+            ));
+            return None;
+        }
+    };
+    let optical = faces::load_display(&font, spec.display);
+    if !optical.is_empty() {
+        return Some(optical);
+    }
+    // No optical size: the family's text faces are its display faces.
+    let wanted: Vec<u16> = spec
+        .display
+        .iter()
+        .map(|&weight| crate::text::face::clamp(weight))
+        .collect();
+    let regular = font.regular_weight();
+    let mut faces = faces::load(&font, regular, found.bold.as_deref(), &wanted);
+    faces.retain(|face| !face.italic);
+    let wants_regular = wanted.iter().any(|&want| {
+        let weights = std::iter::once(regular).chain(faces.iter().map(|face| face.weight));
+        crate::text::face::nearest(want, weights) == Some(0)
+    });
+    if wants_regular {
+        faces.insert(
+            0,
+            faces::Loaded {
+                weight: regular,
+                italic: false,
+                font: font.face,
+            },
+        );
+    }
+    faces.truncate(faces::MAX_DISPLAY);
+    (!faces.is_empty()).then_some(faces)
 }
 
 /// The font `--font` names, or the first usable well-known one.

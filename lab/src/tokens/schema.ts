@@ -61,6 +61,8 @@ export interface Look {
     ui?: string
     sans?: string
     mono?: string
+    /** The lock screen's clock family (scoot-look `fonts.display`); unset, the UI face at its display optical size. */
+    display?: string
     size?: number
     "popup-size"?: number
     "app-size"?: number
@@ -168,6 +170,7 @@ export const LEAVES: Leaf[] = [
   { path: "fonts.ui", group: "fonts", kind: { type: "ident" }, required: true },
   { path: "fonts.sans", group: "fonts", kind: { type: "ident" }, required: true },
   { path: "fonts.mono", group: "fonts", kind: { type: "ident" }, required: true },
+  { path: "fonts.display", group: "fonts", kind: { type: "ident" }, fallback: "fonts.ui", help: "the lock screen's clock family; unset, the UI face at its display size" },
   { path: "fonts.size", group: "fonts", kind: { type: "float", min: 4, max: 192, step: 0.5 }, required: true, help: "pt; bar px = floor((pt·4+1)/3)" },
   { path: "fonts.popup-size", group: "fonts", kind: { type: "float", min: 4, max: 192, step: 0.5 }, fallback: "size" },
   { path: "fonts.app-size", group: "fonts", kind: { type: "float", min: 4, max: 192, step: 0.5 }, fallback: "12" },
@@ -331,6 +334,8 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
   },
   scootlaunch: { ...SHELL, ...DEPTH, "app-accent": { type: "bool" }, "font-weight": { type: "int", min: 100, max: 900 } },
   scootgreet: { ...SHELL },
+  // allowlist.rs SCOOTLOCK_ALLOWLIST: the lock screen's own keys (its colors and font are the greeter's).
+  scootlock: { "text-side": { type: "enum", options: ["left", "right", "center"] } },
 }
 
 const WALLPAPER_OVERRIDE_KIND: Record<string, LeafKind> = {

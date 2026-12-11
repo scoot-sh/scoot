@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { GAP_BY_ID } from "../src/fidelity"
 import { LOCK_GAPS, drawnGaps, state } from "../src/state"
@@ -12,6 +13,7 @@ import {
   graphemes,
   lockChoice,
   lockLayout,
+  lockSubject,
   scrimPair,
   scrimStops,
   solveScrim,
@@ -24,6 +26,14 @@ import {
 import { SAMPLE_CHARS, SAMPLE_CHECKING_MS, nextLock, type LockModel } from "../src/scene/lock/options"
 import { BOUNDS, boundText } from "../src/scene/auth/text"
 import { lockoutText } from "../src/tokens/auth"
+
+/** Every shipped look's wallpaper scene (looks/<name>/wallpaper.scene.json), by look name. */
+const LOOKS_DIR = new URL("../../looks/", import.meta.url)
+const SHIPPED_SCENES: Record<string, { composition?: "left" | "center" | "right" }> = Object.fromEntries(
+  readdirSync(LOOKS_DIR)
+    .filter((name) => existsSync(new URL(`${name}/wallpaper.scene.json`, LOOKS_DIR)))
+    .map((name) => [name, JSON.parse(readFileSync(new URL(`${name}/wallpaper.scene.json`, LOOKS_DIR), "utf8"))]),
+)
 
 /** The brief's §4 pam_faillock example, verbatim. */
 const FAILLOCK = "Account temporarily locked due to 3 failed logins (10 minutes left to unlock)"
@@ -431,25 +441,65 @@ describe("lock fidelity", () => {
     }
   })
 
-  it("natively puts the text column on the left whatever the subject, hero only on a narrow output", () => {
-    const native = { directions: false, subjectSide: false }
-    // A subject on the left (Frostline, Sumi) or centred: scootlock still draws editorial on the left.
-    expect(lockChoice("editorial", 1920, 1080, "left", native)).toEqual({ variant: "editorial", composition: null })
-    expect(lockChoice("editorial", 1920, 1080, "center", native)).toEqual({ variant: "editorial", composition: null })
+  it("natively follows the subject, hero for a centred one or a narrow output, editorial for the lab-only directions", () => {
+    const native = { directions: false }
+    expect(lockChoice("editorial", 1920, 1080, "left", native)).toEqual({ variant: "editorial", composition: "left" })
+    expect(lockChoice("editorial", 1920, 1080, "center", native)).toEqual({ variant: "hero", composition: "center" })
+    expect(lockChoice("editorial", 1920, 1080, null, native)).toEqual({ variant: "editorial", composition: null })
     // Narrower than 1.25:1: hero, as scootlock's layout::editorial decides.
-    expect(lockChoice("editorial", 1080, 1080, "right", native)).toEqual({ variant: "hero", composition: null })
+    expect(lockChoice("editorial", 1080, 1080, "right", native)).toEqual({ variant: "hero", composition: "right" })
     // The lab-only directions fall back to what scootlock draws.
-    expect(lockChoice("card", 1920, 1080, "right", native)).toEqual({ variant: "editorial", composition: null })
+    expect(lockChoice("card", 1920, 1080, "right", native)).toEqual({ variant: "editorial", composition: "right" })
     expect(lockChoice("column", 1920, 1080, null, native)).toEqual({ variant: "editorial", composition: null })
     // hero stays hero.
     expect(lockChoice("hero", 1920, 1080, null, native)).toEqual({ variant: "hero", composition: null })
   })
 
-  it("aspirationally follows the subject and keeps every direction", () => {
-    const all = { directions: true, subjectSide: true }
+  it("aspirationally keeps every direction", () => {
+    const all = { directions: true }
     expect(lockChoice("editorial", 1920, 1080, "left", all)).toEqual({ variant: "editorial", composition: "left" })
     expect(lockChoice("editorial", 1920, 1080, "center", all)).toEqual({ variant: "hero", composition: "center" })
     expect(lockChoice("card", 1920, 1080, "right", all)).toEqual({ variant: "card", composition: "right" })
     expect(lockChoice("column", 1920, 1080, null, all)).toEqual({ variant: "column", composition: null })
+  })
+
+  it("takes the look's text-side first, then the scene's composition, else no subject", () => {
+    for (const photo of [false, true])
+      for (const aware of [false, true]) {
+        // The key wins over the scene and over a photo.
+        expect(lockSubject("left", { composition: "left" }, photo, aware)).toBe("right")
+        expect(lockSubject("right", { composition: "right" }, photo, aware)).toBe("left")
+        expect(lockSubject("center", null, photo, aware)).toBe("center")
+      }
+    expect(lockSubject(undefined, { composition: "left" }, false, true)).toBe("left")
+    expect(lockSubject(undefined, { composition: "center" }, false, true)).toBe("center")
+    expect(lockSubject(undefined, {}, false, true)).toBe("right")
+    expect(lockSubject(undefined, null, false, true)).toBe(null)
+    // A value outside the key's three reads as no key.
+    expect(lockSubject("top", { composition: "left" }, false, false)).toBe("left")
+  })
+
+  it("leaves a photo without a subject only in the lab; natively the look's side stands", () => {
+    // gap:lock-subject-side: scootlock cannot tell a scootbg photo from the look's picture.
+    expect(lockSubject(undefined, { composition: "left" }, true, true)).toBe(null)
+    expect(lockSubject(undefined, { composition: "left" }, true, false)).toBe("left")
+  })
+
+  it("puts frostline's and sumi's text on the right and every other shipped look's on the left", () => {
+    const sides: Record<string, string> = {}
+    for (const name of Object.keys(SHIPPED_SCENES)) {
+      const subject = lockSubject(undefined, SHIPPED_SCENES[name]!, false, true)
+      sides[name] = subject === "left" ? "right" : subject === "center" ? "center" : "left"
+    }
+    expect(sides).toEqual({
+      afterglow: "left",
+      frostline: "right",
+      graphite: "left",
+      hearth: "left",
+      linen: "left",
+      "matte-ink": "left",
+      nocturne: "left",
+      sumi: "right",
+    })
   })
 })

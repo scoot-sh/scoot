@@ -1093,7 +1093,7 @@ fn check_leaf_fragments(
         }
     }
     for (file, fragment) in [
-        ("greet.toml", render_greet(merged)),
+        ("greet.toml", render_greet(merged, inputs)),
         ("launch.toml", render_launch(merged, inputs)),
         ("notify.toml", render_notify(merged, inputs)),
     ] {
@@ -1621,6 +1621,7 @@ pub(crate) fn check_inputs(
     // fallback nor a look's own `[fonts.files]` file counts.
     let mono_installed = mono_by_name;
     let wallpaper_abs = resolve_wallpaper(chain, checks, validation, &mut details);
+    let wallpaper_composition = wallpaper_scene(chain);
     if !validation.errors.is_empty() {
         return Err(validation
             .errors
@@ -1652,6 +1653,7 @@ pub(crate) fn check_inputs(
         inputs: RenderInputs {
             wallpaper_from: None,
             wallpaper_abs,
+            wallpaper_composition,
             ui_font_file,
             bar_popup: true,
             bar_drop_sections: Vec::new(),
@@ -1718,6 +1720,20 @@ fn resolve_wallpaper(
         }
     }
     wallpaper_abs
+}
+
+/// Where the subject of `chain`'s wallpaper sits: the composition of the
+/// `wallpaper.scene.json` beside its image in the look directory that
+/// names it ([`scoot_look::scene::composition_beside`]). `None` for a URL
+/// or color wallpaper, an image with no scene, or a scene that does not
+/// read: the lock screen's text then keeps its default side.
+fn wallpaper_scene(chain: &[ChainEntry]) -> Option<scoot_look::scene::Composition> {
+    let (dir, image, _) = wallpaper_image(chain)?;
+    if image.starts_with("https://") {
+        return None;
+    }
+    let path = contained_file(&dir, &image).ok()?;
+    scoot_look::scene::composition_beside(&path)
 }
 
 /// What `apply --wallpaper` asked for.
@@ -1798,6 +1814,8 @@ pub(crate) fn wear_wallpaper(
         bytes.push(0);
     }
     inputs.inputs.wallpaper_abs = abs;
+    // The lock text follows the worn picture's subject, not the wearer's.
+    inputs.inputs.wallpaper_composition = wallpaper_scene(&chain);
     inputs.inputs.wallpaper_from = Some(format!("{from}:{}", source_hash(&bytes)));
     inputs.details.push(format!("wallpaper worn from `{from}`"));
     Ok(())
@@ -2104,8 +2122,11 @@ pub fn render_cache_dir() -> Result<PathBuf, String> {
 /// unchanged look re-renders with them; 17 adds foot's session default
 /// (`xdg/foot/foot.ini`: the fragment plus the look's terminal font and
 /// padding, found through `XDG_CONFIG_DIRS`), so an unchanged look
-/// re-renders with it.
-pub const RENDER_VERSION: u32 = 17;
+/// re-renders with it; 18 adds the lock screen's `text-side` (from
+/// `[apps.scootlock] text-side` or the worn scene's composition) and
+/// `display-font` (from `fonts.display`) to `greet.toml`, so an unchanged
+/// look re-renders with them.
+pub const RENDER_VERSION: u32 = 18;
 
 /// foot's session default, under the render dir (see
 /// [`scoot_look::state::XDG_DIR`]).
@@ -2164,6 +2185,17 @@ fn cache_key(
         buffer.extend_from_slice(b"wallpaper-from\0");
         buffer.extend_from_slice(from.as_bytes());
         buffer.push(0);
+    }
+    // The worn scene's composition renders the lock screen's text side
+    // (`greet.toml`), so an edited scene re-renders. Added only when set,
+    // like the worn wallpaper above.
+    if let Some(composition) = inputs.wallpaper_composition {
+        buffer.extend_from_slice(b"wallpaper-composition\0");
+        buffer.push(match composition {
+            scoot_look::scene::Composition::Left => 0,
+            scoot_look::scene::Composition::Right => 1,
+            scoot_look::scene::Composition::Center => 2,
+        });
     }
     buffer.push(if inputs.bar_popup { 1 } else { 0 });
     // An opted-out cursor renders a different fragment (no cursor keys),
@@ -2265,7 +2297,8 @@ fn render_all_fragments(
     let fuzzel = render_fuzzel(merged).map_err(|error| format!("cannot render {name}: {error}"))?;
     let swaylock =
         render_swaylock(merged).map_err(|error| format!("cannot render {name}: {error}"))?;
-    let greet = render_greet(merged).map_err(|error| format!("cannot render {name}: {error}"))?;
+    let greet =
+        render_greet(merged, inputs).map_err(|error| format!("cannot render {name}: {error}"))?;
     let launch =
         render_launch(merged, inputs).map_err(|error| format!("cannot render {name}: {error}"))?;
     let notify =
@@ -4342,8 +4375,8 @@ pub fn build_to_out(
             render_fuzzel(&merged).map_err(|error| format!("cannot render {name}: {error}"))?;
         let swaylock =
             render_swaylock(&merged).map_err(|error| format!("cannot render {name}: {error}"))?;
-        let greet =
-            render_greet(&merged).map_err(|error| format!("cannot render {name}: {error}"))?;
+        let greet = render_greet(&merged, render_inputs)
+            .map_err(|error| format!("cannot render {name}: {error}"))?;
         let launch = render_launch(&merged, render_inputs)
             .map_err(|error| format!("cannot render {name}: {error}"))?;
         let notify = render_notify(&merged, render_inputs)

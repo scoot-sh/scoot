@@ -42,6 +42,12 @@ pub struct RenderInputs {
     /// Absolute path of the wallpaper image. Required when the look names an
     /// image wallpaper; unused for a color wallpaper.
     pub wallpaper_abs: Option<String>,
+    /// Where the worn wallpaper's subject sits: the composition of the
+    /// scene beside its image ([`crate::scene::composition_beside`]),
+    /// which the tool reads. `None`: no scene (a color, a URL wallpaper,
+    /// a photo), and the lock screen's text keeps the left unless the
+    /// look's `[apps.scootlock] text-side` says otherwise.
+    pub wallpaper_composition: Option<crate::scene::Composition>,
     /// Resolved UI font file for the bar (`--ui-font-file`). When absent
     /// the fragment carries no `font` key and the bar falls back to its
     /// well-known font paths: scootbar reads a file path here, never a
@@ -482,7 +488,15 @@ fn notify_state_colors(
 /// tables: an `[apps.scootgreet]` `colors.*` key replaces the derived
 /// role, and a dotless key (`font`, `font-size`, `opacity`, `radius`)
 /// replaces the top-level value, so each is emitted once.
-pub fn render_greet(look: &ResolvedLook) -> Result<String, GrammarError> {
+///
+/// The lock screen reads this fragment too, and two keys are its own,
+/// both the tool's (no `[apps.scootgreet]` override sets them):
+/// `text-side`, the side its text column takes
+/// ([`crate::scene::text_side`]: the look's `[apps.scootlock] text-side`,
+/// else opposite the worn scene's subject; absent, the left), and
+/// `display-font`, the clock's family (`fonts.display`; absent, the UI
+/// face at its display optical size).
+pub fn render_greet(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String, GrammarError> {
     let p = &look.palette;
     // A hand-built `ResolvedLook` skips the name grammar, so the comment
     // quotes rather than interpolates: a newline in the name stays one line.
@@ -501,6 +515,15 @@ pub fn render_greet(look: &ResolvedLook) -> Result<String, GrammarError> {
     // may set it — but the derived value is always 1.0.
     top.insert("opacity".to_string(), "1.0".to_string());
     top.insert("radius".to_string(), look.shape.radius.to_string());
+    if let Some(side) = crate::scene::text_side(look, inputs) {
+        top.insert(crate::allowlist::TEXT_SIDE_KEY.to_string(), toml_str(side));
+    }
+    if let Some(family) = &look.fonts.display {
+        top.insert(
+            crate::allowlist::DISPLAY_FONT_KEY.to_string(),
+            toml_str(family),
+        );
+    }
     let mut colors: BTreeMap<String, String> = BTreeMap::new();
     for (key, color) in [
         ("background", &p.background),
@@ -1456,6 +1479,8 @@ pub fn render_json(name: &str, hash: &str, inputs: &RenderInputs) -> String {
     )
 }
 
+#[cfg(test)]
+mod lock_side_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

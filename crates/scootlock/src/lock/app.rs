@@ -29,7 +29,6 @@ use crate::auth::{AttemptNotes, Authenticated};
 use crate::backdrop;
 use crate::clock::ClockText;
 use crate::input::{Input, KeyAction};
-use crate::layout::Side;
 use crate::look::Look;
 use crate::sys::ready::ReadyFd;
 use crate::view::{self, CardContent};
@@ -536,7 +535,7 @@ impl App {
             });
             let mut inputs = FrameInputs {
                 look,
-                side: Side::Left,
+                side: look.side,
                 text: text.as_mut(),
                 picture: picture.as_ref(),
                 clock,

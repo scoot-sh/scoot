@@ -185,6 +185,10 @@ pub struct RawFonts {
     pub sans: Option<String>,
     #[serde(default)]
     pub mono: Option<String>,
+    /// The lock screen's clock family (scootlock's time); unset, the
+    /// clock draws the UI face at its display optical size.
+    #[serde(default)]
+    pub display: Option<String>,
     #[serde(default)]
     pub size: Option<f64>,
     #[serde(default, rename = "popup-size")]
@@ -557,6 +561,7 @@ fn validate_fonts(fonts: &RawFonts, errors: &mut Vec<GrammarError>) {
         ("fonts.ui", &fonts.ui),
         ("fonts.sans", &fonts.sans),
         ("fonts.mono", &fonts.mono),
+        ("fonts.display", &fonts.display),
     ] {
         if let Some(v) = value
             && !is_identifier(v)
