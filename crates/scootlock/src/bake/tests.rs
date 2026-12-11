@@ -311,8 +311,26 @@ fn shipped_looks() -> Vec<(String, Look)> {
 }
 
 /// Backdrops that push each ink hardest: flat extremes, the look's own
-/// colors, and ramps that put both ends under one column.
+/// colors, ramps that put both ends under one column, and hard black and
+/// white stripes across and down. The stripes are 24 px wide: wider than
+/// the solver's 8 px sampling stride, and finer than anything the bake
+/// is ever given, which is scootbg's blurred picture of at most 320 px
+/// on its long side, scaled up.
 fn worst_backdrops(look: &Look, w: u32, h: u32) -> Vec<(&'static str, Vec<u8>)> {
+    let stripes = |across: bool| {
+        let mut scene = Vec::with_capacity(w as usize * h as usize * 4);
+        for y in 0..h {
+            for x in 0..w {
+                let v = if (if across { x } else { y } / STRIPE).is_multiple_of(2) {
+                    0
+                } else {
+                    0xff
+                };
+                scene.extend_from_slice(&[v, v, v, 0xff]);
+            }
+        }
+        scene
+    };
     let ramp = |across: bool| {
         let mut scene = Vec::with_capacity(w as usize * h as usize * 4);
         for y in 0..h {
@@ -337,8 +355,17 @@ fn worst_backdrops(look: &Look, w: u32, h: u32) -> Vec<(&'static str, Vec<u8>)> 
         ("background", solid(w, h, look.background)),
         ("ramp across", ramp(true)),
         ("ramp down", ramp(false)),
+        ("stripes across", stripes(true)),
+        ("stripes down", stripes(false)),
     ]
 }
+
+/// The width of [`worst_backdrops`]' hard stripes, px.
+const STRIPE: u32 = 24;
+
+/// The colon's floor over hard stripes: see the check in
+/// [`reads_every_text_over_its_worst_backdrops`].
+const COLON_STRIPES: f64 = 2.9;
 
 /// The least contrast `ink` reaches over any pixel of `rect`: measured once
 /// per distinct color under it (a flat or ramped backdrop has few).
@@ -411,7 +438,18 @@ fn reads_every_text_over_its_worst_backdrops(name: &str) {
                 }
             };
             check("foreground", l.column, look.foreground, MIN_CONTRAST);
-            check("colon", l.time_ink(), inks.colon, MIN_CONTRAST_LARGE);
+            // The colon is one solid ink mixed over the clock's average.
+            // Over hard black and white stripes that average is mid grey,
+            // and at the ceiling (217/255) matte-ink's colon lands at 2.91
+            // to 2.96 over the white stripes. The bake never gets such a
+            // backdrop (scootbg's picture is blurred); the floor pins how
+            // far short it falls.
+            let colon = if backdrop.starts_with("stripes") {
+                COLON_STRIPES
+            } else {
+                MIN_CONTRAST_LARGE
+            };
+            check("colon", l.time_ink(), inks.colon, colon);
             check("kicker", l.date.rect, inks.kicker, MIN_CONTRAST);
         }
     }

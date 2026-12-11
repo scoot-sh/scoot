@@ -16,9 +16,10 @@
 //! One `poll` over the Wayland socket, the auth thread's eventfd, the
 //! timerfd and (only while a key is held) the key-repeat timerfd, with no
 //! timeout. The timerfd is armed for the earliest of the next minute (the
-//! clock) and the policy's own deadline (the progress line, the lockout
-//! countdown), and re-armed only when that changes. At idle, with no key
-//! held and no check running, the locker wakes once a minute.
+//! clock), the policy's own deadline (the progress line, the lockout
+//! countdown) and, while the message row fades from one line to the next,
+//! its next frame; it is re-armed only when that changes. At idle, with no
+//! key held, no check running and no fade, the locker wakes once a minute.
 //!
 //! ## Ready
 //!
@@ -50,16 +51,17 @@ use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags};
 use scoot_rt::print::warn;
-use scootui::entry::PasswordEntry;
+use scootui::bound_text::LOCK_MESSAGE;
+use scootui::entry::{MessageLine, PasswordEntry};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::{Connection, EventQueue};
 
 use crate::auth::Authenticator;
 use crate::auth::policy::Policy;
-use crate::auth::worker::{MAX_SECRET_BYTES, Worker};
+use crate::auth::worker::Worker;
 use crate::clock::{self, ClockText};
 use crate::input::{self, Input};
-use crate::sys::mem::SecretBuf;
+use crate::secret::{self, MAX_SECRET_BYTES};
 use crate::sys::passwd;
 use crate::sys::ready::ReadyFd;
 use crate::{backdrop, look};
@@ -103,20 +105,17 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             return exit::NOT_LOCKED;
         }
     };
-    let field = match SecretBuf::new(MAX_SECRET_BYTES) {
+    let field = match secret::locked(MAX_SECRET_BYTES) {
         Ok(field) => field,
         Err(error) => {
             warn(format_args!(
-                "scootlock: no memory for the password field: {error}"
+                "scootlock: {error}; not locking (the password would sit in ordinary memory)"
             ));
             return exit::NOT_LOCKED;
         }
     };
-    if !field.mlocked() {
-        warn(format_args!(
-            "scootlock: cannot lock the password field into memory (RLIMIT_MEMLOCK); \
-             it may be swapped out"
-        ));
+    if let Some(weak) = secret::weakness(field.protection()) {
+        warn(format_args!("scootlock: the password field {weak}"));
     }
     let name = account
         .gecos
@@ -132,10 +131,9 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         }
     };
 
-    if !worker.secret_mlocked() {
+    if let Some(weak) = worker.secret_protection().and_then(secret::weakness) {
         warn(format_args!(
-            "scootlock: cannot lock the auth thread's password copy into memory \
-             (RLIMIT_MEMLOCK); it may be swapped out"
+            "scootlock: the auth thread's password copy {weak}"
         ));
     }
 
@@ -168,8 +166,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         ready,
         outputs: Vec::new(),
         focus: None,
-        entry: PasswordEntry::new(field.leak()),
-        submitted_chars: 0,
+        entry: PasswordEntry::new(field),
         notes: crate::auth::AttemptNotes::default(),
         last_key: None,
         input: Input::new(input::session_locale()),
@@ -182,9 +179,12 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             tz: scoot_rt::tz::tzif::Tz::utc(),
             name,
             message: None,
+            row: MessageLine::new(LOCK_MESSAGE),
+            epoch: Instant::now(),
             backdrops: None,
         },
         exit: None,
+        row_wake: None,
     };
     globals.contents().with_list(|list| {
         for global in list {
@@ -272,12 +272,14 @@ fn load_ui(app: &mut App, options: &Options) {
         file: look.font_file.as_deref(),
         family: &look.font_family,
         fallbacks: &[],
-        // The weights the card draws besides the body's regular: medium
-        // (500) and bold (700).
-        weights: &[crate::view::MEDIUM, scootui::text::face::BOLD],
-        // The clock at the display optical size (Inter Display), at the
-        // body's regular weight.
-        display: &[scootui::text::face::REGULAR],
+        // The weights the screen draws besides the body's regular
+        // (`view::WEIGHTS`: 450, 500 and 600).
+        weights: &crate::view::WEIGHTS,
+        // The time at the display optical size (Inter's opsz axis), at
+        // the one weight this look's time draws (`view::time_weight`).
+        display: &[crate::view::time_weight(crate::bake::is_dark(
+            look.background,
+        ))],
         ..scootui::font::Spec::default()
     };
     app.ui.text = match scootui::font::text_with(&spec) {
@@ -347,6 +349,7 @@ fn drive(
         let deadline = [
             app.policy.next_deadline(now),
             app.idle_clear_deadline(),
+            app.row_wake,
             ready_due,
         ]
         .into_iter()

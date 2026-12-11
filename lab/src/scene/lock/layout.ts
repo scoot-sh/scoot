@@ -22,6 +22,7 @@ import {
   SCRIM_REACH_PERMILLE,
   SCRIM_STEP,
 } from "../../tokens/auth"
+import { BOUNDS, boundText } from "../auth/text"
 
 /**
  * The layouts mocked in the lab. `editorial` (the brief's direction C) is the
@@ -279,35 +280,10 @@ export function lockLayout(
   return { variant, side: "center", ...shiftForMerged(centred(clockTop)), panel: focused ? panel : null, ...pick(s), column: textCol(clockTop, clockTop + clockBlock) }
 }
 
-// --- the field's mask -----------------------------------------------------
-
-/** How many mask dots fit in a field `fieldW` wide with `slots` trailing slot glyphs. */
-export function maskCapacity(fieldW: number, slots: number): number {
-  const f = LOCK.field
-  const room = fieldW - 2 * f.padX - (slots > 0 ? slots * f.slot + slots * f.slotGap : 0) - f.caret - 4
-  return Math.max(0, Math.floor((room - f.dot) / f.step) + 1)
-}
-
-/** The dots drawn for `chars` typed: one per character, capped at what fits (the newest stay at the caret; the oldest scroll out under a fade). */
-export const maskDots = (chars: number, capacity: number) => Math.max(0, Math.min(Math.floor(chars), capacity))
-
-/** Whether the mask has scrolled (more characters than dots): the leading edge then fades over `LOCK.field.fade` px. */
-export const maskScrolled = (chars: number, capacity: number) => Math.floor(chars) > capacity
-
 // --- text fitting -----------------------------------------------------------
 
 /** The most graphemes any drawn string keeps before it is measured (a bound on work, never reached by real text). */
 export const TEXT_MAX = 512
-
-/** One line of untrusted text: control and bidi-override characters become a space, whitespace collapses, the ends are trimmed. */
-export function cleanText(text: string | null | undefined): string | null {
-  if (!text) return null
-  const one = text
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-  return one || null
-}
 
 /** The grapheme clusters of `s` (user-perceived characters: a flag, an emoji with modifiers, a letter with combining marks). */
 export function graphemes(s: string): string[] {
@@ -339,144 +315,11 @@ export function fitLine(text: string, width: number, measure: Measure): string {
   return lo > 0 ? g.slice(0, lo).join("").trimEnd() + ELLIPSIS : ""
 }
 
-/**
- * `text` wrapped at spaces into at most `lines` lines no wider than
- * `width`; a word wider than a line breaks between graphemes; whatever is
- * left past the last line ends it with an ellipsis.
- */
-export function wrapLines(text: string, width: number, measure: Measure, lines: number): string[] {
-  const out: string[] = []
-  let rest = graphemes(text).slice(0, TEXT_MAX).join("")
-  while (rest && out.length < lines) {
-    if (out.length === lines - 1 || measure(rest) <= width) {
-      out.push(fitLine(rest, width, measure))
-      break
-    }
-    // The longest run of words that fits; else the longest run of graphemes.
-    const words = rest.split(" ")
-    let line = ""
-    let used = 0
-    for (const w of words) {
-      const next = line ? `${line} ${w}` : w
-      if (measure(next) > width) break
-      line = next
-      used++
-    }
-    if (!used) {
-      const g = graphemes(rest)
-      let k = 1
-      while (k < g.length && measure(g.slice(0, k + 1).join("")) <= width) k++
-      line = g.slice(0, k).join("")
-      rest = g.slice(k).join("").trimStart()
-    } else rest = words.slice(used).join(" ")
-    out.push(line)
-  }
-  return out
-}
-
-// --- strings and states (the brief's §4) ----------------------------------
-
-export const STRINGS = {
-  placeholder: "Password",
-  rest: "Type your password to unlock",
-  caps: "Caps Lock is on",
-  busy: "Unlocking\u2026",
-  still: "Still checking\u2026",
-  failed: "That password didn't work. Try again.",
-} as const
-
-/** "Too many attempts. Try again in \u2026" for a lockout scoot formats itself. */
-export function lockoutText(seconds: number): string {
-  const s = Math.max(1, Math.ceil(seconds))
-  if (s < 60) return `Too many attempts. Try again in ${s} ${s === 1 ? "second" : "seconds"}.`
-  const m = Math.ceil(s / 60)
-  return `Too many attempts. Try again in ${m} ${m === 1 ? "minute" : "minutes"}.`
-}
-
-export interface LockStatus {
-  /** The message row under the field (cleaned, not yet wrapped), or null (the row stays reserved). */
-  line: { text: string; weight: 400 | 500 } | null
-  placeholder: string
-  /** The field's look: rest (40 % fill, no ring), active (full fill, ring). */
-  fill: "rest" | "full"
-  /** The ring: accent while active, dim while checking, urgent after a failure, none at rest or disabled. */
-  ring: "accent" | "dim" | "urgent" | "none"
-  /** A caret after the last dot (solid, never blinking). */
-  caret: boolean
-  /** Whether keys reach the field: dropped while checking (as scootui's set_disabled does), at lockout and disabled. */
-  input: boolean
-  /** The trailing slot, in order: the layout chip, ⇪, "!", the spinner. */
-  slot: { layout: string | null; caps: boolean; alert: boolean; spinner: "none" | "spin" | "still" }
-}
-
-export interface LockInput {
-  state: LockState
-  chars: number
-  message?: string | null
-  caps: boolean
-  /** The active layout's short name, or null when the keymap has one layout. */
-  layout: string | null
-  lockoutSeconds: number
-  /** How long the current check has run (checking only). */
-  checkingMs?: number
-}
-
-/**
- * What the field and message row show in each state. The row's priority:
- * the state's own text (failed, lockout, disabled, checking past 300 ms),
- * then caps lock, then the rest hint on an empty idle field.
- */
-export function lockStatus(i: LockInput): LockStatus {
-  const msg = cleanText(i.message)
-  const capsLine = i.caps ? { text: STRINGS.caps, weight: 500 as const } : null
-  const layout = i.layout ? i.layout.toUpperCase() : null
-  const slot = { layout, caps: i.caps, alert: false, spinner: "none" as "none" | "spin" | "still" }
-  switch (i.state) {
-    case "idle":
-      return { line: capsLine ?? { text: msg ?? STRINGS.rest, weight: 400 }, placeholder: STRINGS.placeholder, fill: "rest", ring: "none", caret: true, input: true, slot }
-    case "typing":
-      return { line: capsLine ?? (msg ? { text: msg, weight: 400 } : null), placeholder: STRINGS.placeholder, fill: "full", ring: "accent", caret: true, input: true, slot }
-    case "checking": {
-      const ms = i.checkingMs ?? LOCK.busy.delayMs
-      const shown = ms >= LOCK.busy.delayMs
-      const still = ms >= LOCK.busy.stillMs
-      return {
-        line: shown ? { text: still ? STRINGS.still : STRINGS.busy, weight: 400 } : capsLine,
-        placeholder: STRINGS.placeholder,
-        fill: "full",
-        ring: "dim",
-        caret: false,
-        input: false,
-        slot: { ...slot, caps: false, spinner: !shown ? "none" : still ? "still" : "spin" },
-      }
-    }
-    case "failed":
-      return { line: { text: msg ?? STRINGS.failed, weight: 500 }, placeholder: STRINGS.placeholder, fill: "full", ring: "urgent", caret: true, input: true, slot: { ...slot, alert: true } }
-    case "lockout":
-      return { line: { text: msg ?? lockoutText(i.lockoutSeconds), weight: 500 }, placeholder: STRINGS.placeholder, fill: "rest", ring: "none", caret: false, input: false, slot: { ...slot, caps: false } }
-    case "disabled":
-      return { line: msg ? { text: msg, weight: 400 } : null, placeholder: STRINGS.placeholder, fill: "rest", ring: "none", caret: false, input: false, slot: { ...slot, caps: false } }
-  }
-}
-
-/** The dots a state shows: typing and checking keep them; a failure zeroes the buffer; the rest are empty. */
-export function shownChars(state: LockState, chars: number): number {
-  return state === "typing" || state === "checking" ? Math.max(0, Math.floor(chars)) : 0
-}
-
-/** The shake's offset at `t` ms (0 at both ends; peaks 7.7, −4.5, 2.6, −1.5, \u2026). */
-export function shakeAt(t: number): number {
-  const { amp, ms, osc } = LOCK.shake
-  if (t <= 0 || t >= ms) return 0
-  const u = t / ms
-  return amp * Math.exp(-3.2 * u) * Math.sin(2 * Math.PI * osc * u)
-}
-
 // --- the avatar -------------------------------------------------------------
 
 /** The initials on the avatar tile: the first grapheme of the first and last words ("Alex Rivera" → "AR"), one for one word, "?" for none. */
 export function initialsOf(name: string): string {
-  const words = (cleanText(name) ?? "").split(" ").filter(Boolean)
+  const words = boundText(name, BOUNDS.name).split(" ").filter(Boolean)
   if (!words.length) return "?"
   const first = graphemes(words[0]!)[0] ?? ""
   const last = words.length > 1 ? (graphemes(words[words.length - 1]!)[0] ?? "") : ""

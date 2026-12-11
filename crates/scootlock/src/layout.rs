@@ -19,6 +19,8 @@
 //! that holds the keyboard, the **card** (avatar, name, field, message row
 //! and the field's ring glow).
 
+use scootui::entry::{FieldGeometry, RowShare};
+use scootui::surface::auth;
 use scootui::surface::auth::{GLOW_CENTER_PCT, GLOW_RADIUS_PCT};
 
 #[cfg(test)]
@@ -119,30 +121,21 @@ pub struct Line {
 /// The user stack on the keyboard's output.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Card {
-    /// Everything below, with the ring's glow and the message's room: the
-    /// region a keystroke repaints.
+    /// Everything below, with the field's reach (ring, shadow, lift and
+    /// shake, from the auth kit's `FieldGeometry::state_damage`) and the
+    /// message row's: the region a keystroke repaints.
     pub rect: Rect,
     /// The avatar disc's box (a circle).
     pub avatar: Rect,
     pub initial_em: f32,
     pub name: Line,
-    /// The field's capsule.
+    /// The field's capsule, at rest (the kit's painter lifts it when
+    /// active).
     pub field: Rect,
-    /// The field's inner padding, trailing glyph size and gap.
-    pub pad: u32,
-    pub glyph: u32,
-    pub glyph_gap: u32,
-    /// Mask dots: diameter and step; the caret's width, height and gap.
-    pub dot: u32,
-    pub dot_step: u32,
-    pub caret_w: u32,
-    pub caret_h: u32,
-    pub caret_gap: u32,
-    /// The placeholder's text size (16 px) and the layout chip's (11 px).
-    pub text_em: f32,
-    pub chip_em: f32,
-    /// Where the dots and the placeholder sit in the field.
-    pub field_align: Align,
+    /// The output is shorter than 900 logical px: the compact field.
+    pub compact: bool,
+    /// The message row under the field: as wide as the field, from the
+    /// row's top, room for every line the kit can put there.
     pub message: Line,
     /// One device pixel at this scale, at least 1 (hairlines).
     pub px: u32,
@@ -309,10 +302,16 @@ fn field_size(lh: f32) -> (f32, f32) {
     }
 }
 
-/// The message row: two lines of 20 px (the text wraps to two, then
-/// ends in an ellipsis), so a long PAM message never leaves its box.
-pub const MESSAGE_LINE: f32 = 20.0;
+/// One line of the message row (the kit's `MESSAGE_LINE`). The layout
+/// keeps two of them under the field (a PAM message wraps to two, then
+/// ends in an ellipsis); the card's region holds [`ROW_LINES`].
+pub const MESSAGE_LINE: f32 = auth::MESSAGE_LINE as f32;
 const MESSAGE_ROWS: f32 = 2.0;
+/// The lines the kit's message painter may repaint under the field: an
+/// error's two, "Caps Lock is on", and a quieter line's two.
+pub const ROW_LINES: u32 = 5;
+/// Shorter outputs take the compact field (the kit's rule).
+const COMPACT_BELOW: f32 = auth::COMPACT_BELOW as f32;
 
 fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> Layout {
     let clock = clock_px(lh);
@@ -380,7 +379,7 @@ fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> La
             em: 20.0 * s,
             align,
         };
-        card(avatar, name, field, field_h, message, s, Align::Start, 40.0)
+        card(avatar, name, field, lh, message, s, 40.0)
     });
     let column_bottom = message_top + 20.0;
     Layout {
@@ -452,16 +451,7 @@ fn hero(lw: f32, lh: f32, s: f32, with_card: bool) -> Layout {
             align: Align::Center,
         };
         let avatar_rect = rect(center(avatar), user_top, avatar, avatar);
-        card(
-            avatar_rect,
-            name,
-            field,
-            field_h,
-            message,
-            s,
-            Align::Center,
-            avatar,
-        )
+        card(avatar_rect, name, field, lh, message, s, avatar)
     });
     Layout {
         width: 0,
@@ -482,44 +472,55 @@ fn hero(lw: f32, lh: f32, s: f32, with_card: bool) -> Layout {
     }
 }
 
-/// The card from its placed parts; the shared sizes are the spec's.
-#[allow(clippy::too_many_arguments)]
+/// The card from its placed parts, on an output `lh` logical px tall.
+/// The field and its row are the auth kit's: their reach comes from its
+/// geometry at this scale, so the card's region holds whatever the kit's
+/// painters can draw.
 fn card(
     avatar: Rect,
     name: Line,
     field: Rect,
-    field_h: f32,
+    lh: f32,
     message: Line,
     s: f32,
-    field_align: Align,
     avatar_px: f32,
 ) -> Card {
-    // The ring's halo and glow reach 8 px past the field; the contact
-    // shadow 10 px below it.
-    let glow = dev(10.0, s);
+    let compact = lh < COMPACT_BELOW;
+    // The widest the field can draw: a layout chip, an error read first
+    // in two lines, the field's own two lines after it.
+    let geometry = FieldGeometry::new(s, compact, true).with_row(RowShare::First(2));
+    let reach = geometry.state_damage(field.x, field.y);
+    let reach = Rect {
+        x: reach.x,
+        y: reach.y,
+        w: reach.width,
+        h: reach.height,
+    };
+    // The message row: the field's width, from the row's top, as many
+    // lines as the kit's message painter repaints (its damage).
+    let row_line = dev(MESSAGE_LINE, s);
+    let message = Line {
+        rect: Rect {
+            x: field.x,
+            y: geometry.row_top(field.y),
+            w: field.w,
+            h: row_line.saturating_mul(ROW_LINES),
+        },
+        ..message
+    };
     // The avatar's hairline ring sits just outside its disc.
     let rect = avatar
         .grow(dev(2.0, s))
         .union(name.rect)
-        .union(field.grow(glow))
+        .union(reach)
         .union(message.rect);
     Card {
         rect,
         avatar,
-        initial_em: (avatar_px * 0.44).round() * s,
+        initial_em: (avatar_px * 0.4).round() * s,
         name,
         field,
-        pad: dev(18.0, s),
-        glyph: dev(16.0, s),
-        glyph_gap: dev(8.0, s),
-        dot: dev(8.0, s).max(2),
-        dot_step: dev(14.0, s).max(3),
-        caret_w: dev(2.0, s).max(1),
-        caret_h: dev((field_h * 0.42).round(), s),
-        caret_gap: dev(5.0, s),
-        text_em: 16.0 * s,
-        chip_em: 11.0 * s,
-        field_align,
+        compact,
         message,
         px: dev(1.0, s).max(1),
     }

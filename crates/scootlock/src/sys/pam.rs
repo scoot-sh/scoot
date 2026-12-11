@@ -12,8 +12,9 @@
 //! authenticator struct for its whole life. The surface scootlock needs is
 //! five functions, one callback and three structs, so a scoped module
 //! here costs less than reviewing (and then working around) a crate, and
-//! keeps the only copies of the password in [`SecretBuf`] pages and in
-//! the `malloc`ed reply PAM itself owns and frees.
+//! keeps the only copies of the password in locked `SecretBuf` pages
+//! (`crate::secret`) and in the `malloc`ed reply PAM itself owns and
+//! frees.
 //!
 //! ## The conversation
 //!
@@ -52,7 +53,7 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 
-use super::mem::wipe;
+use scootbg_mem::wipe;
 
 /// The longest PAM message text read into a note (the sink caps again).
 pub const MAX_NOTE_BYTES: usize = 512;

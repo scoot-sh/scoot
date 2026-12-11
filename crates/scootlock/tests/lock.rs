@@ -104,12 +104,13 @@ const ABANDONED: [u8; 3] = [255, 0, 0];
 const ACCENT: [u8; 3] = [0xfd, 0x8c, 0x60];
 const URGENT: [u8; 3] = [0xff, 0x5f, 0x6d];
 
-/// A pixel on the field's ring, just outside its top edge halfway along,
-/// on the harness's 1600x1000 output.
+/// A pixel on the field's ring halfway along, on the harness's 1600x1000
+/// output: the kit's 2 px ring sits 2 px outside the field, which lifts
+/// 4 px while it is active.
 fn ring_probe() -> (u32, u32) {
     let layout = scootlock::layout::layout(1600, 1000, 1, scootlock::layout::Side::Left, true);
     let field = layout.card.unwrap().field;
-    (field.x + field.w / 2, field.y - 1)
+    (field.x + field.w / 2, field.y - 4 - 2 - 1)
 }
 
 /// Wait until output `id`'s corner shows `rgb`.
