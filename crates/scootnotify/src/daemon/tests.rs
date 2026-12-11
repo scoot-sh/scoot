@@ -5,8 +5,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{
-    Marked, Marks, Move, Pending, SourceKey, Sources, current_tether, next_wake, tether_after,
-    tether_for, wanted_source,
+    LayoutInputs, Marked, Marks, Move, Pending, SourceKey, Sources, current_tether, next_wake,
+    spoke_alone, stack_layout_due, tether_after, tether_for, wanted_source,
 };
 use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
@@ -364,4 +364,79 @@ fn the_timer_is_armed_only_while_a_visible_card_owes_a_relabel_or_an_expiry() {
     assert_eq!(next_wake(Some(later), None), Some(later));
     assert_eq!(next_wake(None, Some(soon)), Some(soon));
     assert_eq!(next_wake(Some(later), Some(soon)), Some(soon));
+}
+
+/// Every cell of the layout decision: a turn lays the stack out unless
+/// only the bus spoke (or it was a frame tick) and the live set and the
+/// popup asked for nothing.
+#[test]
+fn the_stack_is_laid_out_unless_a_bus_or_frame_turn_changed_nothing() {
+    for bits in 0u8..16 {
+        let inputs = LayoutInputs {
+            bus_only: bits & 1 != 0,
+            frame_tick: bits & 2 != 0,
+            live_moved: bits & 4 != 0,
+            refresh_due: bits & 8 != 0,
+        };
+        let skippable = inputs.bus_only || inputs.frame_tick;
+        let expected = inputs.live_moved || inputs.refresh_due || !skippable;
+        assert_eq!(stack_layout_due(inputs), expected, "{inputs:?}");
+    }
+}
+
+#[test]
+fn a_bus_turn_that_refused_a_call_skips_the_layout() {
+    assert!(!stack_layout_due(LayoutInputs {
+        bus_only: true,
+        frame_tick: false,
+        live_moved: false,
+        refresh_due: false,
+    }));
+}
+
+#[test]
+fn a_bus_turn_that_showed_a_card_lays_out() {
+    assert!(stack_layout_due(LayoutInputs {
+        bus_only: true,
+        frame_tick: false,
+        live_moved: true,
+        refresh_due: false,
+    }));
+}
+
+#[test]
+fn a_wake_on_any_other_source_lays_out() {
+    assert!(stack_layout_due(LayoutInputs {
+        bus_only: false,
+        frame_tick: false,
+        live_moved: false,
+        refresh_due: false,
+    }));
+}
+
+#[test]
+fn a_poll_where_only_the_bus_spoke_is_a_bus_only_wake() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    let (bus, mut bus_peer) = UnixStream::pair().unwrap();
+    let (other, mut other_peer) = UnixStream::pair().unwrap();
+    let zero = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let mut fds = [
+        PollFd::new(&bus, PollFlags::IN),
+        PollFd::new(&other, PollFlags::IN),
+    ];
+    poll(&mut fds, Some(&zero)).unwrap();
+    assert!(!spoke_alone(&fds, 0), "nothing spoke");
+    bus_peer.write_all(b"x").unwrap();
+    poll(&mut fds, Some(&zero)).unwrap();
+    assert!(spoke_alone(&fds, 0), "the bus alone");
+    assert!(!spoke_alone(&fds, 1));
+    other_peer.write_all(b"y").unwrap();
+    poll(&mut fds, Some(&zero)).unwrap();
+    assert!(!spoke_alone(&fds, 0), "the bus and another source");
+    assert!(!spoke_alone(&fds, 9), "an index past the set never spoke");
 }

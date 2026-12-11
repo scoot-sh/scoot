@@ -579,6 +579,12 @@ fn run_loop(
     // exec or feed traffic): while cards animate, such a turn is a frame
     // tick, and the store is exactly what the last layout saw.
     let mut wayland_only = false;
+    // The last poll woke on the bus fd alone, or the turn skipped the poll
+    // for the bus's own staged work: such a turn changes the stack only
+    // through the store, whose live revision says so.
+    let mut bus_only = false;
+    // The live revision the stack was last laid out from (`None`: never).
+    let mut laid_out: Option<u64> = None;
     // Quiet hours' boundary timer: CLOCK_REALTIME, absolute, cancelled on
     // a clock change, held only while the mode will change by itself.
     let mut dnd_timer: Option<rustix::fd::OwnedFd> = None;
@@ -594,6 +600,9 @@ fn run_loop(
     let mut toast_surface: Option<crate::toast_surface::Surface> = None;
     loop {
         let tick = std::mem::take(&mut wayland_only);
+        let bus_turn = std::mem::take(&mut bus_only);
+        // A source other than the bus did work this turn.
+        let mut stirred = false;
         let (events, capped) = conn.pump();
         if conn.dead() {
             return LoopEnd::BusGone;
@@ -623,6 +632,7 @@ fn run_loop(
         if let Some(popup) = popup.as_mut() {
             for event in popup.dispatch() {
                 quiet = false;
+                stirred = true;
                 apply_popup(conn, server, feed, event, &mut hovered);
                 if conn.dead() {
                     return LoopEnd::BusGone;
@@ -635,6 +645,7 @@ fn run_loop(
         if let Some(feed) = toasts.as_mut() {
             for incoming in feed.drain() {
                 quiet = false;
+                stirred = true;
                 let Some(look) = popup.as_ref().map(Popup::look) else {
                     break;
                 };
@@ -683,6 +694,7 @@ fn run_loop(
         // (one comparison without either).
         if server.refresh_dnd(now_ms) {
             quiet = false;
+            stirred = true;
         }
         // The notification center's input, carried out on the store like
         // the matching `msg` requests.
@@ -698,6 +710,7 @@ fn run_loop(
                     break;
                 }
                 quiet = false;
+                stirred = true;
                 for action in center_actions.drain(..) {
                     apply_center(conn, server, center, feed, action, now_ms);
                 }
@@ -721,6 +734,7 @@ fn run_loop(
         );
         if let Some(applied) = applied {
             quiet = false;
+            stirred = true;
             if applied.config.is_some() {
                 server.reconfigure_quiet(now_ms);
             }
@@ -731,6 +745,7 @@ fn run_loop(
         // line on the log, never a wedge.
         for request in server.take_execs() {
             quiet = false;
+            stirred = true;
             if let Err(error) = server.spawn_exec(&request) {
                 warn(format_args!("scootnotify: {error}"));
             }
@@ -748,10 +763,20 @@ fn run_loop(
         if let Some(center) = center.as_mut() {
             center.set_bells(feed.bells());
         }
-        if let Some(popup) = popup.as_mut()
-            && !(quiet && popup.animating() && !popup.refresh_due())
-        {
-            popup.refresh(&server.store().ordered(), now_ms);
+        // A flood call the rate limit refused changes nothing the stack
+        // shows: a turn that only served the bus lays out (a `statx` of the
+        // zone file and the whole stack) only when the live set moved.
+        if let Some(popup) = popup.as_mut() {
+            let revision = server.store().live_revision();
+            if stack_layout_due(LayoutInputs {
+                bus_only: bus_turn && !stirred,
+                frame_tick: quiet && popup.animating(),
+                live_moved: laid_out != Some(revision),
+                refresh_due: popup.refresh_due(),
+            }) {
+                popup.refresh(&server.store().ordered(), now_ms);
+                laid_out = Some(revision);
+            }
         }
         server.fire_expiries(conn);
         // Open history entries the turn evicted owe their close.
@@ -915,6 +940,7 @@ fn run_loop(
             || conn.want_write()
             || center.as_ref().is_some_and(Center::has_actions)
         {
+            bus_only = true;
             continue;
         }
         let stalled = control.sweep(now);
@@ -990,6 +1016,7 @@ fn run_loop(
         let (wayland, feed_watch) = (woke.wayland, woke.feed_watch);
         // A toast wake is drained at the top of the next turn.
         wayland_only = woke.only_wayland && !woke.toasts && !woke.toast_surface;
+        bus_only = woke.only_bus;
         if wayland && let Some(guard) = guard {
             let _ = guard.read();
         }
@@ -1368,6 +1395,8 @@ struct Woke {
     wayland: bool,
     feed_watch: bool,
     only_wayland: bool,
+    /// The bus fd spoke and nothing else did.
+    only_bus: bool,
     center: bool,
     dnd: bool,
     frost: bool,
@@ -1515,17 +1544,14 @@ fn poll_turn(
     let _ = poll(&mut fds, timespec.as_ref());
     let spoke = wayland_at.is_some_and(|at| !fds[at].revents().is_empty());
     // Only the Wayland fd: every other source stayed quiet.
-    let alone = spoke
-        && fds
-            .iter()
-            .enumerate()
-            .all(|(at, fd)| Some(at) == wayland_at || fd.revents().is_empty());
+    let alone = wayland_at.is_some_and(|at| spoke_alone(&fds, at));
     let toast_surface = toast_surface_at.is_some_and(|at| !fds[at].revents().is_empty());
     let fired = |at: Option<usize>| at.is_some_and(|at| !fds[at].revents().is_empty());
     Woke {
         wayland: spoke,
         feed_watch: fired(feed_at),
         only_wayland: alone,
+        only_bus: spoke_alone(&fds, 0),
         center: fired(center_at),
         dnd: fired(dnd_at),
         frost: frost_at.into_iter().any(fired),
@@ -1534,6 +1560,38 @@ fn poll_turn(
         toasts: fired(toasts_at),
         toast_surface,
     }
+}
+
+/// Whether the poll entry at `at` spoke and no other did.
+fn spoke_alone(fds: &[rustix::event::PollFd<'_>], at: usize) -> bool {
+    fds.get(at).is_some_and(|fd| !fd.revents().is_empty())
+        && fds
+            .iter()
+            .enumerate()
+            .all(|(other, fd)| other == at || fd.revents().is_empty())
+}
+
+/// What a turn knows when it decides whether to lay the stack out.
+#[derive(Debug, Clone, Copy)]
+struct LayoutInputs {
+    /// Only the bus spoke (or the turn skipped the poll for the bus's
+    /// staged work), and no other source did work.
+    bus_only: bool,
+    /// A Wayland-only wake while cards animate: a frame tick.
+    frame_tick: bool,
+    /// The store's live revision moved since the last layout.
+    live_moved: bool,
+    /// The popup asked for a layout (the compositor, the look, the
+    /// config, the bell spots or the tether changed under it).
+    refresh_due: bool,
+}
+
+/// Whether the stack is laid out again this turn: always, unless the
+/// turn was the bus's alone or a frame tick and neither the live set nor
+/// the popup asked. The layout reads nothing else that a bus call or a
+/// frame tick can change.
+fn stack_layout_due(turn: LayoutInputs) -> bool {
+    turn.live_moved || turn.refresh_due || !(turn.bus_only || turn.frame_tick)
 }
 
 /// Reads a fired timerfd back to disarmed: edge-triggered peace.

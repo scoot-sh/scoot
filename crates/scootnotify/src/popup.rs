@@ -867,6 +867,18 @@ impl App {
 
     /// Sets the tether drawn under the hovered card: a change asks for the
     /// next layout; the same map costs nothing.
+    /// Takes the bar's bell spots when their generation moved. Cards fly
+    /// to and from the bell, so a move asks for a layout: the daemon lays
+    /// out only when something asked.
+    fn set_bells(&mut self, bells: &[crate::feed::BellSpot], generation: u64) {
+        if generation != self.bells_gen {
+            self.bells_gen = generation;
+            self.bells.clear();
+            self.bells.extend_from_slice(bells);
+            self.refresh_due = true;
+        }
+    }
+
     fn set_tether(&mut self, tether: Option<layout::Tether>) {
         if self.tether != tether {
             self.tether = tether;
@@ -2048,11 +2060,7 @@ impl Popup {
     /// Takes the feed's bell spots when they changed (`generation` differs
     /// from the last one taken): a clone then, a comparison otherwise.
     pub fn set_bells(&mut self, (bells, generation): (&[crate::feed::BellSpot], u64)) {
-        if generation != self.app.bells_gen {
-            self.app.bells_gen = generation;
-            self.app.bells.clear();
-            self.app.bells.extend_from_slice(bells);
-        }
+        self.app.set_bells(bells, generation);
     }
 
     /// Notes why cards closed, so the next restack sends each the right way
