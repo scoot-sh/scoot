@@ -94,24 +94,50 @@ export function effectiveVariant(v: LockVariant, w: number, h: number, compositi
   return v
 }
 
+/** `[apps.scootlock] text-side`: the look's own choice of the lock's text side (`center`: hero). */
+export const TEXT_SIDES = ["left", "right", "center"] as const
+export type TextSideKey = (typeof TEXT_SIDES)[number]
+
+/**
+ * Where the lock takes the wallpaper's subject to be, in scootlock's order
+ * (the spec's "Where the subject is"): the look's own `[apps.scootlock]
+ * text-side` (read as the subject the text sits opposite), else the worn
+ * scene's composition (absent: right), else unknown (the text takes the
+ * left). Natively `scoot look apply` resolves this into greet.toml's
+ * `text-side` (scoot_look::scene::text_side). A photo over the look has no
+ * known subject only with `photoAware`, the lab-only half of the
+ * `lock-subject-side` gap: scootlock cannot tell a `scootbg set` photo from
+ * the look's own picture, so natively it keeps the look's side.
+ */
+export function lockSubject(
+  key: unknown,
+  scene: { composition?: "left" | "center" | "right" } | null,
+  photo: boolean,
+  photoAware: boolean,
+): Composition {
+  if (key === "left") return "right"
+  if (key === "right") return "left"
+  if (key === "center") return "center"
+  if (photo && photoAware) return null
+  return scene ? (scene.composition ?? "right") : null
+}
+
 /**
  * What the lock draws once the fidelity gate has had its say. scootlock
- * itself draws editorial with its text on the left whatever the wallpaper
- * (its app passes `Side::Left`), hero only on an output narrower than
- * 1.25:1 (layout.rs `editorial`), and neither `card` nor `column`: those
- * are the `lock-directions` gap, and following the subject (a text column
- * opposite it, hero for a centred one) is the `lock-subject-side` gap.
+ * draws editorial with its text opposite the subject ({@link lockSubject}),
+ * hero for a centred subject or on an output narrower than 1.25:1
+ * (layout.rs `editorial`), and neither `card` nor `column`: those are the
+ * `lock-directions` gap.
  */
 export function lockChoice(
   v: LockVariant,
   w: number,
   h: number,
   composition: Composition,
-  fx: { directions: boolean; subjectSide: boolean },
+  fx: { directions: boolean },
 ): { variant: LockVariant; composition: Composition } {
-  const side = fx.subjectSide ? composition : null
   const asked = fx.directions || v === "hero" ? v : "editorial"
-  return { variant: effectiveVariant(asked, w, h, side), composition: side }
+  return { variant: effectiveVariant(asked, w, h, composition), composition }
 }
 
 /** Which side the editorial text column takes: the third opposite the subject (unknown: left). */

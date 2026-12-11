@@ -75,6 +75,9 @@ pub struct Options {
     pub font: Option<PathBuf>,
     /// `--ready-fd FD`: the inherited descriptor to write the ready line to.
     pub ready_fd: Option<i32>,
+    /// `--output NAME`: the output the field starts on while no lock
+    /// surface has the keyboard.
+    pub output: Option<String>,
     /// Where the user's picture is read: AccountsService's
     /// [`avatar::ICONS_DIR`] when `None`. Not on the command line; the
     /// integration tests point it at a fixture.
@@ -171,6 +174,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         ready,
         outputs: Vec::new(),
         focus: None,
+        start_output: options.output.clone(),
         entry: PasswordEntry::new(field),
         notes: crate::auth::AttemptNotes::default(),
         last_key: None,
@@ -291,6 +295,9 @@ fn load_ui(app: &mut App, options: &Options, account: &passwd::Account) {
         display: &[crate::view::time_weight(crate::bake::is_dark(
             look.background,
         ))],
+        // The look's clock family (`fonts.display`), else the text
+        // family's own display size.
+        display_family: &look.display_family,
         ..scootui::font::Spec::default()
     };
     app.ui.text = match scootui::font::text_with(&spec) {

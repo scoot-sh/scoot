@@ -97,6 +97,18 @@ describe("grammar ports", () => {
     expect(checkAppValue("scootbar", "clock.icon", "a!")).not.toBeNull()
     expect(checkAppValue("constructor", "x", 1)).not.toBeNull()
   })
+
+  it("takes the lock's text-side as left, right or center and nothing else under [apps.scootlock]", () => {
+    for (const side of ["left", "right", "center"]) expect(checkAppValue("scootlock", "text-side", side)).toBeNull()
+    for (const bad of ["top", "", "Left", 1]) expect(checkAppValue("scootlock", "text-side", bad)).not.toBeNull()
+    expect(checkAppValue("scootlock", "radius", 3)).not.toBeNull()
+    expect(checkAppValue("scootgreet", "text-side", "left")).not.toBeNull()
+  })
+
+  it("takes fonts.display as a family name", () => {
+    expect(checkLookText(MINIMAL.replace("[fonts]", '[fonts]\ndisplay = "Inter Display"'), "user")).toEqual([])
+    expect(checkLookText(MINIMAL.replace("[fonts]", '[fonts]\ndisplay = "../x"'), "user").length).toBeGreaterThan(0)
+  })
 })
 
 describe("import (scoot-look's verdict, no throwing)", () => {

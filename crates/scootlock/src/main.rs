@@ -18,9 +18,14 @@ fn main() {
             Ok(()) => 0,
             Err(_) => exit::NOT_LOCKED,
         },
-        Ok(Command::Lock { font, ready_fd }) => scootlock::run(&Options {
+        Ok(Command::Lock {
             font,
             ready_fd,
+            output,
+        }) => scootlock::run(&Options {
+            font,
+            ready_fd,
+            output,
             icons: None,
         }),
         Err(error) => {

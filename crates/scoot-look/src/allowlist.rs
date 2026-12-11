@@ -168,6 +168,47 @@ pub const SHELL_APP_ALLOWLIST: &[&str] = &[
     "icons.theme",
 ];
 
+/// The `[apps.scootlock]` keys: what only the lock screen reads. Its
+/// colors and font are the greeter's (`[apps.scootgreet]`, `greet.toml`).
+pub const SCOOTLOCK_ALLOWLIST: &[&str] = &[TEXT_SIDE_KEY];
+
+/// The side the lock screen's text column takes (`[apps.scootlock]
+/// text-side`, and the `text-side` the tool renders into `greet.toml`):
+/// `center` is the centred hero layout.
+pub const TEXT_SIDES: &[&str] = &["left", "right", "center"];
+
+/// The key naming the lock screen's text side, in `[apps.scootlock]` and
+/// in `greet.toml`.
+pub const TEXT_SIDE_KEY: &str = "text-side";
+
+/// The dotless key the tool renders into `greet.toml` from the look's
+/// `fonts.display`: the clock's family. It is the tool's, not in any
+/// allowlist; the reader checks it with [`check_display_font`].
+pub const DISPLAY_FONT_KEY: &str = "display-font";
+
+/// Check a fragment's `text-side` value: one of [`TEXT_SIDES`].
+pub fn check_text_side(value: &toml::Value) -> Option<GrammarError> {
+    match value {
+        toml::Value::String(side) if TEXT_SIDES.contains(&side.as_str()) => None,
+        _ => Some(GrammarError::new(
+            TEXT_SIDE_KEY,
+            format!("must be one of {}", TEXT_SIDES.join(", ")),
+        )),
+    }
+}
+
+/// Check a fragment's `display-font` value: a family name, the same
+/// grammar as `fonts.ui`.
+pub fn check_display_font(value: &toml::Value) -> Option<GrammarError> {
+    match value {
+        toml::Value::String(family) if is_identifier(family) => None,
+        _ => Some(GrammarError::new(
+            DISPLAY_FONT_KEY,
+            "must be a font family name: ASCII letters, digits, space and -_.+, 1 to 64 bytes",
+        )),
+    }
+}
+
 /// The `shadow` values (`[effects] shadow`, and the notifier's `shadow`
 /// override): the depth under a card.
 pub const SHADOW_STYLES: &[&str] = &["none", "soft", "deep", "glow"];
@@ -370,6 +411,7 @@ pub fn allows(app: &str, key: &str) -> bool {
                 || LAUNCH_KEYS.contains(&key)
         }
         "scootgreet" => SHELL_APP_ALLOWLIST.contains(&key),
+        "scootlock" => SCOOTLOCK_ALLOWLIST.contains(&key),
         _ => false,
     }
 }
@@ -651,6 +693,10 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
                 min: TITLE_SPACING_RANGE.0,
                 max: TITLE_SPACING_RANGE.1,
             }),
+            _ => None,
+        },
+        "scootlock" => match key {
+            TEXT_SIDE_KEY => Some(ValueKind::Enum(TEXT_SIDES)),
             _ => None,
         },
         _ => None,

@@ -215,6 +215,12 @@ fn main() {
                 }
             }
             let out = out.unwrap_or_else(|| usage());
+            // The lock screen's text side follows the scene the worn
+            // wallpaper was painted from, when one sits beside it.
+            inputs.wallpaper_composition = inputs
+                .wallpaper_abs
+                .as_deref()
+                .and_then(|image| scoot_look::scene::composition_beside(Path::new(image)));
             build_dir(
                 Path::new(&dir),
                 Path::new(&out),
@@ -756,7 +762,7 @@ fn build_dir(
     // The login-screen fragment scootgreet reads at system build time
     // (never live): beside the first-party ones, so every catalog render
     // carries the greeter's look.
-    let greet = render_greet(&look).unwrap_or_else(|e| {
+    let greet = render_greet(&look, inputs).unwrap_or_else(|e| {
         eprintln!("error: {e}");
         std::process::exit(1);
     });

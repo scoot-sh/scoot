@@ -419,8 +419,12 @@ let
       let
         file = dir + "/${image}";
       in
+      # A string under the look's own store directory, not the bare
+      # path (which would copy the image into the store alone): the
+      # render reads the `wallpaper.scene.json` beside it for the lock
+      # screen's text side.
       if builtins.pathExists file then
-        file
+        "${dir}/${image}"
       else
         throw "programs.scoot.looks: ${entry.name} wallpaper image is missing: ${image}";
 

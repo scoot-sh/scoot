@@ -65,6 +65,9 @@ pub struct Fonts {
     pub ui: String,
     pub sans: String,
     pub mono: String,
+    /// `fonts.display`: the lock screen's clock family; `None` renders no
+    /// key (the clock draws the UI face at its display optical size).
+    pub display: Option<String>,
     pub size: f64,
     pub popup_size: f64,
     pub app_size: f64,
@@ -155,6 +158,7 @@ pub(crate) struct RawFontsAccum {
     pub ui: Option<String>,
     pub sans: Option<String>,
     pub mono: Option<String>,
+    pub display: Option<String>,
     pub size: Option<f64>,
     pub popup_size: Option<f64>,
     pub app_size: Option<f64>,
@@ -241,6 +245,9 @@ impl Partial {
         }
         if f.mono.is_some() {
             self.fonts.mono = f.mono.clone();
+        }
+        if f.display.is_some() {
+            self.fonts.display = f.display.clone();
         }
         if f.size.is_some() {
             self.fonts.size = f.size;
@@ -431,6 +438,7 @@ impl Partial {
                 ui: required("fonts.ui", self.fonts.ui)?,
                 sans: required("fonts.sans", self.fonts.sans)?,
                 mono: required("fonts.mono", self.fonts.mono)?,
+                display: self.fonts.display,
                 popup_size: self.fonts.popup_size.unwrap_or(size),
                 app_size: self.fonts.app_size.unwrap_or(12.0),
                 terminal_size: self.fonts.terminal_size.unwrap_or(size),

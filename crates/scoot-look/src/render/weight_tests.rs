@@ -23,6 +23,7 @@ fn look_with_fonts(extra: &str) -> Result<ResolvedLook, String> {
 fn inputs() -> RenderInputs {
     RenderInputs {
         wallpaper_abs: Some("/cache/wallpaper.png".to_string()),
+        wallpaper_composition: None,
         wallpaper_from: None,
         ui_font_file: None,
         bar_popup: true,
@@ -50,7 +51,11 @@ fn a_ui_weight_renders_for_the_bar_and_the_launcher_only() {
             .unwrap()
             .contains("font-weight")
     );
-    assert!(!render_greet(&look).unwrap().contains("font-weight"));
+    assert!(
+        !render_greet(&look, &crate::render::RenderInputs::default())
+            .unwrap()
+            .contains("font-weight")
+    );
 }
 
 #[test]

@@ -24,10 +24,22 @@
 //! | The field's resting outline | `colors.border` |
 //! | Text family and size | `font`, `font-file`, `font-size` |
 //! | Card corner radius | `radius` |
+//! | Text column's side | `text-side` (`left`, `right`, `center`: hero) |
+//! | Clock's family | `display-font` |
+//!
+//! `text-side` and `display-font` are the look tool's (`scoot look
+//! apply` resolves them from `[apps.scootlock] text-side`, the worn
+//! wallpaper's scene and `fonts.display`), not `[apps.scootgreet]`
+//! overrides, so they are checked by their own rules.
 
 use std::path::{Path, PathBuf};
 
 use scootui::color::Color;
+
+use crate::layout::Side;
+
+#[cfg(test)]
+mod tests;
 
 /// The app name the fragment's allowlist is checked under.
 const APP: &str = "scootgreet";
@@ -51,6 +63,11 @@ pub struct Look {
     pub radius: u32,
     pub font_family: String,
     pub font_file: Option<PathBuf>,
+    /// The side the text column takes on every output.
+    pub side: Side,
+    /// The clock's family; empty: the text family at its display
+    /// optical size.
+    pub display_family: String,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
@@ -74,6 +91,8 @@ impl Default for Look {
             radius: 16,
             font_family: String::new(),
             font_file: None,
+            side: Side::Left,
+            display_family: String::new(),
         }
     }
 }
@@ -174,6 +193,26 @@ fn set_dotless(look: &mut Look, key: &str, value: &toml::Value, notes: &mut Vec<
             notes.push(format!("`{key}` refused ({refused}): default kept"));
         } else if let Some(path) = value.as_str() {
             look.font_file = Some(PathBuf::from(path));
+        }
+        return;
+    }
+    if key == scoot_look::allowlist::TEXT_SIDE_KEY {
+        if let Some(refused) = scoot_look::allowlist::check_text_side(value) {
+            notes.push(format!("`{key}` refused ({refused}): default kept"));
+        } else {
+            look.side = match value.as_str() {
+                Some("right") => Side::Right,
+                Some("center") => Side::Center,
+                _ => Side::Left,
+            };
+        }
+        return;
+    }
+    if key == scoot_look::allowlist::DISPLAY_FONT_KEY {
+        if let Some(refused) = scoot_look::allowlist::check_display_font(value) {
+            notes.push(format!("`{key}` refused ({refused}): default kept"));
+        } else if let Some(family) = value.as_str() {
+            look.display_family = family.to_owned();
         }
         return;
     }

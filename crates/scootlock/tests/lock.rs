@@ -114,7 +114,12 @@ const URGENT: [u8; 3] = [0xff, 0x5f, 0x6d];
 /// output: the kit's 2 px ring sits 2 px outside the field, which lifts
 /// 4 px while it is active.
 fn ring_probe() -> (u32, u32) {
-    let layout = scootlock::layout::layout(1600, 1000, 1, scootlock::layout::Side::Left, true);
+    ring_probe_on(scootlock::layout::Side::Left)
+}
+
+/// [`ring_probe`] with the text column on `side`.
+fn ring_probe_on(side: scootlock::layout::Side) -> (u32, u32) {
+    let layout = scootlock::layout::layout(1600, 1000, 1, side, true);
     let field = layout.card.unwrap().field;
     (field.x + field.w / 2, field.y - 4 - 2 - 1)
 }
@@ -529,4 +534,66 @@ fn the_avatar_shows_the_users_picture_and_a_bad_one_never_stops_the_lock() {
     let tile = avatar_pixel(&session, &icons, (centre.0, card.avatar.y + 4));
     assert_ne!(tile, [0, 0, 255]);
     assert_ne!(tile, LOCK_BG, "an avatar was drawn");
+}
+
+#[test]
+fn the_looks_text_side_moves_the_card_to_that_side() {
+    let Some(session) = session("side", 1) else {
+        return;
+    };
+    // A greeter fragment as `scoot look apply` writes it for a look whose
+    // subject is on the left.
+    let state = session.scratch.0.join("look-state");
+    std::fs::create_dir_all(state.join("look")).unwrap();
+    std::fs::write(
+        state.join("look").join("greet.toml"),
+        "text-side = \"right\"\n",
+    )
+    .unwrap();
+    let (right, left) = (
+        ring_probe_on(scootlock::layout::Side::Right),
+        ring_probe_on(scootlock::layout::Side::Left),
+    );
+    assert_ne!(right, left, "the probes must tell the sides apart");
+    let mut command = locker_command(&session, "password:hunter2");
+    command.env("SCOOT_LOOK_STATE", &state);
+    let mut child = Reaper(command.spawn().unwrap());
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 1);
+    type_text(&session, "x");
+    wait("the field's ring on the right", || {
+        session.scoot_screenshot(1).at(right.0, right.1) == ACCENT
+    });
+    assert_ne!(
+        session.scoot_screenshot(1).at(left.0, left.1),
+        ACCENT,
+        "a ring where the left-hand field would be"
+    );
+    key(&session, "Escape");
+    type_text(&session, "hunter2");
+    key(&session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+}
+
+#[test]
+fn an_output_name_that_matches_nothing_still_shows_the_field() {
+    let Some(session) = session("output", 2) else {
+        return;
+    };
+    // `--output NAME` for an output that is not there: the lock still
+    // happens and the field is still on a screen.
+    let mut command = locker_command(&session, "password:hunter2");
+    command.env("SCOOTLOCK_CHILD_OUTPUT", "no-such-output");
+    let mut child = Reaper(command.spawn().unwrap());
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 2);
+    let (x, y) = ring_probe();
+    type_text(&session, "x");
+    wait("the field's ring on an output", || {
+        (1..=2).any(|id| session.scoot_screenshot(id).at(x, y) == ACCENT)
+    });
+    key(&session, "Escape");
+    type_text(&session, "hunter2");
+    key(&session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
 }

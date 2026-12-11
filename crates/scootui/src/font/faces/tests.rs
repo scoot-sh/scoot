@@ -440,3 +440,79 @@ fn a_mapped_collection_gives_its_display_familys_faces() {
     assert!(super::load_display(&plain, &[300]).is_empty());
     assert!(super::load_display(&font, &[]).is_empty());
 }
+
+/// The text `spec` builds with the font directories holding only `dir`.
+fn looked_up(spec: &Spec<'_>, dir: &Path) -> (Text, Option<String>) {
+    let dir = dir.to_owned();
+    build(spec, move || vec![dir]).unwrap()
+}
+
+#[test]
+fn a_display_family_draws_the_display_runs_in_its_own_face() {
+    let s = Scratch::new("display-family");
+    s.face("Body-Regular.ttf", 600);
+    s.face("Clock-Regular.ttf", 900);
+    let spec = Spec {
+        family: "Body",
+        display: &[300],
+        display_family: "Clock",
+        ..Spec::default()
+    };
+    let (text, note) = looked_up(&spec, &s.0);
+    assert_eq!(note, None);
+    assert_eq!(text.display_faces().collect::<Vec<_>>(), [400]);
+    let display = Face::weight(300).with_display(true);
+    assert_eq!(text.measure_face(None, "3", 50.0, display), 45);
+    // Plain runs keep the body family.
+    assert_eq!(text.measure(None, "3", 50.0), 30);
+}
+
+#[test]
+fn a_display_family_with_an_optical_size_draws_it_at_the_wanted_weight() {
+    let s = Scratch::new("display-family-opsz");
+    s.face("Body-Regular.ttf", 600);
+    inter_variable(&s);
+    let spec = Spec {
+        family: "Body",
+        display: &[300],
+        display_family: "InterVariable",
+        ..Spec::default()
+    };
+    let (text, note) = looked_up(&spec, &s.0);
+    assert_eq!(note, None);
+    assert_eq!(text.display_faces().collect::<Vec<_>>(), [300]);
+}
+
+#[test]
+fn a_missing_display_family_keeps_the_ui_faces_display_size_with_a_note() {
+    let s = Scratch::new("display-family-missing");
+    inter_variable(&s);
+    let spec = Spec {
+        family: "InterVariable",
+        display: &[300],
+        display_family: "Nowhere Display",
+        ..Spec::default()
+    };
+    let (text, note) = looked_up(&spec, &s.0);
+    assert_eq!(text.display_faces().collect::<Vec<_>>(), [300]);
+    let note = note.expect("a note names the missing family");
+    assert!(note.contains("`Nowhere Display`"), "{note}");
+}
+
+#[test]
+fn no_display_family_draws_exactly_what_it_did() {
+    let s = Scratch::new("display-family-none");
+    inter_variable(&s);
+    for display_family in ["", "Nowhere"] {
+        let spec = Spec {
+            given: Some(&s.0.join("InterVariable.ttf")),
+            display: &[300],
+            display_family,
+            ..Spec::default()
+        };
+        // `--font` wins over every lookup: no directory is walked.
+        let (text, note) = build(&spec, || panic!("walked")).unwrap();
+        assert_eq!(note, None);
+        assert_eq!(text.display_faces().collect::<Vec<_>>(), [300]);
+    }
+}

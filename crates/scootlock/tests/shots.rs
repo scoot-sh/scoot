@@ -1,6 +1,7 @@
 //! Native screenshots of the lock screen, for review beside the lab's:
 //! every field state in afterglow and linen at 1920x1080, over scootbg's
-//! real blurred wallpaper, plus the zero-config screen. Runs only when
+//! real blurred wallpaper, plus the zero-config screen and the looks whose
+//! text takes the right (frostline, sumi) at rest. Runs only when
 //! `SCOOTLOCK_SHOTS=DIR` names where to write them (and skips without the
 //! `scoot` and `scootbg` binaries beside the locker). With
 //! `SCOOTLOCK_SHOTS_PICTURE=FILE` also, each look is shot once more with
@@ -241,6 +242,17 @@ fn native_shots() {
         let _lock = desk.locker("password:right");
         desk.shot(1, &out.join("zero-config-idle.png"));
         desk.shot(2, &out.join("zero-config-other-output.png"));
+    }
+
+    // The looks whose scene puts the subject on the left: the text on the
+    // right, on both outputs.
+    for look in ["frostline", "sumi"] {
+        let desk = Desk::start(look);
+        desk.look(look);
+        let _bg = desk.wallpaper(&repo().join("looks").join(look).join("wallpaper.webp"));
+        let _lock = desk.locker("password:right");
+        desk.shot(1, &out.join(format!("state-idle-{look}.png")));
+        desk.shot(2, &out.join(format!("other-output-{look}.png")));
     }
 
     for look in ["afterglow", "linen"] {

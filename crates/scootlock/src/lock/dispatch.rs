@@ -148,9 +148,13 @@ impl Dispatch<wl_output::WlOutput, u32> for App {
                 // A name that changes (or arrives after the first frame)
                 // may pick another backdrop picture.
                 if output.name.as_deref() != Some(name.as_str()) {
-                    output.name = Some(name.chars().take(64).collect());
+                    output.name = Some(name.chars().take(crate::cli::OUTPUT_NAME_MAX).collect());
                     if let Some(lock) = output.lock.as_mut() {
                         lock.invalidate();
+                    }
+                    // `--output NAME` may move the card to (or off) it.
+                    if app.start_output.is_some() {
+                        app.dirty_card();
                     }
                 }
             }

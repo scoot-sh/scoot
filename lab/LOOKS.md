@@ -637,13 +637,17 @@ Each native effect it needs is listed under `gap:greeter`.
 
 Every look draws scootlock's editorial lock (spec `https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234`,
 mock `src/scene/lock/`), the Nix desktop profile's default locker, in both
-modes. In aspirational mode the text column takes the third opposite the
-scene's `composition`, the same side table as above: left for Afterglow,
-Linen, Hearth, Matte Ink, Nocturne and Graphite, right for Frostline and
-Sumi; a centred subject (no shipped look has one) falls back to a centred
-hero clock (`gap:lock-subject-side`). Natively, and in native mode, the
-column is on the left for every look. An output narrower than 1.25:1 takes
-the hero clock in both. Down that one edge: the date in spaced
+modes. The text column takes the side the look's `[apps.scootlock]
+text-side` names, else the third opposite the scene's `composition`, the
+same side table as above: left for Afterglow, Linen, Hearth, Matte Ink,
+Nocturne and Graphite, right for Frostline and Sumi; a centred subject
+(no shipped look has one) falls back to a centred hero clock. Natively
+`scoot look apply` resolves the side into `greet.toml`'s `text-side`. In
+aspirational mode a photo over the look leaves the text on the left (its
+subject is unknown); natively and in native mode the look's side stands
+(`gap:lock-subject-side`). An output narrower than 1.25:1 takes the hero
+clock in both. A look's `fonts.display` names the clock's family on both
+sides. Down that one edge: the date in spaced
 capitals, the clock at 15 % of the output height (light weight on dark
 looks, regular on light ones), the user's avatar beside the name (their
 AccountsService picture, else their initials tile in the login's own

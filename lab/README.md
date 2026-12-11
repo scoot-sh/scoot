@@ -108,8 +108,9 @@ pin in `nix/design-lab.nix`.
   (`shape.ring-glow`) and staircase corners, scootbar with every module
   kind and its popups, scootlaunch, the Alt+Tab window switcher, a
   scootnotify stack and its notification center, the wob OSD and
-  scootlock's lock screen (both modes; its subject-aware side and the card
-  and column directions in aspirational mode only). Geometry follows the Rust sources
+  scootlock's lock screen (both modes, its text opposite the wallpaper's
+  subject; the card and column directions, and a photo's left side, in
+  aspirational mode only). Geometry follows the Rust sources
   (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
   **Greeter** surface replaces the desktop with scootgreet's login screen,

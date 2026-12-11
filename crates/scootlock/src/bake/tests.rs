@@ -292,17 +292,24 @@ fn empty_scenes_short_buffers_and_far_glows_bake_without_a_panic() {
     bake(&mut scene, (64, 64), &huge, dark_colors(), false);
 }
 
-/// Every shipped look's colors as scootlock reads them: the real render
-/// of its `greet.toml`, parsed by `look::parse`.
+/// Every shipped look as scootlock reads it: the real render of its
+/// `greet.toml`, with the composition of the scene beside its wallpaper
+/// as the look tool reads it, parsed by `look::parse`.
 fn shipped_looks() -> Vec<(String, Look)> {
     let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
-    let sources = scoot_look::catalog::discover_with(&[looks]).sources();
+    let sources = scoot_look::catalog::discover_with(std::slice::from_ref(&looks)).sources();
     assert!(sources.len() >= 8, "the shipped looks: {}", sources.len());
     sources
         .keys()
         .map(|name| {
             let resolved = scoot_look::resolve(&sources, name).expect("resolves");
-            let greet = scoot_look::render::render_greet(&resolved).expect("renders");
+            let inputs = scoot_look::render::RenderInputs {
+                wallpaper_composition: scoot_look::scene::composition_beside(
+                    &looks.join(name).join("wallpaper.webp"),
+                ),
+                ..scoot_look::render::RenderInputs::default()
+            };
+            let greet = scoot_look::render::render_greet(&resolved, &inputs).expect("renders");
             let (look, notes) = crate::look::parse(&greet);
             assert!(notes.is_empty(), "{name}: {notes:?}");
             (name.clone(), look)
@@ -396,6 +403,18 @@ const LOOKS: [&str; 8] = [
 ];
 
 #[test]
+fn the_shipped_looks_put_the_lock_text_opposite_their_subject() {
+    for (name, look) in shipped_looks() {
+        let side = match name.as_str() {
+            // Their scenes put the subject on the left.
+            "frostline" | "sumi" => Side::Right,
+            _ => Side::Left,
+        };
+        assert_eq!(look.side, side, "{name}");
+    }
+}
+
+#[test]
 fn every_shipped_look_has_its_contrast_test() {
     let names: Vec<String> = shipped_looks().into_iter().map(|(name, _)| name).collect();
     assert_eq!(names, LOOKS);
@@ -410,11 +429,11 @@ fn reads_every_text_over_its_worst_backdrops(name: &str) {
         .find(|(n, _)| n == name)
         .expect("a shipped look");
     let mut failures = Vec::new();
-    // The right side is the left mirrored (pinned above).
+    // On the side the look's own lock takes.
     for (w, h, scale, side) in [
-        (1280, 720, 1, Side::Left),
-        (720, 1280, 1, Side::Left),
-        (1920, 1080, 2, Side::Left),
+        (1280, 720, 1, look.side),
+        (720, 1280, 1, look.side),
+        (1920, 1080, 2, look.side),
     ] {
         let mut l = layout::layout(w, h, scale, side, true);
         // About Inter's measured "00:00" (2.6 em).
