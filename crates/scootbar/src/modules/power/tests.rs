@@ -103,7 +103,7 @@ fn destructive_rows_arm_first_and_perform_second() {
             "Lock",
             "Log out? Click again",
             "Suspend",
-            "Reboot",
+            "Restart",
             "Shut down"
         ]
     );
@@ -160,7 +160,7 @@ fn arming_another_row_disarms_the_first() {
             "Lock",
             "Log out",
             "Suspend? Click again",
-            "Reboot",
+            "Restart",
             "Shut down"
         ]
     );

@@ -1,4 +1,4 @@
-//! Preview images of the clock and the message line, in afterglow and
+//! Preview images of the clock, the message line and the power row, in afterglow and
 //! linen at 2x, one per state the lab auth kit's sheet draws (its Clock
 //! and Message line sections, and the failed, known-account lockout and
 //! checking fields with their rows), for a side-by-side at the same scale.
@@ -16,6 +16,8 @@ use super::field::{FieldPainter, FieldStyle, FieldView, PasswordFieldState};
 use super::field_tests::{afterglow, color, linen, view};
 use super::message::{Account, FAILED, MessageKind, MessageLine, MessagePainter, UNLOCKING};
 use super::password::PasswordEntry;
+use super::power::{PowerAction, PowerActions, PowerCan};
+use super::power_paint::{PowerPainter, PowerView};
 use crate::bound_text::LOCK_MESSAGE;
 use crate::color::Color;
 use crate::font::{Spec, text_with};
@@ -262,6 +264,58 @@ fn write_message_previews() {
                 field.paint(canvas, &mut text, &entry, &v, m, m);
                 let tops = field.message_tops(&v, m);
                 painter.paint(canvas, &mut text, line, m, tops);
+            });
+        }
+    }
+}
+
+/// The power row as the greeter's corner draws it: at rest, with the
+/// keyboard ring on Restart, with Shut down not offered, and the two
+/// confirms (Cancel focused; Tab on to the action).
+#[test]
+#[ignore = "writes preview PNGs; run by hand"]
+fn write_power_previews() {
+    let Some((dir, mut text)) = preview_text() else {
+        return;
+    };
+    let rest = PowerActions::new(PowerCan::default());
+    let withdrawn = PowerActions::new(PowerCan {
+        shut_down: false,
+        ..PowerCan::default()
+    });
+    let mut restart = rest;
+    restart.press(PowerAction::Restart, 0);
+    let mut shut_down = rest;
+    shut_down.press(PowerAction::ShutDown, 0);
+    let mut action = shut_down;
+    action.key(
+        super::line::KEY_TAB,
+        super::auth_chain::KeyMods::default(),
+        0,
+    );
+    let states = [
+        ("power-row", rest, None),
+        ("power-row-focus", rest, Some(PowerAction::Restart)),
+        ("power-row-unavailable", withdrawn, None),
+        ("power-confirm-restart", restart, None),
+        ("power-confirm-shut-down-action-focused", action, None),
+    ];
+    for look in looks() {
+        let painter = PowerPainter::new(look.style, SCALE);
+        for (name, power, ring) in states {
+            let v = PowerView {
+                power: &power,
+                ring,
+                hover: None,
+                pressed: None,
+                reduced_motion: false,
+            };
+            // The widget's corner 24 px in, as the greeter's POWER_INSET,
+            // with room under the row for a focus label.
+            let (w, h) = (px(360), px(116));
+            let (right, bottom) = (w - px(24), px(64));
+            image(&dir, name, &look, (w, h), |canvas| {
+                painter.paint(canvas, &mut text, &v, right, bottom, 0);
             });
         }
     }

@@ -1,4 +1,4 @@
-//! The power module: lock, log out, suspend, reboot and shut down from
+//! The power module: lock, log out, suspend, restart and shut down from
 //! a popup menu with a confirm step.
 //!
 //! One icon (the docs' example is MDI power, U+F0425) and no text: a click
@@ -24,9 +24,10 @@
 //!   over its control socket (the button modules' path). Without a command
 //!   and with scoot unreachable the row is absent from the menu and an
 //!   invoke of it is refused aloud, rather than flapping with the socket.
-//! - **Suspend / Reboot / Shut down**: `suspend-command` and friends when
-//!   set, else logind over the system bus (`Suspend`/`Reboot`/`PowerOff`
-//!   with `interactive: true`, so polkit decides). A row whose
+//! - **Suspend / Restart / Shut down**: `suspend-command`,
+//!   `reboot-command` and `poweroff-command` when set, else logind over
+//!   the system bus (`Suspend`/`Reboot`/`PowerOff` with
+//!   `interactive: true`, so polkit decides). A row whose
 //!   `CanSuspend`/`CanReboot`/`CanPowerOff` answers `no` or `na` is hidden
 //!   (asked when the popup opens — answers older than a minute are
 //!   re-asked — not per frame or per refill); anything else — `yes`,
@@ -157,7 +158,9 @@ impl Row {
             Self::Lock => "Lock",
             Self::Logout => "Log out",
             Self::Suspend => "Suspend",
-            Self::Reboot => "Reboot",
+            // "Restart", never "Reboot": the greeter's word too
+            // (scootui's PowerAction). The row's name stays `reboot`.
+            Self::Reboot => "Restart",
             Self::Poweroff => "Shut down",
         }
     }
@@ -293,7 +296,7 @@ impl Power {
             Row::Reboot => {
                 if self.commands[Row::Reboot.index()].is_empty() && self.can(Row::Reboot).refused()
                 {
-                    return Err("logind reports reboot is unavailable (CanReboot is no)");
+                    return Err("logind reports restart is unavailable (CanReboot is no)");
                 }
             }
             Row::Poweroff => {

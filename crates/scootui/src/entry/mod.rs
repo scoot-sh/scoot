@@ -45,6 +45,12 @@
 //! stops, Escape back to the field, Enter and Space to the focused control,
 //! and stray typing into the field.
 //!
+//! In the greeter's corner, [`PowerActions`] holds the power row's state
+//! (Suspend at once; Restart and Shut down through an inline confirm with
+//! a 400 ms guard and a 10 s revert, never acting on its own) and
+//! [`PowerPainter`] draws the row and the confirm's capsule; the app
+//! performs what [`PowerOutcome::Perform`] names.
+//!
 //! Under the field, a [`MessageLine`] (drawn by [`MessagePainter`]) says
 //! what happened: PAM's untrusted text bounded on arrival, the busy line,
 //! a failure, or a lockout counting down on the caller's clock (scoot's
@@ -114,6 +120,8 @@ mod list;
 mod message;
 mod paint;
 mod password;
+mod power;
+mod power_paint;
 mod ring;
 mod secret;
 
@@ -143,6 +151,10 @@ mod goldens;
 mod message_tests;
 #[cfg(test)]
 mod password_tests;
+#[cfg(test)]
+mod power_paint_tests;
+#[cfg(test)]
+mod power_tests;
 #[cfg(test)]
 mod round_tests;
 #[cfg(test)]
@@ -180,5 +192,7 @@ pub use paint::{
     paint_selector,
 };
 pub use password::{KeyOutcome, PasswordEntry, PasteError, PastePolicy};
+pub use power::{ConfirmFocus, PowerAction, PowerActions, PowerCan, PowerOutcome};
+pub use power_paint::{ConfirmLayout, PowerHit, PowerLayout, PowerPainter, PowerView};
 pub use ring::FocusRing;
 pub use secret::{MAX_SECRET_BYTES, SecretBuf, SecretProtection, SecretStorage, SecretStore};
