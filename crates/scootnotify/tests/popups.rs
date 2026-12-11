@@ -1359,6 +1359,120 @@ fn empty_holds_no_surface_or_buffers() {
     kill(server);
 }
 
+/// What each of `pid`'s fds is, by its `/proc/PID/fd` link: `stdio` for
+/// 0 to 2, else the link's kind (`socket`, `timerfd`, `inotify`, ...) or,
+/// for a file, its name. Sorted, so a test compares whole sets.
+fn fd_kinds(pid: u32) -> Vec<String> {
+    let mut kinds: Vec<String> = std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .unwrap()
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let fd: u32 = entry.file_name().to_str()?.parse().ok()?;
+            let link = std::fs::read_link(entry.path()).ok()?;
+            let link = link.to_string_lossy().into_owned();
+            Some(if fd <= 2 {
+                String::from("stdio")
+            } else if link.starts_with("socket:") {
+                String::from("socket")
+            } else if let Some(kind) = link.strip_prefix("anon_inode:") {
+                kind.trim_matches(['[', ']']).to_owned()
+            } else {
+                Path::new(&link)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or(link)
+            })
+        })
+        .collect();
+    kinds.sort();
+    kinds
+}
+
+/// The threads `pid` runs.
+fn threads(pid: u32) -> usize {
+    std::fs::read_dir(format!("/proc/{pid}/task"))
+        .unwrap()
+        .count()
+}
+
+/// A fresh daemon under scoot holds nine fds and one thread: stdio, the
+/// session bus, the control socket's lock, listener and spare, the
+/// Wayland connection and the one scoot subscription (toasts and reduced
+/// transparency). No timer, no worker pipes, no second scoot connection.
+#[test]
+fn a_fresh_daemon_holds_nine_fds_and_one_thread() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("fds", 1) else {
+        return;
+    };
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    std::thread::sleep(Duration::from_secs(1));
+    let pid = server.id();
+    let lock = format!("scootnotify-{}.lock", session.wayland_display);
+    let mut want = vec![
+        String::from("stdio"),
+        String::from("stdio"),
+        String::from("stdio"),
+        lock,
+    ];
+    want.extend(std::iter::repeat_n(String::from("socket"), 5));
+    want.sort();
+    assert_eq!(fd_kinds(pid), want, "the idle daemon's fds");
+    assert_eq!(threads(pid), 1, "the idle daemon's threads");
+    kill(server);
+}
+
+/// A card that owes an expiry adds the one timerfd while it shows (and
+/// the bar feed's owed watch, as these tests run with no bar); once it
+/// expires the timer is closed again.
+#[test]
+fn the_expiry_timer_lives_only_while_a_card_owes_it() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("timerfd", 1) else {
+        return;
+    };
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    let pid = server.id();
+    let count = |kind: &str| fd_kinds(pid).iter().filter(|k| *k == kind).count();
+    assert_eq!(count("timerfd"), 0, "an idle daemon holds no timer");
+    let (x0, y0) = stack_origin();
+    notify(
+        &mut client,
+        &mut server,
+        &log,
+        "a",
+        0,
+        "Hello",
+        "World",
+        &[],
+        &[],
+        1500,
+        151,
+    );
+    wait_shown(&mut server, &log, "the card", || {
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
+    });
+    assert_eq!(
+        count("timerfd"),
+        1,
+        "a card that will expire arms one timer"
+    );
+    assert_eq!(threads(pid), 1, "a card starts no thread");
+    let start = Instant::now();
+    while count("timerfd") != 0 {
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "the timer outlived the card's expiry"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    kill(server);
+}
+
 /// No cards, no wakeups: the timerfd disarms and the loop sleeps on
 /// its fds alone.
 #[test]

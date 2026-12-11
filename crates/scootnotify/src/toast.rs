@@ -360,6 +360,5 @@ impl Showing {
     }
 }
 
-pub mod subscribe;
 #[cfg(test)]
 mod tests;

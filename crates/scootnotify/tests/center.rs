@@ -207,21 +207,35 @@ fn watch_signals(client: &mut Conn) {
     });
 }
 
-/// The daemon's open fds, less the bar feed's inotify watch: that one
-/// comes and goes on the feed's own schedule (armed while a push is owed
-/// and no bar listens), so counting it would make a before/after compare
-/// depend on when the feed got to it.
+/// The daemon's open fds, less those that come and go on their own
+/// schedule, so a before/after compare counts the center's alone: the bar
+/// feed's inotify watch (armed while a push is owed and no bar listens),
+/// the expiry timerfd (open while a card owes a deadline), and the minimap
+/// resolver's socketpair, two fds once a focused row or hovered card has
+/// started its worker thread.
 fn fds(daemon: &Child) -> usize {
-    std::fs::read_dir(format!("/proc/{}/fd", daemon.id()))
+    let pid = daemon.id();
+    let count = std::fs::read_dir(format!("/proc/{pid}/fd"))
         .map(|dir| {
             dir.filter_map(Result::ok)
                 .filter(|entry| {
-                    std::fs::read_link(entry.path())
-                        .map_or(true, |to| to.to_string_lossy() != "anon_inode:inotify")
+                    std::fs::read_link(entry.path()).map_or(true, |to| {
+                        let to = to.to_string_lossy();
+                        to != "anon_inode:inotify" && to != "anon_inode:[timerfd]"
+                    })
                 })
                 .count()
         })
-        .unwrap_or(0)
+        .unwrap_or(0);
+    let resolver = std::fs::read_dir(format!("/proc/{pid}/task"))
+        .map(|tasks| {
+            tasks.filter_map(Result::ok).any(|task| {
+                std::fs::read_to_string(task.path().join("comm"))
+                    .is_ok_and(|comm| comm.trim() == "scootnotify-sou")
+            })
+        })
+        .unwrap_or(false);
+    if resolver { count - 2 } else { count }
 }
 
 fn kill(mut child: Child) {
@@ -256,7 +270,7 @@ fn the_center_shows_held_notifications_and_an_action_reaches_the_app() {
     notify(&mut client, "Build", "Done", &[], 502);
     notify(&mut client, "Build", "Started", &[], 503);
     // What changes from here is the center's alone (`fds` leaves out the
-    // feed's watch, which comes and goes on its own).
+    // fds that come and go on their own).
     let baseline = fds(&daemon);
     let out = msg(&session, &bus, &["center", "open"]);
     assert!(

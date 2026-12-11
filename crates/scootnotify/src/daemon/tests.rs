@@ -5,8 +5,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{
-    Marked, Marks, Move, Pending, SourceKey, Sources, current_tether, next_wake, tether_after,
-    tether_for, wanted_source,
+    Marked, Marks, Move, Pending, SourceKey, Sources, arm_timer, current_tether, expiry_fallback,
+    next_wake, tether_after, tether_for, wanted_source,
 };
 use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
@@ -364,4 +364,44 @@ fn the_timer_is_armed_only_while_a_visible_card_owes_a_relabel_or_an_expiry() {
     assert_eq!(next_wake(Some(later), None), Some(later));
     assert_eq!(next_wake(None, Some(soon)), Some(soon));
     assert_eq!(next_wake(Some(later), Some(soon)), Some(soon));
+}
+
+#[test]
+fn the_expiry_timer_exists_only_while_a_deadline_is_owed() {
+    let mut timer = None;
+    arm_timer(&mut timer, None);
+    assert!(timer.is_none(), "nothing owed opens nothing");
+    let at = Instant::now() + Duration::from_secs(5);
+    arm_timer(&mut timer, Some(at));
+    assert!(timer.is_some(), "a deadline opens the timer");
+    arm_timer(&mut timer, Some(at + Duration::from_secs(1)));
+    assert!(timer.is_some(), "a new deadline re-arms the same timer");
+    arm_timer(&mut timer, None);
+    assert!(timer.is_none(), "the last deadline gone closes it");
+}
+
+#[test]
+fn without_a_timer_the_poll_waits_no_longer_than_the_deadline() {
+    let now = Instant::now();
+    let at = now + Duration::from_millis(250);
+    assert_eq!(
+        expiry_fallback(false, Some(at), now),
+        Some(Duration::from_millis(250)),
+        "a timer that could not be made leaves the poll to keep the deadline"
+    );
+    assert_eq!(
+        expiry_fallback(false, Some(now - Duration::from_secs(1)), now),
+        Some(Duration::ZERO),
+        "a deadline already past polls at once"
+    );
+    assert_eq!(
+        expiry_fallback(true, Some(at), now),
+        None,
+        "the timer keeps it"
+    );
+    assert_eq!(
+        expiry_fallback(false, None, now),
+        None,
+        "nothing owed, no timeout"
+    );
 }

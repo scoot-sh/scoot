@@ -38,6 +38,7 @@ pub mod origin;
 pub mod popup;
 pub mod quiet;
 mod refused;
+pub mod scoot_events;
 mod source;
 pub mod toast;
 pub mod toast_surface;
