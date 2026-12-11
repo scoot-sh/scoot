@@ -11,6 +11,9 @@
 //!   [`CONFIRM_REVERT_MS`] with no input all close it with nothing done.
 //!   Any key or pointer press while it is open restarts that wait. It
 //!   shows no countdown, and the revert is the only wake it asks for.
+//!   Input that arrives after the wait ran out, before the app's tick,
+//!   finds it closed ([`PowerOutcome::Disarmed`]): the revert is checked
+//!   first, so a stale confirm never acts.
 //! - An action the system does not offer ([`PowerCan`]) is disabled:
 //!   skipped by focus, its presses ignored. Withdrawing the armed one
 //!   closes the confirm.
@@ -227,6 +230,9 @@ impl PowerActions {
     /// down arm their confirm. Ignored for an action not offered, and while
     /// a confirm is open (the row is not shown).
     pub fn press(&mut self, action: PowerAction, now: u32) -> PowerOutcome {
+        if let Some(over) = self.expire(now) {
+            return over;
+        }
         if self.armed.is_some() || !self.allows(action) {
             return PowerOutcome::Ignored;
         }
@@ -246,6 +252,9 @@ impl PowerActions {
     /// closed, unless it armed less than [`CONFIRM_GUARD_MS`] ago (then
     /// ignored, and the confirm stays open). Ignored with nothing armed.
     pub fn confirm(&mut self, now: u32) -> PowerOutcome {
+        if let Some(over) = self.expire(now) {
+            return over;
+        }
         let Some(armed) = self.armed.as_mut() else {
             return PowerOutcome::Ignored;
         };
@@ -272,11 +281,17 @@ impl PowerActions {
     }
 
     /// A pointer press anywhere in the widget at `now`: restarts the
-    /// revert's wait while a confirm is open.
-    pub fn input(&mut self, now: u32) {
+    /// revert's wait while a confirm is open. Answers
+    /// [`PowerOutcome::Disarmed`] when the confirm's wait had already run
+    /// out (no tick came between): the input is too late to keep it.
+    pub fn input(&mut self, now: u32) -> PowerOutcome {
+        if let Some(over) = self.expire(now) {
+            return over;
+        }
         if let Some(armed) = self.armed.as_mut() {
             armed.input = now;
         }
+        PowerOutcome::Ignored
     }
 
     /// A key at `now` while focus is in the power row. With nothing armed,
@@ -291,6 +306,9 @@ impl PowerActions {
     /// - Any other key is swallowed: an open confirm takes every key but
     ///   a Tab out, as an open stop does in the chain.
     pub fn key(&mut self, keysym: u32, mods: KeyMods, now: u32) -> PowerOutcome {
+        if let Some(over) = self.expire(now) {
+            return over;
+        }
         let Some(armed) = self.armed.as_mut() else {
             return PowerOutcome::Pass;
         };
@@ -339,6 +357,17 @@ impl PowerActions {
     pub fn next_wake(&self, now: u32) -> Option<u32> {
         let armed = self.armed?;
         Some(CONFIRM_REVERT_MS.saturating_sub(elapsed_ms(now, armed.input)))
+    }
+
+    /// The revert, run before any input at `now` is taken: a press, key or
+    /// activation that arrives after the wait ran out, with no tick in
+    /// between, finds the confirm already closed. `Some(Disarmed)` then,
+    /// and the input is spent on closing it; `None` while it still holds.
+    fn expire(&mut self, now: u32) -> Option<PowerOutcome> {
+        match self.tick(now) {
+            PowerOutcome::Ignored => None,
+            over => Some(over),
+        }
     }
 
     fn disarm(&mut self) -> PowerOutcome {

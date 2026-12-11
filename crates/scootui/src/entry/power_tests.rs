@@ -228,6 +228,43 @@ fn any_key_or_pointer_press_restarts_the_revert() {
 }
 
 #[test]
+fn input_after_the_wait_ran_out_finds_the_confirm_closed_even_with_no_tick_between() {
+    let late = T0 + CONFIRM_REVERT_MS + 1;
+    for action in [PowerAction::Restart, PowerAction::ShutDown] {
+        // The action, from the pointer or from Enter on it: never performed.
+        let mut p = armed(action);
+        assert_eq!(p.confirm(late), PowerOutcome::Disarmed(action));
+        assert_eq!(p.armed(), None);
+        let mut p = armed(action);
+        // Tab to the action at the arming, then nothing for the wait.
+        p.key(KEY_TAB, NONE, T0);
+        assert_eq!(
+            p.key(KEY_RETURN, NONE, late),
+            PowerOutcome::Disarmed(action)
+        );
+        assert_eq!(p.armed(), None);
+        // Any other key, a pointer press, a row press: closed, not kept.
+        let mut p = armed(action);
+        assert_eq!(
+            p.key(u32::from(b'a'), NONE, late),
+            PowerOutcome::Disarmed(action)
+        );
+        let mut p = armed(action);
+        assert_eq!(p.input(late), PowerOutcome::Disarmed(action));
+        assert_eq!(p.tick(late + 1), PowerOutcome::Ignored, "already closed");
+        let mut p = armed(action);
+        assert_eq!(
+            p.press(PowerAction::Suspend, late),
+            PowerOutcome::Disarmed(action)
+        );
+        // Just before the deadline, the input still counts and keeps it.
+        let mut p = armed(action);
+        assert_eq!(p.input(late - 2), PowerOutcome::Ignored);
+        assert_eq!(p.armed(), Some(action));
+    }
+}
+
+#[test]
 fn the_revert_is_the_only_wake_and_it_draws_no_countdown() {
     let p = row();
     assert_eq!(p.next_wake(T0), None, "the row at rest never wakes");
