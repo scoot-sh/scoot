@@ -76,7 +76,7 @@ fn hero_at_1080_matches_the_spec() {
     assert_eq!(card.name.rect.y, 724);
     assert_eq!((card.field.x, card.field.y), (780, 764));
     assert_eq!(card.message.rect.y, 824);
-    assert_eq!(card.field_align, Align::Center);
+    assert!(!card.compact);
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn scale_multiplies_every_box() {
     assert_eq!(two.time.em, one.time.em * 2.0);
     let (c1, c2) = (one.card.unwrap(), two.card.unwrap());
     assert_eq!(c2.field.w, c1.field.w * 2);
-    assert_eq!(c2.dot, 16);
+    assert_eq!(c2.message.rect.h, c1.message.rect.h * 2);
     assert_eq!(c2.px, 2);
 }
 

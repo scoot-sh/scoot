@@ -1,25 +1,39 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::note::{MAX_NOTE_CHARS, sanitize};
+use super::note::sanitize;
 use super::policy::{
     BASE_BACKOFF, FREE_ATTEMPTS, MAX_BACKOFF, PROGRESS_DELAY, Policy, Progress, SLOW_DELAY,
     UiState, backoff,
 };
 use super::worker::{Event, Gone, MAX_SECRET_BYTES, SubmitError, Worker};
 use super::*;
+use scootui::bound_text::{LOCK_MESSAGE, bound_text};
 
 #[test]
-fn a_note_is_one_bounded_printable_line() {
-    assert_eq!(
-        sanitize(b"  account\n\tlocked \x1b[2J  for 5 min "),
-        "account locked [2J for 5 min"
-    );
+fn a_note_goes_through_the_shared_sanitizer_with_the_lock_bound() {
+    for text in [
+        "  account\n\tlocked \x1b[2J  for 5 min ",
+        "a\u{202e}b\u{200b}c",
+        "one\ntwo\nthree",
+        "",
+        "\n\n",
+    ] {
+        assert_eq!(sanitize(text.as_bytes()), bound_text(text, &LOCK_MESSAGE));
+    }
     assert_eq!(sanitize(b"\xff\xfeok"), "\u{fffd}\u{fffd}ok");
-    assert_eq!(sanitize("a\u{202e}b\u{200b}c".as_bytes()), "a b c");
+    // No escape, no bidi override, no zero-width character survives.
+    let clean = sanitize("a\u{202e}b\u{200b}c\x1b[2J".as_bytes());
+    assert!(
+        !clean
+            .chars()
+            .any(|c| c.is_control() || c == '\u{202e}' || c == '\u{200b}')
+    );
+    // Two lines at most, 120 characters, the cut marked.
     let long = sanitize(&[b'x'; 1000]);
-    assert_eq!(long.chars().count(), MAX_NOTE_CHARS + 1);
+    assert_eq!(long.chars().count(), 120);
     assert!(long.ends_with('…'));
+    assert!(sanitize(b"one\ntwo\nthree").lines().count() <= 2);
     assert_eq!(sanitize(b""), "");
     assert_eq!(sanitize(b"\n\n"), "");
 }
@@ -352,7 +366,40 @@ fn wrong_passwords_lock_out_after_the_free_ones_and_count_down() {
     );
     now += BASE_BACKOFF;
     assert!(policy.may_submit(now, false));
-    assert!(matches!(policy.ui_state(now, true), UiState::Failed { .. }));
+}
+
+#[test]
+fn a_finished_lockout_rests_and_says_you_can_try_again_until_the_next_key() {
+    let mut policy = Policy::new();
+    policy.locked();
+    let now = Instant::now();
+    for _ in 0..FREE_ATTEMPTS {
+        policy.submitted(now);
+        policy.rejected(now, true);
+    }
+    assert!(!policy.lockout_over(now), "not over while it runs");
+    let end = now + BASE_BACKOFF;
+    // At 0 s left: at rest (no failure ring), the line says it is over,
+    // whether or not tick has run yet.
+    assert_eq!(policy.ui_state(end, true), UiState::Idle);
+    assert_eq!(policy.ui_state(end, false), UiState::Typing);
+    assert!(policy.lockout_over(end));
+    policy.tick(end);
+    assert_eq!(policy.ui_state(end, true), UiState::Idle);
+    assert!(policy.lockout_over(end));
+    assert!(policy.may_submit(end, false));
+    // The next key ends the line...
+    policy.edited();
+    assert!(!policy.lockout_over(end));
+    // ...and so does the next Enter.
+    for _ in 0..FREE_ATTEMPTS {
+        policy.submitted(end);
+        policy.rejected(end, true);
+    }
+    let later = end + MAX_BACKOFF;
+    assert!(policy.lockout_over(later));
+    policy.submitted(later);
+    assert!(!policy.lockout_over(later));
 }
 
 #[test]
@@ -460,7 +507,9 @@ fn a_modules_note_survives_the_rejection_that_follows_it() {
 
 #[test]
 fn arabic_letter_mark_and_word_joiners_are_stripped() {
-    assert_eq!(sanitize("a\u{061c}b\u{2060}c".as_bytes()), "a b c");
+    // The shared sanitizer drops invisible format controls outright, so a
+    // note cannot smuggle bidi or joiner marks onto the lock screen.
+    assert_eq!(sanitize("a\u{061c}b\u{2060}c".as_bytes()), "abc");
 }
 
 #[test]

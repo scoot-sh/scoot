@@ -257,6 +257,7 @@ fn native_shots() {
         }
         shot("lockout");
         std::thread::sleep(Duration::from_millis(2200));
+        shot("lockout-over");
         desk.type_text("right");
         desk.key("Return");
         let deadline = Instant::now() + Duration::from_secs(10);

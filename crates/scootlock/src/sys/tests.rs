@@ -2,85 +2,8 @@ use std::ffi::{CStr, CString};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use super::mem::{SecretBuf, wipe};
 use super::pam::{self, NoteKind, PAM_MAX_NUM_MSG, converse_for_test};
 use super::passwd::{self, full_name};
-
-#[test]
-fn a_secret_buffer_starts_zeroed_and_is_its_asked_size() {
-    let buf = SecretBuf::new(1000).unwrap();
-    assert_eq!(buf.len(), 1000);
-    assert!(buf.as_slice().iter().all(|&b| b == 0));
-}
-
-#[test]
-fn a_zero_length_secret_buffer_still_holds_one_byte() {
-    let buf = SecretBuf::new(0).unwrap();
-    assert_eq!(buf.len(), 1);
-}
-
-#[test]
-fn wipe_zeroes_every_byte() {
-    let mut buf = SecretBuf::new(64).unwrap();
-    buf.as_mut_slice().fill(0xa5);
-    buf.wipe();
-    assert!(buf.as_slice().iter().all(|&b| b == 0));
-    let mut stack = [7u8; 33];
-    wipe(&mut stack);
-    assert_eq!(stack, [0u8; 33]);
-}
-
-#[test]
-fn a_leaked_buffer_is_the_same_memory_and_wipes() {
-    let buf = SecretBuf::new(16).unwrap();
-    let slice = buf.leak();
-    assert_eq!(slice.len(), 16);
-    slice[0] = 1;
-    wipe(slice);
-    assert!(slice.iter().all(|&b| b == 0));
-}
-
-#[test]
-fn the_debug_form_never_prints_the_bytes() {
-    let mut buf = SecretBuf::new(8).unwrap();
-    buf.as_mut_slice().copy_from_slice(b"hunter22");
-    let shown = format!("{buf:?}");
-    assert!(!shown.contains("hunter"), "{shown}");
-    assert!(!shown.contains("104"), "{shown}");
-}
-
-/// The `VmFlags` of the mapping holding `addr`, from /proc/self/smaps.
-fn vm_flags(addr: usize) -> Option<String> {
-    let smaps = std::fs::read_to_string("/proc/self/smaps").ok()?;
-    let mut lines = smaps.lines();
-    while let Some(line) = lines.next() {
-        let Some((range, _)) = line.split_once(' ') else {
-            continue;
-        };
-        let Some((lo, hi)) = range.split_once('-') else {
-            continue;
-        };
-        let (Ok(lo), Ok(hi)) = (usize::from_str_radix(lo, 16), usize::from_str_radix(hi, 16))
-        else {
-            continue;
-        };
-        if (lo..hi).contains(&addr) {
-            return lines
-                .by_ref()
-                .find_map(|l| l.strip_prefix("VmFlags:").map(str::to_owned));
-        }
-    }
-    None
-}
-
-#[test]
-fn the_secret_pages_stay_out_of_core_dumps_and_forks() {
-    let buf = SecretBuf::new(4096).unwrap();
-    let flags = vm_flags(buf.as_slice().as_ptr() as usize).expect("the mapping is in smaps");
-    let flags: Vec<&str> = flags.split_whitespace().collect();
-    assert!(flags.contains(&"dd"), "MADV_DONTDUMP: {flags:?}");
-    assert!(flags.contains(&"wf"), "MADV_WIPEONFORK: {flags:?}");
-}
 
 fn no_notes() -> impl FnMut(NoteKind, &[u8]) {
     |_: NoteKind, _: &[u8]| {}
@@ -227,11 +150,19 @@ fn the_gecos_full_name_is_its_first_field_cleaned() {
         full_name(b"Ada Lovelace,Room 1,555,,"),
         Some("Ada Lovelace".into())
     );
-    assert_eq!(full_name(b"  Ada \x1b[31m ,x"), Some("Ada [31m".into()));
+    // The shared sanitizer with the name bound: escapes gone, one line,
+    // 128 bytes with the ellipsis.
+    let name = full_name(b"  Ada \x1b[31m ,x").unwrap();
+    assert_eq!(
+        name,
+        scootui::bound_text::bound_text("  Ada \x1b[31m ", &scootui::bound_text::NAME)
+    );
+    assert!(!name.chars().any(char::is_control));
     assert_eq!(full_name(b""), None);
     assert_eq!(full_name(b",,,"), None);
     assert_eq!(full_name(&[0xff, b'a']), Some("\u{fffd}a".into()));
-    assert_eq!(full_name(&[b'x'; 500]).map(|s| s.len()), Some(64));
+    let long = full_name(&[b'x'; 500]).unwrap();
+    assert!(long.len() <= 128 && long.ends_with('…'));
 }
 
 #[test]

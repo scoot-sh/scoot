@@ -65,6 +65,8 @@ keep the name `scootlock`.
   to two lines.
 - After three wrong passwords in a row, Enter is ignored for 2 seconds,
   then 4, 8 and so on up to 30 seconds. You can keep typing meanwhile.
+  The field counts the wait down and says "You can try again now." when
+  it ends.
   Restarting scootlock resets this count; `pam_faillock`, if your system
   uses it, is the limit that persists.
 - An input method never sees the password: scootlock does not use one.

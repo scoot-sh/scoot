@@ -5,10 +5,11 @@
 //! ## Handing the secret over
 //!
 //! The UI thread copies the entry's bytes into the worker's own
-//! [`SecretBuf`] (behind a mutex the two threads share) and then wipes the
-//! entry, so between keystrokes and the check there is exactly one copy.
-//! The worker checks that copy and wipes it as soon as the check returns,
-//! whatever the verdict. Only one check is in flight at a time: the UI
+//! [`SecretBuf`] (locked pages, [`crate::secret`]; behind a mutex the two
+//! threads share). The entry keeps its bytes, disabled, while the check
+//! runs, so the field draws its dots from them, and wipes them when the
+//! answer comes. The worker checks its copy and wipes it as soon as the
+//! check returns, whatever the verdict. Only one check is in flight at a time: the UI
 //! submits again only after it has read the previous `Done`.
 //!
 //! ## Waking the loop
@@ -37,11 +38,11 @@ use std::thread::JoinHandle;
 
 use rustix::event::EventfdFlags;
 
-use super::{Authenticated, Authenticator, Note, Rejection, Verdict};
-use crate::sys::mem::SecretBuf;
+use scootui::entry::{SecretBuf, SecretProtection};
 
-/// The largest secret a check accepts, in bytes: the entry's cap.
-pub const MAX_SECRET_BYTES: usize = 1024;
+use super::{Authenticated, Authenticator, Note, Rejection, Verdict};
+pub use crate::secret::MAX_SECRET_BYTES;
+use crate::secret::{self, NoRegion};
 
 /// What the worker says.
 #[derive(Debug)]
@@ -104,13 +105,16 @@ impl Drop for WakeOnExit {
 
 impl Worker {
     /// Start the thread with `auth`. The secret pages are allocated here,
-    /// once.
+    /// once; with no locked region for them the worker is not started
+    /// ([`crate::secret::locked`]).
     pub fn spawn<A: Authenticator>(mut auth: A) -> io::Result<Self> {
         let wake_fd = Arc::new(rustix::event::eventfd(
             0,
             EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK,
         )?);
-        let secret = Arc::new(Mutex::new(SecretBuf::new(MAX_SECRET_BYTES)?));
+        let secret = secret::locked(MAX_SECRET_BYTES)
+            .map_err(|NoRegion| io::Error::other(NoRegion.to_string()))?;
+        let secret = Arc::new(Mutex::new(secret));
         let (request_tx, request_rx) = mpsc::channel::<usize>();
         let (event_tx, event_rx) = mpsc::channel::<Event>();
         let thread_wake = Arc::clone(&wake_fd);
@@ -137,9 +141,10 @@ impl Worker {
         })
     }
 
-    /// Whether the secret pages are locked out of swap.
-    pub fn secret_mlocked(&self) -> bool {
-        self.secret.lock().map(|s| s.mlocked()).unwrap_or(false)
+    /// What protects the worker's copy (the caller warns when it is not
+    /// everything). Not a secret.
+    pub fn secret_protection(&self) -> Option<SecretProtection> {
+        self.secret.lock().ok().map(|s| s.protection())
     }
 
     /// The fd to poll for [`Worker::poll`].
@@ -169,15 +174,15 @@ impl Worker {
             let Ok(mut buf) = self.secret.lock() else {
                 return Err(SubmitError::Gone);
             };
-            buf.wipe();
-            let Some(slot) = buf.as_mut_slice().get_mut(..secret.len()) else {
+            buf.clear();
+            let Some(slot) = buf.as_mut_bytes().get_mut(..secret.len()) else {
                 return Err(SubmitError::TooLong);
             };
             slot.copy_from_slice(secret);
         }
         if requests.send(secret.len()).is_err() {
             if let Ok(mut buf) = self.secret.lock() {
-                buf.wipe();
+                buf.clear();
             }
             return Err(SubmitError::Gone);
         }
@@ -228,7 +233,7 @@ impl Drop for Worker {
         // wait on it with the connection open. The worker wipes its copy
         // as soon as its check returns; the pages die with the process.
         if let Ok(mut buf) = self.secret.try_lock() {
-            buf.wipe();
+            buf.clear();
         }
     }
 }
@@ -248,7 +253,7 @@ fn run(
             return;
         };
         let verdict = {
-            let secret = buf.as_slice().get(..len).unwrap_or(&[]);
+            let secret = buf.as_bytes().get(..len).unwrap_or(&[]);
             let mut note = |note: Note| {
                 if events.send(Event::Note(note)).is_ok() {
                     wake(wake_fd);
@@ -256,7 +261,7 @@ fn run(
             };
             auth.check(secret, &mut note)
         };
-        buf.wipe();
+        buf.clear();
         drop(buf);
         let result = match verdict {
             Verdict::Accepted => Ok(Authenticated::new()),
@@ -275,7 +280,7 @@ impl Worker {
     pub(crate) fn secret_snapshot(&self) -> Vec<u8> {
         self.secret
             .lock()
-            .map(|s| s.as_slice().to_vec())
+            .map(|s| s.as_bytes().to_vec())
             .unwrap_or_default()
     }
 }

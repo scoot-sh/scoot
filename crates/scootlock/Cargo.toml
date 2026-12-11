@@ -23,11 +23,13 @@ scoot-rt.workspace = true
 scoot-version.workspace = true
 # The look layer's allowlist, value grammar and state-dir rule.
 scoot-look.workspace = true
-# The password entry (masked, into a caller-supplied never-resized buffer,
-# no copy, no paste, no IME), the canvas and text, the buffer pool and the
-# seat keyboard (keymap, modifiers, Caps Lock, repeat, Compose). No `icons`,
-# no `widgets`, no `control`: a locker draws text and shapes only.
-scootui = { path = "../scootui", default-features = false, features = ["entry", "surfaces", "keyboard"] }
+# The shared auth kit: the password entry (masked, no copy, no paste, no
+# IME) over a `SecretBuf` in locked, never-dumped pages (`locked-secret`),
+# the field and message-row painters, the untrusted-text bound, the canvas
+# and text, the buffer pool and the seat keyboard (keymap, modifiers, Caps
+# Lock, repeat, Compose). No `icons`, no `widgets`, no `control`: a locker
+# draws text and shapes only.
+scootui = { path = "../scootui", default-features = false, features = ["entry", "locked-secret", "surfaces", "keyboard"] }
 # The keyboard's layout names, for the layout line (the seat in scootui
 # compiles its own copy of the keymap and does not expose them): the same
 # version scootui links, so no new package enters the tree.
@@ -36,14 +38,16 @@ xkbcommon = { version = "0.9", default-features = false }
 # icons with (same lock entry), so no new package enters the tree.
 png = "0.18"
 # Fallible zeroed allocations for the scene buffers and the decoded
-# picture (a huge output must be an error, not an abort): already in the
-# tree under scootui.
-scootbg-mem.workspace = true
+# picture (a huge output must be an error, not an abort), and the volatile
+# wipe for the per-key text buffer and PAM's replies: already in the tree
+# under scootui. The locked pages themselves come through scootui's
+# `SecretBuf` (`scootbg_mem::LockedRegion` underneath).
+scootbg-mem = { workspace = true, features = ["wipe"] }
 # The look fragment: the same version every app pins.
 toml = "1"
-# Raw syscalls (poll, timerfd, eventfd, the locked secret page), no `libc`
-# crate: the same `rustix` the Wayland crates pull in.
-rustix = { version = "1", default-features = false, features = ["std", "event", "fs", "mm", "param", "process", "time"] }
+# Raw syscalls (poll, timerfd, eventfd), no `libc` crate: the same
+# `rustix` the Wayland crates pull in.
+rustix = { version = "1", default-features = false, features = ["std", "event", "fs", "process", "time"] }
 # The lock's Wayland objects: plain crates on the pure-Rust backend, as the
 # other apps bind them, so nothing links libwayland. `staging` carries
 # `ext-session-lock-v1`.
@@ -53,12 +57,12 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 [dev-dependencies]
 # The headless-compositor harness the integration tests drive the locker
 # through: the same crate, with test support on. Never in the shipped binary.
-scootui = { path = "../scootui", features = ["entry", "surfaces", "keyboard", "test-support"] }
+scootui = { path = "../scootui", features = ["entry", "locked-secret", "surfaces", "keyboard", "test-support"] }
 serde_json.workspace = true
 base64.workspace = true
 
 [lints.rust]
-# The only `unsafe` is in `src/sys/`: the PAM bindings, `getpwuid_r` and
-# the locked secret page. Each of those modules carries its own scoped
+# The only `unsafe` is in `src/sys/`: the PAM bindings and `getpwuid_r`
+# (the locked secret pages are scootbg-mem's audited `unsafe`). Each of those modules carries its own scoped
 # `allow` with the invariants; everything else is safe Rust.
 unsafe_code = "deny"

@@ -5,19 +5,30 @@
 //! test; nothing here allocates (every line is written into a stack
 //! buffer, every shape is a signed-distance blend over its own box).
 //!
+//! The field and its message row are the shared auth kit's (scootui's
+//! `FieldPainter` and `MessagePainter`, the lab's `PasswordField` and
+//! `MessageLine`): the dots come from the entry itself, through the kit's
+//! paint, and the row's text is bounded by `scootui::bound_text`. This
+//! module says which state and which line ([`field_state`], [`row_for`]);
+//! the kit draws them.
+//!
 //! Text is optional: with no usable font the screen still draws the
-//! backdrop, the avatar disc, the field, its dots and caret, so a missing
-//! font is never a reason not to lock.
+//! backdrop and the avatar disc. The field needs the font (its
+//! placeholder, chip and row are text), so without one it is not drawn;
+//! typing and unlocking work the same.
 //!
 //! Where the spec asks for what scootui cannot draw yet, the nearest
 //! thing is drawn and the gap is listed in the lab's fidelity list: the
-//! light clock weight (Regular), 600 (Bold) and 500 (Medium where the
-//! family has it), the spinner (the "Unlocking…" line alone) and the
-//! failure shake (none).
-
-use std::io::Write as _;
+//! light clock weight (Regular), and motion (no spinner turn, no failure
+//! shake: the field is drawn at each state's settled frame).
 
 use scootui::color::Color;
+use scootui::entry::{Account, FAILED, LOCKOUT_OVER, STILL_CHECKING, UNLOCKING};
+use scootui::entry::{
+    FieldMotion, FieldPainter, FieldStyle, FieldView, MessageKind, MessageLine, MessagePainter,
+    PasswordEntry, PasswordFieldState, RowShare, SecretBuf, SecretStore,
+};
+use scootui::motion::Curve;
 use scootui::paint::{Canvas, Span};
 use scootui::text::{Digits, Face, Run, Text};
 
@@ -30,50 +41,176 @@ use crate::look::Look;
 #[cfg(test)]
 mod tests;
 
-/// Medium: the date, the message row's warnings and Caps Lock. The font
-/// loads a face for it ([`crate::lock`]); a family without one draws the
-/// nearest.
+/// Medium: the name and the hero's date.
 pub(crate) const MEDIUM: u16 = 500;
 const MEDIUM_FACE: Face = Face::weight(MEDIUM);
+/// Semibold: the kicker and the avatar's initials (the lab's 600).
+pub(crate) const SEMIBOLD: u16 = 600;
+const SEMIBOLD_FACE: Face = Face::weight(SEMIBOLD);
+/// Every weight the screen draws besides the body's: what the font loads
+/// faces for ([`crate::lock`]). The kit's message row draws information
+/// at 450, warnings at 500, and the layout chip at 600.
+pub const WEIGHTS: [u16; 3] = [scootui::surface::auth::INFO_WEIGHT, MEDIUM, SEMIBOLD];
 
-/// The field's fill alpha (`FROSTED.tint`), and at rest 40 % of it.
-const FIELD_ALPHA: f32 = 204.0 / 255.0;
-const REST_ALPHA: f32 = FIELD_ALPHA * 0.4;
-/// The hairline and the avatar ring: `foreground` at 26/255.
+/// The avatar ring: `foreground` at 26/255.
 const HAIRLINE: f32 = 26.0 / 255.0;
-/// The lit top edge on dark looks: white at 15/255.
-const HIGHLIGHT: f32 = 15.0 / 255.0;
-const WHITE: Color = Color {
-    r: 255,
-    g: 255,
-    b: 255,
-};
-const BLACK: Color = Color { r: 0, g: 0, b: 0 };
+
+/// The rest line under an empty field (the lab's `hint`).
+pub const REST_HINT: &str = "Type your password to unlock";
 
 /// What the card shows this frame.
-#[derive(Debug, Clone, Copy)]
-pub struct CardContent<'a> {
-    /// The user's display name.
+pub struct CardContent<'a, S: SecretStore = SecretBuf> {
+    /// The user's display name, bounded on arrival.
     pub name: &'a str,
-    /// Characters to draw dots for (typed, or held while checking). Never
-    /// the text.
-    pub typed: usize,
-    pub state: UiState,
-    /// The authenticator's message (PAM's text, sanitized), if any.
-    pub message: Option<&'a str>,
-    pub caps_lock: bool,
-    /// The active layout's short name, when the keymap has several.
-    pub layout: Option<&'a str>,
+    /// The field: the kit's painter reads its mask (character count and
+    /// caret, never the bytes) for the dots.
+    pub entry: &'a PasswordEntry<S>,
+    pub field: FieldView<'a>,
+    /// The message row's line, observed for this frame.
+    pub message: &'a MessageLine,
 }
 
-/// Colors resolved once per bake: the clock's colon and the kicker are
-/// `foreground` at 70 % and 80 % mixed over the backdrop's average under
-/// the clock, so they read as translucent without a per-glyph alpha.
+/// The auth kit's painters for one output's scale and field size: built
+/// when the card is first drawn there, again only when those change.
+#[derive(Debug, Clone)]
+pub struct Kit {
+    pub field: FieldPainter,
+    pub message: MessagePainter,
+    scale: u32,
+    compact: bool,
+}
+
+impl Kit {
+    pub fn new(look: &Look, dark: bool, scale: u32, compact: bool) -> Self {
+        let style = field_style(look, dark);
+        let scale_f = scale as f32;
+        Self {
+            message: MessagePainter::new(&style, scale_f, compact),
+            field: FieldPainter::new(style, scale_f),
+            scale,
+            compact,
+        }
+    }
+
+    /// Whether this kit draws at `scale` with the `compact` field.
+    pub fn fits(&self, scale: u32, compact: bool) -> bool {
+        self.scale == scale && self.compact == compact
+    }
+}
+
+/// The kit's field colors from the look: its palette roles, the look's
+/// `surface` and polarity, ease-out (no motion runs yet).
+pub fn field_style(look: &Look, dark: bool) -> FieldStyle {
+    FieldStyle {
+        background: look.background,
+        foreground: look.foreground,
+        dim: look.dim,
+        accent: look.accent,
+        urgent: look.urgent,
+        surface: look.surface,
+        dark,
+        high_contrast: false,
+        curve: Curve::EaseOut,
+        bounce: 0.0,
+    }
+}
+
+/// The field's state for the policy's.
+pub fn field_state(state: UiState) -> PasswordFieldState {
+    match state {
+        UiState::Disabled => PasswordFieldState::Disabled,
+        UiState::Idle => PasswordFieldState::Idle,
+        UiState::Typing => PasswordFieldState::Typing,
+        UiState::Checking { .. } => PasswordFieldState::Checking,
+        UiState::Failed { .. } => PasswordFieldState::Failed,
+        UiState::Lockout { .. } => PasswordFieldState::Lockout,
+    }
+}
+
+/// What the message row says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Row<'a> {
+    /// Nothing (the field's own lines, such as "Caps Lock is on", may
+    /// still show).
+    Empty,
+    Line(MessageKind, &'a str),
+    /// A lockout with `left_ms` to go; PAM's own text in place of scoot's
+    /// countdown when it gave one (the lock's account is known, so
+    /// pam_faillock's text may show).
+    Lockout {
+        left_ms: u32,
+        pam: Option<&'a str>,
+    },
+}
+
+/// The row for `state` (the lab's `PasswordField` `primary`): a failure
+/// or a lockout first; the busy line once the check has run 300 ms, "Still
+/// checking…" past 10 s; "You can try again now." from a lockout's end to
+/// the next key or Enter (`lockout_over`); the authenticator's `message`;
+/// the rest hint under an empty field.
+pub fn row_for<'a>(state: UiState, lockout_over: bool, message: Option<&'a str>) -> Row<'a> {
+    match state {
+        UiState::Lockout { seconds, .. } => Row::Lockout {
+            left_ms: seconds.saturating_mul(1000),
+            pam: message,
+        },
+        UiState::Failed { .. } => Row::Line(MessageKind::Error, message.unwrap_or(FAILED)),
+        UiState::Checking { progress } => match progress {
+            Progress::Quiet => Row::Empty,
+            Progress::Working => Row::Line(MessageKind::Info, message.unwrap_or(UNLOCKING)),
+            Progress::Slow => Row::Line(MessageKind::Info, STILL_CHECKING),
+        },
+        _ if lockout_over => Row::Line(MessageKind::Info, LOCKOUT_OVER),
+        _ => match (message, state) {
+            (Some(message), _) => Row::Line(MessageKind::Info, message),
+            (None, UiState::Idle) => Row::Line(MessageKind::Hint, REST_HINT),
+            (None, _) => Row::Empty,
+        },
+    }
+}
+
+/// Put `row` on `line` at `now_ms` (the line's clock). Saying the same
+/// thing again changes nothing, so this runs every frame.
+pub fn show_row(line: &mut MessageLine, now_ms: u32, row: Row<'_>) {
+    match row {
+        Row::Empty => line.clear(now_ms),
+        Row::Line(kind, text) => line.set(now_ms, kind, text),
+        Row::Lockout { left_ms, pam } => {
+            line.set_lockout(now_ms, left_ms, Account::Known, pam);
+        }
+    }
+}
+
+/// The field's view this frame: focused (the card follows the keyboard),
+/// at each state's settled frame (no spinner turn, no shake yet). The
+/// output's field size and the row's share are filled in where the card
+/// is painted ([`paint_card`]).
+pub fn field_view(state: UiState, caps_lock: bool, layout: Option<&str>) -> FieldView<'_> {
+    FieldView {
+        state: field_state(state),
+        focused: true,
+        caps_lock,
+        layout,
+        layout_name: None,
+        layout_switch: None,
+        prompt: "",
+        elapsed_ms: 0,
+        reduced_motion: false,
+        compact: false,
+        motion: FieldMotion::SETTLED,
+        row: RowShare::None,
+    }
+}
+
+/// Colors resolved once per bake: the clock's colon is `foreground` at
+/// 70 % mixed over the backdrop's average under the clock, so it reads as
+/// translucent without a per-glyph alpha. The kicker is full `foreground`
+/// (at 80 % it measured 3.8 to 4.2:1, under the 4.5:1 its 13 px needs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Inks {
     pub colon: Color,
     pub kicker: Color,
-    /// The look is dark (lit top edge, shadow color).
+    /// The look is dark.
     pub dark: bool,
 }
 
@@ -81,7 +218,7 @@ impl Inks {
     pub fn new(look: &Look, average: Color, dark: bool) -> Self {
         Self {
             colon: over(average, look.foreground, 0.7),
-            kicker: over(average, look.foreground, 0.8),
+            kicker: look.foreground,
             dark,
         }
     }
@@ -323,74 +460,6 @@ fn fit_prefix(text: &Text, s: &str, em: f32, face: Face, tracking: f32, room: f3
     s.len()
 }
 
-/// Where `s` breaks into two lines of `room` px: the first line's end,
-/// and where the second starts. At the last space that fits; a word
-/// longer than the line breaks between characters. `None`: it fits on
-/// one line.
-pub fn wrap_point(text: &Text, s: &str, em: f32, face: Face, room: f32) -> Option<(usize, usize)> {
-    let mut width = 0.0;
-    let mut char_cut = 0;
-    let mut space: Option<usize> = None;
-    for (at, c) in s.char_indices() {
-        if !is_combining(c) {
-            char_cut = at;
-        }
-        if c == ' ' && at > 0 {
-            space = Some(at);
-        }
-        width += text.advance_face(c, em, face);
-        if width > room {
-            return Some(match space {
-                Some(at) => (at, at + 1),
-                // At least one character on the first line.
-                None if char_cut == 0 => {
-                    let next = s.chars().next().map_or(s.len(), char::len_utf8);
-                    (next, next)
-                }
-                None => (char_cut, char_cut),
-            });
-        }
-    }
-    None
-}
-
-/// Draw `s` wrapped into the two lines of `rect` (each `line_h` tall),
-/// the second ending in an ellipsis when the rest does not fit.
-fn draw_wrapped(
-    canvas: &mut Canvas<'_>,
-    text: &mut Text,
-    message: Line,
-    s: &str,
-    face: Face,
-    color: Color,
-) {
-    let rect = message.rect;
-    if rect.is_empty() || s.is_empty() {
-        return;
-    }
-    let half = rect.h / 2;
-    let first = Line {
-        rect: Rect { h: half, ..rect },
-        ..message
-    };
-    let second = Line {
-        rect: Rect {
-            y: rect.y + half,
-            h: rect.h - half,
-            ..rect
-        },
-        ..message
-    };
-    match wrap_point(text, s, message.em, face, rect.w as f32) {
-        None => draw_line(canvas, text, first, s, face, 0.0, color),
-        Some((end, next)) => {
-            draw_line(canvas, text, first, &s[..end], face, 0.0, color);
-            let rest = s[next.min(s.len())..].trim_start();
-            draw_line(canvas, text, second, rest, face, 0.0, color);
-        }
-    }
-}
-
 /// Paint the clock: the kicker (capitals, tracked) above the time, or the
 /// date under it; the time in tabular figures with the colon set by hand,
 /// raised and tightened, in its own lighter ink.
@@ -414,7 +483,7 @@ pub fn paint_clock(
             text,
             layout.date,
             date,
-            Face::BOLD,
+            SEMIBOLD_FACE,
             tracking,
             inks.kicker,
         );
@@ -595,39 +664,40 @@ fn fill_capsule(canvas: &mut Canvas<'_>, rect: Rect, color: Color, alpha: f32) {
     }
 }
 
-/// The surface the field is frosted from: `surface` lifted half a hover
-/// step (10/255) toward `foreground`.
-pub fn field_fill(look: &Look) -> Color {
-    look.surface.mix(look.foreground, 10)
-}
-
-/// Paint the user stack.
-pub fn paint_card(
+/// Paint the user stack: the avatar and the name, then the kit's field
+/// (its dots from the entry) and the message row under it.
+pub fn paint_card<S: SecretStore>(
     canvas: &mut Canvas<'_>,
     mut text: Option<&mut Text>,
     look: &Look,
     card: &Card,
-    content: &CardContent<'_>,
-    inks: Inks,
+    content: &CardContent<'_, S>,
+    kit: &Kit,
 ) {
     paint_avatar(canvas, text.as_deref_mut(), look, card, content.name);
-    if let Some(text) = text.as_deref_mut() {
-        draw_line(
-            canvas,
-            text,
-            card.name,
-            content.name,
-            Face::BOLD,
-            0.0,
-            look.foreground,
-        );
-    }
-    paint_field(canvas, text.as_deref_mut(), look, card, content, inks);
-    if let Some(text) = text {
-        let mut buf = [0u8; 200];
-        let (line, face) = message_line(&mut buf, content);
-        draw_wrapped(canvas, text, card.message, line, face, look.foreground);
-    }
+    let Some(text) = text else {
+        return;
+    };
+    draw_line(
+        canvas,
+        text,
+        card.name,
+        content.name,
+        MEDIUM_FACE,
+        0.0,
+        look.foreground,
+    );
+    let field = card.field;
+    let view = FieldView {
+        compact: card.compact,
+        row: kit.message.row_share(text, content.message),
+        ..content.field
+    };
+    kit.field
+        .paint(canvas, text, content.entry, &view, field.x, field.y);
+    let tops = kit.field.message_tops(&view, field.y);
+    kit.message
+        .paint(canvas, text, content.message, field.x, tops);
 }
 
 fn paint_avatar(
@@ -661,7 +731,7 @@ fn paint_avatar(
         text,
         line,
         initials,
-        Face::BOLD,
+        SEMIBOLD_FACE,
         0.0,
         look.accent_fg,
     );
@@ -685,391 +755,6 @@ pub fn initials<'b>(name: &str, buf: &'b mut [u8; 8]) -> &'b str {
         len += encoded.len();
     }
     std::str::from_utf8(buf.get(..len).unwrap_or(&[])).unwrap_or("")
-}
-
-/// How the field looks in a state.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct FieldLook {
-    alpha: f32,
-    ring: Option<Color>,
-    /// The halo and glow of an active ring.
-    lit: bool,
-    caret: bool,
-}
-
-fn field_look(look: &Look, state: UiState) -> FieldLook {
-    let rest = FieldLook {
-        alpha: REST_ALPHA,
-        ring: None,
-        lit: false,
-        caret: false,
-    };
-    match state {
-        UiState::Idle => FieldLook {
-            caret: true,
-            ..rest
-        },
-        UiState::Disabled | UiState::Lockout { .. } => rest,
-        UiState::Typing => FieldLook {
-            alpha: FIELD_ALPHA,
-            ring: Some(look.accent),
-            lit: true,
-            caret: true,
-        },
-        UiState::Checking { .. } => FieldLook {
-            alpha: FIELD_ALPHA,
-            ring: Some(look.dim),
-            lit: false,
-            caret: false,
-        },
-        UiState::Failed { .. } => FieldLook {
-            alpha: FIELD_ALPHA,
-            ring: Some(look.urgent),
-            lit: false,
-            caret: true,
-        },
-    }
-}
-
-fn paint_field(
-    canvas: &mut Canvas<'_>,
-    mut text: Option<&mut Text>,
-    look: &Look,
-    card: &Card,
-    content: &CardContent<'_>,
-    inks: Inks,
-) {
-    let field = card.field;
-    if field.is_empty() {
-        return;
-    }
-    let style = field_look(look, content.state);
-    let px = card.px as f32;
-    // Contact shadow: y 2, blur 8, under the fill.
-    let shadow = Rect {
-        y: field.y.saturating_add(2 * card.px),
-        ..field
-    };
-    let (shadow_color, shadow_alpha) = if inks.dark {
-        (BLACK, 0.25)
-    } else {
-        (look.foreground, 0.08)
-    };
-    let blur = 8.0 * px;
-    shade(
-        canvas,
-        shadow,
-        8 * card.px,
-        -blur / 2.0,
-        shadow_color,
-        |d, _| {
-            let t = (1.0 - (d + blur / 2.0) / blur).clamp(0.0, 1.0);
-            t * t * shadow_alpha * style.alpha / FIELD_ALPHA
-        },
-    );
-    if let (Some(ring), true) = (style.ring, style.lit) {
-        // Glow: `accent` at 35 %, 6 px.
-        let reach = 6.0 * px;
-        shade(canvas, field, 7 * card.px, 2.0 * px - 1.0, ring, |d, _| {
-            if d <= 2.0 * px {
-                0.0
-            } else {
-                let t = (1.0 - (d - 2.0 * px) / reach).clamp(0.0, 1.0);
-                0.35 * t * t
-            }
-        });
-    }
-    fill_capsule(canvas, field, field_fill(look), style.alpha);
-    // Hairline, then the lit top edge (dark looks).
-    let mid = field.y as f32 + field.h as f32 / 2.0;
-    shade(canvas, field, 1, -px - 1.0, look.foreground, |d, _| {
-        band(d, -px, 0.0) * HAIRLINE
-    });
-    if inks.dark {
-        shade(canvas, field, 1, -2.0 * px - 1.0, WHITE, |d, y| {
-            if y < mid {
-                band(d, -2.0 * px, -px) * HIGHLIGHT
-            } else {
-                0.0
-            }
-        });
-    }
-    if let Some(ring) = style.ring {
-        // The ring sits on the field's edge, 2 px wide, with a 1 px halo
-        // of `background` at 60 % outside it when active.
-        if style.lit {
-            shade(
-                canvas,
-                field,
-                4 * card.px,
-                2.0 * px - 1.0,
-                look.background,
-                |d, _| band(d, 2.0 * px, 3.0 * px) * 0.6,
-            );
-        }
-        shade(canvas, field, 3 * card.px, -1.0, ring, |d, _| {
-            band(d, 0.0, 2.0 * px)
-        });
-    }
-    let inner_x = field.x.saturating_add(card.pad);
-    let inner_end = field.right().saturating_sub(card.pad);
-    let trailing_start = paint_trailing(canvas, text.as_deref_mut(), look, card, content);
-    let room_end = trailing_start.min(inner_end);
-    let cy = field.y + field.h / 2;
-    let caret_x = if content.typed > 0 {
-        let fits = (room_end.saturating_sub(inner_x) / card.dot_step.max(1)) as usize;
-        let shown = content.typed.min(fits.max(1));
-        let width = (shown as u32 - 1) * card.dot_step + card.dot;
-        let x0 = match card.field_align {
-            Align::Center => field.x + field.w.saturating_sub(width) / 2,
-            _ => inner_x,
-        };
-        let top = cy.saturating_sub(card.dot / 2);
-        for i in 0..shown {
-            let dot = Rect {
-                x: x0 + i as u32 * card.dot_step,
-                y: top,
-                w: card.dot,
-                h: card.dot,
-            };
-            fill_capsule(canvas, dot, look.foreground, 1.0);
-        }
-        x0 + width + card.caret_gap
-    } else {
-        let placeholder = "Password";
-        let line = Line {
-            rect: Rect {
-                x: inner_x,
-                y: field.y,
-                w: room_end.saturating_sub(inner_x),
-                h: field.h,
-            },
-            em: card.text_em,
-            align: if card.field_align == Align::Center {
-                Align::Center
-            } else {
-                Align::Start
-            },
-        };
-        let mut caret_x = inner_x;
-        let checking = matches!(content.state, UiState::Checking { .. });
-        if let Some(text) = text.as_mut()
-            && !checking
-        {
-            draw_line(canvas, text, line, placeholder, Face::BODY, 0.0, look.dim);
-            if line.align == Align::Center {
-                let w = text.measure(None, placeholder, card.text_em);
-                caret_x = start_x(line, w).saturating_sub(card.caret_gap);
-            }
-        }
-        caret_x
-    };
-    if style.caret {
-        let top = cy.saturating_sub(card.caret_h / 2);
-        canvas.fill_rect(
-            Span {
-                x: caret_x.min(room_end),
-                width: card.caret_w,
-            },
-            top,
-            top + card.caret_h,
-            look.accent,
-        );
-    }
-}
-
-/// The trailing slot, from the field's end: "!" (failed), the Caps Lock
-/// glyph (where the state shows it) and the layout chip. Returns where
-/// the slot starts (what the dots must not run into).
-fn paint_trailing(
-    canvas: &mut Canvas<'_>,
-    mut text: Option<&mut Text>,
-    look: &Look,
-    card: &Card,
-    content: &CardContent<'_>,
-) -> u32 {
-    let field = card.field;
-    let mut end = field.right().saturating_sub(card.pad);
-    let cy = field.y + field.h / 2;
-    let slot = |end: u32, w: u32| Rect {
-        x: end.saturating_sub(w),
-        y: cy.saturating_sub(card.glyph / 2),
-        w,
-        h: card.glyph,
-    };
-    let failed = matches!(content.state, UiState::Failed { .. });
-    let caps = content.caps_lock
-        && matches!(
-            content.state,
-            UiState::Idle | UiState::Typing | UiState::Failed { .. }
-        );
-    if failed {
-        if let Some(text) = text.as_deref_mut() {
-            let line = Line {
-                rect: slot(end, card.glyph),
-                em: card.text_em,
-                align: Align::Center,
-            };
-            draw_line(canvas, text, line, "!", Face::BOLD, 0.0, look.urgent);
-        }
-        end = end.saturating_sub(card.glyph + card.glyph_gap);
-    }
-    if caps {
-        caps_glyph(canvas, slot(end, card.glyph), look.foreground);
-        end = end.saturating_sub(card.glyph + card.glyph_gap);
-    }
-    if let (Some(layout), Some(text)) = (content.layout, text) {
-        let mut upper = [0u8; 16];
-        let chip = ascii_upper(layout, &mut upper);
-        let tracking = card.chip_em * 0.06;
-        let w = text.measure_face(None, chip, card.chip_em, Face::BOLD) as f32
-            + Text::tracking_extra(chip, tracking);
-        let w = w.max(0.0).round() as u32;
-        let line = Line {
-            rect: slot(end, w),
-            em: card.chip_em,
-            align: Align::End,
-        };
-        draw_line(canvas, text, line, chip, Face::BOLD, tracking, look.dim);
-        end = end.saturating_sub(w + card.glyph_gap);
-    }
-    end
-}
-
-/// The Caps Lock mark (⇪) drawn as shapes, so it needs no glyph: an
-/// arrowhead over a stem and a base bar, in `rect`.
-fn caps_glyph(canvas: &mut Canvas<'_>, rect: Rect, color: Color) {
-    if rect.is_empty() {
-        return;
-    }
-    let (w, h) = (rect.w, rect.h);
-    let cx = rect.x + w / 2;
-    let head_h = h * 9 / 16;
-    // The arrowhead: rows widening from the tip.
-    for row in 0..head_h {
-        let half = (row * (w / 2)) / head_h.max(1);
-        canvas.fill_rect(
-            Span {
-                x: cx.saturating_sub(half),
-                width: half * 2 + 1,
-            },
-            rect.y + row,
-            rect.y + row + 1,
-            color,
-        );
-    }
-    let stem_w = (w / 3).max(1);
-    let stem_bottom = rect.y + h * 12 / 16;
-    canvas.fill_rect(
-        Span {
-            x: cx.saturating_sub(stem_w / 2),
-            width: stem_w,
-        },
-        rect.y + head_h,
-        stem_bottom,
-        color,
-    );
-    let bar = (h / 8).max(1);
-    canvas.fill_rect(
-        Span {
-            x: cx.saturating_sub(stem_w / 2),
-            width: stem_w,
-        },
-        rect.bottom().saturating_sub(bar),
-        rect.bottom(),
-        color,
-    );
-}
-
-/// The message row's text and weight for `content` (spec "States"),
-/// written into `buf`.
-pub fn message_line<'b>(buf: &'b mut [u8], content: &CardContent<'_>) -> (&'b str, Face) {
-    let room = buf.len();
-    let mut out = &mut buf[..];
-    let caps = content.caps_lock;
-    let face = match content.state {
-        UiState::Idle => {
-            if caps {
-                let _ = write!(out, "Caps Lock is on");
-                MEDIUM_FACE
-            } else {
-                let _ = write!(out, "Type your password to unlock");
-                Face::BODY
-            }
-        }
-        UiState::Typing => {
-            if caps {
-                let _ = write!(out, "Caps Lock is on");
-            }
-            MEDIUM_FACE
-        }
-        UiState::Checking { progress } => match (content.message, progress) {
-            // A module's own words while it works ("place your finger").
-            (Some(message), _) => {
-                let _ = write!(out, "{message}");
-                Face::BODY
-            }
-            (None, Progress::Quiet) => {
-                if caps {
-                    let _ = write!(out, "Caps Lock is on");
-                }
-                MEDIUM_FACE
-            }
-            (None, Progress::Working) => {
-                let _ = write!(out, "Unlocking…");
-                Face::BODY
-            }
-            (None, Progress::Slow) => {
-                let _ = write!(out, "Still checking…");
-                Face::BODY
-            }
-        },
-        UiState::Failed { .. } => {
-            let _ = write!(
-                out,
-                "{}",
-                content
-                    .message
-                    .unwrap_or("That password didn't work. Try again.")
-            );
-            MEDIUM_FACE
-        }
-        UiState::Lockout { seconds, .. } => {
-            match content.message {
-                Some(message) => {
-                    let _ = write!(out, "{message}");
-                }
-                None if seconds >= 60 => {
-                    let minutes = seconds.div_ceil(60);
-                    let unit = if minutes == 1 { "minute" } else { "minutes" };
-                    let _ = write!(out, "Too many attempts. Try again in {minutes} {unit}.");
-                }
-                None => {
-                    let unit = if seconds == 1 { "second" } else { "seconds" };
-                    let _ = write!(out, "Too many attempts. Try again in {seconds} {unit}.");
-                }
-            }
-            MEDIUM_FACE
-        }
-        UiState::Disabled => {
-            if let Some(message) = content.message {
-                let _ = write!(out, "{message}");
-            }
-            Face::BODY
-        }
-    };
-    let len = room - out.len();
-    (str_prefix(buf, len), face)
-}
-
-/// The first `len` bytes of `buf` as text, cut back to a character
-/// boundary (a `write!` that ran out of room may stop mid-character).
-fn str_prefix(buf: &[u8], len: usize) -> &str {
-    let bytes = buf.get(..len).unwrap_or(&[]);
-    match std::str::from_utf8(bytes) {
-        Ok(s) => s,
-        Err(error) => std::str::from_utf8(&bytes[..error.valid_up_to()]).unwrap_or(""),
-    }
 }
 
 /// The layout chip's short name: what an `(XX)` in the layout's name

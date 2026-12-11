@@ -19,13 +19,13 @@
 use std::ffi::OsString;
 use std::os::fd::{AsFd, OwnedFd};
 
-use scootui::entry::PasswordEntry;
+use scootui::entry::{PasswordEntry, SecretStore};
 use scootui::keyboard::{KeyOutput, KeyState, KeyboardSeat, MIN_TEXT_BYTES, read_keymap_bytes};
 use wayland_client::WEnum;
 use wayland_client::protocol::wl_keyboard;
 use xkbcommon::xkb;
 
-use crate::sys::mem::wipe;
+use scootbg_mem::wipe;
 
 #[cfg(test)]
 mod tests;
@@ -144,8 +144,8 @@ impl Input {
             .layouts()
             .take(MAX_LAYOUTS)
             .map(|name| {
-                name.chars()
-                    .filter(|c| !c.is_control() && !crate::auth::note::is_format_control(*c))
+                scootui::bound_text::bound_text(name, &scootui::bound_text::NAME)
+                    .chars()
                     .take(MAX_LAYOUT_NAME)
                     .collect()
             })
@@ -162,7 +162,7 @@ impl Input {
     pub fn on_event(
         &mut self,
         event: wl_keyboard::Event,
-        entry: &mut PasswordEntry<&mut [u8]>,
+        entry: &mut PasswordEntry<impl SecretStore>,
         accepts_typing: bool,
     ) -> KeyAction {
         use wl_keyboard::Event as Kb;
@@ -238,7 +238,7 @@ impl Input {
     /// The repeat timer fired: repeat the held key (Backspace held).
     pub fn on_repeat(
         &mut self,
-        entry: &mut PasswordEntry<&mut [u8]>,
+        entry: &mut PasswordEntry<impl SecretStore>,
         accepts_typing: bool,
     ) -> KeyAction {
         let action = match self.seat.tick(&mut self.text) {
@@ -262,7 +262,7 @@ impl Input {
     fn apply(
         &mut self,
         out: KeyOutput,
-        entry: &mut PasswordEntry<&mut [u8]>,
+        entry: &mut PasswordEntry<impl SecretStore>,
         accepts_typing: bool,
     ) -> KeyAction {
         let text = self
@@ -296,7 +296,7 @@ pub fn apply_key(
     repeat: bool,
     ctrl: bool,
     text: &str,
-    entry: &mut PasswordEntry<&mut [u8]>,
+    entry: &mut PasswordEntry<impl SecretStore>,
     accepts_typing: bool,
 ) -> KeyAction {
     match keysym {
