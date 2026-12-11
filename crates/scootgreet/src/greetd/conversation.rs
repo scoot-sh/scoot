@@ -40,8 +40,9 @@
 //! AUTH_ERR`, or `USER_UNKNOWN` from some modules), which can differ
 //! between an account that exists and one that does not. And
 //! `pam_faillock`'s messages ("The account is locked due to 3 failed
-//! logins.", "(5 minutes left to unlock)") are sent only for an account it
-//! tracks, so they are acknowledged to greetd and never surfaced
+//! logins.", "(5 minutes left to unlock)", or their translation in any
+//! language Linux-PAM ships) are sent only for an account it tracks, so
+//! they are acknowledged to greetd and never surfaced
 //! ([`is_lockout_message`]). A caller shows the same thing for every
 //! refusal: its own fixed wording and the time until the next attempt.
 //!
@@ -50,6 +51,7 @@
 use std::time::{Duration, Instant};
 
 use super::frame::{ErrorType, MessageKind, Request, Response};
+use super::lockout::is_lockout_message;
 
 #[cfg(test)]
 mod tests;
@@ -70,32 +72,6 @@ pub fn retry_delay(failures: u32) -> Duration {
             RETRY_BASE.saturating_mul(1 << shift).min(RETRY_CAP)
         }
     }
-}
-
-/// Whether a PAM message is lockout wording: `pam_faillock`'s ("The account
-/// is locked due to %u failed logins.", "(%d minutes left to unlock)", "(%d
-/// minute left to unlock)", read from Linux-PAM 1.7.2's module) and the
-/// older `pam_tally2`'s ("Account locked due to %u failed logins",
-/// "Account temporary locked (%ld seconds left)"). Matched without regard
-/// to case, on phrases rather than whole lines, so a module's punctuation or
-/// a count cannot slip one past.
-pub fn is_lockout_message(text: &str) -> bool {
-    const PHRASES: [&str; 5] = [
-        "account is locked",
-        "left to unlock",
-        "account locked due to",
-        "account temporary locked",
-        "account temporarily locked",
-    ];
-    PHRASES
-        .iter()
-        .any(|phrase| contains_ignore_ascii_case(text, phrase))
-}
-
-fn contains_ignore_ascii_case(text: &str, phrase: &str) -> bool {
-    text.as_bytes()
-        .windows(phrase.len())
-        .any(|window| window.eq_ignore_ascii_case(phrase.as_bytes()))
 }
 
 /// Who to log in, and the session to start once authenticated.
