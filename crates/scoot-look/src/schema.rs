@@ -315,6 +315,68 @@ pub struct Wallpaper {
     /// accent, by convention.
     #[serde(default)]
     pub glow: Option<String>,
+    /// `[wallpaper.variant.<name>]`: the scene's variants as files beside
+    /// the base image, each shown when its conditions hold (scootbg's
+    /// selection, `crates/scootbg/src/variant.rs`). Only beside a file
+    /// image; at most [`MAX_WALLPAPER_VARIANTS`].
+    #[serde(default)]
+    pub variant: Option<BTreeMap<String, WallpaperVariant>>,
+}
+
+/// One `[wallpaper.variant.<name>]`: a file beside the base image and
+/// when it shows. At least one condition: a variant with none would
+/// always show, so it would be the base.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WallpaperVariant {
+    /// A bare file name in the base image's directory
+    /// (`wallpaper.night.webp`).
+    pub image: String,
+    #[serde(default)]
+    pub time: Option<VariantTime>,
+    #[serde(default)]
+    pub scheme: Option<VariantScheme>,
+}
+
+/// The most variants one wallpaper may name (the lab's `VARIANT_LIMITS`).
+pub const MAX_WALLPAPER_VARIANTS: usize = 8;
+
+/// The time of day a variant shows at (scootbg's local clock times).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VariantTime {
+    Dawn,
+    Day,
+    Dusk,
+    Night,
+}
+
+impl VariantTime {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VariantTime::Dawn => "dawn",
+            VariantTime::Day => "day",
+            VariantTime::Dusk => "dusk",
+            VariantTime::Night => "night",
+        }
+    }
+}
+
+/// The scheme a variant shows in: the active look's polarity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VariantScheme {
+    Dark,
+    Light,
+}
+
+impl VariantScheme {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VariantScheme::Dark => "dark",
+            VariantScheme::Light => "light",
+        }
+    }
 }
 
 /// The longest wallpaper transition a look may ask for, scootbg's cap.
@@ -817,6 +879,82 @@ fn validate_wallpaper(wallpaper: &Wallpaper, errors: &mut Vec<GrammarError>) {
         ));
     }
     validate_wallpaper_transition(wallpaper, errors);
+    validate_wallpaper_variants(wallpaper, errors);
+}
+
+/// A variant name: what the selection and the file convention carry
+/// (`^[a-z][a-z0-9-]{0,31}$`, the lab's `NAME`).
+fn is_variant_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 32
+        && bytes[0].is_ascii_lowercase()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
+
+/// `[wallpaper.variant.*]`: beside a file image only, at most
+/// [`MAX_WALLPAPER_VARIANTS`], each a bare image file name with at least
+/// one condition, and no two with the same conditions (only one of them
+/// could ever show).
+fn validate_wallpaper_variants(wallpaper: &Wallpaper, errors: &mut Vec<GrammarError>) {
+    let Some(variants) = &wallpaper.variant else {
+        return;
+    };
+    let file_base = wallpaper
+        .image
+        .as_deref()
+        .is_some_and(|image| !image.contains("://"))
+        && wallpaper.color.is_none();
+    if !file_base {
+        errors.push(GrammarError::new(
+            "wallpaper.variant",
+            "variants need a file `image` (not a color or a URL): each is a file beside it",
+        ));
+    }
+    if variants.len() > MAX_WALLPAPER_VARIANTS {
+        errors.push(GrammarError::new(
+            "wallpaper.variant",
+            format!("at most {MAX_WALLPAPER_VARIANTS} variants"),
+        ));
+    }
+    let mut seen: Vec<(Option<VariantTime>, Option<VariantScheme>, &str)> = Vec::new();
+    for (name, variant) in variants {
+        let at = format!("wallpaper.variant.{name}");
+        if !is_variant_name(name) {
+            errors.push(GrammarError::new(
+                at.clone(),
+                "a variant name is 1 to 32 lowercase letters, digits and `-`, starting with a letter",
+            ));
+        }
+        let image = variant.image.as_str();
+        if image.contains('/') || image.contains("://") || !is_image_file_name(image) {
+            errors.push(GrammarError::new(
+                format!("{at}.image"),
+                "a bare .png, .jpg, .jpeg, .webp or .gif file name beside the base image",
+            ));
+        }
+        if variant.time.is_none() && variant.scheme.is_none() {
+            errors.push(GrammarError::new(
+                at.clone(),
+                "needs `time`, `scheme` or both: a variant with neither would always show",
+            ));
+            continue;
+        }
+        if let Some((_, _, other)) = seen
+            .iter()
+            .find(|(time, scheme, _)| *time == variant.time && *scheme == variant.scheme)
+        {
+            errors.push(GrammarError::new(
+                at.clone(),
+                format!(
+                    "the same `time` and `scheme` as `{other}`: only one of them could ever show"
+                ),
+            ));
+        }
+        seen.push((variant.time, variant.scheme, name));
+    }
 }
 
 /// The transition's tunables: in range, well formed, and only beside a

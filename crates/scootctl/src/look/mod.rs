@@ -1755,6 +1755,14 @@ fn run_show(look: &Look, name: &str) -> Result<(), String> {
                     "fill": wallpaper.fill, "transition": wallpaper.transition.map(|transition| transition.as_str()),
                     "duration-ms": wallpaper.duration_ms, "position": wallpaper.position,
                     "feather": wallpaper.feather, "glow": wallpaper.glow,
+                    "variant": wallpaper.variant.as_ref().map(|variants| variants
+                        .iter()
+                        .map(|(name, variant)| (name.clone(), serde_json::json!({
+                            "image": variant.image,
+                            "time": variant.time.map(|time| time.as_str()),
+                            "scheme": variant.scheme.map(|scheme| scheme.as_str()),
+                        })))
+                        .collect::<serde_json::Map<_, _>>()),
                 })),
                 "icons": merged.icons_theme,
                 "night": merged.night_temperature,

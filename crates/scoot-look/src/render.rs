@@ -282,6 +282,34 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
         if let Some(glow) = &wallpaper.glow {
             table.insert("glow".to_string(), toml_str(glow));
         }
+        // Variants, only when the look has some: a `scheme` on every
+        // look would change every section's fingerprint, and scootbg
+        // would put each look's wallpaper back over a user's `set`.
+        // Each file sits beside the base image (validation took bare
+        // names only); the scheme is the look's polarity, the one
+        // light/dark switch scoot has (`scoot look auto` swaps looks).
+        if let Some(variants) = wallpaper.variant.as_ref().filter(|v| !v.is_empty())
+            && wallpaper.color.is_none()
+            && let Some(abs) = inputs.wallpaper_abs.as_deref()
+        {
+            let dir = std::path::Path::new(abs)
+                .parent()
+                .unwrap_or(std::path::Path::new("/"));
+            table.insert("scheme".to_string(), toml_str(look.polarity.as_str()));
+            for (name, variant) in variants {
+                let file = dir.join(&variant.image);
+                table.insert(
+                    format!("variant.{name}.image"),
+                    toml_str(&file.to_string_lossy()),
+                );
+                if let Some(time) = variant.time {
+                    table.insert(format!("variant.{name}.time"), toml_str(time.as_str()));
+                }
+                if let Some(scheme) = variant.scheme {
+                    table.insert(format!("variant.{name}.scheme"), toml_str(scheme.as_str()));
+                }
+            }
+        }
     }
     for (section, keys) in override_sections("scoot", &look.apps)? {
         sections.entry(section).or_default().extend(keys);

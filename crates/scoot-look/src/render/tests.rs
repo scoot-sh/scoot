@@ -1825,3 +1825,64 @@ fn a_hand_built_look_with_a_bad_state_color_or_alpha_is_refused_not_rendered() {
     look.state.as_mut().expect("a ladder").hover.alpha = 2.0;
     assert!(render_notify(&look, &RenderInputs::default()).is_err());
 }
+
+fn look_with(text: &str) -> ResolvedLook {
+    let raw = parse_look_toml(text.as_bytes()).expect("look parses");
+    let map = BTreeMap::from([("x".to_string(), (raw, Origin::User))]);
+    resolve(&map, "x").expect("look resolves")
+}
+
+#[test]
+fn a_look_without_variants_renders_no_scheme_and_no_variant() {
+    // The section's fingerprint must not change for every look that has
+    // no variants, or each would re-apply over a user's `scootbg set`.
+    let frag = render_scoot(&moonrise(), &inputs()).expect("renders");
+    assert!(!frag.contains("scheme"), "{frag}");
+    assert!(!frag.contains("variant"), "{frag}");
+}
+
+#[test]
+fn wallpaper_variants_render_beside_the_base_with_the_look_scheme() {
+    let text = format!(
+        "{}\n[wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n\
+         \n[wallpaper.variant.light]\nimage = \"wallpaper.light.webp\"\nscheme = \"light\"\n",
+        crate::schema::tests::minimal_toml()
+    );
+    let frag = render_scoot(&look_with(&text), &inputs()).expect("renders");
+    let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
+    let wallpaper = &parsed["wallpaper"];
+    assert_eq!(wallpaper["image"].as_str(), Some("/cache/wallpaper.png"));
+    assert_eq!(wallpaper["scheme"].as_str(), Some("dark"), "{frag}");
+    let night = &wallpaper["variant"]["night"];
+    assert_eq!(
+        night["image"].as_str(),
+        Some("/cache/wallpaper.night.webp"),
+        "{frag}"
+    );
+    assert_eq!(night["time"].as_str(), Some("night"));
+    assert!(night.get("scheme").is_none(), "{frag}");
+    let light = &wallpaper["variant"]["light"];
+    assert_eq!(light["image"].as_str(), Some("/cache/wallpaper.light.webp"));
+    assert_eq!(light["scheme"].as_str(), Some("light"));
+    // The look never writes the user's own clock.
+    assert!(wallpaper.get("times").is_none(), "{frag}");
+}
+
+#[test]
+fn a_light_look_renders_the_light_scheme() {
+    let text = format!(
+        "{}\n[wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n",
+        crate::schema::tests::minimal_toml().replacen(
+            "polarity = \"dark\"",
+            "polarity = \"light\"",
+            1
+        )
+    );
+    let frag = render_scoot(&look_with(&text), &inputs()).expect("renders");
+    let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
+    assert_eq!(
+        parsed["wallpaper"]["scheme"].as_str(),
+        Some("light"),
+        "{frag}"
+    );
+}

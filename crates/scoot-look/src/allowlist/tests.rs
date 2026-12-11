@@ -671,3 +671,19 @@ fn the_notify_state_keys_are_the_bar_ladders_subset_and_refuse_as_overrides() {
         assert!(check_app_value("scootbar", key, &toml::Value::String("#010203".into())).is_some());
     }
 }
+
+#[test]
+fn a_look_override_never_reaches_the_variants_scheme_or_times() {
+    // Variants come from the look's own `[wallpaper.variant.*]` (resolved
+    // beside its base image), the scheme from its polarity and the times
+    // from the user's file alone: no `[apps.scoot]` key may set them.
+    for key in [
+        "wallpaper.scheme",
+        "wallpaper.variant.night.image",
+        "wallpaper.variant.night.time",
+        "wallpaper.times.night",
+        "wallpaper.times",
+    ] {
+        assert!(!allows("scoot", key), "{key} is allowed");
+    }
+}
