@@ -81,6 +81,7 @@
 
 pub mod allowlist;
 pub mod app_color;
+pub mod avatar_color;
 pub mod catalog;
 pub mod contrast;
 pub mod from_image;

@@ -1,0 +1,115 @@
+{
+ "comment": "nameKey (lab/src/scene/auth/text.ts) and scootui::bound_text::name_key read these cases; change both twins with them.",
+ "cases": [
+  {
+   "name": "case and spaces fold",
+   "input": "  SAM   OKAFOR ",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "zero width joiner is removed",
+   "input": "Sam\u200d Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "zero width non-joiner is removed",
+   "input": "Sam\u200c Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "soft hyphen is removed",
+   "input": "Sam\u00ad Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "combining grapheme joiner is removed",
+   "input": "Sam\u034f Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "variation selector is removed",
+   "input": "Sam\ufe0f Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "invisible function application is removed",
+   "input": "Sam\u2061 Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "tag character is removed",
+   "input": "Sam\udb40\udc41 Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "Hangul filler reads as a space",
+   "input": "Sam\u3164Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "Hangul choseong filler reads as a space",
+   "input": "Sam\u115fOkafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "Hangul jungseong filler reads as a space",
+   "input": "Sam\u1160Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "halfwidth Hangul filler reads as a space",
+   "input": "Sam\uffa0Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "Braille blank reads as a space",
+   "input": "Sam\u2800Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "Braille blank and a space fold to one",
+   "input": "Sam\u2800 Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "byte order mark is removed",
+   "input": "\ufeffSam Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "no-break and ideographic spaces fold",
+   "input": "Sam\u00a0\u3000Okafor",
+   "expected": "sam okafor"
+  },
+  {
+   "name": "final sigma folds in context",
+   "input": "\u039f\u0394\u039f\u03a3",
+   "expected": "\u03bf\u03b4\u03bf\u03c2"
+  },
+  {
+   "name": "dotted capital I folds to i and a dot",
+   "input": "\u0130lke",
+   "expected": "i\u0307lke"
+  },
+  {
+   "name": "NEL is not JavaScript whitespace",
+   "input": "Sam\u0085Okafor",
+   "expected": "sam\u0085okafor"
+  },
+  {
+   "name": "emoji family keeps its people",
+   "input": "\ud83d\udc68\u200d\ud83d\udc69 Rivera",
+   "expected": "\ud83d\udc68\ud83d\udc69 rivera"
+  },
+  {
+   "name": "only invisibles is empty",
+   "input": "\u200b\u3164\u2800",
+   "expected": ""
+  },
+  {
+   "name": "a different name stays different",
+   "input": "Sam Okafor2",
+   "expected": "sam okafor2"
+  }
+ ]
+}

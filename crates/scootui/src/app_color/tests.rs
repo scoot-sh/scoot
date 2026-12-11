@@ -57,3 +57,28 @@ fn a_palette_lookup_allocates_nothing() {
     });
     assert_eq!(allocations, 0);
 }
+
+#[test]
+fn a_users_tile_is_the_palettes_tile_for_their_hue() {
+    for (dark, bg, fg) in [
+        (true, hex("#141615"), hex("#f1efea")),
+        (false, hex("#f7f2ea"), hex("#1d2433")),
+    ] {
+        let palette = AvatarPalette::new(dark, bg, fg);
+        for login in ["alex", "Ada", "grace", "", "émile"] {
+            assert_eq!(
+                palette.of_hue(avatar_hue(login)),
+                avatar_accent(login, dark, bg, fg),
+                "{login:?}"
+            );
+        }
+        // A hue the table lacks reads the first tile, never panics.
+        assert_eq!(palette.of_hue(75), palette.of_hue(AVATAR_HUES[0]));
+    }
+    assert_eq!(
+        avatar_accent("alex", true, hex("#141615"), hex("#f1efea"))
+            .fill
+            .to_string(),
+        "#45cab1"
+    );
+}
