@@ -29,6 +29,17 @@ fn team() -> UserPicker {
     ])
 }
 
+/// The lab sheet's look-alikes (`KitSheet.vue`'s `lookalikes`): a name
+/// that reads as another user's login, and a login with a zero width
+/// space in it.
+fn lookalikes() -> UserPicker {
+    UserPicker::listed([
+        ("admin", "Administrator"),
+        ("mallory", "admin"),
+        ("ad\u{200b}min", "Admin"),
+    ])
+}
+
 /// A soft radial picture, standing in for an AccountsService icon.
 fn picture() -> AvatarPicture {
     let side = 96u32;
@@ -106,6 +117,23 @@ fn write_picker_previews() {
             };
             image(&dir, name, &look, wh, |canvas| {
                 painter.paint(canvas, &mut text, &picker, &view, m, m);
+            });
+        }
+
+        // The look-alikes: the closed row on the revealed login, and the
+        // open menu.
+        for (name, chosen, downs) in [
+            ("users-row-lookalike", 2, 0),
+            ("users-menu-lookalike", 2, 1),
+        ] {
+            let mut picker = lookalikes();
+            picker.pick(chosen);
+            for _ in 0..downs {
+                picker.key(KEY_DOWN, none, "");
+            }
+            let mut painter = UserPickerPainter::new(look.style, SCALE);
+            image(&dir, name, &look, wh, |canvas| {
+                painter.paint(canvas, &mut text, &picker, &UserPickerView::default(), m, m);
             });
         }
 

@@ -144,3 +144,57 @@ export function boundText(text: unknown, b: Bound): string {
 
 /** PAM's prompt as a placeholder: "Password: " → "Password" (brief §4). */
 export const promptLabel = (prompt: unknown) => boundText(prompt, BOUNDS.prompt).replace(/[\s:]+$/u, "")
+
+// What revealText escapes: every character that draws nothing, draws as a
+// blank, or moves or reorders text. Explicit lists, not \p{...}, so the
+// twin (bound_text.rs's `revealed`) and this agree whatever Unicode the
+// runtime ships; tests/auth-text.test.ts checks them against the runtime's
+// \p{Cc}, \p{Cf}, \p{White_Space} and \p{Default_Ignorable_Code_Point}.
+// Controls (Cc); White_Space; Default_Ignorable_Code_Point (bound_text.rs's
+// default_ignorable); the format characters (Cf) that are not
+// default-ignorable; the Braille blank; the escape's own brackets.
+const REVEALED = new RegExp(
+  "[" +
+    "\\u0000-\\u001f\\u007f-\\u009f" +
+    "\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000" +
+    "\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufff8" +
+    "\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}" +
+    "\\u0600-\\u0605\\u06dd\\u070f\\u0890\\u0891\\u08e2\\ufff9-\\ufffb\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}" +
+    "\\u2800" +
+    // The escape's own brackets (the single guillemets, which Inter draws), so a login that spells an escape out never reads as one.
+    "\\u2039\\u203a" +
+    "]",
+  "u",
+)
+
+/**
+ * A login as the user picker's login line shows it: every invisible,
+ * format, bidi, control, whitespace or blank character drawn as a visible
+ * "‹U+XXXX›" (upper-case hex, at least four digits), never stripped, so
+ * two logins that differ only by an invisible read differently; a lone
+ * surrogate is revealed too. Then bounded to `maxBytes` of UTF-8: a cut
+ * lands between whole characters or escapes and ends in "…" (inside the
+ * bytes; nothing when even that does not fit). Reads only what fits. The
+ * twin of scootui::bound_text::reveal_into (tests/fixtures/reveal.json).
+ */
+export function revealText(text: unknown, maxBytes: number): string {
+  if (typeof text !== "string") return ""
+  const max = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0
+  const room = max - 3
+  let out = ""
+  let bytes = 0
+  let mark = ""
+  let i = 0
+  while (i < text.length) {
+    const cp = text.codePointAt(i)!
+    i += cp > 0xffff ? 2 : 1
+    const ch = String.fromCodePoint(cp)
+    const lone = cp >= 0xd800 && cp <= 0xdfff
+    const piece = lone || REVEALED.test(ch) ? `‹U+${cp.toString(16).toUpperCase().padStart(4, "0")}›` : ch
+    for (const p of piece) bytes += utf8Len(p.codePointAt(0)!)
+    out += piece
+    if (bytes > max) return room >= 0 ? mark + ELLIPSIS : ""
+    if (room >= 0 && bytes <= room) mark = out
+  }
+  return out
+}

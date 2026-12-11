@@ -254,6 +254,38 @@ describe("the user picker's rows (twin of UserPicker::set_users)", () => {
   })
 })
 
+describe("the user picker's rows: titles and logins share one clash map", () => {
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
+  it("holds the shared fixture UserPicker::set_users reads", async () => {
+    const { userRows } = await import("../src/scene/auth/user-rows")
+    const cases = (JSON.parse(read("./fixtures/user-rows.json")) as { cases: { name: string; users: [string, string][]; expected: [string, string][] }[] }).cases
+    expect(cases.length).toBeGreaterThanOrEqual(12)
+    for (const k of cases) {
+      const rows = userRows(k.users.map(([user, name]) => ({ user, name })))
+      expect(
+        rows.map((r) => [r.title, r.sub]),
+        k.name,
+      ).toEqual(k.expected)
+    }
+  })
+  it("bounds a 10 kB hostile login's line, with the ellipsis", async () => {
+    const { userRows } = await import("../src/scene/auth/user-rows")
+    const rows = userRows([
+      { user: "x", name: "" },
+      { user: "a".repeat(10_000), name: "x" },
+      { user: "\u200b".repeat(3_400), name: "" },
+    ])
+    expect(rows[1]!.sub.endsWith("…")).toBe(true)
+    expect(new TextEncoder().encode(rows[1]!.sub).length).toBeLessThanOrEqual(128)
+    expect(rows[2]!.title.startsWith("\u2039U+200B\u203a")).toBe(true)
+  })
+  it("draws the chosen user's login line on the closed row, as the menu row does", () => {
+    const vue = read("../src/scene/auth/UserPicker.vue")
+    const who = /<button[^>]*class="who"[\s\S]*?<\/button>/.exec(vue)?.[0] ?? ""
+    expect(who).toMatch(/v-if="chosen\.sub"[^>]*>\{\{ chosen\.sub \}\}/)
+  })
+})
+
 describe("the avatar table natively", () => {
   const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
   it("is scoot_look::avatar_color's: the same hues, chroma and colors", async () => {

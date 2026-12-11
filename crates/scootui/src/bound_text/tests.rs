@@ -213,3 +213,84 @@ fn two_look_alike_names_share_a_key_and_two_different_ones_do_not() {
     }
     assert_ne!(name_key("Sam Okafor2"), plain);
 }
+
+// The login line: every character that draws nothing, or that draws as a
+// space, shown as a visible escape; never stripped.
+
+#[test]
+fn reveal_holds_the_shared_fixture() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../lab/tests/fixtures/reveal.json");
+    let text = std::fs::read_to_string(&path).expect("the shared fixture");
+    let fixture: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+    let cases = fixture["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 25);
+    let mut out = String::new();
+    for case in cases {
+        let name = case["name"].as_str().expect("name");
+        let max = case["max_bytes"].as_u64().expect("max_bytes") as usize;
+        reveal_into(case["input"].as_str().expect("input"), max, &mut out);
+        assert_eq!(out, case["expected"].as_str().expect("expected"), "{name}");
+        assert!(out.len() <= max, "{name}");
+    }
+}
+
+#[test]
+fn a_plain_ascii_login_reveals_as_itself() {
+    let mut out = String::new();
+    for login in ["admin", "sam2", "a.b-c_d", "x"] {
+        reveal_into(login, NAME.max_bytes, &mut out);
+        assert_eq!(out, login);
+    }
+}
+
+#[test]
+fn every_character_that_draws_nothing_is_revealed_never_stripped() {
+    let mut out = String::new();
+    // Every code point name_key ignores, and every whitespace and control
+    // character: none may vanish from the login line.
+    for c in ('\0'..=char::MAX).filter(|&c| {
+        default_ignorable(c)
+            || blank(c)
+            || c.is_control()
+            || c.is_whitespace()
+            || matches!(c, '\u{2039}' | '\u{203a}')
+    }) {
+        reveal_into(&format!("a{c}b"), NAME.max_bytes, &mut out);
+        assert_eq!(
+            out,
+            format!("a\u{2039}U+{:04X}\u{203a}b", c as u32),
+            "{:04X}",
+            c as u32
+        );
+    }
+}
+
+#[test]
+fn a_ten_kilobyte_hostile_login_is_revealed_in_bounded_work_and_marked_cut() {
+    let mut out = String::new();
+    for huge in [
+        "\u{200b}".repeat(3_400),
+        "a".repeat(10_000),
+        format!("{}\u{202e}", "\u{0}".repeat(10_000)),
+    ] {
+        reveal_into(&huge, NAME.max_bytes, &mut out);
+        assert!(out.len() <= NAME.max_bytes, "{}", out.len());
+        assert!(out.ends_with('\u{2026}'), "{out}");
+        // Whole escapes only, before the ellipsis.
+        let body = out.trim_end_matches('\u{2026}');
+        assert_eq!(
+            body.matches('\u{2039}').count(),
+            body.matches('\u{203a}').count()
+        );
+    }
+}
+
+#[test]
+fn reveal_reuses_and_clears_the_buffer() {
+    let mut out = String::from("stale");
+    reveal_into("ok", 128, &mut out);
+    assert_eq!(out, "ok");
+    reveal_into("", 128, &mut out);
+    assert_eq!(out, "");
+}

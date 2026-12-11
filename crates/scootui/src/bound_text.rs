@@ -21,6 +21,10 @@
 //! `lab/src/scene/auth/text.ts` (`boundText`); both suites read the cases
 //! in `lab/tests/fixtures/bound-text.json`. A `&str` cannot hold the lone
 //! surrogates the twin also replaces.
+//!
+//! One text strips nothing: the user picker's login line, which tells two
+//! users apart. [`reveal_into`] draws each invisible, format, bidi,
+//! control or whitespace character in it as a visible `‹U+XXXX›`.
 
 #[cfg(test)]
 mod tests;
@@ -123,6 +127,19 @@ fn clean_into(line: &str, out: &mut String) -> bool {
     any
 }
 
+/// The longest prefix of `text` within `limit` bytes, cut at a character
+/// boundary: what bounded work reads of an untrusted string.
+pub fn head(text: &str, limit: usize) -> &str {
+    if text.len() <= limit {
+        return text;
+    }
+    let mut at = limit;
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    &text[..at]
+}
+
 /// `text` bounded by `bound`, written into `out` (cleared first).
 pub fn bound_text_into(text: &str, bound: &Bound, out: &mut String) {
     out.clear();
@@ -130,14 +147,7 @@ pub fn bound_text_into(text: &str, bound: &Bound, out: &mut String) {
     let budget = bound.max_bytes.min(max_chars.saturating_mul(4));
     // Bounded work: never read more than a generous multiple of the budget.
     let limit = budget.saturating_mul(8).saturating_add(64);
-    let mut head = text;
-    if head.len() > limit {
-        let mut at = limit;
-        while !head.is_char_boundary(at) {
-            at -= 1;
-        }
-        head = &head[..at];
-    }
+    let head = head(text, limit);
     let mut dropped = head.len() < text.len();
     let max_lines = bound.max_lines.max(1);
     if max_lines == 1 {
@@ -272,4 +282,90 @@ pub fn name_key(name: &str) -> String {
     }
     // The whole string at once, so a final sigma folds as the lab's does.
     out.to_lowercase()
+}
+
+/// The format characters (General_Category Cf, Unicode 15.1) that are not
+/// default-ignorable: the Arabic and Syriac number signs, the
+/// interlinear annotation marks, the Kaithi number signs and the Egyptian
+/// hieroglyph format controls. Every other Cf is in [`default_ignorable`].
+fn format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{600}'..='\u{605}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+    )
+}
+
+/// What [`reveal_into`] escapes: every character that draws nothing, draws
+/// as a blank, or moves or reorders text. Controls (Cc), format
+/// characters (Cf: the bidi controls, ZWSP, ZWJ, the soft hyphen, the tag
+/// block...), White_Space (the ASCII space too), the rest of
+/// Default_Ignorable_Code_Point (variation selectors, CGJ, the Hangul
+/// fillers) and the Braille blank; and the escape's own brackets, so a
+/// login that spells an escape out never reads as one.
+fn revealed(c: char) -> bool {
+    c.is_control()
+        || c.is_whitespace()
+        || default_ignorable(c)
+        || blank(c)
+        || format(c)
+        || matches!(c, OPEN | CLOSE)
+}
+
+/// An escape's brackets: the single guillemets, which Inter, DejaVu and
+/// Noto all draw (Inter has no U+27E8 and U+27E9 angle brackets).
+const OPEN: char = '\u{2039}';
+const CLOSE: char = '\u{203a}';
+
+/// A login as the user picker's login line shows it, into `out` (cleared
+/// first): every [`revealed`] character drawn as a visible `‹U+XXXX›`
+/// (upper-case hex, at least four digits), never stripped, so two logins
+/// that differ only by an invisible read differently; a plain ASCII login
+/// is itself. Then bounded to `max_bytes` of UTF-8: a cut lands between
+/// two whole characters or escapes, never inside one, and ends in `…`
+/// (inside the bytes; nothing at all when even that does not fit). Reads
+/// only as much of `text` as fits, so a 10 kB login costs no more than a
+/// short one. Titles keep [`bound_text`]'s cleaning; this is for the
+/// login line alone. The lab's `revealText`
+/// (`lab/src/scene/auth/text.ts`); both suites read the cases in
+/// `lab/tests/fixtures/reveal.json`. Run when the list arrives, never per
+/// frame.
+pub fn reveal_into(text: &str, max_bytes: usize, out: &mut String) {
+    use std::fmt::Write;
+    out.clear();
+    let room = max_bytes.checked_sub(ELLIPSIS.len_utf8());
+    // The longest prefix so far that leaves room for the ellipsis.
+    let mut mark = 0;
+    for c in text.chars() {
+        if revealed(c) {
+            let _ = write!(out, "{OPEN}U+{:04X}{CLOSE}", c as u32);
+        } else {
+            out.push(c);
+        }
+        if out.len() > max_bytes {
+            out.truncate(mark);
+            match room {
+                Some(_) => out.push(ELLIPSIS),
+                None => out.clear(),
+            }
+            return;
+        }
+        if room.is_some_and(|r| out.len() <= r) {
+            mark = out.len();
+        }
+    }
+}
+
+/// [`reveal_into`] into a new string.
+pub fn reveal(text: &str, max_bytes: usize) -> String {
+    let mut out = String::new();
+    reveal_into(text, max_bytes, &mut out);
+    out
 }
