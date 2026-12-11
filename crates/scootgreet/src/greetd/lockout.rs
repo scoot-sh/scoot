@@ -17,6 +17,8 @@
 //! telling accounts apart is the conversation's fixed wording and uniform
 //! wait; this only keeps PAM's own text off the screen.
 
+use std::sync::OnceLock;
+
 #[cfg(test)]
 mod tests;
 
@@ -29,7 +31,7 @@ const TRANSLATIONS: &str = include_str!("lockout/translations.txt");
 /// [`TRANSLATIONS`], or it contains one of `pam_faillock`'s or
 /// `pam_tally2`'s English phrases. Without regard to ASCII case, and by
 /// phrase rather than whole line, so a module's punctuation or a count
-/// cannot slip one past. Allocates nothing.
+/// cannot slip one past. Allocates nothing after the first call.
 pub fn is_lockout_message(text: &str) -> bool {
     const PHRASES: [&str; 5] = [
         "account is locked",
@@ -41,16 +43,59 @@ pub fn is_lockout_message(text: &str) -> bool {
     PHRASES
         .iter()
         .any(|phrase| find_ignore_ascii_case(text, phrase).is_some())
-        || templates().any(|template| fills(text, template))
+        || table().fits(text)
 }
 
-/// Whether `text` holds the literal pieces of `template`, in order. The
+/// [`TRANSLATIONS`] split into pieces once, on first use, so a message is
+/// not parsed against 234 templates each time: one allocation for the
+/// life of the process, none per message.
+struct Table {
+    templates: Vec<Template>,
+    /// The fewest literal bytes any template needs: a shorter message (a
+    /// one-letter prompt, an empty notice) skips the table at once.
+    shortest: usize,
+}
+
+struct Template {
+    pieces: Box<[&'static str]>,
+    /// The bytes its pieces need between them.
+    len: usize,
+}
+
+impl Table {
+    fn fits(&self, text: &str) -> bool {
+        text.len() >= self.shortest
+            && self.templates.iter().any(|template| {
+                text.len() >= template.len && fills(text, template.pieces.iter().copied())
+            })
+    }
+}
+
+fn table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let templates: Vec<Template> = templates()
+            .map(|template| {
+                let pieces: Box<[&'static str]> = pieces(template).collect();
+                let len = pieces.iter().map(|piece| piece.len()).sum();
+                Template { pieces, len }
+            })
+            .collect();
+        let shortest = templates.iter().map(|t| t.len).min().unwrap_or(0);
+        Table {
+            templates,
+            shortest,
+        }
+    })
+}
+
+/// Whether `text` holds a template's literal pieces, in order. The
 /// numbers between them are not checked, so a count, a plural form or
 /// extra spacing still matches.
-fn fills(text: &str, template: &str) -> bool {
+fn fills<'p>(text: &str, pieces: impl Iterator<Item = &'p str>) -> bool {
     let mut rest = text;
     let mut any = false;
-    for piece in pieces(template) {
+    for piece in pieces {
         match find_ignore_ascii_case(rest, piece) {
             Some(at) => rest = &rest[at + piece.len()..],
             None => return false,
