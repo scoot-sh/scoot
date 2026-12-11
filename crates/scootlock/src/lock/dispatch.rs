@@ -4,7 +4,8 @@
 //! registry name, so a late event for an output that has gone finds
 //! nothing and is dropped.
 //!
-//! Bound: `wl_compositor`, `wl_shm`, `wl_output` (v4 for its name),
+//! Bound: `wl_compositor`, `wl_subcompositor` (each lock surface's band,
+//! see `output.rs`), `wl_shm`, `wl_output` (v4 for its name),
 //! `wl_seat` (for the keyboard only), `ext_session_lock_manager_v1` and,
 //! when offered, `wp_presentation` (for the ready signal only).
 //! Never a text-input or input-method protocol: see `input.rs`.
@@ -12,7 +13,7 @@
 use wayland_client::globals::GlobalListContents;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_registry, wl_seat, wl_shm,
-    wl_shm_pool, wl_surface,
+    wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::ext::session_lock::v1::client::{
@@ -38,6 +39,9 @@ pub fn bind_global(
     match interface {
         "wl_compositor" if app.compositor.is_none() => {
             app.compositor = Some(registry.bind(name, version.min(6), &qh, ()));
+        }
+        "wl_subcompositor" if app.subcompositor.is_none() => {
+            app.subcompositor = Some(registry.bind(name, 1, &qh, ()));
         }
         "wl_shm" if app.shm.is_none() => {
             app.shm = Some(registry.bind(name, 1, &qh, ()));
@@ -100,6 +104,8 @@ macro_rules! ignore {
 }
 
 ignore!(wl_compositor::WlCompositor, ());
+ignore!(wl_subcompositor::WlSubcompositor, ());
+ignore!(wl_subsurface::WlSubsurface, u32);
 ignore!(wl_shm::WlShm, ());
 ignore!(wl_shm_pool::WlShmPool, ());
 ignore!(ext_session_lock_manager_v1::ExtSessionLockManagerV1, ());

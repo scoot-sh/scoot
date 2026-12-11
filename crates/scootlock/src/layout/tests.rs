@@ -296,3 +296,62 @@ fn the_time_ink_is_the_measured_width_placed_by_the_lines_alignment() {
     l.clock_ink = 10_000;
     assert_eq!(l.time_ink(), l.time.rect);
 }
+
+#[test]
+fn a_box_aligned_out_to_the_scale_holds_the_box_and_stays_on_the_surface() {
+    let r = Rect {
+        x: 5,
+        y: 7,
+        w: 10,
+        h: 3,
+    };
+    assert_eq!(
+        r.align_out(2, 100, 100),
+        Rect {
+            x: 4,
+            y: 6,
+            w: 12,
+            h: 4
+        }
+    );
+    assert_eq!(r.align_out(1, 100, 100), r);
+    // Cut at the surface's edge (a multiple of the scale for a real
+    // buffer), never past it.
+    assert_eq!(
+        r.align_out(4, 14, 9),
+        Rect {
+            x: 4,
+            y: 4,
+            w: 10,
+            h: 5
+        }
+    );
+    assert!(r.align_out(2, 0, 0).is_empty());
+    assert!(Rect::default().align_out(2, 100, 100).is_empty());
+}
+
+#[test]
+fn a_layout_within_its_band_moves_every_box_by_the_bands_origin() {
+    let l = layout(3840, 2160, 2, Side::Left, true);
+    let band = l.dynamic().align_out(2, 3840, 2160);
+    let local = l.within(band);
+    let moved = |r: Rect| Rect {
+        x: r.x - band.x,
+        y: r.y - band.y,
+        ..r
+    };
+    assert_eq!((local.width, local.height), (band.w, band.h));
+    assert_eq!(local.clock, moved(l.clock));
+    assert_eq!(local.time.rect, moved(l.time.rect));
+    assert_eq!(local.date.rect, moved(l.date.rect));
+    let (card, local_card) = (l.card.unwrap(), local.card.unwrap());
+    assert_eq!(local_card.rect, moved(card.rect));
+    assert_eq!(local_card.avatar, moved(card.avatar));
+    assert_eq!(local_card.name.rect, moved(card.name.rect));
+    assert_eq!(local_card.field, moved(card.field));
+    assert_eq!(local_card.message.rect, moved(card.message.rect));
+    assert_eq!(local_card.px, card.px);
+    assert_eq!(local.time.em, l.time.em);
+    // Every dynamic box lies inside the band.
+    assert!(local.dynamic().right() <= band.w && local.dynamic().bottom() <= band.h);
+}

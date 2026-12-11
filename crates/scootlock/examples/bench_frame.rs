@@ -1,20 +1,20 @@
 //! The keystroke-to-frame paint cost and the bake cost, outside Wayland:
-//! what `lock/output.rs` does per key (restore the card's strip, repaint
-//! the card) and once per output (cover, then `bake::bake`: solve, scrim,
-//! glow).
+//! what `lock/output.rs` does per key (restore the card's box in a band
+//! buffer from the frame, repaint the card there) and once per output
+//! (cover, then `bake::bake`: solve, scrim, glow).
 //!
 //! `cargo run --release -p scootlock --example bench_frame -- FONT [PICTURE.png]`
 
 use std::time::Instant;
 
 use scootlock::auth::policy::UiState;
+use scootlock::band::{self, Owed, Repaint, Scene};
 use scootlock::layout::{self, Side};
 use scootlock::look::Look;
 use scootlock::view::{self, CardContent, Kit};
 use scootlock::{backdrop, bake};
 use scootui::bound_text::LOCK_MESSAGE;
 use scootui::entry::{MessageLine, PasswordEntry};
-use scootui::paint::Canvas;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -48,52 +48,66 @@ fn main() {
             );
         }
         let bake_ms = t.elapsed().as_secs_f64() * 1000.0 / runs as f64;
-        let strip = l.dynamic();
-        let mut under = vec![0u8; (strip.w * strip.h * 4) as usize];
-        view::capture(&scene, w, &mut under, strip);
-        let mut buffer = vec![0u8; scene.len()];
+        // The card's band: the frame stays as baked; a key repaints the
+        // card in a band-sized buffer, restoring from the frame.
+        let card_band = band::split(&l, scale, w, h)
+            .into_iter()
+            .find(|b| b.holds.card)
+            .expect("a card band");
+        let band_box = card_band.rect;
+        let local = l.within(band_box);
+        let mut buffer = vec![0u8; (band_box.w * band_box.h * 4) as usize];
         let kit = Kit::new(&look, true, scale, card.compact);
+        let inks = view::Inks::new(&look, look.background, true);
+        let clock = scootlock::clock::ClockText::default();
         let line = MessageLine::new(LOCK_MESSAGE);
         let mut store = [0u8; 64];
         let mut entry = PasswordEntry::new(&mut store[..]);
-        let mut frame = |typed: usize,
-                         text: &mut scootui::text::Text,
-                         scene: &mut Vec<u8>,
-                         buffer: &mut Vec<u8>| {
-            // The field as typed so far: `typed` characters.
-            entry.clear();
-            for _ in 0..typed {
-                entry.insert_text("x");
-            }
-            view::restore(scene, w, &under, strip, card.rect);
-            let mut canvas = Canvas::new(scene, w, h).unwrap();
-            let content = CardContent {
-                name: "Ada Lovelace",
-                entry: &entry,
-                field: view::field_view(UiState::Typing, true, Some("US")),
-                message: &line,
+        let mut frame =
+            |typed: usize, text: &mut scootui::text::Text, scene: &[u8], buffer: &mut Vec<u8>| {
+                // The field as typed so far: `typed` characters.
+                entry.clear();
+                for _ in 0..typed {
+                    entry.insert_text("x");
+                }
+                let content = CardContent {
+                    name: "Ada Lovelace",
+                    entry: &entry,
+                    field: view::field_view(UiState::Typing, true, Some("US")),
+                    message: &line,
+                };
+                let paint = Scene {
+                    look: &look,
+                    layout: &local,
+                    clock: &clock,
+                    inks,
+                    card: Some((&content, &kit)),
+                };
+                band::paint(
+                    buffer,
+                    card_band,
+                    scene,
+                    w,
+                    Owed::Regions(Repaint {
+                        clock: false,
+                        card: true,
+                    }),
+                    Some(text),
+                    &paint,
+                );
             };
-            view::paint_card(&mut canvas, Some(text), &look, &card, &content, &kit);
-            // The copy into the wl_shm buffer: the card's rows.
-            let stride = w as usize * 4;
-            let run = card.rect.w as usize * 4;
-            for y in card.rect.y as usize..card.rect.bottom() as usize {
-                let at = y * stride + card.rect.x as usize * 4;
-                buffer[at..at + run].copy_from_slice(&scene[at..at + run]);
-            }
-        };
         for typed in 0..5 {
-            frame(typed, &mut text, &mut scene, &mut buffer);
+            frame(typed, &mut text, &scene, &mut buffer);
         }
         let keys = 500;
         let t = Instant::now();
         for i in 0..keys {
-            frame(i % 24, &mut text, &mut scene, &mut buffer);
+            frame(i % 24, &mut text, &scene, &mut buffer);
         }
         let per_key_us = t.elapsed().as_secs_f64() * 1e6 / keys as f64;
         println!(
-            "{w}x{h}@{scale}: bake {bake_ms:.2} ms/output; keystroke repaint+copy {per_key_us:.1} us ({}x{} px card region)",
-            card.rect.w, card.rect.h
+            "{w}x{h}@{scale}: bake {bake_ms:.2} ms/output; keystroke band repaint {per_key_us:.1} us ({}x{} px card region, {}x{} px band)",
+            card.rect.w, card.rect.h, band_box.w, band_box.h
         );
     }
 }

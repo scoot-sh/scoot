@@ -29,6 +29,7 @@ compile_error!("scootlock runs on Linux only (Wayland and Linux-PAM)");
 pub mod auth;
 pub mod backdrop;
 pub mod bake;
+pub mod band;
 pub mod cli;
 pub mod clock;
 pub mod input;

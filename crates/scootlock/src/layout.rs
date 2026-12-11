@@ -89,6 +89,39 @@ impl Rect {
             h: self.h.saturating_add(by.saturating_mul(2)),
         }
     }
+
+    /// This box seen from `origin`: moved up and left by it (saturating
+    /// at 0), as a surface placed at `origin` sees it.
+    pub fn relative_to(self, origin: Rect) -> Rect {
+        Rect {
+            x: self.x.saturating_sub(origin.x),
+            y: self.y.saturating_sub(origin.y),
+            ..self
+        }
+    }
+
+    /// The smallest box holding this one whose edges are all multiples
+    /// of `scale`, cut to a `width` x `height` surface: a box a subsurface
+    /// at that buffer scale can cover exactly (its position and size are
+    /// whole logical px).
+    pub fn align_out(self, scale: u32, width: u32, height: u32) -> Rect {
+        let scale = scale.max(1);
+        let rect = self.clip(width, height);
+        if rect.is_empty() {
+            return Rect::default();
+        }
+        let x = rect.x / scale * scale;
+        let y = rect.y / scale * scale;
+        let right = rect.right().div_ceil(scale).saturating_mul(scale);
+        let bottom = rect.bottom().div_ceil(scale).saturating_mul(scale);
+        Rect {
+            x,
+            y,
+            w: right - x,
+            h: bottom - y,
+        }
+        .clip(width, height)
+    }
 }
 
 /// Which side the text column sits on.
@@ -237,6 +270,68 @@ impl Layout {
     pub fn dynamic(&self) -> Rect {
         let card = self.card.map(|c| c.rect).unwrap_or_default();
         self.clock.union(card)
+    }
+
+    /// This layout as a surface covering `band` sees it: every box moved
+    /// by `band`'s origin, the size `band`'s. What the band's painters
+    /// draw from, so a paint into the band lands where the same paint
+    /// into the whole frame would. Only the boxes `band` holds are worth
+    /// painting from: one above or left of it clamps at its edge.
+    ///
+    /// Both structs are taken apart field by field, with no `..`: a box
+    /// added to either later must be placed here, or this does not
+    /// compile.
+    pub fn within(&self, band: Rect) -> Layout {
+        let line = |line: Line| Line {
+            rect: line.rect.relative_to(band),
+            ..line
+        };
+        let Layout {
+            width: _,
+            height: _,
+            side,
+            clock,
+            time,
+            date,
+            kicker,
+            column,
+            clock_ink,
+            card,
+        } = *self;
+        let card = card.map(|card| {
+            let Card {
+                rect,
+                avatar,
+                initial_em,
+                name,
+                field,
+                compact,
+                message,
+                px,
+            } = card;
+            Card {
+                rect: rect.relative_to(band),
+                avatar: avatar.relative_to(band),
+                initial_em,
+                name: line(name),
+                field: field.relative_to(band),
+                compact,
+                message: line(message),
+                px,
+            }
+        });
+        Layout {
+            width: band.w,
+            height: band.h,
+            side,
+            clock: clock.relative_to(band),
+            time: line(time),
+            date: line(date),
+            kicker,
+            column: column.relative_to(band),
+            clock_ink,
+            card,
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-//! Painting the two regions into an output's scene buffer, to the visual
+//! Painting the two regions (into their bands, `band.rs`), to the visual
 //! spec (`https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234`): the clock (kicker or date, and the
 //! time) and the user stack (avatar, name, the password field and the
 //! message row). Pure over pixels (no Wayland), so every state is a unit
@@ -225,7 +225,9 @@ impl Inks {
 }
 
 /// Restore `rect` from `under` (the pristine backdrop of `under_rect`)
-/// into `scene` (`width` px wide): what a region repaint starts from.
+/// into `scene` (`width` px wide): the tests' full-frame repaint. The
+/// locker restores a band from its frame instead (`band::restore`).
+#[cfg(test)]
 pub fn restore(scene: &mut [u8], width: u32, under: &[u8], under_rect: Rect, rect: Rect) {
     let rect = intersect(rect, under_rect);
     if rect.is_empty() {
@@ -244,7 +246,8 @@ pub fn restore(scene: &mut [u8], width: u32, under: &[u8], under_rect: Rect, rec
 }
 
 /// Copy `under_rect` of `scene` into `under`: the pristine backdrop,
-/// taken before anything is painted over it.
+/// taken before anything is painted over it (the tests' full frame).
+#[cfg(test)]
 pub fn capture(scene: &[u8], width: u32, under: &mut [u8], under_rect: Rect) {
     let stride = width as usize * 4;
     let run = under_rect.w as usize * 4;
