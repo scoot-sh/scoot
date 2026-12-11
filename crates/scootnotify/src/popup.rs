@@ -129,6 +129,15 @@ pub(crate) fn relabel_wait(live: bool, relabel_ms: Option<u64>, now_ms: u64) -> 
     Some(Duration::from_millis(at.saturating_sub(now_ms)).max(RELABEL_FLOOR))
 }
 
+/// Whether a label on the stack has reached its boundary (`relabel_ms`,
+/// CLOCK_REALTIME ms) and still shows the old text: the daemon lays out
+/// for it on any turn, so a stream of bus calls that change nothing (each
+/// pushing the relabel timer past [`RELABEL_FLOOR`]) cannot hold a "now"
+/// on screen past its minute.
+pub(crate) fn relabel_due(live: bool, relabel_ms: Option<u64>, now_ms: u64) -> bool {
+    live && relabel_ms.is_some_and(|at| now_ms >= at)
+}
+
 /// The shortest wait for a relabel ([`Popup::relabel_at`]).
 const RELABEL_FLOOR: Duration = Duration::from_millis(250);
 /// How far past a label's boundary the relabel wakes, in milliseconds.
@@ -865,8 +874,6 @@ impl App {
         landed
     }
 
-    /// Sets the tether drawn under the hovered card: a change asks for the
-    /// next layout; the same map costs nothing.
     /// Takes the bar's bell spots when their generation moved. Cards fly
     /// to and from the bell, so a move asks for a layout: the daemon lays
     /// out only when something asked.
@@ -879,6 +886,8 @@ impl App {
         }
     }
 
+    /// Sets the tether drawn under the hovered card: a change asks for the
+    /// next layout; the same map costs nothing.
     fn set_tether(&mut self, tether: Option<layout::Tether>) {
         if self.tether != tether {
             self.tether = tether;
@@ -2077,6 +2086,12 @@ impl Popup {
                 crate::view::motion::exit_for(closure.reason, look),
             ));
         }
+    }
+
+    /// Whether a label on screen has reached its boundary (a relative
+    /// "now" due to read "1m"): such a turn lays out whatever woke it.
+    pub fn relabel_due(&self, now_ms: u64) -> bool {
+        relabel_due(self.app.live.is_some(), self.app.stack.relabel_ms, now_ms)
     }
 
     /// When the stack on screen next needs its time labels written again

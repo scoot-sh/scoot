@@ -99,6 +99,16 @@ fn sway_or_skip(tag: &str, outputs: u32) -> Option<Session> {
 /// look layer is absent (scratch state home), so every pixel row reads
 /// the built-in defaults.
 fn spawn_popup(session: &Session, bus: &Daemon, config: &str) -> (Child, PathBuf) {
+    spawn_popup_env(session, bus, config, &[])
+}
+
+/// [`spawn_popup`] with extra environment (`TZ` for the zone tests).
+fn spawn_popup_env(
+    session: &Session,
+    bus: &Daemon,
+    config: &str,
+    env: &[(&str, &std::ffi::OsStr)],
+) -> (Child, PathBuf) {
     let binary = notify_bin();
     let config_path = session
         .scratch
@@ -138,6 +148,7 @@ fn spawn_popup(session: &Session, bus: &Daemon, config: &str) -> (Child, PathBuf
         .env("XDG_STATE_HOME", session.scratch.state_home())
         .env("XDG_CACHE_HOME", session.scratch.cache_home())
         .env("HOME", &session.scratch.0)
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(log_file);
@@ -1512,6 +1523,145 @@ fn a_shown_card_arms_only_its_relabel_and_closing_it_disarms() {
             timers_left(pid)
         );
         std::thread::sleep(Duration::from_millis(20));
+    }
+    kill(server);
+}
+
+/// A version-1 TZif file for a fixed `offset` (seconds east of UTC): no
+/// transitions, one type named "ZZZ".
+fn fixed_zone(offset: i32) -> Vec<u8> {
+    let mut file = b"TZif\0".to_vec();
+    file.resize(20, 0);
+    for count in [0u32, 0, 0, 0, 1, 4] {
+        file.extend_from_slice(&count.to_be_bytes());
+    }
+    file.extend_from_slice(&offset.to_be_bytes());
+    file.extend_from_slice(&[0, 0]);
+    file.extend_from_slice(b"ZZZ\0");
+    file
+}
+
+/// How many pixels of the first card's area differ between two shots.
+fn card_pixels_differing(a: &test_support::Shot, b: &test_support::Shot) -> usize {
+    let (x0, y0) = stack_origin();
+    let mut differing = 0;
+    for y in y0..y0 + 90 {
+        for x in x0..x0 + 400 {
+            if a.at(x, y) != b.at(x, y) {
+                differing += 1;
+            }
+        }
+    }
+    differing
+}
+
+/// Lays out only for a reason: bus calls that change no card leave the
+/// stack as it was (a flood the rate limit refuses costs no layout), and
+/// a wake from anything else lays it out again. The zone file is the
+/// witness: an absolute time label reads it at each layout, so a zone
+/// moved under a card shows only once a layout runs.
+#[test]
+fn bus_calls_that_change_nothing_skip_the_layout_and_another_wake_lays_out() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("gate", 1) else {
+        return;
+    };
+    // Not in the runtime dir: the bar feed watches that for the bar's
+    // socket, and a file landing there is a wake of its own.
+    let zones = session.scratch.0.join("zones");
+    std::fs::create_dir_all(&zones).unwrap();
+    let zone = zones.join("zone");
+    std::fs::write(&zone, fixed_zone(0)).unwrap();
+    let mut tz = std::ffi::OsString::from(":");
+    tz.push(&zone);
+    let (mut server, log) = spawn_popup_env(
+        &session,
+        &bus,
+        "time_style = \"absolute\"\n",
+        &[("TZ", tz.as_os_str())],
+    );
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    let (x0, y0) = stack_origin();
+    notify(
+        &mut client,
+        &mut server,
+        &log,
+        "a",
+        0,
+        "Zone",
+        "watch the time",
+        &[],
+        &[],
+        0,
+        171,
+    );
+    wait_shown(&mut server, &log, "the card", || {
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
+    });
+    // Settled: the entrance is over and the frame is stable.
+    let start = Instant::now();
+    let mut before = session.scoot_screenshot(1);
+    loop {
+        std::thread::sleep(Duration::from_millis(200));
+        let now = session.scoot_screenshot(1);
+        if card_pixels_differing(&before, &now) == 0 {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the card never settled"
+        );
+        before = now;
+    }
+    // The zone moves five and a half hours east: a new file, a new inode.
+    let next = zones.join("zone.next");
+    std::fs::write(&next, fixed_zone(5 * 3600 + 1800)).unwrap();
+    std::fs::rename(&next, &zone).unwrap();
+    // Bus calls that change no card: answered, and the stack not laid out.
+    for token in 0..20u64 {
+        client
+            .call(
+                BUS_NAME,
+                OBJECT,
+                INTERFACE,
+                "GetServerInformation",
+                "",
+                &[],
+                0,
+                9000 + token,
+            )
+            .unwrap();
+        let _ = until(
+            &mut client,
+            |event| matches!(event, Event::Reply { token: t, .. } if *t == 9000 + token),
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        card_pixels_differing(&before, &session.scoot_screenshot(1)),
+        0,
+        "a bus call that changed no card laid the stack out"
+    );
+    // A wake on the control socket (a `list`, which changes nothing
+    // either) is not the bus's: that turn lays out, and the label moves.
+    let output = Command::new(notify_bin())
+        .args(["msg", "list"])
+        .env("XDG_RUNTIME_DIR", &session.scratch.0)
+        .env("WAYLAND_DISPLAY", &session.wayland_display)
+        .env("HOME", &session.scratch.0)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the msg binary runs");
+    assert!(output.status.success(), "list answers: {output:?}");
+    let start = Instant::now();
+    while card_pixels_differing(&before, &session.scoot_screenshot(1)) == 0 {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "a control wake never laid the stack out (the label kept the old zone)"
+        );
+        std::thread::sleep(Duration::from_millis(50));
     }
     kill(server);
 }

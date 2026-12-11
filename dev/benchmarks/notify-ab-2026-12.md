@@ -213,7 +213,7 @@ Flood row: 10,000 `Notify` in 10 s from one sender, two runs per cell (`bench.sh
 Reading it:
 
 * With the zone file on FUSE, the flood costs 1.36 switches per call instead of 10.2 to 11.1. What is left is the layouts of the roughly 240 cards the rate limit let through.
-* On ext4 the switch count is unchanged at about 1.0 per call, since nothing slept there before. CPU over the flood falls from 135 to 157 ticks to 46 to 48, which is a tenth of mako's.
+* On ext4 the switch count stays at about 1.0 per call, since nothing slept there before. The fix's two runs are 1.5 % above base's (10,267 and 10,301 against 10,081 and 10,175). That is about the spread between base's own two runs (0.9 %), so it is not a gain and probably not a loss. CPU over the flood falls from 135 to 157 ticks to 46 to 48, which is a tenth of mako's.
 * Latency and peak Rss are unchanged within run-to-run spread.
 * **Still above mako on ext4: 1.03 against 0.77 per call.** The sender paces one call a millisecond. A daemon that answers each call as it arrives wakes once per call; it reads two calls in one wake only when the second is already queued, which means it was still busy with the first. mako batches about 22 % of the calls that way because it spends nine times the CPU per call. Matching it would mean delaying replies on purpose, which trades latency for the counter, so this change does not.
 
