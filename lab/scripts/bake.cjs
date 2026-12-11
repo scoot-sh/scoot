@@ -370,7 +370,7 @@ function drawHashed(page, job) {
       }
       return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0")
     }
-    if (j.kind === "terrain3d" && j.id) {
+    if ((j.kind === "terrain3d" || j.kind === "scene3d") && j.id) {
       const { pixels } = window.scootGl.drawIdJobSync(j)
       return { rgba: hash(pixels), url: await window.scootGl.encodePng(pixels, j.w, j.h) }
     }

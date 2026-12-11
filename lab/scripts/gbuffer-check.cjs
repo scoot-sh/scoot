@@ -26,6 +26,12 @@
 // - `invert` scoped to one solid layer inverts exactly the pixels whose ID
 //   is that layer's and leaves every other pixel's bytes;
 // - terrain3d's ID pixels: its R, and G inside its depth step, spread over it;
+// - scene3d: its ID wherever its color bitmap is opaque and none where it is
+//   clear (the window's glass keeps the sky and sun), an invert scoped to the
+//   sky that never touches the room, one scoped to the room that inverts
+//   exactly its pixels, and its view depth spread over its step; for the
+//   library's scene3d scenes (over the budget for a chain), the ID map alone
+//   at four sizes: no crack in the room's mesh shows another ID;
 // - thin layers (sub-pixel ridge bands, tiny trees and buildings at 320x180):
 //   no covered pixel without a valid ID, raw or resolved;
 // - determinism: every resolved ID raster and probe output hashed twice in
@@ -77,6 +83,28 @@ async function main() {
     // The library's terrain3d scenes leave no room for the G-buffer in the budget: a lighter one, and one behind a ridge.
     { name: "terrain", raw: { version: 1, seed: 9, layers: [{ type: "sky" }, { type: "sun" }, { type: "terrain3d", detail: 160, amp: 10, ridged: 0.7 }] } },
     { name: "terrain+ridges", raw: { version: 1, seed: 3, layers: [{ type: "sky" }, { type: "terrain3d", detail: 120, style: "wireframe" }, { type: "ridges", count: 2, top: 0.85, bottom: 0.95 }, { type: "tree", x: 0.1 }] } },
+    // The library's scene3d scenes (side-b, night-desk) leave no room for the G-buffer in the budget either: a
+    // room with a window (the sun seen through its glass) and one prop, framed as Side B is.
+    {
+      name: "room",
+      raw: {
+        version: 1,
+        seed: 7,
+        layers: [
+          { type: "sky" },
+          { type: "sun", x: "set:window", y: "set:window", r: 60 },
+          {
+            type: "scene3d",
+            camera: { kind: "perspective", fov: 38, eye: [0.6, 1.3, 1.55], look: [-0.2, 0.88, -0.3] },
+            set: { desk: { w: 1.6, d: 0.8, y: 0.75, z: -0.05, x: -0.3 }, wall: { z: -0.8 }, window: { x: -0.5, y: 1.24, w: 1.5, h: 0.8 } },
+            nodes: [{ kind: "records", at: [0, 0, -0.12], yaw: 12, params: { mode: "stack", count: 2 } }],
+            light: { ao: 0 },
+          },
+        ],
+      },
+    },
+    // A lit hour and a shape: the golden hour's baked shadow and the mesas' land in the ID draw.
+    { name: "terrain golden mesas", raw: { version: 1, seed: 5, layers: [{ type: "sky" }, { type: "sun" }, { type: "terrain3d", detail: 140, shape: "mesas", hour: "golden", amp: 6, scale: 14, azimuth: 55, elevation: 9 }] } },
   ]
   /** A scene with a chain, validated; the budget check is the validator's (a scene over it is reported, not run). */
   const withChain = (raw, style) => validateSpec({ ...raw, grain: 0, style })
@@ -112,6 +140,64 @@ async function main() {
         img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg)
         await img.decode()
         return img
+      }
+      /**
+       * A GL layer's color bitmap against the resolved ID raster: where the
+       * bitmap is opaque, and so are its 8 neighbors (no anti-aliased edge),
+       * the ID must be the layer's (`r`); where it is clear, and so are its
+       * neighbors (a window's glass), it must not be. With `scoped` (the
+       * chain's output for an invert scoped away from the layer) and `scene`
+       * drawn the same way, also counts the layer's opaque pixels the stage
+       * changed.
+       */
+      window.coverage = async (svg, job, colorJob, w, h, r) => {
+        const raw = window.scootGl.jobPixels(colorJob)
+        // GL rows run bottom-up.
+        const a = new Uint8Array(w * h)
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = raw[((h - 1 - y) * w + x) * 4 + 3]
+        const ids = await window.scootGl.idImage(job)
+        const px = window.scootGl.idPixels(ids, w, h, job)
+        const c = document.createElement("canvas")
+        c.width = w
+        c.height = h
+        const ctx = c.getContext("2d")
+        const img = new Image()
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg)
+        await img.decode()
+        ctx.drawImage(img, 0, 0, w, h)
+        const scene = new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer)
+        const out = scene.slice()
+        if (job.stages.length) window.scootGl.runChain(out, w, h, job, px)
+        const all = (x, y, v) => {
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = Math.min(w - 1, Math.max(0, x + dx))
+              const ny = Math.min(h - 1, Math.max(0, y + dy))
+              if (a[ny * w + nx] !== v) return false
+            }
+          return true
+        }
+        let opaque = 0
+        let opaqueWrong = 0
+        let clear = 0
+        let clearWrong = 0
+        let touched = 0
+        let clearTouched = 0
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4
+            const changed = out[i] !== scene[i] || out[i + 1] !== scene[i + 1] || out[i + 2] !== scene[i + 2]
+            if (all(x, y, 255)) {
+              opaque++
+              if (px[i] !== r || px[i + 3] !== 255) opaqueWrong++
+              if (changed) touched++
+            } else if (all(x, y, 0)) {
+              clear++
+              if (px[i] === r && px[i + 3]) clearWrong++
+              if (changed) clearTouched++
+            }
+          }
+        return { opaque, opaqueWrong, clear, clearWrong, touched, clearTouched }
       }
       /**
        * Draw the scene (no grain) and its ID raster, raw and resolved, run the
@@ -285,6 +371,33 @@ async function main() {
       check(`${name}: terrain3d's ID pixels carry its view depth inside its step [${e.depth}]`, !!t && t.gMin >= e.depth[0] && t.gMax <= e.depth[1] && t.depths >= 16, t ? `${t.depths} distinct depths, ${t.gMin}..${t.gMax}` : "no pixels")
     }
 
+    // scene3d: its ID covers exactly its room (no leak of the layers under it), its window keeps them, and a
+    // stage scoped to the sky never touches the room.
+    for (let i = 0; i < raw.layers.length; i++) {
+      if (raw.layers[i].type !== "scene3d") continue
+      const sv = withChain(raw, [{ type: "invert", layers: ["sky"] }])
+      if (!sv.spec) {
+        check(`${name}: layers[${i}] (scene3d) can be styled with a scope`, false, sv.errors[0])
+        continue
+      }
+      const sr = await renderIn(page, sv.spec, afterglow, { w: W, h: H })
+      const colorJob = sr.gl.jobs.find((j) => j.kind === "scene3d" && !j.id)
+      const q = await page.evaluate(({ svg, job, colorJob, w, h, r }) => window.coverage(svg, job, colorJob, w, h, r), { svg: sr.svg, job: sr.style, colorJob, w: W, h: H, r: i + 1 })
+      check(`${name}: layers[${i}] (scene3d) writes its own ID wherever its bitmap is opaque`, q.opaque > 0 && q.opaqueWrong === 0, `${q.opaqueWrong} of ${q.opaque} opaque px hold another ID`)
+      check(`${name}: layers[${i}] (scene3d) writes no ID where its bitmap is clear (the window keeps the layers under it)`, q.clearWrong === 0, `${q.clearWrong} of ${q.clear} clear px hold its ID`)
+      check(`${name}: invert scoped to the sky never touches layers[${i}]'s (scene3d) room, and still reaches the sky where the room is clear`, q.touched === 0 && (q.clear === 0 || q.clearTouched > 0), `${q.touched} of ${q.opaque} opaque px changed; ${q.clearTouched} of ${q.clear} clear px changed`)
+      const e = ids.find((x) => x.layer === i)
+      const t = e && p.per[e.r]
+      // Scoped to the room itself: exactly its pixels.
+      const own = withChain(raw, [{ type: "invert", layers: [i] }])
+      if (own.spec) {
+        const or = await renderIn(page, own.spec, afterglow, { w: W, h: H })
+        const o = await page.evaluate(({ svg, job, w, h, scope }) => window.probe(svg, job, w, h, { scope }), { svg: or.svg, job: or.style, w: W, h: H, scope: i + 1 })
+        check(`${name}: invert scoped to layers[${i}] (scene3d) inverts exactly its pixels`, o.scopeWrong === 0 && o.scopeIn > 0, `${o.scopeIn} px inside, ${o.scopeWrong} channel values wrong`)
+      } else check(`${name}: invert scoped to layers[${i}] (scene3d) is accepted`, false, own.errors[0])
+      check(`${name}: layers[${i}]'s (scene3d) ID pixels carry its view depth inside its step${e ? ` [${e.depth}]` : ""}`, !!t && t.gMin >= e.depth[0] && t.gMax <= e.depth[1] && t.depths >= 16, t ? `${t.depths} distinct depths, ${t.gMin}..${t.gMax}` : "no ID entry or no pixels")
+    }
+
     // A scope: invert only where the first non-sky solid layer is on top.
     const target = ids.find((e) => e.type !== "sky")
     if (target) {
@@ -295,6 +408,31 @@ async function main() {
         check(`${name}: invert scoped to layers[${target.layer}] (${target.type}) inverts exactly its pixels`, q.scopeWrong === 0 && q.scopeIn > 0, `${q.scopeIn} px inside, ${q.scopeWrong} channel values wrong`)
         hashes[`${name} scoped`] = q.outHash
       }
+    }
+  }
+
+  // The library's scene3d scenes are over the budget for a chain, but the ID map (lab.wallpaperIdMap) draws
+  // for any scene: at several sizes, their room's ID covers exactly its opaque pixels (no crack in the
+  // mesh shows the sky's ID through the room) and none of its clear ones (the window's glass).
+  for (const { name, raw } of scenes) {
+    const at = raw.layers.findIndex((l) => l.type === "scene3d")
+    if (at < 0) continue
+    const v = validateSpec({ ...raw, grain: 0 })
+    for (const [w, h] of [
+      [960, 540],
+      [1920, 1080],
+      [1366, 768],
+      [320, 180],
+    ]) {
+      const geo = defaultGeometry(1920, 1080)
+      let r = renderSpec(v.spec, afterglow, geo, { w, h }, undefined, undefined, { idMap: true })
+      const bitmaps = new Map()
+      for (const job of r.gl.jobs) bitmaps.set(jobKey(job), await page.evaluate(async (j) => (await window.scootGl.drawJob(j)).url, job))
+      r = renderSpec(v.spec, afterglow, geo, { w, h }, undefined, (job) => bitmaps.get(jobKey(job)) ?? null, { idMap: true })
+      const colorJob = r.gl.jobs.find((j) => j.kind === "scene3d" && !j.id)
+      const job = { w, h, W: r.comp.W, H: r.comp.H, bar: 0, stages: [], gbuffer: r.ids }
+      const q = await page.evaluate(({ svg, job, colorJob, w, h, r }) => window.coverage(svg, job, colorJob, w, h, r), { svg: r.svg, job, colorJob, w, h, r: at + 1 })
+      check(`${name} at ${w}x${h}: its ID map gives layers[${at}] (scene3d) every opaque pixel of its room and no clear one`, r.errors.length === 0 && q.opaque > 0 && q.opaqueWrong === 0 && q.clearWrong === 0, `${r.errors.join("; ")}${q.opaqueWrong} of ${q.opaque} opaque px hold another ID, ${q.clearWrong} of ${q.clear} clear px hold its ID`)
     }
   }
 
@@ -441,12 +579,13 @@ async function main() {
         )
         console.log(`  ${w}x${h}  ${name.padEnd(22)} idPixels ${t.ids.toFixed(1)} ms; styleCanvas invert ${t.plain.toFixed(1)} ms, scoped ${t.scoped.toFixed(1)} ms (+${(t.scoped - t.plain).toFixed(1)})`)
       }
-    // terrain3d: the ID draw against the color draw, the mesh kept (as in a scene) and rebuilt.
+    // terrain3d and scene3d: the ID draw against the color draw, the mesh kept (as in a scene) and rebuilt
+    // (a scene3d's ID draw always builds its geometry, without the AO bake).
     for (const { name, raw } of cases) {
       const v = withChain(raw, [{ type: "idprobe" }])
       const r = renderSpec(v.spec, afterglow, defaultGeometry(1920, 1080), { w: 1920, h: 1080 })
-      const color = r.gl.jobs.filter((j) => j.kind === "terrain3d" && !j.id)
-      const idj = r.gl.jobs.filter((j) => j.kind === "terrain3d" && j.id)
+      const color = r.gl.jobs.filter((j) => (j.kind === "terrain3d" || j.kind === "scene3d") && !j.id)
+      const idj = r.gl.jobs.filter((j) => (j.kind === "terrain3d" || j.kind === "scene3d") && j.id)
       for (let k = 0; k < color.length; k++) {
         const t = await page.evaluate(
           ({ c, i }) => {
@@ -464,7 +603,7 @@ async function main() {
           },
           { c: color[k], i: idj[k] },
         )
-        console.log(`  1920x1080  ${name.padEnd(22)} terrain3d draw ${t.color.toFixed(1)} ms; its ID draw ${t.kept.toFixed(1)} ms with the mesh kept, ${t.rebuilt.toFixed(1)} ms rebuilt`)
+        console.log(`  1920x1080  ${name.padEnd(22)} ${color[k].kind} draw ${t.color.toFixed(1)} ms; its ID draw ${t.kept.toFixed(1)} ms with the mesh kept, ${t.rebuilt.toFixed(1)} ms rebuilt`)
       }
     }
 
