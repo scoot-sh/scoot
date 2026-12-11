@@ -1551,6 +1551,37 @@ fn validate_layer_wallpaper(wallpaper: &WallpaperConfig) -> Result<(), String> {
         return Err("key `wallpaper.command` is not in the scoot look allowlist".to_owned());
     }
     validate_layer_wallpaper_table("wallpaper", &wallpaper.top, true)?;
+    if wallpaper.times.is_some() {
+        return Err(
+            "key `wallpaper.times` is not in the scoot look allowlist: the times \
+                    of day are the user's own"
+                .to_owned(),
+        );
+    }
+    if let Some(scheme) = &wallpaper.scheme
+        && !is_variant_scheme(scheme)
+    {
+        return Err(format!(
+            "`wallpaper.scheme` is {scheme:?}: a look renders `dark` or `light`"
+        ));
+    }
+    for (name, variant) in wallpaper.variants.iter().flatten() {
+        let at = format!("wallpaper.variant.{name}");
+        match variant.get("image") {
+            Some(image) => check_layer_image(&format!("{at}.image"), image)?,
+            None => return Err(format!("`{at}` has no `image`")),
+        }
+        if let Some(time) = variant.get("time")
+            && !matches!(time.as_str(), "dawn" | "day" | "dusk" | "night")
+        {
+            return Err(format!("`{at}.time` is {time:?}: dawn, day, dusk or night"));
+        }
+        if let Some(scheme) = variant.get("scheme")
+            && !is_variant_scheme(scheme)
+        {
+            return Err(format!("`{at}.scheme` is {scheme:?}: dark or light"));
+        }
+    }
     if let Some(outputs) = &wallpaper.outputs {
         for (name, output) in outputs {
             let prefix = format!("wallpaper.output.{name}");
@@ -1573,6 +1604,11 @@ fn validate_layer_wallpaper(wallpaper: &WallpaperConfig) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A scheme a look renders: its polarity.
+fn is_variant_scheme(scheme: &str) -> bool {
+    matches!(scheme, "dark" | "light")
 }
 
 /// Refuses a wallpaper dotted prefix the allowlist does not hold (which is
@@ -1765,7 +1801,14 @@ fn merge_layer(mut user: FileConfig, layer: &LayerFile) -> (FileConfig, Vec<Stri
                 shadowed.push("wallpaper".to_owned());
             }
         } else {
-            user.wallpaper = Some(layer_wallpaper.clone());
+            // A user section of only `[wallpaper.times]` keeps the look's
+            // section and lays the user's times over it: the times are the
+            // user's own clock, never a look's (the layer cannot carry
+            // them: `validate_layer_wallpaper`).
+            let times = user.wallpaper.take().and_then(|wallpaper| wallpaper.times);
+            let mut wallpaper = layer_wallpaper.clone();
+            wallpaper.times = times;
+            user.wallpaper = Some(wallpaper);
         }
     }
     shadowed.sort();
@@ -1793,11 +1836,13 @@ fn merge_appearance_key<T: Clone>(
 /// Whether a `[wallpaper]` section has any key: the unit rule's trigger. An
 /// explicitly empty table (or no section) has none, so the look's passes
 /// through; a bare `command` counts, like any other key the file sets.
+/// `[wallpaper.times]` alone does not: it is the user's clock for the
+/// look's variants, laid over the look's section (`merge_layer`).
 fn wallpaper_has_keys(wallpaper: Option<&WallpaperConfig>) -> bool {
     let Some(wallpaper) = wallpaper else {
         return false;
     };
-    if wallpaper.command.is_some() {
+    if wallpaper.command.is_some() || wallpaper.scheme.is_some() || wallpaper.variants.is_some() {
         return true;
     }
     if wallpaper_table_has_keys(&wallpaper.top) {
@@ -3354,6 +3399,7 @@ mod tests {
     mod ring_tint;
     mod scroll;
     mod toast;
+    mod wallpaper_variants;
 
     use std::io::Write;
 

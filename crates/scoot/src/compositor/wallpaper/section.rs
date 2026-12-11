@@ -35,12 +35,14 @@
 //!
 //! scoot checks what it owns: the keys (`image`, `color`, `mode`, `fill`,
 //! `filter`, `sha256`, `transition`, `duration-ms`, `easing`, `angle`,
-//! `position`, `feather`, `glow`, `output`, `workspace` and `command`; each
-//! output table the first thirteen plus `workspace`, each workspace table
-//! the thirteen), that
+//! `position`, `feather`, `glow`, `scheme`, `times`, `variant`, `output`,
+//! `workspace` and `command`; each output table the first thirteen plus
+//! `workspace`, each workspace table the thirteen, `times` its four times
+//! of day and each `variant` table `image`, `time` and `scheme`), that
 //! each value is a string (the output and workspace lists tables of
-//! tables), and the paths it resolves: an `image` with a `scheme://` is a
-//! link and passes through untouched. It does not check the values' meaning
+//! tables), and the paths it resolves (a variant's `image` like the top
+//! level's): an `image` with a `scheme://` is a link and passes through
+//! untouched. It does not check the values' meaning
 //! (a color's syntax, a mode's name, a URL's scheme, a hash's shape, a
 //! workspace name's length): scootbg validates the section strictly and
 //! refuses it with exit status 2, which the reaper logs. One parser for
@@ -156,8 +158,24 @@ pub struct WallpaperConfig {
     /// `[wallpaper.workspace."NAME"]` tables, by workspace name, for every
     /// output. `Some` whenever `workspace` was written, empty or not.
     pub workspaces: Option<BTreeMap<String, Table>>,
+    /// `scheme`: the light/dark scheme variants are chosen in (a look
+    /// renders its polarity here). Passed through; scootbg validates it.
+    pub scheme: Option<String>,
+    /// `[wallpaper.times]`: the local clock times the times of day start
+    /// at (`dawn`, `day`, `dusk`, `night`, each `HH:MM`). The user's own:
+    /// a look layer never carries it (see `config.rs`'s `merge_layer`).
+    pub times: Option<BTreeMap<String, String>>,
+    /// `[wallpaper.variant."NAME"]` tables (`image`, `time`, `scheme`), by
+    /// name: the files shown instead of the top-level image when their
+    /// conditions hold (scootbg's `variant`).
+    pub variants: Option<BTreeMap<String, BTreeMap<String, String>>>,
     pub problems: Vec<String>,
 }
+
+/// The keys of `[wallpaper.times]`.
+pub const TIME_KEYS: &[&str] = &["dawn", "day", "dusk", "night"];
+/// The keys of one `[wallpaper.variant."NAME"]` table.
+pub const VARIANT_KEYS: &[&str] = &["image", "time", "scheme"];
 
 /// What a config file says about the wallpaper, resolved and ready to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -304,6 +322,20 @@ impl WallpaperConfig {
                 Some(done)
             }
         };
+        let variant = match self.variants {
+            None => None,
+            Some(variants) => {
+                let mut done = BTreeMap::new();
+                for (name, mut table) in variants {
+                    let at = format!("wallpaper.variant.{}", quoted(&name));
+                    if let Some(image) = table.remove("image") {
+                        table.insert("image".to_owned(), paths.image(&image, &at)?);
+                    }
+                    done.insert(name, table);
+                }
+                Some(done)
+            }
+        };
         let json = serde_json::to_string(&Json {
             image: top.image.as_deref(),
             color: top.color.as_deref(),
@@ -320,6 +352,9 @@ impl WallpaperConfig {
             glow: top.glow.as_deref(),
             output: output.as_ref(),
             workspace: workspace.as_ref(),
+            scheme: self.scheme.as_deref(),
+            times: self.times.as_ref(),
+            variant: variant.as_ref(),
         })
         .map_err(|error| format!("the [wallpaper] section cannot be encoded as JSON: {error}"))?;
         if json.len() > MAX_JSON {
@@ -380,6 +415,12 @@ struct Json<'a> {
     output: Option<&'a BTreeMap<String, OutputJson>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     workspace: Option<&'a BTreeMap<String, Table>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scheme: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    times: Option<&'a BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    variant: Option<&'a BTreeMap<String, BTreeMap<String, String>>>,
 }
 
 /// A TOML key as the user would write it in a dotted path: bare when TOML
@@ -535,6 +576,22 @@ impl<'de> Visitor<'de> for SectionVisitor {
                     config.problems.extend(workspaces.problems);
                     config.workspaces = workspaces.tables;
                 }
+                "scheme" => {
+                    let value = map.next_value::<Text>()?;
+                    config.scheme = value.into_string("wallpaper.scheme", &mut config.problems);
+                }
+                "times" => {
+                    config.times = map.next_value_seed(Leaves {
+                        at: "wallpaper.times",
+                        keys: TIME_KEYS,
+                        problems: &mut config.problems,
+                    })?;
+                }
+                "variant" => {
+                    config.variants = map.next_value_seed(VariantList {
+                        problems: &mut config.problems,
+                    })?;
+                }
                 _ => {
                     if !read_table_key(
                         &mut map,
@@ -547,7 +604,7 @@ impl<'de> Visitor<'de> for SectionVisitor {
                         config.problems.push(format!(
                             "unknown key `wallpaper.{}` (expected image, color, mode, fill, \
                              filter, sha256, transition, duration-ms, easing, angle, position, \
-                             feather, glow, output, workspace or command)",
+                             feather, glow, scheme, times, variant, output, workspace or command)",
                             quoted(&key)
                         ));
                     }
@@ -1151,5 +1208,167 @@ impl<'de> Visitor<'de> for Drain {
             map.next_value_seed(inner)?;
         }
         Ok(())
+    }
+}
+
+/// A table of string leaves (`[wallpaper.times]`, one
+/// `[wallpaper.variant."NAME"]`): the leaves it knows, by name, `None`
+/// (with a problem) when it is not a table; each unknown key or value of
+/// the wrong type is a problem, as for the other tables.
+struct Leaves<'p> {
+    at: &'p str,
+    keys: &'static [&'static str],
+    problems: &'p mut Vec<String>,
+}
+
+impl<'de> de::DeserializeSeed<'de> for Leaves<'_> {
+    type Value = Option<BTreeMap<String, String>>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl Leaves<'_> {
+    fn wrong(self, what: &str) -> Option<BTreeMap<String, String>> {
+        self.problems
+            .push(format!("`{}` must be a table, not {what}", self.at));
+        None
+    }
+}
+
+impl<'de> Visitor<'de> for Leaves<'_> {
+    type Value = Option<BTreeMap<String, String>>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a table of strings")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut leaves = BTreeMap::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if key == TOML_DATETIME {
+                map.next_value_seed(Drain::TOP)?;
+                return Ok(self.wrong("a date/time"));
+            }
+            if !self.keys.contains(&key.as_str()) {
+                map.next_value_seed(Drain::TOP)?;
+                self.problems.push(format!(
+                    "unknown key `{}.{}` (expected {})",
+                    self.at,
+                    quoted(&key),
+                    self.keys.join(", ")
+                ));
+                continue;
+            }
+            let value = map.next_value::<Text>()?;
+            if let Some(value) = value.into_string(&format!("{}.{key}", self.at), self.problems) {
+                leaves.insert(key, value);
+            }
+        }
+        Ok(Some(leaves))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+        Drain::TOP.visit_seq(seq)?;
+        Ok(self.wrong("an array"))
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+        Ok(self.wrong("a boolean"))
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+        Ok(self.wrong("a number"))
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+        Ok(self.wrong("a number"))
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+        Ok(self.wrong("a number"))
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+        Ok(self.wrong("a string"))
+    }
+}
+
+/// `variant`: a table of `[wallpaper.variant."NAME"]` tables, `None` (with
+/// a problem) when it is not a table.
+struct VariantList<'p> {
+    problems: &'p mut Vec<String>,
+}
+
+type Variants = Option<BTreeMap<String, BTreeMap<String, String>>>;
+
+impl<'de> de::DeserializeSeed<'de> for VariantList<'_> {
+    type Value = Variants;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl VariantList<'_> {
+    fn wrong(self, what: &str) -> Variants {
+        self.problems.push(format!(
+            "`wallpaper.variant` must be a table of tables ([wallpaper.variant.\"NAME\"]), not {what}"
+        ));
+        None
+    }
+}
+
+impl<'de> Visitor<'de> for VariantList<'_> {
+    type Value = Variants;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a table of variant tables")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut tables = BTreeMap::new();
+        while let Some(name) = map.next_key::<String>()? {
+            if name == TOML_DATETIME {
+                map.next_value_seed(Drain::TOP)?;
+                return Ok(self.wrong("a date/time"));
+            }
+            let at = format!("wallpaper.variant.{}", quoted(&name));
+            let table = map.next_value_seed(Leaves {
+                at: &at,
+                keys: VARIANT_KEYS,
+                problems: self.problems,
+            })?;
+            if let Some(table) = table {
+                tables.insert(name, table);
+            }
+        }
+        Ok(Some(tables))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+        Drain::TOP.visit_seq(seq)?;
+        Ok(self.wrong("an array"))
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+        Ok(self.wrong("a boolean"))
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+        Ok(self.wrong("a number"))
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+        Ok(self.wrong("a number"))
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+        Ok(self.wrong("a number"))
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+        Ok(self.wrong("a string"))
     }
 }

@@ -893,3 +893,73 @@ duration-ms = "000700"
         "scootbg's transition::DEFAULT_DURATION_MS"
     );
 }
+
+#[test]
+fn variants_scheme_and_times_reach_the_json_with_variant_images_resolved() {
+    let got = json(
+        r#"
+[wallpaper]
+image = "hills.webp"
+scheme = "light"
+
+[wallpaper.variant.night]
+image = "hills.night.webp"
+time = "night"
+
+[wallpaper.variant.dark]
+image = "~/hills.dark.webp"
+scheme = "dark"
+
+[wallpaper.times]
+dawn = "05:30"
+night = "21:00"
+"#,
+    );
+    assert_eq!(
+        got,
+        json!({
+            "image": "/home/me/.config/scoot/hills.webp",
+            "scheme": "light",
+            "times": { "dawn": "05:30", "night": "21:00" },
+            "variant": {
+                "dark": { "image": "/home/me/hills.dark.webp", "scheme": "dark" },
+                "night": { "image": "/home/me/.config/scoot/hills.night.webp", "time": "night" },
+            },
+        })
+    );
+}
+
+#[test]
+fn a_section_without_variants_encodes_as_before() {
+    // No new key appears unless written: every existing section keeps its
+    // JSON, so scootbg's fingerprint of it, byte for byte.
+    assert_eq!(
+        section("[wallpaper]\nimage = \"/srv/a.webp\"\nmode = \"fill\"\n").json,
+        r#"{"image":"/srv/a.webp","mode":"fill"}"#
+    );
+}
+
+#[test]
+fn a_malformed_variant_or_times_costs_only_the_wallpaper() {
+    for (toml, needle) in [
+        ("[wallpaper]\nscheme = 1\n", "wallpaper.scheme"),
+        ("[wallpaper]\nvariant = \"night\"\n", "wallpaper.variant"),
+        (
+            "[wallpaper.variant.night]\nimage = 3\n",
+            "wallpaper.variant.night.image",
+        ),
+        (
+            "[wallpaper.variant.night]\nwhen = \"night\"\n",
+            "wallpaper.variant.night.when",
+        ),
+        (
+            "[wallpaper.times]\nnoon = \"12:00\"\n",
+            "wallpaper.times.noon",
+        ),
+        ("[wallpaper.times]\nnight = 2100\n", "wallpaper.times.night"),
+        ("[wallpaper]\ntimes = [\"06:00\"]\n", "wallpaper.times"),
+    ] {
+        let problem = problem(toml);
+        assert!(problem.contains(needle), "{toml}: {problem}");
+    }
+}
