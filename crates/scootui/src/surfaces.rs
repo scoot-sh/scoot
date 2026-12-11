@@ -975,6 +975,19 @@ impl Buffers {
         Ok(entry.as_mut())
     }
 
+    /// Whether [`Buffers::take`] would hand out a slot for `dims` in
+    /// `format` now (one is free, or a place is empty), without making
+    /// anything: for an app that commits several surfaces as one frame
+    /// and must not start it unless every one can be drawn.
+    pub fn can_take(&self, dims: (u32, u32), format: wl_shm::Format) -> bool {
+        pick(
+            self.slots.iter().map(|s| s.as_ref().map(|s| s.state)),
+            dims,
+            format,
+        )
+        .is_some()
+    }
+
     /// `wl_buffer.release` for `buffer`: its slot may be written again. A
     /// release for a buffer destroyed with the surface (or never handed
     /// out) is not one of the slots and is ignored: the compositor may
