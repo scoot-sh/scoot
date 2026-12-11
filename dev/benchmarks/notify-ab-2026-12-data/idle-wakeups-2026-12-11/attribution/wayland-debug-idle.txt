@@ -1,0 +1,5 @@
+39:[ 491967.017][rs] <- wl_registry@2.global, (37, Some("ext_idle_notifier_v1"), 2)
+40:[ 491967.027][rs] <- wl_registry@2.global, (38, Some("zwp_idle_inhibit_manager_v1"), 1)
+52:[ 491967.181][rs] -> wl_registry@2.bind(37, Some("ext_idle_notifier_v1"), 2, ext_idle_notifier_v1@9)
+54:[ 491967.202][rs] -> ext_idle_notifier_v1@9.get_input_idle_notification(ext_idle_notification_v1@11, 5000, wl_seat@10)
+70:[ 496967.502][rs] <- ext_idle_notification_v1@11.idled, ()

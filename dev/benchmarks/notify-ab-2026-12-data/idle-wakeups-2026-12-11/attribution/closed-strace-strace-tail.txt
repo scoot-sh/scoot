@@ -1,0 +1,12 @@
+7230  06:45:23.770959 accept4(6<socket:[13813751]>, 0x7fff2ee00ba0, [110], SOCK_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000024>
+7230  06:45:23.771018 statx(AT_FDCWD</tmp/claude-0/s/510524484907/scratchpad/attr>, "/etc/localtime", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {stx_mask=STATX_BASIC_STATS|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=114, ...}) = 0 <0.000026>
+7230  06:45:23.771088 ppoll([{fd=3<socket:[13813749]>, events=POLLIN}, {fd=7<socket:[13815984]>, events=POLLIN}, {fd=6<socket:[13813751]>, events=POLLIN}, {fd=9<anon_inode:inotify>, events=POLLIN}, {fd=8<socket:[13813758]>, events=POLLIN}], 5, NULL, NULL, 8) = 1 ([{fd=7, revents=POLLIN}]) <58.179533>
+7230  06:46:21.950817 recvmsg(7<socket:[13815984]>, {msg_name={sa_family=AF_UNIX, sun_path="/dev/shm/attr.dn2ZTE/wayland-1"}, msg_namelen=128 => 33, msg_iov=[{iov_base="\v\0\0\0\0\0\10\0", iov_len=4096}], msg_iovlen=1, msg_controllen=0, msg_flags=MSG_CMSG_CLOEXEC}, MSG_DONTWAIT|MSG_CMSG_CLOEXEC) = 8 <0.000067>
+7230  06:46:21.951023 recvmsg(7<socket:[13815984]>, {msg_namelen=128}, MSG_DONTWAIT|MSG_CMSG_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000031>
+7230  06:46:21.951107 futex(0x55ce5ccb9d20, FUTEX_WAKE_PRIVATE, 2147483647) = 0 <0.000030>
+7230  06:46:21.951182 recvfrom(3<socket:[13813749]>, 0x7fff2edfdb08, 8192, 0, NULL, NULL) = -1 EAGAIN (Resource temporarily unavailable) <0.000030>
+7230  06:46:21.951273 accept4(6<socket:[13813751]>, 0x7fff2ee00ba0, [110], SOCK_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000058>
+7230  06:46:21.951379 statx(AT_FDCWD</tmp/claude-0/s/510524484907/scratchpad/attr>, "/etc/localtime", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {stx_mask=STATX_BASIC_STATS|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=114, ...}) = 0 <0.000040>
+7230  06:46:21.951513 ppoll([{fd=3<socket:[13813749]>, events=POLLIN}, {fd=7<socket:[13815984]>, events=POLLIN}, {fd=6<socket:[13813751]>, events=POLLIN}, {fd=9<anon_inode:inotify>, events=POLLIN}, {fd=8<socket:[13813758]>, events=POLLIN}], 5, NULL, NULL, 8) = ? ERESTARTNOHAND (To be restarted if no handler) <8.831195>
+7230  06:46:30.782804 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7194, si_uid=0} ---
+7230  06:46:30.794693 +++ killed by SIGTERM +++

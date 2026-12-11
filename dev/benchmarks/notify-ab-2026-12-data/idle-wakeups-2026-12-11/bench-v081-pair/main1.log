@@ -1,0 +1,53 @@
+--- machine ---
+Linux vm 6.18.44-fc-v1523 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+date: 2026-12-11T06:55:05Z
+load at start: 0.69 0.80 0.76 1/154 18370
+nproc: 4
+--- other compositors/daemons already running (not ours; left alone) ---
+--- binaries ---
+68167d8aa579ec1461124eb2cd6034fce136b9ff6740ba1e0ff98eb370c41971  /home/user/nab1182/base/scoot
+5e679eaa90df06cc151319810bfffb894c9006fe9036240c1f4e9cddbd7f6787  /home/user/nab1182/base/scootnotify
+scoot 0.8.1+57.g3081ded (ipc protocol 18)
+scootnotify 0.8.1
+5e679eaa90df06cc151319810bfffb894c9006fe9036240c1f4e9cddbd7f6787  /home/user/nab1182/base/scootnotify
+scootnotify: /home/user/nab1182/base/scootnotify
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2671656 symbols=stripped libs=4 libs_bytes=4191832
+--- font ---
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=5 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify
+FLOOD=0 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+dbus-daemon[18404]: [session uid=0 pid=18404] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+=== latency scootnotify ===
+floor screenshot RTT (ms): timeouts=0 n=30 min=7 median=8 p95=12 max=13 mean=8
+floor bus round trip (ms): timeouts=0 n=30 min=5 median=6 p95=9 max=9 mean=6
+floor bus+screenshot (ms): timeouts=0 n=30 min=10 median=11 p95=15 max=16 mean=11
+warm notify-to-first-frame (ms): timeouts=0 n=30 min=14 median=15 p95=18 max=19 mean=15
+cold first card (ms): timeouts=0 n=30 min=16 median=18 p95=22 max=23 mean=18
+cold idle Rss kB: timeouts=0 n=30 min=6672 median=6746 p95=6868 max=6876 mean=6753
+cold idle Pss kB: timeouts=0 n=30 min=5441 median=5509 p95=5631 max=5641 mean=5517
+cold idle USS kB: timeouts=0 n=30 min=4212 median=4274 p95=4400 max=4424 mean=4288
+card-showing Rss kB: timeouts=0 n=30 min=6968 median=7068 p95=7116 max=7124 mean=7070
+card-showing Pss kB: timeouts=0 n=30 min=5653 median=5732 p95=5777 max=5797 mean=5726
+card-showing USS kB: timeouts=0 n=30 min=4320 median=4388 p95=4444 max=4476 mean=4388
+after the warm run (N+3 cards shown and closed) rss/pss/uss kB: 6980 5723 4472
+start-up to owning the name (ms, bus-poll quantized): timeouts=0 n=30 min=10 median=11 p95=14 max=14 mean=11
+idle fds: timeouts=0 n=30 min=9 median=9 p95=9 max=9 mean=9
+idle threads: timeouts=0 n=30 min=1 median=1 p95=1 max=1 mean=1
+card-showing fds: timeouts=0 n=30 min=11 median=11 p95=11 max=11 mean=11
+card-showing threads: timeouts=0 n=30 min=1 median=1 p95=1 max=1 mean=1
+dbus-daemon[20834]: [session uid=0 pid=20834] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+dbus-daemon[20835]: [session uid=0 pid=20835] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+=== idle scootnotify fresh (5 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=0 n=5 min=0 median=0 p95=1 max=1 mean=0
+cpu ticks per window: timeouts=0 n=5 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=5 min=1 median=1 p95=1 max=1 mean=1
+=== idle scootnotify closed (5 windows of 60s) ===
+voluntary ctxt switches per window: timeouts=0 n=5 min=0 median=0 p95=1 max=1 mean=0
+cpu ticks per window: timeouts=0 n=5 min=0 median=0 p95=0 max=0 mean=0
+threads: timeouts=0 n=5 min=1 median=1 p95=1 max=1 mean=1
+load at end: 0.00 0.23 0.50 1/157 24028
+--- leftovers (ours should be none) ---
+=== done ===

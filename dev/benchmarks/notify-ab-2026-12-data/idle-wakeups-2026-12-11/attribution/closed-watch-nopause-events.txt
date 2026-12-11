@@ -1,0 +1,6 @@
+owned at +.023945770
+notify id=1 at +1.044318454
+dismissed at +1.551760276
+clear at +1.565580503
+window1 start at +3.579862684
+window1 end at +69.760190802

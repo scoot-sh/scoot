@@ -1,0 +1,12 @@
+2026-12-11T08:07:30.808328Z  INFO scoot::compositor::nofile: fd limit not raised (the hard limit allows no more); every fd margin is the one for a 20000-fd table, and a client may leave 1024 received fds unclaimed soft=20000 hard=20000 unclaimed_fd_cap=1024
+2026-12-11T08:07:30.808393Z  INFO scoot::compositor: renderer chosen requested=auto source=default tier=cpu reason=headless-reads-back driver="-" gl_renderer="-"
+2026-12-11T08:07:30.808436Z  INFO input_seat{name="scoot"}:add_keyboard_with_context_flags{xkb_config=XkbConfig { rules: "", model: "", layout: "", variant: "", options: None } repeat_delay=200 repeat_rate=25 context_flags=0}:input_keyboard: smithay::input::keyboard: Initializing a xkbcommon handler with keymap query
+2026-12-11T08:07:30.809973Z  INFO input_seat{name="scoot"}:add_keyboard_with_context_flags{xkb_config=XkbConfig { rules: "", model: "", layout: "", variant: "", options: None } repeat_delay=200 repeat_rate=25 context_flags=0}:input_keyboard: smithay::input::keyboard: Loaded Keymap name="English (US)"
+2026-12-11T08:07:30.810325Z  INFO scoot::compositor::cursor::theme: loaded a cursor theme theme=default size=16
+2026-12-11T08:07:30.833867Z  INFO scoot::compositor: no /dev/shm/nab-ext-fix-2/idle-scootnotify-fresh.Zqvjyc/state/scoot/look.json in the user state: starting with no look
+2026-12-11T08:07:30.833883Z  INFO scoot::compositor: no /dev/shm/nab-ext-fix-2/idle-scootnotify-fresh.Zqvjyc/state/scoot/look in the user state: starting with no look layer
+2026-12-11T08:07:30.833900Z  INFO new{name="headless" physical=PhysicalProperties { size: Size<smithay::utils::geometry::Raw> { w: 0, h: 0 }, subpixel: Unknown, make: "scoot", model: "headless", serial_number: "0" }}: smithay::output: Creating new Output name="headless"
+2026-12-11T08:07:30.833907Z  INFO smithay::wayland::output: Creating new wl_output output="headless"
+2026-12-11T08:07:30.833946Z  INFO scoot::compositor::dmabuf: dmabuf feedback: advertising the renderer's importable formats pairs=2 fourccs=2
+2026-12-11T08:07:30.833952Z  INFO scoot::compositor::dmabuf: dmabuf feedback main device device=0 source="no DRM node"
+2026-12-11T08:07:30.834116Z  INFO scoot::compositor: scoot is up wayland="wayland-1" ipc=Some("/dev/shm/nab-ext-fix-2/idle-scootnotify-fresh.Zqvjyc/s.sock") renderer=cpu
