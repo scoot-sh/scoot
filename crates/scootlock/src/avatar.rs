@@ -25,10 +25,17 @@
 //!   file of at most [`MAX_ICON_BYTES`], and is read up to that and no
 //!   further;
 //! - its PNG or JPEG header must give at most [`MAX_SIDE`] a side and
-//!   [`MAX_PIXELS`] in all before a pixel is decoded, a JPEG must be long
-//!   enough to hold that many pixels (else `zune-jpeg` would pad a tiny
-//!   file into a large flat image), and every buffer is a fallible
-//!   allocation.
+//!   [`MAX_PIXELS`] in all before a pixel is decoded, and every buffer is a
+//!   fallible allocation. That pixel budget is what bounds the work: a
+//!   JPEG whose header claims more than its scans hold still decodes
+//!   (`zune-jpeg` fills the rest), so the cost of any file is at most one
+//!   [`MAX_PIXELS`] decode (about 35 ms and 32 MiB peak, measured). A JPEG
+//!   shorter than one bit per 8x8 block is refused outright, which only
+//!   spares that decode for a tiny file; padding defeats it.
+//!
+//! The read and decode run once, after the lock is asked for and before
+//! the first frame: a big picture delays the first frame (and the ready
+//! line), never the lock request itself.
 //!
 //! Any refusal draws the initials tile; only a missing file is silent (no
 //! picture set is the usual case). Neither stops or delays the lock.
@@ -53,9 +60,12 @@ pub const ICONS_DIR: &str = "/var/lib/AccountsService/icons";
 pub const MAX_ICON_BYTES: u64 = 4 * 1024 * 1024;
 /// The largest picture side decoded: [`AvatarPicture`]'s own bound.
 pub const MAX_SIDE: u32 = 8192;
-/// The most pixels decoded: 4096 x 4096, 64 MiB as BGRA while it is
-/// cropped, then freed.
-pub const MAX_PIXELS: u64 = 4096 * 4096;
+/// The most pixels decoded: 2048 x 2048, 16 MiB as BGRA while it is
+/// cropped, then freed. [`AvatarPicture`] keeps at most 256 x 256, and the
+/// pictures AccountsService tools write are far smaller (GNOME Settings
+/// saves 512 x 512, and accounts-daemon refuses icon files over 1 MB), so
+/// only a raw camera photo copied in by hand is refused (it draws the tile).
+pub const MAX_PIXELS: u64 = 2048 * 2048;
 
 /// Why there is no picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,7 +232,9 @@ fn png(bytes: &[u8]) -> Result<Image, String> {
 }
 
 /// The fewest bytes a Huffman-coded JPEG of `width` x `height` can be: one
-/// bit per 8x8 block (scootbg's `jpeg_min_len`, for the same reason).
+/// bit per 8x8 block (scootbg's `jpeg_min_len`). A cheap early refusal of
+/// a tiny file claiming a large size, not a bound: a padded file passes,
+/// and [`MAX_PIXELS`] bounds what it costs.
 fn jpeg_min_len(width: u32, height: u32) -> u64 {
     let blocks = u64::from(width.div_ceil(8)) * u64::from(height.div_ceil(8));
     blocks.div_ceil(8)

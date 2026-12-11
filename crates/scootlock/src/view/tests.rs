@@ -676,12 +676,20 @@ fn with_a_picture_the_avatar_shows_it() {
 fn the_card_region_holds_the_avatars_shadow() {
     let look = Look::default();
     for (w, h) in [(1920u32, 1080u32), (1080, 1920), (1280, 800), (1024, 1280)] {
-        for scale in 1..=4u32 {
+        for scale in 1..=8u32 {
             let l = layout::layout(w * scale, h * scale, scale, Side::Left, true);
             let card = l.card.unwrap();
             let kit = Kit::new(&look, true, scale, &card);
-            assert_eq!(kit.avatar_diameter(), card.avatar.w, "{w}x{h}@{scale}");
-            let reach = kit.avatar_damage(card.avatar.x, card.avatar.y);
+            let d = kit.avatar_diameter();
+            // The disc fills its box at every scale, past the painter's 4x too.
+            assert_eq!(d, card.avatar.w, "{w}x{h}@{scale}");
+            let (x, y) = kit.avatar_origin(card.avatar);
+            assert_eq!(
+                (x - card.avatar.x, y - card.avatar.y),
+                ((card.avatar.w - d) / 2, (card.avatar.h - d) / 2),
+                "{w}x{h}@{scale}: centred in its box"
+            );
+            let reach = kit.avatar_damage(card.avatar);
             let r = card.rect;
             assert!(
                 reach.x >= r.x
@@ -691,6 +699,73 @@ fn the_card_region_holds_the_avatars_shadow() {
                 "{w}x{h}@{scale}: the shadow {reach:?} leaves the card {r:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_kit_fits_the_card_it_was_built_for_at_every_scale() {
+    let look = Look::default();
+    for (w, h) in [(1920u32, 1080u32), (1280, 800), (1080, 1920)] {
+        for scale in 1..=8u32 {
+            let card = layout::layout(w * scale, h * scale, scale, Side::Left, true)
+                .card
+                .unwrap();
+            let kit = Kit::new(&look, true, scale, &card);
+            assert!(kit.fits(scale, &card), "{w}x{h}@{scale}");
+            assert!(!kit.fits(scale + 1, &card));
+        }
+    }
+}
+
+#[test]
+fn a_keystroke_repaint_allocates_nothing_at_any_scale() {
+    let look = Look::default();
+    let mut text = test_text();
+    // A small output keeps the 8x scene near 64 MiB; the card still fits.
+    for scale in [1u32, 4, 5, 8] {
+        let (w, h) = (640 * scale, 400 * scale);
+        let card = layout::layout(w, h, scale, Side::Left, true).card.unwrap();
+        let mut scene = vec![0u8; (w * h * 4) as usize];
+        // The kit as `output.rs` keeps it: rebuilt only when it no longer fits.
+        let mut kit = Some(Kit::new(&look, true, scale, &card));
+        let mut avatar =
+            Avatar::new("ada", "Ada Lovelace").with_picture(solid_picture([255, 0, 0, 255]));
+        let mut store = [0u8; 64];
+        let mut entry = PasswordEntry::new(&mut store[..]);
+        let mut line = MessageLine::new(LOCK_MESSAGE);
+        let mut frame = |entry: &PasswordEntry<&mut [u8]>,
+                         line: &mut MessageLine,
+                         now: u32,
+                         scene: &mut Vec<u8>,
+                         text: &mut Text| {
+            show_row(line, now, row_for(UiState::Typing, false, None));
+            line.observe(now);
+            let k = match kit.take() {
+                Some(k) if k.fits(scale, &card) => k,
+                _ => Kit::new(&look, true, scale, &card),
+            };
+            avatar.prepare(k.avatar_diameter());
+            let mut canvas = Canvas::new(scene, w, h).unwrap();
+            let c = CardContent {
+                name: "Ada Lovelace",
+                entry,
+                field: field_view(UiState::Typing, true, Some("US")),
+                message: line,
+            };
+            paint_card(&mut canvas, Some(text), &look, &card, &c, &k, &avatar);
+            kit = Some(k);
+        };
+        for now in 0..3 {
+            entry.insert_text("x");
+            frame(&entry, &mut line, now, &mut scene, &mut text);
+        }
+        let ((), count) = scootbg_mem::count_allocations(|| {
+            for now in 3..10 {
+                entry.insert_text("x");
+                frame(&entry, &mut line, now, &mut scene, &mut text);
+            }
+        });
+        assert_eq!(count, 0, "a keystroke frame allocated at {scale}x");
     }
 }
 

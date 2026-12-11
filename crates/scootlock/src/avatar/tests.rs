@@ -152,13 +152,14 @@ fn a_picture_file_over_four_mib_is_refused_before_it_is_read() {
 #[test]
 fn a_header_past_the_bounds_is_refused_before_decoding() {
     assert!(fits(1, 1));
-    assert!(fits(MAX_SIDE, 2048));
-    assert!(fits(4096, 4096));
+    assert!(fits(MAX_SIDE, 512));
+    assert!(fits(2048, 2048));
     assert!(!fits(0, 10));
     assert!(!fits(10, 0));
     assert!(!fits(MAX_SIDE + 1, 1), "past AvatarPicture's side");
     assert!(!fits(1, MAX_SIDE + 1));
-    assert!(!fits(MAX_SIDE, 2049), "past the pixel budget");
+    assert!(!fits(2048, 2049), "past the pixel budget");
+    assert!(!fits(4096, 4096), "a raw camera-sized picture");
     let wide = solid_png(MAX_SIDE + 1, 1, [9, 9, 9]);
     assert!(decode(&wide).unwrap_err().contains("8193x1"));
     // A JPEG frame header claiming 8000x8000: refused at the header.
@@ -175,8 +176,8 @@ fn a_header_past_the_bounds_is_refused_before_decoding() {
 fn a_jpeg_claiming_more_pixels_than_its_bytes_hold_is_refused() {
     let mut jpeg = QUADRANTS_JPEG.to_vec();
     let sof = jpeg.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
-    // 4000x4000 needs at least 31,250 bytes; the file is 312.
-    jpeg[sof + 5..sof + 9].copy_from_slice(&[0x0f, 0xa0, 0x0f, 0xa0]);
+    // 2000x2000 needs at least 7,813 bytes; the file is 312.
+    jpeg[sof + 5..sof + 9].copy_from_slice(&[0x07, 0xd0, 0x07, 0xd0]);
     assert!(decode(&jpeg).unwrap_err().contains("more than"));
 }
 

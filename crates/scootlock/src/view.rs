@@ -85,6 +85,9 @@ pub struct Kit {
     pub field: FieldPainter,
     pub message: MessagePainter,
     avatar: AvatarPainter,
+    /// The card's avatar box this kit was built for (device px): what
+    /// [`Self::fits`] compares, since the painter's own diameter can differ.
+    avatar_box: u32,
     /// The avatar tiles, for the fontless fallback.
     tiles: AvatarPalette,
     scale: u32,
@@ -99,7 +102,8 @@ impl Kit {
         let scale_f = scale as f32;
         Self {
             message: MessagePainter::new(&style, scale_f, card.compact),
-            avatar: AvatarPainter::new(style, card.avatar.w / scale, scale_f),
+            avatar: avatar_painter(style, card.avatar.w, scale),
+            avatar_box: card.avatar.w,
             tiles: AvatarPalette::new(dark, look.background, look.foreground),
             field: FieldPainter::new(style, scale_f),
             scale,
@@ -109,9 +113,7 @@ impl Kit {
 
     /// Whether this kit draws `card` at `scale`.
     pub fn fits(&self, scale: u32, card: &Card) -> bool {
-        self.scale == scale
-            && self.compact == card.compact
-            && self.avatar.diameter() == card.avatar.w
+        self.scale == scale && self.compact == card.compact && self.avatar_box == card.avatar.w
     }
 
     /// The avatar's side in device px: what [`Avatar::prepare`] takes.
@@ -119,11 +121,32 @@ impl Kit {
         self.avatar.diameter()
     }
 
-    /// What the avatar paints with its top-left at `(x, y)`, its contact
+    /// Where the disc's top-left sits in the card's avatar box `disc`:
+    /// centred, so a disc the painter rounds or caps below the box stays
+    /// in place.
+    pub fn avatar_origin(&self, disc: Rect) -> (u32, u32) {
+        let inset = |side: u32| side.saturating_sub(self.avatar.diameter()) / 2;
+        (disc.x + inset(disc.w), disc.y + inset(disc.h))
+    }
+
+    /// What the avatar paints in the card's avatar box `disc`, its contact
     /// shadow included.
-    pub fn avatar_damage(&self, x: u32, y: u32) -> scootui::region::Rect {
+    pub fn avatar_damage(&self, disc: Rect) -> scootui::region::Rect {
+        let (x, y) = self.avatar_origin(disc);
         self.avatar.damage(x, y)
     }
+}
+
+/// The largest scale scootui's avatar painter draws at.
+const AVATAR_MAX_SCALE: u32 = 4;
+
+/// A painter whose disc fills a `side`-px avatar box at `scale`. scootui
+/// draws avatars at up to 4x; past it (scootlock scales to 8x) the disc is
+/// asked for in 4x logical pixels, so it still fills the box and only its
+/// contact shadow keeps the 4x blur (named in the lab's `gap:auth-avatar`).
+fn avatar_painter(style: FieldStyle, side: u32, scale: u32) -> AvatarPainter {
+    let at = scale.clamp(1, AVATAR_MAX_SCALE);
+    AvatarPainter::new(style, side / at, at as f32)
 }
 
 /// The kit's field colors from the look: its palette roles, the look's
@@ -825,7 +848,8 @@ fn paint_avatar(
         return;
     }
     if let Some(text) = text {
-        kit.avatar.paint(canvas, text, avatar, disc.x, disc.y);
+        let (x, y) = kit.avatar_origin(disc);
+        kit.avatar.paint(canvas, text, avatar, x, y);
         return;
     }
     fill_capsule(canvas, disc, kit.tiles.of_hue(avatar.hue()).fill, 1.0);

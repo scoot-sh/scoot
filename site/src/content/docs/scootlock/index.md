@@ -161,8 +161,9 @@ login screen. With no look, the built-in colors are afterglow's.
 scootlock shows the picture you chose for your account in GNOME Settings,
 KDE's Users page or any other tool that sets it through AccountsService.
 It reads `/var/lib/AccountsService/icons/YOUR-LOGIN` once, when it locks,
-and crops it to a circle. PNG and JPEG pictures of up to 4 MiB and 16
-megapixels (4096 by 4096, at most 8192 on a side) are shown. A JPEG is drawn as stored, without its rotation
+and crops it to a circle. PNG and JPEG pictures of up to 4 MiB and 4
+megapixels (2048 by 2048, at most 8192 on a side) are shown; the tools
+above save far smaller ones. A JPEG is drawn as stored, without its rotation
 tag.
 
 With no picture, or one scootlock cannot read, it shows your initials on
