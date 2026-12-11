@@ -2086,8 +2086,8 @@ scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's brow
                (tool-to-control coverage, axe and the keyboard pass)
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat), bar/, Launcher,
-               NotifyStack, Osd, Lock, Badges, greet/ (the greeter mock: Greeter,
-               GreetForm, GreetField, GreetPower); layout.ts and motion.ts (pure);
+               NotifyStack, Osd, Lock, Badges, greet/ (the greeter mock: Greeter
+               and GreetForm, composing auth/'s components); layout.ts and motion.ts (pure);
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
 src/editor/    the editor sheet and its tabs; reference/ the Reference tab's cards
                (format.ts: their pure helpers, the scene editor's JSON parse)
