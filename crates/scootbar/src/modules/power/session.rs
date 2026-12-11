@@ -330,7 +330,7 @@ impl Live {
             Op::Suspend | Op::Reboot | Op::Poweroff => {
                 let what = match flight.op {
                     Op::Suspend => "suspend",
-                    Op::Reboot => "reboot",
+                    Op::Reboot => "restart",
                     _ => "shut down",
                 };
                 self.fail(format_args!("logind refused {what}: {name}"))
@@ -347,7 +347,7 @@ impl Live {
             Op::Suspend | Op::Reboot | Op::Poweroff => {
                 let what = match flight.op {
                     Op::Suspend => "suspend",
-                    Op::Reboot => "reboot",
+                    Op::Reboot => "restart",
                     _ => "shut down",
                 };
                 self.fail(format_args!(

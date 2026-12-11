@@ -587,7 +587,11 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
 - **Power.** The kit's power row: Suspend, Restart and Shut down as 40 px
   frosted circles. Suspend acts at once; Restart and Shut down swap the row
   for "Shut down now?" [Cancel] [Shut down] (40 px text buttons), Cancel
-  focused, no countdown, reverting after 10 s without input.
+  focused, no countdown, reverting after 10 s without input. The action
+  ignores an activation in its first 400 ms. While open, the confirm takes
+  every key but Tab; focus leaving it closes it, and when it closes with
+  focus inside, focus returns to the button that opened it. Native:
+  scootui's `PowerActions` and `PowerPainter`.
 - **Keyboard focus.** The user picker, the session chip and each power
   button draw the kit's focus ring only when a key moves focus there.
 

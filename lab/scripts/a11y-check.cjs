@@ -35,7 +35,11 @@
 //      control there is reached. Each Select in the top bar, a surface's
 //      options and the editor opens with Enter, has an item highlighted from
 //      the keyboard (at once or after ArrowDown), and closes with Escape
-//      back to its trigger.
+//      back to its trigger. The greeter's power confirm opens on Enter with
+//      focus on Cancel, Tab reaches its action, Escape gives focus back to
+//      the button that opened it, and a Tab out closes it; with the fades
+//      on, no frame between has focus on the body, and focus moved away
+//      during the fade-in closes it (powerConfirmKeys).
 //
 // Prints one JSON line per check and exits 1 when any fails (--report runs
 // all three before exiting; by default the first failing check stops it).
@@ -650,6 +654,116 @@ async function launcherKeys(page) {
   return { at: "surface launcher (holds the keys)", controls: 1, reached: failures.length ? 0 : 1, unreached: failures, noIndicator: [] }
 }
 
+/**
+ * The greeter's power confirm, as scootui's PowerActions: Enter on Shut
+ * down opens the confirm with focus on Cancel; Tab moves to the action;
+ * Escape closes it with focus back on Shut down; a Tab out of it closes it.
+ * With the page's transitions on (the pass turns them off), every frame and
+ * the first task after every DOM change, from the Enter to well after the
+ * Escape, is sampled: focus is never on the body, so no frame shows the
+ * confirm, or the row coming back, with focus lost, and no key lands there. Focus moved elsewhere while the confirm
+ * fades in closes it and stays where it was moved.
+ */
+async function powerConfirmKeys(page) {
+  const root = "[data-side='a'] [data-surface='greeter']"
+  const failures = []
+  await surface(page, "greeter", true)
+  // The real fades: the pass's transitions-off sheet is set aside here.
+  const transitions = (on) =>
+    page.evaluate((on) => {
+      for (const st of document.querySelectorAll("style")) if (st.textContent.includes("transition: none !important")) st.disabled = on
+    }, on)
+  await transitions(true)
+  const at = () =>
+    page.evaluate((root) => {
+      const el = document.activeElement
+      const confirm = document.querySelector(`${root} [role='alertdialog']`)
+      return {
+        inConfirm: !!confirm && confirm.contains(el),
+        name: el?.closest(root) ? (el.getAttribute("aria-label") ?? el.textContent.trim()) : null,
+        open: !!confirm,
+      }
+    }, root)
+  const record = () =>
+    page.evaluate((root) => {
+      const seen = []
+      const sample = (why) => {
+        const el = document.activeElement
+        seen.push({ t: Math.round(performance.now()), why, confirm: !!document.querySelector(`${root} [role='alertdialog']`), body: !el || el === document.body })
+      }
+      // After each DOM change, at the next task: the first point a key or
+      // a click can be dispatched. (Within the patch's own microtasks the
+      // confirm is briefly in the DOM before Vue's post-flush enter hook
+      // focuses Cancel; no frame and no event sees that.)
+      const mo = new MutationObserver(() => setTimeout(() => sample("task"), 0))
+      mo.observe(document.querySelector(root), { childList: true, subtree: true })
+      let on = true
+      const frame = () => {
+        if (!on) return
+        sample("frame")
+        requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+      window.__powerFocusStop = () => {
+        on = false
+        mo.disconnect()
+        return seen
+      }
+    }, root)
+  const opener = page.locator(`${root} button[aria-label='Shut down']`)
+  const arm = async () => {
+    await opener.focus()
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(400)
+  }
+  await opener.focus()
+  await record()
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  const armed = await at()
+  if (!armed.open) failures.push("power: Enter on Shut down opens no confirm")
+  else if (!armed.inConfirm || armed.name !== "Cancel") failures.push(`power: focus is not on Cancel when the confirm opens (${armed.name})`)
+  await page.keyboard.press("Tab")
+  const next = await at()
+  if (!next.inConfirm || next.name !== "Shut down") failures.push(`power: Tab from Cancel does not reach the action (${next.name})`)
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(400)
+  const closed = await at()
+  if (closed.open) failures.push("power: Escape does not close the confirm")
+  else if (closed.name !== "Shut down") failures.push(`power: focus does not return to Shut down (${closed.name})`)
+  const seen = await page.evaluate(() => window.__powerFocusStop())
+  const lost = seen.filter((s) => s.body)
+  if (lost.length) failures.push(`power: focus is on the body while the confirm opens or closes (${JSON.stringify(lost.slice(0, 3))} of ${seen.length} samples)`)
+  // Focus moved away during the fade-in: the confirm closes, focus stays.
+  await page.evaluate((root) => {
+    const r = document.querySelector(root)
+    const other = [...(r?.querySelectorAll("button, input, [tabindex]:not([tabindex='-1'])") ?? [])].find(
+      (el) => !el.closest("[data-greet-power]") && !el.disabled && el.getBoundingClientRect().width > 0,
+    )
+    other?.setAttribute("data-a11y-elsewhere", "")
+  }, root)
+  const elsewhere = page.locator(`${root} [data-a11y-elsewhere]`)
+  if ((await elsewhere.count()) === 0) failures.push("power: no control outside the power row to move focus to")
+  else {
+    await opener.focus()
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(20)
+    await elsewhere.focus()
+    await page.waitForTimeout(400)
+    const moved = await at()
+    const kept = await elsewhere.evaluate((el) => document.activeElement === el)
+    if (moved.open) failures.push("power: focus moved away during the fade-in leaves the confirm open")
+    if (!kept) failures.push(`power: focus moved away during the fade-in is pulled back (${moved.name})`)
+  }
+  await transitions(false)
+  await arm()
+  await page.keyboard.press("Shift+Tab")
+  await page.waitForTimeout(400)
+  if ((await at()).open) failures.push("power: a Tab out of the confirm leaves it open")
+  await surface(page, "greeter", false)
+  return { at: "greeter power confirm", controls: 1, reached: failures.length ? 0 : 1, unreached: failures, noIndicator: [] }
+}
+
 /** Every Select: Enter opens its menu with an item highlighted, ArrowDown moves the highlight, Escape closes it and focus is back on the trigger. */
 async function selectMenus(page) {
   const failures = []
@@ -726,6 +840,7 @@ async function keyboardPass(page, url) {
     await surface(page, name, false)
   }
   panels.push(await launcherKeys(page))
+  panels.push(await powerConfirmKeys(page))
   panels.push(await selectMenus(page))
   const bad = panels.filter((p) => p.unreached.length || p.noIndicator.length)
   return { check: "keyboard", ok: bad.length === 0, panels }
