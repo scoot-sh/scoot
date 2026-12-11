@@ -203,7 +203,8 @@ const at = (x: number, align: "center" | "left" | "right") =>
     <div v-if="L.name" class="name" :style="{ ...at(L.name.x, L.name.align), top: L.name.y + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
       {{ nameText }}
     </div>
-    <div v-if="L.field" class="field" :style="{ left: L.field.x + 'px', top: L.field.y + 'px' }" data-lock="field">
+    <!-- A picture of the field, driven by lab.setLock (as the old mock was): inert, so it takes no focus or keys. The kit's live field is the auth kit's lock preview. -->
+    <div v-if="L.field" class="field" :style="{ left: L.field.x + 'px', top: L.field.y + 'px' }" data-lock="field" inert>
       <PasswordField
         :state="field.state"
         :chars="field.chars"
