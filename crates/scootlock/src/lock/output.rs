@@ -19,6 +19,7 @@
 //! the backdrop strip once, the buffers on first use) and reused for every
 //! frame after: nothing on the keystroke or clock path allocates.
 
+use scootui::entry::Avatar;
 use scootui::paint::Canvas;
 use scootui::surfaces::Buffers;
 use scootui::text::Text;
@@ -130,6 +131,8 @@ pub struct FrameInputs<'a> {
     pub picture: Option<&'a Picture>,
     pub clock: &'a ClockText,
     pub card: Option<CardContent<'a>>,
+    /// The user's avatar, its picture scaled here for the card's diameter.
+    pub avatar: &'a mut Avatar,
 }
 
 impl LockSurface {
@@ -369,9 +372,12 @@ impl LockSurface {
         {
             self.restore(card.rect);
             let kit = match self.kit.take() {
-                Some(kit) if kit.fits(self.scale, card.compact) => kit,
-                _ => view::Kit::new(inputs.look, self.inks.dark, self.scale, card.compact),
+                Some(kit) if kit.fits(self.scale, &card) => kit,
+                _ => view::Kit::new(inputs.look, self.inks.dark, self.scale, &card),
             };
+            // The picture at this diameter: scaled once (a lookup after);
+            // the tile draws if the allocator refuses.
+            inputs.avatar.prepare(kit.avatar_diameter());
             if let Some(mut canvas) = Canvas::new(&mut self.scene, width, height) {
                 view::paint_card(
                     &mut canvas,
@@ -380,6 +386,7 @@ impl LockSurface {
                     &card,
                     content,
                     &kit,
+                    inputs.avatar,
                 );
             }
             self.kit = Some(kit);

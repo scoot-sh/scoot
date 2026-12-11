@@ -18,7 +18,11 @@ fn main() {
             Ok(()) => 0,
             Err(_) => exit::NOT_LOCKED,
         },
-        Ok(Command::Lock { font, ready_fd }) => scootlock::run(&Options { font, ready_fd }),
+        Ok(Command::Lock { font, ready_fd }) => scootlock::run(&Options {
+            font,
+            ready_fd,
+            icons: None,
+        }),
         Err(error) => {
             warn(format_args!("scootlock: {error}"));
             exit::USAGE

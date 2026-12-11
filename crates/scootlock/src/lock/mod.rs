@@ -52,7 +52,7 @@ use std::time::Instant;
 use rustix::event::{PollFd, PollFlags};
 use scoot_rt::print::warn;
 use scootui::bound_text::LOCK_MESSAGE;
-use scootui::entry::{MessageLine, PasswordEntry};
+use scootui::entry::{Avatar, MessageLine, PasswordEntry};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::{Connection, EventQueue};
 
@@ -64,7 +64,7 @@ use crate::input::{self, Input};
 use crate::secret::{self, MAX_SECRET_BYTES};
 use crate::sys::passwd;
 use crate::sys::ready::ReadyFd;
-use crate::{backdrop, look};
+use crate::{avatar, backdrop, look};
 use app::{App, Phase, Ui};
 use timer::{ClockTimer, Timer};
 
@@ -75,6 +75,10 @@ pub struct Options {
     pub font: Option<PathBuf>,
     /// `--ready-fd FD`: the inherited descriptor to write the ready line to.
     pub ready_fd: Option<i32>,
+    /// Where the user's picture is read: AccountsService's
+    /// [`avatar::ICONS_DIR`] when `None`. Not on the command line; the
+    /// integration tests point it at a fixture.
+    pub icons: Option<PathBuf>,
 }
 
 /// Lock, authenticate through `make_auth(login)`, unlock. Returns the
@@ -178,6 +182,11 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             clock: ClockText::default(),
             tz: scoot_rt::tz::tzif::Tz::utc(),
             name,
+            // The tile until `load_ui` reads the picture.
+            avatar: Avatar::new(
+                &account.login.to_string_lossy(),
+                account.gecos.as_deref().unwrap_or(""),
+            ),
             message: None,
             row: MessageLine::new(LOCK_MESSAGE),
             epoch: Instant::now(),
@@ -219,7 +228,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
     }
 
     // 3. Everything slow, behind the compositor's blank.
-    load_ui(&mut app, options);
+    load_ui(&mut app, options, &account);
     let timer = match Timer::new() {
         Ok(timer) => timer,
         Err(error) => {
@@ -262,7 +271,7 @@ pub fn harden() {
 }
 
 /// The look, the font, the zone and the backdrop directory.
-fn load_ui(app: &mut App, options: &Options) {
+fn load_ui(app: &mut App, options: &Options, account: &passwd::Account) {
     let (look, notes) = look::load(None);
     for note in notes {
         warn(format_args!("scootlock: look: {note}"));
@@ -305,6 +314,17 @@ fn load_ui(app: &mut App, options: &Options) {
         .and_then(|dir| {
             backdrop::lockscreen_dir(&dir, std::env::var_os("WAYLAND_DISPLAY").as_deref())
         });
+    // The user's picture: read and decoded once, here, after the lock was
+    // asked for; a missing or refused file leaves the tile.
+    let icons = options
+        .icons
+        .as_deref()
+        .unwrap_or(std::path::Path::new(avatar::ICONS_DIR));
+    app.ui.avatar = avatar::avatar(
+        icons,
+        account.login.as_bytes(),
+        account.gecos.as_deref().unwrap_or(""),
+    );
     app.ui.clock.set_cycle(clock::HourCycle::from_env());
     let (now_s, _) = wall_now();
     let tz = &app.ui.tz;

@@ -2,7 +2,9 @@
 //! every field state in afterglow and linen at 1920x1080, over scootbg's
 //! real blurred wallpaper, plus the zero-config screen. Runs only when
 //! `SCOOTLOCK_SHOTS=DIR` names where to write them (and skips without the
-//! `scoot` and `scootbg` binaries beside the locker).
+//! `scoot` and `scootbg` binaries beside the locker). With
+//! `SCOOTLOCK_SHOTS_PICTURE=FILE` also, each look is shot once more with
+//! that file as the user's AccountsService picture.
 //!
 //! The look is the real render: `scoot look build NAME` over the repo's
 //! `looks/`, its `greet.toml` placed where `scoot look apply` puts it.
@@ -194,9 +196,18 @@ impl Desk {
     }
 
     fn locker(&self, mode: &str) -> Kill {
+        self.locker_with(mode, None)
+    }
+
+    /// A locker reading the user's picture from `icons`, when given.
+    fn locker_with(&self, mode: &str, icons: Option<&Path>) -> Kill {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command.args(["child", "--exact", "--nocapture", "--test-threads=1"]);
         self.env(&mut command);
+        // Never the machine's own pictures: an empty directory by default.
+        let empty = self.dir.join("no-icons");
+        std::fs::create_dir_all(&empty).unwrap();
+        command.env("SCOOTLOCK_CHILD_ICONS", icons.unwrap_or(&empty));
         let child = command
             .env("SCOOTLOCK_CHILD", mode)
             .stdout(Stdio::null())
@@ -237,6 +248,24 @@ fn native_shots() {
         desk.look(look);
         let _bg = desk.wallpaper(&repo().join("looks").join(look).join("wallpaper.webp"));
         let shot = |name: &str| desk.shot(1, &out.join(format!("state-{name}-{look}.png")));
+        if let Some(picture) = std::env::var_os("SCOOTLOCK_SHOTS_PICTURE") {
+            use std::os::unix::ffi::OsStrExt;
+            let icons = desk.dir.join("icons");
+            std::fs::create_dir_all(&icons).unwrap();
+            let login = scootlock::sys::passwd::lookup(rustix::process::getuid().as_raw())
+                .unwrap()
+                .login;
+            std::fs::copy(
+                picture,
+                icons.join(std::ffi::OsStr::from_bytes(login.as_bytes())),
+            )
+            .unwrap();
+            // Killed after its shot: the session stays locked, and the
+            // next locker takes the lock over.
+            let pictured = desk.locker_with("password:right", Some(&icons));
+            shot("idle-picture");
+            drop(pictured);
+        }
         let mut lock = desk.locker("password:right");
         shot("idle");
         desk.shot(2, &out.join(format!("other-output-{look}.png")));
