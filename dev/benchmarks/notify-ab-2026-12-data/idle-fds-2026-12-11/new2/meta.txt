@@ -1,0 +1,26 @@
+--- machine ---
+Linux vm 6.18.44-fc-v1523 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+date: 2026-12-11T02:49:54Z
+load at start: 0.62 1.77 2.09 1/174 30189
+nproc: 4
+--- other compositors/daemons already running (not ours; left alone) ---
+30056 dbus-daemon     dbus-daemon --nofork --print-address 4 --session
+30073 scoot           /tmp/claude-0/s/510524484907/scratchpad/y1181/new/scoot --headless --width 800 --height 600 --socket /dev/shm/nab/flood-scootnotify.s9dblb/s.sock --config /dev/null
+30081 scootnotify     /tmp/claude-0/s/510524484907/scratchpad/y1181/new/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+--- binaries ---
+1d56c759a32844776d1648805f15dd055bd190ced1234fc85d1cdc3903dd50a5  /home/user/nab-1183/new/scoot
+5af5311dd478e9023b2376a0116267b9b5f837015e1bc26284a2ce11cd199231  /home/user/nab-1183/new/scootnotify
+scoot 0.8.1+54.g1bb28a3 (ipc protocol 18)
+scootnotify 0.8.1
+5af5311dd478e9023b2376a0116267b9b5f837015e1bc26284a2ce11cd199231  /home/user/nab-1183/new/scootnotify
+scootnotify: /home/user/nab-1183/new/scootnotify
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2917416 symbols=stripped libs=4 libs_bytes=4191832
+--- font ---
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=10 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify
+FLOOD=1 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+load at end: 3.36 2.63 2.19 2/179 26138
+--- leftovers (ours should be none) ---

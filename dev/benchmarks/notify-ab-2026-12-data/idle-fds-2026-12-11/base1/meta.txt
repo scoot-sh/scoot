@@ -1,0 +1,30 @@
+--- machine ---
+Linux vm 6.18.44-fc-v1523 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+date: 2026-12-11T02:06:02Z
+load at start: 0.70 3.63 6.62 3/185 6375
+nproc: 4
+--- other compositors/daemons already running (not ours; left alone) ---
+ 4703 dbus-daemon     dbus-daemon --nofork --print-address 4 --session
+ 4717 scoot           /tmp/claude-0/s/510524484907/scratchpad/y1181/new/scoot --headless --width 800 --height 600 --socket /dev/shm/nab/lat-scootnotify.ihjJYt/s.sock --config /dev/null
+ 5740 dbus-daemon     dbus-daemon --nofork --print-address 4 --session
+ 5755 scoot           /home/user/nab-1184/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab1184/lat-scootnotify.TlWNhd/s.sock --config /dev/null
+ 5763 scootnotify     /home/user/nab-1184/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+ 6073 scootnotify     /tmp/claude-0/s/510524484907/scratchpad/y1181/new/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+ 6377 scoot           /home/user/nab-1184/base/scoot msg screenshot --out /dev/shm/nab1184/lat-scootnotify.TlWNhd/shot.png --no-cursor
+--- binaries ---
+1d56c759a32844776d1648805f15dd055bd190ced1234fc85d1cdc3903dd50a5  /home/user/nab-1183/base/scoot
+8f6629a6a96a264e0a37a9d2b526d0ae04d95859b4a5fc84909a14a76fe66ec6  /home/user/nab-1183/base/scootnotify
+scoot 0.8.1+54.g1bb28a3 (ipc protocol 18)
+scootnotify 0.8.1
+8f6629a6a96a264e0a37a9d2b526d0ae04d95859b4a5fc84909a14a76fe66ec6  /home/user/nab-1183/base/scootnotify
+scootnotify: /home/user/nab-1183/base/scootnotify
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2937896 symbols=stripped libs=4 libs_bytes=4191832
+--- font ---
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=10 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify
+FLOOD=1 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+load at end: 0.38 0.56 3.25 2/166 1190
+--- leftovers (ours should be none) ---

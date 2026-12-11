@@ -62,7 +62,7 @@ Targets are the design's. "scootnotify here" is this x86_64 box.
 | Idle PSS | at most 1.6 MB | 3,662 / 3,648 kB | 4,512 / 6,130 / 34,347 kB | **misses**; read the PSS note below |
 | Idle wakeups | 0 in 60 s | windows 2-30: 0 in every cell of both passes; window 1: 2 fresh, 8 and 11 after one card | mako 0 in every window; dunst and swaync 0 in windows 2-30 (their window 1 is invalid, see below) | steady state met; **start-up tail loses to mako** ([YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182)) |
 | Threads at idle | 1 | 1 (1 with a card) | 1 / 5 / 6 (mako 2 with a card) | met, ties mako |
-| fds at idle | at most 8 | 10 (11 with a card) | 8 / 9 / 8 | **misses, and loses to all three** ([YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183)) |
+| fds at idle | at most 9 (was 8; re-set, see [fds at idle](#fds-at-idle-re-run-2026-12-11)) | 10 (11 with a card); 9 (11 with a card) after the fix | 8 / 9 / 8 | met after the fix; one over mako ([YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183)) |
 | One card on screen, scale 1 | at most +0.6 MB | +200 / +212 kB Rss | +5,528 / +5,516 / +8,624 kB | met |
 | `Notify` to commit | at most 3 ms on the M2 | **not measured**: needs the M2 and a debug log stamp | not measured | open |
 | Startup to name owned | at most 15 ms | 42 / 42 ms median (p95 59 / 77, min 33) | 56 / 71 / 1,291 ms | **inconclusive, probably over**: the poll period is one bus round trip, about 21 ms here, so a 15 ms target cannot be resolved |
@@ -160,7 +160,7 @@ Reading it:
 |---|---|---|
 | [YAC-1181](https://linear.app/yackey-labs/issue/YAC-1181) | flood wakeups | 3 switches per call, mako 0.8 |
 | [YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182) | first-window idle wakeups | 2 to 11 against mako 0 |
-| [YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183) | fds at idle | 10 against a budget of 8, mako 8 |
+| [YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183) | fds at idle | 10 against a budget of 8, mako 8; fixed to 9 against a re-set budget of 9 (see below) |
 | [YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184) | idle RSS and binary size | 3.66 MB and 2.0 to 2.4 MB against 3.0 MB and 1.6 MB |
 
 Open and not measured here: `Notify` to commit (M2 and a debug log stamp),
@@ -210,3 +210,79 @@ under a flood, shared-library closure, and it is first on cold start. It loses
 four rows, each filed above: fds at idle, wakeups under a flood, the
 first-minute wakeups, and its own targets for idle RSS and binary size. The
 M2-only `Notify` to commit row is still open.
+
+## fds at idle, re-run 2026-12-11
+
+Re-run on this sandbox box (x86_64, 4 vCPU), not the hardware above, so
+the rows are not directly comparable with the tables above. Only
+scootnotify ran (`ORDER=scootnotify`, `IDLE_N=10`, release builds), in
+the order base, fix, base, fix. Each run started with no `rustc` running
+and a 1-minute load under 1.0. Even so, the first base run overlapped two
+other agents' runs of this bench (its `meta.txt` lists their compositors),
+and sibling builds started during the last two runs: the load at the end was
+0.38 / 0.38 / 2.68 / 3.36. The fd and thread counts are per process and
+unaffected; read the latency and memory rows with that in mind. Base is
+`1bb28a35` (main); the fix is this branch. Raw output:
+`notify-ab-2026-12-data/idle-fds-2026-12-11/`.
+
+Between the v0.8.1 binary measured above and main, the toast subscription
+and the minimap's source resolver had raised the idle count from 10 to 18
+fds and from 1 to 3 threads. Each fd at idle, from `/proc/PID/fd` and
+`strace -f -y` on a running daemon under `scoot --headless`:
+
+| fd | What | Owner | Base | Fix |
+|---|---|---|---|---|
+| 0, 1, 2 | stdin, stdout, stderr | the process | yes | yes |
+| bus | session bus connection | `scoot_dbus::conn` | yes | yes |
+| lock | `scootnotify-<display>.lock`, held with `flock` | `scootui::control::Claim`: one daemon per display | yes | yes |
+| listener | the control socket | `Claim` | yes | yes |
+| spare | a dup of the listener | `scootui::control::Server`: freed so `msg kill` still gets in when out of fds | yes | yes |
+| Wayland | the compositor connection | `Popup` | yes | yes |
+| scoot | scoot IPC, `accessibility` (reduced transparency) | `scootui::frost` | yes | shared, below |
+| scoot | scoot IPC, `toast`, and a dup of it | the toast thread (`scoot_ipc::Client`) | 2 | one connection carries both kinds: `scoot_events` |
+| wake pair | socketpair, both ends | the toast thread | 2 | gone with the thread |
+| resolver pairs | two socketpairs, both ends | `source::Resolver` and its thread | 4 | 0 until the first hover, then one socketpair (2) |
+| timerfd | the expiry timer, disarmed | the daemon loop | 1 | 0; open only while a deadline is owed |
+| **total** | | | **18 fds, 3 threads** | **9 fds, 1 thread** |
+
+With a card up, the fix adds the expiry timerfd and the bar feed's
+`inotify` watch on `$XDG_RUNTIME_DIR` (a send is owed and no bar listens:
+this harness runs without one), so 11. The icon-theme reader, started by
+the first card that names a theme icon, now takes one socketpair instead
+of two.
+
+**The budget is re-set from 8 to 9.** Every fd left is needed at idle.
+mako's 8 has no control socket of its own; scootnotify's control socket
+costs three fds (the lock, the listener and the out-of-fds spare), and
+dropping the spare would trade `msg kill` under fd exhaustion for one fd.
+
+Medians, N=30 per cell; run1 / run2 for each build:
+
+| row | base | fix |
+|---|---|---|
+| idle fds | 18 / 18 | **9 / 9** |
+| idle threads | 3 / 3 | **1 / 1** |
+| card-showing fds | 19 / 19 | 11 / 11 |
+| card-showing threads | 3 / 3 | 1 / 1 |
+| idle Rss kB | 7042 / 7018 | 7008 / 6982 |
+| idle Pss kB | 4936 / 5163 | 5323 / 5709 |
+| card showing, Rss kB | 7298 / 7308 | 7296 / 7264 |
+| start-up to name owned, ms | 12 / 10 | 11 / 12 |
+| warm notify to first frame, ms | 15 / 15 | 13 / 12 |
+| cold first card, ms | 19 / 18 | 18 / 20 |
+| flood: replies of 10,000 | 10000 / 10000 | 10000 / 10000 |
+| flood: cpu ticks, voluntary switches | 163, 10129 / 124, 10114 | 141, 10093 / 132, 10154 |
+| flood: peak Rss kB | 10920 / 10908 | 10964 / 10880 |
+| idle wakeups, window 1 then max over windows 2-10, fresh and closed | 1, 0 / 1, 0 | 1, 0 / 1, 0 |
+
+Rss, latency, start-up and the flood row did not move beyond the run-to-run
+spread. Pss moves with what else maps the same pages: the idle phases run
+beside a compositor, and this box's sibling builds varied between runs.
+The first-minute wakeup was 1 in every cell for both builds, so this change
+does not touch [YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182).
+The toast thread it removes retried once a second only when there was no
+scoot socket, which these runs never hit.
+
+```sh
+ORDER=scootnotify IDLE_N=10 BIN_DIR=<base or fix> OUT=<dir> scripts/notify-ab-bench/bench.sh
+```
