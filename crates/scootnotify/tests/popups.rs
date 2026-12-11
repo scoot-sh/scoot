@@ -1378,25 +1378,29 @@ fn fd_kinds(pid: u32) -> Vec<String> {
         .unwrap()
         .filter_map(|entry| {
             let entry = entry.ok()?;
-            let fd: u32 = entry.file_name().to_str()?.parse().ok()?;
+            let fd: i32 = entry.file_name().to_str()?.parse().ok()?;
             let link = std::fs::read_link(entry.path()).ok()?;
-            let link = link.to_string_lossy().into_owned();
-            Some(if fd <= 2 {
-                String::from("stdio")
-            } else if link.starts_with("socket:") {
-                String::from("socket")
-            } else if let Some(kind) = link.strip_prefix("anon_inode:") {
-                kind.trim_matches(['[', ']']).to_owned()
-            } else {
-                Path::new(&link)
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or(link)
-            })
+            Some(fd_kind(fd, &link.to_string_lossy()))
         })
         .collect();
     kinds.sort();
     kinds
+}
+
+/// One fd's kind, as [`fd_kinds`] names it, from its number and link.
+fn fd_kind(fd: i32, link: &str) -> String {
+    if fd <= 2 {
+        String::from("stdio")
+    } else if link.starts_with("socket:") {
+        String::from("socket")
+    } else if let Some(kind) = link.strip_prefix("anon_inode:") {
+        kind.trim_matches(['[', ']']).to_owned()
+    } else {
+        Path::new(link).file_name().map_or_else(
+            || link.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
 }
 
 /// The threads `pid` runs.
@@ -1409,27 +1413,23 @@ fn threads(pid: u32) -> usize {
 /// The fds any child of this test process starts with, by kind: stdio set
 /// up as `spawn_popup` sets it, plus whatever this process holds without
 /// close-on-exec (a CI runner hands its test processes a lock file and a
-/// pipe pair, say). A trivial child shows them; the daemon inherits the
-/// same set.
+/// pipe pair, say). Read from this process itself, not from a sampled
+/// child: a child still starting up holds fds of its own (glibc's gconv
+/// files mid-`setlocale`) that no child inherits.
 fn inherited_fd_kinds() -> Vec<String> {
-    let mut child = Command::new("sleep")
-        .arg("30")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("sleep starts");
-    // Exec'd once its comm reads `sleep`: the fds are the inherited set.
-    let start = Instant::now();
-    while std::fs::read_to_string(format!("/proc/{}/comm", child.id()))
-        .map_or(true, |comm| comm.trim() != "sleep")
-    {
-        assert!(start.elapsed() < Duration::from_secs(5), "sleep never ran");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let kinds = fd_kinds(child.id());
-    let _ = child.kill();
-    let _ = child.wait();
+    // `spawn_popup` sets all three stdio fds, whatever this process holds
+    // at 0 to 2.
+    let mut kinds = vec![String::from("stdio"); 3];
+    kinds.extend(
+        test_support::inheritable_fds("self")
+            .into_iter()
+            .filter(|fd| *fd > 2)
+            .filter_map(|fd| {
+                let link = std::fs::read_link(format!("/proc/self/fd/{fd}")).ok()?;
+                Some(fd_kind(fd, &link.to_string_lossy()))
+            }),
+    );
+    kinds.sort();
     kinds
 }
 
@@ -1451,13 +1451,7 @@ fn a_fresh_daemon_holds_nine_fds_and_one_thread() {
     std::thread::sleep(Duration::from_secs(1));
     let pid = server.id();
     let lock = format!("scootnotify-{}.lock", session.wayland_display);
-    // The inherited set includes the three stdio fds.
     let mut want = inherited_fd_kinds();
-    assert_eq!(
-        want.iter().filter(|kind| *kind == "stdio").count(),
-        3,
-        "the baseline child's stdio: {want:?}"
-    );
     want.push(lock);
     want.extend(std::iter::repeat_n(String::from("socket"), 5));
     want.sort();
