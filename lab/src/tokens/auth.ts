@@ -69,6 +69,8 @@ export const AVATAR_SMALL = 40
 export const INITIALS_PCT = 40
 export const USER_ROW = 56
 export const USER_ROWS_SHOWN = 5
+/** The widest the user picker's row name draws before it ends in "…": the field less the avatar, the chevron, three 12 px gaps and the row's 4 px pads (USER_NAME_MAX in crates/scootui/src/surface/auth.rs). */
+export const USER_NAME_MAX = FIELD_WIDTH - (AVATAR_SMALL + 16 + 3 * 12 + 2 * 4 + 4)
 export const LIST_FADE = 24
 export const POWER_INSET = 24
 

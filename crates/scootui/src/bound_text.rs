@@ -207,3 +207,69 @@ pub fn bound_text(text: &str, bound: &Bound) -> String {
     bound_text_into(text, bound, &mut out);
     out
 }
+
+/// Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt,
+/// Unicode 15.1): what draws nothing in a name, so two names that differ
+/// only by these look alike.
+fn default_ignorable(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fff8}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
+/// The Hangul fillers and the Braille blank: they draw a blank the width
+/// of a letter, so they read as a space.
+fn blank(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3164}' | '\u{115f}' | '\u{1160}' | '\u{ffa0}' | '\u{2800}'
+    )
+}
+
+/// A name folded for comparing two of them (the user picker's duplicate
+/// check), never for display: the blanks read as spaces, every
+/// default-ignorable code point is removed (ZWJ, ZWNJ, the soft hyphen,
+/// CGJ, the variation selectors, the tag block), whitespace runs fold to
+/// one space with the ends trimmed, and the case is folded. The lab's
+/// `nameKey` (`lab/src/scene/auth/text.ts`); both suites read the cases in
+/// `lab/tests/fixtures/name-key.json`. Run once per name when the list
+/// arrives, never per frame.
+pub fn name_key(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut gap = false;
+    for c in name.chars() {
+        let c = if blank(c) { ' ' } else { c };
+        if default_ignorable(c) {
+            continue;
+        }
+        // JavaScript's `\s`, which leaves NEL (U+0085) alone.
+        if space(c) && c != '\u{85}' {
+            gap = !out.is_empty();
+            continue;
+        }
+        if gap {
+            out.push(' ');
+            gap = false;
+        }
+        out.push(c);
+    }
+    // The whole string at once, so a final sigma folds as the lab's does.
+    out.to_lowercase()
+}

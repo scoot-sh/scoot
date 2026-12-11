@@ -125,6 +125,9 @@ pub const INITIALS_PCT: u32 = 40;
 pub const USER_ROW: u32 = 56;
 /// The user list shows at most this many rows, then scrolls.
 pub const USER_ROWS_SHOWN: u32 = 5;
+/// The widest the user picker's row name draws before it ends in "…":
+/// the field less the row's avatar, chevron, gaps and pads.
+pub const USER_NAME_MAX: u32 = 256;
 /// The fade mask at a scrolled list's clipped edge.
 pub const LIST_FADE: u32 = 24;
 /// The power row's inset from the output's bottom and right edges.

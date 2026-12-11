@@ -164,3 +164,52 @@ fn a_prompt_becomes_a_placeholder_as_the_labs_does() {
     assert_eq!(out.chars().count(), 48);
     assert!(out.ends_with('…'));
 }
+
+#[test]
+fn name_key_holds_the_shared_fixture() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../lab/tests/fixtures/name-key.json");
+    let text = std::fs::read_to_string(&path).expect("the shared fixture");
+    let fixture: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+    let cases = fixture["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 20);
+    for case in cases {
+        let name = case["name"].as_str().expect("name");
+        let input = case["input"].as_str().expect("input");
+        assert_eq!(
+            name_key(input),
+            case["expected"].as_str().expect("expected"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn two_look_alike_names_share_a_key_and_two_different_ones_do_not() {
+    let plain = name_key("Sam Okafor");
+    for hidden in [
+        '\u{200d}',
+        '\u{200c}',
+        '\u{ad}',
+        '\u{34f}',
+        '\u{fe0f}',
+        '\u{2061}',
+        '\u{e0041}',
+    ] {
+        assert_eq!(
+            name_key(&format!("Sam{hidden} Okafor")),
+            plain,
+            "U+{:x}",
+            hidden as u32
+        );
+    }
+    for blank in ['\u{3164}', '\u{115f}', '\u{1160}', '\u{ffa0}', '\u{2800}'] {
+        assert_eq!(
+            name_key(&format!("Sam{blank}Okafor")),
+            plain,
+            "U+{:x}",
+            blank as u32
+        );
+    }
+    assert_ne!(name_key("Sam Okafor2"), plain);
+}

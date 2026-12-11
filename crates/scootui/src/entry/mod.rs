@@ -20,7 +20,8 @@
 //! never-resized [`SecretBuf`], refusing copy, IME and undo, pasting only
 //! under [`PastePolicy::Allow`], with [`PasswordEntry::key`] turning
 //! Enter and Escape into [`KeyOutcome::Submit`] and
-//! [`KeyOutcome::Cancel`]), two [`Selector`]s, and [`FocusChain`]
+//! [`KeyOutcome::Cancel`]), the [`UserPicker`] and [`SessionPicker`]
+//! (each over a [`Selector`]), and [`FocusChain`]
 //! (Tab/Shift+Tab with an accent focus ring). A future `scootlock` needs
 //! exactly the entry, focus and lock-key pieces, so this set is built once
 //! for both. A visible (echoed) PAM prompt uses the plain [`Entry`].
@@ -98,6 +99,7 @@
 
 mod attempt;
 mod auth_chain;
+mod avatar;
 mod button;
 mod clock;
 mod elapsed;
@@ -116,6 +118,10 @@ mod paint;
 mod password;
 mod ring;
 mod secret;
+mod session_picker;
+mod session_picker_paint;
+mod user_picker;
+mod user_picker_paint;
 
 #[cfg(test)]
 mod attempt_tests;
@@ -123,6 +129,8 @@ mod attempt_tests;
 mod auth_chain_tests;
 #[cfg(all(test, feature = "png"))]
 mod auth_previews;
+#[cfg(test)]
+mod avatar_tests;
 #[cfg(test)]
 mod button_tests;
 #[cfg(test)]
@@ -144,6 +152,12 @@ mod message_tests;
 #[cfg(test)]
 mod password_tests;
 #[cfg(test)]
+mod picker_paint_tests;
+#[cfg(all(test, feature = "png"))]
+mod picker_previews;
+#[cfg(test)]
+mod picker_tests;
+#[cfg(test)]
 mod round_tests;
 #[cfg(test)]
 mod tests;
@@ -153,6 +167,7 @@ pub use auth_chain::{
     AuthChain, ChainOutcome, KEY_ISO_LEFT_TAB, KEY_KP_SPACE, KEY_SPACE, KeyMods, MAX_STOPS, Stop,
     StopKind,
 };
+pub use avatar::{Avatar, AvatarPainter, AvatarPicture, initials};
 pub use button::{ButtonKind, ButtonPainter, ButtonView, ControlState, busy_turn};
 pub use clock::{
     ClockAlign, ClockLayout, ClockPainter, ClockTime, ClockView, HourCycle, TIME_WEIGHTS,
@@ -183,3 +198,13 @@ pub use paint::{
 pub use password::{KeyOutcome, PasswordEntry, PasteError, PastePolicy};
 pub use ring::FocusRing;
 pub use secret::{MAX_SECRET_BYTES, SecretBuf, SecretProtection, SecretStorage, SecretStore};
+pub use session_picker::{
+    MAX_SESSIONS, NO_SESSIONS, PickerKind, Pickers, SessionPicker, UNNAMED_SESSION,
+};
+pub use session_picker_paint::{
+    POPUP_GAP, PopupPlacement, SessionPickerPainter, SessionPickerView,
+};
+pub use user_picker::{
+    OTHER_TITLE, OTHER_USER, PickerMode, PickerOutcome, PickerUser, TYPED_NAME_BYTES, UserPicker,
+};
+pub use user_picker_paint::{MENU_GAP, MENU_ROW, NAME_MAX, UserPickerPainter, UserPickerView};

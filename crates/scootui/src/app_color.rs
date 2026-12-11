@@ -11,6 +11,7 @@
 
 use crate::color::Color;
 use scoot_look::app_color as core;
+pub use scoot_look::avatar_color::{AVATAR_HUES, avatar_hue};
 
 pub use core::{
     ACCENT_CHROMA, ACCENT_CONTRAST, HUE_OFFSET, HUE_STEPS, KNOWN_HUES, TILE_CONTRAST, app_hue,
@@ -56,6 +57,59 @@ pub fn app_accent(app: &str, surface: Color, fg: Color) -> Option<Accent> {
 /// [`app_accent`]'s search for one hue in degrees.
 pub fn accent_for_hue(hue: u32, surface: Color, fg: Color) -> Accent {
     core::accent_for_hue(hue, rgb(surface), rgb(fg)).into()
+}
+
+/// A user's own color on a look (`dark`, its `background` and
+/// `foreground`): the initials tile of an avatar on the lock screen and
+/// the greeter ([`scoot_look::avatar_color::avatar_color`]: ten curated
+/// hues, none in the yellow-olive band, the initials at 4.5:1). Keyed on
+/// the login name; computed once per user, never per frame.
+pub fn avatar_accent(login: &str, dark: bool, background: Color, foreground: Color) -> Accent {
+    let c = scoot_look::avatar_color::avatar_color(login, dark, rgb(background), rgb(foreground));
+    Accent {
+        fill: color(c.fill),
+        ink: color(c.ink),
+    }
+}
+
+/// The ten avatar tiles of one look, built once when the look loads, so
+/// painting a list of users reads a table ([`AvatarPalette::of_hue`])
+/// with no search and no allocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AvatarPalette {
+    tiles: [Accent; AVATAR_HUES.len()],
+}
+
+impl AvatarPalette {
+    /// The tiles on a look (`dark`, its `background` and `foreground`).
+    pub fn new(dark: bool, background: Color, foreground: Color) -> Self {
+        Self {
+            tiles: AVATAR_HUES.map(|hue| {
+                let c = scoot_look::avatar_color::avatar_color_for_hue(
+                    hue,
+                    dark,
+                    rgb(background),
+                    rgb(foreground),
+                );
+                Accent {
+                    fill: color(c.fill),
+                    ink: color(c.ink),
+                }
+            }),
+        }
+    }
+
+    /// The tile of a user whose hue is `hue` (from
+    /// [`scoot_look::avatar_color::avatar_hue`]); a hue not in the table
+    /// gets the first tile.
+    pub fn of_hue(&self, hue: u32) -> Accent {
+        AVATAR_HUES
+            .iter()
+            .position(|h| *h == hue)
+            .and_then(|i| self.tiles.get(i))
+            .copied()
+            .unwrap_or(self.tiles[0])
+    }
 }
 
 /// OKLCH (`l` 0 to 1, `c` chroma, `h` degrees) as a color, mapped into
