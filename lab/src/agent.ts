@@ -28,7 +28,7 @@ import { hasOwn } from "./tokens/grammar"
 import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
 import { composeWallpaper, critique, exportBundle, generateLook, reseedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
-import { describeCatalog, sceneJsonSchema, usesGl, validateSpec } from "./wallpaper/spec.ts"
+import { describeCatalog, sceneJsonSchema, usesGl, validateSpec, variantSpec } from "./wallpaper/spec.ts"
 import { SCENES, sceneByName } from "./wallpaper/library.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { describeTokens, fontWarning } from "./tokens/describe"
@@ -466,9 +466,18 @@ export const lab = {
     if (r.spec && usesGl(r.spec) && glSupport() === false) return { ok: false, errors: [NO_WEBGL], elements: r.elements, raster: r.raster }
     return r.spec ? { ok: true, spec: r.spec, elements: r.elements, raster: r.raster, gl: usesGl(r.spec), warnings: r.warnings } : { ok: false, errors: r.errors, elements: r.elements, raster: r.raster }
   },
-  /** Validate, render and apply a scene spec as a slot's wallpaper. */
-  composeWallpaper(spec: unknown, slot: Slot = "a") {
-    return composeWallpaper(spec, slot)
+  /**
+   * Validate, render and apply a scene spec as a slot's wallpaper; with
+   * `variant`, one of the scene's own variants (its `variants`, by name)
+   * instead of the base, as scootbg shows it when its time or scheme comes.
+   */
+  composeWallpaper(spec: unknown, slot: Slot = "a", variant?: string) {
+    if (variant === undefined) return composeWallpaper(spec, slot)
+    const refused = (error: string, errors?: string[]) => Promise.resolve({ ok: false as const, error, errors })
+    if (typeof variant !== "string") return refused("variant must be the name of one of the scene's variants")
+    const merged = variantSpec(spec, variant)
+    if (!merged.spec) return refused("the scene variant was refused", merged.errors)
+    return composeWallpaper(merged.spec, slot)
   },
   /** Build a whole look in slot a from seeds, a name and (optionally) a scene spec. */
   generateLook(opts: unknown) {
@@ -635,7 +644,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_describe_catalog", description: "The wallpaper scene catalog: every primitive with params (type, range, default, help), CPU cost and an example; palette roles; position anchors; limits; the filter layers (duotone, pixelate, outline: they transform every layer before them) and a recipe per style (styles: flat, duotone, lineart, pixel, each naming a library scene to start from); how terrain3d's hour (day, golden, blue) lights the land and what its shape (mountains, dunes, mesas, snowfield) builds. And `props`, the 3D prop registry a scene3d layer places (each prop's params, parts, anchors and triangles), with `scene3d`, how that layer works. And the post-process style chain (styleChain: its rules, shared params, cost and every stage with its class, params and an example). Read this before composing.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeCatalog() },
   { name: "lab_wallpaper_schema", description: "The JSON Schema (draft 2020-12) of a wallpaper scene spec.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.wallpaperSchema() },
   { name: "lab_validate_wallpaper", description: "Check a scene spec without applying it: errors (including the keep-clear rules: a crisp layer in the bar band), or the spec with defaults filled (a terrain3d light or shape param left out stays out: its hour or shape decides it) and warnings (a subject the one-window layout covers).", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateWallpaper(i.spec) },
-  { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, composition (left, center or right: the third the subject sits in, default right), layers of catalog primitives colored by palette roles) as a slot's wallpaper. Rasterizes it first, timed: a scene that takes over 2 s to draw changes nothing and is refused from then on. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a") },
+  { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, composition (left, center or right: the third the subject sits in, default right), layers of catalog primitives colored by palette roles) as a slot's wallpaper. Rasterizes it first, timed: a scene that takes over 2 s to draw changes nothing and is refused from then on. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] }, variant: { type: "string", description: "one of the scene's own variants (its variants, by name): draw that variant instead of the base, as scootbg shows it at its time or scheme" } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a", i.variant as string | undefined) },
   {
     name: "lab_generate_look",
     description:
@@ -748,6 +757,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
           properties: { base: { type: "string" }, accent: { type: "string" }, contrast: { type: "number", minimum: 30, maximum: 100 } },
           required: ["base", "accent"],
         },
+        variant: { type: "string", description: "one of the scene's own variants (its variants, by name): sweep that variant instead of the base" },
       },
       required: ["spec"],
     },

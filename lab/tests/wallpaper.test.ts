@@ -368,7 +368,8 @@ describe("JSON Schema and catalog", () => {
     expect(branches).toHaveLength(CATALOG.length)
     for (const b of branches)
       for (const [k, p] of Object.entries(b.properties)) {
-        if (k === "type" || k === "note") continue
+        // The id is a name, bounded by its pattern; it decides no pixel.
+        if (k === "type" || k === "note" || k === "id") continue
         // A nested object is bounded when it allows no other keys (its own fields are bounded in turn).
         const bounded = p.minimum !== undefined || p.enum !== undefined || p.anyOf !== undefined || (p as { type?: string }).type === "boolean" || (p as { maxItems?: number }).maxItems !== undefined || (p as { additionalProperties?: boolean }).additionalProperties === false
         expect(bounded, k).toBe(true)

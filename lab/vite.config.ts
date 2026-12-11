@@ -28,6 +28,7 @@ for (const f of [
   "wallpaper/emblems.ts",
   "wallpaper/filters.ts",
   "wallpaper/palette.ts",
+  "wallpaper/variants.ts",
   "wallpaper/grain.ts",
   "wallpaper/gl/jobs.ts",
   "wallpaper/gl/prims.ts",

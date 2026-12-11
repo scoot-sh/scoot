@@ -197,6 +197,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "stops": {
                 "description": "[offset 0..1, color] top to bottom",
                 "default": [
@@ -329,6 +334,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "x": {
                 "description": "center",
@@ -625,6 +635,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "x": {
                 "description": "center",
@@ -928,6 +943,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "x": {
                 "description": "where it rises from",
@@ -1245,6 +1265,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "x": {
                 "description": "center",
@@ -1813,6 +1838,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "x": {
                 "description": "center",
                 "default": "focus",
@@ -2190,6 +2220,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "count": {
                 "description": "how many",
@@ -2774,6 +2809,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "count": {
                 "description": "layers",
                 "default": 4,
@@ -3345,6 +3385,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "base": {
                 "description": "base line",
                 "default": "horizon",
@@ -3909,6 +3954,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "x": {
                 "description": "summit x",
                 "default": "focus",
@@ -4472,6 +4522,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "x": {
                 "description": "center of the group",
                 "default": "focus",
@@ -4871,6 +4926,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "base": {
                 "description": "base line",
                 "default": 0.86,
@@ -5168,6 +5228,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "from": {
                 "description": "left end",
@@ -5566,6 +5631,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "x": {
                 "description": "cluster center",
                 "default": "focus",
@@ -5877,6 +5947,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "x": {
                 "description": "trunk foot",
                 "default": 0.95,
@@ -6187,6 +6262,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "kind": {
                 "description": "what to build",
@@ -6876,6 +6956,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "x": {
                 "description": "flock center",
                 "default": "focus",
@@ -7171,6 +7256,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "x": {
                 "description": "center",
@@ -7652,6 +7742,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "from": {
                 "description": "left end",
                 "default": 0.5,
@@ -8127,6 +8222,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "from": {
                 "description": "left end",
@@ -8611,6 +8711,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "y": {
                 "description": "waterline",
                 "default": "horizon",
@@ -8826,6 +8931,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "top": {
                 "description": "crest of the first band",
@@ -9222,6 +9332,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "x": {
                 "description": "center",
                 "default": "focus",
@@ -9532,6 +9647,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "kind": {
                 "description": "dot grid or parallel lines",
                 "default": "dots",
@@ -9767,6 +9887,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "scale": {
                 "description": "noise frequency: small = big blotches",
                 "default": 0.6,
@@ -9977,6 +10102,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "blur": {
                 "description": "softness, px",
                 "default": 18,
@@ -10100,6 +10230,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "archetype": {
                 "description": "which invented city: harbor (a dense core on a bay: set-back towers, water towers and masts on the roofs); rain (a rain megacity: tall slabs in many layers, mist between them, masts everywhere); desert (a low, warm city on the sand: flat roofs and small domes under one needle tower); riverside (an old riverside: low stone rows, domes and spires, a domed landmark with a lantern); alpine (a small alpine town: steep gables and a slender bell tower, for a scene with mountains behind). It sets every param marked \"left out: the archetype's value\" that you leave out; a param you set wins",
@@ -10966,6 +11101,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "kind": {
                 "description": "suspension: towers and hanging cables; arch: one elliptical arch with hangers above the deck and spandrel posts below; viaduct: a flat deck on a wall of round arches",
                 "default": "suspension",
@@ -11419,6 +11559,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "edge": {
                 "description": "which side the roof runs in from: auto = the edge beyond the focus (both for a centered composition); with the default right composition that is the side scoot's default window layouts leave open; both leaves an opening under the focus",
@@ -11908,6 +12053,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "program": {
                 "description": "which program",
@@ -13047,6 +13197,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "style": {
                 "description": "solid: shaded land; wireframe: a lit grid over a dim fill; contour: height lines over shaded land",
@@ -14317,6 +14472,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "color": {
                 "description": "the field's color (accent, accent-2 and the terminal hues are the saturated roles)",
                 "default": "accent",
@@ -14598,6 +14758,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "kind": {
                 "description": "which subject",
@@ -15175,6 +15340,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "color": {
                 "description": "line color",
                 "default": "ink",
@@ -15395,6 +15565,11 @@
                 "type": "string",
                 "maxLength": 200
               },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
+              },
               "colors": {
                 "description": "the ramp of roles; ordered dark to light by the look's own lightness at render time (so a scene keeps its tones under a light and a dark look)",
                 "default": [
@@ -15531,6 +15706,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "cell": {
                 "description": "cell size, design px (rounded to whole output pixels: 12 is 16 px on a 2560-wide output)",
@@ -15695,6 +15875,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "line": {
                 "description": "line color",
@@ -15908,6 +16093,11 @@
               "note": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "description": "the name a variant's patch reaches this layer by; never a pixel"
               },
               "camera": {
                 "description": "the camera: { \"kind\": \"perspective\", fov, eye, look } or { \"kind\": \"ortho\", azimuth, elevation, zoom, look }; it trucks sideways so the subject lands on `anchor`",
@@ -21953,6 +22143,990 @@
             }
           }
         ]
+      }
+    },
+    "time": {
+      "enum": [
+        "dawn",
+        "day",
+        "dusk",
+        "night"
+      ],
+      "description": "the time-of-day preset: shifts the palette from the sun's elevation (night: the sky toward a night sky, the sun toward paper; dawn and dusk: the horizon warms toward sun-low; day: unchanged) and gives a terrain3d layer with no hour golden (dawn, dusk) or blue (night). Absent: day"
+    },
+    "variants": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "Top-level \"variants\" (at most 8): one scene as a family. Each is { \"name\", \"when\": { \"scheme\"?: \"dark\"|\"light\", \"time\"?: \"dawn\"|\"day\"|\"dusk\"|\"night\", \"season\"?: \"spring\"|\"summer\"|\"autumn\"|\"winter\" }, \"patch\": { \"layers\"?: { <layer id>: params }, \"pin\"?: { role: \"#rrggbb\" }, \"roles\"?: { role: role }, \"time\"? } }. Give the layers a patch touches an \"id\" (^[a-z][a-z0-9-]{0,31}$). A variant is the base with its patch merged in and must validate as a scene; the base and every variant share a raster budget of 34 passes. Selection (shared with scootbg): a variant shows when every condition in its when holds; scheme weighs 1, time 2, season 4; the heaviest match wins, else the base. Two variants with one when are refused, and so is an empty when. Natively scootbg follows the look's scheme and the local clock (dawn 06:00, day 08:00, dusk 18:00, night 20:00 unless [wallpaper.times] says otherwise); season is lab-only. Top-level \"time\" (also a patch key) shifts the palette from the sun's elevation (night: the sky toward a night sky, the sun toward paper; dawn and dusk: the horizon warms toward sun-low) and gives a terrain3d layer with no hour golden (dawn, dusk) or blue (night).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "when",
+          "patch"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "when": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "scheme": {
+                "enum": [
+                  "dark",
+                  "light"
+                ]
+              },
+              "time": {
+                "enum": [
+                  "dawn",
+                  "day",
+                  "dusk",
+                  "night"
+                ]
+              },
+              "season": {
+                "enum": [
+                  "spring",
+                  "summer",
+                  "autumn",
+                  "winter"
+                ],
+                "description": "lab-only: scoot never knows the season"
+              }
+            }
+          },
+          "patch": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "layers": {
+                "type": "object",
+                "description": "params by layer id, merged over that layer's (never type or id)",
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                },
+                "additionalProperties": {
+                  "type": "object"
+                }
+              },
+              "pin": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "sky-top": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "sky-mid": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "horizon": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "glow": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "sun": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "sun-low": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "haze": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "far": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "mid": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "near": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "ground": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "accent": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "accent-2": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "ink": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "star": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "paper": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "bg": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "fg": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "white": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "black": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "red": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "green": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "yellow": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "blue": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "magenta": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "cyan": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  }
+                }
+              },
+              "roles": {
+                "type": "object",
+                "description": "role remaps (from: to) in every color, stops and colors param",
+                "additionalProperties": false,
+                "properties": {
+                  "sky-top": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "sky-mid": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "horizon": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "glow": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "sun": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "sun-low": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "haze": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "far": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "mid": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "near": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "ground": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "accent": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "accent-2": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "ink": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "star": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "paper": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "bg": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "fg": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "white": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "black": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "red": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "green": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "yellow": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "blue": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "magenta": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  "cyan": {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  }
+                }
+              },
+              "time": {
+                "enum": [
+                  "dawn",
+                  "day",
+                  "dusk",
+                  "night"
+                ]
+              }
+            }
+          }
+        }
       }
     }
   }
