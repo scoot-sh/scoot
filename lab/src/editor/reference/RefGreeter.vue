@@ -3,6 +3,7 @@
 // what it shows now. Live.
 import { computed } from "vue"
 import { lab } from "../../agent"
+import { OTHER_USER } from "../../scene/auth/types"
 import CopyJson from "./CopyJson.vue"
 
 const d = computed(() => lab.describeGreeter())
@@ -19,7 +20,7 @@ const d = computed(() => lab.describeGreeter())
     <dt>User modes</dt>
     <dd>{{ d.users.join(", ") }}</dd>
     <dt>Listed users</dt>
-    <dd>{{ d.listedUsers.join(", ") }}</dd>
+    <dd>{{ d.listedUsers.map((u) => (u === OTHER_USER ? "Other… (\\u0000other)" : u)).join(", ") }}</dd>
     <dt>Sessions</dt>
     <dd>{{ d.sessions.join(", ") }}</dd>
     <dt>Power actions</dt>
@@ -34,7 +35,7 @@ const d = computed(() => lab.describeGreeter())
     <dt>Direction, scenario</dt>
     <dd>{{ d.current.variant }}, {{ d.current.scenario }}</dd>
     <dt>Users</dt>
-    <dd>{{ d.current.users }}{{ d.current.users === "list" ? `, ${d.listedUsers[d.current.user] ?? d.current.user} chosen` : "" }}</dd>
+    <dd>{{ d.current.users }}{{ d.current.users === "list" ? `, ${d.current.user === OTHER_USER ? "Other…" : d.current.user} chosen` : "" }}</dd>
     <dt>Session</dt>
     <dd>{{ d.sessions[d.current.session] ?? d.current.session }}{{ d.current.sessionOpen ? ", menu open" : "" }}</dd>
     <dt>Caps Lock</dt>

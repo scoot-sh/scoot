@@ -5,9 +5,11 @@
 // session, so Desktop.vue draws it over the look's wallpaper alone: no bar,
 // no windows.
 //
-// Four directions own the composition; the widgets inside are shared
-// placeholders for the pending scootui input components, and every state is
-// greetView's (src/greet.ts):
+// Four directions own the composition; the widgets inside are the auth
+// kit's (src/scene/auth/: the clock, the password field and its message
+// row, the user and session pickers, the power row), the ones the lock
+// screen draws, under one auth theme; every state is greetView's
+// (src/greet.ts):
 //
 // - editorial (C, the default): the text column in the third opposite the
 //   wallpaper's subject, one left edge like a magazine cover: the date as a
@@ -24,17 +26,22 @@
 // Native cost per element is in fidelity.ts (gap:greeter): the scrim, glow
 // and any blur are baked once per output size, everything is static between
 // keystrokes, and the clock is the only idle wake (once a minute).
-import { computed } from "vue"
+import { computed, ref } from "vue"
 import { OUTPUTS, state } from "../../state"
-import { greetView } from "../../greet"
-import { clockPx, editorialSide, editorialX, GLOW_ALPHA, GREET, greetColors, SCRIM, sizeClass } from "../../tokens/greet"
+import { armedOf, confirmOf, greetNow, greetView } from "../../greet"
+import { clockPx, editorialSide, editorialX, GREET, greetColors, greetGlow, SCRIM, sizeClass } from "../../tokens/greet"
 import { columnWidth } from "../layout"
 import { rgba } from "../../tokens/color"
 import { cornerShape, shadowCss, useTheme } from "../theme"
+import Clock from "../auth/Clock.vue"
+import PowerActions from "../auth/PowerActions.vue"
+import { provideAuthTheme } from "../auth/theme"
 import GreetForm from "./GreetForm.vue"
-import GreetPower from "./GreetPower.vue"
 
 const t = useTheme()
+// The kit's components read the look's colors from the auth theme, at text
+// scale 1 and without high contrast, as on the lock mock.
+provideAuthTheme(() => ({}))
 const g = computed(() => state.greet)
 const view = computed(() => greetView(g.value))
 const p = computed(() => t.value.r.palette)
@@ -50,26 +57,32 @@ const side = computed(() => editorialSide(composition.value, out.value.w, out.va
 // The direction actually drawn: editorial falls back to hero where it has no side.
 const drawn = computed(() => (g.value.variant === "editorial" && side.value === "center" ? "hero" : g.value.variant))
 
-// The clock: the lab's fixed sample time, a 12 h hero without its am/pm
-// (brief §1.2), so captures are reproducible. Native ticks once a minute.
-const clock = computed(() => {
-  const raw = (state.clock ?? "9:06").replace(/\s*[ap]m$/i, "")
-  const [h, m] = raw.split(":")
-  return { h: h ?? raw, m: m ?? "" }
-})
-const date = "Tuesday, December 1"
+// The clock: the kit's, at the lab's fixed sample time on Tuesday,
+// December 1 (12 h, no am/pm in the hero: brief §1.2), so captures are
+// reproducible; the live minute when the lab's clock is live.
+const now = computed(() => greetNow(state.clock))
 const cpx = computed(() => clockPx(out.value.h))
+// The clock's measured width (the kit's Clock reports it), for the glow.
+const clockBox = ref({ w: 0, h: 0 })
+const clockW = computed(() => clockBox.value.w || cpx.value * 2.4)
+const clockAlign = computed(() => (drawn.value === "editorial" && side.value === "right" ? "right" : drawn.value === "hero" || drawn.value === "card" ? "center" : "left"))
+const armed = computed({
+  get: () => armedOf(g.value.confirm),
+  set: (v) => (state.greet.confirm = confirmOf(v)),
+})
 
 const scrim = computed(() => (dark.value ? SCRIM.dark : SCRIM.light))
 const backdrop = computed(() => {
   const k = c.value.scrim
   const s = scrim.value
-  const glow = rgba(p.value.accent, (dark.value ? GLOW_ALPHA.dark : GLOW_ALPHA.light) / 255)
-  const r = Math.round(0.9 * cpx.value * 2.4)
+  // The kit's bloom: GLOW_DARK / GLOW_LIGHT, GLOW_RADIUS_PCT of the clock's width.
+  const bloom = greetGlow(dark.value, clockW.value)
+  const glow = rgba(p.value.accent, bloom.alpha / 255)
+  const r = bloom.radius
   if (drawn.value === "editorial") {
     const x = editorialX(out.value.w)
     const toward = side.value === "left" ? "90deg" : "270deg"
-    const cx = side.value === "left" ? x + cpx.value * 1.2 : out.value.w - x - cpx.value * 1.2
+    const cx = side.value === "left" ? x + clockW.value / 2 : out.value.w - x - clockW.value / 2
     return {
       background: `radial-gradient(${r}px ${Math.round(r * 0.62)}px at ${Math.round(cx)}px var(--g-clock-y), ${glow}, transparent 70%), linear-gradient(${toward}, ${rgba(k, s.text)} 0%, ${rgba(k, s.text)} 34%, ${rgba(k, s.subject)} 68%, ${rgba(k, s.subject)} 100%)`,
     }
@@ -79,37 +92,20 @@ const backdrop = computed(() => {
   return { background: rgba(k, s.panel) }
 })
 
+// What the directions' own frame draws with (the scrim, the panels of the
+// card and column alternates); the widgets take theirs from the auth theme.
 const vars = computed(() => {
   const k = c.value
   return {
-    "--g-fg": k.fg,
-    "--g-body": k.body,
-    "--g-body-wall": rgba(k.fg, 0.84),
-    "--g-faint": k.faint,
-    "--g-field": rgba(k.field, k.panelAlpha),
-    "--g-field-rest": rgba(k.field, k.panelAlpha * GREET.field.restAlpha),
-    "--g-chip": rgba(k.panel, GREET.chip.alpha),
-    "--g-selected": rgba(k.selected, k.panelAlpha),
+    color: k.fg,
     "--g-hairline": rgba(k.fg, 26 / 255),
-    "--g-accent": k.accent,
-    "--g-accent-fg": k.accentFg,
-    "--g-urgent": k.urgent,
-    "--g-urgent-fg": k.urgentFg,
-    "--g-halo": rgba(p.value.background, GREET.ring.halo),
-    "--g-ring-glow": `0 0 6px 2px ${rgba(k.accent, 0.35)}`,
     "--g-panel-a": rgba(k.panel, k.panelAlpha),
-    "--g-panel-solid": k.panel,
     "--g-blur": "30px",
     "--g-radius": Math.max(t.value.r.radius, 12) + "px",
     "--g-shadow": shadowCss(t.value.r.effects.shadow),
-    "--g-contact": dark.value ? "0 2px 8px rgb(0 0 0 / 0.25)" : `0 2px 8px ${rgba(p.value.foreground, 0.08)}`,
     // A lit top edge on dark looks only (white at the ladder's highlight step, 15/255).
     "--g-lit": dark.value ? "inset 0 1px 0 rgb(255 255 255 / 0.06)" : "inset 0 0 0 0 transparent",
-    "--g-on-wall": "none",
-    "--g-field-h": GREET.field.height[sz.value] + "px",
     "--g-field-w": GREET.field.width[sz.value] + "px",
-    "--g-clock": cpx.value + "px",
-    "--g-clock-weight": dark.value ? "300" : "400",
     "--g-clock-y": drawn.value === "hero" ? `${Math.round(out.value.h * 0.24 + cpx.value * 0.7)}px` : "var(--g-clock-y-ed)",
     "--g-x": editorialX(out.value.w) + "px",
     fontFamily: "var(--font-ui)",
@@ -137,41 +133,40 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
 
     <!-- Editorial (C) -->
     <section v-if="drawn === 'editorial'" class="ed" :class="side">
-      <div class="kicker">{{ date }}</div>
-      <div class="time"><span>{{ clock.h }}</span><span class="colon">:</span><span>{{ clock.m }}</span></div>
+      <Clock :size="cpx" layout="kicker" :align="clockAlign" hour12 :now="now" @box="(b) => (clockBox = b)" />
       <div class="ed-form">
-        <GreetForm :view="view" who="rows" />
+        <GreetForm :view="view" who="rows" :compact="sz === 1" />
       </div>
     </section>
 
     <!-- Hero clock (B) -->
     <section v-else-if="drawn === 'hero'" class="hero">
-      <div class="date">{{ date }}</div>
-      <div class="time"><span>{{ clock.h }}</span><span class="colon">:</span><span>{{ clock.m }}</span></div>
+      <Clock :size="cpx" layout="above" align="center" hour12 :now="now" @box="(b) => (clockBox = b)" />
       <div class="hero-form">
-        <GreetForm :view="view" who="stack" align="center" session-up />
+        <GreetForm :view="view" who="stack" align="center" session-up :compact="sz === 1" />
       </div>
     </section>
 
     <!-- Calm card (A) -->
     <section v-else-if="drawn === 'card'" class="cardwrap">
-      <div class="time"><span>{{ clock.h }}</span><span class="colon">:</span><span>{{ clock.m }}</span></div>
-      <div class="date">{{ date }}</div>
+      <Clock :size="cpx" layout="below" align="center" hour12 :now="now" @box="(b) => (clockBox = b)" />
       <div class="panel calm" :style="{ width: GREET.card.width + 'px' }">
-        <GreetForm :view="view" who="stack" align="center" />
+        <GreetForm :view="view" who="stack" align="center" :compact="sz === 1" />
       </div>
     </section>
 
     <!-- First column -->
     <section v-else class="panel colpanel" :style="{ left: gap + 'px', top: gap + 'px', bottom: gap + 'px', width: columnW + 'px' }">
-      <div class="kicker">{{ date }}</div>
-      <div class="time"><span>{{ clock.h }}</span><span class="colon">:</span><span>{{ clock.m }}</span></div>
+      <Clock :size="cpx" layout="kicker" align="left" hour12 :now="now" @box="(b) => (clockBox = b)" />
       <div class="col-form">
-        <GreetForm :view="view" who="rows" session-up />
+        <GreetForm :view="view" who="rows" session-up :compact="sz === 1" />
       </div>
     </section>
 
-    <GreetPower :confirm="g.confirm" class="power" :class="drawn === 'editorial' && side === 'right' ? 'at-left' : 'at-right'" />
+    <!-- Suspend, Restart and Shut down: the kit's power row with its inline confirm (Cancel focused, 10 s revert). -->
+    <div class="power-slot" :class="drawn === 'editorial' && side === 'right' ? 'at-left' : 'at-right'" data-greet-power>
+      <PowerActions v-model:armed="armed" />
+    </div>
   </div>
 </template>
 
@@ -180,45 +175,12 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
   position: absolute;
   inset: 0;
   z-index: 70;
-  color: var(--g-fg);
   isolation: isolate;
 }
 .scrim {
   position: absolute;
   inset: 0;
 }
-.time {
-  font-size: var(--g-clock);
-  line-height: 0.92;
-  font-weight: var(--g-clock-weight);
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  color: var(--g-fg);
-  white-space: nowrap;
-}
-/* The colon at 70 %, raised onto the digits' center (scootui has no calt). */
-.colon {
-  display: inline-block;
-  opacity: 0.7;
-  transform: translateY(-0.07em);
-  /* Inter's tabular colon takes a digit's advance; pull the digits in around it. */
-  margin: 0 -0.045em;
-}
-.kicker {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--g-fg);
-  opacity: 0.8;
-  margin-bottom: 14px;
-}
-.date {
-  font-size: calc(var(--g-clock) * 0.14);
-  font-weight: 500;
-  color: var(--g-fg);
-}
-
 /* Editorial */
 .ed {
   position: absolute;
@@ -234,9 +196,6 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
 }
 .ed.right {
   right: var(--g-x);
-}
-.ed .time {
-  margin-left: -0.05em;
 }
 .ed-form {
   margin-top: 44px;
@@ -254,9 +213,6 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
   align-items: center;
   padding-top: 18vh;
 }
-.hero .date {
-  margin-bottom: 6px;
-}
 .hero-form {
   position: absolute;
   left: 50%;
@@ -273,8 +229,8 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
   align-items: center;
   padding-top: 12%;
 }
-.cardwrap .date {
-  margin: 8px 0 36px;
+.cardwrap .panel {
+  margin-top: 36px;
 }
 .panel {
   box-sizing: border-box;
@@ -292,11 +248,6 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
   display: flex;
   justify-content: center;
 }
-/* Inside the card, messages wrap within it (two lines at most) instead of running past its edge. */
-.calm :deep(.msgs) {
-  max-width: 100%;
-  width: auto;
-}
 
 /* Column */
 .colpanel {
@@ -310,14 +261,15 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
   margin-top: 40px;
 }
 
-.power {
+/* Not "power": the kit's row styles that name on its own root. */
+.power-slot {
   position: absolute;
   bottom: 24px;
 }
-.power.at-right {
+.power-slot.at-right {
   right: 24px;
 }
-.power.at-left {
+.power-slot.at-left {
   left: 24px;
 }
 </style>

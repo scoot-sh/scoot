@@ -491,6 +491,8 @@ const dotAnim = computed(() => (a.value.reduced ? "none" : `auth-dot-in ${DOT_MS
         <MessageLine v-if="primary && (primary.kind === 'error' || primary.kind === 'lockout')" :kind="primary.kind" :text="primary.text" :seconds="lockoutSeconds" :bound="messageBound" @expired="emit('expired')" />
         <MessageLine v-if="capsLine" kind="warning" text="Caps Lock is on" />
         <MessageLine v-if="primary && primary.kind !== 'error' && primary.kind !== 'lockout'" :kind="primary.kind" :text="primary.text" :bound="messageBound" />
+        <!-- The caller's further lines, after the field's own (the greeter's PAM notes, up to four). -->
+        <slot name="lines" />
       </div>
     </div>
   </div>

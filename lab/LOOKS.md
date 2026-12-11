@@ -489,9 +489,10 @@ scootgreet's login screen, mocked in the lab before any native UI exists
 (`gap:greeter` in [`src/fidelity.ts`](src/fidelity.ts): nothing of it ships
 yet). It follows the input-components UX brief
 (`https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf`, direction C and
-"Greeter in the same grammar"); the field, pickers, power confirm and clock
-are placeholders for the scootui input components and swap in when they
-land. `lab.setGreeter({ open: true, ... })` or the **Greeter** surface
+"Greeter in the same grammar"). Its widgets are the auth kit's
+([`src/scene/auth/`](src/scene/auth/)), the same components the lock screen
+draws: the clock, the password field and its message row, the user and
+session pickers and the power row. `lab.setGreeter({ open: true, ... })` or the **Greeter** surface
 toggle shows it; every state is switchable there and from the controls
 that appear beside the toggle.
 
@@ -503,7 +504,8 @@ date as a small-caps kicker, the clock (output height × 0.15 on the 8 px
 step, 160 px at 1080, weight 300 on dark looks and 400 on light), then the
 form. A scrim of `background` is baked over the sharp wallpaper, strongest
 behind the text (0.55 dark, 0.30 light) and lightest over the subject (0.25,
-0.10), with one faint `accent` bloom behind the clock, so the subject stays
+0.10), with the auth kit's `accent` bloom behind the clock (51/255 dark,
+28/255 light, 1.3 times the clock's width), so the subject stays
 vivid and no panel is drawn. Power sits in the subject's corner, 24 px in,
 far from the field. A centered composition (no shipped look has one) and an output
 narrower than 1.25:1 fall back to the hero direction.
@@ -528,10 +530,15 @@ reads as a desktop already running.
 What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
 
 - **Who.** By default a typed `Username` field: nothing enumerates
-  `/etc/passwd`. When `greet.toml` lists users, each shows by its full name,
-  the login name in its place when the full name is empty and under it when
-  two users share one, with an initials circle in the user's own color
-  (`app_color` of the login name: one user, one color). "Other…" is last.
+  `/etc/passwd`. When `greet.toml` lists users, the kit's user picker shows
+  them (a menu in the editorial and column directions, an avatar row in the
+  centered ones), each by its full name, the login name in its place when
+  the full name is empty and under it when two users share one, with an
+  initials circle in the user's own color (`app_color` of the login name:
+  one user, one color). "Other…" is last and asks for a typed name. The
+  chosen user is its raw login (`lab.setGreeter({ user: "sam" })`), Other…
+  is `"\u0000other"`. A name counts as typed when it was typed (no list, or
+  Other…), never by how many users are listed.
 - **The field.** A 360×48 capsule (320×44 on an 800-class output) with the
   auth kit's props, shared with the lock screen: `state` (`idle`, `typing`,
   `checking`, `failed`, `lockout`, `disabled`), `echo` (a PAM visible prompt:
@@ -541,10 +548,10 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   `urgent`; `checking` rings `dim` with a spinner. Dots are 8 px circles, the
   caret is solid, and a trailing slot holds the layout chip (only with more
   than one keymap group), Caps Lock, the failure `!` or the spinner.
-- **Messages.** Under the field, a MessageLine of kind `info`, `error` or
-  `lockout`, in `foreground` (the ring carries the color), after the
-  greeter's own lines: "Caps Lock is on" (weight 500, never `urgent`, only on
-  a focused field that is not echoed) and "Signing in…" while checking.
+- **Messages.** Under the field, the kit's MessageLines, in `foreground`
+  (the ring carries the color): a failure or the lockout first, then "Caps
+  Lock is on" (only on a focused field that is not echoed) or "Signing in…"
+  while checking, then PAM's notes.
 - **Scenarios** (`lab.setGreeter({ scenario })`, presets over the field):
   `idle`, `typing`, `checking`, `failed` ("That password didn't work. Try
   again." or, after a typed name, "That username and password didn't match.
@@ -559,28 +566,34 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   pam_faillock), on top of PAM, and owns the countdown. The text is the same
   in every case, so it never tells whether an account exists. With a typed
   name, pam_faillock's own "account locked" wording would confirm the account,
-  so the greeter's text shows in its place. Once the time is up the line goes
-  and the field is live again: never "Try again in 0 seconds". (This
+  so the greeter's text shows in its place: the lockout line is always the
+  greeter's own countdown. Once the time is up the field is live again and
+  the row says "You can try again now." until the next key, as on the lock
+  screen: never "Try again in 0 seconds". (This
   overrides the
   [scootgreet design](https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a)'s
   "Lockout and rate limits are PAM's job" and, for a typed name, the UX
   brief's pam_faillock lockout text.)
-- **Untrusted text.** PAM messages, GECOS names and session names are
-  stripped of control characters (C0, DEL, C1, and the bidi embedding,
-  override and isolate controls) and cut at a character boundary with "…":
-  messages at 512 bytes, names at 128. At most 4 PAM messages show, the
-  newest, each row clamped to two lines. No markup is interpreted.
+- **Untrusted text.** PAM messages, GECOS names and session names go
+  through the kit's one sanitizer (`src/scene/auth/text.ts` `boundText`, the
+  twin of `scootui::bound_text`): control, bidi and invisible characters
+  removed, cut at a character boundary with "…", messages at 512 bytes,
+  names at 128. At most 4 PAM messages show, the newest, each row clamped
+  to two lines. No markup is interpreted.
   `lab.setGreeter({ scenario: "info", pam: [...] })` feeds arbitrary messages
   through the same bounds.
 - **Session.** A quiet "scoot ▾" chip under the field, only when more than
   one session is installed; it opens a popup in the bar-popup language.
-- **Power.** Suspend, Restart and Shut down as 40 px frosted circles.
-  Suspend acts at once; Restart and Shut down swap the row for "Shut down
-  now?" [Cancel] [Shut down], Cancel focused, no countdown, reverting after
-  10 s without input.
+- **Power.** The kit's power row: Suspend, Restart and Shut down as 40 px
+  frosted circles. Suspend acts at once; Restart and Shut down swap the row
+  for "Shut down now?" [Cancel] [Shut down] (40 px text buttons), Cancel
+  focused, no countdown, reverting after 10 s without input.
+- **Keyboard focus.** The user picker, the session chip and each power
+  button draw the kit's focus ring only when a key moves focus there.
 
-Its sizes and colors are in `src/tokens/greet.ts`; the component sizes
-move to `surface.ts` with the scootui input components.
+The screen's own sizes and colors (the scrim, the directions' placement,
+the panels) are in `src/tokens/greet.ts`; the components' are the kit's
+(`src/tokens/auth.ts`).
 
 Native cost: the wallpaper, scrim, glow and (for the panel alternates) the
 blur are baked once per output size into one buffer; per keystroke only the
