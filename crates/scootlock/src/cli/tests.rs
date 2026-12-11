@@ -10,21 +10,24 @@ fn bare_locks_and_flags_parse() {
         parse(&args(&[])),
         Ok(Command::Lock {
             font: None,
-            ready_fd: None
+            ready_fd: None,
+            output: None
         })
     );
     assert_eq!(
         parse(&args(&["--font", "/f.ttf"])),
         Ok(Command::Lock {
             font: Some(PathBuf::from("/f.ttf")),
-            ready_fd: None
+            ready_fd: None,
+            output: None
         })
     );
     assert_eq!(
         parse(&args(&["--font=/f.ttf"])),
         Ok(Command::Lock {
             font: Some(PathBuf::from("/f.ttf")),
-            ready_fd: None
+            ready_fd: None,
+            output: None
         })
     );
     assert_eq!(parse(&args(&["--help"])), Ok(Command::Help));
@@ -59,14 +62,16 @@ fn ready_fd_takes_a_descriptor_of_three_or_more() {
         parse(&args(&["--ready-fd", "3"])),
         Ok(Command::Lock {
             font: None,
-            ready_fd: Some(3)
+            ready_fd: Some(3),
+            output: None
         })
     );
     assert_eq!(
         parse(&args(&["--ready-fd=17", "--font", "/f.ttf"])),
         Ok(Command::Lock {
             font: Some(PathBuf::from("/f.ttf")),
-            ready_fd: Some(17)
+            ready_fd: Some(17),
+            output: None
         })
     );
 }
@@ -97,4 +102,43 @@ fn the_help_names_the_ready_fd_and_both_failure_statuses() {
     assert!(HELP.contains("--ready-fd FD"));
     assert!(HELP.contains("1 did not lock"));
     assert!(HELP.contains("4 stopped after asking for the lock"));
+}
+
+#[test]
+fn output_names_the_output_the_field_starts_on() {
+    for argv in [&["--output", "HDMI-A-1"][..], &["--output=HDMI-A-1"]] {
+        assert_eq!(
+            parse(&args(argv)),
+            Ok(Command::Lock {
+                font: None,
+                ready_fd: None,
+                output: Some(String::from("HDMI-A-1"))
+            }),
+            "{argv:?}"
+        );
+    }
+    // The longest name scootlock keeps from the compositor still parses.
+    let longest = "x".repeat(OUTPUT_NAME_MAX);
+    assert!(parse(&args(&["--output", &longest])).is_ok());
+}
+
+#[test]
+fn an_output_that_is_missing_empty_too_long_or_given_twice_is_an_error() {
+    let too_long = "x".repeat(OUTPUT_NAME_MAX + 1);
+    for bad in [
+        &["--output"][..],
+        &["--output="],
+        &["--output", ""],
+        &["--output", &too_long],
+        &["--output", "DP-1\n"],
+        &["--output", "DP-1", "--output", "DP-2"],
+        &["--output=DP-1", "--output", "DP-1"],
+    ] {
+        assert!(parse(&args(bad)).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn the_help_names_the_output_flag() {
+    assert!(HELP.contains("--output NAME"));
 }

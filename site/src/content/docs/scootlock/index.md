@@ -72,7 +72,9 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 - Every keyboard layout works, including dead keys and Compose. The field
   shows Caps Lock, and the active layout when you have more than one.
 - The field is on the output with keyboard focus (on scoot, the output
-  under the pointer). Other outputs show the date and time.
+  under the pointer). Until a lock surface has the keyboard, it is on the
+  output `--output NAME` names, or else the first output. Other outputs
+  show the date and time.
 - A half-typed password is cleared after 10 seconds without a key.
 - Messages from PAM (for example pam_faillock's "The account is locked
   due to 3 failed logins") stay on screen after the attempt fails, wrapped
@@ -90,6 +92,7 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 | Option | What it does |
 |---|---|
 | `--font PATH` | Draw text with this font file instead of the look's |
+| `--output NAME` | Start the field on the output named NAME (as `scoot msg outputs` lists it) while no lock surface has the keyboard. On scoot the keyboard arrives with the lock, so the keyboard's output wins; this matters on compositors that give the keyboard later. A name that matches no output falls back to the first output |
 | `--ready-fd FD` | Write a newline to file descriptor FD (3 or more) once the lock is up, then close it. A descriptor that is not open for writing is a bad command line (status 2) |
 | `--help` | Print help |
 | `--version` | Print the version |
@@ -127,7 +130,6 @@ F7) and unlock.
 
 - Every output takes the same side: the look's. A photo you set with
   `scootbg set` keeps the look's side too.
-- There is no option to choose which output shows the field.
 - scootlock needs glibc 2.34 or later and Linux-PAM 1.0 or later.
 - An account with an empty password cannot unlock: scootlock refuses an
   empty field and asks PAM to refuse an empty password. Set a password
