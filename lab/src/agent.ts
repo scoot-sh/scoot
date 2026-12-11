@@ -689,7 +689,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_wallpaper_id_map",
     description:
-      "A scene's G-buffer: the structure map style stages read (layer ID, depth, sub-index, coverage per pixel), drawn for the slot's scene or a given spec, as a PNG data URL, with every ID (r = layer index + 1, its type, sub-index count, depth span and the share of the canvas it covers). view color (default): a hue per layer, lighter nearer, a dark line at every layer or sub-index edge; raw: the bytes themselves. Only solid layers have IDs (sky, land, silhouettes, sun, moon, water, terrain3d); light and marks (glows, blobs, stars, patterns, textures, shaders, linework), scene3d (no ID draw yet: its pixels keep the IDs under it) and filters have none. Use it before scoping a style stage with layers or exceptLayers. Changes nothing.",
+      "A scene's G-buffer: the structure map style stages read (layer ID, depth, sub-index, coverage per pixel), drawn for the slot's scene or a given spec, as a PNG data URL, with every ID (r = layer index + 1, its type, sub-index count, depth span and the share of the canvas it covers). view color (default): a hue per layer, lighter nearer, a dark line at every layer or sub-index edge; raw: the bytes themselves. Only solid layers have IDs (sky, land, silhouettes, sun, moon, water, terrain3d, a scene3d room: its window's glass keeps the IDs under it); light and marks (glows, blobs, stars, patterns, textures, shaders, linework) and filters have none. Use it before scoping a style stage with layers or exceptLayers. Changes nothing.",
     inputSchema: {
       type: "object",
       additionalProperties: false,

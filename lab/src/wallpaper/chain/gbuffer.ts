@@ -3,8 +3,8 @@
 //
 // - R: the layer's index in the spec + 1 (0: no solid layer there);
 // - G: pseudo-depth, 0 far .. 255 near (the sky 0; the other solid layers 1..255, each
-//   a step of the stack, a banded layer one step per band; terrain3d its
-//   true view depth inside its step);
+//   a step of the stack, a banded layer one step per band; terrain3d and
+//   scene3d their true view depth inside their step);
 // - B: the sub-index inside the layer (a ridge band, a tree, a window);
 // - A: coverage (255 where a solid layer is drawn, 0 where none is).
 //

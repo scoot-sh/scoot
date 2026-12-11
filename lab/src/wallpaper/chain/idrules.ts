@@ -77,9 +77,7 @@ export const ID_RULES: Readonly<Record<string, IdRule>> = {
   texture: ATMOSPHERE("a noise texture"),
   shadowed: ATMOSPHERE("a shadow is light: the shadowed layer keeps its ID"),
   shader: ATMOSPHERE("a color field (it may cover the canvas)"),
-  // No ID draw yet: its ID-mode render gets no bitmap (idmap.ts asks the GL source only for terrain3d), so it
-  // writes nothing, and the pixels it covers keep the IDs of the layers under it.
-  scene3d: ATMOSPHERE("no ID draw yet: the pixels it covers keep the IDs of the layers under it"),
+  scene3d: { kind: byOpacity, sub: "one", why: "its room and props, with their true view depth inside its depth step (the window's glass is a hole: the layers under it keep their IDs; under half opacity: a tint)" },
   terrain3d: { kind: byOpacity, sub: "one", why: "its land, with its true view depth inside its depth step (under half opacity: a tint)" },
   fill: { kind: byOpacity, sub: "one", why: "a flat surface (under half opacity: a tint)" },
   emblem: { kind: "solid", sub: "each", why: "each flat part (body, detail, highlight, shadow)" },

@@ -15,6 +15,7 @@ import { rng } from "../src/wallpaper/svg"
 import { jobKey, type Scene3dJob } from "../src/wallpaper/gl/jobs"
 import { bakeAo, boxFF, placeProxy, sphereFF, type WorldProxy } from "../src/wallpaper/gl/scene3d/ao"
 import { buildScene, sceneCounts } from "../src/wallpaper/gl/scene3d/build"
+import { sealCracks, viewDepthSpan } from "../src/wallpaper/gl/scene3d/draw"
 import { SCENE3D_LIMITS } from "../src/wallpaper/gl/scene3d/layer"
 import { bytesHash, catmullRom, MeshBuilder, roundedRect, type PropMesh, type Vec3 } from "../src/wallpaper/gl/scene3d/mesh"
 import { buildProp, propCounts, propLayout, PROPS } from "../src/wallpaper/gl/scene3d/props/index"
@@ -636,5 +637,67 @@ describe("agents can discover the registry", () => {
     const schema = sceneJsonSchema() as { properties: { layers: { items: { oneOf: { properties: { type: { const: string }; nodes?: { items: { oneOf: { properties: { kind: { const: string } } }[] } } } }[] } } } }
     const branch = schema.properties.layers.items.oneOf.find((b) => b.properties.type.const === "scene3d")!
     expect(branch.properties.nodes!.items.oneOf.map((b) => b.properties.kind.const)).toEqual(PROPS.map((p) => p.kind))
+  })
+})
+
+describe("the G-buffer's ID draw", () => {
+  it("builds the same geometry without the AO bake", () => {
+    const job = renderSpec(validateSpec(minimal([example()])).spec!, dark, defaultGeometry(1920, 1080)).gl.jobs[0] as Scene3dJob
+    const a = buildScene(job)
+    const b = buildScene(job, false)
+    expect(bytesHash(b.position, b.index)).toBe(bytesHash(a.position, a.index))
+    expect(a.ao.some((v) => v !== 0)).toBe(true)
+    expect(b.ao.every((v) => v === 0)).toBe(true)
+  })
+  it("maps view depth over the nearest to the farthest vertex, never under 0, and an empty or one-depth scene to a span of 1", () => {
+    // The identity view: the camera at the origin looking down -z.
+    const view = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+    expect(viewDepthSpan(new Float32Array([0, 0, -2, 1, 1, -5, -1, 0, -3]), view)).toEqual([2, 5])
+    // A vertex behind the camera: the near end stays at 0.
+    expect(viewDepthSpan(new Float32Array([0, 0, 1, 0, 0, -4]), view)).toEqual([0, 4])
+    expect(viewDepthSpan(new Float32Array([]), view)).toEqual([0, 1])
+    // One depth (a flat wall facing the camera): a span that cannot divide by zero, the wall at its near end.
+    expect(viewDepthSpan(new Float32Array([0, 0, -3, 1, 0, -3]), view)).toEqual([3, 4])
+    // Everything behind the camera: nothing draws, and the span stays valid.
+    expect(viewDepthSpan(new Float32Array([0, 0, 2, 0, 0, 1]), view)).toEqual([0, 1])
+  })
+  it("keys an ID job apart from its color job", () => {
+    const job = renderSpec(validateSpec(minimal([example()])).spec!, dark, defaultGeometry(1920, 1080)).gl.jobs[0] as Scene3dJob
+    expect(jobKey({ ...job, id: { r: 2, g0: 1, g1: 255 } })).not.toBe(jobKey(job))
+  })
+})
+
+describe("sealing the ID raster's cracks", () => {
+  /** A w x h raster from rows of "." (uncovered) and digits (covered, that G; R 3). */
+  const raster = (rows: string[]) => {
+    const w = rows[0]!.length
+    const px = new Uint8Array(w * rows.length * 4)
+    rows.forEach((row, y) => [...row].forEach((c, x) => c !== "." && px.set([3, Number(c), 0, 255], (y * w + x) * 4)))
+    return { px, w, h: rows.length }
+  }
+  const covered = (px: Uint8Array) => Array.from({ length: px.length / 4 }, (_, i) => (px[i * 4 + 3] ? String(px[i * 4 + 1]) : ".")).join("")
+  it("fills a crack one pixel thin, however long, with the nearer of its two sides", () => {
+    const { px, w, h } = raster(["555", "4.6", "555"])
+    expect(sealCracks(px, w, h)).toBe(1)
+    expect(covered(px)).toBe("555466555")
+    // Two pixels long, up and down (the measured crack in Side B's window frame): each takes its left or right.
+    const long = raster(["535", "3.5", "3.5", "535"])
+    expect(sealCracks(long.px, long.w, long.h)).toBe(2)
+    expect(covered(long.px)).toBe("535355355535")
+    // Along a row: each takes the one above or below.
+    const row = raster(["5555", "5..5", "4774"])
+    expect(sealCracks(row.px, row.w, row.h)).toBe(2)
+    expect(covered(row.px)).toBe("555557754774")
+  })
+  it("keeps a hole two pixels wide both ways (a window's glass), a pixel at the canvas's edge open on one side, and a corner", () => {
+    for (const rows of [["5555", "5..5", "5..5", "5555"], [".55", "555", "555"], ["55.", "55.", "555"], ["55", "5."]]) {
+      const { px, w, h } = raster(rows)
+      const before = covered(px)
+      expect(sealCracks(px, w, h), rows.join("/")).toBe(0)
+      expect(covered(px)).toBe(before)
+    }
+  })
+  it("handles a raster too small to hold a crack", () => {
+    for (const [w, h] of [[0, 0], [1, 1], [2, 5]] as const) expect(sealCracks(new Uint8Array(w * h * 4), w, h)).toBe(0)
   })
 })

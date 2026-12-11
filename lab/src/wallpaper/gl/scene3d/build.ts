@@ -77,8 +77,12 @@ export function worldProxies(m: SceneModel): WorldProxy[] {
   return out
 }
 
-/** Build the job's geometry into merged world-space buffers, AO baked. */
-export function buildScene(job: Scene3dJob): SceneBuffers {
+/**
+ * Build the job's geometry into merged world-space buffers, AO baked
+ * (unless `ao` is false: the G-buffer's ID draw reads only the positions,
+ * and its AO stays 0).
+ */
+export function buildScene(job: Scene3dJob, ao = true): SceneBuffers {
   const m = job.model
   const parts: { mesh: PropMesh; node: ModelNode | null; index: number; colors: Vec3[]; color2: (part: number) => number; glows: (part: number) => boolean; grain: number }[] = []
   const sb = new MeshBuilder()
@@ -183,6 +187,6 @@ export function buildScene(job: Scene3dJob): SceneBuffers {
     v0 += n
     i0 += mesh.indices.length
   }
-  bakeAo(out.position, out.normal, owner, support, out.proxies, out.ao)
+  if (ao) bakeAo(out.position, out.normal, owner, support, out.proxies, out.ao)
   return out
 }

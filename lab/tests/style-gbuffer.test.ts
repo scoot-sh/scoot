@@ -20,8 +20,12 @@ import { COST, LIMITS, rasterCost, specHash, validateSpec, type SceneSpec } from
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
 import { derivePalette } from "../src/wallpaper/palette"
 import type { IdEntry } from "../src/wallpaper/chain/types"
+import type { Scene3dJob } from "../src/wallpaper/gl/jobs"
 import type { Params } from "../src/wallpaper/catalog"
 import { registerFixtureStages } from "./chain/fixture-stages"
+import { scene3dCost } from "../src/wallpaper/gl/scene3d/prim"
+import { sceneCounts } from "../src/wallpaper/gl/scene3d/build"
+import { sceneModel } from "../src/wallpaper/gl/scene3d/view"
 
 let off: () => void
 beforeAll(() => (off = registerFixtureStages()))
@@ -72,11 +76,13 @@ describe("every primitive is classified", () => {
       Object.keys(ID_RULES)
         .filter((t) => idKind({ ...Object.fromEntries(Object.entries(PRIMITIVE_BY_TYPE.get(t)!.params).map(([p, d]) => [p, d.default])), type: t }) === k)
         .sort()
-    expect(kinds("solid")).toEqual(["bridge", "building", "crescent", "cypresses", "dunes", "emblem", "fill", "forest", "lowpoly", "peak", "ridges", "rooftop", "sky", "skyline", "spires", "sun", "terrain3d", "tree", "water", "waves"])
-    expect(kinds("atmosphere")).toEqual(["aurora", "birds", "blob", "columns", "glow", "halftone", "linework", "pattern", "rings", "scene3d", "shader", "shadowed", "stars", "texture", "wisp"])
+    expect(kinds("solid")).toEqual(["bridge", "building", "crescent", "cypresses", "dunes", "emblem", "fill", "forest", "lowpoly", "peak", "ridges", "rooftop", "scene3d", "sky", "skyline", "spires", "sun", "terrain3d", "tree", "water", "waves"])
+    expect(kinds("atmosphere")).toEqual(["aurora", "birds", "blob", "columns", "glow", "halftone", "linework", "pattern", "rings", "shader", "shadowed", "stars", "texture", "wisp"])
     expect(kinds("filter")).toEqual(["duotone", "outline", "pixelate"])
   })
-  it("calls a fill, a wave band, water or terrain3d under half opacity a tint", () => {
+  it("calls a fill, a wave band, water, terrain3d or scene3d under half opacity a tint", () => {
+    expect(idKind({ type: "scene3d", opacity: 0.49 })).toBe("atmosphere")
+    expect(idKind({ type: "scene3d", opacity: 0.5 })).toBe("solid")
     expect(idKind({ type: "fill", opacity: 0.49 })).toBe("atmosphere")
     expect(idKind({ type: "fill", opacity: 0.5 })).toBe("solid")
     expect(idKind({ type: "waves", opacity: 0.2 })).toBe("atmosphere")
@@ -195,7 +201,7 @@ describe("the scene in ID mode", () => {
   // The light an ID rule switches off never moves a shape: each shape the ID render draws, the scene's own
   // render draws at the same place. Each solid type at its defaults, with its light on, and where it can at a
   // config that reaches the ceiling under the bar (where a beacon's halo room once moved a skyline's masts and
-  // landmark). Water draws its own surface rect and terrain3d a GL bitmap: both are covered above.
+  // landmark). Water draws its own surface rect, and terrain3d and scene3d a GL bitmap: each has its own test.
   const LIT: Record<string, Params[]> = {
     sun: [{ halo: 6, halftone: "ink", bands: 4 }, { y: 0.05, r: 600, halo: 6, bands: 6 }],
     ridges: [{ count: 8, mist: 1, peakHeight: 600 }],
@@ -221,7 +227,7 @@ describe("the scene in ID mode", () => {
   const GEOMETRY = /\s(d|points|x|y|width|height|cx|cy|r|rx|ry|x1|y1|x2|y2|transform)="([^"]*)"/g
   /** Each shape's tag and geometry (no paint, no opacity), as a set. */
   const shapes = (svg: string) => new Set([...svg.matchAll(SHAPE_TAG)].map((m) => [m[1], ...[...m[2]!.matchAll(GEOMETRY)].map((g) => `${g[1]}=${g[2]}`)].join(" ")))
-  const drawnThrough = Object.keys(ID_RULES).filter((t) => t !== "water" && t !== "terrain3d" && idKind({ type: t }) === "solid")
+  const drawnThrough = Object.keys(ID_RULES).filter((t) => t !== "water" && t !== "terrain3d" && t !== "scene3d" && idKind({ type: t }) === "solid")
   it("checks every solid type the ID render draws through its primitive", () => {
     expect(drawnThrough).toEqual(["sky", "sun", "crescent", "ridges", "lowpoly", "peak", "spires", "dunes", "forest", "cypresses", "tree", "building", "skyline", "bridge", "rooftop", "waves", "fill", "emblem"])
     for (const t of Object.keys(LIT)) expect(drawnThrough).toContain(t)
@@ -280,6 +286,39 @@ describe("the scene in ID mode", () => {
     expect(done.style!.gbuffer!.svg).not.toContain("Q09M")
     expect(done.svg).not.toContain("SUQ=")
     expect(done.style!.gbuffer!.ids.find((e) => e.type === "terrain3d")!.depth).toEqual([1, 128])
+  })
+  it("asks for a scene3d layer's ID bitmap with its ID and depth step, embeds it, and scopes stages to it", () => {
+    const room = { type: "scene3d", set: { desk: { w: 1.6, d: 0.7, y: 0.75 }, wall: { z: -0.45 }, window: { x: 0.1, y: 1.4, w: 1, h: 0.9 } }, nodes: [{ kind: "turntable", at: [0, 0, 0], yaw: -12 }], light: { bands: 4, ao: 0 } }
+    const layers = [{ type: "sky" }, { type: "sun", x: "set:window", y: "set:window", r: 60 }, room]
+    const spec = probed({ version: 1, layers })
+    const pending = render(spec)
+    const color = pending.gl.jobs.find((j) => j.kind === "scene3d" && !j.id) as Scene3dJob
+    const idJob = pending.gl.jobs.find((j) => j.kind === "scene3d" && j.id) as Scene3dJob | undefined
+    // Its own R (index + 1), its depth step the nearest of the stack (the sun's is the other half).
+    expect(idJob).toMatchObject({ id: { r: 3, g0: 128, g1: 255 } })
+    // The same room, camera and framing as its color job (its colors are placeholders: the ID draw reads none).
+    for (const k of ["model", "anchorX", "seed", "W", "H", "w", "h"] as const) expect(idJob![k], k).toEqual(color[k])
+    expect(pending.gl.pending).toEqual([2, 2])
+    const done = render(spec, undefined, (j) => (j.kind === "scene3d" && j.id ? "data:image/png;base64,SUQ=" : "data:image/webp;base64,Q09M"))
+    expect(done.gl.pending).toEqual([])
+    expect(done.style!.gbuffer!.svg).toContain("data:image/png;base64,SUQ=")
+    expect(done.svg).not.toContain("SUQ=")
+    expect(done.style!.gbuffer!.ids.find((e) => e.type === "scene3d")).toEqual({ r: 3, layer: 2, type: "scene3d", subs: 1, depth: [128, 255] })
+    // A stage scoped to the sky leaves the room's ID out; one scoped to the room (by index or type) takes only it.
+    const scope = (s: Record<string, unknown>) => {
+      const job = render(valid({ version: 1, grain: 0, layers, style: [{ type: "invert", ...s }] })).style!
+      return [1, 2, 3].filter((r) => inScope(job.stages[0]!.scope!, r))
+    }
+    expect(scope({ layers: ["sky"] })).toEqual([1])
+    expect(scope({ layers: [2] })).toEqual([3])
+    expect(scope({ layers: ["scene3d"] })).toEqual([3])
+    expect(scope({ exceptLayers: ["scene3d"] })).toEqual([1, 2])
+    // Faint, it is a tint: no ID job, no entry, and a scope naming it is refused.
+    const faint = [layers[0], layers[1], { ...room, opacity: 0.3 }]
+    const tint = render(probed({ version: 1, layers: faint }))
+    expect(tint.gl.jobs.some((j) => j.kind === "scene3d" && j.id)).toBe(false)
+    expect(tint.style!.gbuffer!.ids.map((e) => e.type)).toEqual(["sky", "sun"])
+    expect(validateSpec({ version: 1, grain: 0, layers: faint, style: [{ type: "invert", layers: [2] }] }).spec).toBeNull()
   })
   it("leaves a terrain3d ID bitmap's data URL out of the render limit, as the scene's renderer does", () => {
     const spec = probed({ version: 1, layers: [{ type: "sky" }, { type: "terrain3d", detail: 32 }, { type: "tree" }] })
@@ -561,6 +600,19 @@ describe("layer scopes", () => {
 })
 
 describe("cost", () => {
+  it("prices a scene3d layer's ID draw as a GL bitmap plus its triangles built again, no shading, shadow or AO", () => {
+    const room = { type: "scene3d", set: { desk: { w: 1.6, d: 0.7, y: 0.75 }, wall: { z: -0.45 }, window: { x: 0.1, y: 1.4, w: 1, h: 0.9 } }, nodes: [{ kind: "turntable", at: [0, 0, 0], yaw: -12 }], light: { bands: 4, ao: 0 } }
+    const layers = [{ type: "sky" }, room]
+    const plain = validateSpec({ version: 1, grain: 0, layers, style: [{ type: "invert" }] })
+    const probe = validateSpec({ version: 1, grain: 0, layers, style: [{ type: "invert", layers: "solid" }] })
+    const s3 = plain.spec!.layers[1]!
+    const tris = sceneCounts(sceneModel(s3, 0)).tris
+    expect(tris).toBeGreaterThan(1000)
+    const extra = COST.gbuffer + COST.styleTap + rasterCost([plain.spec!.layers[0]!]) - COST.base + COST.gl + tris * COST.tri
+    expect(probe.raster).toBeCloseTo(plain.raster + extra, 1)
+    // Far below the color draw's own price (its shaded raster, shadow pass and AO bake).
+    expect(COST.gl + tris * COST.tri).toBeLessThan(scene3dCost(s3))
+  })
   it("prices the G-buffer as its fixed part plus the solid layers drawn again (no light, no mirror)", () => {
     const layers = [{ type: "sky" }, { type: "glow" }, { type: "sun", halo: 4 }, { type: "ridges", mist: 0.8 }, { type: "water", mirror: 1 }, { type: "texture" }]
     const plain = validateSpec({ version: 1, grain: 0, layers, style: [{ type: "invert" }] })
