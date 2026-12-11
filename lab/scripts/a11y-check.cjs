@@ -35,7 +35,9 @@
 //      control there is reached. Each Select in the top bar, a surface's
 //      options and the editor opens with Enter, has an item highlighted from
 //      the keyboard (at once or after ArrowDown), and closes with Escape
-//      back to its trigger.
+//      back to its trigger. The greeter's power confirm opens on Enter with
+//      focus on Cancel, Tab reaches its action, Escape gives focus back to
+//      the button that opened it, and a Tab out closes it (powerConfirmKeys).
 //
 // Prints one JSON line per check and exits 1 when any fails (--report runs
 // all three before exiting; by default the first failing check stops it).
@@ -650,6 +652,51 @@ async function launcherKeys(page) {
   return { at: "surface launcher (holds the keys)", controls: 1, reached: failures.length ? 0 : 1, unreached: failures, noIndicator: [] }
 }
 
+/**
+ * The greeter's power confirm, as scootui's PowerActions: Enter on Shut
+ * down opens the confirm with focus on Cancel; Tab moves to the action;
+ * Escape closes it with focus back on Shut down; a Tab out of it closes it.
+ */
+async function powerConfirmKeys(page) {
+  const root = "[data-side='a'] [data-surface='greeter']"
+  const failures = []
+  await surface(page, "greeter", true)
+  const at = () =>
+    page.evaluate((root) => {
+      const el = document.activeElement
+      const confirm = document.querySelector(`${root} [role='alertdialog']`)
+      return {
+        inConfirm: !!confirm && confirm.contains(el),
+        name: el?.closest(root) ? (el.getAttribute("aria-label") ?? el.textContent.trim()) : null,
+        open: !!confirm,
+      }
+    }, root)
+  const opener = page.locator(`${root} button[aria-label='Shut down']`)
+  const arm = async () => {
+    await opener.focus()
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(400)
+  }
+  await arm()
+  const armed = await at()
+  if (!armed.open) failures.push("power: Enter on Shut down opens no confirm")
+  else if (!armed.inConfirm || armed.name !== "Cancel") failures.push(`power: focus is not on Cancel when the confirm opens (${armed.name})`)
+  await page.keyboard.press("Tab")
+  const next = await at()
+  if (!next.inConfirm || next.name !== "Shut down") failures.push(`power: Tab from Cancel does not reach the action (${next.name})`)
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(400)
+  const closed = await at()
+  if (closed.open) failures.push("power: Escape does not close the confirm")
+  else if (closed.name !== "Shut down") failures.push(`power: focus does not return to Shut down (${closed.name})`)
+  await arm()
+  await page.keyboard.press("Shift+Tab")
+  await page.waitForTimeout(400)
+  if ((await at()).open) failures.push("power: a Tab out of the confirm leaves it open")
+  await surface(page, "greeter", false)
+  return { at: "greeter power confirm", controls: 1, reached: failures.length ? 0 : 1, unreached: failures, noIndicator: [] }
+}
+
 /** Every Select: Enter opens its menu with an item highlighted, ArrowDown moves the highlight, Escape closes it and focus is back on the trigger. */
 async function selectMenus(page) {
   const failures = []
@@ -726,6 +773,7 @@ async function keyboardPass(page, url) {
     await surface(page, name, false)
   }
   panels.push(await launcherKeys(page))
+  panels.push(await powerConfirmKeys(page))
   panels.push(await selectMenus(page))
   const bad = panels.filter((p) => p.unreached.length || p.noIndicator.length)
   return { check: "keyboard", ok: bad.length === 0, panels }

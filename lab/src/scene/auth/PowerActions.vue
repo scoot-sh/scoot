@@ -68,6 +68,9 @@ watch(
     }
     armedAt = performance.now()
     armRevert()
+    // Mounted armed, the confirm is in the DOM by the next tick. Armed from
+    // the row, `out-in` mounts it only once the row has faded out, so
+    // onEnter focuses Cancel then.
     nextTick(() => cancel.value?.focus())
   },
   { immediate: true },
@@ -78,8 +81,13 @@ watch(
   () => !!props.armed && !allowed(props.armed),
   (gone) => gone && emit("update:armed", null),
 )
-function onRowEnter() {
-  if (props.armed || !refocus) return
+/** The row or the confirm has finished entering: focus Cancel, or give it back to the opener. */
+function onEnter() {
+  if (props.armed) {
+    cancel.value?.focus()
+    return
+  }
+  if (!refocus) return
   rowButtons[refocus]?.focus()
   refocus = null
 }
@@ -134,7 +142,7 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
 
 <template>
   <div class="power" :style="{ '--fade': `${a.ms(CONFIRM_FADE_MS)}ms` }" @keydown="onKey" @pointerdown="armed && armRevert()">
-    <Transition name="swap" mode="out-in" @after-enter="onRowEnter">
+    <Transition name="swap" mode="out-in" @after-enter="onEnter">
       <div v-if="!armed" key="row" class="row" :style="{ gap: `${a.px(12)}px` }" role="group" aria-label="Power">
         <slot name="lead" />
         <IconButton
