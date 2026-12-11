@@ -116,6 +116,9 @@ pub struct App {
     pub outputs: Vec<Output>,
     /// The output whose lock surface has the keyboard.
     pub focus: Option<u32>,
+    /// `--output NAME`: where the field starts while no lock surface has
+    /// the keyboard.
+    pub start_output: Option<String>,
     /// The field, typing into locked pages ([`crate::secret`]). While a
     /// check runs it keeps its bytes, disabled, so it draws its own dots;
     /// the answer wipes it.
@@ -218,17 +221,17 @@ impl App {
         self.outputs.iter_mut().find(|o| o.global == global)
     }
 
-    /// The output that shows the card: the keyboard's, else the first
-    /// one with a configured lock surface.
+    /// The output that shows the card ([`card_output`]).
     pub fn card_output(&self) -> Option<u32> {
-        self.focus
-            .filter(|g| self.outputs.iter().any(|o| o.global == *g))
-            .or_else(|| {
-                self.outputs
-                    .iter()
-                    .find(|o| o.lock.as_ref().is_some_and(LockSurface::is_configured))
-                    .map(|o| o.global)
-            })
+        card_output(
+            self.focus,
+            self.start_output.as_deref(),
+            self.outputs.iter().map(|o| CardCandidate {
+                global: o.global,
+                name: o.name.as_deref(),
+                configured: o.lock.as_ref().is_some_and(LockSurface::is_configured),
+            }),
+        )
     }
 
     /// The card's content changed: repaint it wherever it is.
@@ -577,4 +580,38 @@ fn picture_for(dir: Option<&std::path::Path>, name: Option<&str>) -> Option<back
             None
         }
     }
+}
+
+#[cfg(test)]
+mod card_tests;
+
+/// One output, as [`card_output`] weighs it.
+#[derive(Debug, Clone, Copy)]
+pub struct CardCandidate<'a> {
+    pub global: u32,
+    pub name: Option<&'a str>,
+    /// Its lock surface has been configured (it can draw).
+    pub configured: bool,
+}
+
+/// The output that shows the card: the one whose lock surface has the
+/// keyboard (`focus`), else the configured output named `start`
+/// (`--output NAME`), else the first configured one.
+pub fn card_output<'a>(
+    focus: Option<u32>,
+    start: Option<&str>,
+    outputs: impl Iterator<Item = CardCandidate<'a>> + Clone,
+) -> Option<u32> {
+    if let Some(focus) = focus
+        && outputs.clone().any(|o| o.global == focus)
+    {
+        return Some(focus);
+    }
+    let mut configured = outputs.filter(|o| o.configured);
+    if let Some(start) = start
+        && let Some(named) = configured.clone().find(|o| o.name == Some(start))
+    {
+        return Some(named.global);
+    }
+    configured.next().map(|o| o.global)
 }

@@ -1,5 +1,5 @@
-//! The command line: `scootlock [--font PATH] [--ready-fd FD]`, `--help`,
-//! `--version`.
+//! The command line: `scootlock [--font PATH] [--ready-fd FD] [--output NAME]`,
+//! `--help`, `--version`.
 //!
 //! Deliberately small. There is no flag to pick another authenticator,
 //! another PAM service or a PAM configuration directory, and no
@@ -20,6 +20,9 @@ pub enum Command {
         font: Option<PathBuf>,
         /// `--ready-fd FD`: where to write the ready line (3 or more).
         ready_fd: Option<i32>,
+        /// `--output NAME`: where the field starts when no lock surface
+        /// has the keyboard.
+        output: Option<String>,
     },
     Help,
     Version,
@@ -28,7 +31,7 @@ pub enum Command {
 pub const HELP: &str = "\
 scootlock: lock the session until the user's password is accepted.
 
-Usage: scootlock [--font PATH] [--ready-fd FD]
+Usage: scootlock [--font PATH] [--ready-fd FD] [--output NAME]
        scootlock --help | --version
 
 Locks every output through ext-session-lock-v1 at once and checks the
@@ -42,6 +45,10 @@ Options:
                   on every output (or 2 s after the lock, if an output
                   shows nothing), write a newline to FD (3 or more) and
                   close it. Nothing is written if it never locks.
+  --output NAME   Start the password field on the output named NAME
+                  (as `scoot msg outputs` names it) until an output
+                  has the keyboard; without it, or when no output has
+                  that name, the field starts on the first output.
   --help          Print this help
   --version       Print the version
 
@@ -54,6 +61,7 @@ lock); 2 bad command line; 3 another locker holds the lock;
 pub fn parse(argv: &[String]) -> Result<Command, String> {
     let mut font = None;
     let mut ready_fd = None;
+    let mut output = None;
     let mut args = argv.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -73,6 +81,12 @@ pub fn parse(argv: &[String]) -> Result<Command, String> {
                 };
                 set_ready_fd(&mut ready_fd, value)?;
             }
+            "--output" => {
+                let Some(value) = args.next() else {
+                    return Err(String::from("--output needs an output name"));
+                };
+                set_output(&mut output, value)?;
+            }
             other => {
                 if let Some(path) = other.strip_prefix("--font=") {
                     if path.is_empty() {
@@ -83,6 +97,8 @@ pub fn parse(argv: &[String]) -> Result<Command, String> {
                     }
                 } else if let Some(value) = other.strip_prefix("--ready-fd=") {
                     set_ready_fd(&mut ready_fd, value)?;
+                } else if let Some(value) = other.strip_prefix("--output=") {
+                    set_output(&mut output, value)?;
                 } else {
                     return Err(format!(
                         "unknown argument `{}` (try --help)",
@@ -92,7 +108,33 @@ pub fn parse(argv: &[String]) -> Result<Command, String> {
             }
         }
     }
-    Ok(Command::Lock { font, ready_fd })
+    Ok(Command::Lock {
+        font,
+        ready_fd,
+        output,
+    })
+}
+
+/// The longest output name scootlock keeps (`wl_output.name` past it is
+/// cut), so a longer `--output` could never match.
+pub const OUTPUT_NAME_MAX: usize = 64;
+
+/// `--output`'s value: a name of 1 to [`OUTPUT_NAME_MAX`] characters with
+/// no control characters, given once.
+fn set_output(slot: &mut Option<String>, value: &str) -> Result<(), String> {
+    if value.is_empty() {
+        return Err(String::from("--output needs an output name"));
+    }
+    if value.chars().count() > OUTPUT_NAME_MAX || value.chars().any(char::is_control) {
+        return Err(format!(
+            "--output `{}` is not an output name",
+            value.escape_debug()
+        ));
+    }
+    if slot.replace(value.to_owned()).is_some() {
+        return Err(String::from("--output given twice"));
+    }
+    Ok(())
 }
 
 /// `--ready-fd`'s value: decimal digits only, 3 or more (0 to 2 are

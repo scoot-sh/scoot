@@ -54,9 +54,12 @@ pub fn child() {
     // Where the child reads the user's picture: a fixture directory, never
     // the machine's AccountsService icons (the default when unset).
     let icons = std::env::var_os("SCOOTLOCK_CHILD_ICONS").map(PathBuf::from);
+    // `--output NAME`, as the shipped binary takes it.
+    let output = std::env::var("SCOOTLOCK_CHILD_OUTPUT").ok();
     let options = scootlock::Options {
         font,
         ready_fd,
+        output,
         icons,
     };
     if let Some(dir) = std::env::var_os("SCOOTLOCK_CHILD_SMAPS") {
