@@ -28,6 +28,8 @@ use wayland_client::protocol::wl_output::WlOutput;
 use wayland_client::protocol::wl_shm::{self, WlShm};
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_surface_v1::ExtSessionLockSurfaceV1;
+use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
+use wayland_protocols::wp::presentation_time::client::wp_presentation_feedback::WpPresentationFeedback;
 
 use crate::backdrop::{self, Picture};
 use crate::bake;
@@ -93,6 +95,11 @@ pub struct LockSurface {
     frame_damage: Rect,
     /// A frame callback is outstanding: do not commit again until done.
     pub frame_pending: bool,
+    /// A frame of the lock screen has been shown on this output (its
+    /// presentation feedback said `presented`, or without
+    /// `wp_presentation` its first frame callback came back): what the
+    /// ready signal waits for. Never goes back to false.
+    pub shown: bool,
     /// The buffer size and scale a rebuild could not get memory for: not
     /// retried (nor its picture re-read) until the configure or the scale
     /// changes. The compositor's own opaque lock backdrop covers the
@@ -144,6 +151,7 @@ impl LockSurface {
             missed: [(0, Rect::default()); 2],
             frame_damage: Rect::default(),
             frame_pending: false,
+            shown: false,
             refused: None,
             repaint: Repaint::default(),
         }
@@ -389,12 +397,14 @@ impl LockSurface {
         output_scale: i32,
         inputs: &mut FrameInputs<'_>,
         shm: &WlShm,
+        presentation: Option<&WpPresentation>,
         qh: &QueueHandle<S>,
         global: u32,
     ) where
         S: wayland_client::Dispatch<wayland_client::protocol::wl_buffer::WlBuffer, u32>
             + wayland_client::Dispatch<wayland_client::protocol::wl_shm_pool::WlShmPool, ()>
             + wayland_client::Dispatch<WlCallback, u32>
+            + wayland_client::Dispatch<WpPresentationFeedback, u32>
             + 'static,
     {
         if self.frame_pending || !self.wants_frame() {
@@ -457,6 +467,14 @@ impl LockSurface {
             damage.h.min(i32::MAX as u32) as i32,
         );
         self.surface.frame(qh, global);
+        // Until a frame has been shown here, ask whether this one is (the
+        // ready signal); a frame replaced before it reached the screen is
+        // `discarded`, and the next commit asks again.
+        if !self.shown
+            && let Some(presentation) = presentation
+        {
+            presentation.feedback(&self.surface, qh, global);
+        }
         self.surface.commit();
         slot.mark_committed();
         self.frame_pending = true;
