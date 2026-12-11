@@ -4,8 +4,8 @@
 import { describe, expect, it } from "vitest"
 import {
   applyGreetOptions,
-  boundName,
-  boundText,
+  armedOf,
+  confirmOf,
   CONFIRM_TEXT,
   defaultGreet,
   DEFAULT_GREET_VARIANT,
@@ -17,20 +17,21 @@ import {
   CHECKING_TEXT,
   GREET_VARIANTS,
   greetOptionsOf,
+  greetNow,
   greetView,
   initialsOf,
-  lockoutText,
   lockoutTextMs,
   lockoutWakeMs,
   MAX_DOTS,
-  MAX_MESSAGES,
-  MESSAGE_MAX_BYTES,
-  NAME_MAX_BYTES,
   POWER_LABEL,
   userRows,
   type GreetState,
 } from "../src/greet"
-import { clockPx, editorialSide, editorialX, greetColors, GREET, SCRIM, userColor } from "../src/tokens/greet"
+import * as greetModule from "../src/greet"
+import { clockPx, editorialSide, editorialX, greetColors, greetGlow, GREET, SCRIM, userColor } from "../src/tokens/greet"
+import { BUTTON_HEIGHT, GLOW_DARK, GLOW_LIGHT, GLOW_RADIUS_PCT, lockoutText } from "../src/tokens/auth"
+import { boundText, BOUNDS, GREET_MAX_MESSAGES } from "../src/scene/auth/text"
+import { OTHER_USER } from "../src/scene/auth/types"
 import { contrastRatio } from "../src/tokens/color"
 import { presetByName } from "../src/tokens/presets"
 import { resolveLook } from "../src/tokens/resolve"
@@ -114,6 +115,30 @@ describe("what each scenario shows", () => {
     expect(prompt(otp).dots).toBe(0)
   })
 
+  it("decides typed or picked by how the user was chosen, never by the list's size", () => {
+    const failed = (users: "typed" | "list", user: string) => greetView(at({ scenario: "failed", users, user })).messages[0]!.text
+    expect(failed("typed", "alex")).toBe("That username and password didn't match. Try again.")
+    // Other… out of a list is a typed name: not known to exist.
+    expect(failed("list", OTHER_USER)).toBe("That username and password didn't match. Try again.")
+    for (const u of GREET_SAMPLE.users) expect(failed("list", u.name), u.name).toBe("That password didn't work. Try again.")
+    expect(greetView(at({ users: "typed" })).typed).toBe(true)
+    expect(greetView(at({ users: "list", user: OTHER_USER })).typed).toBe(true)
+    expect(greetView(at({ users: "list", user: "build" })).typed).toBe(false)
+  })
+
+  it("asks for a name when Other… is chosen from a list, then holds it once the conversation starts", () => {
+    const idle = greetView(at({ users: "list", user: OTHER_USER }))
+    expect(idle.fields.map((f) => [f.id, f.prompt, f.state, f.echo, f.focused])).toEqual([
+      ["user", "Username", "idle", true, true],
+      ["secret", "Password", "idle", false, false],
+    ])
+    expect(idle.chosen).toBe(OTHER_USER)
+    const typing = greetView(at({ users: "list", user: OTHER_USER, scenario: "typing" }))
+    expect(typing.fields[0]).toMatchObject({ id: "user", state: "disabled", text: GREET_SAMPLE.typedUser })
+    // A listed user needs no name field.
+    expect(greetView(at({ users: "list", user: "sam" })).fields.map((f) => f.id)).toEqual(["secret"])
+  })
+
   it("zeroes the entry on a failure and shakes once", () => {
     const v = greetView(at({ scenario: "failed", users: "list" }))
     expect(prompt(v).dots).toBe(0)
@@ -129,16 +154,31 @@ describe("what each scenario shows", () => {
     expect(v.sessionOpen).toBe(false)
   })
 
-  it("locks the field out and says when to try again; at 0 s the lockout is over", () => {
+  it("locks the field out and says when to try again with the greeter's own countdown", () => {
     const v = greetView(at({ scenario: "lockout", lockoutSeconds: 42 }))
     expect(prompt(v).state).toBe("lockout")
     expect(v.messages).toEqual([{ kind: "lockout", text: "Too many attempts. Try again in 42 seconds." }])
-    const over = greetView(at({ scenario: "lockout", lockoutSeconds: 0 }))
-    expect(over.messages).toEqual([])
-    expect([prompt(over).state, prompt(over).focused]).toEqual(["idle", true])
     for (const users of ["typed", "list"] as const) for (const n of [0, 1, 59, 60, 61, 600, 86400]) {
       const text = greetView(at({ scenario: "lockout", users, lockoutSeconds: n })).messages.map((m) => m.text).join(" ")
       expect(text, `${users}/${n}`).not.toMatch(/\b0 seconds|locked|account/i)
+    }
+  })
+
+  it("at 0 s the lockout is over: the field is idle and focused again and the row says \"You can try again now.\"", () => {
+    for (const [users, user] of [["typed", "alex"], ["list", "alex"], ["list", OTHER_USER]] as const) {
+      const over = greetView(at({ scenario: "lockout", users, user, lockoutSeconds: 0 }))
+      expect([prompt(over).state, prompt(over).focused], `${users}/${user}`).toEqual(["idle", true])
+      expect(over.messages, `${users}/${user}`).toEqual([{ kind: "info", text: "You can try again now." }])
+    }
+    expect(lockoutTextMs(0)).toBe("You can try again now.")
+    expect(lockoutTextMs(-5)).toBe("You can try again now.")
+  })
+
+  it("keeps the uniform lockout: its line is the greeter's countdown, never PAM's text, however the user was chosen", () => {
+    const faillock = "The account is locked due to 3 failed logins. (10 minutes left to unlock)"
+    for (const [users, user] of [["typed", "alex"], ["list", OTHER_USER], ["list", "sam"]] as const) {
+      const v = greetView(at({ scenario: "lockout", users, user, lockoutSeconds: 600, pam: [faillock] }))
+      expect(v.messages, `${users}/${user}`).toEqual([{ kind: "lockout", text: lockoutText(600) }])
     }
   })
 
@@ -185,9 +225,50 @@ describe("what each scenario shows", () => {
   })
 })
 
+describe("the power row is the kit's", () => {
+  it("maps the greeter's confirm onto the kit's armed action and back", () => {
+    expect(armedOf(null)).toBeNull()
+    expect(armedOf("restart")).toBe("restart")
+    expect(armedOf("poweroff")).toBe("shutdown")
+    expect(confirmOf(null)).toBeNull()
+    expect(confirmOf("restart")).toBe("restart")
+    expect(confirmOf("shutdown")).toBe("poweroff")
+  })
+
+  it("draws its text buttons at the kit's 40 px BUTTON_HEIGHT", () => {
+    expect(BUTTON_HEIGHT).toBe(40)
+    expect(GREET.button.height).toBe(BUTTON_HEIGHT)
+  })
+})
+
+describe("the clock is the kit's", () => {
+  it("draws the lab's fixed time on the sample day, Tuesday, December 1, and the live minute otherwise", () => {
+    const at = greetNow("9:06 pm")!
+    expect([at.getFullYear(), at.getMonth(), at.getDate(), at.getDay(), at.getHours(), at.getMinutes()]).toEqual([2026, 11, 1, 2, 21, 6])
+    expect(greetNow("12:00 am")!.getHours()).toBe(0)
+    expect(greetNow("12:30 PM")!.getHours()).toBe(12)
+    expect(greetNow("14:07")!.getHours()).toBe(14)
+    for (const bad of [null, "", "noon", "25:00", "9:61", "13:00 pm", "0:10 am"]) expect(greetNow(bad), String(bad)).toBeNull()
+  })
+})
+
+describe("the clock's glow is the kit's", () => {
+  it("blooms at 51/255 on dark looks and 28/255 on light ones, 1.3 times the clock's width", () => {
+    expect([GLOW_DARK, GLOW_LIGHT, GLOW_RADIUS_PCT]).toEqual([51, 28, 130])
+    expect(greetGlow(true, 400)).toEqual({ alpha: 51, radius: 520 })
+    expect(greetGlow(false, 400)).toEqual({ alpha: 28, radius: 520 })
+    expect(greetGlow(true, 0).radius).toBe(0)
+    expect(greetGlow(true, Number.NaN).radius).toBe(0)
+  })
+
+  it("draws the date kicker at full foreground (no alpha of its own)", () => {
+    expect("alpha" in GREET.kicker).toBe(false)
+  })
+})
+
 describe("users", () => {
   it("names a user by full name, the login name where it is empty, and under it where two share it", () => {
-    const rows = userRows(GREET_SAMPLE.users, 0)
+    const rows = userRows(GREET_SAMPLE.users, "alex")
     expect(rows.map((r) => [r.title, r.sub])).toEqual([
       ["Alex Rivera", null],
       ["Sam Okafor", "sam"],
@@ -228,14 +309,11 @@ describe("users", () => {
 })
 
 describe("lockout text and its wakes", () => {
-  it("counts seconds under a minute and minutes, rounded up, after; nothing once over", () => {
-    expect(lockoutText(1)).toBe("Too many attempts. Try again in 1 second.")
-    expect(lockoutText(0.2)).toBe("Too many attempts. Try again in 1 second.")
-    expect(lockoutText(59)).toBe("Too many attempts. Try again in 59 seconds.")
-    expect(lockoutText(60)).toBe("Too many attempts. Try again in 1 minute.")
-    expect(lockoutText(61)).toBe("Too many attempts. Try again in 2 minutes.")
-    expect(lockoutText(600)).toBe("Too many attempts. Try again in 10 minutes.")
-    for (const n of [0, -5, Number.NaN, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]) expect(lockoutText(n), String(n)).toBeNull()
+  it("counts with the kit's lockout text: seconds under a minute, minutes rounded up after, then \"You can try again now.\"", () => {
+    for (const ms of [1, 999, 1000, 42_300, 59_000, 60_000, 61_000, 600_000]) expect(lockoutTextMs(ms), String(ms)).toBe(lockoutText(Math.ceil(ms / 1000)))
+    expect(lockoutTextMs(200)).toBe("Too many attempts. Try again in 1 second.")
+    expect(lockoutTextMs(61_000)).toBe("Too many attempts. Try again in 2 minutes.")
+    for (const n of [0, -5, Number.NaN, Number.NEGATIVE_INFINITY]) expect(lockoutTextMs(n), String(n)).toBe("You can try again now.")
   })
 
   it("wakes once a second with a minute or less left, else at whole minutes from the lockout's end, and the text changes exactly there", () => {
@@ -262,44 +340,53 @@ describe("lockout text and its wakes", () => {
 })
 
 describe("untrusted text", () => {
-  it("strips control and bidi characters and cuts to the byte bound at a character boundary", () => {
-    expect(boundText("a\u0000b\u001b[31mc\u007f\u0085d\u202ee\u2066f\n\tg  h ", 512)).toBe("a b [31mc d e f g h")
-    const long = "é".repeat(400)
-    const cut = boundText(long, MESSAGE_MAX_BYTES)
-    expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(MESSAGE_MAX_BYTES)
+  it("has no sanitizer of its own: the greeter draws through the kit's shared boundText", () => {
+    expect("boundText" in greetModule).toBe(false)
+    expect("boundName" in greetModule).toBe(false)
+    expect(BOUNDS.greeterMessage).toMatchObject({ maxBytes: 512, maxLines: 1 })
+    expect(BOUNDS.name).toMatchObject({ maxBytes: 128, maxLines: 1 })
+    expect(GREET_MAX_MESSAGES).toBe(4)
+  })
+
+  it("strips control and bidi characters and cuts to the greeter's byte bounds at a character boundary (the greeter's cases, on the shared boundText)", () => {
+    const msg = BOUNDS.greeterMessage
+    expect(boundText("a\u0000b\u001b[31mc\u007f\u0085d\u202ee\u2066f\n\tg  h ", msg)).toBe("a b [31mc d e f g h")
+    const cut = boundText("é".repeat(400), msg)
+    expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(512)
     expect(cut.endsWith("…")).toBe(true)
     expect(cut).not.toMatch(/\uFFFD/)
     // A 4-byte character never splits.
-    const emoji = boundText("😀".repeat(200), 13)
-    expect(emoji).toBe("😀😀…")
-    expect(boundText("exactly", 7)).toBe("exactly")
-    expect(boundText("", 512)).toBe("")
-    expect(boundText("abc", 0)).toBe("")
-    expect(boundText("abcd", 3)).toBe("…")
-    expect(boundText("abc", Number.NaN)).toBe("")
+    expect(boundText("😀".repeat(200), { maxBytes: 13 })).toBe("😀😀…")
+    expect(boundText("exactly", { maxBytes: 7 })).toBe("exactly")
+    expect(boundText("", msg)).toBe("")
+    expect(boundText("abc", { maxBytes: 0 })).toBe("")
+    expect(boundText("abcd", { maxBytes: 3 })).toBe("…")
+    expect(boundText("abc", { maxBytes: Number.NaN })).toBe("")
   })
 
-  it("keeps the newest 4 PAM messages, each bounded, and the greeter's Caps line on top", () => {
+  it("keeps the newest 4 PAM messages, each bounded by the shared boundText, and the greeter's Caps line on top", () => {
     const pam = Array.from({ length: 9 }, (_, i) => `m${i}\u001b ${"x".repeat(600)}`)
     const v = greetView(at({ scenario: "info", pam, caps: true }))
     expect(v.hints).toEqual([CAPS_TEXT])
     const rest = v.messages
-    expect(rest).toHaveLength(MAX_MESSAGES)
+    expect(rest).toHaveLength(GREET_MAX_MESSAGES)
     for (const m of rest) expect(m.kind).toBe("info")
     expect(rest.map((m) => m.text.slice(0, 2))).toEqual(["m5", "m6", "m7", "m8"])
+    expect(rest.map((m) => m.text)).toEqual(pam.slice(-4).map((m) => boundText(m, BOUNDS.greeterMessage)))
     for (const m of rest) {
-      expect(new TextEncoder().encode(m.text).length).toBeLessThanOrEqual(MESSAGE_MAX_BYTES)
+      expect(new TextEncoder().encode(m.text).length).toBeLessThanOrEqual(512)
       expect(m.text).not.toMatch(/[\u0000-\u001f]/)
     }
   })
 
-  it("bounds GECOS, login and session names", () => {
-    const rows = userRows([{ name: "a\u0007b", full: "Eve\u202e" + "z".repeat(300) }], 0)
+  it("bounds GECOS, login and session names with the shared name bound", () => {
+    const rows = userRows([{ name: "a\u0007b", full: "Eve\u202e" + "z".repeat(300) }], "a\u0007b")
     expect(rows[0]!.name).toBe("a b")
-    expect(new TextEncoder().encode(rows[0]!.title).length).toBeLessThanOrEqual(NAME_MAX_BYTES)
+    expect(rows[0]!.login).toBe("a\u0007b")
+    expect(rows[0]!.chosen).toBe(true)
+    expect(new TextEncoder().encode(rows[0]!.title).length).toBeLessThanOrEqual(128)
     expect(rows[0]!.title).not.toMatch(/\u202e/)
-    expect(boundName("scoot\u0000 (Wayland)")).toBe("scoot (Wayland)")
-    for (const s of greetView(defaultGreet()).sessions) expect(new TextEncoder().encode(s.name).length).toBeLessThanOrEqual(NAME_MAX_BYTES)
+    for (const s of greetView(defaultGreet()).sessions) expect(s.name).toBe(boundText(s.name, BOUNDS.name))
   })
 
   it("refuses a pam list that is not strings or too big", () => {
@@ -318,8 +405,8 @@ describe("untrusted text", () => {
 describe("setGreeter's checks", () => {
   it("applies a whole valid call", () => {
     const s = defaultGreet()
-    expect(applyGreetOptions(s, { variant: "card", scenario: "otp", users: "list", user: 2, caps: true, sessionOpen: true, session: 1, confirm: "poweroff", lockoutSeconds: 30, open: true })).toEqual({ ok: true })
-    expect(s).toMatchObject({ variant: "card", scenario: "otp", users: "list", user: 2, caps: true, sessionOpen: true, session: 1, confirm: "poweroff", lockoutSeconds: 30 })
+    expect(applyGreetOptions(s, { variant: "card", scenario: "otp", users: "list", user: "sokafor", caps: true, sessionOpen: true, session: 1, confirm: "poweroff", lockoutSeconds: 30, open: true })).toEqual({ ok: true })
+    expect(s).toMatchObject({ variant: "card", scenario: "otp", users: "list", user: "sokafor", caps: true, sessionOpen: true, session: 1, confirm: "poweroff", lockoutSeconds: 30 })
   })
 
   it("refuses a bad key and changes nothing, even when other keys were fine", () => {
@@ -334,8 +421,13 @@ describe("setGreeter's checks", () => {
       { state: "idle" },
       { users: "all" },
       { user: 9 },
+      { user: 2 },
       { user: 1.5 },
       { user: -1 },
+      { user: "nobody" },
+      { user: "Sam Okafor" },
+      { user: "other" },
+      { user: "" },
       { session: 3 },
       { caps: "yes" },
       { open: 1 },
@@ -343,7 +435,7 @@ describe("setGreeter's checks", () => {
       { lockoutSeconds: 86401 },
       { lockoutSeconds: Number.NaN },
       { variant: "card", nope: true },
-      { variant: "card", user: 99 },
+      { variant: "card", user: "root" },
       { __proto__: { variant: "card" }, toString: 1 },
     ]
     for (const opts of bad) {
@@ -354,9 +446,24 @@ describe("setGreeter's checks", () => {
     }
   })
 
+  it("identifies the chosen user by the raw login, with OTHER_USER for Other…", () => {
+    expect(defaultGreet().user).toBe(GREET_SAMPLE.users[0]!.name)
+    for (const login of [...GREET_SAMPLE.users.map((u) => u.name), OTHER_USER]) {
+      const s = defaultGreet()
+      expect(applyGreetOptions(s, { users: "list", user: login }), JSON.stringify(login)).toEqual({ ok: true })
+      expect(s.user).toBe(login)
+      expect(greetView(s).chosen).toBe(login)
+    }
+    // Two users share "Sam Okafor": the login tells them apart.
+    const s = defaultGreet()
+    applyGreetOptions(s, { users: "list", user: "sokafor" })
+    expect(greetView(s).list!.filter((r) => r.chosen).map((r) => r.login)).toEqual(["sokafor"])
+    expect(describeGreeter().listedUsers).toEqual([...GREET_SAMPLE.users.map((u) => u.name), OTHER_USER])
+  })
+
   it("round-trips: the options read back apply unchanged", () => {
     const s = defaultGreet()
-    applyGreetOptions(s, { variant: "column", scenario: "lockout", users: "list", user: 3, caps: true, session: 2, confirm: "restart", lockoutSeconds: 75, pam: ["hello"] })
+    applyGreetOptions(s, { variant: "column", scenario: "lockout", users: "list", user: OTHER_USER, caps: true, session: 2, confirm: "restart", lockoutSeconds: 75, pam: ["hello"] })
     const opts = greetOptionsOf(s, true)
     expect(opts.scenario).toBe("lockout")
     const t = defaultGreet()
@@ -370,6 +477,7 @@ describe("setGreeter's checks", () => {
     expect(d.scenarios).toEqual([...GREET_SCENARIOS])
     expect(d.fieldStates).toEqual([...FIELD_STATES])
     expect(d.confirms).toEqual(["restart", "poweroff"])
+    expect(d.bounds).toEqual({ messages: GREET_MAX_MESSAGES, messageBytes: BOUNDS.greeterMessage.maxBytes, nameBytes: BOUNDS.name.maxBytes })
   })
 })
 

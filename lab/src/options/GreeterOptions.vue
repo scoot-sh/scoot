@@ -9,6 +9,7 @@ import { Toggle } from "@ui-sdk/vue/toggle"
 import { lab } from "../agent"
 import { state } from "../state"
 import { GREET_SAMPLE, GREET_SCENARIOS, GREET_VARIANT_TITLES, GREET_VARIANTS, PAM_INPUT_MAX, type GreetOptions } from "../greet"
+import { OTHER_USER } from "../scene/auth/types"
 import { pamLines } from "../editor/reference/format"
 import OptField from "./OptField.vue"
 import OptGroup from "./OptGroup.vue"
@@ -22,7 +23,9 @@ function set(o: GreetOptions): boolean {
 }
 const VARIANTS = GREET_VARIANTS.map((v) => ({ value: v, label: GREET_VARIANT_TITLES[v] }))
 const SCENARIOS = GREET_SCENARIOS.map((v) => ({ value: v, label: v }))
-const USERS = GREET_SAMPLE.users.map((u, i) => ({ value: String(i), label: u.full ? `${u.full} (${u.name})` : u.name }))
+// By login (the identity); "Other…" is OTHER_USER, carried here as "other" (a login never is: no list holds it).
+const OTHER = "other"
+const USERS = [...GREET_SAMPLE.users.map((u) => ({ value: u.name, label: u.full ? `${u.full} (${u.name})` : u.name })), { value: OTHER, label: "Other…" }]
 const SESSIONS = GREET_SAMPLE.sessions.map((s, i) => ({ value: String(i), label: s }))
 const CONFIRMS = [
   { value: "none", label: "none" },
@@ -37,7 +40,7 @@ const pam = computed(() => state.greet.pam?.join("\n") ?? null)
     <OptSelect label="direction" name="Greeter direction" :value="state.greet.variant" :options="VARIANTS" @set="(v) => set({ variant: v as GreetOptions['variant'] })" />
     <OptSelect label="scenario" name="Greeter scenario" :value="state.greet.scenario" :options="SCENARIOS" @set="(v) => set({ scenario: v as GreetOptions['scenario'] })" />
     <Toggle :pressed="state.greet.users === 'list'" aria-label="Greeter users" class="l-chip opt" @update:pressed="(on: boolean) => set({ users: on ? 'list' : 'typed' })">Users</Toggle>
-    <OptSelect label="user" name="Greeter user" :value="String(state.greet.user)" :options="USERS" @set="(v) => set({ user: Number(v) })" />
+    <OptSelect label="user" name="Greeter user" :value="state.greet.user === OTHER_USER ? OTHER : state.greet.user" :options="USERS" @set="(v) => set({ user: v === OTHER ? OTHER_USER : v })" />
     <Toggle :pressed="state.greet.caps" aria-label="Greeter Caps Lock" class="l-chip opt" @update:pressed="(on: boolean) => set({ caps: on })">Caps</Toggle>
     <Toggle :pressed="state.greet.sessionOpen" aria-label="Greeter sessions" class="l-chip opt" @update:pressed="(on: boolean) => set({ sessionOpen: on })">Sessions</Toggle>
     <OptSelect label="session" name="Greeter session" :value="String(state.greet.session)" :options="SESSIONS" @set="(v) => set({ session: Number(v) })" />
