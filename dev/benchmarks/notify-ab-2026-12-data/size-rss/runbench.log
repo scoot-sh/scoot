@@ -1,0 +1,31 @@
+quiet at 02:05:59 load 0.76 3.69 6.66
+start base pass1 load 0.76 3.69 6.66
+end base pass1 rc=0 load 0.26 2.80 6.08
+quiet at 02:07:22 load 0.26 2.80 6.08
+start wire3 pass1 load 0.26 2.80 6.08
+end wire3 pass1 rc=0 load 0.27 2.20 5.60
+quiet at 02:08:46 load 0.27 2.20 5.60
+start wires pass1 load 0.27 2.20 5.60
+end wires pass1 rc=0 load 0.16 1.68 5.11
+quiet at 02:10:09 load 0.16 1.68 5.11
+start wirez pass1 load 0.16 1.68 5.11
+end wirez pass1 rc=0 load 0.24 1.38 4.72
+quiet at 02:11:31 load 0.24 1.38 4.72
+start wirez pass2 load 0.24 1.38 4.72
+end wirez pass2 rc=0 load 0.23 1.08 4.32
+quiet at 02:12:54 load 0.23 1.08 4.32
+start wires pass2 load 0.23 1.08 4.32
+end wires pass2 rc=0 load 0.18 0.85 3.95
+quiet at 02:14:17 load 0.18 0.85 3.95
+start wire3 pass2 load 0.18 0.85 3.95
+end wire3 pass2 rc=0 load 0.10 0.68 3.63
+quiet at 02:15:40 load 0.10 0.68 3.63
+start base pass2 load 0.10 0.68 3.63
+end base pass2 rc=0 load 0.06 0.52 3.32
+quiet at 02:17:03 load 0.06 0.52 3.32
+quiet at 02:18:27 load 0.90 0.69 3.13
+quiet at 02:20:15 load 0.98 0.78 2.89
+quiet at 02:22:25 load 0.72 0.80 2.62
+quiet at 02:23:48 load 0.97 0.88 2.48
+quiet at 02:25:56 load 0.87 0.93 2.30
+ALLDONE

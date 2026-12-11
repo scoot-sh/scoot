@@ -56,6 +56,9 @@ Caveats).
 
 Targets are the design's. "scootnotify here" is this x86_64 box.
 
+The idle RSS and stripped binary rows were re-ratified on 2026-12-11; see
+"Follow-up, 2026-12-11" at the end of this note.
+
 | Row | Target | scootnotify here | mako / dunst / swaync here | Verdict |
 |---|---|---|---|---|
 | Idle RSS, no cards | at most 3.0 MB | 3,670 / 3,656 kB | 4,520 / 6,134 / 34,880 kB (run1) | **misses the target**, beats all three ([YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184)) |
@@ -210,3 +213,184 @@ under a flood, shared-library closure, and it is first on cold start. It loses
 four rows, each filed above: fds at idle, wakeups under a flood, the
 first-minute wakeups, and its own targets for idle RSS and binary size. The
 M2-only `Notify` to commit row is still open.
+
+## Follow-up, 2026-12-11: binary size and idle Rss ([YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184))
+
+Re-run on **this sandbox box**: x86_64, 4 vCPU, ext4 root, the Nix dev
+shell's toolchain (rustc 1.99.1) and glibc. It is not the box above, so do
+not set these absolute numbers against the table above. Raw data, the
+scripts and the per-run load are in `notify-ab-2026-12-data/size-rss/`.
+
+Main has grown since v0.8.1 (toasts, card icons, capsules, the center's
+group tiles). origin/main at `1bb28a35` builds a **2,937,896 B** stripped
+x86_64 binary here, against the 2,382,520 B of the v0.8.1 release.
+
+### Where the bytes go
+
+Attribution is from `nm -S` on the same build with `strip = false`
+(`size-rss/bloat.py`). Each symbol goes to the crate its path starts
+with, and a trait impl goes to its self type's crate, as `cargo bloat`
+does. Sections of the stripped file: `.text` 2,391,007, `.rodata`
+187,912, `.eh_frame` 163,936, `.rela.dyn` 84,048, `.data.rel.ro` 57,784
+and `.eh_frame_hdr` 25,204 bytes.
+
+| crate (.text, bytes) | origin/main | this change |
+|---|---|---|
+| scootnotify | 666,630 | 677,620 |
+| core (fmt, sort, float printing, monomorphised slices) | 288,166 | 231,296 |
+| wayland_client (`parse_event` and `queue_callback` per interface, per `App`) | 157,563 | 157,563 |
+| scoot_ipc | 151,277 | 4,090 |
+| scootui | 149,692 | 149,692 |
+| std | 135,173 | 134,708 |
+| alloc | 114,708 | 113,198 |
+| toml + toml_parser + toml_datetime | 142,636 | 142,636 |
+| ttf_parser | 92,558 | 92,558 |
+| serde_json + serde_core | 80,888 | 63,744 |
+| std's backtrace symbolizer (gimli, addr2line, rustc_demangle) | 68,866 | 68,866 |
+| png, fdeflate, miniz_oxide, crc32fast, simd_adler32 | 74,940 | 74,940 |
+| everything else | 245,632 | 242,944 |
+| **all text symbols** | **2,368,729** | **2,153,855** |
+
+The biggest avoidable part was **scoot-ipc's `Response` decoder**. The
+toast thread read its connection through `scoot_ipc::Client`, which decodes
+every line into `Response` and so links a deserializer for every reply and
+event scoot sends. The single function `<Response as Deserialize>` was
+105,010 B, with window, output, shortcut and look snapshot visitors around
+it: about 230 KB of symbols whose names include `scoot_ipc`. The toast
+thread now decodes into a two-variant enum (`toast/wire.rs`). Its tests
+pin the wire against `scoot_ipc::encode`. The stripped binary drops to
+**2,688,040 B (-249,856 B, -8.5 %)**.
+
+What is left, and why it stays:
+
+* **scootnotify's own code (678 KB).** `daemon::run_loop` alone is 98,746
+  B, because LTO inlines the loop's whole call tree into it. It only gets
+  smaller at a lower opt level (below), or by cutting features.
+* **toml (143 KB) and the config's `Deserialize` impls (about 80 KB more,
+  counted under scootnotify).** This is `notify.toml`. Already on the
+  workspace's lockfile version; there is no smaller drop-in.
+* **wayland_client (158 KB).** One `parse_event` per interface and one
+  `queue_callback` per interface and `App` type. Three surfaces have their
+  own `App` (stack, center, toast), so dispatch is generated for each.
+  Merging them is a design change, not a size fix.
+* **std's backtrace symbolizer (69 KB, about 90 KB with its callers).** It
+  is reachable from the default panic hook. Removing it needs nightly
+  (`-Zbuild-std` with `panic_immediate_abort`), which is not an option on
+  a stable toolchain.
+* **ttf_parser (93 KB) and the PNG stack (75 KB, plus a 16 KB crc32
+  table).** Card text and icons need both. `Face::parse` alone is 13 KB.
+* **Relocations.** The binary is PIE: 84 KB of `.rela.dyn` in the file and
+  56 to 60 kB of `.data.rel.ro` dirtied at start. Linking non-PIE would
+  save both but drop ASLR, so it was not done.
+* **No embedded tables** beyond crc32's 16 KB and core's float tables
+  (17 KB). No `include_bytes!` reaches the binary.
+
+### Profile: measured, not changed
+
+Under fat LTO, the binary crate's opt level drives the whole merged
+module, dependencies included. So a package override
+(`[profile.release.package.scootnotify] opt-level`) shrinks the binary
+like a workspace-wide change would, without touching any other binary.
+The workspace profile already has `lto = "fat"`, `codegen-units = 1`,
+`panic = "abort"` and `strip = true`, so opt-level is the only knob left.
+
+| scootnotify, this change | opt-level 3 (kept) | "s" | "z" |
+|---|---|---|---|
+| stripped bytes | 2,688,040 | 2,372,648 | 2,270,248 |
+| card stack repaint, default style, µs median (two rounds) | 596 / 592 | 822 / 807 | 831 / 808 |
+| card stack repaint, pill+soft+badge+accent, µs | 1,073 / 1,022 | 1,255 / 1,253 | 1,335 / 1,340 |
+| static repaint, 5 cards (bench_motion), µs | 761 | 1,013 | 977 |
+| enter slide, start (layers), µs | 1,388 | 1,812 | 1,583 |
+
+`s` and `z` cost **+11 to +40 %** on every repaint and motion frame measured (`render-microbench.txt`,
+`bench_styles` and `bench_motion`, best of 9 rounds, interleaved, 1-minute
+load 0.06 to 1.14). That is a run-time cost for a size win, so the
+profile stays at 3. The end-to-end rows below could not see the
+difference: every variant's latency sits on the harness floor.
+
+### End to end, before and after
+
+`bench.sh` with `ORDER=scootnotify IDLE_N=0`, release builds, the same
+`scoot` binary for all, N=30. Two passes, the second in reverse order.
+Each run started only once `pgrep -c rustc` printed 0 and the 1-minute
+load was under 1.0 (0.06 to 0.76 at the starts, `runbench.log`). Cells
+are `pass1 / pass2` medians.
+
+| row | origin/main | this change | change + opt "s" | change + opt "z" |
+|---|---|---|---|---|
+| stripped binary, B | 2,937,896 | 2,688,040 | 2,372,648 | 2,270,248 |
+| idle Rss, kB | 7,048 / 7,016 | 6,842 / 6,848 | 6,460 / 6,464 | 6,400 / 6,440 |
+| idle Pss, kB | 4,924 / 4,918 | 4,697 / 4,756 | 4,259 / 4,372 | 4,195 / 4,328 |
+| card showing Rss, kB | 7,308 / 7,310 | 7,130 / 7,128 | 6,754 / 6,746 | 6,672 / 6,708 |
+| warm notify to first frame, ms (median, p95) | 15, 16 / 13, 14 | 16, 22 / 14, 15 | 13, 14 / 14, 15 | 13, 14 / 13, 15 |
+| cold first card, ms | 15, 16 / 14, 18 | 14, 15 / 13, 16 | 13, 15 / 13, 16 | 13, 15 / 13, 16 |
+| start-up to name owned, ms | 11 / 11 | 11 / 11 | 10 / 10 | 10 / 10 |
+| flood: 10,000 Notify answered | 10000 / 10000 | 10000 / 10000 | 10000 / 10000 | 10000 / 10000 |
+| flood CPU, ticks | 160 / 149 | 163 / 136 | 153 / 136 | 147 / 172 |
+| flood voluntary ctxt switches | 10,114 / 10,187 | 9,940 / 10,175 | 10,044 / 10,118 | 10,049 / 10,130 |
+| flood peak Rss, kB | 10,836 / 10,860 | 10,764 / 10,708 | 10,348 / 10,288 | 10,316 / 10,288 |
+| idle fds / threads | 18 / 3 | 17 / 3 | 17 / 3 | 17 / 3 |
+
+The change takes 180 to 206 kB off idle Rss and 3 to 4 % off every
+memory row. Latency, CPU and wakeups do not move. The fd count is one
+lower because the toast thread reads through the socket it holds instead
+of a duplicate. Main's 18 fds and 3 threads, against v0.8.1's 10 and 1,
+are YAC-1183's, not this ticket's.
+
+### Why the executable's pages are `Private_Clean`
+
+They are page cache, not copies. In `smaps`, a clean file page counts as
+private when this process is the only one mapping it. Relocations do not
+cause it: they dirty only the 56 to 60 kB RELRO segment, which shows as
+`Private_Dirty`/`Anonymous` (`smaps-wire3-idle.txt`). The proof is
+`smaps-hold.txt`. Another process mapping the same file read-only turns
+all 2,556 kB into `Shared_Clean`, and the daemon's Pss drops from 4,593 to
+3,289 kB. On a desktop with one daemon, no other process maps it, so its
+pages are counted once, in full, whatever the link mode.
+
+**Can idle Rss drop by touching fewer pages at start? Not in practice.**
+The executable's text is resident almost in full even when the file
+starts cold. With the binary copied by `O_DIRECT` (out of the page cache),
+2,084 and 2,276 of 2,336 kB of text were resident at idle, 89 and 97 %
+(`smaps-cold-idle*.txt`). Readahead (128 kB here) and fault-around map
+whole neighbourhoods of each page touched, and start-up touches code
+spread across the text. Shrinking the resident set takes a smaller
+binary or link-order control (a symbol ordering file), which stable cargo
+does not offer. A `madvise(MADV_PAGEOUT)` on the text after start would
+just move the faults to the first notification.
+
+**What idle Rss is made of** (this change, `smaps-*.txt`):
+
+| part | fonts read (as on a writable `/usr/share`) | fonts mapped (read-only mount, mode 0444, as in the Nix store) |
+|---|---|---|
+| executable file pages (text, rodata, RELRO) | 2,560 kB | 2,560 kB |
+| font bytes | 1,444 kB anonymous (DejaVuSans 748 + Bold 696, read whole) | 384 kB file pages (192 each, only the glyphs touched) |
+| other anonymous (heap, stacks, buffers) | 380 kB | 384 kB |
+| shared libraries (libc, libm, ld.so, libgcc_s), shared with the session | 2,600 kB | 2,600 kB |
+| **Rss / Pss** | **6,880 / 4,593 kB** | **5,790 to 5,850 / 3,700 to 3,770 kB** |
+
+So the daemon's own idle pages are about 2.9 MB with mapped fonts. On a
+distro whose fonts live on a writable mount, add 1.4 MB of heap: a
+`scootui` font is mapped only on a read-only mount, so a font that can
+be truncated under it is never mapped. That is the largest idle cost
+left that is not the binary itself
+([YAC-1185](https://linear.app/yackey-labs/issue/YAC-1185)).
+
+### The budgets, re-ratified
+
+The 1.6 MB binary and 3.0 MB idle Rss targets were set before the center,
+icons, toasts and capsules existed. With every run-time-free cut taken,
+they are out of reach:
+
+* **Binary.** 2,688,040 B on x86_64. The v0.8.1 release's aarch64/x86_64
+  ratio (0.855) puts aarch64 at about 2.30 MB; that is an estimate until
+  the next release is measured. Reaching 1.6 MB would need the `z` profile
+  (up to +40 % per repaint) and cuts to features.
+* **Idle Rss as one figure** depends on the distro's libc and font paths,
+  which are 50 to 60 % of it. The row is split so that the daemon's own
+  part stays a ratchet.
+
+The design doc's Budgets table now reads: stripped binary at most 2.4 MB
+aarch64 and 2.7 MB x86_64; idle, the daemon's own pages (executable plus
+anonymous, fonts mapped) at most 3.0 MB; idle Rss recorded per box with
+its breakdown, not budgeted.

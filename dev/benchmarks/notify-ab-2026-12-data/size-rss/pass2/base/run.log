@@ -1,0 +1,63 @@
+--- machine ---
+Linux vm 6.18.44-fc-v1523 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+date: 2026-12-11T02:15:40Z
+load at start: 0.10 0.68 3.63 1/183 31000
+nproc: 4
+--- other compositors/daemons already running (not ours; left alone) ---
+12792 dbus-daemon     dbus-daemon --nofork --print-address 4 --config-file /nix/store/673jpmxvly15pxm0wnp6iwx5lny9lvrr-dbus-1.16.4/share/dbus-1/session.conf
+12793 dbus-daemon     dbus-daemon --nofork --print-address 4 --config-file /nix/store/673jpmxvly15pxm0wnp6iwx5lny9lvrr-dbus-1.16.4/share/dbus-1/session.conf
+12830 scoot           /home/user/nab-1183/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab1183/idle-scootnotify-closed.xd4Iu9/s.sock --config /dev/null
+12833 scoot           /home/user/nab-1183/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab1183/idle-scootnotify-fresh.6W5sfK/s.sock --config /dev/null
+12885 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+12888 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+30835 dbus-daemon     [dbus-daemon] <defunct>
+--- binaries ---
+a9927ee6d8be6d575d9ed4dc2e1d27c8a4a6adb65860c0161d9609426d0546b5  /home/user/nab-1184/base/scoot
+98293b322784a4ea81087828e578f7e870c93ed1012ace31b292741f908a183c  /home/user/nab-1184/base/scootnotify
+scoot 0.8.1+54.g1bb28a3 (ipc protocol 18)
+scootnotify 0.8.1
+98293b322784a4ea81087828e578f7e870c93ed1012ace31b292741f908a183c  /home/user/nab-1184/base/scootnotify
+scootnotify: /home/user/nab-1184/base/scootnotify
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2937896 symbols=stripped libs=4 libs_bytes=4191832
+--- font ---
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=0 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify
+FLOOD=1 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+dbus-daemon[31033]: [session uid=0 pid=31033] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+=== latency scootnotify ===
+floor screenshot RTT (ms): timeouts=0 n=30 min=7 median=7 p95=11 max=11 mean=7
+floor bus round trip (ms): timeouts=0 n=30 min=5 median=6 p95=7 max=8 mean=5
+floor bus+screenshot (ms): timeouts=0 n=30 min=9 median=10 p95=14 max=15 mean=10
+warm notify-to-first-frame (ms): timeouts=0 n=30 min=12 median=13 p95=14 max=14 mean=12
+cold first card (ms): timeouts=0 n=30 min=12 median=14 p95=18 max=19 mean=14
+cold idle Rss kB: timeouts=0 n=30 min=6952 median=7016 p95=7184 max=7192 mean=7043
+cold idle Pss kB: timeouts=0 n=30 min=4867 median=4918 p95=5022 max=5038 mean=4939
+cold idle USS kB: timeouts=0 n=30 min=4440 median=4480 p95=4572 max=4580 mean=4502
+card-showing Rss kB: timeouts=0 n=30 min=7152 median=7310 p95=7408 max=7412 mean=7312
+card-showing Pss kB: timeouts=0 n=30 min=4989 median=5058 p95=5148 max=5160 mean=5077
+card-showing USS kB: timeouts=0 n=30 min=4484 median=4524 p95=4624 max=4624 mean=4547
+after the warm run (N+3 cards shown and closed) rss/pss/uss kB: 7320 5134 4676
+start-up to owning the name (ms, bus-poll quantized): timeouts=0 n=30 min=9 median=11 p95=13 max=14 mean=11
+idle fds: timeouts=0 n=30 min=18 median=18 p95=18 max=18 mean=18
+idle threads: timeouts=0 n=30 min=3 median=3 p95=3 max=3 mean=3
+card-showing fds: timeouts=0 n=30 min=19 median=19 p95=19 max=19 mean=19
+card-showing threads: timeouts=0 n=30 min=3 median=3 p95=3 max=3 mean=3
+dbus-daemon[611]: [session uid=0 pid=611] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+=== flood scootnotify (10000 Notify in 10s, one sender) ===
+client: sent=10000 replies=10000 errors=0 first_error=- unanswered=0 reply_ms_median=0.2 reply_ms_p99=0.8 reply_ms_max=3.2 window_s=10.00
+samples (rss pss uss kB, fds, threads, vol ctxt switches, cpu ticks, peak rss kB):
+  before 7080 4916 4460 18 3 17 0 7080
+  after-flood 10860 8132 7112 19 3 10204 149 10860
+  settled-2s 10860 8132 7112 19 3 10204 149 10860
+  after-expiry 9624 7460 7004 19 3 10462 160 10564
+  after-dismiss-all 9624 7460 7004 19 3 10463 160 10564
+  alive probe=shown id=10001
+flood cpu ticks (10 ms each)=149 voluntary ctxt switches=10187 peak rss kB=10860
+load at end: 0.06 0.52 3.32 1/184 741
+--- leftovers (ours should be none) ---
+12885 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+12888 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+=== done ===

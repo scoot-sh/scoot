@@ -1,0 +1,92 @@
+text symbols total: 1683837
+
+== .text by crate
+   424838  25.2%  scootnotify
+   163395   9.7%  core
+   124809   7.4%  std
+   115359   6.9%  toml
+   115118   6.8%  scootui
+   114752   6.8%  wayland_client
+    92239   5.5%  ttf_parser
+    83956   5.0%  alloc
+    44679   2.7%  serde_json
+    35950   2.1%  gimli
+    33696   2.0%  png
+    32269   1.9%  [other]
+    31812   1.9%  wayland_backend
+    29964   1.8%  scoot_dbus
+    26783   1.6%  toml_parser
+    24669   1.5%  scoot_look
+    19418   1.2%  [C/std-asm]
+    18237   1.1%  fdeflate
+    17773   1.1%  rustc_demangle
+    14585   0.9%  scoot_rt
+    12600   0.7%  hashbrown
+    11559   0.7%  addr2line
+    11439   0.7%  compiler_builtins
+    10477   0.6%  scoot_ipc
+     9949   0.6%  ab_glyph
+     9796   0.6%  miniz_oxide
+     8630   0.5%  wayland_protocols
+     8057   0.5%  toml_datetime
+     5924   0.4%  smallvec
+     4888   0.3%  ab_glyph_rasterizer
+     4369   0.3%  wayland_protocols_wlr
+     4229   0.3%  crc32fast
+     3391   0.2%  memchr
+     2867   0.2%  serde
+     2626   0.2%  serde_core
+     2402   0.1%  rustix
+     2036   0.1%  simd_adler32
+     1727   0.1%  std_detect
+     1147   0.1%  owned_ttf_parser
+      969   0.1%  scootbg_mem
+
+== data/rodata symbols by crate
+    17232  core
+    17152  zmij
+    16384  crc32fast
+     3800  serde_json
+     3592  wayland_client
+     2906  std
+     2208  wayland_protocols
+      624  wayland_protocols_wlr
+      276  compiler_builtins
+      256  wayland_backend
+      200  itoa
+       41  [C/std-asm]
+       32  scoot_dbus
+       24  memchr
+       16  scootui
+
+== top 30 functions
+   69816  scootnotify::daemon::run_loop
+   30766  <scootnotify::center::Center>::draw
+   26300  <scootnotify::popup::Popup>::refresh
+   25832  <scootnotify::control::respond::Responder as scootui::control::conn::Handler>::handle
+   25629  <toml::de::deserializer::value::ValueDeserializer as serde_core::de::Deserializer>::deserialize_any::<<scootnotify::config::Config as serde_core::de::
+   25452  scootnotify::daemon::serve
+   17108  scootui::font::text_with
+   16579  scootnotify::run
+   16534  std::backtrace_rs::symbolize::gimli::resolve
+   13552  <toml::de::deserializer::value::ValueDeserializer as serde_core::de::Deserializer>::deserialize_any::<<alloc::vec::Vec<_> as serde_core::de::Deseriali
+   13039  <ttf_parser::Face>::parse
+   13026  scoot_look::allowlist::check_app_value
+   12878  <gimli::read::dwarf::Unit<gimli::read::endian_slice::EndianSlice<gimli::endianity::LittleEndian>, usize>>::new
+   12787  <fdeflate::decompress::Decompressor>::read
+   12358  <wayland_backend::rs::client_impl::InnerReadEventsGuard>::read
+   11593  <std::backtrace_rs::symbolize::gimli::Context>::new
+   11291  <png::decoder::stream::StreamingDecoder>::parse_u32
+   11143  toml::de::parser::parse_document
+   11107  scootnotify::center::layout::layout
+   10924  <scootnotify::bus::server::Server>::handle
+   10635  <std::sys::process::unix::common::Command>::spawn
+    8704  scootui::icon::theme::read_theme
+    8471  scootnotify::popup::decode_file
+    8047  scoot_ipc::codec::read_message_buffered::<alloc::io::buffered::bufreader::BufReader<&std::os::unix::net::stream::UnixStream>, scootnotify::toast::wire
+    7810  <core::cell::once::OnceCell<core::result::Result<addr2line::line::Lines, gimli::read::Error>>>::try_init::<<core::cell::once::OnceCell<core::result::R
+    7616  scootnotify::view::render::paint_card
+    7539  scoot_rt::tz::zone::load
+    7484  <wayland_backend::rs::client::Backend>::send_request
+    7376  <scoot_dbus::conn::Conn>::pump
+    7217  miniz_oxide::inflate::core::decompress
