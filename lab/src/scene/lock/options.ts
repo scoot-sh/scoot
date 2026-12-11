@@ -1,7 +1,8 @@
 // lab.setLock's input: validated in full before anything changes, so a
 // refused call leaves the mock as it was. Pure, so tests pin the rules.
 
-import { LOCK_STATES, LOCK_VARIANTS, cleanText, type LockOutput, type LockState, type LockVariant } from "./layout"
+import { boundText, BOUNDS } from "../auth/text"
+import { LOCK_STATES, LOCK_VARIANTS, type LockOutput, type LockState, type LockVariant } from "./layout"
 
 export interface LockOptions {
   open?: boolean
@@ -61,14 +62,15 @@ export function nextLock(cur: LockModel, opts: unknown): { ok: true; lock: LockM
   if (has(o, "caps") && typeof o.caps !== "boolean") return { ok: false, error: "caps must be true or false" }
   if (has(o, "layout") && o.layout !== null && (typeof o.layout !== "string" || !new RegExp(LAYOUT_PATTERN, "u").test(o.layout)))
     return { ok: false, error: 'layout: a short layout name ("us", "de", "fr(bepo)") up to 12 characters, or null for one layout' }
-  if (has(o, "lockoutSeconds") && (typeof o.lockoutSeconds !== "number" || !Number.isInteger(o.lockoutSeconds) || o.lockoutSeconds < 1 || o.lockoutSeconds > 3600))
-    return { ok: false, error: "lockoutSeconds must be a whole number 1 to 3600" }
+  if (has(o, "lockoutSeconds") && (typeof o.lockoutSeconds !== "number" || !Number.isInteger(o.lockoutSeconds) || o.lockoutSeconds < 0 || o.lockoutSeconds > 3600))
+    return { ok: false, error: "lockoutSeconds must be a whole number 0 to 3600 (0: the lockout is over)" }
   if (has(o, "checkingMs") && (typeof o.checkingMs !== "number" || !Number.isInteger(o.checkingMs) || o.checkingMs < 0 || o.checkingMs > 60_000))
     return { ok: false, error: "checkingMs must be a whole number 0 to 60000" }
   if (has(o, "output") && o.output !== "focused" && o.output !== "other") return { ok: false, error: 'output: "focused" or "other"' }
-  // The display name gets the lock's one rule for drawn text: control and
-  // bidi characters gone, one line (ellipsized to the column when drawn).
-  if (has(o, "user") && (typeof o.user !== "string" || o.user.length > USER_LIMIT || !cleanText(o.user)))
+  // The display name goes through the shared sanitizer (boundText, the
+  // twin of scootui::bound_text) with the name bound: one line, control,
+  // bidi and invisible characters gone (ellipsized to the column when drawn).
+  if (has(o, "user") && (typeof o.user !== "string" || o.user.length > USER_LIMIT || !boundText(o.user, BOUNDS.name)))
     return { ok: false, error: `user: a display name, 1 to ${USER_LIMIT} characters, not only spaces or control characters` }
   const lock = { ...cur }
   if (has(o, "variant")) lock.variant = o.variant as LockVariant
@@ -86,6 +88,6 @@ export function nextLock(cur: LockModel, opts: unknown): { ok: true; lock: LockM
   if (has(o, "lockoutSeconds")) lock.lockoutSeconds = o.lockoutSeconds as number
   if (has(o, "checkingMs")) lock.checkingMs = o.checkingMs as number
   if (has(o, "output")) lock.output = o.output as LockOutput
-  if (has(o, "user")) lock.user = cleanText(o.user as string)!
+  if (has(o, "user")) lock.user = boundText(o.user, BOUNDS.name)
   return has(o, "open") ? { ok: true, lock, open: o.open as boolean } : { ok: true, lock }
 }

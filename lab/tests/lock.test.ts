@@ -3,10 +3,7 @@ import { GAP_BY_ID } from "../src/fidelity"
 import { drawnGaps, state } from "../src/state"
 import {
   LOCK,
-  STRINGS,
-  TEXT_MAX,
   alphaAt,
-  cleanText,
   clockPx,
   clockText,
   effectiveVariant,
@@ -15,27 +12,19 @@ import {
   graphemes,
   initialsOf,
   lockLayout,
-  lockStatus,
-  lockoutText,
-  maskCapacity,
-  maskDots,
-  maskScrolled,
   scrimPair,
   scrimStops,
-  shakeAt,
-  shownChars,
   solveScrim,
   solverInks,
   textSide,
   worstRatio,
-  wrapLines,
-  type LockInput,
   type LockLayout,
   type Sample,
 } from "../src/scene/lock/layout"
 import { SAMPLE_CHARS, SAMPLE_CHECKING_MS, nextLock, type LockModel } from "../src/scene/lock/options"
+import { BOUNDS, boundText } from "../src/scene/auth/text"
+import { lockoutText } from "../src/tokens/auth"
 
-const base: LockInput = { state: "idle", chars: 0, caps: false, layout: null, lockoutSeconds: 30 }
 /** The brief's §4 pam_faillock example, verbatim. */
 const FAILLOCK = "Account temporarily locked due to 3 failed logins (10 minutes left to unlock)"
 const ELLIPSIS = String.fromCodePoint(0x2026)
@@ -230,102 +219,32 @@ describe("lock geometry", () => {
 })
 
 describe("lock field", () => {
-  it("fits dots on the 14 px step beside the trailing slot, and scrolls past that", () => {
-    const free = maskCapacity(360, 0)
-    expect(free).toBe(23)
-    expect(maskCapacity(360, 2)).toBeLessThan(free)
-    expect(maskDots(40, free)).toBe(free)
-    expect(maskScrolled(40, free)).toBe(true)
-    expect(maskScrolled(free, free)).toBe(false)
-    expect(maskDots(3.7, free)).toBe(3)
-    expect(maskDots(-1, free)).toBe(0)
-    expect(maskCapacity(0, 4)).toBe(0)
+  it("is the auth kit's field: the lock keeps no field, strings or mask of its own", async () => {
+    const lock = await import("../src/scene/lock/layout")
+    for (const gone of ["lockStatus", "STRINGS", "lockoutText", "shownChars", "maskCapacity", "cleanText", "wrapLines"]) expect(lock).not.toHaveProperty(gone)
   })
 
-  it("keeps dots only while typing and checking (a failure zeroes the buffer)", () => {
-    expect(shownChars("typing", 7)).toBe(7)
-    expect(shownChars("checking", 9)).toBe(9)
-    for (const s of ["idle", "failed", "lockout", "disabled"] as const) expect(shownChars(s, 9)).toBe(0)
+  it("says the kit's line when a lockout runs out", () => {
+    expect(lockoutText(0)).toBe("You can try again now.")
+    expect(lockoutText(8)).toBe("Too many attempts. Try again in 8 seconds.")
   })
 
-  it("gives each state its field look and line (the brief's strings)", () => {
-    expect(lockStatus(base)).toMatchObject({ fill: "rest", ring: "none", caret: true, input: true, line: { text: STRINGS.rest, weight: 400 } })
-    expect(lockStatus({ ...base, state: "typing" })).toMatchObject({ fill: "full", ring: "accent", input: true, line: null })
-    expect(lockStatus({ ...base, state: "failed" })).toMatchObject({ ring: "urgent", input: true, line: { text: STRINGS.failed, weight: 500 }, slot: { alert: true } })
-    expect(lockStatus({ ...base, state: "lockout", lockoutSeconds: 8 })).toMatchObject({ fill: "rest", ring: "none", caret: false, input: false, line: { text: "Too many attempts. Try again in 8 seconds." } })
-    expect(lockStatus({ ...base, state: "lockout", message: FAILLOCK }).line?.text).toBe(FAILLOCK)
-    expect(lockStatus({ ...base, state: "disabled" })).toMatchObject({ fill: "rest", ring: "none", caret: false, input: false, line: null })
-    expect(lockStatus({ ...base, state: "disabled", message: "No PAM service" }).line?.text).toBe("No PAM service")
-  })
-
-  it("drops keys while checking, shows the dim ring at once, and the spinner and text only from 300 ms, still from 10 s", () => {
-    const at = (ms: number) => lockStatus({ ...base, state: "checking", checkingMs: ms })
-    expect(at(0)).toMatchObject({ ring: "dim", caret: false, input: false, line: null, slot: { spinner: "none" } })
-    expect(at(299).slot.spinner).toBe("none")
-    expect(at(300)).toMatchObject({ line: { text: STRINGS.busy }, slot: { spinner: "spin" } })
-    expect(at(10_000)).toMatchObject({ line: { text: STRINGS.still }, slot: { spinner: "still" } })
-  })
-
-  it("puts caps lock in the slot and on the line, under a state's own message", () => {
-    const caps = lockStatus({ ...base, state: "typing", caps: true, layout: "de" })
-    expect(caps.line).toEqual({ text: STRINGS.caps, weight: 500 })
-    expect(caps.slot).toMatchObject({ caps: true, layout: "DE" })
-    expect(lockStatus({ ...base, caps: true }).line?.text).toBe(STRINGS.caps)
-    const failed = lockStatus({ ...base, state: "failed", caps: true })
-    expect(failed.line?.text).toBe(STRINGS.failed)
-    expect(failed.slot.caps).toBe(true)
-  })
-
-  it("formats a lockout in seconds, then minutes", () => {
-    expect(lockoutText(1)).toBe("Too many attempts. Try again in 1 second.")
-    expect(lockoutText(58.2)).toBe("Too many attempts. Try again in 59 seconds.")
-    expect(lockoutText(59.2)).toBe("Too many attempts. Try again in 1 minute.")
-    expect(lockoutText(600)).toBe("Too many attempts. Try again in 10 minutes.")
-    expect(lockoutText(0)).toBe("Too many attempts. Try again in 1 second.")
-  })
-
-  it("shakes three damped times and ends at rest", () => {
-    expect(shakeAt(0)).toBe(0)
-    expect(shakeAt(LOCK.shake.ms)).toBe(0)
-    expect(shakeAt(LOCK.shake.ms / 12)).toBeCloseTo(7.66, 1)
-    expect(shakeAt((3 * LOCK.shake.ms) / 12)).toBeCloseTo(-4.49, 1)
-    expect(shakeAt((5 * LOCK.shake.ms) / 12)).toBeCloseTo(2.64, 1)
-    for (let t = 0; t <= LOCK.shake.ms; t += 5) expect(Math.abs(shakeAt(t))).toBeLessThanOrEqual(LOCK.shake.amp)
+  it("draws the date kicker in full foreground, so the scrim solves for the foreground alone", () => {
+    expect(LOCK.kicker.alpha).toBe(1)
+    expect(LOCK.kicker.weight).toBe(600)
+    expect(solverInks("editorial")).toEqual(solverInks("hero"))
   })
 })
 
 describe("lock text", () => {
   const m14 = estimate(14)
 
-  it("cleans untrusted text to one line: control, bidi and line separators become spaces", () => {
-    expect(cleanText(`a\nb${ch(7)}c${ch(0x202e)}d${ch(0x2066)}e${ch(0x200f)}f${ch(0x2028)}g`)).toBe("a b c d e f g")
-    expect(cleanText("  ")).toBeNull()
-    expect(cleanText(null)).toBeNull()
-    expect(cleanText("Account\ttemporarily  locked")).toBe("Account temporarily locked")
-  })
-
-  it("wraps the pam_faillock message onto the two reserved lines at the column's width, whole", () => {
-    const l = lockLayout("editorial", 1920, 1080, {})
-    const lines = wrapLines(FAILLOCK, l.message!.w, m14, l.message!.lines)
-    expect(lines).toHaveLength(2)
-    expect(lines.join(" ")).toBe(FAILLOCK)
-    for (const ln of lines) expect(m14(ln)).toBeLessThanOrEqual(l.message!.w)
-    // On the old one-line row at the field's width it was cut.
-    expect(fitLine(FAILLOCK, 360, m14).endsWith(ELLIPSIS)).toBe(true)
-    // Centred layouts and the smallest output take it whole too.
-    for (const [v, w, h] of [["hero", 1920, 1080], ["editorial", 1280, 800], ["editorial", 640, 480]] as const) {
-      const m = lockLayout(v, w, h, {}).message!
-      expect(wrapLines(FAILLOCK, m.w, m14, m.lines).join(" ")).toBe(FAILLOCK)
-    }
-  })
-
-  it("ellipsizes a message only past two lines", () => {
-    const long = `${FAILLOCK} ${FAILLOCK} ${FAILLOCK}`
-    const lines = wrapLines(long, 448, m14, 2)
-    expect(lines).toHaveLength(2)
-    expect(lines[1]!.endsWith(ELLIPSIS)).toBe(true)
-    for (const ln of lines) expect(m14(ln)).toBeLessThanOrEqual(448)
-    expect(wrapLines("short", 448, m14, 2)).toEqual(["short"])
+  it("bounds a PAM message by the shared sanitizer to two lines of 120 characters", () => {
+    expect(boundText(FAILLOCK, BOUNDS.lockMessage)).toBe(FAILLOCK)
+    const long = boundText(`${FAILLOCK} ${FAILLOCK}`, BOUNDS.lockMessage)
+    expect([...long]).toHaveLength(120)
+    expect(long.endsWith(ELLIPSIS)).toBe(true)
+    expect(boundText(`a${ch(0x202e)}b${ch(0x200f)}c`, BOUNDS.lockMessage)).toBe("a bc")
   })
 
   it("breaks between graphemes, never inside one, and caps by width rather than count", () => {
@@ -335,14 +254,11 @@ describe("lock text", () => {
     const cut = fitLine(flag.repeat(40), 200, m14)
     expect(cut.endsWith(ELLIPSIS)).toBe(true)
     expect(graphemes(cut.slice(0, -1)).every((g) => g === flag)).toBe(true)
-    // A long word with no spaces breaks into the lines, each within the width.
-    for (const ln of wrapLines("x".repeat(120), 300, m14, 2)) expect(m14(ln)).toBeLessThanOrEqual(300)
     // Wide graphemes fit fewer per line than narrow ones.
     const wide = (s: string) => graphemes(s).reduce((a, g) => a + (g === "W" ? 14 : 4), 0)
     expect(graphemes(fitLine("W".repeat(100), 100, wide)).length).toBeLessThan(graphemes(fitLine("i".repeat(100), 100, wide)).length)
     // Bounded work on absurd input.
     expect(graphemes(fitLine("y".repeat(100_000), 1e9, () => 0)).length).toBe(100_000)
-    expect(graphemes(wrapLines("y ".repeat(50_000), 100, m14, 2).join("")).length).toBeLessThanOrEqual(TEXT_MAX)
   })
 
   it("fits the display name to its width on one line", () => {
@@ -396,13 +312,13 @@ describe("lock scrim", () => {
     expect(inks.some((ink) => worstRatio(afterglow.bg, afterglow.fg, stops, d - 0.05, ink, bright) < ink.ratio)).toBe(true)
   })
 
-  it("solves for the dimmest ink, the 80 % kicker, not the full foreground", () => {
+  it("solves for the dimmest ink, the colon, over the full foreground", () => {
     const stops = scrimStops("left", 0.55, 0.25)
     const s = [at(0.1, [200, 200, 200])]
     const fgOnly = solveScrim(afterglow.bg, afterglow.fg, stops, [{ alpha: 1, ratio: 4.5 }], s)
-    const withKicker = solveScrim(afterglow.bg, afterglow.fg, stops, solverInks("editorial"), s)
-    expect(withKicker).toBeGreaterThan(fgOnly)
-    expect(solverInks("hero").some((i) => i.alpha === LOCK.kicker.alpha)).toBe(false)
+    const all = solveScrim(afterglow.bg, afterglow.fg, stops, solverInks("editorial"), s)
+    expect(all).toBeGreaterThanOrEqual(fgOnly)
+    expect(solverInks("editorial").some((i) => i.alpha === LOCK.clock.colonAlpha)).toBe(true)
   })
 
   it("judges a sample on the ramp at the ramp's alpha, not the text side's", () => {
@@ -455,8 +371,9 @@ describe("nextLock", () => {
     expect(nextLock(cur, { state: "checking", checkingMs: 100 })).toMatchObject({ ok: true, lock: { checkingMs: 100 } })
   })
 
-  it("cleans the display name by the lock's one rule", () => {
+  it("bounds the display name by the shared sanitizer", () => {
     expect(nextLock(cur, { user: ` Alex${ch(0x202e)}\nRivera ` })).toMatchObject({ ok: true, lock: { user: "Alex Rivera" } })
+    expect(nextLock(cur, { user: `Al${ch(0x200f)}ex` })).toMatchObject({ ok: true, lock: { user: "Alex" } })
     expect(nextLock(cur, { user: `${ch(0x2066, 7)} ` }).ok).toBe(false)
   })
 
@@ -471,7 +388,8 @@ describe("nextLock", () => {
       { caps: "yes" },
       { layout: "us de" },
       { layout: "x".repeat(13) },
-      { lockoutSeconds: 0 },
+      { lockoutSeconds: -1 },
+      { lockoutSeconds: 3601 },
       { checkingMs: -5 },
       { output: "left" },
       { user: "  " },
@@ -483,6 +401,8 @@ describe("nextLock", () => {
       expect(nextLock(cur, bad).ok).toBe(false)
     expect(nextLock(cur, { layout: null, message: null })).toMatchObject({ ok: true, lock: { layout: null, message: null } })
     expect(nextLock(cur, { layout: "fr(bepo)" }).ok).toBe(true)
+    // 0: the lockout is over ("You can try again now.").
+    expect(nextLock(cur, { state: "lockout", lockoutSeconds: 0 })).toMatchObject({ ok: true, lock: { lockoutSeconds: 0 } })
   })
 })
 
