@@ -210,10 +210,11 @@ describe("lock geometry", () => {
     }
   })
 
-  it("puts the glow 40 % down the clock, 0.9 of its width across", () => {
+  it("puts the glow 40 % down the clock, 1.3 times its width across", () => {
     const l = lockLayout("editorial", 1920, 1080, { time: "14:07" })
     expect(l.glow.y).toBe(l.clock.y + 64)
-    expect(l.glow.r).toBe(403)
+    expect(l.glow.r).toBe(582)
+    expect(LOCK.glow).toEqual({ alphaDark: 51 / 255, alphaLight: 28 / 255, radius: 1.3, center: 0.4 })
   })
 
   it("centres hero, card and column on the output, 16 px from the name to the field", () => {
@@ -374,60 +375,63 @@ describe("lock scrim", () => {
   const afterglow = { bg: "#141615", fg: "#f1efea" }
   const linen = { bg: "#f7f2ea", fg: "#1d2433" }
   const at = (x: number, rgb: [number, number, number]): Sample => ({ x, rgb })
+  const dark = scrimPair("editorial", false)
+  const light = scrimPair("editorial", true)
+  const inks = solverInks("editorial")
 
-  it("interpolates the profile's alpha across the output", () => {
-    const stops = scrimStops("left", 0.55, 0.25)
-    expect(alphaAt(stops, 0)).toBe(0.55)
-    expect(alphaAt(stops, 0.38)).toBe(0.55)
-    expect(alphaAt(stops, 0.72)).toBe(0.25)
-    expect(alphaAt(stops, 1)).toBe(0.25)
-    expect(alphaAt(stops, 0.465)).toBeCloseTo(0.55 - 0.18 / 2, 5)
+  it("holds the text side's alpha to 36 % across, then falls linearly to the subject side's at 72 %", () => {
+    const stops = scrimStops("left", 140 / 255, 64 / 255)
+    expect(alphaAt(stops, 0)).toBe(140 / 255)
+    expect(alphaAt(stops, 0.36)).toBe(140 / 255)
+    expect(alphaAt(stops, 0.54)).toBeCloseTo(102 / 255, 9)
+    expect(alphaAt(stops, 0.72)).toBe(64 / 255)
+    expect(alphaAt(stops, 1)).toBe(64 / 255)
   })
 
-  it("keeps the profile when every ink already reads, and raises it in 0.05 steps when not", () => {
-    const stops = scrimStops("left", 0.55, 0.25)
-    const inks = solverInks("editorial")
-    expect(solveScrim(afterglow.bg, afterglow.fg, stops, inks, [at(0.1, [40, 30, 50])])).toBe(0)
+  it("keeps the base when every ink reads, and raises only the text side in 13/255 steps when not", () => {
+    expect(solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.1, [40, 30, 50])])).toBe(dark[0])
     const bright = [at(0.1, [230, 200, 240]), at(0.2, [250, 250, 250])]
-    const d = solveScrim(afterglow.bg, afterglow.fg, stops, inks, bright)
-    expect(d).toBeGreaterThan(0)
-    expect(Math.round(d * 100) % 5).toBe(0)
-    for (const ink of inks) expect(worstRatio(afterglow.bg, afterglow.fg, stops, d, ink, bright)).toBeGreaterThanOrEqual(ink.ratio)
-    expect(inks.some((ink) => worstRatio(afterglow.bg, afterglow.fg, stops, d - 0.05, ink, bright) < ink.ratio)).toBe(true)
+    const text = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, bright)
+    expect(text).toBeGreaterThan(dark[0])
+    expect(Math.round((text - dark[0]) * 255) % 13).toBe(0)
+    const stops = scrimStops("left", text, dark[1])
+    expect(stops.at(-1)!.a).toBe(dark[1])
+    for (const ink of inks) expect(worstRatio(afterglow.bg, afterglow.fg, stops, ink, bright)).toBeGreaterThanOrEqual(ink.ratio)
+    const lower = scrimStops("left", text - 13 / 255, dark[1])
+    expect(inks.some((ink) => worstRatio(afterglow.bg, afterglow.fg, lower, ink, bright) < ink.ratio)).toBe(true)
   })
 
-  it("solves for the dimmest ink, the 80 % kicker, not the full foreground", () => {
-    const stops = scrimStops("left", 0.55, 0.25)
-    const s = [at(0.1, [200, 200, 200])]
-    const fgOnly = solveScrim(afterglow.bg, afterglow.fg, stops, [{ alpha: 1, ratio: 4.5 }], s)
-    const withKicker = solveScrim(afterglow.bg, afterglow.fg, stops, solverInks("editorial"), s)
-    expect(withKicker).toBeGreaterThan(fgOnly)
-    expect(solverInks("hero").some((i) => i.alpha === LOCK.kicker.alpha)).toBe(false)
+  it("holds the full foreground and the 70 % colon, with the kicker in full foreground", () => {
+    expect(inks).toEqual([
+      { alpha: LOCK.clock.colonAlpha, ratio: 3 },
+      { alpha: 1, ratio: 4.5 },
+    ])
+    expect(LOCK.kicker.alpha).toBe(1)
   })
 
   it("judges a sample on the ramp at the ramp's alpha, not the text side's", () => {
-    const stops = scrimStops("left", 0.55, 0.25)
     const px: [number, number, number] = [200, 170, 200]
-    const flat = solveScrim(afterglow.bg, afterglow.fg, stops, solverInks("editorial"), [at(0.1, px)])
-    const ramp = solveScrim(afterglow.bg, afterglow.fg, stops, solverInks("editorial"), [at(0.6, px)])
+    const flat = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.1, px)])
+    const ramp = solveScrim(afterglow.bg, afterglow.fg, "left", dark, inks, [at(0.6, px)])
     expect(ramp).toBeGreaterThan(flat)
   })
 
-  it("raises a light look's scrim over a dark picture, capped at 0.8", () => {
-    const stops = scrimStops("left", 0.3, 0.1)
+  it("raises a light look's scrim over a dark picture, to 204/255 and then high contrast's 217/255", () => {
     const black = [at(0.1, [0, 0, 0])]
-    const d = solveScrim(linen.bg, linen.fg, stops, solverInks("editorial"), black)
-    for (const ink of solverInks("editorial")) expect(worstRatio(linen.bg, linen.fg, stops, d, ink, black)).toBeGreaterThanOrEqual(ink.ratio)
-    expect(0.3 + solveScrim("#808080", "#7f7f7f", stops, solverInks("editorial"), black)).toBeCloseTo(0.8, 5)
-    expect(solveScrim(linen.bg, linen.fg, stops, solverInks("editorial"), [])).toBe(0)
+    const text = solveScrim(linen.bg, linen.fg, "left", light, inks, black)
+    for (const ink of inks) expect(worstRatio(linen.bg, linen.fg, scrimStops("left", text, light[1]), ink, black)).toBeGreaterThanOrEqual(ink.ratio)
+    expect(text).toBeLessThanOrEqual(204 / 255 + 1e-9)
+    expect(solveScrim("#808080", "#7f7f7f", "left", light, inks, black)).toBe(217 / 255)
+    expect(solveScrim(linen.bg, linen.fg, "left", light, inks, [])).toBe(light[0])
   })
 
-  it("runs the editorial scrim from the text side to the subject side", () => {
-    expect(scrimPair("editorial", false)).toEqual([0.55, 0.25])
-    expect(scrimPair("editorial", true)).toEqual([0.3, 0.1])
-    const right = scrimStops("right", 0.55, 0.25)
-    expect(right[0]).toEqual({ at: 0, a: 0.25 })
-    expect(right.at(-1)).toEqual({ at: 1, a: 0.55 })
+  it("starts editorial at the auth kit's pair and runs it from the text side to the subject side", () => {
+    expect(dark).toEqual([140 / 255, 64 / 255])
+    expect(light).toEqual([77 / 255, 26 / 255])
+    expect(scrimPair("hero", false)).toEqual([140 / 255, 140 / 255])
+    const right = scrimStops("right", dark[0], dark[1])
+    expect(right[0]).toEqual({ at: 0, a: dark[1] })
+    expect(right.at(-1)).toEqual({ at: 1, a: dark[0] })
     for (let i = 1; i < right.length; i++) expect(right[i]!.at).toBeGreaterThan(right[i - 1]!.at)
     expect(scrimStops("center", 0.55, 0.55)).toEqual([{ at: 0, a: 0.55 }, { at: 1, a: 0.55 }])
   })

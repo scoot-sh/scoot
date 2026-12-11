@@ -22,7 +22,7 @@ use scootui::paint::{Canvas, Span};
 use scootui::text::{Digits, Face, Run, Text};
 
 use crate::auth::policy::{Progress, UiState};
-use crate::bake::over;
+use crate::bake::{COLON_ALPHA, over};
 use crate::clock::ClockText;
 use crate::layout::{Align, Card, Layout, Line, Rect};
 use crate::look::Look;
@@ -66,9 +66,10 @@ pub struct CardContent<'a> {
     pub layout: Option<&'a str>,
 }
 
-/// Colors resolved once per bake: the clock's colon and the kicker are
-/// `foreground` at 70 % and 80 % mixed over the backdrop's average under
-/// the clock, so they read as translucent without a per-glyph alpha.
+/// Colors resolved once per bake: the clock's colon is `foreground` at
+/// 70 % mixed over the backdrop's average under the clock, so it reads as
+/// translucent without a per-glyph alpha. The kicker is full `foreground`,
+/// as the auth kit's clock draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Inks {
     pub colon: Color,
@@ -80,8 +81,8 @@ pub struct Inks {
 impl Inks {
     pub fn new(look: &Look, average: Color, dark: bool) -> Self {
         Self {
-            colon: over(average, look.foreground, 0.7),
-            kicker: over(average, look.foreground, 0.8),
+            colon: over(average, look.foreground, COLON_ALPHA),
+            kicker: look.foreground,
             dark,
         }
     }
@@ -432,6 +433,18 @@ pub fn paint_clock(
     paint_time(canvas, text, look, layout.time, clock.time(), inks);
 }
 
+/// The time's face: the body weight at the display optical size (Inter
+/// Display), or the text face when the font has no display face.
+const TIME_FACE: Face = Face::BODY.with_display(true);
+
+/// The time's run at `em`: [`TIME_FACE`], tabular digits. What the layout
+/// measures the clock's ink with, too.
+pub fn time_run(em: f32) -> Run {
+    Run::new(em)
+        .with_face(TIME_FACE)
+        .with_digits(Digits::Tabular)
+}
+
 fn paint_time(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -444,10 +457,10 @@ fn paint_time(
         return;
     }
     let Some((hours, minutes)) = time.split_once(':') else {
-        draw_line(canvas, text, line, time, Face::BODY, 0.0, look.foreground);
+        draw_line(canvas, text, line, time, TIME_FACE, 0.0, look.foreground);
         return;
     };
-    let run = Run::new(line.em).with_digits(Digits::Tabular);
+    let run = time_run(line.em);
     let em = line.em;
     let tight = (em * 0.04).round() as i64;
     let w_hours = i64::from(text.measure_run(None, hours, run));

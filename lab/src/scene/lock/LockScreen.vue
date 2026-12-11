@@ -21,6 +21,7 @@ import { injectWallpaper } from "../wallpaper"
 import LockField from "./LockField.vue"
 import { appColor } from "../../tokens/app-color"
 import { canvasMeasure, cssUrl, sampleRect } from "./sample"
+import { glowCss } from "../auth/backdrop"
 import {
   LOCK,
   clockText,
@@ -93,38 +94,36 @@ const backdrop = computed(() =>
     : paint.value.style,
 )
 
-// The scrim: the direction's profile, raised by the solver over the
-// picture's pixels under the text column (native: the same pixels), each
-// judged at the profile's alpha at its own x.
-const baseStops = computed(() => {
-  const [text, subject] = scrimPair(variant.value, light.value)
-  return scrimStops(L.value.side, text, subject)
-})
-const raise = ref(0)
+// The scrim: the direction's profile, its text side raised by the solver
+// over the picture's pixels under the text column (native: the same
+// pixels), each judged at the profile's alpha at its own x.
+const pair = computed(() => scrimPair(variant.value, light.value))
+const text = ref(pair.value[0])
 watch(
-  [() => cssUrl(backdrop.value.backgroundImage), L, baseStops, p, variant],
-  async ([url, lay, stops, pal, v], _old, onCleanup) => {
+  [() => cssUrl(backdrop.value.backgroundImage), L, pair, p, variant],
+  async ([url, lay, start, pal, v], _old, onCleanup) => {
     let live = true
     onCleanup(() => (live = false))
-    raise.value = 0
+    text.value = start[0]
     if (!url) return
     const samples = await sampleRect(url, out.value.w, out.value.h, lay.column)
     if (!live || !samples) return
-    raise.value = solveScrim(pal.background, pal.foreground, stops, solverInks(v), samples)
+    text.value = solveScrim(pal.background, pal.foreground, lay.side, start, solverInks(v), samples)
   },
   { immediate: true },
 )
 const scrimStyle = computed(() => {
-  const stops = baseStops.value.map((s) => ({ at: s.at, a: Math.min(0.8, s.a + raise.value) }))
+  const stops = scrimStops(L.value.side, text.value, Math.min(pair.value[1], text.value))
   return { background: `linear-gradient(90deg, ${stops.map((s) => `${rgba(p.value.background, s.a)} ${(s.at * 100).toFixed(1)}%`).join(", ")})` }
 })
-const glowStyle = computed(() => {
-  const g = L.value.glow
-  const a = light.value ? LOCK.glow.alphaLight : LOCK.glow.alphaDark
-  return { background: `radial-gradient(circle ${g.r}px at ${g.x}px ${g.y}px, ${rgba(p.value.accent, a)}, ${rgba(p.value.accent, 0)})` }
-})
+// The glow: the auth kit's bloom (its stops, 51/255 dark, 28/255 light).
+const glowStyle = computed(() => ({ background: glowCss(p.value.accent, L.value.glow, !light.value) }))
 
 const clockWeight = computed(() => (light.value ? LOCK.clock.weightLight : LOCK.clock.weightDark))
+// The time in the display optical size where the look's face has one:
+// scootlock instances Inter's opsz axis natively; another family keeps its
+// text face, as natively.
+const clockFamily = computed(() => (/^\s*["']?Inter["',\s]/.test(family.value) ? `"Inter Variable", ${family.value}` : family.value))
 // The colon: foreground at 70 %, raised so its centre sits on the digits' (no calt natively: placed by hand).
 const clockParts = computed(() => {
   const i = time.value.indexOf(":")
@@ -188,7 +187,7 @@ const at = (x: number, align: "center" | "left" | "right") =>
     </div>
     <div
       class="clock"
-      :style="{ ...at(L.clock.x, L.clock.align), top: L.clock.y + 'px', fontSize: L.clock.size + 'px', lineHeight: L.clock.line + 'px', color: p.foreground, fontWeight: clockWeight }"
+      :style="{ ...at(L.clock.x, L.clock.align), top: L.clock.y + 'px', fontSize: L.clock.size + 'px', lineHeight: L.clock.line + 'px', color: p.foreground, fontWeight: clockWeight, fontFamily: clockFamily }"
       data-lock="clock"
     >
       {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}

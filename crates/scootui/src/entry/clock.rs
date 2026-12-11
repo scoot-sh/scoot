@@ -4,8 +4,10 @@
 //!
 //! - The time at [`clock_px`](crate::surface::auth::clock_px) of the
 //!   output, light (300) on a dark look and regular (400) on a light one,
-//!   tracked −0.03 em, on a 0.92 em line, with tabular digits so it never
-//!   jitters. 24-hour shows `09:05`; 12-hour shows `9:05` with no AM/PM
+//!   at the display optical size (Inter Display) when the text has a
+//!   display face (the app loads one for [`TIME_WEIGHTS`] through
+//!   `font::Spec::display`; else the text face), tracked −0.03 em, on a
+//!   0.92 em line, with tabular digits so it never jitters. 24-hour shows `09:05`; 12-hour shows `9:05` with no AM/PM
 //!   (the date anchors the day). [`HourCycle::from_env`] reads which from
 //!   `LC_TIME`.
 //! - The colon is two dots drawn by hand (scootui has no `calt`): each
@@ -63,6 +65,9 @@ const DATE_MIN: u32 = 12;
 /// The time's weight on a dark look and on a light one.
 const LIGHT: u16 = 300;
 const REGULAR: u16 = 400;
+/// The time's weights, dark look first: what an app drawing the clock
+/// passes as `font::Spec::display`.
+pub const TIME_WEIGHTS: [u16; 2] = [LIGHT, REGULAR];
 /// Room either side of the time's advances for a glyph's overhang, in
 /// ems: what its damage adds.
 const INK_SLACK: f32 = 0.06;
@@ -360,7 +365,7 @@ impl ClockPainter {
 
     fn time_run(&self) -> Run {
         Run::new(self.px(self.size))
-            .with_face(Face::weight(self.weight))
+            .with_face(Face::weight(self.weight).with_display(true))
             .with_digits(Digits::Tabular)
     }
 

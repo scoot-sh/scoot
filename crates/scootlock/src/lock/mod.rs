@@ -249,6 +249,9 @@ fn load_ui(app: &mut App, options: &Options) {
         // The weights the card draws besides the body's regular: medium
         // (500) and bold (700).
         weights: &[crate::view::MEDIUM, scootui::text::face::BOLD],
+        // The clock at the display optical size (Inter Display), at the
+        // body's regular weight.
+        display: &[scootui::text::face::REGULAR],
         ..scootui::font::Spec::default()
     };
     app.ui.text = match scootui::font::text_with(&spec) {

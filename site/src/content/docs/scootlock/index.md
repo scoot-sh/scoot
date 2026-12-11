@@ -122,6 +122,15 @@ output's wallpaper. Otherwise it shows the look's background color. It
 never takes a screenshot, so nothing from your windows appears on the
 lock screen.
 
+Over the picture, scootlock darkens the side the clock and the password
+field sit on (or lightens it, on a light look) and adds a faint glow of
+the look's accent behind the clock. It darkens that side further when
+the picture under the text is too bright for the text to read at 4.5:1,
+so the clock and messages stay legible on any wallpaper.
+
+When the font has a display optical size (Inter's variable file does),
+the clock uses it. Other text uses the font's normal size.
+
 The colors and the font come from your look's login-screen fragment
 (`~/.local/state/scoot/look/greet.toml`), so the lock screen matches the
 login screen. With no look, the built-in colors are afterglow's.

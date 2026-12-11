@@ -604,9 +604,13 @@ looks, regular on light ones), the user's initials tile in their own color
 beside the name, the 360x48 capsule field and a two-line message row. The
 backdrop is the pre-blurred wallpaper under a scrim of the look's
 background that is heaviest behind the text and lightest over the subject
-(0.55 to 0.25 on dark looks, 0.30 to 0.10 on light ones, raised until every
-ink of the column, the 80 % kicker included, reaches its contrast over the
-pixels under it), plus a faint accent bloom behind the clock. Nothing from
+(the auth kit's: 140/255 to 64/255 on dark looks, 77/255 to 26/255 on light
+ones, held to 36 % across and falling to 72 %; the text side raised in
+13/255 steps until every ink of the column reaches its contrast over the
+pixels under it, up to 204/255, then high contrast's 217/255), plus a faint
+accent bloom behind the clock (51/255 dark, 28/255 light, 1.3 times its
+width). The kicker draws in full foreground, and the time in the font's
+display optical size where it has one (Inter's opsz axis). Nothing from
 the session shows. `lab.setLock({ state, caps, layout, message, output })`
 draws each field state and the clock-only view of other outputs.
 
