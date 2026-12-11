@@ -364,31 +364,48 @@ export function drawScene3dId(r: WebGLRenderer, job: Scene3dJob) {
 
 /**
  * Seal the cracks a mesh's T-junctions leave in a scene3d ID raster (RGBA,
- * top row first), in place: an uncovered pixel covered on both sides along
- * one axis (left and right, or up and down: a crack one pixel thin, however
- * long) takes the nearer of those two (the higher G; ties: left, then up).
- * The color draw's multisampling covers those pixels, so without this they
- * keep the IDs under the room. Only covered pixels are ever read, and only
- * uncovered ones written, so the result does not depend on the scan order.
- * A hole two pixels wide both ways (the window's glass, at any size it
- * shows as glass) stays. Returns how many pixels it filled.
+ * top row first), in place. The color draw's multisampling covers those
+ * pixels, so without this they keep the IDs under the room. A crack is one
+ * pixel thin: an uncovered pixel is filled when both its neighbors along
+ * one axis are covered (left and right, or up and down) and every uncovered
+ * pixel among its 8 neighbors lies on the other axis, along the crack (a
+ * vertical crack's pixels above and below it). It takes the nearer of the
+ * two covered neighbors (the higher G; ties: left, then up). Coverage is
+ * read from a snapshot taken before any fill, so the result does not
+ * depend on the scan order. A hole two pixels wide stays open, whichever
+ * way it runs (the window's glass, a diagonal sliver). Returns how many
+ * pixels it filled.
  */
 export function sealCracks(px: Uint8Array, w: number, h: number): number {
+  const cov = new Uint8Array(w * h)
+  for (let q = 0; q < w * h; q++) cov[q] = px[q * 4 + 3] !== 0 ? 1 : 0
+  const open = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && cov[y * w + x] === 0
+  /** Whether every uncovered 8-neighbor of (x, y) lies on its row (dy 0) or its column (dx 0). */
+  const alongOnly = (x: number, y: number, row: boolean) => {
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((!dx && !dy) || !open(x + dx, y + dy)) continue
+        if (row ? dy !== 0 : dx !== 0) return false
+      }
+    return true
+  }
   let n = 0
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4
-      if (px[i + 3] !== 0) continue
+      const q = y * w + x
+      if (cov[q]) continue
       let a = -1
       let b = -1
-      if (x > 0 && x < w - 1 && px[i - 4 + 3] !== 0 && px[i + 4 + 3] !== 0) {
-        a = i - 4
-        b = i + 4
-      } else if (y > 0 && y < h - 1 && px[i - w * 4 + 3] !== 0 && px[i + w * 4 + 3] !== 0) {
-        a = i - w * 4
-        b = i + w * 4
+      // Covered left and right: a vertical crack, open only up and down.
+      if (x > 0 && x < w - 1 && cov[q - 1] && cov[q + 1] && alongOnly(x, y, false)) {
+        a = q - 1
+        b = q + 1
+      } else if (y > 0 && y < h - 1 && cov[q - w] && cov[q + w] && alongOnly(x, y, true)) {
+        a = q - w
+        b = q + w
       } else continue
-      const best = px[b + 1]! > px[a + 1]! ? b : a
+      const best = (px[b * 4 + 1]! > px[a * 4 + 1]! ? b : a) * 4
+      const i = q * 4
       px[i] = px[best]!
       px[i + 1] = px[best + 1]!
       px[i + 2] = px[best + 2]!

@@ -697,6 +697,30 @@ describe("sealing the ID raster's cracks", () => {
       expect(covered(px)).toBe(before)
     }
   })
+  it("keeps a sliver two pixels wide that runs diagonally, and a 2 x 2 hole", () => {
+    for (const rows of [["555555", "5..555", "55..55", "555..5", "555555"], ["5915", "5..2", "51.5", "5555"], ["5555", "5..5", "5..5", "5555"]]) {
+      const { px, w, h } = raster(rows)
+      const before = covered(px)
+      expect(sealCracks(px, w, h), rows.join("/")).toBe(0)
+      expect(covered(px)).toBe(before)
+    }
+  })
+  it("gives the same raster whatever the scan order (the input turned 180 degrees and the result turned back)", () => {
+    const turn = (px: Uint8Array) => {
+      const out = new Uint8Array(px.length)
+      const n = px.length / 4
+      for (let q = 0; q < n; q++) out.set(px.subarray(q * 4, q * 4 + 4), (n - 1 - q) * 4)
+      return out
+    }
+    for (const rows of [["5915", "5..2", "51.5", "5555"], ["535", "3.5", "3.5", "535"], ["5555", "5..5", "4774"], ["555555", "5..555", "55..55", "555..5", "555555"], ["5457", "4.6.", "5.65", "6.75", "5545"]]) {
+      const a = raster(rows)
+      const b = raster(rows)
+      const turned = turn(b.px)
+      sealCracks(a.px, a.w, a.h)
+      sealCracks(turned, b.w, b.h)
+      expect(Array.from(turn(turned)), rows.join("/")).toEqual(Array.from(a.px))
+    }
+  })
   it("handles a raster too small to hold a crack", () => {
     for (const [w, h] of [[0, 0], [1, 1], [2, 5]] as const) expect(sealCracks(new Uint8Array(w * h * 4), w, h)).toBe(0)
   })
