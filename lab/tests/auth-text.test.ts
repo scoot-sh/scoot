@@ -122,3 +122,55 @@ describe("nameKey (the duplicate-name fold)", () => {
     expect(boundText(`${family} Rivera`, BOUNDS.name)).toBe(`${family} Rivera`)
   })
 })
+
+describe("revealText (the login line: twin of scootui::bound_text::reveal_into)", () => {
+  interface RevealCase {
+    name: string
+    input: string
+    max_bytes: number
+    expected: string
+  }
+  const cases = (JSON.parse(read("./fixtures/reveal.json")) as { cases: RevealCase[] }).cases
+  const esc = (cp: number) => `‹U+${cp.toString(16).toUpperCase().padStart(4, "0")}›`
+
+  it("holds the shared fixture", async () => {
+    const { revealText } = await import("../src/scene/auth/text")
+    expect(cases.length).toBeGreaterThanOrEqual(25)
+    for (const k of cases) {
+      const out = revealText(k.input, k.max_bytes)
+      expect(out, k.name).toBe(k.expected)
+      expect(bytes(out), k.name).toBeLessThanOrEqual(k.max_bytes)
+    }
+  })
+
+  it("reveals every control, format, whitespace and default-ignorable character and nothing visible", async () => {
+    const { revealText } = await import("../src/scene/auth/text")
+    // The runtime's own Unicode tables: the twins' explicit lists must cover them.
+    const hidden = /[\p{Cc}\p{Cf}\p{White_Space}\p{Default_Ignorable_Code_Point}\u3164\u115f\u1160\uffa0\u2800\u2039\u203a]/u
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue
+      const ch = String.fromCodePoint(cp)
+      const out = revealText(`a${ch}b`, 128)
+      if (hidden.test(ch)) expect(out, `U+${cp.toString(16)}`).toBe(`a${esc(cp)}b`)
+      else if (out !== `a${ch}b`) expect.fail(`U+${cp.toString(16)} is visible but was revealed as ${out}`)
+    }
+  })
+
+  it("reveals a lone surrogate (only a JS string can hold one)", async () => {
+    const { revealText } = await import("../src/scene/auth/text")
+    expect(revealText(`a${String.fromCharCode(0xd800)}b`, 128)).toBe(`a${esc(0xd800)}b`)
+    expect(revealText(c(0x1f600), 128)).toBe(c(0x1f600))
+  })
+
+  it("bounds a 10 kB hostile login, cut after escaping, with the ellipsis", async () => {
+    const { revealText } = await import("../src/scene/auth/text")
+    for (const huge of [c(0x200b).repeat(3_400), "a".repeat(10_000), `${c(0).repeat(10_000)}${c(0x202e)}`]) {
+      const out = revealText(huge, 128)
+      expect(bytes(out)).toBeLessThanOrEqual(128)
+      expect(out.endsWith("…")).toBe(true)
+      const body = out.slice(0, -1)
+      expect(body.split("‹").length).toBe(body.split("›").length)
+    }
+    expect(revealText(null, 128)).toBe("")
+  })
+})

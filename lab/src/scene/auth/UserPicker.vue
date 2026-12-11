@@ -230,7 +230,7 @@ const inputStyle = computed(() => {
         :aria-expanded="open"
         :aria-controls="open ? listId : undefined"
         :aria-activedescendant="open ? `${listId}-${cursor}` : undefined"
-        :aria-label="`User ${chosen.title}`"
+        :aria-label="chosen.sub ? `User ${chosen.title} (${chosen.sub})` : `User ${chosen.title}`"
         data-chain
         @click="emit('update:open', !open)"
         @keydown="onMenuKey"
@@ -239,7 +239,12 @@ const inputStyle = computed(() => {
       >
         <Avatar v-if="chosen.user" :user="chosen.user" :size="AVATAR_SMALL" />
         <span v-else class="plus" :style="{ width: `${a.px(AVATAR_SMALL)}px`, height: `${a.px(AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
-        <span class="name" :style="{ fontSize: `${a.px(20)}px`, maxWidth: `${a.px(USER_NAME_MAX)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
+        <!-- The login line shows here whenever the menu row shows it (a look-alike), so the closed row is never the ambiguous one.
+             In the foreground ink: the backdrop's scrim is solved for it, and dim falls under 4.5:1 there. -->
+        <span class="who-text" :style="{ maxWidth: `${a.px(USER_NAME_MAX)}px` }">
+          <span class="name" :style="{ fontSize: `${a.px(20)}px`, lineHeight: chosen.sub ? `${a.px(24)}px` : undefined, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
+          <span v-if="chosen.sub" class="sub" :style="{ fontSize: `${a.px(12)}px`, lineHeight: `${a.px(15)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.sub }}</span>
+        </span>
         <span class="chev" :style="{ color: a.fg, transform: open && !a.reduced ? 'rotate(180deg)' : 'none' }"><AuthGlyph name="chevron" :size="a.px(16)" :stroke="1.7" /></span>
         <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(AVATAR_SMALL + 8) / 2}px`" />
       </button>
@@ -294,6 +299,7 @@ const inputStyle = computed(() => {
         <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(BIG + 12) / 2}px`" class="row-ring" :style="{ inset: `-${a.px(6)}px` }" />
       </div>
       <span class="name chosen-name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg, marginTop: `${a.px(14)}px` }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
+      <span v-if="chosen.sub" class="sub" :style="{ fontSize: `${a.px(12)}px`, color: a.fg, marginTop: `${a.px(2)}px` }" data-ink :data-ink-color="a.fg">{{ chosen.sub }}</span>
     </template>
   </div>
 </template>
@@ -334,6 +340,15 @@ const inputStyle = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.who-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.who-text .name {
+  max-width: 100%;
 }
 .chev {
   display: grid;
@@ -376,7 +391,10 @@ const inputStyle = computed(() => {
   text-overflow: ellipsis;
 }
 .sub {
+  max-width: 100%;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .faces {
   position: relative;

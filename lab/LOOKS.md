@@ -533,9 +533,14 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   `/etc/passwd`. When `greet.toml` lists users, the kit's user picker shows
   them (a menu in the editorial and column directions, an avatar row in the
   centered ones), each by its full name, the login name in its place when
-  the full name is empty and under it when two users share one, with an
-  initials circle in the user's own color (`app_color` of the login name:
-  one user, one color). "Other…" is last and asks for a typed name. The
+  the full name is empty, with an initials circle in the user's own color (`app_color` of the login name:
+  one user, one color). When a row's name or login looks like another
+  row's name or login, or like "Other…" (`nameKey`: case, invisibles and
+  fillers folded), every row involved shows its login under the name, on
+  the closed row as well as in the menu. That login line never strips a
+  character: an invisible, format, bidi, control or whitespace character
+  draws as `‹U+200B›` (`revealText`, the twin of scootui's `reveal_into`).
+  "Other…" is last and asks for a typed name. The
   chosen user is its raw login (`lab.setGreeter({ user: "sam" })`), Other…
   is `"\u0000other"`. A name counts as typed when it was typed (no list, or
   Other…), never by how many users are listed.

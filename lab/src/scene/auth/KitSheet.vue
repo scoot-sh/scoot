@@ -49,6 +49,14 @@ const STATES: ButtonState[] = ["rest", "hover", "pressed", "focus", "disabled", 
 const KINDS = ["primary", "quiet", "danger"] as const
 const few = sampleUsers("few")
 const many = sampleUsers("many")
+// Look-alikes (scootui's picker_previews.rs draws the same list): a name that
+// reads as another user's login, and a login with a zero width space in it.
+const lookalikes = [
+  { user: "admin", name: "Administrator" },
+  { user: "mallory", name: "admin" },
+  { user: "ad\u200bmin", name: "Admin" },
+]
+const lookalikesOpen = ref(false)
 
 // The live focus chain: its own little screen state and stand-in PAM.
 const chainKit = reactive<AuthKitState>({
@@ -211,6 +219,8 @@ const failing = computed(() => authReport.inks.filter((i) => i.ratio < i.need).l
         <UserPicker :users="many.slice(0, 4)" selected="ada" mode="avatars" :force-focus="true" />
         <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">opt-in list · the chosen row opens a frosted list · scrolls past five</span>
         <div class="menu-demo"><UserPicker :users="many" selected="sam2" mode="menu" :open="true" :rows="4" /></div>
+        <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">look-alikes · the login shows, on the closed row too, invisibles revealed</span>
+        <UserPicker v-model:open="lookalikesOpen" :users="lookalikes" :selected="lookalikes[2]!.user" mode="menu" />
       </section>
 
       <section class="c c5">
