@@ -19040,6 +19040,14 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -q '^cursor_theme = ' ${osRealLookCatalog}/share/scoot/rendered/sumi/scoot.toml
     grep -q '^font = "' ${osRealLookCatalog}/share/scoot/rendered/sumi/bar.toml
     echo "ok: the system look catalog builds with sources and renders under share/scoot"
+    # The lock text sits opposite each look's subject: the render finds
+    # the `wallpaper.scene.json` beside the worn image (frostline and
+    # sumi paint theirs on the left); a look with a right-hand subject
+    # carries the left.
+    grep -qx 'text-side = "right"' ${osRealLookCatalog}/share/scoot/rendered/frostline/greet.toml
+    grep -qx 'text-side = "right"' ${osRealLookCatalog}/share/scoot/rendered/sumi/greet.toml
+    grep -qx 'text-side = "left"' ${osRealLookCatalog}/share/scoot/rendered/afterglow/greet.toml
+    echo "ok: the catalog renders put the lock text opposite each look's subject"
   ''}
 
   # 10g. Nix-declared user targets: each directory holds regular files
