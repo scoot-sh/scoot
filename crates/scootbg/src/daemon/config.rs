@@ -66,6 +66,7 @@ use wayland_client::QueueHandle;
 
 use super::change::{reconcile, sweep};
 use super::restore::{self, Origin};
+use super::variants;
 use super::wayland::State;
 use crate::choices::{Choice, WorkspaceChoice};
 use crate::control::ConnId;
@@ -98,6 +99,11 @@ impl Start {
 pub fn start(state: &mut State, record: Record, start: &Start) {
     if state.saved.fingerprint() == Some(start.fingerprint.as_str()) {
         restore::apply(state, record, true);
+        // The time of day may have moved on since the last run.
+        variants::adopt(state, &start.section);
+        if let Some(image) = variants::chosen(state) {
+            variants::switch(state, None, image);
+        }
     } else {
         // Its problems were said on stderr; nobody waits for a reply.
         put(state, &start.section, start.fingerprint.clone());
@@ -127,7 +133,16 @@ pub fn apply(
         if let Some(record) = adopted {
             restore::apply(state, record, true);
         }
-        recheck(state, section)
+        let problems = recheck(state, section);
+        // A variant whose time came while nothing watched (a profile
+        // adopted, a variant file put back): shown now, if the section
+        // still owns the choice. Its transition is requested below only
+        // for a changed section, so it cuts, like any unchanged re-apply.
+        variants::adopt(state, section);
+        if let Some(image) = variants::chosen(state) {
+            variants::switch(state, Some(qh), image);
+        }
+        problems
     } else {
         put(state, section, fingerprint)
     };
@@ -192,7 +207,13 @@ fn put(state: &mut State, section: &Section, fingerprint: String) -> Vec<String>
              background where the section names one, until the section changes"
         ));
     });
-    let mut record = section.record(cache.as_deref().unwrap_or(std::path::Path::new("")));
+    // The variant that matches now stands in for the top-level image.
+    variants::adopt(state, section);
+    let image = variants::chosen(state);
+    let mut record = section.record_choosing(
+        cache.as_deref().unwrap_or(std::path::Path::new("")),
+        image.as_deref(),
+    );
     if cache.is_err() {
         without_downloads(&mut record);
     }
@@ -237,7 +258,17 @@ fn recheck(state: &mut State, section: &Section) -> Vec<String> {
             )];
         }
     };
-    let record = section.record(&cache);
+    // The section's top-level choice may be one of its variants: the one
+    // saved, when the saved image is one of the section's.
+    let variant = section
+        .variants()
+        .and_then(|plan| match state.saved.choices.exact(None) {
+            Some(Some(Wallpaper::Image(saved))) if plan.owns(&saved.path) => {
+                Some(saved.path.clone())
+            }
+            _ => None,
+        });
+    let record = section.record_choosing(&cache, variant.as_deref());
     let entries = record.all.iter().map(|pick| (None, pick)).chain(
         record
             .named

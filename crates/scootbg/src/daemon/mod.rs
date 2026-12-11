@@ -49,6 +49,7 @@ mod restore;
 mod rotation;
 mod surfaces;
 mod transition;
+mod variants;
 mod wayland;
 mod worker;
 mod workspaces;
@@ -236,7 +237,8 @@ const WAYLAND: usize = 0;
 const LISTENER: usize = 1;
 const WORKER: usize = 2;
 const TRANSITION: usize = 3;
-const CLIENTS: usize = 4;
+const VARIANTS: usize = 4;
+const CLIENTS: usize = 5;
 
 impl Daemon {
     fn run(&mut self, claim: &Claim) -> Result<(), Error> {
@@ -292,6 +294,8 @@ impl Daemon {
             {
                 let state = &mut self.wayland.state;
                 rotation::drive_due(state, &self.wayland.qh, Instant::now());
+                // A time of day that started: its variant, if it differs.
+                variants::drive_due(state, &self.wayland.qh);
             }
             self.flush_wayland()?;
             let Some(guard) = self.wayland.queue.prepare_read() else {
@@ -341,6 +345,20 @@ impl Daemon {
                 None => (wayland_fd.as_fd(), PollFlags::empty()),
             };
             fds.push(PollFd::new(&timer, events));
+            // Readable when a time of day starts, or the clock is set,
+            // while a wallpaper variant names a time; the slot stays (with
+            // nothing asked for) otherwise, so the indices stay fixed.
+            let clock = self
+                .wayland
+                .state
+                .variants
+                .as_ref()
+                .and_then(|variants| variants.timer_fd());
+            let (clock, events) = match clock {
+                Some(clock) => (clock, PollFlags::IN),
+                None => (wayland_fd.as_fd(), PollFlags::empty()),
+            };
+            fds.push(PollFd::new(&clock, events));
             for conn in self.server.conns() {
                 fds.push(PollFd::new(conn.stream(), conn.interest()));
             }
@@ -403,6 +421,14 @@ impl Daemon {
                 .is_some_and(|r| r.intersects(PollFlags::IN))
             {
                 self.wayland.state.transitions.drain_timer();
+            }
+            if self
+                .revents
+                .get(VARIANTS)
+                .is_some_and(|r| r.intersects(PollFlags::IN | PollFlags::ERR))
+                && let Some(variants) = self.wayland.state.variants.as_mut()
+            {
+                variants.fired();
             }
 
             // Clients before accepting, so indices still match the poll set
