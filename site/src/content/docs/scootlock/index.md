@@ -61,7 +61,10 @@ account include  login
 ```
 
 Your distribution's swaylock or hyprlock file is a good model; copy it and
-keep the name `scootlock`.
+keep the name `scootlock`. This is enough for a scootlock built against
+your system's PAM. A scootlock from Nix on a distro that is not NixOS
+cannot check passwords even with the file: see [Home-manager on
+another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 
 ## Use it
 

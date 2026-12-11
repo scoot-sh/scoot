@@ -630,6 +630,28 @@ in
             speaks the daemon's flags).
           '';
         }
+        # A package set by hand beside the default daemon: before
+        # scootlock was the default, `package = <a swaylock>` alone was
+        # the right pairing. Now the locker script would run that
+        # swaylock with `--ready-fd 3`, which it refuses (usage, exit 1),
+        # so nothing would ever lock. A failed rebuild is safe; a session
+        # that silently never locks is not.
+        {
+          assertion =
+            idle.lock.daemon != "scootlock"
+            || idle.lock.package == null
+            || (idle.lock.package.meta.mainProgram or (lib.getName idle.lock.package)) == "scootlock";
+          message = ''
+            programs.scoot.desktop.idle.lock.package is set to a locker
+            whose program is not `scootlock`, but
+            programs.scoot.desktop.idle.lock.daemon is "scootlock" (the
+            default since scootlock became the profile's locker): the
+            lock would run it with scootlock's flags and never lock. Set
+            `desktop.idle.lock.daemon = "swaylock-effects"` (or
+            "swaylock") to keep a swaylock package, or drop the
+            `package` override to use scootlock.
+          '';
+        }
       ];
 
       # swaylock's config, for the swaylock family only: scootlock

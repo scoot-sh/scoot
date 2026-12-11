@@ -116,9 +116,10 @@ on [Install](../start/install.md#use-it-every-day), under **Nix on
 another Linux**.
 
 A home-manager-only setup still needs two things from the system: a
-`/etc/pam.d/scootlock` service, or no password unlocks the locker (see
-[Idle and lock](./idle-lock.md)), and backlight rights, or dimming
-does nothing.
+locker your distribution installs, because the profile's Nix-built
+locker cannot check passwords outside NixOS (see [Home-manager on
+another distro](./idle-lock.md#home-manager-on-another-distro)), and
+backlight rights, or dimming does nothing.
 
 ## Which sessions start the units
 

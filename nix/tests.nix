@@ -2624,6 +2624,26 @@ let
     desktop.idle.lock.daemon = "scootlock";
     desktop.idle.lock.settings.color = "000000";
   };
+  # ...a swaylock package set by hand with the daemon left at its
+  # default (the right pairing before scootlock became the default):
+  # refused at eval, since the locker script would hand it scootlock's
+  # `--ready-fd` and nothing would ever lock. Naming the daemon beside
+  # it evaluates.
+  hmLockPkgOnly = evalHome {
+    enable = true;
+    package = fakePkg;
+    desktop.enable = true;
+    look = "linen";
+    desktop.idle.lock.package = pkgs.swaylock-effects;
+  };
+  hmLockPkgWithDaemon = evalHome {
+    enable = true;
+    package = fakePkg;
+    desktop.enable = true;
+    look = "linen";
+    desktop.idle.lock.daemon = "swaylock-effects";
+    desktop.idle.lock.package = pkgs.swaylock-effects;
+  };
   # ...the lock off: dim and screens-off stay, nothing locks.
   hmLockOff = evalHome {
     enable = true;
@@ -7938,6 +7958,11 @@ let
       )
       (
         assert
+          !(lib.any (m: lib.hasInfix "whose program is not `scootlock`" m) (failing hmDocsDesktop.config));
+        true
+      )
+      (
+        assert
           hmDocsDesktop.config.programs.scoot.desktop.idle.lock.package.drvPath == built.scootlock.drvPath;
         true
       )
@@ -10089,6 +10114,21 @@ let
     # system side declares its PAM service beside swaylock's.
     (
       assert hmIdle.config.programs.scoot.desktop.idle.lock.daemon == "scootlock";
+      true
+    )
+    # ...and a hand-set swaylock package beside the default daemon is
+    # refused naming both fixes (never a session that silently stops
+    # locking); with its daemon named it evaluates, and the flake's own
+    # scootlock build passes the same check.
+    (
+      assert lib.any (
+        m:
+        lib.hasInfix "whose program is not `scootlock`" m && lib.hasInfix "daemon = \"swaylock-effects\"" m
+      ) (failing hmLockPkgOnly.config);
+      true
+    )
+    (
+      assert allAssertionsHold hmLockPkgWithDaemon.config;
       true
     )
     (

@@ -36,17 +36,39 @@ after resume.
 
 If you set `desktop.idle.lock.package`, it must match
 `desktop.idle.lock.daemon`: scootlock and swaylock take different flags.
+A `package` whose program is not `scootlock` beside the default daemon
+fails the rebuild, naming the fix: before scootlock was the default,
+setting only `package` to a swaylock was enough; now also set
+`daemon = "swaylock-effects"` (or `"swaylock"`).
 
 Unlock checks your password through PAM: scootlock uses the `scootlock`
 service, both swaylock daemons use `swaylock`. The scoot NixOS module
-declares both. Elsewhere, set up `/etc/pam.d/scootlock` (or
-`/etc/pam.d/swaylock`) wherever PAM is configured, or no password will
-unlock ([Set up PAM first](../scootlock/index.md#set-up-pam-first)). On
-NixOS without the scoot module:
+declares both. On NixOS without the scoot module:
 
 ```nix title="configuration.nix"
 security.pam.services.scootlock = {};
 security.pam.services.swaylock = {};
+```
+
+### Home-manager on another distro
+
+The lockers the profile installs come from Nix, and on a distro that is
+not NixOS they cannot check your password, even with
+`/etc/pam.d/scootlock` (or `/etc/pam.d/swaylock`) in place. A Nix-built
+locker loads its PAM modules from the Nix store, and the store's
+`pam_unix` asks `/run/wrappers/bin/unix_chkpwd` to read your password
+hash. Only NixOS provides that helper, so every password is refused.
+This holds for scootlock and for swaylock from nixpkgs alike.
+
+A locker your distribution installs uses the system's PAM, and its own
+PAM file is enough. Install your distribution's swaylock and point the
+profile at it:
+
+```nix title="home.nix"
+programs.scoot.desktop.idle.lock = {
+  daemon = "swaylock";
+  package = pkgs.writeShellScriptBin "swaylock" ''exec /usr/bin/swaylock "$@"'';
+};
 ```
 
 Changes apply on rebuild/switch, without logging out:
@@ -117,7 +139,9 @@ message.
 >
 > The locker's PAM service is missing (`scootlock` for scootlock,
 > `swaylock` for both swaylock daemons), so PAM denies everything. Add
-> the service as above. A running scootlock reads it at the next
+> the service as above. With home-manager on a distro that is not NixOS,
+> the service is not enough: see [Home-manager on another
+> distro](#home-manager-on-another-distro). A running scootlock reads it at the next
 > attempt. A running swaylock reads PAM only at launch: kill it
 > (`pkill -x swaylock`); the session stays locked behind a red screen,
 > and the next lock reads the new service. Check Caps Lock too; the
