@@ -271,7 +271,7 @@ impl IconButtonPainter {
 }
 
 /// The smallest rectangle holding `a` and `b`.
-fn union(a: Rect, b: Rect) -> Rect {
+pub(super) fn union(a: Rect, b: Rect) -> Rect {
     let x = a.x.min(b.x);
     let y = a.y.min(b.y);
     let right = a.x.saturating_add(a.width).max(b.x.saturating_add(b.width));

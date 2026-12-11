@@ -21,7 +21,7 @@ Each module has its own section here. Place a module by id in `--left`/`--center
 | `tray` | The applications' tray icons, StatusNotifierItem ([below](./modules.md#tray)) |
 | `media` | What the players on the session bus are playing, and their controls, over MPRIS ([below](./modules.md#media)) |
 | `bluetooth` | The adapter's power and the connected devices over BlueZ ([below](./modules.md#bluetooth)) |
-| `power` | Lock, log out, suspend, reboot and shut down from a popup menu with a confirm step ([below](./modules.md#power)) |
+| `power` | Lock, log out, suspend, restart and shut down from a popup menu with a confirm step ([below](./modules.md#power)) |
 | `looks` | The active look, and the catalog as a picker ([below](./modules.md#looks)) |
 
 Every module takes the five [interaction keys](./modules.md#pointer-input).
@@ -550,7 +550,7 @@ else `/run/dbus/system_bus_socket`).
 
 ## Power
 
-Lock, log out, suspend, reboot and shut down from a popup menu with a
+Lock, log out, suspend, restart and shut down from a popup menu with a
 confirm step, so a stray click never ends the session (a bare
 `[button.power]` with `on-click = { scoot = "quit" }` quits on one click).
 
@@ -566,9 +566,10 @@ on-click = "popup"
   A click bound to `popup` opens the menu; with no binding a click does
   nothing. The tooltip names the rows shown.
 
-- **The menu** is one row per action — Lock, Log out, Suspend, Reboot,
+- **The menu** is one row per action — Lock, Log out, Suspend, Restart,
   Shut down — each with an optional glyph before its label (`icon-lock`,
-  `icon-logout`, `icon-suspend`, `icon-reboot`, `icon-poweroff`).
+  `icon-logout`, `icon-suspend`, `icon-reboot`, `icon-poweroff`). The
+  Restart row's name in config, `rows` and `invoke` is `reboot`.
 - **Confirm.** Lock runs at once; every other row arms on its first click
   (its label becomes "…? Click again") and runs on a second click on the
   same row within 5 seconds. Clicking another row arms that one instead,
@@ -582,7 +583,7 @@ on-click = "popup"
     without one.
   - Log out runs `logout-command` when set, else quits scoot over its
     control socket; with neither available the row is hidden.
-  - Suspend, reboot and shut down run their command when set, else call
+  - Suspend, restart and shut down run their command when set, else call
     logind over the system bus (polkit decides). A row logind says is not
     available (`CanSuspend` and the like answer `no` or `na`) is hidden.
     A refused call is said on stderr, shown as the popup's first line, in
@@ -592,7 +593,7 @@ on-click = "popup"
   that means to end the session calls `scoot msg action quit`.
 - **`query`** reports the rows shown, the armed one if any, and the last
   failure: `{"rows": ["lock", "logout", "reboot"], "armed": "reboot",
-  "error": "logind refused reboot: ..."}`.
+  "error": "logind refused restart: ..."}`.
 - **Options.** `[power]` takes `icon` (or `icon-path`, `icon-viewbox` or
   `icon-image`, as the clock's), the five per-row glyphs, `rows`, the five
   `*-command` lists, `margin` and the five [interaction

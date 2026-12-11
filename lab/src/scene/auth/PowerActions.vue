@@ -6,9 +6,14 @@
 // with **Cancel focused**. Escape cancels; an activation within 400 ms of
 // arming is ignored (a double click or a double Enter never carries
 // through); 10 s without input reverts to the row. It never acts on its
-// own and shows no countdown. An action logind does not offer is disabled,
-// with "Not available on this system" as its tooltip. The component only
-// emits the action: the app performs it.
+// own and shows no countdown. While it is open it takes every key but Tab
+// (Tab walks Cancel, then the action); focus leaving it closes it, and
+// when it closes with focus inside, focus goes back to the button that
+// opened it. An action logind does not offer is disabled, with "Not
+// available on this system" as its tooltip; withdrawing the armed one
+// closes its confirm. The component only emits the action: the app
+// performs it. Native twin: scootui's entry::PowerActions (the state) and
+// PowerPainter (the paint).
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { BUTTON_HEIGHT, CONFIRM_FADE_MS, CONFIRM_GUARD_MS, CONFIRM_REVERT_MS } from "../../tokens/auth"
 import { boundText, BOUNDS } from "./text"
@@ -38,6 +43,10 @@ const ORDER: PowerAction[] = ["suspend", "restart", "shutdown"]
 const allowed = (k: PowerAction) => props.can[k] !== false
 
 const cancel = ref<InstanceType<typeof Button> | null>(null)
+const confirmEl = ref<HTMLElement | null>(null)
+const rowButtons: Partial<Record<PowerAction, InstanceType<typeof IconButton> | null>> = {}
+/** The button to focus once the row is back: the confirm closed with focus in it. */
+let refocus: PowerAction | null = null
 let armedAt = 0
 let revert: ReturnType<typeof setTimeout> | null = null
 function stopRevert() {
@@ -50,16 +59,58 @@ function armRevert() {
 }
 watch(
   () => props.armed,
-  (v) => {
+  (v, old) => {
     stopRevert()
-    if (!v) return
+    if (!v) {
+      // Runs before the DOM update, while the confirm still holds focus.
+      if (old && confirmEl.value?.contains(document.activeElement)) refocus = old
+      return
+    }
     armedAt = performance.now()
     armRevert()
+    // Mounted armed, the confirm is in the DOM by the next tick. Armed from
+    // the row, `out-in` mounts it only once the row has faded out, so
+    // onEnter focuses Cancel as it is inserted.
     nextTick(() => cancel.value?.focus())
   },
   { immediate: true },
 )
 onBeforeUnmount(stopRevert)
+// logind withdrew the armed action: close its confirm.
+watch(
+  () => !!props.armed && !allowed(props.armed),
+  (gone) => gone && emit("update:armed", null),
+)
+const rootEl = ref<HTMLElement | null>(null)
+/**
+ * The row or the confirm was just inserted (the Transition's `enter`, the
+ * same patch as the insert, so no frame shows it with focus on the body):
+ * focus Cancel, or give focus back to the opener. Only while focus is still
+ * the widget's (on the body, the row just removed, or inside): if the user
+ * moved it elsewhere during the fade-out, a confirm arming closes instead,
+ * as focus leaving it does, and a closing one gives nothing back.
+ */
+function onEnter(el: Element) {
+  const at = document.activeElement
+  const ours = !at || at === document.body || !!rootEl.value?.contains(at)
+  // The entering element's own buttons, read from the DOM: the components'
+  // refs are set after the patch, later than this hook.
+  const focus = (b: HTMLElement | null | undefined) => b?.focus({ focusVisible: true } as FocusOptions)
+  if (props.armed) {
+    if (ours) focus(el.querySelector<HTMLElement>("button[data-confirm-cancel]"))
+    else emit("update:armed", null)
+    return
+  }
+  const back = refocus
+  refocus = null
+  if (back && ours) focus(el.querySelector<HTMLElement>(`button[aria-label="${LABEL[back]}"]`))
+}
+function onFocusOut(e: FocusEvent) {
+  // Focus moved to another control (a Tab out, a click on the field):
+  // the confirm closes, as an open stop left in the native chain does.
+  const to = e.relatedTarget as Node | null
+  if (props.armed && to && !confirmEl.value?.contains(to)) emit("update:armed", null)
+}
 
 function press(k: PowerAction) {
   if (!allowed(k)) return
@@ -75,9 +126,12 @@ function confirm() {
 function onKey(e: KeyboardEvent) {
   if (!props.armed) return
   armRevert()
+  // An open confirm takes every key but Tab: nothing typed here reaches
+  // the field, and Escape closes it rather than leaving for the field.
+  if (e.key === "Tab") return
+  e.stopPropagation()
   if (e.key === "Escape") {
     e.preventDefault()
-    e.stopPropagation()
     emit("update:armed", null)
   }
 }
@@ -101,13 +155,14 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
 </script>
 
 <template>
-  <div class="power" :style="{ '--fade': `${a.ms(CONFIRM_FADE_MS)}ms` }" @keydown="onKey" @pointerdown="armed && armRevert()">
-    <Transition name="swap" mode="out-in">
+  <div ref="rootEl" class="power" :style="{ '--fade': `${a.ms(CONFIRM_FADE_MS)}ms` }" @keydown="onKey" @pointerdown="armed && armRevert()">
+    <Transition name="swap" mode="out-in" @enter="onEnter">
       <div v-if="!armed" key="row" class="row" :style="{ gap: `${a.px(12)}px` }" role="group" aria-label="Power">
         <slot name="lead" />
         <IconButton
           v-for="k in ORDER"
           :key="k"
+          :ref="(c) => (rowButtons[k] = c as InstanceType<typeof IconButton> | null)"
           :icon="ICON[k]"
           :label="allowed(k) ? LABEL[k] : `${LABEL[k]}: Not available on this system`"
           :disabled="!allowed(k)"
@@ -115,9 +170,9 @@ const refusedText = computed(() => boundText(props.refused, BOUNDS.greeterMessag
           @activate="press(k)"
         />
       </div>
-      <div v-else key="confirm" class="confirm" :style="confirmStyle" role="alertdialog" :aria-label="`${LABEL[armed]} now?`">
+      <div v-else key="confirm" ref="confirmEl" class="confirm" :style="confirmStyle" @focusout="onFocusOut" role="alertdialog" :aria-label="`${LABEL[armed]} now?`">
         <span class="q" :style="{ fontSize: `${a.px(14)}px`, marginRight: `${a.px(10)}px` }" data-ink :data-ink-color="a.fg" :data-ink-fill="a.controlSolid" :data-ink-fill-alpha="a.controlAlpha">{{ LABEL[armed] }} now?</span>
-        <Button ref="cancel" kind="bare" label="Cancel" :force="forceFocus === 'cancel' ? 'focus' : undefined" @activate="emit('update:armed', null)" />
+        <Button ref="cancel" kind="bare" label="Cancel" data-confirm-cancel :force="forceFocus === 'cancel' ? 'focus' : undefined" @activate="emit('update:armed', null)" />
         <Button kind="danger" :label="LABEL[armed]" @activate="confirm" />
       </div>
     </Transition>
