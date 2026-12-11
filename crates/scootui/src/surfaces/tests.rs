@@ -3,7 +3,7 @@
 
 use wayland_client::protocol::wl_shm;
 
-use super::{Demand, Effect, Frame, Plan, SlotState, pick};
+use super::{Buffers, Demand, Effect, Frame, Plan, SlotState, pick};
 use crate::density::Scale;
 use crate::output::Size;
 
@@ -357,4 +357,11 @@ fn pick_is_none_while_the_compositor_holds_everything() {
     assert_eq!(pick(slots.iter().copied(), (20, 20), Xrgb8888), None);
     let empty: [Option<SlotState>; 2] = [None, None];
     assert_eq!(pick(empty.iter().copied(), (20, 20), Xrgb8888), Some(0));
+}
+
+#[test]
+fn an_empty_pool_can_always_take_a_slot() {
+    let buffers = Buffers::new(c"test");
+    assert!(buffers.can_take((10, 10), wl_shm::Format::Xrgb8888));
+    assert!(buffers.can_take((1, 1), wl_shm::Format::Argb8888));
 }

@@ -14,6 +14,7 @@ use wayland_client::protocol::wl_keyboard::WlKeyboard;
 use wayland_client::protocol::wl_output::WlOutput;
 use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::protocol::wl_shm::WlShm;
+use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Proxy, QueueHandle};
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_manager_v1::ExtSessionLockManagerV1;
@@ -98,6 +99,8 @@ pub struct Ui {
 pub struct App {
     pub qh: QueueHandle<App>,
     pub compositor: Option<WlCompositor>,
+    /// Each lock surface's band is a subsurface (see `output.rs`).
+    pub subcompositor: Option<WlSubcompositor>,
     pub shm: Option<WlShm>,
     pub manager: Option<ExtSessionLockManagerV1>,
     /// `wp_presentation`, when the compositor offers it: how an output's
@@ -160,14 +163,27 @@ impl App {
         if output.lock.is_some() || self.phase == Phase::Done {
             return;
         }
-        let (Some(lock), Some(compositor)) = (self.lock.as_ref(), self.compositor.as_ref()) else {
+        let (Some(lock), Some(compositor), Some(subcompositor)) = (
+            self.lock.as_ref(),
+            self.compositor.as_ref(),
+            self.subcompositor.as_ref(),
+        ) else {
             return;
         };
         let surface = compositor.create_surface(&self.qh, output.global);
         let role =
             lock.proxy
                 .get_lock_surface(&surface, &output.wl_output, &self.qh, output.global);
-        output.lock = Some(LockSurface::new(surface, role));
+        // The bands (the clock's and the card's): synchronized (the
+        // default), so their commits apply with the lock surface's and
+        // every frame is whole.
+        let band = || {
+            let band = compositor.create_surface(&self.qh, output.global);
+            let subsurface = subcompositor.get_subsurface(&band, &surface, &self.qh, output.global);
+            (band, subsurface)
+        };
+        let bands = [band(), band()];
+        output.lock = Some(LockSurface::new(surface, role, bands));
     }
 
     /// Cover every output that has no lock surface yet (after the lock

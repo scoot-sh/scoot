@@ -30,6 +30,7 @@ pub mod auth;
 pub mod avatar;
 pub mod backdrop;
 pub mod bake;
+pub mod band;
 pub mod cli;
 pub mod clock;
 pub mod input;

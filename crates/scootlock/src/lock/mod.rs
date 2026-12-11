@@ -159,6 +159,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
     let mut app = App {
         qh: queue.handle(),
         compositor: None,
+        subcompositor: None,
         shm: None,
         manager: None,
         presentation: None,
@@ -212,9 +213,10 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         ));
         return exit::NOT_LOCKED;
     };
-    if app.compositor.is_none() || app.shm.is_none() {
+    if app.compositor.is_none() || app.subcompositor.is_none() || app.shm.is_none() {
         warn(format_args!(
-            "scootlock: the compositor offers no wl_compositor or wl_shm; not locking"
+            "scootlock: the compositor offers no wl_compositor, wl_subcompositor or wl_shm; \
+             not locking"
         ));
         return exit::NOT_LOCKED;
     }

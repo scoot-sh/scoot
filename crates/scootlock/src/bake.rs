@@ -1,4 +1,4 @@
-//! The bake: what is folded into an output's backdrop once, when its scene
+//! The bake: what is folded into an output's backdrop once, when its frame
 //! is built, so no frame after pays for it. The scrim (the look's
 //! `background` laid over the picture, a horizontal gradient for the
 //! editorial layout, flat for hero), the contrast solver that raises it
