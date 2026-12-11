@@ -1531,3 +1531,50 @@ fn a_new_bell_spot_asks_for_a_layout_and_the_same_one_does_not() {
     app.set_bells(std::slice::from_ref(&spot), 1);
     assert!(!app.refresh_due, "the same generation changes nothing");
 }
+
+/// 2026-11-29 02:06:00 UTC, in ms: 21:06 in New York, 07:36 in Kolkata.
+const ZONE_T: u64 = 1_795_917_960_000;
+
+/// An app whose zone is the file at `path` (New York to start), not the
+/// process's `TZ`: tests never set the environment.
+fn app_zoned_at(path: &std::path::Path) -> App {
+    std::fs::write(path, NEW_YORK_TZIF).expect("zone file");
+    let mut app = App::new(Config::default(), Look::default());
+    let spec = scoot_rt::tz::zone::Spec::resolve(Some(path.as_os_str()), None);
+    let (zone, tz, problem) = Zone::from_spec(spec);
+    assert_eq!(problem, None);
+    app.zone = zone;
+    app.wall = Wall::new(tz, crate::config::TimeFormat::H24);
+    assert_eq!(app.wall.label(ZONE_T, ZONE_T), "21:06");
+    app
+}
+
+const NEW_YORK_TZIF: &[u8] =
+    include_bytes!("../../../scoot-rt/src/tz/fixtures/America_New_York.slim.tzif");
+const KOLKATA_TZIF: &[u8] =
+    include_bytes!("../../../scoot-rt/src/tz/fixtures/Asia_Kolkata.slim.tzif");
+
+#[test]
+fn a_layout_with_no_cards_leaves_the_zone_file_unread() {
+    // An idle transition or the last card leaving lays out an empty
+    // stack: nothing on it writes a time, so the zone file is not
+    // touched (on a slow filesystem each `statx` sleeps, a wakeup at
+    // idle). The change waits for the next card.
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("localtime");
+    let mut app = app_zoned_at(&path);
+    std::fs::write(&path, KOLKATA_TZIF).expect("new zone");
+    sync_zone(&mut app.zone, &mut app.wall, false);
+    assert_eq!(app.wall.label(ZONE_T, ZONE_T), "21:06");
+}
+
+#[test]
+fn a_zone_changed_while_no_card_was_up_reaches_the_next_card() {
+    let dir = tempfile::tempdir().expect("scratch");
+    let path = dir.path().join("localtime");
+    let mut app = app_zoned_at(&path);
+    std::fs::write(&path, KOLKATA_TZIF).expect("new zone");
+    sync_zone(&mut app.zone, &mut app.wall, false);
+    sync_zone(&mut app.zone, &mut app.wall, true);
+    assert_eq!(app.wall.label(ZONE_T, ZONE_T), "07:36");
+}

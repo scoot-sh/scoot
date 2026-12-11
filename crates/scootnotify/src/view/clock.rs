@@ -116,7 +116,11 @@ impl Zone {
     /// Reads the environment's zone: the zone, and one line for stderr
     /// when it fell back to UTC.
     pub fn from_env() -> (Self, Tz, Option<String>) {
-        let spec = Spec::from_env();
+        Self::from_spec(Spec::from_env())
+    }
+
+    /// Reads the zone `spec` names, as [`Zone::from_env`] does.
+    pub fn from_spec(spec: Spec) -> (Self, Tz, Option<String>) {
         let stamp = spec.path().and_then(zone::stamp);
         let loaded = zone::load(&spec);
         (Self { spec, stamp }, loaded.tz, loaded.problem)
