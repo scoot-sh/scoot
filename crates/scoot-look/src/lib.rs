@@ -95,6 +95,7 @@ pub mod render;
 pub mod resolve;
 pub mod resolved;
 pub mod retired;
+pub mod scene;
 pub mod schema;
 pub mod state;
 pub mod static_leaves;

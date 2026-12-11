@@ -6324,3 +6324,120 @@ fn a_washed_out_translucent_bar_refuses_a_shipped_look_and_warns_every_other() {
 }
 
 mod wallpaper_tests;
+
+/// Applies `look-a` of a fixture whose wallpaper is `wallpaper.png` with
+/// `scene` (if any) beside it, and returns the rendered `greet.toml`.
+fn greet_with_scene(fixture: &Fixture, scene: Option<&str>) -> toml::Table {
+    let dir = fixture._root.join("looks").join("look-a");
+    let scene_path = dir.join("wallpaper.scene.json");
+    match scene {
+        Some(text) => std::fs::write(&scene_path, text).expect("a scene"),
+        None => {
+            let _ = std::fs::remove_file(&scene_path);
+        }
+    }
+    let fonts = fixture._root.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("a fonts dir");
+    let checks = FakeChecks::with_fonts(&fonts);
+    let mut compositor = FakeCompositor::not_running();
+    apply_with_live(
+        "look-a",
+        &options(),
+        &fixture.catalog,
+        &fixture.cache,
+        &fixture.state,
+        Some(&fixture.config),
+        &mut compositor,
+        &[],
+        &checks,
+        &FakeDconf::absent(),
+        &ScriptedLeaves::failing(),
+        &[],
+    )
+    .expect("an offline apply succeeds");
+    let rendered = PathBuf::from(&record_of(&fixture.state).rendered);
+    let greet = std::fs::read_to_string(rendered.join("greet.toml")).expect("greet.toml");
+    toml::from_str(&greet).expect("greet.toml parses")
+}
+
+/// A fixture whose `look-a` wears `wallpaper.png`, with `extra` appended.
+fn fixture_with_image(tag: &str, extra: &str) -> Fixture {
+    let scratch = scratch(tag);
+    let root: PathBuf = scratch.path().to_owned();
+    let sources = root.join("looks");
+    let dir = sources.join("look-a");
+    std::fs::create_dir_all(&dir).expect("a look dir");
+    let text = look_toml("look-a").replace("color = \"#2B3648\"", "image = \"wallpaper.png\"");
+    std::fs::write(dir.join("look.toml"), format!("{text}{extra}")).expect("a look.toml");
+    std::fs::write(dir.join("wallpaper.png"), b"not decoded by the fake checks").expect("an image");
+    let catalog = discover_ordered(&[(sources, Origin::User)]);
+    assert_eq!(catalog.entries.len(), 1, "notes: {:?}", catalog.notes);
+    Fixture {
+        catalog,
+        cache: root.join("cache"),
+        state: root.join("state"),
+        config: root.join("config"),
+        _scratch: scratch,
+        _root: root,
+    }
+}
+
+fn text_side(greet: &toml::Table) -> Option<&str> {
+    greet.get("text-side").and_then(toml::Value::as_str)
+}
+
+#[test]
+fn the_lock_text_follows_the_scene_beside_the_worn_wallpaper() {
+    let fixture = fixture_with_image("lock-scene", "");
+    assert_eq!(text_side(&greet_with_scene(&fixture, None)), None);
+    assert_eq!(
+        text_side(&greet_with_scene(
+            &fixture,
+            Some(r#"{"composition":"left"}"#)
+        )),
+        Some("right")
+    );
+    // An edited scene re-renders: the composition keys the cache.
+    assert_eq!(
+        text_side(&greet_with_scene(
+            &fixture,
+            Some(r#"{"composition":"center"}"#)
+        )),
+        Some("center")
+    );
+    assert_eq!(
+        text_side(&greet_with_scene(&fixture, Some(r#"{"layers":[]}"#))),
+        Some("left")
+    );
+    // A scene that does not read names no subject.
+    assert_eq!(text_side(&greet_with_scene(&fixture, Some("{"))), None);
+}
+
+#[test]
+fn the_looks_text_side_wins_over_its_scene() {
+    let fixture = fixture_with_image(
+        "lock-scene-key",
+        "\n[apps.scootlock]\ntext-side = \"left\"\n",
+    );
+    assert_eq!(
+        text_side(&greet_with_scene(
+            &fixture,
+            Some(r#"{"composition":"left"}"#)
+        )),
+        Some("left")
+    );
+}
+
+#[test]
+fn a_color_wallpaper_puts_no_side_in_the_render() {
+    let fixture = fixture("lock-scene-color");
+    let dir = fixture._root.join("looks").join("look-a");
+    // A scene file with no image to paint names nothing.
+    std::fs::write(
+        dir.join("wallpaper.scene.json"),
+        r#"{"composition":"left"}"#,
+    )
+    .expect("a scene");
+    let greet = greet_with_scene(&fixture, Some(r#"{"composition":"left"}"#));
+    assert_eq!(text_side(&greet), None);
+}

@@ -19,6 +19,7 @@ fn inputs() -> RenderInputs {
     RenderInputs {
         wallpaper_from: None,
         wallpaper_abs: Some("/cache/wallpaper.png".to_string()),
+        wallpaper_composition: None,
         ui_font_file: None,
         bar_popup: true,
         bar_drop_sections: Vec::new(),
@@ -1122,7 +1123,7 @@ fn greet_fragment_carries_the_shell_contract() {
     // radius. The minimal look's defaults resolve surface to the
     // background, hover/focus/selection to the accent, border to dim,
     // and accent-fg/selection-text to the background.
-    let frag = render_greet(&moonrise()).expect("renders");
+    let frag = render_greet(&moonrise(), &crate::render::RenderInputs::default()).expect("renders");
     for line in [
         "background = \"#2B3648\"",
         "foreground = \"#F6EEDC\"",
@@ -1170,7 +1171,7 @@ fn greet_fragment_stays_opaque() {
     let raw = parse_look_toml(text.as_bytes()).expect("parses");
     let map = BTreeMap::from([("x".to_string(), (raw, Origin::User))]);
     let look = resolve(&map, "x").expect("resolves");
-    let frag = render_greet(&look).expect("renders");
+    let frag = render_greet(&look, &crate::render::RenderInputs::default()).expect("renders");
     assert!(
         frag.contains("opacity = 1.0"),
         "greeter follows popups opacity:\n{frag}"
@@ -1187,7 +1188,7 @@ fn greet_overrides_merge() {
     let raw = parse_look_toml(text.as_bytes()).expect("parses");
     let map = BTreeMap::from([("x".to_string(), (raw, Origin::User))]);
     let look = resolve(&map, "x").expect("resolves");
-    let frag = render_greet(&look).expect("renders");
+    let frag = render_greet(&look, &crate::render::RenderInputs::default()).expect("renders");
     assert_eq!(
         frag.matches("[colors]").count(),
         1,
@@ -1202,7 +1203,7 @@ fn greet_overrides_merge() {
         "scootgreet".to_string(),
         BTreeMap::from([("binds.foo".to_string(), toml::Value::String("x".into()))]),
     )]);
-    assert!(render_greet(&look).is_err());
+    assert!(render_greet(&look, &crate::render::RenderInputs::default()).is_err());
 }
 
 #[test]
@@ -1375,7 +1376,7 @@ fn effects_reach_the_notifier_and_launcher_fragments_and_no_other() {
             .expect("TOML");
     assert_eq!(launch["shadow"].as_str(), Some("soft"));
     assert_eq!(launch["fill"].as_str(), Some("gradient"));
-    let greet = render_greet(&look).expect("renders");
+    let greet = render_greet(&look, &crate::render::RenderInputs::default()).expect("renders");
     assert!(
         !greet.contains("shadow") && !greet.contains("fill"),
         "{greet}"
@@ -1444,7 +1445,7 @@ fn a_hand_built_look_with_a_bad_effect_value_is_refused_not_rendered() {
     // The launcher reads the keys, so it refuses the same bad values.
     assert!(render_launch(&look, &RenderInputs::default()).is_err());
     // An app that never reads the keys does not look at them.
-    assert!(render_greet(&look).is_ok());
+    assert!(render_greet(&look, &crate::render::RenderInputs::default()).is_ok());
 }
 
 #[test]
@@ -1476,7 +1477,7 @@ fn motion_reaches_the_notifier_and_launcher_fragments_and_no_other() {
     assert_eq!(launch["motion-duration-ms"].as_integer(), Some(380));
     assert_eq!(launch["motion-bounce"].as_float(), Some(0.12));
     assert!(launch.get("card").is_none());
-    let greet = render_greet(&look).expect("renders");
+    let greet = render_greet(&look, &crate::render::RenderInputs::default()).expect("renders");
     assert!(!greet.contains("motion"), "{greet}");
 }
 
@@ -1508,7 +1509,7 @@ fn a_hand_built_look_with_a_bad_motion_value_is_refused_not_rendered() {
     // The launcher reads the same keys and refuses the same values; an app
     // that never reads them does not look at them.
     assert!(render_launch(&look, &RenderInputs::default()).is_err());
-    assert!(render_greet(&look).is_ok());
+    assert!(render_greet(&look, &crate::render::RenderInputs::default()).is_ok());
 }
 
 #[test]
@@ -1547,7 +1548,7 @@ fn card_style_keys_reach_the_notifier_fragment_and_no_other() {
         with_effects("[apps.scootnotify]\n\"card.mark\" = \"stripe\"\n\"title.weight\" = 500\n");
     for other in [
         render_launch(&look, &RenderInputs::default()),
-        render_greet(&look),
+        render_greet(&look, &crate::render::RenderInputs::default()),
     ] {
         let other = other.expect("renders");
         assert!(
@@ -1583,7 +1584,7 @@ fn the_resolved_ui_font_rides_launch_and_notify_as_font_file() {
     }
     // The greeter reads the sans, not the UI font: no such key.
     assert!(
-        !render_greet(&moonrise())
+        !render_greet(&moonrise(), &crate::render::RenderInputs::default())
             .expect("renders")
             .contains("font-file")
     );
@@ -1707,7 +1708,11 @@ fn the_frosted_backdrop_reaches_the_notifier_alone() {
     // neither reports an unknown one.
     let launch = render_launch(&look, &RenderInputs::default()).expect("renders");
     assert!(!launch.contains("backdrop"), "{launch}");
-    assert!(!render_greet(&look).expect("renders").contains("backdrop"));
+    assert!(
+        !render_greet(&look, &crate::render::RenderInputs::default())
+            .expect("renders")
+            .contains("backdrop")
+    );
     let plain = render_notify(&moonrise(), &RenderInputs::default()).expect("renders");
     assert!(!plain.contains("backdrop"), "{plain}");
 }
