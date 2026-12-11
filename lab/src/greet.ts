@@ -6,11 +6,15 @@
 // draw the same view model and differ only in composition.
 //
 // The greeter is lab-only today (no crates/scootgreet UI yet); fidelity.ts
-// names it and every native effect it needs. The widgets (the secret field,
-// the user and session pickers, the power confirm, the clock) are
-// placeholders for the scootui input components
-// (https://linear.app/yackey-labs/issue/YAC-538), built from existing
-// tokens so the real ones swap in without moving the composition.
+// names it and every native effect it needs. The widgets are the auth
+// kit's (src/scene/auth/: the password field and its message row, the user
+// and session pickers, the power row, the clock), the same components the
+// lock screen draws, and the text rules are the kit's too: one sanitizer
+// (scene/auth/text.ts boundText) and one lockout line (tokens/auth.ts).
+
+import { lockoutText } from "./tokens/auth"
+import { boundText, BOUNDS, GREET_MAX_MESSAGES } from "./scene/auth/text"
+import { OTHER_USER, type PowerAction } from "./scene/auth/types"
 
 /** The directions, the default first (LOOKS.md, "The greeter"). */
 export const GREET_VARIANTS = ["editorial", "hero", "card", "column"] as const
@@ -60,6 +64,11 @@ export const POWER_LABEL: Record<GreetPower, string> = { suspend: "Suspend", res
 /** The inline confirm's question. */
 export const CONFIRM_TEXT: Record<GreetConfirm, string> = { restart: "Restart now?", poweroff: "Shut down now?" }
 
+/** The greeter's confirm as the kit's PowerActions arms it ("poweroff" is the kit's "shutdown"). */
+export const armedOf = (c: GreetConfirm | null): Exclude<PowerAction, "suspend"> | null => (c === "poweroff" ? "shutdown" : c)
+/** The kit's armed action as the greeter's confirm. */
+export const confirmOf = (a: Exclude<PowerAction, "suspend"> | null): GreetConfirm | null => (a === "shutdown" ? "poweroff" : a)
+
 export interface GreetUser {
   /** The login name. */
   name: string
@@ -96,59 +105,44 @@ export const GREET_SAMPLE = {
   otpTyped: "482 9",
 } as const
 
+/**
+ * The lab's fixed clock ("9:06 pm", state.clock) as the moment the kit's
+ * Clock draws: the sample day, Tuesday, December 1, so captures are
+ * reproducible. Null (a live clock, or text that is not a time) draws the
+ * live minute.
+ */
+export function greetNow(clock: string | null): Date | null {
+  const m = clock === null ? null : /^\s*(\d{1,2}):(\d{2})\s*([ap])?\.?\s?m?\.?\s*$/i.exec(clock)
+  if (!m) return null
+  let h = Number(m[1])
+  const min = Number(m[2])
+  if (min > 59 || h > 23 || (m[3] && (h < 1 || h > 12))) return null
+  if (m[3]) h = (h % 12) + (m[3].toLowerCase() === "p" ? 12 : 0)
+  return new Date(2026, 11, 1, h, min)
+}
+
 /** The most dots a secret field shows before it scrolls (brief §1.3: left-aligned and scrolling once they do not fit). */
 export const MAX_DOTS = 22
 
 // --- untrusted text (https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a, "Security model" and the
 // client's bounds): PAM messages, GECOS names and session names come from
-// outside the greeter, so each is stripped of control characters and cut to
-// a byte bound before anything draws it. No markup is interpreted.
+// outside the greeter, so each goes through the kit's shared boundText
+// (scene/auth/text.ts, the twin of scootui::bound_text) before anything
+// draws it: messages at BOUNDS.greeterMessage (512 bytes), names at
+// BOUNDS.name (128 bytes), the newest GREET_MAX_MESSAGES (4) messages. No
+// markup is interpreted.
 
-/** At most this many messages show (the newest). */
-export const MAX_MESSAGES = 4
-/** A message's bound, UTF-8 bytes. */
-export const MESSAGE_MAX_BYTES = 512
-/** A GECOS full name's, login name's or session name's bound, UTF-8 bytes. */
-export const NAME_MAX_BYTES = 128
 /** Accepted from an agent for `pam`: entries, and characters each (the bounds above then apply). */
 export const PAM_INPUT_MAX = { entries: 16, chars: 4096 } as const
 
-// C0, DEL, C1, and the bidi embedding, override and isolate controls (a
-// name or message must not reorder the text around it).
-const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu
-const utf8 = new TextEncoder()
-
-/**
- * Untrusted text made safe to draw: control characters removed, runs of
- * white space collapsed, and cut at a character boundary so its UTF-8 is at
- * most `maxBytes`, with "…" (3 bytes) marking a cut.
- */
-export function boundText(text: string, maxBytes: number): string {
-  const clean = text.replace(CONTROLS, " ").replace(/\s+/gu, " ").trim()
-  if (utf8.encode(clean).length <= maxBytes) return clean
-  // Too small for even the ellipsis: nothing fits.
-  if (!(maxBytes >= 3)) return ""
-  const room = maxBytes - 3
-  let out = ""
-  let bytes = 0
-  for (const ch of clean) {
-    const n = utf8.encode(ch).length
-    if (bytes + n > room) break
-    out += ch
-    bytes += n
-  }
-  return out.trimEnd() + "…"
-}
-
-/** A name (GECOS, login, session) bounded for drawing. */
-export const boundName = (name: string) => boundText(name, NAME_MAX_BYTES)
+const boundName = (name: string) => boundText(name, BOUNDS.name)
 
 export interface GreetState {
   variant: GreetVariant
   scenario: GreetScenario
   users: GreetUserMode
-  /** Which listed user is chosen (list mode). */
-  user: number
+  /** The chosen listed user's raw login (list mode), or OTHER_USER for "Other…": the identity, never the display name. */
+  user: string
   /** Caps Lock is on. */
   caps: boolean
   /** The session popup is open. */
@@ -168,7 +162,7 @@ export function defaultGreet(): GreetState {
     variant: DEFAULT_GREET_VARIANT,
     scenario: "idle",
     users: "typed",
-    user: 0,
+    user: GREET_SAMPLE.users[0]!.name,
     caps: false,
     sessionOpen: false,
     session: 0,
@@ -222,6 +216,9 @@ export const CAPS_TEXT = "Caps Lock is on"
 export const CHECKING_TEXT = "Signing in…"
 
 export interface GreetRow {
+  /** The raw login: the row's identity. */
+  login: string
+  /** The login, bounded for display. */
   name: string
   /** The name line: the full name, else the login name. */
   title: string
@@ -232,7 +229,16 @@ export interface GreetRow {
 }
 
 export interface GreetView {
-  /** The chosen user (list mode), drawn as avatar + name above the field. */
+  /**
+   * The name is typed, not picked: no list, or "Other…" chosen from one.
+   * Such a name is not known to exist, so a failure names the username too
+   * and a lockout shows only the greeter's own line. Decided by how the user
+   * was chosen, never by how many are listed.
+   */
+  typed: boolean
+  /** The chosen login in list mode (OTHER_USER for "Other…"), else null. */
+  chosen: string | null
+  /** The chosen listed user (list mode, not Other…), drawn as avatar + name above the field. */
   user: GreetRow | null
   /** The config's list (list mode only); the direction draws "Other…" after it. Null when nothing is listed. */
   list: GreetRow[] | null
@@ -270,33 +276,25 @@ export function initialsOf(user: GreetUser): string {
  * place when the full name is empty, and under it when another listed user
  * has the same full name.
  */
-export function userRows(users: readonly GreetUser[], chosen: number): GreetRow[] {
+export function userRows(users: readonly GreetUser[], chosen: string | null): GreetRow[] {
   const fulls = users.map((u) => boundName(u.full))
   return users.map((u, i) => {
     const full = fulls[i]!
     const name = boundName(u.name)
     const shared = full !== "" && fulls.some((o, j) => j !== i && o === full)
-    return { name, title: full || name, sub: shared ? name : null, initials: initialsOf(u), chosen: i === chosen }
+    return { login: u.name, name, title: full || name, sub: shared ? name : null, initials: initialsOf(u), chosen: u.name === chosen }
   })
 }
 
 /**
- * The greeter's own lockout text, the same whatever the cause (a wrong
- * password, an unknown user, pam_faillock), so it never tells whether an
- * account exists. Seconds under a minute, else whole minutes rounded up;
- * null once the lockout is over (0 or less), never "in 0 seconds".
+ * The greeter's own lockout line for `ms` left (milliseconds, as its
+ * countdown's timer measures it): the kit's text (tokens/auth.ts
+ * lockoutText), the same whatever the cause (a wrong password, an unknown
+ * user, pam_faillock), so it never tells whether an account exists.
+ * Seconds under a minute, else whole minutes rounded up; once it is over,
+ * "You can try again now.", never "in 0 seconds".
  */
-export function lockoutText(seconds: number): string | null {
-  if (!Number.isFinite(seconds)) return null
-  const s = Math.ceil(seconds)
-  if (s <= 0) return null
-  if (s < 60) return `Too many attempts. Try again in ${s} ${s === 1 ? "second" : "seconds"}.`
-  const m = Math.ceil(s / 60)
-  return `Too many attempts. Try again in ${m} ${m === 1 ? "minute" : "minutes"}.`
-}
-
-/** The lockout text for `ms` left (milliseconds, as the countdown's timer measures it). */
-export const lockoutTextMs = (ms: number) => lockoutText(Math.ceil(ms / 1000))
+export const lockoutTextMs = (ms: number) => lockoutText(Number.isFinite(ms) ? Math.ceil(ms / 1000) : 0)
 
 /**
  * How long until the lockout text changes, `ms` before the lockout ends:
@@ -312,6 +310,7 @@ export function lockoutWakeMs(ms: number): number | null {
 }
 
 const clampIndex = (i: number, n: number) => Math.max(0, Math.min(n - 1, i))
+const isListed = (login: unknown): login is string => typeof login === "string" && GREET_SAMPLE.users.some((u) => u.name === login)
 
 const dotsOf = (n: number) => Math.max(0, Math.min(MAX_DOTS, Math.floor(n)))
 const field = (id: GreetField["id"], prompt: string, state: FieldState, focused: boolean, rest: Partial<GreetField> = {}): GreetField => ({
@@ -329,21 +328,22 @@ const field = (id: GreetField["id"], prompt: string, state: FieldState, focused:
 /** What a scenario shows. Every direction draws this, nothing else. */
 export function greetView(s: GreetState): GreetView {
   const listed = s.users === "list"
-  const users = GREET_SAMPLE.users
-  const chosenIndex = clampIndex(s.user, users.length)
-  const rows = userRows(users, chosenIndex)
+  const chosen = listed ? (s.user === OTHER_USER || isListed(s.user) ? s.user : GREET_SAMPLE.users[0]!.name) : null
+  // How the user was chosen, never how many are listed: no list, or Other….
+  const typed = !listed || chosen === OTHER_USER
+  const rows = userRows(GREET_SAMPLE.users, chosen)
   const sc = s.scenario
   const fields: GreetField[] = []
   const done: GreetDone[] = []
   const messages: MessageLine[] = []
-  // Typed mode: the name is its own echoed field ("Username", brief §4),
-  // focused at idle; once the conversation starts it stays, filled and disabled.
-  if (!listed)
+  // A typed name is its own echoed field ("Username", brief §4), focused at
+  // idle; once the conversation starts it stays, filled and disabled.
+  if (typed)
     fields.push(
       sc === "idle" ? field("user", "Username", "idle", true, { echo: true }) : field("user", "Username", "disabled", false, { echo: true, text: GREET_SAMPLE.typedUser }),
     )
-  // Listed: the preselected user's prompt has focus at once; typed: after the name.
-  const focusPrompt = listed || sc !== "idle"
+  // A picked user's prompt has focus at once; a typed name's after the name.
+  const focusPrompt = !typed || sc !== "idle"
   switch (sc) {
     case "idle":
       fields.push(field("secret", "Password", "idle", focusPrompt))
@@ -354,20 +354,23 @@ export function greetView(s: GreetState): GreetView {
     case "info":
       // An info MessageLine while the field stays idle: the newest MAX_MESSAGES of what PAM sent.
       fields.push(field("secret", "Password", "idle", true))
-      for (const text of (s.pam ?? [GREET_SAMPLE.info]).slice(-MAX_MESSAGES)) messages.push({ kind: "info", text })
+      for (const text of (s.pam ?? [GREET_SAMPLE.info]).slice(-GREET_MAX_MESSAGES)) messages.push({ kind: "info", text })
       break
     case "checking":
       fields.push(field("secret", "Password", "checking", true, { dots: dotsOf(GREET_SAMPLE.typed) }))
       break
     case "failed":
       fields.push(field("secret", "Password", "failed", true))
-      messages.push({ kind: "error", text: listed ? "That password didn't work. Try again." : "That username and password didn't match. Try again." })
+      messages.push({ kind: "error", text: typed ? "That username and password didn't match. Try again." : "That password didn't work. Try again." })
       break
     case "lockout": {
-      // Over (0 s left): the field is idle and focused again and the line is gone.
-      const text = lockoutText(s.lockoutSeconds)
-      fields.push(field("secret", "Password", text ? "lockout" : "idle", !text))
-      if (text) messages.push({ kind: "lockout", text })
+      // The greeter's own backoff, whatever the cause: its countdown, never
+      // PAM's text (which, for a typed name, would confirm the account).
+      // Over (0 s left): the field is idle and focused again, and the row
+      // says so until the next key, as on the lock screen.
+      const over = !(s.lockoutSeconds > 0)
+      fields.push(field("secret", "Password", over ? "idle" : "lockout", over))
+      messages.push(over ? { kind: "info", text: lockoutText(0) } : { kind: "lockout", text: lockoutText(s.lockoutSeconds) })
       break
     }
     case "otp":
@@ -388,13 +391,15 @@ export function greetView(s: GreetState): GreetView {
   const checking = prompt.state === "checking"
   const hints = [...(prompt.caps ? [CAPS_TEXT] : []), ...(checking ? [CHECKING_TEXT] : [])]
   return {
-    user: listed ? rows[chosenIndex]! : null,
+    typed,
+    chosen,
+    user: rows.find((r) => r.chosen) ?? null,
     list: listed ? rows : null,
     done,
     fields,
     hints,
     // Untrusted text on its way to the screen: each line bounded (PAM's already cut to the newest MAX_MESSAGES).
-    messages: messages.map((m) => ({ kind: m.kind, text: boundText(m.text, MESSAGE_MAX_BYTES) })),
+    messages: messages.map((m) => ({ kind: m.kind, text: boundText(m.text, BOUNDS.greeterMessage) })),
     shake: prompt.state === "failed",
     session: boundName(GREET_SAMPLE.sessions[clampIndex(s.session, GREET_SAMPLE.sessions.length)]!),
     sessions: GREET_SAMPLE.sessions.map((name, i) => ({ name: boundName(name), chosen: i === clampIndex(s.session, GREET_SAMPLE.sessions.length) })),
@@ -407,6 +412,7 @@ export function greetView(s: GreetState): GreetView {
 
 const has = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === "string" && (list as readonly string[]).includes(v)
 const isIndex = (v: unknown, n: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < n
+const listedLogins = () => [...GREET_SAMPLE.users.map((u) => u.name), OTHER_USER]
 
 /** Options `lab.setGreeter` takes; every key optional. */
 export interface GreetOptions {
@@ -414,7 +420,8 @@ export interface GreetOptions {
   variant?: GreetVariant
   scenario?: GreetScenario
   users?: GreetUserMode
-  user?: number
+  /** A listed login, or OTHER_USER. */
+  user?: string
   caps?: boolean
   sessionOpen?: boolean
   session?: number
@@ -455,7 +462,8 @@ export function applyGreetOptions(s: GreetState, opts: unknown): { ok: true } | 
   if (o.variant !== undefined && !has(GREET_VARIANTS, o.variant)) return { ok: false, error: `variant: ${GREET_VARIANTS.join(", ")}` }
   if (o.scenario !== undefined && !has(GREET_SCENARIOS, o.scenario)) return { ok: false, error: `scenario: ${GREET_SCENARIOS.join(", ")}` }
   if (o.users !== undefined && !has(GREET_USER_MODES, o.users)) return { ok: false, error: `users: ${GREET_USER_MODES.join(", ")}` }
-  if (o.user !== undefined && !isIndex(o.user, GREET_SAMPLE.users.length)) return { ok: false, error: `user: a whole number 0 to ${GREET_SAMPLE.users.length - 1}` }
+  if (o.user !== undefined && o.user !== OTHER_USER && !isListed(o.user))
+    return { ok: false, error: `user: a listed login (${GREET_SAMPLE.users.map((u) => u.name).join(", ")}) or "\\u0000other" for Other…` }
   if (o.caps !== undefined && typeof o.caps !== "boolean") return { ok: false, error: "caps must be true or false" }
   if (o.sessionOpen !== undefined && typeof o.sessionOpen !== "boolean") return { ok: false, error: "sessionOpen must be true or false" }
   if (o.session !== undefined && !isIndex(o.session, GREET_SAMPLE.sessions.length)) return { ok: false, error: `session: a whole number 0 to ${GREET_SAMPLE.sessions.length - 1}` }
@@ -471,7 +479,7 @@ export function applyGreetOptions(s: GreetState, opts: unknown): { ok: true } | 
   if (o.variant !== undefined) s.variant = o.variant as GreetVariant
   if (o.scenario !== undefined) s.scenario = o.scenario as GreetScenario
   if (o.users !== undefined) s.users = o.users as GreetUserMode
-  if (o.user !== undefined) s.user = o.user as number
+  if (o.user !== undefined) s.user = o.user as string
   if (o.caps !== undefined) s.caps = o.caps as boolean
   if (o.sessionOpen !== undefined) s.sessionOpen = o.sessionOpen as boolean
   if (o.session !== undefined) s.session = o.session as number
@@ -488,11 +496,12 @@ export function describeGreeter() {
     scenarios: [...GREET_SCENARIOS],
     fieldStates: [...FIELD_STATES],
     users: [...GREET_USER_MODES],
-    listedUsers: GREET_SAMPLE.users.map((u) => u.name),
+    /** The logins `user` takes; the last is OTHER_USER ("\u0000other"), "Other…". */
+    listedUsers: listedLogins(),
     sessions: [...GREET_SAMPLE.sessions],
     power: [...GREET_POWER],
     confirms: [...GREET_CONFIRMS],
     options: "lab.setGreeter({ open, variant, scenario, users, user, caps, sessionOpen, session, confirm, lockoutSeconds, pam })",
-    bounds: { messages: MAX_MESSAGES, messageBytes: MESSAGE_MAX_BYTES, nameBytes: NAME_MAX_BYTES },
+    bounds: { messages: GREET_MAX_MESSAGES, messageBytes: BOUNDS.greeterMessage.maxBytes, nameBytes: BOUNDS.name.maxBytes },
   }
 }

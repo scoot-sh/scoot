@@ -781,7 +781,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_set_greeter",
     description:
-      "The login greeter mock (scootgreet, lab-only; it replaces the desktop while open). open; variant (editorial: the default, the text column opposite the wallpaper's subject, falling back to hero for a centered scene; hero; card; column); scenario (a preset over the field's canonical states: idle, typing, checking, failed, lockout, plus info, otp and expired); users (typed: a Username field, no list, the default; list: the config's short list) and user (index); caps; sessionOpen and session (index); confirm (restart or poweroff: the inline confirm; null: none; Suspend has none); lockoutSeconds (0: the lockout is over); pam (PAM messages for the info scenario, bounded as the native greeter bounds them). A bad key changes nothing. Returns the state and what it shows (view).",
+      "The login greeter mock (scootgreet, lab-only; it replaces the desktop while open). open; variant (editorial: the default, the text column opposite the wallpaper's subject, falling back to hero for a centered scene; hero; card; column); scenario (a preset over the field's canonical states: idle, typing, checking, failed, lockout, plus info, otp and expired); users (typed: a Username field, no list, the default; list: the config's short list) and user (the chosen user's login, or \"\\u0000other\" for Other…, which asks for a typed name like the typed mode); caps; sessionOpen and session (index); confirm (restart or poweroff: the inline confirm; null: none; Suspend has none); lockoutSeconds (0: the lockout is over, \"You can try again now.\"); pam (PAM messages for the info scenario, bounded as the native greeter bounds them). A bad key changes nothing. Returns the state and what it shows (view).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -790,7 +790,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         variant: { enum: ["editorial", "hero", "card", "column"] },
         scenario: { enum: ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired"] },
         users: { enum: ["typed", "list"] },
-        user: { type: "integer", minimum: 0 },
+        user: { type: "string", description: "The chosen user's login (describeGreeter().listedUsers), or \"\\u0000other\" for Other…" },
         caps: { type: "boolean" },
         sessionOpen: { type: "boolean" },
         session: { type: "integer", minimum: 0 },

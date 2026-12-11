@@ -3,14 +3,15 @@
 // (./surface.ts, twin of scootui surface.rs) and the UX brief
 // (https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf). Lab-only until
 // crates/scootgreet grows its UI; then its layout constants become the twin,
-// as NATIVE_CENTER is scootnotify's. The component sizes the brief proposes
-// for surface.ts (FIELD_HEIGHT, ICON_BUTTON, AVATAR, SHAKE, ...) belong to
-// the scootui input components; they are mirrored here until that lands, and
-// fidelity.ts names each as pending. Pure, so tests pin the numbers.
+// as NATIVE_CENTER is scootnotify's. The components' own sizes (the field,
+// buttons, avatars, the glow) are the auth kit's (./auth.ts, the twin of
+// scootui's surface/auth.rs); where a number here is one of them, it reads
+// the kit's. Pure, so tests pin the numbers.
 
 import { contrastRatio, mix } from "./color"
 import { appColor, type AppColor } from "./app-color"
 import { LADDER } from "./notify"
+import { BUTTON_HEIGHT, GLOW_DARK, GLOW_LIGHT, GLOW_RADIUS_PCT } from "./auth"
 import { CONTROL_RADIUS, FROSTED, GAP, ROW_INSET, ROW_RADIUS, STEP } from "./surface"
 import type { Palette } from "./resolve"
 import type { SceneComposition } from "../wallpaper/spec"
@@ -19,8 +20,8 @@ import type { SceneComposition } from "../wallpaper/spec"
 export const GREET = {
   /** The clock: output height × scale, rounded to the step, clamped (brief §1.2). */
   clock: { scale: 0.15, smallScale: 0.12, min: 72, max: 200, colonAlpha: 0.7, tracking: -0.02 },
-  /** The editorial kicker (the date in caps above the clock). */
-  kicker: { size: 13, weight: 600, tracking: 0.08, alpha: 0.8 },
+  /** The editorial kicker (the date in caps above the clock), in full `foreground` as the kit's clock draws it. */
+  kicker: { size: 13, weight: 600, tracking: 0.08 },
   /** The date under a centered clock: clock × 0.14. */
   dateScale: 0.14,
   /** The secret field: a capsule (brief §1.3). Rest fill at 40 % of full. */
@@ -33,8 +34,8 @@ export const GREET = {
   chip: { height: 28, alpha: 0.6 },
   /** Icon buttons (power): 40 px circles, 24 px from the output's edges, 12 apart (brief §1.8, §1.11). */
   power: { size: 40, edge: 24, gap: GAP, glyph: 20 },
-  /** Text buttons (the confirm row); the auth kit's BUTTON_HEIGHT 40 supersedes 36 (the same ticket). */
-  button: { height: 36, padX: 2 * STEP, radius: CONTROL_RADIUS },
+  /** Text buttons (the confirm row): the auth kit's Button, BUTTON_HEIGHT tall, in the field's height family. */
+  button: { height: BUTTON_HEIGHT, padX: 2 * STEP, radius: CONTROL_RADIUS },
   /** The focus ring: 2 px accent, offset 2 px, with a 1 px background halo at 60 % (brief §1.7). */
   ring: { width: 2, offset: 2, halo: 0.6 },
   /** The failure shake: amplitude px, duration ms, oscillations (brief §1.5). */
@@ -93,10 +94,15 @@ export const SCRIM = {
 } as const
 
 /**
- * The accent's glow behind the clock, out of 255: the brief's first numbers, superseded by the
- * auth kit's GLOW_DARK / GLOW_LIGHT (https://linear.app/yackey-labs/issue/YAC-503).
+ * The accent's glow behind a clock `clockWidth` px wide: the auth kit's
+ * bloom, as on the lock screen. `alpha` out of 255 (GLOW_DARK on dark looks,
+ * GLOW_LIGHT on light ones) and `radius` GLOW_RADIUS_PCT of the clock's
+ * width, in px.
  */
-export const GLOW_ALPHA = { dark: 26, light: 15 } as const
+export function greetGlow(dark: boolean, clockWidth: number): { alpha: number; radius: number } {
+  const w = Number.isFinite(clockWidth) ? Math.max(0, clockWidth) : 0
+  return { alpha: dark ? GLOW_DARK : GLOW_LIGHT, radius: Math.round((w * GLOW_RADIUS_PCT) / 100) }
+}
 
 export interface GreetColors {
   /** A panel, chip or icon button: the surface at FROSTED's tint over the backdrop. */
