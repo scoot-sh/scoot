@@ -1183,18 +1183,18 @@ time in ID mode into one more RGBA8 image, the size of the output. Per pixel:
 | Channel | Holds |
 |---|---|
 | R | the layer's index in `layers` + 1; 0 where no solid layer is |
-| G | depth, 0 far to 255 near: the sky is 0; the other solid layers share 1 to 255, each later one a step nearer; a `ridges` or `waves` layer takes one step per band; `terrain3d` writes its true view depth inside its step |
+| G | depth, 0 far to 255 near: the sky is 0; the other solid layers share 1 to 255, each later one a step nearer; a `ridges` or `waves` layer takes one step per band; `terrain3d` and `scene3d` write their true view depth inside their step |
 | B | the sub-index inside the layer: a ridge or wave band, a tree of a forest, a spire, a facet, a building's walls, roof and each window |
 | A | coverage: 255 where a solid layer is, 0 where none is |
 
 Only solid layers (land, sky, buildings, suns, water and the like) write
 an ID; `lab.describeCatalog().styleChain.gbuffer` lists every layer type's
-class. A `fill`, `waves`, `water` or `terrain3d` layer under 0.5 opacity
-is a tint and writes none. Light and marks (glow, stars, patterns, shaders,
+class. A `scene3d` layer's room and props are one ID; its window's glass is
+a hole, so the sky and sun seen through it keep theirs. A `fill`, `waves`,
+`water`, `terrain3d` or `scene3d` layer under 0.5 opacity is a tint and
+writes none. Light and marks (glow, stars, patterns, shaders,
 linework) write none, so a faint pattern never claims the canvas, and the
-filters leave the IDs below them as they are. A `scene3d` layer has no ID
-draw yet: the pixels it covers keep the IDs of the layers under it, so do
-not scope a stage over a scene3d room. In ID mode a solid layer draws flat,
+filters leave the IDs below them as they are. In ID mode a solid layer draws flat,
 without its light, gradients or anti-aliasing, so an edge pixel holds one
 ID; where Chromium anti-aliases a clip path anyway, the blended pixels are
 resolved to the nearer layer's ID and the layer is marked `clipped` in the

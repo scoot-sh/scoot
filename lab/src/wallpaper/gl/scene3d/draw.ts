@@ -31,7 +31,7 @@ import {
 import { buildScene } from "./build.ts"
 import type { Scene3dJob } from "./job.ts"
 import { add, cross, dot, norm, scale, sub, type Vec3 } from "./mesh.ts"
-import { DEPTH_FRAGMENT, DEPTH_VERTEX, SCENE_FRAGMENT, SCENE_VERTEX } from "./shaders.ts"
+import { DEPTH_FRAGMENT, DEPTH_VERTEX, ID_FRAGMENT, ID_VERTEX, SCENE_FRAGMENT, SCENE_VERTEX } from "./shaders.ts"
 import { keyDirection, nodeCorners, shadowOutside, solveView, type SceneModel } from "./view.ts"
 
 export const SHADOW_SIZE = 2048
@@ -39,21 +39,24 @@ export const SHADOW_SIZE = 2048
 let colorMaterial: RawShaderMaterial | null = null
 let depthMaterial: RawShaderMaterial | null = null
 let shadowTarget: WebGLRenderTarget | null = null
+let idMaterial: RawShaderMaterial | null = null
 
 /** Free the pass's materials and shadow map (the renderer is going away). */
 export function dropScene3d() {
   colorMaterial?.dispose()
   depthMaterial?.dispose()
+  idMaterial?.dispose()
   shadowTarget?.depthTexture?.dispose()
   shadowTarget?.dispose()
   colorMaterial = null
   depthMaterial = null
+  idMaterial = null
   shadowTarget = null
 }
 
 /** The pass's materials built so far (for the compile check after a warm-up draw). */
 export function scene3dMaterials(): RawShaderMaterial[] {
-  return [colorMaterial, depthMaterial].filter((m): m is RawShaderMaterial => m !== null)
+  return [colorMaterial, depthMaterial, idMaterial].filter((m): m is RawShaderMaterial => m !== null)
 }
 
 const UNIFORMS = [
@@ -296,4 +299,118 @@ export function drawScene3d(r: WebGLRenderer, job: Scene3dJob) {
     r.setRenderTarget(null)
     geometry.dispose()
   }
+}
+
+/**
+ * The nearest and farthest view depth (the distance along the view axis)
+ * of any vertex: what the ID draw maps from g1 to g0. Never under 0 or
+ * empty: with no geometry it spans [0, 1], and at one depth (a wall facing
+ * the camera) one unit from it, so the whole room takes g1 (the near end,
+ * as a flat layer does).
+ */
+export function viewDepthSpan(position: Float32Array, view: Float64Array): [number, number] {
+  let near = Infinity
+  let far = -Infinity
+  for (let i = 0; i < position.length; i += 3) {
+    const z = -(view[2]! * position[i]! + view[6]! * position[i + 1]! + view[10]! * position[i + 2]! + view[14]!)
+    if (z < near) near = z
+    if (z > far) far = z
+  }
+  if (!(far >= near)) return [0, 1]
+  near = Math.max(0, near)
+  return far > near ? [near, far] : [near, near + 1]
+}
+
+/**
+ * Draw a scene3d ID job (chain/idmap.ts) into the bound render target: the
+ * same geometry and camera as its color draw (built without the AO bake),
+ * one flat shader, no shadow pass. The window's glass is a hole in the
+ * wall, so it draws nothing there.
+ */
+export function drawScene3dId(r: WebGLRenderer, job: Scene3dJob) {
+  const id = job.id
+  if (!id) throw new Error("drawScene3dId needs an ID job")
+  if (!idMaterial) {
+    const uniforms: Record<string, IUniform> = {}
+    for (const k of ["uView", "uProj", "uR", "uG0", "uG1", "uNear", "uFar"]) uniforms[k] = { value: null }
+    idMaterial = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: ID_VERTEX, fragmentShader: ID_FRAGMENT, uniforms, side: DoubleSide, depthTest: true, depthWrite: true, transparent: false })
+  }
+  const m = job.model
+  const buffers = buildScene(job, false)
+  const geometry = new BufferGeometry()
+  const dummy = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  try {
+    geometry.setAttribute("position", new BufferAttribute(buffers.position, 3))
+    geometry.setIndex(new BufferAttribute(buffers.index, 1))
+    const view = solveView(m, job.W / job.H, job.anchorX === null ? null : (job.anchorX / job.W) * 2 - 1)
+    const [near, far] = viewDepthSpan(buffers.position, view.view)
+    const u = idMaterial.uniforms
+    u.uView!.value = mat4(view.view)
+    u.uProj!.value = mat4(view.proj)
+    u.uR!.value = id.r
+    u.uG0!.value = id.g0
+    u.uG1!.value = id.g1
+    u.uNear!.value = near
+    u.uFar!.value = far
+    const scene = new Scene()
+    const mesh = new Mesh(geometry, idMaterial)
+    mesh.frustumCulled = false
+    scene.add(mesh)
+    r.render(scene, dummy)
+  } finally {
+    geometry.dispose()
+  }
+}
+
+/**
+ * Seal the cracks a mesh's T-junctions leave in a scene3d ID raster (RGBA,
+ * top row first), in place. The color draw's multisampling covers those
+ * pixels, so without this they keep the IDs under the room. A crack is one
+ * pixel thin: an uncovered pixel is filled when both its neighbors along
+ * one axis are covered (left and right, or up and down) and every uncovered
+ * pixel among its 8 neighbors lies on the other axis, along the crack (a
+ * vertical crack's pixels above and below it). It takes the nearer of the
+ * two covered neighbors (the higher G; ties: left, then up). Coverage is
+ * read from a snapshot taken before any fill, so the result does not
+ * depend on the scan order. A hole two pixels wide stays open, whichever
+ * way it runs (the window's glass, a diagonal sliver). Returns how many
+ * pixels it filled.
+ */
+export function sealCracks(px: Uint8Array, w: number, h: number): number {
+  const cov = new Uint8Array(w * h)
+  for (let q = 0; q < w * h; q++) cov[q] = px[q * 4 + 3] !== 0 ? 1 : 0
+  const open = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && cov[y * w + x] === 0
+  /** Whether every uncovered 8-neighbor of (x, y) lies on its row (dy 0) or its column (dx 0). */
+  const alongOnly = (x: number, y: number, row: boolean) => {
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((!dx && !dy) || !open(x + dx, y + dy)) continue
+        if (row ? dy !== 0 : dx !== 0) return false
+      }
+    return true
+  }
+  let n = 0
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const q = y * w + x
+      if (cov[q]) continue
+      let a = -1
+      let b = -1
+      // Covered left and right: a vertical crack, open only up and down.
+      if (x > 0 && x < w - 1 && cov[q - 1] && cov[q + 1] && alongOnly(x, y, false)) {
+        a = q - 1
+        b = q + 1
+      } else if (y > 0 && y < h - 1 && cov[q - w] && cov[q + w] && alongOnly(x, y, true)) {
+        a = q - w
+        b = q + w
+      } else continue
+      const best = (px[b * 4 + 1]! > px[a * 4 + 1]! ? b : a) * 4
+      const i = q * 4
+      px[i] = px[best]!
+      px[i + 1] = px[best + 1]!
+      px[i + 2] = px[best + 2]!
+      px[i + 3] = px[best + 3]!
+      n++
+    }
+  return n
 }

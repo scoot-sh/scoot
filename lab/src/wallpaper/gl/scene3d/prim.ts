@@ -42,6 +42,23 @@ export function scene3dCost(p: Params): number {
   return COST.gl + COST.scene3dPixel + COST.scene3dShadow + c.tris * COST.tri + aoPairs(c) * COST.aoPair
 }
 
+/**
+ * A scene3d layer's G-buffer ID draw (chain/idmap.ts): its bitmap and its
+ * geometry built again (no AO bake) and drawn once, flat (no shadow pass,
+ * no shaded raster). Params that do not check cost Infinity, as scene3dCost.
+ */
+export function scene3dIdCost(p: Params): number {
+  const q: Params = { ...p }
+  for (const [k, def] of Object.entries(SCENE3D_PARAMS)) {
+    if (def.kind !== "object") continue
+    let ok = true
+    const v = def.check(q[k] === undefined ? def.default : q[k], () => (ok = false))
+    if (!ok) return Infinity
+    q[k] = v
+  }
+  return COST.gl + sceneCounts(sceneModel(q, 0)).tris * COST.tri
+}
+
 /** Whether a scene3d layer's own `anchor` could depend on its own props: an exported point (alone or in { at, d }) or a mirror of the subject. */
 export function circularAnchor(a: unknown): boolean {
   if (typeof a === "string") return /^(prop|set):/.test(a)

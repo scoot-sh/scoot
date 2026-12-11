@@ -36,8 +36,8 @@ import { clip } from "../../clip.ts"
 import { FULLSCREEN_VERTEX, PRELUDE, PROGRAM_DEFS, programSource, type ProgramDef } from "./programs.ts"
 import { pitchFor, terrainMesh } from "./terrain.ts"
 import { HEIGHT_FOG_GLSL } from "./fog.ts"
-import { discRect, type GlJob, type ShaderJob, type TerrainJob } from "./jobs.ts"
-import { dropScene3d, drawScene3d, scene3dMaterials } from "./scene3d/draw.ts"
+import { discRect, type GlJob, type Scene3dJob, type ShaderJob, type TerrainJob } from "./jobs.ts"
+import { dropScene3d, drawScene3d, drawScene3dId, scene3dMaterials, sealCracks } from "./scene3d/draw.ts"
 
 /** The encoding of a job's bitmap: lossy WebP at this quality, alpha kept (lossless). */
 export const BITMAP_QUALITY = 0.95
@@ -670,23 +670,36 @@ function warmup(job: GlJob): GlJob {
   return { ...job, w: 4, h: 4, anchorX: null, model: { ...job.model, nodes: [], subject: -1, set: { desk, wall: null, floor: false, window: null }, key: { from: "angle", azimuth: 0, elevation: 45 } }, colors: { ...job.colors, nodes: [] } }
 }
 
+/** A G-buffer ID job: a terrain3d's or a scene3d's, with its `id` set. */
+export type IdJob = (TerrainJob | Scene3dJob) & { id: NonNullable<TerrainJob["id"]> }
+
+/** Whether a job draws the G-buffer's ID bitmap (drawIdJobSync) rather than color. */
+export const isIdJob = (job: GlJob): job is IdJob => job.kind !== "shader" && !!job.id
+
+/** The tiny job an ID job's program compiles on: a terrain3d's at detail 2, a scene3d's a bare desk (warmup). */
+function idWarmup(job: IdJob): IdJob {
+  if (job.kind === "terrain3d") return { ...job, w: 4, h: 4, detail: 2 }
+  return { ...(warmup(job) as Scene3dJob), id: job.id }
+}
+
 /**
- * Draw an ID job (a terrain3d's G-buffer bitmap) into a render target of
- * its own: no multisampling, so an edge pixel is one ID, never a blend.
- * Returns its pixels top row first (A 255 where land is, 0 elsewhere),
- * timed like drawJobSync.
+ * Draw an ID job (a terrain3d's or a scene3d's G-buffer bitmap) into a
+ * render target of its own: no multisampling, so an edge pixel is one ID,
+ * never a blend. Returns its pixels top row first (A 255 where land or a
+ * room is, 0 elsewhere), timed like drawJobSync.
  */
-export function drawIdJobSync(job: TerrainJob): { pixels: Uint8Array<ArrayBuffer>; ms: number; compileMs: number } {
+export function drawIdJobSync(job: IdJob): { pixels: Uint8Array<ArrayBuffer>; ms: number; compileMs: number } {
   const r = getRenderer()
   const max = r.capabilities.maxTextureSize
   if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
-  const draw = (j: TerrainJob, keep: boolean) => {
+  const draw = (j: IdJob, keep: boolean) => {
     const target = new WebGLRenderTarget(j.w, j.h, { type: UnsignedByteType, format: RGBAFormat, colorSpace: NoColorSpace, depthBuffer: true, stencilBuffer: false, samples: 0, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter })
     const before = r.getRenderTarget()
     try {
       r.setRenderTarget(target)
       r.clear()
-      drawTerrain(r, j, keep)
+      if (j.kind === "terrain3d") drawTerrain(r, j, keep)
+      else drawScene3dId(r, j)
       const raw = new Uint8Array(j.w * j.h * 4)
       r.readRenderTargetPixels(target, 0, 0, j.w, j.h, raw)
       if (lost || r.getContext().isContextLost()) throw new Error("the WebGL context was lost while drawing")
@@ -694,6 +707,8 @@ export function drawIdJobSync(job: TerrainJob): { pixels: Uint8Array<ArrayBuffer
       const rows = new Uint8Array(raw.length)
       const stride = j.w * 4
       for (let y = 0; y < j.h; y++) rows.set(raw.subarray((j.h - 1 - y) * stride, (j.h - y) * stride), y * stride)
+      // The room's mesh has T-junctions: their one-pixel cracks are the room's, as its color draw shows them.
+      if (j.kind === "scene3d") sealCracks(rows, j.w, j.h)
       return rows
     } finally {
       r.setRenderTarget(before)
@@ -701,12 +716,22 @@ export function drawIdJobSync(job: TerrainJob): { pixels: Uint8Array<ArrayBuffer
     }
   }
   let compileMs = 0
-  if (!warmed.has("terrain:id")) {
+  const variant = `${job.kind}:id`
+  if (!warmed.has(variant)) {
     const t = performance.now()
     // Its own tiny mesh, not kept: caching it would evict a scene terrain's mesh (MESHES_MAX is 2).
-    draw({ ...job, w: 4, h: 4, detail: 2 }, false)
+    draw(idWarmup(job), false)
+    // A program that failed to compile draws nothing and throws nothing: say so (the next draw retries).
+    if (job.kind === "scene3d") {
+      let why: string | null = null
+      for (const m of scene3dMaterials()) why ??= programError(r, m)
+      if (why) {
+        dropScene3d()
+        throw new Error(`the scene3d ID program did not compile: ${why}`)
+      }
+    }
     compileMs = performance.now() - t
-    warmed.add("terrain:id")
+    warmed.add(variant)
   }
   const t0 = performance.now()
   const pixels = draw(job, true)
@@ -743,7 +768,7 @@ export function drawJobSync(job: GlJob, fixture?: ProgramDef): { canvas: HTMLCan
   const r = getRenderer()
   const max = r.capabilities.maxTextureSize
   if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
-  if (job.kind === "terrain3d" && job.id) throw new Error("an ID job draws with drawIdJobSync")
+  if (isIdJob(job)) throw new Error("an ID job draws with drawIdJobSync")
   let compileMs = 0
   const source = job.kind === "shader" ? shaderSource(job, fixture) : ""
   const variant = job.kind === "shader" ? `shader:${source}` : job.kind === "terrain3d" ? `terrain:${terrainVariant(job)}` : "scene3d"
@@ -804,7 +829,7 @@ export function encodeCanvas(canvas: HTMLCanvasElement): Promise<string> {
 
 /** Draw a job and encode it: its data URL, and how long the draw (and a first compile) blocked the page. */
 export async function drawJob(job: GlJob, fixture?: ProgramDef): Promise<{ url: string; ms: number; compileMs: number }> {
-  if (job.kind === "terrain3d" && job.id) {
+  if (isIdJob(job)) {
     const { pixels, ms, compileMs } = drawIdJobSync(job)
     return { url: await encodePng(pixels, job.w, job.h), ms, compileMs }
   }
@@ -816,7 +841,7 @@ export async function drawJob(job: GlJob, fixture?: ProgramDef): Promise<{ url: 
 
 /** Raw RGBA of a job (the determinism check), top row first. */
 export function jobPixels(job: GlJob, fixture?: ProgramDef): Uint8Array {
-  if (job.kind === "terrain3d" && job.id) return drawIdJobSync(job).pixels
+  if (isIdJob(job)) return drawIdJobSync(job).pixels
   const { canvas } = drawJobSync(job, fixture)
   const gl = getRenderer().getContext()
   const px = new Uint8Array(canvas.width * canvas.height * 4)

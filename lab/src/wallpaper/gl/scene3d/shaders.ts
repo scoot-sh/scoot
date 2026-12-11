@@ -59,6 +59,37 @@ uniform mat4 uLight;
 void main() { gl_Position = uLight * vec4(position, 1.0); }
 `
 
+// The G-buffer's ID draw (chain/idmap.ts): the layer's ID, and its view
+// depth (the distance along the view axis, linear for both cameras) mapped
+// from g1 at the nearest vertex to g0 at the farthest, inside the layer's
+// depth step. Flat: no light, no hash, so every pixel is one exact ID.
+export const ID_VERTEX = `
+in vec3 position;
+uniform mat4 uView;
+uniform mat4 uProj;
+out float vDist;
+void main() {
+  vec4 v = uView * vec4(position, 1.0);
+  vDist = -v.z;
+  gl_Position = uProj * v;
+}
+`
+
+export const ID_FRAGMENT = `
+precision highp float;
+uniform float uR;
+uniform float uG0;
+uniform float uG1;
+uniform float uNear;
+uniform float uFar;
+in float vDist;
+out vec4 outColor;
+void main() {
+  float d = clamp((vDist - uNear) / (uFar - uNear), 0.0, 1.0);
+  outColor = vec4(uR / 255.0, floor(mix(uG1, uG0, d) + 0.5) / 255.0, 0.0, 1.0);
+}
+`
+
 export const DEPTH_FRAGMENT = `
 precision highp float;
 void main() {}

@@ -15,14 +15,15 @@
 //   images: no anti-aliasing, so an edge pixel is one ID, never a blend.
 // Atmosphere layers draw nothing (a 0.1-opacity pattern must not claim the
 // canvas), and filter layers (duotone, pixelate, outline) leave the IDs below
-// them as they are. terrain3d asks the GL source for its ID bitmap (a depth
-// material, gl/draw.ts) and embeds it like its color one.
+// them as they are. terrain3d and scene3d ask the GL source for their ID
+// bitmaps (a depth material, gl/draw.ts and gl/scene3d/draw.ts) and embed
+// them like their color ones.
 //
 // Pure and DOM-free, like render.ts, which calls it.
 
 import { PRIMITIVE_BY_TYPE, type Env, type Params } from "../catalog.ts"
 import { document, f, makeCtx, type Composition, type Pt } from "../svg.ts"
-import type { GlJob, TerrainJob } from "../gl/jobs.ts"
+import type { GlJob, Scene3dJob, TerrainJob } from "../gl/jobs.ts"
 import { depthByte, idHex, MAX_IDS } from "./gbuffer.ts"
 import { idKind, idRule, type IdSub } from "./idrules.ts"
 import type { GbufferJob, IdEntry } from "./types.ts"
@@ -161,8 +162,9 @@ export function renderIdMap(layers: readonly Params[], seed: number, env: IdMapE
           frame: { w, h },
           id: true,
           gl: (job: GlJob) => {
-            if (job.kind !== "terrain3d") return null
-            const url = env.gl({ ...job, id: { r, g0: depthByte(step[0]), g1: depthByte(step[1]) } } satisfies TerrainJob, i)
+            if (job.kind === "shader") return null
+            const id = { r, g0: depthByte(step[0]), g1: depthByte(step[1]) }
+            const url = env.gl(job.kind === "terrain3d" ? ({ ...job, id } satisfies TerrainJob) : ({ ...job, id } satisfies Scene3dJob), i)
             if (url !== null) bitmapChars += url.length
             return url
           },
@@ -191,7 +193,7 @@ export function renderIdMap(layers: readonly Params[], seed: number, env: IdMapE
         out.push(g)
       }
       const subs = sub === "one" ? 1 : Math.min(256, count)
-      const lo = sub === "bands" ? shapeId(sub, step, 0, count)[0] : layer.type === "terrain3d" ? depthByte(step[0]) : depthByte(step[1])
+      const lo = sub === "bands" ? shapeId(sub, step, 0, count)[0] : layer.type === "terrain3d" || layer.type === "scene3d" ? depthByte(step[0]) : depthByte(step[1])
       const entry: IdEntry = { r, layer: i, type: layer.type as string, subs, depth: [lo, depthByte(step[1])] }
       if (svg.includes("clip-path=")) entry.clipped = true
       ids.push(entry)

@@ -32,6 +32,7 @@ import { composition, defaultGeometry, exportedAnchors } from "./render.ts"
 import { TERRAIN_SHAPE_HELP } from "./gl/shapes.ts"
 import { HORIZON_MIN, PROGRAM_EXAMPLES } from "./gl/prims.ts"
 import { describeProps, SCENE3D_LIMITS } from "./gl/scene3d/layer.ts"
+import { scene3dIdCost } from "./gl/scene3d/prim.ts"
 import { propCounts, propLayout } from "./gl/scene3d/props/index.ts"
 
 export { COST }
@@ -83,17 +84,20 @@ export function rasterCost(layers: readonly Params[]): number {
 /**
  * What drawing a scene's G-buffer costs beyond COST.gbuffer (a style chain
  * that reads it, chain/idmap.ts): its solid layers drawn again, their light
- * off and no mirror, by the layer model, except a terrain3d. Its ID draw is a
- * flat shader over the mesh its color draw built (gl/draw.ts keeps it), so
- * it costs about its fixed part, whatever its overdraw: on SwiftShader at
- * 1920x1080 it measured 42 to 57 ms (90 to 97 ms with the mesh rebuilt)
- * against 61 to 128 ms for the color draw, and COST.gl (1.4 passes, about
- * 100 ms) bounds both.
+ * off and no mirror, by the layer model, except the GL ones. A terrain3d's ID
+ * draw is a flat shader over the mesh its color draw built (gl/draw.ts keeps
+ * it), so it costs about its fixed part, whatever its overdraw: on
+ * SwiftShader at 1920x1080 it measured 42 to 57 ms (90 to 97 ms with the
+ * mesh rebuilt) against 61 to 128 ms for the color draw, and COST.gl (1.4
+ * passes, about 100 ms) bounds both. A scene3d's is a flat shader over its
+ * geometry built again without the AO bake: COST.gl plus its triangles
+ * (scene3dIdCost).
  */
 export function idRasterCost(layers: readonly Params[]): number {
   const drawn = idLayers(layers, MAX_IDS)
-  const terrains = drawn.filter((l) => l.type === "terrain3d").length
-  return rasterCost(drawn.filter((l) => l.type !== "terrain3d")) - COST.base + terrains * COST.gl
+  let gl = 0
+  for (const l of drawn) gl += l.type === "terrain3d" ? COST.gl : l.type === "scene3d" ? scene3dIdCost(l) : 0
+  return rasterCost(drawn.filter((l) => l.type !== "terrain3d" && l.type !== "scene3d")) - COST.base + gl
 }
 
 /** The running raster total after one more layer (`previous` is the one before it). */

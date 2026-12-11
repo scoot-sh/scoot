@@ -41,4 +41,11 @@ export interface Scene3dJob extends GlFrame {
     env: [string, string, string]
   }
   opacity: number
+  /**
+   * Draw the G-buffer's ID bitmap instead of the room (chain/idmap.ts): R
+   * the layer's ID, G its view depth from g1 (the nearest vertex) to g0 (the
+   * farthest), B 0, A 255 where the room or a prop is (the window's glass is
+   * a hole: 0), with no anti-aliasing, encoded losslessly.
+   */
+  id?: { r: number; g0: number; g1: number }
 }
