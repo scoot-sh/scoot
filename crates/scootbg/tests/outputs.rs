@@ -432,7 +432,11 @@ fn an_accept_that_cannot_succeed_rests_the_listener_and_the_wallpaper_stays() {
         used <= 2,
         "{used} ticks in 3 s while resting: it is spinning"
     );
-    assert!(daemon.try_wait().unwrap().is_none(), "the daemon exited");
+    assert!(
+        daemon.try_wait().unwrap().is_none(),
+        "the daemon exited: {}",
+        log()
+    );
     assert_eq!(
         log().matches("cannot accept clients").count(),
         1,

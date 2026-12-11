@@ -7,7 +7,9 @@
 //! instant the next time of day starts (absolute, so a suspend or a clock
 //! set across it still wakes the daemon then, and `TFD_TIMER_CANCEL_ON_SET`
 //! wakes it on a clock change to look again). At most four wakeups a day;
-//! none at all, and no fd, without a timed variant.
+//! none at all, and no fd, without a timed variant. It shares the loop's
+//! one timer slot with the transition timer (`daemon::Timer`), so the poll
+//! set is no larger than it was.
 //!
 //! **A `set` since wins.** A switch happens only while the every-output
 //! choice saved is still the section's own: a local image of the plan's

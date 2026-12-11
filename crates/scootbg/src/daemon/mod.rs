@@ -236,9 +236,23 @@ struct Daemon {
 const WAYLAND: usize = 0;
 const LISTENER: usize = 1;
 const WORKER: usize = 2;
-const TRANSITION: usize = 3;
-const VARIANTS: usize = 4;
-const CLIENTS: usize = 5;
+/// The one timer slot: the transition timer while a transition runs, else
+/// the wallpaper variants' timer while one is armed (see [`Timer`]).
+const TIMER: usize = 3;
+const CLIENTS: usize = 4;
+
+/// Which timer the [`TIMER`] slot watched this turn. One slot for both, not
+/// one each: `poll` refuses more fds than `RLIMIT_NOFILE` with `EINVAL`, so
+/// a slot more (holding a placeholder while idle) would end the daemon at an
+/// fd limit it survives today (the listener-rest test). The variants' timer
+/// waits out a running transition, at most its duration: it stays readable
+/// once it fires, so the next turn without one sees it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Timer {
+    None,
+    Transition,
+    Variants,
+}
 
 impl Daemon {
     fn run(&mut self, claim: &Claim) -> Result<(), Error> {
@@ -339,26 +353,21 @@ impl Daemon {
             // Readable while a transition runs: the timer paces its frames.
             // The slot stays (with nothing asked for) when idle, so the
             // indices below stay fixed.
-            let timer = self.wayland.state.transitions.timer_fd();
-            let (timer, events) = match timer {
-                Some(timer) => (timer, PollFlags::IN),
-                None => (wayland_fd.as_fd(), PollFlags::empty()),
-            };
-            fds.push(PollFd::new(&timer, events));
-            // Readable when a time of day starts, or the clock is set,
-            // while a wallpaper variant names a time; the slot stays (with
-            // nothing asked for) otherwise, so the indices stay fixed.
+            // Else readable when a time of day starts, or the clock is set,
+            // while a wallpaper variant names a time (see `Timer`).
+            let transition = self.wayland.state.transitions.timer_fd();
             let clock = self
                 .wayland
                 .state
                 .variants
                 .as_ref()
                 .and_then(|variants| variants.timer_fd());
-            let (clock, events) = match clock {
-                Some(clock) => (clock, PollFlags::IN),
-                None => (wayland_fd.as_fd(), PollFlags::empty()),
+            let (timer, events, watched) = match (transition, clock) {
+                (Some(timer), _) => (timer, PollFlags::IN, Timer::Transition),
+                (None, Some(clock)) => (clock, PollFlags::IN, Timer::Variants),
+                (None, None) => (wayland_fd.as_fd(), PollFlags::empty(), Timer::None),
             };
-            fds.push(PollFd::new(&clock, events));
+            fds.push(PollFd::new(&timer, events));
             for conn in self.server.conns() {
                 fds.push(PollFd::new(conn.stream(), conn.interest()));
             }
@@ -413,22 +422,23 @@ impl Daemon {
                 images::land(&mut self.wayland.state, done, &self.wayland.qh);
             }
 
-            // The transition timer fired: clear its expirations (else it
-            // polls ready forever). The next turn's drive renders.
+            // The timer fired: clear its expirations (else it polls ready
+            // forever). The next turn's drive renders the transition's
+            // frame, or switches to the time of day's variant.
             if self
                 .revents
-                .get(TRANSITION)
-                .is_some_and(|r| r.intersects(PollFlags::IN))
-            {
-                self.wayland.state.transitions.drain_timer();
-            }
-            if self
-                .revents
-                .get(VARIANTS)
+                .get(TIMER)
                 .is_some_and(|r| r.intersects(PollFlags::IN | PollFlags::ERR))
-                && let Some(variants) = self.wayland.state.variants.as_mut()
             {
-                variants.fired();
+                match watched {
+                    Timer::Transition => self.wayland.state.transitions.drain_timer(),
+                    Timer::Variants => {
+                        if let Some(variants) = self.wayland.state.variants.as_mut() {
+                            variants.fired();
+                        }
+                    }
+                    Timer::None => {}
+                }
             }
 
             // Clients before accepting, so indices still match the poll set
