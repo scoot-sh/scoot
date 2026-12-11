@@ -43,7 +43,7 @@ import { lookFromImage } from "./look-from-image"
 import { clearPhoto, photoFromUrl } from "./photo/photo"
 import { endTransition, seek, startTransition, tx, type TransitionOpts } from "./transition/player"
 import { applyGreetOptions, describeGreeter, greetOptionsOf, greetView, type GreetOptions } from "./greet"
-import { LAYOUT_PATTERN, MESSAGE_LIMIT, USER_LIMIT, nextLock, type LockOptions } from "./scene/lock/options"
+import { LAYOUT_PATTERN, LOGIN_PATTERN, MESSAGE_LIMIT, USER_LIMIT, nextLock, type LockOptions } from "./scene/lock/options"
 import { LOCK_STATES, LOCK_VARIANTS } from "./scene/lock/layout"
 import { BAR_TOML_PATH, barJsonSchema, validateBar } from "./bar/spec"
 import { BAR_MOODS } from "./bar/generate"
@@ -822,6 +822,8 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         checkingMs: { type: "integer", minimum: 0, maximum: 60000, description: "how long the check has run: under 300 no spinner, from 10000 'Still checking…'" },
         output: { enum: ["focused", "other"] },
         user: { type: "string", minLength: 1, maxLength: USER_LIMIT, description: "the display name (bounded by boundText: control, bidi and invisible characters gone, drawn on one line)" },
+        login: { type: "string", pattern: LOGIN_PATTERN, description: "the login name: it keys the avatar's color (scoot_look::avatar_color), as scootlock's does" },
+        picture: { type: "boolean", description: "whether the user has an AccountsService picture: true draws the sample picture in the avatar, false the initials tile" },
       },
     },
     run: (i) => lab.setLock(i as LockOptions),

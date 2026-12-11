@@ -41,6 +41,8 @@ const int = (v: string) => (v.trim() === "" ? NaN : Number(v))
     <OptField label="checking ms" name="Lock checking ms" type="number" :min="0" :max="60000" :step="100" :size="6" :value="state.lock.checkingMs" @set="(v, done) => done(set({ checkingMs: int(v) }))" />
     <OptField label="layout" name="Lock layout" placeholder="one" :maxlength="12" :size="5" :value="state.lock.layout" @set="(v, done) => done(set({ layout: v.trim() || null }))" />
     <OptField label="user" name="Lock user" :maxlength="USER_LIMIT" :size="12" :value="state.lock.user" @set="(v, done) => done(set({ user: v }))" />
+    <OptField label="login" name="Lock login" :maxlength="32" :size="8" :value="state.lock.login" @set="(v, done) => done(set({ login: v }))" />
+    <Toggle :pressed="state.lock.picture" aria-label="Lock picture" class="l-chip opt" @update:pressed="(on: boolean) => set({ picture: on })">picture</Toggle>
     <OptField label="message" name="Lock message" placeholder="the state's own" :maxlength="MESSAGE_LIMIT" :size="18" :value="state.lock.message" @set="(v, done) => done(set({ message: v.trim() ? v : null }))" />
   </OptGroup>
 </template>
