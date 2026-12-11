@@ -148,7 +148,7 @@ export function provideAuthTheme(access: () => AuthAccess): ComputedRef<AuthThem
       easeOut: cssEasing("ease-out"),
       ms: (ms: number) => (reduced ? Math.min(ms, REDUCED_MS) : ms),
       ring,
-      display: `"Inter Display", "Inter", var(--font-ui)`,
+      display: `"Inter Variable", "Inter", var(--font-ui)`,
     }
   })
   provide(KEY, theme)

@@ -1,6 +1,7 @@
 //! The keystroke-to-frame paint cost and the bake cost, outside Wayland:
 //! what `lock/output.rs` does per key (restore the card's strip, repaint
-//! the card) and once per output (cover, solve, scrim, glow).
+//! the card) and once per output (cover, then `bake::bake`: solve, scrim,
+//! glow).
 //!
 //! `cargo run --release -p scootlock --example bench_frame -- FONT [PICTURE.png]`
 
@@ -9,8 +10,10 @@ use std::time::Instant;
 use scootlock::auth::policy::UiState;
 use scootlock::layout::{self, Side};
 use scootlock::look::Look;
-use scootlock::view::{self, CardContent, Inks};
+use scootlock::view::{self, CardContent, Kit};
 use scootlock::{backdrop, bake};
+use scootui::bound_text::LOCK_MESSAGE;
+use scootui::entry::{MessageLine, PasswordEntry};
 use scootui::paint::Canvas;
 
 fn main() {
@@ -32,24 +35,16 @@ fn main() {
                 Some(p) => backdrop::cover(p, w, h, &mut scene),
                 None => scene.fill(0x20),
             }
-            let scrim = bake::solve(
-                &scene,
-                w,
-                l.column,
-                look.foreground,
-                look.background,
-                bake::base(true, l.side),
-            );
-            bake::apply_scrim(&mut scene, w, h, l.side, scrim, look.background);
-            let c = l.column;
-            bake::glow(
+            bake::bake(
                 &mut scene,
-                w,
-                h,
-                (c.x + c.w / 2, c.y + c.h / 2),
-                c.h.max(c.w),
-                look.accent,
-                0.1,
+                (w, h),
+                &l,
+                bake::Colors {
+                    background: look.background,
+                    foreground: look.foreground,
+                    accent: look.accent,
+                },
+                false,
             );
         }
         let bake_ms = t.elapsed().as_secs_f64() * 1000.0 / runs as f64;
@@ -57,22 +52,28 @@ fn main() {
         let mut under = vec![0u8; (strip.w * strip.h * 4) as usize];
         view::capture(&scene, w, &mut under, strip);
         let mut buffer = vec![0u8; scene.len()];
-        let inks = Inks::new(&look, look.background, true);
-        let frame = |typed: usize,
-                     text: &mut scootui::text::Text,
-                     scene: &mut Vec<u8>,
-                     buffer: &mut Vec<u8>| {
+        let kit = Kit::new(&look, true, scale, card.compact);
+        let line = MessageLine::new(LOCK_MESSAGE);
+        let mut store = [0u8; 64];
+        let mut entry = PasswordEntry::new(&mut store[..]);
+        let mut frame = |typed: usize,
+                         text: &mut scootui::text::Text,
+                         scene: &mut Vec<u8>,
+                         buffer: &mut Vec<u8>| {
+            // The field as typed so far: `typed` characters.
+            entry.clear();
+            for _ in 0..typed {
+                entry.insert_text("x");
+            }
             view::restore(scene, w, &under, strip, card.rect);
             let mut canvas = Canvas::new(scene, w, h).unwrap();
             let content = CardContent {
                 name: "Ada Lovelace",
-                typed,
-                state: UiState::Typing,
-                message: None,
-                caps_lock: true,
-                layout: Some("US"),
+                entry: &entry,
+                field: view::field_view(UiState::Typing, true, Some("US")),
+                message: &line,
             };
-            view::paint_card(&mut canvas, Some(text), &look, &card, &content, inks);
+            view::paint_card(&mut canvas, Some(text), &look, &card, &content, &kit);
             // The copy into the wl_shm buffer: the card's rows.
             let stride = w as usize * 4;
             let run = card.rect.w as usize * 4;

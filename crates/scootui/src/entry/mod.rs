@@ -155,7 +155,8 @@ pub use auth_chain::{
 };
 pub use button::{ButtonKind, ButtonPainter, ButtonView, ControlState, busy_turn};
 pub use clock::{
-    ClockAlign, ClockLayout, ClockPainter, ClockTime, ClockView, HourCycle, next_tick_ms,
+    ClockAlign, ClockLayout, ClockPainter, ClockTime, ClockView, HourCycle, TIME_WEIGHTS,
+    next_tick_ms,
 };
 pub use field::{
     FieldGeometry, FieldPainter, FieldStyle, FieldView, MaskState, PasswordFieldState, RowShare,

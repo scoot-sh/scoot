@@ -29,6 +29,9 @@ describe("the auth tokens (twin of crates/scootui/src/surface/auth.rs)", () => {
     expect(auth.SHAKE).toEqual(struct("SHAKE"))
     expect(auth.SCRIM_DARK).toEqual(struct("SCRIM_DARK"))
     expect(auth.SCRIM_LIGHT).toEqual(struct("SCRIM_LIGHT"))
+    const stops = /pub const GLOW_STOPS: \[\(u16, u16\); \d+\] = \[([^\]]*)\];/.exec(rust)?.[1]
+    if (!stops) throw new Error("no GLOW_STOPS in auth.rs")
+    expect(auth.GLOW_STOPS).toEqual([...stops.matchAll(/\((\d+), (\d+)\)/g)].map((m) => [num(m[1]!), num(m[2]!)]))
   })
 
   it("derives the sizes as auth.rs's tests pin them", () => {

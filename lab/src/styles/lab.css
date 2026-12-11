@@ -383,12 +383,12 @@ button {
 }
 
 /* Keyboard focus on the desktop mock's controls, in the surface's own
-   ink, drawn only when a key moves focus there. On a bar popup, a
-   notification and the center it is a lab-only aid (scootbar and
-   scootnotify take no keyboard: LAB_APPROXIMATIONS keyboard-focus); on
-   the greeter it is the design scootgreet copies (the greeter gap). The
-   launcher and the auth kit draw their own rings. */
-:is([data-surface="popups"], [data-surface="notifications"], [data-surface="notify-center"], [data-surface="greeter"])
+   ink, drawn only when a key moves focus there: a lab-only aid on a bar
+   popup, a notification and the center (scootbar and scootnotify take no
+   keyboard: LAB_APPROXIMATIONS keyboard-focus). The launcher draws its
+   own ring, and the greeter's controls are the auth kit's, whose ring is
+   the design scootgreet copies (the greeter gap). */
+:is([data-surface="popups"], [data-surface="notifications"], [data-surface="notify-center"])
   :is(button, input, textarea, [tabindex]):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;

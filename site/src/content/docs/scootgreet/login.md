@@ -109,9 +109,10 @@ waits at the prompt for the next line.
 
 The message and the wait are the same for every refusal: a wrong password,
 an unknown user, or a locked account. scootgreet does not print greetd's
-reason, nor `pam_faillock`'s or `pam_tally2`'s lockout messages, since
-either could tell an existing account from a missing one. Other modules'
-lockout text (`pam_sss`, LDAP) is still shown. PAM's own limits apply on
+reason, nor `pam_faillock`'s or `pam_tally2`'s lockout messages in English
+or in any translation Linux-PAM ships, since either could tell an existing
+account from a missing one. Other modules' lockout text (`pam_sss`, LDAP),
+and a translation a distribution patched in, is still shown. PAM's own limits apply on
 top of scootgreet's wait.
 
 **Mind `pam_faillock`'s `deny`.** Every refused attempt is one failure to

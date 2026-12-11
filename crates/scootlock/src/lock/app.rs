@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use scoot_rt::tz::tzif::Tz;
-use scootui::entry::PasswordEntry;
+use scootui::entry::{MessageLine, PasswordEntry, SecretBuf};
 use scootui::text::Text;
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_keyboard::WlKeyboard;
@@ -31,7 +31,7 @@ use crate::input::{Input, KeyAction};
 use crate::layout::Side;
 use crate::look::Look;
 use crate::sys::ready::ReadyFd;
-use crate::view::CardContent;
+use crate::view::{self, CardContent};
 
 /// Exit codes. Which side of the lock request a failure falls on decides
 /// between [`NOT_LOCKED`](exit::NOT_LOCKED) and
@@ -80,7 +80,13 @@ pub struct Ui {
     pub clock: ClockText,
     pub tz: Tz,
     pub name: String,
+    /// The authenticator's message (PAM's text, bounded on arrival), if
+    /// any: what [`view::row_for`] shows in its place.
     pub message: Option<String>,
+    /// The message row's line, with its fades and its clock.
+    pub row: MessageLine,
+    /// The row's clock: milliseconds since this.
+    pub epoch: Instant,
     /// scootbg's lockscreen directory, when there is a runtime dir.
     pub backdrops: Option<PathBuf>,
 }
@@ -105,10 +111,10 @@ pub struct App {
     pub outputs: Vec<Output>,
     /// The output whose lock surface has the keyboard.
     pub focus: Option<u32>,
-    pub entry: PasswordEntry<&'static mut [u8]>,
-    /// How many characters were in the field at the last Enter: the dots
-    /// a running check shows (the field itself is wiped at once).
-    pub submitted_chars: usize,
+    /// The field, typing into locked pages ([`crate::secret`]). While a
+    /// check runs it keeps its bytes, disabled, so it draws its own dots;
+    /// the answer wipes it.
+    pub entry: PasswordEntry<SecretBuf>,
     /// The running (or last) attempt's PAM messages.
     pub notes: AttemptNotes,
     /// When the field was last edited: a half-typed password is wiped
@@ -120,7 +126,12 @@ pub struct App {
     pub ui: Ui,
     /// Set when the loop should stop, with the process's exit code.
     pub exit: Option<i32>,
+    /// The message row is fading: draw the card again at this time.
+    pub row_wake: Option<Instant>,
 }
+
+/// How soon a fading message row draws its next frame.
+const FADE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
 /// The lock object, plus whether it has been destroyed.
 pub struct ExtSessionLock {
@@ -285,6 +296,7 @@ impl App {
             KeyAction::Submit => self.submit(Instant::now()),
             KeyAction::Cancel | KeyAction::Edited => {
                 self.last_key = Some(Instant::now());
+                self.policy.edited();
                 // The first key after a failure returns to typing; a
                 // lockout's message stays until it ends, and a running
                 // check's (a module speaking) until the check ends.
@@ -302,29 +314,40 @@ impl App {
     }
 
     /// Enter: hand the field to the worker, if the policy allows a check
-    /// now. The field is wiped whatever happens.
+    /// now. While the check runs the field keeps its bytes, disabled (its
+    /// dots stay on screen); the answer wipes it ([`Self::answered`]). A
+    /// check that does not start wipes it at once.
     fn submit(&mut self, now: Instant) {
         if self.phase != Phase::Locked || !self.policy.may_submit(now, self.entry.is_empty()) {
             return;
         }
-        let result = self.worker.submit(self.entry.secret_bytes());
-        self.submitted_chars = typed_chars(&self.entry);
-        self.entry.clear();
-        match result {
+        match self.worker.submit(self.entry.secret_bytes()) {
             Ok(()) => {
+                self.entry.set_disabled(true);
                 self.policy.submitted(now);
                 self.ui.message = None;
                 self.notes.clear();
             }
-            Err(SubmitError::Busy | SubmitError::TooLong) => {}
-            Err(SubmitError::Gone) => self.worker_gone(),
+            Err(SubmitError::Busy | SubmitError::TooLong) => self.entry.clear(),
+            Err(SubmitError::Gone) => {
+                self.entry.clear();
+                self.worker_gone();
+            }
         }
         self.dirty_card();
     }
 
+    /// The check answered: the field's copy goes, whatever the verdict.
+    fn answered(&mut self) {
+        self.entry.clear();
+        self.entry.set_disabled(false);
+    }
+
     /// When a half-typed password is due to be wiped, if one is.
     pub fn idle_clear_deadline(&self) -> Option<Instant> {
-        if self.entry.is_empty() {
+        // While a check runs the field is held for its dots; the answer
+        // wipes it.
+        if self.entry.is_empty() || self.worker.in_flight() {
             return None;
         }
         self.last_key
@@ -359,6 +382,7 @@ impl App {
             self.dirty_card();
         }
         if let Some(result) = done {
+            self.answered();
             match result {
                 Ok(proof) => self.unlock(proof),
                 Err(rejection) => {
@@ -370,6 +394,7 @@ impl App {
             }
         }
         if polled == Err(Gone) && self.exit.is_none() {
+            self.answered();
             self.worker_gone();
         }
     }
@@ -445,13 +470,6 @@ impl App {
         let card_global = self.card_output();
         let now = Instant::now();
         let state = self.policy.ui_state(now, self.entry.is_empty());
-        // While a check runs the field is already wiped; its dots stay
-        // as they were at Enter.
-        let typed = if matches!(state, UiState::Checking { .. }) {
-            self.submitted_chars
-        } else {
-            typed_chars(&self.entry)
-        };
         let caps_lock = self.input.caps_lock();
         let Ui {
             look,
@@ -459,9 +477,25 @@ impl App {
             clock,
             name,
             message,
+            row,
+            epoch,
             backdrops,
             ..
         } = &mut self.ui;
+        // The row's line for this frame, on its own millisecond clock
+        // (wrapping, as the kit's clocks do).
+        let now_ms = now.saturating_duration_since(*epoch).as_millis() as u32;
+        let shown = view::row_for(state, self.policy.lockout_over(now), message.as_deref());
+        view::show_row(row, now_ms, shown);
+        let frame = row.observe(now_ms);
+        if frame.changed {
+            for output in &mut self.outputs {
+                if let Some(lock) = output.lock.as_mut() {
+                    lock.repaint.card = true;
+                }
+            }
+        }
+        self.row_wake = (frame.wake_ms == Some(0)).then(|| now + FADE_FRAME);
         let layout = self.input.layout_name().map(crate::view::short_layout);
         for output in &mut self.outputs {
             let Some(lock) = output.lock.as_mut() else {
@@ -474,13 +508,11 @@ impl App {
             } else {
                 None
             };
-            let card = (card_global == Some(output.global)).then_some(CardContent {
+            let card = (card_global == Some(output.global)).then(|| CardContent {
                 name,
-                typed,
-                state,
-                message: message.as_deref(),
-                caps_lock,
-                layout,
+                entry: &self.entry,
+                field: view::field_view(state, caps_lock, layout),
+                message: row,
             });
             let mut inputs = FrameInputs {
                 look,
@@ -525,10 +557,4 @@ fn picture_for(dir: Option<&std::path::Path>, name: Option<&str>) -> Option<back
             None
         }
     }
-}
-
-/// The characters in the field: the dots the card draws. Counted from the
-/// secret in place (no copy), and never logged.
-fn typed_chars(entry: &PasswordEntry<&'static mut [u8]>) -> usize {
-    std::str::from_utf8(entry.secret_bytes()).map_or(0, |s| s.chars().count())
 }

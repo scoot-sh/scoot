@@ -9,6 +9,20 @@
 // name or a media title.
 
 import { contrastRatio } from "../../tokens/color"
+import {
+  GLOW_CENTER_PCT,
+  GLOW_DARK,
+  GLOW_LIGHT,
+  GLOW_RADIUS_PCT,
+  SCRIM_CAP,
+  SCRIM_DARK,
+  SCRIM_HIGH_CONTRAST,
+  SCRIM_HOLD_PERMILLE,
+  SCRIM_LIGHT,
+  SCRIM_REACH_PERMILLE,
+  SCRIM_STEP,
+} from "../../tokens/auth"
+import { BOUNDS, boundText } from "../auth/text"
 
 /**
  * The layouts mocked in the lab. `editorial` (the brief's direction C) is the
@@ -35,8 +49,8 @@ export const LOCK = {
   clock: { ratio: 0.15, min: 72, max: 200, step: 8, smallRatio: 0.12, smallMin: 48, tracking: -0.02, weightDark: 300, weightLight: 400, colonAlpha: 0.7 },
   /** Below this output height the date joins the clock's line ("14:07 · Tue, Dec 1"). */
   smallBelow: 720,
-  /** The editorial kicker: the date in capitals above the clock. */
-  kicker: { size: 13, line: 16, weight: 600, tracking: 0.08, alpha: 0.8 },
+  /** The editorial kicker: the date in capitals above the clock, in full foreground (the auth kit's Clock). */
+  kicker: { size: 13, line: 16, weight: 600, tracking: 0.08, alpha: 1 },
   /** The date under a centered clock: `clock × 0.14`, weight 500; merged onto the clock's line on small outputs at `merged` px. */
   date: { ratio: 0.14, weight: 500, gap: 8, merged: 16, mergedGap: 16 },
   /** Avatar diameters; the initials at 0.40 of the diameter (the brief's §1.9). */
@@ -59,8 +73,8 @@ export const LOCK = {
   /** The failed shake: A · e^(−3.2 t/T) · sin(6π t/T). */
   shake: { amp: 10, ms: 360, osc: 3 },
   busy: { delayMs: 300, minMs: 400, stillMs: 10_000 },
-  /** The glow behind the clock: accent at this alpha (dark, light), radius × clock width, centre down the clock. */
-  glow: { alphaDark: 0.1, alphaLight: 0.06, radius: 0.9, center: 0.4 },
+  /** The glow behind the clock (the auth kit's tokens): accent at this alpha (dark, light), radius × clock width, centre down the clock. */
+  glow: { alphaDark: GLOW_DARK / 255, alphaLight: GLOW_LIGHT / 255, radius: GLOW_RADIUS_PCT / 100, center: GLOW_CENTER_PCT / 100 },
 } as const
 
 /** Is an output `h` logical px tall small (the date joins the clock's line)? */
@@ -286,35 +300,10 @@ export function lockLayout(
   return { variant, side: "center", ...shiftForMerged(centred(clockTop)), panel: focused ? panel : null, ...pick(s), column: textCol(clockTop, clockTop + clockBlock) }
 }
 
-// --- the field's mask -----------------------------------------------------
-
-/** How many mask dots fit in a field `fieldW` wide with `slots` trailing slot glyphs. */
-export function maskCapacity(fieldW: number, slots: number): number {
-  const f = LOCK.field
-  const room = fieldW - 2 * f.padX - (slots > 0 ? slots * f.slot + slots * f.slotGap : 0) - f.caret - 4
-  return Math.max(0, Math.floor((room - f.dot) / f.step) + 1)
-}
-
-/** The dots drawn for `chars` typed: one per character, capped at what fits (the newest stay at the caret; the oldest scroll out under a fade). */
-export const maskDots = (chars: number, capacity: number) => Math.max(0, Math.min(Math.floor(chars), capacity))
-
-/** Whether the mask has scrolled (more characters than dots): the leading edge then fades over `LOCK.field.fade` px. */
-export const maskScrolled = (chars: number, capacity: number) => Math.floor(chars) > capacity
-
 // --- text fitting -----------------------------------------------------------
 
 /** The most graphemes any drawn string keeps before it is measured (a bound on work, never reached by real text). */
 export const TEXT_MAX = 512
-
-/** One line of untrusted text: control and bidi-override characters become a space, whitespace collapses, the ends are trimmed. */
-export function cleanText(text: string | null | undefined): string | null {
-  if (!text) return null
-  const one = text
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-  return one || null
-}
 
 /** The grapheme clusters of `s` (user-perceived characters: a flag, an emoji with modifiers, a letter with combining marks). */
 export function graphemes(s: string): string[] {
@@ -346,144 +335,11 @@ export function fitLine(text: string, width: number, measure: Measure): string {
   return lo > 0 ? g.slice(0, lo).join("").trimEnd() + ELLIPSIS : ""
 }
 
-/**
- * `text` wrapped at spaces into at most `lines` lines no wider than
- * `width`; a word wider than a line breaks between graphemes; whatever is
- * left past the last line ends it with an ellipsis.
- */
-export function wrapLines(text: string, width: number, measure: Measure, lines: number): string[] {
-  const out: string[] = []
-  let rest = graphemes(text).slice(0, TEXT_MAX).join("")
-  while (rest && out.length < lines) {
-    if (out.length === lines - 1 || measure(rest) <= width) {
-      out.push(fitLine(rest, width, measure))
-      break
-    }
-    // The longest run of words that fits; else the longest run of graphemes.
-    const words = rest.split(" ")
-    let line = ""
-    let used = 0
-    for (const w of words) {
-      const next = line ? `${line} ${w}` : w
-      if (measure(next) > width) break
-      line = next
-      used++
-    }
-    if (!used) {
-      const g = graphemes(rest)
-      let k = 1
-      while (k < g.length && measure(g.slice(0, k + 1).join("")) <= width) k++
-      line = g.slice(0, k).join("")
-      rest = g.slice(k).join("").trimStart()
-    } else rest = words.slice(used).join(" ")
-    out.push(line)
-  }
-  return out
-}
-
-// --- strings and states (the brief's §4) ----------------------------------
-
-export const STRINGS = {
-  placeholder: "Password",
-  rest: "Type your password to unlock",
-  caps: "Caps Lock is on",
-  busy: "Unlocking\u2026",
-  still: "Still checking\u2026",
-  failed: "That password didn't work. Try again.",
-} as const
-
-/** "Too many attempts. Try again in \u2026" for a lockout scoot formats itself. */
-export function lockoutText(seconds: number): string {
-  const s = Math.max(1, Math.ceil(seconds))
-  if (s < 60) return `Too many attempts. Try again in ${s} ${s === 1 ? "second" : "seconds"}.`
-  const m = Math.ceil(s / 60)
-  return `Too many attempts. Try again in ${m} ${m === 1 ? "minute" : "minutes"}.`
-}
-
-export interface LockStatus {
-  /** The message row under the field (cleaned, not yet wrapped), or null (the row stays reserved). */
-  line: { text: string; weight: 400 | 500 } | null
-  placeholder: string
-  /** The field's look: rest (40 % fill, no ring), active (full fill, ring). */
-  fill: "rest" | "full"
-  /** The ring: accent while active, dim while checking, urgent after a failure, none at rest or disabled. */
-  ring: "accent" | "dim" | "urgent" | "none"
-  /** A caret after the last dot (solid, never blinking). */
-  caret: boolean
-  /** Whether keys reach the field: dropped while checking (as scootui's set_disabled does), at lockout and disabled. */
-  input: boolean
-  /** The trailing slot, in order: the layout chip, ⇪, "!", the spinner. */
-  slot: { layout: string | null; caps: boolean; alert: boolean; spinner: "none" | "spin" | "still" }
-}
-
-export interface LockInput {
-  state: LockState
-  chars: number
-  message?: string | null
-  caps: boolean
-  /** The active layout's short name, or null when the keymap has one layout. */
-  layout: string | null
-  lockoutSeconds: number
-  /** How long the current check has run (checking only). */
-  checkingMs?: number
-}
-
-/**
- * What the field and message row show in each state. The row's priority:
- * the state's own text (failed, lockout, disabled, checking past 300 ms),
- * then caps lock, then the rest hint on an empty idle field.
- */
-export function lockStatus(i: LockInput): LockStatus {
-  const msg = cleanText(i.message)
-  const capsLine = i.caps ? { text: STRINGS.caps, weight: 500 as const } : null
-  const layout = i.layout ? i.layout.toUpperCase() : null
-  const slot = { layout, caps: i.caps, alert: false, spinner: "none" as "none" | "spin" | "still" }
-  switch (i.state) {
-    case "idle":
-      return { line: capsLine ?? { text: msg ?? STRINGS.rest, weight: 400 }, placeholder: STRINGS.placeholder, fill: "rest", ring: "none", caret: true, input: true, slot }
-    case "typing":
-      return { line: capsLine ?? (msg ? { text: msg, weight: 400 } : null), placeholder: STRINGS.placeholder, fill: "full", ring: "accent", caret: true, input: true, slot }
-    case "checking": {
-      const ms = i.checkingMs ?? LOCK.busy.delayMs
-      const shown = ms >= LOCK.busy.delayMs
-      const still = ms >= LOCK.busy.stillMs
-      return {
-        line: shown ? { text: still ? STRINGS.still : STRINGS.busy, weight: 400 } : capsLine,
-        placeholder: STRINGS.placeholder,
-        fill: "full",
-        ring: "dim",
-        caret: false,
-        input: false,
-        slot: { ...slot, caps: false, spinner: !shown ? "none" : still ? "still" : "spin" },
-      }
-    }
-    case "failed":
-      return { line: { text: msg ?? STRINGS.failed, weight: 500 }, placeholder: STRINGS.placeholder, fill: "full", ring: "urgent", caret: true, input: true, slot: { ...slot, alert: true } }
-    case "lockout":
-      return { line: { text: msg ?? lockoutText(i.lockoutSeconds), weight: 500 }, placeholder: STRINGS.placeholder, fill: "rest", ring: "none", caret: false, input: false, slot: { ...slot, caps: false } }
-    case "disabled":
-      return { line: msg ? { text: msg, weight: 400 } : null, placeholder: STRINGS.placeholder, fill: "rest", ring: "none", caret: false, input: false, slot: { ...slot, caps: false } }
-  }
-}
-
-/** The dots a state shows: typing and checking keep them; a failure zeroes the buffer; the rest are empty. */
-export function shownChars(state: LockState, chars: number): number {
-  return state === "typing" || state === "checking" ? Math.max(0, Math.floor(chars)) : 0
-}
-
-/** The shake's offset at `t` ms (0 at both ends; peaks 7.7, −4.5, 2.6, −1.5, \u2026). */
-export function shakeAt(t: number): number {
-  const { amp, ms, osc } = LOCK.shake
-  if (t <= 0 || t >= ms) return 0
-  const u = t / ms
-  return amp * Math.exp(-3.2 * u) * Math.sin(2 * Math.PI * osc * u)
-}
-
 // --- the avatar -------------------------------------------------------------
 
 /** The initials on the avatar tile: the first grapheme of the first and last words ("Alex Rivera" → "AR"), one for one word, "?" for none. */
 export function initialsOf(name: string): string {
-  const words = (cleanText(name) ?? "").split(" ").filter(Boolean)
+  const words = boundText(name, BOUNDS.name).split(" ").filter(Boolean)
   if (!words.length) return "?"
   const first = graphemes(words[0]!)[0] ?? ""
   const last = words.length > 1 ? (graphemes(words[words.length - 1]!)[0] ?? "") : ""
@@ -492,13 +348,14 @@ export function initialsOf(name: string): string {
 
 // --- the scrim --------------------------------------------------------------
 
-/** The scrim's alpha pair (text side, subject side) per direction and polarity, before the solver raises it. */
+/** The scrim's alpha pair (text side, subject side) per direction and polarity, before the solver raises it: the auth kit's for editorial and hero. */
 export function scrimPair(variant: LockVariant, light: boolean): [number, number] {
+  const s = light ? SCRIM_LIGHT : SCRIM_DARK
   switch (variant) {
     case "editorial":
-      return light ? [0.3, 0.1] : [0.55, 0.25]
+      return [s.text / 255, s.subject / 255]
     case "hero":
-      return light ? [0.3, 0.3] : [0.55, 0.55]
+      return [s.text / 255, s.text / 255]
     case "card":
       return light ? [0.2, 0.2] : [0.45, 0.45]
     case "column":
@@ -518,14 +375,13 @@ export const hexRgb = (hex: string): [number, number, number] => {
 }
 const rgbHex = (c: [number, number, number]) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("")
 
-/** The scrim's horizontal profile for the editorial direction: the text side's alpha until 38 % across, easing to the subject side's by 72 %. */
+/** The scrim's horizontal profile: the text side's alpha to 36 % across, falling linearly to the subject side's at 72 % (the auth kit's SCRIM_HOLD and SCRIM_REACH). */
 export function scrimStops(side: "left" | "right" | "center", text: number, subject: number): { at: number; a: number }[] {
   if (side === "center" || text === subject) return [{ at: 0, a: text }, { at: 1, a: text }]
   const stops = [
     { at: 0, a: text },
-    { at: 0.38, a: text },
-    { at: 0.55, a: text + (subject - text) * 0.6 },
-    { at: 0.72, a: subject },
+    { at: SCRIM_HOLD_PERMILLE / 1000, a: text },
+    { at: SCRIM_REACH_PERMILLE / 1000, a: subject },
     { at: 1, a: subject },
   ]
   return side === "left" ? stops : stops.map((s) => ({ at: 1 - s.at, a: s.a })).reverse()
@@ -555,27 +411,24 @@ export interface Ink {
 }
 
 /**
- * The inks the text column draws, dimmest first. Editorial's kicker is the
- * dimmest small text (foreground at 80 %, 13 px: 4.5:1); the colon is large
- * text at 70 % (3:1); the rest is full foreground (4.5:1).
+ * The inks the text column draws: the full foreground (the time, the
+ * kicker, the date, the name, the message: 4.5:1) and the colon, large
+ * text at 70 % (3:1).
  */
-export function solverInks(variant: LockVariant): Ink[] {
-  const inks: Ink[] = [
+export function solverInks(_variant: LockVariant): Ink[] {
+  return [
     { alpha: LOCK.clock.colonAlpha, ratio: 3 },
     { alpha: 1, ratio: 4.5 },
   ]
-  if (variant === "editorial") inks.unshift({ alpha: LOCK.kicker.alpha, ratio: 4.5 })
-  return inks
 }
 
-/** The worst ratio over `samples` for `ink` under the scrim profile `stops` raised by `delta` (Infinity with no samples). */
-export function worstRatio(scrim: string, fg: string, stops: { at: number; a: number }[], delta: number, ink: Ink, samples: Sample[], cap = 0.8): number {
+/** The worst ratio over `samples` for `ink` under the scrim profile `stops` (Infinity with no samples). */
+export function worstRatio(scrim: string, fg: string, stops: { at: number; a: number }[], ink: Ink, samples: Sample[]): number {
   const fill = hexRgb(scrim)
   const f = hexRgb(fg)
   let worst = Infinity
   for (const s of samples) {
-    const a = Math.min(cap, alphaAt(stops, s.x) + delta)
-    const under = overRgb(fill, a, s.rgb)
+    const under = overRgb(fill, alphaAt(stops, s.x), s.rgb)
     const inkRgb = ink.alpha >= 1 ? f : overRgb(f, ink.alpha, under)
     worst = Math.min(worst, contrastRatio(rgbHex(inkRgb), rgbHex(under)))
   }
@@ -583,18 +436,25 @@ export function worstRatio(scrim: string, fg: string, stops: { at: number; a: nu
 }
 
 /**
- * The scrim solver (the brief's §1.1): raise the whole profile in 0.05
- * steps until every ink reaches its ratio over every sample, each at the
- * profile's own alpha at that sample's x (an output narrower than 16:9 puts
- * the clock on the ramp), no point above `cap` (0.8). Returns the raise.
- * No samples (no picture): 0.
+ * The scrim solver (scootlock's bake, crates/scootlock/src/bake.rs): raise
+ * the text side's alpha from `pair`'s in SCRIM_STEP/255 steps until every
+ * ink reaches its ratio over every sample, each at the profile's own alpha
+ * at that sample's x (an output narrower than 16:9 puts the clock on the
+ * ramp), up to SCRIM_CAP/255; past it, high contrast's SCRIM_HIGH_CONTRAST/255.
+ * The subject side keeps its alpha. Returns the text side's alpha; with no
+ * samples (no picture), `pair`'s.
  */
-export function solveScrim(scrim: string, fg: string, stops: { at: number; a: number }[], inks: Ink[], samples: Sample[], cap = 0.8): number {
-  const top = Math.max(...stops.map((s) => s.a))
-  let delta = 0
-  const ok = (d: number) => inks.every((ink) => worstRatio(scrim, fg, stops, d, ink, samples, cap) >= ink.ratio)
-  while (top + delta < cap - 1e-9 && !ok(delta)) delta = Math.round((delta + 0.05) * 100) / 100
-  return delta
+export function solveScrim(scrim: string, fg: string, side: "left" | "right" | "center", pair: [number, number], inks: Ink[], samples: Sample[]): number {
+  const [start, subject] = pair
+  const ok = (text: number) => {
+    const stops = scrimStops(side, text, Math.min(subject, text))
+    return inks.every((ink) => worstRatio(scrim, fg, stops, ink, samples) >= ink.ratio)
+  }
+  let text = start
+  for (;;) {
+    if (ok(text) || text >= SCRIM_HIGH_CONTRAST / 255 - 1e-9) return text
+    text = text >= SCRIM_CAP / 255 - 1e-9 ? SCRIM_HIGH_CONTRAST / 255 : Math.min(SCRIM_CAP / 255, text + SCRIM_STEP / 255)
+  }
 }
 
 /** The big clock's text: the bar's time with any am/pm suffix dropped (the date carries the day). */

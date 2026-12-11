@@ -486,6 +486,64 @@ fn a_paint_allocates_nothing_once_the_glyphs_are_cached() {
     assert_eq!(allocs, 0, "a tick's paint owns no heap");
 }
 
+/// The test font with a display face at `weight` whose digits are of
+/// different widths (`testfont::build_proportional`), so its pixels and
+/// advances tell it from the text face.
+fn text_with_display(weight: u16) -> Text {
+    let display = FontArc::new(FontVec::try_from_vec(testfont::build_proportional()).unwrap());
+    text().with_display_face(weight, display)
+}
+
+#[test]
+fn the_time_draws_in_the_display_face_and_the_date_in_the_text_face() {
+    // A dark look's clock is light (300): the nearest display face draws.
+    let p = painter(1.0);
+    let v = view(at(18, 18));
+    let (w, h) = (700, 260);
+    let draw = |mut text: Text| {
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        {
+            let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+            canvas.fill_rect(Span { x: 0, width: w }, 0, h, BACKDROP);
+            p.paint(&mut canvas, &mut text, &v, 20, 20);
+        }
+        pixels
+    };
+    let plain = draw(text());
+    let display = draw(text_with_display(400));
+    let shown = text_with_display(400);
+    let time = p.time_rect(&shown, &v, 20, 20);
+    let changed = diff_inside(&plain, &display, w, time, "the display face");
+    assert!(changed > 0, "the time is drawn in the display face");
+    // Its tabular digits take the display face's widest digit: the rect is
+    // measured in the face that draws.
+    assert_ne!(time, p.time_rect(&text(), &v, 20, 20));
+}
+
+#[test]
+fn a_paint_with_a_display_face_allocates_nothing_once_cached() {
+    let p = painter(1.0);
+    let mut text = text_with_display(300);
+    let (w, h) = (700, 260);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+    for hour in 0..24 {
+        p.paint(&mut canvas, &mut text, &view(at(hour, hour * 2)), 20, 20);
+    }
+    let (_, allocs) = count_allocations(|| {
+        for minute in 0..60 {
+            p.paint(
+                &mut canvas,
+                &mut text,
+                &view(at(minute % 24, minute)),
+                20,
+                20,
+            );
+        }
+    });
+    assert_eq!(allocs, 0);
+}
+
 const GOLDEN_KICKER_AFTERGLOW: u64 = 2805075466941266692;
 const GOLDEN_ABOVE_CENTERED_LINEN_12H: u64 = 8247983336464686139;
 const GOLDEN_BELOW_RIGHT_AT_ONE_AND_A_HALF: u64 = 12899134324712674197;

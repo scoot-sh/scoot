@@ -15,7 +15,10 @@
 //!   [`PROGRESS_DELAY`], so a fast check does not flash it.
 //! - `failed`: the last check said no; the message line says why.
 //! - `lockout`: too many wrong passwords in a row; Enter is ignored until
-//!   the countdown ends.
+//!   the countdown ends. Then the field is back at rest (`idle`, or
+//!   `typing` with what was typed meanwhile) and [`Policy::lockout_over`]
+//!   holds until the next key or Enter: the message row says "You can try
+//!   again now." in that time.
 //!
 //! ## Backoff
 //!
@@ -95,6 +98,8 @@ pub struct Policy {
     lockout_end: Option<Instant>,
     /// Wrong passwords in a row.
     failures: u32,
+    /// A lockout ended and no key or Enter has come since.
+    over: bool,
 }
 
 impl Default for Policy {
@@ -122,6 +127,7 @@ impl Policy {
             phase: Phase::Disabled,
             lockout_end: None,
             failures: 0,
+            over: false,
         }
     }
 
@@ -153,6 +159,21 @@ impl Policy {
     /// A check started.
     pub fn submitted(&mut self, now: Instant) {
         self.phase = Phase::Checking { since: now };
+        self.over = false;
+    }
+
+    /// A key edited the field (or cleared it).
+    pub fn edited(&mut self) {
+        self.over = false;
+    }
+
+    /// A lockout has ended (at `now`, or before) and no key or Enter has
+    /// come since: the message row says the user can try again.
+    pub fn lockout_over(&self, now: Instant) -> bool {
+        match self.phase {
+            Phase::Lockout { until } => now >= until,
+            _ => self.over,
+        }
     }
 
     /// The check said no. `wrong_password` counts it against the backoff.
@@ -170,12 +191,13 @@ impl Policy {
         };
     }
 
-    /// Move a finished lockout to `failed`.
+    /// Move a finished lockout back to rest.
     pub fn tick(&mut self, now: Instant) {
         if let Phase::Lockout { until } = self.phase
             && now >= until
         {
-            self.phase = Phase::Failed;
+            self.phase = Phase::Ready;
+            self.over = true;
         }
     }
 
@@ -215,7 +237,7 @@ impl Policy {
                     failures: self.failures,
                 }
             }
-            Phase::Lockout { .. } | Phase::Failed if empty => UiState::Failed {
+            Phase::Failed if empty => UiState::Failed {
                 failures: self.failures,
             },
             _ if empty => UiState::Idle,

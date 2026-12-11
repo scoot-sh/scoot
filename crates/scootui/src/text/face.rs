@@ -42,12 +42,18 @@ pub enum Weight {
     Exact(u16),
 }
 
-/// Which face of the family a run is drawn in: a weight, upright or italic.
+/// Which face of the family a run is drawn in: a weight, upright or
+/// italic, at the text or the display optical size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Face {
     pub weight: Weight,
     /// The italic face if the text has one, else the upright face slanted.
     pub italic: bool,
+    /// The family's display optical size (Inter Display: tighter spacing
+    /// and finer details for large sizes) if the text has a display face
+    /// ([`Text::with_display_face`](super::Text::with_display_face)), else
+    /// the text face. Upright only: an italic run ignores it.
+    pub display: bool,
 }
 
 impl Face {
@@ -56,6 +62,7 @@ impl Face {
     pub const BODY: Self = Self {
         weight: Weight::Body,
         italic: false,
+        display: false,
     };
     /// Bold (700), upright.
     pub const BOLD: Self = Self::weight(BOLD);
@@ -65,12 +72,18 @@ impl Face {
         Self {
             weight: Weight::Exact(weight),
             italic: false,
+            display: false,
         }
     }
 
     /// This face, italic or upright.
     pub const fn with_italic(self, italic: bool) -> Self {
         Self { italic, ..self }
+    }
+
+    /// This face at the display optical size, or the text size.
+    pub const fn with_display(self, display: bool) -> Self {
+        Self { display, ..self }
     }
 }
 

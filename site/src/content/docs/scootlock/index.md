@@ -79,6 +79,8 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
   to two lines.
 - After three wrong passwords in a row, Enter is ignored for 2 seconds,
   then 4, 8 and so on up to 30 seconds. You can keep typing meanwhile.
+  The field counts the wait down and says "You can try again now." when
+  it ends.
   Restarting scootlock resets this count; `pam_faillock`, if your system
   uses it, is the limit that persists.
 - An input method never sees the password: scootlock does not use one.
@@ -140,6 +142,15 @@ When scootbg runs, scootlock shows scootbg's blurred picture of each
 output's wallpaper. Otherwise it shows the look's background color. It
 never takes a screenshot, so nothing from your windows appears on the
 lock screen.
+
+Over the picture, scootlock darkens the side the clock and the password
+field sit on (or lightens it, on a light look) and adds a faint glow of
+the look's accent behind the clock. It darkens that side further when
+the picture under the text is too bright for the text to read at 4.5:1,
+so the clock and messages stay legible on any wallpaper.
+
+When the font has a display optical size (Inter's variable file does),
+the clock uses it. Other text uses the font's normal size.
 
 The colors and the font come from your look's login-screen fragment
 (`~/.local/state/scoot/look/greet.toml`), so the lock screen matches the

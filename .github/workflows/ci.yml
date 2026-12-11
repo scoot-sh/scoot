@@ -675,8 +675,9 @@ jobs:
                 # gated on this output. It prints through scoot-rt (above);
                 # the workspace manifests catch it through the catch-all,
                 # which also runs this job. Nothing else fans out to it.
-                # Its unsafe gate and the gate's mutation tests run in that job.
-                crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py)
+                # Its unsafe gate and the gate's mutation tests run in that job;
+                # the lockout-table generator writes into the crate.
+                crates/scootgreet/* | scripts/check-scootgreet-unsafe | scripts/test_check_scootgreet_unsafe.py | scripts/scootgreet-lockout-translations)
                   scootgreet=true ;;
                 # The screen locker (crates/scootlock): its own job below,
                 # gated on this output. It draws through scootui, reads the

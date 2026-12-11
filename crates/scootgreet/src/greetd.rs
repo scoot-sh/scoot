@@ -7,4 +7,5 @@
 pub mod client;
 pub mod conversation;
 pub mod frame;
+pub mod lockout;
 pub mod secret;

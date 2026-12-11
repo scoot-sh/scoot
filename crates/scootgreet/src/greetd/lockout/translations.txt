@@ -1,0 +1,244 @@
+# PAM's account lockout wording, in every language Linux-PAM ships: the
+# English msgid and each translated msgstr (all plural forms) of
+# pam_faillock's and pam_tally2's lockout messages, from Linux-PAM's po/
+# files at v1.1.6, v1.3.1, v1.4.0, v1.5.0, v1.5.1, v1.5.2, v1.5.3, v1.6.0, v1.6.1, v1.7.0, v1.7.1, v1.7.2, v1.7.3, v1.7.4.
+# scootgreet acknowledges a PAM message that fills one of these templates
+# and never shows it (see ../lockout.rs). Regenerate with
+# scripts/scootgreet-lockout-translations.
+#
+# The translations are Linux-PAM's, by its translators, used under its
+# BSD-style licence, reproduced in this repository's NOTICE.
+%u başarısız oturum açma nedeniyle hesap kilitlendi.
+%u अपयशी प्रवेश मुळे खाते कुलूपबंद केले
+%u বিফল প্ৰৱেশৰ বাবে হিচাপ লক কৰা হৈছে
+%u ব্যর্থ লগ-ইনের ফলে অ্যাকাউন্ট লক করা হয়েছে
+%u ਫੇਲ ਹੋਏ ਲਾਗਇਨਾਂ ਕਰਕੇ ਖਾਤਾ ਲਾਕ ਕੀਤਾ ਹੈ
+%u ਫੇਲ੍ਹ ਹੋਏ ਲਾਗਇਨਾਂ ਕਰਕੇ ਖਾਤਾ ਲਾਕ ਕੀਤਾ ਹੈ।
+%u પ્રવેશો ને નિષ્ફળ કરે છે તે દરમ્યાન ખાતાને તાળુ મારેલ છે
+%u ବିଫଳ ଲଗଇନ କାରଣରୁ ଖାତା ଅପରିବର୍ତ୍ତନୀୟ ହୋଇଯାଇଛି
+%u ବିଫଳତା ଲଗଇନ କାରଣରୁ ଖାତା ଅପରିବର୍ତ୍ତନଶୀଳ ହୋଇଯାଇଛି।
+%u தோல்வி புகுபதிவுகளால் கணக்கு பூட்டப்பட்டுள்ளது
+%u లాగిన్‌ల వైఫల్యం కారణంగా ఖాతా లాక్అయింది
+%u പരാജയപ്പെട്ട ലോഗിനുകള്‍ കാരണം അക്കൌണ്ട് താല്‍ക്കാലികമായി പൂട്ടിയിരിക്കുന്നു
+%u のログイン失敗の理由で アカウントはロックされました
+%u 回のログイン失敗によりアカウントはロックされました。
+%u 로그인 실패로 인해 계정이 잠김
+(%d de minute rămase până la deblocare)
+(%d menit tersisa untuk membuka kunci)
+(%d minut kvar till upplåsning)
+(%d minut tilbage hvor der kan låses op)
+(%d minut zbývá do odemčení)
+(%d minuta preostala za prijavu)
+(%d minuta preostale za prijavu)
+(%d minuta preostalo za otključavanje)
+(%d minuta zbývá do odemčení)
+(%d minute left to unlock)
+(%d minute preostale za prijavu)
+(%d minute restante pour déverrouiller)
+(%d minute rămase până la deblocare)
+(%d minuter kvar till upplåsning)
+(%d minutes left to unlock)
+(%d minutes restantes pour déverrouiller)
+(%d minuti rimanenti per sbloccare)
+(%d minuto restante para desbloquear)
+(%d minuto restante para el desbloqueo)
+(%d minuto rimanenti per sbloccare)
+(%d minutos restante para desbloquear)
+(%d minutos restantes para el desbloqueo)
+(%d minutt står att for å låse opp)
+(%d minutter igjen til å låse opp)
+(%d minutter tilbage hvor der kan låses op)
+(%d minuty zbývají do odemčení)
+(%d minuutti jäljellä avaamiseen)
+(%d minuuttia jäljellä avaamiseen)
+(%d nóiméad fágtha le díghlasáil)
+(%d nóiméid fágtha le díghlasáil)
+(%d perc van hátra a feloldáshoz)
+(%d preostala minuta za odklepanje)
+(%d preostale minute za odklepanje)
+(%d preostali minuti za odklepanje)
+(%d preostalih minut za odklepanje)
+(%d минут преостао до откључавања)
+(%d минута преостало до откључавања)
+(Minutos restantes para desbloquear: %d)
+(kilidi açmak için %d dakika kaldı)
+(līdz atbloķēšanai atlicis %d minūšu)
+(līdz atbloķēšanai atlikusi %d minūte)
+(līdz atbloķēšanai atlikušas %d minūtes)
+(minutos restantes para desbloquear: %d)
+(na odomknutie zostáva %d minút)
+(na odomknutie zostáva %d minúta)
+(na odomknutie zostáva %d minúty)
+(noch %d Minute zum Entsperren)
+(noch %d Minuten zum Entsperren)
+(nog %d minuten om te ontgrendelen)
+(nog %d minuut om te ontgrendelen)
+(odomknutie zostáva %d minút)
+(pozostała %d minuta do odblokowania)
+(pozostało %d minut do odblokowania)
+(pozostało %d min do odblokowania)
+(pozostały %d minuty do odblokowania)
+(restas %d minutoj por malŝlosi)
+(resten %d minut per desbloquejar)
+(resten %d minuts per desbloquejar)
+(un minut rămas până la deblocare)
+(бұғатты шешуге дейін %d минут қалды)
+(лишилося %d хвилин до розблокування)
+(лишилося %d хвилина до розблокування)
+(лишилося %d хвилини до розблокування)
+(остава %d минута до отключване)
+(остават %d мин. за отключване)
+(остават %d минути до отключване)
+(осталась %d минута до разблокировки)
+(осталось %d мин. до разблокировки)
+(осталось %d минут до разблокировки)
+(осталось %d минуты до разблокировки)
+(נותרה דקה לשחרור)
+(נותרו %d דקה לשחרור)
+(נותרו %d דקות לשחרור)
+(ਅਣਲਾਕ ਕਰਨ ਲਈ %d ਮਿੰਟ ਬਚੇ ਹਨ)
+(განბლოკვამდე დარჩენილია %d წთ)
+(განბლოკვმდე დარჩენილია %d წთ)
+(ロック解除まで %d 分)
+(ロック解除まで残り %d 分)
+(잠금 해제까지 %d분 남았습니다)
+(해제시까지 %d 분 남았습니다)
+A fiók zárolva van %u sikertelen bejelentkezés miatt.
+Account bloccato a causa di %u accessi non riusciti.
+Account bloccato a causa di %u login falliti
+Account locked due to %u failed logins
+Account momentaneamente bloccato (%ld secondi rimanenti)
+Account momentaneamente bloccato (%ld secondi rimanenti).
+Account temporary locked (%ld seconds left)
+Account tijdelijk vergrendeld (%ld seconden resterend)
+Account vergrendeld wegens %u mislukte aanmeldingen
+Akun dikunci karena %u log masuk yang gagal.
+Compte bloquejat temporalment (queden %ld segons)
+Compte temporairement verrouillé (%ld secondes restantes)
+Compte temporairement verrouillé dû à l'échec de %u connexions
+Conta bloqueada devido a %u falhas de login
+Conta bloqueada devido a %u falhas de login.
+Conta bloqueada devido a %u inícios de sessão falhados
+Conta bloqueada devido a %u inícios de sessão falhados.
+Conta temporariamente bloqueada (faltam %ld segundos)
+Conta temporariamente bloqueada (faltam %ld segundos).
+Conta temporariamente bloqueada (restam %ld segundos)
+Conta temporariamente bloqueada (restam %ld segundos).
+Contul este blocat deoarece %u nu a reușit să se autentifice.
+Contul este blocat din cauza a %u autentificări eșuate.
+Cuireadh an cuntas faoi ghlas go sealadach (%ld soicind fágtha)
+Cuireadh an cuntas faoi ghlas mar gheall ar %u logáil isteach teipthe
+Das Konto ist wegen %u fehlgeschlagener Anmelde-Versuche gesperrt
+Das Konto ist wegen %u fehlgeschlagener Anmelde-Versuche gesperrt.
+El compte està bloquejat a causa de %u inicis fallits de sessió.
+El compte està bloquejat temporalment (queden %ld segons).
+El compte ha estat bloquejat ja que s'ha intentat entrar %u cops sense èxit
+Felhasználói azonosító zárolva, többszöri, %u sikertelen belépés miatt
+Felhasználói azonosító átmenetileg zárolt (még %ld másodpercig)
+Hesap %u başarısız giriş yüzünden kilitlendi
+Hesap geçici bir süre kilitlendi (%ld saniye kaldı)
+Hesap geçici olarak kilitlendi (%ld saniye kaldı).
+Het account is tijdelijk vergrendeld (%ld seconden resterend).
+Het account is vergrendeld wegens %u mislukte aanmeldingen.
+Konto er låst som følgje av %u mislukka innloggingar.
+Konto låst på grund af %u fejlende logind
+Konto låst på grund af %u fejlende logins.
+Konto låst på grunn av %u feilede innlogginger
+Konto låst som følge av %u mislykkede innlogginger.
+Konto midlertidig låst (%ld sekunder igjen)
+Konto midlertidig låst (%ld sekunder igjen).
+Konto midlertidigt låst (%ld sekunder tilbage)
+Konto temporär gesperrt (noch %ld Sekunden)
+Konto temporär gesperrt (noch %ld Sekunden).
+Konto zostało tymczasowo zablokowane (pozostało %ld s)
+Konto zostało tymczasowo zablokowane (pozostało %ld sekund)
+Konto zostało tymczasowo zablokowane (pozostało %ld s).
+Konto zostało zablokowane z powodu %u nieudanych logowań
+Konto zostało zablokowane z powodu %u nieudanych logowań.
+Kontoen er midlertidigt låst (%ld sekunder tilbage).
+Kontot är låst på grund av %u misslyckade inloggningar
+Kontot är låst på grund av %u misslyckade inloggningar.
+Kontot är temporärt låst (%ld sekunder kvar)
+Kontot är temporärt låst (%ld sekunder kvar).
+Konts ir bloķēts, jo neveiksmīgo pieteikšanās mēģinājumu skaits sasniedza %u.
+Käyttäjätili on lukittu %u epäonnistuneen kirjautumisen vuoksi.
+Käyttäjätili on lukittu tilapäisesti (%ld sekuntia jäljellä).
+Käyttäjätunnus on lukittu %u epäonnistuneen kirjautumisen vuoksi
+Käyttäjätunnus on lukittu tilapäisesti (%ld sekuntia jäljellä)
+La cuenta está bloqueada debido a %u inicios de sesión fallidos.
+La cuenta está bloqueada debido a %u logueo fallidos
+La cuenta está temporalmente bloqueada (%ld segundos restantes)
+Le compte est temporairement verrouillé (%ld secondes restantes).
+Le compte est temporairement verrouillé dû aux %u connexions échouées.
+Le conto es blocate a causa de %u insuccessos al authentication
+Le conto es blocate temporarimente (%ld secundas remanente)
+Nalog je privremeno zaključan (ostalo je %ld sekundi)
+Nalog je zaključan zbog %u neuspelih prijava
+Račun je zaklenjen zaradi %u neuspelih prijav.
+Račun je zaključan zbog %u neuspjelih prijava.
+Számla ideiglenesen lakat alatt (még %ld másodpercig)
+Számla lakat alatt %u sikertelen belépés miatt
+The account is locked due to %u failed logins.
+The account is temporarily locked (%ld seconds left).
+Tài khoản bị khóa do đăng nhập %u không thành công
+Tài khoản tạm thời bị khóa (%ld giây còn lại)
+Tá an cuntas glasáilte mar gheall ar theip %u ar logáil isteach.
+Účet dočasne uzamknutý (zostáva %ld sekúnd)
+Účet dočasne uzamknutý (zostáva %ld sekúnd).
+Účet dočasně uzamčen (zbývá %ld vteřin)
+Účet je dočasně uzamčen (zbývá %ld vteřin).
+Účet je uzamčen z důvodu %u neúspěšných pokusů o přihlášení.
+Účet uzamknutý z dôvodu %u neúspešných prihlásení
+Účet uzamknutý z dôvodu %u neúspešných prihlásení.
+Účet uzamčen z důvodu %u neúspěšných pokusů o přihlášení
+Акаунтът е заключен временно (%ld остават секунди)
+Акаунтът е заключен поради %u неуспешни опита за влизане
+Акаунтът е заключен поради %u неуспешни опита за влизане.
+Налог је закључан због %u неуспелих пријава
+Налог је закључан због %u неуспешних пријава.
+Налог је привремено закључан (остало је %ld секунди)
+Обліковий запис заблоковано через %u помилок під час спроби входу
+Обліковий запис заблоковано через %u помилок під час спроби входу.
+Обліковий запис тимчасово заблоковано (ще на %ld секунд)
+Обліковий запис тимчасово заблоковано (ще на %ld секунд).
+Тіркелгі %u рет қате кіру талабы есебінен оқшауланды
+Тіркелгі %u рет қате кіру талабы салдарынан бұғатталды.
+Тіркелгі уақытша бұғатталған (%ld секунд қалды).
+Тіркелгі уақытша оқшауланған (%ld секунд қалды)
+Учетная запись временно заблокирована (осталось %ld сек.)
+Учетная запись временно заблокирована (осталось %ld сек.).
+Учетная запись заблокирована как следствие неудачных попыток входа (всего -- %u).
+החשבון ננעל בעקבות %u ניסיונות התחברות שנכשלו
+החשבון ננעל בעקבות %u ניסיונות התחברות שנכשלו.
+החשבון נעול זמנית (%ld שניות נותרו)
+החשבון נעול זמנית (%ld שניות נותרו).
+खातं तात्पूर्ते कुलूपबंद केले (%ld सेकंद शिल्लक)
+खाता %u विफल लॉगिन के कारण लॉक
+खाता अस्थायी रूप से लॉक (%ld seconds left)
+সাময়িকরূপে অ্যাকাউন্ট লক করা হয়েছে (%ld সেকেন্ড অবশিষ্ট)
+হিচাপ অস্থায়ীৰূপে লক কৰা হৈছে (%ld ছেকেণ্ড আৰু আছে)
+ਖਾਤਾ ਆਰਜ਼ੀ ਤੌਰ ‘ਤੇ ਲਾਕ ਕੀਤਾ ਹੈ (%ld ਸਕਿੰਟ ਬਾਕੀ ਹਨ)।
+ਖਾਤਾ ਆਰਜੀ ਤੌਰ ਤੇ ਲਾਕ ਕੀਤਾ ਹੈ (%ld ਸਕਿੰਟ ਬਾਕੀ ਹਨ)
+ખાતુ થોડા વખત માટે તાળુ મારેલ છે (%ld સેકંડો ડાબે)
+ଖାତା ଅସ୍ଥୟୀ ଭାବରେ ଅପରିବର୍ତ୍ତନଶୀଳ ହୋଇଯାଇଛି (%ld ସେକେଣ୍ଡସ୍ ବଳିଛି)।
+ଖାତା ଅସ୍ଥୟୀ ଭାବରେ ଅପରିବର୍ତ୍ତିତ ହୋଇଛି (%ld ସେକଣ୍ଡ ବଳିଅଛି)
+கணக்கு தற்காலிகமாக பூட்டப்பட்டுள்ளது (%ld விநாடிகள் உள்ளன)
+ఖాతా తాత్కాలికంగా లాక్‌చేయబడింది (%ld సెకనులు మిగిలినవి)
+ಖಾತೆಯನ್ನು ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಾಕ್ ಮಾಡಲಾಗಿದೆ (%ld ಸೆಕೆಂಡುಗಳು ಉಳಿದಿವೆ)
+ವಿಫಲಗೊಂಡ %u ಪ್ರವೇಶಗಳಿಂದಾಗಿ ಖಾತೆಯನ್ನು ಲಾಕ್ ಮಾಡಲಾಗುತ್ತಿದೆ
+അക്കൌണ്ട് താല്‍ക്കാലികമായി പൂട്ടിയിരിക്കുന്നു (%ld നിമിഷങ്ങള്‍ ബാക്കി)
+ანგარიში დაბლოკილია %u არასწორი ცდის შემდეგ.
+アカウントは一時的にロックされています (残り %ld 秒)
+因为 %u 失败登录而锁定帐户
+因為 %u 次登入皆失敗，帳號已鎖定。
+因為嘗試登入 %u 次失敗，帳號已被封鎖
+帐户暂时锁住（还有 %ld 秒）
+帐户暂时锁定（剩余 %ld 秒）。
+帳號暫時被鎖住（還剩下 %ld 秒）
+帳號被暫時鎖定（剩餘 %ld 秒）。
+由于 %u 次登录失败，此帐户已锁定。
+계정이 %u 로그인 실패로 인해 계정이 잠김 상태가 됩니다.
+로그인에 %u번 실패하여 계정이 잠겼습니다.
+일시적으로 계정이 잠금되었습니다 (%ld 초 남음)
+（%d 分鐘後解鎖）
+（%d 分钟后解锁）

@@ -3,15 +3,15 @@
 //! PAM modules write whatever they like into `PAM_ERROR_MSG` and
 //! `PAM_TEXT_INFO` (pam_faillock's "account locked for N minutes", a
 //! fingerprint reader's "place your finger"). The text is a module's,
-//! not the user's, so it is bounded and stripped before it reaches a
-//! label: at most [`MAX_NOTE_CHARS`] characters, control characters
-//! (newlines, escapes, bidi controls) replaced by spaces, runs of spaces
-//! collapsed, invalid UTF-8 replaced.
+//! not the user's, so it is bounded and stripped when it arrives, by the
+//! one sanitizer the lock screen and the greeter share
+//! ([`scootui::bound_text`], [`LOCK_MESSAGE`]): at most 120 characters
+//! on two lines, control characters (escapes, bidi controls) gone,
+//! invalid UTF-8 replaced.
+
+use scootui::bound_text::{LOCK_MESSAGE, bound_text};
 
 use crate::sys::pam;
-
-/// The most characters a note keeps; longer text ends in `…`.
-pub const MAX_NOTE_CHARS: usize = 120;
 
 /// What kind of message a note is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,53 +48,12 @@ impl Note {
     }
 }
 
-/// `bytes` as one bounded, printable line.
+/// `bytes` as text the message row may draw: invalid UTF-8 replaced,
+/// then the shared sanitizer, `scootui::bound_text` with the lock's
+/// message bound (control and bidi characters gone, at most two lines and
+/// 120 characters). The lab's twin is `boundText`.
 pub fn sanitize(bytes: &[u8]) -> String {
-    let text = String::from_utf8_lossy(bytes);
-    let mut out = String::with_capacity(text.len().min(MAX_NOTE_CHARS * 4));
-    let mut count = 0;
-    let mut pending_space = false;
-    for c in text.chars() {
-        let c = if c.is_control() || is_format_control(c) {
-            ' '
-        } else {
-            c
-        };
-        if c.is_whitespace() {
-            pending_space = !out.is_empty();
-            continue;
-        }
-        if count >= MAX_NOTE_CHARS {
-            out.push('…');
-            return out;
-        }
-        if pending_space {
-            if count + 1 >= MAX_NOTE_CHARS {
-                out.push('…');
-                return out;
-            }
-            out.push(' ');
-            count += 1;
-            pending_space = false;
-        }
-        out.push(c);
-        count += 1;
-    }
-    out
-}
-
-/// Bidi and zero-width format controls, which `char::is_control` does
-/// not cover: a module's message must not reorder or hide the line.
-pub fn is_format_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061c}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{feff}'
-    )
+    bound_text(&String::from_utf8_lossy(bytes), &LOCK_MESSAGE)
 }
 
 /// The messages one attempt's check produced, kept so the rejection that

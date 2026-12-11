@@ -609,6 +609,9 @@ fn lockout_wording_is_acknowledged_and_never_surfaced() {
         "(1 minute left to unlock)",
         "Account locked due to 4 failed logins",
         "Account temporary locked (60 seconds left)",
+        // pam_faillock in a German locale.
+        "Das Konto ist wegen 3 fehlgeschlagener Anmelde-Versuche gesperrt.",
+        "(noch 5 Minuten zum Entsperren)",
     ] {
         for kind in [MessageKind::Error, MessageKind::Info] {
             assert_eq!(

@@ -87,6 +87,9 @@ pub struct LockSurface {
     card_shown: bool,
     /// The translucent inks, mixed over this output's backdrop at bake.
     inks: view::Inks,
+    /// The auth kit's painters for the card at this scale, made the first
+    /// time the card is drawn here.
+    kit: Option<view::Kit>,
     /// Scene damage not yet copied into any buffer, by buffer: the
     /// `wl_buffer` protocol id and what it has missed. A buffer not in
     /// here gets a full copy.
@@ -148,6 +151,7 @@ impl LockSurface {
                 kicker: scootui::color::Color { r: 0, g: 0, b: 0 },
                 dark: true,
             },
+            kit: None,
             missed: [(0, Rect::default()); 2],
             frame_damage: Rect::default(),
             frame_pending: false,
@@ -238,38 +242,24 @@ impl LockSurface {
         self.layout = layout::layout(width, height, scale, inputs.side, true);
         // The clock's box from the loaded face's own width (tabular
         // digits: every time is as wide as this one).
-        if let Some(text) = inputs.text.as_deref() {
-            let run = scootui::text::Run::new(self.layout.time.em)
-                .with_digits(scootui::text::Digits::Tabular);
-            self.layout.fit_clock(text.measure_run(None, "00:00", run));
-        }
         let look = inputs.look;
         let dark = bake::is_dark(look.background);
-        let scrim = bake::solve(
-            &self.scene,
-            width,
-            self.layout.column,
-            look.foreground,
-            look.background,
-            bake::base(dark, self.layout.side),
-        );
-        bake::apply_scrim(
+        if let Some(text) = inputs.text.as_deref() {
+            let run = view::time_run(self.layout.time.em, dark);
+            self.layout.fit_clock(text.measure_run(None, "00:00", run));
+        }
+        // scootlock reads no high-contrast setting yet: the gradient and
+        // the glow.
+        bake::bake(
             &mut self.scene,
-            width,
-            height,
-            self.layout.side,
-            scrim,
-            look.background,
-        );
-        let column = self.layout.column;
-        bake::glow(
-            &mut self.scene,
-            width,
-            height,
-            (column.x + column.w / 2, column.y + column.h / 2),
-            column.h.max(column.w),
-            look.accent,
-            if dark { 0.10 } else { 0.06 },
+            (width, height),
+            &self.layout,
+            bake::Colors {
+                background: look.background,
+                foreground: look.foreground,
+                accent: look.accent,
+            },
+            false,
         );
         let average =
             view::average(&self.scene, width, self.layout.clock).unwrap_or(look.background);
@@ -378,6 +368,10 @@ impl LockSurface {
             && let (Some(card), Some(content)) = (self.layout.card, inputs.card.as_ref())
         {
             self.restore(card.rect);
+            let kit = match self.kit.take() {
+                Some(kit) if kit.fits(self.scale, card.compact) => kit,
+                _ => view::Kit::new(inputs.look, self.inks.dark, self.scale, card.compact),
+            };
             if let Some(mut canvas) = Canvas::new(&mut self.scene, width, height) {
                 view::paint_card(
                     &mut canvas,
@@ -385,9 +379,10 @@ impl LockSurface {
                     inputs.look,
                     &card,
                     content,
-                    self.inks,
+                    &kit,
                 );
             }
+            self.kit = Some(kit);
             self.frame_damage = self.frame_damage.union(card.rect);
         }
         self.repaint = Repaint::default();

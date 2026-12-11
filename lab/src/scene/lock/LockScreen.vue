@@ -7,13 +7,15 @@
 // https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf.
 //
 // One persistent backdrop per output, baked once: scootbg's blurred picture
-// scaled up, the look's background as a scrim (a horizontal gradient in the
-// editorial direction, flat in the others, raised by the solver until every
-// ink of the text column, the 80 % kicker included, reaches its ratio over
-// the actual pixels at the scrim's own alpha there), and a bloom of the
+// scaled up, the look's background as the auth kit's scrim (a horizontal
+// gradient in the editorial direction, flat in the others, its text side
+// raised by the solver in 13/255 steps until every ink of the text column,
+// the full-foreground kicker included, reaches its ratio over the actual
+// pixels at the scrim's own alpha there), and the auth kit's bloom of the
 // accent behind the clock. Over it: the date, the clock, and on the output
-// with input the avatar, name, field and message row. Every other output
-// shows the date and clock only. Nothing from the session is drawn.
+// with input the avatar, name, and the auth kit's password field with its
+// message row (PasswordField, as scootlock paints scootui's). Every other
+// output shows the date and clock only. Nothing from the session is drawn.
 import { computed, ref, watch } from "vue"
 import { OUTPUTS, state } from "../../state"
 import { rgba } from "../../tokens/color"
@@ -21,29 +23,32 @@ import { FROSTED } from "../../tokens/surface"
 import { LADDER } from "../../tokens/notify"
 import { shadowCss, useTheme } from "../theme"
 import { injectWallpaper } from "../wallpaper"
-import LockField from "./LockField.vue"
+import PasswordField from "../auth/PasswordField.vue"
+import { boundText, BOUNDS } from "../auth/text"
+import { provideAuthTheme } from "../auth/theme"
+import { compact as isCompact, lockoutText } from "../../tokens/auth"
 import { appColor } from "../../tokens/app-color"
 import { canvasMeasure, cssUrl, sampleRect } from "./sample"
+import { glowCss } from "../auth/backdrop"
 import {
   LOCK,
   clockText,
-  cleanText,
   estimate,
   fitLine,
   initialsOf,
   lockChoice,
   lockLayout,
-  lockStatus,
   scrimPair,
   scrimStops,
-  shownChars,
   solveScrim,
   solverInks,
-  wrapLines,
   type Composition,
 } from "./layout"
 
 const t = useTheme()
+// The kit's field reads its colors from the auth theme: the look's, at
+// text scale 1 and without high contrast (scootlock has neither setting).
+provideAuthTheme(() => ({}))
 const paint = injectWallpaper()
 const out = computed(() => OUTPUTS[state.output])
 const p = computed(() => t.value.r.palette)
@@ -75,25 +80,27 @@ const L = computed(() =>
   lockLayout(variant.value, out.value.w, out.value.h, { output: state.lock.output, composition: composition.value, radius: t.value.r.radius, time: time.value, shortDate: shortDate.value }),
 )
 
-const status = computed(() =>
-  lockStatus({
-    state: state.lock.state,
-    chars: state.lock.chars,
-    message: state.lock.message,
-    caps: state.lock.caps,
-    layout: state.lock.layout,
-    lockoutSeconds: state.lock.lockoutSeconds,
-    checkingMs: state.lock.checkingMs,
-  }),
-)
-const chars = computed(() => shownChars(state.lock.state, state.lock.chars))
-const attempt = ref(0)
+// The field: the kit's PasswordField with the mock's state. A lockout that
+// has run out (lockoutSeconds 0, or its countdown reaching 0) rests the
+// field and says "You can try again now." until the state changes, as
+// scootlock does until the next key. Dots show while typing and while a
+// check runs (the field holds the entry until the answer).
+const over = ref(false)
 watch(
-  () => state.lock.state,
-  (s) => {
-    if (s === "failed") attempt.value++
-  },
+  () => [state.lock.state, state.lock.lockoutSeconds],
+  () => (over.value = false),
 )
+const ended = computed(() => state.lock.state === "lockout" && (state.lock.lockoutSeconds === 0 || over.value))
+const field = computed(() => {
+  const l = state.lock
+  return {
+    state: ended.value ? ("idle" as const) : l.state,
+    chars: l.state === "typing" || l.state === "checking" ? l.chars : 0,
+    message: ended.value ? lockoutText(0) : l.message,
+    layout: l.layout ? l.layout.toUpperCase() : null,
+    busy: l.checkingMs < LOCK.busy.delayMs ? ("waiting" as const) : l.checkingMs < LOCK.busy.stillMs ? ("spinning" as const) : ("stalled" as const),
+  }
+})
 
 // The backdrop: scootbg's ≤320 px blurred picture, scaled up (lockblur.rs:
 // sigma 3.1 % of the small image's width, about 3.1 % of the output's).
@@ -104,38 +111,36 @@ const backdrop = computed(() =>
     : paint.value.style,
 )
 
-// The scrim: the direction's profile, raised by the solver over the
-// picture's pixels under the text column (native: the same pixels), each
-// judged at the profile's alpha at its own x.
-const baseStops = computed(() => {
-  const [text, subject] = scrimPair(variant.value, light.value)
-  return scrimStops(L.value.side, text, subject)
-})
-const raise = ref(0)
+// The scrim: the direction's profile, its text side raised by the solver
+// over the picture's pixels under the text column (native: the same
+// pixels), each judged at the profile's alpha at its own x.
+const pair = computed(() => scrimPair(variant.value, light.value))
+const text = ref(pair.value[0])
 watch(
-  [() => cssUrl(backdrop.value.backgroundImage), L, baseStops, p, variant],
-  async ([url, lay, stops, pal, v], _old, onCleanup) => {
+  [() => cssUrl(backdrop.value.backgroundImage), L, pair, p, variant],
+  async ([url, lay, start, pal, v], _old, onCleanup) => {
     let live = true
     onCleanup(() => (live = false))
-    raise.value = 0
+    text.value = start[0]
     if (!url) return
     const samples = await sampleRect(url, out.value.w, out.value.h, lay.column)
     if (!live || !samples) return
-    raise.value = solveScrim(pal.background, pal.foreground, stops, solverInks(v), samples)
+    text.value = solveScrim(pal.background, pal.foreground, lay.side, start, solverInks(v), samples)
   },
   { immediate: true },
 )
 const scrimStyle = computed(() => {
-  const stops = baseStops.value.map((s) => ({ at: s.at, a: Math.min(0.8, s.a + raise.value) }))
+  const stops = scrimStops(L.value.side, text.value, Math.min(pair.value[1], text.value))
   return { background: `linear-gradient(90deg, ${stops.map((s) => `${rgba(p.value.background, s.a)} ${(s.at * 100).toFixed(1)}%`).join(", ")})` }
 })
-const glowStyle = computed(() => {
-  const g = L.value.glow
-  const a = light.value ? LOCK.glow.alphaLight : LOCK.glow.alphaDark
-  return { background: `radial-gradient(circle ${g.r}px at ${g.x}px ${g.y}px, ${rgba(p.value.accent, a)}, ${rgba(p.value.accent, 0)})` }
-})
+// The glow: the auth kit's bloom (its stops, 51/255 dark, 28/255 light).
+const glowStyle = computed(() => ({ background: glowCss(p.value.accent, L.value.glow, !light.value) }))
 
 const clockWeight = computed(() => (light.value ? LOCK.clock.weightLight : LOCK.clock.weightDark))
+// The time in the display optical size where the look's face has one:
+// scootlock instances Inter's opsz axis natively; another family keeps its
+// text face, as natively.
+const clockFamily = computed(() => (/^\s*["']?Inter["',\s]/.test(family.value) ? `"Inter Variable", ${family.value}` : family.value))
 // The colon: foreground at 70 %, raised so its centre sits on the digits' (no calt natively: placed by hand).
 const clockParts = computed(() => {
   const i = time.value.indexOf(":")
@@ -146,16 +151,10 @@ const kickerText = computed(() => date.value.toUpperCase())
 // Drawn text is measured in its own face and size (natively Text::advance),
 // then fitted: the name on one line, the message on two, ellipsized past.
 const family = computed(() => t.value.vars["--font-ui"] ?? "sans-serif")
-const user = computed(() => cleanText(state.lock.user) ?? "")
+const user = computed(() => boundText(state.lock.user, BOUNDS.name))
 const nameText = computed(() => {
   const n = L.value.name
   return n ? fitLine(user.value, n.w, canvasMeasure(`${LOCK.name.weight} ${n.size}px ${family.value}`, estimate(n.size))) : ""
-})
-const messageLines = computed(() => {
-  const m = L.value.message
-  const line = status.value.line
-  if (!m || !line) return []
-  return wrapLines(line.text, m.w, canvasMeasure(`${line.weight} ${m.size}px ${family.value}`, estimate(m.size)), m.lines)
 })
 // The avatar: no picture in the lab (natively AccountsService's, when the
 // user has one), so the initials tile in the user's own color: app_color
@@ -199,7 +198,7 @@ const at = (x: number, align: "center" | "left" | "right") =>
     </div>
     <div
       class="clock"
-      :style="{ ...at(L.clock.x, L.clock.align), top: L.clock.y + 'px', fontSize: L.clock.size + 'px', lineHeight: L.clock.line + 'px', color: p.foreground, fontWeight: clockWeight }"
+      :style="{ ...at(L.clock.x, L.clock.align), top: L.clock.y + 'px', fontSize: L.clock.size + 'px', lineHeight: L.clock.line + 'px', color: p.foreground, fontWeight: clockWeight, fontFamily: clockFamily }"
       data-lock="clock"
     >
       {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}
@@ -215,26 +214,23 @@ const at = (x: number, align: "center" | "left" | "right") =>
     <div v-if="L.name" class="name" :style="{ ...at(L.name.x, L.name.align), top: L.name.y + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
       {{ nameText }}
     </div>
-    <LockField
-      v-if="L.field"
-      :x="L.field.x"
-      :y="L.field.y"
-      :w="L.field.w"
-      :h="L.field.h"
-      :status="status"
-      :chars="chars"
-      :palette="p"
-      :light="light"
-      :attempt="attempt"
-      :align="L.variant === 'editorial' ? 'start' : 'center'"
-    />
-    <div
-      v-if="L.message && status.line"
-      class="message"
-      :style="{ left: L.message.x + 'px', top: L.message.y + 'px', width: L.message.w + 'px', height: L.message.h + 'px', lineHeight: L.message.line + 'px', fontSize: L.message.size + 'px', textAlign: L.message.align === 'center' ? 'center' : L.message.align === 'right' ? 'right' : 'left', color: p.foreground, fontWeight: status.line.weight }"
-      data-lock="message"
-    >
-      <div v-for="(ln, i) in messageLines" :key="i">{{ ln }}</div>
+    <!-- A picture of the field, driven by lab.setLock (as the old mock was): inert, so it takes no focus or keys. The kit's live field is the auth kit's lock preview. -->
+    <div v-if="L.field" class="field" :style="{ left: L.field.x + 'px', top: L.field.y + 'px' }" data-lock="field" inert>
+      <PasswordField
+        :state="field.state"
+        :chars="field.chars"
+        :message="field.message"
+        :caps="state.lock.caps"
+        :layout="field.layout"
+        :paste-allowed="false"
+        :lockout-seconds="state.lock.lockoutSeconds"
+        :focused="true"
+        :compact="isCompact(out.h)"
+        :busy="field.busy"
+        hint="Type your password to unlock"
+        busy-text="Unlocking…"
+        @expired="over = true"
+      />
     </div>
   </div>
 </template>
@@ -291,8 +287,7 @@ const at = (x: number, align: "center" | "left" | "right") =>
   font-weight: 500;
   white-space: nowrap;
 }
-.message {
+.field {
   position: absolute;
-  white-space: nowrap;
 }
 </style>

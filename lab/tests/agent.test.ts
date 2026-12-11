@@ -107,7 +107,7 @@ describe("agent bridge: the greeter", () => {
   })
 
   it("describeGreeter().current round-trips through setGreeter", () => {
-    lab.setGreeter({ open: true, variant: "card", scenario: "otp", users: "list", user: 1, caps: true, sessionOpen: true, session: 2, confirm: "poweroff", lockoutSeconds: 30, pam: ["note"] })
+    lab.setGreeter({ open: true, variant: "card", scenario: "otp", users: "list", user: "sam", caps: true, sessionOpen: true, session: 2, confirm: "poweroff", lockoutSeconds: 30, pam: ["note"] })
     const before = JSON.parse(JSON.stringify(state.greet))
     const current = lab.describeGreeter().current
     expect(current).toMatchObject({ scenario: "otp", open: true })
