@@ -956,3 +956,123 @@ fn a_restored_card_keeps_the_apps_icon_and_its_picture_apart() {
         (&Icon::Path("/only.png".to_owned()), &Icon::None)
     );
 }
+
+/// A store whose bucket holds `burst` calls and refills at one a second.
+fn tight_bucket(burst: u32) -> Store {
+    Store::new(
+        Config {
+            rate_per_sec: 1,
+            rate_burst: burst,
+            ..Config::default()
+        },
+        IdFile::open(None),
+    )
+}
+
+#[test]
+fn a_notify_past_the_rate_limit_leaves_the_live_revision_alone() {
+    let mut store = tight_bucket(1);
+    let start = now();
+    let (arrival, _) = store.notify(incoming(":1.7", "Flood"), start, 0);
+    assert!(matches!(arrival, Arrival::Shown { .. }));
+    let seen = store.live_revision();
+    for _ in 0..100 {
+        let (arrival, _) = store.notify(incoming(":1.7", "Flood"), start, 0);
+        assert!(matches!(arrival, Arrival::Suppressed { .. }));
+    }
+    assert_eq!(
+        store.live_revision(),
+        seen,
+        "a refused call changes nothing the popup lays out"
+    );
+}
+
+#[test]
+fn every_change_to_the_live_set_moves_the_live_revision() {
+    let mut store = store();
+    let start = now();
+    let mut seen = store.live_revision();
+    let mut moved = |store: &Store, what: &str| {
+        let now = store.live_revision();
+        assert_ne!(now, seen, "{what} must move the live revision");
+        seen = now;
+    };
+
+    let (arrival, _) = store.notify(incoming(":1.1", "a"), start, 0);
+    let Arrival::Shown { id, .. } = arrival else {
+        panic!("a fresh card shows");
+    };
+    moved(&store, "a shown arrival");
+    store.presented(id, start, 0);
+    moved(&store, "a presentation");
+    let mut update = incoming(":1.1", "a");
+    update.replaces_id = id;
+    update.summary = "updated".to_owned();
+    store.notify(update, start, 0);
+    moved(&store, "a replace");
+    store.pause(id, start);
+    moved(&store, "a pause");
+    store.resume(id, start);
+    moved(&store, "a resume");
+    store.pause_all(start);
+    moved(&store, "a pause of every card");
+    store.resume_all(start);
+    moved(&store, "a resume of every card");
+    store.add_origin(id, vec![42]);
+    moved(&store, "an origin");
+    store.close(id, ":1.1", "a").unwrap();
+    moved(&store, "a close");
+
+    let second = shown(&mut store, ":1.2", "b");
+    moved(&store, "another arrival");
+    store.dismiss(second).unwrap();
+    moved(&store, "a dismiss");
+
+    let third = shown(&mut store, ":1.3", "c");
+    moved(&store, "a third arrival");
+    let fired = store.expired(start + Duration::from_secs(3600));
+    assert!(fired.iter().any(|closure| closure.id == third));
+    moved(&store, "an expiry");
+
+    store
+        .restore(None, start, 0)
+        .expect("the newest entry restores");
+    moved(&store, "a restore");
+
+    store.set_config(Config::default());
+    moved(&store, "a reload");
+}
+
+#[test]
+fn an_eviction_by_the_live_cap_moves_the_live_revision() {
+    let mut store = Store::new(
+        Config {
+            max_live: 1,
+            ..Config::default()
+        },
+        IdFile::open(None),
+    );
+    let start = now();
+    shown(&mut store, ":1.1", "a");
+    let seen = store.live_revision();
+    let (_, evicted) = store.notify(incoming(":1.2", "b"), start, 0);
+    assert!(evicted.is_some(), "the cap gives the oldest");
+    assert_ne!(store.live_revision(), seen);
+}
+
+#[test]
+fn reads_and_drains_leave_the_live_revision_alone() {
+    let mut store = store();
+    shown(&mut store, ":1.1", "a");
+    let seen = store.live_revision();
+    // What the daemon calls on every turn, change or not.
+    let _ = store.take_execs();
+    let _ = store.take_history_closures();
+    let _ = store.ordered();
+    let _ = store.earliest_deadline();
+    let _ = store.expired(now());
+    store.pause(999, now());
+    store.resume(999, now());
+    store.add_origin(999, vec![1]);
+    assert_eq!(store.live_revision(), seen);
+}

@@ -382,6 +382,11 @@ pub struct Store {
     /// replacing): the bell flashes it when the count rises, which only
     /// an arrival does.
     last_arrival_hue: Option<u32>,
+    /// Moves on every change to a live card or the set (an arrival, a
+    /// replace, a close, a presentation, a pause, an origin, a reload):
+    /// the daemon lays the stack out again only when it moved, so a
+    /// call the rate limit refused costs no layout.
+    live_revision: u64,
 }
 
 impl Store {
@@ -400,7 +405,29 @@ impl Store {
             pending_exec: Vec::new(),
             history_closed: Vec::new(),
             last_arrival_hue: None,
+            live_revision: 0,
         }
+    }
+
+    /// The live set's revision: equal across two reads only when no live
+    /// card was stored, changed or removed between them.
+    pub fn live_revision(&self) -> u64 {
+        self.live_revision
+    }
+
+    /// A live card to change, moving the revision when there is one.
+    fn live_mut(&mut self, id: u32) -> Option<&mut Notification> {
+        let card = self.live.get_mut(&id)?;
+        self.live_revision = self.live_revision.wrapping_add(1);
+        Some(card)
+    }
+
+    /// Every live card to change, moving the revision when there are any.
+    fn every_live_mut(&mut self) -> impl Iterator<Item = &mut Notification> {
+        if !self.live.is_empty() {
+            self.live_revision = self.live_revision.wrapping_add(1);
+        }
+        self.live.values_mut()
     }
 
     /// Live ids in the order the cards were stored (`seq`, the eviction's
@@ -419,6 +446,7 @@ impl Store {
     /// its entries, truncated to the new cap (newest kept).
     pub fn set_config(&mut self, config: Config) {
         self.config = config;
+        self.live_revision = self.live_revision.wrapping_add(1);
         let owed = &mut self.history_closed;
         self.history
             .truncate(self.config.history_max, |old| owe_close(owed, &old));
@@ -582,7 +610,7 @@ impl Store {
             };
             let (icon, image) = pictures_of(&incoming);
             let plain = crate::markup::plain(&crate::markup::parse(&incoming.body));
-            if let Some(current) = self.live.get_mut(&id) {
+            if let Some(current) = self.live_mut(id) {
                 current.app_name = incoming.app_name;
                 current.sender = incoming.sender;
                 current.icon = icon;
@@ -687,6 +715,7 @@ impl Store {
         self.seq += 1;
         let (icon, image) = pictures_of(&incoming);
         self.order.push_back(id);
+        self.live_revision = self.live_revision.wrapping_add(1);
         self.live.insert(
             id,
             Notification {
@@ -882,6 +911,7 @@ impl Store {
         };
         self.seq += 1;
         self.order.push_back(id);
+        self.live_revision = self.live_revision.wrapping_add(1);
         self.live.insert(
             id,
             Notification {
@@ -978,7 +1008,7 @@ impl Store {
     /// calls this at once (headless: arrival is display); the popups
     /// ticket moves it to the frame callback.
     pub fn presented(&mut self, id: u32, now: Instant, now_ms: u64) {
-        if let Some(current) = self.live.get_mut(&id) {
+        if let Some(current) = self.live_mut(id) {
             let timeout = current.timeout_ms;
             current.clock.presented(now, timeout);
             if current.shown_ms.is_none() {
@@ -1071,14 +1101,14 @@ impl Store {
 
     /// Pauses every clock (idle began) and resumes them after.
     pub fn pause_all(&mut self, now: Instant) {
-        for current in self.live.values_mut() {
+        for current in self.every_live_mut() {
             current.clock.pause(now);
         }
     }
 
     /// Resumes every clock (idle ended).
     pub fn resume_all(&mut self, now: Instant) {
-        for current in self.live.values_mut() {
+        for current in self.every_live_mut() {
             current.clock.resume(now);
         }
     }
@@ -1086,7 +1116,7 @@ impl Store {
     /// Parks one card's clock (its hover began): the card stops
     /// expiring under the pointer and runs again after.
     pub fn pause(&mut self, id: u32, now: Instant) {
-        if let Some(current) = self.live.get_mut(&id) {
+        if let Some(current) = self.live_mut(id) {
             current.clock.pause(now);
         }
     }
@@ -1098,7 +1128,7 @@ impl Store {
     /// still leads back to the first sender's window. At most
     /// [`MAX_ORIGIN`] pids; a card gone meanwhile is ignored.
     pub fn add_origin(&mut self, id: u32, mut chain: Vec<u32>) {
-        if let Some(current) = self.live.get_mut(&id) {
+        if let Some(current) = self.live_mut(id) {
             for pid in current.origin.drain(..) {
                 if chain.len() < MAX_ORIGIN && !chain.contains(&pid) {
                     chain.push(pid);
@@ -1128,7 +1158,7 @@ impl Store {
 
     /// Runs one card's clock again (its hover ended).
     pub fn resume(&mut self, id: u32, now: Instant) {
-        if let Some(current) = self.live.get_mut(&id) {
+        if let Some(current) = self.live_mut(id) {
             current.clock.resume(now);
         }
     }
@@ -1154,6 +1184,7 @@ impl Store {
     /// keeps the seen rule (seen when it was ever presented).
     fn remove(&mut self, id: u32, reason: CloseReason) -> Option<Closure> {
         let note = self.live.remove(&id)?;
+        self.live_revision = self.live_revision.wrapping_add(1);
         self.order.retain(|queued| *queued != id);
         if !note.transient && note.keep_history {
             let seen = reason != CloseReason::Expired && note.clock.shown();

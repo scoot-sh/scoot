@@ -1510,3 +1510,24 @@ fn the_stack_view_drops_cards_the_output_clipped() {
     assert_eq!(view.cards.len(), 2);
     assert!(view.pill.is_some());
 }
+
+#[test]
+fn a_new_bell_spot_asks_for_a_layout_and_the_same_one_does_not() {
+    let mut app = App::new(Config::default(), Look::default());
+    app.refresh_due = false;
+    let spot = crate::feed::BellSpot {
+        output: None,
+        origin: (0, 0),
+        size: None,
+        bar: (0, 0, 800, 30),
+        bell: (700, 0, 30, 30),
+    };
+    app.set_bells(std::slice::from_ref(&spot), 1);
+    assert!(
+        app.refresh_due,
+        "cards fly to the bell, so a moved bell lays the stack out again"
+    );
+    app.refresh_due = false;
+    app.set_bells(std::slice::from_ref(&spot), 1);
+    assert!(!app.refresh_due, "the same generation changes nothing");
+}
