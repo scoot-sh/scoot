@@ -25,9 +25,28 @@ fn subscribe_line(kinds: Vec<EventKind>) -> String {
     scoot_ipc::encode(&Request::Subscribe { events: kinds }).unwrap()
 }
 
-/// Accepts the daemon's connection and reads its subscribe line.
+/// Accepts the daemon's connection and reads its subscribe line, failing
+/// within two seconds rather than hanging if none comes.
 fn accept(listener: &UnixListener) -> (UnixStream, String) {
-    let (stream, _) = listener.accept().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let start = Instant::now();
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    start.elapsed() < Duration::from_secs(2),
+                    "the daemon never connected"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("accept: {error}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line).unwrap();
     (stream, line)

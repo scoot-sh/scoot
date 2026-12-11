@@ -117,13 +117,26 @@ impl Events {
             Err(Lost::Refused) if self.toasts => {
                 // An older scoot that does not know `toast`: keep the
                 // setting, give up the toasts.
+                scoot_rt::print::warn(format_args!(
+                    "scootnotify: scoot refused the toast subscription; no scoot toasts"
+                ));
                 self.toasts = false;
                 self.link = Link::open(&self.path, false);
                 if self.link.is_none() {
                     self.reduce = false;
                 }
             }
-            Err(_) => {
+            Err(lost) => {
+                // Said once: scoot drops a subscriber that stops reading,
+                // and a daemon started against a stale socket loses it.
+                scoot_rt::print::warn(format_args!(
+                    "scootnotify: scoot's event subscription {}; \
+                     toasts and reduced transparency are off until a restart",
+                    match lost {
+                        Lost::Refused => "was refused",
+                        Lost::Gone => "is gone",
+                    }
+                ));
                 self.link = None;
                 self.reduce = false;
             }

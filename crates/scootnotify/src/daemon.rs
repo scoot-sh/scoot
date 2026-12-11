@@ -1553,16 +1553,13 @@ fn poll_turn(
         toast_surface_at = Some(fds.len() - 1);
     }
     let rest = rest_until.and_then(|until| until.checked_duration_since(Instant::now()));
-    let timeout = [
+    let timeout = poll_timeout(
         stall,
         server.exec_poll_timeout(),
         rest,
         feed.poll_timeout(),
         expiry,
-    ]
-    .into_iter()
-    .flatten()
-    .min();
+    );
     let timespec = timeout.map(|left| Timespec {
         tv_sec: left.as_secs() as _,
         tv_nsec: left.subsec_nanos() as _,
@@ -1589,6 +1586,23 @@ fn poll_turn(
         events: fired(events_at),
         toast_surface,
     }
+}
+
+/// The poll's timeout: the soonest of a stalled control peer's deadline, a
+/// rule child without a pidfd, the listener's rest, the bar feed's push or
+/// re-dial, and an expiry the timer could not hold ([`expiry_fallback`]);
+/// `None` (sleep until an fd speaks) when none is due.
+pub(crate) fn poll_timeout(
+    stall: Option<Duration>,
+    exec: Option<Duration>,
+    rest: Option<Duration>,
+    feed: Option<Duration>,
+    expiry: Option<Duration>,
+) -> Option<Duration> {
+    [stall, exec, rest, feed, expiry]
+        .into_iter()
+        .flatten()
+        .min()
 }
 
 /// Reads a fired timerfd back to disarmed: edge-triggered peace.

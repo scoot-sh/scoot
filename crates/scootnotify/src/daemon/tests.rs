@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::{
     Marked, Marks, Move, Pending, SourceKey, Sources, arm_timer, current_tether, expiry_fallback,
-    next_wake, tether_after, tether_for, wanted_source,
+    next_wake, poll_timeout, tether_after, tether_for, wanted_source,
 };
 use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
@@ -403,5 +403,30 @@ fn without_a_timer_the_poll_waits_no_longer_than_the_deadline() {
         expiry_fallback(false, None, now),
         None,
         "nothing owed, no timeout"
+    );
+}
+
+#[test]
+fn an_expiry_the_timer_could_not_hold_bounds_the_poll() {
+    let soon = Duration::from_millis(40);
+    let later = Duration::from_secs(5);
+    assert_eq!(
+        poll_timeout(None, None, None, None, Some(soon)),
+        Some(soon),
+        "the expiry alone sets the timeout"
+    );
+    assert_eq!(
+        poll_timeout(Some(later), None, None, Some(later), Some(soon)),
+        Some(soon),
+        "the soonest wins"
+    );
+    assert_eq!(
+        poll_timeout(None, Some(soon), None, None, Some(later)),
+        Some(soon)
+    );
+    assert_eq!(
+        poll_timeout(None, None, None, None, None),
+        None,
+        "idle sleeps until an fd speaks"
     );
 }
