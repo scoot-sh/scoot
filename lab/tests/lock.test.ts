@@ -10,7 +10,6 @@ import {
   estimate,
   fitLine,
   graphemes,
-  initialsOf,
   lockChoice,
   lockLayout,
   scrimPair,
@@ -272,15 +271,6 @@ describe("lock text", () => {
     expect(m20(long)).toBeLessThanOrEqual(l.name!.w)
   })
 
-  it("draws two initials for First Last, one for one word, by grapheme", () => {
-    expect(initialsOf("Alex Rivera")).toBe("AR")
-    expect(initialsOf("  alex   de la rivera ")).toBe("AR")
-    expect(initialsOf("Élodie")).toBe("É")
-    expect(initialsOf("")).toBe("?")
-    expect(initialsOf(ch(0x202e))).toBe("?")
-    expect(LOCK.avatar.letter).toBe(0.4)
-  })
-
   it("drops am/pm from the clock", () => {
     expect(clockText("9:06 pm")).toBe("9:06")
     expect(clockText("9:06 A.M.")).toBe("9:06")
@@ -366,6 +356,8 @@ describe("nextLock", () => {
     checkingMs: 1200,
     output: "focused",
     user: "Alex Rivera",
+    login: "alex",
+    picture: false,
   }
 
   it("applies a state with its sample dots, its own message and a fresh check time", () => {
@@ -380,6 +372,13 @@ describe("nextLock", () => {
     expect(nextLock(cur, { user: ` Alex${ch(0x202e)}\nRivera ` })).toMatchObject({ ok: true, lock: { user: "Alex Rivera" } })
     expect(nextLock(cur, { user: `Al${ch(0x200f)}ex` })).toMatchObject({ ok: true, lock: { user: "Alex" } })
     expect(nextLock(cur, { user: `${ch(0x2066, 7)} ` }).ok).toBe(false)
+  })
+
+  it("takes the login that keys the avatar's color, and whether there is a picture", () => {
+    expect(nextLock(cur, { login: "root", picture: true })).toMatchObject({ ok: true, lock: { login: "root", picture: true, user: "Alex Rivera" } })
+    expect(nextLock(cur, { login: "build$" }).ok).toBe(true)
+    for (const login of ["", "Alex", "a/b", "../x", "x".repeat(33), "-x", 7]) expect(nextLock(cur, { login }).ok).toBe(false)
+    expect(nextLock(cur, { picture: "yes" }).ok).toBe(false)
   })
 
   it("refuses bad input", () => {

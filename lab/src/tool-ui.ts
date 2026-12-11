@@ -138,6 +138,8 @@ export const TOOL_UI: Record<string, ToolUi> = {
       { ui: { role: "spinbutton", name: "Lock checking ms" } },
       { ui: textbox("Lock layout") },
       { ui: textbox("Lock user") },
+      { ui: textbox("Lock login") },
+      { ui: button("Lock picture") },
       { ui: textbox("Lock message") },
     ],
   },

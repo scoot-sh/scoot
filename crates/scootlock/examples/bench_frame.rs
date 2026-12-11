@@ -52,7 +52,13 @@ fn main() {
         let mut under = vec![0u8; (strip.w * strip.h * 4) as usize];
         view::capture(&scene, w, &mut under, strip);
         let mut buffer = vec![0u8; scene.len()];
-        let kit = Kit::new(&look, true, scale, card.compact);
+        let kit = Kit::new(&look, true, scale, &card);
+        // The worst avatar: a picture, scaled for this size up front.
+        let mut avatar = scootui::entry::Avatar::new("ada", "Ada Lovelace").with_picture(
+            scootui::entry::AvatarPicture::new(&[200u8, 120, 60, 255].repeat(256 * 256), 256, 256)
+                .expect("picture"),
+        );
+        avatar.prepare(kit.avatar_diameter());
         let line = MessageLine::new(LOCK_MESSAGE);
         let mut store = [0u8; 64];
         let mut entry = PasswordEntry::new(&mut store[..]);
@@ -73,7 +79,15 @@ fn main() {
                 field: view::field_view(UiState::Typing, true, Some("US")),
                 message: &line,
             };
-            view::paint_card(&mut canvas, Some(text), &look, &card, &content, &kit);
+            view::paint_card(
+                &mut canvas,
+                Some(text),
+                &look,
+                &card,
+                &content,
+                &kit,
+                &avatar,
+            );
             // The copy into the wl_shm buffer: the card's rows.
             let stride = w as usize * 4;
             let run = card.rect.w as usize * 4;

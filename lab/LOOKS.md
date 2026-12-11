@@ -624,8 +624,10 @@ hero clock (`gap:lock-subject-side`). Natively, and in native mode, the
 column is on the left for every look. An output narrower than 1.25:1 takes
 the hero clock in both. Down that one edge: the date in spaced
 capitals, the clock at 15 % of the output height (light weight on dark
-looks, regular on light ones), the user's initials tile in their own color
-beside the name, and the auth kit's password field (the 360x48 capsule
+looks, regular on light ones), the user's avatar beside the name (their
+AccountsService picture, else their initials tile in the login's own
+color, scootui's `AvatarPainter` on the native side), and the auth kit's
+password field (the 360x48 capsule
 and its two-line message row, scootui's on the native side). The
 backdrop is the pre-blurred wallpaper under a scrim of the look's
 background that is heaviest behind the text and lightest over the subject
@@ -636,8 +638,8 @@ pixels under it, up to 204/255, then high contrast's 217/255), plus a faint
 accent bloom behind the clock (51/255 dark, 28/255 light, 1.3 times its
 width). The kicker draws in full foreground, and the time in the font's
 display optical size where it has one (Inter's opsz axis). Nothing from
-the session shows. `lab.setLock({ state, caps, layout, message, lockoutSeconds, output })`
-draws each field state (`lockoutSeconds: 0` is a lockout that has run out:
+the session shows. `lab.setLock({ state, caps, layout, message, lockoutSeconds, output, login, picture })`
+draws each field state, the avatar with or without a picture, (`lockoutSeconds: 0` is a lockout that has run out:
 "You can try again now.") and the clock-only view of other outputs.
 
 ## Window switcher

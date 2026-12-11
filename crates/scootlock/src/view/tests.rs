@@ -273,8 +273,9 @@ fn frame(
         field: field_view(state, caps, Some("US")),
         message: &line,
     };
-    let kit = Kit::new(look, true, 1, card.compact);
-    paint_card(&mut canvas, text, look, &card, &c, &kit);
+    let kit = Kit::new(look, true, 1, &card);
+    let avatar = Avatar::new("alex", name);
+    paint_card(&mut canvas, text, look, &card, &c, &kit, &avatar);
     (scene, card)
 }
 
@@ -327,7 +328,7 @@ fn the_ring_says_the_state() {
 /// the field's fill nor the caret, at most over all rows (so a dimmed
 /// dot counts, the lift does not matter, and the chip is never reached).
 fn count_dots(scene: &[u8], card: &layout::Card, look: &Look) -> usize {
-    let kit = Kit::new(look, true, 1, card.compact);
+    let kit = Kit::new(look, true, 1, card);
     let view = FieldView {
         compact: card.compact,
         ..field_view(UiState::Typing, false, Some("US"))
@@ -380,7 +381,7 @@ fn the_field_draws_one_dot_per_character_from_the_entry_never_more_than_fit() {
         "A",
         Some(&mut text),
     );
-    let kit = Kit::new(&look, true, 1, card.compact);
+    let kit = Kit::new(&look, true, 1, &card);
     let view = FieldView {
         compact: card.compact,
         ..field_view(UiState::Typing, true, Some("US"))
@@ -424,7 +425,8 @@ fn painting_without_a_font_still_draws_the_field_its_ring_and_dots() {
         card.avatar.x + card.avatar.w / 2,
         card.avatar.y + card.avatar.h / 2,
     );
-    assert_eq!(px(&scene, cx, cy), rgb(look.accent));
+    // The user's own tile, without its initials (they are text).
+    assert_eq!(px(&scene, cx, cy), rgb(tile_of(&look, "alex").fill));
     // The ring, 2 px outside the field (settled: no lift).
     let ring = (card.field.x + card.field.w / 2, card.field.y - 3);
     assert_eq!(px(&scene, ring.0, ring.1), rgb(look.accent));
@@ -459,7 +461,10 @@ fn a_keystroke_repaint_allocates_nothing_after_warm_up() {
     let mut under = vec![0u8; (card.rect.w * card.rect.h * 4) as usize];
     capture(&scene, w, &mut under, card.rect);
     let inks = Inks::new(&look, look.background, true);
-    let kit = Kit::new(&look, true, 1, card.compact);
+    let kit = Kit::new(&look, true, 1, &card);
+    let mut avatar =
+        Avatar::new("ada", "Ada Lovelace").with_picture(solid_picture([255, 0, 0, 255]));
+    assert!(avatar.prepare(card.avatar.w));
     let mut clock = crate::clock::ClockText::default();
     clock.update(1_796_134_050, &scoot_rt::tz::tzif::Tz::utc());
     let mut store = [0u8; 64];
@@ -480,7 +485,7 @@ fn a_keystroke_repaint_allocates_nothing_after_warm_up() {
             field: field_view(UiState::Typing, true, Some("US")),
             message: line,
         };
-        paint_card(&mut canvas, Some(text), &look, &card, &c, &kit);
+        paint_card(&mut canvas, Some(text), &look, &card, &c, &kit, &avatar);
         paint_clock(&mut canvas, Some(text), &look, &l, &clock, inks);
     };
     // Warm the glyph cache with every glyph the frames draw.
@@ -584,13 +589,184 @@ fn a_shorter_message_after_a_long_one_leaves_nothing_behind() {
     assert_ne!(short, scene);
 }
 
+/// The tile `login` gets on `look` (dark).
+fn tile_of(look: &Look, login: &str) -> scootui::app_color::Accent {
+    scootui::app_color::AvatarPalette::new(true, look.background, look.foreground)
+        .of_hue(scoot_look::avatar_color::avatar_hue(login))
+}
+
+/// An 8x8 picture of one premultiplied `b, g, r, a` color.
+fn solid_picture(bgra: [u8; 4]) -> scootui::entry::AvatarPicture {
+    scootui::entry::AvatarPicture::new(&bgra.repeat(64), 8, 8).unwrap()
+}
+
+/// The card on a 1920x1080 output with `avatar`, the font given.
+fn avatar_scene(avatar: &Avatar, text: Option<&mut Text>) -> (Vec<u8>, layout::Card) {
+    let look = Look::default();
+    let (w, h) = (1920u32, 1080u32);
+    let card = layout::layout(w, h, 1, Side::Left, true).card.unwrap();
+    let mut scene = vec![0u8; (w * h * 4) as usize];
+    let mut canvas = Canvas::new(&mut scene, w, h).unwrap();
+    let mut store = [0u8; 8];
+    let entry = PasswordEntry::new(&mut store[..]);
+    let line = MessageLine::new(LOCK_MESSAGE);
+    let c = CardContent {
+        name: "Alex Rivera",
+        entry: &entry,
+        field: field_view(UiState::Idle, false, None),
+        message: &line,
+    };
+    let kit = Kit::new(&look, true, 1, &card);
+    paint_card(&mut canvas, text, &look, &card, &c, &kit, avatar);
+    (scene, card)
+}
+
 #[test]
-fn initials_take_two_words() {
-    let mut buf = [0u8; 8];
-    assert_eq!(initials("ada lovelace byron", &mut buf), "AL");
-    assert_eq!(initials("root", &mut buf), "R");
-    assert_eq!(initials("", &mut buf), "");
-    assert_eq!(initials("élan ünder", &mut buf), "ÉÜ");
+fn with_no_picture_the_avatar_is_the_logins_own_tile_not_the_accent() {
+    let look = Look::default();
+    let mut text = test_text();
+    let avatar = Avatar::new("alex", "Alex Rivera");
+    let (scene, card) = avatar_scene(&avatar, Some(&mut text));
+    // Inside the disc, clear of the hairline and the initials.
+    let probe = (card.avatar.x + card.avatar.w / 2, card.avatar.y + 4);
+    let tile = tile_of(&look, "alex");
+    assert_eq!(px(&scene, probe.0, probe.1), rgb(tile.fill));
+    assert_ne!(tile.fill, look.accent);
+    // The initials are drawn, in the tile's ink.
+    let disc = card.avatar;
+    let inked = (disc.y..disc.bottom())
+        .flat_map(|y| (disc.x..disc.right()).map(move |x| (x, y)))
+        .filter(|&(x, y)| px(&scene, x, y) == rgb(tile.ink))
+        .count();
+    assert!(inked > 0, "no initials");
+    // Another login, another color.
+    let other = Avatar::new("grace", "Alex Rivera");
+    let (scene, _) = avatar_scene(&other, Some(&mut text));
+    assert_eq!(
+        px(&scene, probe.0, probe.1),
+        rgb(tile_of(&look, "grace").fill)
+    );
+}
+
+#[test]
+fn with_a_picture_the_avatar_shows_it() {
+    let mut text = test_text();
+    let card = layout::layout(1920, 1080, 1, Side::Left, true)
+        .card
+        .unwrap();
+    let mut avatar =
+        Avatar::new("alex", "Alex Rivera").with_picture(solid_picture([255, 0, 0, 255]));
+    assert!(avatar.prepare(card.avatar.w));
+    let (scene, card) = avatar_scene(&avatar, Some(&mut text));
+    let (cx, cy) = (
+        card.avatar.x + card.avatar.w / 2,
+        card.avatar.y + card.avatar.h / 2,
+    );
+    assert_eq!(px(&scene, cx, cy), [0, 0, 255], "the picture's blue");
+    // Without a font the tile stands in (the painter's picture path needs
+    // its text): the screen still shows whose lock it is by color.
+    let (scene, _) = avatar_scene(&avatar, None);
+    assert_eq!(
+        px(&scene, cx, cy),
+        rgb(tile_of(&Look::default(), "alex").fill)
+    );
+}
+
+#[test]
+fn the_card_region_holds_the_avatars_shadow() {
+    let look = Look::default();
+    for (w, h) in [(1920u32, 1080u32), (1080, 1920), (1280, 800), (1024, 1280)] {
+        for scale in 1..=8u32 {
+            let l = layout::layout(w * scale, h * scale, scale, Side::Left, true);
+            let card = l.card.unwrap();
+            let kit = Kit::new(&look, true, scale, &card);
+            let d = kit.avatar_diameter();
+            // The disc fills its box at every scale, past the painter's 4x too.
+            assert_eq!(d, card.avatar.w, "{w}x{h}@{scale}");
+            let (x, y) = kit.avatar_origin(card.avatar);
+            assert_eq!(
+                (x - card.avatar.x, y - card.avatar.y),
+                ((card.avatar.w - d) / 2, (card.avatar.h - d) / 2),
+                "{w}x{h}@{scale}: centred in its box"
+            );
+            let reach = kit.avatar_damage(card.avatar);
+            let r = card.rect;
+            assert!(
+                reach.x >= r.x
+                    && reach.y >= r.y
+                    && reach.x + reach.width <= r.right()
+                    && reach.y + reach.height <= r.bottom(),
+                "{w}x{h}@{scale}: the shadow {reach:?} leaves the card {r:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_kit_fits_the_card_it_was_built_for_at_every_scale() {
+    let look = Look::default();
+    for (w, h) in [(1920u32, 1080u32), (1280, 800), (1080, 1920)] {
+        for scale in 1..=8u32 {
+            let card = layout::layout(w * scale, h * scale, scale, Side::Left, true)
+                .card
+                .unwrap();
+            let kit = Kit::new(&look, true, scale, &card);
+            assert!(kit.fits(scale, &card), "{w}x{h}@{scale}");
+            assert!(!kit.fits(scale + 1, &card));
+        }
+    }
+}
+
+#[test]
+fn a_keystroke_repaint_allocates_nothing_at_any_scale() {
+    let look = Look::default();
+    let mut text = test_text();
+    // A small output keeps the 8x scene near 64 MiB; the card still fits.
+    for scale in [1u32, 4, 5, 8] {
+        let (w, h) = (640 * scale, 400 * scale);
+        let card = layout::layout(w, h, scale, Side::Left, true).card.unwrap();
+        let mut scene = vec![0u8; (w * h * 4) as usize];
+        // The kit as `output.rs` keeps it: rebuilt only when it no longer fits.
+        let mut kit = Some(Kit::new(&look, true, scale, &card));
+        let mut avatar =
+            Avatar::new("ada", "Ada Lovelace").with_picture(solid_picture([255, 0, 0, 255]));
+        let mut store = [0u8; 64];
+        let mut entry = PasswordEntry::new(&mut store[..]);
+        let mut line = MessageLine::new(LOCK_MESSAGE);
+        let mut frame = |entry: &PasswordEntry<&mut [u8]>,
+                         line: &mut MessageLine,
+                         now: u32,
+                         scene: &mut Vec<u8>,
+                         text: &mut Text| {
+            show_row(line, now, row_for(UiState::Typing, false, None));
+            line.observe(now);
+            let k = match kit.take() {
+                Some(k) if k.fits(scale, &card) => k,
+                _ => Kit::new(&look, true, scale, &card),
+            };
+            avatar.prepare(k.avatar_diameter());
+            let mut canvas = Canvas::new(scene, w, h).unwrap();
+            let c = CardContent {
+                name: "Ada Lovelace",
+                entry,
+                field: field_view(UiState::Typing, true, Some("US")),
+                message: line,
+            };
+            paint_card(&mut canvas, Some(text), &look, &card, &c, &k, &avatar);
+            kit = Some(k);
+        };
+        for now in 0..3 {
+            entry.insert_text("x");
+            frame(&entry, &mut line, now, &mut scene, &mut text);
+        }
+        let ((), count) = scootbg_mem::count_allocations(|| {
+            for now in 3..10 {
+                entry.insert_text("x");
+                frame(&entry, &mut line, now, &mut scene, &mut text);
+            }
+        });
+        assert_eq!(count, 0, "a keystroke frame allocated at {scale}x");
+    }
 }
 
 #[test]

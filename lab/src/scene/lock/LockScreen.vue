@@ -24,10 +24,12 @@ import { LADDER } from "../../tokens/notify"
 import { shadowCss, useTheme } from "../theme"
 import { injectWallpaper } from "../wallpaper"
 import PasswordField from "../auth/PasswordField.vue"
+import Avatar from "../auth/Avatar.vue"
+import { SAMPLE_PICTURE } from "../auth/screen"
+import type { AuthUser } from "../auth/types"
 import { boundText, BOUNDS } from "../auth/text"
 import { provideAuthTheme } from "../auth/theme"
 import { compact as isCompact, lockoutText } from "../../tokens/auth"
-import { appColor } from "../../tokens/app-color"
 import { canvasMeasure, cssUrl, sampleRect } from "./sample"
 import { glowCss } from "../auth/backdrop"
 import {
@@ -35,7 +37,6 @@ import {
   clockText,
   estimate,
   fitLine,
-  initialsOf,
   lockChoice,
   lockLayout,
   scrimPair,
@@ -156,10 +157,12 @@ const nameText = computed(() => {
   const n = L.value.name
   return n ? fitLine(user.value, n.w, canvasMeasure(`${LOCK.name.weight} ${n.size}px ${family.value}`, estimate(n.size))) : ""
 })
-// The avatar: no picture in the lab (natively AccountsService's, when the
-// user has one), so the initials tile in the user's own color: app_color
-// of the name, the ink its lightness search picked.
-const tile = computed(() => appColor(user.value, p.value.background, p.value.foreground) ?? { fill: p.value.accent, ink: p.value["accent-fg"] })
+// The avatar: the auth kit's (natively scootui's AvatarPainter): the
+// user's AccountsService picture (the kit's sample picture here, with
+// lab.setLock({ picture: true })), else the initials tile in the login's
+// own color (scoot_look::avatar_color), with the contact shadow and the
+// hairline.
+const lockUser = computed<AuthUser>(() => ({ user: state.lock.login, name: user.value, picture: state.lock.picture ? SAMPLE_PICTURE : null }))
 
 const panelStyle = computed(() => {
   const pn = L.value.panel
@@ -203,13 +206,8 @@ const at = (x: number, align: "center" | "left" | "right") =>
     >
       {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}
     </div>
-    <div
-      v-if="L.avatar"
-      class="avatar"
-      :style="{ left: L.avatar.x + 'px', top: L.avatar.y + 'px', width: L.avatar.w + 'px', height: L.avatar.h + 'px', fontSize: L.avatar.letter + 'px', background: tile.fill, color: tile.ink, boxShadow: `inset 0 0 0 1px ${rgba(p.foreground, LADDER.hairline / 255)}` }"
-      data-lock="avatar"
-    >
-      {{ initialsOf(user) }}
+    <div v-if="L.avatar" class="avatar-at" :style="{ left: L.avatar.x + 'px', top: L.avatar.y + 'px' }" data-lock="avatar">
+      <Avatar :user="lockUser" :size="L.avatar.w" />
     </div>
     <div v-if="L.name" class="name" :style="{ ...at(L.name.x, L.name.align), top: L.name.y + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
       {{ nameText }}
@@ -275,12 +273,10 @@ const at = (x: number, align: "center" | "left" | "right") =>
   top: -0.05em;
   margin: 0 -0.04em;
 }
-.avatar {
+/* Not `.avatar`: a scoped class would reach the kit Avatar's own root. */
+.avatar-at {
   position: absolute;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-weight: 600;
+  display: flex;
 }
 .name {
   position: absolute;

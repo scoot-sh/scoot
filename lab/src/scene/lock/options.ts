@@ -16,6 +16,8 @@ export interface LockOptions {
   checkingMs?: number
   output?: LockOutput
   user?: string
+  login?: string
+  picture?: boolean
 }
 
 export interface LockModel {
@@ -29,6 +31,10 @@ export interface LockModel {
   checkingMs: number
   output: LockOutput
   user: string
+  /** The login name: it keys the avatar's color (scoot_look::avatar_color), as scootlock's getpwuid login does. */
+  login: string
+  /** Whether the user has an AccountsService picture (the lab draws the kit's sample one). */
+  picture: boolean
 }
 
 /** Characters a state shows when the call names a state but no count: a few dots while typing, more once submitted. */
@@ -37,6 +43,8 @@ export const SAMPLE_CHARS: Record<LockState, number> = { idle: 0, typing: 7, che
 /** The longest message and display name lab.setLock takes, in UTF-16 units (lab_set_lock's maxLength). */
 export const MESSAGE_LIMIT = 480
 export const USER_LIMIT = 64
+/** A login name: what useradd accepts, up to 32 (no "/", which scootlock refuses as a picture path). */
+export const LOGIN_PATTERN = "^[a-z_][a-z0-9_.-]{0,31}\\$?$"
 /** A layout's short name: letters, digits and the punctuation XKB group names use ("us", "de", "fr(bepo)"), up to 12. */
 export const LAYOUT_PATTERN = "^[\\p{L}\\p{N}_()+-]{1,12}$"
 
@@ -49,7 +57,7 @@ const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 export function nextLock(cur: LockModel, opts: unknown): { ok: true; lock: LockModel; open?: boolean } | { ok: false; error: string } {
   if (typeof opts !== "object" || opts === null || Array.isArray(opts)) return { ok: false, error: "takes an object" }
   const o = opts as Record<string, unknown>
-  const known = ["open", "variant", "state", "chars", "message", "caps", "layout", "lockoutSeconds", "checkingMs", "output", "user"]
+  const known = ["open", "variant", "state", "chars", "message", "caps", "layout", "lockoutSeconds", "checkingMs", "output", "user", "login", "picture"]
   const unknown = Object.keys(o).filter((k) => !known.includes(k))
   if (unknown.length) return { ok: false, error: `unknown option ${unknown[0]}: ${known.join(", ")}` }
   if (has(o, "open") && typeof o.open !== "boolean") return { ok: false, error: "open must be true or false" }
@@ -72,6 +80,9 @@ export function nextLock(cur: LockModel, opts: unknown): { ok: true; lock: LockM
   // bidi and invisible characters gone (ellipsized to the column when drawn).
   if (has(o, "user") && (typeof o.user !== "string" || o.user.length > USER_LIMIT || !boundText(o.user, BOUNDS.name)))
     return { ok: false, error: `user: a display name, 1 to ${USER_LIMIT} characters, not only spaces or control characters` }
+  if (has(o, "login") && (typeof o.login !== "string" || !new RegExp(LOGIN_PATTERN).test(o.login)))
+    return { ok: false, error: 'login: a login name ("alex"): lowercase letters, digits, "_", "." and "-", up to 32' }
+  if (has(o, "picture") && typeof o.picture !== "boolean") return { ok: false, error: "picture must be true or false" }
   const lock = { ...cur }
   if (has(o, "variant")) lock.variant = o.variant as LockVariant
   if (has(o, "state")) {
@@ -89,5 +100,7 @@ export function nextLock(cur: LockModel, opts: unknown): { ok: true; lock: LockM
   if (has(o, "checkingMs")) lock.checkingMs = o.checkingMs as number
   if (has(o, "output")) lock.output = o.output as LockOutput
   if (has(o, "user")) lock.user = boundText(o.user, BOUNDS.name)
+  if (has(o, "login")) lock.login = o.login as string
+  if (has(o, "picture")) lock.picture = o.picture as boolean
   return has(o, "open") ? { ok: true, lock, open: o.open as boolean } : { ok: true, lock }
 }
