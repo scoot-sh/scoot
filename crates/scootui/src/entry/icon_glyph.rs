@@ -1,6 +1,6 @@
-//! The icon buttons' glyphs (suspend, restart, shut down, switch user,
-//! back): the lab's `AuthGlyph` paths (`lab/src/scene/auth/icons.ts`, a
-//! 24-unit viewbox, round caps and joins) as distance fields, drawn as the
+//! The icon buttons' and pickers' glyphs (suspend, restart, shut down,
+//! switch user, back; the chevron, check and plus): the lab's `AuthGlyph`
+//! paths (`lab/src/scene/auth/icons.ts`, a 24-unit viewbox, round caps and joins) as distance fields, drawn as the
 //! password field's slot glyphs are (`field_glyph`): no path parsing, no
 //! raster buffer, no allocation. Each SVG arc is kept as its circle's
 //! center, radius and the clockwise span it covers.
@@ -25,6 +25,14 @@ pub enum AuthIcon {
     SwitchUser,
     /// A chevron pointing left.
     Back,
+    /// A chevron pointing down: a picker that opens (the lab's `chevron`).
+    Chevron,
+    /// The chevron turned half a turn, pointing up: an open user menu.
+    ChevronUp,
+    /// A check mark: the chosen row of a picker.
+    Check,
+    /// A plus: the user picker's "Other…".
+    Plus,
 }
 
 /// The distance from `(x, y)` to the arc of the circle about `c` with
@@ -90,6 +98,19 @@ impl AuthIcon {
             }
             // M14.6 6.4 9 12l5.6 5.6
             AuthIcon::Back => polyline(x, y, &[(14.6, 6.4), (9.0, 12.0), (14.6, 17.6)]),
+            // M7.5 10 12 14.5 16.5 10
+            AuthIcon::Chevron => polyline(x, y, &[(7.5, 10.0), (12.0, 14.5), (16.5, 10.0)]),
+            // The same, rotated 180 degrees about the viewbox's centre.
+            AuthIcon::ChevronUp => polyline(x, y, &[(16.5, 14.0), (12.0, 9.5), (7.5, 14.0)]),
+            // M5.6 12.6 9.8 16.8 18.4 7.6
+            AuthIcon::Check => polyline(x, y, &[(5.6, 12.6), (9.8, 16.8), (18.4, 7.6)]),
+            // M12 5.6v12.8, M5.6 12h12.8
+            AuthIcon::Plus => segment(x, y, (12.0, 5.6), (12.0, 18.4)).min(segment(
+                x,
+                y,
+                (5.6, 12.0),
+                (18.4, 12.0),
+            )),
         }
     }
 }

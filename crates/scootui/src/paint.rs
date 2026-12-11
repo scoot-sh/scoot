@@ -186,6 +186,46 @@ impl<'a> Canvas<'a> {
             .copy_within(source, to as usize * stride + x0 * 4);
     }
 
+    /// Copies row `y`'s pixels in `span` into `out` (4 bytes a pixel, from
+    /// its start), as many as both hold: the pixels under a list, saved so
+    /// a fade mask can blend back toward them ([`Self::fade_row_toward`]).
+    /// Rows and columns outside the canvas copy nothing. Allocates nothing.
+    pub fn save_row(&self, y: u32, span: Span, out: &mut [u8]) {
+        if y >= self.height {
+            return;
+        }
+        let x0 = span.x.min(self.width) as usize;
+        let x1 = span.x.saturating_add(span.width).min(self.width) as usize;
+        let stride = self.width as usize * 4;
+        let start = y as usize * stride + x0 * 4;
+        let len = ((x1.saturating_sub(x0)) * 4).min(out.len());
+        if let (Some(src), Some(dst)) = (self.pixels.get(start..start + len), out.get_mut(..len)) {
+            dst.copy_from_slice(src);
+        }
+    }
+
+    /// Blends row `y` in `span` back toward `saved` (what
+    /// [`Self::save_row`] took from the same place), keeping `keep` out of
+    /// 255 of what is drawn now: a mask's soft edge. Clipped like
+    /// `save_row`; allocates nothing.
+    pub fn fade_row_toward(&mut self, y: u32, span: Span, saved: &[u8], keep: u8) {
+        if y >= self.height || keep == 255 {
+            return;
+        }
+        let x0 = span.x.min(self.width) as usize;
+        let x1 = span.x.saturating_add(span.width).min(self.width) as usize;
+        let stride = self.width as usize * 4;
+        let start = y as usize * stride + x0 * 4;
+        let len = ((x1.saturating_sub(x0)) * 4).min(saved.len());
+        let (k, back) = (u32::from(keep), 255 - u32::from(keep));
+        if let (Some(dst), Some(src)) = (self.pixels.get_mut(start..start + len), saved.get(..len))
+        {
+            for (d, &s) in dst.iter_mut().zip(src) {
+                *d = ((u32::from(*d) * k + u32::from(s) * back + 127) / 255) as u8;
+            }
+        }
+    }
+
     /// Fills the full-height `span`, clipped to the canvas, with `color`.
     #[allow(dead_code)] // Only the workspaces module reads it; the bar fills through `fill_shaped`.
     pub fn fill_span(&mut self, span: Span, color: Color) {

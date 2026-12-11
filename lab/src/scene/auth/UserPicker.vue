@@ -17,7 +17,7 @@
 //
 // "Other…" is always last: a "+" tile.
 import { computed, nextTick, ref, watch } from "vue"
-import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_ROWS_SHOWN } from "../../tokens/auth"
+import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_NAME_MAX, USER_ROWS_SHOWN } from "../../tokens/auth"
 import { contrastRatio, mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
 import { FROSTED, RADIUS, ROW_INSET, ROW_RADIUS } from "../../tokens/surface"
@@ -59,8 +59,10 @@ const entries = computed(() => {
     // The identity is the raw login; bounded text is for display only.
     key: u.user,
     user: u as AuthUser | null,
-    title: names[i] || boundText(u.user, BOUNDS.name),
-    sub: !names[i] || dupes.has(folded[i]!) ? boundText(u.user, BOUNDS.name) : "",
+    // A name that draws nothing (empty, or only fillers and invisibles) shows the login instead.
+    title: folded[i] ? names[i]! : boundText(u.user, BOUNDS.name),
+    // The login under the name only when two names look alike; a user with no name shows the login as the title already.
+    sub: folded[i] && dupes.has(folded[i]!) ? boundText(u.user, BOUNDS.name) : "",
   }))
   return [...rows, { key: OTHER, user: null as AuthUser | null, title: "Other…", sub: "" }]
 })
@@ -244,7 +246,7 @@ const inputStyle = computed(() => {
       >
         <Avatar v-if="chosen.user" :user="chosen.user" :size="AVATAR_SMALL" />
         <span v-else class="plus" :style="{ width: `${a.px(AVATAR_SMALL)}px`, height: `${a.px(AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
-        <span class="name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
+        <span class="name" :style="{ fontSize: `${a.px(20)}px`, maxWidth: `${a.px(USER_NAME_MAX)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
         <span class="chev" :style="{ color: a.fg, transform: open && !a.reduced ? 'rotate(180deg)' : 'none' }"><AuthGlyph name="chevron" :size="a.px(16)" :stroke="1.7" /></span>
         <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(AVATAR_SMALL + 8) / 2}px`" />
       </button>
@@ -337,6 +339,8 @@ const inputStyle = computed(() => {
   font-weight: 500;
   letter-spacing: -0.01em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .chev {
   display: grid;
