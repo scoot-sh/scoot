@@ -295,7 +295,10 @@ fn a_scale_change_while_locked_redraws_the_whole_lock_screen() {
     assert_eq!(shot.at(W - 3, H - 3), LOCK_BG);
     assert!(locked(&session));
     assert!(child.0.try_wait().unwrap().is_none(), "the locker exited");
-    type_text(&session, "ight");
+    // Whatever the wait took (a slow runner can pass the 10 s idle wipe
+    // while the new frame is baked), start the password afresh.
+    key(&session, "Escape");
+    type_text(&session, "right");
     key(&session, "Return");
     assert_eq!(wait_exit(&mut child.0).code(), Some(0));
     assert!(!locked(&session));
