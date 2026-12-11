@@ -20,16 +20,26 @@
 //! countdown), and re-armed only when that changes. At idle, with no key
 //! held and no check running, the locker wakes once a minute.
 //!
+//! ## Ready
+//!
+//! With `--ready-fd`, the loop writes the ready line once the lock is
+//! confirmed and shown on every output, or the grace after `locked` ends
+//! (`ready.rs`); the grace's deadline joins the timerfd's. Any exit before
+//! that closes the descriptor with nothing written.
+//!
 //! ## Exiting
 //!
 //! Only `App::unlock` sets exit 0, after `unlock_and_destroy`. Every other
-//! way out (the compositor gone, the auth thread gone, the lock refused or
-//! ended) exits non-zero without unlocking: the compositor keeps the
-//! session locked (scoot paints it red and accepts a new locker).
+//! way out exits non-zero without unlocking: before the lock request goes
+//! out, `exit::NOT_LOCKED` (nothing was locked); a refused lock,
+//! `exit::REFUSED`; after the request (the compositor gone, the auth
+//! thread gone, the lock ended), `exit::LEFT_LOCKED`: the compositor keeps
+//! the session locked (scoot paints it red and accepts a new locker).
 
 mod app;
 mod dispatch;
 mod output;
+mod ready;
 mod timer;
 
 pub use app::exit;
@@ -51,6 +61,7 @@ use crate::clock::{self, ClockText};
 use crate::input::{self, Input};
 use crate::sys::mem::SecretBuf;
 use crate::sys::passwd;
+use crate::sys::ready::ReadyFd;
 use crate::{backdrop, look};
 use app::{App, Phase, Ui};
 use timer::{ClockTimer, Timer};
@@ -60,6 +71,8 @@ use timer::{ClockTimer, Timer};
 pub struct Options {
     /// `--font PATH`: the text's font file, over the look's.
     pub font: Option<PathBuf>,
+    /// `--ready-fd FD`: the inherited descriptor to write the ready line to.
+    pub ready_fd: Option<i32>,
 }
 
 /// Lock, authenticate through `make_auth(login)`, unlock. Returns the
@@ -69,6 +82,16 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
     // anything reads a key: libpam's PAM_AUTHTOK copy, the conversation's
     // malloc'd reply and the Wayland receive buffer are ordinary heap.
     harden();
+    // The ready descriptor first, before this process opens anything of
+    // its own (so the number can only name what the caller passed). One
+    // that cannot be used is a bad command line: nothing is locked.
+    let ready = match options.ready_fd.map(ReadyFd::take).transpose() {
+        Ok(ready) => ready,
+        Err(error) => {
+            warn(format_args!("scootlock: {error}; not locking"));
+            return exit::USAGE;
+        }
+    };
     // 1. What unlocking needs, before anything is locked.
     let uid = rustix::process::getuid().as_raw();
     let account = match passwd::lookup(uid) {
@@ -77,7 +100,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             warn(format_args!(
                 "scootlock: {error}; not locking (the password could not be checked)"
             ));
-            return exit::ERROR;
+            return exit::NOT_LOCKED;
         }
     };
     let field = match SecretBuf::new(MAX_SECRET_BYTES) {
@@ -86,7 +109,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             warn(format_args!(
                 "scootlock: no memory for the password field: {error}"
             ));
-            return exit::ERROR;
+            return exit::NOT_LOCKED;
         }
     };
     if !field.mlocked() {
@@ -105,7 +128,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             warn(format_args!(
                 "scootlock: cannot start the auth thread: {error}"
             ));
-            return exit::ERROR;
+            return exit::NOT_LOCKED;
         }
     };
 
@@ -121,14 +144,14 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         Ok(conn) => conn,
         Err(error) => {
             warn(format_args!("scootlock: no Wayland compositor: {error}"));
-            return exit::ERROR;
+            return exit::NOT_LOCKED;
         }
     };
     let (globals, mut queue) = match registry_queue_init::<App>(&conn) {
         Ok(pair) => pair,
         Err(error) => {
             warn(format_args!("scootlock: the compositor's globals: {error}"));
-            return exit::ERROR;
+            return exit::NOT_LOCKED;
         }
     };
     let mut app = App {
@@ -136,10 +159,13 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         compositor: None,
         shm: None,
         manager: None,
+        presentation: None,
         seat: None,
         keyboard: None,
         lock: None,
         phase: Phase::Requested,
+        locked_at: None,
+        ready,
         outputs: Vec::new(),
         focus: None,
         entry: PasswordEntry::new(field.leak()),
@@ -175,13 +201,13 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         warn(format_args!(
             "scootlock: the compositor does not offer ext-session-lock-v1; not locking"
         ));
-        return exit::ERROR;
+        return exit::NOT_LOCKED;
     };
     if app.compositor.is_none() || app.shm.is_none() {
         warn(format_args!(
             "scootlock: the compositor offers no wl_compositor or wl_shm; not locking"
         ));
-        return exit::ERROR;
+        return exit::NOT_LOCKED;
     }
     app.lock = Some(app::ExtSessionLock {
         proxy: manager.lock(&app.qh, ()),
@@ -189,7 +215,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
     app.cover_all();
     if let Err(error) = conn.flush() {
         warn(format_args!("scootlock: the lock request: {error}"));
-        return exit::ERROR;
+        return exit::LEFT_LOCKED;
     }
 
     // 3. Everything slow, behind the compositor's blank.
@@ -199,14 +225,14 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         Err(error) => {
             // Locked already: stopping now leaves the session locked.
             warn(format_args!("scootlock: no timer: {error}"));
-            return exit::ERROR;
+            return exit::LEFT_LOCKED;
         }
     };
     let clock_timer = match ClockTimer::new() {
         Ok(timer) => timer,
         Err(error) => {
             warn(format_args!("scootlock: no clock timer: {error}"));
-            return exit::ERROR;
+            return exit::LEFT_LOCKED;
         }
     };
     drive(&conn, &mut queue, &mut app, timer, clock_timer)
@@ -312,12 +338,17 @@ fn drive(
             return gone(app);
         }
         let now = Instant::now();
+        let ready_due = app.check_ready(now);
         let (now_s, _) = wall_now();
         clock_timer.arm(clock::next_minute(now_s));
-        let deadline = match (app.policy.next_deadline(now), app.idle_clear_deadline()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let deadline = [
+            app.policy.next_deadline(now),
+            app.idle_clear_deadline(),
+            ready_due,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         timer.arm(deadline, now);
         let Some(guard) = queue.prepare_read() else {
             continue;
@@ -398,7 +429,7 @@ fn gone(app: &mut App) -> i32 {
     // `finish`'s flush and roundtrip prove the compositor took it.
     let _ = app;
     warn(format_args!("scootlock: lost the compositor connection"));
-    exit::ERROR
+    exit::LEFT_LOCKED
 }
 
 /// Leave: make sure an unlock reached the compositor before the process
@@ -412,7 +443,7 @@ fn finish(conn: &Connection, queue: &mut EventQueue<App>, app: &mut App, code: i
             warn(format_args!(
                 "scootlock: could not confirm the unlock with the compositor"
             ));
-            return exit::ERROR;
+            return exit::LEFT_LOCKED;
         }
     } else {
         let _ = conn.flush();

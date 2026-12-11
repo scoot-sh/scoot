@@ -18,8 +18,10 @@ use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Proxy, QueueHandle};
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_manager_v1::ExtSessionLockManagerV1;
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSessionLockV1;
+use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
 
 use super::output::{FrameInputs, LockSurface, Output};
+use super::ready::{self, Verdict};
 use crate::auth::policy::{Policy, UiState};
 use crate::auth::worker::{Event, Gone, SubmitError, Worker};
 use crate::auth::{AttemptNotes, Authenticated};
@@ -28,20 +30,32 @@ use crate::clock::ClockText;
 use crate::input::{Input, KeyAction};
 use crate::layout::Side;
 use crate::look::Look;
+use crate::sys::ready::ReadyFd;
 use crate::view::CardContent;
 
-/// Exit codes.
+/// Exit codes. Which side of the lock request a failure falls on decides
+/// between [`NOT_LOCKED`](exit::NOT_LOCKED) and
+/// [`LEFT_LOCKED`](exit::LEFT_LOCKED): once the request has gone out the
+/// compositor may have accepted it, so from then on a stop says the
+/// session stays locked, never that it was not locked.
 pub mod exit {
     /// Unlocked after a successful authentication.
     pub const UNLOCKED: i32 = 0;
-    /// Could not lock, or had to stop while locked (the session stays
-    /// locked then: the compositor shows its abandoned-lock screen and
-    /// accepts a new locker).
-    pub const ERROR: i32 = 1;
-    /// Bad command line.
+    /// Did not lock: stopped before asking the compositor for the lock
+    /// (no account, no compositor, no lock protocol...). The session is as
+    /// it was. Also `--help` or `--version` that could not print.
+    pub const NOT_LOCKED: i32 = 1;
+    /// Bad command line (including a `--ready-fd` that cannot be used).
+    /// Nothing was locked.
     pub const USAGE: i32 = 2;
     /// The compositor refused the lock: another locker holds it.
     pub const REFUSED: i32 = 3;
+    /// Stopped after asking for the lock, without unlocking: the auth
+    /// thread died, the connection was lost, the compositor ended the
+    /// lock, or the unlock could not be confirmed. The session stays
+    /// locked (the compositor shows its abandoned-lock screen and accepts
+    /// a new locker), unless the compositor itself ended the lock.
+    pub const LEFT_LOCKED: i32 = 4;
 }
 
 /// How long a half-typed password stays in the field with no key.
@@ -77,10 +91,17 @@ pub struct App {
     pub compositor: Option<WlCompositor>,
     pub shm: Option<WlShm>,
     pub manager: Option<ExtSessionLockManagerV1>,
+    /// `wp_presentation`, when the compositor offers it: how an output's
+    /// first frame is known to be on screen (else its frame callback).
+    pub presentation: Option<WpPresentation>,
     pub seat: Option<WlSeat>,
     pub keyboard: Option<WlKeyboard>,
     pub lock: Option<ExtSessionLock>,
     pub phase: Phase,
+    /// When `locked` arrived.
+    pub locked_at: Option<Instant>,
+    /// `--ready-fd`, until the ready line is written (see `ready.rs`).
+    pub ready: Option<ReadyFd>,
     pub outputs: Vec<Output>,
     /// The output whose lock surface has the keyboard.
     pub focus: Option<u32>,
@@ -216,6 +237,7 @@ impl App {
     pub fn locked(&mut self) {
         if self.phase == Phase::Requested {
             self.phase = Phase::Locked;
+            self.locked_at = Some(Instant::now());
             self.policy.locked();
             self.dirty_card();
         }
@@ -233,7 +255,7 @@ impl App {
             }
             Phase::Locked => {
                 scoot_rt::print::warn(format_args!("scootlock: the compositor ended the lock"));
-                exit::ERROR
+                exit::LEFT_LOCKED
             }
             Phase::Done => return,
         };
@@ -359,7 +381,41 @@ impl App {
             "scootlock: the authentication thread is gone; exiting with the session still \
              locked (run a locker again to unlock)"
         ));
-        self.exit = Some(exit::ERROR);
+        self.exit = Some(exit::LEFT_LOCKED);
+    }
+
+    /// Write the ready line if it is due (see `ready.rs`), and say when to
+    /// look again if it is not: the loop's timer covers the grace.
+    pub fn check_ready(&mut self, now: Instant) -> Option<Instant> {
+        self.ready.as_ref()?;
+        if self.phase != Phase::Locked {
+            return None;
+        }
+        let all_shown = self
+            .outputs
+            .iter()
+            .all(|o| o.lock.as_ref().is_some_and(|l| l.shown));
+        let verdict = ready::verdict(self.locked_at, all_shown, now);
+        if verdict == Verdict::Grace {
+            for output in &self.outputs {
+                if !output.lock.as_ref().is_some_and(|l| l.shown) {
+                    scoot_rt::print::warn(format_args!(
+                        "scootlock: ready before every output showed the lock screen: \
+                         output {} has not (the compositor's own lock backdrop covers it)",
+                        output.name.as_deref().unwrap_or("(unnamed)")
+                    ));
+                }
+            }
+        }
+        match verdict {
+            Verdict::Wait(due) => due,
+            Verdict::Shown | Verdict::Grace => {
+                if let Some(fd) = self.ready.take() {
+                    fd.signal();
+                }
+                None
+            }
+        }
     }
 
     /// End the lock. The only call to `unlock_and_destroy` in scootlock,
@@ -434,7 +490,14 @@ impl App {
                 clock,
                 card,
             };
-            lock.present(output.scale, &mut inputs, &shm, &self.qh, output.global);
+            lock.present(
+                output.scale,
+                &mut inputs,
+                &shm,
+                self.presentation.as_ref(),
+                &self.qh,
+                output.global,
+            );
         }
     }
 }

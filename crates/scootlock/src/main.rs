@@ -12,13 +12,13 @@ fn main() {
     let code = match cli::parse(&argv) {
         Ok(Command::Help) => match print(cli::HELP) {
             Ok(()) => 0,
-            Err(_) => exit::ERROR,
+            Err(_) => exit::NOT_LOCKED,
         },
         Ok(Command::Version) => match print(&format!("scootlock {}\n", scoot_version::VERSION)) {
             Ok(()) => 0,
-            Err(_) => exit::ERROR,
+            Err(_) => exit::NOT_LOCKED,
         },
-        Ok(Command::Lock { font }) => scootlock::run(&Options { font }),
+        Ok(Command::Lock { font, ready_fd }) => scootlock::run(&Options { font, ready_fd }),
         Err(error) => {
             warn(format_args!("scootlock: {error}"));
             exit::USAGE
