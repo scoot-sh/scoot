@@ -25,6 +25,8 @@
 //! and scroll. Setting the list allocates once per user (the bounded
 //! name, its fold, the avatar); a key allocates nothing.
 
+use std::collections::HashMap;
+
 use super::auth_chain::{KEY_KP_SPACE, KEY_SPACE, KeyMods, Stop, StopKind};
 use super::avatar::Avatar;
 use super::line::{Entry, KEY_DOWN, KEY_ESCAPE, KEY_KP_ENTER, KEY_RETURN, KEY_UP};
@@ -36,6 +38,9 @@ use crate::surface::auth::USER_ROWS_SHOWN;
 pub const OTHER_USER: &str = "\0other";
 /// "Other…"'s title.
 pub const OTHER_TITLE: &str = "Other…";
+/// [`OTHER_TITLE`]'s [`name_key`]: a user whose name folds to it shows
+/// their login under it.
+const OTHER_KEY: &str = "other…";
 /// The typed name's capacity, in bytes: 32 characters of up to four.
 pub const TYPED_NAME_BYTES: usize = 128;
 
@@ -163,20 +168,21 @@ impl UserPicker {
     pub fn set_users<'a>(&mut self, users: impl IntoIterator<Item = (&'a str, &'a str)>) {
         let keep = self.identity_login().map(str::to_owned);
         self.users.clear();
-        // Each user's bounded name and its fold (empty for no name).
+        // Each row's key: the fold of what it shows as its title (the
+        // name, or the login for a user with no name), so a name that
+        // looks like another user's login is caught too.
         let mut keys: Vec<String> = Vec::new();
         for (login, name) in users {
             let shown = bound_text(name, &NAME);
-            let key = name_key(&shown);
             let login_shown = bound_text(login, &NAME);
             // A name that draws nothing (empty, or only fillers and
             // invisibles) shows the login instead.
-            let title = if key.is_empty() {
+            let title = if name_key(&shown).is_empty() {
                 login_shown.clone()
             } else {
                 shown
             };
-            keys.push(key);
+            keys.push(name_key(&title));
             self.users.push(PickerUser {
                 login: login.to_owned(),
                 fold: title.to_lowercase(),
@@ -185,13 +191,16 @@ impl UserPicker {
                 avatar: Avatar::new(login, name),
             });
         }
-        // The login shows under the name only when the name folds to
-        // another user's (they look alike); a user with no name shows the
-        // login as the title already.
-        for (i, user) in self.users.iter_mut().enumerate() {
-            let key = &keys[i];
-            let clash = !key.is_empty() && keys.iter().enumerate().any(|(j, k)| j != i && k == key);
-            if !clash {
+        // The login shows under the title only when the title folds to
+        // another row's, Other… included (they look alike). Counted once,
+        // so a long list stays linear.
+        let mut counts: HashMap<&str, u32> = HashMap::with_capacity(keys.len() + 1);
+        *counts.entry(OTHER_KEY).or_default() += 1;
+        for key in &keys {
+            *counts.entry(key.as_str()).or_default() += 1;
+        }
+        for (user, key) in self.users.iter_mut().zip(&keys) {
+            if counts.get(key.as_str()).copied().unwrap_or(0) < 2 {
                 user.sub.clear();
             }
         }

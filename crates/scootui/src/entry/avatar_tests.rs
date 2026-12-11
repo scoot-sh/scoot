@@ -308,7 +308,11 @@ fn avatars_survive_absurd_sizes_scales_and_positions() {
     }
     let mut p = AvatarPicture::new(&[255; 4], 1, 1).unwrap();
     assert!(p.prepare(0));
-    assert!(p.prepare(u32::MAX));
+    // Past the largest circle nothing is scaled, and the tile draws.
+    assert!(!p.prepare(u32::MAX));
+    assert!(!p.prepare(1025));
+    assert!(p.prepare(1024));
+    assert!(p.prepare(1024), "the size it stored is the size it finds");
 }
 
 #[test]

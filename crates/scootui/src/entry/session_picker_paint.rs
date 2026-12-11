@@ -68,14 +68,24 @@ const POPUP_ALPHA_HIGH_CONTRAST: u8 = 250;
 const POPUP_SHADOW_Y: u32 = 8;
 const POPUP_SHADOW_BLUR: u32 = 24;
 
-/// Where the popup opens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Where the popup opens. The default is the greeter's: above the chip,
+/// lined up with its left edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PopupPlacement {
     /// Above the chip (the greeter's corner group: below would leave the
     /// screen).
     pub up: bool,
     /// Lined up with the chip's right edge rather than its left.
     pub align_right: bool,
+}
+
+impl Default for PopupPlacement {
+    fn default() -> Self {
+        Self {
+            up: true,
+            align_right: false,
+        }
+    }
 }
 
 /// One frame of the session picker, from the caller's state.

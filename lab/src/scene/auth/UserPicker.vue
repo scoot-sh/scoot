@@ -24,8 +24,8 @@ import { FROSTED, RADIUS, ROW_INSET, ROW_RADIUS } from "../../tokens/surface"
 import AuthGlyph from "./AuthGlyph.vue"
 import Avatar from "./Avatar.vue"
 import FocusRing from "./FocusRing.vue"
-import { boundText, BOUNDS, nameKey } from "./text"
 import { useAuthTheme } from "./theme"
+import { OTHER_TITLE, userRows } from "./user-rows"
 import { OTHER_USER, type AuthUser } from "./types"
 
 const props = withDefaults(
@@ -51,20 +51,13 @@ defineExpose({ focus: () => root.value?.querySelector<HTMLElement>("[data-chain]
 
 const OTHER = OTHER_USER
 const entries = computed(() => {
-  const names = props.users.map((u) => boundText(u.name, BOUNDS.name))
-  // Two names that look alike (ignorables and fillers removed, case folded) both show their login.
-  const folded = names.map(nameKey)
-  const dupes = new Set(folded.filter((n, i) => n && folded.indexOf(n) !== i))
-  const rows = props.users.map((u, i) => ({
+  const rows = userRows(props.users).map((r, i) => ({
     // The identity is the raw login; bounded text is for display only.
-    key: u.user,
-    user: u as AuthUser | null,
-    // A name that draws nothing (empty, or only fillers and invisibles) shows the login instead.
-    title: folded[i] ? names[i]! : boundText(u.user, BOUNDS.name),
-    // The login under the name only when two names look alike; a user with no name shows the login as the title already.
-    sub: folded[i] && dupes.has(folded[i]!) ? boundText(u.user, BOUNDS.name) : "",
+    key: props.users[i]!.user,
+    user: props.users[i]! as AuthUser | null,
+    ...r,
   }))
-  return [...rows, { key: OTHER, user: null as AuthUser | null, title: "Other…", sub: "" }]
+  return [...rows, { key: OTHER, user: null as AuthUser | null, title: OTHER_TITLE, sub: "" }]
 })
 const index = computed(() => Math.max(0, entries.value.findIndex((e) => e.key === props.selected)))
 const chosen = computed(() => entries.value[index.value]!)

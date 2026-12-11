@@ -100,6 +100,12 @@ fn open(picker: &mut UserPicker) {
 
 // Outcome 4 (drawn): the row.
 
+/// The popup opening below the chip, left edges lined up.
+const DOWN: PopupPlacement = PopupPlacement {
+    up: false,
+    align_right: false,
+};
+
 #[test]
 fn a_typed_picker_draws_nothing_of_its_own() {
     let pixels = paint_users(
@@ -402,7 +408,15 @@ fn the_popup_opens_above_the_chip_lined_up_with_the_chosen_edge() {
     assert_eq!(r.y + r.height + 8, 400, "8 px above the chip");
     assert_eq!(r.x + r.width, X + 200 + cw, "right edges lined up");
     assert!(r.width >= cw);
-    let down = painter.popup_rect(&t, &picker, PopupPlacement::default(), X, 100);
+    assert_eq!(
+        PopupPlacement::default(),
+        PopupPlacement {
+            up: true,
+            align_right: false
+        },
+        "the greeter's corner opens upward"
+    );
+    let down = painter.popup_rect(&t, &picker, DOWN, X, 100);
     assert_eq!((down.x, down.y), (X, 100 + ICON_BUTTON + 8));
     let pixels = paint_sessions(
         s,
@@ -499,7 +513,7 @@ fn every_session_picker_paint_stays_inside_its_damage_rects() {
                         up: true,
                         align_right: true,
                     },
-                    PopupPlacement::default(),
+                    DOWN,
                 ] {
                     let mut picker = sessions(n);
                     let (x, y) = (X + 100, 300);
@@ -623,7 +637,7 @@ fn pickers_survive_absurd_positions_scales_names_and_tiny_canvases() {
                         up: true,
                         align_right: true,
                     },
-                    PopupPlacement::default(),
+                    DOWN,
                 ] {
                     let v = SessionPickerView {
                         focus_visible: true,

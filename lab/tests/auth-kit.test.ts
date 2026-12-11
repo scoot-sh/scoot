@@ -223,6 +223,35 @@ describe("avatar colors", () => {
   })
 })
 
+describe("the user picker's rows (twin of UserPicker::set_users)", () => {
+  it("shows the login under look-alike names, and a name that draws nothing as its login", async () => {
+    const { userRows } = await import("../src/scene/auth/user-rows")
+    const rows = userRows([
+      { user: "sam", name: "Sam Okafor" },
+      { user: "sam2", name: "SAM\u200d OKAFOR" },
+      { user: "ada", name: "Ada Lovelace" },
+      { user: "bob", name: "\u3164\u200b" },
+    ])
+    expect(rows).toEqual([
+      { title: "Sam Okafor", sub: "sam" },
+      { title: "SAM\u200d OKAFOR", sub: "sam2" },
+      { title: "Ada Lovelace", sub: "" },
+      { title: "bob", sub: "" },
+    ])
+  })
+  it("catches a name that looks like another user's login, or like Other…", async () => {
+    const { userRows } = await import("../src/scene/auth/user-rows")
+    for (const spoof of ["admin", "Ad\u200bmin", "ADMIN"]) {
+      const rows = userRows([
+        { user: "admin", name: "" },
+        { user: "mallory", name: spoof },
+      ])
+      expect(rows.map((r) => r.sub), spoof).toEqual(["admin", "mallory"])
+    }
+    expect(userRows([{ user: "eve", name: "OTHER\u2026" }])[0]!.sub).toBe("eve")
+  })
+})
+
 describe("the avatar table natively", () => {
   const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
   it("is scoot_look::avatar_color's: the same hues, chroma and colors", async () => {

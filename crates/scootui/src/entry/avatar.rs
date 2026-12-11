@@ -41,6 +41,9 @@ const MAX_INPUT: u32 = 8192;
 /// How many diameters a picture keeps scaled at once (the chosen face, the
 /// picker's row and its menu, and one spare for a scale change).
 const MAX_SIZES: usize = 4;
+/// The largest circle a picture scales to (256 px at the largest scale);
+/// past it the tile draws.
+const MAX_DIAMETER: u32 = MAX_SOURCE * 4;
 
 /// Whether `c` joins the grapheme before it: combining marks, variation
 /// selectors, the emoji skin tones, ZWJ and ZWNJ, the tag characters. Not
@@ -314,12 +317,15 @@ impl AvatarPicture {
     /// Scales the picture to a `diameter`-pixel circle (premultiplied,
     /// masked, antialiased at the edge) unless it already is, dropping the
     /// oldest size past [`MAX_SIZES`]. Runs when the scale changes, never
-    /// per frame. `false` when the allocator refused (the tile draws).
+    /// per frame. `false` past [`MAX_DIAMETER`] or when the allocator
+    /// refused: the tile draws.
     pub fn prepare(&mut self, diameter: u32) -> bool {
+        if diameter > MAX_DIAMETER {
+            return false;
+        }
         if diameter == 0 || self.scaled.iter().any(|(d, _)| *d == diameter) {
             return true;
         }
-        let diameter = diameter.min(MAX_SOURCE * 4);
         let len = (diameter * diameter * 4) as usize;
         let mut out = Vec::new();
         if out.try_reserve_exact(len).is_err() {

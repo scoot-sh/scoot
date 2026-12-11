@@ -248,6 +248,37 @@ fn two_names_that_look_alike_both_show_their_logins() {
 }
 
 #[test]
+fn a_name_that_looks_like_another_users_login_shows_both_logins() {
+    // A user with no name shows their login as the title; another user
+    // naming themselves that login (as is, or with an invisible inside, or
+    // in another case) must not pass for them.
+    for spoof in ["admin", "Ad\u{200b}min", "ADMIN"] {
+        let p = UserPicker::listed([("admin", ""), ("mallory", spoof)]);
+        let rows: Vec<(&str, &str)> = p.users().iter().map(|u| (u.title(), u.sub())).collect();
+        assert_eq!(rows[0].1, "admin", "{spoof:?}: {rows:?}");
+        assert_eq!(rows[1].1, "mallory", "{spoof:?}: {rows:?}");
+    }
+}
+
+#[test]
+fn a_name_that_looks_like_other_shows_its_login() {
+    let p = UserPicker::listed([("eve", "OTHER\u{2026}"), ("ada", "Ada")]);
+    assert_eq!(p.users()[0].sub(), "eve");
+    assert_eq!(p.users()[1].sub(), "");
+    assert_eq!(
+        crate::bound_text::name_key(super::user_picker::OTHER_TITLE),
+        "other\u{2026}"
+    );
+}
+
+#[test]
+fn a_long_list_with_no_look_alikes_shows_no_logins() {
+    let logins: Vec<String> = (0..5_000).map(|i| format!("user{i}")).collect();
+    let p = UserPicker::listed(logins.iter().map(|l| (l.as_str(), l.as_str())));
+    assert!(p.users().iter().all(|u| u.sub().is_empty()));
+}
+
+#[test]
 fn a_name_that_draws_nothing_shows_the_login_once_as_its_title() {
     let p = UserPicker::listed([("ada", ""), ("bob", "\u{3164}\u{200b}"), ("cy", "   ")]);
     for (user, login) in p.users().iter().zip(["ada", "bob", "cy"]) {
