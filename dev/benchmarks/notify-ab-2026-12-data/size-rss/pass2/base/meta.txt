@@ -1,0 +1,32 @@
+--- machine ---
+Linux vm 6.18.44-fc-v1523 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+date: 2026-12-11T02:15:40Z
+load at start: 0.10 0.68 3.63 1/183 31000
+nproc: 4
+--- other compositors/daemons already running (not ours; left alone) ---
+12792 dbus-daemon     dbus-daemon --nofork --print-address 4 --config-file /nix/store/673jpmxvly15pxm0wnp6iwx5lny9lvrr-dbus-1.16.4/share/dbus-1/session.conf
+12793 dbus-daemon     dbus-daemon --nofork --print-address 4 --config-file /nix/store/673jpmxvly15pxm0wnp6iwx5lny9lvrr-dbus-1.16.4/share/dbus-1/session.conf
+12830 scoot           /home/user/nab-1183/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab1183/idle-scootnotify-closed.xd4Iu9/s.sock --config /dev/null
+12833 scoot           /home/user/nab-1183/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab1183/idle-scootnotify-fresh.6W5sfK/s.sock --config /dev/null
+12885 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+12888 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+30835 dbus-daemon     [dbus-daemon] <defunct>
+--- binaries ---
+a9927ee6d8be6d575d9ed4dc2e1d27c8a4a6adb65860c0161d9609426d0546b5  /home/user/nab-1184/base/scoot
+98293b322784a4ea81087828e578f7e870c93ed1012ace31b292741f908a183c  /home/user/nab-1184/base/scootnotify
+scoot 0.8.1+54.g1bb28a3 (ipc protocol 18)
+scootnotify 0.8.1
+98293b322784a4ea81087828e578f7e870c93ed1012ace31b292741f908a183c  /home/user/nab-1184/base/scootnotify
+scootnotify: /home/user/nab-1184/base/scootnotify
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2937896 symbols=stripped libs=4 libs_bytes=4191832
+--- font ---
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=0 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify
+FLOOD=1 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+load at end: 0.06 0.52 3.32 1/184 741
+--- leftovers (ours should be none) ---
+12885 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+12888 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf

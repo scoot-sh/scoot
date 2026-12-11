@@ -1,0 +1,67 @@
+--- machine ---
+Linux vm 6.18.44-fc-v1523 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+date: 2026-12-11T02:08:46Z
+load at start: 0.27 2.20 5.60 1/191 15590
+nproc: 4
+--- other compositors/daemons already running (not ours; left alone) ---
+12792 dbus-daemon     dbus-daemon --nofork --print-address 4 --config-file /nix/store/673jpmxvly15pxm0wnp6iwx5lny9lvrr-dbus-1.16.4/share/dbus-1/session.conf
+12793 dbus-daemon     dbus-daemon --nofork --print-address 4 --config-file /nix/store/673jpmxvly15pxm0wnp6iwx5lny9lvrr-dbus-1.16.4/share/dbus-1/session.conf
+12830 scoot           /home/user/nab-1183/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab1183/idle-scootnotify-closed.xd4Iu9/s.sock --config /dev/null
+12833 scoot           /home/user/nab-1183/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab1183/idle-scootnotify-fresh.6W5sfK/s.sock --config /dev/null
+12885 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+12888 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+15323 dbus-daemon     [dbus-daemon] <defunct>
+15469 dbus-daemon     dbus-daemon --nofork --print-address 4 --session
+15483 scoot           /tmp/claude-0/s/510524484907/scratchpad/y1181/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab/idle-mako-fresh.ndQef8/s.sock --config /dev/null
+15492 .mako-wrapped   /tmp/claude-0/s/510524484907/scratchpad/y1181/mako/mako
+--- binaries ---
+a9927ee6d8be6d575d9ed4dc2e1d27c8a4a6adb65860c0161d9609426d0546b5  /home/user/nab-1184/wires/scoot
+5ea0c032e90731b77400e6c0b7eaf28bc82f13fb3db83e0ea934440724e738d5  /home/user/nab-1184/wires/scootnotify
+scoot 0.8.1+54.g1bb28a3 (ipc protocol 18)
+scootnotify 0.8.1
+5ea0c032e90731b77400e6c0b7eaf28bc82f13fb3db83e0ea934440724e738d5  /home/user/nab-1184/wires/scootnotify
+scootnotify: /home/user/nab-1184/wires/scootnotify
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2372648 symbols=stripped libs=4 libs_bytes=4191832
+--- font ---
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=0 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify
+FLOOD=1 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+dbus-daemon[15623]: [session uid=0 pid=15623] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+=== latency scootnotify ===
+floor screenshot RTT (ms): timeouts=0 n=30 min=7 median=7 p95=8 max=8 mean=7
+floor bus round trip (ms): timeouts=0 n=30 min=5 median=6 p95=6 max=6 mean=5
+floor bus+screenshot (ms): timeouts=0 n=30 min=9 median=10 p95=12 max=12 mean=10
+warm notify-to-first-frame (ms): timeouts=0 n=30 min=12 median=13 p95=14 max=14 mean=12
+cold first card (ms): timeouts=0 n=30 min=12 median=13 p95=15 max=16 mean=13
+cold idle Rss kB: timeouts=0 n=30 min=6408 median=6460 p95=6556 max=6560 mean=6465
+cold idle Pss kB: timeouts=0 n=30 min=4232 median=4259 p95=4287 max=4299 mean=4259
+cold idle USS kB: timeouts=0 n=30 min=3908 median=3932 p95=3940 max=3948 mean=3930
+card-showing Rss kB: timeouts=0 n=30 min=6688 median=6754 p95=6780 max=6780 mean=6751
+card-showing Pss kB: timeouts=0 n=30 min=4371 median=4400 p95=4409 max=4425 mean=4397
+card-showing USS kB: timeouts=0 n=30 min=3952 median=3980 p95=3984 max=3996 mean=3978
+after the warm run (N+3 cards shown and closed) rss/pss/uss kB: 6680 4382 4036
+start-up to owning the name (ms, bus-poll quantized): timeouts=0 n=30 min=9 median=10 p95=12 max=13 mean=10
+idle fds: timeouts=0 n=30 min=17 median=17 p95=17 max=17 mean=17
+idle threads: timeouts=0 n=30 min=3 median=3 p95=3 max=3 mean=3
+card-showing fds: timeouts=0 n=30 min=18 median=18 p95=18 max=18 mean=18
+card-showing threads: timeouts=0 n=30 min=3 median=3 p95=3 max=3 mean=3
+dbus-daemon[19520]: [session uid=0 pid=19520] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+=== flood scootnotify (10000 Notify in 10s, one sender) ===
+client: sent=10000 replies=10000 errors=0 first_error=- unanswered=0 reply_ms_median=0.2 reply_ms_p99=1.0 reply_ms_max=3.1 window_s=10.00
+samples (rss pss uss kB, fds, threads, vol ctxt switches, cpu ticks, peak rss kB):
+  before 6488 4270 3936 17 3 16 0 6488
+  after-flood 10348 7509 6608 18 3 10060 153 10348
+  settled-2s 10348 7509 6608 18 3 10060 153 10348
+  after-expiry 9092 6817 6480 18 3 10318 165 9900
+  after-dismiss-all 9092 6817 6480 18 3 10319 165 9900
+  alive probe=shown id=10001
+flood cpu ticks (10 ms each)=153 voluntary ctxt switches=10044 peak rss kB=10348
+load at end: 0.16 1.68 5.11 1/195 19820
+--- leftovers (ours should be none) ---
+12885 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+12888 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+19691 scootnotify     /tmp/claude-0/s/510524484907/scratchpad/y1181/new/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+=== done ===

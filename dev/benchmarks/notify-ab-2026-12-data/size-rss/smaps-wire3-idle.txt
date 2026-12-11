@@ -1,0 +1,59 @@
+rollup Rss:                6880 kB
+rollup Pss:                4593 kB
+rollup Shared_Clean:       2492 kB
+rollup Shared_Dirty:          0 kB
+rollup Private_Clean:      2564 kB
+rollup Private_Dirty:      1824 kB
+rollup Anonymous:          1824 kB
+rollup Shared_Hugetlb:        0 kB
+rollup Private_Hugetlb:       0 kB
+rollup RssAnon:	    1824 kB
+rollup RssFile:	    5056 kB
+rollup RssShmem:	       0 kB
+scootnotify                  r--p size=    88 rss=   88 pclean=   88 pdirty=    0 anon=    0
+scootnotify                  r-xp size=  2124 rss= 2124 pclean= 2124 pdirty=    0 anon=    0
+scootnotify                  r--p size=   352 rss=  288 pclean=  288 pdirty=    0 anon=    0
+scootnotify                  r--p size=    56 rss=   56 pclean=    0 pdirty=   56 anon=   56
+scootnotify                  rw-p size=     4 rss=    4 pclean=    0 pdirty=    4 anon=    4
+[heap]                       rw-p size=   132 rss=   52 pclean=    0 pdirty=   52 anon=   52
+[anon]                       rw-p size=   132 rss=    4 pclean=    0 pdirty=    4 anon=    4
+[anon]                       rw-p size=   132 rss=    8 pclean=    0 pdirty=    8 anon=    8
+[anon]                       rw-p size=  4116 rss=   16 pclean=    0 pdirty=   16 anon=   16
+libc.so.6                    r--p size=   160 rss=  156 pclean=    0 pdirty=    0 anon=    0
+libc.so.6                    r-xp size=  1576 rss= 1248 pclean=    0 pdirty=    0 anon=    0
+libc.so.6                    r--p size=   336 rss=  208 pclean=    0 pdirty=    0 anon=    0
+libc.so.6                    r--p size=    16 rss=   16 pclean=    0 pdirty=   16 anon=   16
+libc.so.6                    rw-p size=     8 rss=    8 pclean=    0 pdirty=    8 anon=    8
+[anon]                       rw-p size=    52 rss=   20 pclean=    0 pdirty=   20 anon=   20
+[anon]                       rw-p size=  1444 rss= 1444 pclean=    0 pdirty= 1444 anon= 1444
+[anon]                       rw-p size=     4 rss=    4 pclean=    0 pdirty=    4 anon=    4
+[anon]                       rw-p size=     8 rss=    8 pclean=    0 pdirty=    8 anon=    8
+libm.so.6                    r--p size=    72 rss=   68 pclean=    0 pdirty=    0 anon=    0
+libm.so.6                    r-xp size=   604 rss=  364 pclean=   12 pdirty=    0 anon=    0
+libm.so.6                    r--p size=   472 rss=  172 pclean=   52 pdirty=    0 anon=    0
+libm.so.6                    r--p size=     4 rss=    4 pclean=    0 pdirty=    4 anon=    4
+libm.so.6                    rw-p size=     4 rss=    4 pclean=    0 pdirty=    4 anon=    4
+libgcc_s.so.1                r--p size=    16 rss=   16 pclean=    0 pdirty=    0 anon=    0
+libgcc_s.so.1                r-xp size=   144 rss=   64 pclean=    0 pdirty=    0 anon=    0
+libgcc_s.so.1                r--p size=    16 rss=   16 pclean=    0 pdirty=    0 anon=    0
+libgcc_s.so.1                r--p size=     4 rss=    4 pclean=    0 pdirty=    4 anon=    4
+libgcc_s.so.1                rw-p size=     4 rss=    4 pclean=    0 pdirty=    4 anon=    4
+[anon]                       rw-p size=     8 rss=    8 pclean=    0 pdirty=    8 anon=    8
+[vdso]                       r-xp size=     8 rss=    8 pclean=    0 pdirty=    0 anon=    0
+ld-linux-x86-64.so.2         r--p size=     4 rss=    4 pclean=    0 pdirty=    0 anon=    0
+ld-linux-x86-64.so.2         r-xp size=   184 rss=  184 pclean=    0 pdirty=    0 anon=    0
+ld-linux-x86-64.so.2         r--p size=    48 rss=   48 pclean=    0 pdirty=    0 anon=    0
+ld-linux-x86-64.so.2         r--p size=     8 rss=    8 pclean=    0 pdirty=    8 anon=    8
+ld-linux-x86-64.so.2         rw-p size=     4 rss=    4 pclean=    0 pdirty=    4 anon=    4
+[anon]                       rw-p size=     4 rss=    4 pclean=    0 pdirty=    4 anon=    4
+[stack]                      rw-p size=   144 rss=  144 pclean=    0 pdirty=  144 anon=  144
+--- by object: rss pclean pdirty anon
+scootnotify                              [2560, 2500, 60, 60]
+libc.so.6                                [1636, 0, 24, 24]
+[anon]                                   [1516, 0, 1516, 1516]
+libm.so.6                                [612, 64, 8, 8]
+ld-linux-x86-64.so.2                     [248, 0, 12, 12]
+[stack]                                  [144, 0, 144, 144]
+libgcc_s.so.1                            [104, 0, 8, 8]
+[heap]                                   [52, 0, 52, 52]
+[vdso]                                   [8, 0, 0, 0]
