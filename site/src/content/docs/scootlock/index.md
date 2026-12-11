@@ -125,7 +125,8 @@ F7) and unlock.
 
 ## Limits
 
-- The text column is always on the left (centered on narrow outputs).
+- Every output takes the same side: the look's. A photo you set with
+  `scootbg set` keeps the look's side too.
 - There is no option to choose which output shows the field.
 - scootlock needs glibc 2.34 or later and Linux-PAM 1.0 or later.
 - An account with an empty password cannot unlock: scootlock refuses an
@@ -150,9 +151,29 @@ the picture under the text is too bright for the text to read at 4.5:1,
 so the clock and messages stay legible on any wallpaper.
 
 When the font has a display optical size (Inter's variable file does),
-the clock uses it. Other text uses the font's normal size.
+the clock uses it. Other text uses the font's normal size. A look can name
+another family for the clock with `fonts.display` (see [look.toml](../reference/look-format.md#looktoml));
+if that family is not installed, the clock keeps the look's own font and
+scootlock logs a line saying so.
 
-The colors and the font come from your look's login-screen fragment
+## Which side the text takes
+
+The date, clock and password field sit in a column on one side, leaving
+the wallpaper's subject clear on the other. scootlock picks the side
+once, when it locks:
+
+1. The look's own choice: `[apps.scootlock] text-side = "left"`,
+   `"right"` or `"center"` (`center` stacks everything in the middle).
+2. Otherwise, the side away from the wallpaper's subject, when the look's
+   wallpaper comes with a `wallpaper.scene.json` that says where its
+   subject is. Frostline and Sumi put their text on the right; the other
+   shipped looks put it on the left.
+3. Otherwise, the left.
+
+An output narrower than 5:4 (a portrait screen) always stacks the text in
+the middle.
+
+The colors, the font and the side come from your look's login-screen fragment
 (`~/.local/state/scoot/look/greet.toml`), so the lock screen matches the
 login screen. With no look, the built-in colors are afterglow's.
 

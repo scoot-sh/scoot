@@ -22,6 +22,8 @@ export interface ResolvedLook {
     ui: string
     sans: string
     mono: string
+    /** `fonts.display`: the lock screen's clock family, null unset (the UI face at its display size). */
+    display: string | null
     sizePt: number
     popupPt: number
     appPt: number
@@ -159,6 +161,7 @@ export function resolveLook(look: Look): ResolvedLook {
       ui: look.fonts.ui ?? "DejaVu Sans",
       sans: look.fonts.sans ?? "DejaVu Sans",
       mono: look.fonts.mono ?? "DejaVu Sans Mono",
+      display: look.fonts.display ?? null,
       sizePt: size,
       popupPt: popup,
       appPt: app,

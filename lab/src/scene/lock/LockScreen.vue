@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // scootlock, scoot's own lock screen: the Nix desktop profile's default
 // locker, drawn in both modes. The subject-aware text side and the card
-// and column directions are lab-only (gap:lock-subject-side,
-// gap:lock-directions; see lockChoice). The spec is
+// and column directions are lab-only (gap:lock-directions; see
+// lockChoice); a photo taking the left is gap:lock-subject-side. The spec is
 // https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234; the brief behind it is
 // https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf.
 //
@@ -39,6 +39,7 @@ import {
   fitLine,
   lockChoice,
   lockLayout,
+  lockSubject,
   scrimPair,
   scrimStops,
   solveScrim,
@@ -55,18 +56,21 @@ const out = computed(() => OUTPUTS[state.output])
 const p = computed(() => t.value.r.palette)
 const light = computed(() => t.value.r.polarity === "light")
 
-// The subject's third: the scene's composition (absent: right); a photo or
-// a plain picture has none, and the text takes the left. Natively the text
-// always takes the left (gap:lock-subject-side).
-const subject = computed<Composition>(() => {
-  if (state.photo) return null
-  const sc = paint.value.scene ?? t.value.look.lab?.["wallpaper-scene"] ?? null
-  return sc ? (sc.composition ?? "right") : null
-})
+// The subject's third: the look's [apps.scootlock] text-side, else the
+// scene's composition (absent: right); a plain picture has none, and the
+// text takes the left. A photo has none either, in the lab only: natively
+// scootlock keeps the look's side under a photo (gap:lock-subject-side).
+const subject = computed<Composition>(() =>
+  lockSubject(
+    t.value.look.apps?.scootlock?.["text-side"],
+    paint.value.scene ?? t.value.look.lab?.["wallpaper-scene"] ?? null,
+    !!state.photo,
+    t.value.fx("lock-subject-side"),
+  ),
+)
 const choice = computed(() =>
   lockChoice(state.lock.variant, out.value.w, out.value.h, subject.value, {
     directions: t.value.fx("lock-directions"),
-    subjectSide: t.value.fx("lock-subject-side"),
   }),
 )
 const composition = computed<Composition>(() => choice.value.composition)
@@ -138,10 +142,16 @@ const scrimStyle = computed(() => {
 const glowStyle = computed(() => ({ background: glowCss(p.value.accent, L.value.glow, !light.value) }))
 
 const clockWeight = computed(() => (light.value ? LOCK.clock.weightLight : LOCK.clock.weightDark))
-// The time in the display optical size where the look's face has one:
-// scootlock instances Inter's opsz axis natively; another family keeps its
-// text face, as natively.
-const clockFamily = computed(() => (/^\s*["']?Inter["',\s]/.test(family.value) ? `"Inter Variable", ${family.value}` : family.value))
+// The time in the look's fonts.display family when it names one (falling
+// back to the UI face, as scootlock does when it is not installed); else in
+// the display optical size where the look's face has one: scootlock
+// instances Inter's opsz axis natively; another family keeps its text face,
+// as natively.
+const clockFamily = computed(() => {
+  const display = t.value.r.fonts.display
+  if (display) return `${JSON.stringify(display)}, ${family.value}`
+  return /^\s*["']?Inter["',\s]/.test(family.value) ? `"Inter Variable", ${family.value}` : family.value
+})
 // The colon: foreground at 70 %, raised so its centre sits on the digits' (no calt natively: placed by hand).
 const clockParts = computed(() => {
   const i = time.value.indexOf(":")

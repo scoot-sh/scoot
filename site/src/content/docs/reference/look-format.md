@@ -76,7 +76,7 @@ color = "#2B3648"
 |---|---|
 | `palette` | Thirteen `#rrggbb` roles. Required: `background`, `foreground`, `dim`, `accent`, `urgent`. Defaults: `surface` = `background`; `hover` = `accent`; `focus` = `accent`; `border` = `dim`; `accent-fg` = `background`; `selection` = `accent`; `selection-text` = `accent-fg`; `match` = `hover`. |
 | `terminal` | `colors`: exactly 16 `#rrggbb` hues. Without the table there is no foot fragment. Renders `[main]` `initial-color-theme` plus `[colors-dark]` and `[colors-light]` (foot 1.26+); an older foot gets the legacy `[colors]` fragment, with a note. |
-| `fonts` | `ui`, `sans`, `mono`: family names. `size`: points, desktop text. `popup-size`: default `size`. `app-size`: default `12`. `terminal-size`: default `size`. Points convert to pixels as `clamp(1, 256, (pt * 4 + 1) / 3)`. `ui-weight`: 100 to 900, the weight of the bar's and launcher's text; unset means regular. Notification bodies stay regular under `title.weight`. Each app draws the nearest face the family has. A family that is not installed falls back with a note (the look's other families first, then fontconfig); only a box with no usable font file refuses. |
+| `fonts` | `ui`, `sans`, `mono`: family names. `size`: points, desktop text. `popup-size`: default `size`. `app-size`: default `12`. `terminal-size`: default `size`. Points convert to pixels as `clamp(1, 256, (pt * 4 + 1) / 3)`. `ui-weight`: 100 to 900, the weight of the bar's and launcher's text; unset means regular. `display`: a family name for the lock screen's clock; unset, the clock uses `ui` at its display optical size, where the font has one. Notification bodies stay regular under `title.weight`. Each app draws the nearest face the family has. A family that is not installed falls back with a note (the look's other families first, then fontconfig); only a box with no usable font file refuses. |
 | `fonts.files` | Bundled files in `fonts/`: `ui`, `sans` or `mono` to a `.ttf` or `.otf` path. Needs `license`. A bundled face wins over the fallback chain. |
 | `fonts.nix` | `ui`, `sans` or `mono` to one to eight nixpkgs attribute paths (`Name.segment`), resolved with `lib.attrByPath` against `pkgs`. Nix only; elsewhere families resolve with `fc-match`. |
 | `opacity` | `bar`, `popups`, `terminal`: 0.0 to 1.0, default 1.0. |
@@ -120,6 +120,11 @@ and `motion-bounce`. Only `scootnotify` takes `card.enter`, `card.exit`,
 `card.mark`, `card.shape`, `card.app-accent`, `title.weight`,
 `title.spacing`, `backdrop`, `backdrop-tint` and `backdrop-blur`; only
 `scootlaunch` takes `app-accent`. Each app refuses keys it does not read.
+
+`scootlock` takes one key, `text-side`: which side of the lock screen
+holds the clock and the password field. It wins over the wallpaper
+scene's subject ([scootlock](../scootlock/index.md#which-side-the-text-takes)).
+The lock screen's colors and font are `scootgreet`'s.
 
 | Key | Value |
 |---|---|
@@ -166,6 +171,7 @@ and `motion-bounce`. Only `scootnotify` takes `card.enter`, `card.exit`,
 | `scootnotify` `backdrop` | `none` or `frosted` |
 | `scootnotify` `backdrop-tint` | number, 0 to 1 |
 | `scootnotify` `backdrop-blur` | whole number, 0 to 64 |
+| `scootlock` `text-side` | `left`, `right` or `center` |
 
 A URL wallpaper cannot be overridden per app: its `sha256` pin has no
 place in an override.
@@ -365,8 +371,13 @@ says to move the text color further from the fill.
   scootlaunch reads its fragment at
   every open; scootnotify at start and on `msg reload --look`, which
   `scoot look apply` sends.
-- `greet.toml`: the login screen's look, read at system build time only.
-  It never carries `[effects]`.
+- `greet.toml`: the login screen's look, read at system build time only,
+  and the lock screen's, read by scootlock each time it locks. It never
+  carries `[effects]`. Two keys are the lock screen's own: `text-side`
+  (from `[apps.scootlock] text-side`, else away from the subject of the
+  `wallpaper.scene.json` beside the look's wallpaper image; absent, the
+  left) and `display-font` (from `fonts.display`). Neither is an
+  `[apps.scootgreet]` override.
 - `gtk/gtk-3.0.css`: the look's selection as direct rules.
   `gtk/gtk-4.0.css`: the accent and surfaces as libadwaita's named colors
   plus matching `:root` vars (plain GTK 4 widgets keep the stock accent).

@@ -34,6 +34,7 @@ const TABLES: Record<string, Record<string, FieldType>> = {
     ui: "string",
     sans: "string",
     mono: "string",
+    display: "string",
     size: "number",
     "popup-size": "number",
     "app-size": "number",
