@@ -67,6 +67,10 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 scootui = { path = "../scootui", features = ["entry", "locked-secret", "surfaces", "keyboard", "test-support"] }
 serde_json.workspace = true
 base64.workspace = true
+# A compositor that offers no ext-session-lock-v1, for the refusal test
+# (`tests/no_lock_manager.rs`). The version scoot's Smithay already
+# resolves, pure Rust: no new crate, nothing linked.
+wayland-server = { version = "0.31", default-features = false }
 
 [lints.rust]
 # The only `unsafe` is in `src/sys/`: the PAM bindings and `getpwuid_r`

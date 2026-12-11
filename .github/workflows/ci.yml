@@ -538,6 +538,13 @@ jobs:
                   scoot=true
                   macos=true
                   lab=true ;;
+                # The debug-only hotplug control (`SCOOT_TEST_HOTPLUG`): its
+                # one consumer is scootlock's live hotplug tests, which run
+                # the scoot binary.
+                crates/scoot/src/compositor/test_hotplug.rs)
+                  scoot=true
+                  macos=true
+                  scootlock=true ;;
                 crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs)
                   scootlaunch=true
                   lab=true ;;

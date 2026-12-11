@@ -213,6 +213,20 @@ impl Session {
         Self::scoot_inner(app, tag, outputs, config, &[], require)
     }
 
+    /// [`Session::scoot_requiring`] with extra environment for the
+    /// compositor ([`Session::scoot_with_env`]'s), for an app whose skip
+    /// names its own require variable.
+    pub fn scoot_requiring_with_env(
+        app: &Path,
+        tag: &str,
+        outputs: u32,
+        config: &str,
+        env: &[(&str, &str)],
+        require: &str,
+    ) -> Option<Self> {
+        Self::scoot_inner(app, tag, outputs, config, env, require)
+    }
+
     /// [`Session::scoot`] with extra environment for the compositor: a
     /// keyboard test sets `XKB_DEFAULT_LAYOUT` (and friends) per session,
     /// a greeter test its session variables. Applied after the sandbox,

@@ -597,3 +597,127 @@ fn an_output_name_that_matches_nothing_still_shows_the_field() {
     key(&session, "Return");
     assert_eq!(wait_exit(&mut child.0).code(), Some(0));
 }
+
+/// A FIFO the compositor reads as its test hotplug control (scoot's
+/// `SCOOT_TEST_HOTPLUG`, debug builds): `+` plugs an output in, `-` takes
+/// the newest away. Removed on drop.
+struct Hotplug(PathBuf);
+
+impl Hotplug {
+    fn new(tag: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "scootlock-hotplug-{}-{tag}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            &path,
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
+        Self(path)
+    }
+
+    /// The session this control drives, or `None` to skip as [`session`].
+    fn session(&self, tag: &str, outputs: u32) -> Option<Session> {
+        Session::scoot_requiring_with_env(
+            Path::new(env!("CARGO_BIN_EXE_scootlock")),
+            tag,
+            outputs,
+            "",
+            &[("SCOOT_TEST_HOTPLUG", self.0.to_str().unwrap())],
+            REQUIRE,
+        )
+    }
+
+    /// Send `bytes`, then wait until the compositor has `outputs` outputs.
+    fn send(&self, session: &Session, bytes: &[u8], outputs: usize) {
+        use std::io::Write;
+        // The compositor holds the FIFO open for reading, so this never
+        // blocks.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&self.0)
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
+        wait("the outputs to change", || {
+            session.scoot_ipc(r#"{"type":"outputs"}"#)["outputs"]
+                .as_array()
+                .is_some_and(|list| list.len() == outputs)
+        });
+    }
+}
+
+impl Drop for Hotplug {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[test]
+fn an_output_plugged_in_while_locked_gets_the_lock_screen() {
+    let hotplug = Hotplug::new("plug");
+    let Some(session) = hotplug.session("plug", 1) else {
+        return;
+    };
+    let mut child = Reaper(locker(&session, "password:hunter2"));
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 1);
+    hotplug.send(&session, b"+", 2);
+    // The new output shows scootlock's own lock screen, not the
+    // compositor's blank, and the session never unlocked on the way.
+    wait_corner(&session, 2, LOCK_BG, "the lock screen on the new output");
+    assert!(locked(&session));
+    assert!(child.0.try_wait().unwrap().is_none(), "the locker exited");
+    type_text(&session, "hunter2");
+    key(&session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+    assert!(!locked(&session));
+}
+
+#[test]
+fn unplugging_the_output_with_the_field_moves_it_and_the_lock_holds() {
+    let hotplug = Hotplug::new("unplug");
+    let Some(session) = hotplug.session("unplug", 2) else {
+        return;
+    };
+    // The pointer on output 2 (right of output 1's 1600 px) when the lock
+    // surfaces map: scoot gives that output's surface the keyboard, and
+    // scootlock the field.
+    ipc_ok(&session, r#"{"type":"pointer_move","x":2400,"y":500}"#);
+    let mut child = Reaper(locker(&session, "password:hunter2"));
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 2);
+    let (x, y) = ring_probe();
+    type_text(&session, "x");
+    wait("the field on output 2", || {
+        session.scoot_screenshot(2).at(x, y) == ACCENT
+    });
+    // Output 2 goes: the field, with what was typed, comes to output 1.
+    hotplug.send(&session, b"-", 1);
+    wait("the field on output 1", || {
+        session.scoot_screenshot(1).at(x, y) == ACCENT
+    });
+    assert!(locked(&session));
+    assert!(child.0.try_wait().unwrap().is_none(), "the locker exited");
+    // Plugged back in (a new output id): covered again.
+    hotplug.send(&session, b"+", 2);
+    wait_corner(
+        &session,
+        3,
+        LOCK_BG,
+        "the lock screen on the replugged output",
+    );
+    key(&session, "Escape");
+    type_text(&session, "hunter2");
+    key(&session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+    assert!(!locked(&session));
+}
