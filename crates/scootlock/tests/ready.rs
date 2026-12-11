@@ -142,6 +142,24 @@ fn wait(what: &str, mut check: impl FnMut() -> bool) {
     }
 }
 
+/// The locker's exit code, failing with its stderr if it never exits.
+fn exit_code(locker: &mut Locker) -> Option<i32> {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        if let Some(status) = locker.child.0.try_wait().unwrap() {
+            return status.code();
+        }
+        if Instant::now() >= deadline {
+            let _ = locker.child.0.kill();
+            panic!(
+                "the locker did not exit within {PATIENCE:?}; it said:\n{}",
+                std::fs::read_to_string(&locker.log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn unlock_with(session: &Session, locker: &mut Locker, password: &str) {
     ipc_ok(
         session,
@@ -304,7 +322,7 @@ fn a_dead_auth_thread_leaves_the_session_locked_with_status_four() {
     ));
     ipc_ok(&session, r#"{"type":"type","text":"anything"}"#);
     ipc_ok(&session, r#"{"type":"key","keys":"Return"}"#);
-    assert_eq!(wait_exit(&mut locker.child.0).code(), Some(4));
+    assert_eq!(exit_code(&mut locker), Some(4));
     assert!(locked(&session), "a dead auth thread unlocked the session");
 }
 
