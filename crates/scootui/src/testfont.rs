@@ -239,18 +239,33 @@ pub fn build_variable_at(
     advance: u16,
     (min, default, max): (u16, u16, u16),
 ) -> Vec<u8> {
+    build_variable_axes(chars, advance, &[(*b"wght", min, default, max)])
+}
+
+/// [`build_symbols_advance`] as a variable font with the axes `axes`,
+/// each `(tag, min, default, max)`, and nothing that varies: InterVariable's
+/// shape is `wght` 100..900 and `opsz` 14..32.
+pub fn build_variable_axes(
+    chars: impl IntoIterator<Item = char>,
+    advance: u16,
+    axes: &[([u8; 4], u16, u16, u16)],
+) -> Vec<u8> {
     let mut glyphs = vec![(None, vec![NOTDEF])];
     glyphs.extend(chars.into_iter().map(|c| (Some(c), vec![BAR])));
     let mut fvar = Vec::new();
-    for v in [1, 0, 16, 2, 1, 20, 0, 8] {
-        u16be(&mut fvar, v); // version, axes offset, reserved, axes, sizes
+    // Version 1.0, axes at 16, reserved, the axis count and size, no
+    // instances (count 0, size 8).
+    for v in [1, 0, 16, 2, axes.len() as u16, 20, 0, 8] {
+        u16be(&mut fvar, v);
     }
-    fvar.extend_from_slice(b"wght");
-    for v in [min, default, max] {
-        u32be(&mut fvar, u32::from(v) << 16); // 16.16 fixed
+    for &(tag, min, default, max) in axes {
+        fvar.extend_from_slice(&tag);
+        for v in [min, default, max] {
+            u32be(&mut fvar, u32::from(v) << 16); // 16.16 fixed
+        }
+        u16be(&mut fvar, 0); // flags
+        u16be(&mut fvar, 256); // name id
     }
-    u16be(&mut fvar, 0); // flags
-    u16be(&mut fvar, 256); // name id
     build_tables(glyphs, UNITS_PER_EM, |_| advance, vec![(b"fvar", fvar)])
 }
 

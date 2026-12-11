@@ -242,38 +242,24 @@ impl LockSurface {
         self.layout = layout::layout(width, height, scale, inputs.side, true);
         // The clock's box from the loaded face's own width (tabular
         // digits: every time is as wide as this one).
-        if let Some(text) = inputs.text.as_deref() {
-            let run = scootui::text::Run::new(self.layout.time.em)
-                .with_digits(scootui::text::Digits::Tabular);
-            self.layout.fit_clock(text.measure_run(None, "00:00", run));
-        }
         let look = inputs.look;
         let dark = bake::is_dark(look.background);
-        let scrim = bake::solve(
-            &self.scene,
-            width,
-            self.layout.column,
-            look.foreground,
-            look.background,
-            bake::base(dark, self.layout.side),
-        );
-        bake::apply_scrim(
+        if let Some(text) = inputs.text.as_deref() {
+            let run = view::time_run(self.layout.time.em, dark);
+            self.layout.fit_clock(text.measure_run(None, "00:00", run));
+        }
+        // scootlock reads no high-contrast setting yet: the gradient and
+        // the glow.
+        bake::bake(
             &mut self.scene,
-            width,
-            height,
-            self.layout.side,
-            scrim,
-            look.background,
-        );
-        let column = self.layout.column;
-        bake::glow(
-            &mut self.scene,
-            width,
-            height,
-            (column.x + column.w / 2, column.y + column.h / 2),
-            column.h.max(column.w),
-            look.accent,
-            if dark { 0.10 } else { 0.06 },
+            (width, height),
+            &self.layout,
+            bake::Colors {
+                background: look.background,
+                foreground: look.foreground,
+                accent: look.accent,
+            },
+            false,
         );
         let average =
             view::average(&self.scene, width, self.layout.clock).unwrap_or(look.background);

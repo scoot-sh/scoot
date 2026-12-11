@@ -592,3 +592,87 @@ fn initials_take_two_words() {
     assert_eq!(initials("", &mut buf), "");
     assert_eq!(initials("élan ünder", &mut buf), "ÉÜ");
 }
+
+#[test]
+fn the_time_draws_in_the_display_face_and_the_layout_measures_it() {
+    let look = Look::default();
+    let (w, h) = (1920u32, 1080u32);
+    let l = layout::layout(w, h, 1, Side::Left, true);
+    let inks = Inks::new(&look, look.background, true);
+    let mut clock = crate::clock::ClockText::default();
+    clock.update(1_796_134_050, &scoot_rt::tz::tzif::Tz::utc());
+    // A display face whose digits differ in width from the text face's.
+    let path =
+        std::env::temp_dir().join(format!("scootlock-view-display-{}.ttf", std::process::id()));
+    std::fs::write(&path, scootui::testfont::build_proportional()).unwrap();
+    let display = scootui::font::load(&path).unwrap().face;
+    let _ = std::fs::remove_file(&path);
+    let draw = |mut text: Text| {
+        let mut scene = vec![0u8; (w * h * 4) as usize];
+        let mut canvas = Canvas::new(&mut scene, w, h).unwrap();
+        paint_clock(&mut canvas, Some(&mut text), &look, &l, &clock, inks);
+        scene
+    };
+    let plain = draw(test_text());
+    let shown = draw(test_text().with_display_face(400, display.clone()));
+    let differs = |rect: Rect| {
+        (rect.y..rect.bottom())
+            .any(|y| (rect.x..rect.right()).any(|x| px(&plain, x, y) != px(&shown, x, y)))
+    };
+    assert!(differs(l.time.rect), "the time is in the display face");
+    assert!(!differs(l.date.rect), "the kicker stays in the text face");
+    // The clock's ink is measured in the face that draws it.
+    let with = test_text().with_display_face(400, display);
+    let run = time_run(l.time.em, true);
+    assert_ne!(
+        with.measure_run(None, "00:00", run),
+        test_text().measure_run(None, "00:00", run)
+    );
+}
+
+#[test]
+fn the_time_is_light_on_dark_looks_and_regular_on_light_ones() {
+    assert_eq!(time_weight(true), 300);
+    assert_eq!(time_weight(false), 400);
+    assert_eq!(
+        time_face(true),
+        scootui::text::Face::weight(300).with_display(true)
+    );
+    let look = Look::default();
+    let (w, h) = (1920u32, 1080u32);
+    let l = layout::layout(w, h, 1, Side::Left, true);
+    let mut clock = crate::clock::ClockText::default();
+    clock.update(1_796_134_050, &scoot_rt::tz::tzif::Tz::utc());
+    // Display faces at 300 (proportional digits) and 400 (the text face's
+    // own font): only a 300 pick draws the time differently from plain.
+    let path =
+        std::env::temp_dir().join(format!("scootlock-view-weights-{}.ttf", std::process::id()));
+    std::fs::write(&path, scootui::testfont::build_proportional()).unwrap();
+    let light = scootui::font::load(&path).unwrap().face;
+    let _ = std::fs::remove_file(&path);
+    let regular = scootui::font::load(test_font()).unwrap().face;
+    let draw = |text: &mut Text, dark: bool| {
+        let mut scene = vec![0u8; (w * h * 4) as usize];
+        let mut canvas = Canvas::new(&mut scene, w, h).unwrap();
+        let inks = Inks::new(&look, look.background, dark);
+        paint_clock(&mut canvas, Some(text), &look, &l, &clock, inks);
+        scene
+    };
+    let both = || {
+        test_text()
+            .with_display_face(300, light.clone())
+            .with_display_face(400, regular.clone())
+    };
+    let differs = |a: &[u8], b: &[u8]| {
+        let r = l.time.rect;
+        (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| px(a, x, y) != px(b, x, y)))
+    };
+    assert!(
+        differs(&draw(&mut both(), true), &draw(&mut test_text(), true)),
+        "a dark look's time draws the 300 display face"
+    );
+    assert!(
+        !differs(&draw(&mut both(), false), &draw(&mut test_text(), false)),
+        "a light look's time draws the 400 display face"
+    );
+}

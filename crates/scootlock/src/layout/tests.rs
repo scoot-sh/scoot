@@ -227,3 +227,72 @@ fn a_wider_clock_face_widens_its_box_on_screen() {
         "clipped to the screen"
     );
 }
+
+#[test]
+fn the_glow_sits_on_the_clock_ink_forty_percent_down_at_1_3_times_its_width() {
+    let mut l = editorial_1080();
+    l.fit_clock(400);
+    let g = l.glow().expect("a glow");
+    assert_eq!(
+        g.x,
+        l.time.rect.x + 200,
+        "centered on the ink from the text edge"
+    );
+    assert_eq!(g.y, l.time.rect.y + (l.time.rect.h * 40 + 50) / 100);
+    assert_eq!(g.radius, 520);
+    // On the right, it centers on the ink from the right edge.
+    let mut right = layout(1920, 1080, 1, Side::Right, true);
+    right.fit_clock(400);
+    assert_eq!(right.glow().unwrap().x, right.time.rect.right() - 200);
+    // Hero centers on the line; at scale 2 everything doubles.
+    let mut hero = layout(1080, 1920, 2, Side::Left, true);
+    assert_eq!(hero.side, Side::Center);
+    hero.fit_clock(800);
+    let g = hero.glow().unwrap();
+    assert_eq!(g.x, hero.time.rect.x + hero.time.rect.w / 2);
+    assert_eq!(g.radius, 1040);
+}
+
+#[test]
+fn no_ink_or_no_time_line_means_no_glow() {
+    let mut l = editorial_1080();
+    l.fit_clock(0);
+    assert_eq!(l.glow(), None);
+    let empty = layout(0, 0, 1, Side::Left, true);
+    assert_eq!(empty.glow(), None);
+    // Before a face is measured the lab's estimate sizes it.
+    assert!(editorial_1080().glow().is_some());
+}
+
+#[test]
+fn the_time_ink_is_the_measured_width_placed_by_the_lines_alignment() {
+    let mut l = editorial_1080();
+    l.fit_clock(400);
+    let t = l.time.rect;
+    assert_eq!(l.time_ink(), Rect { w: 400, ..t });
+    let mut right = layout(1920, 1080, 1, Side::Right, true);
+    right.fit_clock(400);
+    let t = right.time.rect;
+    assert_eq!(
+        right.time_ink(),
+        Rect {
+            x: t.right() - 400,
+            w: 400,
+            ..t
+        }
+    );
+    let mut hero = layout(1080, 1920, 1, Side::Left, true);
+    hero.fit_clock(300);
+    let t = hero.time.rect;
+    assert_eq!(
+        hero.time_ink(),
+        Rect {
+            x: t.x + (t.w - 300) / 2,
+            w: 300,
+            ..t
+        }
+    );
+    // An ink wider than the line is the line.
+    l.clock_ink = 10_000;
+    assert_eq!(l.time_ink(), l.time.rect);
+}

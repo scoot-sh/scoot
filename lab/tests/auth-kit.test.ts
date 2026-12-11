@@ -76,10 +76,14 @@ describe("the backdrop", () => {
     // Already dark: nothing to raise.
     const dark = solveScrim({ ...base, img: flat([10, 10, 10]) }, s, { x: 0, y: 0, w: 20, h: 20 }, "#f1efea")
     expect(dark.scrim.text).toBe(s.text)
-    // An ink that can never read stops at the cap, said so.
+    // An ink the cap cannot read takes high contrast's alpha; one that
+    // never reads stops there, said so.
+    const past = solveScrim({ ...base, bg: "#000000" }, s, { x: 0, y: 0, w: 20, h: 20 }, "#949494")
+    expect(past.scrim.text).toBeCloseTo(SCRIM_HIGH_CONTRAST / 255, 6)
+    expect(past.reached).toBe(true)
     const never = solveScrim(base, s, { x: 0, y: 0, w: 20, h: 20 }, "#808080")
     expect(never.reached).toBe(false)
-    expect(never.scrim.text).toBeCloseTo(SCRIM_CAP / 255, 6)
+    expect(never.scrim.text).toBeCloseTo(SCRIM_HIGH_CONTRAST / 255, 6)
   })
 
   it("counts a translucent ink and a surface under it", () => {

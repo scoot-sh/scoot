@@ -275,6 +275,11 @@ fn load_ui(app: &mut App, options: &Options) {
         // The weights the screen draws besides the body's regular
         // (`view::WEIGHTS`: 450, 500 and 600).
         weights: &crate::view::WEIGHTS,
+        // The time at the display optical size (Inter's opsz axis), at
+        // the one weight this look's time draws (`view::time_weight`).
+        display: &[crate::view::time_weight(crate::bake::is_dark(
+            look.background,
+        ))],
         ..scootui::font::Spec::default()
     };
     app.ui.text = match scootui::font::text_with(&spec) {

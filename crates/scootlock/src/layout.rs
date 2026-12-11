@@ -21,6 +21,7 @@
 
 use scootui::entry::{FieldGeometry, RowShare};
 use scootui::surface::auth;
+use scootui::surface::auth::{GLOW_CENTER_PCT, GLOW_RADIUS_PCT};
 
 #[cfg(test)]
 mod tests;
@@ -157,7 +158,19 @@ pub struct Layout {
     pub kicker: bool,
     /// The text's bounding box: what the scrim solver reads under.
     pub column: Rect,
+    /// The time's ink width in device px: the lab's estimate until
+    /// [`Layout::fit_clock`] gives the loaded face's own. The glow is
+    /// sized from it.
+    pub clock_ink: u32,
     pub card: Option<Card>,
+}
+
+/// The accent's bloom behind the clock, in device px.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Glow {
+    pub x: u32,
+    pub y: u32,
+    pub radius: u32,
 }
 
 impl Layout {
@@ -168,6 +181,7 @@ impl Layout {
     /// the solver column follow, so the repaint restores everything the
     /// time can draw.
     pub fn fit_clock(&mut self, ink: u32) {
+        self.clock_ink = ink;
         let time = &mut self.time.rect;
         if ink <= time.w {
             return;
@@ -187,6 +201,36 @@ impl Layout {
         *time = time.clip(self.width, self.height);
         self.clock = self.clock.union(*time).clip(self.width, self.height);
         self.column = self.column.union(*time).clip(self.width, self.height);
+    }
+
+    /// The part of the time's line its ink covers: [`Layout::clock_ink`]
+    /// wide (at most the line), placed by the line's alignment, on the
+    /// output.
+    pub fn time_ink(&self) -> Rect {
+        let time = self.time.rect.clip(self.width, self.height);
+        let ink = self.clock_ink.min(time.w);
+        let x = match self.time.align {
+            Align::Start => time.x,
+            Align::End => time.right() - ink,
+            Align::Center => time.x + (time.w - ink) / 2,
+        };
+        Rect { x, w: ink, ..time }
+    }
+
+    /// The glow behind the clock (the auth kit's tokens): centered on the
+    /// time's ink, [`GLOW_CENTER_PCT`] of the way down its line, with a
+    /// radius of [`GLOW_RADIUS_PCT`] of the ink's width. `None` with no
+    /// time line or no ink.
+    pub fn glow(&self) -> Option<Glow> {
+        let ink = self.time_ink();
+        if ink.is_empty() {
+            return None;
+        }
+        let pct = |v: u32, pct: u32| (u64::from(v) * u64::from(pct) + 50) / 100;
+        let x = ink.x.saturating_add(ink.w / 2);
+        let y = ink.y.saturating_add(pct(ink.h, GLOW_CENTER_PCT) as u32);
+        let radius = u32::try_from(pct(self.clock_ink, GLOW_RADIUS_PCT)).unwrap_or(u32::MAX);
+        Some(Glow { x, y, radius })
     }
 
     /// Every region that ever changes after the first frame.
@@ -352,6 +396,7 @@ fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> La
             column_w,
             column_bottom - kicker_top,
         ),
+        clock_ink: dev(ink, s),
         card,
     }
 }
@@ -422,6 +467,7 @@ fn hero(lw: f32, lh: f32, s: f32, with_card: bool) -> Layout {
             column_w,
             message_top + 20.0 - clock_top,
         ),
+        clock_ink: dev(ink, s),
         card,
     }
 }

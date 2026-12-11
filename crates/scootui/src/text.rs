@@ -126,6 +126,9 @@ type Advance = (u64, Option<Resolved>);
 struct Styled {
     weight: u16,
     italic: bool,
+    /// A display optical size face: picked only by a [`Face`] that asks
+    /// for one ([`Text::with_display_face`]).
+    display: bool,
     font: FontArc,
 }
 
@@ -292,19 +295,30 @@ impl Text {
     /// and slant; past [`MAX_FACES`] faces it is not added. A face at
     /// regular weight, upright, is never picked over the primary.
     pub fn with_face(mut self, weight: u16, italic: bool, font: FontArc) -> Self {
-        self.add_face(weight, italic, font);
+        self.add_face(weight, italic, false, font);
+        self
+    }
+
+    /// This text with `font` as its family's display optical size face at
+    /// `weight` (clamped to 1 to 1000), upright: what a [`Face`] with
+    /// `display` draws in (the nearest display weight), where one without
+    /// never does. Replaces a display face of the same weight; past
+    /// [`MAX_FACES`] faces it is not added.
+    pub fn with_display_face(mut self, weight: u16, font: FontArc) -> Self {
+        self.add_face(weight, false, true, font);
         self
     }
 
     /// [`Text::with_face`] in place.
-    fn add_face(&mut self, weight: u16, italic: bool, font: FontArc) {
+    fn add_face(&mut self, weight: u16, italic: bool, display: bool, font: FontArc) {
         let weight = face::clamp(weight);
         let styled = Styled {
             weight,
             italic,
+            display,
             font,
         };
-        let same = |f: &Styled| f.weight == weight && f.italic == italic;
+        let same = |f: &Styled| f.weight == weight && f.italic == italic && f.display == display;
         match self.faces.iter().position(same) {
             Some(at) => {
                 if let Some(slot) = self.faces.get_mut(at) {
@@ -382,14 +396,23 @@ impl Text {
             return false;
         };
         let before = self.faces.len();
-        self.add_face(weight, true, font);
+        self.add_face(weight, true, false, font);
         self.faces.len() > before
     }
 
-    /// The weights and slants of the faces beside the primary, in the order
-    /// they were added.
+    /// The weights and slants of the text faces beside the primary, in the
+    /// order they were added.
     pub fn faces(&self) -> impl Iterator<Item = (u16, bool)> + '_ {
-        self.faces.iter().map(|f| (f.weight, f.italic))
+        self.faces
+            .iter()
+            .filter(|f| !f.display)
+            .map(|f| (f.weight, f.italic))
+    }
+
+    /// The weights of the display optical size faces, in the order they
+    /// were added.
+    pub fn display_faces(&self) -> impl Iterator<Item = u16> + '_ {
+        self.faces.iter().filter(|f| f.display).map(|f| f.weight)
     }
 
     /// Whether [`Face::BOLD`] draws a real face heavier than regular (else
@@ -436,6 +459,17 @@ impl Text {
     /// italic with no italic face is the nearest upright one, slanted.
     fn pick(&self, face: Face) -> Pick {
         let want = self.weight_of(face);
+        if face.display && !face.italic {
+            let display = self.faces.iter().enumerate().filter(|(_, f)| f.display);
+            if let Some(i) = face::nearest(want, display.clone().map(|(_, f)| f.weight))
+                && let Some((index, _)) = display.clone().nth(i)
+            {
+                return Pick {
+                    font: FACE0 + index,
+                    oblique: false,
+                };
+            }
+        }
         if face.italic {
             let italics = self.faces.iter().enumerate().filter(|(_, f)| f.italic);
             if let Some(i) = face::nearest(want, italics.clone().map(|(_, f)| f.weight))
@@ -447,7 +481,11 @@ impl Text {
                 };
             }
         }
-        let upright = self.faces.iter().enumerate().filter(|(_, f)| !f.italic);
+        let upright = self
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| !f.italic && !f.display);
         let weights =
             std::iter::once(self.primary_weight).chain(upright.clone().map(|(_, f)| f.weight));
         let font = match face::nearest(want, weights) {

@@ -1,6 +1,7 @@
 //! The keystroke-to-frame paint cost and the bake cost, outside Wayland:
 //! what `lock/output.rs` does per key (restore the card's strip, repaint
-//! the card) and once per output (cover, solve, scrim, glow).
+//! the card) and once per output (cover, then `bake::bake`: solve, scrim,
+//! glow).
 //!
 //! `cargo run --release -p scootlock --example bench_frame -- FONT [PICTURE.png]`
 
@@ -34,24 +35,16 @@ fn main() {
                 Some(p) => backdrop::cover(p, w, h, &mut scene),
                 None => scene.fill(0x20),
             }
-            let scrim = bake::solve(
-                &scene,
-                w,
-                l.column,
-                look.foreground,
-                look.background,
-                bake::base(true, l.side),
-            );
-            bake::apply_scrim(&mut scene, w, h, l.side, scrim, look.background);
-            let c = l.column;
-            bake::glow(
+            bake::bake(
                 &mut scene,
-                w,
-                h,
-                (c.x + c.w / 2, c.y + c.h / 2),
-                c.h.max(c.w),
-                look.accent,
-                0.1,
+                (w, h),
+                &l,
+                bake::Colors {
+                    background: look.background,
+                    foreground: look.foreground,
+                    accent: look.accent,
+                },
+                false,
             );
         }
         let bake_ms = t.elapsed().as_secs_f64() * 1000.0 / runs as f64;

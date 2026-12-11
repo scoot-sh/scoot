@@ -33,7 +33,7 @@ use scootui::paint::{Canvas, Span};
 use scootui::text::{Digits, Face, Run, Text};
 
 use crate::auth::policy::{Progress, UiState};
-use crate::bake::over;
+use crate::bake::{COLON_ALPHA, over};
 use crate::clock::ClockText;
 use crate::layout::{Align, Card, Layout, Line, Rect};
 use crate::look::Look;
@@ -217,7 +217,7 @@ pub struct Inks {
 impl Inks {
     pub fn new(look: &Look, average: Color, dark: bool) -> Self {
         Self {
-            colon: over(average, look.foreground, 0.7),
+            colon: over(average, look.foreground, COLON_ALPHA),
             kicker: look.foreground,
             dark,
         }
@@ -501,6 +501,28 @@ pub fn paint_clock(
     paint_time(canvas, text, look, layout.time, clock.time(), inks);
 }
 
+/// The time's weight: light (300) on dark looks, regular (400) on light
+/// ones, as scootui's `ClockPainter` and the lab draw it.
+pub const fn time_weight(dark: bool) -> u16 {
+    let [light, regular] = scootui::entry::TIME_WEIGHTS;
+    if dark { light } else { regular }
+}
+
+/// The time's face: [`time_weight`] at the display optical size (Inter's
+/// opsz axis), or the text face nearest that weight when the font has no
+/// display face.
+pub const fn time_face(dark: bool) -> Face {
+    Face::weight(time_weight(dark)).with_display(true)
+}
+
+/// The time's run at `em` on a `dark` look: [`time_face`], tabular digits.
+/// What the layout measures the clock's ink with, too.
+pub fn time_run(em: f32, dark: bool) -> Run {
+    Run::new(em)
+        .with_face(time_face(dark))
+        .with_digits(Digits::Tabular)
+}
+
 fn paint_time(
     canvas: &mut Canvas<'_>,
     text: &mut Text,
@@ -513,10 +535,18 @@ fn paint_time(
         return;
     }
     let Some((hours, minutes)) = time.split_once(':') else {
-        draw_line(canvas, text, line, time, Face::BODY, 0.0, look.foreground);
+        draw_line(
+            canvas,
+            text,
+            line,
+            time,
+            time_face(inks.dark),
+            0.0,
+            look.foreground,
+        );
         return;
     };
-    let run = Run::new(line.em).with_digits(Digits::Tabular);
+    let run = time_run(line.em, inks.dark);
     let em = line.em;
     let tight = (em * 0.04).round() as i64;
     let w_hours = i64::from(text.measure_run(None, hours, run));

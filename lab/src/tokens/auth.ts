@@ -143,10 +143,22 @@ export const SCRIM_LIGHT = { text: 77, subject: 26 } as const
 export const SCRIM_STEP = 13
 export const SCRIM_CAP = 204
 export const SCRIM_HIGH_CONTRAST = 217
+/** The editorial gradient holds the text alpha to this far across (thousandths from the text edge), then falls linearly to the subject alpha at the reach. */
+export const SCRIM_HOLD_PERMILLE = 360
+export const SCRIM_REACH_PERMILLE = 720
 
 export const GLOW_DARK = 51
 export const GLOW_LIGHT = 28
 export const GLOW_RADIUS_PCT = 130
+/** The glow's center, in percent of the clock's height down from its top. */
+export const GLOW_CENTER_PCT = 40
+/** The glow's falloff: (distance, share of its alpha) in thousandths of the radius and the alpha, linear between. */
+export const GLOW_STOPS: readonly (readonly [number, number])[] = [
+  [0, 1000],
+  [350, 700],
+  [700, 220],
+  [1000, 0],
+]
 
 export const COLUMN_X_PCT = 8
 export const COLUMN_X_MAX = 240

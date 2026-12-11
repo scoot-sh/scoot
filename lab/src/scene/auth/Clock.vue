@@ -15,8 +15,9 @@
 // The colon is two dots drawn by hand, as scootui's ClockPainter does
 // (crates/scootui/src/entry/clock.rs; no `case` or `calt` there): about
 // the stroke's width, centered on the cap height. Both draw Inter, Light
-// (300) on dark looks and Regular (400) on light ones (Inter Display is
-// not bundled; its tighter display spacing is approximated by −0.03 em).
+// (300) on dark looks and Regular (400) on light ones, the time in the
+// variable Inter at its display optical size (the browser's automatic
+// font-optical-sizing; natively the opsz axis at its maximum).
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { COLON_DOT_LIGHT_PERMILLE, COLON_DOT_REGULAR_PERMILLE, COLON_GAP_PERMILLE, datePx, KICKER } from "../../tokens/auth"
 import { useAuthTheme } from "./theme"

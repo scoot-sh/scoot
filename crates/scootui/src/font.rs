@@ -103,6 +103,9 @@ pub struct Font {
     mapped: Option<&'static [u8]>,
     /// The `wght` axis, when it is a variable font with one.
     pub wght: Option<Axis>,
+    /// The `opsz` (optical size) axis, when it is a variable font with one
+    /// (`InterVariable.ttf`: 14 to 32): its top is the display face.
+    pub opsz: Option<Axis>,
 }
 
 impl Font {
@@ -275,6 +278,10 @@ pub struct Spec<'a> {
     /// Whether the app draws italic, and so wants the family's italic face
     /// at the body weight.
     pub italic: bool,
+    /// The weights the app draws at the display optical size (a large
+    /// clock), most wanted first: a display face is loaded for each, as far
+    /// as [`faces::load_display`] finds one and its caps allow. Empty: none.
+    pub display: &'a [u16],
 }
 
 impl Default for Spec<'_> {
@@ -287,6 +294,7 @@ impl Default for Spec<'_> {
             body: REGULAR,
             weights: &[],
             italic: false,
+            display: &[],
         }
     }
 }
@@ -373,6 +381,7 @@ fn build(
     };
     let regular = primary.regular_weight();
     let mut loaded = faces::load(&primary, regular, bold_path.as_deref(), &wanted);
+    let display = faces::load_display(&primary, spec.display);
     // The italic loads at the first italic run (`Text::load_italic`), so an
     // app that never draws one never holds it.
     let italic = spec
@@ -388,6 +397,9 @@ fn build(
     let mut text = text_of(face, weight, spec.fallbacks)?.with_body_weight(spec.body);
     for face in loaded {
         text = text.with_face(face.weight, face.italic, face.font);
+    }
+    for face in display {
+        text = text.with_display_face(face.weight, face.font);
     }
     if let Some(load) = italic {
         text = text.with_lazy_italic(load);
@@ -476,7 +488,7 @@ pub fn load(path: &Path) -> Result<Font, FileError> {
     // A variable font draws its regular instance as the primary, whatever
     // its axis's default (a light-default font would otherwise draw light
     // text as "regular").
-    font_of(path, bytes_of(path)?, Some(REGULAR))
+    font_of(path, bytes_of(path)?, Some(REGULAR), false)
 }
 
 /// [`load`], with a variable font's `wght` axis set to `at` (clamped to
@@ -484,15 +496,20 @@ pub fn load(path: &Path) -> Result<Font, FileError> {
 /// would be read into the heap when `read` is false.
 fn load_at(path: &Path, read: bool, at: Option<u16>) -> Result<Option<Font>, FileError> {
     bytes_if(path, read)?
-        .map(|bytes| font_of(path, bytes, at))
+        .map(|bytes| font_of(path, bytes, at, false))
         .transpose()
 }
 
 /// The `wght` axis of `face`, if it has one with finite, ordered bounds.
 fn wght_of(face: &impl VariableFont) -> Option<Axis> {
+    axis_of(face, b"wght")
+}
+
+/// The axis `tag` of `face`, if it has one with finite, ordered bounds.
+fn axis_of(face: &impl VariableFont, tag: &[u8; 4]) -> Option<Axis> {
     face.variations()
         .into_iter()
-        .find(|axis| axis.tag == *b"wght")
+        .find(|axis| axis.tag == *tag)
         .map(|axis| Axis {
             min: axis.min_value,
             default: axis.default_value,
@@ -502,28 +519,37 @@ fn wght_of(face: &impl VariableFont) -> Option<Axis> {
 }
 
 /// `face` with its `wght` axis at `at`, clamped to the axis, when it has
-/// one and `at` is given; its axis either way.
-fn weighted<F: VariableFont>(mut face: F, at: Option<u16>) -> (F, Option<Axis>) {
+/// one and `at` is given, and with `display` its `opsz` axis at its top
+/// (the display optical size); its two axes either way.
+fn weighted<F: VariableFont>(
+    mut face: F,
+    at: Option<u16>,
+    display: bool,
+) -> (F, Option<Axis>, Option<Axis>) {
     let wght = wght_of(&face);
+    let opsz = axis_of(&face, b"opsz");
     if let (Some(axis), Some(at)) = (wght, at) {
         face.set_variation(b"wght", f32::from(axis.clamp(at)));
     }
-    (face, wght)
+    if let (Some(axis), true) = (opsz, display) {
+        face.set_variation(b"opsz", axis.max);
+    }
+    (face, wght, opsz)
 }
 
 /// The font `bytes` hold, read from `path`, its `wght` axis at `at`
-/// ([`load_at`]).
-fn font_of(path: &Path, bytes: Bytes, at: Option<u16>) -> Result<Font, FileError> {
-    let (face, held, mapped, wght) = match bytes {
+/// ([`load_at`]), at the display optical size with `display`.
+fn font_of(path: &Path, bytes: Bytes, at: Option<u16>, display: bool) -> Result<Font, FileError> {
+    let (face, held, mapped, wght, opsz) = match bytes {
         Bytes::Mapped(bytes) => {
             let face = FontRef::try_from_slice(bytes).map_err(|_| FileError::NotAFont)?;
-            let (face, wght) = weighted(face, at);
-            (FontArc::new(face), Held::Mapped, Some(bytes), wght)
+            let (face, wght, opsz) = weighted(face, at, display);
+            (FontArc::new(face), Held::Mapped, Some(bytes), wght, opsz)
         }
         Bytes::Read(bytes) => {
             let face = FontVec::try_from_vec(bytes).map_err(|_| FileError::NotAFont)?;
-            let (face, wght) = weighted(face, at);
-            (FontArc::new(face), Held::Read, None, wght)
+            let (face, wght, opsz) = weighted(face, at, display);
+            (FontArc::new(face), Held::Read, None, wght, opsz)
         }
     };
     Ok(Font {
@@ -532,6 +558,7 @@ fn font_of(path: &Path, bytes: Bytes, at: Option<u16>) -> Result<Font, FileError
         held,
         mapped,
         wght,
+        opsz,
     })
 }
 
@@ -546,9 +573,23 @@ fn instance(font: &Font, at: u16, read: bool) -> Option<Font> {
         Some(bytes) => Bytes::Mapped(bytes),
         None => bytes_if(&font.path, read).ok()??,
     };
-    let again = font_of(&font.path, bytes, Some(at)).ok()?;
+    let again = font_of(&font.path, bytes, Some(at), false).ok()?;
     // The file read again may no longer be the variable font it was.
     again.wght.is_some().then_some(again)
+}
+
+/// Another instance of the variable font `font` at its display optical
+/// size (its `opsz` axis at the top) and its `wght` axis at `at`, shared
+/// or read again as [`instance`] does. `None` when `font` has no `opsz`
+/// axis, or it is past `read`, or it cannot be loaded again.
+fn display_instance(font: &Font, at: u16, read: bool) -> Option<Font> {
+    font.opsz?;
+    let bytes = match font.mapped {
+        Some(bytes) => Bytes::Mapped(bytes),
+        None => bytes_if(&font.path, read).ok()??,
+    };
+    let again = font_of(&font.path, bytes, Some(at), true).ok()?;
+    again.opsz.is_some().then_some(again)
 }
 
 /// The file's bytes, at most [`MAX_FONT`]: a file that grew past it since
