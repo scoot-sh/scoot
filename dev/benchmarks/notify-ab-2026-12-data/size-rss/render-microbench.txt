@@ -1,0 +1,144 @@
+### styles 3 round 1 load 0.06
+style surface paint-median-us paint-p5-us layout-median-us (best of 9 rounds)
+default 400x729 596.1 573.4 24.7
+stripe 400x729 604.6 575.3 24.6
+dot 400x729 604.2 579.4 24.8
+badge 400x729 592.5 571.7 24.9
+badge+app-accent 400x729 593.5 571.3 24.7
+pill 400x729 805.8 776.3 25.3
+pill+soft+badge+accent 424x753 1072.6 1017.7 25.0
+title-regular 400x729 594.6 572.4 24.7
+title-heavy+spacing 400x729 614.8 584.2 25.3
+thesis-deck 400x354 309.1 299.9 -
+thesis-image 400x729 635.5 614.0 -
+### motion 3 round 1 load 0.86
+scenario surface-px median-us p5-us
+static repaint, 5 cards 424x753 761.1 736.5
+enter slide, arrival on 5: frame 424x753 858.7 815.8
+enter slide, arrival on 5: start (retarget + layers) 424x753 1387.8 1387.8
+enter scale, arrival on 5: frame 424x753 1084.8 860.4
+enter scale, arrival on 5: start (retarget + layers) 424x753 1321.8 1321.8
+restack, close middle of 5: frame 424x753 772.1 726.7
+restack, close middle of 5: start (retarget + layers) 424x753 608.8 608.8
+restack, bottom anchor: frame 424x767 729.5 694.8
+restack, bottom anchor: start (retarget + layers) 424x767 531.0 531.0
+### styles s round 1 load 0.90
+style surface paint-median-us paint-p5-us layout-median-us (best of 9 rounds)
+default 400x729 822.0 792.5 25.7
+stripe 400x729 832.6 798.4 26.3
+dot 400x729 822.3 796.1 25.5
+badge 400x729 826.4 791.0 25.6
+badge+app-accent 400x729 809.7 786.4 25.6
+pill 400x729 1001.1 975.9 25.8
+pill+soft+badge+accent 424x753 1255.1 1214.1 25.9
+title-regular 400x729 832.0 800.6 25.0
+title-heavy+spacing 400x729 856.7 817.6 25.5
+thesis-deck 400x354 403.2 388.1 -
+thesis-image 400x729 855.0 834.0 -
+### motion s round 1 load 0.98
+scenario surface-px median-us p5-us
+static repaint, 5 cards 424x753 1012.8 970.0
+enter slide, arrival on 5: frame 424x753 946.8 919.0
+enter slide, arrival on 5: start (retarget + layers) 424x753 1812.2 1812.2
+enter scale, arrival on 5: frame 424x753 1318.0 973.4
+enter scale, arrival on 5: start (retarget + layers) 424x753 1575.9 1575.9
+restack, close middle of 5: frame 424x753 927.3 894.0
+restack, close middle of 5: start (retarget + layers) 424x753 743.5 743.5
+restack, bottom anchor: frame 424x767 898.8 854.8
+restack, bottom anchor: start (retarget + layers) 424x767 627.9 627.9
+### styles z round 1 load 0.98
+style surface paint-median-us paint-p5-us layout-median-us (best of 9 rounds)
+default 400x729 830.8 796.6 27.7
+stripe 400x729 827.9 796.3 27.9
+dot 400x729 816.7 797.0 28.0
+badge 400x729 825.0 791.6 27.9
+badge+app-accent 400x729 827.6 792.7 27.7
+pill 400x729 1101.2 1074.4 28.4
+pill+soft+badge+accent 424x753 1335.3 1309.7 28.0
+title-regular 400x729 806.1 785.2 27.1
+title-heavy+spacing 400x729 829.4 803.4 27.8
+thesis-deck 400x354 402.5 389.7 -
+thesis-image 400x729 837.8 805.4 -
+### motion z round 1 load 1.00
+scenario surface-px median-us p5-us
+static repaint, 5 cards 424x753 977.0 969.6
+enter slide, arrival on 5: frame 424x753 940.7 910.8
+enter slide, arrival on 5: start (retarget + layers) 424x753 1583.3 1583.3
+enter scale, arrival on 5: frame 424x753 1315.3 947.1
+enter scale, arrival on 5: start (retarget + layers) 424x753 1532.0 1532.0
+restack, close middle of 5: frame 424x753 899.2 871.1
+restack, close middle of 5: start (retarget + layers) 424x753 748.1 748.1
+restack, bottom anchor: frame 424x767 858.2 827.7
+restack, bottom anchor: start (retarget + layers) 424x767 616.4 616.4
+### styles 3 round 2 load 0.72
+style surface paint-median-us paint-p5-us layout-median-us (best of 9 rounds)
+default 400x729 592.0 570.3 24.7
+stripe 400x729 595.4 574.3 24.7
+dot 400x729 595.0 574.6 24.7
+badge 400x729 589.8 571.3 24.7
+badge+app-accent 400x729 589.8 570.8 24.5
+pill 400x729 800.9 765.1 24.9
+pill+soft+badge+accent 424x753 1022.2 996.3 24.8
+title-regular 400x729 587.7 567.7 24.0
+title-heavy+spacing 400x729 600.9 580.6 24.6
+thesis-deck 400x354 308.2 299.6 -
+thesis-image 400x729 602.4 577.6 -
+### motion 3 round 2 load 0.96
+scenario surface-px median-us p5-us
+static repaint, 5 cards 424x753 754.7 734.9
+enter slide, arrival on 5: frame 424x753 837.4 791.4
+enter slide, arrival on 5: start (retarget + layers) 424x753 1276.5 1276.5
+enter scale, arrival on 5: frame 424x753 1061.7 843.7
+enter scale, arrival on 5: start (retarget + layers) 424x753 1273.1 1273.1
+restack, close middle of 5: frame 424x753 752.1 710.8
+restack, close middle of 5: start (retarget + layers) 424x753 584.9 584.9
+restack, bottom anchor: frame 424x767 725.7 694.5
+restack, bottom anchor: start (retarget + layers) 424x767 480.0 480.0
+### styles s round 2 load 0.97
+style surface paint-median-us paint-p5-us layout-median-us (best of 9 rounds)
+default 400x729 807.0 783.0 25.5
+stripe 400x729 812.2 788.9 25.5
+dot 400x729 821.6 788.9 25.6
+badge 400x729 807.0 786.5 25.5
+badge+app-accent 400x729 817.2 784.0 25.1
+pill 400x729 1004.4 978.0 25.8
+pill+soft+badge+accent 424x753 1252.5 1207.9 26.6
+title-regular 400x729 813.9 777.0 25.0
+title-heavy+spacing 400x729 829.9 793.1 25.6
+thesis-deck 400x354 401.5 388.0 -
+thesis-image 400x729 817.1 795.4 -
+### motion s round 2 load 1.14
+scenario surface-px median-us p5-us
+static repaint, 5 cards 424x753 973.2 963.9
+enter slide, arrival on 5: frame 424x753 942.0 914.1
+enter slide, arrival on 5: start (retarget + layers) 424x753 1728.8 1728.8
+enter scale, arrival on 5: frame 424x753 1320.7 948.5
+enter scale, arrival on 5: start (retarget + layers) 424x753 1573.6 1573.6
+restack, close middle of 5: frame 424x753 898.0 867.3
+restack, close middle of 5: start (retarget + layers) 424x753 740.2 740.2
+restack, bottom anchor: frame 424x767 854.6 823.7
+restack, bottom anchor: start (retarget + layers) 424x767 612.3 612.3
+### styles z round 2 load 0.87
+style surface paint-median-us paint-p5-us layout-median-us (best of 9 rounds)
+default 400x729 807.9 790.3 27.6
+stripe 400x729 814.3 794.9 27.8
+dot 400x729 815.3 794.8 27.7
+badge 400x729 827.7 791.4 27.7
+badge+app-accent 400x729 808.5 789.5 28.2
+pill 400x729 1075.4 1071.2 28.1
+pill+soft+badge+accent 424x753 1339.5 1308.1 28.1
+title-regular 400x729 809.9 789.0 27.4
+title-heavy+spacing 400x729 818.9 801.0 27.7
+thesis-deck 400x354 402.4 389.5 -
+thesis-image 400x729 826.8 805.0 -
+### motion z round 2 load 1.05
+scenario surface-px median-us p5-us
+static repaint, 5 cards 424x753 1031.8 1001.1
+enter slide, arrival on 5: frame 424x753 1029.5 982.7
+enter slide, arrival on 5: start (retarget + layers) 424x753 1794.3 1794.3
+enter scale, arrival on 5: frame 424x753 1417.8 1039.8
+enter scale, arrival on 5: start (retarget + layers) 424x753 1682.4 1682.4
+restack, close middle of 5: frame 424x753 966.6 936.7
+restack, close middle of 5: start (retarget + layers) 424x753 765.0 765.0
+restack, bottom anchor: frame 424x767 919.1 879.6
+restack, bottom anchor: start (retarget + layers) 424x767 647.4 647.4

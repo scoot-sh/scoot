@@ -1,0 +1,122 @@
+text symbols total: 2368729
+
+== .text by crate
+   666630  28.1%  scootnotify
+   288166  12.2%  core
+   157563   6.7%  wayland_client
+   151277   6.4%  scoot_ipc
+   149692   6.3%  scootui
+   135173   5.7%  std
+   114708   4.8%  alloc
+   105958   4.5%  toml
+    92558   3.9%  ttf_parser
+    62578   2.6%  serde_json
+    40806   1.7%  [other]
+    39411   1.7%  gimli
+    38962   1.6%  png
+    33507   1.4%  wayland_backend
+    30234   1.3%  scoot_dbus
+    26961   1.1%  toml_parser
+    26196   1.1%  scoot_look
+    19449   0.8%  [C/std-asm]
+    19094   0.8%  fdeflate
+    18310   0.8%  serde_core
+    17763   0.7%  rustc_demangle
+    16730   0.7%  hashbrown
+    15861   0.7%  scoot_rt
+    11692   0.5%  addr2line
+    11439   0.5%  compiler_builtins
+    11325   0.5%  wayland_protocols
+     9886   0.4%  miniz_oxide
+     9717   0.4%  toml_datetime
+     9669   0.4%  ab_glyph
+     5924   0.3%  smallvec
+     5431   0.2%  wayland_protocols_wlr
+     5425   0.2%  ab_glyph_rasterizer
+     5310   0.2%  memchr
+     4529   0.2%  crc32fast
+     2469   0.1%  simd_adler32
+     2358   0.1%  serde
+     1791   0.1%  rustix
+     1727   0.1%  std_detect
+     1147   0.0%  owned_ttf_parser
+      980   0.0%  scootbg_mem
+
+== data/rodata symbols by crate
+    17232  core
+    17152  zmij
+    16384  crc32fast
+     3800  serde_json
+     3592  wayland_client
+     2906  std
+     2208  wayland_protocols
+      624  wayland_protocols_wlr
+      276  compiler_builtins
+      256  wayland_backend
+      200  itoa
+       41  [C/std-asm]
+       32  scoot_dbus
+       24  memchr
+       16  scootui
+
+== top 60 functions
+  105010  <scoot_ipc::response::Response as serde_core::de::Deserialize>::deserialize::<&mut serde_json::de::Deserializer<serde_json::read::StrRead>>
+   98746  scootnotify::daemon::run_loop
+   39114  <scootnotify::popup::Popup>::refresh
+   33777  <toml::de::deserializer::value::ValueDeserializer as serde_core::de::Deserializer>::deserialize_any::<<scootnotify::config::Config as serde_core::de::
+   31174  scootnotify::daemon::serve
+   23126  scootnotify::run
+   23031  scootnotify::control::protocol::parse
+   20907  scootnotify::center::layout::layout
+   17919  <scootnotify::control::protocol::Reply as serde_core::ser::Serialize>::serialize::<&mut serde_json::ser::Serializer<&mut alloc::vec::Vec<u8>>>
+   17694  scootnotify::center::render::paint_row
+   17442  <<alloc::vec::Vec<_> as serde_core::de::Deserialize>::deserialize::VecVisitor<scootnotify::config::Rule> as serde_core::de::Visitor>::visit_seq::<toml
+   16746  scootui::font::text_with
+   15264  scootnotify::view::render::paint_card
+   14968  std::backtrace_rs::symbolize::gimli::resolve
+   13647  scoot_look::allowlist::check_app_value
+   13586  <wayland_backend::rs::client_impl::InnerReadEventsGuard>::read
+   13487  <fdeflate::decompress::Decompressor>::read
+   13214  <gimli::read::dwarf::Unit<gimli::read::endian_slice::EndianSlice<gimli::endianity::LittleEndian>, usize>>::new
+   13124  <ttf_parser::Face>::parse
+   11811  <std::backtrace_rs::symbolize::gimli::Context>::new
+   11672  <std::sys::process::unix::common::Command>::spawn
+   11545  toml::de::parser::parse_document
+   11510  <png::decoder::stream::StreamingDecoder>::parse_u32
+   10986  <scoot_ipc::request::Request as serde_core::ser::Serialize>::serialize::<&mut serde_json::ser::Serializer<&mut alloc::vec::Vec<u8>>>
+   10986  <core::marker::PhantomData<alloc::vec::Vec<scoot_ipc::response::WindowSnapshot>> as serde_core::de::DeserializeSeed>::deserialize::<serde::private::de
+   10248  <scootnotify::model::store::Store>::notify
+    9708  <scootnotify::center::Center>::draw::{closure#13}
+    8950  <scootnotify::center::Center>::open
+    8928  scootui::icon::theme::read_theme
+    8867  <scootnotify::center::render::Moon>::at
+    8281  std::sys::backtrace::__rust_begin_short_backtrace::<<scootnotify::toast::subscribe::Feed>::spawn::{closure#0}, ()>
+    8142  <core::marker::PhantomData<scootnotify::config::CenterConfig> as serde_core::de::DeserializeSeed>::deserialize::<toml::de::deserializer::value::ValueD
+    7993  <scootnotify::center::Center>::view
+    7787  <core::cell::once::OnceCell<core::result::Result<addr2line::line::Lines, gimli::read::Error>>>::try_init::<<core::cell::once::OnceCell<core::result::R
+    7701  scoot_rt::tz::zone::load
+    7667  <wayland_backend::rs::client::Backend>::send_request
+    7528  wayland_client::event_queue::queue_callback::<wayland_client::protocol::wl_registry::WlRegistry, (), scootnotify::popup::App>
+    7477  <serde_core::de::impls::OptionVisitor<alloc::vec::Vec<scoot_ipc::event::SwitcherWindow>> as serde_core::de::Visitor>::visit_some::<serde::private::de:
+    7450  scootui::icon::theme::entry_icon
+    7447  <scoot_dbus::conn::Conn>::pump
+    7377  <toml::de::deserializer::value::ValueDeserializer as serde_core::de::Deserializer>::deserialize_any::<<toml::value::Value as serde_core::de::Deseriali
+    7290  <core::marker::PhantomData<alloc::vec::Vec<scoot_ipc::response::ShortcutInfo>> as serde_core::de::DeserializeSeed>::deserialize::<serde::private::de::
+    7268  <toml::de::deserializer::value::ValueDeserializer as serde_core::de::Deserializer>::deserialize_any::<<toml::value::Value as serde_core::de::Deseriali
+    7258  wayland_client::event_queue::queue_callback::<wayland_client::protocol::wl_touch::WlTouch, (), scootnotify::popup::App>
+    7243  miniz_oxide::inflate::core::decompress
+    7185  <core::marker::PhantomData<alloc::vec::Vec<scoot_ipc::response::OutputSnapshot>> as serde_core::de::DeserializeSeed>::deserialize::<serde::private::de
+    7137  <scootui::text::Text>::draw_set
+    6942  toml::de::parser::value::on_scalar
+    6928  <scootnotify::control::respond::Responder as scootui::control::conn::Handler>::handle
+    6910  <wayland_client::protocol::wl_pointer::WlPointer as wayland_client::Proxy>::parse_event
+    6885  <scootnotify::feed::Feed>::drive
+    6584  <scootnotify::model::schedule::Schedule>::at
+    6432  wayland_client::event_queue::queue_callback::<wayland_client::protocol::wl_keyboard::WlKeyboard, (), scootnotify::center::surface::App>
+    6412  <scootnotify::popup::Popup>::connect
+    6349  core::num::imp::flt2dec::strategy::grisu::format_shortest
+    6151  scootui::icon::image::decode
+    5972  core::slice::sort::stable::quicksort::quicksort::<scootnotify::center::groups::Group, <[scootnotify::center::groups::Group]>::sort_by_key<(i32, usize)
+    5911  <scootnotify::view::under::Under>::fill
+    5872  scootnotify::look::apply_table
+    5826  <core::marker::PhantomData<alloc::vec::Vec<scoot_ipc::response::LookEntry>> as serde_core::de::DeserializeSeed>::deserialize::<serde::private::de::con

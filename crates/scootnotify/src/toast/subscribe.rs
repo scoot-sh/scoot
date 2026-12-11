@@ -2,8 +2,9 @@
 //! socket, and a wake pipe into the daemon's poll.
 //!
 //! A blocking thread rather than a non-blocking connection in the daemon:
-//! `scoot_ipc`'s client is a blocking line reader, and a toast is a rare,
-//! tiny message. The thread sleeps in `read(2)` (no wakeups), pushes each
+//! a toast is a rare, tiny message, read a line at a time. The lines are
+//! decoded by [`super::wire`], not `scoot_ipc::Client`, whose reply type
+//! would link a decoder for everything scoot can send. The thread sleeps in `read(2)` (no wakeups), pushes each
 //! `toast` event into a channel and writes one byte to a socketpair the
 //! daemon already polls. Reconnects wait a second in the thread, never in
 //! the daemon.
@@ -17,7 +18,7 @@
 //! toasts there, and that one sleeping wake is the whole cost. The daemon
 //! itself still polls no timer at idle.
 
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
@@ -26,7 +27,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use scoot_ipc::{Client, EventKind, Request, Response, Toast};
+use scoot_ipc::Toast;
+
+use super::wire::{self, Message};
 
 /// How long the thread waits before reconnecting after scoot is gone.
 const RETRY: Duration = Duration::from_secs(1);
@@ -112,23 +115,25 @@ fn run(
     stop: &AtomicBool,
 ) {
     while !stop.load(Ordering::Relaxed) {
-        let client = match path {
-            Some(path) => Client::connect(path),
-            None => Client::connect_default(),
+        let stream = match path
+            .map(std::path::Path::to_path_buf)
+            .or_else(scoot_ipc::socket_path)
+        {
+            Some(path) => UnixStream::connect(path),
+            None => Err(std::io::ErrorKind::NotFound.into()),
         };
-        let Ok(mut client) = client else {
+        let Ok(stream) = stream else {
             thread::sleep(RETRY);
             continue;
         };
-        let request = Request::Subscribe {
-            events: vec![EventKind::Toast],
-        };
-        if client.send(&request).is_err() {
+        if (&stream).write_all(wire::SUBSCRIBE).is_err() {
             thread::sleep(RETRY);
             continue;
         }
-        match client.next_message() {
-            Ok(Some(Response::Subscribed { .. })) => {}
+        let mut reader = BufReader::new(&stream);
+        let mut line = String::new();
+        match wire::read(&mut reader, &mut line) {
+            Ok(Some(Message::Subscribed {})) => {}
             _ => {
                 thread::sleep(RETRY);
                 continue;
@@ -138,8 +143,8 @@ fn run(
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            match client.next_message() {
-                Ok(Some(Response::Toast(toast))) => {
+            match wire::read(&mut reader, &mut line) {
+                Ok(Some(Message::Toast(toast))) => {
                     if tx.send(toast).is_err() {
                         return;
                     }
@@ -147,7 +152,7 @@ fn run(
                 }
                 // An event kind this build does not know, or a reply to
                 // nothing: skip it, never kill the subscription.
-                Ok(Some(_)) => {}
+                Ok(Some(Message::Subscribed {} | Message::Other)) => {}
                 Ok(None) | Err(_) => break,
             }
         }

@@ -1,0 +1,32 @@
+--- machine ---
+Linux vm 6.18.44-fc-v1523 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+date: 2026-12-11T02:07:22Z
+load at start: 0.26 2.80 6.08 3/180 11968
+nproc: 4
+--- other compositors/daemons already running (not ours; left alone) ---
+10607 dbus-daemon     [dbus-daemon] <defunct>
+10795 dbus-daemon     dbus-daemon --nofork --print-address 4 --config-file /nix/store/673jpmxvly15pxm0wnp6iwx5lny9lvrr-dbus-1.16.4/share/dbus-1/session.conf
+10810 scoot           /home/user/nab-1183/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab1183/flood-scootnotify.dqISAv/s.sock --config /dev/null
+10818 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+11065 dbus-daemon     dbus-daemon --nofork --print-address 4 --session
+11079 scoot           /tmp/claude-0/s/510524484907/scratchpad/y1181/base/scoot --headless --width 800 --height 600 --socket /dev/shm/nab/lat-mako.MXIKAq/s.sock --config /dev/null
+11896 .mako-wrapped   /tmp/claude-0/s/510524484907/scratchpad/y1181/mako/mako
+--- binaries ---
+a9927ee6d8be6d575d9ed4dc2e1d27c8a4a6adb65860c0161d9609426d0546b5  /home/user/nab-1184/wire3/scoot
+a5fdae4942eb2af92d430e1c850fc046f50ad62a39f61dea51dba20725d55f73  /home/user/nab-1184/wire3/scootnotify
+scoot 0.8.1+54.g1bb28a3 (ipc protocol 18)
+scootnotify 0.8.1
+a5fdae4942eb2af92d430e1c850fc046f50ad62a39f61dea51dba20725d55f73  /home/user/nab-1184/wire3/scootnotify
+scootnotify: /home/user/nab-1184/wire3/scootnotify
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2688040 symbols=stripped libs=4 libs_bytes=4191832
+--- font ---
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=0 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify
+FLOOD=1 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+load at end: 0.27 2.20 5.60 1/193 15563
+--- leftovers (ours should be none) ---
+12885 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+12888 scootnotify     /home/user/nab-1183/base/scootnotify daemon --font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
