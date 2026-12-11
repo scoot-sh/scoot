@@ -35,7 +35,7 @@ const power = computed(() => [
   { value: "lock", label: "Lock" },
   { value: "logout", label: armed.value === "logout" ? "Log out? Click again" : "Log out" },
   { value: "suspend", label: armed.value === "suspend" ? "Suspend? Click again" : "Suspend" },
-  { value: "reboot", label: armed.value === "reboot" ? "Reboot? Click again" : "Reboot" },
+  { value: "reboot", label: armed.value === "reboot" ? "Restart? Click again" : "Restart" },
   { value: "poweroff", label: armed.value === "poweroff" ? "Shut down? Click again" : "Shut down" },
 ])
 const looks = computed(() => PRESETS.map((p) => ({ value: p.name, label: `${p.name === t.value.r.name ? "● " : "  "}${p.name}` })))

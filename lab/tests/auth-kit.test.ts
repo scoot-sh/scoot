@@ -183,6 +183,8 @@ describe("the auth kit's fidelity entries", () => {
     // are the text and icon buttons (ButtonPainter, IconButtonPainter); what they leave is
     // auth-button-tweens, and auth-focus-ring is down to the field's bloom.
     // The clock and the message line are native too (ClockPainter, MessagePainter).
+    // The power row and its confirm are native (PowerActions, PowerPainter); auth-power-actions is
+    // down to the cross-fade, the refusal line and where a Tab out of the confirm lands.
     for (const gone of ["auth-caps-indicator", "auth-layout-chip", "auth-button", "auth-icon-button", "auth-clock", "auth-message-line"]) expect(ids).not.toContain(gone)
     for (const want of ["auth-password-field", "auth-button-tweens", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-power-actions"])
       expect(ids).toContain(want)

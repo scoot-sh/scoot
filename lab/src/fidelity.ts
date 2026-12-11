@@ -455,9 +455,11 @@ export const GAPS = [
   },
   {
     id: "auth-power-actions",
-    title: "Auth: power row with inline confirm",
-    description: "Suspend, Restart and Shut down; Restart and Shut down arm an inline confirm with Cancel focused, ignore an activation in the first 400 ms, revert after 10 s and never act on their own. The component emits the action; the app calls logind. Its icon buttons and the confirm's bare Cancel and danger action are native (scootui's IconButtonPainter and ButtonPainter, routed by AuthChain); the row, the confirm's capsule group and its 400 ms guard and 10 s revert are not.",
+    title: "Auth: the power row's cross-fade and its refusal line",
+    description:
+      "The row and its inline confirm are native: scootui's PowerActions holds the state (Suspend at once; Restart and Shut down arm the confirm with Cancel focused, ignore the action for 400 ms, revert after 10 s with no input, close on Cancel, Escape, a Tab out or the action withdrawn, never act on their own, and leave focus on the button that opened it) and PowerPainter draws it (the three icon buttons 12 px apart from the corner, the lead slot before them, the capsule with the question, a bare Cancel and the danger action, the ring on the confirm's focused button). Still lab-only: the 150 ms cross-fade between the row and the confirm (native swaps at once); the refused-call line under the row (the greeter's logind call, greet-power, https://linear.app/yackey-labs/issue/YAC-506); and where a Tab past either end of the confirm lands: natively on the power button after or before the one that armed it (the chain's next stop, the row back in place), in the lab on the next control after or before the power group.",
     cost: "free",
+    cheaperPath: "The swap is one damage rect (PowerPainter::damage); a cross-fade would be a few repaints of it over 150 ms.",
     tokens: [],
     surfaces: ["greeter"],
     rendered: true,
