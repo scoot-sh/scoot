@@ -95,6 +95,26 @@ export function effectiveVariant(v: LockVariant, w: number, h: number, compositi
   return v
 }
 
+/**
+ * What the lock draws once the fidelity gate has had its say. scootlock
+ * itself draws editorial with its text on the left whatever the wallpaper
+ * (its app passes `Side::Left`), hero only on an output narrower than
+ * 1.25:1 (layout.rs `editorial`), and neither `card` nor `column`: those
+ * are the `lock-directions` gap, and following the subject (a text column
+ * opposite it, hero for a centred one) is the `lock-subject-side` gap.
+ */
+export function lockChoice(
+  v: LockVariant,
+  w: number,
+  h: number,
+  composition: Composition,
+  fx: { directions: boolean; subjectSide: boolean },
+): { variant: LockVariant; composition: Composition } {
+  const side = fx.subjectSide ? composition : null
+  const asked = fx.directions || v === "hero" ? v : "editorial"
+  return { variant: effectiveVariant(asked, w, h, side), composition: side }
+}
+
 /** Which side the editorial text column takes: the third opposite the subject (unknown: left). */
 export const textSide = (composition: Composition): "left" | "right" => (composition === "left" ? "right" : "left")
 

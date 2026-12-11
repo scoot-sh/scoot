@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { GAP_BY_ID } from "../src/fidelity"
-import { drawnGaps, state } from "../src/state"
+import { LOCK_GAPS, drawnGaps, state } from "../src/state"
 import {
   LOCK,
   alphaAt,
@@ -11,6 +11,7 @@ import {
   fitLine,
   graphemes,
   initialsOf,
+  lockChoice,
   lockLayout,
   scrimPair,
   scrimStops,
@@ -411,17 +412,45 @@ describe("nextLock", () => {
 })
 
 describe("lock fidelity", () => {
-  it("is a gap drawn only while the lock is open in aspirational mode", () => {
-    expect(GAP_BY_ID.get("scootlock")?.surfaces).toEqual(["lock"])
+  it("draws scootlock in native mode: the lock itself is no longer a gap", () => {
+    expect(GAP_BY_ID.has("scootlock" as never)).toBe(false)
+  })
+
+  it("keeps only the subject side and the extra directions aspirational, drawn while the lock is open", () => {
+    for (const id of LOCK_GAPS) expect(GAP_BY_ID.get(id)?.surfaces).toEqual(["lock"])
     const was = state.surfaces.lock
     try {
       state.surfaces.lock = true
-      expect(drawnGaps(state.look, "aspirational")).toContain("scootlock")
-      expect(drawnGaps(state.look, "native")).not.toContain("scootlock")
+      for (const id of LOCK_GAPS) {
+        expect(drawnGaps(state.look, "aspirational")).toContain(id)
+        expect(drawnGaps(state.look, "native")).not.toContain(id)
+      }
       state.surfaces.lock = false
-      expect(drawnGaps(state.look, "aspirational")).not.toContain("scootlock")
+      for (const id of LOCK_GAPS) expect(drawnGaps(state.look, "aspirational")).not.toContain(id)
     } finally {
       state.surfaces.lock = was
     }
+  })
+
+  it("natively puts the text column on the left whatever the subject, hero only on a narrow output", () => {
+    const native = { directions: false, subjectSide: false }
+    // A subject on the left (Frostline, Sumi) or centred: scootlock still draws editorial on the left.
+    expect(lockChoice("editorial", 1920, 1080, "left", native)).toEqual({ variant: "editorial", composition: null })
+    expect(lockChoice("editorial", 1920, 1080, "center", native)).toEqual({ variant: "editorial", composition: null })
+    // Narrower than 1.25:1: hero, as scootlock's layout::editorial decides.
+    expect(lockChoice("editorial", 1080, 1080, "right", native)).toEqual({ variant: "hero", composition: null })
+    // The lab-only directions fall back to what scootlock draws.
+    expect(lockChoice("card", 1920, 1080, "right", native)).toEqual({ variant: "editorial", composition: null })
+    expect(lockChoice("column", 1920, 1080, null, native)).toEqual({ variant: "editorial", composition: null })
+    // hero stays hero.
+    expect(lockChoice("hero", 1920, 1080, null, native)).toEqual({ variant: "hero", composition: null })
+  })
+
+  it("aspirationally follows the subject and keeps every direction", () => {
+    const all = { directions: true, subjectSide: true }
+    expect(lockChoice("editorial", 1920, 1080, "left", all)).toEqual({ variant: "editorial", composition: "left" })
+    expect(lockChoice("editorial", 1920, 1080, "center", all)).toEqual({ variant: "hero", composition: "center" })
+    expect(lockChoice("card", 1920, 1080, "right", all)).toEqual({ variant: "card", composition: "right" })
+    expect(lockChoice("column", 1920, 1080, null, all)).toEqual({ variant: "column", composition: null })
   })
 })

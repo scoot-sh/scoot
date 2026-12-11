@@ -339,13 +339,23 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "scootlock",
-    title: "scootlock lock screen",
+    id: "lock-subject-side",
+    title: "Lock text opposite the wallpaper's subject",
     description:
-      "scoot's own ext-session-lock-v1 client (https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234, from the brief in https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf), replacing swaylock-effects' ring and banner. Default (editorial): the text column in the third opposite the wallpaper's subject, a capitals date kicker, a 160 px clock, the user's initials tile (or AccountsService picture) and name, and the auth kit's password field (360x48 capsule) with its two-line message row on one edge, over the pre-blurred wallpaper under the auth kit's horizontal scrim (dark 140/255 to 64/255, light 77/255 to 26/255, its text side raised in 13/255 steps until every ink of the column, the full-foreground kicker included, reaches its ratio over the actual pixels at the scrim's alpha there, cap 204/255, then 217/255) with the auth kit's accent bloom behind the clock (51/255 dark, 28/255 light, 1.3 times the clock's width); a centred hero clock on narrow outputs or a centred subject. Other outputs show the backdrop, date and clock only. Nothing from the session is shown. Native: the time at 300 on dark looks and 400 on light ones in the display optical size (the variable file's opsz axis at its maximum, or a collection's Inter Display faces; the text face where the font has neither), the kicker and initials at 600, the name and date at 500 (scootui weights, text/face.rs), and the glow and scrim folded into the backdrop's bake. Missing natively: two look keys (fonts.display, [apps.scootlock] text-side). Everything else is a scootui primitive that exists: rounded and capsule fills, alpha, hairlines, the lit edge, the soft shadow, tabular and tracked text. Drawn whenever the lock is open in aspirational mode; native mode draws the swaylock-effects lock that ships today.",
+      "scootlock's editorial column in the third opposite the wallpaper's subject (https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234): on the right for a subject on the left (Frostline, Sumi), the centred hero clock for a centred subject. Natively scootlock always takes the left (lock/app.rs passes Side::Left; layout.rs already lays out Right and Center) and goes hero only on an output narrower than 1.25:1: the look has no key that names its subject's side yet ([apps.scootlock] text-side).",
+    cost: "free",
+    cheaperPath: "One look key read at start, passed as the Side scootlock already lays out and bakes the scrim for.",
+    tokens: [],
+    surfaces: ["lock"],
+    rendered: true,
+  },
+  {
+    id: "lock-directions",
+    title: "Card and column lock directions",
+    description:
+      "The two directions kept for comparison beside editorial and hero: card (direction A, the user stack on a frosted panel) and column (the lock as one column of the strip). scootlock draws editorial and hero only; natively the lab draws either as editorial.",
     cost: "cheap",
-    cheaperPath:
-      "Bake once per output at lock: the ≤320 px blurred PNG scootbg writes, scaled bilinearly to the output (new code in scootlock, no pixman) with the scrim and the bloom folded into the same pass (~6-10 ms at 1080p, once; the scrim solver reads only the small picture's pixels under the text column, a few thousand), into one persistent buffer. After that only damage from that buffer: a key repaints the field (~420x90 px), the clock its rect once a minute, a lockout line once a second while it counts, the spinner a 20x20 px rect at 30 fps only while a check runs past 300 ms and never past 10 s, the failed shake 22 frames of the field. No live blur, no per-frame allocation, no fade in or out, 0 idle wakeups but the minute tick.",
+    cheaperPath: "The panel is scootui's rounded fill at the frosted tint over the same baked backdrop; only layout.rs grows.",
     tokens: [],
     surfaces: ["lock"],
     rendered: true,
@@ -518,7 +528,7 @@ export const NATIVE_EFFECTS = [
   "Popup entrance slide (12 px), launcher scale 0.96 + fade, card slide/fade/scale/drop",
   "Spring and ease-out curves (one baked spring, bounce blend)",
   "Text weights 100-900 in the family's nearest face by CSS's matching rule (scootui text/face.rs): a variable font instanced at the weight, else the Medium/SemiBold/Bold file beside the regular one; the bar's and launcher's text at fonts.ui-weight, the notification summary at title.weight (600), bold runs bold. A real italic face for <i>, else the upright face slanted 14° as a browser synthesizes it. Title tracking in the notifier",
-  "Pre-blurred lock-screen wallpaper, one ≤320 px PNG per output (scootbg lockblur.rs), shown by swaylock-effects with its ring and banner: the lock that ships until scootlock lands (gap:scootlock), drawn in native mode",
+  "scootlock's lock screen, the Nix desktop profile's default locker (scootlock layout.rs, bake.rs, view.rs): the editorial column on the left (a capitals date kicker, the clock at 15 % of the output height, the initials tile and name, the 360x48 capsule field and a two-line message row), or the centred hero on an output narrower than 1.25:1; other outputs the date and clock only. The backdrop is scootbg's ≤320 px blurred picture per output (lockblur.rs) scaled to the output once, baked with the auth kit's scrim and glow (scootui surface/auth.rs, bake.rs): the look's background as a scrim, 140/255 behind the text column to 64/255 over the subject on dark looks (77/255 to 26/255 light), which the solver raises in 13/255 steps until every ink of the column (the time, the full-foreground kicker, the date, the name, the message and the colon) reads over the scrim and glow as composited, capped at 204/255 and then taking high contrast's flat 217/255; and an accent glow on the clock's ink, radius 1.3x the ink's width, 51/255 dark / 28/255 light (none under high contrast). The time is 300 on dark looks and 400 on light, at the display optical size; then only damage. swaylock-effects (its ring and banner) stays one option away and is not drawn in the lab",
   "Frosted notification cards, deck sheets, pill and center (effects.backdrop = \"frosted\", backdrop-tint, backdrop-blur): scootbg's small copy of the wallpaper, blurred once per change by scootnotify (scootui::frost), under the fill at the tint; the wallpaper, never the windows. Off under [accessibility] reduce-transparency (desktop.accessibility.reduceTransparency), which makes the cards, pill and center opaque; the look picker (scootlaunch --looks) does not follow it yet and stays frosted",
   "One color per app (scoot-look app_color.rs, tokens/app-color.ts): notification tile, halo, wash and first button; the center's group tile, halo and block wash; launcher letter tiles and the selected row's wash",
   "Notification center groups as Wash blocks on the one gap (center/layout.rs, NotifyCenter.vue): the panel's fill lifted half a hover step, the app's wash, a lit top edge on dark looks, the card's glowing tile, no hairlines; under the pointer \"Go to app →\" and a dismiss button; a critical row on the urgent tint with its \"!\" badge; a progress bar",

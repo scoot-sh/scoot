@@ -451,7 +451,7 @@ describe("lab.setLock", () => {
       expect(lab.setLock({ open: false, state: "failed" })).toMatchObject({ ok: true, drawn: null, lock: { state: "failed", open: false } })
       expect(lab.setLock({ open: true })).toMatchObject({ ok: true, drawn: "scootlock" })
       state.fidelity = "native"
-      expect(lab.setLock({})).toMatchObject({ ok: true, drawn: "swaylock" })
+      expect(lab.setLock({})).toMatchObject({ ok: true, drawn: "scootlock" })
     } finally {
       Object.assign(state.lock, was.lock)
       state.surfaces.lock = was.open
