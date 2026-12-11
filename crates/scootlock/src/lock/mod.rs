@@ -291,6 +291,9 @@ fn load_ui(app: &mut App, options: &Options, account: &passwd::Account) {
         display: &[crate::view::time_weight(crate::bake::is_dark(
             look.background,
         ))],
+        // The look's clock family (`fonts.display`), else the text
+        // family's own display size.
+        display_family: &look.display_family,
         ..scootui::font::Spec::default()
     };
     app.ui.text = match scootui::font::text_with(&spec) {
