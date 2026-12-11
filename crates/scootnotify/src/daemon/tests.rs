@@ -5,14 +5,15 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{
-    Marked, Marks, Move, Pending, SourceKey, Sources, arm_timer, current_tether, expiry_fallback,
-    next_wake, poll_timeout, tether_after, tether_for, wanted_source,
+    LayoutGate, LayoutInputs, Marked, Marks, Move, Pending, SourceKey, Sources, arm_timer,
+    current_tether, expiry_fallback, next_wake, poll_timeout, spoke_alone, stack_layout_due,
+    tether_after, tether_for, wanted_source,
 };
 use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
 use crate::config::{Config, TimeStyle};
 use crate::model::store::{Arrival, IdFile, Notification, Store};
-use crate::popup::relabel_wait;
+use crate::popup::{relabel_due, relabel_wait};
 use crate::view::layout;
 
 fn text() -> scootui::text::Text {
@@ -406,6 +407,132 @@ fn without_a_timer_the_poll_waits_no_longer_than_the_deadline() {
     );
 }
 
+/// Every cell of the layout decision: of the 32, a turn skips the layout
+/// only when the bus alone or a frame tick started it and nothing asked
+/// (no live change, no `refresh_due`, no label at its boundary).
+#[test]
+fn the_stack_is_laid_out_unless_a_bus_or_frame_turn_changed_nothing() {
+    let mut skipped = Vec::new();
+    for bits in 0u8..32 {
+        let inputs = LayoutInputs {
+            bus_only: bits & 1 != 0,
+            frame_tick: bits & 2 != 0,
+            live_moved: bits & 4 != 0,
+            refresh_due: bits & 8 != 0,
+            relabel_due: bits & 16 != 0,
+        };
+        if !stack_layout_due(inputs) {
+            skipped.push(bits);
+        }
+    }
+    assert_eq!(
+        skipped,
+        [0b01, 0b10, 0b11],
+        "only an idle bus turn, an idle frame tick, or both skip"
+    );
+}
+
+fn inputs(bus_only: bool, live_moved: bool, relabel_due: bool) -> LayoutInputs {
+    LayoutInputs {
+        bus_only,
+        frame_tick: false,
+        live_moved,
+        refresh_due: false,
+        relabel_due,
+    }
+}
+
+#[test]
+fn a_bus_turn_that_refused_a_call_skips_the_layout() {
+    assert!(!stack_layout_due(inputs(true, false, false)));
+}
+
+#[test]
+fn a_bus_turn_that_showed_a_card_lays_out() {
+    assert!(stack_layout_due(inputs(true, true, false)));
+}
+
+#[test]
+fn a_wake_on_any_other_source_lays_out() {
+    assert!(stack_layout_due(inputs(false, false, false)));
+}
+
+/// A steady stream of bus calls that change nothing keeps re-arming the
+/// relabel timer past its floor; a label at its boundary still lays out.
+#[test]
+fn a_bus_turn_with_a_label_at_its_boundary_lays_out() {
+    assert!(stack_layout_due(inputs(true, false, true)));
+}
+
+/// The gate across turns, as the loop drives it.
+#[test]
+fn the_first_turn_lays_out_even_when_only_the_bus_spoke() {
+    let mut gate = LayoutGate::default();
+    gate.polled(true);
+    gate.begin_turn();
+    assert!(gate.due(0, false, false, false), "never laid out yet");
+}
+
+#[test]
+fn after_a_layout_a_bus_only_poll_skips_and_any_other_wake_lays_out() {
+    let mut gate = LayoutGate::default();
+    gate.begin_turn();
+    assert!(gate.due(7, false, false, false));
+    gate.laid_out(7);
+    // Only the bus spoke: nothing to lay out.
+    gate.polled(true);
+    gate.begin_turn();
+    assert!(!gate.due(7, false, false, false));
+    // The poll skipped for the bus's staged work: still the bus's turn.
+    gate.skipped_poll();
+    gate.begin_turn();
+    assert!(!gate.due(7, false, false, false));
+    // The timer, Wayland, the control socket, a timeout: lays out.
+    gate.polled(false);
+    gate.begin_turn();
+    assert!(gate.due(7, false, false, false));
+    // And the turn after it is the bus's again only if its poll says so.
+    gate.laid_out(7);
+    gate.polled(true);
+    gate.begin_turn();
+    assert!(!gate.due(7, false, false, false));
+}
+
+#[test]
+fn a_bus_turn_where_another_source_did_work_lays_out() {
+    let mut gate = LayoutGate::default();
+    gate.begin_turn();
+    gate.laid_out(3);
+    gate.polled(true);
+    gate.begin_turn();
+    gate.stir();
+    assert!(gate.due(3, false, false, false));
+    // The stir lasts one turn.
+    gate.laid_out(3);
+    gate.polled(true);
+    gate.begin_turn();
+    assert!(!gate.due(3, false, false, false));
+}
+
+#[test]
+fn a_moved_revision_or_a_due_label_lays_out_a_bus_turn() {
+    let mut gate = LayoutGate::default();
+    gate.begin_turn();
+    gate.laid_out(3);
+    gate.polled(true);
+    gate.begin_turn();
+    assert!(gate.due(4, false, false, false), "the live set moved");
+    assert!(gate.due(3, false, true, false), "the popup asked");
+    assert!(
+        gate.due(3, false, false, true),
+        "a label reached its boundary"
+    );
+    assert!(
+        !gate.due(3, true, false, false),
+        "a frame tick that changed nothing"
+    );
+}
+
 #[test]
 fn an_expiry_the_timer_could_not_hold_bounds_the_poll() {
     let soon = Duration::from_millis(40);
@@ -428,5 +555,47 @@ fn an_expiry_the_timer_could_not_hold_bounds_the_poll() {
         poll_timeout(None, None, None, None, None),
         None,
         "idle sleeps until an fd speaks"
+    );
+}
+
+#[test]
+fn a_poll_where_only_the_bus_spoke_is_a_bus_only_wake() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    let (bus, mut bus_peer) = UnixStream::pair().unwrap();
+    let (other, mut other_peer) = UnixStream::pair().unwrap();
+    let zero = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let mut fds = [
+        PollFd::new(&bus, PollFlags::IN),
+        PollFd::new(&other, PollFlags::IN),
+    ];
+    poll(&mut fds, Some(&zero)).unwrap();
+    assert!(!spoke_alone(&fds, 0), "nothing spoke");
+    bus_peer.write_all(b"x").unwrap();
+    poll(&mut fds, Some(&zero)).unwrap();
+    assert!(spoke_alone(&fds, 0), "the bus alone");
+    assert!(!spoke_alone(&fds, 1));
+    other_peer.write_all(b"y").unwrap();
+    poll(&mut fds, Some(&zero)).unwrap();
+    assert!(!spoke_alone(&fds, 0), "the bus and another source");
+    assert!(!spoke_alone(&fds, 9), "an index past the set never spoke");
+}
+
+#[test]
+fn a_label_is_due_from_its_boundary_on_and_only_with_a_surface() {
+    assert!(!relabel_due(true, None, 1_000), "no label that changes");
+    assert!(
+        !relabel_due(true, Some(60_000), 59_999),
+        "before the boundary"
+    );
+    assert!(relabel_due(true, Some(60_000), 60_000), "at it");
+    assert!(relabel_due(true, Some(60_000), 90_000), "past it");
+    assert!(
+        !relabel_due(false, Some(60_000), 90_000),
+        "no surface, nothing shows"
     );
 }
