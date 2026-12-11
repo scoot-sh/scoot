@@ -687,7 +687,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "lock-field-motion",
-    what: "The lock's password field is the auth kit's on both sides (lab PasswordField, scootlock scootui::entry's FieldPainter and MessagePainter), but scootlock paints it settled: no lift or fill tween, no dot scale-in, no spinner turn (the busy and \"Still checking…\" lines still show), no failure shake; the message row does fade. scootlock shows no first-focus layout hint (it knows the layout's short name only). With no font at all scootlock draws no field (the avatar, and unlocking, still work); the lab always has its web font.",
+    what: "The lock's password field is the auth kit's on both sides (lab PasswordField, scootlock scootui::entry's FieldPainter and MessagePainter), but scootlock paints it settled: no lift or fill tween, no dot scale-in, no spinner turn (the busy and \"Still checking…\" lines still show), no failure shake; the message row does fade. scootlock shows no first-focus layout hint (it knows the layout's short name only). With no font at all scootlock draws a plain field (its capsule, ring and dots, no text); the lab always has its web font.",
   },
   {
     id: "lock-avatar",

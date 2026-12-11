@@ -408,7 +408,7 @@ fn a_running_check_keeps_the_dots_of_the_held_entry() {
 }
 
 #[test]
-fn painting_without_a_font_draws_the_avatar_and_no_field() {
+fn painting_without_a_font_still_draws_the_field_its_ring_and_dots() {
     let look = Look::default();
     let (scene, card) = frame(
         &look,
@@ -425,8 +425,27 @@ fn painting_without_a_font_draws_the_avatar_and_no_field() {
         card.avatar.y + card.avatar.h / 2,
     );
     assert_eq!(px(&scene, cx, cy), rgb(look.accent));
-    let (x, y) = ring_probe(&card);
-    assert_eq!(px(&scene, x, y), [0, 0, 0]);
+    // The ring, 2 px outside the field (settled: no lift).
+    let ring = (card.field.x + card.field.w / 2, card.field.y - 3);
+    assert_eq!(px(&scene, ring.0, ring.1), rgb(look.accent));
+    assert_eq!(count_dots(&scene, &card, &look), 4);
+    let (scene, card) = frame(
+        &look,
+        UiState::Failed { failures: 1 },
+        0,
+        false,
+        false,
+        Row::Empty,
+        "A",
+        None,
+    );
+    let ring = (card.field.x + card.field.w / 2, card.field.y - 3);
+    assert_eq!(px(&scene, ring.0, ring.1), rgb(look.urgent));
+    // A failure wipes the field: its middle row is the plain fill.
+    let mid = card.field.y + card.field.h / 2;
+    let fill = px(&scene, card.field.x + card.field.h / 2, mid);
+    let inner = card.field.x + card.field.h / 2..card.field.x + card.field.w / 2;
+    assert!(inner.into_iter().all(|x| px(&scene, x, mid) == fill));
 }
 
 #[test]

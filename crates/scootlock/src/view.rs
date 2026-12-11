@@ -676,6 +676,7 @@ pub fn paint_card<S: SecretStore>(
 ) {
     paint_avatar(canvas, text.as_deref_mut(), look, card, content.name);
     let Some(text) = text else {
+        paint_fontless_field(canvas, look, card, content, kit);
         return;
     };
     draw_line(
@@ -698,6 +699,55 @@ pub fn paint_card<S: SecretStore>(
     let tops = kit.field.message_tops(&view, field.y);
     kit.message
         .paint(canvas, text, content.message, field.x, tops);
+}
+
+/// The field with no font at all, where the kit cannot paint (its
+/// placeholder, slot and row are text): its capsule, the state's ring and
+/// one dot per character up to what fits, on the kit's geometry, so typing
+/// still shows and the ring still says a failure. Settled, no lift.
+fn paint_fontless_field<S: SecretStore>(
+    canvas: &mut Canvas<'_>,
+    look: &Look,
+    card: &Card,
+    content: &CardContent<'_, S>,
+    kit: &Kit,
+) {
+    let view = FieldView {
+        compact: card.compact,
+        ..content.field
+    };
+    let g = kit.field.geometry(&view);
+    let px = |n: u32| (n as f32 * kit.scale.clamp(1, 4) as f32).round() as u32;
+    let field = Rect {
+        x: card.field.x,
+        y: card.field.y,
+        w: g.width,
+        h: g.height,
+    };
+    let tone = match view.state {
+        PasswordFieldState::Typing => Some(look.accent),
+        PasswordFieldState::Checking => Some(look.dim),
+        PasswordFieldState::Failed => Some(look.urgent),
+        _ => None,
+    };
+    if let Some(tone) = tone {
+        fill_capsule(canvas, field.grow(px(4)), tone, 1.0);
+        fill_capsule(canvas, field.grow(px(2)), look.surface, 1.0);
+    }
+    fill_capsule(canvas, field, look.surface, 1.0);
+    // Counted in place from the secret (no copy), never logged.
+    let chars = std::str::from_utf8(content.entry.secret_bytes()).map_or(0, |s| s.chars().count());
+    let shown = chars.min(g.fit as usize) as u32;
+    let top = field.y + g.height.saturating_sub(g.dot) / 2;
+    for i in 0..shown {
+        let dot = Rect {
+            x: field.x + g.lead + i * g.step,
+            y: top,
+            w: g.dot,
+            h: g.dot,
+        };
+        fill_capsule(canvas, dot, look.foreground, 1.0);
+    }
 }
 
 fn paint_avatar(
