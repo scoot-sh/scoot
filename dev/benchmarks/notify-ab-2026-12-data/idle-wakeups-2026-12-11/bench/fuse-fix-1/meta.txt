@@ -1,0 +1,25 @@
+--- machine ---
+Linux vm 6.18.44-fc-v1523 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+date: 2026-12-11T07:54:45Z
+load at start: 0.00 0.05 0.56 1/157 8437
+nproc: 4
+--- other compositors/daemons already running (not ours; left alone) ---
+ 5226 dbus-daemon     [dbus-daemon] <defunct>
+ 5227 dbus-daemon     [dbus-daemon] <defunct>
+--- binaries ---
+68167d8aa579ec1461124eb2cd6034fce136b9ff6740ba1e0ff98eb370c41971  /home/user/nab1182/fix/scoot
+3f3f82efe497991b96fa96cb6281c4ba715bbffacd5b7d9486ff89a09d9b2e0f  /home/user/nab1182/fix/scootnotify
+scoot 0.8.1+57.g3081ded (ipc protocol 18)
+scootnotify 0.8.1
+3f3f82efe497991b96fa96cb6281c4ba715bbffacd5b7d9486ff89a09d9b2e0f  /home/user/nab1182/fix/scootnotify
+scootnotify: /home/user/nab1182/fix/scootnotify
+--- static rows: file size as shipped, shared-library closure (ldd) ---
+static scootnotify binary_bytes=2671656 symbols=stripped libs=4 libs_bytes=4191832
+--- font ---
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+MAKO_FONT=DejaVu Sans 10
+--- parameters ---
+N=30 IDLE_N=5 IDLE_SECS=60 IDLE_STATES=fresh closed ORDER=scootnotify
+FLOOD=0 FLOOD_N=10000 FLOOD_SECS=10 FLOOD_WAIT=15
+load at end: 0.03 0.07 0.41 1/157 14079
+--- leftovers (ours should be none) ---

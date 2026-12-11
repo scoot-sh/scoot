@@ -1,0 +1,12 @@
+11897 06:48:41.142106 ppoll([{fd=3<socket:[13819002]>, events=POLLIN}, {fd=9<anon_inode:[timerfd]>, events=POLLIN}, {fd=7<socket:[13819010]>, events=POLLIN}, {fd=6<socket:[13819007]>, events=POLLIN}, {fd=10<anon_inode:inotify>, events=POLLIN}, {fd=8<socket:[13819012]>, events=POLLIN}], 6, NULL, NULL, 8) = 1 ([{fd=7, revents=POLLIN}]) <58.146637>
+11897 06:49:39.288851 read(9<anon_inode:[timerfd]>, 0x7ffd071446f0, 8) = -1 EAGAIN (Resource temporarily unavailable) <0.000095>
+11897 06:49:39.289000 recvmsg(7<socket:[13819010]>, {msg_name={sa_family=AF_UNIX, sun_path="/dev/shm/attr.5TKz6P/wayland-1"}, msg_namelen=128 => 33, msg_iov=[{iov_base="\v\0\0\0\0\0\10\0", iov_len=4096}], msg_iovlen=1, msg_controllen=0, msg_flags=MSG_CMSG_CLOEXEC}, MSG_DONTWAIT|MSG_CMSG_CLOEXEC) = 8 <0.000029>
+11897 06:49:39.289078 recvmsg(7<socket:[13819010]>, {msg_namelen=128}, MSG_DONTWAIT|MSG_CMSG_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000027>
+11897 06:49:39.289144 futex(0x562875706f90, FUTEX_WAKE_PRIVATE, 2147483647) = 0 <0.000026>
+11897 06:49:39.289210 recvfrom(3<socket:[13819002]>, 0x7ffd07141a28, 8192, 0, NULL, NULL) = -1 EAGAIN (Resource temporarily unavailable) <0.000027>
+11897 06:49:39.289285 accept4(6<socket:[13819007]>, 0x7ffd071446f0, [110], SOCK_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000038>
+11897 06:49:39.289369 statx(AT_FDCWD</tmp/claude-0/s/510524484907/scratchpad/attr>, "/etc/localtime", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {stx_mask=STATX_BASIC_STATS|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=114, ...}) = 0 <0.000034>
+11897 06:49:39.289458 timerfd_settime(9<anon_inode:[timerfd]>, 0, {it_interval={tv_sec=0, tv_nsec=0}, it_value={tv_sec=0, tv_nsec=0}}, {it_interval={tv_sec=0, tv_nsec=0}, it_value={tv_sec=0, tv_nsec=0}}) = 0 <0.000029>
+11897 06:49:39.289559 ppoll([{fd=3<socket:[13819002]>, events=POLLIN}, {fd=9<anon_inode:[timerfd]>, events=POLLIN}, {fd=7<socket:[13819010]>, events=POLLIN}, {fd=6<socket:[13819007]>, events=POLLIN}, {fd=10<anon_inode:inotify>, events=POLLIN}, {fd=8<socket:[13819012]>, events=POLLIN}], 6, NULL, NULL, 8) = ? ERESTARTNOHAND (To be restarted if no handler) <8.866370>
+11897 06:49:48.156050 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=11822, si_uid=0} ---
+11897 06:49:48.174594 +++ killed by SIGTERM +++

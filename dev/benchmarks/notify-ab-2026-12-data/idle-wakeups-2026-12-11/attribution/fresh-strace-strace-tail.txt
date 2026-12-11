@@ -1,0 +1,12 @@
+7231  06:45:21.970393 accept4(6<socket:[13814496]>, 0x7ffda6021880, [110], SOCK_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000041>
+7231  06:45:21.970473 statx(AT_FDCWD</tmp/claude-0/s/510524484907/scratchpad/attr>, "/etc/localtime", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {stx_mask=STATX_BASIC_STATS|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=114, ...}) = 0 <0.000062>
+7231  06:45:21.970588 ppoll([{fd=3<socket:[13815168]>, events=POLLIN}, {fd=7<socket:[13815174]>, events=POLLIN}, {fd=6<socket:[13814496]>, events=POLLIN}, {fd=8<socket:[13815986]>, events=POLLIN}], 4, NULL, NULL, 8) = 1 ([{fd=7, revents=POLLIN}]) <59.980285>
+7231  06:46:21.951155 recvmsg(7<socket:[13815174]>, {msg_name={sa_family=AF_UNIX, sun_path="/dev/shm/attr.enbId5/wayland-1"}, msg_namelen=128 => 33, msg_iov=[{iov_base="\v\0\0\0\0\0\10\0", iov_len=4096}], msg_iovlen=1, msg_controllen=0, msg_flags=MSG_CMSG_CLOEXEC}, MSG_DONTWAIT|MSG_CMSG_CLOEXEC) = 8 <0.000064>
+7231  06:46:21.951659 recvmsg(7<socket:[13815174]>, {msg_namelen=128}, MSG_DONTWAIT|MSG_CMSG_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000035>
+7231  06:46:21.951891 futex(0x564e39396d20, FUTEX_WAKE_PRIVATE, 2147483647) = 0 <0.000037>
+7231  06:46:21.951978 recvfrom(3<socket:[13815168]>, 0x7ffda601e7e8, 8192, 0, NULL, NULL) = -1 EAGAIN (Resource temporarily unavailable) <0.000029>
+7231  06:46:21.952159 accept4(6<socket:[13814496]>, 0x7ffda6021880, [110], SOCK_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000053>
+7231  06:46:21.952268 statx(AT_FDCWD</tmp/claude-0/s/510524484907/scratchpad/attr>, "/etc/localtime", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {stx_mask=STATX_BASIC_STATS|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=114, ...}) = 0 <0.000039>
+7231  06:46:21.952389 ppoll([{fd=3<socket:[13815168]>, events=POLLIN}, {fd=7<socket:[13815174]>, events=POLLIN}, {fd=6<socket:[13814496]>, events=POLLIN}, {fd=8<socket:[13815986]>, events=POLLIN}], 4, NULL, NULL, 8) = ? ERESTARTNOHAND (To be restarted if no handler) <8.300863>
+7231  06:46:30.253347 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7193, si_uid=0} ---
+7231  06:46:30.254025 +++ killed by SIGTERM +++

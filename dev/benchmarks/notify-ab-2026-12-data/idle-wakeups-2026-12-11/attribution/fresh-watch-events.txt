@@ -1,0 +1,3 @@
+owned at +.012080318
+window1 start at +3.029022609
+window1 end at +69.024491220

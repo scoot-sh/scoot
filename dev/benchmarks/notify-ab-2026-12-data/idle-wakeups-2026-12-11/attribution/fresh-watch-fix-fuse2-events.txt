@@ -1,0 +1,3 @@
+owned at +.010472716
+window1 start at +3.026136558
+window1 end at +69.122778201

@@ -1,0 +1,6 @@
+owned at +.012380190
+notify id=1 at +1.034801473
+dismissed at +1.540886768
+clear at +1.552869765
+window1 start at +3.556441840
+window1 end at +69.533391717

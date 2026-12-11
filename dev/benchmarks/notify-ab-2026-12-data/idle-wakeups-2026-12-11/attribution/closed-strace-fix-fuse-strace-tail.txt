@@ -1,0 +1,12 @@
+16205 07:20:20.485898 futex(0x5649bb517c60, FUTEX_WAKE_PRIVATE, 2147483647) = 0 <0.000028>
+16205 07:20:20.485961 recvfrom(3<socket:[13847272]>, 0x7ffd74d9b2d8, 8192, 0, NULL, NULL) = -1 EAGAIN (Resource temporarily unavailable) <0.000026>
+16205 07:20:20.486027 accept4(6<socket:[13847279]>, 0x7ffd74d9e370, [110], SOCK_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000029>
+16205 07:20:20.486102 ppoll([{fd=3<socket:[13847272]>, events=POLLIN}, {fd=7<socket:[13847285]>, events=POLLIN}, {fd=6<socket:[13847279]>, events=POLLIN}, {fd=9<anon_inode:inotify>, events=POLLIN}, {fd=8<socket:[13849610]>, events=POLLIN}], 5, NULL, NULL, 8) = 1 ([{fd=7, revents=POLLIN}]) <58.154540>
+16205 07:21:18.640806 recvmsg(7<socket:[13847285]>, {msg_name={sa_family=AF_UNIX, sun_path="/dev/shm/attr.4neT84/wayland-1"}, msg_namelen=128 => 33, msg_iov=[{iov_base="\v\0\0\0\0\0\10\0", iov_len=4096}], msg_iovlen=1, msg_controllen=0, msg_flags=MSG_CMSG_CLOEXEC}, MSG_DONTWAIT|MSG_CMSG_CLOEXEC) = 8 <0.000035>
+16205 07:21:18.640948 recvmsg(7<socket:[13847285]>, {msg_namelen=128}, MSG_DONTWAIT|MSG_CMSG_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000025>
+16205 07:21:18.641020 futex(0x5649bb517c60, FUTEX_WAKE_PRIVATE, 2147483647) = 0 <0.000025>
+16205 07:21:18.641083 recvfrom(3<socket:[13847272]>, 0x7ffd74d9b2d8, 8192, 0, NULL, NULL) = -1 EAGAIN (Resource temporarily unavailable) <0.000024>
+16205 07:21:18.641171 accept4(6<socket:[13847279]>, 0x7ffd74d9e370, [110], SOCK_CLOEXEC) = -1 EAGAIN (Resource temporarily unavailable) <0.000028>
+16205 07:21:18.641254 ppoll([{fd=3<socket:[13847272]>, events=POLLIN}, {fd=7<socket:[13847285]>, events=POLLIN}, {fd=6<socket:[13847279]>, events=POLLIN}, {fd=9<anon_inode:inotify>, events=POLLIN}, {fd=8<socket:[13849610]>, events=POLLIN}], 5, NULL, NULL, 8) = ? ERESTARTNOHAND (To be restarted if no handler) <8.859431>
+16205 07:21:27.500818 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=16107, si_uid=0} ---
+16205 07:21:27.522547 +++ killed by SIGTERM +++

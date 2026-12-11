@@ -63,7 +63,7 @@ The idle RSS and stripped binary rows were re-ratified on 2026-12-11; see
 |---|---|---|---|---|
 | Idle RSS, no cards | at most 3.0 MB | 3,670 / 3,656 kB | 4,520 / 6,134 / 34,880 kB (run1) | **misses the target**, beats all three ([YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184)) |
 | Idle PSS | at most 1.6 MB | 3,662 / 3,648 kB | 4,512 / 6,130 / 34,347 kB | **misses**; read the PSS note below |
-| Idle wakeups | 0 in 60 s | windows 2-30: 0 in every cell of both passes; window 1: 2 fresh, 8 and 11 after one card | mako 0 in every window; dunst and swaync 0 in windows 2-30 (their window 1 is invalid, see below) | steady state met; **start-up tail loses to mako** ([YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182)) |
+| Idle wakeups | 0 in 60 s | windows 2-30: 0 in every cell of both passes; window 1: 2 fresh, 8 and 11 after one card | mako 0 in every window; dunst and swaync 0 in windows 2-30 (their window 1 is invalid, see below) | steady state met; window 1 was the input-idle notification's one turn plus the zone-file `statx` sleeps on this virtiofs root; the sleeps are removed, and the 1 switch left is what `pause_when_idle_secs` needs ([first-minute wakeups](#first-minute-idle-wakeups-re-run-2026-12-11)) |
 | Threads at idle | 1 | 1 (1 with a card) | 1 / 5 / 6 (mako 2 with a card) | met, ties mako |
 | fds at idle | at most 9 (was 8; re-set, see [fds at idle](#fds-at-idle-re-run-2026-12-11)) | 10 (11 with a card); 9 (11 with a card) after the fix | 8 / 9 / 8 | met after the fix; one over mako ([YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183)) |
 | One card on screen, scale 1 | at most +0.6 MB | +200 / +212 kB Rss | +5,528 / +5,516 / +8,624 kB | met |
@@ -162,7 +162,7 @@ Reading it:
 | Ticket | Row | Result |
 |---|---|---|
 | [YAC-1181](https://linear.app/yackey-labs/issue/YAC-1181) | flood wakeups | 3 switches per call, mako 0.8; fixed for slow filesystems, see the 2026-12-11 follow-up |
-| [YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182) | first-window idle wakeups | 2 to 11 against mako 0 |
+| [YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182) | first-window idle wakeups | 2 to 11 against mako 0; attributed and cut to 1, the idle notification `pause_when_idle_secs` needs (see below) |
 | [YAC-1183](https://linear.app/yackey-labs/issue/YAC-1183) | fds at idle | 10 against a budget of 8, mako 8; fixed to 9 against a re-set budget of 9 (see below) |
 | [YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184) | idle RSS and binary size | 3.66 MB and 2.0 to 2.4 MB against 3.0 MB and 1.6 MB |
 
@@ -259,7 +259,9 @@ scootnotify has the lowest resource use of the four on every row that is a
 resource: idle and card memory, threads (tied with mako), CPU and peak memory
 under a flood, shared-library closure, and it is first on cold start. It loses
 four rows, each filed above: fds at idle, wakeups under a flood, the
-first-minute wakeups, and its own targets for idle RSS and binary size. The
+first-minute wakeups (since cut to the 1 the idle pause needs, see
+[below](#first-minute-idle-wakeups-re-run-2026-12-11)), and its own targets
+for idle RSS and binary size. The
 M2-only `Notify` to commit row is still open.
 
 ## Follow-up, 2026-12-11: binary size and idle Rss ([YAC-1184](https://linear.app/yackey-labs/issue/YAC-1184))
@@ -523,4 +525,93 @@ same box: 16,384 B smaller, inside the 2.7 MB x86_64 budget.
 
 ```sh
 ORDER=scootnotify IDLE_N=10 BIN_DIR=<base or fix> OUT=<dir> scripts/notify-ab-bench/bench.sh
+```
+
+## First-minute idle wakeups, re-run 2026-12-11
+
+[YAC-1182](https://linear.app/yackey-labs/issue/YAC-1182). These runs are on
+this sandbox box (x86_64, 4 vCPU, ext4 root, kernel 6.18.44), not the
+virtiofs box above, so do not set them against the tables above. Only
+scootnotify ran. Every bench run started with no `rustc` running and a
+1-minute load under 1.0; `loads.txt` in each run directory has the load at
+start and end. Raw output, the attribution scripts and their per-thread
+samples, strace tails and `WAYLAND_DEBUG` lines are in
+`notify-ab-2026-12-data/idle-wakeups-2026-12-11/`.
+
+**What wakes the daemon in window 1.** Sampling every thread's
+`voluntary_ctxt_switches` twice a second through window 1 finds one
+change. It comes from the main thread, 60 s after the daemon started,
+in both states and on both v0.8.1 and main (`3081dedb`). strace
+shows a `ppoll` returning on the Wayland fd with one 8-byte event.
+`WAYLAND_DEBUG` names it:
+
+```text
+-> ext_idle_notifier_v1@9.get_input_idle_notification(ext_idle_notification_v1@11, 5000, wl_seat@10)
+<- ext_idle_notification_v1@11.idled, ()
+```
+
+(The trace above was taken with `pause_when_idle_secs = 5`. The bench
+runs at the default, 60.) That is the input-idle notification behind
+`pause_when_idle_secs`, which pauses the expiry clocks. The headless
+compositor gets no input, so the seat goes idle 60 s after the daemon
+asked. It fires once per transition to idle, not on a period: windows 2
+and on are 0. With `pause_when_idle_secs = 0` window 1 is 0 in both
+states (`attribution/*-nopause-*`).
+
+**Why the ratchet box saw 2 to 11.** The `idled` turn laid out the stack,
+which was empty, and the layout `statx`ed the zone file (`/etc/localtime`)
+to see whether it had changed. On ext4 a `statx` never sleeps. On the
+ratchet box's virtiofs root it does, as in the
+[flood-wakeups follow-up](#follow-up-2026-12-11-flood-wakeups-yac-1181).
+The YAC-1181 trick shows it here: `TZ` points at the zone file through a
+bindfs FUSE mount with `attr_timeout=0,entry_timeout=0`. With that, the
+same single turn costs 4 switches on both v0.8.1 and main. The ratchet's
+spread between states (2 fresh, 8 and 11 closed) was not reproduced. The
+strace of the `idled` turn holds the same calls in both states, a single
+`statx` among them, so the spread is how many FUSE round trips that
+`statx` took on that box. Raising the CPU load during start-up
+(6 spinning shells on 4 vCPUs) did not change window 1 here.
+
+**The fix.** A layout with no cards no longer checks the zone file:
+nothing on an empty stack writes a time. A zone change made while no card
+was up reaches the next card's header. The `idled` turn now makes no
+filesystem call (`attribution/closed-strace-fix-fuse-strace-tail.txt`).
+
+**Why one switch stays.** The `idled` event is how the daemon learns the
+user has gone. Arming the notification only while a card's clock runs
+would remove it at idle, but Smithay (at the pinned rev) starts the
+timeout when the notification is created. A card that arrives while the
+user is already away would then run its clock for up to
+`pause_when_idle_secs` and could expire unseen. mako reads 0 because it
+has no idle pause. So the budget row stays "0 in 60 s" for steady state,
+and window 1 after start-up is 1 by design (0 with
+`pause_when_idle_secs = 0`).
+
+`bench.sh` with `ORDER=scootnotify IDLE_N=5 FLOOD=0`, release builds, in the
+order base, fix, FUSE base, FUSE fix, base, fix. Base is main at
+`3081dedb`. Medians, N=30 per cell:
+
+| row | base 1 / 2 | fix 1 / 2 | FUSE base | FUSE fix |
+|---|---|---|---|---|
+| idle wakeups, window 1, fresh and closed | 1, 1 / 1, 1 | 1, 1 / 1, 1 | **4, 4** | **1, 1** |
+| idle wakeups, max over windows 2-5 | 0 / 0 | 0 / 0 | 0 | 0 |
+| cpu ticks over 5 idle windows | 0 / 0 | 0 / 0 | 0 | 0 |
+| idle fds / threads | 9 / 1 | 9 / 1 | 9 / 1 | 9 / 1 |
+| card-showing fds | 11 / 11 | 11 / 11 | 11 | 11 |
+| cold idle Rss kB | 6756 / 6764 | 6738 / 6734 | 6758 | 6734 |
+| cold idle Pss kB | 5521 / 5515 | 5505 / 5493 | 5515 | 5514 |
+| start-up to name owned, ms | 12 / 10 | 12 / 12 | 12 | 11 |
+| warm notify to first frame, ms | 20 / 15 | 20 / 18 | 19 | 18 |
+| cold first card, ms | 16 / 13 | 17 / 16 | 16 | 14 |
+
+Memory, fds, threads, start-up and latency do not move beyond
+run-to-run spread. The stripped binary is the same size, 2,671,656 B.
+The flood row was not re-run: a layout with cards still checks the zone,
+as before. The v0.8.1 scoot and scootnotify pair, built from the tag and
+run on the same harness, also gives 1 in window 1 for both states
+(`bench-v081-pair/`, between two runs of main).
+
+```sh
+ORDER=scootnotify IDLE_N=5 FLOOD=0 BIN_DIR=<base or fix> OUT=<dir> scripts/notify-ab-bench/bench.sh
+# FUSE rows: the same, with TZ=<bindfs mount of the zone directory>/UTC
 ```

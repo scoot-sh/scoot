@@ -209,7 +209,7 @@ pub struct App {
     /// The zone and format the card headers write their times in.
     wall: Wall,
     /// Where the zone comes from: re-read when its file changes, checked at
-    /// each layout (one `statx`, never at idle).
+    /// each layout with cards (one `statx`, never at idle).
     zone: Zone,
     look: Look,
     text: Option<Text>,
@@ -1661,6 +1661,19 @@ impl App {
     }
 }
 
+/// Re-reads the zone into `wall` when its file changed (one `statx`), only
+/// for a layout with cards: an empty one (an idle transition, the last card
+/// leaving) writes no time, and on a slow filesystem the `statx` sleeps, a
+/// wakeup at idle. A change made meanwhile reaches the next card.
+fn sync_zone(zone: &mut Zone, wall: &mut Wall, cards: bool) {
+    if !cards {
+        return;
+    }
+    if let Some(tz) = zone.changed() {
+        wall.set_tz(tz);
+    }
+}
+
 /// Whether `(x, y)` lies in `rect`.
 fn inside(rect: Rect, x: i64, y: i64) -> bool {
     x >= i64::from(rect.x)
@@ -1864,9 +1877,7 @@ impl Popup {
             None => return,
         };
         app.refresh_due = false;
-        if let Some(tz) = app.zone.changed() {
-            app.wall.set_tz(tz);
-        }
+        sync_zone(&mut app.zone, &mut app.wall, !live.is_empty());
         let pad = app.shadow.as_ref().map_or(Pad::ZERO, Shadow::pad);
         let list = layout::layout_with_tether(
             live,
