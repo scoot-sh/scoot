@@ -13,6 +13,7 @@
 //! Without a `scoot` binary beside the locker (build `-p scoot`) the
 //! tests skip; `SCOOTLOCK_REQUIRE_SCOOT=1` makes that a failure.
 
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -42,6 +43,11 @@ fn session(tag: &str, outputs: u32) -> Option<Session> {
 
 /// Start a locker in `mode` against `session`.
 fn locker(session: &Session, mode: &str) -> Child {
+    locker_command(session, mode).spawn().unwrap()
+}
+
+/// The command [`locker`] runs, to add to.
+fn locker_command(session: &Session, mode: &str) -> Command {
     let exe = std::env::current_exe().unwrap();
     let mut command: Command = session.scratch.command(&exe);
     command
@@ -60,7 +66,7 @@ fn locker(session: &Session, mode: &str) -> Child {
             )))
             .unwrap(),
         );
-    command.spawn().unwrap()
+    command
 }
 
 fn locked(session: &Session) -> bool {
@@ -454,4 +460,73 @@ fn a_half_typed_password_is_wiped_after_ten_idle_seconds() {
     type_text(&session, "right");
     key(&session, "Return");
     assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+}
+
+/// The calling user's login: whose picture the locker reads.
+fn login() -> Vec<u8> {
+    scootlock::sys::passwd::lookup(rustix::process::getuid().as_raw())
+        .unwrap()
+        .login
+        .into_bytes()
+}
+
+/// A `side` x `side` PNG of one color.
+fn solid_png(side: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, side, side);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&rgb.repeat((side * side) as usize))
+        .unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+/// Lock with `icons` as the picture directory, wait for the card, read
+/// the pixel at `probe` on output 1, then unlock.
+fn avatar_pixel(session: &Session, icons: &Path, probe: (u32, u32)) -> [u8; 3] {
+    let mut command = locker_command(session, "password:hunter2");
+    command.env("SCOOTLOCK_CHILD_ICONS", icons);
+    let mut child = Reaper(command.spawn().unwrap());
+    wait("locked", || locked(session));
+    wait_drawn(session, 1);
+    // The card arrives with the keyboard's focus: wait for its ring.
+    let (x, y) = ring_probe();
+    type_text(session, "x");
+    wait("the card", || {
+        session.scoot_screenshot(1).at(x, y) == ACCENT
+    });
+    let pixel = session.scoot_screenshot(1).at(probe.0, probe.1);
+    key(session, "Escape");
+    type_text(session, "hunter2");
+    key(session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+    pixel
+}
+
+#[test]
+fn the_avatar_shows_the_users_picture_and_a_bad_one_never_stops_the_lock() {
+    let Some(session) = session("avatar", 1) else {
+        return;
+    };
+    let card = scootlock::layout::layout(1600, 1000, 1, scootlock::layout::Side::Left, true)
+        .card
+        .unwrap();
+    let centre = (
+        card.avatar.x + card.avatar.w / 2,
+        card.avatar.y + card.avatar.h / 2,
+    );
+    let icons = session.scratch.0.join("icons");
+    std::fs::create_dir_all(&icons).unwrap();
+    let file = icons.join(std::ffi::OsStr::from_bytes(&login()));
+    // A picture: the avatar shows it.
+    std::fs::write(&file, solid_png(48, [0, 0, 255])).unwrap();
+    assert_eq!(avatar_pixel(&session, &icons, centre), [0, 0, 255]);
+    // A corrupt one: the lock still happens, and the tile shows.
+    std::fs::write(&file, b"\x89PNG\r\n\x1a\nnot really").unwrap();
+    let tile = avatar_pixel(&session, &icons, (centre.0, card.avatar.y + 4));
+    assert_ne!(tile, [0, 0, 255]);
+    assert_ne!(tile, LOCK_BG, "an avatar was drawn");
 }

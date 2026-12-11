@@ -1,5 +1,5 @@
 use scootui::bound_text::LOCK_MESSAGE;
-use scootui::entry::{MessageLine, PasswordEntry};
+use scootui::entry::{Avatar, AvatarPicture, MessageLine, PasswordEntry};
 use scootui::paint::Canvas;
 use scootui::text::Text;
 
@@ -31,6 +31,22 @@ fn frame_pixels(w: u32, h: u32) -> Vec<u8> {
         }
     }
     frame
+}
+
+/// The user's avatar with a picture whose quadrants differ, so a disc
+/// drawn off its box or a picture cropped wrong shows.
+fn picture_avatar() -> Avatar {
+    let side = 64u32;
+    let mut pixels = vec![0u8; (side * side * 4) as usize];
+    for y in 0..side {
+        for x in 0..side {
+            let at = ((y * side + x) * 4) as usize;
+            let quadrant = (x >= side / 2) as u8 + 2 * (y >= side / 2) as u8;
+            pixels[at..at + 4].copy_from_slice(&[60 * quadrant + 20, 200 - 40 * quadrant, 90, 255]);
+        }
+    }
+    Avatar::new("ada", "Ada Lovelace")
+        .with_picture(AvatarPicture::new(&pixels, side, side).unwrap())
 }
 
 fn clock_text() -> ClockText {
@@ -85,14 +101,21 @@ fn the_bands_over_the_frame_show_what_painting_the_whole_frame_shows() {
         (1366, 768, 1, Side::Right),
         (1000, 700, 2, Side::Left),
     ] {
-        for with_card in [true, false] {
+        for (with_card, pictured) in [(true, false), (true, true), (false, false)] {
             // As `rebuild` lays it out: the clock's box fitted to the
             // face's own width.
             let mut full = layout::layout(w, h, scale, side, true);
             let run = view::time_run(full.time.em, true);
             full.fit_clock(text.measure_run(None, "00:00", run));
             let card = full.card.unwrap();
-            let kit = Kit::new(&look, true, scale, card.compact);
+            let kit = Kit::new(&look, true, scale, &card);
+            let mut avatar = if pictured {
+                picture_avatar()
+            } else {
+                Avatar::new("ada", "Ada Lovelace")
+            };
+            assert!(avatar.prepare(kit.avatar_diameter()));
+            assert_eq!(avatar.picture().is_some(), pictured);
             let content = CardContent {
                 name: "Ada Lovelace",
                 entry: &entry,
@@ -106,7 +129,15 @@ fn the_bands_over_the_frame_show_what_painting_the_whole_frame_shows() {
                 let mut canvas = Canvas::new(&mut expected, w, h).unwrap();
                 view::paint_clock(&mut canvas, Some(&mut text), &look, &full, &clock, inks);
                 if with_card {
-                    view::paint_card(&mut canvas, Some(&mut text), &look, &card, &content, &kit);
+                    view::paint_card(
+                        &mut canvas,
+                        Some(&mut text),
+                        &look,
+                        &card,
+                        &content,
+                        &kit,
+                        &avatar,
+                    );
                 }
             }
             // New: the bands, over the untouched frame.
@@ -122,7 +153,7 @@ fn the_bands_over_the_frame_show_what_painting_the_whole_frame_shows() {
                     layout: &local,
                     clock: &clock,
                     inks,
-                    card: with_card.then_some((&content, &kit)),
+                    card: with_card.then_some((&content, &kit, &avatar)),
                 };
                 let damage = paint(
                     &mut pixels,
@@ -148,8 +179,8 @@ fn the_bands_over_the_frame_show_what_painting_the_whole_frame_shows() {
             assert_eq!(
                 count,
                 0,
-                "{w}x{h}@{scale} {side:?} card {with_card}: the bands differ from a full-frame \
-                 paint, first at {:?}; bands {:?}",
+                "{w}x{h}@{scale} {side:?} card {with_card} picture {pictured}: the bands differ \
+                 from a full-frame paint, first at {:?}; bands {:?}",
                 first.map(|at| (at as u32 % w, at as u32 / w)),
                 split(&full, scale, w, h)
             );
@@ -170,7 +201,8 @@ fn a_keystroke_touches_only_the_cards_box_in_the_band() {
     let (w, h) = (1920u32, 1080u32);
     let full = layout::layout(w, h, 1, Side::Left, true);
     let card = full.card.unwrap();
-    let kit = Kit::new(&look, true, 1, card.compact);
+    let kit = Kit::new(&look, true, 1, &card);
+    let avatar = Avatar::new("ada", "Ada Lovelace");
     let band = Band {
         rect: full.dynamic().align_out(1, w, h),
         holds: Repaint {
@@ -197,7 +229,7 @@ fn a_keystroke_touches_only_the_cards_box_in_the_band() {
         layout: &local,
         clock: &clock,
         inks,
-        card: Some((&content, &kit)),
+        card: Some((&content, &kit, &avatar)),
     };
     let damage = paint(
         &mut pixels,
@@ -432,63 +464,118 @@ fn restore_reads_the_frame_at_the_bands_offset_and_clips() {
     );
 }
 
+/// A keystroke at any scale (past the avatar painter's 4x too), with a
+/// picture: the kit kept and the picture prepared as `lock/output.rs`
+/// does, the card band repainted, nothing allocated.
 #[test]
-fn a_keystroke_band_paint_allocates_nothing_after_warm_up() {
+fn a_keystroke_band_paint_allocates_nothing_at_any_scale() {
     let look = Look::default();
     let inks = Inks::new(&look, look.background, true);
     let clock = clock_text();
     let mut text = test_text();
-    let (w, h) = (1920u32, 1080u32);
-    let full = layout::layout(w, h, 1, Side::Left, true);
-    let card = full.card.unwrap();
-    let kit = Kit::new(&look, true, 1, card.compact);
-    let band = split(&full, 1, w, h)[1];
-    assert!(band.holds.card);
-    let local = full.within(band.rect);
-    let frame = frame_pixels(w, h);
-    let mut pixels = vec![0u8; (band.rect.w * band.rect.h * 4) as usize];
-    let mut store = [0u8; 64];
-    let mut entry = PasswordEntry::new(&mut store[..]);
-    let mut line = MessageLine::new(LOCK_MESSAGE);
-    let mut ledger = Ledger::default();
-    let mut frame_at = |now: u32,
-                        entry: &PasswordEntry<&mut [u8]>,
-                        line: &mut MessageLine,
-                        pixels: &mut Vec<u8>,
-                        text: &mut Text| {
-        show_row(line, now, row_for(UiState::Typing, false, None));
-        line.observe(now);
-        let content = CardContent {
-            name: "Ada Lovelace",
-            entry,
-            field: field_view(UiState::Typing, true, Some("US")),
-            message: line,
+    for scale in [1u32, 2, 4, 5, 8] {
+        // A small output keeps the 8x frame near 64 MiB; the card fits.
+        let (w, h) = (640 * scale, 400 * scale);
+        let full = layout::layout(w, h, scale, Side::Left, true);
+        let band = split(&full, scale, w, h)
+            .into_iter()
+            .find(|b| b.holds.card)
+            .expect("a card band");
+        let local = full.within(band.rect);
+        let placed = local.card.unwrap();
+        let frame = vec![0x30u8; (w * h * 4) as usize];
+        let mut pixels = vec![0u8; (band.rect.w * band.rect.h * 4) as usize];
+        let mut kit = Some(Kit::new(&look, true, scale, &placed));
+        let mut avatar = picture_avatar();
+        let mut store = [0u8; 64];
+        let mut entry = PasswordEntry::new(&mut store[..]);
+        let mut line = MessageLine::new(LOCK_MESSAGE);
+        let mut ledger = Ledger::default();
+        let mut frame_at = |now: u32,
+                            entry: &PasswordEntry<&mut [u8]>,
+                            line: &mut MessageLine,
+                            pixels: &mut Vec<u8>,
+                            text: &mut Text| {
+            show_row(line, now, row_for(UiState::Typing, false, None));
+            line.observe(now);
+            let k = match kit.take() {
+                Some(k) if k.fits(scale, &placed) => k,
+                _ => Kit::new(&look, true, scale, &placed),
+            };
+            avatar.prepare(k.avatar_diameter());
+            let content = CardContent {
+                name: "Ada Lovelace",
+                entry,
+                field: field_view(UiState::Typing, true, Some("US")),
+                message: line,
+            };
+            let scene = Scene {
+                look: &look,
+                layout: &local,
+                clock: &clock,
+                inks,
+                card: Some((&content, &k, &avatar)),
+            };
+            let owed = ledger.owed_by(
+                7 + now % 2,
+                Repaint {
+                    clock: now.is_multiple_of(5),
+                    card: true,
+                },
+            );
+            paint(pixels, band, &frame, w, owed, Some(text), &scene);
+            kit = Some(k);
         };
-        let scene = Scene {
-            look: &look,
-            layout: &local,
-            clock: &clock,
-            inks,
-            card: Some((&content, &kit)),
-        };
-        let owed = ledger.owed_by(
-            7 + now % 2,
-            Repaint {
-                clock: now.is_multiple_of(5),
-                card: true,
-            },
-        );
-        paint(pixels, band, &frame, w, owed, Some(text), &scene);
-    };
-    for now in 0..3 {
-        entry.insert_text("x");
-        frame_at(now, &entry, &mut line, &mut pixels, &mut text);
-    }
-    let ((), count) = scootbg_mem::count_allocations(|| {
-        for now in 3..20 {
+        for now in 0..3 {
             entry.insert_text("x");
             frame_at(now, &entry, &mut line, &mut pixels, &mut text);
         }
-    });
-    assert_eq!(count, 0, "a keystroke band paint allocated");
+        let ((), count) = scootbg_mem::count_allocations(|| {
+            for now in 3..20 {
+                entry.insert_text("x");
+                frame_at(now, &entry, &mut line, &mut pixels, &mut text);
+            }
+        });
+        assert_eq!(count, 0, "a keystroke band paint allocated at {scale}x");
+    }
+}
+
+/// The avatar's contact shadow is painted where the card band holds it,
+/// at every scale: past the painter's 4x and on both layouts.
+#[test]
+fn the_avatars_shadow_stays_inside_the_card_band_at_every_scale() {
+    let look = Look::default();
+    for (lw, lh, side) in [
+        (1920u32, 1080u32, Side::Left),
+        (1920, 1080, Side::Center),
+        (1280, 800, Side::Right),
+        (1080, 1920, Side::Left),
+        (640, 400, Side::Left),
+    ] {
+        for scale in 1..=8u32 {
+            let (w, h) = (lw * scale, lh * scale);
+            let full = layout::layout(w, h, scale, side, true);
+            let card = full.card.unwrap();
+            let band = split(&full, scale, w, h)
+                .into_iter()
+                .find(|b| b.holds.card)
+                .expect("a card band");
+            let placed = full.within(band.rect).card.unwrap();
+            let kit = Kit::new(&look, true, scale, &placed);
+            let shadow = kit.avatar_damage(placed.avatar);
+            let at = format!("{lw}x{lh}@{scale} {side:?}");
+            assert!(shadow.width > 0 && shadow.height > 0, "{at}");
+            // Inside the card's region, and so inside its band.
+            let region = placed.rect;
+            assert!(
+                shadow.x >= region.x
+                    && shadow.y >= region.y
+                    && shadow.x + shadow.width <= region.right()
+                    && shadow.y + shadow.height <= region.bottom(),
+                "{at}: shadow {shadow:?} outside the card {region:?}"
+            );
+            // The kit built in band coordinates is the frame's own.
+            assert!(kit.fits(scale, &card), "{at}");
+        }
+    }
 }

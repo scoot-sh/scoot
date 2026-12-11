@@ -160,7 +160,6 @@ pub struct Card {
     pub rect: Rect,
     /// The avatar disc's box (a circle).
     pub avatar: Rect,
-    pub initial_em: f32,
     pub name: Line,
     /// The field's capsule, at rest (the kit's painter lifts it when
     /// active).
@@ -302,7 +301,6 @@ impl Layout {
             let Card {
                 rect,
                 avatar,
-                initial_em,
                 name,
                 field,
                 compact,
@@ -312,7 +310,6 @@ impl Layout {
             Card {
                 rect: rect.relative_to(band),
                 avatar: avatar.relative_to(band),
-                initial_em,
                 name: line(name),
                 field: field.relative_to(band),
                 compact,
@@ -334,6 +331,10 @@ impl Layout {
         }
     }
 }
+
+/// How far the avatar's contact shadow reaches past its disc, logical px
+/// (its deepest side, below).
+const AVATAR_SHADOW: f32 = 10.0;
 
 /// `value` logical px at `scale`, rounded to device px, saturating.
 fn dev(value: f32, scale: f32) -> u32 {
@@ -474,7 +475,7 @@ fn editorial_layout(lw: f32, lh: f32, s: f32, side: Side, with_card: bool) -> La
             em: 20.0 * s,
             align,
         };
-        card(avatar, name, field, lh, message, s, 40.0)
+        card(avatar, name, field, lh, message, s)
     });
     let column_bottom = message_top + 20.0;
     Layout {
@@ -546,7 +547,7 @@ fn hero(lw: f32, lh: f32, s: f32, with_card: bool) -> Layout {
             align: Align::Center,
         };
         let avatar_rect = rect(center(avatar), user_top, avatar, avatar);
-        card(avatar_rect, name, field, lh, message, s, avatar)
+        card(avatar_rect, name, field, lh, message, s)
     });
     Layout {
         width: 0,
@@ -571,15 +572,7 @@ fn hero(lw: f32, lh: f32, s: f32, with_card: bool) -> Layout {
 /// The field and its row are the auth kit's: their reach comes from its
 /// geometry at this scale, so the card's region holds whatever the kit's
 /// painters can draw.
-fn card(
-    avatar: Rect,
-    name: Line,
-    field: Rect,
-    lh: f32,
-    message: Line,
-    s: f32,
-    avatar_px: f32,
-) -> Card {
+fn card(avatar: Rect, name: Line, field: Rect, lh: f32, message: Line, s: f32) -> Card {
     let compact = lh < COMPACT_BELOW;
     // The widest the field can draw: a layout chip, an error read first
     // in two lines, the field's own two lines after it.
@@ -603,16 +596,16 @@ fn card(
         },
         ..message
     };
-    // The avatar's hairline ring sits just outside its disc.
+    // The avatar's contact shadow (the kit's `0 2px 8px`: 8 px either
+    // side, 6 above, 10 below, `AvatarPainter::damage`) reaches past it.
     let rect = avatar
-        .grow(dev(2.0, s))
+        .grow(dev(AVATAR_SHADOW, s))
         .union(name.rect)
         .union(reach)
         .union(message.rect);
     Card {
         rect,
         avatar,
-        initial_em: (avatar_px * 0.4).round() * s,
         name,
         field,
         compact,

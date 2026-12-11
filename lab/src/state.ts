@@ -197,8 +197,12 @@ export const state = reactive({
     /** How long the current check has run, ms (checking: the spinner shows from 300). */
     checkingMs: 1200 as number,
     output: "focused" as LockOutput,
-    /** The display name: the one thing on the lock the session supplies. */
+    /** The display name (GECOS), drawn under the avatar. */
     user: "Alex Rivera",
+    /** The login name: keys the avatar's color, and names the AccountsService picture. */
+    login: "alex",
+    /** Whether that picture exists (the lab draws the kit's sample picture). */
+    picture: false,
   },
   /**
    * The look picker (scene/picker/, the twin of scootlaunch --looks): the

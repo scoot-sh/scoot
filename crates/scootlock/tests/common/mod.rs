@@ -51,7 +51,14 @@ pub fn child() {
     let ready_fd = std::env::var("SCOOTLOCK_CHILD_READY_FD")
         .ok()
         .map(|fd| fd.parse().unwrap());
-    let options = scootlock::Options { font, ready_fd };
+    // Where the child reads the user's picture: a fixture directory, never
+    // the machine's AccountsService icons (the default when unset).
+    let icons = std::env::var_os("SCOOTLOCK_CHILD_ICONS").map(PathBuf::from);
+    let options = scootlock::Options {
+        font,
+        ready_fd,
+        icons,
+    };
     if let Some(dir) = std::env::var_os("SCOOTLOCK_CHILD_SMAPS") {
         smaps_on_request(PathBuf::from(dir));
     }

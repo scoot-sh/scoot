@@ -27,6 +27,7 @@ static COUNTING_ALLOC: scootbg_mem::CountingAlloc = scootbg_mem::CountingAlloc;
 compile_error!("scootlock runs on Linux only (Wayland and Linux-PAM)");
 
 pub mod auth;
+pub mod avatar;
 pub mod backdrop;
 pub mod bake;
 pub mod band;

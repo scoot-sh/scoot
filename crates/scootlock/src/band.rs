@@ -22,7 +22,7 @@
 #[cfg(test)]
 mod tests;
 
-use scootui::entry::{SecretBuf, SecretStore};
+use scootui::entry::{Avatar, SecretBuf, SecretStore};
 use scootui::paint::Canvas;
 use scootui::text::Text;
 
@@ -205,8 +205,9 @@ pub struct Scene<'a, 'c, S: SecretStore = SecretBuf> {
     pub layout: &'a Layout,
     pub clock: &'a ClockText,
     pub inks: Inks,
-    /// The card and its painters, on the output that shows it.
-    pub card: Option<(&'a CardContent<'c, S>, &'a Kit)>,
+    /// The card, its painters and the user's avatar (prepared for the
+    /// kit's diameter), on the output that shows it.
+    pub card: Option<(&'a CardContent<'c, S>, &'a Kit, &'a Avatar)>,
 }
 
 /// Bring a band buffer up to date: restore what it owes from the frame
@@ -276,8 +277,8 @@ pub fn paint<S: SecretStore>(
         damage = damage.union(layout.clock);
     }
     if todo.card {
-        if let (Some(placed), Some((content, kit))) = (layout.card, scene.card) {
-            view::paint_card(&mut canvas, text, scene.look, &placed, content, kit);
+        if let (Some(placed), Some((content, kit, avatar))) = (layout.card, scene.card) {
+            view::paint_card(&mut canvas, text, scene.look, &placed, content, kit, avatar);
         }
         damage = damage.union(card_rect);
     }

@@ -6,7 +6,7 @@ description: "The screen locker: locks every output and unlocks after PAM accept
 scootlock locks the session and keeps it locked until you type your
 password. It locks every output at once through the `ext-session-lock-v1`
 protocol, so the compositor itself hides your windows and routes input
-only to the lock screen. The lock screen shows the time, your name and a
+only to the lock screen. The lock screen shows the time, your picture and name, and a
 password field over a blurred copy of your wallpaper, in the colors of
 your look.
 
@@ -155,6 +155,21 @@ the clock uses it. Other text uses the font's normal size.
 The colors and the font come from your look's login-screen fragment
 (`~/.local/state/scoot/look/greet.toml`), so the lock screen matches the
 login screen. With no look, the built-in colors are afterglow's.
+
+## Your picture
+
+scootlock shows the picture you chose for your account in GNOME Settings,
+KDE's Users page or any other tool that sets it through AccountsService.
+It reads `/var/lib/AccountsService/icons/YOUR-LOGIN` once, when it locks,
+and crops it to a circle. PNG and JPEG pictures of up to 4 MiB and 4
+megapixels (2048 by 2048, at most 8192 on a side) are shown; the tools
+above save far smaller ones. A JPEG is drawn as stored, without its rotation
+tag.
+
+With no picture, or one scootlock cannot read, it shows your initials on
+a tile in a color picked from your login name. A
+picture it cannot read logs one line saying why; it never stops the
+lock.
 
 ## Troubleshooting
 

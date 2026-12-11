@@ -22,7 +22,6 @@ import {
   SCRIM_REACH_PERMILLE,
   SCRIM_STEP,
 } from "../../tokens/auth"
-import { BOUNDS, boundText } from "../auth/text"
 
 /**
  * The layouts mocked in the lab. `editorial` (the brief's direction C) is the
@@ -333,17 +332,6 @@ export function fitLine(text: string, width: number, measure: Measure): string {
     else hi = mid - 1
   }
   return lo > 0 ? g.slice(0, lo).join("").trimEnd() + ELLIPSIS : ""
-}
-
-// --- the avatar -------------------------------------------------------------
-
-/** The initials on the avatar tile: the first grapheme of the first and last words ("Alex Rivera" → "AR"), one for one word, "?" for none. */
-export function initialsOf(name: string): string {
-  const words = boundText(name, BOUNDS.name).split(" ").filter(Boolean)
-  if (!words.length) return "?"
-  const first = graphemes(words[0]!)[0] ?? ""
-  const last = words.length > 1 ? (graphemes(words[words.length - 1]!)[0] ?? "") : ""
-  return (first + last).toLocaleUpperCase()
 }
 
 // --- the scrim --------------------------------------------------------------

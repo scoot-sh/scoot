@@ -33,6 +33,7 @@
 //! nothing on the keystroke or clock path allocates.
 
 use scootbg_mem::ShmBuffer;
+use scootui::entry::Avatar;
 use scootui::surfaces::Buffers;
 use scootui::text::Text;
 use wayland_client::protocol::wl_buffer::WlBuffer;
@@ -218,6 +219,8 @@ pub struct FrameInputs<'a> {
     pub picture: Option<&'a Picture>,
     pub clock: &'a ClockText,
     pub card: Option<CardContent<'a>>,
+    /// The user's avatar, its picture scaled here for the card's diameter.
+    pub avatar: &'a mut Avatar,
 }
 
 impl LockSurface {
@@ -566,10 +569,18 @@ impl LockSurface {
         let band = target.band;
         let card = inputs.card.as_ref().filter(|_| band.holds.card);
         let kit = match (target.layout.card, card) {
-            (Some(placed), Some(_)) => Some(match self.kit.take() {
-                Some(kit) if kit.fits(self.scale, placed.compact) => kit,
-                _ => view::Kit::new(inputs.look, self.inks.dark, self.scale, placed.compact),
-            }),
+            (Some(placed), Some(_)) => {
+                // `placed` is in band coordinates; the kit compares only
+                // the card's sizes, which the translation keeps.
+                let kit = match self.kit.take() {
+                    Some(kit) if kit.fits(self.scale, &placed) => kit,
+                    _ => view::Kit::new(inputs.look, self.inks.dark, self.scale, &placed),
+                };
+                // The picture at this diameter: scaled once (a lookup
+                // after); the tile draws if the allocator refuses.
+                inputs.avatar.prepare(kit.avatar_diameter());
+                Some(kit)
+            }
             _ => self.kit.take(),
         };
         let slot = match target.buffers.take(
@@ -600,7 +611,9 @@ impl LockSurface {
             layout: &target.layout,
             clock: inputs.clock,
             inks: self.inks,
-            card: card.zip(kit.as_ref()),
+            card: card
+                .zip(kit.as_ref())
+                .map(|(content, kit)| (content, kit, &*inputs.avatar)),
         };
         let damage = band::paint(
             slot.pixels_mut(),

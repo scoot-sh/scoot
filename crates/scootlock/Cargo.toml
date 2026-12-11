@@ -37,6 +37,13 @@ xkbcommon = { version = "0.9", default-features = false }
 # The backdrop picture scootbg writes: the same version scootui decodes
 # icons with (same lock entry), so no new package enters the tree.
 png = "0.18"
+# The user's AccountsService picture when it is a JPEG (a PNG goes
+# through `png` above): the versions scootbg decodes wallpapers with
+# (same lock entries), so no new package enters the tree. `zune-jpeg`'s
+# `unsafe` is its SIMD kernels, fuzzed upstream; the file is bounded
+# before it decodes a pixel (`src/avatar.rs`).
+zune-jpeg = "0.5"
+zune-core = "0.5"
 # Fallible zeroed allocations for the scene buffers and the decoded
 # picture (a huge output must be an error, not an abort), and the volatile
 # wipe for the per-key text buffer and PAM's replies: already in the tree

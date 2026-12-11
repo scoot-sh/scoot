@@ -1178,6 +1178,8 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "xkbcommon",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

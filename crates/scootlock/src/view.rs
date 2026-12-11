@@ -12,8 +12,13 @@
 //! module says which state and which line ([`field_state`], [`row_for`]);
 //! the kit draws them.
 //!
+//! The avatar is the kit's too (scootui's `AvatarPainter`, the lab's
+//! `Avatar`): the user's AccountsService picture ([`crate::avatar`]),
+//! else the initials tile in their own color.
+//!
 //! Text is optional: with no usable font the screen still draws the
-//! backdrop and the avatar disc. The field needs the font (its
+//! backdrop and the avatar's tile (no initials, no picture: the painter
+//! draws both with the font's help). The field needs the font (its
 //! placeholder, chip and row are text), so without one it is not drawn;
 //! typing and unlocking work the same.
 //!
@@ -22,8 +27,10 @@
 //! light clock weight (Regular), and motion (no spinner turn, no failure
 //! shake: the field is drawn at each state's settled frame).
 
+use scootui::app_color::AvatarPalette;
 use scootui::color::Color;
 use scootui::entry::{Account, FAILED, LOCKOUT_OVER, STILL_CHECKING, UNLOCKING};
+use scootui::entry::{Avatar, AvatarPainter};
 use scootui::entry::{
     FieldMotion, FieldPainter, FieldStyle, FieldView, MessageKind, MessageLine, MessagePainter,
     PasswordEntry, PasswordFieldState, RowShare, SecretBuf, SecretStore,
@@ -44,7 +51,7 @@ mod tests;
 /// Medium: the name and the hero's date.
 pub(crate) const MEDIUM: u16 = 500;
 const MEDIUM_FACE: Face = Face::weight(MEDIUM);
-/// Semibold: the kicker and the avatar's initials (the lab's 600).
+/// Semibold: the kicker (the lab's 600).
 pub(crate) const SEMIBOLD: u16 = 600;
 const SEMIBOLD_FACE: Face = Face::weight(SEMIBOLD);
 /// Every weight the screen draws besides the body's: what the font loads
@@ -70,32 +77,77 @@ pub struct CardContent<'a, S: SecretStore = SecretBuf> {
     pub message: &'a MessageLine,
 }
 
-/// The auth kit's painters for one output's scale and field size: built
-/// when the card is first drawn there, again only when those change.
+/// The auth kit's painters for one output's scale, field size and avatar
+/// size: built when the card is first drawn there, again only when those
+/// change.
 #[derive(Debug, Clone)]
 pub struct Kit {
     pub field: FieldPainter,
     pub message: MessagePainter,
+    avatar: AvatarPainter,
+    /// The card's avatar box this kit was built for (device px): what
+    /// [`Self::fits`] compares, since the painter's own diameter can differ.
+    avatar_box: u32,
+    /// The avatar tiles, for the fontless fallback.
+    tiles: AvatarPalette,
     scale: u32,
     compact: bool,
 }
 
 impl Kit {
-    pub fn new(look: &Look, dark: bool, scale: u32, compact: bool) -> Self {
+    /// The painters for `card` at `scale`, in `look`'s colors.
+    pub fn new(look: &Look, dark: bool, scale: u32, card: &Card) -> Self {
         let style = field_style(look, dark);
+        let scale = scale.max(1);
         let scale_f = scale as f32;
         Self {
-            message: MessagePainter::new(&style, scale_f, compact),
+            message: MessagePainter::new(&style, scale_f, card.compact),
+            avatar: avatar_painter(style, card.avatar.w, scale),
+            avatar_box: card.avatar.w,
+            tiles: AvatarPalette::new(dark, look.background, look.foreground),
             field: FieldPainter::new(style, scale_f),
             scale,
-            compact,
+            compact: card.compact,
         }
     }
 
-    /// Whether this kit draws at `scale` with the `compact` field.
-    pub fn fits(&self, scale: u32, compact: bool) -> bool {
-        self.scale == scale && self.compact == compact
+    /// Whether this kit draws `card` at `scale`.
+    pub fn fits(&self, scale: u32, card: &Card) -> bool {
+        self.scale == scale && self.compact == card.compact && self.avatar_box == card.avatar.w
     }
+
+    /// The avatar's side in device px: what [`Avatar::prepare`] takes.
+    pub fn avatar_diameter(&self) -> u32 {
+        self.avatar.diameter()
+    }
+
+    /// Where the disc's top-left sits in the card's avatar box `disc`:
+    /// centred, so a disc the painter rounds or caps below the box stays
+    /// in place. Defensive: today the disc always fills the box.
+    pub fn avatar_origin(&self, disc: Rect) -> (u32, u32) {
+        let inset = |side: u32| side.saturating_sub(self.avatar.diameter()) / 2;
+        (disc.x + inset(disc.w), disc.y + inset(disc.h))
+    }
+
+    /// What the avatar paints in the card's avatar box `disc`, its contact
+    /// shadow included.
+    pub fn avatar_damage(&self, disc: Rect) -> scootui::region::Rect {
+        let (x, y) = self.avatar_origin(disc);
+        self.avatar.damage(x, y)
+    }
+}
+
+/// The largest scale scootui's avatar painter draws at.
+const AVATAR_MAX_SCALE: u32 = 4;
+
+/// A painter whose disc fills a `side`-px avatar box at `scale`. scootui
+/// draws avatars at up to 4x; past it (scootlock scales to 8x) the disc is
+/// asked for in 4x logical pixels, so past 4x the circle still fills its
+/// box, but its contact shadow, hairline and picture detail stay at 4x
+/// (named in the lab's `gap:auth-avatar`).
+fn avatar_painter(style: FieldStyle, side: u32, scale: u32) -> AvatarPainter {
+    let at = scale.clamp(1, AVATAR_MAX_SCALE);
+    AvatarPainter::new(style, side / at, at as f32)
 }
 
 /// The kit's field colors from the look: its palette roles, the look's
@@ -697,8 +749,9 @@ fn fill_capsule(canvas: &mut Canvas<'_>, rect: Rect, color: Color, alpha: f32) {
     }
 }
 
-/// Paint the user stack: the avatar and the name, then the kit's field
-/// (its dots from the entry) and the message row under it.
+/// Paint the user stack: the avatar (its picture when prepared for the
+/// kit's diameter, see [`Kit::avatar_diameter`]) and the name, then the
+/// kit's field (its dots from the entry) and the message row under it.
 pub fn paint_card<S: SecretStore>(
     canvas: &mut Canvas<'_>,
     mut text: Option<&mut Text>,
@@ -706,8 +759,9 @@ pub fn paint_card<S: SecretStore>(
     card: &Card,
     content: &CardContent<'_, S>,
     kit: &Kit,
+    avatar: &Avatar,
 ) {
-    paint_avatar(canvas, text.as_deref_mut(), look, card, content.name);
+    paint_avatar(canvas, text.as_deref_mut(), look, card, kit, avatar);
     let Some(text) = text else {
         paint_fontless_field(canvas, look, card, content, kit);
         return;
@@ -783,61 +837,30 @@ fn paint_fontless_field<S: SecretStore>(
     }
 }
 
+/// The avatar: the kit's painter with a font; without one, the user's
+/// tile and the hairline (the initials and the picture go with the font).
 fn paint_avatar(
     canvas: &mut Canvas<'_>,
     text: Option<&mut Text>,
     look: &Look,
     card: &Card,
-    name: &str,
+    kit: &Kit,
+    avatar: &Avatar,
 ) {
     let disc = card.avatar;
     if disc.is_empty() {
         return;
     }
-    fill_capsule(canvas, disc, look.accent, 1.0);
+    if let Some(text) = text {
+        let (x, y) = kit.avatar_origin(disc);
+        kit.avatar.paint(canvas, text, avatar, x, y);
+        return;
+    }
+    fill_capsule(canvas, disc, kit.tiles.of_hue(avatar.hue()).fill, 1.0);
     let px = card.px as f32;
     shade(canvas, disc, card.px, -1.0, look.foreground, |d, _| {
         band(d, 0.0, px) * HAIRLINE
     });
-    let Some(text) = text else {
-        return;
-    };
-    let mut buf = [0u8; 8];
-    let initials = initials(name, &mut buf);
-    let line = Line {
-        rect: disc,
-        em: card.initial_em,
-        align: Align::Center,
-    };
-    draw_line(
-        canvas,
-        text,
-        line,
-        initials,
-        SEMIBOLD_FACE,
-        0.0,
-        look.accent_fg,
-    );
-}
-
-/// The first letter (uppercased) of each of the first two words of
-/// `name`, written into `buf`.
-pub fn initials<'b>(name: &str, buf: &'b mut [u8; 8]) -> &'b str {
-    let mut len = 0;
-    for word in name.split_whitespace().take(2) {
-        let Some(c) = word.chars().find(|c| c.is_alphanumeric()) else {
-            continue;
-        };
-        let upper = c.to_uppercase().next().unwrap_or(c);
-        let mut tmp = [0u8; 4];
-        let encoded = upper.encode_utf8(&mut tmp);
-        let Some(slot) = buf.get_mut(len..len + encoded.len()) else {
-            break;
-        };
-        slot.copy_from_slice(encoded.as_bytes());
-        len += encoded.len();
-    }
-    std::str::from_utf8(buf.get(..len).unwrap_or(&[])).unwrap_or("")
 }
 
 /// The layout chip's short name: what an `(XX)` in the layout's name

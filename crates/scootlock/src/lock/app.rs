@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use scoot_rt::tz::tzif::Tz;
-use scootui::entry::{MessageLine, PasswordEntry, SecretBuf};
+use scootui::entry::{Avatar, MessageLine, PasswordEntry, SecretBuf};
 use scootui::text::Text;
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_keyboard::WlKeyboard;
@@ -81,6 +81,9 @@ pub struct Ui {
     pub clock: ClockText,
     pub tz: Tz,
     pub name: String,
+    /// The user's avatar: their picture once `load_ui` read it, scaled
+    /// for each output's diameter when that output's kit is built.
+    pub avatar: Avatar,
     /// The authenticator's message (PAM's text, bounded on arrival), if
     /// any: what [`view::row_for`] shows in its place.
     pub message: Option<String>,
@@ -492,6 +495,7 @@ impl App {
             text,
             clock,
             name,
+            avatar,
             message,
             row,
             epoch,
@@ -537,6 +541,7 @@ impl App {
                 picture: picture.as_ref(),
                 clock,
                 card,
+                avatar,
             };
             lock.present(
                 output.scale,

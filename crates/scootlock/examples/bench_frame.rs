@@ -57,9 +57,15 @@ fn main() {
         let band_box = card_band.rect;
         let local = l.within(band_box);
         let mut buffer = vec![0u8; (band_box.w * band_box.h * 4) as usize];
-        let kit = Kit::new(&look, true, scale, card.compact);
+        let kit = Kit::new(&look, true, scale, &card);
         let inks = view::Inks::new(&look, look.background, true);
         let clock = scootlock::clock::ClockText::default();
+        // The worst avatar: a picture, scaled for this size up front.
+        let mut avatar = scootui::entry::Avatar::new("ada", "Ada Lovelace").with_picture(
+            scootui::entry::AvatarPicture::new(&[200u8, 120, 60, 255].repeat(256 * 256), 256, 256)
+                .expect("picture"),
+        );
+        avatar.prepare(kit.avatar_diameter());
         let line = MessageLine::new(LOCK_MESSAGE);
         let mut store = [0u8; 64];
         let mut entry = PasswordEntry::new(&mut store[..]);
@@ -81,7 +87,7 @@ fn main() {
                     layout: &local,
                     clock: &clock,
                     inks,
-                    card: Some((&content, &kit)),
+                    card: Some((&content, &kit, &avatar)),
                 };
                 band::paint(
                     buffer,
