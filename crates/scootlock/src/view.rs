@@ -123,7 +123,7 @@ impl Kit {
 
     /// Where the disc's top-left sits in the card's avatar box `disc`:
     /// centred, so a disc the painter rounds or caps below the box stays
-    /// in place.
+    /// in place. Defensive: today the disc always fills the box.
     pub fn avatar_origin(&self, disc: Rect) -> (u32, u32) {
         let inset = |side: u32| side.saturating_sub(self.avatar.diameter()) / 2;
         (disc.x + inset(disc.w), disc.y + inset(disc.h))
@@ -142,8 +142,9 @@ const AVATAR_MAX_SCALE: u32 = 4;
 
 /// A painter whose disc fills a `side`-px avatar box at `scale`. scootui
 /// draws avatars at up to 4x; past it (scootlock scales to 8x) the disc is
-/// asked for in 4x logical pixels, so it still fills the box and only its
-/// contact shadow keeps the 4x blur (named in the lab's `gap:auth-avatar`).
+/// asked for in 4x logical pixels, so past 4x the circle still fills its
+/// box, but its contact shadow, hairline and picture detail stay at 4x
+/// (named in the lab's `gap:auth-avatar`).
 fn avatar_painter(style: FieldStyle, side: u32, scale: u32) -> AvatarPainter {
     let at = scale.clamp(1, AVATAR_MAX_SCALE);
     AvatarPainter::new(style, side / at, at as f32)
