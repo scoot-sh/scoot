@@ -18,9 +18,10 @@
 //! eventfd the poll loop watches, so the loop sleeps without a timeout and
 //! wakes exactly when there is something to read. A guard on the thread's
 //! stack writes the eventfd once more when the thread ends for any
-//! reason, unwinding included, so a worker that dies is noticed (the
-//! channel then reads as disconnected) instead of leaving the loop waiting
-//! forever.
+//! reason, unwinding included, and only after everything else the thread
+//! holds has dropped (the event sender with it), so a worker that dies is
+//! noticed (the channel then reads as disconnected) instead of leaving the
+//! loop waiting forever.
 //!
 //! ## Failure is never success
 //!
@@ -107,7 +108,7 @@ impl Worker {
     /// Start the thread with `auth`. The secret pages are allocated here,
     /// once; with no locked region for them the worker is not started
     /// ([`crate::secret::locked`]).
-    pub fn spawn<A: Authenticator>(mut auth: A) -> io::Result<Self> {
+    pub fn spawn<A: Authenticator>(auth: A) -> io::Result<Self> {
         let wake_fd = Arc::new(rustix::event::eventfd(
             0,
             EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK,
@@ -122,7 +123,20 @@ impl Worker {
         let thread = std::thread::Builder::new()
             .name(String::from("scootlock-auth"))
             .spawn(move || {
+                // The guard first, so it drops (and wakes the loop) last.
+                // Everything else the thread holds is moved into locals
+                // declared after it, which drop before it, unwinding
+                // included: by the wakeup the event sender is gone, so the
+                // loop reads the channel as disconnected (`Gone`) even
+                // though the thread has not finished yet. Left as closure
+                // captures they would drop *after* the guard, and a poll
+                // in between would see an empty, connected channel and a
+                // running thread, then sleep forever with no wakeup left.
                 let _guard = WakeOnExit(Arc::clone(&thread_wake));
+                let mut auth = auth;
+                let request_rx = request_rx;
+                let event_tx = event_tx;
+                let thread_secret = thread_secret;
                 run(
                     &mut auth,
                     &request_rx,

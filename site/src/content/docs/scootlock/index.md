@@ -27,7 +27,22 @@ Without the profile, scoot runs scootlock itself: `Super+Escape`, `scoot
 msg lock`, and after `[lock] idle_timeout` seconds without input ([Lock](../scoot/configure.md#lock)).
 It stays in the foreground until you unlock, so an idle daemon that waits
 for each command to exit (swayidle with `-w`) must start it in the
-background.
+background. To know when the lock is up, pass `--ready-fd`: scootlock
+writes a newline to that file descriptor once the session is locked and
+the lock screen is on every output, then closes it. If scootlock exits
+first, the descriptor closes with nothing written and the exit status
+says why:
+
+```sh
+# Wait until the lock is up, at most 5 seconds, then go on.
+exec 3< <(exec scootlock --ready-fd 3 3>&1 >&2)
+read -r -t 5 _ <&3 && echo locked
+```
+
+An output that shows nothing (one that is powered off) delays the
+newline by at most 2 seconds after the compositor confirms the lock; the
+compositor's own lock backdrop covers that output, and scootlock logs
+its name.
 
 ## Set up PAM first
 
@@ -76,6 +91,7 @@ keep the name `scootlock`.
 | Option | What it does |
 |---|---|
 | `--font PATH` | Draw text with this font file instead of the look's |
+| `--ready-fd FD` | Write a newline to file descriptor FD (3 or more) once the lock is up, then close it. A descriptor that is not open for writing is a bad command line (status 2) |
 | `--help` | Print help |
 | `--version` | Print the version |
 
@@ -87,9 +103,13 @@ is checked.
 | Status | Meaning |
 |---|---|
 | 0 | Unlocked: PAM accepted the password |
-| 1 | Could not lock, or had to stop while locked. If it stopped while locked, the session stays locked |
-| 2 | Bad command line |
+| 1 | Did not lock: scootlock stopped before asking the compositor for the lock (no compositor, no lock protocol, no account). The session is as it was |
+| 2 | Bad command line. Nothing was locked |
 | 3 | Another locker already holds the lock |
+| 4 | Stopped after asking for the lock, without unlocking. The session stays locked: run scootlock again to unlock (see [If scootlock crashes](#if-scootlock-crashes)) |
+
+A scootlock killed by a signal (SIGTERM, SIGKILL) has no status of its
+own; the session stays locked then too.
 
 ## If scootlock crashes
 

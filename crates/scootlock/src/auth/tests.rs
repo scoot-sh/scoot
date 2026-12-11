@@ -228,6 +228,54 @@ fn a_worker_that_dies_is_gone_never_a_success() {
     assert_eq!(worker.submit(b"again"), Err(SubmitError::Gone));
 }
 
+/// Panics inside the check, and is slow to drop: the thread's teardown
+/// after its last local (the authenticator is dropped with the thread's
+/// other state) takes this long.
+struct PanickingSlowToDrop;
+
+impl Authenticator for PanickingSlowToDrop {
+    fn check(&mut self, _: &[u8], _: &mut dyn FnMut(Note)) -> Verdict {
+        panic!("a module blew up");
+    }
+}
+
+impl Drop for PanickingSlowToDrop {
+    fn drop(&mut self) {
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// A worker that dies is reported `Gone` from the wakeups its death
+/// makes, with no timer to re-poll: the locker's loop sleeps on the wake
+/// fd with no timeout, so a last wakeup that comes before the channel
+/// reads as disconnected (and the thread as finished) would hang it
+/// forever, the session locked with nothing to unlock it. The slow drop
+/// holds the thread's teardown open across that wakeup.
+#[test]
+fn a_dying_worker_is_noticed_from_its_own_wakeups_alone() {
+    let mut worker = Worker::spawn(PanickingSlowToDrop).unwrap();
+    worker.submit(b"pw").unwrap();
+    loop {
+        let wake = worker.wake_fd();
+        let mut fds = [rustix::event::PollFd::new(
+            &wake,
+            rustix::event::PollFlags::IN,
+        )];
+        let ready = rustix::event::poll(
+            &mut fds,
+            Some(&rustix::time::Timespec {
+                tv_sec: 5,
+                tv_nsec: 0,
+            }),
+        )
+        .unwrap();
+        assert!(ready > 0, "the worker died but no wakeup reported it");
+        if worker.poll(|_| {}) == Err(Gone) {
+            break;
+        }
+    }
+}
+
 /// A small deterministic generator for the property tests.
 struct XorShift(u64);
 

@@ -368,3 +368,73 @@ fn the_service_name_is_scootlock() {
     let name: &CStr = crate::auth::PAM_SERVICE;
     assert_eq!(name, c"scootlock");
 }
+
+mod ready_fd {
+    use std::io::Read;
+    use std::os::fd::IntoRawFd;
+
+    use super::super::ready::{ReadyFd, TakeError};
+
+    fn pipe() -> (std::io::PipeReader, std::io::PipeWriter) {
+        std::io::pipe().unwrap()
+    }
+
+    #[test]
+    fn a_taken_ready_fd_is_close_on_exec() {
+        let (_reader, writer) = pipe();
+        // A pipe end std made is already close-on-exec: clear it, as an
+        // inherited descriptor arrives.
+        rustix::io::fcntl_setfd(&writer, rustix::io::FdFlags::empty()).unwrap();
+        let ready = ReadyFd::take(writer.into_raw_fd()).unwrap();
+        assert!(ready.is_close_on_exec());
+    }
+
+    #[test]
+    fn signalling_writes_one_newline_then_closes() {
+        let (mut reader, writer) = pipe();
+        let ready = ReadyFd::take(writer.into_raw_fd()).unwrap();
+        ready.signal();
+        let mut got = Vec::new();
+        // EOF arrives only once the descriptor is closed.
+        reader.read_to_end(&mut got).unwrap();
+        assert_eq!(got, b"\n");
+    }
+
+    #[test]
+    fn signalling_a_reader_that_has_gone_is_harmless() {
+        let (reader, writer) = pipe();
+        drop(reader);
+        let ready = ReadyFd::take(writer.into_raw_fd()).unwrap();
+        // EPIPE (SIGPIPE is ignored by the Rust runtime): no panic, no exit.
+        ready.signal();
+    }
+
+    #[test]
+    fn a_ready_fd_below_three_is_refused() {
+        for raw in [-1, 0, 1, 2] {
+            assert!(
+                matches!(ReadyFd::take(raw), Err(TakeError::Stdio(_))),
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ready_fd_that_is_not_open_is_refused() {
+        // Past any RLIMIT_NOFILE: never open, so no other test's
+        // descriptor can be taken by mistake.
+        assert!(matches!(
+            ReadyFd::take(1 << 30),
+            Err(TakeError::NotOpen(_, _))
+        ));
+    }
+
+    #[test]
+    fn a_read_only_ready_fd_is_refused() {
+        let (reader, _writer) = pipe();
+        assert!(matches!(
+            ReadyFd::take(reader.into_raw_fd()),
+            Err(TakeError::NotWritable(_))
+        ));
+    }
+}
