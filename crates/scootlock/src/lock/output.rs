@@ -18,7 +18,8 @@
 //! it reach the screen together, never one without the other.
 //!
 //! A frame is drawn only when every band it touches has a free buffer,
-//! so a frame is never half committed.
+//! so a frame is never half shown (a band that commits before another
+//! fails waits, unshown, in its subsurface's cache).
 //!
 //! Nothing is ever written into a buffer the compositor may be reading: a
 //! new frame goes into a new buffer (the old one is destroyed after the
@@ -485,6 +486,9 @@ impl LockSurface {
             return;
         }
         for (at, drawn) in drawn.into_iter().enumerate() {
+            // A band that fails after another committed leaves that
+            // commit in its subsurface's cache, unshown: never half a
+            // frame on screen, though on the wire it may be.
             if drawn && !self.draw_band(at, inputs, shm, qh, global) {
                 return;
             }

@@ -52,6 +52,9 @@ pub fn child() {
         .ok()
         .map(|fd| fd.parse().unwrap());
     let options = scootlock::Options { font, ready_fd };
+    if let Some(dir) = std::env::var_os("SCOOTLOCK_CHILD_SMAPS") {
+        smaps_on_request(PathBuf::from(dir));
+    }
     let code = if let Some(dir) = mode.strip_prefix("pam:") {
         let dir = CString::new(dir).unwrap();
         scootlock::run_with(&options, |user| {
@@ -70,4 +73,27 @@ pub fn child() {
         scootlock::run_with(&options, |_| Scripted(mode))
     };
     std::process::exit(code);
+}
+
+/// The locker's own `/proc/self/smaps`, on request: whenever `request`
+/// appears in `dir`, a copy lands in `dir/smaps` (written whole, then
+/// renamed) and the request goes. The locker makes itself undumpable, so
+/// only the process itself can read its smaps (another, even of the same
+/// uid, needs ptrace access); this thread reads them from inside. Test
+/// binary only, behind `SCOOTLOCK_CHILD_SMAPS`, read here and nowhere in
+/// the crate.
+fn smaps_on_request(dir: PathBuf) {
+    std::thread::spawn(move || {
+        let request = dir.join("request");
+        loop {
+            if request.exists() {
+                let smaps = std::fs::read("/proc/self/smaps").unwrap();
+                let partial = dir.join("smaps.partial");
+                std::fs::write(&partial, smaps).unwrap();
+                std::fs::rename(&partial, dir.join("smaps")).unwrap();
+                std::fs::remove_file(&request).unwrap();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
 }

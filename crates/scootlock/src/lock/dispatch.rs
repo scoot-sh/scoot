@@ -204,14 +204,18 @@ impl Dispatch<ext_session_lock_surface_v1::ExtSessionLockSurfaceV1, u32> for App
 impl Dispatch<wl_surface::WlSurface, u32> for App {
     fn event(
         app: &mut App,
-        _: &wl_surface::WlSurface,
+        surface: &wl_surface::WlSurface,
         event: wl_surface::Event,
         global: &u32,
         _: &Connection,
         _: &QueueHandle<App>,
     ) {
+        // The bands' surfaces share the output's user data: only the lock
+        // surface's own preferred scale counts (a band's could be stale
+        // on a compositor that scores each surface on its own).
         if let wl_surface::Event::PreferredBufferScale { factor } = event
             && let Some(lock) = app.output_mut(*global).and_then(|o| o.lock.as_mut())
+            && &lock.surface == surface
         {
             lock.prefer_scale(factor);
         }

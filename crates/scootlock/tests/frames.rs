@@ -45,6 +45,10 @@ fn session(tag: &str, outputs: u32) -> Option<Session> {
 }
 
 fn locker(session: &Session, mode: &str, tag: &str) -> Child {
+    locker_command(session, mode, tag).spawn().unwrap()
+}
+
+fn locker_command(session: &Session, mode: &str, tag: &str) -> Command {
     let exe = std::env::current_exe().unwrap();
     let mut command: Command = session.scratch.command(&exe);
     command
@@ -56,7 +60,18 @@ fn locker(session: &Session, mode: &str, tag: &str) -> Child {
         .stderr(
             std::fs::File::create(session.scratch.0.join(format!("locker-{tag}.log"))).unwrap(),
         );
-    command.spawn().unwrap()
+    command
+}
+
+/// The locker's own smaps, read by the locker itself (`common::child`'s
+/// `SCOOTLOCK_CHILD_SMAPS` hook): it is undumpable, so another process
+/// may read its `/proc/PID/smaps` only as root.
+fn own_smaps(dir: &Path) -> String {
+    let out = dir.join("smaps");
+    let _ = std::fs::remove_file(&out);
+    std::fs::write(dir.join("request"), b"").unwrap();
+    wait("the locker's smaps", || out.is_file());
+    std::fs::read_to_string(out).unwrap()
 }
 
 fn locked(session: &Session) -> bool {
@@ -135,12 +150,11 @@ fn settled_card(session: &Session) -> Vec<[u8; 3]> {
     }
 }
 
-/// The sizes (kB) of the locker's `memfd:scootlock` mappings, and the
-/// most any one anonymous mapping holds resident (kB), from its smaps.
+/// The sizes (kB) of the `memfd:scootlock` mappings in `smaps`, and the
+/// most any one anonymous mapping holds resident (kB).
 /// Resident, not size: an allocator arena reserves far more address space
 /// than it ever touches.
-fn mappings(pid: u32) -> (Vec<u64>, u64) {
-    let smaps = std::fs::read_to_string(format!("/proc/{pid}/smaps")).unwrap();
+fn mappings(smaps: &str) -> (Vec<u64>, u64) {
     let mut memfd = Vec::new();
     let mut anon_max = 0;
     let mut current: Option<bool> = None;
@@ -180,9 +194,11 @@ fn each_output_keeps_one_full_frame_buffer_and_no_full_frame_copy() {
     let Some(session) = session("budget", 2) else {
         return;
     };
-    let child = locker(&session, "password:x", "budget");
-    let pid = child.id();
-    let _child = Reaper(child);
+    let dir = session.scratch.0.join("smaps");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut command = locker_command(&session, "password:x", "budget");
+    command.env("SCOOTLOCK_CHILD_SMAPS", &dir);
+    let _child = Reaper(command.spawn().unwrap());
     wait("locked", || locked(&session));
     wait_drawn(&session, 2);
     // A few keys apart, so both of the card band's buffers are in use.
@@ -195,7 +211,7 @@ fn each_output_keeps_one_full_frame_buffer_and_no_full_frame_copy() {
         session.scoot_screenshot(1).at(x, y) == ACCENT
     });
     let frame_kb = u64::from(W * H * 4).div_ceil(1024);
-    let (memfd, anon_max) = mappings(pid);
+    let (memfd, anon_max) = mappings(&own_smaps(&dir));
     let full: Vec<_> = memfd.iter().filter(|kb| **kb >= frame_kb).collect();
     assert_eq!(full.len(), 2, "one full frame per output: {memfd:?} kB");
     let bands: u64 = memfd.iter().filter(|kb| **kb < frame_kb).sum();
