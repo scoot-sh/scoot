@@ -6090,7 +6090,8 @@ let
   # `scootlock` that speaks `--ready-fd`: it writes the ready line after
   # 0.2 s and keeps running (`ok`), exits before it is ready (`busy`: 3,
   # another locker; `left`: 4, stopped after asking for the lock;
-  # `early`: 1, did not lock), or never gets ready (`hang`).
+  # `early`: 1, did not lock), never gets ready (`hang`), or closes the
+  # pipe and keeps running (`closer`).
   fakeLockRunner = pkgs.writeShellScriptBin "scootlock" ''
     echo "$$" > "$LOCK_T/pid"
     [ "$1" = --ready-fd ] && [ "$#" = 2 ] || exit 9
@@ -6100,6 +6101,7 @@ let
       left) exit 4 ;;
       early) exit 1 ;;
       hang) exec ${pkgs.coreutils}/bin/sleep 30 ;;
+      closer) exec {fd}>&-; exec ${pkgs.coreutils}/bin/sleep 30 ;;
     esac
     ${pkgs.coreutils}/bin/sleep 0.2
     : > "$LOCK_T/locked"
@@ -18992,7 +18994,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      well under the bound and saying nothing, so a read that never
     #      matches fails here instead of passing on the bound -- passes
     #      scootlock's own status through when it exits before ready (1,
-    #      3, 4), and exits 1, logging, at its bound when it never gets
+    #      3, 4), exits 1, logging, about 1 s after a pipe closed without
+    #      an exit, and exits 1, logging, at its bound when it never gets
     #      ready.
     grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker}'" ${idleScootlockConf}
     grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleScootlockLocker} --before-sleep'" ${idleScootlockConf}
@@ -19021,6 +19024,13 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
         [ "$status" = "''${pair#*:}" ] || { echo "the scootlock locker hid scootlock's exit ''${pair#*:} (got $status) (11a)" >&2; exit 1; }
         [ $(( $(date +%s) - t0 )) -le 2 ] || { echo "the locker waited out its bound after scootlock exited (''${pair%%:*}) (11a)" >&2; exit 1; }
       done
+      status=0
+      t0=$(date +%s)
+      LOCK_T_MODE=closer ${idleScootlockRunLocker} 2>"$LOCK_T/err" || status=$?
+      [ "$status" = 1 ] || { echo "a pipe closed without an exit returned $status, not 1 (11a)" >&2; exit 1; }
+      grep -q "closed its ready pipe without exiting" "$LOCK_T/err" || { echo "no closed-pipe message (11a): $(cat "$LOCK_T/err")" >&2; exit 1; }
+      [ $(( $(date +%s) - t0 )) -le 3 ] || { echo "the wait after the pipe closed was not bounded (11a)" >&2; exit 1; }
+      kill "$(cat "$LOCK_T/pid")"
       start=$(date +%s)
       status=0
       LOCK_T_MODE=hang ${idleScootlockRunLocker} 2>"$LOCK_T/err" || status=$?

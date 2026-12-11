@@ -267,6 +267,8 @@ let
   # EOF with no line means scootlock exited first: its own status passes
   # through (1: it did not lock; 3: another locker holds the lock; 4: it
   # stopped after asking for the lock, so the session stays locked). The
+  # wait for that status is bounded too (about 1 s): a scootlock that
+  # closed the pipe and kept running gets exit 1 and a log line. The
   # wait is bounded, so a hung locker never wedges swayidle: 5 s for the
   # `lock` event, 30 s with `--before-sleep` (at least logind's default
   # `InhibitDelayMaxSec` of 5 s, which caps the sleep delay anyway: past
@@ -285,6 +287,15 @@ let
     if IFS= read -r -t "$limit" _ <&3; then
       exit 0
     elif [ "$?" -le 128 ]; then
+      tries=0
+      while kill -0 "$pid" 2>/dev/null; do
+        if [ "$tries" -ge 20 ]; then
+          echo "scoot-locker: scootlock closed its ready pipe without exiting, not waiting longer" >&2
+          exit 1
+        fi
+        ${lib.getExe' pkgs.coreutils "sleep"} 0.05
+        tries=$((tries + 1))
+      done
       wait "$pid"
       exit $?
     fi
