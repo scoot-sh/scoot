@@ -6339,6 +6339,17 @@ fn greet_with_scene(fixture: &Fixture, scene: Option<&str>) -> toml::Table {
     let fonts = fixture._root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
+    // The font files' mtimes ride the cache key: pin them, or the rewrite
+    // above would key every apply apart whatever the scene.
+    for entry in std::fs::read_dir(&fonts).expect("the fonts") {
+        let path = entry.expect("a font").path();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("a font file");
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))
+            .expect("a pinned mtime");
+    }
     let mut compositor = FakeCompositor::not_running();
     apply_with_live(
         "look-a",
@@ -6411,6 +6422,32 @@ fn the_lock_text_follows_the_scene_beside_the_worn_wallpaper() {
     );
     // A scene that does not read names no subject.
     assert_eq!(text_side(&greet_with_scene(&fixture, Some("{"))), None);
+}
+
+#[test]
+fn the_scenes_composition_keys_the_cached_render() {
+    // The same look, image and files: only the scene beside the image
+    // changes, so only the composition in the cache key can tell the
+    // renders apart.
+    let fixture = fixture_with_image("lock-scene-cache", "");
+    let mut dirs = Vec::new();
+    for scene in [
+        None,
+        Some(r#"{"composition":"left"}"#),
+        Some(r#"{"composition":"center"}"#),
+        Some(r#"{"composition":"right"}"#),
+    ] {
+        greet_with_scene(&fixture, scene);
+        dirs.push(PathBuf::from(&record_of(&fixture.state).rendered));
+    }
+    for (i, a) in dirs.iter().enumerate() {
+        for b in &dirs[i + 1..] {
+            assert_ne!(a, b, "two compositions shared a cached render");
+        }
+    }
+    // Back to the first scene: the same key, so the same directory.
+    greet_with_scene(&fixture, Some(r#"{"composition":"left"}"#));
+    assert_eq!(PathBuf::from(&record_of(&fixture.state).rendered), dirs[1]);
 }
 
 #[test]
