@@ -107,8 +107,8 @@ pin in `nix/design-lab.nix`.
   (`shape.ring-glow`) and staircase corners, scootbar with every module
   kind and its popups, scootlaunch, the Alt+Tab window switcher, a
   scootnotify stack and its notification center, the wob OSD and
-  scootlock's lock screen (aspirational mode only; native mode shows the
-  swaylock-effects lock that ships). Geometry follows the Rust sources
+  scootlock's lock screen (both modes; its subject-aware side and the card
+  and column directions in aspirational mode only). Geometry follows the Rust sources
   (`scoot-core` layout math, `scootlaunch/src/layout.rs`,
   `scootnotify/src/view/layout.rs`, `scootui/src/popup/layout.rs`). The
   **Greeter** surface replaces the desktop with scootgreet's login screen,
@@ -240,7 +240,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.setCenter({ open?, variant?, ... })` | the notification center mock: its direction (see [LOOKS.md](LOOKS.md#notifications)), do-not-disturb, collapsed apps, focus, the pointer on an entry, the empty state, `icons` (the sample Power group's app icon on its tile) |
   | `lab.setGreeter({ open?, variant?, scenario?, ... })` | the login greeter mock (lab-only; see [LOOKS.md](LOOKS.md#the-greeter)): its direction, scenario, users, session, power confirm, lockout and PAM messages. A bad key changes nothing. Returns the settings and what they show (`view`) |
   | `lab.describeGreeter()` | the greeter's directions, scenarios, field states, options and bounds; `current` (setGreeter's keys, so it round-trips) and what it shows |
-  | `lab.setLock({ open?, variant?, state?, ... })` | the lock screen mock (`gap:scootlock`; see [LOOKS.md](LOOKS.md#lock-screen)): its direction, the field's state, caps lock, layout, a PAM message, the focused or another output; refused input changes nothing |
+  | `lab.setLock({ open?, variant?, state?, ... })` | the lock screen mock (scootlock; `gap:lock-subject-side` and `gap:lock-directions` aspirational only; see [LOOKS.md](LOOKS.md#lock-screen)): its direction, the field's state, caps lock, layout, a PAM message, the focused or another output; refused input changes nothing |
   | `lab.setPicker({ open?, query?, focus?, wallpaper? })`, `lab.pickerAction(action)`, `lab.picker()` | the look picker, the twin of `scootlaunch --looks` (see [LOOKS.md](LOOKS.md#the-look-picker)): open, filter and focus it, press a key, read its state with every column's and row's rect. `geometry.ts` and `inks.ts` are ports of `geometry.rs` and `inks.rs`, pinned by `tests/picker.test.ts`; `scripts/picker-shots.mjs` takes screenshots and measures contrast |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives and style stages (`styleChain`), the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer or a `style` chain) |
   | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |

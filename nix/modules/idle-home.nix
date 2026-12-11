@@ -146,7 +146,7 @@ let
   # The locker's prompt leaves (no colors, no background): keep the
   # indicator always visible, say what to do in it, and compose the
   # message banner over the background image. Read only with
-  # `lock.daemon = "swaylock-effects"` (the default): stock swaylock
+  # `lock.daemon = "swaylock-effects"`: stock swaylock
   # refuses these keys, so beside it the set is empty and the config
   # stays colors plus the shared background above.
   lockEffects = lib.optionalAttrs (idle.lock.daemon == "swaylock-effects") {
@@ -456,7 +456,7 @@ in
             )
           else
             null;
-        defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.swaylock-effects or null by default, pkgs.swaylock or null beside daemon = \"swaylock\", pkgs.scootlock or null beside daemon = \"scootlock\" -- the flake's own build through its wrapper or overlay) else null";
+        defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.scootlock or null by default -- the flake's own build through its wrapper or overlay -- pkgs.swaylock-effects or null beside daemon = \"swaylock-effects\", pkgs.swaylock or null beside daemon = \"swaylock\") else null";
         description = ''
           The locker package behind `daemon` (must speak its flags:
           the default follows the daemon, so the two never disagree).
@@ -628,6 +628,28 @@ in
             programs.scoot.desktop.idle.lock.package is null: set it
             explicitly (apply the overlay, or point at a locker that
             speaks the daemon's flags).
+          '';
+        }
+        # A package set by hand beside the default daemon: before
+        # scootlock was the default, `package = <a swaylock>` alone was
+        # the right pairing. Now the locker script would run that
+        # swaylock with `--ready-fd 3`, which it refuses (usage, exit 1),
+        # so nothing would ever lock. A failed rebuild is safe; a session
+        # that silently never locks is not.
+        {
+          assertion =
+            idle.lock.daemon != "scootlock"
+            || idle.lock.package == null
+            || (idle.lock.package.meta.mainProgram or (lib.getName idle.lock.package)) == "scootlock";
+          message = ''
+            programs.scoot.desktop.idle.lock.package is set to a locker
+            whose program is not `scootlock`, but
+            programs.scoot.desktop.idle.lock.daemon is "scootlock" (the
+            default since scootlock became the profile's locker): the
+            lock would run it with scootlock's flags and never lock. Set
+            `desktop.idle.lock.daemon = "swaylock-effects"` (or
+            "swaylock") to keep a swaylock package, or drop the
+            `package` override to use scootlock.
           '';
         }
       ];

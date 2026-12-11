@@ -97,6 +97,13 @@ describe("boundText's limits (twin of crates/scootui/src/bound_text.rs)", () => 
 })
 
 describe("nameKey (the duplicate-name fold)", () => {
+  it("holds the shared fixture scootui::bound_text::name_key reads", async () => {
+    const { nameKey } = await import("../src/scene/auth/text")
+    const cases = (JSON.parse(read("./fixtures/name-key.json")) as { cases: { name: string; input: string; expected: string }[] }).cases
+    expect(cases.length).toBeGreaterThanOrEqual(20)
+    for (const k of cases) expect(nameKey(k.input), k.name).toBe(k.expected)
+  })
+
   it("folds away every invisible a look-alike name could hide behind", async () => {
     const { nameKey } = await import("../src/scene/auth/text")
     const hidden = [0x200d, 0x200c, 0x00ad, 0x034f, 0xfe0f, 0x2061, 0x3164, 0x115f, 0x1160, 0xffa0, 0x200b, 0x2060, 0xe0041]

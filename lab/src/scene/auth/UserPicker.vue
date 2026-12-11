@@ -17,15 +17,15 @@
 //
 // "Other…" is always last: a "+" tile.
 import { computed, nextTick, ref, watch } from "vue"
-import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_ROWS_SHOWN } from "../../tokens/auth"
+import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_NAME_MAX, USER_ROWS_SHOWN } from "../../tokens/auth"
 import { contrastRatio, mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
 import { FROSTED, RADIUS, ROW_INSET, ROW_RADIUS } from "../../tokens/surface"
 import AuthGlyph from "./AuthGlyph.vue"
 import Avatar from "./Avatar.vue"
 import FocusRing from "./FocusRing.vue"
-import { boundText, BOUNDS, nameKey } from "./text"
 import { useAuthTheme } from "./theme"
+import { OTHER_TITLE, userRows } from "./user-rows"
 import { OTHER_USER, type AuthUser } from "./types"
 
 const props = withDefaults(
@@ -51,18 +51,13 @@ defineExpose({ focus: () => root.value?.querySelector<HTMLElement>("[data-chain]
 
 const OTHER = OTHER_USER
 const entries = computed(() => {
-  const names = props.users.map((u) => boundText(u.name, BOUNDS.name))
-  // Two names that look alike (ignorables and fillers removed, case folded) both show their login.
-  const folded = names.map(nameKey)
-  const dupes = new Set(folded.filter((n, i) => n && folded.indexOf(n) !== i))
-  const rows = props.users.map((u, i) => ({
+  const rows = userRows(props.users).map((r, i) => ({
     // The identity is the raw login; bounded text is for display only.
-    key: u.user,
-    user: u as AuthUser | null,
-    title: names[i] || boundText(u.user, BOUNDS.name),
-    sub: !names[i] || dupes.has(folded[i]!) ? boundText(u.user, BOUNDS.name) : "",
+    key: props.users[i]!.user,
+    user: props.users[i]! as AuthUser | null,
+    ...r,
   }))
-  return [...rows, { key: OTHER, user: null as AuthUser | null, title: "Other…", sub: "" }]
+  return [...rows, { key: OTHER, user: null as AuthUser | null, title: OTHER_TITLE, sub: "" }]
 })
 const index = computed(() => Math.max(0, entries.value.findIndex((e) => e.key === props.selected)))
 const chosen = computed(() => entries.value[index.value]!)
@@ -244,7 +239,7 @@ const inputStyle = computed(() => {
       >
         <Avatar v-if="chosen.user" :user="chosen.user" :size="AVATAR_SMALL" />
         <span v-else class="plus" :style="{ width: `${a.px(AVATAR_SMALL)}px`, height: `${a.px(AVATAR_SMALL)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}`, background: a.controlFill }"><AuthGlyph name="plus" :size="a.px(18)" /></span>
-        <span class="name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
+        <span class="name" :style="{ fontSize: `${a.px(20)}px`, maxWidth: `${a.px(USER_NAME_MAX)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
         <span class="chev" :style="{ color: a.fg, transform: open && !a.reduced ? 'rotate(180deg)' : 'none' }"><AuthGlyph name="chevron" :size="a.px(16)" :stroke="1.7" /></span>
         <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(AVATAR_SMALL + 8) / 2}px`" />
       </button>
@@ -337,6 +332,8 @@ const inputStyle = computed(() => {
   font-weight: 500;
   letter-spacing: -0.01em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .chev {
   display: grid;

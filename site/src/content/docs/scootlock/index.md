@@ -14,14 +14,10 @@ your look.
 scootlock               # lock now; returns after you unlock
 ```
 
-With the scoot Nix desktop profile, make scootlock the locker for idle,
-sleep, lid close and `Super+Escape` with one line in your home
-configuration (the scoot NixOS module already declares its PAM service;
-see [Idle and lock](../desktop/idle-lock.md#use-scootlock)):
-
-```nix title="home.nix"
-programs.scoot.desktop.idle.lock.daemon = "scootlock";
-```
+With the scoot Nix desktop profile, scootlock is the locker for idle,
+sleep, lid close and `Super+Escape`, and the scoot NixOS module
+declares its PAM service (see [Idle and lock](../desktop/idle-lock.md);
+[Use swaylock](../desktop/idle-lock.md#use-swaylock) switches back).
 
 Without the profile, scoot runs scootlock itself: `Super+Escape`, `scoot
 msg lock`, and after `[lock] idle_timeout` seconds without input ([Lock](../scoot/configure.md#lock)).
@@ -65,7 +61,10 @@ account include  login
 ```
 
 Your distribution's swaylock or hyprlock file is a good model; copy it and
-keep the name `scootlock`.
+keep the name `scootlock`. This is enough for a scootlock built against
+your system's PAM. A scootlock from Nix on a distro that is not NixOS
+cannot check passwords even with the file: see [Home-manager on
+another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 
 ## Use it
 
@@ -143,6 +142,15 @@ When scootbg runs, scootlock shows scootbg's blurred picture of each
 output's wallpaper. Otherwise it shows the look's background color. It
 never takes a screenshot, so nothing from your windows appears on the
 lock screen.
+
+Over the picture, scootlock darkens the side the clock and the password
+field sit on (or lightens it, on a light look) and adds a faint glow of
+the look's accent behind the clock. It darkens that side further when
+the picture under the text is too bright for the text to read at 4.5:1,
+so the clock and messages stay legible on any wallpaper.
+
+When the font has a display optical size (Inter's variable file does),
+the clock uses it. Other text uses the font's normal size.
 
 The colors and the font come from your look's login-screen fragment
 (`~/.local/state/scoot/look/greet.toml`), so the lock screen matches the

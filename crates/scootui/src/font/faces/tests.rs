@@ -259,6 +259,7 @@ fn mapped_collection(bytes: Vec<u8>) -> crate::font::Font {
         held: crate::font::Held::Mapped,
         mapped: Some(bytes),
         wght: None,
+        opsz: None,
     }
 }
 
@@ -319,4 +320,123 @@ fn a_collection_read_into_the_heap_gives_no_faces() {
     let loaded = text(&path, 500, &[700], true);
     assert_eq!(faces(&loaded), (400, vec![]));
     assert_eq!(loaded.measure(None, "3", 50.0), 30);
+}
+
+/// The text `regular` gives with `display` weights wanted at the display
+/// optical size.
+fn display_text(regular: &Path, weights: &[u16], display: &[u16]) -> Text {
+    let spec = Spec {
+        given: Some(regular),
+        weights,
+        display,
+        ..Spec::default()
+    };
+    let (text, note) = build(&spec, || panic!("walked")).unwrap();
+    assert_eq!(note, None, "a missing display face is never a note");
+    text
+}
+
+/// InterVariable's axes: `wght` 100..900, `opsz` 14..32.
+fn inter_variable(s: &Scratch) -> PathBuf {
+    s.write(
+        "InterVariable.ttf",
+        &testfont::build_variable_axes(
+            ['3'],
+            600,
+            &[(*b"opsz", 14, 14, 32), (*b"wght", 100, 400, 900)],
+        ),
+    )
+}
+
+#[test]
+fn a_variable_font_with_an_optical_size_axis_gives_display_faces() {
+    let s = Scratch::new("opsz");
+    let loaded = display_text(&inter_variable(&s), &[500], &[300]);
+    assert_eq!(loaded.display_faces().collect::<Vec<_>>(), [300]);
+    // The display face stays out of the text faces and plain runs.
+    assert_eq!(faces(&loaded), (400, vec![(500, false)]));
+    assert_eq!(loaded.drawn_weight(Face::weight(300)), 400);
+    // A display run draws it; an italic one never does.
+    assert_eq!(
+        loaded.drawn_weight(Face::weight(300).with_display(true)),
+        300
+    );
+    assert_eq!(
+        loaded.drawn_weight(Face::weight(300).with_display(true).with_italic(true)),
+        400
+    );
+    // Clamped to the `wght` axis like any instance.
+    let loaded = display_text(&inter_variable(&s), &[], &[50]);
+    assert_eq!(loaded.display_faces().collect::<Vec<_>>(), [100]);
+}
+
+#[test]
+fn display_faces_are_capped_and_a_heap_read_font_gives_one() {
+    let s = Scratch::new("opsz-caps");
+    // Read into the heap here (a scratch file is writable): each instance
+    // copies the file, so one display face.
+    let loaded = display_text(&inter_variable(&s), &[], &[300, 400, 500]);
+    assert_eq!(loaded.display_faces().count(), super::MAX_READ_DISPLAY);
+    // A display run at another weight draws the nearest display face.
+    assert_eq!(
+        loaded.drawn_weight(Face::weight(700).with_display(true)),
+        300
+    );
+}
+
+#[test]
+fn a_font_with_no_optical_size_gives_no_display_face_and_draws_the_text_face() {
+    let s = Scratch::new("no-opsz");
+    let variable = s.write(
+        "FaceVariable.ttf",
+        &testfont::build_variable(['3'], 600, (100, 900)),
+    );
+    let loaded = display_text(&variable, &[300], &[300]);
+    assert_eq!(loaded.display_faces().count(), 0);
+    assert_eq!(
+        loaded.drawn_weight(Face::weight(300).with_display(true)),
+        300
+    );
+    let regular = family(&s);
+    let loaded = display_text(&regular, &[], &[300]);
+    assert_eq!(loaded.display_faces().count(), 0);
+    assert_eq!(
+        loaded.drawn_weight(Face::weight(300).with_display(true)),
+        400
+    );
+}
+
+#[test]
+fn a_mapped_collection_gives_its_display_familys_faces() {
+    let font = mapped_collection(testfont::build_collection(&[
+        ("Inter", 400, false, 600),
+        ("Inter", 300, false, 650),
+        ("Inter Display", 300, false, 1300),
+        ("Inter Display", 400, false, 1400),
+        ("Inter Display", 300, true, 1500),
+        ("Inter Displayed", 300, false, 1600),
+    ]));
+    let loaded = super::load_display(&font, &[300, 400, 700]);
+    let got: Vec<(u16, bool)> = loaded.iter().map(|f| (f.weight, f.italic)).collect();
+    // 700 picks 400, already loaded; the italic and another family never.
+    assert_eq!(got, vec![(300, false), (400, false)]);
+    let mut text = Text::new(font.face.clone());
+    for face in loaded {
+        text = text.with_display_face(face.weight, face.font);
+    }
+    let width = |face: Face| text.measure_face(None, "3", 50.0, face);
+    assert_eq!(width(Face::weight(300).with_display(true)), 65);
+    assert_eq!(width(Face::weight(400).with_display(true)), 70);
+    assert_eq!(
+        width(Face::weight(300)),
+        30,
+        "plain runs keep the text face"
+    );
+    // No display family: none.
+    let plain = mapped_collection(testfont::build_collection(&[
+        ("Inter", 400, false, 600),
+        ("Inter", 300, false, 650),
+    ]));
+    assert!(super::load_display(&plain, &[300]).is_empty());
+    assert!(super::load_display(&font, &[]).is_empty());
 }

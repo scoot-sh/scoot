@@ -468,7 +468,7 @@ in
                 )
               else
                 null;
-            defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.swaylock-effects or null by default, pkgs.swaylock or null beside daemon = \"swaylock\", pkgs.scootlock or null beside daemon = \"scootlock\" -- the flake's own build through its wrapper or overlay) else null";
+            defaultText = lib.literalExpression "if pkgs.stdenv.hostPlatform.isLinux then (the package speaking idle.lock.daemon: pkgs.scootlock or null by default -- the flake's own build through its wrapper or overlay -- pkgs.swaylock-effects or null beside daemon = \"swaylock-effects\", pkgs.swaylock or null beside daemon = \"swaylock\") else null";
             description = ''
               The locker package to install system-wide (must speak the
               daemon's flags: the default follows the daemon, so the two

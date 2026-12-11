@@ -10,7 +10,7 @@
 // once at that bake. Here the showcase samples the wallpaper the page drew.
 
 import { contrastRatio, parseHex, toHex } from "../../tokens/color"
-import { GLOW_DARK, GLOW_LIGHT, SCRIM_CAP, SCRIM_DARK, SCRIM_HIGH_CONTRAST, SCRIM_LIGHT, SCRIM_STEP } from "../../tokens/auth"
+import { GLOW_DARK, GLOW_LIGHT, GLOW_STOPS as STOPS_PERMILLE, SCRIM_CAP, SCRIM_DARK, SCRIM_HIGH_CONTRAST, SCRIM_HOLD_PERMILLE, SCRIM_LIGHT, SCRIM_REACH_PERMILLE, SCRIM_STEP } from "../../tokens/auth"
 
 export type Side = "left" | "right" | "center"
 
@@ -28,8 +28,8 @@ export interface ScrimAlphas {
 }
 
 /** Where the gradient holds the text alpha, and where it reaches the subject's, as fractions of the width from the text side. */
-export const SCRIM_HOLD = 0.36
-export const SCRIM_REACH = 0.72
+export const SCRIM_HOLD = SCRIM_HOLD_PERMILLE / 1000
+export const SCRIM_REACH = SCRIM_REACH_PERMILLE / 1000
 
 /** The brief's starting scrim for a polarity (alphas 0..1). */
 export function defaultScrim(dark: boolean): ScrimAlphas {
@@ -68,12 +68,7 @@ export interface Glow {
 export const glowAlpha = (dark: boolean) => (dark ? GLOW_DARK : GLOW_LIGHT) / 255
 
 /** The glow's share of its alpha at `t` (0 center, 1 edge): a soft shoulder, then a long tail. */
-export const GLOW_STOPS: [number, number][] = [
-  [0, 1],
-  [0.35, 0.7],
-  [0.7, 0.22],
-  [1, 0],
-]
+export const GLOW_STOPS: [number, number][] = STOPS_PERMILLE.map(([t, k]) => [t / 1000, k / 1000])
 export function glowFalloff(t: number): number {
   if (t <= 0) return 1
   if (t >= 1) return 0
@@ -169,8 +164,10 @@ export function worstIn(c: Composite, rect: Rect, ink: string, inkAlpha = 1, fil
 /**
  * The bake-time solver: the text column's alpha, raised from the look's
  * start in SCRIM_STEP steps until `fg` reads 4.5:1 at the worst sample in
- * `column`, never past SCRIM_CAP. `reached` false when even the cap falls
- * short (the alpha is the cap then).
+ * `column`, up to SCRIM_CAP. When even the cap falls short, the text side
+ * takes high contrast's alpha (SCRIM_HIGH_CONTRAST), as scootlock's bake
+ * does (crates/scootlock/src/bake.rs); `reached` false when that falls
+ * short too.
  */
 export function solveScrim(c: Omit<Composite, "scrim">, start: ScrimAlphas, column: Rect, fg: string, need = 4.5): { scrim: ScrimAlphas; worst: number; reached: boolean } {
   let text = start.text
@@ -178,7 +175,7 @@ export function solveScrim(c: Omit<Composite, "scrim">, start: ScrimAlphas, colu
     const scrim = { text, subject: Math.min(start.subject, text) }
     const { ratio } = worstIn({ ...c, scrim }, column, fg)
     if (ratio >= need) return { scrim, worst: ratio, reached: true }
-    if (text >= SCRIM_CAP / 255 - 1e-9) return { scrim, worst: ratio, reached: false }
-    text = Math.min(SCRIM_CAP / 255, text + SCRIM_STEP / 255)
+    if (text >= SCRIM_HIGH_CONTRAST / 255 - 1e-9) return { scrim, worst: ratio, reached: false }
+    text = text >= SCRIM_CAP / 255 - 1e-9 ? SCRIM_HIGH_CONTRAST / 255 : Math.min(SCRIM_CAP / 255, text + SCRIM_STEP / 255)
   }
 }

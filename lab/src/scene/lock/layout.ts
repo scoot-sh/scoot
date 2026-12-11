@@ -9,6 +9,19 @@
 // name or a media title.
 
 import { contrastRatio } from "../../tokens/color"
+import {
+  GLOW_CENTER_PCT,
+  GLOW_DARK,
+  GLOW_LIGHT,
+  GLOW_RADIUS_PCT,
+  SCRIM_CAP,
+  SCRIM_DARK,
+  SCRIM_HIGH_CONTRAST,
+  SCRIM_HOLD_PERMILLE,
+  SCRIM_LIGHT,
+  SCRIM_REACH_PERMILLE,
+  SCRIM_STEP,
+} from "../../tokens/auth"
 import { BOUNDS, boundText } from "../auth/text"
 
 /**
@@ -36,7 +49,7 @@ export const LOCK = {
   clock: { ratio: 0.15, min: 72, max: 200, step: 8, smallRatio: 0.12, smallMin: 48, tracking: -0.02, weightDark: 300, weightLight: 400, colonAlpha: 0.7 },
   /** Below this output height the date joins the clock's line ("14:07 · Tue, Dec 1"). */
   smallBelow: 720,
-  /** The editorial kicker: the date in capitals above the clock. */
+  /** The editorial kicker: the date in capitals above the clock, in full foreground (the auth kit's Clock). */
   kicker: { size: 13, line: 16, weight: 600, tracking: 0.08, alpha: 1 },
   /** The date under a centered clock: `clock × 0.14`, weight 500; merged onto the clock's line on small outputs at `merged` px. */
   date: { ratio: 0.14, weight: 500, gap: 8, merged: 16, mergedGap: 16 },
@@ -60,8 +73,8 @@ export const LOCK = {
   /** The failed shake: A · e^(−3.2 t/T) · sin(6π t/T). */
   shake: { amp: 10, ms: 360, osc: 3 },
   busy: { delayMs: 300, minMs: 400, stillMs: 10_000 },
-  /** The glow behind the clock: accent at this alpha (dark, light), radius × clock width, centre down the clock. */
-  glow: { alphaDark: 0.1, alphaLight: 0.06, radius: 0.9, center: 0.4 },
+  /** The glow behind the clock (the auth kit's tokens): accent at this alpha (dark, light), radius × clock width, centre down the clock. */
+  glow: { alphaDark: GLOW_DARK / 255, alphaLight: GLOW_LIGHT / 255, radius: GLOW_RADIUS_PCT / 100, center: GLOW_CENTER_PCT / 100 },
 } as const
 
 /** Is an output `h` logical px tall small (the date joins the clock's line)? */
@@ -80,6 +93,26 @@ export function effectiveVariant(v: LockVariant, w: number, h: number, compositi
   if (v !== "editorial") return v
   if (w / h < LOCK.editorial.minAspect || composition === "center") return "hero"
   return v
+}
+
+/**
+ * What the lock draws once the fidelity gate has had its say. scootlock
+ * itself draws editorial with its text on the left whatever the wallpaper
+ * (its app passes `Side::Left`), hero only on an output narrower than
+ * 1.25:1 (layout.rs `editorial`), and neither `card` nor `column`: those
+ * are the `lock-directions` gap, and following the subject (a text column
+ * opposite it, hero for a centred one) is the `lock-subject-side` gap.
+ */
+export function lockChoice(
+  v: LockVariant,
+  w: number,
+  h: number,
+  composition: Composition,
+  fx: { directions: boolean; subjectSide: boolean },
+): { variant: LockVariant; composition: Composition } {
+  const side = fx.subjectSide ? composition : null
+  const asked = fx.directions || v === "hero" ? v : "editorial"
+  return { variant: effectiveVariant(asked, w, h, side), composition: side }
 }
 
 /** Which side the editorial text column takes: the third opposite the subject (unknown: left). */
@@ -315,13 +348,14 @@ export function initialsOf(name: string): string {
 
 // --- the scrim --------------------------------------------------------------
 
-/** The scrim's alpha pair (text side, subject side) per direction and polarity, before the solver raises it. */
+/** The scrim's alpha pair (text side, subject side) per direction and polarity, before the solver raises it: the auth kit's for editorial and hero. */
 export function scrimPair(variant: LockVariant, light: boolean): [number, number] {
+  const s = light ? SCRIM_LIGHT : SCRIM_DARK
   switch (variant) {
     case "editorial":
-      return light ? [0.3, 0.1] : [0.55, 0.25]
+      return [s.text / 255, s.subject / 255]
     case "hero":
-      return light ? [0.3, 0.3] : [0.55, 0.55]
+      return [s.text / 255, s.text / 255]
     case "card":
       return light ? [0.2, 0.2] : [0.45, 0.45]
     case "column":
@@ -341,14 +375,13 @@ export const hexRgb = (hex: string): [number, number, number] => {
 }
 const rgbHex = (c: [number, number, number]) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("")
 
-/** The scrim's horizontal profile for the editorial direction: the text side's alpha until 38 % across, easing to the subject side's by 72 %. */
+/** The scrim's horizontal profile: the text side's alpha to 36 % across, falling linearly to the subject side's at 72 % (the auth kit's SCRIM_HOLD and SCRIM_REACH). */
 export function scrimStops(side: "left" | "right" | "center", text: number, subject: number): { at: number; a: number }[] {
   if (side === "center" || text === subject) return [{ at: 0, a: text }, { at: 1, a: text }]
   const stops = [
     { at: 0, a: text },
-    { at: 0.38, a: text },
-    { at: 0.55, a: text + (subject - text) * 0.6 },
-    { at: 0.72, a: subject },
+    { at: SCRIM_HOLD_PERMILLE / 1000, a: text },
+    { at: SCRIM_REACH_PERMILLE / 1000, a: subject },
     { at: 1, a: subject },
   ]
   return side === "left" ? stops : stops.map((s) => ({ at: 1 - s.at, a: s.a })).reverse()
@@ -378,29 +411,24 @@ export interface Ink {
 }
 
 /**
- * The inks the text column draws, dimmest first. Editorial's kicker is the
- * smallest text (13 px, full foreground since the auth kit's review: at
- * 80 % it measured 3.8-4.2:1, so it needs 4.5:1 at `LOCK.kicker.alpha`);
- * the colon is large text at 70 % (3:1); the rest is full foreground (4.5:1).
+ * The inks the text column draws: the full foreground (the time, the
+ * kicker, the date, the name, the message: 4.5:1) and the colon, large
+ * text at 70 % (3:1).
  */
-export function solverInks(variant: LockVariant): Ink[] {
-  const inks: Ink[] = [
+export function solverInks(_variant: LockVariant): Ink[] {
+  return [
     { alpha: LOCK.clock.colonAlpha, ratio: 3 },
     { alpha: 1, ratio: 4.5 },
   ]
-  // At full foreground the kicker is the foreground ink (scootlock's bake checks the same two).
-  if (variant === "editorial" && LOCK.kicker.alpha < 1) inks.unshift({ alpha: LOCK.kicker.alpha, ratio: 4.5 })
-  return inks
 }
 
-/** The worst ratio over `samples` for `ink` under the scrim profile `stops` raised by `delta` (Infinity with no samples). */
-export function worstRatio(scrim: string, fg: string, stops: { at: number; a: number }[], delta: number, ink: Ink, samples: Sample[], cap = 0.8): number {
+/** The worst ratio over `samples` for `ink` under the scrim profile `stops` (Infinity with no samples). */
+export function worstRatio(scrim: string, fg: string, stops: { at: number; a: number }[], ink: Ink, samples: Sample[]): number {
   const fill = hexRgb(scrim)
   const f = hexRgb(fg)
   let worst = Infinity
   for (const s of samples) {
-    const a = Math.min(cap, alphaAt(stops, s.x) + delta)
-    const under = overRgb(fill, a, s.rgb)
+    const under = overRgb(fill, alphaAt(stops, s.x), s.rgb)
     const inkRgb = ink.alpha >= 1 ? f : overRgb(f, ink.alpha, under)
     worst = Math.min(worst, contrastRatio(rgbHex(inkRgb), rgbHex(under)))
   }
@@ -408,18 +436,25 @@ export function worstRatio(scrim: string, fg: string, stops: { at: number; a: nu
 }
 
 /**
- * The scrim solver (the brief's §1.1): raise the whole profile in 0.05
- * steps until every ink reaches its ratio over every sample, each at the
- * profile's own alpha at that sample's x (an output narrower than 16:9 puts
- * the clock on the ramp), no point above `cap` (0.8). Returns the raise.
- * No samples (no picture): 0.
+ * The scrim solver (scootlock's bake, crates/scootlock/src/bake.rs): raise
+ * the text side's alpha from `pair`'s in SCRIM_STEP/255 steps until every
+ * ink reaches its ratio over every sample, each at the profile's own alpha
+ * at that sample's x (an output narrower than 16:9 puts the clock on the
+ * ramp), up to SCRIM_CAP/255; past it, high contrast's SCRIM_HIGH_CONTRAST/255.
+ * The subject side keeps its alpha. Returns the text side's alpha; with no
+ * samples (no picture), `pair`'s.
  */
-export function solveScrim(scrim: string, fg: string, stops: { at: number; a: number }[], inks: Ink[], samples: Sample[], cap = 0.8): number {
-  const top = Math.max(...stops.map((s) => s.a))
-  let delta = 0
-  const ok = (d: number) => inks.every((ink) => worstRatio(scrim, fg, stops, d, ink, samples, cap) >= ink.ratio)
-  while (top + delta < cap - 1e-9 && !ok(delta)) delta = Math.round((delta + 0.05) * 100) / 100
-  return delta
+export function solveScrim(scrim: string, fg: string, side: "left" | "right" | "center", pair: [number, number], inks: Ink[], samples: Sample[]): number {
+  const [start, subject] = pair
+  const ok = (text: number) => {
+    const stops = scrimStops(side, text, Math.min(subject, text))
+    return inks.every((ink) => worstRatio(scrim, fg, stops, ink, samples) >= ink.ratio)
+  }
+  let text = start
+  for (;;) {
+    if (ok(text) || text >= SCRIM_HIGH_CONTRAST / 255 - 1e-9) return text
+    text = text >= SCRIM_CAP / 255 - 1e-9 ? SCRIM_HIGH_CONTRAST / 255 : Math.min(SCRIM_CAP / 255, text + SCRIM_STEP / 255)
+  }
 }
 
 /** The big clock's text: the bar's time with any am/pm suffix dropped (the date carries the day). */

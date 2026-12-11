@@ -125,6 +125,9 @@ pub const INITIALS_PCT: u32 = 40;
 pub const USER_ROW: u32 = 56;
 /// The user list shows at most this many rows, then scrolls.
 pub const USER_ROWS_SHOWN: u32 = 5;
+/// The widest the user picker's row name draws before it ends in "…":
+/// the field less the row's avatar, chevron, gaps and pads.
+pub const USER_NAME_MAX: u32 = 256;
 /// The fade mask at a scrolled list's clipped edge.
 pub const LIST_FADE: u32 = 24;
 /// The power row's inset from the output's bottom and right edges.
@@ -323,6 +326,12 @@ pub const SCRIM_STEP: u8 = 13;
 pub const SCRIM_CAP: u8 = 204;
 /// High contrast drops the gradient for a flat scrim at this alpha.
 pub const SCRIM_HIGH_CONTRAST: u8 = 217;
+/// The editorial gradient holds the text alpha this far across the output
+/// from the text side's edge (thousandths of the width) ...
+pub const SCRIM_HOLD_PERMILLE: u32 = 360;
+/// ... and falls linearly to the subject alpha, reached here and held to
+/// the far edge.
+pub const SCRIM_REACH_PERMILLE: u32 = 720;
 
 /// The accent's bloom behind the clock on a dark look (20 %).
 pub const GLOW_DARK: u8 = 51;
@@ -330,6 +339,51 @@ pub const GLOW_DARK: u8 = 51;
 pub const GLOW_LIGHT: u8 = 28;
 /// The bloom's radius, in percent of the clock's width.
 pub const GLOW_RADIUS_PCT: u32 = 130;
+/// The bloom's center, in percent of the clock's height down from its top
+/// (horizontally it is the clock's center).
+pub const GLOW_CENTER_PCT: u32 = 40;
+/// The bloom's falloff: (distance from the center, share of its alpha), in
+/// thousandths of the radius and of the alpha, linear between: a soft
+/// shoulder, then a long tail to nothing at the radius.
+pub const GLOW_STOPS: [(u16, u16); 4] = [(0, 1000), (350, 700), (700, 220), (1000, 0)];
+
+/// The bloom's share of its alpha at `distance` thousandths of the radius
+/// from its center: 1 at the center, 0 at and past the radius.
+pub fn glow_falloff(distance: f32) -> f32 {
+    let t = distance * 1000.0;
+    if t.is_nan() || t >= 1000.0 {
+        return 0.0;
+    }
+    let mut last = (0.0_f32, 1.0_f32);
+    for (at, share) in GLOW_STOPS {
+        let (at, share) = (f32::from(at), f32::from(share) / 1000.0);
+        if t <= at {
+            return if at <= last.0 {
+                share
+            } else {
+                last.1 + (share - last.1) * (t - last.0) / (at - last.0)
+            };
+        }
+        last = (at, share);
+    }
+    0.0
+}
+
+/// The editorial scrim's alpha (0 to 255, unrounded) at `from_text`
+/// thousandths of the width from the text side's edge, for `scrim`: the
+/// text alpha to [`SCRIM_HOLD_PERMILLE`], linear to the subject alpha at
+/// [`SCRIM_REACH_PERMILLE`], the subject alpha past it.
+pub fn scrim_at(from_text: f32, scrim: Scrim) -> f32 {
+    let (text, subject) = (f32::from(scrim.text), f32::from(scrim.subject));
+    let (hold, reach) = (SCRIM_HOLD_PERMILLE as f32, SCRIM_REACH_PERMILLE as f32);
+    if from_text.is_nan() || from_text <= hold {
+        text
+    } else if from_text >= reach {
+        subject
+    } else {
+        text + (subject - text) * (from_text - hold) / (reach - hold)
+    }
+}
 
 /// The editorial text column's left (or right) edge, in percent of the
 /// output's width ...
@@ -361,6 +415,8 @@ const _: () = {
     assert!(SCRIM_LIGHT.subject < SCRIM_LIGHT.text && SCRIM_LIGHT.text <= SCRIM_CAP);
     assert!(SCRIM_HIGH_CONTRAST > SCRIM_CAP);
     assert!(GLOW_LIGHT < GLOW_DARK);
+    assert!(SCRIM_HOLD_PERMILLE < SCRIM_REACH_PERMILLE && SCRIM_REACH_PERMILLE <= 1000);
+    assert!(GLOW_CENTER_PCT <= 100);
     // A 40 px icon button is the hit target; the ring and its halo sit
     // outside it and fit in the 12 px between two buttons.
     assert!(ICON_BUTTON >= 40);

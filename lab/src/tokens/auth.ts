@@ -69,6 +69,8 @@ export const AVATAR_SMALL = 40
 export const INITIALS_PCT = 40
 export const USER_ROW = 56
 export const USER_ROWS_SHOWN = 5
+/** The widest the user picker's row name draws before it ends in "…": the field less the avatar, the chevron, three 12 px gaps and the row's 4 px pads (USER_NAME_MAX in crates/scootui/src/surface/auth.rs). */
+export const USER_NAME_MAX = FIELD_WIDTH - (AVATAR_SMALL + 16 + 3 * 12 + 2 * 4 + 4)
 export const LIST_FADE = 24
 export const POWER_INSET = 24
 
@@ -143,10 +145,22 @@ export const SCRIM_LIGHT = { text: 77, subject: 26 } as const
 export const SCRIM_STEP = 13
 export const SCRIM_CAP = 204
 export const SCRIM_HIGH_CONTRAST = 217
+/** The editorial gradient holds the text alpha to this far across (thousandths from the text edge), then falls linearly to the subject alpha at the reach. */
+export const SCRIM_HOLD_PERMILLE = 360
+export const SCRIM_REACH_PERMILLE = 720
 
 export const GLOW_DARK = 51
 export const GLOW_LIGHT = 28
 export const GLOW_RADIUS_PCT = 130
+/** The glow's center, in percent of the clock's height down from its top. */
+export const GLOW_CENTER_PCT = 40
+/** The glow's falloff: (distance, share of its alpha) in thousandths of the radius and the alpha, linear between. */
+export const GLOW_STOPS: readonly (readonly [number, number])[] = [
+  [0, 1000],
+  [350, 700],
+  [700, 220],
+  [1000, 0],
+]
 
 export const COLUMN_X_PCT = 8
 export const COLUMN_X_MAX = 240

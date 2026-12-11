@@ -202,7 +202,7 @@ Each themed piece can be turned off on its own, every one on by default.
 See the [option table](../desktop/look.md#app-theme) for the full list:
 
 ```nix title="home.nix"
-programs.scoot.desktop.theme.targets.lock.enable = false;  # keep swaylock's own style
+programs.scoot.desktop.theme.targets.lock.enable = false;  # with a swaylock daemon: keep swaylock's own style
 ```
 
 `desktop.bar.enable` means "manage the bar at all" and is never a theme

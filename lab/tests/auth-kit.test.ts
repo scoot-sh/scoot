@@ -1,6 +1,8 @@
 // The auth kit's logic: the showcase's state setter, the backdrop math (the
 // scrim, its solver and the contrast measure), the focus chain's walk, the
 // stand-in PAM's timing, and the lockout text.
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { reactive } from "vue"
 import { GAPS } from "../src/fidelity"
@@ -76,10 +78,14 @@ describe("the backdrop", () => {
     // Already dark: nothing to raise.
     const dark = solveScrim({ ...base, img: flat([10, 10, 10]) }, s, { x: 0, y: 0, w: 20, h: 20 }, "#f1efea")
     expect(dark.scrim.text).toBe(s.text)
-    // An ink that can never read stops at the cap, said so.
+    // An ink the cap cannot read takes high contrast's alpha; one that
+    // never reads stops there, said so.
+    const past = solveScrim({ ...base, bg: "#000000" }, s, { x: 0, y: 0, w: 20, h: 20 }, "#949494")
+    expect(past.scrim.text).toBeCloseTo(SCRIM_HIGH_CONTRAST / 255, 6)
+    expect(past.reached).toBe(true)
     const never = solveScrim(base, s, { x: 0, y: 0, w: 20, h: 20 }, "#808080")
     expect(never.reached).toBe(false)
-    expect(never.scrim.text).toBeCloseTo(SCRIM_CAP / 255, 6)
+    expect(never.scrim.text).toBeCloseTo(SCRIM_HIGH_CONTRAST / 255, 6)
   })
 
   it("counts a translucent ink and a surface under it", () => {
@@ -182,11 +188,12 @@ describe("the auth kit's fidelity entries", () => {
     // The Caps Lock mark and the layout chip are drawn natively (scootui's FieldPainter), and so
     // are the text and icon buttons (ButtonPainter, IconButtonPainter); what they leave is
     // auth-button-tweens, and auth-focus-ring is down to the field's bloom.
-    // The clock and the message line are native too (ClockPainter, MessagePainter).
+    // The clock and the message line are native too (ClockPainter, MessagePainter), and so are
+    // both pickers (UserPickerPainter, SessionPickerPainter); auth-picker-motion is what they leave.
     // The power row and its confirm are native (PowerActions, PowerPainter); auth-power-actions is
     // down to the cross-fade, the refusal line and where a Tab out of the confirm lands.
-    for (const gone of ["auth-caps-indicator", "auth-layout-chip", "auth-button", "auth-icon-button", "auth-clock", "auth-message-line"]) expect(ids).not.toContain(gone)
-    for (const want of ["auth-password-field", "auth-button-tweens", "auth-focus-ring", "auth-avatar", "auth-user-picker", "auth-session-picker", "auth-power-actions"])
+    for (const gone of ["auth-caps-indicator", "auth-layout-chip", "auth-button", "auth-icon-button", "auth-clock", "auth-message-line", "auth-user-picker", "auth-session-picker"]) expect(ids).not.toContain(gone)
+    for (const want of ["auth-password-field", "auth-button-tweens", "auth-focus-ring", "auth-avatar", "auth-picker-motion", "auth-power-actions"])
       expect(ids).toContain(want)
   })
 })
@@ -218,6 +225,62 @@ describe("avatar colors", () => {
   })
 })
 
+describe("the user picker's rows (twin of UserPicker::set_users)", () => {
+  it("shows the login under look-alike names, and a name that draws nothing as its login", async () => {
+    const { userRows } = await import("../src/scene/auth/user-rows")
+    const rows = userRows([
+      { user: "sam", name: "Sam Okafor" },
+      { user: "sam2", name: "SAM\u200d OKAFOR" },
+      { user: "ada", name: "Ada Lovelace" },
+      { user: "bob", name: "\u3164\u200b" },
+    ])
+    expect(rows).toEqual([
+      { title: "Sam Okafor", sub: "sam" },
+      { title: "SAM\u200d OKAFOR", sub: "sam2" },
+      { title: "Ada Lovelace", sub: "" },
+      { title: "bob", sub: "" },
+    ])
+  })
+  it("catches a name that looks like another user's login, or like Other…", async () => {
+    const { userRows } = await import("../src/scene/auth/user-rows")
+    for (const spoof of ["admin", "Ad\u200bmin", "ADMIN"]) {
+      const rows = userRows([
+        { user: "admin", name: "" },
+        { user: "mallory", name: spoof },
+      ])
+      expect(rows.map((r) => r.sub), spoof).toEqual(["admin", "mallory"])
+    }
+    expect(userRows([{ user: "eve", name: "OTHER\u2026" }])[0]!.sub).toBe("eve")
+  })
+})
+
+describe("the avatar table natively", () => {
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
+  it("is scoot_look::avatar_color's: the same hues, chroma and colors", async () => {
+    const { avatarColor, AVATAR_HUES, AVATAR_CHROMA } = await import("../src/scene/auth/avatar-color")
+    const rs = read("../../crates/scoot-look/src/avatar_color.rs")
+    const hues = /pub const AVATAR_HUES: \[u32; \d+\] = \[([^\]]+)\]/.exec(rs)![1]!.split(",").map((h) => Number(h.trim()))
+    expect(hues).toEqual([...AVATAR_HUES])
+    expect(Number(/pub const AVATAR_CHROMA: f64 = ([\d.]+);/.exec(rs)![1])).toBe(AVATAR_CHROMA)
+    // The colors crates/scoot-look/src/avatar_color/tests.rs pins.
+    const afterglow = ["#141615", "#f1efea"] as const
+    for (const [user, fill] of [["alex", "#45cab1"], ["Ada", "#c89bea"], ["grace", "#55bef0"], ["noor", "#e791c2"], ["", "#c89bea"], ["x".repeat(300), "#f49286"]] as const)
+      expect(avatarColor(user, true, ...afterglow).fill, user).toBe(fill)
+    const tests = read("../../crates/scoot-look/src/avatar_color/tests.rs")
+    for (const hex of ["#45cab1", "#c89bea", "#55bef0", "#e791c2", "#f49286"]) expect(tests.toLowerCase()).toContain(hex.slice(1))
+  })
+  it("cuts the row name where scootui's user picker does", async () => {
+    const { USER_NAME_MAX } = await import("../src/tokens/auth")
+    const rs = read("../../crates/scootui/src/entry/user_picker_paint.rs")
+    expect(rs).toContain("pub const NAME_MAX: u32 = USER_NAME_MAX;")
+    expect(rs).toContain("assert!(NAME_MAX == FIELD_WIDTH - (AVATAR_SMALL + CHEVRON + 3 * ROW_GAP + 2 * ROW_PAD + 4))")
+    expect(rs).toMatch(/const CHEVRON: u32 = 16;/)
+    expect(rs).toMatch(/const ROW_GAP: u32 = 12;/)
+    expect(rs).toMatch(/const ROW_PAD: u32 = 4;/)
+    expect(USER_NAME_MAX).toBe(256)
+  })
+})
+
 describe("the auth kit in the fidelity gate", () => {
   it("draws every auth-* gap while its surface shows, none in native mode", async () => {
     const { drawnGaps, state, AUTH_GAPS } = await import("../src/state")
@@ -225,7 +288,7 @@ describe("the auth kit in the fidelity gate", () => {
     state.surfaces.authkit = true
     const drawn = drawnGaps(state.look, "aspirational")
     for (const id of ["auth-backdrop", "auth-access-settings", "auth-password-field"]) expect(drawn).toContain(id)
-    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(9)
+    expect(AUTH_GAPS.length).toBeGreaterThanOrEqual(8)
     expect(drawnGaps(state.look, "native")).toEqual([])
     state.surfaces.authkit = false
     expect(drawnGaps(state.look, "aspirational").some((id) => id.startsWith("auth-"))).toBe(false)

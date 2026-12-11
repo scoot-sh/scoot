@@ -25,9 +25,9 @@ use crate::paint::{Canvas, Span};
 use crate::surface::auth::{FIELD_HEIGHT, FIELD_WIDTH, MESSAGE_GAP, MESSAGE_LINE};
 use crate::text::{Face, Text};
 
-const SCALE: f32 = 2.0;
+pub(super) const SCALE: f32 = 2.0;
 /// The margin round each image, in logical pixels.
-const MARGIN: u32 = 16;
+pub(super) const MARGIN: u32 = 16;
 const FAILLOCK: &str =
     "Account temporarily locked due to 3 failed logins (10 minutes left to unlock)";
 /// The lab sheet's long PAM message: a right-to-left override (bounded
@@ -35,14 +35,14 @@ const FAILLOCK: &str =
 const LONG_PAM: &str = "Account temporarily locked due to 3 failed logins (10 minutes left to \
                         unlock)\u{202e} and a very long PAM message that goes on";
 
-struct Look {
-    name: &'static str,
-    style: FieldStyle,
+pub(super) struct Look {
+    pub(super) name: &'static str,
+    pub(super) style: FieldStyle,
     top: Color,
     bottom: Color,
 }
 
-fn looks() -> [Look; 2] {
+pub(super) fn looks() -> [Look; 2] {
     [
         Look {
             name: "afterglow",
@@ -59,13 +59,13 @@ fn looks() -> [Look; 2] {
     ]
 }
 
-fn px(logical: u32) -> u32 {
+pub(super) fn px(logical: u32) -> u32 {
     (logical as f32 * SCALE).round() as u32
 }
 
 /// A `w` x `h` image washed in `look`'s backdrop, drawn into by `draw`,
 /// written to `dir/name.png`.
-fn image(
+pub(super) fn image(
     dir: &Path,
     name: &str,
     look: &Look,
@@ -104,7 +104,7 @@ fn write_png(path: &Path, sheet: &[u8], w: u32, h: u32) {
     eprintln!("wrote {}", path.display());
 }
 
-fn preview_text() -> Option<(PathBuf, Text)> {
+pub(super) fn preview_text() -> Option<(PathBuf, Text)> {
     let dir = PathBuf::from(std::env::var("SCOOTUI_PREVIEW_DIR").ok()?);
     std::fs::create_dir_all(&dir).unwrap();
     let font = std::env::var_os("SCOOTUI_PREVIEW_FONT").map(PathBuf::from);

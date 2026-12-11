@@ -180,8 +180,8 @@ export const state = reactive({
   /**
    * scootlock's lock screen mock (scene/lock/): the layout variant, the
    * field's state and props (the scootui auth field's), and which output is
-   * shown. Drawn in aspirational mode (gap:scootlock); native mode draws
-   * what ships today.
+   * shown. Drawn in both modes; the subject-aware side and the card and
+   * column directions only in aspirational mode (LOCK_GAPS).
    */
   lock: {
     variant: "editorial" as LockVariant,
@@ -250,13 +250,16 @@ export const lookGaps = computed<GapId[]>(() => activeGaps(state.look.lab))
 export function drawnGaps(look: Look, mode: FidelityMode = state.fidelity): GapId[] {
   if (mode === "native") return []
   const ids = activeGaps(look.lab)
-  // The lock is scootlock's design until the crate lands: open, it is a gap.
-  if (state.surfaces.lock) ids.push("scootlock")
+  // scootlock is native; what it does not draw yet is drawn while the lock is open.
+  if (state.surfaces.lock) ids.push(...LOCK_GAPS)
   // The auth kit is lab-only as a whole: every auth-* gap draws while it
   // shows. The greeter replaces the whole desktop, so while it is open the kit is hidden.
   if (state.surfaces.authkit && !state.surfaces.greeter) ids.push(...AUTH_GAPS)
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }
+
+/** The lock's lab-only parts (src/scene/lock/layout.ts lockChoice): drawn whenever the lock shows, never by a look token. */
+export const LOCK_GAPS: GapId[] = ["lock-subject-side", "lock-directions"]
 
 /** The auth kit's gaps (src/scene/auth/): drawn whenever its surface shows, never by a look token. */
 export const AUTH_GAPS = GAPS.map((g) => g.id).filter((id): id is GapId => id.startsWith("auth-"))

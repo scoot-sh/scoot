@@ -83,3 +83,40 @@ fn the_shake_starts_and_ends_at_rest_and_never_passes_its_amplitude() {
         assert!((shake_offset(ms) - want).abs() < 0.01, "{ms} ms");
     }
 }
+
+#[test]
+fn the_editorial_scrim_holds_then_falls_linearly_to_the_subject() {
+    let s = SCRIM_DARK;
+    assert_eq!(scrim_at(0.0, s), 140.0);
+    assert_eq!(scrim_at(360.0, s), 140.0);
+    assert!((scrim_at(540.0, s) - 102.0).abs() < 1e-3);
+    assert_eq!(scrim_at(720.0, s), 64.0);
+    assert_eq!(scrim_at(1000.0, s), 64.0);
+    assert_eq!(scrim_at(-5.0, s), 140.0);
+    assert_eq!(scrim_at(f32::NAN, s), 140.0);
+    let mut last = f32::MAX;
+    for at in 0..=1000 {
+        let a = scrim_at(at as f32, SCRIM_LIGHT);
+        assert!(a <= last, "monotone at {at}");
+        last = a;
+    }
+}
+
+#[test]
+fn the_glow_falls_off_through_its_stops_to_nothing_at_the_radius() {
+    assert_eq!(glow_falloff(0.0), 1.0);
+    assert!((glow_falloff(0.35) - 0.7).abs() < 1e-6);
+    assert!((glow_falloff(0.7) - 0.22).abs() < 1e-6);
+    assert!((glow_falloff(0.175) - 0.85).abs() < 1e-6);
+    assert_eq!(glow_falloff(1.0), 0.0);
+    assert_eq!(glow_falloff(7.0), 0.0);
+    assert_eq!(glow_falloff(f32::NAN), 0.0);
+    assert_eq!(glow_falloff(f32::INFINITY), 0.0);
+    assert_eq!(glow_falloff(-1.0), 1.0);
+    let mut last = 1.0;
+    for i in 0..=1000 {
+        let k = glow_falloff(i as f32 / 1000.0);
+        assert!(k <= last && (0.0..=1.0).contains(&k), "at {i}");
+        last = k;
+    }
+}

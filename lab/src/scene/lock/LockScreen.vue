@@ -1,13 +1,17 @@
 <script setup lang="ts">
-// scootlock, scoot's own lock screen (gap:scootlock). The spec is
+// scootlock, scoot's own lock screen: the Nix desktop profile's default
+// locker, drawn in both modes. The subject-aware text side and the card
+// and column directions are lab-only (gap:lock-subject-side,
+// gap:lock-directions; see lockChoice). The spec is
 // https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234; the brief behind it is
 // https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf.
 //
 // One persistent backdrop per output, baked once: scootbg's blurred picture
-// scaled up, the look's background as a scrim (a horizontal gradient in the
-// editorial direction, flat in the others, raised by the solver until every
-// ink of the text column, the kicker included, reaches its ratio over
-// the actual pixels at the scrim's own alpha there), and a bloom of the
+// scaled up, the look's background as the auth kit's scrim (a horizontal
+// gradient in the editorial direction, flat in the others, its text side
+// raised by the solver in 13/255 steps until every ink of the text column,
+// the full-foreground kicker included, reaches its ratio over the actual
+// pixels at the scrim's own alpha there), and the auth kit's bloom of the
 // accent behind the clock. Over it: the date, the clock, and on the output
 // with input the avatar, name, and the auth kit's password field with its
 // message row (PasswordField, as scootlock paints scootui's). Every other
@@ -25,13 +29,14 @@ import { provideAuthTheme } from "../auth/theme"
 import { compact as isCompact, lockoutText } from "../../tokens/auth"
 import { appColor } from "../../tokens/app-color"
 import { canvasMeasure, cssUrl, sampleRect } from "./sample"
+import { glowCss } from "../auth/backdrop"
 import {
   LOCK,
   clockText,
-  effectiveVariant,
   estimate,
   fitLine,
   initialsOf,
+  lockChoice,
   lockLayout,
   scrimPair,
   scrimStops,
@@ -50,13 +55,21 @@ const p = computed(() => t.value.r.palette)
 const light = computed(() => t.value.r.polarity === "light")
 
 // The subject's third: the scene's composition (absent: right); a photo or
-// a plain picture has none, and the text takes the left.
-const composition = computed<Composition>(() => {
+// a plain picture has none, and the text takes the left. Natively the text
+// always takes the left (gap:lock-subject-side).
+const subject = computed<Composition>(() => {
   if (state.photo) return null
   const sc = paint.value.scene ?? t.value.look.lab?.["wallpaper-scene"] ?? null
   return sc ? (sc.composition ?? "right") : null
 })
-const variant = computed(() => effectiveVariant(state.lock.variant, out.value.w, out.value.h, composition.value))
+const choice = computed(() =>
+  lockChoice(state.lock.variant, out.value.w, out.value.h, subject.value, {
+    directions: t.value.fx("lock-directions"),
+    subjectSide: t.value.fx("lock-subject-side"),
+  }),
+)
+const composition = computed<Composition>(() => choice.value.composition)
+const variant = computed(() => choice.value.variant)
 const time = computed(() => clockText(state.clock ?? new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })))
 const date = computed(() =>
   state.clock ? "Tuesday, December 1" : new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
@@ -98,38 +111,36 @@ const backdrop = computed(() =>
     : paint.value.style,
 )
 
-// The scrim: the direction's profile, raised by the solver over the
-// picture's pixels under the text column (native: the same pixels), each
-// judged at the profile's alpha at its own x.
-const baseStops = computed(() => {
-  const [text, subject] = scrimPair(variant.value, light.value)
-  return scrimStops(L.value.side, text, subject)
-})
-const raise = ref(0)
+// The scrim: the direction's profile, its text side raised by the solver
+// over the picture's pixels under the text column (native: the same
+// pixels), each judged at the profile's alpha at its own x.
+const pair = computed(() => scrimPair(variant.value, light.value))
+const text = ref(pair.value[0])
 watch(
-  [() => cssUrl(backdrop.value.backgroundImage), L, baseStops, p, variant],
-  async ([url, lay, stops, pal, v], _old, onCleanup) => {
+  [() => cssUrl(backdrop.value.backgroundImage), L, pair, p, variant],
+  async ([url, lay, start, pal, v], _old, onCleanup) => {
     let live = true
     onCleanup(() => (live = false))
-    raise.value = 0
+    text.value = start[0]
     if (!url) return
     const samples = await sampleRect(url, out.value.w, out.value.h, lay.column)
     if (!live || !samples) return
-    raise.value = solveScrim(pal.background, pal.foreground, stops, solverInks(v), samples)
+    text.value = solveScrim(pal.background, pal.foreground, lay.side, start, solverInks(v), samples)
   },
   { immediate: true },
 )
 const scrimStyle = computed(() => {
-  const stops = baseStops.value.map((s) => ({ at: s.at, a: Math.min(0.8, s.a + raise.value) }))
+  const stops = scrimStops(L.value.side, text.value, Math.min(pair.value[1], text.value))
   return { background: `linear-gradient(90deg, ${stops.map((s) => `${rgba(p.value.background, s.a)} ${(s.at * 100).toFixed(1)}%`).join(", ")})` }
 })
-const glowStyle = computed(() => {
-  const g = L.value.glow
-  const a = light.value ? LOCK.glow.alphaLight : LOCK.glow.alphaDark
-  return { background: `radial-gradient(circle ${g.r}px at ${g.x}px ${g.y}px, ${rgba(p.value.accent, a)}, ${rgba(p.value.accent, 0)})` }
-})
+// The glow: the auth kit's bloom (its stops, 51/255 dark, 28/255 light).
+const glowStyle = computed(() => ({ background: glowCss(p.value.accent, L.value.glow, !light.value) }))
 
 const clockWeight = computed(() => (light.value ? LOCK.clock.weightLight : LOCK.clock.weightDark))
+// The time in the display optical size where the look's face has one:
+// scootlock instances Inter's opsz axis natively; another family keeps its
+// text face, as natively.
+const clockFamily = computed(() => (/^\s*["']?Inter["',\s]/.test(family.value) ? `"Inter Variable", ${family.value}` : family.value))
 // The colon: foreground at 70 %, raised so its centre sits on the digits' (no calt natively: placed by hand).
 const clockParts = computed(() => {
   const i = time.value.indexOf(":")
@@ -187,7 +198,7 @@ const at = (x: number, align: "center" | "left" | "right") =>
     </div>
     <div
       class="clock"
-      :style="{ ...at(L.clock.x, L.clock.align), top: L.clock.y + 'px', fontSize: L.clock.size + 'px', lineHeight: L.clock.line + 'px', color: p.foreground, fontWeight: clockWeight }"
+      :style="{ ...at(L.clock.x, L.clock.align), top: L.clock.y + 'px', fontSize: L.clock.size + 'px', lineHeight: L.clock.line + 'px', color: p.foreground, fontWeight: clockWeight, fontFamily: clockFamily }"
       data-lock="clock"
     >
       {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}
