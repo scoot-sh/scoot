@@ -1,5 +1,8 @@
 <script setup lang="ts">
-// scootlock, scoot's own lock screen (gap:scootlock). The spec is
+// scootlock, scoot's own lock screen: the Nix desktop profile's default
+// locker, drawn in both modes. The subject-aware text side and the card
+// and column directions are lab-only (gap:lock-subject-side,
+// gap:lock-directions; see lockChoice). The spec is
 // https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234; the brief behind it is
 // https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf.
 //
@@ -25,10 +28,10 @@ import {
   LOCK,
   clockText,
   cleanText,
-  effectiveVariant,
   estimate,
   fitLine,
   initialsOf,
+  lockChoice,
   lockLayout,
   lockStatus,
   scrimPair,
@@ -47,13 +50,21 @@ const p = computed(() => t.value.r.palette)
 const light = computed(() => t.value.r.polarity === "light")
 
 // The subject's third: the scene's composition (absent: right); a photo or
-// a plain picture has none, and the text takes the left.
-const composition = computed<Composition>(() => {
+// a plain picture has none, and the text takes the left. Natively the text
+// always takes the left (gap:lock-subject-side).
+const subject = computed<Composition>(() => {
   if (state.photo) return null
   const sc = paint.value.scene ?? t.value.look.lab?.["wallpaper-scene"] ?? null
   return sc ? (sc.composition ?? "right") : null
 })
-const variant = computed(() => effectiveVariant(state.lock.variant, out.value.w, out.value.h, composition.value))
+const choice = computed(() =>
+  lockChoice(state.lock.variant, out.value.w, out.value.h, subject.value, {
+    directions: t.value.fx("lock-directions"),
+    subjectSide: t.value.fx("lock-subject-side"),
+  }),
+)
+const composition = computed<Composition>(() => choice.value.composition)
+const variant = computed(() => choice.value.variant)
 const time = computed(() => clockText(state.clock ?? new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })))
 const date = computed(() =>
   state.clock ? "Tuesday, December 1" : new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),

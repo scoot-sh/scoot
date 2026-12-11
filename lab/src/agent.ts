@@ -295,8 +295,9 @@ export const lab = {
    * field's state (idle, typing, checking, failed, lockout, disabled) and
    * props (chars, message, caps, layout, lockoutSeconds, checkingMs), and which output
    * shows ("focused": the one with the field; "other": backdrop, clock and
-   * date). Drawn in aspirational mode; native mode shows the swaylock lock
-   * that ships today. Refused input changes nothing.
+   * date). scootlock draws in both modes; native mode keeps the text on the
+   * left and draws card and column as editorial, as scootlock does. Refused
+   * input changes nothing.
    */
   setLock(opts: LockOptions) {
     const r = nextLock(state.lock, opts)
@@ -304,7 +305,7 @@ export const lab = {
     Object.assign(state.lock, r.lock)
     if (r.open !== undefined) state.surfaces.lock = r.open
     // The variant drawn (after editorial's fallback) is the lock's data-lock-variant once it renders.
-    const drawn = !state.surfaces.lock ? null : state.fidelity === "aspirational" ? "scootlock" : "swaylock"
+    const drawn = state.surfaces.lock ? "scootlock" : null
     return { ok: true, lock: { ...state.lock, open: state.surfaces.lock }, drawn }
   },
   /**
@@ -805,7 +806,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_set_lock",
     description:
-      "The lock screen mock (scootlock): open it and set the variant (editorial, the default, falls back to hero on a narrow output or a centred wallpaper subject; hero; card; column), the password field's state and props, and which output shows (focused: with the field; other: backdrop, clock and date only). Aspirational mode draws scootlock; native mode the swaylock lock that ships today.",
+      "The lock screen mock (scootlock): open it and set the variant (editorial, the default, falls back to hero on a narrow output or a centred wallpaper subject; hero; card; column), the password field's state and props, and which output shows (focused: with the field; other: backdrop, clock and date only). Both modes draw scootlock; native mode keeps the text column on the left and draws card and column as editorial, as scootlock does.",
     inputSchema: {
       type: "object",
       additionalProperties: false,

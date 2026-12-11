@@ -593,12 +593,14 @@ Each native effect it needs is listed under `gap:greeter`.
 ## Lock screen
 
 Every look draws scootlock's editorial lock (spec `https://linear.app/yackey-labs/document/scootlock-visual-spec-558ee2f78234`,
-mock `src/scene/lock/`; `gap:scootlock` until the crate lands, so native
-mode still shows swaylock-effects). The text column takes the third
-opposite the scene's `composition`, the same side table as above: left for
-Afterglow, Linen, Hearth, Matte Ink, Nocturne and Graphite, right for
-Frostline and Sumi; a centred subject (no shipped look has one) or an output
-narrower than 1.25:1 falls back to a centred hero clock. Down that one edge: the date in spaced
+mock `src/scene/lock/`), the Nix desktop profile's default locker, in both
+modes. In aspirational mode the text column takes the third opposite the
+scene's `composition`, the same side table as above: left for Afterglow,
+Linen, Hearth, Matte Ink, Nocturne and Graphite, right for Frostline and
+Sumi; a centred subject (no shipped look has one) falls back to a centred
+hero clock (`gap:lock-subject-side`). Natively, and in native mode, the
+column is on the left for every look. An output narrower than 1.25:1 takes
+the hero clock in both. Down that one edge: the date in spaced
 capitals, the clock at 15 % of the output height (light weight on dark
 looks, regular on light ones), the user's initials tile in their own color
 beside the name, the 360x48 capsule field and a two-line message row. The
