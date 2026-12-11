@@ -974,7 +974,7 @@ fn run_loop(
         let woke = poll_turn(
             conn.as_fd(),
             timer.as_ref().map(|timer| timer.as_fd()),
-            expiry_fallback(timer.is_some(), deadline, Instant::now()),
+            deadline,
             popup.as_ref().map(|popup| popup.fd()),
             Extra {
                 center: center.as_ref().and_then(Center::fd),
@@ -1462,7 +1462,7 @@ struct Woke {
 fn poll_turn(
     bus: BorrowedFd<'_>,
     timer: Option<BorrowedFd<'_>>,
-    expiry: Option<Duration>,
+    deadline: Option<Instant>,
     wayland: Option<BorrowedFd<'_>>,
     extra: Extra<'_>,
     control: &ControlServer,
@@ -1577,11 +1577,10 @@ fn poll_turn(
     }
     let rest = rest_until.and_then(|until| until.checked_duration_since(Instant::now()));
     let timeout = poll_timeout(
-        stall,
-        server.exec_poll_timeout(),
-        rest,
-        feed.poll_timeout(),
-        expiry,
+        [stall, server.exec_poll_timeout(), rest, feed.poll_timeout()],
+        timer.is_some(),
+        deadline,
+        Instant::now(),
     );
     let timespec = timeout.map(|left| Timespec {
         tv_sec: left.as_secs() as _,
@@ -1608,19 +1607,21 @@ fn poll_turn(
     }
 }
 
-/// The poll's timeout: the soonest of a stalled control peer's deadline, a
-/// rule child without a pidfd, the listener's rest, the bar feed's push or
-/// re-dial, and an expiry the timer could not hold ([`expiry_fallback`]);
-/// `None` (sleep until an fd speaks) when none is due.
+/// The poll's timeout: the soonest of `waits` (a stalled control peer's
+/// deadline, a rule child without a pidfd, the listener's rest, the bar
+/// feed's push or re-dial) and, when no expiry timer is held, the time to
+/// `deadline` itself ([`expiry_fallback`]): the next expiry or relabel
+/// still wakes a daemon that could not make its timerfd. `None` (sleep
+/// until an fd speaks) when nothing is due.
 pub(crate) fn poll_timeout(
-    stall: Option<Duration>,
-    exec: Option<Duration>,
-    rest: Option<Duration>,
-    feed: Option<Duration>,
-    expiry: Option<Duration>,
+    waits: [Option<Duration>; 4],
+    timer_held: bool,
+    deadline: Option<Instant>,
+    now: Instant,
 ) -> Option<Duration> {
-    [stall, exec, rest, feed, expiry]
+    waits
         .into_iter()
+        .chain([expiry_fallback(timer_held, deadline, now)])
         .flatten()
         .min()
 }

@@ -157,7 +157,18 @@ impl Link {
             None,
         )
         .ok()?;
-        connect(&fd, &address).ok()?;
+        match connect(&fd, &address) {
+            Ok(()) => {}
+            // scoot is there but its backlog is full: unlike a missing
+            // socket this is worth a line, since nothing retries it.
+            Err(rustix::io::Errno::AGAIN) => {
+                scoot_rt::print::warn(format_args!(
+                    "scootnotify: scoot's socket is busy; toasts and reduced transparency are off until a restart"
+                ));
+                return None;
+            }
+            Err(_) => return None,
+        }
         let stream = UnixStream::from(fd);
         let line = if toasts {
             wire::SUBSCRIBE

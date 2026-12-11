@@ -210,6 +210,22 @@ fn no_scoot_socket_means_no_subscription() {
 }
 
 #[test]
+fn a_scoot_with_a_full_backlog_leaves_no_subscription() {
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, bind, listen, socket};
+    let dir = tempfile::TempDir::with_prefix("scootnotify-events").unwrap();
+    let path = dir.path().join("scoot.sock");
+    let listener = socket(AddressFamily::UNIX, SocketType::STREAM, None).unwrap();
+    bind(&listener, &SocketAddrUnix::new(&path).unwrap()).unwrap();
+    // A backlog of 0 queues one connection and refuses the next with EAGAIN.
+    listen(&listener, 0).unwrap();
+    let _queued = std::os::unix::net::UnixStream::connect(&path).unwrap();
+    assert!(
+        Events::connect_at(&path).is_none(),
+        "a full backlog is no subscription, and no hang"
+    );
+}
+
+#[test]
 fn a_line_longer_than_any_event_drops_the_connection() {
     let dir = tempfile::TempDir::with_prefix("scootnotify-events").unwrap();
     let path = dir.path().join("scoot.sock");

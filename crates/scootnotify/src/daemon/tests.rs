@@ -535,24 +535,47 @@ fn a_moved_revision_or_a_due_label_lays_out_a_bus_turn() {
 
 #[test]
 fn an_expiry_the_timer_could_not_hold_bounds_the_poll() {
+    let now = Instant::now();
     let soon = Duration::from_millis(40);
     let later = Duration::from_secs(5);
+    let none = [None; 4];
     assert_eq!(
-        poll_timeout(None, None, None, None, Some(soon)),
+        poll_timeout(none, false, Some(now + soon), now),
         Some(soon),
-        "the expiry alone sets the timeout"
+        "without a timer the deadline alone sets the timeout"
     );
     assert_eq!(
-        poll_timeout(Some(later), None, None, Some(later), Some(soon)),
+        poll_timeout(none, true, Some(now + soon), now),
+        None,
+        "a held timer wakes the poll itself"
+    );
+    assert_eq!(
+        poll_timeout(
+            [Some(later), None, None, Some(later)],
+            false,
+            Some(now + soon),
+            now
+        ),
         Some(soon),
-        "the soonest wins"
+        "the deadline wins when it is soonest"
     );
     assert_eq!(
-        poll_timeout(None, Some(soon), None, None, Some(later)),
-        Some(soon)
+        poll_timeout(
+            [None, Some(soon), None, None],
+            false,
+            Some(now + later),
+            now
+        ),
+        Some(soon),
+        "a sooner wait wins over the deadline"
     );
     assert_eq!(
-        poll_timeout(None, None, None, None, None),
+        poll_timeout(none, false, Some(now - soon), now),
+        Some(Duration::ZERO),
+        "a deadline already past polls at once"
+    );
+    assert_eq!(
+        poll_timeout(none, false, None, now),
         None,
         "idle sleeps until an fd speaks"
     );
