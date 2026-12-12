@@ -22144,6 +22144,423 @@
           },
           {
             "type": "object",
+            "description": "The scene as cut paper stacked in a shallow box: each solid layer casts a short, soft shadow (toward shadowColor) onto the layers behind it, away from the light; a thin highlight catches its cut edge on the side facing the light; and each layer, the sky included, has its own faint fiber texture and paper tone. Lengths are design px. Class 4 (material): after paint, tone and line stages, before lens, print and grain. It adds no noise. Class 4 (material); point-wise.",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "not": {
+              "required": [
+                "layers",
+                "exceptLayers"
+              ]
+            },
+            "properties": {
+              "type": {
+                "const": "paper"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "mix": {
+                "description": "how much of the stage shows over its input (0 leaves the input as it was)",
+                "default": 1,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "quiet": {
+                "description": "how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm (1 removes it there)",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "region": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Where the stage applies: from top to bottom (positions), with a soft edge. Absent: the whole canvas.",
+                "properties": {
+                  "top": {
+                    "description": "where the region starts: a fraction of the canvas height, an anchor (focus, horizon, bar, open, thirds.tl, thirds.tr, thirds.bl, thirds.br, golden.l, golden.r), { at, d } or { mirror: \"subject\", scale }",
+                    "default": 0,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "bottom": {
+                    "description": "where the region ends: the same forms as top",
+                    "default": 1,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "feather": {
+                    "description": "the region's soft edge, design px",
+                    "default": 0,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 400
+                  }
+                }
+              },
+              "layers": {
+                "description": "Only where these layers are on top. A layer scope, per pixel from the G-buffer: \"solid\" (every layer that writes an ID), \"all\", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "solid",
+                      "all"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 254
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "exceptLayers": {
+                "description": "Everywhere but where these layers are on top. A layer scope, per pixel from the G-buffer: \"solid\" (every layer that writes an ID), \"all\", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "solid"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 254
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "light": {
+                "description": "where the light stands: an anchor (the focus is where a scene's sun usually is); shadows fall away from it",
+                "default": "focus",
+                "enum": [
+                  "focus",
+                  "horizon",
+                  "bar",
+                  "open",
+                  "thirds.tl",
+                  "thirds.tr",
+                  "thirds.bl",
+                  "thirds.br",
+                  "golden.l",
+                  "golden.r"
+                ]
+              },
+              "shadow": {
+                "description": "how dark the shadows are, toward shadowColor (0: none; in light looks keep it near 0.25)",
+                "default": 0.35,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "depth": {
+                "description": "how far a shadow reaches from its casting edge, design px (how deep the box is between sheets); shorter within 480 design px of the light, none at it",
+                "default": 14,
+                "type": "number",
+                "minimum": 2,
+                "maximum": 40
+              },
+              "softness": {
+                "description": "the shadow's soft edge, design px: 0 crisp, 16 soft (it also lays a faint contact shadow just past each cut edge)",
+                "default": 6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 16
+              },
+              "shadowColor": {
+                "description": "the shadow's color, multiplied in: a role (ink or ground)",
+                "default": "ink",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "edge": {
+                "description": "how bright the highlight on each layer's cut edge facing the light is (0: none); one design px wide",
+                "default": 0.4,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "fiber": {
+                "description": "the paper fiber and each layer's tone offset (0: none); fibers about 8 by 2 design px along an angle seeded per layer, a fine octave at 3",
+                "default": 0.06,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.2
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "The scene photographed on film: highlights over threshold bloom softly (radius widens the glow), a rim tinted toward halationColor lights the dark side of the brightest edges, a vignette darkens the corners away from the focus, and a tonal grain sits in the midtones (grainSize design px). Its lens parts are class 5 and its grain class 7: with both, no print stage may follow it. Split it into a lens film with grain 0 and a grain-only film after the print stage; before a dither, which adds noise of its own, give it grain 0 instead. Grain over 0 adds noise. Class by its params; convolution.",
             "additionalProperties": false,
             "required": [

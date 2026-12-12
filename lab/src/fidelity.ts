@@ -617,6 +617,10 @@ export const LAB_APPROXIMATIONS = [
     what: "The film style stage's grain is hashed per cell of grainSize design px, the same cells at every output size, so the 2560x1440 bake scootbg loads and a 1920-wide lab view show the same grain. A lab preview whose pixel is wider than a cell (under 1920 / grainSize px wide: 1600 at the default 1.2) cannot draw a cell smaller than a pixel, so it samples one cell per pixel and its grain looks coarser and stronger than the bake's. Bloom, halation and the vignette scale with the output and match.",
   },
   {
+    id: "paper-at-preview-size",
+    what: "The paper style stage's shadow, cut-edge highlight and fiber are in design px, so the 2560x1440 bake scootbg loads and a 1920-wide lab view show the same paper. A lab preview under 1920 px wide draws a design px smaller than a pixel: its edge highlight is one output px (wider than one design px there) and its fiber, about 2 design px across, is sampled once a pixel, so both look coarser than in the bake. The shadow scales with the output and matches.",
+  },
+  {
     id: "default-bar-sample-data",
     what: "With the built-in default bar (lab.setBarLayout(\"default\")) the lab draws every module of crates/scootbar/default-bar.toml with sample data: four workspaces, a sample window title, Wi-Fi, volume, battery, a playing track, brightness, three tray items. scootbar drops a module whose source is absent and shows the session's own values, so a headless native shot (PROFILE=laptop) has no volume, media, Bluetooth or tray, a wired network icon and its own title and clock. Layout, spacing, colors and opacity match.",
   },

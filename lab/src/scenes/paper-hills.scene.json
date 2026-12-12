@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "name": "Paper hills",
+  "description": "A paper sun over four ridges and dunes, cut from card and stacked in a shallow box: a lamp at the upper left throws soft shadows, cut edges catch the light, each sheet has its own fiber.",
+  "seed": 9,
+  "grain": 0,
+  "horizon": 0.62,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [0, "sky-top"],
+        [0.6, "sky-mid"],
+        [1, "horizon"]
+      ]
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": { "at": "horizon", "d": -0.16 },
+      "r": 110,
+      "halo": 0
+    },
+    {
+      "type": "ridges",
+      "count": 4,
+      "top": { "at": "horizon", "d": -0.05 },
+      "bottom": 0.9,
+      "amp": 90,
+      "roughness": 0.25,
+      "mist": 0
+    },
+    {
+      "type": "dunes",
+      "base": 0.9,
+      "amp": 40,
+      "fill": "ground",
+      "ripples": 0
+    }
+  ],
+  "style": [
+    {
+      "type": "paper",
+      "light": "thirds.tl",
+      "shadow": 0.4,
+      "depth": 18,
+      "softness": 6,
+      "shadowColor": "ink",
+      "edge": 0.4,
+      "fiber": 0.06
+    }
+  ]
+}

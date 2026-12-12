@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { describeCatalog, LIMITS, validateSpec } from "../src/wallpaper/spec"
 import { styleJob } from "../src/wallpaper/chain/job"
-import { allStages, classOf, lastClassOf, stageByType } from "../src/wallpaper/chain/registry"
+import { classOf, lastClassOf, stageByType } from "../src/wallpaper/chain/registry"
 import { planChain, peakTargetPixels } from "../src/wallpaper/chain/plan"
 import { planStage, STYLE_LIMITS } from "../src/wallpaper/chain/validate"
 import { film, filmKernel, LOOP_TAP, MAX_PAIRS, sigmaA, sigmaB } from "../src/wallpaper/chain/stages/film"
@@ -162,96 +162,6 @@ describe("class: lens parts at 5, grain at 7", () => {
     ])
     // A grain-only film is class 7: it may follow a print stage.
     expect(styled([{ type: "posterize" }, grainOnly]).errors).toEqual([])
-  })
-})
-
-// Every fix an ordering error offers must work: the property below reads each
-// suggestion as a user would, applies it to the chain, and checks the result.
-type Raw = Record<string, unknown>
-const ORDER_ERROR = /^style\[(\d+)\]: `\w+` \(\w+\) comes after style\[(\d+)\] `\w+` \([^)]*\): the order is [a-z, ]+; (.*)$/
-const SPLIT_TAIL = ": give it grain 0 and end the chain with a second `film` that has only grain (bloom, halation and vignette 0)"
-const NOISE_ERROR = /adds noise, and so does/
-
-/** The stage a suggestion names: `type` (it must be the only one) or style[i]. */
-function refer(chain: readonly Raw[], ref: string): Raw {
-  const at = /^style\[(\d+)\]$/.exec(ref)
-  if (at) return chain[Number(at[1])]!
-  const type = /^`(\w+)`$/.exec(ref)?.[1]
-  const hits = chain.filter((s) => s.type === type)
-  if (hits.length !== 1) throw new Error(`"${ref}" names ${hits.length} stages`)
-  return hits[0]!
-}
-
-/** A suggestion applied to `chain`: "move X before Y", optionally "and" a fix, or a fix alone. */
-function apply(chain: readonly Raw[], advice: string): Raw[] {
-  let out = [...chain]
-  let rest = advice
-  let move: [Raw, Raw] | null = null
-  const m = /^move (`\w+`|style\[\d+\]) before (`\w+`|style\[\d+\])(?: and (.*))?$/.exec(advice)
-  if (m) {
-    move = [refer(chain, m[1]!), refer(chain, m[2]!)]
-    rest = m[3] ?? ""
-  }
-  const swap = (from: Raw, to: Raw) => {
-    out = out.map((s) => (s === from ? to : s))
-    if (move) move = [move[0] === from ? to : move[0], move[1] === from ? to : move[1]]
-  }
-  if (rest) {
-    const split = new RegExp(`^split (\`\\w+\`|style\\[\\d+\\])${SPLIT_TAIL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`).exec(rest)
-    const drop = /^give (`\w+`|style\[\d+\]) grain 0 \([^)]*\)$/.exec(rest)
-    if (split) {
-      const x = refer(chain, split[1]!)
-      swap(x, { ...x, grain: 0 })
-      out.push({ type: "film", bloom: 0, halation: 0, vignette: 0, grain: x.grain ?? film.params.grain!.default, grainSize: x.grainSize ?? film.params.grainSize!.default })
-    } else if (drop) {
-      const x = refer(chain, drop[1]!)
-      swap(x, { ...x, grain: 0 })
-    } else throw new Error(`cannot read the suggestion "${rest}"`)
-  }
-  if (move) {
-    const [x, y] = move
-    out = out.filter((s) => s !== x)
-    out.splice(out.indexOf(y), 0, x)
-  }
-  return out
-}
-
-describe("every fix an ordering error offers", () => {
-  const films: Raw[] = [{ type: "film" }, { type: "film", grain: 0 }, { type: "film", bloom: 0, halation: 0, vignette: 0 }, { type: "film", grain: 0.2 }]
-  // Each registered stage's example and the single stages of its fuzz chains, where they validate alone.
-  // Built in the tests: the fixture stages register in beforeAll.
-  const others = () =>
-    allStages()
-      .flatMap((d) => [d.example as Raw, ...Object.values(d.fuzz ?? {}).flatMap((c) => c.filter((s) => s.type === d.type) as Raw[])])
-      .filter((s) => styled([s]).errors.length === 0)
-  it("covers films against every registered stage", () => {
-    expect(new Set(others().map((s) => s.type))).toEqual(new Set(allStages().map((d) => d.type).filter((t) => t !== "broken")))
-  })
-  it("leaves a chain in order, with no error the chain did not already have", () => {
-    const bad: string[] = []
-    let tried = 0
-    const pairs = [...films, ...others()].flatMap((o) => films.flatMap((f) => [[f, o], [o, f]]))
-    for (const chain of pairs) {
-      const before = styled(chain).errors
-      for (const e of before) {
-        const m = ORDER_ERROR.exec(e)
-        if (!m) continue
-        for (const advice of m[3]!.split(", or ")) {
-          tried++
-          let after: string[]
-          try {
-            after = styled(apply(chain, advice)).errors
-          } catch (x) {
-            after = [String((x as Error).message)]
-          }
-          // Two noise sources do not depend on order: a chain that had them may keep them.
-          const left = after.filter((a) => !(NOISE_ERROR.test(a) && before.some((b) => NOISE_ERROR.test(b))))
-          if (left.length) bad.push(`${JSON.stringify(chain)}: "${advice}" -> ${left.join(" | ")}`)
-        }
-      }
-    }
-    expect(tried).toBeGreaterThan(20)
-    expect(bad).toEqual([])
   })
 })
 

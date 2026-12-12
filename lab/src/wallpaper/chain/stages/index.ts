@@ -4,6 +4,7 @@
 
 import type { StageDef } from "../types.ts"
 import { film } from "./film.ts"
+import { paper } from "./paper.ts"
 import { quantize } from "./quantize.ts"
 
-export const SHIPPED_STAGES: readonly StageDef[] = [quantize, film]
+export const SHIPPED_STAGES: readonly StageDef[] = [quantize, paper, film]

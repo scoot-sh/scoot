@@ -33,7 +33,7 @@ describe("a stage's params", () => {
     expect(v.spec!.style![0]).toEqual({ type: "tint", mix: 1, quiet: 0.6, color: "accent", strength: 0.5, note: "warm", region: { top: "bar", bottom: 1, feather: 0 } })
   })
   it("refuses an unknown type, naming the stages", () => {
-    expect(styled([{ type: "sepia" }]).errors).toEqual([expect.stringMatching(/^style\[0\]\.type: must be one of quantize, film, invert, tint, speckle, posterize, boxblur, halfsoft, idprobe, idedge$/)])
+    expect(styled([{ type: "sepia" }]).errors).toEqual([expect.stringMatching(/^style\[0\]\.type: must be one of quantize, paper, film, invert, tint, speckle, posterize, boxblur, halfsoft, idprobe, idedge$/)])
     expect(styled([{}]).errors[0]).toMatch(/^style\[0\]\.type:/)
     expect(styled(["invert"]).errors).toEqual(["style[0]: must be an object"])
   })
