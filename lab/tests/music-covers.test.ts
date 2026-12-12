@@ -108,6 +108,21 @@ describe("the music player's album art", () => {
     expect(hashes.size).toBe(credits.photos.length - 2)
   })
 
+  it("a credits entry with no licence evidence, http-only evidence or no transforms is refused", () => {
+    const tmp = { photos: credits.photos.map((p) => ({ ...p })) as Record<string, unknown>[] }
+    tmp.photos[0]!.evidence = (credits.photos[0]!.evidence).map((u) => u.replace(/^https:/, "http:"))
+    delete tmp.photos[1]!.evidence
+    delete tmp.photos[2]!.transforms
+    tmp.photos.push({ ...credits.photos[2]! })
+    const { errors, hashes } = coverCredits(COVERS, tmp as unknown as typeof credits)
+    expect(errors).toEqual([expect.stringContaining("evidence must list"), expect.stringContaining("evidence must list"), expect.stringContaining("transforms must say")])
+    expect(errors[0]).toContain(credits.photos[0]!.file)
+    expect(errors[1]).toContain(credits.photos[1]!.file)
+    expect(errors[2]).toContain(credits.photos[2]!.file)
+    // Only the intact copy is trusted by the bundle gate.
+    expect(hashes).toEqual(new Set([credits.photos[2]!.sha256]))
+  })
+
   it("the bundle's notices credit each photo: title, photographer, source and licence", () => {
     const text = coverNotice(credits)
     for (const p of credits.photos) {

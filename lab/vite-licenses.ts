@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Plugin } from "vite"
-import { COVERS_DIR, coverNotice } from "./scripts/check-bundle.mjs"
+import { COVERS_DIR, coverCredits, coverNotice } from "./scripts/check-bundle.mjs"
 
 export const LICENSES_FILE = "THIRD-PARTY-LICENSES.txt"
 
@@ -52,6 +52,9 @@ export function thirdPartyLicenses(): Plugin {
       }
       const entries = [...dirs].map(entry).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       const rule = `\n\n${"-".repeat(76)}\n\n`
+      // The credits must check out before they are written into the notices.
+      const credited = coverCredits(COVERS_DIR)
+      if (credited.errors.length) this.error(`cover credits do not check out:\n${credited.errors.join("\n")}`)
       const covers = coverNotice(JSON.parse(readFileSync(join(COVERS_DIR, "credits.json"), "utf8")))
       const source = `The scoot design lab bundles the following third-party packages.${rule}${entries.map((e) => e.text).join(rule)}${rule}${covers}\n`
       this.emitFile({ type: "asset", fileName: LICENSES_FILE, source })
