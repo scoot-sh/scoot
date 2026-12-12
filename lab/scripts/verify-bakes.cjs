@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Re-bake every shipped look's wallpaper and hold it to its manifest
-// (looks/<name>/wallpaper.bake.json, scripts/manifest.cjs):
+// Re-bake every shipped look's wallpaper, and each of its variants
+// (wallpaper.<variant>.webp), and hold it to its manifest
+// (looks/<name>/wallpaper.bake.json, wallpaper.<variant>.bake.json;
+// scripts/manifest.cjs):
 //
 // 1. The manifest must still describe the source: the scene's spec hash, the
 //    look's palette and the size, and for a scene with a GL layer, three.js
@@ -44,7 +46,7 @@ async function main() {
   const write = args.includes("--write")
   const names = args.filter((a) => !a.startsWith("--"))
   const { parse } = require("smol-toml")
-  const { specHash, validateSpec } = await import("../src/wallpaper/spec.ts")
+  const { specHash, validateSpec, variantSpec } = await import("../src/wallpaper/spec.ts")
   const { renderSpec, defaultGeometry } = await import("../src/wallpaper/render.ts")
   const { derivePalette } = await import("../src/wallpaper/palette.ts")
   const { sceneHash } = await import("../src/wallpaper/grain.ts")
@@ -64,16 +66,29 @@ async function main() {
     console.log(`FAIL  ${name}: ${why}`)
   }
   try {
-    for (const name of todo) {
-      const dir = path.join(LOOKS, name)
-      const file = path.join(dir, "wallpaper.bake.json")
-      const v = validateSpec(fs.readFileSync(path.join(dir, "wallpaper.scene.json"), "utf8"))
+    for (const look of todo) {
+      const dir = path.join(LOOKS, look)
+      const text = fs.readFileSync(path.join(dir, "wallpaper.scene.json"), "utf8")
+      const base = validateSpec(text)
+      // The base, then each variant scootbg can show (a season variant is
+      // the lab's alone, never baked): wallpaper.<variant>.webp beside it.
+      const jobs = [{ name: look, stem: "wallpaper", scene: `looks/${look}/wallpaper.scene.json`, v: base }]
+      for (const variant of base.spec?.variants ?? []) {
+        if (variant.when.season !== undefined) continue
+        jobs.push({ name: `${look} (${variant.name})`, stem: `wallpaper.${variant.name}`, scene: `looks/${look}/wallpaper.scene.json#${variant.name}`, v: variantSpec(text, variant.name) })
+      }
+      for (const { name, stem, scene, v } of jobs) {
+      const file = path.join(dir, `${stem}.bake.json`)
       if (!v.spec) {
         fail(name, `the scene does not validate: ${v.errors.join("; ")}`)
         continue
       }
       const palette = paletteOf(derivePalette, parse(fs.readFileSync(path.join(dir, "look.toml"), "utf8")))
-      const shipped = fs.readFileSync(path.join(dir, "wallpaper.webp"))
+      if (!fs.existsSync(path.join(dir, `${stem}.webp`))) {
+        fail(name, `no ${stem}.webp: bake it (node lab/scripts/wallpapers.cjs ${look})`)
+        continue
+      }
+      const shipped = fs.readFileSync(path.join(dir, `${stem}.webp`))
       const shippedWebp = { sha256: sha256(shipped), bytes: shipped.length }
       const manifest = readManifest(file)
       // Always the shipped size: a manifest that says otherwise is stale (sourceDiff).
@@ -94,7 +109,7 @@ async function main() {
       const webp = { sha256: sha256(buf), bytes: buf.length }
       const source = await sourceOf(ctx, v.spec, palette, { w, h })
       const now = { specHash: specHash(v.spec), palette: sceneHash(palette), size: [w, h], source }
-      const record = { scene: `looks/${name}/wallpaper.scene.json`, specHash: now.specHash, look: name, palette: now.palette, size: [w, h], source, glLayers: r.glLayers }
+      const record = { scene, specHash: now.specHash, look: name, palette: now.palette, size: [w, h], source, glLayers: r.glLayers }
       const perceptual = async () => {
         // The decodes run in the page too: bounded like the bake.
         const [a, b] = await withDeadline(browser, `${name} (decoding for the perceptual check)`, maxMs, async () => [await decodeRgba(page, shipped), await decodeRgba(page, buf)])
@@ -119,12 +134,12 @@ async function main() {
         // cannot tell: only a file with no manifest, or one whose source the
         // manifest still describes, is adopted.
         if (recorded && sourceDiff(manifest, now).length) {
-          fail(name, `the source changed since the bake (${sourceDiff(manifest, now).join("; ")}) and this toolchain does not reproduce the shipped WebP, so nothing here can tell whether the picture moved: re-bake it (node lab/scripts/wallpapers.cjs ${name})`)
+          fail(name, `the source changed since the bake (${sourceDiff(manifest, now).join("; ")}) and this toolchain does not reproduce the shipped WebP, so nothing here can tell whether the picture moved: re-bake it (node lab/scripts/wallpapers.cjs ${look})`)
           continue
         }
         const p = await perceptual()
         if (!p.pass) {
-          fail(name, `this toolchain does not reproduce the shipped WebP, and it fails the perceptual gates (${p.failures.join("; ")}): re-bake it (node lab/scripts/wallpapers.cjs ${name})`)
+          fail(name, `this toolchain does not reproduce the shipped WebP, and it fails the perceptual gates (${p.failures.join("; ")}): re-bake it (node lab/scripts/wallpapers.cjs ${look})`)
           continue
         }
         const adopted = { chromium: toolchain.chromium, maxDeltaE: Number(p.maxDeltaE.toFixed(4)), differing: p.differing, overOneShare: Number(p.overOneShare.toFixed(6)), barMeanDelta: Number(p.bar.dMean.toFixed(4)), barStdevDelta: Number(p.bar.dStdev.toFixed(4)) }
@@ -134,23 +149,23 @@ async function main() {
       }
 
       if (!manifest) {
-        fail(name, "no wallpaper.bake.json, or not JSON: bake it (node lab/scripts/wallpapers.cjs) or record one (verify-bakes.cjs --write)")
+        fail(name, "no ${stem}.bake.json, or not JSON: bake it (node lab/scripts/wallpapers.cjs) or record one (verify-bakes.cjs --write)")
         continue
       }
       if (!manifest.webp || typeof manifest.webp.sha256 !== "string" || !Array.isArray(manifest.gl) || !Array.isArray(manifest.size)) {
-        fail(name, "wallpaper.bake.json is not a bake manifest (no webp, gl or size): bake it again (node lab/scripts/wallpapers.cjs)")
+        fail(name, "${stem}.bake.json is not a bake manifest (no webp, gl or size): bake it again (node lab/scripts/wallpapers.cjs)")
         continue
       }
       const stale = sourceDiff(manifest, now)
       if (stale.length) {
         fail(
           name,
-          `the shipped WebP is stale: ${stale.join("; ")}. Re-bake it (node lab/scripts/wallpapers.cjs ${name}) and commit the WebP and its manifest; if the pixels did not move, verify-bakes.cjs --write on a machine that reproduces the WebP byte for byte records the new source`,
+          `the shipped WebP is stale: ${stale.join("; ")}. Re-bake it (node lab/scripts/wallpapers.cjs ${look}) and commit the WebP and its manifest; if the pixels did not move, verify-bakes.cjs --write on a machine that reproduces the WebP byte for byte records the new source`,
         )
         continue
       }
       if (manifest.webp.sha256 !== shippedWebp.sha256 || manifest.webp.bytes !== shippedWebp.bytes) {
-        fail(name, `the committed wallpaper.webp (${shippedWebp.sha256.slice(0, 16)}, ${shippedWebp.bytes} B) is not the one its manifest names (${manifest.webp.sha256.slice(0, 16)}, ${manifest.webp.bytes} B): bake with wallpapers.cjs, which writes both`)
+        fail(name, `the committed ${stem}.webp (${shippedWebp.sha256.slice(0, 16)}, ${shippedWebp.bytes} B) is not the one its manifest names (${manifest.webp.sha256.slice(0, 16)}, ${manifest.webp.bytes} B): bake with wallpapers.cjs, which writes both`)
         continue
       }
       const env = environmentDiff(manifest.toolchain, toolchain)
@@ -171,11 +186,12 @@ async function main() {
       const p = await perceptual()
       if (!p.pass) fail(name, `${other} and it fails the perceptual gates: ${p.failures.join("; ")}`)
       else console.log(`same  ${name}: ${other}, perceptually equal: ${summary(p)} (${bakeMs} ms)`)
+      }
     }
   } finally {
     await closeBrowser(browser)
   }
-  console.log(failures.length ? `\nFAIL: ${failures.length} of ${todo.length}` : `\nok: ${todo.length} shipped wallpapers ${write ? "recorded" : "verified"}`)
+  console.log(failures.length ? `\nFAIL: ${failures.length} of ${todo.length}` : `\nok: ${todo.length} shipped looks' wallpapers ${write ? "recorded" : "verified"}`)
   process.exit(failures.length ? 1 : 0)
 }
 

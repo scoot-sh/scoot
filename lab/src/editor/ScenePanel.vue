@@ -20,6 +20,8 @@ const chosen = moduleRef("")
 const result = moduleRef<SceneResult | null>(null)
 const status = moduleRef("")
 const busy = moduleRef(false)
+/** Which of the scene's variants Apply draws: "(base)", never a variant's name, is the base. */
+const variant = moduleRef("(base)")
 /** The last ID map of the text (Map this scene). */
 const idMap = moduleRef<IdMapShown | null>(null)
 </script>
@@ -104,9 +106,10 @@ async function apply(slot: ModuleSlot) {
   idMap.value = null
   status.value = `Drawing the scene into slot ${slot.toUpperCase()}…`
   try {
-    const r = await lab.composeWallpaper(p.value, slot)
+    const which = variantNames.value.includes(variant.value) ? variant.value : undefined
+    const r = await lab.composeWallpaper(p.value, slot, which)
     if (r.ok) {
-      result.value = { kind: "apply", ok: true, summary: `Applied to ${slot.toUpperCase()}`, errors: [], warnings: [], subjects: r.subjects, stats: [...stat(r.elements, r.raster), ["Layers", String(r.layers)], ["File", r.file]] }
+      result.value = { kind: "apply", ok: true, summary: `Applied ${which ? `the ${which} variant ` : ""}to ${slot.toUpperCase()}`, errors: [], warnings: [], subjects: r.subjects, stats: [...stat(r.elements, r.raster), ["Layers", String(r.layers)], ["File", r.file]] }
       status.value = `Applied to slot ${slot.toUpperCase()} as ${r.file}: ${r.subjects.length ? `${r.subjects.length} subject${r.subjects.length > 1 ? "s" : ""} placed` : "no subject"}.`
     } else {
       const errors = r.errors?.length ? r.errors : [r.error]
@@ -144,6 +147,13 @@ async function mapScene() {
   }
 }
 const invalid = computed(() => !!result.value && !result.value.ok)
+/** The scene's variants by name, from the text as it stands (none while it is not JSON). */
+const variantNames = computed(() => {
+  const p = parseSceneJson(text.value)
+  const list = p.ok && p.value && typeof p.value === "object" ? (p.value as { variants?: unknown }).variants : undefined
+  return Array.isArray(list) ? list.map((v) => (v && typeof v === "object" ? (v as { name?: unknown }).name : undefined)).filter((n): n is string => typeof n === "string") : []
+})
+
 </script>
 
 <template>
@@ -185,6 +195,20 @@ const invalid = computed(() => !!result.value && !result.value.ok)
         :aria-invalid="invalid || undefined"
         :aria-describedby="`${id}-help ${id}-errors`"
       />
+      <div v-if="variantNames.length" class="l-field wide">
+        <label class="l-label">variant</label>
+        <Select v-model="variant">
+          <SelectTrigger aria-label="Scene variant to apply" class="l-input l-select">
+            <SelectValue />
+            <span class="l-chev">▾</span>
+          </SelectTrigger>
+          <SelectContent class="l-menu">
+            <SelectItem value="(base)" class="l-menu-item">the base</SelectItem>
+            <SelectItem v-for="n in variantNames" :key="n" :value="n" class="l-menu-item">{{ n }}</SelectItem>
+          </SelectContent>
+        </Select>
+        <p class="help">Apply draws this one of the scene's variants: what scootbg shows at its time of day or scheme (a season variant shows only here).</p>
+      </div>
       <div class="row">
         <button type="button" class="l-chip l-primary" aria-label="Validate scene" @click="validate">Validate</button>
         <button type="button" class="l-chip" @click="apply('a')">Apply to A</button>

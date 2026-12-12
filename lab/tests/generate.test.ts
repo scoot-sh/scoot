@@ -495,3 +495,28 @@ describe("pinned roles", () => {
     expect(g.pinsFit("current", "a")).toBe(false)
   })
 })
+
+describe("scene variants", () => {
+  const scene = () => ({
+    version: 1,
+    seed: 3,
+    layers: [
+      { type: "sky", id: "sky", stops: [[0, "sky-top"], [1, "horizon"]] },
+      { type: "sun", id: "sun", x: "focus", y: 0.5, r: 120 },
+    ],
+    variants: [{ name: "night", when: { time: "night" }, patch: { time: "night", layers: { sun: { r: 60 } } } }],
+  })
+  it("compose and sweep refuse a variant the scene does not have, by name", async () => {
+    const c = await lab.composeWallpaper(scene(), "a", "dawn")
+    expect(c.ok).toBe(false)
+    expect(JSON.stringify(c)).toContain('no variant \\"dawn\\"')
+    const s = await lab.sweep({ spec: scene(), seeds: [1], variant: "dawn" })
+    expect(s.ok).toBe(false)
+    expect(JSON.stringify(s)).toContain('no variant \\"dawn\\"')
+  })
+  it("a restyled scene leaves its variants behind: their patches name the old layers", () => {
+    const r = g.restyle(lab.validateWallpaper(scene()).spec as SceneSpec, "duotone") as SceneSpec
+    expect("variants" in r).toBe(false)
+    expect(lab.validateWallpaper(r).ok).toBe(true)
+  })
+})

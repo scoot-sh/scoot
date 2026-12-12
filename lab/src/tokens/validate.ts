@@ -188,6 +188,7 @@ export function validateGrammar(look: Look): LookError[] {
     for (const key of ["duration-ms", "position", "feather", "glow"] as const)
       if (wp[key] !== undefined && !animates)
         out.push({ path: `wallpaper.${key}`, message: "applies to a wallpaper transition: set `transition` to one that animates" })
+    checkVariants(wp, out)
   }
 
   for (const [slot, path] of Object.entries(look.fonts.files ?? {})) {
@@ -276,4 +277,35 @@ export function validateLook(look: Look, shipped: boolean | Origin = true): Look
   const origin: Origin = shipped === true ? "shipped" : shipped === false ? "user" : shipped
   const out = [...validateGrammar(look), ...validateRequired(look), ...validateOrigin(look, origin)]
   return out.length ? out : validateContrast(look, origin)
+}
+
+/** The most variants one wallpaper may name (schema.rs MAX_WALLPAPER_VARIANTS, wallpaper/variants.ts VARIANT_LIMITS). */
+export const MAX_WALLPAPER_VARIANTS = 8
+const VARIANT_NAME = /^[a-z][a-z0-9-]{0,31}$/
+
+/** schema.rs validate_wallpaper_variants: beside a file image, at most eight, bare image file names, a condition each, no two alike. */
+function checkVariants(wp: NonNullable<Look["wallpaper"]>, out: LookError[]) {
+  const variants = wp.variant
+  if (!variants) return
+  const fileBase = typeof wp.image === "string" && !wp.image.includes("://") && wp.color === undefined
+  if (!fileBase) out.push({ path: "wallpaper.variant", message: "variants need a file `image` (not a color or a URL): each is a file beside it" })
+  const names = Object.keys(variants).sort()
+  if (names.length > MAX_WALLPAPER_VARIANTS) out.push({ path: "wallpaper.variant", message: `at most ${MAX_WALLPAPER_VARIANTS} variants` })
+  const seen: [string, string][] = []
+  for (const name of names) {
+    const v = variants[name]!
+    const at = `wallpaper.variant.${clip(name)}`
+    if (!VARIANT_NAME.test(name)) out.push({ path: at, message: "a variant name is 1 to 32 lowercase letters, digits and `-`, starting with a letter" })
+    const image = v.image
+    if (typeof image !== "string" || image.includes("/") || image.includes("://") || !isImageFileName(image))
+      out.push({ path: `${at}.image`, message: "a bare .png, .jpg, .jpeg, .webp or .gif file name beside the base image" })
+    if (v.time === undefined && v.scheme === undefined) {
+      out.push({ path: at, message: "needs `time`, `scheme` or both: a variant with neither would always show" })
+      continue
+    }
+    const key = `${v.time ?? ""}/${v.scheme ?? ""}`
+    const other = seen.find(([k]) => k === key)
+    if (other) out.push({ path: at, message: `the same \`time\` and \`scheme\` as \`${other[1]}\`: only one of them could ever show` })
+    seen.push([key, name])
+  }
 }

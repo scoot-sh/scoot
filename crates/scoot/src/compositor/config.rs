@@ -882,6 +882,13 @@ pub struct LoadedConfig {
     /// problem (named; startup logs it and runs nothing, a reload refuses
     /// the field).
     pub wallpaper: WallpaperSetting,
+    /// What was left out of the user's `[wallpaper]` while a wallpaper
+    /// still shows, one line each, naming its key: `[wallpaper.times]`
+    /// values (see `wallpaper::section::check_times`; the default stands
+    /// in for each), and, under a look whose section the user's keeps,
+    /// whatever else in the user's section was refused (see
+    /// `merge_layer`). Logged at load; a reload refuses each by name.
+    pub wallpaper_left_out: Vec<String>,
     /// `[accessibility]`: what the shell apps are told over IPC
     /// (`reduce-transparency`), all off by default.
     pub accessibility: scoot_ipc::Accessibility,
@@ -936,6 +943,7 @@ impl LoadedConfig {
             floating_modifier: DEFAULT_DRAG_MODIFIER,
             invalid_floating_modifier: None,
             wallpaper: WallpaperSetting::Absent,
+            wallpaper_left_out: Vec::new(),
             animation: super::animation::AnimationSettings::default(),
             accessibility: scoot_ipc::Accessibility::default(),
             toast: super::toast::ToastSettings::default(),
@@ -1049,6 +1057,14 @@ impl LoadedConfig {
             invalid_scope: invalid_switcher_scope,
         } = file.switcher.unwrap_or_default().resolve();
         let lock = file.lock.unwrap_or_default().resolve();
+        let wallpaper_left_out = file
+            .wallpaper
+            .as_ref()
+            .map(|wallpaper| wallpaper.dropped_times.clone())
+            .unwrap_or_default();
+        for problem in &wallpaper_left_out {
+            tracing::warn!(%problem, "[wallpaper]: left out; the wallpaper still shows");
+        }
         let wallpaper =
             WallpaperSetting::resolve(file.wallpaper, path, std::env::var_os("HOME").as_deref());
         for skipped in &skipped_rules {
@@ -1076,6 +1092,7 @@ impl LoadedConfig {
                 floating_modifier,
                 invalid_floating_modifier,
                 wallpaper,
+                wallpaper_left_out,
                 animation,
                 accessibility,
                 toast,
@@ -1551,6 +1568,37 @@ fn validate_layer_wallpaper(wallpaper: &WallpaperConfig) -> Result<(), String> {
         return Err("key `wallpaper.command` is not in the scoot look allowlist".to_owned());
     }
     validate_layer_wallpaper_table("wallpaper", &wallpaper.top, true)?;
+    if wallpaper.times.is_some() {
+        return Err(
+            "key `wallpaper.times` is not in the scoot look allowlist: the times \
+                    of day are the user's own"
+                .to_owned(),
+        );
+    }
+    if let Some(scheme) = &wallpaper.scheme
+        && !is_variant_scheme(scheme)
+    {
+        return Err(format!(
+            "`wallpaper.scheme` is {scheme:?}: a look renders `dark` or `light`"
+        ));
+    }
+    for (name, variant) in wallpaper.variants.iter().flatten() {
+        let at = format!("wallpaper.variant.{name}");
+        match variant.get("image") {
+            Some(image) => check_layer_image(&format!("{at}.image"), image)?,
+            None => return Err(format!("`{at}` has no `image`")),
+        }
+        if let Some(time) = variant.get("time")
+            && !matches!(time.as_str(), "dawn" | "day" | "dusk" | "night")
+        {
+            return Err(format!("`{at}.time` is {time:?}: dawn, day, dusk or night"));
+        }
+        if let Some(scheme) = variant.get("scheme")
+            && !is_variant_scheme(scheme)
+        {
+            return Err(format!("`{at}.scheme` is {scheme:?}: dark or light"));
+        }
+    }
     if let Some(outputs) = &wallpaper.outputs {
         for (name, output) in outputs {
             let prefix = format!("wallpaper.output.{name}");
@@ -1573,6 +1621,11 @@ fn validate_layer_wallpaper(wallpaper: &WallpaperConfig) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A scheme a look renders: its polarity.
+fn is_variant_scheme(scheme: &str) -> bool {
+    matches!(scheme, "dark" | "light")
 }
 
 /// Refuses a wallpaper dotted prefix the allowlist does not hold (which is
@@ -1765,7 +1818,23 @@ fn merge_layer(mut user: FileConfig, layer: &LayerFile) -> (FileConfig, Vec<Stri
                 shadowed.push("wallpaper".to_owned());
             }
         } else {
-            user.wallpaper = Some(layer_wallpaper.clone());
+            // A user section of only `[wallpaper.times]` keeps the look's
+            // section and lays the user's times over it: the times are the
+            // user's own clock, never a look's (the layer cannot carry
+            // them: `validate_layer_wallpaper`).
+            // What the user's section got wrong (an unknown key, a value of
+            // the wrong type) left it with no key of its own, so the look's
+            // stands; the problems go along to be reported, never dropped.
+            let mine = user.wallpaper.take().unwrap_or_default();
+            let mut wallpaper = layer_wallpaper.clone();
+            wallpaper.times = mine.times;
+            wallpaper.dropped_times = mine.dropped_times;
+            wallpaper.dropped_times.extend(
+                mine.problems
+                    .into_iter()
+                    .map(|problem| format!("{problem}; left out, the look's wallpaper shows")),
+            );
+            user.wallpaper = Some(wallpaper);
         }
     }
     shadowed.sort();
@@ -1793,11 +1862,13 @@ fn merge_appearance_key<T: Clone>(
 /// Whether a `[wallpaper]` section has any key: the unit rule's trigger. An
 /// explicitly empty table (or no section) has none, so the look's passes
 /// through; a bare `command` counts, like any other key the file sets.
+/// `[wallpaper.times]` alone does not: it is the user's clock for the
+/// look's variants, laid over the look's section (`merge_layer`).
 fn wallpaper_has_keys(wallpaper: Option<&WallpaperConfig>) -> bool {
     let Some(wallpaper) = wallpaper else {
         return false;
     };
-    if wallpaper.command.is_some() {
+    if wallpaper.command.is_some() || wallpaper.scheme.is_some() || wallpaper.variants.is_some() {
         return true;
     }
     if wallpaper_table_has_keys(&wallpaper.top) {
@@ -3354,6 +3425,7 @@ mod tests {
     mod ring_tint;
     mod scroll;
     mod toast;
+    mod wallpaper_variants;
 
     use std::io::Write;
 

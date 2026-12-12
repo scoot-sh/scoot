@@ -45,6 +45,14 @@ export type Motion = (typeof MOTION_CURVES)[number]
 export type WallpaperMode = (typeof WALLPAPER_MODES)[number]
 export type WallpaperTransition = (typeof WALLPAPER_TRANSITIONS)[number]
 
+/** One `[wallpaper.variant.<name>]` (schema.rs WallpaperVariant). */
+export interface WallpaperVariant {
+  /** A bare file name beside the base image (wallpaper.<name>.webp). */
+  image: string
+  time?: "dawn" | "day" | "dusk" | "night"
+  scheme?: "dark" | "light"
+}
+
 export interface Look {
   schema: number
   name: string
@@ -100,6 +108,12 @@ export interface Look {
     feather?: number
     /** The color glowing in the soft front: the look's accent, by convention. */
     glow?: string
+    /**
+     * `[wallpaper.variant.<name>]`: the scene's variants as files beside the
+     * base image, each shown when its conditions hold (wallpaper/variants.ts;
+     * scootbg selects natively). Only beside a file image.
+     */
+    variant?: Record<string, WallpaperVariant>
   }
   icons?: { theme: string }
   night?: { temperature: number }

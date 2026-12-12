@@ -33,6 +33,13 @@ corpus and past crashes replay in `image::fuzz::tests` on every test run.
 
 ## Not covered
 
+- **Wallpaper variants across a real suspend, clock set or zone change.**
+  `tests/variants.rs` moves the daemon's clock with the debug build's
+  `SCOOTBG_DEBUG_CLOCK_OFFSET` and pins `TZ=UTC`; the timer's
+  `CLOCK_REALTIME` absolute arming and `TFD_TIMER_CANCEL_ON_SET` re-check
+  are kernel behavior, not exercised by a test. Daylight-saving days are
+  unit-tested on the times of day (`variant::tests`).
+
 - **Hotplug on headless scoot.** Its outputs are fixed at start-up, so
   hotplug is tested on headless sway (`hotplug.rs`). scootbg has not been
   run through a real hotplug on `--tty`.

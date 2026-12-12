@@ -60,6 +60,7 @@
       "blur": 220
     },
     {
+      "id": "rings",
       "type": "rings",
       "x": "focus",
       "y": 0.47,
@@ -71,6 +72,7 @@
       "opacity": 0.4
     },
     {
+      "id": "sun",
       "type": "sun",
       "x": "focus",
       "y": 0.47,
@@ -95,6 +97,7 @@
       "bands": 5
     },
     {
+      "id": "swells",
       "type": "waves",
       "top": 0.66,
       "bottom": 0.95,
@@ -118,6 +121,7 @@
       "opacity": 0.96
     },
     {
+      "id": "dots",
       "type": "halftone",
       "x": 0.05,
       "y": 0.05,
@@ -127,6 +131,47 @@
       "color": "white",
       "opacity": 0.22,
       "note": "print dots in the top-left corner, under the windows"
+    }
+  ],
+  "variants": [
+    {
+      "name": "night",
+      "when": {
+        "time": "night"
+      },
+      "patch": {
+        "time": "night",
+        "layers": {
+          "sun": {
+            "bands": 0,
+            "r": 170,
+            "top": {
+              "mix": [
+                "white",
+                "sky-top"
+              ],
+              "t": 0.25
+            },
+            "haloOpacity": 0.16
+          },
+          "rings": {
+            "r": 202,
+            "opacity": 0.14
+          },
+          "swells": {
+            "from": {
+              "mix": [
+                "horizon",
+                "bg"
+              ],
+              "t": 0.15
+            }
+          },
+          "dots": {
+            "opacity": 0.12
+          }
+        }
+      }
     }
   ]
 }

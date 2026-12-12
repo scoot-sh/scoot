@@ -103,8 +103,11 @@ export function styleRecipe(style: GenStyle): string {
  *   (pixel-planet).
  * Pure; the spec is normalized (validated) or as given.
  */
-export function restyle(spec: SceneSpec, style: GenStyle): SceneSpec | Fail {
-  if (style === "own") return spec
+export function restyle(given: SceneSpec, style: GenStyle): SceneSpec | Fail {
+  if (style === "own") return given
+  // A restyle redraws the layers, so the variants' patches (by layer id) no
+  // longer fit: they go with the old style.
+  const { variants: _, ...spec } = given
   const layers = spec.layers.filter((l) => !FILTERS.has(String(l.type)))
   const name = spec.name ? `${spec.name} (${style})` : undefined
   const out = (ls: Layer[]): SceneSpec => ({ ...spec, ...(name ? { name } : {}), layers: ls })

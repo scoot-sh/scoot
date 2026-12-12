@@ -236,3 +236,25 @@ describe("parity with scoot-look contrast (wallpaper pairs and floors)", () => {
           expect(floors(again, r)).toEqual(scoot.floors)
         })
 })
+
+// A look's `[wallpaper.variant.*]` are its scene's variants baked
+// (wallpaper.<name>.webp beside wallpaper.webp): the look.toml must name
+// exactly the scene JSON's variants that scootbg can select (a season is
+// lab-only), with the same conditions, and each file must be baked.
+describe("parity of a look's wallpaper variants with its scene", () => {
+  for (const name of looksIn(LOOKS)) {
+    const dir = join(LOOKS, name)
+    if (!existsSync(join(dir, "wallpaper.scene.json"))) continue
+    it(`${name}: look.toml's variants are its scene's`, () => {
+      const look = importLook(readFileSync(join(dir, "look.toml"), "utf8")).look!
+      const scene = JSON.parse(readFileSync(join(dir, "wallpaper.scene.json"), "utf8")) as { variants?: { name: string; when: { time?: string; scheme?: string; season?: string } }[] }
+      const native = (scene.variants ?? []).filter((v) => v.when.season === undefined)
+      const want = Object.fromEntries(native.map((v) => [v.name, { image: `wallpaper.${v.name}.webp`, ...(v.when.time ? { time: v.when.time } : {}), ...(v.when.scheme ? { scheme: v.when.scheme } : {}) }]))
+      expect(look.wallpaper?.variant ?? {}).toEqual(want)
+      for (const v of native) {
+        expect(existsSync(join(dir, `wallpaper.${v.name}.webp`)), `${name}: wallpaper.${v.name}.webp`).toBe(true)
+        expect(existsSync(join(dir, `wallpaper.${v.name}.bake.json`)), `${name}: wallpaper.${v.name}.bake.json`).toBe(true)
+      }
+    })
+  }
+})

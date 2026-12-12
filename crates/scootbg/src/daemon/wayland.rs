@@ -176,6 +176,9 @@ pub struct State {
     /// directory's files in turn, paced by the loop's poll timeout. `None`
     /// is no timeout at all: no wakeups beyond what the loop had.
     pub rotation: Option<Rotation>,
+    /// The applied section's wallpaper variants (`daemon::variants`), if
+    /// it has any, with the timer for the next time of day.
+    pub variants: Option<super::variants::Variants>,
     /// `ext-workspace-v1`: which workspace is active where, and the
     /// manager binding that says so. Unbound (and empty) while no
     /// workspace wallpaper is mapped: zero cost (`daemon::workspaces`).
@@ -263,6 +266,7 @@ impl Wayland {
             retired: Vec::new(),
             transitions: Transitions::default(),
             rotation: None,
+            variants: None,
             workspaces: Workspaces::default(),
             lockscreen: PictureDir::disabled(),
             backdrops: PictureDir::disabled(),

@@ -24,7 +24,8 @@ chromium=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-pat
                   # from the nixpkgs rev in flake.lock instead
 node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
-                  # at 2560x1440, with its manifest wallpaper.bake.json
+                  # at 2560x1440, with its manifest wallpaper.bake.json, and
+                  # each variant (but a season one) to wallpaper.<variant>.webp
                   # (--sizes also writes 1080p and 4K and prints sizes)
 node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
                   # bake the scene library (src/scenes/) under each look to
@@ -614,6 +615,23 @@ building, emblem, skyline, bridge, or a shader with program `grooves`) mirrored 
 lands halfway. The subject itself cannot mirror, and a scene without one is
 refused. A counterweight moves with the subject when `composition` changes:
 `{ "type": "crescent", "x": { "mirror": "subject" }, "y": 0.22 }`.
+
+**Variants and the time preset.** A top-level `time` (`dawn`, `day`,
+`dusk` or `night`) shifts the palette by the sun's elevation when the scene
+renders: night moves the sky roles toward a night sky and the sun toward
+`paper`, dawn and dusk warm the horizon roles toward `sun-low`, and a
+`terrain3d` layer with no `hour` of its own takes `golden` or `blue`.
+`variants` (at most 8) make one scene a family: each is `{ "name", "when":
+{ "scheme"?, "time"?, "season"? }, "patch": { "layers"?: { <layer id>:
+params }, "pin"?, "roles"?, "time"? } }`, where a layer is named by its
+`id` (a lowercase letter, then up to 31 lowercase letters, digits or
+hyphens). Every merged variant must validate as a scene, the base and its
+variants share a raster budget of 34 passes, and neither `variants` nor
+`id` changes the spec's hash. A variant shows when all its conditions
+hold, the heaviest match winning (season 4, time 2, scheme 1), as scootbg
+picks natively ([Variant sets](LOOKS.md#variant-sets)). `lab_compose_wallpaper`
+and `lab_sweep` take `variant` to draw one; the Scene tab has a variant
+choice once the text has variants.
 
 **Keep-clear rules.** The validator places the layers it can box from their
 params at the default 1920x1080 output and checks two things:

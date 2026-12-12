@@ -226,6 +226,10 @@ Dark cards float on it on the one 12 px gap, the focused ring turns its
 hue a quarter of the way toward its app's; the bar is a full-width capsule at
 0.8 opacity natively, baked glass (`gap:wallpaper-preblur`) in aspirational.
 Notification cards and the center are frosted (tint 0.82, 30 px blur).
+At night (from 20:00) scootbg shows the scene's `night` variant: the same
+picture under the `night` time palette, the sun turned to an unbanded
+moon over dark swells, the rings and print dots dimmed
+(`wallpaper.night.webp`).
 
 - Mac: recognizes a vivid wallpaper behind calm dark windows. Gains an
   accent that follows the wallpaper, columns, minimap.
@@ -294,6 +298,23 @@ text file per look instead of a WebP per resolution, exact pixels at any
 output size, and a wallpaper that follows the palette. What it costs: a
 vector rasterizer in scootbg (tiny-skia or resvg) and a second or two of
 CPU on a 4K wallpaper change.
+
+### Variant sets
+
+One scene can be a family: its `variants` patch the base by layer `id`
+(params, pins, role remaps, a `time` preset) for a time of day, a scheme or
+a season, and every merged variant must validate as a scene of its own.
+`scripts/wallpapers.cjs` bakes each variant but a season one beside the
+base (`wallpaper.<variant>.webp`), `look.toml` names it
+(`[wallpaper.variant.<variant>]`, `time` and/or `scheme`), and scootbg
+shows the one that matches now by the rule the lab's tests and scootbg's
+share (`crates/scootbg/src/variant/cases.json`): every condition holds,
+the heaviest match wins (season 4, time 2, scheme 1), else the base. The
+Scene tab's variant choice, and `lab_compose_wallpaper`'s and
+`lab_sweep`'s `variant`, draw one. A variant is worth shipping only when
+it looks as good as the base in the full-desktop picture; a look without a
+convincing one ships none. `src/fidelity.ts` (`scene-variants`) names what
+only the lab does.
 
 ## The scene library
 

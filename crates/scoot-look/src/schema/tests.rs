@@ -500,3 +500,144 @@ fn backdrop_tokens_parse_and_bad_ones_refuse_by_name() {
         );
     }
 }
+
+/// MINIMAL with `extra` appended after its `[wallpaper]` table.
+fn with_variants(extra: &str) -> String {
+    format!("{MINIMAL}{extra}")
+}
+
+#[test]
+fn a_wallpaper_variant_beside_a_file_image_parses() {
+    let text = with_variants(
+        "\n[wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n\
+         \n[wallpaper.variant.light]\nimage = \"wallpaper.light.webp\"\nscheme = \"light\"\n",
+    );
+    let raw = parse_look_toml(text.as_bytes()).expect("variants parse");
+    let variants = raw
+        .wallpaper
+        .as_ref()
+        .and_then(|w| w.variant.as_ref())
+        .expect("variants kept");
+    assert_eq!(
+        variants.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["light", "night"]
+    );
+    assert_eq!(variants["night"].time, Some(VariantTime::Night));
+    assert_eq!(variants["light"].scheme, Some(VariantScheme::Light));
+}
+
+#[test]
+fn a_wallpaper_variant_is_refused_by_name_when_malformed() {
+    let refused = |extra: &str, field: &str| {
+        let err =
+            parse_look_toml(with_variants(extra).as_bytes()).expect_err(&format!("{extra} parses"));
+        assert!(
+            err.iter().any(|e| e.field == field),
+            "{extra}: wanted {field}, got {err:?}"
+        );
+    };
+    // Neither condition: it would always show.
+    refused(
+        "\n[wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\n",
+        "wallpaper.variant.night",
+    );
+    // A path, not a bare file beside the base.
+    refused(
+        "\n[wallpaper.variant.night]\nimage = \"night/wallpaper.webp\"\ntime = \"night\"\n",
+        "wallpaper.variant.night.image",
+    );
+    refused(
+        "\n[wallpaper.variant.night]\nimage = \"../wallpaper.webp\"\ntime = \"night\"\n",
+        "wallpaper.variant.night.image",
+    );
+    refused(
+        "\n[wallpaper.variant.night]\nimage = \"https://example.com/a.webp\"\ntime = \"night\"\n",
+        "wallpaper.variant.night.image",
+    );
+    refused(
+        "\n[wallpaper.variant.night]\nimage = \"wallpaper.night.txt\"\ntime = \"night\"\n",
+        "wallpaper.variant.night.image",
+    );
+    // A name the selection and the file name cannot carry.
+    refused(
+        "\n[wallpaper.variant.Night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n",
+        "wallpaper.variant.Night",
+    );
+    // Two variants that could never both show.
+    refused(
+        "\n[wallpaper.variant.night]\nimage = \"a.webp\"\ntime = \"night\"\n\
+         \n[wallpaper.variant.late]\nimage = \"b.webp\"\ntime = \"night\"\n",
+        "wallpaper.variant.night",
+    );
+}
+
+#[test]
+fn a_wallpaper_variant_with_an_unknown_time_or_key_does_not_parse() {
+    for extra in [
+        "\n[wallpaper.variant.night]\nimage = \"a.webp\"\ntime = \"noon\"\n",
+        "\n[wallpaper.variant.night]\nimage = \"a.webp\"\nscheme = \"auto\"\n",
+        "\n[wallpaper.variant.night]\nimage = \"a.webp\"\nseason = \"winter\"\n",
+        "\n[wallpaper.variant.night]\ntime = \"night\"\n",
+        "\n[wallpaper.times]\nnight = \"21:00\"\n",
+        "\n[wallpaper]\n",
+    ] {
+        assert!(
+            parse_look_toml(with_variants(extra).as_bytes()).is_err(),
+            "{extra} parses"
+        );
+    }
+}
+
+#[test]
+fn wallpaper_variants_need_a_file_base_image() {
+    let base = |table: &str| {
+        MINIMAL.replacen(
+            "[wallpaper]\nimage = \"wallpaper.png\"\nmode = \"fill\"",
+            &format!(
+                "{table}\n[wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n"
+            ),
+            1,
+        )
+    };
+    let color = base("[wallpaper]\ncolor = \"#101014\"\n");
+    let err = parse_look_toml(color.as_bytes()).expect_err("variants on a color parse");
+    assert!(
+        err.iter().any(|e| e.field == "wallpaper.variant"),
+        "{err:?}"
+    );
+    let url = base(&format!(
+        "[wallpaper]\nimage = \"https://example.com/w.webp\"\nsha256 = \"{}\"\n",
+        "a".repeat(64)
+    ));
+    let err = parse_look_toml(url.as_bytes()).expect_err("variants on a URL parse");
+    assert!(
+        err.iter().any(|e| e.field == "wallpaper.variant"),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn at_most_eight_wallpaper_variants() {
+    let times = ["dawn", "day", "dusk", "night"];
+    let table = |n: usize| {
+        (0..n)
+            .map(|i| {
+                let scheme = if i < 4 { "dark" } else { "light" };
+                format!(
+                    "\n[wallpaper.variant.v{i}]\nimage = \"v{i}.webp\"\ntime = \"{}\"\nscheme = \"{scheme}\"\n",
+                    times[i % 4]
+                )
+            })
+            .collect::<String>()
+    };
+    assert!(parse_look_toml(with_variants(&table(8)).as_bytes()).is_ok());
+    let nine = format!(
+        "{}\n[wallpaper.variant.extra]\nimage = \"x.webp\"\nscheme = \"dark\"\n",
+        table(8)
+    );
+    let err = parse_look_toml(with_variants(&nine).as_bytes()).expect_err("nine parse");
+    assert!(
+        err.iter().any(|e| e.field == "wallpaper.variant"),
+        "{err:?}"
+    );
+}

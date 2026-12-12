@@ -13,7 +13,7 @@ import { buildTheme } from "../scene/theme"
 import type { LayoutName } from "../scene/visibility"
 import { refusedMs } from "../scene/raster"
 import { glSupport, NO_WEBGL } from "../wallpaper/gl/bitmaps.ts"
-import { LIMITS, usesGl, validateSpec } from "../wallpaper/spec.ts"
+import { LIMITS, usesGl, validateSpec, variantSpec } from "../wallpaper/spec.ts"
 import { clip } from "../clip"
 import { base64Of, frameOf, hasCanvas, layoutsOf, PREVIEW, shoot, sourceOf, score, stageOf, type Fail, type Shot } from "./picture"
 import type { ImageMetrics } from "./score"
@@ -128,6 +128,8 @@ export interface SweepOptions {
   slot?: unknown
   /** Seeds ({ base, accent, contrast? }, as lab.generateFromSeeds takes them): draw with the slot's look repainted from them, never applied. */
   palette?: unknown
+  /** One of the scene's own variants (its `variants`, by name): sweep that variant instead of the base. */
+  variant?: unknown
 }
 
 export interface Variant {
@@ -248,8 +250,15 @@ function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
  * goes on; variants not started within SWEEP_MS are reported as skipped.
  * One sweep at a time.
  */
-export async function sweep(o: SweepOptions = {}): Promise<Sweep | Fail> {
-  if (!isPlain(o)) return fail("options must be { spec, seeds? | param?, width?, images?, layout?, slot?, palette? }")
+export async function sweep(given: SweepOptions = {}): Promise<Sweep | Fail> {
+  if (!isPlain(given)) return fail("options must be { spec, seeds? | param?, width?, images?, layout?, slot?, palette?, variant? }")
+  let o = given
+  if (given.variant !== undefined) {
+    if (typeof given.variant !== "string") return fail("variant must be the name of one of the scene's variants")
+    const merged = variantSpec(given.spec, given.variant)
+    if (!merged.spec) return fail("the scene variant was refused", merged.errors)
+    o = { ...given, spec: merged.spec }
+  }
   const v = sweepVariants(o)
   if (!v.ok) return v
   const s = slotOf(o.slot)

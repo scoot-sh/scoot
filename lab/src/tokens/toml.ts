@@ -124,6 +124,32 @@ function typeError(type: FieldType, v: unknown): string | null {
   }
 }
 
+/** The variant enums, as serde reads them (schema.rs VariantTime, VariantScheme). */
+const VARIANT_ENUMS: Record<string, readonly string[]> = { time: ["dawn", "day", "dusk", "night"], scheme: ["dark", "light"] }
+
+/** schema.rs's typed read of `[wallpaper.variant.*]`: a table of tables, each `image` (required), `time?`, `scheme?`. */
+function variantTypeErrors(v: unknown, errors: LookError[]) {
+  if (!isTable(v)) {
+    errors.push({ path: "wallpaper.variant", message: "invalid type: expected a table" })
+    return
+  }
+  for (const [name, t] of Object.entries(v)) {
+    const at = `wallpaper.variant.${clip(name)}`
+    if (!isTable(t)) {
+      errors.push({ path: at, message: "invalid type: expected a table" })
+      continue
+    }
+    for (const [k, x] of Object.entries(t)) {
+      if (k === "image") {
+        if (typeof x !== "string") errors.push({ path: `${at}.image`, message: "invalid type: expected a string" })
+      } else if (hasOwn(VARIANT_ENUMS, k)) {
+        if (typeof x !== "string" || !VARIANT_ENUMS[k]!.includes(x)) errors.push({ path: `${at}.${k}`, message: `unknown variant: expected one of ${VARIANT_ENUMS[k]!.join(", ")}` })
+      } else errors.push({ path: `${at}.${clip(k)}`, message: "unknown field" })
+    }
+    if (!hasOwn(t, "image")) errors.push({ path: `${at}.image`, message: "required" })
+  }
+}
+
 /** The last valid `# lab.ui-weight = N` (100..900, whole) in `text`, if any. */
 function retiredUiWeight(text: string): number | undefined {
   let found: number | undefined
@@ -233,6 +259,10 @@ function importChecked(text: string): ImportResult {
       continue
     }
     for (const [key, v] of Object.entries(t)) {
+      if (table === "wallpaper" && key === "variant") {
+        variantTypeErrors(v, errors)
+        continue
+      }
       if (!hasOwn(keys, key)) errors.push({ path: `${table}.${clip(key)}`, message: "unknown field" })
       else {
         const e = typeError(keys[key]!, v)
@@ -241,6 +271,7 @@ function importChecked(text: string): ImportResult {
     }
     for (const key of TABLE_REQUIRED[table] ?? []) if (!hasOwn(t, key)) errors.push({ path: `${table}.${key}`, message: "required" })
   }
+  // A table of tables keeps its nesting (plain() below copies it).
   for (const map of ["apps", "targets"] as const) {
     if (!hasOwn(raw, map)) continue
     const t = raw[map]
@@ -276,7 +307,7 @@ function importChecked(text: string): ImportResult {
   for (const table of Object.keys(TABLES))
     if (hasOwn(v, table)) {
       const t = v[table] as Record<string, unknown>
-      if (OPTIONAL_TABLES.has(table)) loose[table] = { ...t }
+      if (OPTIONAL_TABLES.has(table)) loose[table] = table === "wallpaper" && isTable(t.variant) ? { ...t, variant: Object.fromEntries(Object.entries(t.variant).map(([k, x]) => [k, { ...(x as object) }])) } : { ...t }
       else Object.assign(loose[table] as object, t)
     }
   // Nested `[apps.<app>.<x>]` tables stay tables: scoot-look refuses the key `<x>`.
@@ -358,7 +389,11 @@ export function exportLook(look: Look, opts: { lab?: boolean; header?: string } 
   section("shape", ordered("shape", look.shape), "shape", lines)
   section("effects", ordered("effects", look.effects), "effects", lines)
   section("cursor", ordered("cursor", look.cursor), "cursor", lines)
-  if (look.wallpaper) section("wallpaper", ordered("wallpaper", look.wallpaper), "wallpaper", lines)
+  if (look.wallpaper) {
+    section("wallpaper", ordered("wallpaper", look.wallpaper), "wallpaper", lines)
+    for (const [name, v] of Object.entries(look.wallpaper.variant ?? {}))
+      section(`wallpaper.variant.${key(name)}`, [["image", v.image], ["time", v.time], ["scheme", v.scheme]], `wallpaper.variant.${name}`, lines)
+  }
   if (look.icons) section("icons", ordered("icons", look.icons), "icons", lines)
   if (look.night) section("night", ordered("night", look.night), "night", lines)
   for (const [app, table] of Object.entries(look.apps)) {

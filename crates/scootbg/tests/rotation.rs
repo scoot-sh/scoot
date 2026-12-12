@@ -188,6 +188,28 @@ fn a_slideshow_advances_on_its_timer() {
     kill(&session, &mut daemon);
 }
 
+/// A step reaches the screen with nothing else happening: no query wakes
+/// the daemon between the step and the check, so a step that waited for
+/// some other wakeup to start its image would still show the first file.
+#[test]
+fn a_slideshow_step_lands_on_an_idle_desktop_without_a_query_to_wake_it() {
+    let Some(session) = Session::start_sized("rotation-idle", SMALL, SMALL) else {
+        return;
+    };
+    let mut daemon = session.daemon_logged(&[("SCOOTBG_DEBUG_ROTATION_EVERY", "3")]);
+    configured(&session, 1);
+    let dir = session.runtime_dir().join("wallpapers");
+    let (red, blue) = two_images(&dir);
+
+    ok(&session, &["set", path_str(&dir), "--every", "1m"]);
+    assert_eq!(shows(&session)[0]["image"], json!(red));
+    // The step comes at 3 s and the next at 6 s: check once, between.
+    std::thread::sleep(Duration::from_millis(4500));
+    assert_eq!(shows(&session)[0]["image"], json!(blue));
+
+    kill(&session, &mut daemon);
+}
+
 #[test]
 fn misuse_is_refused_and_changes_nothing() {
     let Some(session) = Session::start_with("rotation-misuse", 1, "") else {

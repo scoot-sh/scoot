@@ -1311,7 +1311,8 @@ EOF
     export SCOOT_LOOKS_DIR="$repo/looks"
     : >"$dir/config.toml"
 
-    "$SCOOT" --headless --width 800 --height 600 --socket "$socket" \
+    # UTC, so the wallpaper variant for the time of day is known (above).
+    TZ=UTC "$SCOOT" --headless --width 800 --height 600 --socket "$socket" \
         --config "$dir/config.toml" >"$log" 2>&1 &
     # Not `local` -- and EXIT, not RETURN -- see run_config_bind_test's
     # identical trap for why.
@@ -1344,13 +1345,32 @@ EOF
     # as scootbg draws it: the files are fixed bytes and scootbg's scaling
     # is pure Rust, so the pixel is the same on every machine.
     local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=ccb5fc
+    # Afterglow shows its night variant (wallpaper.night.webp) from 20:00
+    # to 06:00, local time; the session runs in UTC (TZ below), so which
+    # one shows follows the UTC clock. Within a minute of either boundary
+    # the switch can land mid-check: there either picture passes.
+    local AFTERGLOW_NIGHT_SKY=2a2b48 hhmm
+    hhmm=$(date -u +%H%M)
+    hhmm=$((10#$hhmm))
+    if [ "$hhmm" -ge 2000 ] || [ "$hhmm" -lt 600 ]; then
+        AFTERGLOW_SKY=$AFTERGLOW_NIGHT_SKY
+    fi
+    local AFTERGLOW_EITHER=""
+    case "$hhmm" in
+        1959 | 2000 | 559 | 600) AFTERGLOW_EITHER="ccb5fc $AFTERGLOW_NIGHT_SKY" ;;
+    esac
     wait_wallpaper_pixel() {
         local want="$1" what="$2"
+        local wants="$want"
+        [ "$want" = "$AFTERGLOW_SKY" ] && [ -n "$AFTERGLOW_EITHER" ] && wants="$AFTERGLOW_EITHER"
         for _ in $(seq 1 75); do
-            if "$SCOOT" msg screenshot --no-cursor --out "$shot" >/dev/null 2>&1 \
-                && expect_pixel_color "$shot" 10 10 "$want" "$what" >/dev/null 2>&1; then
-                echo "ok: the screen shows $what (#$want)"
-                return 0
+            if "$SCOOT" msg screenshot --no-cursor --out "$shot" >/dev/null 2>&1; then
+                for one in $wants; do
+                    if expect_pixel_color "$shot" 10 10 "$one" "$what" >/dev/null 2>&1; then
+                        echo "ok: the screen shows $what (#$one)"
+                        return 0
+                    fi
+                done
             fi
             sleep 0.2
         done

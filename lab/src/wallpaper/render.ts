@@ -2,6 +2,7 @@
 // Pure: the lab calls it client-side (instant, re-themes live), the Node
 // rasterizer calls it to write the WebP scoot loads.
 
+import { timePalette } from "./variants.ts"
 import { isSubject, landLine, PRIMITIVE_BY_TYPE, type Env, type Params } from "./catalog.ts"
 import { openPoint, resolvePos } from "./anchors.ts"
 import { subjectHalf, subjectPoint } from "./keepclear.ts"
@@ -146,7 +147,8 @@ export function renderSpec(
   gl?: GlSource,
   opts: { idMap?: boolean } = {},
 ): Rendered {
-  const palette: WallPalette = { ...base, ...spec.pin }
+  // Pins first, then the time preset over the whole palette (a pinned sky darkens at night too).
+  const palette: WallPalette = timePalette({ ...base, ...spec.pin }, spec.time)
   const comp = composition(geometry, spec.horizon, spec.composition)
   const c = makeCtx(comp, spec.seed)
   const w = size?.w ?? geometry.w

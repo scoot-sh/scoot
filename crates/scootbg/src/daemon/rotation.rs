@@ -235,13 +235,15 @@ fn seed() -> u64 {
 /// records and chooses it like a restored image (no waiter, no reply), and
 /// reconciles what it targets. Called every turn of the loop; cheap when
 /// idle (one `Instant` comparison) and a no-op without a slideshow.
-pub fn drive_due(state: &mut State, qh: &QueueHandle<State>, now: Instant) {
+/// Returns whether it stepped: the step's job is queued, and the loop
+/// must pump it before it sleeps.
+pub fn drive_due(state: &mut State, qh: &QueueHandle<State>, now: Instant) -> bool {
     let due = state
         .rotation
         .as_ref()
         .is_some_and(|rotation| rotation.due(now) && !rotation.files.is_empty());
     if !due {
-        return;
+        return false;
     }
     // The directory went away mid-rotation: every later step would fail to
     // draw, waking the daemon once a minute for nothing, so stop at the first
@@ -256,10 +258,10 @@ pub fn drive_due(state: &mut State, qh: &QueueHandle<State>, now: Instant) {
         warn(format_args!(
             "scootbg: rotation: {dir:?} is not a directory any more; stopping the slideshow"
         ));
-        return;
+        return false;
     }
     let Some(rotation) = state.rotation.as_mut() else {
-        return;
+        return false;
     };
     let file = rotation.files[rotation.index].clone();
     rotation.index = (rotation.index + 1) % rotation.files.len();
@@ -315,4 +317,5 @@ pub fn drive_due(state: &mut State, qh: &QueueHandle<State>, now: Instant) {
             now,
         );
     }
+    true
 }

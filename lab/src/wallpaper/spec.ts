@@ -34,6 +34,7 @@ import { HORIZON_MIN, PROGRAM_EXAMPLES } from "./gl/prims.ts"
 import { describeProps, SCENE3D_LIMITS } from "./gl/scene3d/layer.ts"
 import { scene3dIdCost } from "./gl/scene3d/prim.ts"
 import { propCounts, propLayout } from "./gl/scene3d/props/index.ts"
+import { NAME, remapParam, ROLE_SET, SCHEMES, SEASONS, TIMES, timeHour, VARIANT_HELP, VARIANT_LIMITS, whenKey, type TimeOfDay, type Variant, type VariantPatch, type VariantWhen } from "./variants.ts"
 
 export { COST }
 
@@ -63,6 +64,8 @@ export const LIMITS = {
   wraps: 3,
   /** Estimated raster cost, in full-canvas filter passes (see cost.ts): eight full-canvas blurs and the canvas fit. */
   raster: 8.5,
+  /** The base's and every variant's raster cost together (variants.ts). */
+  variantRaster: VARIANT_LIMITS.raster,
   /** Stages in a style chain, and its shader passes after merging (chain/validate.ts). */
   styles: STYLE_LIMITS.styles,
   stylePasses: STYLE_LIMITS.stylePasses,
@@ -115,6 +118,8 @@ export interface Layer extends Params {
   type: string
   /** A free-text note for humans and agents; ignored by the renderer. */
   note?: string
+  /** The name a variant's patch reaches the layer by (variants.ts); left out of the hash. */
+  id?: string
 }
 
 export interface SceneSpec {
@@ -148,6 +153,14 @@ export interface SceneSpec {
    * one keeps its hash and its file name.
    */
   style?: StyleStage[]
+  /**
+   * The time-of-day preset (variants.ts timePalette): shifts the palette at
+   * render, and lights a terrain3d layer that names no hour. Absent: day,
+   * unshifted (kept absent, so a spec that never set it keeps its hash).
+   */
+  time?: TimeOfDay
+  /** The scene's variants (variants.ts), each the base with a patch; left out of the hash. */
+  variants?: Variant[]
 }
 
 /** Where a scene's focal subject sits: the third of the output the `focus` anchor resolves to. */
@@ -158,7 +171,7 @@ const COMPOSITION_HELP =
 
 const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}, and a shader with program grooves) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.`
 
-const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "keepClear", "pin", "layers", "style"]
+const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "keepClear", "pin", "layers", "style", "time", "variants"]
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"])
 /** A position's exported anchor (prop:<id>, set:window), if it names one. */
 const namedIn = (v: unknown): string | null => (isNamed(v) ? v : isPlain(v) && isNamed(v.at) ? v.at : null)
@@ -347,6 +360,12 @@ export function validateSpec(input: unknown): SpecResult {
         else pin[k] = v
       }
   }
+  const time = raw.time
+  if (time !== undefined && !(TIMES as readonly unknown[]).includes(time)) err("time", `must be one of ${TIMES.join(", ")}`)
+  /** The hour a terrain3d layer that names none takes from the time preset. */
+  const hourOfTime = timeHour((TIMES as readonly unknown[]).includes(time) ? (time as TimeOfDay) : undefined)
+  /** Layer ids seen so far, with the layer that took each. */
+  const ids = new Map<string, number>()
   const layers: Layer[] = []
   let elements = 0
   let chars = 0
@@ -378,6 +397,16 @@ export function validateSpec(input: unknown): SpecResult {
           else out.note = l.note
           continue
         }
+        if (k === "id") {
+          const taken = typeof l.id === "string" ? ids.get(l.id) : undefined
+          if (typeof l.id !== "string" || !NAME.test(l.id)) err(`${at}.id`, `must match ${NAME.source}`)
+          else if (taken !== undefined) err(`${at}.id`, `"${l.id}" is taken by layers[${taken}]`)
+          else {
+            ids.set(l.id, i)
+            out.id = l.id
+          }
+          continue
+        }
         const def = own(prim.params, k) ? prim.params[k] : undefined
         if (!def) {
           err(`${at}.${clip(k)}`, `unknown param for ${prim.type} (allowed: ${Object.keys(prim.params).join(", ")})`)
@@ -404,6 +433,8 @@ export function validateSpec(input: unknown): SpecResult {
           if ((def.kind === "pos" && isMirror(l[k])) || (def.kind === "point" && (l[k] as unknown[]).some(isMirror))) mirrors.push({ layer: layers.length, path: `${at}.${k}` })
         }
       }
+      // The time preset lights a terrain that names no hour (its light params then follow that hour).
+      if (prim.type === "terrain3d" && hourOfTime && !own(l, "hour")) out.hour = hourOfTime
       // An object param's default is its own checker's normalized copy (never shared).
       for (const [k, def] of Object.entries(prim.params)) if (!own(out, k) && def.absent === undefined && (!def.only || holds(def.only, out, prim.params))) out[k] = def.kind === "object" ? def.check(def.default, () => {}) : def.defaultFrom ? def.defaultFrom(out) : def.default
       // A shadow wraps the layer before it alone in a filter group, where an
@@ -532,7 +563,197 @@ export function validateSpec(input: unknown): SpecResult {
   if (style.stages.length) spec.style = style.stages
   if (typeof raw.name === "string") spec.name = raw.name
   if (typeof raw.description === "string") spec.description = raw.description
+  if (time !== undefined) spec.time = time as TimeOfDay
+  if (raw.variants !== undefined) {
+    const vs = checkVariants(raw.variants, spec, raster, err)
+    if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster, warnings: [] }
+    spec.variants = vs
+  }
   return { spec, errors: [], elements: Math.round(elements), raster, warnings }
+}
+
+/**
+ * A scene's variants, checked: each one's shape, then the base with its
+ * patch merged in, validated as a whole scene (its errors under
+ * `variants[i]`), then the raster cost of all of them with the base's.
+ * `base` is the normalized base; errors go to `err`.
+ */
+function checkVariants(v: unknown, base: SceneSpec, baseRaster: number, err: (path: string, m: string) => void): Variant[] {
+  if (!Array.isArray(v)) {
+    err("variants", "must be an array of { name, when, patch }")
+    return []
+  }
+  if (v.length > VARIANT_LIMITS.variants) {
+    err("variants", `at most ${VARIANT_LIMITS.variants} variants`)
+    return []
+  }
+  const ids = new Set(base.layers.map((l) => l.id).filter((id): id is string => typeof id === "string"))
+  const names = new Map<string, number>()
+  const whens = new Map<string, number>()
+  const out: Variant[] = []
+  let raster = baseRaster
+  v.forEach((x: unknown, i: number) => {
+    const at = `variants[${i}]`
+    if (!isPlain(x)) return err(at, "must be { name, when, patch }")
+    let ok = true
+    const bad = (path: string, m: string) => {
+      ok = false
+      err(path, m)
+    }
+    for (const k of Object.keys(x)) if (!["name", "when", "patch", "note"].includes(k)) bad(`${at}.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : "unknown key (allowed: name, when, patch, note)")
+    if (x.note !== undefined && (typeof x.note !== "string" || x.note.length > 200)) bad(`${at}.note`, "must be text up to 200 characters")
+    const name = x.name
+    if (typeof name !== "string" || !NAME.test(name)) bad(`${at}.name`, `must match ${NAME.source}`)
+    else if (names.has(name)) bad(`${at}.name`, `"${name}" is taken by variants[${names.get(name)}]`)
+    else names.set(name, i)
+    const when = checkWhen(x.when, `${at}.when`, bad)
+    if (when) {
+      const key = whenKey(when)
+      if (whens.has(key)) bad(`${at}.when`, `the same as variants[${whens.get(key)}]'s: only one of them could ever show`)
+      else whens.set(key, i)
+    }
+    const patch = checkPatch(x.patch, `${at}.patch`, ids, bad)
+    if (!ok || !when || !patch) return
+    const merged = validateSpec(mergeVariant(base, patch))
+    for (const e of merged.errors) err(at, e)
+    if (!merged.spec) return
+    raster += merged.raster
+    const variant: Variant = { name: name as string, when, patch }
+    if (typeof x.note === "string") (variant as Variant & { note?: string }).note = x.note
+    out.push(variant)
+  })
+  raster = Math.round(raster * 100) / 100
+  if (raster > VARIANT_LIMITS.raster)
+    err("variants", `too slow to rasterize together: the base and its variants are about ${raster.toFixed(1)} full-canvas filter passes, the budget is ${VARIANT_LIMITS.raster} (fewer variants, or lighter ones)`)
+  return out
+}
+
+function checkWhen(v: unknown, at: string, bad: (path: string, m: string) => void): VariantWhen | null {
+  if (!isPlain(v)) {
+    bad(at, "must be { scheme?, time?, season? }")
+    return null
+  }
+  const when: VariantWhen = {}
+  let ok = true
+  const options = { scheme: SCHEMES, time: TIMES, season: SEASONS } as const
+  for (const [k, x] of Object.entries(v)) {
+    if (!own(options, k) || BAD_KEYS.has(k)) {
+      bad(`${at}.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : "unknown key (allowed: scheme, time, season)")
+      ok = false
+      continue
+    }
+    const allowed = options[k as keyof typeof options] as readonly string[]
+    if (typeof x !== "string" || !allowed.includes(x)) {
+      bad(`${at}.${k}`, `must be one of ${allowed.join(", ")}`)
+      ok = false
+      continue
+    }
+    ;(when as Record<string, string>)[k] = x
+  }
+  if (ok && !Object.keys(when).length) {
+    bad(at, "needs at least one of scheme, time, season (an empty when would always show)")
+    return null
+  }
+  return ok ? when : null
+}
+
+function checkPatch(v: unknown, at: string, ids: ReadonlySet<string>, bad: (path: string, m: string) => void): VariantPatch | null {
+  if (!isPlain(v)) {
+    bad(at, "must be { layers?, pin?, roles?, time? }")
+    return null
+  }
+  const patch: VariantPatch = {}
+  let ok = true
+  const fail = (path: string, m: string) => {
+    ok = false
+    bad(path, m)
+  }
+  for (const k of Object.keys(v)) if (!["layers", "pin", "roles", "time"].includes(k)) fail(`${at}.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : "unknown key (allowed: layers, pin, roles, time)")
+  if (v.layers !== undefined) {
+    if (!isPlain(v.layers)) fail(`${at}.layers`, "must be an object of layer id → params")
+    else {
+      const layers: Record<string, Params> = {}
+      for (const [id, params] of Object.entries(v.layers)) {
+        const p = `${at}.layers.${clip(id)}`
+        if (BAD_KEYS.has(id)) fail(p, "refused key")
+        else if (!ids.has(id)) fail(p, `no layer has this id${ids.size ? ` (ids: ${[...ids].join(", ")})` : " (give the layer an id)"}`)
+        else if (!isPlain(params)) fail(p, "must be an object of params")
+        else {
+          for (const k of Object.keys(params)) if (k === "type" || k === "id" || BAD_KEYS.has(k)) fail(`${p}.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : `a patch cannot change a layer's ${k}`)
+          layers[id] = { ...params }
+        }
+      }
+      patch.layers = layers
+    }
+  }
+  if (v.pin !== undefined) {
+    if (!isPlain(v.pin)) fail(`${at}.pin`, "must be an object of role → #rrggbb")
+    else {
+      const pin: Partial<Record<Role, string>> = {}
+      for (const [k, x] of Object.entries(v.pin)) {
+        if (!isRole(k)) fail(`${at}.pin.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : "not a role")
+        else if (typeof x !== "string" || !HEX.test(x)) fail(`${at}.pin.${k}`, "must be #rrggbb")
+        else pin[k] = x
+      }
+      patch.pin = pin
+    }
+  }
+  if (v.roles !== undefined) {
+    if (!isPlain(v.roles)) fail(`${at}.roles`, "must be an object of role → role")
+    else {
+      const roles: Partial<Record<Role, Role>> = {}
+      for (const [k, x] of Object.entries(v.roles)) {
+        if (!ROLE_SET.has(k) || BAD_KEYS.has(k)) fail(`${at}.roles.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : "not a role")
+        else if (!isRole(x)) fail(`${at}.roles.${k}`, `must be a role (${ROLES.join(", ")})`)
+        else roles[k as Role] = x
+      }
+      patch.roles = roles
+    }
+  }
+  if (v.time !== undefined) {
+    if (!(TIMES as readonly unknown[]).includes(v.time)) fail(`${at}.time`, `must be one of ${TIMES.join(", ")}`)
+    else patch.time = v.time as TimeOfDay
+  }
+  return ok ? patch : null
+}
+
+/**
+ * The base (normalized) with a patch merged in, as a raw spec to validate:
+ * each patched layer's params over its own, pins over the base's, role
+ * remaps in every color, stops and colors param, and the patch's time over
+ * the base's. Never has variants of its own.
+ */
+export function mergeVariant(base: SceneSpec, patch: VariantPatch): Record<string, unknown> {
+  const { variants: _, ...rest } = base
+  const roles = patch.roles && Object.keys(patch.roles).length ? patch.roles : null
+  const layers = base.layers.map((l) => {
+    const p = l.id !== undefined && patch.layers && own(patch.layers, l.id) ? patch.layers[l.id] : undefined
+    const out: Layer = p ? { ...l, ...p } : { ...l }
+    if (roles) {
+      const prim = PRIMITIVE_BY_TYPE.get(out.type)
+      if (prim) for (const [k, def] of Object.entries(prim.params)) if (own(out, k)) out[k] = remapParam(def.kind, out[k], roles)
+    }
+    return out
+  })
+  const merged: Record<string, unknown> = { ...rest, layers, pin: { ...base.pin, ...patch.pin } }
+  if (patch.time !== undefined) merged.time = patch.time
+  return merged
+}
+
+/**
+ * A scene's named variant as a scene of its own: the base with that
+ * variant's patch merged in, validated (no variants of its own). Errors
+ * when the scene is refused or has no such variant.
+ */
+export function variantSpec(input: unknown, name: string): SpecResult {
+  const v = validateSpec(input)
+  if (!v.spec) return v
+  const found = v.spec.variants?.find((x) => x.name === name)
+  if (!found) {
+    const have = v.spec.variants?.map((x) => x.name) ?? []
+    return { spec: null, errors: [`variants: no variant "${clip(name)}" (${have.length ? `the scene has ${have.join(", ")}` : "the scene has none"})`], elements: 0, raster: 0, warnings: [] }
+  }
+  return validateSpec(mergeVariant(v.spec, found.patch))
 }
 
 /** Whether a (normalized) scene draws with WebGL2: a WebGL layer (shader, terrain3d, scene3d) or a style chain. */
@@ -551,16 +772,25 @@ export function usesGl(spec: SceneSpec): boolean {
 export function hashForm(spec: unknown): unknown {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return spec
   const s = spec as SceneSpec
-  const layers = Array.isArray(s.layers) ? s.layers.map(lateDefaultsOut) : undefined
+  const layers = Array.isArray(s.layers) ? s.layers.map((l) => idOut(lateDefaultsOut(l))) : undefined
   const late = layers !== undefined && layers.some((l, i) => l !== s.layers[i])
-  if (s.composition !== "right" && !own(s, "keepClear") && !late) return spec
+  if (s.composition !== "right" && !own(s, "keepClear") && !own(s, "variants") && !late) return spec
   // A copy with the keys deleted: the rest keep their order, which the legacy
   // file name (legacySpecFile, order-sensitive) sees; specHash sorts them.
   const rest: Partial<SceneSpec> = { ...s }
   if (rest.composition === "right") delete rest.composition
   delete rest.keepClear
+  // Variants and layer ids name parts of the scene, never a pixel of the base.
+  delete rest.variants
   if (late) rest.layers = layers
   return rest
+}
+
+/** A layer without its id (hashForm). */
+function idOut(l: Layer): Layer {
+  if (!l || typeof l !== "object" || !own(l, "id")) return l
+  const { id: _, ...rest } = l
+  return rest as Layer
 }
 
 /**
@@ -724,15 +954,48 @@ export function sceneJsonSchema(): object {
             description: `${p.help} CPU: ${p.cost}.`,
             additionalProperties: false,
             required: ["type"],
-            properties: { type: { const: p.type }, note: { type: "string", maxLength: 200 }, ...Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, paramSchema(d)])) },
+            properties: { type: { const: p.type }, note: { type: "string", maxLength: 200 }, id: idSchema, ...Object.fromEntries(Object.entries(p.params).map(([k, d]) => [k, paramSchema(d)])) },
             ...onlySchema(p.params),
           })),
         },
       },
       style: styleSchema(paramSchema),
+      time: { enum: [...TIMES], description: "the time-of-day preset: shifts the palette from the sun's elevation (night: the sky toward a night sky, the sun toward paper; dawn and dusk: the horizon warms toward sun-low; day: unchanged) and gives a terrain3d layer with no hour golden (dawn, dusk) or blue (night). Absent: day" },
+      variants: {
+        type: "array",
+        maxItems: VARIANT_LIMITS.variants,
+        description: VARIANT_HELP,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["name", "when", "patch"],
+          properties: {
+            name: { type: "string", pattern: NAME.source },
+            note: { type: "string", maxLength: 200 },
+            when: {
+              type: "object",
+              additionalProperties: false,
+              minProperties: 1,
+              properties: { scheme: { enum: [...SCHEMES] }, time: { enum: [...TIMES] }, season: { enum: [...SEASONS], description: "lab-only: scoot never knows the season" } },
+            },
+            patch: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                layers: { type: "object", description: "params by layer id, merged over that layer's (never type or id)", propertyNames: { pattern: NAME.source }, additionalProperties: { type: "object" } },
+                pin: { type: "object", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }])) },
+                roles: { type: "object", description: "role remaps (from: to) in every color, stops and colors param", additionalProperties: false, properties: Object.fromEntries(ROLES.map((r) => [r, { enum: [...ROLES] }])) },
+                time: { enum: [...TIMES] },
+              },
+            },
+          },
+        },
+      },
     },
   }
 }
+
+const idSchema = { type: "string", pattern: NAME.source, description: "the name a variant's patch reaches this layer by; never a pixel" }
 
 /** The catalog as data for an agent: every primitive, its params with ranges, cost and an example. */
 export function describeCatalog() {
@@ -751,6 +1014,7 @@ export function describeCatalog() {
     roles: ROLES,
     positions: `x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), an anchor, { at, d } for an anchor plus an offset fraction (-1..1), or { mirror: "subject", scale } for a counterweight: the scene's subject (its first subject layer) mirrored across the canvas center on that axis, at scale (${MIRROR_SCALE.min}..${MIRROR_SCALE.max}, default ${MIRROR_SCALE.default}) of its distance from the center. An anchor resolves on each axis: ${ANCHORS.map((a) => `${a} (${ANCHOR_HELP[a]})`).join("; ")}. A point (stars.pole) is [x, y], each a position. A shader's sunX and sunY also take ${SUN_ANCHOR}: ${SUN_ANCHOR_HELP}.`,
     keepClear: KEEP_CLEAR_HELP,
+    variants: VARIANT_HELP,
     composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (a counterweight at x: { mirror: "subject" } lands on the other side), so changing the side keeps the picture balanced. lab_validate_wallpaper warns when one window covers a subject. lab_critique reports which default layouts hide each subject.`,
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
     colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',

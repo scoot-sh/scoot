@@ -37,6 +37,7 @@ mod sha256;
 mod share;
 mod state;
 mod transition;
+mod variant;
 mod waiters;
 mod wallpaper;
 mod workspaces;

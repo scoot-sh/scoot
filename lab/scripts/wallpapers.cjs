@@ -12,6 +12,11 @@
 //   NODE_PATH=/path/to/node_modules node scripts/wallpapers.cjs [name ...] [--svg] [--sizes DIR]
 //
 // --svg     also write wallpaper.svg beside the WebP, for inspection.
+//
+// A scene's variants (its `variants`, but a season one, which only the lab
+// shows) are baked too, at the shipped size: wallpaper.<variant>.webp and
+// wallpaper.<variant>.bake.json beside the base, which look.toml's
+// [wallpaper.variant.<variant>] names.
 // The shipped file is looks/<name>/wallpaper.webp at 2560x1440: sharp on a
 // 1440p or 1600p panel, scaled down cleanly for 1080p, and a third of the
 // 4K file's size.
@@ -66,7 +71,7 @@ async function main() {
   const flagValues = new Set(["--sizes", "--scenes", "--looks"].map(valueOf).filter(Boolean))
   const names = args.filter((a) => !a.startsWith("--") && !flagValues.has(a))
   const { parse } = require("smol-toml")
-  const { specHash, validateSpec } = await import("../src/wallpaper/spec.ts")
+  const { specHash, validateSpec, variantSpec } = await import("../src/wallpaper/spec.ts")
   const { renderSpec, defaultGeometry } = await import("../src/wallpaper/render.ts")
   const { derivePalette } = await import("../src/wallpaper/palette.ts")
   const { sceneHash } = await import("../src/wallpaper/grain.ts")
@@ -105,9 +110,28 @@ async function main() {
     const todo = names.length ? names : all
     for (const name of todo) {
       const dir = path.join(LOOKS, name)
-      const v = validateSpec(fs.readFileSync(path.join(dir, "wallpaper.scene.json"), "utf8"))
+      const text = fs.readFileSync(path.join(dir, "wallpaper.scene.json"), "utf8")
+      const v = validateSpec(text)
       if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
       const palette = paletteOf(derivePalette, readLook(name))
+      // Each variant scootbg can show (a season variant is the lab's
+      // alone), at the shipped size: wallpaper.<variant>.webp beside the
+      // base, with its manifest.
+      for (const variant of v.spec.variants ?? []) {
+        if (variant.when.season !== undefined) continue
+        const vs = variantSpec(text, variant.name)
+        if (!vs.spec) throw new Error(`${name} (${variant.name}): ${vs.errors.join("; ")}`)
+        const [w, h] = SHIP
+        const t0 = Date.now()
+        const { r, buf, memory } = await bakeJob(ctx, `${name} (${variant.name}) at ${w}x${h}`, vs.spec, palette, { w, h })
+        const bakeMs = Date.now() - t0
+        const stem = `wallpaper.${variant.name}`
+        fs.writeFileSync(path.join(dir, `${stem}.webp`), buf)
+        if (writeSvg) fs.writeFileSync(path.join(dir, `${stem}.svg`), r.svg)
+        const source = await sourceOf(ctx, vs.spec, palette, { w, h })
+        writeManifest(path.join(dir, `${stem}.bake.json`), manifest({ buf, scene: `looks/${name}/wallpaper.scene.json#${variant.name}`, specHash: specHash(vs.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs, memory }))
+        console.log(`${name} (${variant.name}): ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms)`)
+      }
       const sizes = sizesDir ? SIZES : [SHIP]
       const report = []
       for (const [w, h] of sizes) {

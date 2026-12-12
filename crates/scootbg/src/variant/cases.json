@@ -1,0 +1,21 @@
+{
+  "about": "The variant selection rule, shared by the lab (lab/tests/variants.test.ts) and scootbg (src/variant/tests.rs): a variant matches when every condition in its when holds; scheme weighs 1, time 2, season 4; the heaviest match wins, else the base (pick null).",
+  "cases": [
+    { "name": "no variants: the base", "variants": [], "now": { "scheme": "dark", "time": "night" }, "pick": null },
+    { "name": "a time variant at its time", "variants": [{ "name": "night", "when": { "time": "night" } }], "now": { "scheme": "dark", "time": "night" }, "pick": "night" },
+    { "name": "a time variant at another time", "variants": [{ "name": "night", "when": { "time": "night" } }], "now": { "scheme": "dark", "time": "day" }, "pick": null },
+    { "name": "a time variant when the time is unknown", "variants": [{ "name": "night", "when": { "time": "night" } }], "now": { "scheme": "dark" }, "pick": null },
+    { "name": "a scheme variant in its scheme", "variants": [{ "name": "light", "when": { "scheme": "light" } }], "now": { "scheme": "light", "time": "day" }, "pick": "light" },
+    { "name": "a scheme variant when the scheme is unknown", "variants": [{ "name": "light", "when": { "scheme": "light" } }], "now": { "time": "day" }, "pick": null },
+    { "name": "time outweighs scheme", "variants": [{ "name": "light", "when": { "scheme": "light" } }, { "name": "night", "when": { "time": "night" } }], "now": { "scheme": "light", "time": "night" }, "pick": "night" },
+    { "name": "time outweighs scheme, listed first", "variants": [{ "name": "night", "when": { "time": "night" } }, { "name": "light", "when": { "scheme": "light" } }], "now": { "scheme": "light", "time": "night" }, "pick": "night" },
+    { "name": "scheme and time outweigh time alone", "variants": [{ "name": "night", "when": { "time": "night" } }, { "name": "light-night", "when": { "scheme": "light", "time": "night" } }], "now": { "scheme": "light", "time": "night" }, "pick": "light-night" },
+    { "name": "scheme and time, the scheme failing", "variants": [{ "name": "night", "when": { "time": "night" } }, { "name": "light-night", "when": { "scheme": "light", "time": "night" } }], "now": { "scheme": "dark", "time": "night" }, "pick": "night" },
+    { "name": "season outweighs scheme and time", "variants": [{ "name": "light-night", "when": { "scheme": "light", "time": "night" } }, { "name": "winter", "when": { "season": "winter" } }], "now": { "scheme": "light", "time": "night", "season": "winter" }, "pick": "winter" },
+    { "name": "a season variant with no season known (scootbg never knows one)", "variants": [{ "name": "winter", "when": { "season": "winter" } }, { "name": "dusk", "when": { "time": "dusk" } }], "now": { "scheme": "dark", "time": "dusk" }, "pick": "dusk" },
+    { "name": "every condition", "variants": [{ "name": "a", "when": { "scheme": "dark", "time": "dawn", "season": "spring" } }, { "name": "b", "when": { "time": "dawn", "season": "spring" } }], "now": { "scheme": "dark", "time": "dawn", "season": "spring" }, "pick": "a" },
+    { "name": "every condition, one failing", "variants": [{ "name": "a", "when": { "scheme": "dark", "time": "dawn", "season": "spring" } }, { "name": "b", "when": { "time": "dawn", "season": "spring" } }], "now": { "scheme": "light", "time": "dawn", "season": "spring" }, "pick": "b" },
+    { "name": "dawn, day, dusk and night variants at dusk", "variants": [{ "name": "dawn", "when": { "time": "dawn" } }, { "name": "day", "when": { "time": "day" } }, { "name": "dusk", "when": { "time": "dusk" } }, { "name": "night", "when": { "time": "night" } }], "now": { "scheme": "dark", "time": "dusk" }, "pick": "dusk" },
+    { "name": "nothing matches: the base", "variants": [{ "name": "dawn", "when": { "time": "dawn" } }, { "name": "light", "when": { "scheme": "light" } }], "now": { "scheme": "dark", "time": "day" }, "pick": null }
+  ]
+}

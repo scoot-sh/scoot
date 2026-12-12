@@ -81,9 +81,12 @@ use crate::protocol::{DEFAULT_FILL, MAX_REQUEST_LINE, PROTOCOL_VERSION};
 use crate::state::Profile;
 use crate::state::format::{MAX_OUTPUTS, Pick, Record};
 use crate::transition::{self, Kind, Spec};
+use crate::variant::{self, MAX_VARIANTS, Scheme, TimeOfDay, Times};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variant_tests;
 
 /// The most JSON a section may be, in bytes: what fits one request line
 /// with room for the rest of it. The canonical encoding is never longer
@@ -102,6 +105,138 @@ pub struct Section {
     outputs: Option<Vec<(String, OutputTable)>>,
     /// `None` when the section has no `workspace` key; sorted by name.
     workspaces: Option<Vec<(String, Table)>>,
+    /// `scheme`, `times` and `variant` as given, for the canonical
+    /// encoding.
+    variant_raw: VariantRaw,
+    /// The variants, when the section has any.
+    plan: Option<VariantPlan>,
+}
+
+/// `scheme`, `times` and `variant` as given.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct VariantRaw {
+    scheme: Option<String>,
+    times: Option<RawTimes>,
+    /// Sorted by name as read.
+    variant: Option<Vec<(String, RawVariant)>>,
+}
+
+/// `times` as given. Field order is the canonical key order (and the
+/// order through the day).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTimes {
+    #[serde(default, deserialize_with = "present")]
+    dawn: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    day: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    dusk: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    night: Option<String>,
+}
+
+impl RawTimes {
+    fn pairs(&self) -> [(&'static str, Option<&str>); 4] {
+        [
+            ("dawn", self.dawn.as_deref()),
+            ("day", self.day.as_deref()),
+            ("dusk", self.dusk.as_deref()),
+            ("night", self.night.as_deref()),
+        ]
+    }
+}
+
+/// One variant as given. Field order is the canonical key order.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVariant {
+    image: String,
+    #[serde(default, deserialize_with = "present")]
+    scheme: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    time: Option<String>,
+}
+
+/// A section's variants, validated: the base image and its look, the
+/// look's scheme, the times of day, and each variant.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariantPlan {
+    base: String,
+    look: Look,
+    scheme: Option<Scheme>,
+    times: Times,
+    /// Sorted by name.
+    list: Vec<Variant>,
+}
+
+/// One variant: a file beside the base, and when it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variant {
+    name: String,
+    image: String,
+    time: Option<TimeOfDay>,
+    scheme: Option<Scheme>,
+}
+
+impl Variant {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn image(&self) -> &str {
+        &self.image
+    }
+}
+
+impl VariantPlan {
+    /// The top-level image: what shows when no variant matches.
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// The top-level look, which every variant shows with.
+    pub fn look(&self) -> Look {
+        self.look
+    }
+
+    pub fn times(&self) -> &Times {
+        &self.times
+    }
+
+    pub fn list(&self) -> &[Variant] {
+        &self.list
+    }
+
+    /// Whether a variant names a time of day: only then is the clock
+    /// watched.
+    pub fn timed(&self) -> bool {
+        self.list.iter().any(|variant| variant.time.is_some())
+    }
+
+    /// The variant that shows at `time` (unknown when `None`), by the
+    /// shared rule ([`variant::select`]); `None` is the base.
+    pub fn select(&self, time: Option<TimeOfDay>) -> Option<&Variant> {
+        let now = variant::Conditions {
+            scheme: self.scheme.map(Scheme::as_str),
+            time: time.map(TimeOfDay::as_str),
+            season: None,
+        };
+        let index = variant::select(
+            self.list.iter().map(|v| variant::Conditions {
+                scheme: v.scheme.map(Scheme::as_str),
+                time: v.time.map(TimeOfDay::as_str),
+                season: None,
+            }),
+            now,
+        )?;
+        self.list.get(index)
+    }
+
+    /// Whether `path` is one of the plan's images, the base or a variant.
+    pub fn owns(&self, path: &str) -> bool {
+        self.base == path || self.list.iter().any(|variant| variant.image == path)
+    }
 }
 
 /// One per-output table: the wallpaper for that output, and the workspace
@@ -239,6 +374,12 @@ struct RawSection {
     output: Option<Vec<(String, RawOutput)>>,
     #[serde(default, deserialize_with = "workspaces")]
     workspace: Option<Vec<(String, Raw)>>,
+    #[serde(default, deserialize_with = "present")]
+    scheme: Option<String>,
+    #[serde(default, deserialize_with = "times")]
+    times: Option<RawTimes>,
+    #[serde(default, deserialize_with = "variants")]
+    variant: Option<Vec<(String, RawVariant)>>,
     /// scoot's; accepted and ignored (never part of the fingerprint).
     #[serde(default, deserialize_with = "present", rename = "command")]
     _command: Option<String>,
@@ -284,6 +425,62 @@ struct RawOutput {
 /// missing key is absent, through `#[serde(default)]`).
 fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
     String::deserialize(deserializer).map(Some)
+}
+
+/// `times`: an object of times of day.
+fn times<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<RawTimes>, D::Error> {
+    Object::<RawTimes>::deserialize(deserializer).map(|Object(times)| Some(times))
+}
+
+/// Whether `name` is a variant's name, as the look format takes it: a
+/// lowercase letter, then up to 31 lowercase letters, digits or hyphens.
+pub fn is_variant_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    bytes.first().is_some_and(u8::is_ascii_lowercase)
+        && bytes.len() <= 32
+        && bytes
+            .iter()
+            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// `variant`: an object of variants, by name, kept sorted by name as read.
+/// A name given twice, one that is not a variant name, or more than
+/// [`MAX_VARIANTS`] is refused, the last as soon as it is seen.
+fn variants<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<(String, RawVariant)>>, D::Error> {
+    struct Variants;
+    impl<'de> Visitor<'de> for Variants {
+        type Value = Vec<(String, RawVariant)>;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an object of wallpaper variants, by name")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut list: Vec<(String, RawVariant)> = Vec::new();
+            while let Some(name) = map.next_key::<String>()? {
+                if !is_variant_name(&name) {
+                    return Err(de::Error::custom(format_args!(
+                        "{name:?} is not a variant name: a lowercase letter, then up to 31 \
+                         lowercase letters, digits or hyphens"
+                    )));
+                }
+                let Err(at) = list.binary_search_by(|(n, _)| n.as_str().cmp(&name)) else {
+                    return Err(de::Error::custom(format_args!(
+                        "variant {name:?} is given twice"
+                    )));
+                };
+                if list.len() == MAX_VARIANTS {
+                    return Err(de::Error::custom(format_args!(
+                        "more than {MAX_VARIANTS} variants; at most {MAX_VARIANTS} are taken"
+                    )));
+                }
+                let Object(variant) = map.next_value::<Object<RawVariant>>()?;
+                list.insert(at, (name, variant));
+            }
+            Ok(list)
+        }
+    }
+    deserializer.deserialize_map(Variants).map(Some)
 }
 
 /// `T` from a JSON object and nothing else: a derived `Deserialize` would
@@ -446,6 +643,14 @@ pub enum SectionError {
     /// More than [`crate::choices::MAX_WORKSPACES`] workspace mappings in
     /// all (every output's plus each output's own).
     TooManyWorkspaces(usize),
+    /// A `scheme` that is not `dark` or `light`.
+    LookScheme(String),
+    /// `times` that are not times of day in order.
+    Times(variant::TimesError),
+    /// `variant` without a file `image` at the top level for its base.
+    VariantBase,
+    /// One variant, by name, and what is wrong with it.
+    Variant(String, String),
 }
 
 /// Which table, for a message: the top level, an output's, a workspace's
@@ -593,6 +798,15 @@ impl fmt::Display for SectionError {
                 "the section names {count} workspace wallpapers; at most {} are taken",
                 crate::choices::MAX_WORKSPACES,
             ),
+            Self::LookScheme(text) => {
+                write!(f, "[wallpaper]: unknown `scheme` {text:?}: dark or light")
+            }
+            Self::Times(error) => write!(f, "[wallpaper]: {error}"),
+            Self::VariantBase => f.write_str(
+                "[wallpaper]: `variant` needs a file `image` at the top level, the base the \
+                 variants stand in for",
+            ),
+            Self::Variant(name, why) => write!(f, "[wallpaper]: variant {name:?}: {why}"),
         }
     }
 }
@@ -625,6 +839,12 @@ impl Section {
             transition: raw.transition,
         };
         let all = Table::validate(table, At::top())?;
+        let variant_raw = VariantRaw {
+            scheme: raw.scheme,
+            times: raw.times,
+            variant: raw.variant,
+        };
+        let plan = variant_plan(&all, &variant_raw)?;
         let outputs = match raw.output {
             None => None,
             // Sorted by name as read (`outputs`).
@@ -700,6 +920,8 @@ impl Section {
             all,
             outputs,
             workspaces,
+            variant_raw,
+            plan,
         })
     }
 
@@ -709,6 +931,7 @@ impl Section {
         out.push('{');
         let mut first = true;
         self.all.raw.encode(&mut out, &mut first);
+        self.variant_raw.encode(&mut out, &mut first);
         if let Some(outputs) = &self.outputs {
             key(&mut out, &mut first, "output");
             out.push('{');
@@ -807,7 +1030,14 @@ impl Section {
     /// `cache` turns a URL into its file; a file choice needs no cache.
     /// Each table stands alone, as parsed: a workspace table never takes
     /// another table's look or transition.
+    #[cfg(test)]
     pub fn record(&self, cache: &Path) -> Record {
+        self.record_choosing(cache, None)
+    }
+
+    /// [`Section::record`] with `variant`, a variant's image, in place of
+    /// the top-level image (`None`: the base). The look is the top level's.
+    pub fn record_choosing(&self, cache: &Path, variant: Option<&str>) -> Record {
         let mut workspaces = Vec::new();
         for (workspace, table) in self.workspaces.iter().flatten() {
             workspaces.push((
@@ -830,7 +1060,14 @@ impl Section {
         Record {
             profile: None,
             fingerprint: None,
-            all: Some(self.all.pick.record(cache)),
+            all: Some(match (variant, self.all.pick.record(cache)) {
+                (Some(image), Pick::Image { look, .. }) => Pick::Image {
+                    path: image.to_owned(),
+                    look,
+                    fetch: None,
+                },
+                (_, pick) => pick,
+            }),
             named: self
                 .outputs
                 .iter()
@@ -839,6 +1076,11 @@ impl Section {
                 .collect(),
             workspaces,
         }
+    }
+
+    /// The section's variants, if it has any.
+    pub fn variants(&self) -> Option<&VariantPlan> {
+        self.plan.as_ref()
     }
 
     /// The `apply-config` request line for `profile`, newline included.
@@ -1026,6 +1268,145 @@ fn parse_color(at: &At, key: &'static str, text: &str) -> Result<Color, SectionE
         text: text.to_owned(),
         error,
     })
+}
+
+impl VariantRaw {
+    /// Appends `scheme`, `times` and `variant`, those given, after the
+    /// table's keys (so a section without them encodes as it always did).
+    fn encode(&self, out: &mut String, first: &mut bool) {
+        if let Some(scheme) = &self.scheme {
+            key(out, first, "scheme");
+            string(out, scheme);
+        }
+        if let Some(times) = &self.times {
+            key(out, first, "times");
+            out.push('{');
+            let mut first_time = true;
+            for (name, value) in times.pairs() {
+                if let Some(value) = value {
+                    key(out, &mut first_time, name);
+                    string(out, value);
+                }
+            }
+            out.push('}');
+        }
+        if let Some(list) = &self.variant {
+            key(out, first, "variant");
+            out.push('{');
+            let mut first_variant = true;
+            for (name, variant) in list {
+                key(out, &mut first_variant, name);
+                out.push('{');
+                let mut first_key = true;
+                key(out, &mut first_key, "image");
+                string(out, &variant.image);
+                for (name, value) in [("scheme", &variant.scheme), ("time", &variant.time)] {
+                    if let Some(value) = value {
+                        key(out, &mut first_key, name);
+                        string(out, value);
+                    }
+                }
+                out.push('}');
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// Validates `scheme`, `times` and `variant`; the plan when there is at
+/// least one variant. `times` and `scheme` are checked even without one.
+fn variant_plan(all: &Table, raw: &VariantRaw) -> Result<Option<VariantPlan>, SectionError> {
+    let scheme = match &raw.scheme {
+        None => None,
+        Some(text) => {
+            Some(Scheme::from_name(text).ok_or_else(|| SectionError::LookScheme(text.clone()))?)
+        }
+    };
+    let times = match &raw.times {
+        None => Times::default(),
+        Some(times) => {
+            let mut pairs = [("", ""); 4];
+            let mut count = 0;
+            for (name, value) in times.pairs() {
+                if let Some(value) = value {
+                    pairs[count] = (name, value);
+                    count += 1;
+                }
+            }
+            Times::parse(&pairs[..count]).map_err(SectionError::Times)?
+        }
+    };
+    let Some(given) = raw.variant.as_ref().filter(|list| !list.is_empty()) else {
+        return Ok(None);
+    };
+    let (base, look) = match &all.pick {
+        Chosen::Image {
+            source: ImageSource::Path(path),
+            look,
+        } => (path.clone(), *look),
+        _ => return Err(SectionError::VariantBase),
+    };
+    let mut list: Vec<Variant> = Vec::with_capacity(given.len());
+    for (name, variant) in given {
+        let refuse = |why: String| SectionError::Variant(name.clone(), why);
+        let image = &variant.image;
+        if !image.starts_with('/') {
+            return Err(refuse(format!(
+                "the image {image:?} is not absolute: a variant is a file, and scoot makes \
+                 it absolute beside the base before it runs apply-config"
+            )));
+        }
+        if image.contains('\0') {
+            return Err(refuse("the image path has a NUL byte".to_owned()));
+        }
+        if image.len() > MAX_PATH {
+            return Err(refuse(format!(
+                "the image path is {} bytes, longer than Linux opens ({MAX_PATH})",
+                image.len()
+            )));
+        }
+        let time = match &variant.time {
+            None => None,
+            Some(text) => Some(TimeOfDay::from_name(text).ok_or_else(|| {
+                refuse(format!("unknown `time` {text:?}: dawn, day, dusk or night"))
+            })?),
+        };
+        let scheme = match &variant.scheme {
+            None => None,
+            Some(text) => Some(
+                Scheme::from_name(text)
+                    .ok_or_else(|| refuse(format!("unknown `scheme` {text:?}: dark or light")))?,
+            ),
+        };
+        if time.is_none() && scheme.is_none() {
+            return Err(refuse(
+                "it names neither a `time` nor a `scheme`, so it would never show".to_owned(),
+            ));
+        }
+        if let Some(other) = list
+            .iter()
+            .find(|other| other.time == time && other.scheme == scheme)
+        {
+            return Err(refuse(format!(
+                "its `time` and `scheme` are the same as variant {:?}'s; one of them would \
+                 never show",
+                other.name
+            )));
+        }
+        list.push(Variant {
+            name: name.clone(),
+            image: image.clone(),
+            time,
+            scheme,
+        });
+    }
+    Ok(Some(VariantPlan {
+        base,
+        look,
+        scheme,
+        times,
+        list,
+    }))
 }
 
 /// `,"name":` (no comma when `first`, which it then clears).
