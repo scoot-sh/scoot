@@ -14,7 +14,7 @@ import { box, CANVAS, clamp01, COST, span } from "../cost.ts"
 import { f } from "../svg.ts"
 import type { ColorRef } from "../palette.ts"
 import type { GrooveDisc, ShaderJob, TerrainJob } from "./jobs.ts"
-import { BLENDS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
+import { BLENDS, CLOUDS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
 import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
 import { checkShape, resolveShape, SHAPE_AMP, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
 
@@ -24,17 +24,27 @@ const N = (v: unknown) => v as number
 
 /** The lowest a scene's horizon sits, as a fraction of the canvas (spec.ts refuses a higher one). */
 export const HORIZON_MIN = 0.3
+/** The largest a scene's horizon is, as a fraction of the canvas from the top (spec.ts refuses a larger one): the horizon at its lowest on screen. */
+export const HORIZON_MAX = 0.95
 
 /**
  * The share of the canvas a shader's octaves run over: its band. A sea
  * never draws above the scene's horizon, which is never above HORIZON_MIN,
- * so its band is at most the canvas below that, whatever `top` says.
+ * so its band is at most the canvas below that, whatever `top` says; clouds
+ * never draw below it, which is never below HORIZON_MAX, so theirs is at
+ * most the canvas above that, whatever `bottom` says.
  */
 export function shaderBand(p: Params): number {
   const band = span(p.top, p.bottom)
-  if (p.program !== "sea") return band
-  const below = typeof p.bottom === "number" ? clamp01(Math.min(p.bottom, 1) - HORIZON_MIN) : 1 - HORIZON_MIN
-  return Math.min(band, below)
+  if (p.program === "sea") {
+    const below = typeof p.bottom === "number" ? clamp01(Math.min(p.bottom, 1) - HORIZON_MIN) : 1 - HORIZON_MIN
+    return Math.min(band, below)
+  }
+  if (p.program === "clouds") {
+    const above = typeof p.top === "number" ? clamp01(HORIZON_MAX - Math.max(p.top, 0)) : HORIZON_MAX
+    return Math.min(band, above)
+  }
+  return band
 }
 
 /**
@@ -110,6 +120,8 @@ const GROOVES = { param: "program", is: ["grooves"] } as const
 const g = (def: ParamDef): ParamDef => ({ ...def, only: GROOVES })
 const SEA = { param: "program", is: ["sea"] } as const
 const seaOnly = (def: ParamDef): ParamDef => ({ ...def, only: SEA })
+const CLOUDS_ONLY = { param: "program", is: ["clouds"] } as const
+const cloudsOnly = (def: ParamDef): ParamDef => ({ ...def, only: CLOUDS_ONLY })
 
 /**
  * How many times over a terrain's land is drawn: steep land (tall for its
@@ -185,6 +197,7 @@ export const PROGRAM_EXAMPLES: Record<Program, Params> = {
   rain: { type: "shader", program: "rain", colors: [{ mix: ["sky-top", "ground"], t: 0.5 }, "sky-mid", "horizon"], top: 0.1, bottom: 0.55, left: 0.42, right: 0.88, density: 0.3, size: 1, streaks: 30 },
   grooves: GROOVES_EXAMPLE,
   sea: { type: "shader", program: "sea", colors: ["ground", "horizon", "sky-mid", "sun"], scale: 6, octaves: 4, stretch: 2.5 },
+  clouds: { type: "shader", program: "clouds", colors: [{ mix: ["sky-mid", "ground"], t: 0.35 }, "haze", "glow", "sun"], top: "bar", feather: 120, bottom: "horizon", scale: 3, stretch: 1.6, octaves: 5, coverage: 0.4, resolution: 0.5 },
 }
 
 /** A grooves layer's disc, its anchors resolved to design px and its label to hex. */
@@ -237,8 +250,8 @@ export const GL_PRIMITIVES: Primitive[] = [
       contrast: num(0.2, 3, 1, "how hard the ramp is driven (mesh: how crisp the blend is)"),
       lines: int(2, 80, 18, "contours: lines across the value range"),
       lineWidth: num(0.5, 6, 1.2, "contours: line width, px at 1080p"),
-      top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers (sea: never above the scene's horizon)" },
-      bottom: { kind: "pos", axis: "y", default: 1, help: "bottom of the band" },
+      top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers (sea: never above the scene's horizon; clouds: \"bar\" or below, clear of the bar band)" },
+      bottom: { kind: "pos", axis: "y", default: 1, help: "bottom of the band (clouds: never below the scene's horizon)" },
       left: { kind: "pos", axis: "x", default: 0, help: "left edge of what it covers (a hard edge)", absent: "left out: the canvas's left edge" },
       right: { kind: "pos", axis: "x", default: 1, help: "right edge of what it covers (a hard edge)", absent: "left out: the canvas's right edge" },
       feather: num(0, 600, 0, "soft edge at the band's top and bottom, px"),
@@ -272,9 +285,14 @@ export const GL_PRIMITIVES: Primitive[] = [
       glint: seaOnly(num(0, 1, 0.7, "sea: how bright the sun's path and its sparkle are (0: none)")),
       shininess: seaOnly(num(20, 3000, 400, "sea: how tight the sun's reflection is (higher: a narrower path of finer glints)")),
       haze: seaOnly(num(0, 1, 0.5, "sea: haze toward the horizon")),
+      coverage: cloudsOnly(num(0, 1, CLOUDS.coverage, "clouds: the share of the sky the deck covers (0: none, 1: overcast)")),
+      softness: cloudsOnly(num(0.02, 0.5, CLOUDS.softness, "clouds: how soft their edges are")),
+      lining: cloudsOnly(num(0, 1, CLOUDS.lining, "clouds: the silver lining, thin cloud near the sun glowing in the rim color (0: none)")),
+      thickness: cloudsOnly(num(0, 3, CLOUDS.thickness, "clouds: how dense they are: the cores darken toward the shadow color and the sides away from the sun shade (0: thin, evenly lit veils)")),
     },
     check: (p) => {
       if (p.program === "sea" && (p.colors as unknown[]).length !== 4) return 'program "sea" takes 4 colors: deep water, the sky low, the sky high and the glint'
+      if (p.program === "clouds" && (p.colors as unknown[]).length !== 4) return 'program "clouds" takes 4 colors: shadow, body, lit and rim'
       const l = p.left
       const r = p.right
       return typeof l === "number" && typeof r === "number" && r <= l ? "right must be right of left" : null
@@ -308,7 +326,8 @@ export const GL_PRIMITIVES: Primitive[] = [
         lineWidth: N(p.lineWidth) * (size.w / 1920),
         // A sea starts at the horizon: above it, no ray meets the water.
         top: p.program === "sea" ? Math.max(e.y(p.top), e.y("horizon")) : e.y(p.top),
-        bottom: e.y(p.bottom),
+        // Clouds end at the horizon: below it, no ray meets the deck.
+        bottom: p.program === "clouds" ? Math.min(e.y(p.bottom), e.y("horizon")) : e.y(p.bottom),
         // Left and right only when named, rain's own params only for rain: an
         // older shader scene's job (and so its bitmap's key) stays as it was.
         ...(p.left !== undefined ? { left: e.x(p.left) } : {}),
@@ -321,6 +340,7 @@ export const GL_PRIMITIVES: Primitive[] = [
         horizon: e.y("horizon"),
         // The sea's own params only for a sea, as rain's: every other program's job stays as it was.
         ...(p.program === "sea" ? { swell: N(p.swell), glint: N(p.glint), shininess: N(p.shininess), haze: N(p.haze) } : {}),
+        ...(p.program === "clouds" ? { coverage: N(p.coverage), softness: N(p.softness), lining: N(p.lining), thickness: N(p.thickness) } : {}),
       }
       if (p.program === "grooves") job.disc = grooveDisc(p, e)
       return embed(e, e.gl(job), job.blend)

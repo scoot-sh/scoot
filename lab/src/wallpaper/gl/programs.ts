@@ -20,7 +20,7 @@
 // code (CC BY-NC-SA 3.0 unless it says otherwise) and unlicensed article
 // code may be read for technique, never copied.
 
-export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea"] as const
+export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea", "clouds"] as const
 export type Program = (typeof PROGRAMS)[number]
 
 /**
@@ -58,7 +58,14 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; 
   // pixel), then the ray, the Fresnel, the sky, the sun's lobe, a sparkle
   // hash and the haze; nothing above the horizon or outside the band.
   sea: { perOctave: 3, fixed: 8, banded: true },
+  // A two-sample warp, one gnoiseD per octave (skipped once the octave is
+  // finer than a pixel), then the light, the lining and the horizon fade;
+  // nothing below the horizon or outside the band.
+  clouds: { perOctave: 2, fixed: 8, banded: true },
 }
+
+/** The clouds program's own params when a layer leaves them out. */
+export const CLOUDS = { coverage: 0.4, softness: 0.15, lining: 0.6, thickness: 1 } as const
 
 /**
  * What a program writes. `color`: an opaque color per pixel (`vec3
@@ -96,6 +103,8 @@ export const PROGRAM_HELP: Record<Program, string> = {
   grooves:
     "the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon",
   sea: "a sea in perspective from the horizon down, with a glitter path under the sun or moon (sunX, sunY): colors are deep water, the sky low, the sky high and the glint; swell, scale (swells across the width), angle (wind), stretch, octaves, glint, shininess, haze",
+  clouds:
+    'a lit cloud deck in perspective from top down to the horizon, clear between the clouds (its own coverage), lit from the sun (sunX, sunY): colors are shadow, body, lit and rim (cores darken toward the shadow, the side toward the sun takes the lit color, thin cloud near the sun glows in the rim); coverage (the share of sky covered), softness, lining (the rim\'s strength), thickness (how dark the cores are), scale (cells across the width at the top), warp, angle (wind), stretch (above 2: streaks of cirrus), octaves. It must leave the bar band clear: top "bar" with a feather of at least the keep-clear margin. Soft: draw it at resolution 0.5',
 }
 
 /**
@@ -109,6 +118,7 @@ export const PROGRAM_PARAMS: Record<Program, readonly string[]> = {
   rain: ["left", "right", "density", "size", "streaks"],
   grooves: ["x", "y", "r", "tilt", "label", "labelR", "grooves", "tracks", "sheen", "sheenAngle"],
   sea: ["scale", "octaves", "angle", "stretch", "swell", "glint", "shininess", "haze"],
+  clouds: ["scale", "octaves", "angle", "stretch", "warp", "coverage", "softness", "lining", "thickness"],
 }
 
 /** The vertex shader: one triangle covering the canvas. */
@@ -209,6 +219,11 @@ uniform float uSwell;
 uniform float uGlint;
 uniform float uShininess;
 uniform float uHaze;
+// clouds: the share of sky covered, the edges' softness, the rim's strength, the cores' optical thickness.
+uniform float uCoverage;
+uniform float uSoftness;
+uniform float uLining;
+uniform float uThickness;
 out vec4 outColor;
 
 const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
@@ -616,6 +631,109 @@ vec3 shade(vec2 p) {
   under *= under * under;
   return mix(c, mix(uColors[1], uColors[3], 0.45 * under * uGlint), fog);
 }`,
+  clouds: `
+vec4 shadeA(vec2 p) {
+  if (uCoverage <= 0.0) return vec4(0.0);
+  // The camera: the eye one unit under a level cloud deck, looking level,
+  // so the deck's vanishing line is the horizon (the sea's camera, looking
+  // up); the focal length is the canvas height. x right, y up, z ahead.
+  float F = uH;
+  float cx = uW * 0.5;
+  // Design px above the horizon, at least a quarter px: the depth stays finite.
+  float d = max(uHorizon - p.y, 0.25);
+  float dt = max(uHorizon, 1.0);
+  // Where the ray meets the deck, in deck heights: no march, the projection.
+  vec2 w = vec2(p.x - cx, F) / d;
+  // The field: uScale cells across the width at the canvas's top edge, so
+  // they shrink and crowd toward the horizon.
+  float k = uScale * dt / uW;
+  vec2 q = uRot * (w * k);
+  // A pixel's footprint in the field, from the projection's derivatives (in
+  // the bitmap's own px where those are larger than a design px: a half-size
+  // deck leaves out the octaves its pixels cannot hold).
+  float px = 1.0 / min(uK, 1.0);
+  float pxy = 1.0 / min(uKy, 1.0);
+  float foot = max(length(uRot * vec2(k * px / d, 0.0)), length(uRot * vec2(p.x - cx, F)) * k * pxy / (d * d));
+
+  // A slow warp, an octave below the cells, folds them into billows; it
+  // fades out where it would alias.
+  float wk = 1.0 - smoothstep(0.4, 1.2, foot);
+  vec2 h = q * 0.5;
+  q += uWarp * 0.6 * wk * vec2(gnoise(h + vec2(3.1, 7.4)), gnoise(h + vec2(8.3, 2.8)));
+
+  // The density field: octaves of gradient noise, each twice as fine and
+  // turned, with their gradient (gnoiseD: no second sample for the light).
+  // An octave finer than about two pixels is not sampled: its share of the
+  // variance widens the edge instead, so the far deck blurs into its mean
+  // coverage rather than aliasing.
+  float n = 0.0;
+  vec2 g = vec2(0.0);
+  float left = 0.0;
+  float all2 = 0.0;
+  float total = 0.0;
+  float amp = 0.5;
+  float fr = 1.0;
+  vec2 r = q;
+  mat2 m = mat2(1.0);
+  for (int i = 0; i < 6; i++) {
+    if (i >= uOctaves) break;
+    float keep = 1.0 - smoothstep(0.2, 0.6, foot * fr);
+    total += amp;
+    all2 += amp * amp;
+    left += (1.0 - keep * keep) * amp * amp;
+    if (keep > 0.0) {
+      vec3 nd = gnoiseD(r);
+      n += keep * amp * nd.x;
+      g += keep * amp * (nd.yz * m);
+    }
+    r = ROT * r * 2.0 + vec2(13.1, 7.7);
+    m = ROT * m * 2.0;
+    amp *= 0.5;
+    fr *= 2.0;
+  }
+  n /= total;
+  g /= total;
+  // The field's deviation (gradient noise deviates about 0.3 of its range),
+  // and the part of it the octaves left out carry.
+  float sig = 0.3 * sqrt(all2) / total;
+  float lost = 0.3 * sqrt(left) / total;
+
+  // Coverage: the threshold the given share of a normal field lies above
+  // (the probit, from a logistic: ln(x / (1 - x)) / 1.7).
+  float c0 = clamp(uCoverage, 0.001, 0.999);
+  float t0 = sig * log((1.0 - c0) / c0) / 1.7;
+  float edge = uSoftness * 2.0 * sig + lost;
+  float a = smoothstep(t0 - edge, t0 + edge, n);
+  // Far off, the deck thins into the air: the last few px over the horizon clear.
+  a *= 1.0 - exp(max(-d / (0.035 * uH), -40.0));
+  if (a <= 0.0) return vec4(0.0);
+
+  // The light. How deep in a cloud: 0 at its edge, 1 two deviations in.
+  float core = clamp((n - t0) / (2.0 * sig), 0.0, 1.0);
+  vec3 ray = normalize(vec3(p.x - cx, d, F));
+  vec3 sun = normalize(vec3(uSun.x - cx, uHorizon - uSun.y, F));
+  // The sun's bearing on the deck, in the field: the density's slope that
+  // way says whether more cloud lies between this point and the sun.
+  vec2 toward = uRot * normalize(vec2(sun.x, sun.z));
+  float lean = dot(g, toward / max(length(toward), 1e-6));
+  // Beer law: light reaching a point falls off as exp(-optical depth), the
+  // depth its own plus the cloud a short step toward the sun (a quarter
+  // cell, from the slope). A side facing the sun is lit, a side behind
+  // more cloud is in its shade; the cores darken toward the shadow color.
+  float tau = max(core + 0.25 * lean / (2.0 * sig), 0.0);
+  float lit = exp(max(-2.5 * uThickness * tau, -40.0));
+  float body = exp(max(-1.5 * uThickness * core, -40.0));
+  vec3 c = mix(uColors[0], uColors[1], body);
+  c = mix(c, uColors[2], 0.8 * lit);
+  // The silver lining: forward scattering (a Henyey-Greenstein lobe, g 0.6,
+  // scaled to 1 looking at the sun) lights thin cloud near the sun, most at
+  // its edges.
+  float den = 1.36 - 1.2 * dot(ray, sun);
+  float lobe = 0.064 / (den * sqrt(den));
+  float thin = 1.0 - core;
+  c += uColors[3] * uLining * 1.6 * lobe * thin * thin * (0.4 + 0.6 * lit);
+  return vec4(clamp(c, 0.0, 1.0) * a, a);
+}`,
 }
 
 export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
@@ -626,6 +744,7 @@ export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
   rain: { body: BODIES.rain, output: "density" },
   grooves: { body: BODIES.grooves, output: "density", derivatives: true },
   sea: { body: BODIES.sea, output: "color" },
+  clouds: { body: BODIES.clouds, output: "density" },
 }
 
 // The output is always premultiplied: the band's alpha times, for a density
