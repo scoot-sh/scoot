@@ -2125,8 +2125,10 @@ pub fn render_cache_dir() -> Result<PathBuf, String> {
 /// re-renders with it; 18 adds the lock screen's `text-side` (from
 /// `[apps.scootlock] text-side` or the worn scene's composition) and
 /// `display-font` (from `fonts.display`) to `greet.toml`, so an unchanged
-/// look re-renders with them.
-pub const RENDER_VERSION: u32 = 18;
+/// look re-renders with them; 19 adds the lock screen's field motion
+/// (`motion` and `motion-bounce`, from `[effects]`) to `greet.toml`, so
+/// an unchanged look re-renders with it.
+pub const RENDER_VERSION: u32 = 19;
 
 /// foot's session default, under the render dir (see
 /// [`scoot_look::state::XDG_DIR`]).

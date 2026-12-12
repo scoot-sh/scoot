@@ -186,6 +186,38 @@ pub const TEXT_SIDE_KEY: &str = "text-side";
 /// allowlist; the reader checks it with [`check_display_font`].
 pub const DISPLAY_FONT_KEY: &str = "display-font";
 
+/// The dotless keys the tool renders into `greet.toml` from the look's
+/// `[effects] motion` and `motion-bounce`, when the look sets them: the
+/// lock screen's field curve (`none` is reduced motion). They are the
+/// tool's, not in any allowlist; the reader checks them with
+/// [`check_motion`] and [`check_motion_bounce`].
+pub const MOTION_KEY: &str = "motion";
+/// See [`MOTION_KEY`].
+pub const MOTION_BOUNCE_KEY: &str = "motion-bounce";
+
+/// Check a fragment's `motion` value: one of [`MOTION_CURVES`].
+pub fn check_motion(value: &toml::Value) -> Option<GrammarError> {
+    match value {
+        toml::Value::String(curve) if MOTION_CURVES.contains(&curve.as_str()) => None,
+        _ => Some(GrammarError::new(
+            MOTION_KEY,
+            format!("must be one of {}", MOTION_CURVES.join(", ")),
+        )),
+    }
+}
+
+/// Check a fragment's `motion-bounce` value: a number from 0 to 1.
+pub fn check_motion_bounce(value: &toml::Value) -> Option<GrammarError> {
+    match value {
+        toml::Value::Float(f) if f.is_finite() && (0.0..=1.0).contains(f) => None,
+        toml::Value::Integer(0 | 1) => None,
+        _ => Some(GrammarError::new(
+            MOTION_BOUNCE_KEY,
+            "must be a number from 0 to 1",
+        )),
+    }
+}
+
 /// Check a fragment's `text-side` value: one of [`TEXT_SIDES`].
 pub fn check_text_side(value: &toml::Value) -> Option<GrammarError> {
     match value {
