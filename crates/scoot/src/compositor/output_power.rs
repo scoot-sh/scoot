@@ -63,6 +63,8 @@
 //!   a dark screen *is* blank, and waiting for a frame that will never be
 //!   drawn would hang the locker on the fallback timeout. Powering back on
 //!   while locked resumes drawing locked frames, which confirm the usual way.
+//!   Either change re-derives the lock's keyboard focus, which prefers a lit
+//!   output's lock surface (see `SessionLock::keyboard_focus`).
 //! - **Hotplug.** Removing an output fails every power object for it (the
 //!   protocol's answer for an output that went away) and forgets its
 //!   power state; the replugged monitor starts on. See
@@ -451,6 +453,12 @@ impl State {
         self.output_power.broadcast_mode(id);
         if !on {
             self.count_powered_off_for_lock(id);
+        }
+        // While locked the keyboard belongs on a lit output's lock surface
+        // (see `SessionLock::keyboard_focus`): a screen going dark under it
+        // moves it, and the first one lighting up takes it back from a dark one.
+        if self.session_lock.is_locked() {
+            self.refresh_keyboard_focus();
         }
         self.request_render();
     }
