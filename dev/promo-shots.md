@@ -17,9 +17,13 @@ util-linux, Inter, JetBrains Mono, Nerd Font symbols) come from the nixpkgs rev 
 `flake.nix` pins. They are fetched on the first run and kept out of the dev
 shell. A run of `all` takes about ten minutes.
 
+Each run writes a new set and moves `OUT/LOOK/latest` to it; see
+[Re-running](#re-running).
+
 ## What it writes
 
-`stills` writes `OUT/LOOK/SIZE/NAME.png` (lossless):
+`stills` writes `SET/SIZE/NAME.png` (lossless), where `SET` is the run's
+set (`OUT/LOOK/latest` once the run is done):
 
 | Size | Output |
 | --- | --- |
@@ -37,7 +41,7 @@ shell. A run of `all` takes about ten minutes.
 | `switcher` | the window switcher held open |
 | `lock` | scootlock |
 
-`clips` records at 1920x1080 and writes `OUT/LOOK/clips/NAME.mp4`
+`clips` records at 1920x1080 and writes `SET/clips/NAME.mp4`
 (H.264, constant 60 fps), `NAME.gif` (960 px wide, 25 fps) and
 `NAME.webp` (the same size), plus `capture.txt`:
 
@@ -55,13 +59,7 @@ It also writes `tour.mp4` (H.264) and `tour.webm` (VP9): the `opening`,
 to end with hard cuts, silent, about 25 seconds. A clip that was not made
 (no `lock` without a throwaway PAM service) is left out, and the script
 says so. To re-make the tour from clips already recorded, without a new
-session:
-
-```sh
-scripts/promo-shots.sh --stitch ~/promo/afterglow/clips
-```
-
-It refuses if `tour.mp4` or `tour.webm` already exists there.
+session, see [Re-running](#re-running).
 
 Use release builds. While a lock starts, scoot shows black until
 scootlock's first frame is up, so nothing of the desktop shows. A
@@ -70,10 +68,7 @@ capture's 20 frames per second). A debug one takes about 0.4 s, a black
 gap the lock clip and the tour show. The script picks the release
 binaries when all seven are built and warns when it falls back to debug.
 
-Each session's logs go in a `logs/` directory beside its output. The
-script never overwrites: if a size directory (or `clips/`) it would write
-already exists under `OUT/LOOK`, it stops before doing anything. Remove it,
-or pick another `OUT`.
+Each session's logs go in a `logs/` directory beside its output (`SET/1080p/logs/`, `SET/clips/logs/`).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -81,7 +76,58 @@ or pick another `OUT`.
 | `SIZES` | `4k 1080p ultrawide` | the sizes `stills` shoots |
 | `CLIP_SIZE` | `1080p` | the size `clips` records at |
 | `NIXPKGS` | the `flake.nix` rev, as a shallow `git+https` ref | where the apps come from |
+| `PROMO_COMMIT` | `HEAD` | the commit whose history the apps show (see [Neutral by construction](#neutral-by-construction)) |
 | `SETTLE` | `2` | seconds a new window gets to draw before the wait for a quiet screen |
+
+## Re-running
+
+Run it again with the same arguments and it makes a new set; it never
+writes into an old one.
+
+```
+OUT/LOOK/
+  .promo-shots                 marker: this script made the directory
+  latest -> runs/20261212T101500Z
+  runs/
+    20261211T090000Z/          an earlier set, kept
+    20261212T101500Z/          .promo-shots, 1080p/, clips/
+    .20261212T120000Z.partial/ a run that failed or is still going
+```
+
+A run writes into `runs/.STAMP.partial` and is renamed to `runs/STAMP`,
+with `latest` moved to it, only once everything succeeded. A run that
+fails leaves `latest` where it was and keeps its partial set for the
+logs. `STAMP` is the UTC start time.
+
+The script only writes into an `OUT/LOOK` that it made itself (it holds
+`.promo-shots`) or that is empty. Anything else it refuses, so pick
+another `OUT`.
+
+| Option | Does |
+| --- | --- |
+| `--only NAME[,NAME...]` | shoots only those stills or clips, into a new set. `tour` re-stitches the tour from that run's clips, so `--only notification,tour` re-records one clip and rebuilds the tour |
+| `--replace` | once the new set is done, deletes the look's other sets, failed partials included. It deletes only directories holding `.promo-shots` and says which others it left. A run that fails deletes nothing |
+| `--stitch DIR` | re-makes the tour without a session. Given a look directory (`~/promo/afterglow`), it takes the newest copy of each tour clip across the finished sets and writes a new set holding only the tour. Given a `clips/` directory, it writes the tour there, and refuses if one exists |
+
+```sh
+scripts/promo-shots.sh --only notification clips afterglow ~/promo
+scripts/promo-shots.sh --stitch ~/promo/afterglow
+scripts/promo-shots.sh --replace all afterglow ~/promo
+```
+
+### What changes from run to run
+
+With the same checkout, binaries, look and `PROMO_COMMIT`, the windows,
+layout, text and colors come out the same. These still vary:
+
+- The clock: the bar, scootlock and the notification times show the time
+  the run happened. Pinning it would need a fake clock in every client.
+- Frame timing: capture runs at whatever rate the machine reaches (see
+  `capture.txt`), so frames land at different moments, and clip lengths
+  can differ by a frame or two.
+- btop's process list: process ids and CPU figures.
+- The history the apps show follows `HEAD`. Set `PROMO_COMMIT` (any
+  commit-ish, such as a release tag) to pin it.
 
 ## Clips stutter where capture is slow
 

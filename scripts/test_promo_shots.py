@@ -36,7 +36,8 @@ class PromoShotsRefusals(unittest.TestCase):
         self.path = self.tmp / "path"
         self.path.mkdir()
         for tool in ("bash", "sed", "dirname", "mkdir", "env"):
-            found = shutil.which(tool)
+            # /usr/bin first: a session's PATH may wrap tools (rm) in guards.
+            found = shutil.which(tool, path="/usr/bin:/bin") or shutil.which(tool)
             if found:
                 (self.path / tool).symlink_to(found)
 
@@ -123,29 +124,174 @@ class PromoShotsRefusals(unittest.TestCase):
         self.assertIn("needs nix", result.stderr)
         self.assertFalse(out.exists(), "nothing is written before the checks pass")
 
-    def test_an_existing_size_dir_is_refused_and_left_alone(self):
+    def test_a_look_dir_the_script_did_not_make_is_refused_and_left_alone(self):
         out = self.tmp / "out"
         sentinel = out / "afterglow" / "1080p" / "hero.png"
         sentinel.parent.mkdir(parents=True)
-        sentinel.write_text("an earlier shot")
+        sentinel.write_text("someone else's file")
         result = self.run_script("stills", "afterglow", str(out), SIZES="1080p")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("afterglow/1080p exists", result.stderr)
-        self.assertEqual(sentinel.read_text(), "an earlier shot")
+        self.assertIn("did not make", result.stderr)
+        self.assertEqual(sentinel.read_text(), "someone else's file")
 
-    def test_an_existing_clips_dir_is_refused(self):
+    def test_replace_refuses_a_look_dir_without_the_marker(self):
         out = self.tmp / "out"
-        (out / "afterglow" / "clips").mkdir(parents=True)
-        result = self.run_script("clips", "afterglow", str(out))
+        sentinel = out / "afterglow" / "notes.txt"
+        sentinel.parent.mkdir(parents=True)
+        sentinel.write_text("keep me")
+        result = self.run_script("--replace", "stills", "afterglow", str(out))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("afterglow/clips exists", result.stderr)
+        self.assertIn("--replace will not delete them", result.stderr)
+        self.assertEqual(sentinel.read_text(), "keep me")
 
-    def test_other_sizes_already_shot_do_not_block_a_new_one(self):
-        out = self.tmp / "out"
-        (out / "afterglow" / "4k").mkdir(parents=True)
-        result = self.run_script("stills", "afterglow", str(out), SIZES="1080p")
+    def test_an_unknown_only_name_is_refused_with_the_names(self):
+        result = self.run_script("--only", "hero,movie", "stills", "afterglow", str(self.tmp / "out"))
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown name 'movie'", result.stderr)
+        self.assertIn("hero duo trio", result.stderr)
+
+    def test_only_names_follow_the_mode(self):
+        # The tour is a clip: not a still.
+        result = self.run_script("--only", "tour", "stills", "afterglow", str(self.tmp / "out"))
+        self.assertIn("unknown name 'tour'", result.stderr)
+        result = self.run_script("--only", "notification,tour", "clips", "afterglow", str(self.tmp / "out"))
         self.assertIn("needs nix", result.stderr)
+
+    def test_an_unknown_option_is_refused(self):
+        result = self.run_script("--frobnicate", "stills", "afterglow", str(self.tmp / "out"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown option '--frobnicate'", result.stderr)
+
+
+# What the fake `unshare` writes: one stand-in still in the set it is given
+# (PROMO_OUT), plus what the script passed it, then FAKE_RC as its status.
+FAKE_UNSHARE = """#!/bin/sh
+mkdir -p "$PROMO_OUT/1080p"
+printf '%s' "$FAKE_TAG" >"$PROMO_OUT/1080p/hero.png"
+printf '%s\n' "only=$PROMO_ONLY" "commit=$PROMO_COMMIT_SHA" >"$PROMO_OUT/passed.txt"
+exit "${FAKE_RC:-0}"
+"""
+
+
+class PromoShotsSets(unittest.TestCase):
+    """Every run writes a fresh set under OUT/LOOK/runs/, latest moves only
+    after a run succeeds, and --replace deletes only marked sets, only once
+    the new one is done. A fake nix and unshare stand in for the fetch and
+    the session, so the whole outer stage runs in a second."""
+
+    TOOLS = ("bash", "sed", "dirname", "mkdir", "env", "date", "mv", "ln", "rm", "ls", "sort",
+             "cat", "mktemp", "chmod", "find", "tr", "git", "basename", "readlink")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for name in BINARIES:
+            path = self.bin / name
+            path.write_text("#!/bin/sh\nexit 0\n")
+            path.chmod(0o755)
+        self.path = self.tmp / "path"
+        self.path.mkdir()
+        for tool in self.TOOLS:
+            # /usr/bin first: a session's PATH may wrap tools (rm) in guards.
+            found = shutil.which(tool, path="/usr/bin:/bin") or shutil.which(tool)
+            if found:
+                (self.path / tool).symlink_to(found)
+        for name, body in (("nix", "#!/bin/sh\nexit 0\n"), ("unshare", FAKE_UNSHARE)):
+            path = self.path / name
+            path.write_text(body)
+            path.chmod(0o755)
+        self.out = self.tmp / "out"
+        self.look = self.out / "afterglow"
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_script(self, *args, tag="A", rc=0, **env):
+        full_env = {"PATH": str(self.path), "BIN": str(self.bin), "HOME": str(self.tmp),
+                    "TMPDIR": str(self.tmp), "FAKE_TAG": tag, "FAKE_RC": str(rc)}
+        full_env.update(env)
+        return subprocess.run(
+            ["bash", str(SCRIPT), *args, "stills", "afterglow", str(self.out)],
+            env=full_env, capture_output=True, text=True, timeout=60,
+        )
+
+    def finished_sets(self):
+        runs = self.look / "runs"
+        return sorted(p for p in runs.iterdir() if not p.name.startswith(".")) if runs.exists() else []
+
+    def latest(self):
+        return (self.look / "latest").resolve()
+
+    def test_a_plain_rerun_writes_a_new_set_and_keeps_the_old(self):
+        first = self.run_script(tag="first")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = self.run_script(tag="second")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        sets = self.finished_sets()
+        self.assertEqual(len(sets), 2)
+        self.assertEqual((sets[0] / "1080p" / "hero.png").read_text(), "first")
+        self.assertEqual((sets[1] / "1080p" / "hero.png").read_text(), "second")
+        self.assertEqual(self.latest(), sets[1].resolve())
+        for d in (self.look, *sets):
+            self.assertTrue((d / ".promo-shots").is_file(), f"{d} carries the marker")
+
+    def test_a_failed_run_leaves_latest_where_it_was(self):
+        self.assertEqual(self.run_script(tag="good").returncode, 0)
+        before = self.latest()
+        failed = self.run_script(tag="bad", rc=1)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("latest is unchanged", failed.stderr)
+        self.assertEqual(self.latest(), before)
+        self.assertEqual(len(self.finished_sets()), 1)
+        partials = list((self.look / "runs").glob(".*.partial"))
+        self.assertEqual(len(partials), 1, "the failed run's files stay, for its logs")
+        self.assertEqual((self.latest() / "1080p" / "hero.png").read_text(), "good")
+
+    def test_replace_keeps_only_the_new_set(self):
+        self.assertEqual(self.run_script(tag="old").returncode, 0)
+        self.assertEqual(self.run_script(tag="bad", rc=1).returncode, 1)
+        result = self.run_script("--replace", tag="new")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sets = self.finished_sets()
+        self.assertEqual(len(sets), 1)
+        self.assertEqual((sets[0] / "1080p" / "hero.png").read_text(), "new")
+        self.assertEqual(list((self.look / "runs").glob(".*.partial")), [], "old partials go too")
+        self.assertEqual(self.latest(), sets[0].resolve())
+
+    def test_a_failed_replace_deletes_nothing(self):
+        self.assertEqual(self.run_script(tag="old").returncode, 0)
+        result = self.run_script("--replace", tag="new", rc=1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.latest() / "1080p" / "hero.png").read_text(), "old")
+
+    def test_replace_leaves_a_set_without_the_marker(self):
+        self.assertEqual(self.run_script(tag="old").returncode, 0)
+        foreign = self.look / "runs" / "mine"
+        foreign.mkdir()
+        (foreign / "keep.txt").write_text("not the script's")
+        result = self.run_script("--replace", tag="new")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((foreign / "keep.txt").read_text(), "not the script's")
+        self.assertIn(f"left {foreign}", result.stderr)
+
+    def test_only_reaches_the_session(self):
+        result = self.run_script("--only", "duo,lock", tag="x")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("only=,duo,lock,", (self.latest() / "passed.txt").read_text())
+
+    def test_promo_commit_pins_the_commit_the_apps_show(self):
+        head = subprocess.run(["git", "-C", str(SCRIPT.parent), "rev-parse", "HEAD~1"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        result = self.run_script(PROMO_COMMIT="HEAD~1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"commit={head}", (self.latest() / "passed.txt").read_text())
+
+    def test_an_unknown_promo_commit_is_refused_before_anything_runs(self):
+        result = self.run_script(PROMO_COMMIT="no-such-ref")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PROMO_COMMIT 'no-such-ref' is not a commit", result.stderr)
+        self.assertFalse(self.look.exists())
 
 
 class PromoShotsProcessListCheck(unittest.TestCase):
@@ -268,6 +414,28 @@ class PromoShotsTour(unittest.TestCase):
         self.assertIn("tour.mp4 exists", result.stderr)
         self.assertEqual((self.clips / "tour.mp4").read_text(), "an earlier tour")
 
+    def make_set(self, look, stamp, names, partial=False):
+        clips = look / "runs" / (f".{stamp}.partial" if partial else stamp) / "clips"
+        clips.mkdir(parents=True)
+        (clips.parent / ".promo-shots").write_text("marker")
+        for name in names:
+            (clips / f"{name}.mp4").write_text(stamp)
+        return clips
+
+    def test_a_look_dir_gives_the_newest_copy_of_each_clip(self):
+        look = self.tmp / "afterglow"
+        (look / "runs").mkdir(parents=True)
+        (look / ".promo-shots").write_text("marker")
+        old = self.make_set(look, "20260101T000000Z", TOUR)
+        new = self.make_set(look, "20260102T000000Z", ["notification"])
+        self.make_set(look, "20260103T000000Z", TOUR, partial=True)  # unfinished: ignored
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp)}
+        result = subprocess.run(["bash", str(SCRIPT), "--stitch-plan", str(look)],
+                                env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        want = [str((new if n == "notification" else old) / f"{n}.mp4") for n in TOUR]
+        self.assertEqual(result.stdout.split(), want)
+
     def make_clip(self, name, seconds, color):
         subprocess.run(
             ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
@@ -282,6 +450,24 @@ class PromoShotsTour(unittest.TestCase):
             check=True, capture_output=True, text=True,
         )
         return float(out.stdout)
+
+    def test_stitching_a_look_dir_makes_a_new_set_and_moves_latest(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("no ffmpeg")
+        look = self.tmp / "afterglow"
+        (look / "runs").mkdir(parents=True)
+        (look / ".promo-shots").write_text("marker")
+        self.clips = self.make_set(look, "20260101T000000Z", [])
+        for name in TOUR:
+            self.make_clip(name, 1, "gray")
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp)}
+        result = subprocess.run(["bash", str(SCRIPT), "--stitch", str(look)],
+                                env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        latest = (look / "latest").resolve()
+        self.assertNotEqual(latest.name, "20260101T000000Z")
+        self.assertTrue((latest / "clips" / "tour.mp4").is_file())
+        self.assertFalse((self.clips / "tour.mp4").exists(), "the old set is not written into")
 
     def test_the_stitch_joins_every_clip_end_to_end_silently(self):
         if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):

@@ -9,10 +9,15 @@
 #   scripts/promo-shots.sh clips  afterglow /tmp/promo
 #   scripts/promo-shots.sh all    afterglow /tmp/promo
 #
-# stills writes OUT/LOOK/SIZE/NAME.png (lossless) for SIZE in 4k (3840x2160
+# Every run writes a new set, OUT/LOOK/runs/STAMP, and moves OUT/LOOK/latest
+# to it once the run succeeds; --replace then deletes the look's older sets,
+# --only NAME[,NAME...] shoots just those, and --stitch OUT/LOOK re-makes
+# the tour from the newest clips. SET below is that set.
+#
+# stills writes SET/SIZE/NAME.png (lossless) for SIZE in 4k (3840x2160
 # at scale 2), 1080p (1920x1080) and ultrawide (3440x1440), NAME in hero,
 # duo, trio, launcher, notification, switcher and lock.
-# clips writes OUT/LOOK/clips/NAME.{mp4,gif,webp} at 1920x1080, NAME in
+# clips writes SET/clips/NAME.{mp4,gif,webp} at 1920x1080, NAME in
 # opening, notification, columns, switcher-alt, switcher-super, launcher,
 # lock; clips/tour.{mp4,webm}, the opening, notification, columns,
 # switcher-super and lock clips joined into one silent video; and
@@ -31,6 +36,8 @@
 #              rev flake.nix pins, as a shallow git+https ref)
 #   SETTLE     seconds to let a new window's app draw before waiting for the
 #              screen to go quiet (default 2)
+#   PROMO_COMMIT  the commit whose last eight commits the apps show
+#              (default HEAD)
 #
 # Neutral by construction: the whole run happens inside fresh user, mount,
 # UTS, PID and network namespaces. There the user is `scoot` (uid 0 mapped
@@ -48,7 +55,9 @@
 set -euo pipefail
 
 die() { echo "promo-shots: $*" >&2; exit 1; }
-usage="usage: promo-shots.sh stills|clips|all LOOK OUT"
+usage="usage: promo-shots.sh [--replace] [--only NAME[,NAME...]] stills|clips|all LOOK OUT"
+STILLS="hero duo trio launcher notification switcher lock"
+CLIPS="opening notification columns switcher-alt switcher-super launcher lock tour"
 
 # check_cmdlines NEEDLE...: fails, naming the process, if any command line
 # under /proc holds one of the paths. A path that is one of the neutral
@@ -70,38 +79,114 @@ check_cmdlines() {
   done
 }
 
+# --- Sets: every run writes a fresh one. ---
+# OUT/LOOK/runs/STAMP/ is one run's set (STAMP the UTC start time, with -2,
+# -3... for a second run in the same second). A run writes into
+# runs/.STAMP.partial and renames it only once everything succeeded, then
+# points OUT/LOOK/latest at it; a failed run keeps its .partial (for the
+# logs) and never moves latest. MARKER, in the look dir and in every set,
+# is how --replace knows a directory is this script's to delete.
+MARKER=.promo-shots
+mark() { echo "made by scripts/promo-shots.sh; --replace deletes only sets that hold this file" >"$1/$MARKER"; }
+# new_set LOOKDIR: makes the next set's .partial dir and prints its path.
+new_set() {
+  local look=$1 stamp id n=1
+  mkdir -p "$look/runs"
+  [ -f "$look/$MARKER" ] || mark "$look"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ); id=$stamp
+  while [ -e "$look/runs/$id" ] || [ -e "$look/runs/.$id.partial" ]; do n=$((n + 1)); id=$stamp-$n; done
+  mkdir "$look/runs/.$id.partial"
+  mark "$look/runs/.$id.partial"
+  echo "$look/runs/.$id.partial"
+}
+# finish_set PARTIAL: renames it to its stamp and points latest at it. The
+# link is swapped by rename, so latest is never missing or half-made.
+finish_set() {
+  local partial=$1 look id
+  look=$(dirname "$(dirname "$partial")")
+  id=${partial##*/.}; id=${id%.partial}
+  mv "$partial" "$look/runs/$id"
+  ln -sfn "runs/$id" "$look/.latest.new"
+  mv -T "$look/.latest.new" "$look/latest"
+  echo "$look/runs/$id"
+}
+# drop_other_sets SET: deletes every other set of its look, finished or
+# partial, that holds the marker; anything else is left and named.
+drop_other_sets() {
+  local keep=$1 look d
+  look=$(dirname "$(dirname "$keep")")
+  for d in "$look"/runs/* "$look"/runs/.*.partial; do
+    [ -e "$d" ] && [ "$d" != "$keep" ] || continue
+    if [ -f "$d/$MARKER" ]; then rm -rf "$d"
+    else echo "promo-shots: left $d: it has no $MARKER, so this script did not make it" >&2; fi
+  done
+}
+
 # The tour: the clips that tell the story, in order, joined end to end with
 # hard cuts into one silent video. A clip that was not made (no lock clip
 # without a throwaway PAM service) is left out and named.
 TOUR_CLIPS="opening notification columns switcher-super lock"
-stitch_plan() { # clips dir
-  local name found=0
+# clip_dirs DIR: where tour clips come from, newest first. DIR is a clips
+# dir, or a look dir (OUT/LOOK), whose finished sets are read newest first.
+clip_dirs() {
+  local r
+  if [ -d "$1/runs" ]; then
+    while IFS= read -r r; do
+      [ -f "$1/runs/$r/$MARKER" ] && [ -d "$1/runs/$r/clips" ] && echo "$1/runs/$r/clips"
+    done < <(find "$1/runs" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -r)
+  else
+    echo "$1"
+  fi
+  return 0
+}
+# stitch_plan DIR...: for each tour clip, the newest copy in the DIRs (each
+# a clips dir or a look dir, the first the newest).
+stitch_plan() {
+  local name d found=0 hit dirs=()
+  for d in "$@"; do mapfile -t -O "${#dirs[@]}" dirs < <(clip_dirs "$d"); done
   for name in $TOUR_CLIPS; do
-    if [ -f "$1/$name.mp4" ]; then echo "$1/$name.mp4"; found=1
+    hit=""
+    for d in "${dirs[@]}"; do
+      if [ -f "$d/$name.mp4" ]; then hit=$d/$name.mp4; break; fi
+    done
+    if [ -n "$hit" ]; then echo "$hit"; found=1
     else echo "promo-shots: no $name clip; the tour goes on without it" >&2; fi
   done
-  [ "$found" = 1 ] || { echo "promo-shots: nothing to stitch in $1" >&2; return 1; }
+  [ "$found" = 1 ] || { echo "promo-shots: nothing to stitch in $*" >&2; return 1; }
 }
-# Writes DIR/tour.mp4 (H.264) and DIR/tour.webm (VP9) from the plan, video
-# only. Never overwrites an earlier tour.
-stitch() { # clips dir
-  local dir=$1 plan n=0 inputs=() chain="" f ext
+# stitch DEST DIR...: writes DEST/tour.mp4 (H.264) and DEST/tour.webm (VP9)
+# from the plan, video only. Never overwrites an earlier tour.
+stitch() {
+  local dest=$1 plan=() n=0 inputs=() chain="" f ext; shift
   for ext in mp4 webm; do
-    [ ! -e "$dir/tour.$ext" ] || { echo "promo-shots: $dir/tour.$ext exists; not overwriting it" >&2; return 1; }
+    [ ! -e "$dest/tour.$ext" ] || { echo "promo-shots: $dest/tour.$ext exists; not overwriting it" >&2; return 1; }
   done
-  plan=$(stitch_plan "$dir") || return 1
-  for f in $plan; do inputs+=(-i "$f"); chain="${chain}[$n:v]"; n=$((n + 1)); done
+  mapfile -t plan < <(stitch_plan "$@") || return 1
+  [ "${#plan[@]}" -gt 0 ] || return 1
+  for f in "${plan[@]}"; do inputs+=(-i "$f"); chain="${chain}[$n:v]"; n=$((n + 1)); done
   chain="${chain}concat=n=$n:v=1:a=0,fps=60,format=yuv420p[v]"
+  mkdir -p "$dest"
   ffmpeg -loglevel error -n "${inputs[@]}" -filter_complex "$chain" -map '[v]' -an \
-    -c:v libx264 -preset slow -crf 16 -movflags +faststart "$dir/tour.mp4" || return 1
-  ffmpeg -loglevel error -n -i "$dir/tour.mp4" -an -c:v libvpx-vp9 -crf 31 -b:v 0 -row-mt 1 \
-    -deadline good -cpu-used 4 "$dir/tour.webm" || return 1
+    -c:v libx264 -preset slow -crf 16 -movflags +faststart "$dest/tour.mp4" || return 1
+  ffmpeg -loglevel error -n -i "$dest/tour.mp4" -an -c:v libvpx-vp9 -crf 31 -b:v 0 -row-mt 1 \
+    -deadline good -cpu-used 4 "$dest/tour.webm" || return 1
 }
-# `promo-shots.sh --stitch-plan DIR` prints the tour's clips found in DIR;
-# `--stitch DIR` joins them, to re-make a tour without re-recording.
+# `promo-shots.sh --stitch-plan DIR` prints the tour's clips found in DIR.
+# `--stitch DIR` joins them: into DIR itself for a clips dir, or, for a look
+# dir (OUT/LOOK), into a new set from the newest copy of each clip.
 case "${1:-}" in
-  --stitch-plan) stitch_plan "${2:?usage: --stitch-plan CLIPS_DIR}"; exit $? ;;
-  --stitch) stitch "${2:?usage: --stitch CLIPS_DIR}"; exit $? ;;
+  --stitch-plan) stitch_plan "${2:?usage: --stitch-plan DIR}"; exit $? ;;
+  --stitch)
+    dir=${2:?usage: --stitch DIR}
+    if [ -d "$dir/runs" ]; then
+      [ -f "$dir/$MARKER" ] || die "$dir has no $MARKER; promo-shots did not make it"
+      partial=$(new_set "$dir")
+      stitch "$partial/clips" "$dir" || die "the tour stitch failed; $partial kept"
+      echo "promo-shots: $(finish_set "$partial")/clips/tour.mp4"
+    else
+      stitch "$dir" "$dir"
+    fi
+    exit $? ;;
 esac
 
 # `promo-shots.sh --check-cmdlines [PATH...]` runs that check on this
@@ -115,8 +200,23 @@ fi
 
 if [ -z "${PROMO_STAGE:-}" ]; then
   # --- Outer stage: resolve binaries and tools, then re-enter isolated. ---
+  REPLACE="" ONLY=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --replace) REPLACE=1; shift ;;
+      --only) ONLY=${2:?$usage}; shift 2 ;;
+      --only=*) ONLY=${1#--only=}; shift ;;
+      --*) die "unknown option '$1'; $usage" ;;
+      *) break ;;
+    esac
+  done
   MODE=${1:?$usage} LOOK=${2:?$usage} OUT=${3:?$usage}
   case "$MODE" in stills|clips|all) ;; *) die "$usage" ;; esac
+  case "$MODE" in stills) known=$STILLS ;; clips) known=$CLIPS ;; all) known="$STILLS $CLIPS" ;; esac
+  for n in ${ONLY//,/ }; do
+    case " $known " in *" $n "*) ;; *) die "unknown name '$n' for $MODE (one of: $known)" ;; esac
+  done
+  [ -z "$ONLY" ] || [ -n "${ONLY//,/}" ] || die "--only needs at least one name"
   REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   BINARIES="scoot scoot-look scootbg scootbar scootnotify scootlaunch scootlock"
   have_all() { for b in $BINARIES; do [ -x "$1/$b" ] || return 1; done; }
@@ -136,13 +236,22 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   for s in ${SIZES:-4k 1080p ultrawide} ${CLIP_SIZE:-1080p}; do
     case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
   done
-  # Never overwrite: each run writes into fresh directories only.
-  dirs=""
-  case "$MODE" in stills|all) for s in ${SIZES:-4k 1080p ultrawide}; do dirs="$dirs $s"; done ;; esac
-  case "$MODE" in clips|all) dirs="$dirs clips" ;; esac
-  for d in $dirs; do
-    [ ! -e "$OUT/$LOOK/$d" ] || die "$OUT/$LOOK/$d exists; remove it or pick another OUT (shots are never overwritten)"
-  done
+  # Each run writes a new set beside the old ones (see new_set); a look dir
+  # that holds anything this script did not make is never written into.
+  LOOKDIR=$OUT/$LOOK
+  # (A glob, not ls: the check must not depend on what is on PATH.)
+  entries=()
+  if [ -d "$LOOKDIR" ]; then shopt -s nullglob dotglob; entries=("$LOOKDIR"/*); shopt -u nullglob dotglob; fi
+  if { [ -e "$LOOKDIR" ] && [ ! -d "$LOOKDIR" ]; } || { [ ! -f "$LOOKDIR/$MARKER" ] && [ ${#entries[@]} -gt 0 ]; }; then
+    die "$LOOKDIR holds files promo-shots did not make (no $MARKER)${REPLACE:+, so --replace will not delete them}; pick another OUT"
+  fi
+  # The commit the apps show: HEAD, or PROMO_COMMIT to pin it.
+  COMMIT=""
+  if [ -n "${PROMO_COMMIT:-}" ]; then
+    command -v git >/dev/null 2>&1 || die "PROMO_COMMIT needs git on PATH"
+    COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$PROMO_COMMIT^{commit}") ||
+      die "PROMO_COMMIT '$PROMO_COMMIT' is not a commit in $REPO"
+  fi
   command -v nix >/dev/null 2>&1 || die "needs nix on PATH (the apps come from the pinned nixpkgs)"
   REV=$(sed -n 's|^ *inputs\.nixpkgs\.url = "github:NixOS/nixpkgs/\([0-9a-f]*\)";|\1|p' "$REPO/flake.nix")
   [ -n "$REV" ] || die "could not read the nixpkgs rev from flake.nix"
@@ -161,20 +270,30 @@ if [ -z "${PROMO_STAGE:-}" ]; then
     [ -d "$path/share/applications" ] && DATA="$DATA:$path/share"
     [ -f "$path/lib/security/pam_exec.so" ] && PAM=$path/lib/security
   done
-  mkdir -p "$OUT"
-  OUT=$(cd "$OUT" && pwd)
+  mkdir -p "$LOOKDIR"
+  LOOKDIR=$(cd "$LOOKDIR" && pwd)
+  SET=$(new_set "$LOOKDIR")
   SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/scoot-promo-XXXXXX")
   chmod 700 "$SCRATCH"
   trap 'rm -rf "$SCRATCH"' EXIT
-  export PROMO_STAGE=inner PROMO_MODE=$MODE PROMO_LOOK=$LOOK PROMO_OUT=$OUT PROMO_REPO=$REPO
+  export PROMO_STAGE=inner PROMO_MODE=$MODE PROMO_LOOK=$LOOK PROMO_OUT=$SET PROMO_REPO=$REPO
+  export PROMO_ONLY=${ONLY:+,$ONLY,} PROMO_COMMIT_SHA=$COMMIT
   export PROMO_BIN=$BIN PROMO_TOOLS=${TOOLS#:} PROMO_FONTS=${FONTS#:} PROMO_DATA=${DATA#:}
   export PROMO_PAM=$PAM PROMO_SCRATCH=$SCRATCH PROMO_SIZES=${SIZES:-4k 1080p ultrawide}
   export PROMO_CLIP_SIZE=${CLIP_SIZE:-1080p} PROMO_SETTLE=${SETTLE:-2} PROMO_CALLER_HOME=${HOME:-}
   rc=0
   PATH="$PROMO_TOOLS:$PATH" unshare --user --map-root-user --mount --uts --pid --net --fork \
     --mount-proc --kill-child bash "${BASH_SOURCE[0]}" || rc=$?
-  [ $rc -eq 0 ] || die "the isolated run failed (rc=$rc); see the logs under $OUT/$LOOK"
-  echo "promo-shots: done: $OUT/$LOOK"
+  [ $rc -eq 0 ] || die "the isolated run failed (rc=$rc); latest is unchanged; logs in $SET"
+  # The tour, from this set's clips and, for any it did not re-record, the
+  # newest earlier ones.
+  if [ "$MODE" != stills ] && { [ -z "$ONLY" ] || [[ ",$ONLY," == *,tour,* ]]; }; then
+    PATH="$PROMO_TOOLS:$PATH" stitch "$SET/clips" "$SET" "$LOOKDIR" ||
+      die "the tour stitch failed; latest is unchanged; logs in $SET"
+  fi
+  DONE=$(finish_set "$SET")
+  [ -z "$REPLACE" ] || drop_other_sets "$DONE"
+  echo "promo-shots: done: $DONE (and $LOOKDIR/latest)"
   exit 0
 fi
 
@@ -199,7 +318,10 @@ fi
 [ "$PROMO_STAGE" = session ] || die "unknown stage '$PROMO_STAGE'"
 
 # --- Inner stage, second pass: the session. ---
-LOOK=$PROMO_LOOK OUT=$PROMO_OUT/$PROMO_LOOK REPO=$PROMO_REPO S=$PROMO_SCRATCH
+LOOK=$PROMO_LOOK OUT=$PROMO_OUT REPO=$PROMO_REPO S=$PROMO_SCRATCH
+# --only: whether a still or clip is one to keep this run (all, without it).
+wanted() { [ -z "$PROMO_ONLY" ] || [[ "$PROMO_ONLY" == *",$1,"* ]]; }
+any_wanted() { local n; for n in "$@"; do wanted "$n" && return 0; done; return 1; }
 # Messages name the caller's output path, not the one in here.
 show() { printf '%s' "${1//\/tmp\/out/$PROMO_REAL_OUT}"; }
 die() { echo "promo-shots: $(show "$*")" >&2; exit 1; }
@@ -299,7 +421,7 @@ export FONTCONFIG_FILE=$S/fonts.conf
 # left in the working tree so lazygit and git have a diff to show.
 WORK=$HOME/scoot
 git init -q "$WORK"
-git -C "$WORK" fetch -q --depth=8 "file://$REPO" HEAD
+git -C "$WORK" fetch -q --depth=8 "file://$REPO" "${PROMO_COMMIT_SHA:-HEAD}"
 mapfile -t commits < <(git -C "$WORK" rev-list --first-parent --reverse FETCH_HEAD)
 newest=${commits[-1]}
 parent=""
@@ -434,6 +556,7 @@ park_pointer() {
   scoot msg pointer move "$((LW - 2))" "$((LH - 2))" >/dev/null 2>&1 || true
 }
 shot() { # name
+  wanted "$1" || return 0
   park_pointer
   settle
   no_leaks
@@ -627,7 +750,10 @@ stills() { # size
 # clip to the action: from just before record_start returned to just after
 # record_stop was called.
 record_start() { # name
-  CLIP=$1
+  CLIP=$1 SKIP=""
+  # Under --only the actions still run (later clips start from their end
+  # state); only the recording is skipped.
+  wanted "$CLIP" || { SKIP=1; return 0; }
   no_leaks
   ( while :; do grim -t ppm - || exit 0; done ) 2>"$DIR/logs/rec-$CLIP.grim.log" |
     ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -f image2pipe -c:v ppm -i - \
@@ -641,6 +767,7 @@ record_start() { # name
   ACT_START=$(date +%s.%N)
 }
 record_stop() {
+  [ -z "$SKIP" ] || return 0
   local act_end
   act_end=$(date +%s.%N)
   pause 0.6
@@ -790,12 +917,9 @@ binds = true'
   fi
 
   end_session
-  stitch "$DIR" || die "the tour stitch failed"
-  note "$DIR/tour.mp4"
 }
 
-case "$PROMO_MODE" in
-  stills) for size in $PROMO_SIZES; do stills "$size"; done ;;
-  clips) clips ;;
-  all) for size in $PROMO_SIZES; do stills "$size"; done; clips ;;
-esac
+# shellcheck disable=SC2086 # the lists are words
+case "$PROMO_MODE" in stills|all) if any_wanted $STILLS; then for size in $PROMO_SIZES; do stills "$size"; done; fi ;; esac
+# shellcheck disable=SC2086
+case "$PROMO_MODE" in clips|all) if any_wanted ${CLIPS% tour}; then clips; fi ;; esac
