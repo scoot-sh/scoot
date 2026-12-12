@@ -90,8 +90,8 @@ describe("GL layer cost", () => {
   })
   it("lets each GL layer at its most expensive stand alone, and refuses two of them", () => {
     const worst = [
-      // Clouds and mist must leave the bar band clear; an anchored top is still priced as the whole axis.
-      ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}), ...(program === "mist" ? { top: "bar", feather: 120, colors: ["far", "haze", "glow"] } : {}) })),
+      // Clouds, mist and aurora must leave the bar band clear (aurora adds light); an anchored top is still priced as the whole axis.
+      ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}), ...(program === "mist" ? { top: "bar", feather: 120, colors: ["far", "haze", "glow"] } : {}), ...(program === "aurora" ? { top: "bar", feather: 120, colors: ["green", "cyan", "magenta"], blend: "add", curtains: 3 } : {}) })),
       { type: "terrain3d", detail: 330, octaves: 8, ridged: 1 },
     ]
     for (const l of worst) expect(validateSpec(minimal([{ type: "sky" }, l])).errors, JSON.stringify(l)).toEqual([])
@@ -230,11 +230,11 @@ describe("the shader programs", () => {
       expect(src, program).toMatch(/precision highp float;/)
       expect(src, program).not.toMatch(/uTime|iTime|random\(/)
       for (const loop of src.match(/for \(int [a-z] = 0; [a-z] < [^;]+;/g) ?? []) expect(loop, program).toMatch(/< \d+;$/)
-      // Every program costs something per pixel inside what it covers: per octave, or a fixed area (rain's drop cells).
+      // Every program costs something per pixel inside what it covers: per octave, per curtain (aurora), or a fixed area (rain's drop cells).
       // grooves draws no noise and is priced by its disc's box (fixed), so its octaves cost nothing.
       const e = PROGRAM_EVALS[program]
       if (program === "grooves") expect(e.perOctave).toBe(0)
-      else expect(e.perOctave + (e.area ?? 0), program).toBeGreaterThan(0)
+      else expect(e.perOctave + (e.area ?? 0) + (e.perCurtain ?? 0), program).toBeGreaterThan(0)
     }
   })
 })

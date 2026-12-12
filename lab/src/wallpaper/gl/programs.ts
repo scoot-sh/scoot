@@ -20,7 +20,7 @@
 // code (CC BY-NC-SA 3.0 unless it says otherwise) and unlicensed article
 // code may be read for technique, never copied.
 
-export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea", "clouds", "mist"] as const
+export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea", "clouds", "mist", "aurora"] as const
 export type Program = (typeof PROGRAMS)[number]
 
 /**
@@ -34,7 +34,7 @@ export type Program = (typeof PROGRAMS)[number]
  * (a program that runs every pixel, or may fill the canvas, is charged its
  * fixed part over the whole canvas).
  */
-export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number; banded?: true }> = {
+export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number; perCurtain?: number; banded?: true }> = {
   // One warp pass (two fbm), then the field.
   warp: { perOctave: 3, fixed: 9 },
   // One warp pass (two fbm), then the field and its derivatives.
@@ -69,10 +69,39 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; 
   // about 1.25 evaluations per octave and 3.6 fixed over a whole-canvas
   // bank, priced above both (at 6 octaves 14 against a measured 11).
   mist: { perOctave: 1.5, fixed: 5, banded: true },
+  // No octaves: per curtain a fold, a two-octave hem, the rays and the
+  // patches (five noise samples, 1D along a lane of the field), then the
+  // light; nothing outside the band, and below the lowest hem or above
+  // where the light has gone a pixel returns before any noise. Measured
+  // 2026-12-12 on SwiftShader (4 vCPU, interleaved with warp, medians of 9,
+  // three runs): about 5.9 evaluations a curtain and nothing fixed past the
+  // draw's overhead, priced at 7 and 1 (22 at 3 curtains against 17).
+  aurora: { perOctave: 0, fixed: 1, perCurtain: 7, banded: true },
 }
 
 /** The clouds program's own params when a layer leaves them out. */
 export const CLOUDS = { coverage: 0.4, softness: 0.15, lining: 0.6, thickness: 1 } as const
+
+/** The aurora program's own params when a layer leaves them out. */
+export const AURORA = { curtains: 2, hem: { at: "horizon", d: -0.2 }, fold: 0.5, height: 160, rays: 0.6 } as const
+
+/**
+ * The aurora's fixed geometry, px at 1080p (the shader's constants: a test
+ * pins them to its body): each curtain behind the first stands `stagger`
+ * higher, a hem rises up to `swing` times fold above its baseline, and the
+ * light it adds is at most `cap` of a color.
+ */
+export const AURORA_SHAPE = { stagger: 70, swing: 120, cap: 0.8 } as const
+
+/**
+ * The highest any of an aurora's hems can reach, design px (y down), for a
+ * hem baseline at `hem` on a canvas `H` tall: the farthest curtain's
+ * baseline, less the fold's whole swing. The hem's noise is clamped, so
+ * this bound is exact.
+ */
+export function auroraHighestHem(hem: number, curtains: number, fold: number, H: number): number {
+  return hem - ((curtains - 1) * AURORA_SHAPE.stagger + fold * AURORA_SHAPE.swing) * (H / 1080)
+}
 
 /** The mist program's own params when a layer leaves them out (floor: the horizon). */
 export const MIST = { floor: "horizon", rise: 90, fog: 4, wisp: 0.8 } as const
@@ -117,6 +146,8 @@ export const PROGRAM_HELP: Record<Program, string> = {
     'a lit cloud deck in perspective from top down to the horizon, clear between the clouds (its own coverage), lit from the sun (sunX, sunY): colors are shadow, body, lit and rim (cores darken toward the shadow, the side toward the sun takes the lit color, thin cloud near the sun glows in the rim); coverage (the share of sky covered), softness, lining (the rim\'s strength), thickness (how dark the cores are), scale (cells across the width at the top), warp, angle (wind), stretch (above 2: streaks of cirrus), octaves. It must leave the bar band clear: top "bar" with a feather of at least the keep-clear margin. Soft: draw it at resolution 0.5',
   mist:
     'a bank of fog lying on a floor (floor: a y, the horizon by default), opaque there and below it, thinning upward by e every rise px, clear above it, so the layers behind show through where it is thin: put it between two ridges layers and the far range rises out of it. Lit from the sun (sunX, sunY): colors are shade, body and lit (dense fog shades, thin fog near the sun takes the lit color); fog (its optical depth at the floor), wisp (how ragged its top is), scale, warp, angle, stretch (above 2: long low banks), octaves. It must leave the bar band clear, as clouds do. Soft: draw it at resolution 0.5',
+  aurora:
+    'aurora curtains (draw it with blend "add": it adds light, at most 0.8 of a color): 1 to 3 curtains, each with a sharp lower hem at hem (a y, the lowest of them), folded into S-bends (fold), combed into vertical rays (rays), its light falling upward by e every height px; colors are hem, body and crown, ramped from the hem up; scale (folds across the width). The farther curtains stand higher and dimmer. Its highest hem must stay below the bar band (hem, less 70 px a curtain behind the first, less 120 px times fold), and its cover leaves the bar band clear as clouds do',
 }
 
 /**
@@ -132,6 +163,7 @@ export const PROGRAM_PARAMS: Record<Program, readonly string[]> = {
   sea: ["scale", "octaves", "angle", "stretch", "swell", "glint", "shininess", "haze"],
   clouds: ["scale", "octaves", "angle", "stretch", "warp", "coverage", "softness", "lining", "thickness"],
   mist: ["scale", "octaves", "angle", "stretch", "warp", "floor", "rise", "fog", "wisp"],
+  aurora: ["scale", "curtains", "hem", "fold", "height", "rays"],
 }
 
 /** The vertex shader: one triangle covering the canvas. */
@@ -243,6 +275,13 @@ uniform float uFloor;
 uniform float uRise;
 uniform float uFog;
 uniform float uWisp;
+// aurora: curtains, the lowest hem (design px, y down), how far the hems fold,
+// the light's upward falloff (px at 1080p), how strongly it is rayed.
+uniform int uCurtains;
+uniform float uHem;
+uniform float uFold;
+uniform float uAuroraHeight;
+uniform float uRays;
 out vec4 outColor;
 
 const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
@@ -825,6 +864,55 @@ vec4 shadeA(vec2 p) {
   c = mix(c, uColors[2], clamp(lobe * (0.3 + 0.7 * through), 0.0, 1.0));
   return vec4(clamp(c, 0.0, 1.0) * a, a);
 }`,
+  aurora: `
+vec4 shadeA(vec2 p) {
+  float s1 = uH / 1080.0;
+  float hs = max(uAuroraHeight * s1, 1.0);
+  float swing = uFold * 120.0 * s1;
+  float stagger = 70.0 * s1;
+  float edge = 2.0 * s1;
+  // Below the lowest hem's soft edge, or above where even the highest hem's
+  // light is under half a level (e^-d/hs < 1/510), the sky is dark: no noise.
+  if (p.y > uHem + edge) return vec4(0.0);
+  if (p.y < uHem - float(uCurtains - 1) * stagger - swing - log(510.0) * hs) return vec4(0.0);
+  // A noise cell along the curtains: scale folds across the width, two cells a fold.
+  float L = uW / (2.0 * max(uScale, 0.2));
+  vec3 c = vec3(0.0);
+  for (int k = 0; k < 3; k++) {
+    if (k >= uCurtains) break;
+    float fk = float(k);
+    // Each curtain reads its own lane of the noise (off the lattice rows).
+    vec2 lane = vec2(17.0 * fk, 3.37 + 29.71 * fk);
+    // The fold: x pushed back and forth by a slow noise, so the hem doubles back.
+    float xw = p.x + uFold * 0.45 * L * gnoise(vec2(p.x / L * 0.7, 0.0) + lane + vec2(0.0, 0.53));
+    float v = xw / L;
+    // The hem: two octaves of 1D noise in the folded x (deviating about a
+    // third), spread over the swing and clamped to it, so it rises at most
+    // the whole swing above its baseline (the validator's bound).
+    float hn = 0.65 * gnoise(vec2(v, 0.0) + lane) + 0.35 * gnoise(vec2(v * 2.3, 0.0) + lane + vec2(0.0, 0.91));
+    float yh = uHem - fk * stagger - swing * clamp(0.5 + 1.5 * hn, 0.0, 1.0);
+    // Px above the hem: a sharp step at it, then e every height.
+    float d = yh - p.y;
+    float step0 = smoothstep(-edge, edge, d);
+    if (step0 <= 0.0) continue;
+    float glow = exp(max(-max(d, 0.0) / hs, -40.0));
+    // The hem itself burns brighter: a lip a tenth of the height deep.
+    glow *= 1.0 + 1.5 * exp(max(-max(d, 0.0) / (0.1 * hs), -40.0));
+    // Rays: fine 1D noise in the curtain's own folded x, about 9 px apart,
+    // sharpened and gathered (the same mean light); rays 0 leaves it smooth.
+    float r = clamp(0.5 + 0.5 * gnoise(vec2(xw / (9.0 * s1), 0.0) + lane + vec2(0.0, 0.27)), 0.0, 1.0);
+    float ray = mix(1.0, r * r * r * 3.2, uRays);
+    // Patches: bright and dim stretches along the curtain.
+    float patchy = 0.15 + 0.85 * clamp(0.5 + 1.8 * gnoise(vec2(v * 0.6, 0.0) + lane + vec2(0.0, 0.66)), 0.0, 1.0);
+    // Hem to body to crown with height; each curtain behind dimmer.
+    float t = clamp(max(d, 0.0) / (1.6 * hs), 0.0, 1.0);
+    vec3 col = t < 0.5 ? mix(uColors[0], uColors[1], t * 2.0) : mix(uColors[1], uColors[2], t * 2.0 - 1.0);
+    c += col * (step0 * glow * ray * patchy * (1.0 - 0.28 * fk));
+  }
+  // The cap: the light it adds is never more than 0.8 of a color.
+  c = min(c, vec3(1.0)) * 0.8;
+  return vec4(c, max(max(c.r, c.g), c.b));
+}`,
 }
 
 export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
@@ -837,6 +925,8 @@ export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
   sea: { body: BODIES.sea, output: "color" },
   clouds: { body: BODIES.clouds, output: "density" },
   mist: { body: BODIES.mist, output: "density" },
+  // Light: premultiplied, its alpha its brightest channel (drawn with blend add).
+  aurora: { body: BODIES.aurora, output: "density" },
 }
 
 // The output is always premultiplied: the band's alpha times, for a density

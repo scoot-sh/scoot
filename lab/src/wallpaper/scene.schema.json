@@ -51,7 +51,7 @@
     "keepClear": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, bridge, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03), and a shader with program clouds or mist whose top is above the bar's bottom or whose top plus feather is above the band's bottom. Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
+      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, bridge, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03), and a shader with program clouds, mist or aurora whose top is above the bar's bottom or whose top plus feather is above the band's bottom, and an aurora whose highest hem (hem, less 70 px a curtain behind the first, less 120 px times fold, at 1080p) is above the band's bottom. Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
       "properties": {
         "bar": {
           "type": "boolean",
@@ -12041,7 +12041,7 @@
           },
           {
             "type": "object",
-            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is); rain: rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks); grooves: the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon; sea: a sea in perspective from the horizon down, with a glitter path under the sun or moon (sunX, sunY): colors are deep water, the sky low, the sky high and the glint; swell, scale (swells across the width), angle (wind), stretch, octaves, glint, shininess, haze; clouds: a lit cloud deck in perspective from top down to the horizon, clear between the clouds (its own coverage), lit from the sun (sunX, sunY): colors are shadow, body, lit and rim (cores darken toward the shadow, the side toward the sun takes the lit color, thin cloud near the sun glows in the rim); coverage (the share of sky covered), softness, lining (the rim's strength), thickness (how dark the cores are), scale (cells across the width at the top), warp, angle (wind), stretch (above 2: streaks of cirrus), octaves. It must leave the bar band clear: top \"bar\" with a feather of at least the keep-clear margin. Soft: draw it at resolution 0.5; mist: a bank of fog lying on a floor (floor: a y, the horizon by default), opaque there and below it, thinning upward by e every rise px, clear above it, so the layers behind show through where it is thin: put it between two ridges layers and the far range rises out of it. Lit from the sun (sunX, sunY): colors are shade, body and lit (dense fog shades, thin fog near the sun takes the lit color); fog (its optical depth at the floor), wisp (how ragged its top is), scale, warp, angle, stretch (above 2: long low banks), octaves. It must leave the bar band clear, as clouds do. Soft: draw it at resolution 0.5. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers. CPU: moderate.",
+            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is); rain: rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks); grooves: the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon; sea: a sea in perspective from the horizon down, with a glitter path under the sun or moon (sunX, sunY): colors are deep water, the sky low, the sky high and the glint; swell, scale (swells across the width), angle (wind), stretch, octaves, glint, shininess, haze; clouds: a lit cloud deck in perspective from top down to the horizon, clear between the clouds (its own coverage), lit from the sun (sunX, sunY): colors are shadow, body, lit and rim (cores darken toward the shadow, the side toward the sun takes the lit color, thin cloud near the sun glows in the rim); coverage (the share of sky covered), softness, lining (the rim's strength), thickness (how dark the cores are), scale (cells across the width at the top), warp, angle (wind), stretch (above 2: streaks of cirrus), octaves. It must leave the bar band clear: top \"bar\" with a feather of at least the keep-clear margin. Soft: draw it at resolution 0.5; mist: a bank of fog lying on a floor (floor: a y, the horizon by default), opaque there and below it, thinning upward by e every rise px, clear above it, so the layers behind show through where it is thin: put it between two ridges layers and the far range rises out of it. Lit from the sun (sunX, sunY): colors are shade, body and lit (dense fog shades, thin fog near the sun takes the lit color); fog (its optical depth at the floor), wisp (how ragged its top is), scale, warp, angle, stretch (above 2: long low banks), octaves. It must leave the bar band clear, as clouds do. Soft: draw it at resolution 0.5; aurora: aurora curtains (draw it with blend \"add\": it adds light, at most 0.8 of a color): 1 to 3 curtains, each with a sharp lower hem at hem (a y, the lowest of them), folded into S-bends (fold), combed into vertical rays (rays), its light falling upward by e every height px; colors are hem, body and crown, ramped from the hem up; scale (folds across the width). The farther curtains stand higher and dimmer. Its highest hem must stay below the bar band (hem, less 70 px a curtain behind the first, less 120 px times fold), and its cover leaves the bar band clear as clouds do. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers. CPU: moderate.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -12070,7 +12070,8 @@
                   "grooves",
                   "sea",
                   "clouds",
-                  "mist"
+                  "mist",
+                  "aurora"
                 ]
               },
               "colors": {
@@ -12226,7 +12227,7 @@
                 "maximum": 6
               },
               "top": {
-                "description": "top of the band it covers (sea: never above the scene's horizon; clouds and mist: \"bar\" or below, clear of the bar band)",
+                "description": "top of the band it covers (sea: never above the scene's horizon; clouds, mist and aurora: \"bar\" or below, clear of the bar band)",
                 "default": 0,
                 "anyOf": [
                   {
@@ -13265,6 +13266,123 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 2
+              },
+              "curtains": {
+                "description": "aurora: how many curtains; each one behind stands 70 px higher (at 1080p) and dimmer (only when program is aurora)",
+                "default": 2,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3
+              },
+              "hem": {
+                "description": "aurora: the lowest hem's baseline; every hem rises from its own baseline, never below this (only when program is aurora)",
+                "default": {
+                  "at": "horizon",
+                  "d": -0.2
+                },
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "fold": {
+                "description": "aurora: how far the hems fold into S-bends (each rises up to 120 px times fold above its baseline, at 1080p) (only when program is aurora)",
+                "default": 0.5,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "height": {
+                "description": "aurora: how tall the curtains glow: their light falls by e every height px above the hem, at 1080p (only when program is aurora)",
+                "default": 160,
+                "type": "number",
+                "minimum": 20,
+                "maximum": 600
+              },
+              "rays": {
+                "description": "aurora: how strongly the curtains are combed into vertical rays (0: smooth) (only when program is aurora)",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
               }
             },
             "allOf": [
@@ -13359,6 +13477,29 @@
                     "rise": false,
                     "fog": false,
                     "wisp": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "program"
+                  ],
+                  "properties": {
+                    "program": {
+                      "enum": [
+                        "aurora"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "curtains": false,
+                    "hem": false,
+                    "fold": false,
+                    "height": false,
+                    "rays": false
                   }
                 }
               }

@@ -97,6 +97,12 @@ export interface ShaderJob extends GlFrame {
   rise?: number
   fog?: number
   wisp?: number
+  /** aurora only (absent on every other program): curtains, the lowest hem (design px, y down), how far the hems fold, the light's upward falloff (px at 1080p), how strongly it is rayed. */
+  curtains?: number
+  hem?: number
+  fold?: number
+  height?: number
+  rays?: number
 }
 
 export interface TerrainJob extends GlFrame {
