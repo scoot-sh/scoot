@@ -101,6 +101,29 @@ describe("critique", () => {
     expect(left.wallpaper.layouts[1]!.subjects[0]).toMatchObject({ type: "sun", visible: false, shown: 0, covered_by: "window" })
     expect(left.issues).toContain(`wallpaper: the sun is hidden on one window (a 1/2 column at the left edge) under scoot's default layout (composition "left"); visible on an empty workspace`)
   })
+  it("reports each subject's default layouts per shape the scene bakes at, and names a shape that hides it once", async () => {
+    // Low on the canvas, left of center: below the window's bottom edge at
+    // 16:9, under it on a 9:16 output, whose taller column reaches lower.
+    const low = (outputs?: unknown) => ({ version: 1, seed: 1, ...(outputs ? { outputs } : {}), layers: [{ type: "sky" }, { type: "sun", x: 0.3, y: 0.99, r: 20, halo: 0 }] })
+    state.look.lab = { ...(state.look.lab ?? {}), "wallpaper-scene": low({ aspects: ["16:9", "21:9", "9:16"] }) as never }
+    const c = await critique()
+    if (!c.ok) throw new Error(c.error)
+    expect(c.wallpaper.aspects.map((a) => [a.aspect, a.size])).toEqual([
+      ["16:9", [1920, 1080]],
+      ["21:9", [1920, 823]],
+      ["9:16", [1920, 3413]],
+    ])
+    expect(c.wallpaper.aspects.map((a) => a.subjects[0]!.hidden_in.includes("one-window"))).toEqual([false, false, true])
+    expect(c.issues.filter((i) => i.startsWith("wallpaper: at "))).toEqual([
+      "wallpaper: at 9:16: the sun is hidden on one window (a 1/2 column at the left edge) under scoot's default layout, though 16:9 shows it",
+    ])
+    // Without outputs: 16:9 alone, and no per-shape issue.
+    state.look.lab = { ...(state.look.lab ?? {}), "wallpaper-scene": low() as never }
+    const plain = await critique()
+    if (!plain.ok) throw new Error(plain.error)
+    expect(plain.wallpaper.aspects.map((a) => a.aspect)).toEqual(["16:9"])
+    expect(plain.issues.filter((i) => i.startsWith("wallpaper: at "))).toEqual([])
+  })
   it("reports the shipped looks honestly: every subject shows on an empty workspace, right-composed ones with a window open", async () => {
     for (const p of PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"])) {
       state.drafts = {}

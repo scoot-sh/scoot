@@ -44,6 +44,9 @@ export type SurfaceKey = (typeof SURFACES)[number]
 export const OUTPUTS = {
   "1920x1080": { w: 1920, h: 1080 },
   "1280x800": { w: 1280, h: 800 },
+  // An ultrawide (21:9): a shape a look's aspect bakes are for
+  // (wallpaper/aspects.ts).
+  "2560x1080": { w: 2560, h: 1080 },
 } as const
 export type OutputKey = keyof typeof OUTPUTS
 

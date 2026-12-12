@@ -554,3 +554,27 @@ describe("round trip", () => {
     expect(b.nix).toContain('programs.scoot.look = lib.mkDefault "nocturne";')
   })
 })
+
+describe("an exported look's aspects", () => {
+  // The export bakes one file, at the lab output's shape, never the aspect
+  // files beside it: a look that bundles its rendered scene drops
+  // `aspects`, so scootbg never looks for files the bundle lacks or takes
+  // a 21:9 export for a 16:9 picture.
+  it("are dropped where the bundle renders the scene's one file", () => {
+    const p = presetByName("afterglow")!
+    expect(p.look.wallpaper?.aspects).toBe("16:9,16:10,21:9,9:16")
+    for (const output of [{ w: 1920, h: 1080 }, { w: 2560, h: 1080 }]) {
+      const b = bundleOf(p.look, p.desktop, output)
+      expect(b.wallpaperFile, `${output.w}x${output.h}`).not.toBeNull()
+      expect(importLook(b.toml).look!.wallpaper?.aspects, `${output.w}x${output.h}`).toBeUndefined()
+    }
+  })
+
+  it("are kept where the look names its own image files", () => {
+    const p = presetByName("afterglow")!
+    const look = { ...p.look, lab: {}, wallpaper: { ...p.look.wallpaper!, image: "hills.jpg" } }
+    const b = bundleOf(look, p.desktop)
+    expect(b.wallpaperFile).toBeNull()
+    expect(importLook(b.toml).look!.wallpaper?.aspects).toBe("16:9,16:10,21:9,9:16")
+  })
+})

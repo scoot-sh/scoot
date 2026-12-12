@@ -1868,7 +1868,11 @@ fn wallpaper_has_keys(wallpaper: Option<&WallpaperConfig>) -> bool {
     let Some(wallpaper) = wallpaper else {
         return false;
     };
-    if wallpaper.command.is_some() || wallpaper.scheme.is_some() || wallpaper.variants.is_some() {
+    if wallpaper.command.is_some()
+        || wallpaper.scheme.is_some()
+        || wallpaper.variants.is_some()
+        || wallpaper.aspects.is_some()
+    {
         return true;
     }
     if wallpaper_table_has_keys(&wallpaper.top) {

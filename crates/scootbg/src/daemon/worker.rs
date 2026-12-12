@@ -29,6 +29,7 @@ use rustix::event::{EventfdFlags, eventfd};
 use rustix::io::Errno;
 use scootbg_mem::ShmBuffer;
 
+use crate::aspect::Candidates;
 use crate::backdrop::{self, Small};
 use crate::image::DECODE_STACK;
 use crate::image::animated::{Animated, Checked, decode_checked};
@@ -40,6 +41,8 @@ use crate::print::warn;
 use crate::transition::field::Light;
 use crate::wallpaper::Image;
 
+#[cfg(test)]
+mod aspect_tests;
 #[cfg(test)]
 mod tests;
 
@@ -171,7 +174,15 @@ impl Worker {
     /// threads, not out of memory): retried a few times with a short
     /// sleep, so a momentary spike does not fail the `set`. Anything else,
     /// or EAGAIN that persists, is returned for the reply.
-    pub fn start(&mut self, image: Arc<Image>, targets: Vec<Target>) -> Result<(), JobError> {
+    ///
+    /// `aspects` are the image's files by aspect (`crate::aspect`), when
+    /// the applied section owns it: each size draws the nearest ([`work`]).
+    pub fn start(
+        &mut self,
+        image: Arc<Image>,
+        targets: Vec<Target>,
+        aspects: Option<Arc<Candidates>>,
+    ) -> Result<(), JobError> {
         // 2^64 jobs cannot happen; wrapping keeps it panic-free.
         self.ticket = self.ticket.wrapping_add(1);
         let ticket = self.ticket;
@@ -183,6 +194,7 @@ impl Worker {
             let wake = Arc::clone(&self.wake);
             let image = Arc::clone(&image);
             let targets = targets.clone();
+            let aspects = aspects.clone();
             let job = Box::new(move || {
                 let mut guard = Guard {
                     ticket,
@@ -190,7 +202,7 @@ impl Worker {
                     wake,
                     sent: false,
                 };
-                let done = work(&image, &targets);
+                let done = work(&image, &targets, aspects.as_deref());
                 // The source and every buffer not handed over are gone by
                 // here; what is sent is what the outputs keep.
                 guard.send(done);
@@ -287,7 +299,21 @@ impl Drop for Guard {
 /// follow-up). With `--no-animate` (`animate` false) it decodes the
 /// static way, first frame only, with no animation caps. Either way what
 /// shows is a still, with zero wakeups.
-pub fn work(image: &Image, targets: &[Target]) -> Done {
+///
+/// **Aspects.** With `aspects` (the image's files by aspect, a file image
+/// only), each size draws the file nearest its shape ([`Candidates::pick`]),
+/// each file decoded once, one at a time. An aspect file that cannot be
+/// drawn (missing, not an image, corrupt) is said on stderr and its sizes
+/// draw the image itself instead: never an error. The image itself is
+/// decoded only for the sizes that need it, or, with no targets at all, to
+/// check it can be shown, as without aspects.
+pub fn work(image: &Image, targets: &[Target], aspects: Option<&Candidates>) -> Done {
+    let mut sizes: Vec<(u32, u32)> = Vec::with_capacity(targets.len());
+    for target in targets {
+        if !sizes.contains(&target.dims) {
+            sizes.push(target.dims);
+        }
+    }
     let path;
     let file = match &image.fetch {
         None => Path::new(&image.path),
@@ -296,6 +322,48 @@ pub fn work(image: &Image, targets: &[Target]) -> Done {
             path.as_path()
         }
     };
+    let Some(aspects) = aspects.filter(|_| image.fetch.is_none()) else {
+        return draw(file, image, &sizes);
+    };
+    let mut out = Vec::with_capacity(sizes.len());
+    let mut own: Vec<(u32, u32)> = Vec::new();
+    for index in 1..aspects.len() {
+        let group: Vec<(u32, u32)> = sizes
+            .iter()
+            .copied()
+            .filter(|&dims| aspects.pick(dims) == index)
+            .collect();
+        if group.is_empty() {
+            continue;
+        }
+        let other = aspects.file(index);
+        match draw(Path::new(other), image, &group) {
+            Ok(drawn) => out.extend(drawn),
+            Err(error) => {
+                warn(format_args!(
+                    "scootbg: the wallpaper's aspect file {other:?} cannot be shown ({error}); \
+                     showing {:?} there instead",
+                    image.path
+                ));
+                own.extend(group);
+            }
+        }
+    }
+    own.extend(
+        sizes
+            .iter()
+            .copied()
+            .filter(|&dims| aspects.pick(dims) == 0),
+    );
+    if !own.is_empty() || sizes.is_empty() {
+        out.extend(draw(file, image, &own)?);
+    }
+    Ok(out)
+}
+
+/// Decodes `file` with `image`'s look and checks, and draws it at each of
+/// `sizes` (distinct): the decoded source goes to the last size's draw.
+fn draw(file: &Path, image: &Image, sizes: &[(u32, u32)]) -> Done {
     let decoded = if image.animate {
         match decode_checked(file, image.look.fill).map_err(JobError::Decode)? {
             Checked::Animated(animated) => first_frame(animated)?,
@@ -304,14 +372,8 @@ pub fn work(image: &Image, targets: &[Target]) -> Done {
     } else {
         decode_file(file, image.look.fill).map_err(JobError::Decode)?
     };
-    let mut sizes: Vec<(u32, u32)> = Vec::with_capacity(targets.len());
-    for target in targets {
-        if !sizes.contains(&target.dims) {
-            sizes.push(target.dims);
-        }
-    }
     let mut out = Vec::with_capacity(sizes.len());
-    render_each(decoded, image.look, &sizes, |dims, drawn| {
+    render_each(decoded, image.look, sizes, |dims, drawn| {
         let drawn = drawn
             .map(|buffer| {
                 let lock = lock_picture(&buffer, dims);

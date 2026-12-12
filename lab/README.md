@@ -25,7 +25,9 @@ chromium=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-pat
 node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
                   # at 2560x1440, with its manifest wallpaper.bake.json, and
-                  # each variant (but a season one) to wallpaper.<variant>.webp
+                  # each variant (but a season one) to wallpaper.<variant>.webp,
+                  # and each other shape in the scene's outputs.aspects
+                  # to wallpaper.21x9.webp, wallpaper.<variant>.21x9.webp
                   # (--sizes also writes 1080p and 4K and prints sizes)
 node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
                   # bake the scene library (src/scenes/) under each look to
@@ -632,6 +634,19 @@ hold, the heaviest match winning (season 4, time 2, scheme 1), as scootbg
 picks natively ([Variant sets](LOOKS.md#variant-sets)). `lab_compose_wallpaper`
 and `lab_sweep` take `variant` to draw one; the Scene tab has a variant
 choice once the text has variants.
+
+**Output shapes.** `outputs` is `{ "aspects": ["16:9", "21:9", ...],
+"fit"?: "horizontal" }`. `aspects` (1 to 8 `W:H` shapes, 16:9 first, no
+two of one shape) are the shapes the scene is baked at
+([Output shapes](LOOKS.md#output-shapes)); the keep-clear checks run at
+each, 1920 wide; what a shape adds to the 16:9 check (a band it reaches, a
+window that covers its subject there) starts `at 21:9:`, and a layer the 16:9
+check already names is not named again.
+`fit` is how a `terrain3d` layer's camera follows the shape: `"vertical"`
+(the default) keeps its vertical field of view, so an ultrawide shows more
+of the terrain's sides; `"horizontal"` keeps the 16:9 frame's horizontal
+one, so a portrait output sees the same width of land. Neither `aspects` nor the default `fit`
+changes the spec's hash.
 
 **Keep-clear rules.** The validator places the layers it can box from their
 params at the default 1920x1080 output and checks two things:
@@ -1781,7 +1796,11 @@ and `two-columns`, each with its `visibleShare` and, per subject, `shown`
 (the share of the subject's body nothing covers) and `visible` (half or
 more). Each subject in `wallpaper.subjects` lists the layouts that hide it in
 `hidden_in`. Two default columns fill the output (`coversAll`), so hiding a
-subject there is reported but not an issue. Contrast is
+subject there is reported but not an issue. `wallpaper.aspects` repeats
+that check at each shape the scene bakes at (its `outputs.aspects`, 1920
+wide, under the default bar), with each subject's `hidden_in` there; a
+shape that hides a subject 16:9 shows is an issue (`at 9:16: ...`). The
+validator's keep-clear rules name such a shape the same way, once. Contrast is
 checked twice: palette pairs, and the pairs as the scene draws them in both
 fidelity modes (`contrast.drawn.native` and `.aspirational`): bar text over
 the wallpaper behind it, the launcher's rows and selected row, popups and

@@ -101,6 +101,7 @@ pub fn start(state: &mut State, record: Record, start: &Start) {
         restore::apply(state, record, true);
         // The time of day may have moved on since the last run.
         variants::adopt(state, &start.section);
+        state.aspects = start.section.aspects().cloned();
         if let Some(image) = variants::chosen(state) {
             variants::switch(state, None, image);
         }
@@ -139,6 +140,7 @@ pub fn apply(
         // still owns the choice. Its transition is requested below only
         // for a changed section, so it cuts, like any unchanged re-apply.
         variants::adopt(state, section);
+        state.aspects = section.aspects().cloned();
         if let Some(image) = variants::chosen(state) {
             variants::switch(state, Some(qh), image);
         }
@@ -209,6 +211,8 @@ fn put(state: &mut State, section: &Section, fingerprint: String) -> Vec<String>
     });
     // The variant that matches now stands in for the top-level image.
     variants::adopt(state, section);
+    // Its aspects, for every job of one of its images from now on.
+    state.aspects = section.aspects().cloned();
     let image = variants::chosen(state);
     let mut record = section.record_choosing(
         cache.as_deref().unwrap_or(std::path::Path::new("")),

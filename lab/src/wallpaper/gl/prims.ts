@@ -440,7 +440,7 @@ export const GL_PRIMITIVES: Primitive[] = [
         style: p.style as TerrainJob["style"],
         horizon: e.y(p.horizon),
         valleyAt: e.x(p.valleyAt),
-        fov: N(p.fov),
+        fov: fitFov(N(p.fov), e.c),
         height: N(p.height),
         depth: N(p.depth),
         amp: N(p.amp),
@@ -473,3 +473,15 @@ export const GL_PRIMITIVES: Primitive[] = [
     },
   },
 ]
+
+/**
+ * A terrain3d layer's vertical field of view on this canvas: `fov` as
+ * given, or with a horizontal fit (spec `outputs.fit`) the one that keeps
+ * the 16:9 frame's horizontal span, so a portrait output sees the same
+ * width of land rather than a narrow slice of it. Equal to `fov` at 16:9.
+ */
+export function fitFov(fov: number, c: { W: number; H: number; fit?: "horizontal" }): number {
+  if (c.fit !== "horizontal" || !(c.W > 0) || !(c.H > 0)) return fov
+  const t = Math.tan(((fov * Math.PI) / 180) / 2) * (16 / 9) / (c.W / c.H)
+  return Math.min(170, (2 * Math.atan(t) * 180) / Math.PI)
+}

@@ -229,7 +229,9 @@ Notification cards and the center are frosted (tint 0.82, 30 px blur).
 At night (from 20:00) scootbg shows the scene's `night` variant: the same
 picture under the `night` time palette, the sun turned to an unbanded
 moon over dark swells, the rings and print dots dimmed
-(`wallpaper.night.webp`).
+(`wallpaper.night.webp`). It is baked at four shapes (16:9, 16:10, 21:9 and
+9:16; [Output shapes](#output-shapes)), so an ultrawide or a portrait
+output shows the whole sun rather than a crop of the 16:9 file.
 
 - Mac: recognizes a vivid wallpaper behind calm dark windows. Gains an
   accent that follows the wallpaper, columns, minimap.
@@ -315,6 +317,27 @@ Scene tab's variant choice, and `lab_compose_wallpaper`'s and
 it looks as good as the base in the full-desktop picture; a look without a
 convincing one ships none. `src/fidelity.ts` (`scene-variants`) names what
 only the lab does.
+
+### Output shapes
+
+A scene drawn for 16:9 is cover-cropped on any other shape: a 21:9
+ultrawide loses its top and bottom, a 9:16 portrait most of its width. A
+scene's `outputs.aspects` (16:9 first, then any of 16:10, 21:9, 9:16 or
+another `W:H`) has `scripts/wallpapers.cjs` bake the same scene at each
+other shape too, the base and each variant: `wallpaper.16x10.webp` at
+2560x1600, `wallpaper.21x9.webp` at 3440x1440, `wallpaper.9x16.webp` at
+1440x2560, `wallpaper.night.21x9.webp`, each with its manifest. The layers
+place in fractions of the output, so each shape is the same composition
+re-laid, not a crop; a `terrain3d` keeps its vertical field of view
+(`outputs.fit: "horizontal"` keeps the 16:9 frame's horizontal one instead).
+The validator runs its keep-clear checks at each listed shape too.
+`look.toml` lists the same shapes (`[wallpaper] aspects = "16:9,16:10,21:9,9:16"`)
+and scootbg shows each output the file nearest its own shape, by the rule
+the lab's tests, scoot-look's and scootbg's share
+(`crates/scootbg/src/aspect/cases.json`); the lab desktop picks the same
+way for its 2560x1080 output. Every file is about 0.7 to 1 MB, so only
+afterglow, the default, ships them; the other looks keep the cover-cropped
+16:9 file. `src/fidelity.ts` (`wallpaper-aspects`) names what differs.
 
 ## The scene library
 

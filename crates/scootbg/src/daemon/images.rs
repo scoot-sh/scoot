@@ -103,6 +103,7 @@ pub fn pump(state: &mut State, qh: &QueueHandle<State>) -> bool {
         outputs,
         choices,
         images,
+        aspects,
         ..
     } = &mut *state;
     let work = images.jobs.next(
@@ -118,7 +119,14 @@ pub fn pump(state: &mut State, qh: &QueueHandle<State>) -> bool {
     let Some((image, targets)) = work else {
         return false;
     };
-    match images.worker.start(image, targets) {
+    // The image's files by aspect, when the applied section owns it: a
+    // shared list made when the section was applied, so nothing is built
+    // here.
+    let files = aspects
+        .as_ref()
+        .and_then(|plan| plan.for_image(&image.path))
+        .cloned();
+    match images.worker.start(image, targets, files) {
         Ok(()) => false,
         Err(error) => {
             land(state, Err(error), qh);

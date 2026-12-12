@@ -1007,3 +1007,33 @@ fn times_out_of_order_are_all_left_out_and_the_wallpaper_still_shows() {
         .is_empty()
     );
 }
+
+#[test]
+fn aspects_reach_the_json_as_given_beside_the_resolved_image() {
+    let got = json("[wallpaper]\nimage = \"hills.webp\"\naspects = \"16:9,21:9,9:16\"\n");
+    assert_eq!(
+        got,
+        json!({
+            "image": "/home/me/.config/scoot/hills.webp",
+            "aspects": "16:9,21:9,9:16",
+        })
+    );
+}
+
+#[test]
+fn aspects_that_are_not_a_string_cost_only_the_wallpaper() {
+    for (toml, needle) in [
+        (
+            "[wallpaper]\naspects = [\"16:9\", \"21:9\"]\n",
+            "wallpaper.aspects",
+        ),
+        ("[wallpaper]\naspects = 169\n", "wallpaper.aspects"),
+        (
+            "[wallpaper.output.DP-1]\nimage = \"/a.webp\"\naspects = \"16:9,21:9\"\n",
+            "aspects",
+        ),
+    ] {
+        let problem = problem(toml);
+        assert!(problem.contains(needle), "{toml}: {problem}");
+    }
+}

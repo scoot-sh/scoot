@@ -300,4 +300,40 @@ describe("the shipped looks' manifests", () => {
     }
     expect(problems).toEqual([])
   })
+
+  it("name each aspect file's WebP, at its aspect's bake size, from the scene as it is now", async () => {
+    const { createHash } = await import("node:crypto")
+    const { specHash, variantSpec } = await import("../src/wallpaper/spec")
+    const { aspectTag, bakeSize, parseAspects } = await import("../src/wallpaper/aspects")
+    const problems: string[] = []
+    const check = (ok: boolean, why: string) => void (ok || problems.push(why))
+    for (const l of looks) {
+      const text = readFileSync(join(LOOKS, l, "wallpaper.scene.json"), "utf8")
+      const spec = validateSpec(text).spec!
+      if (!spec.outputs) continue
+      const parsed = parseAspects(spec.outputs.aspects.join(","), 1)
+      if ("error" in parsed) {
+        problems.push(`${l}: outputs.aspects: ${parsed.error}`)
+        continue
+      }
+      const jobs = [{ stem: "wallpaper", spec }, ...(spec.variants ?? []).filter((v) => v.when.season === undefined).map((v) => ({ stem: `wallpaper.${v.name}`, spec: variantSpec(text, v.name).spec! }))]
+      for (const aspect of parsed.aspects.slice(1))
+        for (const job of jobs) {
+          const stem = `${job.stem}.${aspectTag(aspect)}`
+          const file = join(LOOKS, l, `${stem}.bake.json`)
+          if (!existsSync(file)) {
+            problems.push(`${l}: no ${stem}.bake.json (node lab/scripts/wallpapers.cjs ${l})`)
+            continue
+          }
+          const m = JSON.parse(readFileSync(file, "utf8"))
+          const webp = readFileSync(join(LOOKS, l, `${stem}.webp`))
+          check(m.version === manifest.MANIFEST_VERSION, `${l}: ${stem}: manifest version ${m.version}`)
+          check(JSON.stringify(m.size) === JSON.stringify(bakeSize(aspect)), `${l}: ${stem}: the manifest's size is ${m.size}, not ${bakeSize(aspect)}`)
+          check(m.webp?.sha256 === createHash("sha256").update(webp).digest("hex") && m.webp?.bytes === webp.length, `${l}: ${stem}: the manifest does not name the committed WebP`)
+          check(m.specHash === specHash(job.spec), `${l}: ${stem}: the scene changed since its bake`)
+          check(m.toolchain !== null || (m.adopted && m.adopted.maxDeltaE <= 2), `${l}: ${stem}: neither a toolchain nor an adoption within the gates`)
+        }
+    }
+    expect(problems).toEqual([])
+  })
 })

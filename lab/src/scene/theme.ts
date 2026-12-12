@@ -5,7 +5,8 @@
 
 import { computed, inject, provide, type ComputedRef, type InjectionKey } from "vue"
 import type { GapId } from "../fidelity"
-import { state, drawnGaps, assetUrl, type FidelityMode } from "../state"
+import { state, drawnGaps, assetUrl, OUTPUTS, type FidelityMode } from "../state"
+import { aspectFile, nearestAspect, parseAspects } from "../wallpaper/aspects"
 import { rgba } from "../tokens/color"
 import { followGap, type DesktopConfig } from "../tokens/desktop"
 import { builtInBar } from "../tokens/default-bar"
@@ -130,7 +131,7 @@ export function buildTheme(look: Look, given: DesktopConfig, basePreset: string,
     lab,
     gaps,
     fx,
-    wallpaperUrl: assetUrl(r.wallpaper.image, basePreset),
+    wallpaperUrl: wallpaperFor(look, r.wallpaper.image, basePreset),
     terminalAlpha,
     vars,
   }
@@ -209,3 +210,22 @@ export function surfaceStyle(
 export function cornerShape(t: Theme, capsule = false): Record<string, string> {
   return t.fx("continuous-corners") && t.lab.corners === "continuous" && !capsule ? { cornerShape: "squircle" } : {}
 }
+
+/**
+ * The look's wallpaper file for the lab's output, as scootbg picks it
+ * (wallpaper/aspects.ts, the rule shared with crates/scootbg/src/aspect.rs):
+ * with `[wallpaper] aspects`, the file nearest the output's shape beside the
+ * image; the image itself for its own shape, or when that file is missing
+ * (shown with the look's fill mode, cover by default, as natively).
+ */
+export function wallpaperFor(look: Look, image: string | null, basePreset: string): string | null {
+  const url = assetUrl(image, basePreset)
+  const aspects = look.wallpaper?.aspects
+  if (!url || !image || !aspects || look.wallpaper?.color !== undefined) return url
+  const parsed = parseAspects(aspects)
+  if ("error" in parsed) return url
+  const out = OUTPUTS[state.output]
+  const i = nearestAspect(parsed.aspects, out.w, out.h)
+  return i === 0 ? url : (assetUrl(aspectFile(image, parsed.aspects[i]!), basePreset) ?? url)
+}
+

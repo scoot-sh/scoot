@@ -325,6 +325,69 @@ pub struct Wallpaper {
     /// image; at most [`MAX_WALLPAPER_VARIANTS`].
     #[serde(default)]
     pub variant: Option<BTreeMap<String, WallpaperVariant>>,
+    /// `aspects`: the aspects the scene was baked at, the image's own
+    /// first (`"16:9,16:10,21:9,9:16"`); each other is a file beside the
+    /// image and beside each variant's, `<stem>.<W>x<H>.<ext>`, and scootbg
+    /// shows each output the nearest (`crates/scootbg/src/aspect.rs`, whose
+    /// `cases.json` this grammar is tested against). Only beside a file
+    /// image.
+    #[serde(default)]
+    pub aspects: Option<String>,
+}
+
+/// The most aspects one wallpaper may list (scootbg's `MAX_ASPECTS`).
+pub const MAX_WALLPAPER_ASPECTS: usize = 8;
+
+/// Why `aspects` is not a list scootbg takes, or `None` when it is:
+/// comma-separated `W:H` (each side 1 to 100, spaces around an entry
+/// allowed), 2 to [`MAX_WALLPAPER_ASPECTS`], no two of one shape.
+pub fn aspects_problem(text: &str) -> Option<String> {
+    if text.trim().is_empty() {
+        return Some("empty: list the image's own aspect first, then the others, as W:H".into());
+    }
+    let entries: Vec<&str> = text.split(',').collect();
+    if entries.len() > MAX_WALLPAPER_ASPECTS {
+        return Some(format!("at most {MAX_WALLPAPER_ASPECTS} aspects"));
+    }
+    let mut seen: Vec<(u32, u32)> = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let entry = entry.trim_matches(' ');
+        let side = |digits: &str| -> Option<u32> {
+            if digits.is_empty() || digits.len() > 3 || !digits.bytes().all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            digits.parse().ok()
+        };
+        let Some((w, h)) = entry
+            .split_once(':')
+            .and_then(|(w, h)| Some((side(w)?, side(h)?)))
+        else {
+            return Some(format!(
+                "entry {} is {entry:?}, not W:H (such as 21:9)",
+                index + 1
+            ));
+        };
+        if !(1..=100).contains(&w) || !(1..=100).contains(&h) {
+            return Some(format!(
+                "entry {} is {entry:?}: each side is 1 to 100",
+                index + 1
+            ));
+        }
+        if seen
+            .iter()
+            .any(|&(sw, sh)| u64::from(sw) * u64::from(h) == u64::from(w) * u64::from(sh))
+        {
+            return Some(format!(
+                "entry {} is the same shape as an earlier one; one of them would never show",
+                index + 1
+            ));
+        }
+        seen.push((w, h));
+    }
+    (seen.len() < 2).then(|| {
+        "needs at least two: the image's own aspect first, then each other file's".to_owned()
+    })
 }
 
 /// One `[wallpaper.variant.<name>]`: a file beside the base image and
@@ -885,6 +948,29 @@ fn validate_wallpaper(wallpaper: &Wallpaper, errors: &mut Vec<GrammarError>) {
     }
     validate_wallpaper_transition(wallpaper, errors);
     validate_wallpaper_variants(wallpaper, errors);
+    validate_wallpaper_aspects(wallpaper, errors);
+}
+
+/// `aspects`: scootbg's grammar ([`aspects_problem`]), beside a file
+/// image only (each aspect is a file beside it).
+fn validate_wallpaper_aspects(wallpaper: &Wallpaper, errors: &mut Vec<GrammarError>) {
+    let Some(aspects) = &wallpaper.aspects else {
+        return;
+    };
+    let file_base = wallpaper
+        .image
+        .as_deref()
+        .is_some_and(|image| !image.contains("://"))
+        && wallpaper.color.is_none();
+    if !file_base {
+        errors.push(GrammarError::new(
+            "wallpaper.aspects",
+            "aspects need a file `image` (not a color or a URL): each is a file beside it",
+        ));
+    }
+    if let Some(problem) = aspects_problem(aspects) {
+        errors.push(GrammarError::new("wallpaper.aspects", problem));
+    }
 }
 
 /// A variant name: what the selection and the file convention carry

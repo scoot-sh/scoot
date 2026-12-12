@@ -43,6 +43,15 @@
 //! --workspace` does. Absent tables leave live mappings alone, as an
 //! absent output table does for its output.
 //!
+//! `aspects` (top level only, beside a file `image`) lists the shapes the
+//! image comes in, `"16:9,16:10,21:9,9:16"`: the first is the image's own,
+//! each other a file beside it named for its shape (`wallpaper.21x9.webp`,
+//! and beside each variant's image, `wallpaper.night.21x9.webp`). Each
+//! output draws the file nearest its own shape (`crate::aspect`); a
+//! missing one draws the image itself, cover-scaled, with a warning. It
+//! changes which file is decoded, never the choice: saved state, `shows`
+//! and the per-output and workspace tables are as without it.
+//!
 //! **Strict.** Anything else is refused, so a typo is an error rather than a
 //! setting silently not applied: an unknown key (at either level), a key
 //! given twice, a `null` or a value of the wrong type, an array where an
@@ -64,7 +73,8 @@
 //! other key present in the input present in it (an `output` of `{}` or a
 //! `workspace` of `{}` included). So the sender's key order never matters
 //! (scoot's tables come from sorted maps), while a change to any value
-//! does, and `command` (a store path that changes with every upgrade under
+//! does (`aspects` follows the top-level keys, and only when given, so a section
+//! without it fingerprints as it always did), and `command` (a store path that changes with every upgrade under
 //! home-manager) never does.
 
 use std::fmt;
@@ -73,6 +83,7 @@ use std::path::Path;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, de::value::MapAccessDeserializer};
 
+use crate::aspect::{self, Candidates};
 use crate::color::{Color, ColorError};
 use crate::fetch::{Fetch, MAX_URL, is_url};
 use crate::image::render::Look;
@@ -83,6 +94,8 @@ use crate::state::format::{MAX_OUTPUTS, Pick, Record};
 use crate::transition::{self, Kind, Spec};
 use crate::variant::{self, MAX_VARIANTS, Scheme, TimeOfDay, Times};
 
+#[cfg(test)]
+mod aspect_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -110,6 +123,29 @@ pub struct Section {
     variant_raw: VariantRaw,
     /// The variants, when the section has any.
     plan: Option<VariantPlan>,
+    /// `aspects` as given, for the canonical encoding.
+    aspects_raw: Option<String>,
+    /// The files by aspect of each image the section owns, when it has
+    /// `aspects`.
+    aspects: Option<AspectPlan>,
+}
+
+/// A section's aspects (`crate::aspect`): the files by aspect of the base
+/// image and of each variant's image, made once when it is parsed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AspectPlan {
+    /// By image path: the base first, then each variant's.
+    files: Vec<(String, std::sync::Arc<Candidates>)>,
+}
+
+impl AspectPlan {
+    /// The files of `image` by aspect, when the section owns it.
+    pub fn for_image(&self, image: &str) -> Option<&std::sync::Arc<Candidates>> {
+        self.files
+            .iter()
+            .find(|(path, _)| path == image)
+            .map(|(_, candidates)| candidates)
+    }
 }
 
 /// `scheme`, `times` and `variant` as given.
@@ -380,6 +416,8 @@ struct RawSection {
     times: Option<RawTimes>,
     #[serde(default, deserialize_with = "variants")]
     variant: Option<Vec<(String, RawVariant)>>,
+    #[serde(default, deserialize_with = "present")]
+    aspects: Option<String>,
     /// scoot's; accepted and ignored (never part of the fingerprint).
     #[serde(default, deserialize_with = "present", rename = "command")]
     _command: Option<String>,
@@ -651,6 +689,10 @@ pub enum SectionError {
     VariantBase,
     /// One variant, by name, and what is wrong with it.
     Variant(String, String),
+    /// `aspects` that are not a list of aspects.
+    Aspects(aspect::AspectError),
+    /// `aspects` without a file `image` at the top level.
+    AspectBase,
 }
 
 /// Which table, for a message: the top level, an output's, a workspace's
@@ -807,6 +849,11 @@ impl fmt::Display for SectionError {
                  variants stand in for",
             ),
             Self::Variant(name, why) => write!(f, "[wallpaper]: variant {name:?}: {why}"),
+            Self::Aspects(error) => write!(f, "[wallpaper]: {error}"),
+            Self::AspectBase => f.write_str(
+                "[wallpaper]: `aspects` needs a file `image` at the top level: each aspect is \
+                 a file beside it",
+            ),
         }
     }
 }
@@ -845,6 +892,7 @@ impl Section {
             variant: raw.variant,
         };
         let plan = variant_plan(&all, &variant_raw)?;
+        let aspects = aspect_plan(&all, plan.as_ref(), raw.aspects.as_deref())?;
         let outputs = match raw.output {
             None => None,
             // Sorted by name as read (`outputs`).
@@ -922,6 +970,8 @@ impl Section {
             workspaces,
             variant_raw,
             plan,
+            aspects_raw: raw.aspects,
+            aspects,
         })
     }
 
@@ -932,6 +982,10 @@ impl Section {
         let mut first = true;
         self.all.raw.encode(&mut out, &mut first);
         self.variant_raw.encode(&mut out, &mut first);
+        if let Some(aspects) = &self.aspects_raw {
+            key(&mut out, &mut first, "aspects");
+            string(&mut out, aspects);
+        }
         if let Some(outputs) = &self.outputs {
             key(&mut out, &mut first, "output");
             out.push('{');
@@ -1081,6 +1135,11 @@ impl Section {
     /// The section's variants, if it has any.
     pub fn variants(&self) -> Option<&VariantPlan> {
         self.plan.as_ref()
+    }
+
+    /// The section's aspects, if it has `aspects`.
+    pub fn aspects(&self) -> Option<&AspectPlan> {
+        self.aspects.as_ref()
     }
 
     /// The `apply-config` request line for `profile`, newline included.
@@ -1407,6 +1466,38 @@ fn variant_plan(all: &Table, raw: &VariantRaw) -> Result<Option<VariantPlan>, Se
         times,
         list,
     }))
+}
+
+/// Validates `aspects`: a list (`crate::aspect::parse_list`) beside a
+/// file `image` at the top level; the files of the base and of each
+/// variant's image by aspect.
+fn aspect_plan(
+    all: &Table,
+    variants: Option<&VariantPlan>,
+    raw: Option<&str>,
+) -> Result<Option<AspectPlan>, SectionError> {
+    let Some(text) = raw else {
+        return Ok(None);
+    };
+    let list = aspect::parse_list(text).map_err(SectionError::Aspects)?;
+    let base = match &all.pick {
+        Chosen::Image {
+            source: ImageSource::Path(path),
+            ..
+        } => path.as_str(),
+        _ => return Err(SectionError::AspectBase),
+    };
+    let mut files = vec![(
+        base.to_owned(),
+        std::sync::Arc::new(Candidates::new(base, &list)),
+    )];
+    for variant in variants.map(VariantPlan::list).unwrap_or_default() {
+        files.push((
+            variant.image.clone(),
+            std::sync::Arc::new(Candidates::new(&variant.image, &list)),
+        ));
+    }
+    Ok(Some(AspectPlan { files }))
 }
 
 /// `,"name":` (no comma when `first`, which it then clears).

@@ -27,13 +27,14 @@ import { describeStyles, styleSchema } from "./chain/describe.ts"
 import type { StyleStage } from "./chain/types.ts"
 import { TERRAIN_LIGHT_HELP } from "./gl/light.ts"
 import { ANCHOR_HELP, ANCHORS, MIRROR_SCALE, NAMED, SUN_ANCHOR, SUN_ANCHOR_HELP, isAnchor, isNamed, resolvePos } from "./anchors.ts"
-import { BOXED, KEEP_CLEAR, isMirror, keepClearRules, subjectIndex, subjectPoint, type KeepClear } from "./keepclear.ts"
+import { BOXED, KEEP_CLEAR, isMirror, keepClearRules, layoutVisibility, subjectIndex, subjectPoint, type KeepClear, type LayoutVisibility } from "./keepclear.ts"
 import { composition, defaultGeometry, exportedAnchors } from "./render.ts"
 import { TERRAIN_SHAPE_HELP } from "./gl/shapes.ts"
 import { HORIZON_MAX, HORIZON_MIN, PROGRAM_EXAMPLES } from "./gl/prims.ts"
 import { describeProps, SCENE3D_LIMITS } from "./gl/scene3d/layer.ts"
 import { scene3dIdCost } from "./gl/scene3d/prim.ts"
 import { propCounts, propLayout } from "./gl/scene3d/props/index.ts"
+import { ASPECT_LIMITS, checkSize, parseAspects } from "./aspects.ts"
 import { NAME, remapParam, ROLE_SET, SCHEMES, SEASONS, TIMES, timeHour, VARIANT_HELP, VARIANT_LIMITS, whenKey, type TimeOfDay, type Variant, type VariantPatch, type VariantWhen } from "./variants.ts"
 
 export { COST }
@@ -161,6 +162,23 @@ export interface SceneSpec {
   time?: TimeOfDay
   /** The scene's variants (variants.ts), each the base with a patch; left out of the hash. */
   variants?: Variant[]
+  /**
+   * The output shapes the scene is baked at (aspects.ts): `aspects`, the
+   * base's own (16:9) first, each other baked beside it as
+   * wallpaper.<W>x<H>.webp; and `fit`, how a terrain3d layer's field of view
+   * follows the shape. The aspects decide which files exist, never a pixel,
+   * so the hash leaves them out (hashForm); `fit: "horizontal"` changes the
+   * other shapes' pixels, so it stays in.
+   */
+  outputs?: SceneOutputs
+}
+
+/** How a terrain3d layer's camera follows the output's shape: "vertical" keeps its vertical field of view (the default), "horizontal" the 16:9 frame's horizontal one (for portrait). */
+export type SceneFit = "vertical" | "horizontal"
+
+export interface SceneOutputs {
+  aspects: string[]
+  fit?: SceneFit
 }
 
 /** Where a scene's focal subject sits: the third of the output the `focus` anchor resolves to. */
@@ -171,7 +189,42 @@ const COMPOSITION_HELP =
 
 const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}, and a shader with program grooves) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}), and a shader with program clouds whose top is above the bar's bottom or whose top plus feather is above the band's bottom. Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.`
 
-const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "keepClear", "pin", "layers", "style", "time", "variants"]
+const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "keepClear", "pin", "layers", "style", "time", "variants", "outputs"]
+
+const OUTPUTS_HELP = `The output shapes the scene is baked at: { "aspects": ["16:9", ...], "fit"?: "vertical" | "horizontal" }. aspects (1 to ${ASPECT_LIMITS.aspects}, each W:H with sides 1 to ${ASPECT_LIMITS.side}, no two of one shape) starts with "16:9", the base file's own; scripts/wallpapers.cjs bakes each other beside the base as wallpaper.<W>x<H>.webp (2560x1600 for 16:10, 3440x1440 for 21:9, 1440x2560 for 9:16), and beside each variant as wallpaper.<variant>.<W>x<H>.webp; look.toml's [wallpaper] aspects names the same list, and scootbg shows each output the nearest (the rule shared with crates/scootbg/src/aspect.rs). The keep-clear rules run at every aspect listed. fit: "vertical" (the default) keeps a terrain3d layer's vertical field of view at every shape; "horizontal" keeps the 16:9 frame's horizontal one, for portrait outputs. Left out of the hash, but for fit: "horizontal".`
+
+/** A scene's outputs, checked; null with errors reported. */
+function checkOutputs(v: unknown, err: (path: string, m: string) => void): SceneOutputs | null {
+  if (!isPlain(v)) {
+    err("outputs", 'must be { "aspects": ["16:9", ...], "fit"?: "vertical" | "horizontal" }')
+    return null
+  }
+  let ok = true
+  for (const k of Object.keys(v))
+    if (k !== "aspects" && k !== "fit") {
+      err(`outputs.${clip(k)}`, BAD_KEYS.has(k) ? "refused key" : "unknown key (allowed: aspects, fit)")
+      ok = false
+    }
+  const aspects = v.aspects
+  if (!Array.isArray(aspects) || !aspects.length || aspects.some((a) => typeof a !== "string")) {
+    err("outputs.aspects", 'must be an array of "W:H" strings, "16:9" first')
+    return null
+  }
+  const parsed = parseAspects((aspects as string[]).join(","), 1)
+  if ("error" in parsed) {
+    err("outputs.aspects", parsed.error.replace(/^`aspects` /, ""))
+    ok = false
+  } else if (parsed.aspects[0]!.w * 9 !== parsed.aspects[0]!.h * 16) err("outputs.aspects[0]", `must be "16:9": the base file's own shape, which it bakes at (got "${clip(String(aspects[0]))}")`)
+  const fit = v.fit
+  if (fit !== undefined && fit !== "vertical" && fit !== "horizontal") {
+    err("outputs.fit", 'must be "vertical" or "horizontal"')
+    ok = false
+  }
+  if (!ok || "error" in parsed) return null
+  const out: SceneOutputs = { aspects: (aspects as string[]).map((a) => a.replace(/^ +| +$/g, "")) }
+  if (fit !== undefined) out.fit = fit as SceneFit
+  return out
+}
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"])
 /** A position's exported anchor (prop:<id>, set:window), if it names one. */
 const namedIn = (v: unknown): string | null => (isNamed(v) ? v : isPlain(v) && isNamed(v.at) ? v.at : null)
@@ -347,6 +400,7 @@ export function validateSpec(input: unknown): SpecResult {
   if (composition_ !== undefined && !COMPOSITIONS.includes(composition_ as SceneComposition))
     err("composition", `must be "left", "center" or "right" (${typeof composition_ === "string" ? `got "${clip(composition_)}"` : `got ${composition_ === null ? "null" : typeof composition_}`}; absent means "right")`)
   const keepClear = raw.keepClear === undefined ? undefined : checkKeepClear(raw.keepClear, err)
+  const outputs = raw.outputs === undefined ? undefined : checkOutputs(raw.outputs, err)
   for (const k of ["name", "description"] as const)
     if (raw[k] !== undefined && (typeof raw[k] !== "string" || (raw[k] as string).length > 200)) err(k, "must be text up to 200 characters")
   const pin: Partial<Record<Role, string>> = {}
@@ -551,15 +605,31 @@ export function validateSpec(input: unknown): SpecResult {
     const comp = composition(defaultGeometry(), horizon as number, (composition_ as SceneComposition | undefined) ?? "right")
     // Positions at a scene3d layer's exported anchors land where the renderer puts them.
     const named = exportedAnchors({ seed: seed as number, layers }, comp, subjectPoint({ layers }, comp))
-    const kc = keepClearRules(layers, comp, keepClear ?? { bar: KEEP_CLEAR.bar, margin: KEEP_CLEAR.margin.default }, named)
+    const opts = keepClear ?? { bar: KEEP_CLEAR.bar, margin: KEEP_CLEAR.margin.default }
+    const kc = keepClearRules(layers, comp, opts, named)
     for (const e of kc.errors) err(e.at, e.message)
     for (const w of kc.warnings) warnings.push(`${w.at}: ${w.message}`)
+    // Every other shape the scene bakes at: a pixel-sized subject sits
+    // relatively higher on a wide output, and the window covers a different
+    // share of it.
+    const parsed = outputs ? parseAspects(outputs.aspects.join(","), 1) : null
+    for (const a of parsed && "aspects" in parsed ? parsed.aspects.slice(1) : []) {
+      const [w, h] = checkSize(a)
+      const c = composition(defaultGeometry(w, h), horizon as number, (composition_ as SceneComposition | undefined) ?? "right")
+      const at = `at ${a.w}:${a.h}`
+      const kcAt = keepClearRules(layers, c, opts, exportedAnchors({ seed: seed as number, layers }, c, subjectPoint({ layers }, c)))
+      // Only what this shape adds: a layer the 16:9 check already names is
+      // not named again for each shape.
+      for (const e of kcAt.errors) if (!kc.errors.some((b) => b.at === e.at)) err(e.at, `${at}: ${e.message}`)
+      for (const w of kcAt.warnings) if (!kc.warnings.some((b) => b.at === w.at)) warnings.push(`${w.at}: ${at}: ${w.message}`)
+    }
     warnings.push(...framed)
   }
   if (errors.length) return { spec: null, errors, elements: Math.round(elements), raster, warnings: [] }
   const spec: SceneSpec = { version: 1, seed: seed as number, grain: grain as number, horizon: horizon as number, pin, layers }
   if (composition_ !== undefined) spec.composition = composition_ as SceneComposition
   if (keepClear) spec.keepClear = keepClear
+  if (outputs) spec.outputs = outputs
   if (style.stages.length) spec.style = style.stages
   if (typeof raw.name === "string") spec.name = raw.name
   if (typeof raw.description === "string") spec.description = raw.description
@@ -774,7 +844,7 @@ export function hashForm(spec: unknown): unknown {
   const s = spec as SceneSpec
   const layers = Array.isArray(s.layers) ? s.layers.map((l) => idOut(lateDefaultsOut(l))) : undefined
   const late = layers !== undefined && layers.some((l, i) => l !== s.layers[i])
-  if (s.composition !== "right" && !own(s, "keepClear") && !own(s, "variants") && !late) return spec
+  if (s.composition !== "right" && !own(s, "keepClear") && !own(s, "variants") && !own(s, "outputs") && !late) return spec
   // A copy with the keys deleted: the rest keep their order, which the legacy
   // file name (legacySpecFile, order-sensitive) sees; specHash sorts them.
   const rest: Partial<SceneSpec> = { ...s }
@@ -782,6 +852,10 @@ export function hashForm(spec: unknown): unknown {
   delete rest.keepClear
   // Variants and layer ids name parts of the scene, never a pixel of the base.
   delete rest.variants
+  // The aspects name which files exist, never a pixel of one; a horizontal
+  // fit changes the other shapes' pixels, so it stays.
+  delete rest.outputs
+  if (s.outputs?.fit === "horizontal") rest.outputs = { aspects: [], fit: "horizontal" }
   if (late) rest.layers = layers
   return rest
 }
@@ -961,6 +1035,16 @@ export function sceneJsonSchema(): object {
       },
       style: styleSchema(paramSchema),
       time: { enum: [...TIMES], description: "the time-of-day preset: shifts the palette from the sun's elevation (night: the sky toward a night sky, the sun toward paper; dawn and dusk: the horizon warms toward sun-low; day: unchanged) and gives a terrain3d layer with no hour golden (dawn, dusk) or blue (night). Absent: day" },
+      outputs: {
+        type: "object",
+        additionalProperties: false,
+        required: ["aspects"],
+        description: OUTPUTS_HELP,
+        properties: {
+          aspects: { type: "array", minItems: 1, maxItems: ASPECT_LIMITS.aspects, items: { type: "string", pattern: "^ *[0-9]{1,3}:[0-9]{1,3} *$" }, description: 'the shapes baked, "16:9" (the base) first' },
+          fit: { enum: ["vertical", "horizontal"], default: "vertical" },
+        },
+      },
       variants: {
         type: "array",
         maxItems: VARIANT_LIMITS.variants,
@@ -1015,6 +1099,7 @@ export function describeCatalog() {
     positions: `x and y are fractions of the canvas (0..1, -0.5..1.5 allowed), an anchor, { at, d } for an anchor plus an offset fraction (-1..1), or { mirror: "subject", scale } for a counterweight: the scene's subject (its first subject layer) mirrored across the canvas center on that axis, at scale (${MIRROR_SCALE.min}..${MIRROR_SCALE.max}, default ${MIRROR_SCALE.default}) of its distance from the center. An anchor resolves on each axis: ${ANCHORS.map((a) => `${a} (${ANCHOR_HELP[a]})`).join("; ")}. A point (stars.pole) is [x, y], each a position. A shader's sunX and sunY also take ${SUN_ANCHOR}: ${SUN_ANCHOR_HELP}.`,
     keepClear: KEEP_CLEAR_HELP,
     variants: VARIANT_HELP,
+    outputs: OUTPUTS_HELP,
     composition: `Top-level "composition": ${COMPOSITION_HELP}. Put the subject at x: "focus" and lay the other layers out around it (a counterweight at x: { mirror: "subject" } lands on the other side), so changing the side keeps the picture balanced. lab_validate_wallpaper warns when one window covers a subject. lab_critique reports which default layouts hide each subject.`,
     canvas: "Design space is 1920 px wide, height by the output's aspect; px params are in that space and scale with the output.",
     colors: 'A color is a role name, or { "mix": [role, role], "t": 0..1 }. Roles derive from the look, so the scene re-themes; `pin` fixes a role to a hex.',
@@ -1050,3 +1135,20 @@ export function describeCatalog() {
 }
 
 export type { ColorRef, Role }
+
+/**
+ * Each shape a scene lists (`outputs.aspects`, else 16:9 alone), at its
+ * check size (1920 wide, as the validator checks it): where each subject
+ * lands and which of scoot's default layouts hide it. What lab_critique
+ * reports per aspect. Pure.
+ */
+export function aspectVisibility(spec: SceneSpec): ({ aspect: string; size: [number, number] } & LayoutVisibility)[] {
+  const parsed = spec.outputs ? parseAspects(spec.outputs.aspects.join(","), 1) : null
+  const list = parsed && "aspects" in parsed ? parsed.aspects : [{ w: 16, h: 9 }]
+  return list.map((a) => {
+    const [w, h] = checkSize(a)
+    const c = composition(defaultGeometry(w, h), spec.horizon, spec.composition ?? "right")
+    const named = exportedAnchors({ seed: spec.seed, layers: spec.layers }, c, subjectPoint({ layers: spec.layers }, c))
+    return { aspect: `${a.w}:${a.h}`, size: [w, h] as [number, number], ...layoutVisibility(spec.layers, c, named) }
+  })
+}

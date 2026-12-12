@@ -23037,6 +23037,33 @@
       ],
       "description": "the time-of-day preset: shifts the palette from the sun's elevation (night: the sky toward a night sky, the sun toward paper; dawn and dusk: the horizon warms toward sun-low; day: unchanged) and gives a terrain3d layer with no hour golden (dawn, dusk) or blue (night). Absent: day"
     },
+    "outputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "aspects"
+      ],
+      "description": "The output shapes the scene is baked at: { \"aspects\": [\"16:9\", ...], \"fit\"?: \"vertical\" | \"horizontal\" }. aspects (1 to 8, each W:H with sides 1 to 100, no two of one shape) starts with \"16:9\", the base file's own; scripts/wallpapers.cjs bakes each other beside the base as wallpaper.<W>x<H>.webp (2560x1600 for 16:10, 3440x1440 for 21:9, 1440x2560 for 9:16), and beside each variant as wallpaper.<variant>.<W>x<H>.webp; look.toml's [wallpaper] aspects names the same list, and scootbg shows each output the nearest (the rule shared with crates/scootbg/src/aspect.rs). The keep-clear rules run at every aspect listed. fit: \"vertical\" (the default) keeps a terrain3d layer's vertical field of view at every shape; \"horizontal\" keeps the 16:9 frame's horizontal one, for portrait outputs. Left out of the hash, but for fit: \"horizontal\".",
+      "properties": {
+        "aspects": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^ *[0-9]{1,3}:[0-9]{1,3} *$"
+          },
+          "description": "the shapes baked, \"16:9\" (the base) first"
+        },
+        "fit": {
+          "enum": [
+            "vertical",
+            "horizontal"
+          ],
+          "default": "vertical"
+        }
+      }
+    },
     "variants": {
       "type": "array",
       "maxItems": 8,

@@ -8,8 +8,9 @@
 //   index.html, THIRD-PARTY-LICENSES.txt   the page and its notices
 //   assets/*.js, assets/*.css              the code and styles
 //   assets/*.woff, assets/*.woff2          the fontsource fonts (OFL, noticed)
-//   assets/wallpaper-*.{webp,png,jpg,jpeg} a look's wallpaper, and only if
-//                                          its bytes equal a wallpaper.* in
+//   assets/wallpaper[.WxH]-*.{webp,...}   a look's wallpaper, and only if
+//                                          its bytes equal a wallpaper.* (or
+//                                          an aspect file, wallpaper.21x9.*) in
 //                                          one of the LOOKS_DIRs: the shipped
 //                                          looks/ (NOTICE licenses those under
 //                                          MIT) and the lab's own proposals,
@@ -55,8 +56,8 @@ const DENY = [
 ]
 
 const ALLOW = [/^index\.html$/, /^THIRD-PARTY-LICENSES\.txt$/, /^assets\/[A-Za-z0-9_.-]+\.(js|css|woff2?)$/]
-const WALLPAPER = /^assets\/wallpaper-[A-Za-z0-9_-]+\.(webp|png|jpe?g)$/
-const WALLPAPER_SOURCE = /^wallpaper\.(webp|png|jpe?g)$/
+const WALLPAPER = /^assets\/wallpaper(\.[1-9][0-9]{0,2}x[1-9][0-9]{0,2})?-[A-Za-z0-9_-]+\.(webp|png|jpe?g)$/
+const WALLPAPER_SOURCE = /^wallpaper(\.[1-9][0-9]{0,2}x[1-9][0-9]{0,2})?\.(webp|png|jpe?g)$/
 // An image inlined as a base64 data: URL with a real payload. The escaped
 // `data:image\/(png|…)` in photo.ts's URL check is a regex in the code, not
 // an image, and does not match.
