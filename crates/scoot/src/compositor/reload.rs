@@ -152,7 +152,12 @@
 //!   the running one is kept and re-run. A `[wallpaper.times]` value
 //!   that is not `HH:MM`, or times out of order, costs only the times:
 //!   refused as `wallpaper.times` on every reload that finds it, while the
-//!   section runs with the defaults in their place.
+//!   section runs with the defaults in their place. Under a look, a user
+//!   `[wallpaper]` left with no key of its own (only `times`, or keys
+//!   misspelled or of the wrong type) keeps the look's section: each
+//!   problem in it is refused by name, as `wallpaper.times` when it is
+//!   about the times and `wallpaper` otherwise, while the look's wallpaper
+//!   keeps showing.
 //!
 //! Every refusal names the field; nothing is silently ignored. Both lists
 //! name only fields that *differed* -- a field the file and the session
@@ -1370,7 +1375,7 @@ impl State {
         // default in its place, and the reply names what was left out --
         // under `wallpaper.times` when the problem is about the times.
         for problem in &fresh.wallpaper_left_out {
-            let name = if problem.contains("`wallpaper.times") {
+            let name = if names_times(problem) {
                 field::WALLPAPER_TIMES
             } else {
                 field::WALLPAPER
@@ -1825,6 +1830,13 @@ fn autostart_delta(fresh: &[Action], seen: &[Action]) -> AutostartDelta {
         }
     }
     delta
+}
+
+/// Whether a left-out `[wallpaper]` problem is about `[wallpaper.times]`:
+/// it names the table itself or one of its keys, never a top-level key
+/// that only begins with `times` (`timesx`).
+fn names_times(problem: &str) -> bool {
+    problem.contains("`wallpaper.times`") || problem.contains("`wallpaper.times.")
 }
 
 fn refused(field: &str, reason: &str) -> String {

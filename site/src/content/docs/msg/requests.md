@@ -236,8 +236,11 @@ $ scoot msg binds --json
   a `[wallpaper]` section with a problem (an unknown key inside it
   included). A `[wallpaper.times]` value that is not `HH:MM`, or times
   out of order, is refused as `wallpaper.times` while the rest of the
-  section applies with the default times. Window rules and `[wallpaper]`
-  problems are refused on every reload that finds them.
+  section applies with the default times. Under a look, a `[wallpaper]`
+  key that is misspelled or of the wrong type, with no usable key beside
+  it, is refused by name (`wallpaper` or `wallpaper.times`) and the
+  look's wallpaper keeps showing. Window rules and `[wallpaper]` problems
+  are refused on every reload that finds them.
 - Both lists name only fields that *differed*, so two empty lists mean
   the reload changed nothing.
 - `shadowed` names the file keys that override the active look, and

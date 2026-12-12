@@ -96,8 +96,9 @@ set here keeps the whole section yours, otherwise the look's whole
 section applies. `[wallpaper.times]` alone is not such a key: it keeps
 the look's section, its variants included, and sets when each time of
 day starts ([Variants by time of
-day](../scootbg/index.md#variants-by-time-of-day)). A look cannot set
-`times`. And `focus_ring_inactive_width` follows the layer that
+day](../scootbg/index.md#variants-by-time-of-day)). Nor is a key that
+is misspelled or of the wrong type: it is refused by name, and the look's
+wallpaper keeps showing. A look cannot set `times`. And `focus_ring_inactive_width` follows the layer that
 set `focus_ring_width`: setting only the active width drops the look's
 inactive width, so the ring follows yours.
 
