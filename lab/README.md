@@ -1589,8 +1589,19 @@ one in its own ink.
   ink alone and every overprint. A picture made only of those colors
   separates back to them. A color the inks cannot make prints as the
   nearest one they can. An ink of the paper's own color prints nothing.
-  An ink that repeats an earlier one is merged onto its plate, and three
-  inks never separate worse than the best two of them.
+- **Alike inks.** An ink within about 6% of an earlier one (measured
+  against their contrast with the paper, so two near-blacks on white, or
+  a blue a few levels off another) is merged onto its plate. A repeated
+  ink does not print darker. Two inks that are alike but not merged are
+  pulled toward equal coverage, so the split between them changes
+  smoothly from pixel to pixel and the misregistration draws no seams.
+  The pull costs some accuracy: such a pair prints a color as one ink
+  would more than as two.
+- **Three inks** almost always print a color at least as near as the
+  best two of them would. The separation takes a fixed number of steps
+  and alike inks are pulled together, so a few colors land on a worse
+  answer: over random palettes, nine pixels in ten print within a level
+  of the best two inks, and the worst about 23 levels further.
 - **Duotone** is riso with two inks, `offset` 0, `rotate` 0, `grain` 0 and
   `screen` `none`. With `tone` `exact`, it gives back a picture printed in
   its inks.
@@ -1610,14 +1621,15 @@ one in its own ink.
   stage's seed.
 
 Cost: two full-scale passes, a separation and a print. A mono print takes
-about 1.6 to 2.2 of the 8.5 passes, a duotone 2.6, the defaults 3.7, and
-three inks 7.5, which leaves room for little else. `km` costs no more than `multiply`, because the overprints are
-mixed once per scene, not per pixel. Riso with `paper` and a blooming
-`film` is over budget for most scenes.
+about 1.6 to 2.2 of the 8.5 passes, a duotone 2.9, the defaults 4.0, and
+three inks 6.4. `km` costs no more than `multiply`, because the
+overprints are mixed once per scene, not per pixel. Riso with `paper` and
+a blooming `film` is over budget for most scenes.
 
 `scripts/riso-check.cjs` checks it in the bake's browser:
 
 - the GPU's print matches the CPU mirror in `riso.ts`, with either `tone`;
+- a gradient through alike inks, misregistered, prints with no seams;
 - the key plate stays put while the others shift and turn by the right
   amount;
 - the screens keep each area's average;

@@ -14,8 +14,13 @@
 //   half tone gives each band back (both mixings), and blue over yellow in
 //   km prints green; with tone fit, a black-to-white ramp prints as the
 //   mirror's fitted separation, black as the darkest overprint, white as
-//   the paper; three inks with one repeated (merged onto its plate) or a
-//   few levels off print as the mirror's separation, each flat patch flat;
+//   the paper; three inks with one repeated or a few levels off (merged
+//   onto its plate) or alike (a lighter blue) print as the mirror's
+//   separation, each flat patch flat;
+// - alike inks print no seams: a smooth gradient through three inks, two
+//   of them alike (blue and blue 3 or 5 levels off or a lighter blue,
+//   coral and a red near it, afterglow's near-blacks), misregistered by 3 design px, has no
+//   pixel whose second difference exceeds 6 levels;
 // - misregistration: over a square printed in both inks, the key plate (the
 //   first ink) stays on the square and the second plate shifts out of it,
 //   leaving an ink-only sliver about offset design px wide on each side;
@@ -45,7 +50,11 @@ const path = require("node:path")
 const { glBundle, launch } = require("./bake.cjs")
 
 const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.ts")
-const ROLES = { paper: "#f4efe4", blue: "#2a5bd7", accent: "#ff6b5a", yellow: "#f2c230", ink: "#1b2330", ground: "#141615", red: "#e0533f", cyan: "#2d58d4" }
+// cyan and magenta stand in for blue 3 and 5 levels off (merged onto blue's plate), green for a
+// lighter blue (alike, so pulled toward blue's coverage, but a plate of its own), star for a red near coral.
+const ROLES = { paper: "#f4efe4", blue: "#2a5bd7", accent: "#ff6b5a", yellow: "#f2c230", ink: "#1b2330", ground: "#141615", red: "#e0533f", cyan: "#2d58d4", magenta: "#2f60d2", green: "#3366cc", star: "#e3503c" }
+// afterglow's paper, near-blacks and red (its derived roles), for the near-black near-repeats it ships.
+const AFTERGLOW = { paper: "#f7f5f2", ground: "#010202", black: "#000000", near: "#050605", red: "#ff7a6b" }
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
 
 async function main() {
@@ -64,13 +73,13 @@ async function main() {
   const to8 = (c) => c.map((v) => Math.round(v * 255))
 
   /** A job at w x h; the bar band ends at `bar` design px. */
-  const jobFor = (style, w, h, { bar = 0, seed = 7 } = {}) => {
+  const jobFor = (style, w, h, { bar = 0, seed = 7, roles = ROLES } = {}) => {
     const v = validateSpec({ version: 1, seed, grain: 0, layers: [{ type: "sky" }], style })
     if (!v.spec) throw new Error(v.errors.join("; "))
     const W = 1920
     const H = Math.round((h * W) / w)
     return styleJob(v.spec.style, {
-      color: (c) => ROLES[c] ?? "#808080",
+      color: (c) => roles[c] ?? "#808080",
       x: () => W / 2,
       y: () => H / 2,
       W,
@@ -108,6 +117,17 @@ async function main() {
           }
       return px
     }
+    // A gradient: red rises left to right, blue falls, green falls toward the right more steeply lower down.
+    window.gradient = (w, h) => {
+      const px = new Uint8Array(w * h * 4)
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const t = x / (w - 1)
+          const u = y / (h - 1)
+          px.set([Math.round(255 * t), Math.round(255 * (0.3 + 0.6 * u * (1 - t))), Math.round(255 * (1 - 0.7 * t)), 255], (y * w + x) * 4)
+        }
+      return px
+    }
     window.hash = (px) => {
       const u = new Uint32Array(px.buffer, px.byteOffset, px.byteLength >> 2)
       let a = 0x811c9dc5
@@ -136,7 +156,7 @@ async function main() {
   const run = async (pg, job, w, h, bg, rects = []) => {
     const r = await pg.evaluate(
       ({ job, w, h, bg, rects }) => {
-        const out = window.paint(w, h, bg, rects)
+        const out = bg === "gradient" ? window.gradient(w, h) : window.paint(w, h, bg, rects)
         window.scootGl.runChain(out, w, h, job)
         let t = ""
         for (let i = 0; i < out.length; i += 0x8000) t += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000))
@@ -225,8 +245,8 @@ async function main() {
   // --- a repeated ink, and a near-repeat -----------------------------------------------------
   {
     // 48 colors in an 8 x 6 grid, each separated on the GPU and on the CPU mirror. An ink that repeats
-    // an earlier one merges onto its plate; one a few levels off stays a plate of its own, and the
-    // damped steps keep fp32 from flipping neighbouring pixels between the two.
+    // an earlier one, or is a few levels off it, merges onto its plate; a lighter blue keeps a plate of
+    // its own, pulled toward the first's coverage, so fp32 does not flip pixels between the two.
     const grid = []
     for (let j = 0; j < 48; j++) {
       const t = j / 47
@@ -237,6 +257,7 @@ async function main() {
       ["blue, coral, blue", ["blue", "accent", "blue"]],
       ["blue, blue, blue", ["blue", "blue", "blue"]],
       ["blue, coral, a blue 3 levels off (as cyan)", ["blue", "accent", "cyan"]],
+      ["blue, coral, a lighter blue (as green)", ["blue", "accent", "green"]],
     ]) {
       const inks = roles.map((x) => rgb(ROLES[x]))
       for (const tone of ["fit", "exact"]) {
@@ -252,6 +273,37 @@ async function main() {
           for (let dy = -60; dy <= 60; dy += 6) for (let dx = -80; dx <= 80; dx += 6) if (dist(at(r, cx + dx, cy + dy), at(r, cx, cy)) > 1) speck++
         })
         check(`${tone}: ${name} prints as the CPU's separation, each patch flat`, worst <= 3 && speck === 0, `worst ${worst} levels, ${speck} off-centre pixels`)
+      }
+    }
+  }
+
+  // --- alike inks print no seams ------------------------------------------------------------
+  {
+    // A smooth gradient, printed with the plates misregistered (offset 3) and no screen or grain:
+    // where two alike inks traded coverage from pixel to pixel, the offset drew the trade as seams.
+    // A seam pixel is one whose second difference across or down exceeds 6 levels.
+    const GW = 960
+    const GH = 180
+    for (const [name, inks, roles] of [
+      ["blue, coral and blue 3 levels off", ["blue", "accent", "cyan"], ROLES],
+      ["blue, coral and blue 5 levels off", ["blue", "accent", "magenta"], ROLES],
+      ["blue, coral and a lighter blue", ["blue", "accent", "green"], ROLES],
+      ["coral, a red near it and blue", ["accent", "star", "blue"], ROLES],
+      ["afterglow's ground, red and black", ["ground", "red", "black"], AFTERGLOW],
+      ["afterglow's near, red and ground", ["near", "red", "ground"], AFTERGLOW],
+    ]) {
+      for (const tone of ["fit", "exact"]) {
+        const r = await run(page, jobFor([{ type: "riso", offset: 3, rotate: 0, grain: 0, screen: "none", inks, tone, mixing: "km" }], GW, GH, { roles }), GW, GH, "gradient")
+        let seams = 0
+        const v = (x, y, c) => r.out[(y * GW + x) * 4 + c]
+        for (let y = 10; y < GH - 10; y++)
+          for (let x = 10; x < GW - 10; x++)
+            for (let c = 0; c < 3; c++)
+              if (Math.abs(2 * v(x, y, c) - v(x - 1, y, c) - v(x + 1, y, c)) > 6 || Math.abs(2 * v(x, y, c) - v(x, y - 1, c) - v(x, y + 1, c)) > 6) {
+                seams++
+                break
+              }
+        check(`${tone}: ${name}, misregistered, print a gradient with no seams`, seams === 0, `${seams} seam pixels`)
       }
     }
   }

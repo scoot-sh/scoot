@@ -275,10 +275,18 @@ describe("the separation and the composite (CPU mirror)", () => {
     expect(close(separate([0.05, 0.05, 0.05], paper, [blue, coral], "km"), separate([0.2, 0.2, 0.2], paper, [blue, coral], "km"), 0.02)).toBe(true)
     expect(dark.every((v) => v >= 0 && v <= 1)).toBe(true)
   })
-  it("merges an ink that repeats an earlier one (to within a level) onto its plate", () => {
-    const off1 = [blue[0] + 1 / 255, blue[1] - 1 / 255, blue[2]] as [number, number, number]
-    expect(mergeInks([blue, coral, off1]).kept).toEqual([0, 1])
-    expect(mergeInks([blue, coral, yellow]).kept).toEqual([0, 1, 2])
+  it("merges an ink that nearly repeats an earlier one onto its plate, and keeps distinct inks apart", () => {
+    const off = (c: readonly number[], l: number) => [c[0]! + l / 255, c[1]! - l / 255, c[2]! - l / 255] as [number, number, number]
+    expect(mergeInks([blue, coral, off(blue, 1)], paper).kept).toEqual([0, 1])
+    expect(mergeInks([blue, coral, off(blue, 3)], paper).kept).toEqual([0, 1])
+    expect(mergeInks([blue, coral, yellow], paper).kept).toEqual([0, 1, 2])
+    // A lighter blue is alike (pulled toward blue's coverage), not merged.
+    expect(mergeInks([blue, coral, rgb("#3366cc")], paper).kept).toEqual([0, 1, 2])
+    // Near-blacks merge against a light paper (afterglow's ground, black and near); its accent and red do not.
+    const ag = { paper: rgb("#f7f5f2"), ground: rgb("#010202"), black: rgb("#000000"), near: rgb("#050605"), red: rgb("#ff7a6b"), accent: rgb("#fd8c60") }
+    expect(mergeInks([ag.ground, ag.red, ag.black], ag.paper).kept).toEqual([0, 1])
+    expect(mergeInks([ag.near, ag.red, ag.ground], ag.paper).kept).toEqual([0, 1])
+    expect(mergeInks([ag.accent, ag.red], ag.paper).kept).toEqual([0, 1])
     let s = 7
     const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648
     for (let i = 0; i < 50; i++) {
@@ -288,40 +296,62 @@ describe("the separation and the composite (CPU mirror)", () => {
         expect(separate(px, paper, [blue, blue, blue], "km", tone)).toEqual([...separate(px, paper, [blue], "km", tone), 0, 0])
       }
     }
-    // A mid grey through three blues prints as one blue would, not as all three solid.
-    expect(separate([0.5, 0.5, 0.5], paper, [blue, off1, off1], "km")).toEqual([...separate([0.5, 0.5, 0.5], paper, [blue], "km"), 0, 0])
+    // A repeat does not print darker: a mid grey through three blues prints as one blue would.
+    expect(separate([0.5, 0.5, 0.5], paper, [blue, off(blue, 1), off(blue, 1)], "km")).toEqual([...separate([0.5, 0.5, 0.5], paper, [blue], "km"), 0, 0])
     // The uniforms print the merged set: two plates.
     expect(job([{ type: "riso", inks: ["blue", "accent", "blue"] }]).stages[0]!.uniforms.n).toBe(2)
   })
-  it("never separates worse with three inks than with the best two of them, a near-repeat among them or not", () => {
-    // Three levels off blue: past the merge, so a plate of its own, and a near-singular separation.
-    const near = [blue[0] + 3 / 255, blue[1] - 3 / 255, blue[2] - 3 / 255] as [number, number, number]
+  it("splits alike inks smoothly: along a gradient no ink's coverage jumps between neighbouring pixels", () => {
+    const off = (c: readonly number[], l: number) => [c[0]! + l / 255, c[1]! - l / 255, c[2]! - l / 255] as [number, number, number]
+    const ag = rgb("#f7f5f2")
+    const sets: [string, [number, number, number], [number, number, number][]][] = [
+      ["blue, accent and blue 5 levels off", paper, [blue, coral, off(blue, 5)]],
+      ["blue, accent and a lighter blue", paper, [blue, coral, rgb("#3366cc")]],
+      ["afterglow's ground, red and black", ag, [rgb("#010202"), rgb("#ff7a6b"), rgb("#000000")]],
+      ["an accent, a red near it and blue", paper, [coral, rgb("#e3503c"), blue]],
+      ["linen's blue and accent, and a red", paper, [rgb("#2f62a8"), rgb("#2f5596"), rgb("#e0533f")]],
+    ]
+    for (const [name, pp, inks] of sets) {
+      let jumps = 0
+      for (const tone of ["fit", "exact"] as const)
+        for (const u of [0.1, 0.5, 0.9]) {
+          let prev: number[] | null = null
+          for (let x = 0; x < 320; x++) {
+            const t = x / 319
+            const px = [t, 0.3 + 0.6 * u * (1 - t), 1 - 0.7 * t].map((v) => Math.round(255 * v) / 255)
+            const k = separate(px, pp, inks, "km", tone)
+            if (prev && k.some((v, i) => Math.abs(v - prev![i]!) > 0.04)) jumps++
+            prev = k
+          }
+        }
+      expect([name, jumps]).toEqual([name, 0])
+    }
+  })
+  it("separates three inks to within a bounded distance of the best two of them, over random palettes", () => {
     const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
     // The separation's own measure: distance in linear light, in levels.
-    const miss = (px: readonly number[], inks: [number, number, number][]) => {
-      const p = print(paper, inks, separate(px, paper, inks, "km"), "km")
-      return Math.hypot(...p.map((v, c) => lin(v) - lin(px[c]!))) * 255
-    }
+    const miss = (px: readonly number[], pp: readonly number[], inks: number[][], m: "km" | "multiply") =>
+      Math.hypot(...print(pp, inks, separate(px, pp, inks, m), m).map((v, c) => lin(v) - lin(px[c]!))) * 255
     let s = 11
     const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648
-    for (const inks of [
-      [blue, coral, near],
-      [blue, coral, yellow],
-    ]) {
+    const excess: number[] = []
+    for (let p = 0; p < 100; p++) {
+      const pp = [0.85 + 0.15 * rnd(), 0.85 + 0.15 * rnd(), 0.85 + 0.15 * rnd()]
+      const inks = [0, 1, 2].map(() => [0.9 * rnd(), 0.9 * rnd(), 0.9 * rnd()])
       const pairs = [0, 1, 2].map((j) => inks.filter((_, i) => i !== j))
-      let worst = 0
-      let back = 0
-      for (let i = 0; i < 500; i++) {
-        const px = [rnd(), rnd(), rnd()]
-        worst = Math.max(worst, miss(px, inks) - Math.min(...pairs.map((p) => miss(px, p))))
-        // A color the first two print, separated through all three, prints back.
-        const reached = print(paper, pairs[2]!, [rnd(), rnd()], "km")
-        back = Math.max(back, ...print(paper, inks, separate(reached, paper, inks, "km"), "km").map((v, c) => Math.abs(v - reached[c]!) * 255))
-      }
-      // Within 2 levels: the dropped-ink tries take two sweeps, not a pair's whole separation.
-      expect(worst).toBeLessThan(2)
-      expect(back).toBeLessThan(1)
+      for (const m of ["km", "multiply"] as const)
+        for (let i = 0; i < 10; i++) {
+          const px = [rnd(), rnd(), rnd()]
+          excess.push(miss(px, pp, inks, m) - Math.min(...pairs.map((q) => miss(px, pp, q, m))))
+        }
     }
+    excess.sort((a, b) => a - b)
+    // A fixed count of steps from no ink finds the nearest print for most pixels, not all, and the
+    // pull between alike inks trades some accuracy for smoothness. Nine pixels in ten print within
+    // a level of the best two inks' print (or nearer); the worst of these 2000 prints 23 levels
+    // further (measured: 0.58 at the ninth tenth, 7.7 at the 99th hundredth).
+    expect(excess[Math.floor(excess.length * 0.9)]).toBeLessThan(1)
+    expect(excess[excess.length - 1]).toBeLessThan(30)
   })
   it("leaves a pixel the inks cannot reach at its nearest print, and prints nothing for an ink the paper's own color", () => {
     const cov = separate([0, 1, 0], paper, [blue, coral], "km")

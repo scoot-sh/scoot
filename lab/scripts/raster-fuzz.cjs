@@ -180,6 +180,14 @@
 //   about 560 ms): riso:defaults 0.81 (raster 4.08, 211 ms), widest 0.63
 //   (7.86, 314 ms), duotone 0.71 (2.96, 137 ms), style_invert 0.76; and
 //   ONLY=^riso CHAIN=only N=20 SEED=12: median 0.56, p90 0.76, max 0.81.
+//   Review round 2: near-repeat inks merge, alike inks are pulled toward
+//   equal coverage, and the steps run a fixed damping schedule over an
+//   active set (two inks 2 steps and two sweeps, three 6 and two; no pair
+//   tries): separation 22 taps for two inks, 46 for three (load 3.2 to
+//   4.6, blobs8 554-585 ms): riso:defaults 0.78, 0.91 (raster 4.36,
+//   224-266 ms), widest 0.78, 0.74 (6.74, 330-349 ms), duotone 0.78, 0.75
+//   (3.24, 159-170 ms), style_invert 0.87; and ONLY=^riso CHAIN=only N=20
+//   SEED=12: median 0.72, p90 0.85, max 0.85.
 //   styleBase 0.45 is kept from the measured fixed part, which nnls cannot
 //   separate (every sample has exactly one): an invert at 1920x1080, canvas
 //   read and write included, takes 36 ms in style-check.cjs, about 0.5 of
