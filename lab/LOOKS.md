@@ -320,7 +320,7 @@ only the lab does.
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. The
-eleven WebGL scenes (all but Observatory, the five cities, Harbor bridge and Rooftop dusk) are built on the WebGL layers and keep the signature: a subject in the
+twelve WebGL scenes (all but Observatory, the five cities, Harbor bridge and Rooftop dusk) are built on the WebGL layers and keep the signature: a subject in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
@@ -348,6 +348,7 @@ coral.
 | **Alpine town** | A small town at night under a faceted mountain (`alpine`): steep gables, a slender tower with a pyramid roof, snow in front, the moon | dark gables under a gray range | pale town under a pale range | 0.52 |
 | **Harbor bridge** | A suspension bridge (`bridge`) across a bay at dusk in the right third, its deck lamps lit, the sun setting by the main tower behind two low misty ridges, all of it mirrored in still water; afterglow's four-stop sky | a black bridge and a warm lamp line on the coral and lavender sky | an ink-blue bridge on a blush sky | 2.35 |
 | **Glitter sea** | A low sun over an open sea in perspective (`shader`, `sea`), its light broken into a path of glitter under it, the far water fading into the horizon's glow | a coral path on lavender water | a peach path on pale blue water under a red sun | 4.86 |
+| **Cloud deck** | A broken cloud deck in perspective (`shader`, `clouds`, at `resolution` 0.5) over three misty ridges at dusk: the clouds crowd toward the horizon, their sides toward the low sun lit, their cores in shadow, thin cloud near the sun glowing; the band under the bar is clear sky | coral-lit clouds with lavender cores on the four-stop sky | peach-lit clouds with dusty-blue cores on a blush sky | 3.09 |
 | **Rooftop dusk** | A city roof in the foreground (`rooftop`) at the edge beyond the focus: a wooden water tower, a vent stack, two AC boxes and a string of warm bulbs between two poles, a thin lit rim on the parapet; the sun going down behind three misty ridges; afterglow's four-stop sky | a black roof and a warm bulb string against the coral sky | an ink-blue roof on a blush sky, the bulbs faint | 0.83 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5).

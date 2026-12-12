@@ -732,8 +732,9 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
 - **`shader`**: a field from a curated program. `warp` (domain-warped
   noise: smoke, silk, marble), `contours` (topographic lines over warped
   noise), `mesh` (a gradient mesh: one soft point per color), `rain`
-  (rain on glass, below), `grooves` (the groove sun, below) and `sea` (an
-  open sea in perspective with a glitter path under the sun, below). `colors` is a ramp of 2 to 5 roles; `scale`,
+  (rain on glass, below), `grooves` (the groove sun, below), `sea` (an
+  open sea in perspective with a glitter path under the sun, below) and
+  `clouds` (a lit cloud deck, below). `colors` is a ramp of 2 to 5 roles; `scale`,
   `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, `top`,
   `bottom` and `feather` limit it to a soft-edged band, and `left` and
   `right` clip it with hard edges. Raw GLSL is not accepted (a
@@ -869,8 +870,8 @@ Every `shader` layer also takes these:
   stand: the focus, 12% of the canvas height above the horizon. Any
   position works, and `{ "at": "sun", "d": 0.05 }` offsets from the sun
   (only these two params take the `sun` anchor, which sits beside the
-  composition anchors in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts)). `sea` reads it; the
-  other programs ignore it.
+  composition anchors in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts)). `sea` and `clouds`
+  read it; the other programs ignore it.
 
 #### A sea with a glitter path: `program: "sea"`
 
@@ -917,6 +918,61 @@ bottom. The detail is fixed in design px, so a 1080p, 2560 and 4K bake
 show the same waves and sparks with the same average light; at 1080p the
 nearest sparks read slightly harder, since each pixel samples them once.
 
+#### A lit cloud deck: `program: "clouds"`
+
+`clouds` draws a deck of cloud in perspective, from `top` down to the
+scene's horizon: broad overhead, flattening and crowding toward the
+horizon, clear sky between them. The side of each cloud toward the sun
+takes the lit color, its dense core darkens toward the shadow, and thin
+cloud near the sun glows (the silver lining). Put a `sun` or `crescent`
+layer in the scene and the light comes from it on its own (`sunX` and
+`sunY` default to that layer). Clouds are soft: draw them at
+`resolution` 0.5, a quarter of the cost, with no visible loss.
+
+```json
+{ "type": "shader", "program": "clouds",
+  "colors": [{ "mix": ["blue", "ground"], "t": 0.45 }, { "mix": ["magenta", "sky-mid"], "t": 0.5 }, "glow", { "mix": ["sun", "white"], "t": 0.35 }],
+  "top": "bar", "feather": 160, "bottom": "horizon",
+  "scale": 2.6, "stretch": 1.8, "octaves": 5, "coverage": 0.45, "resolution": 0.5 }
+```
+
+- **`colors`**: exactly 4 roles, in this order: the shadow (dense cores
+  and the sides away from the sun), the body (the cloud in its own
+  light), the lit side (toward the sun) and the rim (the silver lining).
+  Any other count is refused.
+- **`top`** and **`feather`**: the deck must leave the bar band clear.
+  Its `top` must be at or below the bar's bottom, and it must be fully
+  faded in (`top` plus `feather`) no higher than the band's bottom (the
+  bar plus the keep-clear margin, about 32 px at 1080p by default). `"top":
+  "bar"` with a `feather` of 120 or more is the usual choice. A deck
+  that breaks this is refused, unless `keepClear.bar` is false or the
+  layer's `opacity` is under 0.5, as for every keep-clear rule.
+- **`bottom`**: clouds never draw below the horizon; a lower `bottom`
+  stops there.
+- **`coverage`** (0 to 1, default 0.4): about the share of the sky the
+  deck covers. 0 draws nothing, 1 is overcast. Above about 0.6 the deck
+  reads busy behind windows.
+- **`softness`** (0.02 to 0.5, default 0.15): how soft the cloud edges
+  are.
+- **`lining`** (0 to 1, default 0.6): how strongly thin cloud near the sun
+  glows in the rim color. 0 turns it off, for a flat look.
+- **`thickness`** (0 to 3, default 1): how dense the clouds are. Higher
+  darkens the cores and shades the sides away from the sun more; 0 gives
+  thin, evenly lit veils.
+- **`scale`**: about how many clouds cross the canvas at its top edge.
+  **`angle`** turns the wind, **`stretch`** above 1 lengthens the clouds
+  along it (above about 2 they read as streaks of cirrus), **`warp`**
+  folds them into billows, and **`octaves`** (1 to 6) adds finer detail;
+  each costs.
+
+`coverage`, `softness`, `lining` and `thickness` belong to `clouds`
+alone: another program refuses them.
+
+Toward the horizon the clouds shrink below a pixel. Detail too fine to
+draw is left out and softens the cloud edges instead, so the far deck
+blurs into a band of its average coverage rather than flickering, and
+the last few pixels over the horizon clear.
+
 A program writes either opaque color inside its band, as the current
 programs do, or a density: premultiplied color with its own coverage, so its
 thin parts let the layers behind show through (a mist between two
@@ -942,7 +998,10 @@ for a design:
 - `resolution` 0.5 cuts a draw to a quarter, 0.25 to a sixteenth; the
   bitmap's 1.4 stays. `blend: "add"` costs 0.65 more.
 - `grooves` draws only its disc's box: a disc at `r` 200 costs about 1.5,
-  the largest about 2.5. A `sea` costs about 4 to 5.
+  the largest about 2.5. A `sea` costs about 4 to 5. `clouds` cost 8
+  evaluations plus 2 per octave over their band, charged as at most the
+  canvas above 0.95 (the lowest a horizon goes): about 5.2 at 5 octaves
+  over the whole sky, 2.3 at `resolution` 0.5.
 - A terrain's cost grows with `detail` (vertices), octaves, the lit hours
   (`golden`, `blue`) and its shadow bake, and with steep land (`amp` large
   for its `scale`), which stands its triangles up toward the camera. Its

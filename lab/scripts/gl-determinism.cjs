@@ -42,6 +42,8 @@
 //   - a density program (tests/fixtures/gl-programs.ts) writes valid
 //     premultiplied pixels (rgb <= alpha), with the blend `add` alpha at the
 //     brightest channel, at resolution 1 and 0.5, the same bytes twice;
+//   - the clouds program draws nothing at coverage 0, loses its rim at
+//     lining 0, and still follows the sun with no lining;
 //   - the bake's rasterizer composites an embed with
 //     mix-blend-mode:plus-lighter as dst + src (the `add` blend) and a
 //     half-size bitmap stretched over the canvas.
@@ -379,6 +381,42 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
           `${ok ? "ok  " : "FAIL"}  density fixture, ${blend}, resolution ${resolution} (${job.w}x${job.h}): ${x.over} px with rgb above alpha${blend === "add" ? `, ${x.notMax} px with alpha not the brightest channel` : ""}, ${((100 * x.lit) / x.n).toFixed(1)}% covered, rgba ${x.hash} ${x.hash === y.hash ? "twice" : `then ${y.hash}`}`,
         )
       }
+
+    // 2b. The clouds program's own switches, on its real pixels: coverage 0
+    // draws nothing, lining 0 takes the rim away, and the sun moves the light
+    // even with no lining (the lit sides follow it), all valid premultiplied.
+    {
+      const cloudsJob = (extra, sunX = 0.8) => {
+        const v = validateSpec({ version: 1, seed: 11, horizon: 0.7, layers: [{ type: "sun", x: sunX, r: 60, y: { at: "horizon", d: -0.08 } }, { type: "shader", program: "clouds", colors: ["black", { mix: ["black", "white"], t: 0.3 }, { mix: ["black", "white"], t: 0.5 }, "white"], top: "bar", feather: 120, octaves: 5, scale: 2.6, ...extra }] })
+        if (!v.spec) throw new Error(v.errors.join("; "))
+        return renderSpec(v.spec, pal, defaultGeometry(1920, 1080), { w: 960, h: 540 }).gl.jobs[0]
+      }
+      const jobs = { none: cloudsJob({ coverage: 0 }), rim: cloudsJob({ lining: 1 }), flat: cloudsJob({ lining: 0 }), flatLeft: cloudsJob({ lining: 0 }, 0.2) }
+      const c = await page.evaluate((jobs) => {
+        const out = {}
+        for (const [k, job] of Object.entries(jobs)) {
+          const px = window.scootGl.jobPixels(job)
+          let h = 0x811c9dc5
+          let over = 0
+          let lit = 0
+          let white = 0
+          for (let i = 0; i < px.length; i += 4) {
+            if (Math.max(px[i], px[i + 1], px[i + 2]) > px[i + 3]) over++
+            if (px[i + 3] > 0) lit++
+            // Near the rim's white: every channel above 0.85 of the alpha.
+            if (px[i + 3] > 32 && Math.min(px[i], px[i + 1], px[i + 2]) > 0.85 * px[i + 3]) white++
+            h = Math.imul(h ^ (px[i] | (px[i + 1] << 8) | (px[i + 2] << 16) | (px[i + 3] << 24)), 0x01000193) >>> 0
+          }
+          out[k] = { hash: h.toString(16), over, lit, white }
+        }
+        return out
+      }, jobs)
+      const ok = c.none.lit === 0 && Object.values(c).every((x) => x.over === 0) && c.rim.white > 1000 && c.flat.white * 10 < c.rim.white && c.flat.hash !== c.flatLeft.hash && c.flat.lit > 0
+      if (!ok) failed++
+      console.log(
+        `${ok ? "ok  " : "FAIL"}  clouds: coverage 0 covers ${c.none.lit} px; rim-white px ${c.rim.white} at lining 1, ${c.flat.white} at lining 0; lining 0 with the sun moved ${c.flat.hash !== c.flatLeft.hash ? "redraws" : "draws the same"}; px with rgb above alpha ${Object.values(c).reduce((a, x) => a + x.over, 0)}`,
+      )
+    }
 
     // 3. The bake's composite: plus-lighter adds, a half-size bitmap stretches.
     const comp = await page.evaluate(async () => {

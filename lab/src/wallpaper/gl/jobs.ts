@@ -87,6 +87,11 @@ export interface ShaderJob extends GlFrame {
   glint?: number
   shininess?: number
   haze?: number
+  /** clouds only (absent on every other program): the share of sky covered, edge softness, the silver lining's strength, the cores' optical thickness. */
+  coverage?: number
+  softness?: number
+  lining?: number
+  thickness?: number
 }
 
 export interface TerrainJob extends GlFrame {
