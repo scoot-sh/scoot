@@ -47,6 +47,7 @@ use wayland_client::{Dispatch, QueueHandle};
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_surface_v1::ExtSessionLockSurfaceV1;
 use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
 use wayland_protocols::wp::presentation_time::client::wp_presentation_feedback::WpPresentationFeedback;
+use wayland_protocols_wlr::output_power_management::v1::client::zwlr_output_power_v1::ZwlrOutputPowerV1;
 
 use super::field::FieldDrive;
 use crate::backdrop::{self, Picture};
@@ -72,6 +73,12 @@ pub struct Output {
     /// `wl_output.scale`.
     pub scale: i32,
     pub lock: Option<LockSurface>,
+    /// Its `zwlr_output_power_v1`, when the compositor offers the
+    /// manager: read only, never `set_mode`.
+    pub power: Option<ZwlrOutputPowerV1>,
+    /// Its panel is on, as far as the compositor says (`power`'s last
+    /// `mode`). True without the protocol: nothing says otherwise.
+    pub lit: bool,
 }
 
 /// A full-frame buffer: its pages, and once attached its `wl_buffer`.

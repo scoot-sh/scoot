@@ -60,6 +60,9 @@ rustix = { version = "1", default-features = false, features = ["std", "event", 
 # `ext-session-lock-v1`.
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+# `zwlr_output_power_manager_v1`, read only: which panels are off, so
+# the card never sits on a dark one. The version scootui already links.
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [dev-dependencies]
 # The headless-compositor harness the integration tests drive the locker

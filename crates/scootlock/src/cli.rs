@@ -20,8 +20,8 @@ pub enum Command {
         font: Option<PathBuf>,
         /// `--ready-fd FD`: where to write the ready line (3 or more).
         ready_fd: Option<i32>,
-        /// `--output NAME`: where the field starts when no lock surface
-        /// has the keyboard.
+        /// `--output NAME`: the output that shows the field while it is
+        /// there, whichever output has the keyboard.
         output: Option<String>,
     },
     Help,
@@ -45,10 +45,12 @@ Options:
                   on every output (or 2 s after the lock, if an output
                   shows nothing), write a newline to FD (3 or more) and
                   close it. Nothing is written if it never locks.
-  --output NAME   Start the password field on the output named NAME
-                  (as `scoot msg outputs` names it) until an output
-                  has the keyboard; without it, or when no output has
-                  that name, the field starts on the first output.
+  --output NAME   Show the password field on the output named NAME
+                  (as `scoot msg outputs` names it), whichever output
+                  has the keyboard. Without it, or when no output has
+                  that name (or it is unplugged or its screen is off),
+                  the field is on the output with the keyboard, else
+                  the first lit output.
   --help          Print this help
   --version       Print the version
 

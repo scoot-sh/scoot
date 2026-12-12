@@ -7,7 +7,9 @@
 //! Bound: `wl_compositor`, `wl_subcompositor` (each lock surface's band,
 //! see `output.rs`), `wl_shm`, `wl_output` (v4 for its name),
 //! `wl_seat` (for the keyboard only), `ext_session_lock_manager_v1` and,
-//! when offered, `wp_presentation` (for the ready signal only).
+//! when offered, `wp_presentation` (for the ready signal only) and
+//! `zwlr_output_power_manager_v1` (read only: which panels are off, so
+//! the card is never put on a dark one; never `set_mode`).
 //! Never a text-input or input-method protocol: see `input.rs`.
 
 use wayland_client::globals::GlobalListContents;
@@ -20,6 +22,9 @@ use wayland_protocols::ext::session_lock::v1::client::{
     ext_session_lock_manager_v1, ext_session_lock_surface_v1, ext_session_lock_v1,
 };
 use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
+use wayland_protocols_wlr::output_power_management::v1::client::{
+    zwlr_output_power_manager_v1, zwlr_output_power_v1,
+};
 
 use super::app::App;
 
@@ -51,6 +56,10 @@ pub fn bind_global(
         }
         "wp_presentation" if app.presentation.is_none() => {
             app.presentation = Some(registry.bind(name, 1, &qh, ()));
+        }
+        "zwlr_output_power_manager_v1" if app.output_power.is_none() => {
+            app.output_power = Some(registry.bind(name, 1, &qh, ()));
+            app.watch_all_power();
         }
         "wl_seat" if app.seat.is_none() => {
             if let Some(bound) = scootui::keyboard::negotiate_version(version) {
@@ -109,6 +118,36 @@ ignore!(wl_subsurface::WlSubsurface, u32);
 ignore!(wl_shm::WlShm, ());
 ignore!(wl_shm_pool::WlShmPool, ());
 ignore!(ext_session_lock_manager_v1::ExtSessionLockManagerV1, ());
+ignore!(zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1, ());
+
+impl Dispatch<zwlr_output_power_v1::ZwlrOutputPowerV1, u32> for App {
+    fn event(
+        app: &mut App,
+        power: &zwlr_output_power_v1::ZwlrOutputPowerV1,
+        event: zwlr_output_power_v1::Event,
+        global: &u32,
+        _: &Connection,
+        _: &QueueHandle<App>,
+    ) {
+        match event {
+            zwlr_output_power_v1::Event::Mode { mode } => {
+                // An unknown mode is not "off": only `off` hides a panel.
+                let off = matches!(mode, WEnum::Value(zwlr_output_power_v1::Mode::Off));
+                app.set_lit(*global, !off);
+            }
+            zwlr_output_power_v1::Event::Failed => {
+                // The object is dead (the output went, or its power cannot
+                // be read): forget it, and nothing says the panel is off.
+                power.destroy();
+                if let Some(output) = app.output_mut(*global) {
+                    output.power = None;
+                }
+                app.set_lit(*global, true);
+            }
+            _ => {}
+        }
+    }
+}
 // `clock_id` only: the ready signal needs "presented", not when.
 ignore!(wp_presentation::WpPresentation, ());
 

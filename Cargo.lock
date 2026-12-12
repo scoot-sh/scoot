@@ -1177,6 +1177,7 @@ dependencies = [
  "toml",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-wlr",
  "wayland-server",
  "xkbcommon",
  "zune-core",

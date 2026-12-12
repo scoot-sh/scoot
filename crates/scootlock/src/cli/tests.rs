@@ -142,3 +142,15 @@ fn an_output_that_is_missing_empty_too_long_or_given_twice_is_an_error() {
 fn the_help_names_the_output_flag() {
     assert!(HELP.contains("--output NAME"));
 }
+
+#[test]
+fn the_help_says_the_named_output_wins_and_how_it_falls_back() {
+    // The help wraps at a fixed width: compare with the line breaks gone.
+    let help = HELP.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(help.contains("on the output named NAME"), "{help}");
+    assert!(help.contains("whichever output has the keyboard"), "{help}");
+    assert!(
+        help.contains("unplugged or its screen is off), the field is on the output with the keyboard, else the first lit output"),
+        "{help}"
+    );
+}
