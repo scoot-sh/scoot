@@ -20,7 +20,7 @@
 // code (CC BY-NC-SA 3.0 unless it says otherwise) and unlicensed article
 // code may be read for technique, never copied.
 
-export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea", "clouds", "mist", "aurora", "nebula"] as const
+export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea", "clouds", "mist", "aurora", "nebula", "caustics"] as const
 export type Program = (typeof PROGRAMS)[number]
 
 /**
@@ -34,7 +34,7 @@ export type Program = (typeof PROGRAMS)[number]
  * (a program that runs every pixel, or may fill the canvas, is charged its
  * fixed part over the whole canvas).
  */
-export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number; perCurtain?: number; stars?: number; perStarSize?: number; moon?: number; glow?: number; banded?: true }> = {
+export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number; perCurtain?: number; perNet?: number; stars?: number; perStarSize?: number; moon?: number; glow?: number; banded?: true }> = {
   // One warp pass (two fbm), then the field.
   warp: { perOctave: 3, fixed: 9 },
   // One warp pass (two fbm), then the field and its derivatives.
@@ -88,6 +88,17 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; 
   // at 1.5 (a larger star reaches more cells), the moon 1, the glow 3.5
   // and 3.0 an octave; priced above each (stars 11.1 and 14.3).
   nebula: { perOctave: 3.4, fixed: 0.5, stars: 7.5, perStarSize: 4.5, moon: 1.5, glow: 4, banded: true },
+  // Over its band: per net 17 troughs (a hash each) and 8 bisectors, then
+  // the span's hat weight over the 8; the shading and the dispersion's two
+  // extra folds (no extra net: across one border the distance is linear);
+  // the swell's fbmD (one gnoiseD an octave) only with warp. Measured
+  // 2026-12-12 on SwiftShader (4 vCPU, interleaved with warp at 8.1 ms an
+  // evaluation, medians of 9, three runs, less the 28 ms of an empty
+  // draw): one net 21.6 evaluations, the second 18.2 more, dispersion 0.9,
+  // the warp 1.7 for one octave and 8.3 for six; the cells' count changes
+  // nothing. Priced at or above each (at nets 2, dispersion and 6 octaves
+  // 49 against a measured 49).
+  caustics: { perOctave: 1.5, fixed: 4, perNet: 18, banded: true },
 }
 
 /** The clouds program's own params when a layer leaves them out. */
@@ -156,6 +167,9 @@ export function nebulaMoonReach(moonY: number, moon: number, H: number): number 
   return moonY - (1 + NEBULA_SHAPE.halo) * moon * (H / 1080)
 }
 
+/** The caustics program's own params when a layer leaves them out. */
+export const CAUSTICS = { cells: 14, nets: 1, dispersion: 0 } as const
+
 /** The mist program's own params when a layer leaves them out (floor: the horizon). */
 export const MIST = { floor: "horizon", rise: 90, fog: 4, wisp: 0.8 } as const
 
@@ -203,6 +217,8 @@ export const PROGRAM_HELP: Record<Program, string> = {
     'aurora curtains (draw it with blend "add": it adds light, at most 0.8 of a color): 1 to 3 curtains, each with a sharp lower hem at hem (a y, the lowest of them), folded into S-bends (fold), combed into vertical rays (rays), its light falling upward by e every height px; colors are hem, body and crown, ramped from the hem up; scale (folds across the width). The farther curtains stand higher and dimmer. Its highest hem must stay below the bar band (hem, less 70 px a curtain behind the first, less 120 px times fold), and its cover leaves the bar band clear as clouds do',
   nebula:
     'a deep night sky, opaque over its band: colors are void (the sky), dust, two emission colors and the stars and moon. A faint nebula glows around x, y (fading by e at reach px, at 1080p; reach 0: none), its warped noise blending the two emissions (scale, warp, octaves, angle, stretch) and threaded by dark dust lanes (dust) that pass red more than blue. Stars in three sizes, many faint and few bright (stars: how many; starSize: their size, px at 1080p; bright: the share of the largest drawn bright, with a soft cross), tinted toward the emissions. A shaded moon at moonX, moonY when moon (its radius, px at 1080p) is above 0: lit by phase (0 new, 0.25 lit on the right, 0.5 full), darker seas (maria), a faint earthshine on its night side. The moon is a crisp body: its top must stay below the bar band',
+  caustics:
+    'pool light: the net of bright lines a wavy water surface throws on a shallow floor, opaque over its band (or with blend "add" and a dark first color, only the light over what is behind). colors are a ramp from the floor to the light (2 to 5). cells (the net\'s cells across the width), nets (1, or 2 for a finer second net across the first), lineWidth (the lines\' core, px at 1080p; their glow reaches several times further), dispersion (0 to 1: red and blue fringes on the lines), the swell that bends the net: scale (swells across the width), warp (how far it bends; 0: none), octaves, and angle and stretch, which turn and stretch the net too (stretch above 1 along a horizontal angle lays it back in perspective). It must leave the bar band clear, as clouds do. Soft: draw it at resolution 0.5',
 }
 
 /**
@@ -220,6 +236,7 @@ export const PROGRAM_PARAMS: Record<Program, readonly string[]> = {
   mist: ["scale", "octaves", "angle", "stretch", "warp", "floor", "rise", "fog", "wisp"],
   aurora: ["scale", "curtains", "hem", "fold", "height", "rays"],
   nebula: ["x", "y", "reach", "scale", "warp", "octaves", "angle", "stretch", "dust", "stars", "starSize", "bright", "moon", "moonX", "moonY", "phase", "maria"],
+  caustics: ["cells", "nets", "lineWidth", "dispersion", "scale", "warp", "octaves", "angle", "stretch"],
 }
 
 /** The vertex shader: one triangle covering the canvas. */
@@ -351,6 +368,11 @@ uniform vec2 uMoonAt;
 uniform float uMoon;
 uniform float uPhase;
 uniform float uMaria;
+// caustics: the net's cells across the width, how many nets (1 or 2), how
+// far apart the red and blue nets sit.
+uniform float uCells;
+uniform int uNets;
+uniform float uDispersion;
 out vec4 outColor;
 
 const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
@@ -944,7 +966,7 @@ vec4 shadeA(vec2 p) {
   // light is under half a level, the sky is dark: no noise. At worst there
   // the rays gather 3.2 times the light, the three curtains add 1 + 0.72 +
   // 0.44 of it and the cap keeps 0.8: 5.53 e^-d/hs < 1/510 past
-  // d = log(2821) hs (5.53 x 510 is 2820.1).
+  // d = log(2821) hs (5.5296 x 510 is 2820.1).
   if (p.y > uHem + edge) return vec4(0.0);
   if (p.y < uHem - float(uCurtains - 1) * stagger - swing - log(2821.0) * hs) return vec4(0.0);
   // A noise cell along the curtains: scale folds across the width, two cells a fold.
@@ -1138,6 +1160,146 @@ vec3 shade(vec2 p) {
   }
   return c;
 }`,
+  caustics: `
+// Pool light: the net of light a wavy water surface throws on a shallow
+// floor, written here from the optics (lab/README.md, Pool light, says how).
+// The surface is ripples riding a long swell. Each ripple's trough is a
+// diverging lens, so it spreads its light thin over a cell of the floor,
+// and the light it sheds gathers where neighbouring cells meet: on the
+// cell borders, where the slopes on either side bend rays onto the same
+// line. The ripples' troughs are seeded points (one a grid cell, jittered
+// by CJ of the cell: the swell's warp hides the grid), so the cells are their Voronoi cells and the lines
+// those cells' borders. Near a fold the light grows as one over the square
+// root of the distance to it; the sun's disc blurs that over the line's
+// core width w. The swell refracts the whole net sideways by its slope
+// (fbmD's gradient). Shorter wavelengths bend more, so with dispersion the
+// red and blue nets sit a little apart.
+const float CJ = 0.6;
+
+// A trough's point in cell c of net k: a 16-bit hash per axis.
+vec2 trough(ivec2 c, int k) {
+  uint h = hash2(c + ivec2(9973 * k, -7919 * k));
+  return vec2(c) + 0.5 + CJ * (vec2(float(h & 65535u), float(h >> 16u)) / 65535.0 - 0.5);
+}
+
+// The border of q's cell, in cell units: how far q is from it (d), its
+// normal (n, from q toward it), and how far apart the troughs either side
+// of it are (span). Pass 1 finds the nearest trough a in the 3x3 cells
+// around q. The cell is the half-planes nearer a than each other trough b,
+// so its border is the nearest of those bisectors: (b - a) / |b - a|
+// dotted with (a + b) / 2 - q. Pass 2 tries every b in the 3x3 cells
+// around a's: with troughs jittered by CJ 0.6 of a cell, a trough further
+// off is never a nearer border (tests/caustics.test.ts checks both windows
+// against a search of every cell; past about 0.65 the 3x3 misses some,
+// and a 5x5 costs twice the hashes). The span blends the spans of the
+// bisectors within 0.08 of the nearest, so it changes smoothly where one
+// border hands over to the next.
+float border(vec2 q, int k, out vec2 n, out float span) {
+  ivec2 c = ivec2(floor(q));
+  vec2 a = vec2(0.0);
+  ivec2 ca = c;
+  float near = 1e9;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      ivec2 cell = c + ivec2(i, j);
+      vec2 s = trough(cell, k);
+      float d = dot(s - q, s - q);
+      if (d < near) {
+        near = d;
+        a = s;
+        ca = cell;
+      }
+    }
+  }
+  float ds[8];
+  float ls[8];
+  float d1 = 8.0;
+  n = vec2(1.0, 0.0);
+  int m = 0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      if (i == 0 && j == 0) continue;
+      vec2 e = trough(ca + ivec2(i, j), k) - a;
+      float inv = inversesqrt(dot(e, e));
+      float d = dot(0.5 * e + a - q, e) * inv;
+      ds[m] = d;
+      ls[m] = 1.0 / inv;
+      m++;
+      if (d < d1) {
+        d1 = d;
+        n = e * inv;
+      }
+    }
+  }
+  // Each bisector's span weighted by 1 - (d - d1) / 0.08 (none past it):
+  // continuous wherever q moves inside the cell.
+  float sw = 0.0;
+  float sl = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float wt = max(1.0 - (ds[i] - d1) / 0.08, 0.0);
+    sw += wt;
+    sl += wt * ls[i];
+  }
+  span = sl / sw;
+  return d1;
+}
+
+// A fold's light at d cell units from it, its core w wide: sqrt(w / (d + w)),
+// less what reaches the middle of a cell (half a cell from its borders), so
+// the cells go dark between the lines. 1 on the line.
+float fold(float d, float w) {
+  float f0 = sqrt(w / (0.5 + w));
+  return max(sqrt(w / (abs(d) + w)) - f0, 0.0) / (1.0 - f0);
+}
+
+// A border's strength: the troughs either side far apart have longer
+// slopes, so they shed more light onto it: 0.35 at 0.3 cells apart up to 1
+// at 1.3 and over.
+float strength(float span) { return 0.35 + 0.65 * smoothstep(0.3, 1.3, span); }
+
+// The eye takes the light in as 1 - exp(-1.6 L), 1 at a full line: two crossing saturate.
+float seen(float L) { return min((1.0 - exp(-1.6 * L)) / (1.0 - exp(-1.6)), 1.0); }
+
+vec3 shade(vec2 p) {
+  // The net in cells across the width, turned and stretched as the field.
+  vec2 q = uRot * ((p - vec2(uW, uH) * 0.5) * (uCells / uW));
+  // The swell: its slope moves the net by up to about 0.4 warp cells.
+  vec2 shift = vec2(0.0);
+  if (uWarp > 0.0) shift = 0.4 * uWarp * fbmD(field(p) + vec2(3.3, -8.1)).yz;
+  // The line's core, cell units: lineWidth (px at 1080p, given in bitmap
+  // px) and half a bitmap px, so a line never falls between pixels.
+  float lw = uLineWidth / uK;
+  float hp = 0.5 / uK;
+  float w = sqrt(lw * lw + hp * hp) * uCells / uW;
+  // The ripples' net, and with nets 2 a finer one turned against it, at
+  // 0.45 of its light.
+  vec2 n1;
+  float s1;
+  float d1 = border(q + shift, 1, n1, s1);
+  vec2 n2 = vec2(0.0);
+  float s2 = 0.0;
+  float d2 = 0.0;
+  const mat2 TURN = mat2(0.82, -0.57, 0.57, 0.82);
+  if (uNets > 1) d2 = border(TURN * (q + shift) * 1.7 + vec2(31.7, -12.9), 2, n2, s2);
+  float g1 = strength(s1);
+  float g2 = 0.45 * strength(s2);
+  float w2 = w * 1.7;
+  if (uDispersion <= 0.0) return ramp(seen(fold(d1, w) * g1 + (uNets > 1 ? fold(d2, w2) * g2 : 0.0)));
+  // Red bends least, blue most. Water's index runs about 1.331 to 1.343
+  // across the visible, so a color's push from the swell differs by about
+  // 0.012 / 0.337, some 4% of it: at dispersion 1 red and blue sit 6% of
+  // the push either side of green. Under a flat swell the sun's own slant
+  // still splits them, here by 1.5 line cores along the angle. Across one
+  // border the distance is linear, so a color's is d less the normal's
+  // share of its offset (the second net's in its own turned, finer units).
+  vec2 off = uDispersion * (0.06 * shift + vec2(1.5 * w, 0.0));
+  float o1 = dot(n1, off);
+  float o2 = dot(n2, TURN * off * 1.7);
+  float r = seen(fold(d1 + o1, w) * g1 + (uNets > 1 ? fold(d2 + o2, w2) * g2 : 0.0));
+  float g = seen(fold(d1, w) * g1 + (uNets > 1 ? fold(d2, w2) * g2 : 0.0));
+  float b = seen(fold(d1 - o1, w) * g1 + (uNets > 1 ? fold(d2 - o2, w2) * g2 : 0.0));
+  return vec3(ramp(r).r, ramp(g).g, ramp(b).b);
+}`,
 }
 
 export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
@@ -1154,6 +1316,8 @@ export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
   aurora: { body: BODIES.aurora, output: "density" },
   // A whole sky: opaque over its band.
   nebula: { body: BODIES.nebula, output: "color" },
+  // A lit floor: opaque over its band (with blend add and a dark first color, only its light).
+  caustics: { body: BODIES.caustics, output: "color" },
 }
 
 // The output is always premultiplied: the band's alpha times, for a density

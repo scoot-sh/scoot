@@ -343,8 +343,8 @@ afterglow, the default, ships them; the other looks keep the cover-cropped
 
 Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. The
-fifteen WebGL scenes (all but Observatory, the five cities, Harbor bridge and Rooftop dusk) are built on the WebGL layers and keep the signature: a subject in the
-right third (the default composition), a calm band under the bar. Their sky is the same four stops,
+sixteen WebGL scenes (all but Observatory, the five cities, Harbor bridge and Rooftop dusk) are built on the WebGL layers and keep the signature: a subject in the
+right third (the default composition), a calm band under the bar. Their sky (but Pool light's, a noon blue to a cyan haze) is the same four stops,
 from roles chosen to land on afterglow's own gradient (the `blue` and
 `magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
 afterglow it reads lavender to coral to amber like the look's own wallpaper;
@@ -375,6 +375,7 @@ coral.
 | **Valley mist** | A morning valley: a far range with a peak beside the low sun rises out of a bank of fog (`shader`, `mist`, at `resolution` 0.5) that lies between it and the near hills, its ragged top lit warm on the sun's side and the range's feet lost in it; SVG ridges in front and behind | a copper bank glowing under the sun between mauve ranges on a dark sky | a pale blush bank between dusty-blue ranges under a red sun | 3.14 |
 | **Northern lights** | Three aurora curtains (`shader`, `aurora`, `blend: "add"`) over a dark range at night: sharp green hems folding in S-bends, combed into rays, fading up through green into a magenta crown, a thin moon and stars showing through; the hems stay below the bar band | pale green hems and rays over a near-black sky, the range in dark umber | (a night scene: added light on linen's pale sky washes toward white, which is not what it is for) | 7.57 |
 | **Deep sky** | A deep night sky over a lone peak (`shader`, `nebula`): a faint violet nebula laid out as a band, a dust lane through it, stars from faint specks to a few bright crosses, and a shaded crescent moon with earthshine above the peak | a near-black sky with a dim violet band, the peak in cold blue | the sky turns a quiet gray with a pale band and darker dust; the peak in blue | 8.28 |
+| **Pool light** | A summer lagoon under a high sun (`shader`, `caustics`): the light the ripples throw on the shallow floor runs as a bright net, bent by the swell, laid back in perspective (`stretch` 3), its lines faintly fringed red and blue, the far water fading into the sky's haze | a pale net over a dark slate floor under a lavender night sky | a pale net over a deep teal floor under a pale blue sky | 3.56 |
 | **Rooftop dusk** | A city roof in the foreground (`rooftop`) at the edge beyond the focus: a wooden water tower, a vent stack, two AC boxes and a string of warm bulbs between two poles, a thin lit rim on the parapet; the sun going down behind three misty ridges; afterglow's four-stop sky | a black roof and a warm bulb string against the coral sky | an ink-blue roof on a blush sky, the bulbs faint | 0.83 |
 
 Cost is the raster budget's full-canvas passes (the budget is 8.5).

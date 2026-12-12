@@ -355,6 +355,19 @@
 //   Fixed cases (GL=only ONLY='^(nebula|warp6$)' N=0): nebula_glow 0.51-0.59,
 //     nebula_stars 0.50-0.53, nebula_mid 0.37-0.39, nebula_half 0.54-0.64,
 //     nebula_w 0.30 (warp6 beside them 0.52-0.61).
+// The caustics program, recorded 2026-12-12 (4 vCPU container, load about
+// 3.5, headless Chrome on SwiftShader):
+//   PROGRAM_EVALS.caustics from interleaved draw timings (median of 9, three
+//     runs) against warp at 1920x1080: warp 82-83 ms at 12 evaluations,
+//     203-205 at 27 (about 8.1 ms an evaluation); over the whole canvas one
+//     net 202-207 ms, two 345-354 (21.6 evaluations past the 28 ms
+//     overhead, 18.2 a net more), dispersion 7-11 ms more, the swell 13-14
+//     ms at 1 octave and 67-71 at 6, cells 40 the same as 12. Set to 4
+//     fixed, 18 a net, 1.5 an octave.
+//   Fixed cases (GL=only ONLY='^(caustics|warp6$|nebula_glow)' N=0):
+//     caustics_n1 0.58-0.59, caustics_n2 0.56-0.59, caustics_w 0.55-0.62,
+//     caustics_half 0.53-0.56, caustics_band 0.36-0.39 (warp6 beside them
+//     0.45, nebula_glow 0.46-0.48).
 // rooftop (2026-12-01, 4 vCPU container, blobs8 626-753 ms raw):
 // ONLY='^rooftop|^blobs8' TYPES=rooftop N=40 SEED=8 and SEED=9: random max
 // 0.39 and 0.50 (median 0.20); rooftop_max 0.14-0.16, rooftop_left
@@ -736,6 +749,15 @@ const FIXED = {
   nebula_mid: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "nebula", colors: ["black", "ground", "magenta", "blue", "white"], octaves: 4, reach: 220, warp: 1, stretch: 2.5, stars: 0.6, moon: 30, moonY: 0.3, top: 0, bottom: 1 }] },
   nebula_half: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "nebula", colors: ["black", "ground", "magenta", "blue", "white"], octaves: 6, reach: 900, warp: 2, stars: 1, starSize: 1.5, moon: 160, moonY: 0.6, top: 0, bottom: 1, resolution: 0.5 }] },
   nebula_w: { version: 1, horizon: 0.5, keepClear: { bar: false }, layers: [{ type: "shader", program: "nebula", colors: ["black", "ground", "magenta", "blue", "white"], octaves: 2, reach: 200, stars: 0.5, top: 0, bottom: 0.5 }, W] },
+  // Caustics at their most expensive: one net over the whole canvas with
+  // dispersion, two over half of it, one under a 4-octave swell, two under
+  // a 6-octave swell at half resolution with the most cells, and Pool
+  // light's band.
+  caustics_n1: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "caustics", colors: ["black", "cyan", "white"], nets: 1, warp: 0, dispersion: 1, top: 0, bottom: 1 }] },
+  caustics_n2: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "caustics", colors: ["black", "cyan", "white"], nets: 2, warp: 0, dispersion: 1, top: 0.5, bottom: 1 }] },
+  caustics_w: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "caustics", colors: ["black", "cyan", "white"], nets: 1, warp: 2, octaves: 4, dispersion: 1, top: 0, bottom: 1 }] },
+  caustics_half: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "caustics", colors: ["black", "cyan", "white"], nets: 2, warp: 2, octaves: 6, cells: 40, dispersion: 1, top: 0, bottom: 1, resolution: 0.5 }] },
+  caustics_band: { version: 1, horizon: 0.5, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "caustics", colors: ["black", "cyan", "white"], nets: 2, warp: 0.9, octaves: 3, stretch: 3, dispersion: 0.5, top: 0.51, feather: 200, bottom: 1.25, resolution: 0.5 }] },
 }
 
 // GL=cap: two GL layers against three (validated one layer at a time).

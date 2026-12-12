@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "name": "Pool light",
+  "description": "A summer lagoon under a high sun: the light the ripples throw on its shallow floor runs as a bright, tangled net, fading into the haze at the horizon.",
+  "seed": 23,
+  "grain": 0.03,
+  "horizon": 0.52,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": ["sky-top", "blue"],
+            "t": 0.35
+          }
+        ],
+        [0.7, "sky-mid"],
+        [
+          1,
+          {
+            "mix": ["horizon", "cyan"],
+            "t": 0.25
+          }
+        ]
+      ]
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": 0.2,
+      "r": 64,
+      "halo": 2.5
+    },
+    {
+      "type": "shader",
+      "program": "caustics",
+      "colors": [
+        {
+          "mix": ["blue", "black"],
+          "t": 0.55
+        },
+        {
+          "mix": ["cyan", "blue"],
+          "t": 0.5
+        },
+        {
+          "mix": ["white", "cyan"],
+          "t": 0.2
+        }
+      ],
+      "top": 0.51,
+      "feather": 200,
+      "bottom": 1.25,
+      "cells": 12,
+      "nets": 2,
+      "lineWidth": 1.4,
+      "stretch": 3,
+      "angle": 0,
+      "scale": 1.4,
+      "warp": 0.9,
+      "octaves": 3,
+      "dispersion": 0.5,
+      "resolution": 0.5,
+      "note": "a number, not the horizon anchor: an anchored edge is priced as the whole axis"
+    }
+  ]
+}

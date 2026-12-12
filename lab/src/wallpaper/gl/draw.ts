@@ -33,7 +33,7 @@ import {
   type ShaderMaterial,
 } from "three"
 import { clip } from "../../clip.ts"
-import { AURORA, CLOUDS, FULLSCREEN_VERTEX, MIST, NEBULA, PRELUDE, PROGRAM_DEFS, programSource, type ProgramDef } from "./programs.ts"
+import { AURORA, CAUSTICS, CLOUDS, FULLSCREEN_VERTEX, MIST, NEBULA, PRELUDE, PROGRAM_DEFS, programSource, type ProgramDef } from "./programs.ts"
 import { pitchFor, terrainMesh } from "./terrain.ts"
 import { HEIGHT_FOG_GLSL } from "./fog.ts"
 import { discRect, type GlJob, type Scene3dJob, type ShaderJob, type TerrainJob } from "./jobs.ts"
@@ -158,7 +158,7 @@ function shaderMaterial(source: string, disc: boolean): RawShaderMaterial {
   let m = shaderMaterials.get(source)
   if (!m) {
     const uniforms: Record<string, IUniform> = {}
-    for (const k of ["uSeed", "uRes", "uK", "uKy", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uLeft", "uRight", "uSun", "uHorizon", "uDensity", "uDropSize", "uStreaks", "uOpacity", "uSwell", "uGlint", "uShininess", "uHaze", "uCoverage", "uSoftness", "uLining", "uThickness", "uFloor", "uRise", "uFog", "uWisp", "uCurtains", "uHem", "uFold", "uAuroraHeight", "uRays", "uNebula", "uReach", "uDust", "uStars", "uStarSize", "uBright", "uMoonAt", "uMoon", "uPhase", "uMaria"]) uniforms[k] = { value: 0 }
+    for (const k of ["uSeed", "uRes", "uK", "uKy", "uW", "uH", "uColors", "uCount", "uScale", "uWarp", "uOctaves", "uRot", "uContrast", "uLines", "uLineWidth", "uTop", "uBottom", "uFeather", "uLeft", "uRight", "uSun", "uHorizon", "uDensity", "uDropSize", "uStreaks", "uOpacity", "uSwell", "uGlint", "uShininess", "uHaze", "uCoverage", "uSoftness", "uLining", "uThickness", "uFloor", "uRise", "uFog", "uWisp", "uCurtains", "uHem", "uFold", "uAuroraHeight", "uRays", "uNebula", "uReach", "uDust", "uStars", "uStarSize", "uBright", "uMoonAt", "uMoon", "uPhase", "uMaria", "uCells", "uNets", "uDispersion"]) uniforms[k] = { value: 0 }
     if (disc) for (const k of ["uDisc", "uLabel", "uLabelR", "uGrooves", "uTracks", "uSheen", "uSheenDir"]) uniforms[k] = { value: 0 }
     m = new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: FULLSCREEN_VERTEX, fragmentShader: source, uniforms, depthTest: false, depthWrite: false, transparent: false })
     shaderMaterials.set(source, m)
@@ -251,6 +251,10 @@ function drawShader(r: WebGLRenderer, job: ShaderJob, source: string) {
   set("uMoon", job.moon ?? NEBULA.moon)
   set("uPhase", job.phase ?? NEBULA.phase)
   set("uMaria", job.maria ?? NEBULA.maria)
+  // Every caustics job carries its own; another program's draw reads none of these.
+  set("uCells", job.cells ?? CAUSTICS.cells)
+  set("uNets", job.nets ?? CAUSTICS.nets)
+  set("uDispersion", job.dispersion ?? CAUSTICS.dispersion)
   if (!triangle) {
     triangle = new BufferGeometry()
     triangle.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
