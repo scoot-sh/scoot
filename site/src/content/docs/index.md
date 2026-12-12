@@ -42,9 +42,10 @@ the bar and the wallpaper together (the default is afterglow):
 <a href="./scoot/theming/"><img src="./looks/frostline-480.webp" alt="The frostline look: navy and rose-peach, a snow peak and a lit cabin behind the terminals, a crescent moon in the open third" loading="lazy" decoding="async" /><span>frostline</span></a>
 <a href="./scoot/theming/"><img src="./looks/graphite-480.webp" alt="The graphite look: near-black and indigo, a faint bloom over a dot grid" loading="lazy" decoding="async" /><span>graphite</span></a>
 <a href="./scoot/theming/"><img src="./looks/matte-ink-480.webp" alt="The matte-ink look: black and amber, square corners, an amber halftone field" loading="lazy" decoding="async" /><span>matte-ink</span></a>
+<a href="./scoot/theming/#add-on-looks"><img src="./looks/evergreen-480.webp" alt="The evergreen add-on look's chrome: a near-black bar and terminals and a pine-green ring over a flat snow-grey fill standing in for its photo" loading="lazy" decoding="async" /><span>evergreen (add-on)</span></a>
 </div>
 
-*Wallpapers: afterglow, [ESO/M. Kornmesser](https://www.eso.org/public/images/eso1629a/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); linen, photo by [Rodion Kutsaiev](https://unsplash.com/photos/8P-uQaTd8rw), [CC0](https://creativecommons.org/publicdomain/zero/1.0/); both cropped and mirrored.*
+*Wallpapers: afterglow, [ESO/M. Kornmesser](https://www.eso.org/public/images/eso1629a/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); linen, photo by [Rodion Kutsaiev](https://unsplash.com/photos/8P-uQaTd8rw), [CC0](https://creativecommons.org/publicdomain/zero/1.0/); both cropped and mirrored. evergreen is an [add-on](./scoot/theming.md#add-on-looks) that wears "snowy pine", a photo by [Cristina Gottardi](https://unsplash.com/photos/4L-AyDJM-yM) under the [Unsplash License](https://unsplash.com/license), which is not free, so it is shown here over its fill.*
 
 To make your own, open the [design lab](https://www.scoot.sh/lab/) in a browser: pick colors and fonts, generate a wallpaper, and export the look ([how to use it](./scoot/theming.md#make-a-look)).
 
