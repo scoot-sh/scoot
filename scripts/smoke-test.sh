@@ -1345,29 +1345,14 @@ EOF
     # are fixed bytes and scootbg's scaling is pure Rust, so the pixel is
     # the same on every machine. Frostline has one 16:9 image, which `fill`
     # crops. Afterglow lists aspects, and 800x600 (4:3) is nearest 16:10,
-    # so scootbg shows wallpaper.16x10.webp; its sky here (c9b2fa) is not
-    # the 16:9 image's (ccb5fc), so by day this proves the aspect choice
-    # too (the night files' skies, 2b2b46 and 2a2b48, are within the
-    # check's tolerance of each other).
-    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=c9b2fa
-    # Afterglow shows its night variant (wallpaper.night.16x10.webp here)
-    # from 20:00 to 06:00, local time; the session runs in UTC (TZ below),
-    # so which one shows follows the UTC clock. Within a minute of either
-    # boundary the switch can land mid-check: there either picture passes.
-    local AFTERGLOW_NIGHT_SKY=2b2b46 hhmm
-    hhmm=$(date -u +%H%M)
-    hhmm=$((10#$hhmm))
-    if [ "$hhmm" -ge 2000 ] || [ "$hhmm" -lt 600 ]; then
-        AFTERGLOW_SKY=$AFTERGLOW_NIGHT_SKY
-    fi
-    local AFTERGLOW_EITHER=""
-    case "$hhmm" in
-        1959 | 2000 | 559 | 600) AFTERGLOW_EITHER="c9b2fa $AFTERGLOW_NIGHT_SKY" ;;
-    esac
+    # so scootbg shows wallpaper.16x10.webp; its violet sky here (291e29)
+    # is not the 16:9 crop's (about 282838), so this proves the aspect
+    # choice too. Afterglow has no time-of-day variant: the same file
+    # shows day and night.
+    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=291e29
     wait_wallpaper_pixel() {
         local want="$1" what="$2"
         local wants="$want"
-        [ "$want" = "$AFTERGLOW_SKY" ] && [ -n "$AFTERGLOW_EITHER" ] && wants="$AFTERGLOW_EITHER"
         for _ in $(seq 1 75); do
             if "$SCOOT" msg screenshot --no-cursor --out "$shot" >/dev/null 2>&1; then
                 for one in $wants; do

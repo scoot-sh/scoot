@@ -289,7 +289,8 @@ fn afterglow_wearing_linen_keeps_its_bloom_and_glow_and_takes_no_position() {
     assert_eq!(worn.transition, afterglow.transition);
     assert_eq!(worn.duration_ms, Some(1100));
     assert_eq!(worn.feather, afterglow.feather);
-    assert_eq!(worn.glow.as_deref(), Some("#fd8c60"));
+    assert_eq!(worn.glow.as_deref(), afterglow.glow.as_deref());
+    assert_eq!(worn.glow.as_deref(), Some("#f2b35c"));
     assert_eq!(worn.image, linen.image);
     assert_eq!(worn.fill, linen.fill);
     // Linen names no subject, so afterglow's bloom opens from linen's

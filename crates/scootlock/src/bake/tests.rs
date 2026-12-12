@@ -406,8 +406,9 @@ const LOOKS: [&str; 8] = [
 fn the_shipped_looks_put_the_lock_text_opposite_their_subject() {
     for (name, look) in shipped_looks() {
         let side = match name.as_str() {
-            // Their scenes put the subject on the left.
-            "frostline" | "sumi" => Side::Right,
+            // Their scenes put the subject on the left; afterglow's photo
+            // has its sun there and sets `text-side = "right"` itself.
+            "frostline" | "sumi" | "afterglow" => Side::Right,
             _ => Side::Left,
         };
         assert_eq!(look.side, side, "{name}");
