@@ -221,7 +221,7 @@ if git -C "$WORK" log --format='%an <%ae>' | sort -u | grep -qv '^scoot <scoot@s
   die "the copied repo still carries another identity"
 fi
 
-# App configs: colours from the look's own app leaves where it has them
+# App configs: colors from the look's own app leaves where it has them
 # (Helix, btop), the terminal palette everywhere else.
 mkdir -p "$XDG_CONFIG_HOME/helix/themes" "$XDG_CONFIG_HOME/btop/themes" \
   "$XDG_CONFIG_HOME/lazygit" "$XDG_CONFIG_HOME/fastfetch"
@@ -438,7 +438,7 @@ EOF
   for leaf in helix/themes/scoot-look.toml:helix.toml btop/themes/scoot-look.theme:btop.theme; do
     src=$SCOOT_LOOK_STATE/look/apps/${leaf#*:}
     if [ -f "$src" ]; then ln -sf "$src" "$XDG_CONFIG_HOME/${leaf%%:*}"
-    else echo "promo-shots: the look has no apps/${leaf#*:}; that app keeps its own colours" >&2; fi
+    else echo "promo-shots: the look has no apps/${leaf#*:}; that app keeps its own colors" >&2; fi
   done
   # The look's wallpaper on screen before anything is shot.
   i=0; until scootbg query 2>/dev/null | grep -q '"shows":{"image"'; do
