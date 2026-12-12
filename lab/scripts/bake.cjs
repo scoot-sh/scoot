@@ -215,10 +215,12 @@ const MAX_MS = 60_000
 /**
  * The default buffer budget per job, in MB (10^6 bytes). The largest a valid
  * spec can reach at 4K (three full-size GL layers, the LIMITS.gl cap, about
- * 796 MB, plus a style chain that reads the G-buffer, about 299 MB more:
- * 1095 MB by estimateBytes; every shipped stage is point-wise, so a chain
- * draws one pass into one target) is under it, so every scene passes at
- * every size up to 4K and an 8K GL bake is refused.
+ * 796 MB, plus a style chain that reads the G-buffer and holds the most
+ * targets, about 353 MB more: 1149 MB by estimateBytes) is under it, so
+ * every scene passes at every size up to 4K and an 8K GL bake is refused.
+ * The chain that holds the most is two lens-only films (film, the one
+ * convolution stage, fills 6 of the 12 passes): 2 full-size, 2 half-size and
+ * 2 quarter-size targets live at once; a point-wise chain holds one target.
  */
 const MAX_MB = 1280
 /** The samples of the GL canvas's multisampled buffer (antialias: true; Chromium takes 4). */

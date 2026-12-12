@@ -613,6 +613,10 @@ export const LAB_APPROXIMATIONS = [
     what: "A scene's style chain (its top-level `style` stages) runs over the raster only: the live SVG preview omits it, and the raster the lab paints and the baked WebP include it. Like a GL layer, the WebP is baked in headless Chromium's SwiftShader; the lab on a real GPU can differ from it by a level here and there.",
   },
   {
+    id: "film-grain-at-preview-size",
+    what: "The film style stage's grain cell is grainSize design px rounded to whole output px, at least 1: a lab preview narrower than the 1920-wide reference draws grain at least one preview pixel wide, so it is coarser in design px than the 2560x1440 bake scootbg loads. Bloom, halation and the vignette scale with the output and match.",
+  },
+  {
     id: "default-bar-sample-data",
     what: "With the built-in default bar (lab.setBarLayout(\"default\")) the lab draws every module of crates/scootbar/default-bar.toml with sample data: four workspaces, a sample window title, Wi-Fi, volume, battery, a playing track, brightness, three tray items. scootbar drops a module whose source is absent and shows the session's own values, so a headless native shot (PROFILE=laptop) has no volume, media, Bluetooth or tray, a wired network icon and its own title and clock. Layout, spacing, colors and opacity match.",
   },
