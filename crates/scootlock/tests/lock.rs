@@ -878,9 +878,11 @@ fn unplugging_the_named_output_moves_the_field_to_the_keyboards_output() {
     wait_drawn(&session, 3);
     type_text(&session, "x");
     wait_field_only_on(&session, 3, 3, "the field on the named output");
-    // The named output (the newest) goes: the field, with what was typed,
-    // comes to the keyboard's output 2, not the first output.
+    // The named output (the newest) goes: the field comes to the
+    // keyboard's output 2, not the first output. Another key keeps the
+    // half-typed password from its 10 s idle wipe on a slow machine.
     hotplug.send(&session, b"-", 2);
+    type_text(&session, "y");
     wait_field_only_on(&session, 2, 2, "the field on the keyboard's output");
     assert!(locked(&session));
     assert!(child.0.try_wait().unwrap().is_none(), "the locker exited");
