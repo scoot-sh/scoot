@@ -116,7 +116,9 @@ night = "20:00"
   with a warning in scootbg's log.
 - **Under a look,** `[wallpaper.times]` alone in your config keeps the
   look's wallpaper and its variants, with your times. Any other
-  `[wallpaper]` key makes the whole section yours, as before.
+  `[wallpaper]` key makes the whole section yours, as before. A key that
+  is misspelled or of the wrong type does not: it is refused by name in
+  scoot's log and reload reply, and the look's wallpaper keeps showing.
 
 Two variants naming the same conditions, a variant naming none, more than
 eight, and a variant beside a `color` or a URL `image` are refused.
