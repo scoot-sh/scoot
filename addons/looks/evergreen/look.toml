@@ -12,7 +12,8 @@
 # (4.3:1) and the brightest snow beside it (3.6:1).
 # Urgent is a crisp signal red, the only warm hue. No app colors in the
 # bar, a plain ring (ring-tint 0), terminals at 0.9, so the snow lifts
-# their background a little (foreground 12.4:1 over the brightest snow).
+# their background a little (foreground 12.2:1 over any wallpaper, white
+# included, as scoot-look contrast reports it).
 #
 # `polarity` describes the chrome, never the wallpaper: this is a dark
 # look over a light picture. The lock screen's scrim follows the

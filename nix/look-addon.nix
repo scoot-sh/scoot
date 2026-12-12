@@ -18,7 +18,10 @@
 # `passthru.lookSource` is the same directory as a plain source path:
 # `programs.scoot.looks` takes the package, forces its derivation (so the
 # licence check runs) and reads the look from here at evaluation, with no
-# import-from-derivation.
+# import-from-derivation. Read directly, `pkgs.<addon>.lookSource` skips
+# nixpkgs' check: it is only reached by reaching into passthru on purpose,
+# and every module path goes through `lookItem`
+# (nix/lib/look-shipped.nix), which forces the derivation first.
 {
   lib,
   stdenvNoCC,
