@@ -78,8 +78,8 @@ pub struct Options {
     pub font: Option<PathBuf>,
     /// `--ready-fd FD`: the inherited descriptor to write the ready line to.
     pub ready_fd: Option<i32>,
-    /// `--output NAME`: the output the field starts on while no lock
-    /// surface has the keyboard.
+    /// `--output NAME`: the output that shows the field while it is
+    /// there, whichever output has the keyboard.
     pub output: Option<String>,
     /// Where the user's picture is read: AccountsService's
     /// [`avatar::ICONS_DIR`] when `None`. Not on the command line; the

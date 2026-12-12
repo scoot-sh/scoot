@@ -637,27 +637,103 @@ fn a_look_without_motion_holds_the_field_still_while_checking() {
     assert_eq!(pictures, 1, "the field moved under reduced motion");
 }
 
+/// The pointer's x on output `id` of the harness's 1600 px wide outputs,
+/// laid left to right: scoot gives the lock surface under the pointer the
+/// keyboard when the lock goes up.
+fn x_on_output(id: u32) -> u32 {
+    (id - 1) * 1600 + 800
+}
+
+/// Wait until the field's ring is on output `on` and on no other of the
+/// first `outputs`.
+fn wait_field_only_on(session: &Session, on: u64, outputs: u64, what: &str) {
+    let (x, y) = ring_probe();
+    wait(what, || {
+        (1..=outputs).all(|id| (session.scoot_screenshot(id).at(x, y) == ACCENT) == (id == on))
+    });
+}
+
+/// A locker for `--output NAME` (`None`: no `--output`).
+fn locker_on(session: &Session, output: Option<&str>) -> Reaper {
+    let mut command = locker_command(session, "password:hunter2");
+    if let Some(output) = output {
+        command.env("SCOOTLOCK_CHILD_OUTPUT", output);
+    }
+    Reaper(command.spawn().unwrap())
+}
+
+/// Clear the field, type the right password and expect the unlock.
+fn unlock(session: &Session, child: &mut Reaper) {
+    key(session, "Escape");
+    type_text(session, "hunter2");
+    key(session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+    assert!(!locked(session));
+}
+
 #[test]
-fn an_output_name_that_matches_nothing_still_shows_the_field() {
+fn the_named_output_holds_the_field_wherever_the_keyboard_is() {
+    let Some(session) = session("named", 3) else {
+        return;
+    };
+    // The keyboard goes to output 2's lock surface (the pointer is there);
+    // the field goes to output 3, as named.
+    ipc_ok(
+        &session,
+        &format!(
+            r#"{{"type":"pointer_move","x":{},"y":500}}"#,
+            x_on_output(2)
+        ),
+    );
+    let mut child = locker_on(&session, Some("headless-3"));
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 3);
+    // Typing on output 2's keyboard fills the field on output 3.
+    type_text(&session, "x");
+    wait_field_only_on(&session, 3, 3, "the field on output 3 only");
+    unlock(&session, &mut child);
+}
+
+#[test]
+fn an_output_name_that_matches_nothing_puts_the_field_on_the_keyboards_output() {
     let Some(session) = session("output", 2) else {
         return;
     };
+    ipc_ok(
+        &session,
+        &format!(
+            r#"{{"type":"pointer_move","x":{},"y":500}}"#,
+            x_on_output(2)
+        ),
+    );
     // `--output NAME` for an output that is not there: the lock still
-    // happens and the field is still on a screen.
-    let mut command = locker_command(&session, "password:hunter2");
-    command.env("SCOOTLOCK_CHILD_OUTPUT", "no-such-output");
-    let mut child = Reaper(command.spawn().unwrap());
+    // happens and the field is on the keyboard's output.
+    let mut child = locker_on(&session, Some("no-such-output"));
     wait("locked", || locked(&session));
     wait_drawn(&session, 2);
-    let (x, y) = ring_probe();
     type_text(&session, "x");
-    wait("the field's ring on an output", || {
-        (1..=2).any(|id| session.scoot_screenshot(id).at(x, y) == ACCENT)
-    });
-    key(&session, "Escape");
-    type_text(&session, "hunter2");
-    key(&session, "Return");
-    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+    wait_field_only_on(&session, 2, 2, "the field on the keyboard's output");
+    unlock(&session, &mut child);
+}
+
+#[test]
+fn without_a_name_the_field_follows_the_keyboard() {
+    let Some(session) = session("nameless", 2) else {
+        return;
+    };
+    ipc_ok(
+        &session,
+        &format!(
+            r#"{{"type":"pointer_move","x":{},"y":500}}"#,
+            x_on_output(2)
+        ),
+    );
+    let mut child = locker_on(&session, None);
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 2);
+    type_text(&session, "x");
+    wait_field_only_on(&session, 2, 2, "the field on the keyboard's output");
+    unlock(&session, &mut child);
 }
 
 /// A FIFO the compositor reads as its test hotplug control (scoot's
@@ -782,4 +858,31 @@ fn unplugging_the_output_with_the_field_moves_it_and_the_lock_holds() {
     key(&session, "Return");
     assert_eq!(wait_exit(&mut child.0).code(), Some(0));
     assert!(!locked(&session));
+}
+
+#[test]
+fn unplugging_the_named_output_moves_the_field_to_the_keyboards_output() {
+    let hotplug = Hotplug::new("unplug-named");
+    let Some(session) = hotplug.session("unplug-named", 3) else {
+        return;
+    };
+    ipc_ok(
+        &session,
+        &format!(
+            r#"{{"type":"pointer_move","x":{},"y":500}}"#,
+            x_on_output(2)
+        ),
+    );
+    let mut child = locker_on(&session, Some("headless-3"));
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 3);
+    type_text(&session, "x");
+    wait_field_only_on(&session, 3, 3, "the field on the named output");
+    // The named output (the newest) goes: the field, with what was typed,
+    // comes to the keyboard's output 2, not the first output.
+    hotplug.send(&session, b"-", 2);
+    wait_field_only_on(&session, 2, 2, "the field on the keyboard's output");
+    assert!(locked(&session));
+    assert!(child.0.try_wait().unwrap().is_none(), "the locker exited");
+    unlock(&session, &mut child);
 }

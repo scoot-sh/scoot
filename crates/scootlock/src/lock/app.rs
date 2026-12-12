@@ -119,8 +119,8 @@ pub struct App {
     pub outputs: Vec<Output>,
     /// The output whose lock surface has the keyboard.
     pub focus: Option<u32>,
-    /// `--output NAME`: where the field starts while no lock surface has
-    /// the keyboard.
+    /// `--output NAME`: the output that shows the field while it is
+    /// there, over the keyboard's ([`card_output`]).
     pub start_output: Option<String>,
     /// The field, typing into locked pages ([`crate::secret`]). While a
     /// check runs it keeps its bytes, disabled, so it draws its own dots;
@@ -614,24 +614,26 @@ pub struct CardCandidate<'a> {
     pub configured: bool,
 }
 
-/// The output that shows the card: the one whose lock surface has the
-/// keyboard (`focus`), else the configured output named `start`
-/// (`--output NAME`), else the first configured one.
+/// The output that shows the card: the configured output named `start`
+/// (`--output NAME`), whichever output has the keyboard; else the one
+/// whose lock surface has the keyboard (`focus`); else the first
+/// configured one. Keys reach the field from any lock surface, so the
+/// card need not be where the keyboard is.
 pub fn card_output<'a>(
     focus: Option<u32>,
     start: Option<&str>,
     outputs: impl Iterator<Item = CardCandidate<'a>> + Clone,
 ) -> Option<u32> {
-    if let Some(focus) = focus
-        && outputs.clone().any(|o| o.global == focus)
-    {
-        return Some(focus);
-    }
-    let mut configured = outputs.filter(|o| o.configured);
+    let mut configured = outputs.clone().filter(|o| o.configured);
     if let Some(start) = start
         && let Some(named) = configured.clone().find(|o| o.name == Some(start))
     {
         return Some(named.global);
+    }
+    if let Some(focus) = focus
+        && outputs.clone().any(|o| o.global == focus)
+    {
+        return Some(focus);
     }
     configured.next().map(|o| o.global)
 }
