@@ -141,6 +141,50 @@ fn a_bad_user_time_under_a_look_keeps_the_look_wallpaper_and_is_reported() {
         "the wallpaper is usable: {:?}",
         loaded.wallpaper
     );
-    assert_eq!(loaded.dropped_times.len(), 1, "{:?}", loaded.dropped_times);
-    assert!(loaded.dropped_times[0].contains("8pm"));
+    assert_eq!(
+        loaded.wallpaper_left_out.len(),
+        1,
+        "{:?}",
+        loaded.wallpaper_left_out
+    );
+    assert!(loaded.wallpaper_left_out[0].contains("8pm"));
+}
+
+#[test]
+fn an_unknown_time_key_or_a_non_string_time_under_a_look_is_reported_not_dropped() {
+    let layer = parse_layer(LAYER).expect("parses");
+    for (text, needle) in [
+        (
+            "[wallpaper.times]\nnite = \"21:00\"\n",
+            "wallpaper.times.nite",
+        ),
+        ("[wallpaper.times]\nnight = 2100\n", "wallpaper.times.night"),
+        (
+            "[wallpaper.times]\nnite = \"21:00\"\ndusk = \"17:30\"\n",
+            "wallpaper.times.nite",
+        ),
+    ] {
+        let (merged, shadowed) = merge_layer(user(text), &layer);
+        assert!(shadowed.is_empty(), "{text}: {shadowed:?}");
+        let loaded = LoadedConfig::from_file(merged);
+        match &loaded.wallpaper {
+            WallpaperSetting::Section(section) => assert!(
+                section.json.contains("wallpaper.night.webp"),
+                "{text}: the look's wallpaper and variants stand: {}",
+                section.json
+            ),
+            other => panic!("{text}: the look's wallpaper stays usable, got {other:?}"),
+        }
+        assert_eq!(
+            loaded.wallpaper_left_out.len(),
+            1,
+            "{text}: {:?}",
+            loaded.wallpaper_left_out
+        );
+        assert!(
+            loaded.wallpaper_left_out[0].contains(needle),
+            "{text}: {:?}",
+            loaded.wallpaper_left_out
+        );
+    }
 }

@@ -882,11 +882,13 @@ pub struct LoadedConfig {
     /// problem (named; startup logs it and runs nothing, a reload refuses
     /// the field).
     pub wallpaper: WallpaperSetting,
-    /// `[wallpaper.times]` values left out of `wallpaper`, one line each
-    /// (see `wallpaper::section::check_times`): the wallpaper still shows,
-    /// with the default for each. Logged at load; a reload refuses them by
-    /// name.
-    pub dropped_times: Vec<String>,
+    /// What was left out of the user's `[wallpaper]` while a wallpaper
+    /// still shows, one line each, naming its key: `[wallpaper.times]`
+    /// values (see `wallpaper::section::check_times`; the default stands
+    /// in for each), and, under a look whose section the user's keeps,
+    /// whatever else in the user's section was refused (see
+    /// `merge_layer`). Logged at load; a reload refuses each by name.
+    pub wallpaper_left_out: Vec<String>,
     /// `[accessibility]`: what the shell apps are told over IPC
     /// (`reduce-transparency`), all off by default.
     pub accessibility: scoot_ipc::Accessibility,
@@ -941,7 +943,7 @@ impl LoadedConfig {
             floating_modifier: DEFAULT_DRAG_MODIFIER,
             invalid_floating_modifier: None,
             wallpaper: WallpaperSetting::Absent,
-            dropped_times: Vec::new(),
+            wallpaper_left_out: Vec::new(),
             animation: super::animation::AnimationSettings::default(),
             accessibility: scoot_ipc::Accessibility::default(),
             toast: super::toast::ToastSettings::default(),
@@ -1055,13 +1057,13 @@ impl LoadedConfig {
             invalid_scope: invalid_switcher_scope,
         } = file.switcher.unwrap_or_default().resolve();
         let lock = file.lock.unwrap_or_default().resolve();
-        let dropped_times = file
+        let wallpaper_left_out = file
             .wallpaper
             .as_ref()
             .map(|wallpaper| wallpaper.dropped_times.clone())
             .unwrap_or_default();
-        for problem in &dropped_times {
-            tracing::warn!(%problem, "[wallpaper.times]: a time left out");
+        for problem in &wallpaper_left_out {
+            tracing::warn!(%problem, "[wallpaper]: left out; the wallpaper still shows");
         }
         let wallpaper =
             WallpaperSetting::resolve(file.wallpaper, path, std::env::var_os("HOME").as_deref());
@@ -1090,7 +1092,7 @@ impl LoadedConfig {
                 floating_modifier,
                 invalid_floating_modifier,
                 wallpaper,
-                dropped_times,
+                wallpaper_left_out,
                 animation,
                 accessibility,
                 toast,
@@ -1820,10 +1822,18 @@ fn merge_layer(mut user: FileConfig, layer: &LayerFile) -> (FileConfig, Vec<Stri
             // section and lays the user's times over it: the times are the
             // user's own clock, never a look's (the layer cannot carry
             // them: `validate_layer_wallpaper`).
+            // What the user's section got wrong (an unknown key, a value of
+            // the wrong type) left it with no key of its own, so the look's
+            // stands; the problems go along to be reported, never dropped.
             let mine = user.wallpaper.take().unwrap_or_default();
             let mut wallpaper = layer_wallpaper.clone();
             wallpaper.times = mine.times;
             wallpaper.dropped_times = mine.dropped_times;
+            wallpaper.dropped_times.extend(
+                mine.problems
+                    .into_iter()
+                    .map(|problem| format!("{problem}; left out, the look's wallpaper shows")),
+            );
             user.wallpaper = Some(wallpaper);
         }
     }

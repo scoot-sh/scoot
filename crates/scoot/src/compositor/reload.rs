@@ -1367,11 +1367,15 @@ impl State {
     /// drawn on the background layer, which a locked frame does not show.
     fn apply_wallpaper_reload(&mut self, fresh: &LoadedConfig, report: &mut Report) {
         // A bad time costs only itself: the section goes on with the
-        // default in its place, and the reply names what was left out.
-        for problem in &fresh.dropped_times {
-            report
-                .refused
-                .push(refused(field::WALLPAPER_TIMES, problem));
+        // default in its place, and the reply names what was left out --
+        // under `wallpaper.times` when the problem is about the times.
+        for problem in &fresh.wallpaper_left_out {
+            let name = if problem.contains("`wallpaper.times") {
+                field::WALLPAPER_TIMES
+            } else {
+                field::WALLPAPER
+            };
+            report.refused.push(refused(name, problem));
         }
         match self.reload_wallpaper(&fresh.wallpaper) {
             Reloaded::Unchanged => {}
