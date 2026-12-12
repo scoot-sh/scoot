@@ -81,7 +81,7 @@ color = "#2B3648"
 | `fonts.nix` | `ui`, `sans` or `mono` to one to eight nixpkgs attribute paths (`Name.segment`), resolved with `lib.attrByPath` against `pkgs`. Nix only; elsewhere families resolve with `fc-match`. |
 | `opacity` | `bar`, `popups`, `terminal`: 0.0 to 1.0, default 1.0. |
 | `shape` | `radius`: 0 to 64, default 0. `ring-width`: 0 to 64, required. `ring-inactive-width`: default `ring-width`. `ring-tint`: 0.0 to 1.0, how far the focused ring's hue turns toward its window's app hue (the compositor's `focus_ring_app_tint`); unset renders nothing. `ring-glow`: 0.0 to 1.0, a soft glow of the focused ring's color in the gaps (`focus_ring_glow`); unset means no glow. There is no `gap`: set it in the compositor's `[layout] gap`. |
-| `effects` | All optional and unset by default. `shadow`: `none`, `soft`, `deep` or `glow`. `fill`: `solid` or `gradient`. `motion`: `none`, `ease-out` or `spring`. `motion-duration-ms`: 0 to 1000. `motion-bounce`: 0.0 to 1.0. scootnotify, scootlaunch and scootbar read these. `backdrop`: `none` or `frosted`; `backdrop-tint`: 0.0 to 1.0; `backdrop-blur`: 0 to 64; scootnotify alone reads these ([Frosted backdrop](../scootnotify/configure.md#frosted-backdrop)). See [notification depth](../scootnotify/configure.md#depth) and [motion](../scootnotify/configure.md#motion), the [launcher's](../scootlaunch/panel.md#depth-and-motion) and the [bar's](../scootbar/configure.md#shape-opacity-and-depth). To set them for every look, use the `[effects]`, `[card]` and `[title]` tables of `notify.toml` and `launch.toml` ([notifier](../scootnotify/configure.md#effects-over-any-look), [launcher](../scootlaunch/panel.md#effects-over-any-look)) and the `[effects]` table of `bar.toml` ([bar](../scootbar/configure.md#effects-over-any-look)). |
+| `effects` | All optional and unset by default. `shadow`: `none`, `soft`, `deep` or `glow`. `fill`: `solid` or `gradient`. `motion`: `none`, `ease-out` or `spring`. `motion-duration-ms`: 0 to 1000. `motion-bounce`: 0.0 to 1.0. scootnotify, scootlaunch and scootbar read these; scootlock reads `motion` and `motion-bounce` for its password field ([scootlock](../scootlock/index.md#motion)). `backdrop`: `none` or `frosted`; `backdrop-tint`: 0.0 to 1.0; `backdrop-blur`: 0 to 64; scootnotify alone reads these ([Frosted backdrop](../scootnotify/configure.md#frosted-backdrop)). See [notification depth](../scootnotify/configure.md#depth) and [motion](../scootnotify/configure.md#motion), the [launcher's](../scootlaunch/panel.md#depth-and-motion) and the [bar's](../scootbar/configure.md#shape-opacity-and-depth). To set them for every look, use the `[effects]`, `[card]` and `[title]` tables of `notify.toml` and `launch.toml` ([notifier](../scootnotify/configure.md#effects-over-any-look), [launcher](../scootlaunch/panel.md#effects-over-any-look)) and the `[effects]` table of `bar.toml` ([bar](../scootbar/configure.md#effects-over-any-look)). |
 | `state` | Optional state ladder: popup row fills, the frame's hairline and a lit top edge, and the notification cards' ring, hover fills and first button, each a color role at an alpha. See [State ladder](#state-ladder). |
 | `cursor` | `theme`: name, required. `size`: 4 to 256, default 24. `accent`: `#rrggbb` or `"none"`, default `focus`. `body`: optional `#rrggbb`, left alone unless set. |
 | `wallpaper` | One unit, never merged per key: `image` or `color`, never both. `image` is a path inside the look dir, or `https://` plus a required 64-hex `sha256`. `mode`: `fill`, `fit`, `stretch`, `center` or `tile` (image only). `fill`: default `background` (image only). `transition`: `none`, `fade`, `wipe`, `grow`, `bloom`, `curtain`, `dawn` or `dusk`, default `none` ([Transitions](../scootbg/transitions.md)). Only with an animating `transition`: `duration-ms`, 0 to 60000, default 500; `position`, `"X,Y"` fractions where a bloom or grow opens; `feather`, a wipe's or grow's soft edge in pixels, 0 to 8192, default 3 % of the shorter side, 0 for a hard edge; `glow`, a `#rrggbb` lit in the soft front, usually the accent. |
@@ -372,12 +372,14 @@ says to move the text color further from the fill.
   every open; scootnotify at start and on `msg reload --look`, which
   `scoot look apply` sends.
 - `greet.toml`: the login screen's look, read at system build time only,
-  and the lock screen's, read by scootlock each time it locks. It never
-  carries `[effects]`. Two keys are the lock screen's own: `text-side`
-  (from `[apps.scootlock] text-side`, else away from the subject of the
-  `wallpaper.scene.json` beside the look's wallpaper image; absent, the
-  left) and `display-font` (from `fonts.display`). Neither is an
-  `[apps.scootgreet]` override.
+  and the lock screen's, read by scootlock each time it locks. Four keys
+  are the lock screen's own: `text-side` (from `[apps.scootlock]
+  text-side`, else away from the subject of the `wallpaper.scene.json`
+  beside the look's wallpaper image; absent, the left), `display-font`
+  (from `fonts.display`), and `motion` and `motion-bounce` (from
+  `[effects]`, each only when the look sets it). None is an
+  `[apps.scootgreet]` override, and no other `[effects]` key reaches the
+  fragment.
 - `gtk/gtk-3.0.css`: the look's selection as direct rules.
   `gtk/gtk-4.0.css`: the accent and surfaces as libadwaita's named colors
   plus matching `:root` vars (plain GTK 4 widgets keep the stock accent).
