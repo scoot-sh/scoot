@@ -39,6 +39,11 @@
 #     moment the manager answers down (T14 pins the stall: a stop that
 #     wakes the waiter followed by unanswered re-asks must still exit
 #     within ~2 s);
+#   - every background child (the bus waiter, the agent watcher) is
+#     forked with the launcher's signal traps dropped, so a reap's TERM
+#     landing just after the fork kills it instead of being dropped or
+#     running the launcher's cleanup in the child (T25, structural:
+#     the race sits inside the shell, out of a fake's reach);
 #   - without `timeout(1)` the wait runs bare (no 5-minute stall bound)
 #     and the session still works;
 #   - with no user manager at all the launcher execs bare `scoot --tty`
@@ -1172,6 +1177,38 @@ grep -q -F "found 2 new Wayland sockets" "$HARNESS_STATE/journal.log" 2>/dev/nul
     || bad "T24: the refusal never reached the system journal"
 grep -q -F -e "-t scoot-session" "$HARNESS_STATE/calls.log" || bad "T24: journal entry not tagged scoot-session"
 ok "T24: a refused login leaves its reason in the journal (tag scoot-session)"
+
+# --- T25: no background child is forked under the launcher's traps ---
+# A child inherits the launcher's HUP/INT/TERM trap handlers until its
+# shell resets them, a moment after the fork. A reap's TERM landing in
+# that moment is either dropped (dash marks it pending, then clears the
+# trap: the waiter lives on and the reap's `wait` blocks until it
+# exits -- up to the 300 s bound, the session ending that late) or runs
+# the launcher's own `cleanup; exit 143` in the child (stopping a live
+# session through a manager re-exec). Measured under load: both. No
+# fake can stretch that moment from outside the shell, so the guard is
+# pinned structurally: every background child the launcher forks goes
+# through `spawn_untrapped`, which drops the traps around the fork and
+# re-arms them after, so the child starts with default dispositions and
+# the kernel delivers the TERM whatever it is doing. Spawns inside
+# `supervise_agent` run in its child, under its own traps, and are exempt.
+# Stress evidence (the T14 loop under load) is in the PR that added it.
+spawns="$(awk '
+    /^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(\).*/, "", fn) }
+    /^}/ { fn = "" }
+    /^[[:space:]]*#/ { next }
+    /[^&]&[[:space:]]*$/ {
+        if (fn != "spawn_untrapped" && fn != "supervise_agent") print NR ": " $0
+    }
+' "$LAUNCHER")"
+[ -z "$spawns" ] || bad "T25: background spawn under the launcher's traps (use spawn_untrapped): $spawns"
+grep -q '^spawn_untrapped() {' "$LAUNCHER" || bad "T25: launcher has no spawn_untrapped"
+untrapped="$(awk '/^spawn_untrapped\(\) \{/,/^}/' "$LAUNCHER")"
+printf '%s\n' "$untrapped" | grep -q 'trap - HUP INT TERM' \
+    || bad "T25: spawn_untrapped does not drop the launcher's traps before forking"
+printf '%s\n' "$untrapped" | grep -q 'arm_traps' \
+    || bad "T25: spawn_untrapped does not re-arm the launcher's traps after forking"
+ok "T25: every background child is forked with the launcher's traps dropped"
 
 echo "---"
 echo "$PASS/$TOTAL asserts passed"
