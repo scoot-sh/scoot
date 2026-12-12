@@ -548,7 +548,7 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
           const k1080 = H / job.H
           const hemY = job.hem
           const lift = ((job.curtains - 1) * 70 + job.fold * 120) * (job.H / 1080)
-          const reach = hemY - lift - Math.log(2820) * job.height * (job.H / 1080)
+          const reach = hemY - lift - Math.log(2821) * job.height * (job.H / 1080)
           let below = 0
           let above = 0
           let lit = 0
@@ -605,14 +605,15 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
 
     // 2e. The nebula program on its real pixels. With nothing in it, every
     // pixel is its void color. Its glow stops where nebulaRadius says (the
-    // cost model's box) and fades out before it (no hard edge), lies along the angle with stretch, and its dust
+    // cost model's box) and fades out before it (no unlit px beside one 2 levels up), lies along the angle with stretch, and its dust
     // passes red more than blue. Its stars keep their light at every
     // output size and resolution (the pixel's footprint is added to their
     // width), most of them faint and a few bright. Its moon is lit on the
     // side its phase says, shows earthshine at new moon, keeps its halo
-    // inside twice its radius, and never draws above its top (moonY less
-    // its radius, the validator's bound) by more than a pixel (checked at new
-    // moon, where it has no halo: the halo is faint light, not its body).
+    // inside twice its radius (so the validator's bound, moonY less twice
+    // its radius, holds its light), and its disc never draws above its top
+    // (moonY less its radius) by more than a pixel (checked at new moon,
+    // where it has no halo).
     {
       const { nebulaRadius } = await import("../src/wallpaper/gl/programs.ts")
       const nebulaJob = (extra, colors, out = { w: 1920, h: 1080 }) => {
@@ -695,13 +696,18 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
               flux += px[j]
             }
           }
-          // A hard edge: next to a dark px (1 or less), one 3 or more levels up.
+          // A hard edge in the glow's outer ring (past 0.6 of its radius,
+          // where the shader stops; inside, the wisps' noise can fall to 0
+          // within a pixel): next to an unlit px (0), across or down, one 2
+          // or more levels up. The glow is under half a level where the
+          // shader stops, so it fades to 0 through 1 there; an early stop
+          // leaves a seam of 2 or more (at far 2.0 with warp 0, up to 4.7 levels).
+          const ring = (x, y) => Math.hypot((x + 0.5) / kx - job.W / 2, (y + 0.5) / kx - job.H / 2) > 0.6 * R
           let edges = 0
           for (let y = 0; y < H; y++) {
-            for (let x = 1; x < W; x++) {
+            for (let x = 0; x < W; x++) {
               const a = px[i(x, y)]
-              const b = px[i(x - 1, y)]
-              if (Math.min(a, b) <= 1 && Math.abs(a - b) >= 3) edges++
+              for (const b of [x > 0 ? px[i(x - 1, y)] : -1, y > 0 ? px[i(x, y - 1)] : -1]) if (b >= 0 && Math.min(a, b) === 0 && Math.abs(a - b) >= 2 && ring(x, y)) edges++
             }
           }
           r.edges = edges
@@ -769,7 +775,7 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
         N.new.discMax >= 5 && N.new.discMax <= 20 && N.new.ring === 0 && N.full.ring > 0 &&
         [N.new, N.right, N.left, N.full].every((m) => m.beyond === 0) &&
         N.new.moonHigh >= -1
-      if (!ok) failed++
+            if (!ok) failed++
       console.log(
         `${ok ? "ok  " : "FAIL"}  nebula: empty off its void by ${N.empty.off}; glow lit px past its radius ${N.glow.past + N.long.past + N.dust.past}, hard edges ${N.glow.edges + N.long.edges + N.calm.edges}, brightest ${N.glow.max}, box ${N.glow.long.toFixed(2)}:1 (stretch 4: ${N.long.long.toFixed(2)}:1); dust: ${N.dust.redder} px redder than blue (${N.dust.bluer} bluer, ${N.glow.redder} with none); stars ${N.stars.hash === N.stars2.hash ? "the same twice" : "differ"}, the smallest stars' light at 4K ${(N.tiny4k.flux / N.tiny.flux).toFixed(3)}x, at resolution 0.5 ${(N.tinyHalf.flux / N.tiny.flux).toFixed(3)}x and 0.25 ${(N.tinyQuarter.flux / N.tiny.flux).toFixed(3)}x the 1080p's, ${N.stars.p3} of ${Math.round(candidates)} stars show (${N.stars.p16} at 16 or more, ${N.stars.p128} at 128 or more), crosses add ${((N.crosses.flux / N.stars.flux - 1) * 100).toFixed(1)}%; moon lit right ${N.right.lr.toFixed(1)}x, left ${N.left.rl.toFixed(1)}x, full ${N.full.lr.toFixed(3)}, new ${N.new.discMax} (earthshine), halo ${N.full.ring} at 1.3r and ${[N.new, N.right, N.left, N.full].reduce((a, m) => a + m.beyond, 0)} px past 2r, its top (new, no halo) ${N.new.moonHigh.toFixed(1)} px from its bound`,
       )

@@ -1121,11 +1121,15 @@ a light look's pale void it reads as a gray day sky. It is refused with
   on the left. **`maria`** (0 to 1, default 0.5) darkens its seas. Its
   night side keeps a faint earthshine, and a faint halo reaches one radius
   past its edge.
-- **The bar band**: the moon is a crisp body, so its top (`moonY` less
-  `moon`, at 1080p) must be below the band. The message names the lowest
-  `moonY` that clears it. Waived by `keepClear.bar: false` or an `opacity`
-  under 0.5. Stars are not checked: give the layer `top: "bar"` and a sky
-  layer behind it to keep them out of the bar, as the stars layer does.
+- **The bar band**: a nebula is held to the same rule as clouds, mist and
+  aurora, so neither its stars nor its glow sit under the bar. Its `top`
+  must be at or below the bar's bottom, and it must be fully faded in
+  (`top` plus `feather`) by the band's bottom: `"top": "bar"` with a
+  `feather` of 90 does it at the default margin. Put a sky layer in the
+  void's color behind it. The moon is a crisp body, and its halo reaches
+  one radius past its edge, so its light (`moonY` less twice `moon`, at
+  1080p) must be below the band. Each message names the fix. Both rules
+  are waived by `keepClear.bar: false` or an `opacity` under 0.5.
 
 `reach`, `dust`, `stars`, `starSize`, `bright`, `moon`, `moonX`, `moonY`,
 `phase` and `maria` belong to `nebula` alone, and `x` and `y` to `grooves`

@@ -1,5 +1,5 @@
 // The nebula program: what the validator (its colors, its blend, its own
-// params, the bar band its moon must leave clear), the cost model and the
+// params, the bar band its cover and its moon must leave clear), the cost model and the
 // job carry for it. Its pixels (the void, the glow's cut and stretch, the
 // dust's color, the stars' light at every size, the moon's phase and top,
 // the same bytes on every bake) need a browser: scripts/gl-determinism.cjs
@@ -11,13 +11,14 @@ import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/rende
 import { describeCatalog, LIMITS, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { nebulaShare, shaderEvals } from "../src/wallpaper/gl/prims"
-import { fragmentSource, NEBULA, NEBULA_SHAPE, nebulaMoonTop, nebulaRadius, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
+import { fragmentSource, NEBULA, NEBULA_SHAPE, nebulaMoonReach, nebulaMoonTop, nebulaRadius, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
 import { sceneByName } from "../src/wallpaper/library"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const COLORS = ["black", "ground", "magenta", "blue", "white"]
 const OWN = ["reach", "dust", "stars", "starSize", "bright", "moon", "moonX", "moonY", "phase", "maria"] as const
-const nebula = (extra: object = {}) => ({ type: "shader", program: "nebula", colors: COLORS, ...extra })
+// A nebula is soft, as clouds are: it starts below the bar and fades in by the band's bottom (softInBar).
+const nebula = (extra: object = {}) => ({ type: "shader", program: "nebula", colors: COLORS, top: "bar", feather: 120, ...extra })
 const minimal = (layers: unknown[], extra: object = {}) => ({ version: 1, seed: 1, layers, ...extra })
 const spec = (layers: unknown[], extra: object = {}) => {
   const v = validateSpec(minimal(layers, extra))
@@ -124,20 +125,38 @@ describe("validating nebula", () => {
   })
 })
 
-describe("the nebula's moon stays below the bar band", () => {
-  const moonMsg = /layers\[0\]: the nebula's moon reaches up to y -?\d+, into the bar band.*keepClear\.bar to false/
-  it("bounds the moon's top: moonY less its radius at 1080p", () => {
+describe("a nebula's stars and glow stay out of the bar band", () => {
+  it("is held to the soft layers' cover rule: a top at the bar's bottom, faded in by the band's bottom", () => {
+    expect(errorsOf(nebula())).toEqual([])
+    // Stars and a glow under the bar, with bright crosses: the cover rule refuses it.
+    const under = { type: "shader", program: "nebula", colors: COLORS, y: 0.03, reach: 150, stars: 0.6 }
+    expect(errorsOf(under).join()).toMatch(/layers\[0\]: the nebula layer starts at y 0, inside the bar band .*set top to "bar" with a feather of at least \d+/)
+    expect(errorsOf(nebula({ feather: 10 })).join()).toMatch(/the nebula layer is not fully faded in until y \d+, inside the bar band/)
+    expect(errorsOf(under, { keepClear: { bar: false } })).toEqual([])
+  })
+})
+
+describe("the nebula's moon and its halo stay below the bar band", () => {
+  const moonMsg = /layers\[0\]: the nebula's moon and its halo reach up to y -?\d+, into the bar band.*keepClear\.bar to false/
+  it("bounds the moon's disc (moonY less its radius) and its light (less twice it, the halo's reach) at 1080p", () => {
     expect(nebulaMoonTop(300, 40, 1080)).toBe(260)
     expect(nebulaMoonTop(600, 40, 2160)).toBe(520)
+    expect(nebulaMoonReach(300, 40, 1080)).toBe(220)
+    expect(nebulaMoonReach(600, 40, 2160)).toBe(440)
   })
-  it("refuses a moon whose top reaches the band and passes one just under it, for every margin and size", () => {
+  it("refuses a moon whose disc clears the band but whose halo reaches it", () => {
+    const moonY = (BAND + 40 * S + 10) / comp.H
+    expect(nebulaMoonTop(moonY * comp.H, 40, comp.H)).toBeGreaterThan(BAND)
+    expect(errorsOf(nebula({ moon: 40, moonY })).join()).toMatch(moonMsg)
+  })
+  it("refuses a moon whose halo reaches the band and passes one just under it, for every margin and size", () => {
     for (const margin of [0, 0.03, 0.1])
       for (const moon of [10, 60, 160]) {
         const band = comp.barBottom + margin * comp.H
         const scene = { keepClear: { bar: true, margin } }
         const label = JSON.stringify({ margin, moon })
-        expect(errorsOf(nebula({ moon, moonY: (band + moon * S + 2) / comp.H }), scene), `under ${label}`).toEqual([])
-        expect(errorsOf(nebula({ moon, moonY: (band + moon * S - 2) / comp.H }), scene).join(), `into ${label}`).toMatch(moonMsg)
+        expect(errorsOf(nebula({ moon, moonY: (band + 2 * moon * S + 2) / comp.H }), scene), `under ${label}`).toEqual([])
+        expect(errorsOf(nebula({ moon, moonY: (band + 2 * moon * S - 2) / comp.H }), scene).join(), `into ${label}`).toMatch(moonMsg)
       }
   })
   it("ignores no moon, a moon outside the layer's band, and one off the canvas", () => {
@@ -145,6 +164,8 @@ describe("the nebula's moon stays below the bar band", () => {
     expect(errorsOf(nebula({ moon: 40, moonY: 0.05, top: 0.3 }))).toEqual([])
     expect(errorsOf(nebula({ moon: 40, moonY: 0.05, moonX: -0.1 }))).toEqual([])
     expect(errorsOf(nebula({ moon: 40, moonY: 0.05, moonX: 1.1 }))).toEqual([])
+    // Off the canvas by its disc but not its halo: still refused.
+    expect(errorsOf(nebula({ moon: 40, moonY: 0.05, moonX: -60 / comp.W })).join()).toMatch(moonMsg)
   })
   it("is waived as every keep-clear rule is: keepClear.bar false, or a faint layer", () => {
     const high = nebula({ moon: 40, moonY: 0.05 })
@@ -152,9 +173,9 @@ describe("the nebula's moon stays below the bar band", () => {
     expect(errorsOf(high, { keepClear: { bar: false } })).toEqual([])
     expect(errorsOf({ ...high, opacity: 0.4 })).toEqual([])
   })
-  it("names the fix: the lowest moonY that clears it, or a smaller moon", () => {
+  it("names the fix: the lowest moonY that clears it, halo and all, or a smaller moon", () => {
     const msg = errorsOf(nebula({ moon: 40, moonY: 0.05 })).join()
-    expect(msg).toContain(`set moonY below y ${Math.ceil(BAND + 40 * S)}`)
+    expect(msg).toContain(`set moonY below y ${Math.ceil(BAND + 2 * 40 * S)}`)
     expect(msg).toMatch(/or a smaller moon/)
   })
 })
@@ -204,10 +225,14 @@ describe("what nebula costs", () => {
     }
     expect(validateSpec(minimal([{ type: "sky" }, nebula({ octaves: 6, reach: 900, warp: 2, stars: 1, starSize: 1.5, moon: 160, moonY: 0.6 })])).errors.join()).toMatch(/too slow to rasterize/)
   })
-  it("is listed for agents with its evaluations and an example that validates", () => {
+  it("is listed for agents with its evaluations and an example that validates, under the bar and beside a subject", () => {
     const listed = describeCatalog().programs.nebula as { help: string; evals: object; params: readonly string[]; example: Record<string, unknown> }
     expect(listed).toMatchObject({ help: PROGRAM_HELP.nebula, evals: PROGRAM_EVALS.nebula, params: PROGRAM_PARAMS.nebula })
     expect(validateSpec(minimal([listed.example])).errors).toEqual([])
+    expect(listed.example).toMatchObject({ top: "bar" })
+    const withPeak = validateSpec(minimal([{ type: "sky" }, listed.example, { type: "peak", x: "focus", top: 0.56, base: "horizon", width: 620 }, { type: "ridges", count: 2 }]))
+    expect(withPeak.errors).toEqual([])
+    expect(withPeak.raster).toBeLessThanOrEqual(LIMITS.raster)
     const shader = describeCatalog().primitives.find((p) => p.type === "shader")!
     for (const k of OWN) expect(shader.params[k]?.help, k).toMatch(/^nebula: /)
     expect(shader.params.x?.help).toMatch(/nebula: the glow's center/)
@@ -216,7 +241,7 @@ describe("what nebula costs", () => {
 })
 
 describe("the Deep sky library scene", () => {
-  it("validates within the budget, needs WebGL, has a subject in the right third and keeps the moon clear of the bar", () => {
+  it("validates within the budget, needs WebGL, has a subject in the right third and keeps the moon and its halo clear of the bar", () => {
     const s = sceneByName("deep-sky")!
     expect(s.gl).toBe(true)
     const v = validateSpec(s.scene)
@@ -227,7 +252,7 @@ describe("the Deep sky library scene", () => {
     const j = r.gl.jobs.find((x) => x.kind === "shader" && x.program === "nebula") as ShaderJob
     const c = composition(geo, s.scene.horizon, "right")
     expect(j.moon).toBeGreaterThan(0)
-    expect(nebulaMoonTop(j.moonAt![1], j.moon!, c.H)).toBeGreaterThanOrEqual(c.barBottom + 0.03 * c.H)
+    expect(nebulaMoonReach(j.moonAt![1], j.moon!, c.H)).toBeGreaterThanOrEqual(c.barBottom + 0.03 * c.H)
     expect(j.reach).toBeGreaterThan(0)
   })
 })

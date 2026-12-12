@@ -147,6 +147,15 @@ export function nebulaMoonTop(moonY: number, moon: number, H: number): number {
   return moonY - moon * (H / 1080)
 }
 
+/**
+ * The highest a nebula's moon lights, halo and all, design px, y down: its
+ * halo (up to 8% of the star color) reaches `halo` of its radius past its
+ * limb, so one radius above its top. The bar band's rule is on this.
+ */
+export function nebulaMoonReach(moonY: number, moon: number, H: number): number {
+  return moonY - (1 + NEBULA_SHAPE.halo) * moon * (H / 1080)
+}
+
 /** The mist program's own params when a layer leaves them out (floor: the horizon). */
 export const MIST = { floor: "horizon", rise: 90, fog: 4, wisp: 0.8 } as const
 
@@ -935,9 +944,9 @@ vec4 shadeA(vec2 p) {
   // light is under half a level, the sky is dark: no noise. At worst there
   // the rays gather 3.2 times the light, the three curtains add 1 + 0.72 +
   // 0.44 of it and the cap keeps 0.8: 5.53 e^-d/hs < 1/510 past
-  // d = log(2820) hs.
+  // d = log(2821) hs (5.53 x 510 is 2820.1).
   if (p.y > uHem + edge) return vec4(0.0);
-  if (p.y < uHem - float(uCurtains - 1) * stagger - swing - log(2820.0) * hs) return vec4(0.0);
+  if (p.y < uHem - float(uCurtains - 1) * stagger - swing - log(2821.0) * hs) return vec4(0.0);
   // A noise cell along the curtains: scale folds across the width, two cells a fold.
   float L = uW / (2.0 * max(uScale, 0.2));
   vec3 c = vec3(0.0);

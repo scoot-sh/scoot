@@ -223,7 +223,7 @@ export const PROGRAM_EXAMPLES: Record<Program, Params> = {
   sea: { type: "shader", program: "sea", colors: ["ground", "horizon", "sky-mid", "sun"], scale: 6, octaves: 4, stretch: 2.5 },
   clouds: { type: "shader", program: "clouds", colors: [{ mix: ["sky-mid", "ground"], t: 0.35 }, "haze", "glow", "sun"], top: "bar", feather: 120, bottom: "horizon", scale: 3, stretch: 1.6, octaves: 5, coverage: 0.4, resolution: 0.5 },
   mist: { type: "shader", program: "mist", colors: ["far", "haze", "glow"], top: { at: "horizon", d: -0.25 }, feather: 80, floor: { at: "horizon", d: 0.03 }, rise: 70, fog: 4, wisp: 0.8, scale: 2.2, stretch: 3.5, octaves: 5, resolution: 0.5 },
-  nebula: { type: "shader", program: "nebula", colors: [{ mix: ["sky-top", "black"], t: 0.5 }, { mix: ["ground", "black"], t: 0.5 }, { mix: ["magenta", "black"], t: 0.45 }, { mix: ["blue", "black"], t: 0.4 }, "white"], bottom: "horizon", x: { at: "focus", d: -0.12 }, y: 0.35, reach: 300, warp: 0.9, scale: 3, octaves: 4, dust: 0.6, stars: 0.6, bright: 0.15, moon: 30, moonX: { at: "focus", d: 0.1 }, moonY: 0.28, phase: 0.3, maria: 0.5 },
+  nebula: { type: "shader", program: "nebula", colors: [{ mix: ["sky-top", "black"], t: 0.5 }, { mix: ["ground", "black"], t: 0.55 }, { mix: ["magenta", "black"], t: 0.15 }, { mix: ["blue", "black"], t: 0.1 }, "paper"], top: "bar", feather: 90, bottom: "horizon", x: { at: "focus", d: -0.4 }, y: 0.44, reach: 170, scale: 2.4, warp: 1.1, octaves: 4, stretch: 2.2, angle: 332, dust: 0.7, stars: 0.6, bright: 0.2, moon: 30, moonX: { at: "focus", d: 0.06 }, moonY: 0.24, phase: 0.16, maria: 0.6 },
   aurora: { type: "shader", program: "aurora", colors: [{ mix: ["green", "white"], t: 0.25 }, "green", { mix: ["magenta", "blue"], t: 0.4 }], blend: "add", top: "bar", feather: 120, bottom: "horizon", hem: { at: "horizon", d: -0.15 }, curtains: 2, fold: 0.6, height: 150, rays: 0.6, scale: 1.6 },
 }
 
@@ -291,7 +291,7 @@ export const GL_PRIMITIVES: Primitive[] = [
         kind: "pos",
         axis: "y",
         default: { at: "horizon", d: -0.1 },
-        help: "grooves: the disc's center (on the horizon with bottom: \"horizon\" to set it); nebula: the glow's center (left out: 0.35)",
+        help: "grooves: the disc's center (on the horizon with bottom: \"horizon\" to set it; left out: 0.1 of the height above the horizon, { at: \"horizon\", d: -0.1 }); nebula: the glow's center (left out: 0.35)",
         only: CENTERED,
         defaultFrom: (named) => (named.program === "nebula" ? 0.35 : { at: "horizon", d: -0.1 }),
       },

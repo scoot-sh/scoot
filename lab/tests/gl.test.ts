@@ -90,13 +90,13 @@ describe("GL layer cost", () => {
     expect(validateSpec(minimal([{ ...far, detail: 400, amp: 9.8, scale: 14, valley: 0 }])).spec).toBeNull()
     expect(validateSpec(minimal([{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, scale: 2, amp: 7.3 }])).spec).toBeNull()
   })
-  it("lets each GL layer at its most expensive stand alone, and refuses two of them", () => {
+  it("lets each GL layer at its most expensive stand alone (a nebula part by part: its glow and moon, then its stars), refuses two of them, and refuses a nebula with every part at its worst", () => {
     const worst = [
-      // Clouds, mist and aurora must leave the bar band clear (aurora adds light), as must a nebula's moon; an anchored top is still priced as the whole axis.
+      // Clouds, mist, aurora and nebula must leave the bar band clear (aurora adds light), as must a nebula's moon and its halo; an anchored top is still priced as the whole axis.
       ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}), ...(program === "mist" ? { top: "bar", feather: 120, colors: ["far", "haze", "glow"] } : {}), ...(program === "aurora" ? { top: "bar", feather: 120, colors: ["green", "cyan", "magenta"], blend: "add", curtains: 3 } : {}) })).filter((l) => l.program !== "nebula"),
-      // A nebula is three things at once, and each stands alone at its worst: the glow over the whole canvas (with the moon), and the stars at their largest.
-      { type: "shader", program: "nebula", octaves: 6, colors: NEBULA5, reach: 900, warp: 2, stars: 0, moon: 160, moonY: 0.6 },
-      { type: "shader", program: "nebula", colors: NEBULA5, reach: 0, stars: 1, starSize: 1.5, bright: 0.5, moon: 160, moonY: 0.6 },
+      // A nebula is three things at once, and no single layer can hold all three at their worst: the glow over the whole canvas with the moon stands alone, and so do the stars at their largest with the moon.
+      { type: "shader", program: "nebula", top: "bar", feather: 120, octaves: 6, colors: NEBULA5, reach: 900, warp: 2, stars: 0, moon: 160, moonY: 0.6 },
+      { type: "shader", program: "nebula", top: "bar", feather: 120, colors: NEBULA5, reach: 0, stars: 1, starSize: 1.5, bright: 0.5, moon: 160, moonY: 0.6 },
       { type: "terrain3d", detail: 330, octaves: 8, ridged: 1 },
     ]
     for (const l of worst) expect(validateSpec(minimal([{ type: "sky" }, l])).errors, JSON.stringify(l)).toEqual([])
@@ -104,9 +104,17 @@ describe("GL layer cost", () => {
     expect(r.spec).toBeNull()
     expect(r.errors.join()).toContain("too slow to rasterize")
     // All three at their worst together are refused by the budget, with its own message.
-    const all = validateSpec(minimal([{ type: "sky" }, { type: "shader", program: "nebula", octaves: 6, colors: NEBULA5, reach: 900, warp: 2, stars: 1, starSize: 1.5, moon: 160, moonY: 0.6 }]))
+    const all = validateSpec(minimal([{ type: "sky" }, { type: "shader", program: "nebula", top: "bar", feather: 120, octaves: 6, colors: NEBULA5, reach: 900, warp: 2, stars: 1, starSize: 1.5, moon: 160, moonY: 0.6 }]))
     expect(all.spec).toBeNull()
     expect(all.errors.join()).toContain("too slow to rasterize")
+  })
+  it("lets every program's catalog example sit under a subject: example plus a peak validates", () => {
+    const peak = { type: "peak", x: "focus", top: 0.56, base: "horizon", width: 620 }
+    for (const program of PROGRAMS) {
+      const r = validateSpec(minimal([{ type: "sky" }, describeCatalog().programs[program]!.example, peak]))
+      expect(r.errors, program).toEqual([])
+      expect(r.raster, program).toBeLessThanOrEqual(LIMITS.raster)
+    }
   })
   it("doubles under a mirror like any layer", () => {
     const one = validateSpec(minimal([{ type: "shader", program: "mesh", octaves: 1 }])).raster
