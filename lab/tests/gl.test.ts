@@ -90,8 +90,8 @@ describe("GL layer cost", () => {
   })
   it("lets each GL layer at its most expensive stand alone, and refuses two of them", () => {
     const worst = [
-      // Clouds must leave the bar band clear; an anchored top is still priced as the whole axis.
-      ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}) })),
+      // Clouds and mist must leave the bar band clear; an anchored top is still priced as the whole axis.
+      ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}), ...(program === "mist" ? { top: "bar", feather: 120, colors: ["far", "haze", "glow"] } : {}) })),
       { type: "terrain3d", detail: 330, octaves: 8, ridged: 1 },
     ]
     for (const l of worst) expect(validateSpec(minimal([{ type: "sky" }, l])).errors, JSON.stringify(l)).toEqual([])

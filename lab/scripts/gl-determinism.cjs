@@ -44,6 +44,9 @@
 //     brightest channel, at resolution 1 and 0.5, the same bytes twice;
 //   - the clouds program draws nothing at coverage 0, loses its rim at
 //     lining 0, and still follows the sun with no lining;
+//   - the mist program's bank follows its formula pixel for pixel with no
+//     wisp, is clear above its reach, frays with wisp, and is lit on the
+//     sun's side;
 //   - the bake's rasterizer composites an embed with
 //     mix-blend-mode:plus-lighter as dst + src (the `add` blend) and a
 //     half-size bitmap stretched over the canvas.
@@ -411,10 +414,93 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
         }
         return out
       }, jobs)
+      // `over` guards the pipeline, not the program: SHADER_MAIN clamps rgb
+      // to the density (clamp(c, 0.0, d)) before it writes, so no body can
+      // fail it; the other conditions are the clouds' own.
       const ok = c.none.lit === 0 && Object.values(c).every((x) => x.over === 0) && c.rim.white > 1000 && c.flat.white * 10 < c.rim.white && c.flat.hash !== c.flatLeft.hash && c.flat.lit > 0
       if (!ok) failed++
       console.log(
         `${ok ? "ok  " : "FAIL"}  clouds: coverage 0 covers ${c.none.lit} px; rim-white px ${c.rim.white} at lining 1, ${c.flat.white} at lining 0; lining 0 with the sun moved ${c.flat.hash !== c.flatLeft.hash ? "redraws" : "draws the same"}; px with rgb above alpha ${Object.values(c).reduce((a, x) => a + x.over, 0)}`,
+      )
+    }
+
+    // 2c. The mist program on its real pixels (half size, 960x540, so a
+    // bitmap row is two design px). With no wisp every column is the formula
+    // 1 - exp(-fog e^-h), h the height above the floor in rises; with the
+    // thickest, most ragged bank nothing shows above its reach (where even
+    // four deviations of wisp leave under half a level); wisp frays the top
+    // (columns differ); and the lit color gathers on the sun's side.
+    {
+      const mistJob = (extra, sunX = 0.85) => {
+        const v = validateSpec({ version: 1, seed: 7, horizon: 0.6, keepClear: { bar: false }, layers: [{ type: "sun", x: sunX, r: 60, y: { at: "horizon", d: -0.1 } }, { type: "shader", program: "mist", colors: [{ mix: ["black", "white"], t: 0.2 }, { mix: ["black", "white"], t: 0.5 }, "accent"], top: 0, bottom: 1, octaves: 5, scale: 3, stretch: 3, ...extra }] })
+        if (!v.spec) throw new Error(v.errors.join("; "))
+        return renderSpec(v.spec, pal, defaultGeometry(1920, 1080), { w: 960, h: 540 }).gl.jobs[0]
+      }
+      const FLAT = { floor: 0.8, rise: 100, fog: 4, wisp: 0 }
+      const jobs = { flat: mistJob(FLAT), flat2: mistJob(FLAT), thick: mistJob({ floor: 1, rise: 20, fog: 12, wisp: 2 }), wispy: mistJob({ floor: 0.8, rise: 60, fog: 4, wisp: 1.4 }), right: mistJob({ wisp: 0.8 }, 0.85), left: mistJob({ wisp: 0.8 }, 0.15) }
+      const m = await page.evaluate(({ jobs, FLAT }) => {
+        const out = {}
+        for (const [k, job] of Object.entries(jobs)) {
+          const px = window.scootGl.jobPixels(job)
+          const W = job.w
+          const H = job.h
+          let h = 0x811c9dc5
+          let err = 0
+          let reach = 0
+          let below = 0
+          let sideR = 0
+          let sideL = 0
+          let wR = 0
+          let wL = 0
+          for (let i = 0; i < px.length; i += 4) {
+            h = Math.imul(h ^ (px[i] | (px[i + 1] << 8) | (px[i + 2] << 16) | (px[i + 3] << 24)), 0x01000193) >>> 0
+            const x = (i / 4) % W
+            // jobPixels reads GL's rows bottom up: y down is the last row first.
+            const y = H - 1 - Math.floor(i / 4 / W)
+            // The pixel's center in design px (1080 tall): two per bitmap px.
+            const dy = ((y + 0.5) * job.H) / H
+            const a = px[i + 3]
+            if (k === "flat") {
+              const hh = Math.max(FLAT.floor * job.H - dy, 0) / FLAT.rise
+              err = Math.max(err, Math.abs(a / 255 - (1 - Math.exp(-FLAT.fog * Math.exp(-hh)))))
+            }
+            if (k === "thick") {
+              const hh = Math.max(job.H - dy, 0) / 20
+              if (hh > Math.log(12 * 512) + 8) reach += a > 0 ? 1 : 0
+              else below += a > 0 ? 1 : 0
+            }
+            // The lit color's share: red over blue, per unit of alpha, by half.
+            if (a > 16) {
+              const lean = (px[i] - px[i + 2]) / a
+              if (x >= W / 2) (sideR += lean), wR++
+              else (sideL += lean), wL++
+            }
+          }
+          // How much the columns differ: the deviation of alpha across a row near the bank's top.
+          const row = Math.round((((job.floor ?? 0) - 2 * (job.rise ?? 90)) * H) / job.H)
+          let s1 = 0
+          let s2 = 0
+          for (let x = 0; x < W; x++) {
+            const a = px[((H - 1 - row) * W + x) * 4 + 3]
+            s1 += a
+            s2 += a * a
+          }
+          out[k] = { hash: h.toString(16), err, reach, below, right: wR ? sideR / wR : 0, left: wL ? sideL / wL : 0, rowSd: Math.sqrt(Math.max(s2 / W - (s1 / W) ** 2, 0)) }
+        }
+        return out
+      }, { jobs, FLAT })
+      const ok =
+        m.flat.err <= 1.5 / 255 &&
+        m.flat.hash === m.flat2.hash &&
+        m.flat.rowSd === 0 &&
+        m.thick.reach === 0 &&
+        m.thick.below > 0 &&
+        m.wispy.rowSd > 8 &&
+        m.right.right > m.right.left + 0.02 &&
+        m.left.left > m.left.right + 0.02
+      if (!ok) failed++
+      console.log(
+        `${ok ? "ok  " : "FAIL"}  mist: no wisp, worst alpha off the formula ${(m.flat.err * 255).toFixed(2)} levels, columns ${m.flat.rowSd === 0 ? "identical" : `differ (${m.flat.rowSd.toFixed(1)})`}, rgba ${m.flat.hash === m.flat2.hash ? "the same twice" : "differs"}; thickest bank: ${m.thick.reach} px above its reach (${m.thick.below} below); wisp 1.4 varies its top by ${m.wispy.rowSd.toFixed(1)} levels across a row; lit lean sun right ${m.right.right.toFixed(3)} right / ${m.right.left.toFixed(3)} left, sun left ${m.left.right.toFixed(3)} right / ${m.left.left.toFixed(3)} left`,
       )
     }
 
