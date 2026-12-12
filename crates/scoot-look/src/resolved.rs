@@ -6,12 +6,19 @@
 //! as one unit), then fills the defaults the schema promises: optional
 //! palette roles from required ones, font sizes from `size`, opacities from
 //! `1.0`, `ring-inactive-width` from `ring-width`, `cursor.accent` from
-//! `focus`, `wallpaper.fill` from `background`.
+//! `focus`, `wallpaper.fill` from `background`. A child that swaps the
+//! wallpaper drops the parent's `credits`, `license` and
+//! `[apps.scootlock] text-side` unless it states its own: they describe
+//! the parent's picture.
 
 use std::collections::BTreeMap;
 
 use crate::grammar::GrammarError;
 use crate::schema::{Effects, Icons, Night, Polarity, RawLook, Terminal, Wallpaper};
+
+/// The locker's app table and the key that names its text column's side.
+const LOCK_APP: &str = "scootlock";
+const LOCK_TEXT_SIDE: &str = "text-side";
 
 /// A look with every token concrete: the input to contrast, rendering and
 /// every loader.
@@ -346,6 +353,24 @@ impl Partial {
         // across the chain.
         if raw.wallpaper.is_some() {
             self.wallpaper = raw.wallpaper.clone();
+            // What described the parent's picture no longer describes this
+            // one: its credits and licence (a photo's, say) and the lock
+            // text's side (opposite the parent's subject) are dropped unless
+            // the child states its own, so a look made over the user's own
+            // image never claims the parent's artist or composition.
+            if raw.credits.is_empty() {
+                self.credits.clear();
+            }
+            if raw.license.is_none() {
+                self.license = None;
+            }
+            let own_side = raw
+                .apps
+                .get(LOCK_APP)
+                .is_some_and(|t| t.contains_key(LOCK_TEXT_SIDE));
+            if !own_side && let Some(lock) = self.apps.get_mut(LOCK_APP) {
+                lock.remove(LOCK_TEXT_SIDE);
+            }
         }
         if raw.icons.is_some() {
             self.icons = raw.icons.clone();

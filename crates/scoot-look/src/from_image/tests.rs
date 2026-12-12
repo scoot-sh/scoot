@@ -579,3 +579,24 @@ fn a_bases_own_bar_opacity_override_is_raised_where_it_is() {
         "{written}"
     );
 }
+
+#[test]
+fn a_look_from_an_image_does_not_inherit_the_bases_credit_licence_or_lock_side() {
+    // The shipped bases credit their own wallpaper and set the lock text
+    // beside its subject; a generated look shows another picture.
+    let sources = shipped();
+    for base in ["afterglow", "linen"] {
+        let base_look = crate::resolve(&sources, base).expect("a shipped base resolves");
+        assert!(!base_look.credits.is_empty(), "the premise: {base} credits its art");
+        let (_, text, child) = over_base(&noise(64, 36, 7), base, &sources);
+        assert!(child.credits.is_empty(), "{base}: {:?}\n{text}", child.credits);
+        assert_eq!(child.license, None, "{base}");
+        assert!(
+            child
+                .apps
+                .get("scootlock")
+                .is_none_or(|lock| !lock.contains_key("text-side")),
+            "{base}: {text}"
+        );
+    }
+}
