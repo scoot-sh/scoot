@@ -6,7 +6,7 @@
 import type { ParamDef } from "../catalog.ts"
 import { COST } from "../cost.ts"
 import { planChain, planCost } from "./plan.ts"
-import { allStages, classOf, className } from "./registry.ts"
+import { allStages, classOf, className, lastClassOf } from "./registry.ts"
 import { QUIET_FEATHER } from "./glsl.ts"
 import { CLASS_NAMES, type StageDef } from "./types.ts"
 import { REGION_PARAMS, SHARED_PARAMS, STYLE_LIMITS } from "./validate.ts"
@@ -15,7 +15,7 @@ import { MAX_IDS } from "./gbuffer.ts"
 
 const ORDER = CLASS_NAMES.map((n, i) => `${i + 1} ${n}`).join(", ")
 
-const SUMMARY = `Optional post-process styles over the whole raster, in order: after the SVG and its WebGL layers, before the grain. A stage is a curated program with typed, ranged params (never GLSL). The validator holds the chain to the class order ${ORDER} and never reorders it: a stage out of order is refused with the move that fixes it. At most ${STYLE_LIMITS.styles} stages, one print stage (class 6), and one stage that adds noise (none when the top-level grain is over 0); at most ${STYLE_LIMITS.stylePasses} shader passes after merging (consecutive point-wise stages share a pass, and point-wise stages after a convolution stage join its last pass). Every stage also takes mix (0..1, default 1), quiet (0..1, default 0.6: its screens, hatching, grain or dither turned down inside the bar band, fading out over ${QUIET_FEATHER} design px below it), region ({ top, bottom, feather }: where it applies) and layers or exceptLayers (a layer scope: only, or everywhere but, where the named layers are on top, per pixel from the G-buffer). Colors are palette roles and lengths are design px, so a styled scene re-themes and looks the same at every size. A styled scene needs WebGL2 and exists only as a raster: the live SVG never shows the chain.`
+const SUMMARY = `Optional post-process styles over the whole raster, in order: after the SVG and its WebGL layers, before the grain. A stage is a curated program with typed, ranged params (never GLSL). The validator holds the chain to the class order ${ORDER} and never reorders it: a stage out of order is refused with the move that fixes it. A stage can span classes (film: its lens parts at 5, its grain at 7); a stage of a class it spans may not follow it. At most ${STYLE_LIMITS.styles} stages, one print stage (class 6), and one stage that adds noise (none when the top-level grain is over 0); at most ${STYLE_LIMITS.stylePasses} shader passes after merging (consecutive point-wise stages share a pass, and point-wise stages after a convolution stage join its last pass). Every stage also takes mix (0..1, default 1), quiet (0..1, default 0.6: its screens, hatching, grain or dither turned down inside the bar band, fading out over ${QUIET_FEATHER} design px below it), region ({ top, bottom, feather }: where it applies) and layers or exceptLayers (a layer scope: only, or everywhere but, where the named layers are on top, per pixel from the G-buffer). Colors are palette roles and lengths are design px, so a styled scene re-themes and looks the same at every size. A styled scene needs WebGL2 and exists only as a raster: the live SVG never shows the chain.`
 
 /** What a layer scope (layers, exceptLayers) is, for the schema and the catalog. */
 const SCOPE_HELP =
@@ -85,7 +85,7 @@ export function describeStyles() {
       return {
         type: s.type,
         help: s.help,
-        class: typeof s.class === "number" ? { n: s.class, name: className(s.class) } : { n: classOf(s, defaults(s)), name: `${className(classOf(s, defaults(s)))} at its defaults; it depends on its params` },
+        class: classEntry(s),
         kind: s.kind,
         gbuffer: !!s.gbuffer,
         params: Object.fromEntries(Object.entries(s.params).map(([k, d]) => [k, { ...d }])),
@@ -95,6 +95,17 @@ export function describeStyles() {
       }
     }),
   }
+}
+
+/** A stage's class for the catalog; a stage that splits itself also says where it ends (`through`). */
+function classEntry(s: StageDef) {
+  const d = defaults(s)
+  const n = classOf(s, d)
+  const entry: { n: number; name: string; through?: { n: number; name: string } } =
+    typeof s.class === "number" && !s.lastClass ? { n, name: className(n) } : { n, name: `${className(n)} at its defaults; it depends on its params` }
+  const last = lastClassOf(s, d)
+  if (last !== n) entry.through = { n: last, name: `${className(last)}: ${s.split ? `no stage between may follow it; to put one between, ${s.split}` : "no stage between may follow it"}` }
+  return entry
 }
 
 const defaults = (s: StageDef) => Object.fromEntries(Object.entries(s.params).map(([k, d]) => [k, d.default]))

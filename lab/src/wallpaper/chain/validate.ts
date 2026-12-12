@@ -19,8 +19,8 @@ import type { ParamDef, Params } from "../catalog.ts"
 import { clip } from "../../clip.ts"
 import { ANCHORS } from "../anchors.ts"
 import { planChain, planCost, type PlanStage } from "./plan.ts"
-import { allStages, classOf, className, SHARED_KEYS, stageByType } from "./registry.ts"
-import { CLASS_NAMES, PRINT_CLASS, type LayerScope, type StageDef, type StageRegion, type StyleStage } from "./types.ts"
+import { allStages, classOf, className, lastClassOf, SHARED_KEYS, stageByType } from "./registry.ts"
+import { CLASS_NAMES, PRINT_CLASS, type LayerScope, type StageClass, type StageDef, type StageRegion, type StyleStage } from "./types.ts"
 import { idKind, idRule } from "./idrules.ts"
 import { MAX_IDS } from "./gbuffer.ts"
 
@@ -174,17 +174,19 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
     entries.push({ i, def, stage: done })
   })
 
-  // The canonical order: each stage's class at least the class of every stage before it.
+  // The canonical order: each stage's class at least the class every stage before it ends at (a
+  // stage that splits itself, film, ends at its grain's class).
   const classes = entries.map((e) => classOf(e.def, e.stage))
+  const lasts = entries.map((e, n) => Math.max(classes[n]!, lastClassOf(e.def, e.stage)) as StageClass)
   entries.forEach((e, n) => {
     const c = classes[n]!
-    const first = entries.findIndex((_, m) => m < n && classes[m]! > c)
+    const first = entries.findIndex((_, m) => m < n && lasts[m]! > c)
     if (first < 0) return
     const b = entries[first]!
-    err(
-      `style[${e.i}]`,
-      `\`${e.def.type}\` (${className(c)}) comes after style[${b.i}] \`${b.def.type}\` (${className(classes[first]!)}): the order is ${ORDER}; move \`${e.def.type}\` before \`${b.def.type}\``,
-    )
+    const spans = lasts[first]! !== classes[first]!
+    const was = spans ? `${className(classes[first]!)} through ${className(lasts[first]!)}` : className(classes[first]!)
+    const split = spans && b.def.split && c >= classes[first]! ? `, or split \`${b.def.type}\`: ${b.def.split}` : ""
+    err(`style[${e.i}]`, `\`${e.def.type}\` (${className(c)}) comes after style[${b.i}] \`${b.def.type}\` (${was}): the order is ${ORDER}; move \`${e.def.type}\` before \`${b.def.type}\`${split}`)
   })
   const prints = entries.filter((_, n) => classes[n] === PRINT_CLASS)
   if (prints.length > 1)

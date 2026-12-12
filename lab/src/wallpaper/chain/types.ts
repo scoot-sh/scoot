@@ -59,6 +59,17 @@ interface StageCommon {
   type: string
   /** Where it sits in the canonical order; a function when a param moves it (a dithering quantize prints). */
   class: StageClass | ((p: Params) => StageClass)
+  /**
+   * Where it ends, for a stage that splits itself across classes (film: its
+   * lens parts at 5, its grain at 7): no stage of a class before this one may
+   * follow it. Absent: it ends where it sits (`class`).
+   */
+  lastClass?: (p: Params) => StageClass
+  /**
+   * For a stage with `lastClass`: how to split it around a stage that must
+   * sit between its classes, completing the validator's "or split `<type>`: ..."
+   */
+  split?: string
   /** One sentence for the catalog. */
   help: string
   /**
@@ -98,7 +109,8 @@ interface StageCommon {
   addsNoise?: (p: Params) => boolean
   /**
    * Its uniform values, by the names its GLSL declares (without the `$`
-   * prefix). Return every name every time. Lengths go through `ctx.k`, so
+   * prefix). Return every name its passes at these params declare, and no
+   * other (the runner refuses either gap). Lengths go through `ctx.k`, so
    * a 2560 and a 3840 bake are the same picture.
    */
   uniforms: (p: Params, ctx: StageContext) => Record<string, UniformValue>

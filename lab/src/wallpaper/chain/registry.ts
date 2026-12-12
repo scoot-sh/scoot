@@ -42,6 +42,11 @@ export function classOf(def: StageDef, p: Params): StageClass {
   return typeof def.class === "function" ? def.class(p) : def.class
 }
 
+/** Where a stage ends at its params: its lastClass, else its class (types.ts). */
+export function lastClassOf(def: StageDef, p: Params): StageClass {
+  return def.lastClass ? def.lastClass(p) : classOf(def, p)
+}
+
 /** A class's name (`lens`). */
 export const className = (c: StageClass) => CLASS_NAMES[c - 1]!
 
@@ -65,6 +70,7 @@ export function registerStage(def: StageDef): () => void {
     if (!NAME.test(k)) throw new Error(`stage ${def.type}: param "${k}" must be camelCase`)
   }
   if (typeof def.class === "number" && !(def.class >= 1 && def.class <= 7 && Number.isInteger(def.class))) throw new Error(`stage ${def.type}: class must be 1 to 7`)
+  if (def.lastClass && !def.split) throw new Error(`stage ${def.type}: a stage with lastClass says how to split it (split)`)
   if (def.kind === "point" && !/\bvec3\s+\$apply\s*\(/.test(def.glsl)) throw new Error(`stage ${def.type}: its GLSL must define vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf)`)
   for (const [k, t] of Object.entries(def.tables ?? {})) {
     if (!NAME.test(k)) throw new Error(`stage ${def.type}: table "${k}" must be camelCase`)
