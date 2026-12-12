@@ -10,6 +10,11 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { FREE_WALLPAPER_LICENSES, checkBundle, lookCredits, shippedWallpapers, shippedWallpapersChecked } from "../scripts/check-bundle.mjs"
+import { computed } from "vue"
+import { applyPreset, state } from "../src/state"
+import { buildTheme } from "../src/scene/theme"
+import { flatOf, useWallpaper } from "../src/scene/wallpaper"
+import { sourceOf } from "../src/critique/picture"
 import { PRESETS } from "../src/tokens/presets"
 import { LOOKS_DIRS } from "../vite-licenses"
 
@@ -31,6 +36,27 @@ describe("the add-on looks in the lab", () => {
     expect(evergreen.assets).toEqual({})
     // The look still names its photo; the lab draws the fill in its place.
     expect(evergreen.look.wallpaper?.image).toBe("wallpaper.webp")
+  })
+
+  it("paints evergreen's fill, not its near-black background, where the public lab has no photo (desktop, lock and picker share this paint)", () => {
+    state.drafts = {}
+    state.output = "1920x1080"
+    applyPreset("evergreen", "a", { fresh: true })
+    for (const mode of ["native", "aspirational"] as const) {
+      const t = buildTheme(state.look, state.desktop, state.basePreset, mode)
+      expect(t.wallpaperUrl).toBeNull()
+      expect(t.r.wallpaper.fill.toLowerCase()).toBe("#dfdfdf")
+      expect(flatOf(t)).toBe(t.r.wallpaper.fill)
+      expect(useWallpaper(computed(() => t)).value.style).toEqual({ background: t.r.wallpaper.fill })
+      expect(sourceOf(t)).toEqual({ kind: "color", color: t.r.wallpaper.fill })
+    }
+  })
+
+  it("keeps the compositor background for a look with neither an image nor a color", () => {
+    applyPreset("evergreen", "a", { fresh: true })
+    const t = buildTheme(state.look, state.desktop, state.basePreset, "native")
+    const bare = { ...t, r: { ...t.r, wallpaper: { ...t.r.wallpaper, image: null, color: null } } } as typeof t
+    expect(flatOf(bare)).toBe(t.comp.background)
   })
 
   it("crops evergreen's photo so the tree sits in the right third, clear of two 1/3 columns", () => {

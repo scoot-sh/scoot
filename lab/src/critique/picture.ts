@@ -9,7 +9,7 @@
 import { OUTPUTS, state } from "../state"
 import type { Theme } from "../scene/theme"
 import type { StyleJob } from "../wallpaper/chain/types.ts"
-import { geometryOf, isStandIn, renderComplete, wallPaletteOf } from "../scene/wallpaper"
+import { flatOf, geometryOf, isStandIn, renderComplete, wallPaletteOf } from "../scene/wallpaper"
 import type { DesktopGeometry } from "../wallpaper/render"
 import { coverOf, defaultLayouts, subjectShown, type DefaultLayout, type LayoutName } from "../scene/visibility"
 import { defaultDesktop } from "../tokens/desktop"
@@ -80,7 +80,7 @@ export function sourceOf(t: Theme): Source {
   if (isStandIn(t, scene)) return { kind: "scene", spec: scene }
   if (!wp.color && t.wallpaperUrl) return { kind: "image", url: t.wallpaperUrl, mode: wp.mode, fill: wp.fill }
   if (!wp.color && scene) return { kind: "scene", spec: scene }
-  return { kind: "color", color: wp.color ?? t.comp.background }
+  return { kind: "color", color: flatOf(t) }
 }
 
 /** The frame a wallpaper is judged against: the output, the bar band, the default layouts, the third, the subjects (output px), the look's palette roles (unpinned). */
