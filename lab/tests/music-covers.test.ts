@@ -11,7 +11,7 @@ const CLIENTS = fileURLToPath(new URL("../src/scene/clients/", import.meta.url))
 const COVERS = join(CLIENTS, "covers")
 const music = readFileSync(join(CLIENTS, "Music.vue"), "utf8")
 const credits = JSON.parse(readFileSync(join(COVERS, "credits.json"), "utf8")) as {
-  photos: { file: string; title: string; photographer: string; profile: string; taken: string; page: string; original: string; license: string; licenseUrl: string; sha256: string; bytes: number; transforms: string[] }[]
+  photos: { file: string; title: string; photographer: string; profile: string; taken: string; page: string; original: string; evidence: string[]; license: string; licenseUrl: string; sha256: string; bytes: number; transforms: string[] }[]
 }
 
 /** A WebP's pixel size from its header (VP8, VP8L or VP8X). */
@@ -50,6 +50,16 @@ describe("the music player's album art", () => {
     expect(music).not.toMatch(/data:image|\.svg"/)
   })
 
+  it("the now-playing cover is the large photo, never a queue row's thumbnail", () => {
+    const src = music.match(/<img class="cover" :src="(\w+)"/)?.[1]
+    expect(src, "the now-playing <img> binds an imported photo by name").toBeDefined()
+    const file = music.match(new RegExp(`^import ${src} from "\\./covers/([\\w-]+\\.webp)"$`, "m"))?.[1]
+    expect(file, `${src} is an imported cover`).toBeDefined()
+    const { w } = webpSize(readFileSync(join(COVERS, file!)))
+    const drawn = Number(music.match(/\.cover \{[^}]*?width: (\d+)px/)![1])
+    expect(w, `${file} is drawn at ${drawn} px`).toBe(2 * drawn)
+  })
+
   it("every cover file is credited, and every credit names its source, photographer and an allowed licence", () => {
     const files = readdirSync(COVERS).filter((f) => f !== "credits.json")
     expect(files.length).toBeGreaterThan(0)
@@ -59,6 +69,9 @@ describe("the music player's album art", () => {
       expect(p.photographer, p.file).not.toBe("")
       expect(p.page, p.file).toMatch(/^https:\/\//)
       expect(p.original, p.file).toMatch(/^https:\/\//)
+      // The licence evidence: the Commons page, and the pre-June-2017 Wayback snapshots it links.
+      expect(p.evidence, p.file).toContain(p.page)
+      expect(p.evidence.filter((u) => /^https:\/\/web\.archive\.org\/web\/2017(0[1-5]|060[1-4])/.test(u)).length, `${p.file} has pre-June-2017 snapshots`).toBeGreaterThanOrEqual(2)
       expect(p.licenseUrl, p.file).toMatch(/^https?:\/\//)
       expect(COVER_LICENSES, p.file).toContain(p.license)
       // Taken before 2022 by a named photographer: not AI.
@@ -102,6 +115,7 @@ describe("the music player's album art", () => {
       expect(text).toContain(p.photographer)
       expect(text).toContain(p.page)
       expect(text).toContain(p.license)
+      expect(text).toContain(`Modified: cropped and resized (${p.transforms.join("; ")})`)
     }
   })
 })

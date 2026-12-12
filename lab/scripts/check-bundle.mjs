@@ -115,6 +115,8 @@ export function coverCredits(dir = COVERS_DIR, credits) {
     if (typeof p?.file !== "string" || !COVER_FILE.test(p.file)) bad.push("file must be record-<name>.webp or .jpg")
     for (const k of ["title", "photographer", "taken"]) if (!text(p?.[k])) bad.push(`no ${k}`)
     for (const k of ["page", "original", "licenseUrl"]) if (!https(p?.[k])) bad.push(`${k} must be an https URL`)
+    if (!Array.isArray(p?.evidence) || !p.evidence.length || !p.evidence.every(https)) bad.push("evidence must list the https pages that show the licence")
+    if (!Array.isArray(p?.transforms) || !p.transforms.length || !p.transforms.every(text)) bad.push("transforms must say what was done to the original")
     if (!COVER_LICENSES.includes(p?.license)) bad.push(`licence ${JSON.stringify(p?.license)} is not one of ${COVER_LICENSES.join(", ")}`)
     if (bad.length) {
       errors.push(`${at}: ${bad.join("; ")}`)
@@ -139,10 +141,14 @@ export function coverCredits(dir = COVERS_DIR, credits) {
   return { hashes, errors }
 }
 
-/** The THIRD-PARTY-LICENSES.txt section that credits the covers' photographs. */
+/**
+ * The THIRD-PARTY-LICENSES.txt section that credits the covers' photographs,
+ * each with what was changed (CC BY 4.0 section 3(a)(1)(B) asks for that;
+ * every entry gets it).
+ */
 export function coverNotice(credits) {
   const photos = Array.isArray(credits?.photos) ? credits.photos : []
-  const lines = photos.map((p) => `"${p.title}" by ${p.photographer} (${p.taken.slice(0, 4)}), ${p.license} (${p.licenseUrl})\n  ${p.page}\n  ${p.original}`)
+  const lines = photos.map((p) => `"${p.title}" by ${p.photographer} (${p.taken.slice(0, 4)}), ${p.license} (${p.licenseUrl})\n  ${p.page}\n  ${p.original}\n  Modified: cropped and resized (${p.transforms.join("; ")})`)
   return `The music player's album art crops these photographs.\n\n${lines.join("\n\n")}`
 }
 

@@ -99,7 +99,8 @@ The music player's album art crops real photographs of records, taken by
 named photographers before 2022. They live in `src/scene/clients/covers/`
 as small WebPs (at most twice the size they are drawn at), with
 `credits.json` beside them: each file's title, photographer, date taken,
-source page, original, licence, sha256, size and the crop that made it. A
+source page, original, licence and the pages that show it (`evidence`),
+sha256, size and the crop that made it, which the notices repeat. A
 cover's licence must be CC0, the Public Domain Mark, CC BY or the Unsplash
 License, never share-alike, non-commercial or no-derivatives. The bundle
 gate lets a `record-*` image through only when its bytes match an entry
