@@ -191,7 +191,10 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
     const fix = spans && b.def.split && c >= classes[first]! ? (e.def.addsNoise?.(e.stage) === true ? b.def.split.noisy : b.def.split.clean) : null
     // Two of one type read as themselves: "move style[1] before style[0]", not "move `film` before `film`".
     const move = e.def.type === b.def.type ? `move style[${e.i}] before style[${b.i}]` : `move \`${e.def.type}\` before \`${b.def.type}\``
-    err(`style[${e.i}]`, `\`${e.def.type}\` (${className(c)}) comes after style[${b.i}] \`${b.def.type}\` (${was}): the order is ${ORDER}; ${move}${fix ? `, or ${fix}` : ""}`)
+    // Past the spanning stage's own class, moving the follower before it would break the order the other
+    // way (a print stage ahead of a lens), so only the fix is offered.
+    const advice = fix && c > classes[first]! ? fix : `${move}${fix ? `, or ${fix}` : ""}`
+    err(`style[${e.i}]`, `\`${e.def.type}\` (${className(c)}) comes after style[${b.i}] \`${b.def.type}\` (${was}): the order is ${ORDER}; ${advice}`)
   })
   const prints = entries.filter((_, n) => classes[n] === PRINT_CLASS)
   if (prints.length > 1)

@@ -213,7 +213,7 @@ export const film: ConvStage = {
     noisy: "give `film` grain 0 (the stage after it adds noise of its own, and a chain keeps one noise source)",
   },
   kind: "convolution",
-  help: "The scene photographed on film: highlights over threshold bloom softly (radius widens the glow), a rim tinted toward halationColor lights the dark side of the brightest edges, a vignette darkens the corners away from the focus, and a tonal grain sits in the midtones (grainSize design px). Its lens parts are class 5 and its grain class 7: with both, no print stage may follow it (split it into a lens film with grain 0 and a grain-only film). Grain over 0 adds noise.",
+  help: "The scene photographed on film: highlights over threshold bloom softly (radius widens the glow), a rim tinted toward halationColor lights the dark side of the brightest edges, a vignette darkens the corners away from the focus, and a tonal grain sits in the midtones (grainSize design px). Its lens parts are class 5 and its grain class 7: with both, no print stage may follow it. Split it into a lens film with grain 0 and a grain-only film after the print stage; before a dither, which adds noise of its own, give it grain 0 instead. Grain over 0 adds noise.",
   params: {
     bloom: num(0, 1, 0.35, "how strongly light over the threshold glows into its surroundings (0: no bloom)"),
     threshold: num(0, 1, 0.72, "the luma (0..1) light must pass to bloom; only the part over it glows, with a soft knee of 0.1 either side"),

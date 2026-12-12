@@ -104,7 +104,7 @@ describe("class: lens parts at 5, grain at 7", () => {
   })
   it("refuses a print stage after its grain, naming the order and the split that fixes it", () => {
     expect(styled([{ type: "film" }, { type: "posterize" }]).errors).toEqual([
-      "style[1]: `posterize` (print) comes after style[0] `film` (lens through grain): the order is paint, tone, line, material, lens, print, grain; move `posterize` before `film`, or split `film`: give it grain 0 and end the chain with a second `film` that has only grain (bloom, halation and vignette 0)",
+      "style[1]: `posterize` (print) comes after style[0] `film` (lens through grain): the order is paint, tone, line, material, lens, print, grain; split `film`: give it grain 0 and end the chain with a second `film` that has only grain (bloom, halation and vignette 0)",
     ])
     // The split is valid: lens, print, grain.
     expect(styled([lensOnly, { type: "posterize" }, grainOnly]).errors).toEqual([])
@@ -112,11 +112,16 @@ describe("class: lens parts at 5, grain at 7", () => {
   it("before a dither, which adds noise of its own, offers grain 0 rather than a split", () => {
     const dots = { type: "quantize", roles: ["ink", "paper"], dither: "blue" }
     expect(styled([{ type: "film" }, dots]).errors).toContain(
-      "style[1]: `quantize` (print) comes after style[0] `film` (lens through grain): the order is paint, tone, line, material, lens, print, grain; move `quantize` before `film`, or give `film` grain 0 (the stage after it adds noise of its own, and a chain keeps one noise source)",
+      "style[1]: `quantize` (print) comes after style[0] `film` (lens through grain): the order is paint, tone, line, material, lens, print, grain; give `film` grain 0 (the stage after it adds noise of its own, and a chain keeps one noise source)",
     )
     // The fix it offers is valid; the split would not be (two noise sources).
     expect(styled([lensOnly, dots]).errors).toEqual([])
     expect(styled([lensOnly, dots, grainOnly]).errors).toEqual(["style[2]: `film` adds noise, and so does style[1] `quantize`: keep one (two noise sources double the grain)"])
+  })
+  it("never advises moving a stage that belongs between the film's parts before the film", () => {
+    // A print stage moved ahead of a lens one would break the order the other way.
+    for (const follower of [{ type: "posterize" }, { type: "quantize", roles: ["ink", "paper"], dither: "blue" }, { type: "quantize", roles: ["ink", "paper"] }])
+      for (const e of styled([{ type: "film" }, follower]).errors) expect(e).not.toMatch(/move `\w+` before `film`/)
   })
   it("offers no split to a stage that belongs before the film's lens part", () => {
     expect(styled([{ type: "film" }, { type: "invert" }]).errors).toEqual([
@@ -127,7 +132,10 @@ describe("class: lens parts at 5, grain at 7", () => {
     expect(styled([grainOnly, lensOnly]).errors).toEqual(["style[1]: `film` (lens) comes after style[0] `film` (grain): the order is paint, tone, line, material, lens, print, grain; move style[1] before style[0]"])
   })
   it("refuses a lens stage after its grain, and itself after a print stage", () => {
-    expect(styled([{ type: "film" }, { type: "boxblur" }]).errors[0]).toMatch(/^style\[1\]: `boxblur` \(lens\) comes after style\[0\] `film` \(lens through grain\)/)
+    // boxblur is the film's own first class, so moving it before the film is a fix too.
+    expect(styled([{ type: "film" }, { type: "boxblur" }]).errors).toContain(
+      "style[1]: `boxblur` (lens) comes after style[0] `film` (lens through grain): the order is paint, tone, line, material, lens, print, grain; move `boxblur` before `film`, or split `film`: give it grain 0 and end the chain with a second `film` that has only grain (bloom, halation and vignette 0)",
+    )
     expect(styled([{ type: "posterize" }, lensOnly]).errors).toEqual([
       "style[1]: `film` (lens) comes after style[0] `posterize` (print): the order is paint, tone, line, material, lens, print, grain; move `film` before `posterize`",
     ])

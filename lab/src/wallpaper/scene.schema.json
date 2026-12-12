@@ -21954,7 +21954,7 @@
           },
           {
             "type": "object",
-            "description": "The scene photographed on film: highlights over threshold bloom softly (radius widens the glow), a rim tinted toward halationColor lights the dark side of the brightest edges, a vignette darkens the corners away from the focus, and a tonal grain sits in the midtones (grainSize design px). Its lens parts are class 5 and its grain class 7: with both, no print stage may follow it (split it into a lens film with grain 0 and a grain-only film). Grain over 0 adds noise. Class by its params; convolution.",
+            "description": "The scene photographed on film: highlights over threshold bloom softly (radius widens the glow), a rim tinted toward halationColor lights the dark side of the brightest edges, a vignette darkens the corners away from the focus, and a tonal grain sits in the midtones (grainSize design px). Its lens parts are class 5 and its grain class 7: with both, no print stage may follow it. Split it into a lens film with grain 0 and a grain-only film after the print stage; before a dither, which adds noise of its own, give it grain 0 instead. Grain over 0 adds noise. Class by its params; convolution.",
             "additionalProperties": false,
             "required": [
               "type"
