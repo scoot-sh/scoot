@@ -1,7 +1,8 @@
 # Afterglow: dusk on the surface of Proxima b. The wallpaper is ESO's
 # artist's impression by M. Kornmesser (eso1629a, 2016, CC BY 4.0; credited
-# below and in NOTICE), cropped and resized for each output shape and
-# otherwise unchanged. The chrome takes its colors from the picture: a deep
+# below and in NOTICE), cropped for each output shape, mirrored so the sun
+# sits in the right third (the side scoot's columns leave open longest)
+# and resized, otherwise unchanged. The chrome takes its colors from the picture: a deep
 # violet-night charcoal from the sky, the sun's gold as the accent and ring,
 # its paler halo as hover, and an ember from the horizon for urgent. No
 # stock red: the ring keeps the accent's own hue on every window (ring-tint
@@ -16,7 +17,7 @@ title = "Afterglow"
 description = "Dusk on Proxima b: violet night, a gold sun, rust rock."
 polarity = "dark"
 license = "MIT AND CC-BY-4.0"
-credits = ["Wallpaper: Artist's impression of the planet orbiting Proxima Centauri, ESO/M. Kornmesser, CC BY 4.0, https://www.eso.org/public/images/eso1629a/ (cropped, resized)"]
+credits = ["Wallpaper: Artist's impression of the planet orbiting Proxima Centauri, ESO/M. Kornmesser, CC BY 4.0, https://www.eso.org/public/images/eso1629a/ (cropped, mirrored, resized)"]
 
 [palette]
 background = "#15131a"
@@ -81,7 +82,7 @@ fill = "#15131a"
 transition = "bloom"
 duration-ms = 1100
 # The bloom opens from the sun.
-position = "0.29,0.39"
+position = "0.71,0.39"
 glow = "#f2b35c"
 # The photo cropped for each output shape (wallpaper.16x10.webp, .21x9,
 # .9x16 beside it): each output shows the nearest.
@@ -103,10 +104,10 @@ temperature = 3600
 "window-title.app-dot" = false
 "minimap.app-colors" = false
 
-# The sun sits on the left, so the lock screen's clock and field take the
-# right.
+# The sun sits on the right, so the lock screen's clock and field take the
+# left.
 [apps.scootlock]
-text-side = "right"
+text-side = "left"
 
 [apps.scootlaunch]
 radius = 22

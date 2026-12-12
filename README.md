@@ -11,6 +11,8 @@ new window never squeezes the others; the strip just gets longer.
 
 ![The scoot desktop in the afterglow look, the default: a translucent capsule bar, two dark terminal cards with a gold focus ring, a notification card, and a low sun over a rust-red rocky plain under a violet sky](docs/assets/afterglow-desktop.webp)
 
+*Wallpaper: [ESO/M. Kornmesser](https://www.eso.org/public/images/eso1629a/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (cropped, mirrored).*
+
 ## See it now
 
 No install. Start the desktop in your browser with

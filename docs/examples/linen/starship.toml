@@ -3,18 +3,18 @@
 add_newline = false
 format = "$directory$git_branch$nix_shell$cmd_duration$character"
 [directory]
-style = "bold #2F5596"
+style = "bold #4B4588"
 truncation_length = 3
 [git_branch]
 symbol = " "
-style = "#8E4D93"
+style = "#85489A"
 format = "[$symbol$branch]($style) "
 [nix_shell]
 symbol = " "
-style = "#2B7A75"
+style = "#2A7480"
 format = "[$symbol]($style)"
 [cmd_duration]
-style = "#676B73"
+style = "#6C6577"
 [character]
-success_symbol = "[❯](bold #2F5596)"
-error_symbol = "[❯](bold #C4462F)"
+success_symbol = "[❯](bold #4B4588)"
+error_symbol = "[❯](bold #B03E5C)"

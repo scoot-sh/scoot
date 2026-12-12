@@ -14,28 +14,28 @@ window {
   font-family: "Inter";
 }
 frame.background {
-  background-color: alpha(#f7f2ea, 0.88);
+  background-color: alpha(#f5f1f4, 0.88);
   border-radius: 14px;
   padding: 20px 26px;
   box-shadow: 0 10px 32px alpha(#000000, 0.12);
-  color: #1d2433;
+  color: #241f33;
 }
 frame.background > border {
   border: none;
 }
 label {
-  color: #1d2433;
+  color: #241f33;
 }
 button, entry, dropdown > button, combobox > box > button {
   border-radius: 10px;
 }
 entry, dropdown > button, combobox > box > button, button.image-button {
-  background: #eae6df;
-  color: #1d2433;
-  border: 1px solid #e2d9cb;
+  background: #e8e4e8;
+  color: #241f33;
+  border: 1px solid #e2dae2;
 }
 button.suggested-action {
-  background: #2f5596;
+  background: #4b4588;
   border: none;
   padding: 6px 18px;
 }
@@ -43,22 +43,22 @@ button.suggested-action label {
   color: #ffffff;
 }
 button.suggested-action:hover {
-  background: #24467f;
+  background: #3d3875;
 }
 button.destructive-action {
-  background: alpha(#f7f2ea, 0.88);
-  border: 2px solid alpha(#c0392b, 0.7);
+  background: alpha(#f5f1f4, 0.88);
+  border: 2px solid alpha(#b03e5c, 0.7);
   padding: 4px 16px;
 }
 button.destructive-action label {
-  color: #c0392b;
+  color: #b03e5c;
 }
 button.destructive-action:hover {
-  background: #c0392b;
+  background: #b03e5c;
 }
 button.destructive-action:hover label {
-  color: #f7f2ea;
+  color: #f5f1f4;
 }
 entry:focus-within {
-  outline-color: #2f5596;
+  outline-color: #4b4588;
 }

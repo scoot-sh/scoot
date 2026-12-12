@@ -290,8 +290,8 @@ describe("lock text", () => {
 })
 
 describe("lock scrim", () => {
-  const afterglow = { bg: "#141615", fg: "#f1efea" }
-  const linen = { bg: "#f7f2ea", fg: "#1d2433" }
+  const afterglow = { bg: "#15131a", fg: "#f1efea" }
+  const linen = { bg: "#f5f1f4", fg: "#241f33" }
   const at = (x: number, rgb: [number, number, number]): Sample => ({ x, rgb })
   const dark = scrimPair("editorial", false)
   const light = scrimPair("editorial", true)
@@ -486,7 +486,7 @@ describe("lock fidelity", () => {
     expect(lockSubject(undefined, { composition: "left" }, true, false)).toBe("left")
   })
 
-  it("puts afterglow's, frostline's and sumi's text on the right and every other shipped look's on the left", () => {
+  it("puts frostline's and sumi's text on the right and every other shipped look's on the left", () => {
     // A look's own text-side wins; a look without one follows its scene.
     // afterglow and linen wear photos (no scene): each names its side.
     const sides: Record<string, string> = {}
@@ -496,7 +496,7 @@ describe("lock fidelity", () => {
       sides[name] = subject === "left" ? "right" : subject === "center" ? "center" : subject === "right" ? "left" : "none"
     }
     expect(sides).toEqual({
-      afterglow: "right",
+      afterglow: "left",
       frostline: "right",
       graphite: "left",
       hearth: "left",

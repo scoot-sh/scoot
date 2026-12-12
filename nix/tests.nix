@@ -19043,10 +19043,13 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # The lock text sits opposite each look's subject: the render finds
     # the `wallpaper.scene.json` beside the worn image (frostline and
     # sumi paint theirs on the left); a look with a right-hand subject
-    # carries the left.
+    # carries the left. afterglow and linen wear photos with no scene and
+    # name the side in `[apps.scootlock] text-side`: their sun and cloud
+    # sit on the right, so the text takes the left.
     grep -qx 'text-side = "right"' ${osRealLookCatalog}/share/scoot/rendered/frostline/greet.toml
     grep -qx 'text-side = "right"' ${osRealLookCatalog}/share/scoot/rendered/sumi/greet.toml
     grep -qx 'text-side = "left"' ${osRealLookCatalog}/share/scoot/rendered/afterglow/greet.toml
+    grep -qx 'text-side = "left"' ${osRealLookCatalog}/share/scoot/rendered/linen/greet.toml
     echo "ok: the catalog renders put the lock text opposite each look's subject"
   ''}
 
@@ -19208,12 +19211,12 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #     highlight, ink text, urgent wrong-ring), over the look's
     #     wallpaper blurred at build time, with the always-visible
     #     indicator and the unlock message.
-    grep -F -x "color=f7f2ea" ${idleLockConf}
-    grep -F -x "inside-color=f7f2ea" ${idleLockConf}
-    grep -F -x "ring-color=2f5596" ${idleLockConf}
-    grep -F -x "key-hl-color=2f5596" ${idleLockConf}
-    grep -F -x "text-color=1d2433" ${idleLockConf}
-    grep -F -x "ring-wrong-color=c0392b" ${idleLockConf}
+    grep -F -x "color=f5f1f4" ${idleLockConf}
+    grep -F -x "inside-color=f5f1f4" ${idleLockConf}
+    grep -F -x "ring-color=4b4588" ${idleLockConf}
+    grep -F -x "key-hl-color=4b4588" ${idleLockConf}
+    grep -F -x "text-color=241f33" ${idleLockConf}
+    grep -F -x "ring-wrong-color=b03e5c" ${idleLockConf}
     grep -F "image=/nix/store/" ${idleLockConf}
     grep -F -x "scaling=fill" ${idleLockConf}
     grep -F -x "indicator" ${idleLockConf}
@@ -19228,7 +19231,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      a bare flag.
     grep -F -x "ring-color=#123456" ${idleSettingsConf}
     grep -F -x "show-failed-attempts" ${idleSettingsConf}
-    grep -F -x "color=f7f2ea" ${idleSettingsConf}
+    grep -F -x "color=f5f1f4" ${idleSettingsConf}
     echo "ok: locker settings win per key, flags render bare"
 
     # 12c. Opted out (or lookless): the fallback leaves stand where
@@ -19587,10 +19590,10 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # 13l2. The GTK named colors, one accent per look (measured in
     #      13l4 for AA): amber on sumi instead of Adwaita's
     #      default blue, each look's own accent everywhere else.
-    grep -F -x "@define-color accent_bg_color #2f5596;" ${gtkCssLight}
-    grep -F -x "@define-color accent_color #2f5596;" ${gtkCssLight}
-    grep -F -x "@define-color window_bg_color #f7f2ea;" ${gtkCssLight}
-    grep -F -x "@define-color window_fg_color #1d2433;" ${gtkCssLight}
+    grep -F -x "@define-color accent_bg_color #4b4588;" ${gtkCssLight}
+    grep -F -x "@define-color accent_color #4b4588;" ${gtkCssLight}
+    grep -F -x "@define-color window_bg_color #f5f1f4;" ${gtkCssLight}
+    grep -F -x "@define-color window_fg_color #241f33;" ${gtkCssLight}
     grep -F -x "@define-color accent_bg_color #ffb199;" ${gtkCssDark}
     grep -F -x "@define-color accent_fg_color #151b2e;" ${gtkCssDark}
     grep -F -x "@define-color window_bg_color #151b2e;" ${gtkCssDark}
@@ -19623,8 +19626,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -x "  --window-bg-color: #1c1b1a;" ${gtkCssGinger}
     grep -F -x "  --view-bg-color: #1c1b1a;" ${gtkCssGinger}
     grep -F -x "  --headerbar-bg-color: #1c1b1a;" ${gtkCssGinger}
-    grep -F -x "  --accent-bg-color: #2f5596;" ${gtkCssLight}
-    grep -F -x "  --window-bg-color: #f7f2ea;" ${gtkCssLight}
+    grep -F -x "  --accent-bg-color: #4b4588;" ${gtkCssLight}
+    grep -F -x "  --window-bg-color: #f5f1f4;" ${gtkCssLight}
     echo "ok: GTK root vars carry each look's accent"
 
     # 13l3. The Qt color schemes, dark palettes for dark looks and a
@@ -19637,8 +19640,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q "[ColorScheme]" ${qtSchemeMoon}
     grep -F -q "active_colors=#ffdcd7ba, #ff1f1f28" ${qtSchemeMoon}
     grep -F -q "#ffc0a36e, #ff1f1f28" ${qtSchemeMoon}
-    grep -F -q "active_colors=#ff1d2433, #fff7f2ea" ${qtSchemeLight}
-    grep -F -q "#ff2f5596, #fff7f2ea" ${qtSchemeLight}
+    grep -F -q "active_colors=#ff241f33, #fff5f1f4" ${qtSchemeLight}
+    grep -F -q "#ff4b4588, #fff5f1f4" ${qtSchemeLight}
     grep -F -q "active_colors=#fff1efea, #ff15131a" ${qtSchemeBurst}
     grep -F -q "active_colors=#fff4f6fb, #ff151b2e" ${qtSchemeDark}
     grep -F -q "active_colors=#ffece8e1, #ff1c1b1a" ${qtSchemeGinger}
@@ -19707,8 +19710,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      palette, starship prompt, Helix config beside its theme,
     #      btop config): each the example's own file, not generated.
     grep -F -q "font=JetBrains Mono:size=10.5" ${themeFootConf}
-    grep -F -q "background=f7f2ea" ${themeFootConf}
-    grep -F -q 'style = "bold #2F5596"' ${themeStarshipConf}
+    grep -F -q "background=f5f1f4" ${themeFootConf}
+    grep -F -q 'style = "bold #4B4588"' ${themeStarshipConf}
     grep -F -q 'theme = "scoot-linen"' ${themeHelixConf}
     grep -F -q '"ui.background" = {}' ${themeHelixTheme}
     grep -F -q "theme_background = False" ${themeBtopConf}
@@ -19937,13 +19940,13 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      flags, the lock probe, and the byte-exact restore (temp file,
     #      never command substitution -- which would strip trailing
     #      newlines).
-    grep -F -q -- "--background-color=f7f2eaff" ${clipPickerThemed}
-    grep -F -q -- "--text-color=1d2433ff" ${clipPickerThemed}
-    grep -F -q -- "--border-color=2f5596ff" ${clipPickerThemed}
-    grep -F -q -- "--selection-color=2f5596ff" ${clipPickerThemed}
-    grep -F -q -- "--selection-text-color=f7f2eaff" ${clipPickerThemed}
-    grep -F -q -- "--match-color=24467fff" ${clipPickerThemed}
-    grep -F -q -- "--prompt-color=1d2433ff" ${clipPickerThemed}
+    grep -F -q -- "--background-color=f5f1f4ff" ${clipPickerThemed}
+    grep -F -q -- "--text-color=241f33ff" ${clipPickerThemed}
+    grep -F -q -- "--border-color=4b4588ff" ${clipPickerThemed}
+    grep -F -q -- "--selection-color=4b4588ff" ${clipPickerThemed}
+    grep -F -q -- "--selection-text-color=f5f1f4ff" ${clipPickerThemed}
+    grep -F -q -- "--match-color=3d3875ff" ${clipPickerThemed}
+    grep -F -q -- "--prompt-color=241f33ff" ${clipPickerThemed}
     grep -F -q -- "--dmenu --prompt='clipboard: ' --no-run-if-empty --only-match" ${clipPickerThemed}
     grep -F -q 'look/fuzzel.ini' ${clipPickerThemed}
     grep -q '^scoot_fuzzel_look_flags()' ${clipPickerThemed}
@@ -20133,13 +20136,13 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #     palette), passing extra args through (which is what carries
     #     the run bind's `--list-executables-in-path`).
     grep -F -q -- "${pkgs.fuzzel}/bin/fuzzel --layer=overlay" ${launchThemed}
-    grep -F -q -- "--background-color=f7f2eaff" ${launchThemed}
-    grep -F -q -- "--text-color=1d2433ff" ${launchThemed}
-    grep -F -q -- "--border-color=2f5596ff" ${launchThemed}
-    grep -F -q -- "--selection-color=2f5596ff" ${launchThemed}
-    grep -F -q -- "--selection-text-color=f7f2eaff" ${launchThemed}
-    grep -F -q -- "--match-color=24467fff" ${launchThemed}
-    grep -F -q -- "--prompt-color=1d2433ff" ${launchThemed}
+    grep -F -q -- "--background-color=f5f1f4ff" ${launchThemed}
+    grep -F -q -- "--text-color=241f33ff" ${launchThemed}
+    grep -F -q -- "--border-color=4b4588ff" ${launchThemed}
+    grep -F -q -- "--selection-color=4b4588ff" ${launchThemed}
+    grep -F -q -- "--selection-text-color=f5f1f4ff" ${launchThemed}
+    grep -F -q -- "--match-color=3d3875ff" ${launchThemed}
+    grep -F -q -- "--prompt-color=241f33ff" ${launchThemed}
     grep -F -q -- '"$@"' ${launchThemed}
     grep -F -q 'look/fuzzel.ini' ${launchThemed}
     grep -q '^scoot_fuzzel_look_flags()' ${launchThemed}
@@ -20264,9 +20267,9 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     if grep -q -- "output_name" ${captureThemed}; then echo "output_name present beside a chooser" >&2; exit 1; fi
     chooserScript=$(grep '^chooser_cmd=' ${captureThemed} | cut -d= -f2-)
     grep -F -q -- "${pkgs.fuzzel}/bin/fuzzel --dmenu --prompt='Share: '" "''${chooserScript}"
-    grep -F -q -- "--background-color=f7f2eaff" "''${chooserScript}"
-    grep -F -q -- "--text-color=1d2433ff" "''${chooserScript}"
-    grep -F -q -- "--selection-color=2f5596ff" "''${chooserScript}"
+    grep -F -q -- "--background-color=f5f1f4ff" "''${chooserScript}"
+    grep -F -q -- "--text-color=241f33ff" "''${chooserScript}"
+    grep -F -q -- "--selection-color=4b4588ff" "''${chooserScript}"
     grep -F -q 'look/fuzzel.ini' "''${chooserScript}"
     grep -q '^scoot_fuzzel_look_flags()' "''${chooserScript}"
     grep -F -q 'scoot_fuzzel_look_flags "$look_ini"' "''${chooserScript}"
@@ -20307,8 +20310,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      selection.
     grep -F -q -- "chooser_type=simple" ${captureSlurp}
     grep -F -q -- "${pkgs.slurp}/bin/slurp -f 'Monitor: %o' -or" ${captureSlurp}
-    grep -F -q -- " -c '#2f5596ff'" ${captureSlurp}
-    grep -F -q -- " -s '#2f5596ff'" ${captureSlurp}
+    grep -F -q -- " -c '#4b4588ff'" ${captureSlurp}
+    grep -F -q -- " -s '#4b4588ff'" ${captureSlurp}
     echo "ok: the slurp chooser clicks a screen, themed"
 
     # 20d. No picker: the fixed output, or any output -- and no
@@ -20330,8 +20333,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q -- '"$HOME/Pictures"' ${captureOutputScript}
     grep -F -q -- "${pkgs.grim}/bin/grim -g" ${captureRegionScript}
     grep -F -q -- '$(${pkgs.slurp}/bin/slurp' ${captureRegionScript}
-    grep -F -q -- " -c '#2f5596ff'" ${captureRegionScript}
-    grep -F -q -- " -s '#2f5596ff'" ${captureRegionScript}
+    grep -F -q -- " -c '#4b4588ff'" ${captureRegionScript}
+    grep -F -q -- " -s '#4b4588ff'" ${captureRegionScript}
     grep -F -q -- "| ${pkgs.wl-clipboard}/bin/wl-copy" ${captureClipboardScript}
     # The confirmation is best-effort and only after a real capture: a
     # cancelled picker (slurp fails, or empty) and a failed grim must
@@ -20870,10 +20873,10 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      defined so mute never names a missing style. The daemon never
     #      reads the live fragment there, even after `scoot look apply`.
     grep -F -x "timeout = 1500" ${audioNoLook}
-    if grep -q "f7f2eaff" ${audioNoLook}; then echo "look color present with no look (22b)" >&2; exit 1; fi
+    if grep -q "f5f1f4ff" ${audioNoLook}; then echo "look color present with no look (22b)" >&2; exit 1; fi
     grep -F -q -- "[style.muted]" ${audioNoLook}
     grep -F -x "bar_color = 888888ff" ${audioNoLook}
-    if grep -q "f7f2eaff" ${audioTargetOff}; then echo "look color present with theming off (22b)" >&2; exit 1; fi
+    if grep -q "f5f1f4ff" ${audioTargetOff}; then echo "look color present with theming off (22b)" >&2; exit 1; fi
     grep -F -q -- "[style.muted]" ${audioTargetOff}
     if grep -q "scoot/look/wob.ini" ${audioNoLookOsd}; then echo "fragment read with no look (22b)" >&2; exit 1; fi
     if grep -q "scoot/look/wob.ini" ${audioTargetOffOsd}; then echo "fragment read with theming off (22b)" >&2; exit 1; fi
@@ -21086,14 +21089,14 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       #     runs with, mounts USB drives (an encrypted one's unlocked
       #     filesystem included) and leaves the machine's own disks
       #     alone.
-      grep -F -q -- "--background-color=f7f2eaff" ${appsNetPickThemed}
-      grep -F -q -- "--text-color=1d2433ff" ${appsNetPickThemed}
-      grep -F -q -- "--border-color=2f5596ff" ${appsNetPickThemed}
-      grep -F -q -- "--selection-color=2f5596ff" ${appsNetPickThemed}
-      grep -F -q -- "--selection-text-color=f7f2eaff" ${appsNetPickThemed}
-      grep -F -q -- "--match-color=24467fff" ${appsNetPickThemed}
-      grep -F -q -- "--prompt-color=1d2433ff" ${appsNetPickThemed}
-      grep -F -q -- "--background-color=f7f2eaff" ${appsBluePickThemed}
+      grep -F -q -- "--background-color=f5f1f4ff" ${appsNetPickThemed}
+      grep -F -q -- "--text-color=241f33ff" ${appsNetPickThemed}
+      grep -F -q -- "--border-color=4b4588ff" ${appsNetPickThemed}
+      grep -F -q -- "--selection-color=4b4588ff" ${appsNetPickThemed}
+      grep -F -q -- "--selection-text-color=f5f1f4ff" ${appsNetPickThemed}
+      grep -F -q -- "--match-color=3d3875ff" ${appsNetPickThemed}
+      grep -F -q -- "--prompt-color=241f33ff" ${appsNetPickThemed}
+      grep -F -q -- "--background-color=f5f1f4ff" ${appsBluePickThemed}
       grep -F -q -- "--dmenu --prompt='wifi: ' --no-run-if-empty --only-match" ${appsNetPickThemed}
       grep -F -q -- "--dmenu --prompt='bluetooth: ' --no-run-if-empty --only-match" ${appsBluePickThemed}
       grep -F -q 'look/fuzzel.ini' ${appsNetPickThemed}
@@ -21377,7 +21380,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       printf 'HomeNet' > "$A/pick"
       printf 'HomeNet\nOpenNet\n' | ${appsNetPickStubThemed} menu
       grep -F -x -q "nmcli connection up uuid abc-uuid" "$A/calls"
-      grep -F -q -- "--background-color=f7f2eaff" "$A/menu-argv" || { echo "eval-time theme missing from the menu argv (23i3): '$(cat "$A/menu-argv")'" >&2; exit 1; }
+      grep -F -q -- "--background-color=f5f1f4ff" "$A/menu-argv" || { echo "eval-time theme missing from the menu argv (23i3): '$(cat "$A/menu-argv")'" >&2; exit 1; }
       net_setup
       rm -f "$A/menu-argv"
       mkdir -p "$A/look-live/look"
@@ -21387,7 +21390,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
       grep -F -x -q "nmcli connection up uuid abc-uuid" "$A/calls"
       grep -F -q -- "--background-color=1f1f28ff" "$A/menu-argv" || { echo "live background missing from the menu argv (23i3): '$(cat "$A/menu-argv")'" >&2; exit 1; }
       grep -F -q -- "--selection-color=c0a36eff" "$A/menu-argv" || { echo "live selection missing from the menu argv (23i3)" >&2; exit 1; }
-      if grep -F -q -- "--background-color=f7f2eaff" "$A/menu-argv"; then echo "stale eval-time theme beside the live look (23i3)" >&2; exit 1; fi
+      if grep -F -q -- "--background-color=f5f1f4ff" "$A/menu-argv"; then echo "stale eval-time theme beside the live look (23i3)" >&2; exit 1; fi
       if grep -F -q -- "--config" "$A/menu-argv"; then echo "a config-file flag reached the menu (23i3)" >&2; exit 1; fi
       echo "ok: the menu carries the eval-time theme, or the live look's colors as flags"
 

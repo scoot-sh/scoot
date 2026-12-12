@@ -82,9 +82,10 @@ DAMAGE.
 ----------------------------------------------------------------------------
 
 Two shipped looks wear third-party photographs and artwork as their
-wallpapers. Each file is a crop of the original, resized to one output
-shape (wallpaper.webp at 16:9, wallpaper.16x10.webp, wallpaper.21x9.webp,
-wallpaper.9x16.webp) and re-encoded as WebP; nothing else was changed.
+wallpapers. Each file is a crop of the original, mirrored left to right,
+resized to one output shape (wallpaper.webp at 16:9, wallpaper.16x10.webp,
+wallpaper.21x9.webp, wallpaper.9x16.webp) and re-encoded as WebP; nothing
+else was changed.
 They stay under their own licenses, not this repository's MIT license,
 wherever they or a screenshot showing them is redistributed (the design
 lab's bundle, the docs site's screenshots of these looks, release
@@ -96,14 +97,17 @@ artifacts and Nix outputs that carry looks/):
   Creative Commons Attribution 4.0 International license (CC BY 4.0,
   https://creativecommons.org/licenses/by/4.0/).
   Source: https://www.eso.org/public/images/eso1629a/
-- looks/linen/wallpaper*.webp: "The moon above white gypsum sand dunes at
-  White Sands National Monument in New Mexico" by John Fowler
-  (https://unsplash.com/@wildhoney), published on Unsplash on 1 April
-  2019 (https://unsplash.com/photos/RsRTIofe0HE) and free to use under the
-  Unsplash License (https://unsplash.com/license), which allows
-  downloading, copying, modifying and distributing it, including
-  commercially and without attribution, but not compiling images to build
-  a similar or competing service.
+- looks/linen/wallpaper*.webp: "Purple sky" by Rodion Kutsaiev
+  (https://unsplash.com/@frostroomhead), published on Unsplash on 11 April
+  2016 (https://unsplash.com/photos/8P-uQaTd8rw), when Unsplash released
+  every photo under the Creative Commons CC0 1.0 Universal Public Domain
+  Dedication (https://creativecommons.org/publicdomain/zero/1.0/). CC0
+  cannot be withdrawn, and it asks for no attribution; the photographer is
+  credited here anyway. Evidence: the Wayback Machine snapshots of the
+  photo's page and image (24 April 2017) and of Unsplash's licence then,
+  and the Wikimedia Commons mirror under CC0
+  (https://commons.wikimedia.org/wiki/File:Purple_sky_(Unsplash).jpg),
+  listed in looks/linen/credits.json.
 
 The other shipped looks' wallpapers (looks/*/wallpaper.webp) are drawn by
 scoot's design lab from the scene specs beside them
