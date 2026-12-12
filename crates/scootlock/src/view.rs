@@ -22,18 +22,20 @@
 //! placeholder, chip and row are text), so without one it is not drawn;
 //! typing and unlocking work the same.
 //!
-//! Where the spec asks for what scootui cannot draw yet, the nearest
-//! thing is drawn and the gap is listed in the lab's fidelity list: the
-//! light clock weight (Regular), and motion (no spinner turn, no failure
-//! shake: the field is drawn at each state's settled frame).
+//! The field moves as the kit's does (its tweens, the spinner's turn, the
+//! failure shake), on the look's curve; the frame's [`FieldMotion`] comes
+//! from the locker's `FieldClock` ([`observe_field`]), and reduced motion
+//! (a look with no motion) stills it. Without a font the field is drawn
+//! plain and settled.
 
 use scootui::app_color::AvatarPalette;
 use scootui::color::Color;
 use scootui::entry::{Account, FAILED, LOCKOUT_OVER, STILL_CHECKING, UNLOCKING};
 use scootui::entry::{Avatar, AvatarPainter};
 use scootui::entry::{
-    FieldMotion, FieldPainter, FieldStyle, FieldView, MessageKind, MessageLine, MessagePainter,
-    PasswordEntry, PasswordFieldState, RowShare, SecretBuf, SecretStore,
+    FieldClock, FieldMotion, FieldPainter, FieldStyle, FieldView, MaskState, MessageKind,
+    MessageLine, MessagePainter, PasswordEntry, PasswordFieldState, RowShare, SecretBuf,
+    SecretStore,
 };
 use scootui::motion::Curve;
 use scootui::paint::{Canvas, Span};
@@ -45,6 +47,8 @@ use crate::clock::ClockText;
 use crate::layout::{Align, Card, Layout, Line, Rect};
 use crate::look::Look;
 
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 mod tests;
 
@@ -151,7 +155,8 @@ fn avatar_painter(style: FieldStyle, side: u32, scale: u32) -> AvatarPainter {
 }
 
 /// The kit's field colors from the look: its palette roles, the look's
-/// `surface` and polarity, ease-out (no motion runs yet).
+/// `surface` and polarity, and its curve: the spring with its bounce, else
+/// ease-out (the lab's `provideAuthTheme`).
 pub fn field_style(look: &Look, dark: bool) -> FieldStyle {
     FieldStyle {
         background: look.background,
@@ -162,8 +167,12 @@ pub fn field_style(look: &Look, dark: bool) -> FieldStyle {
         surface: look.surface,
         dark,
         high_contrast: false,
-        curve: Curve::EaseOut,
-        bounce: 0.0,
+        curve: if look.motion == Curve::Spring {
+            Curve::Spring
+        } else {
+            Curve::EaseOut
+        },
+        bounce: look.bounce,
     }
 }
 
@@ -234,9 +243,10 @@ pub fn show_row(line: &mut MessageLine, now_ms: u32, row: Row<'_>) {
 }
 
 /// The field's view this frame: focused (the card follows the keyboard),
-/// at each state's settled frame (no spinner turn, no shake yet). The
+/// settled, no time into its state. The locker sets `elapsed_ms` and
+/// `reduced_motion`, and [`observe_field`] the frame's motion; the
 /// output's field size and the row's share are filled in where the card
-/// is painted ([`paint_card`]).
+/// is painted ([`placed_field`]).
 pub fn field_view(state: UiState, caps_lock: bool, layout: Option<&str>) -> FieldView<'_> {
     FieldView {
         state: field_state(state),
@@ -776,16 +786,52 @@ pub fn paint_card<S: SecretStore>(
         look.foreground,
     );
     let field = card.field;
-    let view = FieldView {
-        compact: card.compact,
-        row: kit.message.row_share(text, content.message),
-        ..content.field
-    };
+    let view = placed_field(text, card, content, kit);
     kit.field
         .paint(canvas, text, content.entry, &view, field.x, field.y);
     let tops = kit.field.message_tops(&view, field.y);
     kit.message
         .paint(canvas, text, content.message, field.x, tops);
+}
+
+/// The field's view as [`paint_card`] draws it on `card`: the card's
+/// size, and the row's share of the room under the field.
+pub fn placed_field<'a, S: SecretStore>(
+    text: &mut Text,
+    card: &Card,
+    content: &CardContent<'a, S>,
+    kit: &Kit,
+) -> FieldView<'a> {
+    FieldView {
+        compact: card.compact,
+        row: kit.message.row_share(text, content.message),
+        ..content.field
+    }
+}
+
+/// Moves the field's tweens on to `now_ms` for the frame about to paint
+/// `content` on `card` with `kit`, and puts where they stand into
+/// `content`'s view. Returns when to draw again (the kit's wake: `Some(0)`
+/// next frame, `Some(ms)` the spinner's next step, `None` at rest).
+/// Allocates nothing.
+pub fn observe_field<S: SecretStore>(
+    clock: &mut FieldClock,
+    now_ms: u32,
+    text: &mut Text,
+    card: &Card,
+    content: &mut CardContent<'_, S>,
+    kit: &Kit,
+) -> Option<u32> {
+    let view = placed_field(text, card, content, kit);
+    let frame = clock.observe(
+        &kit.field,
+        now_ms,
+        &view,
+        MaskState::of(content.entry),
+        (card.field.x, card.field.y),
+    );
+    content.field.motion = frame.motion;
+    frame.wake_ms
 }
 
 /// The field with no font at all, where the kit cannot paint (its

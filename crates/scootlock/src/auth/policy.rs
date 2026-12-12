@@ -84,7 +84,7 @@ enum Phase {
     Disabled,
     Ready,
     Checking { since: Instant },
-    Failed,
+    Failed { since: Instant },
     Lockout { until: Instant },
 }
 
@@ -153,7 +153,7 @@ impl Policy {
     /// Whether Enter may start a check now, with a non-empty field.
     pub fn may_submit(&mut self, now: Instant, empty: bool) -> bool {
         self.tick(now);
-        !empty && matches!(self.phase, Phase::Ready | Phase::Failed)
+        !empty && matches!(self.phase, Phase::Ready | Phase::Failed { .. })
     }
 
     /// A check started.
@@ -187,7 +187,7 @@ impl Policy {
                 self.lockout_end = Some(until);
                 Phase::Lockout { until }
             }
-            None => Phase::Failed,
+            None => Phase::Failed { since: now },
         };
     }
 
@@ -237,11 +237,24 @@ impl Policy {
                     failures: self.failures,
                 }
             }
-            Phase::Failed if empty => UiState::Failed {
+            Phase::Failed { .. } if empty => UiState::Failed {
                 failures: self.failures,
             },
             _ if empty => UiState::Idle,
             _ => UiState::Typing,
+        }
+    }
+
+    /// How long the field has been in its current timed state, in ms
+    /// (saturating): since Enter while checking (the spinner's delay and
+    /// turn), since the answer once failed (the shake). 0 otherwise.
+    pub fn elapsed_ms(&self, now: Instant) -> u32 {
+        match self.phase {
+            Phase::Checking { since } | Phase::Failed { since } => {
+                let taken = now.saturating_duration_since(since).as_millis();
+                u32::try_from(taken).unwrap_or(u32::MAX)
+            }
+            _ => 0,
         }
     }
 

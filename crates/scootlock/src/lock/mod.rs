@@ -17,9 +17,11 @@
 //! timerfd and (only while a key is held) the key-repeat timerfd, with no
 //! timeout. The timerfd is armed for the earliest of the next minute (the
 //! clock), the policy's own deadline (the progress line, the lockout
-//! countdown) and, while the message row fades from one line to the next,
-//! its next frame; it is re-armed only when that changes. At idle, with no
-//! key held, no check running and no fade, the locker wakes once a minute.
+//! countdown), while the message row fades from one line to the next its
+//! next frame, and while the field moves (a tween, the spinner, the
+//! failure shake; `field.rs`) its next frame; it is re-armed only when
+//! that changes. At idle, with no key held, no check running, no fade and
+//! a still field, the locker wakes once a minute.
 //!
 //! ## Ready
 //!
@@ -39,6 +41,7 @@
 
 mod app;
 mod dispatch;
+mod field;
 mod output;
 mod ready;
 mod timer;
@@ -195,10 +198,12 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
             message: None,
             row: MessageLine::new(LOCK_MESSAGE),
             epoch: Instant::now(),
+            field: field::FieldDrive::default(),
             backdrops: None,
         },
         exit: None,
         row_wake: None,
+        field_wake: None,
     };
     globals.contents().with_list(|list| {
         for global in list {
@@ -379,6 +384,7 @@ fn drive(
             app.policy.next_deadline(now),
             app.idle_clear_deadline(),
             app.row_wake,
+            app.field_wake,
             ready_due,
         ]
         .into_iter()

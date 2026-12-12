@@ -547,7 +547,7 @@ fn the_looks_text_side_moves_the_card_to_that_side() {
     std::fs::create_dir_all(state.join("look")).unwrap();
     std::fs::write(
         state.join("look").join("greet.toml"),
-        "text-side = \"right\"\n",
+        "text-side = \"right\"\nmotion = \"spring\"\n",
     )
     .unwrap();
     let (right, left) = (
@@ -573,6 +573,68 @@ fn the_looks_text_side_moves_the_card_to_that_side() {
     type_text(&session, "hunter2");
     key(&session, "Return");
     assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+}
+
+/// The field's pixels on output 1 of the harness, on the left.
+fn field_pixels(session: &Session) -> Vec<[u8; 3]> {
+    let field = scootlock::layout::layout(1600, 1000, 1, scootlock::layout::Side::Left, true)
+        .card
+        .unwrap()
+        .field;
+    let shot = session.scoot_screenshot(1);
+    let mut pixels = Vec::with_capacity((field.w * field.h) as usize);
+    for y in field.y..field.bottom() {
+        for x in field.x..field.right() {
+            pixels.push(shot.at(x, y));
+        }
+    }
+    pixels
+}
+
+/// Holds a check open past the spinner's delay, then shoots the field
+/// five times 110 ms apart: how many distinct pictures it showed.
+fn pictures_while_checking(state: Option<&str>) -> Option<usize> {
+    let session = session("spin", 1)?;
+    let marker = session.scratch.0.join("checking");
+    let mut command = locker_command(&session, &format!("block:{}", marker.display()));
+    if let Some(fragment) = state {
+        let dir = session.scratch.0.join("look-state");
+        std::fs::create_dir_all(dir.join("look")).unwrap();
+        std::fs::write(dir.join("look").join("greet.toml"), fragment).unwrap();
+        command.env("SCOOT_LOOK_STATE", &dir);
+    }
+    let _child = Reaper(command.spawn().unwrap());
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 1);
+    type_text(&session, "hunter2");
+    key(&session, "Return");
+    wait("the check to start", || marker.is_file());
+    std::thread::sleep(Duration::from_millis(500));
+    let mut seen: Vec<Vec<[u8; 3]>> = Vec::new();
+    for _ in 0..5 {
+        let pixels = field_pixels(&session);
+        if !seen.contains(&pixels) {
+            seen.push(pixels);
+        }
+        std::thread::sleep(Duration::from_millis(110));
+    }
+    Some(seen.len())
+}
+
+#[test]
+fn a_long_check_turns_the_spinner_on_screen() {
+    let Some(pictures) = pictures_while_checking(None) else {
+        return;
+    };
+    assert!(pictures >= 2, "the field never moved: {pictures} picture");
+}
+
+#[test]
+fn a_look_without_motion_holds_the_field_still_while_checking() {
+    let Some(pictures) = pictures_while_checking(Some("motion = \"none\"\n")) else {
+        return;
+    };
+    assert_eq!(pictures, 1, "the field moved under reduced motion");
 }
 
 #[test]
