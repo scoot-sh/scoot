@@ -1803,6 +1803,29 @@ let
   };
   # The overlay, and the pure module defaulting to what it provides.
   overlaid = pkgs.appendOverlays [ flake.overlays.default ];
+  # The add-on looks (nix/look-addon.nix): unfree, so `pkgs` (nixpkgs'
+  # default config, `allowUnfree = false`) refuses them and a package set
+  # that allows unfree builds them.
+  unfreeOverlaid =
+    (import pkgs.path {
+      localSystem = pkgs.stdenv.hostPlatform.system;
+      config.allowUnfree = true;
+    }).appendOverlays
+      [ flake.overlays.default ];
+  hmAddon = evalHomeWith ./modules/home.nix unfreeOverlaid {
+    enable = true;
+    package = fakePkg;
+    wallpaper.package = fakeBg;
+    lookPackage = fakeLook;
+    desktop.enable = true;
+    looks = [
+      "afterglow"
+      unfreeOverlaid.scoot-look-evergreen
+    ];
+    look = "evergreen";
+  };
+  isUnfree = drv: lib.any (l: !(l.free or true)) (lib.toList (drv.meta.license or [ ]));
+  lookItem = (import ./lib/look-shipped.nix { inherit lib; }).lookItem;
   osOverlaid = evalNixosWithRealLook [ ./modules/nixos.nix ] overlaid { enable = true; };
   # The opt-in through the overlay: the daemon switch with the flake's
   # own scootlaunch as the default package (nothing explicit), on both
@@ -7546,6 +7569,49 @@ let
     lib.optionals withFlake [
       (
         assert allAssertionsHold hmFlake.config;
+        true
+      )
+      # The add-on look evergreen: in the overlay only, marked unfree but
+      # redistributable (its photo's Unsplash License), so nixpkgs' default
+      # config refuses it and `allowUnfree` builds it, with the look at
+      # share/scoot/looks/evergreen.
+      (
+        assert overlaid ? scoot-look-evergreen;
+        assert isUnfree overlaid.scoot-look-evergreen;
+        assert lib.all (l: l.redistributable or true) overlaid.scoot-look-evergreen.meta.license;
+        assert !(builtins.tryEval overlaid.scoot-look-evergreen.drvPath).success;
+        assert (builtins.tryEval unfreeOverlaid.scoot-look-evergreen.drvPath).success;
+        true
+      )
+      # ...never a `packages` output, and no `packages` output is unfree:
+      # the default package set (and the ISO built from it) stays free.
+      (
+        assert !(built ? scoot-look-evergreen);
+        assert !(lib.any isUnfree (lib.attrValues built));
+        true
+      )
+      # ...never a shipped look: the module default (every shipped look)
+      # and `lookPacks.shipped` (../looks) leave it out.
+      (
+        assert !(builtins.elem "evergreen" packLib.shippedNames);
+        assert !(builtins.elem "evergreen" (packNames [ ../looks ]));
+        true
+      )
+      # A home-manager user who adds evergreen beside a shipped look and
+      # picks it: every assertion holds and the declared look is evergreen.
+      (
+        assert allAssertionsHold hmAddon.config;
+        assert hmAddon.config.programs.scoot.look == "evergreen";
+        true
+      )
+      # `programs.scoot.looks` takes the add-on package as its look: allowed
+      # unfree, it is the look `evergreen`; refused, the evaluation fails
+      # (nixpkgs' unfree refusal, naming the package); any other package
+      # refuses.
+      (
+        assert packNames [ (lookItem unfreeOverlaid.scoot-look-evergreen) ] == [ "evergreen" ];
+        assert !(builtins.tryEval (lookItem overlaid.scoot-look-evergreen)).success;
+        assert !(builtins.tryEval (lookItem pkgs.hello)).success;
         true
       )
     ]

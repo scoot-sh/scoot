@@ -358,7 +358,13 @@ in
     # fails the evaluation), and a directory named `stylix`
     # goes as a path, not a string.
     looks = lib.mkOption {
-      type = lib.types.listOf (lib.types.either lib.types.str lib.types.path);
+      type = lib.types.listOf (
+        lib.types.oneOf [
+          lib.types.str
+          lib.types.path
+          lib.types.package
+        ]
+      );
       default = lookShipped.shippedNames;
       defaultText = lib.literalExpression "every shipped look";
       example = [
@@ -366,12 +372,15 @@ in
         "linen"
         ./my-looks/hearth-green
       ];
-      apply = map (item: lookShipped.migrateName [ ] item);
+      apply = map lookShipped.lookItem;
       description = ''
         The looks home-manager installs: shipped look names or paths to
         source look directories, or look packs (a directory whose
         subdirectories are looks, such as a flake's
-        `lookPacks.<name>`), plus `stylix` when Stylix synthesis is on. Default: every shipped look. A look with `extends`
+        `lookPacks.<name>`), or add-on look packages
+        (`pkgs.scoot-look-evergreen`, from the overlay; unfree, so it
+        needs `allowUnfree`), plus `stylix` when Stylix synthesis is on.
+        Default: every shipped look. A look with `extends`
         resolves its base through this same list, so list the base too.
       '';
     };

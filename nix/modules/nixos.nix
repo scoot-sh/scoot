@@ -1165,7 +1165,13 @@ in
     # `/etc/scoot/look-default`, and `scoot look sync` runs at login
     # (see `resources/scoot-session`). Read only with `desktop.enable`.
     looks = lib.mkOption {
-      type = lib.types.listOf (lib.types.either lib.types.str lib.types.path);
+      type = lib.types.listOf (
+        lib.types.oneOf [
+          lib.types.str
+          lib.types.path
+          lib.types.package
+        ]
+      );
       default = lookShipped.shippedNames;
       defaultText = lib.literalExpression "every shipped look";
       example = [
@@ -1173,13 +1179,16 @@ in
         "linen"
       ];
       # A retired shipped name becomes the look that replaced it, with an
-      # evaluation warning.
-      apply = map (item: lookShipped.migrateName [ ] item);
+      # evaluation warning; an add-on look package becomes its source
+      # directory once nixpkgs' licence check passes.
+      apply = map lookShipped.lookItem;
       description = ''
         The looks the system installs: shipped look names or paths to
         source look directories, or look packs (a directory whose
         subdirectories are looks, such as a flake's
-        `lookPacks.<name>`). Default: every shipped look. A look
+        `lookPacks.<name>`), or add-on look packages
+        (`pkgs.scoot-look-evergreen`, from the overlay; unfree, so it
+        needs `allowUnfree`). Default: every shipped look. A look
         with `extends` resolves its base through this same list, so list
         the base too.
       '';
