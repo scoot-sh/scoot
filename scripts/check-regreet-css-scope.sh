@@ -9,7 +9,8 @@
 # scope to `frame.background` (and `frame.background > border` for the
 # inner border), never bare `frame`.
 #
-# Scans the published looks (`docs/examples/*/regreet.css`) plus every
+# Scans the published looks (`docs/examples/*/regreet.css`, and the
+# add-on looks' `addons/examples/*/regreet.css`) plus every
 # fenced ```css block under `site/src/content/docs/` (any CSS example a
 # user would paste) and fails on any selector with an unscoped `frame`
 # node: `frame`, `frame > border`, `frame, ...`, `frame:hover`, `.frame`
@@ -117,6 +118,10 @@ if [ "$#" -gt 0 ]; then
     done
 else
     for f in "$ROOT"/docs/examples/*/regreet.css; do
+        check_one "$f" "css"
+    done
+    for f in "$ROOT"/addons/examples/*/regreet.css; do
+        [ -e "$f" ] || continue
         check_one "$f" "css"
     done
     # Test-look ReGreet leaves: a fixture that themes the login screen in
