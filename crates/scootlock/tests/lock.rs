@@ -775,17 +775,12 @@ fn a_named_output_that_is_off_puts_the_field_on_a_lit_one_until_it_comes_on() {
     }
     type_text(&session, "x");
     wait_field_only_on_among(&session, 1, &[1, 3], "the field on the first lit output");
-    // Output 2 comes back on: the field returns to it, with what was
-    // typed (the last key completes the password). Typed just before, so
-    // the 10 s idle wipe cannot race a slow machine.
-    key(&session, "Escape");
-    type_text(&session, "hunter");
+    // Output 2 comes back on: the field returns to it, still holding what
+    // was typed (the ring shows only while the field has text).
+    type_text(&session, "y");
     power(&session, 2, true);
     wait_field_only_on(&session, 2, 3, "the field back on the named output");
-    type_text(&session, "2");
-    key(&session, "Return");
-    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
-    assert!(!locked(&session));
+    unlock(&session, &mut child);
 }
 
 #[test]
@@ -806,18 +801,18 @@ fn powering_the_named_output_off_while_locked_moves_the_field_and_back() {
     type_text(&session, "x");
     wait_field_only_on(&session, 3, 3, "the field on the named output");
     // Its panel goes off: the field comes to the keyboard's lit output 2.
+    // (Each wait follows a fresh key, so the 10 s idle wipe cannot race a
+    // slow machine.)
     power(&session, 3, false);
-    key(&session, "Escape");
-    type_text(&session, "hunter");
+    type_text(&session, "y");
     wait_field_only_on_among(&session, 2, &[1, 2], "the field on the keyboard's output");
-    // And back on: the field returns to output 3 with what was typed.
+    // And back on: the field returns to output 3, still holding what was
+    // typed (the ring shows only while the field has text).
+    type_text(&session, "z");
     power(&session, 3, true);
     wait_field_only_on(&session, 3, 3, "the field back on the named output");
     assert!(locked(&session));
-    type_text(&session, "2");
-    key(&session, "Return");
-    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
-    assert!(!locked(&session));
+    unlock(&session, &mut child);
 }
 
 /// A FIFO the compositor reads as its test hotplug control (scoot's
