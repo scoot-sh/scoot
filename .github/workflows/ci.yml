@@ -304,6 +304,10 @@ jobs:
   #   scripts/bump-downstream, scripts/test_bump_downstream.py
   #                                        -> nothing here: release.yml's
   #                                           lint job owns them.
+  #   scripts/promo-shots.sh,
+  #   scripts/test_promo_shots.py          -> nothing here: the always-run
+  #                                           repo-rules job tests and
+  #                                           shellchecks them.
   #   packaging/deb/*                        -> nothing here: the Debian
   #                                           container workflow
   #                                           (deb.yml) owns those files,
@@ -455,6 +459,9 @@ jobs:
                   lab=true
                   docs_site=true ;;
                 *.md | docs/* | dev/*) ;;
+                # The promo script and its tests: the always-run repo-rules
+                # job tests and shellchecks them; nothing builds from them.
+                scripts/promo-shots.sh | scripts/test_promo_shots.py) ;;
                 # The ring-tint sweep scoot-look's app_color test and the
                 # design lab's signature test both read: a change runs both.
                 lab/tests/fixtures/ring-tint-sweep.json)
@@ -928,6 +935,13 @@ jobs:
         run: scripts/check-repo-rules
       - name: The check's own tests
         run: python3 scripts/test_check_repo_rules.py
+      # The promo script (scripts/promo-shots.sh) needs nix and minutes for
+      # a real run; its refusals and process-list check are a second of
+      # python, and shellcheck is on the runner image.
+      - name: The promo script's tests and shellcheck
+        run: |
+          python3 scripts/test_promo_shots.py
+          shellcheck scripts/promo-shots.sh
 
   # The session launcher harness (scripts/scoot-session-test.sh): the proof
   # that the greeter-started session orders the display import before
