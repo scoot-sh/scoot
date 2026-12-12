@@ -32,27 +32,15 @@ import {
   fit,
   lifted,
   panelSize,
+  switcherCards,
   windowRange,
 } from "../tokens/switcher"
 import { surfaceStyle, useTheme } from "./theme"
 
 const t = useTheme()
 
-/** Every window, most recent first: the active workspace's focused window, the rest of its strip, then the other workspaces'. */
-const cards = computed(() => {
-  const out: { id: string; app: string; title: string; workspace: number; column: number; columns: number }[] = []
-  const order = [state.activeWorkspace, ...state.workspaces.map((_, i) => i).filter((i) => i !== state.activeWorkspace)]
-  for (const wi of order) {
-    const ws = state.workspaces[wi]!
-    const cols = ws.columns.map((c, ci) => ({ c, ci }))
-    const first = wi === state.activeWorkspace ? [cols[ws.focused], ...cols.filter((x) => x.ci !== ws.focused)] : cols
-    for (const entry of first) {
-      if (!entry) continue
-      for (const w of entry.c.windows) out.push({ id: w.id, app: w.app, title: w.title, workspace: wi, column: entry.ci, columns: ws.columns.length })
-    }
-  }
-  return out
-})
+/** Every window, most recent first (switcherCards). */
+const cards = computed(() => switcherCards(state.workspaces, state.activeWorkspace))
 
 const selected = computed(() => Math.min(state.switcherSelected, Math.max(0, cards.value.length - 1)))
 const range = computed(() => windowRange(cards.value.length, selected.value, fit(OUTPUTS[state.output].w)))
@@ -119,12 +107,24 @@ function tileStyle(app: string) {
   }
 }
 
-function strip(card: { app: string; column: number; columns: number }) {
+function strip(card: { app: string; column: number | null; columns: number }) {
   const l = t.value.launch
   const b = bars(card.column, card.columns)
   const lit = colorOf(card.app)?.fill ?? l.colors.focus
   const quiet = mix(l.colors.surface, l.colors.dim, 140)
   return Array.from({ length: b.count }, (_, i) => ({ background: i === b.lit ? lit : quiet }))
+}
+
+/** The floating dot: as tall as a bar, centred over the bars, 2 px above them, in the lit bar's color. */
+function floatDot(app: string) {
+  return {
+    width: `${BAR_H}px`,
+    height: `${BAR_H}px`,
+    borderRadius: `${BAR_H / 2}px`,
+    top: `${-(BAR_H + 2)}px`,
+    left: `calc(50% - ${Math.floor(BAR_H / 2)}px)`,
+    background: colorOf(app)?.fill ?? t.value.launch.colors.focus,
+  }
 }
 
 /** The tile letter: the first letter or digit of the app's name, uppercased (icons.rs tile_letter). */
@@ -140,6 +140,8 @@ const letter = (app: string) => (app.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpper
         <span class="ws" :style="{ color: t.launch.colors.dim }">{{ card.workspace + 1 }}</span>
         <span class="bars" :style="{ gap: `${BAR_GAP}px` }">
           <i v-for="(bar, i) in strip(card)" :key="i" :style="{ ...bar, width: `${BAR_W}px`, height: `${BAR_H}px`, borderRadius: `${BAR_H / 2}px` }" />
+          <!-- A floating window has no column: a small dot above the strip's middle says it floats over it (paint.rs). -->
+          <b v-if="card.floating" class="float-dot" :style="floatDot(card.app)" />
         </span>
       </span>
     </div>
@@ -183,8 +185,13 @@ const letter = (app: string) => (app.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpper
   font-size: 0.85em;
 }
 .bars {
+  position: relative;
   display: flex;
   align-items: center;
+}
+.float-dot {
+  position: absolute;
+  display: block;
 }
 .bars i {
   display: block;

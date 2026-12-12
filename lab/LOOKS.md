@@ -16,10 +16,15 @@ ships today, and it has to stand on its own. Gap effects (listed in
 
 ## Judging a look
 
-A look is judged in one scene shared by every look: a terminal over a
-music player, a browser showing an article, one notification, the bar, and
-the right third of the output left to the wallpaper. The apps take the
-look's palette (GTK-style), so every look dresses the same desktop. Looks
+A look is judged in one scene shared by every look, the lab's
+`wallpaper-forward` layout preset (its default): one half-width column
+holding a browser over a music player, a terminal floating low beside it,
+one notification and the bar, with about half the output left to the
+wallpaper. The browser shows a studio-craft article, so nothing on it
+repeats a wallpaper's motif. The apps take the look's palette (GTK-style),
+so every look dresses the same desktop. The `classic` preset (a terminal
+over a music player beside a browser, two thirds covered) is the earlier
+judging scene, kept for comparison. Looks
 are compared side by side in that scene, native against native, at full
 size and at contact-sheet thumbnail size. A look, or a new wallpaper for
 one, that is not clearly better than what it would replace does not make
@@ -417,7 +422,7 @@ full-canvas and need a cheaper scene3d layer.
 
 The city scenes are SVG only, one per skyline archetype: five cities of
 scoot's own, none a real place, none of their towers modeled on a real
-building. Each keeps its landmark in the right third, beside the browser
+building. Each keeps its landmark in the right third, beside the windows
 on the default desktop. Harbor's night twin is Nocturne's own wallpaper.
 
 Left out while tuning, and why: a full-canvas gradient mesh (generic next

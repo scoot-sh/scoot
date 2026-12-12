@@ -99,6 +99,7 @@ export const TOOL_UI: Record<string, ToolUi> = {
   lab_preview: { ui: button("Draw preview"), open: reference("Preview"), more: [{ ui: { role: "radio", name: "Two columns" } }, { ui: textbox("Preview width (px)") }] },
   lab_critique: { reference: "the critique: validation, contrast as drawn, gap effects and cost, bar calm, subject visibility and image metrics", panel: region("Critique"), open: reference("Critique") },
 
+  lab_set_layout_preset: { ui: { role: "radio", name: "Classic" }, more: [{ ui: { role: "radio", name: "Wallpaper-forward" } }] },
   lab_scene: { ui: button("Workspace 2"), more: [{ ui: button("Focus left"), open: [{ tab: "Apps" }] }, { ui: button("Focus right"), open: [{ tab: "Apps" }] }] },
   lab_toggle_surface: { ui: button("Surface launcher") },
   lab_set_fidelity: { ui: { role: "switch", name: "scoot-native only" } },
