@@ -1298,7 +1298,8 @@ fn every_shipped_look_has_a_golden() {
 /// The negative control: hearth with a white focus ring must miss its
 /// golden by a mile, proving the comparison is not vacuous. The ring is
 /// the only change, so the failure is all ring pixels: thousands of them,
-/// off by up to 171 in blue (`#d97a54` to `#FFFFFF`).
+/// off by up to 148 in blue (the golden's calmed ring `#c7856b` to
+/// `#FFFFFF`; white has no chroma for `ring-chroma` to scale).
 #[test]
 fn a_broken_look_is_nothing_like_its_golden() {
     let Some(bar_bin) = bar_or_skip() else {
@@ -1339,8 +1340,8 @@ fn a_broken_look_is_nothing_like_its_golden() {
         compared.mismatched
     );
     assert!(
-        compared.worst >= 150,
-        "a white ring misses by ~200 a channel, not {}",
+        compared.worst >= 140,
+        "a white ring misses by ~150 a channel, not {}",
         compared.worst
     );
     eprintln!(
@@ -1432,13 +1433,19 @@ fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
     assert!(glow > 0.0, "afterglow ships a visible glow");
     let ring_width = u32::try_from(shape["ring-width"].as_integer().expect("a ring width"))
         .expect("a small ring width");
+    // render_scoot calms the focused ring by `ring-chroma` before the
+    // compositor tints it toward the app hue.
+    let calmed = match shape.get("ring-chroma").and_then(toml::Value::as_float) {
+        Some(k) => scoot_look::app_color::scale_chroma(focus, k),
+        None => focus,
+    };
     let ring = match shape.get("ring-tint").and_then(toml::Value::as_float) {
         Some(tint) if tint > 0.0 => scoot_look::app_color::rotate_toward_hue(
-            focus,
+            calmed,
             f64::from(scoot_look::app_color::app_hue("scoot-golden")),
             tint,
         ),
-        _ => focus,
+        _ => calmed,
     };
 
     let image =

@@ -1,0 +1,302 @@
+[
+  {
+    "color": "#fd8c60",
+    "k": 0.0,
+    "ring": "#afafaf"
+  },
+  {
+    "color": "#fd8c60",
+    "k": 0.25,
+    "ring": "#c5a89d"
+  },
+  {
+    "color": "#fd8c60",
+    "k": 0.5,
+    "ring": "#d9a08b"
+  },
+  {
+    "color": "#fd8c60",
+    "k": 0.7,
+    "ring": "#e8997b"
+  },
+  {
+    "color": "#fd8c60",
+    "k": 0.85,
+    "ring": "#f3936e"
+  },
+  {
+    "color": "#fd8c60",
+    "k": 1.0,
+    "ring": "#fd8c60"
+  },
+  {
+    "color": "#ffb199",
+    "k": 0.0,
+    "ring": "#c7c7c7"
+  },
+  {
+    "color": "#ffb199",
+    "k": 0.25,
+    "ring": "#d6c2bc"
+  },
+  {
+    "color": "#ffb199",
+    "k": 0.5,
+    "ring": "#e4bdb1"
+  },
+  {
+    "color": "#ffb199",
+    "k": 0.7,
+    "ring": "#efb8a7"
+  },
+  {
+    "color": "#ffb199",
+    "k": 0.85,
+    "ring": "#f7b5a0"
+  },
+  {
+    "color": "#ffb199",
+    "k": 1.0,
+    "ring": "#ffb199"
+  },
+  {
+    "color": "#7170ff",
+    "k": 0.0,
+    "ring": "#878787"
+  },
+  {
+    "color": "#7170ff",
+    "k": 0.25,
+    "ring": "#8084a6"
+  },
+  {
+    "color": "#7170ff",
+    "k": 0.5,
+    "ring": "#7980c4"
+  },
+  {
+    "color": "#7170ff",
+    "k": 0.7,
+    "ring": "#757bdc"
+  },
+  {
+    "color": "#7170ff",
+    "k": 0.85,
+    "ring": "#7376ee"
+  },
+  {
+    "color": "#7170ff",
+    "k": 1.0,
+    "ring": "#7170ff"
+  },
+  {
+    "color": "#d97a54",
+    "k": 0.0,
+    "ring": "#979797"
+  },
+  {
+    "color": "#d97a54",
+    "k": 0.25,
+    "ring": "#aa9188"
+  },
+  {
+    "color": "#d97a54",
+    "k": 0.5,
+    "ring": "#ba8b78"
+  },
+  {
+    "color": "#d97a54",
+    "k": 0.7,
+    "ring": "#c7856b"
+  },
+  {
+    "color": "#d97a54",
+    "k": 0.85,
+    "ring": "#d07f60"
+  },
+  {
+    "color": "#d97a54",
+    "k": 1.0,
+    "ring": "#d97a54"
+  },
+  {
+    "color": "#2f5596",
+    "k": 0.0,
+    "ring": "#575757"
+  },
+  {
+    "color": "#2f5596",
+    "k": 0.25,
+    "ring": "#4e5767"
+  },
+  {
+    "color": "#2f5596",
+    "k": 0.5,
+    "ring": "#445777"
+  },
+  {
+    "color": "#2f5596",
+    "k": 0.7,
+    "ring": "#3c5784"
+  },
+  {
+    "color": "#2f5596",
+    "k": 0.85,
+    "ring": "#36568d"
+  },
+  {
+    "color": "#2f5596",
+    "k": 1.0,
+    "ring": "#2f5596"
+  },
+  {
+    "color": "#e68e0d",
+    "k": 0.0,
+    "ring": "#a5a5a5"
+  },
+  {
+    "color": "#e68e0d",
+    "k": 0.25,
+    "ring": "#b7a18c"
+  },
+  {
+    "color": "#e68e0d",
+    "k": 0.5,
+    "ring": "#c79c70"
+  },
+  {
+    "color": "#e68e0d",
+    "k": 0.7,
+    "ring": "#d49755"
+  },
+  {
+    "color": "#e68e0d",
+    "k": 0.85,
+    "ring": "#dd933c"
+  },
+  {
+    "color": "#e68e0d",
+    "k": 1.0,
+    "ring": "#e68e0d"
+  },
+  {
+    "color": "#7da6ff",
+    "k": 0.0,
+    "ring": "#a8a8a8"
+  },
+  {
+    "color": "#7da6ff",
+    "k": 0.25,
+    "ring": "#9ea9bf"
+  },
+  {
+    "color": "#7da6ff",
+    "k": 0.5,
+    "ring": "#93a9d5"
+  },
+  {
+    "color": "#7da6ff",
+    "k": 0.7,
+    "ring": "#8aa8e6"
+  },
+  {
+    "color": "#7da6ff",
+    "k": 0.85,
+    "ring": "#84a7f2"
+  },
+  {
+    "color": "#7da6ff",
+    "k": 1.0,
+    "ring": "#7da6ff"
+  },
+  {
+    "color": "#dcd7ba",
+    "k": 0.0,
+    "ring": "#d6d6d6"
+  },
+  {
+    "color": "#dcd7ba",
+    "k": 0.25,
+    "ring": "#d7d6cf"
+  },
+  {
+    "color": "#dcd7ba",
+    "k": 0.5,
+    "ring": "#d9d6c8"
+  },
+  {
+    "color": "#dcd7ba",
+    "k": 0.7,
+    "ring": "#dad7c3"
+  },
+  {
+    "color": "#dcd7ba",
+    "k": 0.85,
+    "ring": "#dbd7be"
+  },
+  {
+    "color": "#dcd7ba",
+    "k": 1.0,
+    "ring": "#dcd7ba"
+  },
+  {
+    "color": "#ff00ff",
+    "k": 0.0,
+    "ring": "#9f9f9f"
+  },
+  {
+    "color": "#ff00ff",
+    "k": 0.25,
+    "ring": "#bb8db8"
+  },
+  {
+    "color": "#ff00ff",
+    "k": 0.5,
+    "ring": "#d477d1"
+  },
+  {
+    "color": "#ff00ff",
+    "k": 0.7,
+    "ring": "#e65ee3"
+  },
+  {
+    "color": "#ff00ff",
+    "k": 0.85,
+    "ring": "#f344f1"
+  },
+  {
+    "color": "#ff00ff",
+    "k": 1.0,
+    "ring": "#ff00ff"
+  },
+  {
+    "color": "#0000ff",
+    "k": 0.0,
+    "ring": "#565656"
+  },
+  {
+    "color": "#0000ff",
+    "k": 0.25,
+    "ring": "#3f5582"
+  },
+  {
+    "color": "#0000ff",
+    "k": 0.5,
+    "ring": "#274eab"
+  },
+  {
+    "color": "#0000ff",
+    "k": 0.7,
+    "ring": "#1041cd"
+  },
+  {
+    "color": "#0000ff",
+    "k": 0.85,
+    "ring": "#0030e6"
+  },
+  {
+    "color": "#0000ff",
+    "k": 1.0,
+    "ring": "#0000ff"
+  }
+]

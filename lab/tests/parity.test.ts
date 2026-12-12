@@ -27,7 +27,7 @@ import type { Origin } from "../src/tokens/validate"
 import { MUST_ACCEPT_USER, MUST_REFUSE, SHIPPED_ONLY_REFUSE } from "./fixtures"
 import { CASES } from "./from-image-cases"
 import { generate, parsePpm } from "../src/tokens/from-image"
-import { resolveLook } from "../src/tokens/resolve"
+import { compositorLook, resolveLook } from "../src/tokens/resolve"
 import { floors, wallpaperPairs } from "../src/tokens/wallpaper-contrast"
 import type { Look } from "../src/tokens/schema"
 
@@ -282,4 +282,32 @@ describe("parity of a look's wallpaper aspects with its scene", () => {
           }
     })
   }
+})
+
+describe("parity of the compositor's ring colors with scoot-look build", () => {
+  if (!enabled) {
+    it.skip("needs SCOOT_LOOK_BIN", () => {})
+    return
+  }
+  // Lab == native for the window chrome: the focused ring (shape.ring-chroma)
+  // and the inactive edge (shape.ring-edge, #rrggbbaa) the lab draws are the
+  // bytes render_scoot writes for every shipped look, widths included.
+  it.each(PRESETS.filter((p) => p.origin === "shipped").map((p) => [p.name] as const))("%s", (name) => {
+    const out = mkdtempSync(join(tmpdir(), "lab-ring-"))
+    try {
+      const r = spawnSync(BIN!, ["build", join(LOOKS, name), "--out", out, "--origin", "shipped", "--name", name, "--wallpaper-abs", "/x.webp"], { encoding: "utf8", timeout: 20_000 })
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0)
+      const a = (parse(readFileSync(join(out, "scoot.toml"), "utf8")) as { appearance: Record<string, unknown> }).appearance
+      const p = PRESETS.find((x) => x.name === name)!
+      const c = compositorLook(p.look, resolveLook(p.look))
+      expect({ active: c.activeColor, inactive: c.inactiveColor, width: c.ringWidth, inactiveWidth: c.ringInactiveWidth }).toEqual({
+        active: a.focus_ring_active_color,
+        inactive: a.focus_ring_inactive_color,
+        width: a.focus_ring_width,
+        inactiveWidth: a.focus_ring_inactive_width,
+      })
+    } finally {
+      rmSync(out, { recursive: true, force: true })
+    }
+  })
 })

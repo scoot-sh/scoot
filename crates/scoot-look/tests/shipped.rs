@@ -338,9 +338,11 @@ fn every_shipped_look_validates_and_renders() {
 
 #[test]
 fn shipped_contrast_warnings_are_the_known_pairs() {
-    // Design section 3.5: `dim`, `dim` on `surface`, the inactive ring
-    // (`border`) and `urgent` report but never refuse. Every shipped look keeps
-    // its inactive ring deliberately quiet (1.24 to 1.41), and matte-ink (3.72)
+    // Design section 3.5: `dim`, `dim` on `surface`, `border` and `urgent`
+    // report but never refuse. `border` is the card rim, lock line and
+    // separator, kept deliberately quiet (1.24 to 1.41); every shipped look
+    // draws its inactive window edge from `ring-edge` instead (checked by
+    // `every_shipped_look_draws_a_faint_edge_on_unfocused_windows`), and matte-ink (3.72)
     // and sumi (4.40) set `dim` on `surface` below the 4.5 text bar by design.
     // Locked here so a retune shows up as a test change.
     let mut below: Vec<(String, String, String)> = Vec::new();
@@ -728,6 +730,155 @@ fn each_look_renders_exactly_its_depth_and_motion() {
                 assert!(!table.contains_key("motion"), "{name}");
                 assert!(!table.contains_key("motion-bounce"), "{name}");
             }
+        }
+    }
+}
+
+/// `#rrggbb` or `#rrggbbaa` as straight sRGB bytes and an alpha byte.
+fn rgba_of(hex: &str) -> ([f64; 3], f64) {
+    let byte = |i: usize| f64::from(u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap());
+    let alpha = if hex.len() == 9 { byte(3) } else { 255.0 };
+    ([byte(0), byte(1), byte(2)], alpha)
+}
+
+fn linear(c: f64) -> f64 {
+    let c = c / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// OKLCH lightness and chroma of `#rrggbb` (Björn Ottosson's matrices).
+fn oklch(hex: &str) -> (f64, f64) {
+    let ([r, g, b], _) = rgba_of(hex);
+    let (r, g, b) = (linear(r), linear(g), linear(b));
+    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+    let big_l = 0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s;
+    let a = 1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s;
+    let bb = 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s;
+    (big_l, a.hypot(bb))
+}
+
+/// `color` (`#rrggbbaa`) composited over the opaque `under`, as `#rrggbb`.
+fn over(color: &str, under: &str) -> String {
+    let (c, a) = rgba_of(color);
+    let (u, _) = rgba_of(under);
+    let k = a / 255.0;
+    let mix = |i: usize| (c[i] * k + u[i] * (1.0 - k)).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", mix(0), mix(1), mix(2))
+}
+
+fn wcag(a: &str, b: &str) -> f64 {
+    let lum = |hex: &str| {
+        let ([r, g, b], _) = rgba_of(hex);
+        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+fn rendered_appearance(name: &str) -> toml::Table {
+    let look = resolved(name);
+    let inputs = RenderInputs {
+        wallpaper_abs: Some("/cache/wallpaper.webp".to_string()),
+        ..RenderInputs::default()
+    };
+    let scoot = render_scoot(&look, &inputs).expect("scoot.toml renders");
+    let mut parsed: toml::Table = toml::from_str(&scoot).expect("scoot.toml reparses");
+    let appearance = match parsed.remove("appearance") {
+        Some(toml::Value::Table(t)) => t,
+        _ => panic!("{name}: no [appearance]"),
+    };
+    // The compositor checks its look layer key by key through this same
+    // allowlist and refuses the whole layer on one bad value, so every
+    // rendered key must pass it (a translucent edge included).
+    for (key, value) in &appearance {
+        if let Some(e) = scoot_look::check_app_value("scoot", &format!("appearance.{key}"), value) {
+            panic!("{name}: the compositor would refuse the look layer: {e}");
+        }
+    }
+    appearance
+}
+
+#[test]
+fn every_shipped_look_draws_a_faint_edge_on_unfocused_windows() {
+    // Every look outlines an unfocused window with a 1 px edge of its
+    // foreground at a low alpha: faint (about 1.4 to 1.6:1 over the look's
+    // own background, quieter than any text), but there, so a window
+    // never dissolves into a wallpaper of its own tone. The edge is
+    // translucent, so over a busy picture it takes the picture's tone.
+    for name in SHIPPED {
+        let look = resolved(name);
+        let a = rendered_appearance(name);
+        assert_eq!(
+            a["focus_ring_inactive_width"].as_integer(),
+            Some(1),
+            "{name}: a 1 px edge"
+        );
+        let edge = a["focus_ring_inactive_color"].as_str().expect("a color");
+        assert_eq!(edge.len(), 9, "{name}: the edge carries an alpha: {edge}");
+        assert_eq!(
+            &edge[..7],
+            look.palette.foreground,
+            "{name}: the edge is the foreground"
+        );
+        let shown = wcag(
+            &over(edge, &look.palette.background),
+            &look.palette.background,
+        );
+        assert!(
+            (1.4..=1.6).contains(&shown),
+            "{name}: the edge reads {shown:.2}:1 on the background, outside 1.4 to 1.6"
+        );
+    }
+}
+
+#[test]
+fn every_shipped_focused_ring_holds_three_to_one_and_the_hue_rings_are_calmer() {
+    // The focused ring stays obvious: 2 px against the 1 px edge, and at
+    // least 3:1 on the background (refused below it, `ring/background`).
+    // Looks whose ring is a hue draw it at lower chroma than the accent
+    // (`ring-chroma`), at the accent's lightness, its glow carrying focus;
+    // matte-ink keeps its one amber and sumi's paper ring has no hue to
+    // calm.
+    const FULL_CHROMA: &[&str] = &["matte-ink", "sumi"];
+    for name in SHIPPED {
+        let look = resolved(name);
+        let a = rendered_appearance(name);
+        assert_eq!(
+            a["focus_ring_width"].as_integer(),
+            Some(2),
+            "{name}: 2 px focus"
+        );
+        let ring = a["focus_ring_active_color"].as_str().expect("a color");
+        let ratio = wcag(ring, &look.palette.background);
+        assert!(ratio >= 3.0, "{name}: the focused ring is {ratio:.2}:1");
+        let report = check_contrast(&look, Origin::Shipped);
+        let (focus_l, focus_c) = oklch(&look.palette.focus);
+        let (ring_l, ring_c) = oklch(ring);
+        if FULL_CHROMA.contains(name) {
+            assert_eq!(ring, look.palette.focus, "{name}: the ring is focus itself");
+            assert!(report.pairs.iter().all(|p| p.name != "ring/background"));
+        } else {
+            assert!(
+                ring_c <= focus_c * 0.75,
+                "{name}: ring chroma {ring_c:.3} against focus {focus_c:.3}"
+            );
+            assert!(
+                (ring_l - focus_l).abs() < 0.01,
+                "{name}: ring lightness {ring_l:.3} against focus {focus_l:.3}"
+            );
+            let pair = report
+                .pairs
+                .iter()
+                .find(|p| p.name == "ring/background")
+                .unwrap_or_else(|| panic!("{name}: the calmed ring is measured"));
+            assert_eq!(pair.foreground, ring);
+            assert!(pair.refuses, "{name}: a shipped ring below 3:1 refuses");
         }
     }
 }

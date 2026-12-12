@@ -23,7 +23,7 @@ import {
   type Grid,
   type Kind,
 } from "../src/transition/field"
-import { chromeProgress, isInk, mixLook, mixRing } from "../src/transition/chrome"
+import { chromeProgress, isInk, mixLook, mixRing, mixRingColor } from "../src/transition/chrome"
 import { checkOpts, defaultFeatherPx, positionPx } from "../src/transition/player"
 import { subjectPosition, withSubjectPosition } from "../src/transition/subject"
 import { PRESETS, presetByName } from "../src/tokens/presets"
@@ -399,6 +399,18 @@ describe("chrome cross-fade", () => {
     expect(mixRing(a, b, 1).ringGlow).toBe(0)
     expect(mixRing(a, b, 1).ringTint).toBe(0.5)
     expect(mixRing(a, b, 2).ringGlow).toBe(0)
+  })
+  it("an edge's alpha fades with its color, both ends exact (scoot-look mix lerps alpha)", () => {
+    expect(mixRingColor("#2a2d2b", "#f1efea24", 0)).toBe("#2a2d2b")
+    expect(mixRingColor("#2a2d2b", "#f1efea24", 1)).toBe("#f1efea24")
+    const mid = mixRingColor("#2a2d2b", "#f1efea24", 0.5)
+    expect(mid).toMatch(/^#[0-9a-f]{8}$/)
+    // (255 + 36) / 2 = 145.5, rounded to 146 = 0x92.
+    expect(mid.slice(7)).toBe("92")
+    expect(mixRingColor("#000000", "#ffffff", 0.5)).toMatch(/^#[0-9a-f]{6}$/)
+    const a = { activeColor: "#ff0000", inactiveColor: "#1d243333", ringTint: 0, ringGlow: 0 }
+    const b = { activeColor: "#0000ff", inactiveColor: "#f1efea24", ringTint: 0, ringGlow: 0 }
+    expect(mixRing(a, b, 0.5).inactiveColor.slice(7)).toBe("2c")
   })
   it("the bar leads a curtain, the clients flip once at the midpoint", () => {
     expect(chromeProgress("curtain", 0.35).bar).toBe(1)

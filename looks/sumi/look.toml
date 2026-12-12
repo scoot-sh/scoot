@@ -42,6 +42,8 @@ radius = 6
 ring-width = 2
 ring-inactive-width = 1
 ring-glow = 0.3
+# No ring-chroma: the paper ring has almost no chroma to calm.
+ring-edge = 0.16
 
 [effects]
 shadow = "soft"

@@ -39,7 +39,10 @@ terminal-size = 9
 [shape]
 radius = 0
 ring-width = 2
-ring-inactive-width = 2
+ring-inactive-width = 1
+# The focused ring keeps the full amber (no ring-chroma): the one amber the
+# launcher and cards share is the look. Unfocused windows get the edge.
+ring-edge = 0.19
 
 [effects]
 shadow = "none"

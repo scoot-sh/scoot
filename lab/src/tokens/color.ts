@@ -28,6 +28,24 @@ export function toHex({ r, g, b }: Rgb): string {
   return "#" + [r, g, b].map((v) => byte(v).toString(16).padStart(2, "0")).join("")
 }
 
+/**
+ * `#rrggbbaa`: the color at a straight alpha, the alpha byte rounded from
+ * `alpha` (clamped to 0..1). What scoot-look renders for an edge
+ * (`shape.ring-edge`: `focus_ring_inactive_color`, render.rs edge_color).
+ */
+export function withAlpha(hex: string, alpha: number): string {
+  parseHex(hex)
+  const a = byte(Math.max(0, Math.min(1, alpha)) * 255)
+  return hex + a.toString(16).padStart(2, "0")
+}
+
+/** A `#rrggbb` or `#rrggbbaa` color split into its `#rrggbb` and its alpha byte (255 for six digits). */
+export function splitAlpha(color: string): { hex: string; alpha: number } {
+  if (/^#[0-9a-fA-F]{8}$/.test(color)) return { hex: color.slice(0, 7), alpha: parseInt(color.slice(7, 9), 16) }
+  parseHex(color)
+  return { hex: color, alpha: 255 }
+}
+
 /** CSS `rgb()` with a straight alpha, for translucent surfaces. */
 export function rgba(hex: string, alpha: number): string {
   const { r, g, b } = parseHex(hex)

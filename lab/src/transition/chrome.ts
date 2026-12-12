@@ -16,7 +16,7 @@
 // is the incoming look's from the first frame, as a `look apply` reload sets
 // it at once natively.
 
-import { contrastRatio, hexToOklab, isHex, mixOklab } from "../tokens/color"
+import { contrastRatio, hexToOklab, isHex, mixOklab, splitAlpha } from "../tokens/color"
 import { resolveLook } from "../tokens/resolve"
 import { PALETTE_ROLES, type Look } from "../tokens/schema"
 import { windowed, type Kind } from "./field"
@@ -109,11 +109,26 @@ export interface RingMix {
   ringGlow: number
 }
 
+/**
+ * A ring color mixed in OKLab with its alpha lerped, as scoot-look's mix
+ * does: an edge (`shape.ring-edge`, `#rrggbbaa`) fades in or out of an
+ * opaque ring rather than jumping. Both ends exact.
+ */
+export function mixRingColor(a: string, b: string, t: number): string {
+  if (t <= 0) return a
+  if (t >= 1) return b
+  const x = splitAlpha(a)
+  const y = splitAlpha(b)
+  const hex = mixOklab(x.hex, y.hex, t)
+  const alpha = Math.round(x.alpha + (y.alpha - x.alpha) * t)
+  return alpha >= 255 ? hex : hex + alpha.toString(16).padStart(2, "0")
+}
+
 export function mixRing(from: RingMix, to: RingMix, k: number): RingMix {
   const t = Math.min(1, Math.max(0, k))
   return {
     activeColor: mixOklab(from.activeColor, to.activeColor, t),
-    inactiveColor: mixOklab(from.inactiveColor, to.inactiveColor, t),
+    inactiveColor: mixRingColor(from.inactiveColor, to.inactiveColor, t),
     ringTint: from.ringTint + (to.ringTint - from.ringTint) * t,
     ringGlow: from.ringGlow + (to.ringGlow - from.ringGlow) * t,
   }

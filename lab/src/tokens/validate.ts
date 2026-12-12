@@ -54,6 +54,8 @@ export function checkKind(kind: LeafKind, value: unknown): string | null {
   switch (kind.type) {
     case "color":
       return isHexColor(value) ? null : "must be exactly #rrggbb"
+    case "color-alpha":
+      return typeof value === "string" && /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? null : "must be #rrggbb or #rrggbbaa"
     case "colors16":
       if (!Array.isArray(value)) return "must be a list of 16 colors"
       if (value.length !== 16) return `must hold exactly 16 colors, found ${value.length}`

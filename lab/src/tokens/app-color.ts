@@ -148,6 +148,19 @@ export function rotateTowardHue(accent: string, hue: number, t: number): string 
   return oklchToHex({ l, c, h: turned })
 }
 
+/**
+ * The color with its OKLCH chroma scaled by `k` (0 gray, 1 the color
+ * itself), at its own lightness and hue: the focused ring's calmer color
+ * (`shape.ring-chroma`). `k` at or above 1 (or NaN) returns `hex`
+ * unchanged, below 0 is 0. app_color.rs scale_chroma is the twin
+ * (tests/fixtures/ring-chroma-sweep.json pins both).
+ */
+export function scaleChroma(hex: string, k: number): string {
+  if (!(k < 1)) return hex
+  const { l, c, h } = hexToOklch(hex)
+  return oklchToHex({ l, c: c * Math.max(0, k), h })
+}
+
 /** The focused ring for `app` (decorations.rs tinted_ring_color): the accent turned toward the app's hue by `t`; the accent itself for an empty name or no tint. */
 export function tintedRing(accent: string, app: string, t: number): string {
   if (!(t > 0) || !app.trim()) return accent

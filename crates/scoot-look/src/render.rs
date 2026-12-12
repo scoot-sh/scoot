@@ -91,6 +91,45 @@ pub struct RenderInputs {
 
 /// Quote one TOML string value. Every input is already grammar-checked, so
 /// this is the renderer's own quoting on top, never the only defense.
+/// The focused ring's color: `focus`, its OKLCH chroma scaled by
+/// `shape.ring-chroma` when the look sets one (`app_color::scale_chroma`).
+/// The lab's `ringActiveColor` (`lab/src/tokens/resolve.ts`) is the twin.
+pub fn ring_active_color(look: &ResolvedLook) -> String {
+    let focus = &look.palette.focus;
+    match (look.shape.ring_chroma, rgb_of(focus)) {
+        (Some(k), Some(rgb)) => match crate::app_color::scale_chroma(rgb, k) {
+            // Unchanged (a share of 1): the look's own spelling, case kept.
+            same if same == rgb => focus.clone(),
+            [r, g, b] => format!("#{r:02x}{g:02x}{b:02x}"),
+        },
+        _ => focus.clone(),
+    }
+}
+
+/// The inactive ring's color: with `shape.ring-edge`, `foreground` at that
+/// alpha as `#rrggbbaa` (a faint edge that reads over any wallpaper, the
+/// compositor's ring colors take an alpha byte); else `border`. The lab's
+/// `ringInactiveColor` (`lab/src/tokens/resolve.ts`) is the twin.
+pub fn ring_inactive_color(look: &ResolvedLook) -> String {
+    let p = &look.palette;
+    match look.shape.ring_edge {
+        Some(alpha) if is_hex_color(&p.foreground) => {
+            let byte = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+            format!("{}{byte:02x}", p.foreground)
+        }
+        _ => p.border.clone(),
+    }
+}
+
+/// `#rrggbb` as bytes; `None` for anything else.
+fn rgb_of(hex: &str) -> Option<[u8; 3]> {
+    if !is_hex_color(hex) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).ok();
+    Some([byte(0)?, byte(1)?, byte(2)?])
+}
+
 fn toml_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -217,8 +256,14 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
         "focus_ring_inactive_width".to_string(),
         look.shape.ring_inactive_width.to_string(),
     );
-    appearance.insert("focus_ring_active_color".to_string(), toml_str(&p.focus));
-    appearance.insert("focus_ring_inactive_color".to_string(), toml_str(&p.border));
+    appearance.insert(
+        "focus_ring_active_color".to_string(),
+        toml_str(&ring_active_color(look)),
+    );
+    appearance.insert(
+        "focus_ring_inactive_color".to_string(),
+        toml_str(&ring_inactive_color(look)),
+    );
     appearance.insert("background_color".to_string(), toml_str(&p.background));
     appearance.insert("corner_radius".to_string(), look.shape.radius.to_string());
     // Only a look that opts in: one without a tint renders the fragment it

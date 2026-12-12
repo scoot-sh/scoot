@@ -544,6 +544,10 @@ fn is_output_name(name: &str) -> bool {
 pub enum ValueKind {
     /// Exactly `#rrggbb`.
     Color,
+    /// `#rrggbb`, or `#rrggbbaa` with the alpha last: a color the
+    /// compositor composites with its alpha (the focus ring colors; a
+    /// look's `shape.ring-edge` renders the inactive ring this way).
+    ColorAlpha,
     /// A TOML integer in `min..=max`.
     IntRange { min: i64, max: i64 },
     /// `0.0..=1.0`: a float, or an integer `0` or `1`, like the bar's own
@@ -584,10 +588,10 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             "appearance.focus_ring_width" | "appearance.focus_ring_inactive_width" => {
                 Some(ValueKind::IntRange { min: 0, max: 64 })
             }
-            "appearance.focus_ring_active_color"
-            | "appearance.focus_ring_inactive_color"
-            | "appearance.background_color"
-            | "appearance.cursor_color" => Some(ValueKind::Color),
+            "appearance.focus_ring_active_color" | "appearance.focus_ring_inactive_color" => {
+                Some(ValueKind::ColorAlpha)
+            }
+            "appearance.background_color" | "appearance.cursor_color" => Some(ValueKind::Color),
             "appearance.corner_radius" => Some(ValueKind::IntRange { min: 0, max: 64 }),
             "appearance.focus_ring_app_tint" | "appearance.focus_ring_glow" => {
                 Some(ValueKind::Unit)
@@ -763,6 +767,8 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
         (ValueKind::Color, toml::Value::String(s)) => {
             (!is_hex_color(s)).then(|| refused("must be exactly #rrggbb".to_string()))?
         }
+        (ValueKind::ColorAlpha, toml::Value::String(s)) => (!crate::grammar::is_hex_tint(s))
+            .then(|| refused("must be #rrggbb or #rrggbbaa".to_string()))?,
         (ValueKind::IntRange { min, max }, toml::Value::Integer(i)) => {
             (!(min..=max).contains(i)).then(|| {
                 refused(format!("must be a whole number from {min} to {max}"))
@@ -841,6 +847,7 @@ pub fn check_app_value(app: &str, key: &str, value: &toml::Value) -> Option<Gram
         (ValueKind::Bool, toml::Value::Boolean(_)) => None,
         _ => refused(match kind {
             ValueKind::Color => "must be exactly #rrggbb".to_string(),
+            ValueKind::ColorAlpha => "must be #rrggbb or #rrggbbaa".to_string(),
             ValueKind::IntRange { min, max } => {
                 format!("must be a whole number from {min} to {max}")
             }

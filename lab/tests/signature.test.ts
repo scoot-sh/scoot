@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { contrastRatio } from "../src/tokens/color"
 import { activeGaps } from "../src/tokens/lab-ext"
 import { cardColors, centerSideMargin, HEADER_CARD, NATIVE_CARD, NATIVE_CENTER, nativeColors, primaryFill } from "../src/tokens/notify"
-import { ACCENT_CHROMA, appColor as cardAccent, appHash, appHue, appKey, HUE_OFFSET, HUE_STEPS, KNOWN_HUES, rotateTowardHue, tintedRing } from "../src/tokens/app-color"
+import { ACCENT_CHROMA, appColor as cardAccent, appHash, appHue, appKey, HUE_OFFSET, HUE_STEPS, KNOWN_HUES, rotateTowardHue, scaleChroma, tintedRing } from "../src/tokens/app-color"
 import { GAP, PAD, ROW_INSET, ROW_RADIUS, WASH_ALPHA, WASH_REACH_PCT } from "../src/tokens/surface"
 import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
@@ -323,5 +323,17 @@ describe("the ring tint (twin of app_color.rs rotate_toward_hue)", () => {
   it("is the accent itself with no tint or no app", () => {
     expect(tintedRing("#fd8c60", "firefox", 0)).toBe("#fd8c60")
     expect(tintedRing("#fd8c60", "  ", 0.5)).toBe("#fd8c60")
+  })
+})
+
+describe("the ring chroma (twin of app_color.rs scale_chroma)", () => {
+  const sweep = JSON.parse(readFileSync(fileURLToPath(new URL("./fixtures/ring-chroma-sweep.json", import.meta.url)), "utf8")) as { color: string; k: number; ring: string }[]
+  it("matches scoot-look over the shipped focus colors and gamut-edge primaries", () => {
+    // 10 colors x 6 shares.
+    expect(sweep.length).toBe(60)
+    for (const e of sweep) expect(scaleChroma(e.color, e.k), `${e.color} k=${e.k}`).toBe(e.ring)
+  })
+  it("returns the color itself at a share of 1 or more, or NaN", () => {
+    for (const k of [1, 1.5, NaN]) expect(scaleChroma("#FD8C60", k)).toBe("#FD8C60")
   })
 })

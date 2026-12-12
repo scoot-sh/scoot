@@ -3,7 +3,8 @@
 // crates/scoot-look/src/resolved.rs (defaults) and render.rs (fragments):
 // app defaults < look fragment < `apps.<app>` < the user's own config file.
 
-import { contrastRatio, gradientStops, luminance, mix } from "./color"
+import { contrastRatio, gradientStops, luminance, mix, withAlpha } from "./color"
+import { scaleChroma } from "./app-color"
 import { hasOwn } from "./grammar"
 import type { BarChrome, BarShape, DesktopConfig, PillShape } from "./desktop"
 import { PALETTE_ROLES, type Backdrop, type Fill, type Look, type Motion, type PaletteRole, type Shadow, type WallpaperMode } from "./schema"
@@ -44,6 +45,10 @@ export interface ResolvedLook {
   ringTint: number
   /** shape.ring-glow: the focused ring's glow strength (0: none). */
   ringGlow: number
+  /** shape.ring-chroma: the share of focus's chroma the focused ring keeps (null: all of it). */
+  ringChroma: number | null
+  /** shape.ring-edge: the inactive ring is foreground at this alpha (null: border). */
+  ringEdge: number | null
   effects: {
     shadow: Shadow
     fill: Fill
@@ -182,6 +187,8 @@ export function resolveLook(look: Look): ResolvedLook {
     ringInactiveWidth: look.shape["ring-inactive-width"] ?? ring,
     ringTint: look.shape["ring-tint"] ?? 0,
     ringGlow: look.shape["ring-glow"] ?? 0,
+    ringChroma: look.shape["ring-chroma"] ?? null,
+    ringEdge: look.shape["ring-edge"] ?? null,
     effects: {
       shadow: look.effects.shadow ?? "none",
       fill: look.effects.fill ?? "solid",
@@ -243,6 +250,19 @@ export interface CompositorLook {
   cursorColor: string
 }
 
+/** The focused ring's color as render_scoot writes it: focus, its chroma scaled by shape.ring-chroma when set. */
+export function ringActiveColor(r: ResolvedLook): string {
+  if (r.ringChroma === null) return r.palette.focus
+  const calm = scaleChroma(r.palette.focus, r.ringChroma)
+  // Unchanged bytes keep the look's own spelling, as render.rs does.
+  return calm.toLowerCase() === r.palette.focus.toLowerCase() ? r.palette.focus : calm
+}
+
+/** The inactive ring's color as render_scoot writes it: foreground at shape.ring-edge's alpha (`#rrggbbaa`) when set, else border. */
+export function ringInactiveColor(r: ResolvedLook): string {
+  return r.ringEdge === null ? r.palette.border : withAlpha(r.palette.foreground, r.ringEdge)
+}
+
 export function compositorLook(look: Look, r: ResolvedLook): CompositorLook {
   const a = app(look, "scoot")
   return {
@@ -250,8 +270,8 @@ export function compositorLook(look: Look, r: ResolvedLook): CompositorLook {
     ringInactiveWidth: num(a["appearance.focus_ring_inactive_width"], r.ringInactiveWidth),
     ringTint: num(a["appearance.focus_ring_app_tint"], r.ringTint),
     ringGlow: num(a["appearance.focus_ring_glow"], r.ringGlow),
-    activeColor: str(a["appearance.focus_ring_active_color"], r.palette.focus),
-    inactiveColor: str(a["appearance.focus_ring_inactive_color"], r.palette.border),
+    activeColor: str(a["appearance.focus_ring_active_color"], ringActiveColor(r)),
+    inactiveColor: str(a["appearance.focus_ring_inactive_color"], ringInactiveColor(r)),
     background: str(a["appearance.background_color"], r.palette.background),
     cornerRadius: num(a["appearance.corner_radius"], r.radius),
     cursorSize: num(a["appearance.cursor_size"], r.cursor.size),

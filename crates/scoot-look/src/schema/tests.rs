@@ -709,3 +709,20 @@ fn wallpaper_aspects_beside_a_color_or_url_are_refused() {
         "{err:?}"
     );
 }
+
+#[test]
+fn ring_chroma_and_ring_edge_are_fractions() {
+    for field in ["ring-chroma", "ring-edge"] {
+        let with = |v: &str| MINIMAL.replacen("[shape]", &format!("[shape]\n{field} = {v}"), 1);
+        for ok in ["0.0", "0.14", "1.0"] {
+            assert!(parse_look_toml(with(ok).as_bytes()).is_ok(), "{field} {ok}");
+        }
+        for bad in ["1.5", "-0.1", "nan", "inf"] {
+            let err = parse_look_toml(with(bad).as_bytes()).expect_err(bad);
+            assert!(
+                err.iter().any(|e| e.field == format!("shape.{field}")),
+                "{field} {bad}: {err:?}"
+            );
+        }
+    }
+}

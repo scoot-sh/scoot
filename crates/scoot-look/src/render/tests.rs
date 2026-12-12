@@ -1924,3 +1924,81 @@ fn wallpaper_aspects_render_as_given() {
         "{frag}"
     );
 }
+
+#[test]
+fn a_ring_edge_renders_the_inactive_ring_as_translucent_foreground() {
+    let mut look = moonrise();
+    let plain = render_scoot(&look, &inputs()).expect("renders");
+    assert!(plain.contains(&format!(
+        "focus_ring_inactive_color = \"{}\"",
+        look.palette.border
+    )));
+    look.shape.ring_edge = Some(0.14);
+    let frag = render_scoot(&look, &inputs()).expect("renders");
+    let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
+    // 0.14 * 255 = 35.7, rounded to 36 = 0x24.
+    let want = format!("{}24", look.palette.foreground);
+    assert_eq!(
+        parsed["appearance"]["focus_ring_inactive_color"].as_str(),
+        Some(want.as_str())
+    );
+    // The ends: 0 is a transparent edge (the compositor paints no ring),
+    // 1 the foreground opaque.
+    look.shape.ring_edge = Some(0.0);
+    assert_eq!(
+        ring_inactive_color(&look),
+        format!("{}00", look.palette.foreground)
+    );
+    look.shape.ring_edge = Some(1.0);
+    assert_eq!(
+        ring_inactive_color(&look),
+        format!("{}ff", look.palette.foreground)
+    );
+}
+
+#[test]
+fn a_ring_chroma_renders_a_calmer_focused_ring_and_unset_renders_focus() {
+    let mut look = moonrise();
+    assert_eq!(ring_active_color(&look), look.palette.focus);
+    look.shape.ring_chroma = Some(1.0);
+    assert_eq!(
+        ring_active_color(&look),
+        look.palette.focus,
+        "1.0 is focus itself"
+    );
+    look.shape.ring_chroma = Some(0.7);
+    let calm = ring_active_color(&look);
+    assert_ne!(calm, look.palette.focus);
+    let frag = render_scoot(&look, &inputs()).expect("renders");
+    assert!(
+        frag.contains(&format!("focus_ring_active_color = \"{calm}\"")),
+        "{frag}"
+    );
+}
+
+#[test]
+fn an_appearance_override_wins_over_the_derived_ring_colors() {
+    let mut look = moonrise();
+    look.shape.ring_chroma = Some(0.5);
+    look.shape.ring_edge = Some(0.2);
+    let mut scoot = BTreeMap::new();
+    scoot.insert(
+        "appearance.focus_ring_active_color".to_string(),
+        toml::Value::String("#112233".to_string()),
+    );
+    scoot.insert(
+        "appearance.focus_ring_inactive_color".to_string(),
+        toml::Value::String("#445566".to_string()),
+    );
+    look.apps.insert("scoot".to_string(), scoot);
+    let frag = render_scoot(&look, &inputs()).expect("renders");
+    let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
+    assert_eq!(
+        parsed["appearance"]["focus_ring_active_color"].as_str(),
+        Some("#112233")
+    );
+    assert_eq!(
+        parsed["appearance"]["focus_ring_inactive_color"].as_str(),
+        Some("#445566")
+    );
+}
