@@ -32,18 +32,18 @@
 //                  a 3 x 3 solve each, on a fixed damping schedule) and
 //                  one or two coordinate sweeps (SWEEPS, exact per ink
 //                  with the others held) solve it, a fixed count:
-//                  deterministic. An ink
-//                  that nearly repeats an earlier one is merged onto its
-//                  plate (mergeInks), and two alike inks are pulled toward
-//                  equal coverage (alikeWeights), so their split moves
-//                  smoothly from pixel to pixel instead of printing seams.
+//                  deterministic. An ink that repeats an earlier one is
+//                  merged onto its plate (mergeInks), and two alike inks
+//                  are pulled toward equal coverage (alikeWeights), so
+//                  their split moves smoothly from pixel to pixel instead
+//                  of printing seams.
 //   1  print       each plate sampled at its misregistered place (bilinear,
 //                  so a sub-pixel offset is a true shift), mottled,
 //                  screened, then the print model over the primaries.
 //
 // Duotone is riso with two inks, offset 0, rotate 0, grain 0 and screen
-// none; with `tone: "exact"`, a picture printed in the inks comes back as
-// it was.
+// none; with `tone: "exact"`, a picture printed in two distinct inks comes
+// back as it was (two alike inks are pulled together, which moves it).
 //
 // Every length (offset, cell, the grain's blotch and tooth) is in design px
 // and every noise is hashed in design px, so a 2560 and a 3840 bake are the
@@ -92,8 +92,8 @@ export const SWEEPS = [0, 1, 2, 2] as const
  */
 export const ALIKE = 0.1
 export const ALIKE_UNTIL = 0.3
-/** Inks nearer each other than this share of their contrast with the paper (linear light) print as one (mergeInks). */
-export const SAME_INK = 0.06
+/** Inks nearer each other than this in OKLab look the same, and print as one (mergeInks). */
+export const SAME_INK = 0.02
 export const SCREENS = ["none", "dots", "grain"] as const
 export const MIXINGS = ["multiply", "km"] as const
 export const TONES = ["fit", "exact"] as const
@@ -221,29 +221,29 @@ function solve3(A: number[][], g: readonly number[], lambda: number): number[] {
   return inv.map((row) => dot3(row, g) / det)
 }
 
+/** A color (sRGB 0..1) in OKLab, a perceptual space: a distance there reads alike in light and dark. */
+export function oklab(c: RGB): [number, number, number] {
+  const [r, g, b] = c.map(lin) as [number, number, number]
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
+}
+
 /**
- * The inks that print: each one, unless it is nearly an earlier one, with
- * the index of each kept ink. "Nearly" is in linear light, against the
- * inks' contrast with the paper: two inks closer than SAME_INK of the
- * lesser of their distances from the paper (two near-blacks, or a blue and
- * one five levels off it) look like one ink, and the separation cannot tell
- * them apart either: they make its normal matrix near singular, and their
- * plates trade coverage from pixel to pixel, which the misregistration
- * draws as seams. Merged, the later one prints nothing and the first
+ * The inks that print: each one, unless it repeats an earlier one (within
+ * SAME_INK in OKLab, so it looks the same), with the index of each kept ink.
+ * A repeat would make the separation's normal matrix singular, its plate a
+ * coin toss with the first's; merged, it prints nothing and the first
  * carries its share. (A repeat does not print darker: its overprint on
- * itself is gone with it.)
+ * itself is gone with it.) Inks that are alike but visibly different stay
+ * plates of their own, pulled toward equal coverage (alikeWeights).
  */
-export function mergeInks<T extends RGB>(inks: readonly T[], paper: RGB): { inks: T[]; kept: number[] } {
-  const L = (c: RGB) => c.map(lin)
-  const P = L(paper)
-  const far = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!)
+export function mergeInks<T extends RGB>(inks: readonly T[]): { inks: T[]; kept: number[] } {
+  const ok = inks.map(oklab)
   const kept: number[] = []
-  inks.forEach((c, i) => {
-    const a = L(c)
-    const near = (j: number) => {
-      const b = L(inks[j]!)
-      return far(a, b) <= SAME_INK * Math.min(far(a, P), far(b, P))
-    }
+  inks.forEach((_, i) => {
+    const near = (j: number) => Math.hypot(ok[i]![0] - ok[j]![0], ok[i]![1] - ok[j]![1], ok[i]![2] - ok[j]![2]) <= SAME_INK
     if (!kept.some(near)) kept.push(i)
   })
   return { inks: kept.map((i) => inks[i]!), kept }
@@ -256,7 +256,7 @@ export function mergeInks<T extends RGB>(inks: readonly T[], paper: RGB): { inks
  * default is "fit".
  */
 export function separate(px: RGB, paper: RGB, all: readonly RGB[], mixing: Mixing, tone: Tone = "exact"): number[] {
-  const { inks, kept } = mergeInks(all, paper)
+  const { inks, kept } = mergeInks(all)
   const out = all.map(() => 0)
   separateMerged(px, paper, inks, mixing, tone).forEach((v, i) => (out[kept[i]!] = v))
   return out
@@ -505,9 +505,9 @@ vec4 $pass(vec2 p, ivec2 ip, vec2 uv, float hf) {
 
 /** The uniforms of a print at these params. */
 export function risoUniforms(p: Params, ctx: StageContext) {
-  // An ink that nearly repeats an earlier one is merged onto its plate (see mergeInks); the plates after it move up.
+  // An ink that repeats an earlier one is merged onto its plate (see mergeInks); the plates after it move up.
   const paper = ctx.color(p.paper)
-  const inks = mergeInks((p.inks as unknown[]).map((v) => ctx.color(v)), paper).inks
+  const inks = mergeInks((p.inks as unknown[]).map((v) => ctx.color(v))).inks
   const prims = primaries(paper, inks, p.mixing as Mixing)
   // Every corner of the GLSL's trilinear model: a corner naming an ink past the n'th is the
   // primary without it (that ink's coverage is 0, so it never weighs in).
@@ -544,7 +544,7 @@ export const riso: ConvStage = {
     grain: num(0, 1, 0.5, "how much the drum starves the ink in blotches (about 28 design px, with a 1.5 design px paper tooth); 0: even ink"),
     screen: { kind: "enum", options: SCREENS, default: "grain", help: "how each plate's coverage becomes ink: grain (a stochastic blue-noise speck screen, the risograph's own), dots (an angled dot screen: 15, 75 and 45 degrees) or none (continuous tone)" },
     cell: num(1, 8, 1.5, "the screen's cell, design px: the speck's size, or the dot screen's pitch"),
-    tone: { kind: "enum", options: TONES, default: "fit", help: "how the scene's tones meet the print's: fit (the scene's black prints as the darkest overprint and its white as the paper, so a dark scene keeps its steps) or exact (each color separates as it is: a picture already printed in the inks comes back as it was)" },
+    tone: { kind: "enum", options: TONES, default: "fit", help: "how the scene's tones meet the print's: fit (the scene's black prints as the darkest overprint and its white as the paper, so a dark scene keeps its steps) or exact (each color separates as it is: a picture already printed in two distinct inks comes back as it was)" },
     mixing: { kind: "enum", options: MIXINGS, default: "km", help: "how overprints mix: km (Kubelka-Munk over the colors' spectra, from spectral.js: blue over yellow is green) or multiply (linear light)" },
   },
   example: { type: "riso", inks: ["blue", "red"], paper: "paper", offset: 2.5, rotate: 0.15, grain: 0.5, screen: "grain", cell: 1.5, tone: "fit", mixing: "km" },

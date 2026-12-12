@@ -24063,7 +24063,7 @@
                 "maximum": 8
               },
               "tone": {
-                "description": "how the scene's tones meet the print's: fit (the scene's black prints as the darkest overprint and its white as the paper, so a dark scene keeps its steps) or exact (each color separates as it is: a picture already printed in the inks comes back as it was)",
+                "description": "how the scene's tones meet the print's: fit (the scene's black prints as the darkest overprint and its white as the paper, so a dark scene keeps its steps) or exact (each color separates as it is: a picture already printed in two distinct inks comes back as it was)",
                 "default": "fit",
                 "enum": [
                   "fit",

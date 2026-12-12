@@ -16,11 +16,14 @@
 //   mirror's fitted separation, black as the darkest overprint, white as
 //   the paper; three inks with one repeated or a few levels off (merged
 //   onto its plate) or alike (a lighter blue) print as the mirror's
-//   separation, each flat patch flat;
+//   separation, each flat patch flat; frostline's mid and black stay two
+//   plates and give back a picture printed in them to within 24 levels,
+//   as the CPU does;
 // - alike inks print no seams: a smooth gradient through three inks, two
 //   of them alike (blue and blue 3 or 5 levels off or a lighter blue,
-//   coral and a red near it, afterglow's near-blacks), misregistered by 3 design px, has no
-//   pixel whose second difference exceeds 6 levels;
+//   coral and a red near it, afterglow's near-blacks, frostline's mid and
+//   black), misregistered by 3 design px, has no pixel whose second
+//   difference exceeds 6 levels;
 // - misregistration: over a square printed in both inks, the key plate (the
 //   first ink) stays on the square and the second plate shifts out of it,
 //   leaving an ink-only sliver about offset design px wide on each side;
@@ -55,6 +58,8 @@ const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.
 const ROLES = { paper: "#f4efe4", blue: "#2a5bd7", accent: "#ff6b5a", yellow: "#f2c230", ink: "#1b2330", ground: "#141615", red: "#e0533f", cyan: "#2d58d4", magenta: "#2f60d2", green: "#3366cc", star: "#e3503c" }
 // afterglow's paper, near-blacks and red (its derived roles), for the near-black near-repeats it ships.
 const AFTERGLOW = { paper: "#f7f5f2", ground: "#010202", black: "#000000", near: "#050605", red: "#ff7a6b" }
+// frostline's paper, mid and black: two dark inks that look different, so two plates.
+const FROSTLINE = { paper: "#f8fafd", mid: "#35313f", black: "#000000" }
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
 
 async function main() {
@@ -277,6 +282,28 @@ async function main() {
     }
   }
 
+  // --- two dark inks that look different -----------------------------------------------------
+  {
+    // frostline's mid and black print as two plates: a picture printed in them separates back, on
+    // the GPU as on the CPU, to within the pull's cost (the README's 34 levels at worst; 21 here).
+    const P = rgb(FROSTLINE.paper)
+    const inks = [rgb(FROSTLINE.mid), rgb(FROSTLINE.black)]
+    const covs = [[1, 0], [0, 1], [1, 1], [0.5, 0], [0, 0.5], [0.4, 0.7]]
+    const rects = covs.map((cov, j) => ({ x0: j * 320, y0: 0, x1: j * 320 + 320, y1: 1080, c: to8(print(P, inks, cov, "km")) }))
+    const job = jobFor([{ type: "riso", ...DUO, inks: ["mid", "black"], mixing: "km" }], W, H, { roles: FROSTLINE })
+    check("frostline's mid and black print as two plates", job.stages[0].uniforms.n === 2, `n ${job.stages[0].uniforms.n}`)
+    const r = await run(page, job, W, H, to8(P), rects)
+    let gpu = 0
+    let back = 0
+    rects.forEach((q) => {
+      const got = at(r, q.x0 + 160, 540)
+      gpu = Math.max(gpu, dist(got, to8(print(P, inks, separate(q.c.map((v) => v / 255), P, inks, "km", "exact"), "km"))))
+      back = Math.max(back, dist(got, q.c))
+    })
+    check("exact: frostline's mid and black give back a picture printed in them, as the CPU does", gpu <= 3 && back <= 24, `GPU vs CPU ${gpu} levels, vs the picture ${back} levels`)
+    check("and the mid patch prints apart from the black one", dist(at(r, 160, 540), at(r, 480, 540)) > 30, `${at(r, 160, 540)} vs ${at(r, 480, 540)}`)
+  }
+
   // --- alike inks print no seams ------------------------------------------------------------
   {
     // A smooth gradient, printed with the plates misregistered (offset 3) and no screen or grain:
@@ -291,6 +318,7 @@ async function main() {
       ["coral, a red near it and blue", ["accent", "star", "blue"], ROLES],
       ["afterglow's ground, red and black", ["ground", "red", "black"], AFTERGLOW],
       ["afterglow's near, red and ground", ["near", "red", "ground"], AFTERGLOW],
+      ["frostline's mid and black", ["mid", "black"], FROSTLINE],
     ]) {
       for (const tone of ["fit", "exact"]) {
         const r = await run(page, jobFor([{ type: "riso", offset: 3, rotate: 0, grain: 0, screen: "none", inks, tone, mixing: "km" }], GW, GH, { roles }), GW, GH, "gradient")

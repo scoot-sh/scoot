@@ -275,18 +275,17 @@ describe("the separation and the composite (CPU mirror)", () => {
     expect(close(separate([0.05, 0.05, 0.05], paper, [blue, coral], "km"), separate([0.2, 0.2, 0.2], paper, [blue, coral], "km"), 0.02)).toBe(true)
     expect(dark.every((v) => v >= 0 && v <= 1)).toBe(true)
   })
-  it("merges an ink that nearly repeats an earlier one onto its plate, and keeps distinct inks apart", () => {
+  it("merges an ink that repeats an earlier one (to within 0.02 in OKLab) onto its plate, and keeps visibly different inks apart", () => {
     const off = (c: readonly number[], l: number) => [c[0]! + l / 255, c[1]! - l / 255, c[2]! - l / 255] as [number, number, number]
-    expect(mergeInks([blue, coral, off(blue, 1)], paper).kept).toEqual([0, 1])
-    expect(mergeInks([blue, coral, off(blue, 3)], paper).kept).toEqual([0, 1])
-    expect(mergeInks([blue, coral, yellow], paper).kept).toEqual([0, 1, 2])
+    expect(mergeInks([blue, coral, off(blue, 1)]).kept).toEqual([0, 1])
+    expect(mergeInks([blue, coral, off(blue, 3)]).kept).toEqual([0, 1])
+    expect(mergeInks([blue, coral, yellow]).kept).toEqual([0, 1, 2])
     // A lighter blue is alike (pulled toward blue's coverage), not merged.
-    expect(mergeInks([blue, coral, rgb("#3366cc")], paper).kept).toEqual([0, 1, 2])
-    // Near-blacks merge against a light paper (afterglow's ground, black and near); its accent and red do not.
-    const ag = { paper: rgb("#f7f5f2"), ground: rgb("#010202"), black: rgb("#000000"), near: rgb("#050605"), red: rgb("#ff7a6b"), accent: rgb("#fd8c60") }
-    expect(mergeInks([ag.ground, ag.red, ag.black], ag.paper).kept).toEqual([0, 1])
-    expect(mergeInks([ag.near, ag.red, ag.ground], ag.paper).kept).toEqual([0, 1])
-    expect(mergeInks([ag.accent, ag.red], ag.paper).kept).toEqual([0, 1])
+    expect(mergeInks([blue, coral, rgb("#3366cc")]).kept).toEqual([0, 1, 2])
+    // Dark inks that look different stay plates of their own: frostline's mid and black, afterglow's ground and black.
+    expect(mergeInks([rgb("#35313f"), rgb("#000000")]).kept).toEqual([0, 1])
+    expect(mergeInks([rgb("#010202"), rgb("#ff7a6b"), rgb("#000000")]).kept).toEqual([0, 1, 2])
+    expect(mergeInks([rgb("#fd8c60"), rgb("#ff7a6b")]).kept).toEqual([0, 1])
     let s = 7
     const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648
     for (let i = 0; i < 50; i++) {

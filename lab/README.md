@@ -1651,24 +1651,34 @@ one in its own ink.
 - **Separation.** Each pixel becomes the coverages of the inks whose print
   is nearest to it. The print is the area-weighted mix of the paper, each
   ink alone and every overprint. A picture made only of those colors
-  separates back to them. A color the inks cannot make prints as the
-  nearest one they can. An ink of the paper's own color prints nothing.
-- **Alike inks.** An ink within about 6% of an earlier one (measured
-  against their contrast with the paper, so two near-blacks on white, or
-  a blue a few levels off another) is merged onto its plate. A repeated
-  ink does not print darker. Two inks that are alike but not merged are
-  pulled toward equal coverage, so the split between them changes
-  smoothly from pixel to pixel and the misregistration draws no seams.
-  The pull costs some accuracy: such a pair prints a color as one ink
-  would more than as two.
+  separates back to them, unless two of the inks are alike (below). A
+  color the inks cannot make prints as the nearest one they can. An ink
+  of the paper's own color prints nothing.
+- **Alike inks.** An ink that looks the same as an earlier one (within
+  0.02 in OKLab) is merged onto its plate. A repeated ink does not print
+  darker. Two inks that differ but print alike in linear light (within
+  30% of each other, measured against their contrast with the paper:
+  two dark inks on white, or two near blues) keep their own plates and
+  are pulled toward equal coverage. The split between them then changes
+  smoothly from pixel to pixel, and the misregistration draws no seams.
+  The pull costs accuracy: such a pair prints more like one ink than
+  two, and a pure-ink color can move by up to about 34 levels (linen's
+  `blue` alone, printed with its `accent`).
 - **Three inks** almost always print a color at least as near as the
   best two of them would. The separation takes a fixed number of steps
   and alike inks are pulled together, so a few colors land on a worse
   answer: over random palettes, nine pixels in ten print within a level
   of the best two inks, and the worst about 23 levels further.
+- **Known limitation: dark overprints.** Three distinct inks whose
+  overprint is dark (a dark key and two colors, such as hearth's `red`,
+  `blue` and `near`) can still print contour seams where the plates are
+  misregistered: such a print can make one color two ways, and
+  neighbouring pixels can pick different ones. Tracked in
+  [YAC-1211](https://linear.app/yackey-labs/issue/YAC-1211).
 - **Duotone** is riso with two inks, `offset` 0, `rotate` 0, `grain` 0 and
   `screen` `none`. With `tone` `exact`, it gives back a picture printed in
-  its inks.
+  two distinct inks. With two alike inks, it moves colors by up to about
+  34 levels, as above.
 - **Print, class 6.** It comes after every other class except grain. A
   chain takes one print stage, so riso cannot share a chain with a
   dithering `quantize`.
