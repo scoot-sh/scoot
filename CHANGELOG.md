@@ -17,6 +17,128 @@ release, entries were dated.
 
 ## Unreleased
 
+## [0.9.0](https://github.com/scoot-sh/scoot/compare/v0.8.1...v0.9.0) - 2026-12-12
+
+### lab,scootbg,scoot,scoot-look,scootctl,scoot-rt,scootnotify
+
+- added: wallpaper variants by time of day, and a night Afterglow ([#1173](https://github.com/scoot-sh/scoot/pull/1173))
+
+### scoot
+
+- fixed: name a left-out [wallpaper] problem by the key it is about ([#1177](https://github.com/scoot-sh/scoot/pull/1177))
+- fixed: give the lock's keyboard to a lit output, never a dark one ([#1190](https://github.com/scoot-sh/scoot/pull/1190))
+
+### scoot,scoot-ipc,scootctl,scootnotify,nix,lab,docs
+
+- added: toasts for scoot's own actions ([#1138](https://github.com/scoot-sh/scoot/pull/1138))
+
+### scoot,scootctl,scoot-ipc
+
+- added: lock action, scoot msg lock --wait and [lock] idle_timeout ([#1123](https://github.com/scoot-sh/scoot/pull/1123))
+
+### scoot-core
+
+- performance: water-fill layout + formal verification trials and skill ([#1132](https://github.com/scoot-sh/scoot/pull/1132))
+
+### scoot-look,scoot,lab
+
+- added: a faint edge on inactive windows and a calmer focus ring ([#1191](https://github.com/scoot-sh/scoot/pull/1191))
+
+### scoot-look,scootlock,scootui,scootctl
+
+- added: put the lock text opposite the look's subject ([#1171](https://github.com/scoot-sh/scoot/pull/1171))
+
+### scoot-look,scootnotify
+
+- added: carry a look's [state] ladder into notify.toml ([#1129](https://github.com/scoot-sh/scoot/pull/1129))
+
+### scootbar
+
+- added: toasts emerge from the bar module they belong to ([#1130](https://github.com/scoot-sh/scoot/pull/1130))
+
+### scootbar,scootnotify,lab
+
+- added: bar minimap marks a notification source column ([#1139](https://github.com/scoot-sh/scoot/pull/1139))
+
+### scootbg,scoot,scoot-look,scootctl,lab
+
+- added: a wallpaper file per output shape (aspects), Afterglow baked at 16:10, 21:9 and 9:16 ([#1178](https://github.com/scoot-sh/scoot/pull/1178))
+
+### scootgreet
+
+- fixed: catch faillock and tally2 lockout text in any language Linux-PAM ships ([#1164](https://github.com/scoot-sh/scoot/pull/1164))
+
+### scootlock
+
+- performance: keep one full-frame buffer per output ([#1169](https://github.com/scoot-sh/scoot/pull/1169))
+- added: start the field on the output --output names ([#1172](https://github.com/scoot-sh/scoot/pull/1172))
+- fixed: [**breaking**] show the field on the --output NAME output, over the keyboard's ([#1189](https://github.com/scoot-sh/scoot/pull/1189))
+
+### scootlock,lab
+
+- added: adopt the shared auth kit for the lock screen's secret, field and message row ([#1159](https://github.com/scoot-sh/scoot/pull/1159))
+- added: draw the user's avatar with AvatarPainter, picture from AccountsService ([#1168](https://github.com/scoot-sh/scoot/pull/1168))
+
+### scootlock,nix
+
+- added: [**breaking**] signal readiness on --ready-fd, split the failure exits, and wait on it in the locker ([#1158](https://github.com/scoot-sh/scoot/pull/1158))
+
+### scootlock,scoot-look,scootctl,lab
+
+- added: move the lock's password field: spinner, failure shake, reduced motion ([#1175](https://github.com/scoot-sh/scoot/pull/1175))
+
+### scootnotify
+
+- fixed: push the owed count on a keyboard open after a bar restart ([#1127](https://github.com/scoot-sh/scoot/pull/1127))
+- added: stack hit rectangles, touch and slide-to-dismiss ([#1136](https://github.com/scoot-sh/scoot/pull/1136))
+- added: draw a source column map under a hovered card ([#1140](https://github.com/scoot-sh/scoot/pull/1140))
+- added: show a card when the config is refused at start ([#1143](https://github.com/scoot-sh/scoot/pull/1143))
+- fixed: refuse a msg wait --timeout past one year ([#1148](https://github.com/scoot-sh/scoot/pull/1148))
+- fixed: keep the check command on the refused-config card and drop its go label ([#1151](https://github.com/scoot-sh/scoot/pull/1151))
+- added: draw the app's icon on the notification center's group tiles ([#1152](https://github.com/scoot-sh/scoot/pull/1152))
+- performance: decode only the toast feed's two messages, and re-ratify the size and Rss budgets ([#1154](https://github.com/scoot-sh/scoot/pull/1154))
+- performance: lay the stack out only when a turn changed it ([#1155](https://github.com/scoot-sh/scoot/pull/1155))
+- performance: leave the zone file unread when the stack is empty ([#1157](https://github.com/scoot-sh/scoot/pull/1157))
+
+### scootnotify,lab
+
+- fixed: break notification bodies at their newlines ([#1147](https://github.com/scoot-sh/scoot/pull/1147))
+- fixed: draw a body that starts with spaces, break at CR, VT, FF and NEL ([#1150](https://github.com/scoot-sh/scoot/pull/1150))
+
+### scootnotify,lab,docs
+
+- added: notification capsules for progress updates ([#1141](https://github.com/scoot-sh/scoot/pull/1141))
+
+### scootnotify,scootbar
+
+- added: cards enter from and land in the bar's bell ([#1131](https://github.com/scoot-sh/scoot/pull/1131))
+
+### scootnotify,scootui
+
+- performance: bring the center full repaint and layout back under main ([#1126](https://github.com/scoot-sh/scoot/pull/1126))
+- performance: read the icon themes off the daemon's loop ([#1149](https://github.com/scoot-sh/scoot/pull/1149))
+- performance: 9 fds and 1 thread at idle, down from 18 and 3 ([#1156](https://github.com/scoot-sh/scoot/pull/1156))
+
+### scootnotify,scootui,scootlaunch
+
+- added: draw theme and desktop-entry icons on cards ([#1146](https://github.com/scoot-sh/scoot/pull/1146))
+
+### scootui,scoot-look,lab
+
+- added: draw the avatar, user picker and session picker natively ([#1166](https://github.com/scoot-sh/scoot/pull/1166))
+
+### scootui,scootbar,lab
+
+- added: native power row with an inline confirm, and "Restart" in the bar ([#1165](https://github.com/scoot-sh/scoot/pull/1165))
+
+### scootui,scootlock
+
+- added: bake the auth kit's scrim and clock glow, draw the clock's display face ([#1160](https://github.com/scoot-sh/scoot/pull/1160))
+
+### scootui,scootlock,lab
+
+- added: native auth clock, message line and attempt timing ([#1124](https://github.com/scoot-sh/scoot/pull/1124))
+
 ## [0.8.0](https://github.com/scoot-sh/scoot/compare/v0.7.24...v0.8.0) - 2026-12-03
 
 ### deps
