@@ -90,13 +90,16 @@ describe("GL layer cost", () => {
     expect(validateSpec(minimal([{ ...far, detail: 400, amp: 9.8, scale: 14, valley: 0 }])).spec).toBeNull()
     expect(validateSpec(minimal([{ type: "terrain3d", detail: 400, octaves: 8, ridged: 1, valley: 0, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, scale: 2, amp: 7.3 }])).spec).toBeNull()
   })
-  it("lets each GL layer at its most expensive stand alone (a nebula part by part: its glow and moon, then its stars), refuses two of them, and refuses a nebula with every part at its worst", () => {
+  it("lets each GL layer at its most expensive stand alone (a nebula part by part: its glow and moon, then its stars; caustics its two nets at half resolution, then one net under a 4-octave swell at full resolution), refuses two of them, and refuses a nebula with every part at its worst or two caustics nets at full resolution", () => {
     const worst = [
-      // Clouds, mist, aurora and nebula must leave the bar band clear (aurora adds light), as must a nebula's moon and its halo; an anchored top is still priced as the whole axis.
-      ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}), ...(program === "mist" ? { top: "bar", feather: 120, colors: ["far", "haze", "glow"] } : {}), ...(program === "aurora" ? { top: "bar", feather: 120, colors: ["green", "cyan", "magenta"], blend: "add", curtains: 3 } : {}) })).filter((l) => l.program !== "nebula"),
+      // Clouds, mist, aurora, nebula and caustics must leave the bar band clear (aurora adds light), as must a nebula's moon and its halo; an anchored top is still priced as the whole axis.
+      ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}), ...(program === "mist" ? { top: "bar", feather: 120, colors: ["far", "haze", "glow"] } : {}), ...(program === "aurora" ? { top: "bar", feather: 120, colors: ["green", "cyan", "magenta"], blend: "add", curtains: 3 } : {}) })).filter((l) => l.program !== "nebula" && l.program !== "caustics"),
       // A nebula is three things at once, and no single layer can hold all three at their worst: the glow over the whole canvas with the moon stands alone, and so do the stars at their largest with the moon.
       { type: "shader", program: "nebula", top: "bar", feather: 120, octaves: 6, colors: NEBULA5, reach: 900, warp: 2, stars: 0, moon: 160, moonY: 0.6 },
       { type: "shader", program: "nebula", top: "bar", feather: 120, colors: NEBULA5, reach: 0, stars: 1, starSize: 1.5, bright: 0.5, moon: 160, moonY: 0.6 },
+      // Caustics too: two nets under the swell at 6 octaves stand alone at half resolution (their glow is soft), and at full resolution so does one net under a 4-octave swell.
+      { type: "shader", program: "caustics", top: "bar", feather: 120, nets: 2, warp: 2, octaves: 6, dispersion: 1, cells: 40, resolution: 0.5 },
+      { type: "shader", program: "caustics", top: "bar", feather: 120, nets: 1, warp: 2, octaves: 4, dispersion: 1 },
       { type: "terrain3d", detail: 330, octaves: 8, ridged: 1 },
     ]
     for (const l of worst) expect(validateSpec(minimal([{ type: "sky" }, l])).errors, JSON.stringify(l)).toEqual([])
@@ -107,6 +110,9 @@ describe("GL layer cost", () => {
     const all = validateSpec(minimal([{ type: "sky" }, { type: "shader", program: "nebula", top: "bar", feather: 120, octaves: 6, colors: NEBULA5, reach: 900, warp: 2, stars: 1, starSize: 1.5, moon: 160, moonY: 0.6 }]))
     expect(all.spec).toBeNull()
     expect(all.errors.join()).toContain("too slow to rasterize")
+    const pool = validateSpec(minimal([{ type: "sky" }, { type: "shader", program: "caustics", top: "bar", feather: 120, nets: 2, warp: 0, dispersion: 1 }]))
+    expect(pool.spec).toBeNull()
+    expect(pool.errors.join()).toContain("too slow to rasterize")
   })
   it("lets every program's catalog example sit under a subject: example plus a peak validates", () => {
     const peak = { type: "peak", x: "focus", top: 0.56, base: "horizon", width: 620 }

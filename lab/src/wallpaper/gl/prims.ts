@@ -14,7 +14,7 @@ import { box, CANVAS, clamp01, COST, span } from "../cost.ts"
 import { f } from "../svg.ts"
 import type { ColorRef } from "../palette.ts"
 import type { GrooveDisc, ShaderJob, TerrainJob } from "./jobs.ts"
-import { AURORA, BLENDS, CLOUDS, MIST, NEBULA, nebulaRadius, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
+import { AURORA, BLENDS, CAUSTICS, CLOUDS, MIST, NEBULA, nebulaRadius, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
 import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
 import { checkShape, resolveShape, SHAPE_AMP, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
 
@@ -59,6 +59,11 @@ export function shaderBand(p: Params): number {
 export function shaderEvals(p: Params): number {
   const e = PROGRAM_EVALS[p.program as Program] ?? PROGRAM_EVALS.warp
   if (p.program === "grooves") return e.fixed * discShare(p)
+  if (p.program === "caustics") {
+    // Over its band: its nets and, with warp, the swell's octaves.
+    const covered = shaderBand(p) * span(p.left ?? 0, p.right ?? 1)
+    return (e.fixed + (e.perNet ?? 0) * N(p.nets ?? CAUSTICS.nets) + (N(p.warp) > 0 ? e.perOctave * N(p.octaves) : 0)) * covered
+  }
   if (p.program === "nebula") {
     // Stars and moon over the band; the glow and its noise only over its box.
     const covered = shaderBand(p) * span(p.left ?? 0, p.right ?? 1)
@@ -144,6 +149,8 @@ const CLOUDS_ONLY = { param: "program", is: ["clouds"] } as const
 const cloudsOnly = (def: ParamDef): ParamDef => ({ ...def, only: CLOUDS_ONLY })
 const MIST_ONLY = { param: "program", is: ["mist"] } as const
 const mistOnly = (def: ParamDef): ParamDef => ({ ...def, only: MIST_ONLY })
+const CAUSTICS_ONLY = { param: "program", is: ["caustics"] } as const
+const causticsOnly = (def: ParamDef): ParamDef => ({ ...def, only: CAUSTICS_ONLY })
 const AURORA_ONLY = { param: "program", is: ["aurora"] } as const
 const auroraOnly = (def: ParamDef): ParamDef => ({ ...def, only: AURORA_ONLY })
 
@@ -224,6 +231,7 @@ export const PROGRAM_EXAMPLES: Record<Program, Params> = {
   clouds: { type: "shader", program: "clouds", colors: [{ mix: ["sky-mid", "ground"], t: 0.35 }, "haze", "glow", "sun"], top: "bar", feather: 120, bottom: "horizon", scale: 3, stretch: 1.6, octaves: 5, coverage: 0.4, resolution: 0.5 },
   mist: { type: "shader", program: "mist", colors: ["far", "haze", "glow"], top: { at: "horizon", d: -0.25 }, feather: 80, floor: { at: "horizon", d: 0.03 }, rise: 70, fog: 4, wisp: 0.8, scale: 2.2, stretch: 3.5, octaves: 5, resolution: 0.5 },
   nebula: { type: "shader", program: "nebula", colors: [{ mix: ["sky-top", "black"], t: 0.5 }, { mix: ["ground", "black"], t: 0.55 }, { mix: ["magenta", "black"], t: 0.15 }, { mix: ["blue", "black"], t: 0.1 }, "paper"], top: "bar", feather: 90, bottom: "horizon", x: { at: "focus", d: -0.4 }, y: 0.44, reach: 170, scale: 2.4, warp: 1.1, octaves: 4, stretch: 2.2, angle: 332, dust: 0.7, stars: 0.6, bright: 0.2, moon: 30, moonX: { at: "focus", d: 0.06 }, moonY: 0.24, phase: 0.16, maria: 0.6 },
+  caustics: { type: "shader", program: "caustics", colors: [{ mix: ["blue", "black"], t: 0.55 }, { mix: ["cyan", "blue"], t: 0.5 }, { mix: ["white", "cyan"], t: 0.2 }], top: 0.51, feather: 200, bottom: 1.25, cells: 12, nets: 2, lineWidth: 1.4, stretch: 3, scale: 1.4, warp: 0.9, octaves: 3, dispersion: 0.5, resolution: 0.5 },
   aurora: { type: "shader", program: "aurora", colors: [{ mix: ["green", "white"], t: 0.25 }, "green", { mix: ["magenta", "blue"], t: 0.4 }], blend: "add", top: "bar", feather: 120, bottom: "horizon", hem: { at: "horizon", d: -0.15 }, curtains: 2, fold: 0.6, height: 150, rays: 0.6, scale: 1.6 },
 }
 
@@ -276,8 +284,8 @@ export const GL_PRIMITIVES: Primitive[] = [
       stretch: num(0.25, 4, 1, "stretch along the angle (> 1 streaks)"),
       contrast: num(0.2, 3, 1, "how hard the ramp is driven (mesh: how crisp the blend is)"),
       lines: int(2, 80, 18, "contours: lines across the value range"),
-      lineWidth: num(0.5, 6, 1.2, "contours: line width, px at 1080p"),
-      top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers (sea: never above the scene's horizon; clouds, mist and aurora: \"bar\" or below, clear of the bar band)" },
+      lineWidth: num(0.5, 6, 1.2, "contours: line width, px at 1080p; caustics: the lines' bright core, px at 1080p (their glow reaches several times further)"),
+      top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers (sea: never above the scene's horizon; clouds, mist, aurora, nebula and caustics: \"bar\" or below, clear of the bar band)" },
       bottom: { kind: "pos", axis: "y", default: 1, help: "bottom of the band (clouds: never below the scene's horizon)" },
       left: { kind: "pos", axis: "x", default: 0, help: "left edge of what it covers (a hard edge)", absent: "left out: the canvas's left edge" },
       right: { kind: "pos", axis: "x", default: 1, help: "right edge of what it covers (a hard edge)", absent: "left out: the canvas's right edge" },
@@ -342,6 +350,9 @@ export const GL_PRIMITIVES: Primitive[] = [
       moonY: nebulaOnly({ kind: "pos", axis: "y", default: 0.3, help: "nebula: the moon's center; its top (moonY less moon) must stay below the bar band" }),
       phase: nebulaOnly(num(0, 1, NEBULA.phase, "nebula: the moon's phase (0 new, 0.25 lit on the right, 0.5 full, 0.75 lit on the left)")),
       maria: nebulaOnly(num(0, 1, NEBULA.maria, "nebula: how dark the moon's seas are (0: none)")),
+      cells: causticsOnly(num(3, 40, CAUSTICS.cells, "caustics: the net's cells across the canvas width (before stretch)")),
+      nets: causticsOnly(int(1, 2, CAUSTICS.nets, "caustics: 1 net, or 2 for a finer second net across the first (it costs about as much again: see the cost line)")),
+      dispersion: causticsOnly(num(0, 1, CAUSTICS.dispersion, "caustics: red and blue fringes on the lines, as water splits light by color (0: none)")),
     },
     check: (p) => {
       if (p.program === "sea" && (p.colors as unknown[]).length !== 4) return 'program "sea" takes 4 colors: deep water, the sky low, the sky high and the glint'
@@ -401,6 +412,7 @@ export const GL_PRIMITIVES: Primitive[] = [
         ...(p.program === "clouds" ? { coverage: N(p.coverage), softness: N(p.softness), lining: N(p.lining), thickness: N(p.thickness) } : {}),
         ...(p.program === "mist" ? { floor: e.y(p.floor), rise: N(p.rise), fog: N(p.fog), wisp: N(p.wisp) } : {}),
         ...(p.program === "aurora" ? { curtains: N(p.curtains), hem: e.y(p.hem), fold: N(p.fold), height: N(p.height), rays: N(p.rays) } : {}),
+        ...(p.program === "caustics" ? { cells: N(p.cells), nets: N(p.nets), dispersion: N(p.dispersion) } : {}),
         ...(p.program === "nebula"
           ? {
               center: [e.x(p.x), e.y(p.y)] as [number, number],

@@ -16,7 +16,7 @@
 // or a mesh, and fields (sky, fill, glow, blob, stars, aurora, columns,
 // halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
 // faint or full-canvas by design (the `stars` layer, and its trails, keep the bar band empty already;
-// a clouds, mist, aurora or nebula shader has a rule of its own on its cover, softInBar,
+// a clouds, mist, aurora, nebula or caustics shader has a rule of its own on its cover, softInBar,
 // so neither a nebula's stars nor its glow sit under the bar; an aurora has one more
 // on its hem, auroraHemInBar, and a nebula's moon, a crisp body, one on its
 // disc and halo, nebulaMoonInBar), and
@@ -211,10 +211,10 @@ function oneWindow(comp: Composition): { one: DefaultLayout | null; cover: Cover
 }
 
 /** The shader programs whose cover is soft, so the bar band's rule is on their band (softInBar), not a box. */
-export const SOFT_PROGRAMS = ["clouds", "mist", "aurora", "nebula"] as const
+export const SOFT_PROGRAMS = ["clouds", "mist", "aurora", "nebula", "caustics"] as const
 
 /**
- * Why a clouds, mist, aurora or nebula shader would cloud the bar band, or null
+ * Why a clouds, mist, aurora, nebula or caustics shader would cloud the bar band, or null
  * when it leaves it clear. They are soft, so the rule is on their cover, not a box:
  * none above the bar's bottom (`top` at or below it), and fully faded in
  * (`top` plus `feather`) no higher than the band's bottom (the bar plus the
@@ -279,7 +279,7 @@ export function nebulaMoonInBar(l: Params, comp: Composition, band: number, subj
  * where the renderer puts them).
  * - an error for each boxed layer drawn at `opacity` KEEP_CLEAR.opacity or
  *   more whose box reaches into the bar band (to barBottom plus `margin`
- *   of the height), and for each such clouds, mist, aurora or nebula shader whose cover
+ *   of the height), and for each such clouds, mist, aurora, nebula or caustics shader whose cover
  *   does (softInBar), for each such aurora whose hem does (auroraHemInBar)
  *   and for each such nebula whose moon or its halo does (nebulaMoonInBar), unless `keepClear.bar` is false;
  * - a warning for each subject whose body the one-window layout mostly

@@ -65,6 +65,10 @@
 //     dust, keeps its stars' light at 4K and at resolution 0.5 (most faint,
 //     a few bright), and lights its moon by its phase without drawing above
 //     its top;
+//   - the caustics program's plain net matches a search of every trough
+//     around each pixel (its two windows miss no nearer border), changes
+//     smoothly inside its cells, keeps its light at 4K and at resolution
+//     0.5, and splits red from blue only with dispersion;
 //   - the bake's rasterizer composites an embed with
 //     mix-blend-mode:plus-lighter as dst + src (the `add` blend) and a
 //     half-size bitmap stretched over the canvas;
@@ -814,9 +818,158 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
         N.new.discMax >= 5 && N.new.discMax <= 20 && N.new.ring === 0 && N.full.ring > 0 &&
         [N.new, N.right, N.left, N.full].every((m) => m.beyond === 0) &&
         N.new.moonHigh >= -1
-            if (!ok) failed++
+      if (!ok) failed++
       console.log(
         `${ok ? "ok  " : "FAIL"}  nebula: empty off its void by ${N.empty.off}; glow lit px past its radius ${N.glow.past + N.long.past + N.dust.past}, hard edges ${N.glow.edges + N.long.edges + N.calm.edges}, brightest ${N.glow.max}, box ${N.glow.long.toFixed(2)}:1 (stretch 4: ${N.long.long.toFixed(2)}:1); dust: ${N.dust.redder} px redder than blue (${N.dust.bluer} bluer, ${N.glow.redder} with none); stars ${N.stars.hash === N.stars2.hash ? "the same twice" : "differ"}, the smallest stars' light at 4K ${(N.tiny4k.flux / N.tiny.flux).toFixed(3)}x, at resolution 0.5 ${(N.tinyHalf.flux / N.tiny.flux).toFixed(3)}x and 0.25 ${(N.tinyQuarter.flux / N.tiny.flux).toFixed(3)}x the 1080p's, ${N.stars.p3} of ${Math.round(candidates)} stars show (${N.stars.p16} at 16 or more, ${N.stars.p128} at 128 or more), crosses add ${((N.crosses.flux / N.stars.flux - 1) * 100).toFixed(1)}%; moon lit right ${N.right.lr.toFixed(1)}x, left ${N.left.rl.toFixed(1)}x, full ${N.full.lr.toFixed(3)}, new ${N.new.discMax} (earthshine), halo ${N.full.ring} at 1.3r and ${[N.new, N.right, N.left, N.full].reduce((a, m) => a + m.beyond, 0)} px past 2r, its top (new, no halo) ${N.new.moonHigh.toFixed(1)} px from its bound`,
+      )
+    }
+
+    // 2f. The caustics program on its real pixels. Every pixel of a plain
+    // net (one net, no warp, no dispersion, a black-to-white ramp) is the
+    // value a search of every trough in the 7x7 cells around it gives (its
+    // cell's border distance, the spans of the borders near it, the fold and
+    // the eye's response), within the dither: so the shader's two windows
+    // never miss a nearer border, and its light is the formula's. Inside a
+    // cell, away from the lines, the light changes smoothly (no step where
+    // one border hands over to the next). Its light holds at 4K and, within
+    // 5% (half a bitmap px widens its lines), at resolution 0.5 (lineWidth
+    // is px at 1080p). Dispersion splits red from
+    // blue on the lines and leaves gray gray without it; a second net adds
+    // light; the same job gives the same bytes twice.
+    {
+      const causticsJob = (extra, out = { w: 1920, h: 1080 }) => {
+        const v = validateSpec({ version: 1, seed: 29, keepClear: { bar: false }, layers: [{ type: "shader", program: "caustics", colors: ["black", "white"], cells: 10, nets: 1, warp: 0, dispersion: 0, lineWidth: 1.6, ...extra }] })
+        if (!v.spec) throw new Error(v.errors.join("; "))
+        return renderSpec(v.spec, pal, defaultGeometry(1920, 1080), out).gl.jobs[0]
+      }
+      const jobs = {
+        plain: causticsJob({}),
+        plain2: causticsJob({}),
+        k4: causticsJob({}, { w: 3840, h: 2160 }),
+        half: causticsJob({ resolution: 0.5 }),
+        // The plain job with a second net: over the whole canvas at full
+        // resolution two nets are past a scene's budget, but this checks the
+        // shader, not the budget.
+        two: { ...causticsJob({}), nets: 2 },
+        disp: causticsJob({ dispersion: 1, warp: 0.8 }),
+        nodisp: causticsJob({ warp: 0.8 }),
+      }
+      const C = await page.evaluate(({ jobs }) => {
+        // The program's own math, in doubles: PCG, the troughs, every bisector.
+        const pcg = (v) => {
+          const st = (Math.imul(v, 747796405) + 2891336453) >>> 0
+          const w = Math.imul(((st >>> ((st >>> 28) + 4)) ^ st) >>> 0, 277803737) >>> 0
+          return ((w >>> 22) ^ w) >>> 0
+        }
+        const out = {}
+        for (const [k, job] of Object.entries(jobs)) {
+          const px = window.scootGl.jobPixels(job)
+          const W = job.w
+          const H = job.h
+          const i = (x, y) => ((H - 1 - y) * W + x) * 4
+          let h = 0x811c9dc5
+          for (let j = 0; j < px.length; j += 4) h = Math.imul(h ^ (px[j] | (px[j + 1] << 8) | (px[j + 2] << 16) | (px[j + 3] << 24)), 0x01000193) >>> 0
+          const r = { hash: h.toString(16) }
+          let flux = 0
+          let split = 0
+          let grayOff = 0
+          let max = 0
+          for (let j = 0; j < px.length; j += 4) {
+            flux += px[j + 1]
+            max = Math.max(max, px[j + 1])
+            if (Math.abs(px[j] - px[j + 2]) >= 12) split++
+            grayOff = Math.max(grayOff, Math.abs(px[j] - px[j + 1]), Math.abs(px[j + 2] - px[j + 1]))
+          }
+          Object.assign(r, { flux: flux / (W * H), split, grayOff, max })
+          // A step inside a cell: two neighbours, both dim (under 60), more than 10 levels apart.
+          let steps = 0
+          for (let y = 0; y < H; y++)
+            for (let x = 1; x < W; x++) {
+              const a = px[i(x, y) + 1]
+              const b = px[i(x - 1, y) + 1]
+              if (a < 60 && b < 60 && Math.abs(a - b) > 10) steps++
+            }
+          r.steps = steps
+          if (k === "plain") {
+            const seed = job.seed >>> 0
+            const hash2 = (x, y) => pcg((Math.imul(x, 1597334677) ^ Math.imul(y, 3812015801) ^ seed) >>> 0)
+            const CJ = 0.6
+            const trough = (cx, cy) => {
+              const hh = hash2(cx + 9973, cy - 7919)
+              return [cx + 0.5 + CJ * ((hh & 65535) / 65535 - 0.5), cy + 0.5 + CJ * ((hh >>> 16) / 65535 - 0.5)]
+            }
+            const kx = W / job.W
+            const ky = H / job.H
+            const cells = job.cells
+            const lw = job.lineWidth / kx
+            const hp = 0.5 / kx
+            const w = (Math.sqrt(lw * lw + hp * hp) * cells) / job.W
+            const f0 = Math.sqrt(w / (0.5 + w))
+            const fold = (d) => Math.max(Math.sqrt(w / (Math.abs(d) + w)) - f0, 0) / (1 - f0)
+            const smooth = (e0, e1, x) => {
+              const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1)
+              return t * t * (3 - 2 * t)
+            }
+            let worst = 0
+            let off = 0
+            for (let y = 0; y < H; y += 3)
+              for (let x = 0; x < W; x += 3) {
+                const qx = (((x + 0.5) / kx - job.W / 2) * cells) / job.W
+                const qy = (((y + 0.5) / ky - job.H / 2) * cells) / job.W
+                const cx = Math.floor(qx)
+                const cy = Math.floor(qy)
+                let a = null
+                let best = Infinity
+                const all = []
+                for (let b = -3; b <= 3; b++)
+                  for (let c = -3; c <= 3; c++) {
+                    const t = trough(cx + c, cy + b)
+                    all.push(t)
+                    const d = (t[0] - qx) ** 2 + (t[1] - qy) ** 2
+                    if (d < best) {
+                      best = d
+                      a = t
+                    }
+                  }
+                const ds = []
+                for (const t of all) {
+                  if (t === a) continue
+                  const ex = t[0] - a[0]
+                  const ey = t[1] - a[1]
+                  const L = Math.hypot(ex, ey)
+                  ds.push([((0.5 * ex + a[0] - qx) * ex + (0.5 * ey + a[1] - qy) * ey) / L, L])
+                }
+                const d1 = Math.min(...ds.map((u) => u[0]))
+                let sw = 0
+                let sl = 0
+                for (const [d, Ld] of ds) {
+                  const wt = Math.max(1 - (d - d1) / 0.08, 0)
+                  sw += wt
+                  sl += wt * Ld
+                }
+                const span = sl / sw
+                const L = fold(d1) * (0.35 + 0.65 * smooth(0.3, 1.3, span))
+                const want = Math.min((1 - Math.exp(-1.6 * L)) / (1 - Math.exp(-1.6)), 1) * 255
+                const e = Math.abs(px[i(x, y) + 1] - want)
+                worst = Math.max(worst, e)
+                if (e > 1.5) off++
+              }
+            Object.assign(r, { worst, off })
+          }
+          out[k] = r
+        }
+        return out
+      }, { jobs })
+      const ok =
+        C.plain.hash === C.plain2.hash &&
+        C.plain.off === 0 &&
+        C.plain.steps === 0 && C.two.steps === 0 &&
+        Math.abs(C.k4.flux / C.plain.flux - 1) < 0.03 && Math.abs(C.half.flux / C.plain.flux - 1) < 0.05 &&
+        C.two.flux > 1.15 * C.plain.flux && C.two.max <= 255 &&
+        C.plain.grayOff <= 1 && C.nodisp.grayOff <= 1 && C.disp.split > 2000 && C.nodisp.split === 0
+      if (!ok) failed++
+      console.log(
+        `${ok ? "ok  " : "FAIL"}  caustics: plain net off the full search by ${C.plain.worst.toFixed(2)} levels at worst (${C.plain.off} px over 1.5), rgba ${C.plain.hash === C.plain2.hash ? "the same twice" : "differs"}; steps inside cells ${C.plain.steps + C.two.steps}; light at 4K ${(C.k4.flux / C.plain.flux).toFixed(3)}x and at resolution 0.5 ${(C.half.flux / C.plain.flux).toFixed(3)}x the 1080p's; a second net ${(C.two.flux / C.plain.flux).toFixed(2)}x the light; dispersion 1 splits red from blue at ${C.disp.split} px (${C.nodisp.split} without, gray off by ${Math.max(C.plain.grayOff, C.nodisp.grayOff)})`,
       )
     }
 

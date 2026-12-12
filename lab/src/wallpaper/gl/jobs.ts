@@ -114,6 +114,10 @@ export interface ShaderJob extends GlFrame {
   moon?: number
   phase?: number
   maria?: number
+  /** caustics only (absent on every other program): the net's cells across the width, how many nets, how far apart the red and blue nets sit. */
+  cells?: number
+  nets?: number
+  dispersion?: number
 }
 
 export interface TerrainJob extends GlFrame {

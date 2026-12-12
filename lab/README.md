@@ -765,8 +765,9 @@ to the same scene with its bitmaps embedded losslessly.
   (rain on glass, below), `grooves` (the groove sun, below), `sea` (an
   open sea in perspective with a glitter path under the sun, below),
   `clouds` (a lit cloud deck, below), `mist` (a bank of fog between
-  ridges, below), `aurora` (curtains of light, below) and `nebula` (a deep
-  night sky with stars and a moon, below). `colors` is a ramp of 2 to 5 roles; `scale`,
+  ridges, below), `aurora` (curtains of light, below), `nebula` (a deep
+  night sky with stars and a moon, below) and `caustics` (the net of light
+  on a shallow floor, below). `colors` is a ramp of 2 to 5 roles; `scale`,
   `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, `top`,
   `bottom` and `feather` limit it to a soft-edged band, and `left` and
   `right` clip it with hard edges. Raw GLSL is not accepted (a
@@ -1150,6 +1151,60 @@ a light look's pale void it reads as a gray day sky. It is refused with
 `phase` and `maria` belong to `nebula` alone, and `x` and `y` to `grooves`
 and `nebula`: another program refuses them.
 
+#### Pool light: `program: "caustics"`
+
+`caustics` paints the bright, tangled net of light that a wavy water
+surface throws on a shallow floor, opaque over its band. With
+`"blend": "add"` and a dark first color it adds only its light to what is
+behind it, over a `water` layer for instance.
+
+```json
+{ "type": "shader", "program": "caustics",
+  "colors": [{ "mix": ["blue", "black"], "t": 0.55 }, { "mix": ["cyan", "blue"], "t": 0.5 }, { "mix": ["white", "cyan"], "t": 0.2 }],
+  "top": 0.51, "feather": 200, "bottom": 1.25,
+  "cells": 12, "nets": 2, "lineWidth": 1.4, "stretch": 3,
+  "scale": 1.4, "warp": 0.9, "octaves": 3, "dispersion": 0.5,
+  "resolution": 0.5 }
+```
+
+- **`colors`**: a ramp of 2 to 5 roles from the floor to the light. Keep
+  the floor dark and the light pale under every look: a mix toward `black`
+  first and toward `white` last does it.
+- **`cells`** (3 to 40, default 14): the net's cells across the width.
+- **`nets`** (1 or 2, default 1): a second, finer net turned across the
+  first, at a little under half its light. It costs about as much again:
+  over the whole canvas, two nets fit the budget only at `"resolution": 0.5`.
+- **`lineWidth`** (0.5 to 6 px at 1080p, default 1.2): the lines' bright
+  core. Their glow reaches several times further, and fades out before the
+  middle of each cell.
+- **`dispersion`** (0 to 1, default 0): red and blue fringes on the lines,
+  as water splits light by color. It costs almost nothing.
+- **`scale`**, **`warp`**, **`octaves`**: the long swell that bends the
+  net (`scale` swells across the width, `warp` how far it bends, 0 for a
+  straight net). **`angle`** and **`stretch`** turn and stretch the net too:
+  `stretch` above 1 at angle 0 lays it back as if seen across the water.
+- **The bar band**: caustics are held to the same rule as clouds, mist,
+  aurora and nebula: `top` at or below the bar's bottom, fully faded in by
+  the band's bottom.
+- **Cost**: draw it at `"resolution": 0.5`: its glow is soft, so half
+  resolution looks the same at a quarter of the cost. A band edge given as
+  an anchor (`"horizon"`) is priced as the whole axis. Give `top` as a
+  number to pay only for the band.
+
+`cells`, `nets` and `dispersion` belong to `caustics` alone: another program
+refuses them.
+
+How it is built: each ripple's trough on the surface is a lens that spreads
+light thin over its own patch of floor, and the light it sheds gathers where
+neighbouring patches meet. The troughs are seeded points, one per grid cell,
+so the patches are their Voronoi cells and the lines are the cells' exact
+borders: the nearest of the bisectors between a pixel's nearest trough and
+its neighbours. A line's light falls as one over the square root of the
+distance to it, the way light piles up at a fold, blurred over `lineWidth`
+by the sun's disc. A line between troughs far apart is brighter: their
+longer slopes shed more light. The swell refracts the whole net sideways by
+its slope, and with `dispersion` blue is bent a little more than red.
+
 A program writes either opaque color inside its band, as the current
 programs do, or a density: premultiplied color with its own coverage, so its
 thin parts let the layers behind show through (a mist between two
@@ -1186,7 +1241,10 @@ for a design:
   `nebula` costs, over its band, 0.5 evaluations, its stars 7.5 plus 4.5
   times `starSize` and its moon 1.5, and over its glow's box 4 plus 3.4
   per octave: about 7.7 for Deep sky's. Each part fits a scene alone at its
-  most; all three at their most do not.
+  most; all three at their most do not. `caustics` costs, over its band, 4
+  evaluations plus 18 a net, and 1.5 per octave of the swell when `warp` is
+  above 0: about 3.2 for Pool light's two nets at resolution 0.5.
+  Dispersion and `cells` cost nothing more.
 - A terrain's cost grows with `detail` (vertices), octaves, the lit hours
   (`golden`, `blue`) and its shadow bake, and with steep land (`amp` large
   for its `scale`), which stands its triangles up toward the camera. Its
