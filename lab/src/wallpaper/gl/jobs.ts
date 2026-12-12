@@ -92,6 +92,11 @@ export interface ShaderJob extends GlFrame {
   softness?: number
   lining?: number
   thickness?: number
+  /** mist only (absent on every other program): its floor (design px, y down), the height it thins by e over (px at 1080p), its optical depth at the floor, how ragged its top is. */
+  floor?: number
+  rise?: number
+  fog?: number
+  wisp?: number
 }
 
 export interface TerrainJob extends GlFrame {

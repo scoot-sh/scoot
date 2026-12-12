@@ -317,6 +317,19 @@
 //     0.44-0.46, clouds6_s12 0.48-0.50, clouds6_add 0.55-0.58, clouds6_half
 //     0.33-0.34, clouds2_w 0.29 (warp6 beside them 0.41-0.50). With N=40
 //     SEED=5: median 0.41, p90 0.77, max 0.87 (an outline: no GL layer).
+// The mist program, recorded 2026-12-12 (4 vCPU container shared with two
+// other builds, load 4.0-4.7, headless Chrome on SwiftShader):
+//   PROGRAM_EVALS.mist from interleaved draw timings (median of 7 and 9,
+//     three runs) against warp at 1920x1080: warp 85-88 ms at 12
+//     evaluations, 204-215 ms at 27 (about 8 ms an evaluation); a bank over
+//     the whole canvas, its floor at the top (every pixel whole bank, no
+//     early return): 73-78 ms at 1 octave, 91-101 at 3, 123-124 at 6, and
+//     33-36 ms where every pixel is above its reach (the draw's overhead):
+//     about 1.25 evaluations per octave and 3.6 fixed, set to 1.5 and 5.
+//   Fixed cases (GL=only ONLY='^(mist|warp6$)'): mist6 0.49, mist6_s12
+//     0.54, mist6_thick 0.52, mist6_add 0.55, mist6_half 0.42, mist2_w 0.31
+//     (warp6 beside them 0.44). The random samples in the same run: median
+//     0.35, p90 0.74, max 1.05 (a pattern and an outline: no GL layer).
 // rooftop (2026-12-01, 4 vCPU container, blobs8 626-753 ms raw):
 // ONLY='^rooftop|^blobs8' TYPES=rooftop N=40 SEED=8 and SEED=9: random max
 // 0.39 and 0.50 (median 0.20); rooftop_max 0.14-0.16, rooftop_left
@@ -673,6 +686,17 @@ const FIXED = {
   clouds6_add: { version: 1, horizon: 0.95, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "clouds", colors: ["ground", "sky-mid", "glow", "sun"], octaves: 6, scale: 0.2, coverage: 1, top: 0, bottom: 1, blend: "add" }] },
   clouds6_half: { version: 1, horizon: 0.95, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "clouds", colors: ["ground", "sky-mid", "glow", "sun"], octaves: 6, scale: 0.2, coverage: 1, top: 0, bottom: 1, resolution: 0.5 }] },
   clouds2_w: { version: 1, horizon: 0.5, keepClear: { bar: false }, layers: [{ type: "shader", program: "clouds", colors: ["ground", "sky-mid", "glow", "sun"], octaves: 2, scale: 0.2, coverage: 1, top: 0, bottom: 0.5 }, W] },
+  // Mist at its most expensive: over the whole canvas (keepClear off), its
+  // floor at the top so every pixel is whole bank (no early return above
+  // its reach), six octaves none fine enough to skip (scale 0.2); then the
+  // widest warp and cells, the thickest and most ragged bank, the add blend,
+  // half size, and under a mirror.
+  mist6: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "sun", r: 60, y: { at: "horizon", d: -0.05 } }, { type: "shader", program: "mist", colors: ["far", "haze", "glow"], octaves: 6, scale: 0.2, floor: 0, top: 0, bottom: 1 }] },
+  mist6_s12: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "mist", colors: ["far", "haze", "glow"], octaves: 6, scale: 12, warp: 2, stretch: 0.25, angle: 45, floor: 0, top: 0, bottom: 1 }] },
+  mist6_thick: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "mist", colors: ["far", "haze", "glow"], octaves: 6, scale: 3, fog: 12, wisp: 2, rise: 400, floor: 1, top: 0, bottom: 1 }] },
+  mist6_add: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "mist", colors: ["far", "haze", "glow"], octaves: 6, scale: 0.2, floor: 0, top: 0, bottom: 1, blend: "add" }] },
+  mist6_half: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "mist", colors: ["far", "haze", "glow"], octaves: 6, scale: 0.2, floor: 0, top: 0, bottom: 1, resolution: 0.5 }] },
+  mist2_w: { version: 1, horizon: 0.5, keepClear: { bar: false }, layers: [{ type: "shader", program: "mist", colors: ["far", "haze", "glow"], octaves: 2, scale: 0.2, floor: 0, top: 0, bottom: 0.5 }, W] },
 }
 
 // GL=cap: two GL layers against three (validated one layer at a time).
