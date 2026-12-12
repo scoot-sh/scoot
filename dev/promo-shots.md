@@ -47,7 +47,7 @@ set (`OUT/LOOK/latest` once the run is done):
 
 | Name | Shows |
 | --- | --- |
-| `opening` | the session coming up: the wallpaper, then the bar, then Helix, btop, lazygit and yazi opening one at a time with scoot's open animation, more than fit, so the strip scrolls as they open |
+| `opening` | the session coming up: the wallpaper alone, then the bar arriving, then Helix, btop, lazygit and yazi opening one at a time with scoot's open animation, more than fit, so the strip scrolls as they open |
 | `notification` | a scootnotify card sliding in, dismissed, then the notification centre opening with it in the history, and closing |
 | `columns` | focus walking right to the end of a four-column strip (`Super+L`), so the off-screen columns slide in and the first ones leave on the left, back again (`Super+H`), then a workspace switch and back (`Super+Ctrl+J/K`) |
 | `switcher-alt`, `switcher-super` | Alt or Super held, Tab tapped three times, then released |
@@ -66,7 +66,8 @@ scootlock's first frame is up, so nothing of the desktop shows. A
 release scootlock is up within one captured frame (0.07 s at the
 capture's 20 frames per second). A debug one takes about 0.4 s, a black
 gap the lock clip and the tour show. The script picks the release
-binaries when all seven are built and warns when it falls back to debug.
+binaries when all seven are built, warns when it falls back to debug, and
+warns when a debug binary is newer than its release one.
 
 Each session's logs go in a `logs/` directory beside its output (`SET/1080p/logs/`, `SET/clips/logs/`).
 
@@ -115,6 +116,13 @@ scripts/promo-shots.sh --stitch ~/promo/afterglow
 scripts/promo-shots.sh --replace all afterglow ~/promo
 ```
 
+Each set holds a `run.json` saying what it was made from: the look, where
+it came from (`shipped` or `path`) and a sha256 over its files, sha256s of
+the `--config` and `--bar` files, the commit the apps show, whether the
+checkout had uncommitted changes, the mode, `--only`, the sizes and whether
+the binaries were release or debug builds. It names no path on your
+machine. A `--stitch` set's `run.json` lists the clips it joined.
+
 ### What changes from run to run
 
 With the same checkout, binaries, look and `PROMO_COMMIT`, the windows,
@@ -128,6 +136,33 @@ layout, text and colors come out the same. These still vary:
 - btop's process list: process ids and CPU figures.
 - The history the apps show follows `HEAD`. Set `PROMO_COMMIT` (any
   commit-ish, such as a release tag) to pin it.
+
+## Your own look, config and bar
+
+Edits show on the next run with no other step. The session reads the
+looks straight from the checkout's working tree, uncommitted changes
+included, so an edit to `looks/afterglow/look.toml` (colors, opacity, the
+bar's shape) is in the next shot. Code edits are different: the apps show
+a copy of committed history (`HEAD`, or `PROMO_COMMIT`), and the binaries
+are whatever `BIN` holds, so rebuild after changing them.
+
+To try something without editing the checkout:
+
+| Argument | Does |
+| --- | --- |
+| a path as `LOOK` | uses that look directory (any argument holding a `/`, such as `./dusk` or `~/looks/dusk`). It goes in under the `name` its `look.toml` gives, shadowing a shipped look of that name, and the set is written to `OUT/NAME` |
+| `--config FILE` | your scoot `config.toml`, merged into the session's. The script still sets `[output] scale`, `[layout] column_widths` and `default_column_width`, and the clips' `[virtual_input]`, and drops `[[outputs]]`, since the shots depend on them. Everything else passes through. Clips press the default binds, so a config that rebinds them changes what a clip does |
+| `--bar FILE` | your scootbar `bar.toml`. scootbar must accept it (`scootbar daemon --check`) or the run stops |
+
+```sh
+scripts/promo-shots.sh --only hero,duo stills ~/looks/dusk ~/promo
+scripts/promo-shots.sh --config ~/scoot.toml --bar ~/bar.toml all afterglow ~/promo
+```
+
+These are copied into the scratch directory before the session starts,
+so inside they sit at fixed paths, and their real paths join the ones the
+process-list check refuses. If scoot cannot parse the merged config, the
+run stops rather than shoot on defaults.
 
 ## Clips stutter where capture is slow
 
@@ -201,8 +236,9 @@ without them. Still, look over every shot at 100% before it goes anywhere.
 - Each clip is cut to its action: from 0.3 s before the first input to
   0.5 s after the last, using the wall-clock stamp on every captured
   frame. Each lands between 3 and 8 seconds.
-- The opening is recorded from the moment scoot answers IPC, before the
-  wallpaper and the bar are up. Its windows are spawned without the
+- The opening is recorded from the moment scoot answers IPC. By the first
+  captured frame the wallpaper is already up, so the clip opens on the
+  wallpaper alone and the bar arrives on camera. Its windows are spawned without the
   `SETTLE` wait: each gets the time its open animation and first frame
   take, then the next opens.
 - No login screen: scootgreet is today a headless login for agents and VM

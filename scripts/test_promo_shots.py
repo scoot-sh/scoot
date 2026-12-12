@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -110,6 +111,23 @@ class PromoShotsRefusals(unittest.TestCase):
         self.assertIn(f"binaries from {target / 'release'}", result.stdout)
         self.assertNotIn("debug builds draw slowly", result.stderr)
 
+    def test_a_release_build_older_than_the_debug_one_is_named(self):
+        target = self.make_target("debug", "release")
+        old = 1_700_000_000
+        for name in BINARIES:
+            os.utime(target / "release" / name, (old, old))
+        result = self.run_without_bin(target)
+        self.assertIn(f"binaries from {target / 'release'}", result.stdout)
+        self.assertIn("is newer than the release one", result.stderr)
+
+    def test_a_fresh_release_build_draws_no_staleness_warning(self):
+        target = self.make_target("debug", "release")
+        old = 1_700_000_000
+        for name in BINARIES:
+            os.utime(target / "debug" / name, (old, old))
+        result = self.run_without_bin(target)
+        self.assertNotIn("is newer than the release one", result.stderr)
+
     def test_a_partial_release_dir_falls_back_to_debug_and_says_so(self):
         target = self.make_target("debug", "release")
         (target / "release" / "scootlock").unlink()
@@ -163,12 +181,97 @@ class PromoShotsRefusals(unittest.TestCase):
         self.assertIn("unknown option '--frobnicate'", result.stderr)
 
 
+class PromoShotsOverrides(unittest.TestCase):
+    """--config, --bar and a look path: refused unless usable, and the
+    config merged so the keys the shots depend on are the script's."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        for name in BINARIES:
+            path = self.bin / name
+            path.write_text("#!/bin/sh\nexit 0\n")
+            path.chmod(0o755)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_script(self, *args):
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "BIN": str(self.bin), "HOME": str(self.tmp)}
+        return subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=30)
+
+    def merged(self, user_text, scale="2", extra=""):
+        user = self.tmp / "user.toml"
+        user.write_text(user_text)
+        result = self.run_script("--merge-config", str(user), scale, extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return tomllib.loads(result.stdout)
+
+    def test_without_a_config_the_session_is_zero_config_but_scale_and_widths(self):
+        result = self.run_script("--merge-config", "/dev/null", "1", "")
+        self.assertEqual(tomllib.loads(result.stdout), {
+            "output": {"scale": 1},
+            "layout": {"column_widths": [0.3333, 0.5, 0.6667, 1.0], "default_column_width": 1},
+        })
+
+    def test_the_callers_keys_pass_through_and_the_scripts_win(self):
+        config = self.merged(
+            "[layout]\ngaps = 12\ncolumn_widths = [\n  0.25,\n  0.75,\n]\ndefault_column_width = 0\n\n"
+            "[output]\nscale = 1.5 # mine\n\n[appearance]\ncorner_radius = 4\n\n"
+            '[binds]\n"Super+Return" = "spawn foot"\n')
+        self.assertEqual(config["layout"], {"column_widths": [0.3333, 0.5, 0.6667, 1.0],
+                                            "default_column_width": 1, "gaps": 12})
+        self.assertEqual(config["output"], {"scale": 2})
+        self.assertEqual(config["appearance"], {"corner_radius": 4})
+        self.assertEqual(config["binds"], {"Super+Return": "spawn foot"})
+
+    def test_per_output_scales_and_virtual_input_are_the_scripts(self):
+        config = self.merged(
+            '[[outputs]]\nname = "DP-1"\nscale = 2\n\n[virtual_input]\nenabled = false\n\n[toast]\nenabled = true\n',
+            extra="\n[virtual_input]\nenabled = true\nbinds = true")
+        self.assertNotIn("outputs", config)
+        self.assertEqual(config["virtual_input"], {"enabled": True, "binds": True})
+        self.assertEqual(config["toast"], {"enabled": True})
+
+    def test_dotted_top_level_keys_are_overridden_too(self):
+        config = self.merged('output.scale = 3\nlayout.default_column_width = 0\n[appearance]\n')
+        self.assertEqual(config["output"], {"scale": 2})
+        self.assertEqual(config["layout"]["default_column_width"], 1)
+
+    def test_a_look_path_without_a_look_toml_is_refused(self):
+        (self.tmp / "notalook").mkdir()
+        result = self.run_script("stills", str(self.tmp / "notalook"), str(self.tmp / "out"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no look.toml in", result.stderr)
+
+    def test_a_look_without_a_usable_name_is_refused(self):
+        look = self.tmp / "bad"
+        look.mkdir()
+        (look / "look.toml").write_text('name = "../escape"\n')
+        result = self.run_script("stills", str(look), str(self.tmp / "out"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('needs name = "..."', result.stderr)
+        self.assertFalse((self.tmp / "out").exists())
+
+    def test_an_unknown_shipped_name_points_at_the_path_form(self):
+        result = self.run_script("stills", "nosuchlook", str(self.tmp / "out"))
+        self.assertIn("give a path, such as ./nosuchlook", result.stderr)
+
+    def test_a_missing_config_or_bar_file_is_refused(self):
+        for flag in ("--config", "--bar"):
+            result = self.run_script(flag, str(self.tmp / "missing.toml"), "stills", "afterglow", str(self.tmp / "out"))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("is not a readable file", result.stderr)
+
+
 # What the fake `unshare` writes: one stand-in still in the set it is given
 # (PROMO_OUT), plus what the script passed it, then FAKE_RC as its status.
 FAKE_UNSHARE = """#!/bin/sh
 mkdir -p "$PROMO_OUT/1080p"
 printf '%s' "$FAKE_TAG" >"$PROMO_OUT/1080p/hero.png"
-printf '%s\n' "only=$PROMO_ONLY" "commit=$PROMO_COMMIT_SHA" >"$PROMO_OUT/passed.txt"
+printf '%s\\n' "only=$PROMO_ONLY" "commit=$PROMO_COMMIT_SHA" "look=$PROMO_LOOK" >"$PROMO_OUT/passed.txt"
+(cd "$PROMO_SCRATCH/scoot/overrides" && find . -type f | sort) >"$PROMO_OUT/overrides.txt"
 exit "${FAKE_RC:-0}"
 """
 
@@ -180,7 +283,7 @@ class PromoShotsSets(unittest.TestCase):
     the session, so the whole outer stage runs in a second."""
 
     TOOLS = ("bash", "sed", "dirname", "mkdir", "env", "date", "mv", "ln", "rm", "ls", "sort",
-             "cat", "mktemp", "chmod", "find", "tr", "git", "basename", "readlink")
+             "cat", "mktemp", "chmod", "find", "tr", "git", "basename", "readlink", "cp")
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -286,6 +389,26 @@ class PromoShotsSets(unittest.TestCase):
         result = self.run_script(PROMO_COMMIT="HEAD~1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"commit={head}", (self.latest() / "passed.txt").read_text())
+
+    def test_a_look_directory_goes_in_by_copy_under_its_own_name(self):
+        look = self.tmp / "elsewhere" / "my-dusk"
+        (look / "apps").mkdir(parents=True)
+        (look / "look.toml").write_text('schema = 1\nname = "dusk"\nbase = "afterglow"\n')
+        (look / "apps" / "helix.toml").write_text("x")
+        config = self.tmp / "elsewhere" / "scoot.toml"
+        config.write_text("[appearance]\n")
+        bar = self.tmp / "elsewhere" / "bar.toml"
+        bar.write_text("")
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "--config", str(config), "--bar", str(bar), "stills", str(look), str(self.out)],
+            env={"PATH": str(self.path), "BIN": str(self.bin), "HOME": str(self.tmp), "TMPDIR": str(self.tmp)},
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        latest = (self.out / "dusk" / "latest").resolve()
+        self.assertIn("look=dusk", (latest / "passed.txt").read_text())
+        self.assertEqual((latest / "overrides.txt").read_text().split(), [
+            "./bar.toml", "./config.toml", "./look/dusk/apps/helix.toml", "./look/dusk/look.toml"])
 
     def test_an_unknown_promo_commit_is_refused_before_anything_runs(self):
         result = self.run_script(PROMO_COMMIT="no-such-ref")
@@ -436,13 +559,31 @@ class PromoShotsTour(unittest.TestCase):
         want = [str((new if n == "notification" else old) / f"{n}.mp4") for n in TOUR]
         self.assertEqual(result.stdout.split(), want)
 
-    def make_clip(self, name, seconds, color):
+    def need_ffmpeg(self):
+        # CI sets PROMO_TESTS_NEED_FFMPEG, so a runner without it fails
+        # rather than skipping the only real stitch.
+        if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+            return
+        if os.environ.get("PROMO_TESTS_NEED_FFMPEG"):
+            self.fail("no ffmpeg on PATH, and PROMO_TESTS_NEED_FFMPEG is set")
+        self.skipTest("no ffmpeg")
+
+    def make_clip(self, name, seconds, color, audio=False):
+        # A clip with a sound track proves the stitch drops it.
+        sound = ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}"] if audio else []
         subprocess.run(
-            ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
-             f"color=c={color}:s=320x180:r=60:d={seconds}",
-             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(self.clips / f"{name}.mp4")],
-            check=True, timeout=120,
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+             f"color=c={color}:s=320x180:r=60:d={seconds}", *sound,
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", *(["-c:a", "aac"] if audio else []),
+             str(self.clips / f"{name}.mp4")],
+            check=True, timeout=120, stdin=subprocess.DEVNULL,
         )
+
+    def streams(self, path):
+        return subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)],
+            check=True, capture_output=True, text=True,
+        ).stdout.split()
 
     def duration(self, path):
         out = subprocess.run(
@@ -452,8 +593,7 @@ class PromoShotsTour(unittest.TestCase):
         return float(out.stdout)
 
     def test_stitching_a_look_dir_makes_a_new_set_and_moves_latest(self):
-        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-            self.skipTest("no ffmpeg")
+        self.need_ffmpeg()
         look = self.tmp / "afterglow"
         (look / "runs").mkdir(parents=True)
         (look / ".promo-shots").write_text("marker")
@@ -470,20 +610,37 @@ class PromoShotsTour(unittest.TestCase):
         self.assertFalse((self.clips / "tour.mp4").exists(), "the old set is not written into")
 
     def test_the_stitch_joins_every_clip_end_to_end_silently(self):
-        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-            self.skipTest("no ffmpeg")
+        self.need_ffmpeg()
         for name, color in zip(TOUR, ("black", "red", "green", "blue", "white")):
-            self.make_clip(name, 1, color)
+            self.make_clip(name, 1, color, audio=(name == "notification"))
+        self.assertEqual(self.streams(self.clips / "notification.mp4"), ["video", "audio"])
         result = self.run_hook("--stitch")
         self.assertEqual(result.returncode, 0, result.stderr)
         for ext in ("mp4", "webm"):
             tour = self.clips / f"tour.{ext}"
             self.assertAlmostEqual(self.duration(tour), len(TOUR), delta=0.2)
-            streams = subprocess.run(
-                ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(tour)],
-                check=True, capture_output=True, text=True,
-            ).stdout.split()
-            self.assertEqual(streams, ["video"], f"{ext}: silent, one video stream")
+            self.assertEqual(self.streams(tour), ["video"], f"{ext}: silent, one video stream")
+
+    def test_a_failed_stitch_of_a_look_dir_leaves_latest_and_can_be_rerun(self):
+        self.need_ffmpeg()
+        look = self.tmp / "afterglow"
+        (look / "runs").mkdir(parents=True)
+        (look / ".promo-shots").write_text("marker")
+        self.clips = self.make_set(look, "20260101T000000Z", [])
+        (look / "latest").symlink_to("runs/20260101T000000Z")
+        for name in TOUR:
+            self.make_clip(name, 1, "gray")
+        (self.clips / "columns.mp4").write_text("not a video")
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp)}
+        run = lambda: subprocess.run(["bash", str(SCRIPT), "--stitch", str(look)],
+                                     env=env, capture_output=True, text=True, timeout=300)
+        failed = run()
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(os.readlink(look / "latest"), "runs/20260101T000000Z")
+        self.make_clip("columns", 1, "gray")
+        again = run()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertTrue(((look / "latest").resolve() / "clips" / "tour.mp4").is_file())
 
 
 if __name__ == "__main__":
