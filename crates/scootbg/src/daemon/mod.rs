@@ -307,9 +307,15 @@ impl Daemon {
             // comparison, or none without a slideshow).
             {
                 let state = &mut self.wayland.state;
-                rotation::drive_due(state, &self.wayland.qh, Instant::now());
+                let stepped = rotation::drive_due(state, &self.wayland.qh, Instant::now());
                 // A time of day that started: its variant, if it differs.
-                variants::drive_due(state, &self.wayland.qh);
+                let switched = variants::drive_due(state, &self.wayland.qh);
+                if stepped || switched {
+                    // A new image's job is queued: pump it to the worker
+                    // before sleeping, or nothing would wake the loop for it
+                    // on an idle desktop.
+                    continue;
+                }
             }
             self.flush_wayland()?;
             let Some(guard) = self.wayland.queue.prepare_read() else {

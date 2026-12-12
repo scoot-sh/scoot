@@ -195,10 +195,11 @@ pub fn chosen(state: &mut State) -> Option<String> {
 /// Shows `image` (from [`chosen`]) at the top level if it is not what
 /// shows and the saved every-output choice is still the section's own,
 /// through the section's transition (see the module docs). `qh` is `None`
-/// before the loop runs, when no output is configured yet.
-pub fn switch(state: &mut State, qh: Option<&QueueHandle<State>>, image: String) {
+/// before the loop runs, when no output is configured yet. Returns whether
+/// it switched, so the loop pumps the new image's job before it sleeps.
+pub fn switch(state: &mut State, qh: Option<&QueueHandle<State>>, image: String) -> bool {
     let Some(variants) = state.variants.as_ref() else {
-        return;
+        return false;
     };
     let (look, transition) = (variants.plan.look(), variants.transition);
     let (owned, showing) = match state.saved.choices.exact(None) {
@@ -209,7 +210,7 @@ pub fn switch(state: &mut State, qh: Option<&QueueHandle<State>>, image: String)
         _ => (false, false),
     };
     if !owned || showing {
-        return;
+        return false;
     }
     let generation = state.waiters.next_generation();
     let choice: Choice = Some(Wallpaper::Image(Arc::new(Image {
@@ -219,10 +220,14 @@ pub fn switch(state: &mut State, qh: Option<&QueueHandle<State>>, image: String)
         serial: generation,
         fetch: None,
     })));
+    // Saved only once chosen: a newer choice that supersedes this one
+    // keeps both what shows and what a restart brings back.
+    if !state.choices.set(None, choice.clone(), generation) {
+        return false;
+    }
     state.saved.record(None, &choice, generation);
-    state.choices.set(None, choice, generation);
     let Some(qh) = qh else {
-        return;
+        return true;
     };
     let State {
         globals,
@@ -250,18 +255,18 @@ pub fn switch(state: &mut State, qh: Option<&QueueHandle<State>>, image: String)
             now,
         );
     }
+    true
 }
 
 /// A time of day started (the timer fired, or the clock was set): switch
 /// if another image is due. Cheap when idle: one flag read, or none
-/// without variants.
-pub fn drive_due(state: &mut State, qh: &QueueHandle<State>) {
+/// without variants. Returns whether it switched: the new image's job is
+/// queued, and the loop must pump it before it sleeps.
+pub fn drive_due(state: &mut State, qh: &QueueHandle<State>) -> bool {
     if !state.variants.as_ref().is_some_and(|variants| variants.due) {
-        return;
+        return false;
     }
-    if let Some(image) = chosen(state) {
-        switch(state, Some(qh), image);
-    }
+    chosen(state).is_some_and(|image| switch(state, Some(qh), image))
 }
 
 /// Now on the real clock, in Unix seconds, moved by the debug offset.

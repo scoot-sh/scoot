@@ -1,6 +1,7 @@
 //! Wallpaper variants, end to end on a real `scoot --headless`: the
 //! variant that matches the time of day shows in place of the base, the
-//! switch comes at the next time of day on its own, a missing variant file
+//! switch comes at the next time of day on its own (with no query to wake
+//! the daemon), a missing variant file
 //! shows the base and the daemon carries on, and a `scootbg set` since
 //! wins over the switch.
 //!
@@ -142,6 +143,31 @@ fn night_arrives_on_its_own_at_its_time() {
     scene.stop();
 }
 
+/// The switch reaches the screen with nothing else happening: no query
+/// wakes the daemon between the timer and the check, so a switch that
+/// waited for some other wakeup to start its image would still show day.
+#[test]
+fn night_arrives_on_an_idle_desktop_without_a_query_to_wake_it() {
+    let Some(scene) = scene("var-idle", &offset_to(19, 59, 57), false) else {
+        return;
+    };
+    scene.apply();
+    scene.wait_shows(&scene.day, "the base before night");
+    // 20:00 comes about three seconds on; then time to decode and draw.
+    std::thread::sleep(Duration::from_secs(8));
+    let reply = scene.session.query();
+    let outputs = reply["outputs"].as_array().cloned().unwrap_or_default();
+    assert!(
+        !outputs.is_empty()
+            && outputs
+                .iter()
+                .all(|o| o["shows"]["image"] == scene.night.to_str().unwrap()),
+        "the first query after 20:00 should find night: {reply}\n{}",
+        scene.log()
+    );
+    scene.stop();
+}
+
 #[test]
 fn a_missing_variant_file_shows_the_base_and_the_daemon_carries_on() {
     let Some(scene) = scene("var-miss", &offset_to(23, 0, 0), true) else {
@@ -176,9 +202,24 @@ fn a_set_since_wins_over_the_switch() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    // Past 20:00 on the daemon's clock, with time to spare.
-    std::thread::sleep(Duration::from_secs(7));
-    scene.wait_shows(&mine, "the set, kept past night's start");
+    scene.wait_shows(&mine, "the set");
+    // Past 20:00 on the daemon's clock, then a few seconds of checking:
+    // a switch would have started at 20:00 and landed within them.
+    std::thread::sleep(Duration::from_secs(5));
+    let until = std::time::Instant::now() + Duration::from_secs(3);
+    while std::time::Instant::now() < until {
+        let reply = scene.session.query();
+        let outputs = reply["outputs"].as_array().cloned().unwrap_or_default();
+        assert!(
+            !outputs.is_empty()
+                && outputs
+                    .iter()
+                    .all(|o| o["shows"]["image"] == mine.to_str().unwrap()),
+            "the set should be kept past night's start: {reply}\n{}",
+            scene.log()
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
     scene.stop();
 }
 
