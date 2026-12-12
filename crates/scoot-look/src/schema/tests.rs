@@ -641,3 +641,71 @@ fn at_most_eight_wallpaper_variants() {
         "{err:?}"
     );
 }
+
+/// MINIMAL with `aspects` set in its `[wallpaper]` table.
+fn with_aspects(value: &str) -> String {
+    MINIMAL.replacen(
+        "mode = \"fill\"\n",
+        &format!("mode = \"fill\"\naspects = {value:?}\n"),
+        1,
+    )
+}
+
+#[test]
+fn wallpaper_aspects_beside_a_file_image_parse() {
+    let raw =
+        parse_look_toml(with_aspects("16:9,16:10,21:9,9:16").as_bytes()).expect("aspects parse");
+    assert_eq!(
+        raw.wallpaper.as_ref().and_then(|w| w.aspects.as_deref()),
+        Some("16:9,16:10,21:9,9:16")
+    );
+}
+
+#[test]
+fn wallpaper_aspects_follow_the_shared_grammar() {
+    // The cases scootbg and the lab test too: a look refuses what scootbg
+    // would refuse, so a look never ships a section scootbg turns away.
+    #[derive(serde::Deserialize)]
+    struct Cases {
+        parse: Vec<Case>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Case {
+        text: String,
+        #[serde(default)]
+        error: Option<String>,
+    }
+    let cases: Cases =
+        serde_json::from_str(include_str!("../../../scootbg/src/aspect/cases.json")).unwrap();
+    for case in cases.parse {
+        let got = parse_look_toml(with_aspects(&case.text).as_bytes());
+        match (&got, &case.error) {
+            (Ok(_), None) => {}
+            (Err(errors), Some(_)) => assert!(
+                errors.iter().any(|e| e.field == "wallpaper.aspects"),
+                "{:?}: {errors:?}",
+                case.text
+            ),
+            _ => panic!(
+                "{:?}: got {:?}, want error {:?}",
+                case.text,
+                got.is_ok(),
+                case.error
+            ),
+        }
+    }
+}
+
+#[test]
+fn wallpaper_aspects_beside_a_color_or_url_are_refused() {
+    let color = MINIMAL.replacen(
+        "image = \"wallpaper.png\"\nmode = \"fill\"\n",
+        "color = \"#101014\"\naspects = \"16:9,21:9\"\n",
+        1,
+    );
+    let err = parse_look_toml(color.as_bytes()).expect_err("aspects beside a color");
+    assert!(
+        err.iter().any(|e| e.field == "wallpaper.aspects"),
+        "{err:?}"
+    );
+}
