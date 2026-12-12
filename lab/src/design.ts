@@ -709,7 +709,9 @@ export function bundleOf(look: Look, desktop: DesktopConfig, output: { w: number
     dir,
     // A bloom or grow opens from the scene's subject (`position`), which
     // scootbg cannot see in the pixels.
-    toml: exportLook(withSubjectPosition(look)),
+    // The bundle bakes one file, at the output's shape, and no aspect
+    // files beside it: a rendered scene's look drops `aspects`.
+    toml: exportLook(withSubjectPosition(rendered ? withoutAspects(look) : look)),
     scene: spec ? JSON.stringify(exportOrder(spec), null, 2) + "\n" : null,
     nix: lookNix(look, desktop, { dir, labLines }),
     wallpaper: look.wallpaper?.image ?? null,
@@ -724,6 +726,13 @@ export function bundleOf(look: Look, desktop: DesktopConfig, output: { w: number
           }
         : null,
   }
+}
+
+/** The look without `[wallpaper] aspects` (pure). */
+function withoutAspects(look: Look): Look {
+  if (look.wallpaper?.aspects === undefined) return look
+  const { aspects: _aspects, ...wallpaper } = look.wallpaper
+  return { ...look, wallpaper }
 }
 
 /**

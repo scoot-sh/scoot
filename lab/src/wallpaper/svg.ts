@@ -69,6 +69,8 @@ export interface Composition {
   horizon: number
   /** The `open` anchor: the center of the widest area scoot's default layouts leave uncovered (anchors.ts openPoint). */
   free: { x: number; y: number }
+  /** The scene's `outputs.fit` when "horizontal": a terrain3d layer keeps the 16:9 frame's horizontal field of view. */
+  fit?: "horizontal"
 }
 
 /** The drawing context: size, composition, seeded randomness and a defs list with unique ids. */

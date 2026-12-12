@@ -6,6 +6,7 @@
 // presets, seeded looks and a list of edge cases and fails CI when the two
 // verdicts disagree; what it does not cover is not guaranteed.
 
+import { parseAspects } from "../wallpaper/aspects.ts"
 import {
   checkDisplayText,
   checkGlyph,
@@ -189,6 +190,7 @@ export function validateGrammar(look: Look): LookError[] {
       if (wp[key] !== undefined && !animates)
         out.push({ path: `wallpaper.${key}`, message: "applies to a wallpaper transition: set `transition` to one that animates" })
     checkVariants(wp, out)
+    checkAspects(wp, out)
   }
 
   for (const [slot, path] of Object.entries(look.fonts.files ?? {})) {
@@ -277,6 +279,15 @@ export function validateLook(look: Look, shipped: boolean | Origin = true): Look
   const origin: Origin = shipped === true ? "shipped" : shipped === false ? "user" : shipped
   const out = [...validateGrammar(look), ...validateRequired(look), ...validateOrigin(look, origin)]
   return out.length ? out : validateContrast(look, origin)
+}
+
+/** schema.rs validate_wallpaper_aspects: scootbg's grammar (wallpaper/aspects.ts), beside a file image. */
+function checkAspects(wp: NonNullable<Look["wallpaper"]>, out: LookError[]) {
+  if (wp.aspects === undefined) return
+  const fileBase = typeof wp.image === "string" && !wp.image.includes("://") && wp.color === undefined
+  if (!fileBase) out.push({ path: "wallpaper.aspects", message: "aspects need a file `image` (not a color or a URL): each is a file beside it" })
+  const parsed = parseAspects(wp.aspects)
+  if ("error" in parsed) out.push({ path: "wallpaper.aspects", message: parsed.error.replace(/^`aspects` /, "") })
 }
 
 /** The most variants one wallpaper may name (schema.rs MAX_WALLPAPER_VARIANTS, wallpaper/variants.ts VARIANT_LIMITS). */

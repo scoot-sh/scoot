@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One virtual output (1920x1080 or 1280x800 logical px) drawn at 1:1 and
+// One virtual output (1920x1080, 1280x800 or 2560x1080 logical px) drawn at 1:1 and
 // scaled to fit its box. Each surface is its own component, stacked in the
 // order scoot composites them: background layer (wallpaper), windows, top
 // layer (bar), overlay layer (notifications, launcher, window switcher,

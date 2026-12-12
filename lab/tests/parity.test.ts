@@ -258,3 +258,28 @@ describe("parity of a look's wallpaper variants with its scene", () => {
     })
   }
 })
+
+// A look's `[wallpaper] aspects` are its scene's outputs.aspects baked: the
+// look.toml must list exactly the scene's aspects in its order (none when
+// the scene lists none, or 16:9 alone), and each other aspect must be baked
+// beside the image and beside each variant scootbg can show, with its
+// manifest.
+describe("parity of a look's wallpaper aspects with its scene", () => {
+  for (const name of looksIn(LOOKS)) {
+    const dir = join(LOOKS, name)
+    if (!existsSync(join(dir, "wallpaper.scene.json"))) continue
+    it(`${name}: look.toml's aspects are its scene's, each baked`, () => {
+      const look = importLook(readFileSync(join(dir, "look.toml"), "utf8")).look!
+      const scene = JSON.parse(readFileSync(join(dir, "wallpaper.scene.json"), "utf8")) as { outputs?: { aspects: string[] }; variants?: { name: string; when: { season?: string } }[] }
+      const listed = scene.outputs?.aspects ?? []
+      expect(look.wallpaper?.aspects?.split(",").map((a) => a.trim()) ?? [], `${name}: look.toml's aspects`).toEqual(listed.length > 1 ? listed : [])
+      const stems = ["wallpaper", ...(scene.variants ?? []).filter((v) => v.when.season === undefined).map((v) => `wallpaper.${v.name}`)]
+      for (const aspect of listed.slice(1))
+        for (const stem of stems)
+          for (const ext of ["webp", "bake.json"]) {
+            const file = `${stem}.${aspect.replace(":", "x")}.${ext}`
+            expect(existsSync(join(dir, file)), `${name}: ${file}`).toBe(true)
+          }
+    })
+  }
+})

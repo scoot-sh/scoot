@@ -120,6 +120,7 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
             <SegmentedControlIndicator class="seg-ind" />
             <SegmentedControlItem value="1920x1080" class="l-chip">1920×1080</SegmentedControlItem>
             <SegmentedControlItem value="1280x800" class="l-chip">1280×800</SegmentedControlItem>
+            <SegmentedControlItem value="2560x1080" class="l-chip">2560×1080</SegmentedControlItem>
           </SegmentedControl>
         </div>
         <div class="l-capsule">

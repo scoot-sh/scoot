@@ -326,8 +326,9 @@ describe("the bitmap cache key", () => {
     // The validator's limits, the cost model, the library list and the page's
     // bitmap cache decide no pixel; nor does the camera solver until a layer
     // calls it (then it joins the list), nor the bake checks' perceptual
-    // comparison. Subdirectories (gl/, places/, ...) count too.
-    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts", "perceptual.ts", "gl/bitmaps.ts"])
+    // comparison, nor the output-shape rule (which sizes are baked, never a
+    // pixel at a size). Subdirectories (gl/, places/, ...) count too.
+    const pixelFree = new Set(["spec.ts", "cost.ts", "library.ts", "solve.ts", "perceptual.ts", "gl/bitmaps.ts", "aspects.ts"])
     const root = resolve(__dirname, "../src/wallpaper")
     const files = (readdirSync(root, { recursive: true }) as string[]).map((f) => f.split("\\").join("/")).filter((f) => f.endsWith(".ts") && !pixelFree.has(f))
     expect(files).toContain("places/observatory.ts")

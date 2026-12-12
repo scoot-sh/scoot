@@ -17,6 +17,11 @@
 // shows) are baked too, at the shipped size: wallpaper.<variant>.webp and
 // wallpaper.<variant>.bake.json beside the base, which look.toml's
 // [wallpaper.variant.<variant>] names.
+// A scene whose outputs.aspects lists more than 16:9 is baked at each
+// other aspect too (src/wallpaper/aspects.ts bakeSize: 2560x1600, 3440x1440,
+// 1440x2560), the base and each variant: wallpaper.21x9.webp,
+// wallpaper.night.21x9.webp, each with its manifest, which look.toml's
+// [wallpaper] aspects names and scootbg picks per output by shape.
 // The shipped file is looks/<name>/wallpaper.webp at 2560x1440: sharp on a
 // 1440p or 1600p panel, scaled down cleanly for 1080p, and a third of the
 // 4K file's size.
@@ -75,6 +80,7 @@ async function main() {
   const { renderSpec, defaultGeometry } = await import("../src/wallpaper/render.ts")
   const { derivePalette } = await import("../src/wallpaper/palette.ts")
   const { sceneHash } = await import("../src/wallpaper/grain.ts")
+  const { aspectTag, aspectText, bakeSize, parseAspects } = await import("../src/wallpaper/aspects.ts")
   const { jobKey } = await import("../src/wallpaper/gl/jobs.ts")
   // Refuses (before any GL job) a browser without WebGL2 on SwiftShader.
   const { browser, page, toolchain } = await open()
@@ -131,6 +137,31 @@ async function main() {
         const source = await sourceOf(ctx, vs.spec, palette, { w, h })
         writeManifest(path.join(dir, `${stem}.bake.json`), manifest({ buf, scene: `looks/${name}/wallpaper.scene.json#${variant.name}`, specHash: specHash(vs.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs, memory }))
         console.log(`${name} (${variant.name}): ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms)`)
+      }
+      // Each other aspect the scene lists, the base and each variant
+      // scootbg can show, beside the 16:9 files: wallpaper.21x9.webp,
+      // wallpaper.night.21x9.webp.
+      const listed = v.spec.outputs ? parseAspects(v.spec.outputs.aspects.join(","), 1) : { aspects: [] }
+      if ("error" in listed) throw new Error(`${name}: outputs.aspects: ${listed.error}`)
+      const shown = [{ label: name, stem: "wallpaper", scene: `looks/${name}/wallpaper.scene.json`, spec: v.spec }]
+      for (const variant of v.spec.variants ?? []) {
+        if (variant.when.season !== undefined) continue
+        shown.push({ label: `${name} (${variant.name})`, stem: `wallpaper.${variant.name}`, scene: `looks/${name}/wallpaper.scene.json#${variant.name}`, spec: variantSpec(text, variant.name).spec })
+      }
+      for (const aspect of listed.aspects.slice(1)) {
+        const [w, h] = bakeSize(aspect)
+        for (const job of shown) {
+          const t0 = Date.now()
+          const label = `${job.label} at ${aspectText(aspect)}`
+          const { r, buf, memory } = await bakeJob(ctx, `${label} ${w}x${h}`, job.spec, palette, { w, h })
+          const bakeMs = Date.now() - t0
+          const stem = `${job.stem}.${aspectTag(aspect)}`
+          fs.writeFileSync(path.join(dir, `${stem}.webp`), buf)
+          if (writeSvg) fs.writeFileSync(path.join(dir, `${stem}.svg`), r.svg)
+          const source = await sourceOf(ctx, job.spec, palette, { w, h })
+          writeManifest(path.join(dir, `${stem}.bake.json`), manifest({ buf, scene: `${job.scene}@${aspectText(aspect)}`, specHash: specHash(job.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs, memory }))
+          console.log(`${label}: ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms)`)
+        }
       }
       const sizes = sizesDir ? SIZES : [SHIP]
       const report = []

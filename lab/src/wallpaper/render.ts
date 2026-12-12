@@ -150,6 +150,7 @@ export function renderSpec(
   // Pins first, then the time preset over the whole palette (a pinned sky darkens at night too).
   const palette: WallPalette = timePalette({ ...base, ...spec.pin }, spec.time)
   const comp = composition(geometry, spec.horizon, spec.composition)
+  if (spec.outputs?.fit === "horizontal") comp.fit = "horizontal"
   const c = makeCtx(comp, spec.seed)
   const w = size?.w ?? geometry.w
   const h = size?.h ?? geometry.h
