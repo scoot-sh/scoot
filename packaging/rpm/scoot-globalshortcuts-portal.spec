@@ -15,7 +15,7 @@
 # here unchanged (the same release tarball, under the same name).
 
 Name:           scoot-globalshortcuts-portal
-Version:        0.8.1
+Version:        0.9.0
 Release:        1%{?dist}
 # No -debuginfo/-debugsource subpackages: see scoot.spec.
 %global         debug_package %{nil}
@@ -80,6 +80,9 @@ cd source
 %license source/LICENSE source/NOTICE source/THIRD-PARTY-LICENSES
 
 %changelog
+* Sat Dec 12 2026 scoot-sh <packages@scoot.sh> - 0.9.0-1
+- Built from the v0.9.0 release tag.
+
 * Fri Dec 04 2026 scoot-sh <packages@scoot.sh> - 0.8.1-1
 - Built from the v0.8.1 release tag.
 
