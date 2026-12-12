@@ -12,8 +12,8 @@ scripts/promo-shots.sh all    linen     ~/promo   # both
 ```
 
 It needs nix and unprivileged user namespaces. The apps, fonts and tools
-(fastfetch, btop, Helix, yazi, lazygit, foot, ReGreet, accountsservice,
-grim, ffmpeg, Inter, JetBrains Mono, Nerd Font symbols, Adwaita icons) come from the nixpkgs rev that
+(fastfetch, btop, Helix, yazi, lazygit, foot, grim, wtype, ffmpeg,
+util-linux, Inter, JetBrains Mono, Nerd Font symbols) come from the nixpkgs rev that
 `flake.nix` pins. They are fetched on the first run and kept out of the dev
 shell. A run of `all` takes about ten minutes.
 
@@ -29,13 +29,12 @@ shell. A run of `all` takes about ten minutes.
 
 | Name | Shows |
 | --- | --- |
-| `hero` | fastfetch alone on a workspace |
+| `hero` | fastfetch alone on a workspace, with a scoot wordmark for a logo |
 | `duo` | Helix on `crates/scoot-core/src/layout.rs` beside btop |
-| `trio` | lazygit, yazi and `git log --graph`, a third of the screen each |
+| `trio` | lazygit (a third), yazi (a half) and `git log --graph` (a third): wider than the screen, so the history runs off the right edge |
 | `launcher` | scootlaunch searching `he` over the duo |
 | `notification` | three scootnotify cards over the duo |
 | `switcher` | the window switcher held open |
-| `login` | ReGreet with the look's sheet, font and wallpaper (demo mode) |
 | `lock` | scootlock |
 
 `clips` records at 1920x1080 and writes `OUT/LOOK/clips/NAME.mp4`
@@ -44,11 +43,10 @@ shell. A run of `all` takes about ten minutes.
 
 | Name | Shows |
 | --- | --- |
-| `columns` | focus walking right across four columns (`Super+L`), then a workspace switch and back (`Super+Ctrl+J/K`) |
+| `columns` | focus walking right to the end of a four-column strip (`Super+L`), so the off-screen columns slide in and the first ones leave on the left, back again (`Super+H`), then a workspace switch and back (`Super+Ctrl+J/K`) |
 | `switcher-alt`, `switcher-super` | Alt or Super held, Tab tapped three times, then released |
 | `launcher` | scootlaunch opening, `btop` typed, Escape, then a notification arriving |
 | `lock` | `Super+Escape`, the password typed, unlocked |
-| `login` | the login screen, the password typed, then the desktop |
 
 Each session's logs go in a `logs/` directory beside its output.
 
@@ -82,10 +80,14 @@ namespaces. Inside them:
   hostname is `scoot`. fastfetch, lazygit, btop and scootlock read these
   through the passwd database, not `$USER`.
 - `HOME` and `XDG_*` are a scratch directory, removed on exit.
-- The system bus, nscd and `/var/lib` are hidden, so no Bluetooth device or
-  account name gets through. The login screen gets a private system bus
-  of its own, with `accounts-daemon` reading the fake passwd file. The only network link is a placeholder `eth0`, so the
+- The system bus and nscd are hidden, so no Bluetooth device or account
+  name gets through. The only network link is a placeholder `eth0`, so the
   bar shows no Wi-Fi name.
+- fastfetch shows a scoot wordmark and only what the session is
+  (compositor, look, terminal, font, shell, display). The host's distro,
+  kernel, CPU, memory and uptime describe the machine the script ran on,
+  so they stay out. btop still shows the CPU model and any container
+  label.
 - The process list holds only the session, so btop shows no host process.
   The scoot binaries are mounted under the scratch directory, so no command
   line shows your build path.
@@ -120,11 +122,25 @@ without them. Still, look over every shot at 100% before it goes anywhere.
   `apps/btop.theme`), wired the way `scoot look apply` tells a user to wire
   them. foot uses the look's foot config. yazi, lazygit and fastfetch use
   the terminal palette.
-- The login screen is ReGreet in `--demo` mode, which takes the password
-  `pass`. Its sheet comes from `docs/examples/LOOK/regreet.css`, and its
-  dark setting, font and wallpaper come from the look, as the NixOS greeter
-  module builds them. It runs fullscreen inside the headless session,
-  whereas a real greeter runs under cage. The login clip presses
-  Return to reach the password prompt, types `pass`, then closes the
-  greeter to show the desktop.
+- Each clip is cut to its action: from 0.3 s before the first input to
+  0.5 s after the last, using the wall-clock stamp on every captured
+  frame. Each lands between 3 and 8 seconds.
+- No login screen: scootgreet is today a headless login for agents and VM
+  tests, with no graphical greeter to shoot. Add one when it has a screen.
 - No cava: it draws nothing without audio.
+
+## What it expects of the host
+
+The script makes no distro assumptions, so it runs unchanged inside a
+NixOS guest. It needs:
+
+- `bash` at `/usr/bin/env bash`, `nix` with flakes on `PATH`, and the
+  checkout's own `flake.nix` (for the nixpkgs rev).
+- Unprivileged user namespaces (`kernel.unprivileged_userns_clone` or the
+  distro's equivalent left on). Everything else, `unshare` and `mount`
+  included, comes from the pinned nixpkgs.
+- `/etc/passwd`, `/etc/group` and `/etc/nsswitch.conf` to mount over
+  (regular files or symlinks, as on NixOS), and `/etc/pam.d` for the unlock
+  clip. Without `/etc/pam.d` the unlock clip is skipped.
+- `/bin/sh`, for the throwaway PAM service's password check.
+- A writable `$TMPDIR` (default `/tmp`) for the scratch directory.

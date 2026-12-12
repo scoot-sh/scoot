@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Promo screenshots and clips: native scoot on one shipped look, running
 # real apps (fastfetch, Helix, btop, yazi, lazygit, git) in foot, plus the
-# bar, the launcher, notification cards, the window switcher, the login
-# screen (ReGreet with the look's sheet) and the lock screen (scootlock).
+# bar, the launcher, notification cards, the window switcher and the lock
+# screen (scootlock).
 # How to run it and what each file shows: dev/promo-shots.md.
 #
 #   scripts/promo-shots.sh stills afterglow /tmp/promo
@@ -11,9 +11,9 @@
 #
 # stills writes OUT/LOOK/SIZE/NAME.png (lossless) for SIZE in 4k (3840x2160
 # at scale 2), 1080p (1920x1080) and ultrawide (3440x1440), NAME in hero,
-# duo, trio, launcher, notification, switcher, login and lock.
+# duo, trio, launcher, notification, switcher and lock.
 # clips writes OUT/LOOK/clips/NAME.{mp4,gif,webp} at 1920x1080, NAME in
-# login, columns, switcher-alt, switcher-super, launcher, lock, plus
+# columns, switcher-alt, switcher-super, launcher, lock, plus
 # clips/capture.txt (how many distinct frames each clip caught per second).
 # Each session's logs land in a logs/ dir beside its output.
 #
@@ -62,25 +62,22 @@ if [ "${PROMO_STAGE:-}" != inner ]; then
     case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
   done
   command -v nix >/dev/null 2>&1 || die "needs nix on PATH (the apps come from the pinned nixpkgs)"
-  command -v unshare >/dev/null 2>&1 || die "needs unshare (util-linux) on PATH"
   REV=$(sed -n 's|^ *inputs\.nixpkgs\.url = "github:NixOS/nixpkgs/\([0-9a-f]*\)";|\1|p' "$REPO/flake.nix")
   [ -n "$REV" ] || die "could not read the nixpkgs rev from flake.nix"
   NIXPKGS=${NIXPKGS:-"git+https://github.com/NixOS/nixpkgs?rev=$REV&shallow=1"}
   PKGS="foot fastfetch btop helix yazi lazygit git bashInteractive file dbus systemdMinimal jq
-    iproute2 coreutils procps inter jetbrains-mono nerd-fonts.symbols-only regreet linux-pam
-    accountsservice adwaita-icon-theme grim wtype ffmpeg"
+    iproute2 coreutils procps util-linux inter jetbrains-mono nerd-fonts.symbols-only linux-pam
+    grim wtype ffmpeg"
   args=()
   for p in $PKGS; do args+=("$NIXPKGS#$p"); done
   echo "promo-shots: fetching apps, fonts and tools from $NIXPKGS"
   STORE=$(nix build --no-link --print-out-paths "${args[@]}") || die "nix build of the apps failed"
-  TOOLS="" FONTS="" DATA="" ICONS="" PAM="" ACCOUNTS=""
+  TOOLS="" FONTS="" DATA="" PAM=""
   for path in $STORE; do
     [ -d "$path/bin" ] && TOOLS="$TOOLS:$path/bin"
     [ -d "$path/share/fonts" ] && FONTS="$FONTS:$path/share/fonts"
     [ -d "$path/share/applications" ] && DATA="$DATA:$path/share"
-    [ -d "$path/share/icons/Adwaita" ] && ICONS="$ICONS:$path/share"
     [ -f "$path/lib/security/pam_exec.so" ] && PAM=$path/lib/security
-    [ -x "$path/libexec/accounts-daemon" ] && ACCOUNTS=$path/libexec/accounts-daemon
   done
   mkdir -p "$OUT"
   OUT=$(cd "$OUT" && pwd)
@@ -88,8 +85,8 @@ if [ "${PROMO_STAGE:-}" != inner ]; then
   chmod 700 "$SCRATCH"
   trap 'rm -rf "$SCRATCH"' EXIT
   export PROMO_STAGE=inner PROMO_MODE=$MODE PROMO_LOOK=$LOOK PROMO_OUT=$OUT PROMO_REPO=$REPO
-  export PROMO_BIN=$BIN PROMO_TOOLS=${TOOLS#:} PROMO_FONTS=${FONTS#:} PROMO_DATA=${DATA#:} PROMO_ICONS=${ICONS#:}
-  export PROMO_PAM=$PAM PROMO_ACCOUNTS=$ACCOUNTS PROMO_SCRATCH=$SCRATCH PROMO_SIZES=${SIZES:-4k 1080p ultrawide}
+  export PROMO_BIN=$BIN PROMO_TOOLS=${TOOLS#:} PROMO_FONTS=${FONTS#:} PROMO_DATA=${DATA#:}
+  export PROMO_PAM=$PAM PROMO_SCRATCH=$SCRATCH PROMO_SIZES=${SIZES:-4k 1080p ultrawide}
   export PROMO_CLIP_SIZE=${CLIP_SIZE:-1080p} PROMO_SETTLE=${SETTLE:-2}
   rc=0
   PATH="$PROMO_TOOLS:$PATH" unshare --user --map-root-user --mount --uts --pid --net --fork \
@@ -112,12 +109,10 @@ mkfifo "$S/never"
 exec 9<>"$S/never"
 pause() { read -r -t "$1" -u 9 || true; }
 
-# Identity: user and group `scoot` for uid 0 (and 1000, the greeter's list),
-# host `scoot`, files-only NSS.
-hostname scoot
-printf 'scoot:x:0:0:scoot:%s:/bin/sh\nscoot:x:1000:1000:scoot:%s:/bin/sh\nnobody:x:65534:65534:nobody:/:/bin/false\n' \
-  "$S/home" "$S/home" >"$S/passwd"
-printf 'scoot:x:0:\nscoot:x:1000:\nnogroup:x:65534:\n' >"$S/group"
+# Identity: user and group `scoot` for uid 0, host `scoot`, files-only NSS.
+echo scoot >/proc/sys/kernel/hostname
+printf 'scoot:x:0:0:scoot:%s:/bin/sh\nnobody:x:65534:65534:nobody:/:/bin/false\n' "$S/home" >"$S/passwd"
+printf 'scoot:x:0:\nnogroup:x:65534:\n' >"$S/group"
 printf 'passwd: files\ngroup: files\nhosts: files\n' >"$S/nsswitch.conf"
 mount --bind "$S/passwd" /etc/passwd
 mount --bind "$S/group" /etc/group
@@ -127,13 +122,7 @@ mount --bind "$S/nsswitch.conf" /etc/nsswitch.conf
 for d in /run/dbus /var/run/dbus /run/nscd /var/run/nscd; do
   if [ -d "$d" ] && [ ! -L "$d" ]; then mount -t tmpfs none "$d"; fi
 done
-[ "$(id -un)" = scoot ] && [ "$(hostname)" = scoot ] || die "the neutral identity did not take"
-# An empty /var/lib for the login screen's account service and ReGreet's
-# state file, so neither reads or writes the host's.
-if [ -d /var/lib ]; then
-  mount -t tmpfs none /var/lib
-  mkdir -p /var/lib/AccountsService/users /var/lib/AccountsService/icons /var/lib/regreet
-fi
+[ "$(id -un)" = scoot ] && [ "$(uname -n)" = scoot ] || die "the neutral identity did not take"
 
 # PAM: a throwaway /etc/pam.d with one service, `scootlock`, that accepts
 # the password `scoot`. Only this namespace sees it.
@@ -251,13 +240,23 @@ git:
   autoFetch: false
   autoRefresh: false
 EOF
-cat >"$XDG_CONFIG_HOME/fastfetch/config.jsonc" <<'EOF'
+# fastfetch: a scoot wordmark for a logo, and only what this session is
+# (compositor, look, terminal, font, shell, display). The host's distro,
+# kernel, CPU, memory and uptime stay out: they describe the machine the
+# script ran on, not scoot.
+cat >"$XDG_CONFIG_HOME/fastfetch/config.jsonc" <<EOF
 {
+  "logo": {
+    "type": "data",
+    "source": "\$1███████ ███████ ███████ ███████ ████████\n\$1██      ██      ██   ██ ██   ██    ██\n\$1███████ ██      ██   ██ ██   ██    ██\n\$1     ██ ██      ██   ██ ██   ██    ██\n\$1███████ ███████ ███████ ███████    ██",
+    "color": { "1": "magenta" },
+    "padding": { "top": 1, "left": 1, "right": 4 }
+  },
   "display": { "separator": "  " },
   "modules": [
-    "title", "separator", "os", "kernel", "uptime", "packages", "shell",
-    "display", "wm", "terminal", "terminalfont",
-    "cpu", "memory", "break", "colors"
+    "title", "separator", "wm",
+    { "type": "custom", "key": "Look", "format": "$LOOK" },
+    "terminal", "terminalfont", "shell", "display", "break", "colors"
   ]
 }
 EOF
@@ -273,42 +272,6 @@ if [ -n "${PROMO_RUN:-}" ]; then
   eval "$cmd"
 fi
 EOF
-
-# The login screen: ReGreet in demo mode with the look's sheet, its dark
-# setting, its sans at 12 pt and its wallpaper behind the card, as the NixOS
-# greeter module builds it.
-GREETER=""
-if [ -f "$REPO/docs/examples/$LOOK/regreet.css" ] && [ -n "$PROMO_ACCOUNTS" ] && [ -d /var/lib/AccountsService ]; then
-  wall=$(sed -n 's/^image = "\(.*\)"$/\1/p' "$REPO/looks/$LOOK/look.toml" | head -1)
-  sans=$(sed -n 's/^sans = "\(.*\)"$/\1/p' "$REPO/looks/$LOOK/look.toml" | head -1)
-  polarity=$(sed -n 's/^polarity = "\(.*\)"$/\1/p' "$REPO/looks/$LOOK/look.toml" | head -1)
-  mkdir -p "$S/greeter"
-  bg=""
-  if [ -n "$wall" ] && ffmpeg -loglevel error -i "$REPO/looks/$LOOK/$wall" "$S/greeter/background.png"; then
-    bg="[background]
-path = \"$S/greeter/background.png\"
-fit = \"Cover\""
-  fi
-  cat >"$S/greeter/regreet.toml" <<EOF
-$bg
-
-[GTK]
-application_prefer_dark_theme = $([ "$polarity" = dark ] && echo true || echo false)
-font_name = "${sans:-Inter} 12"
-
-[commands]
-reboot = ["true"]
-poweroff = ["true"]
-EOF
-  # The sessions it offers: scoot alone (ReGreet reads both dirs under
-  # each XDG_DATA_DIRS entry and fails on a missing one).
-  mkdir -p "$S/greeter/data/wayland-sessions" "$S/greeter/data/xsessions"
-  printf '[Desktop Entry]\nName=scoot\nExec=scoot --tty\nType=Application\nDesktopNames=scoot\n' \
-    >"$S/greeter/data/wayland-sessions/scoot.desktop"
-  GREETER=1
-else
-  echo "promo-shots: no regreet.css for $LOOK, or no account service; no login screen" >&2
-fi
 
 # Sizes: name, width, height, scale.
 size_spec() {
@@ -457,43 +420,6 @@ end_session() {
   rm -rf "$RT"
 }
 
-# ReGreet, fullscreen over the session. It lists users through
-# AccountsService on the system bus, so the greeter gets a private system
-# bus with the real accounts-daemon on it, reading the fake passwd above.
-# Leaves GREETER_PID and GREETER_WIN.
-start_greeter() {
-  cat >"$RT/system-bus.conf" <<BUS
-<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>system</type>
-  <listen>unix:path=$RT/system-bus</listen>
-  <auth>EXTERNAL</auth>
-  <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/><allow receive_sender="*"/><allow user="*"/></policy>
-</busconfig>
-BUS
-  SYSBUS_PID=$(dbus-daemon --config-file="$RT/system-bus.conf" --fork --print-pid)
-  PIDS="$PIDS $SYSBUS_PID"
-  i=0; until [ -S "$RT/system-bus" ]; do i=$((i + 1)); [ $i -lt 50 ] || die "the private system bus did not start"; pause 0.1; done
-  DBUS_SYSTEM_BUS_ADDRESS=unix:path=$RT/system-bus "$PROMO_ACCOUNTS" >"$DIR/logs/accounts.log" 2>&1 &
-  PIDS="$PIDS $!"
-  DBUS_SYSTEM_BUS_ADDRESS=unix:path=$RT/system-bus XDG_DATA_DIRS=$S/greeter/data:$PROMO_ICONS GTK_A11Y=none \
-    GSK_RENDERER=cairo GDK_BACKEND=wayland regreet --demo --config "$S/greeter/regreet.toml" \
-    --style "$REPO/docs/examples/$LOOK/regreet.css" --logs "$DIR/logs/regreet.log" \
-    >"$DIR/logs/regreet.out" 2>&1 &
-  GREETER_PID=$!; PIDS="$PIDS $GREETER_PID"
-  wait_window 'regreet'
-  GREETER_WIN=$(window_id 'regreet')
-  scoot msg action set-fullscreen "$GREETER_WIN" on >/dev/null
-  pause "$PROMO_SETTLE"
-  settle
-}
-stop_greeter() {
-  kill "$GREETER_PID" 2>/dev/null || true
-  wait "$GREETER_PID" 2>/dev/null || true
-  settle
-}
-
 # --- stills ---
 stills() { # size
   DIR=$OUT/$1
@@ -510,15 +436,23 @@ stills() { # size
   scoot msg action focus-column left >/dev/null
   shot duo
 
-  # Workspace 3: lazygit, yazi and the history, a third each.
+  # Workspace 3: lazygit (a third), yazi (a half) and the history (a
+  # third), wider together than the screen, so the history runs off the
+  # right edge: the strip goes on past the output.
   focus_ws 2
   term lazygit 'exec lazygit'
   width 0
   term yazi 'exec yazi crates'
-  width 0
+  width 1
   term git 'run git log --graph --oneline --decorate -n 7; run git diff --stat'
   width 0
+  # Back to lazygit, which scrolls the view to the strip's start, then yazi,
+  # which already fits, so the view stays.
   scoot msg action focus-column left >/dev/null
+  scoot msg action focus-column left >/dev/null
+  settle
+  scoot msg action focus-column right >/dev/null
+  settle
   shot trio
 
   # Over the Helix and btop workspace: the launcher mid-search.
@@ -554,13 +488,6 @@ stills() { # size
   scoot msg action switcher cancel >/dev/null
   settle
 
-  # The login screen, over everything.
-  if [ -n "$GREETER" ]; then
-    start_greeter
-    shot login
-    stop_greeter
-  fi
-
   # The lock screen, last: it stays locked until the session ends.
   scoot msg lock --wait >/dev/null || die "the session did not lock (see $DIR/logs/scoot.log)"
   pause "$PROMO_SETTLE"
@@ -572,27 +499,36 @@ stills() { # size
 # Records the output from now until record_stop: grim pulls frames over
 # ext-image-copy-capture back to back (uncompressed PPM, no cursor), and
 # ffmpeg stamps each with the wall clock as it arrives, so the clip keeps
-# real time however many frames the capture manages per second.
+# real time however many frames the capture manages per second. The raw
+# file keeps those wall-clock stamps (-copyts), so record_stop can cut the
+# clip to the action: from just before record_start returned to just after
+# record_stop was called.
 record_start() { # name
   CLIP=$1
   ( while :; do grim -t ppm - || exit 0; done ) 2>"$DIR/logs/rec-$CLIP.grim.log" |
     ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -f image2pipe -c:v ppm -i - \
-      -c:v libx264 -preset ultrafast -crf 8 -fps_mode passthrough "$RAW/$CLIP.mkv" \
+      -c:v libx264 -preset ultrafast -crf 8 -fps_mode passthrough -copyts "$RAW/$CLIP.mkv" \
       >"$DIR/logs/rec-$CLIP.log" 2>&1 &
   REC_PID=$!
   i=0; until [ -s "$RAW/$CLIP.mkv" ]; do
     i=$((i + 1)); [ $i -lt 100 ] || die "the recorder never started (see $DIR/logs/rec-$CLIP.log)"; pause 0.1
   done
-  pause 0.6
+  pause 0.5
+  ACT_START=$(date +%s.%N)
 }
 record_stop() {
+  local act_end
+  act_end=$(date +%s.%N)
   pause 0.6
   # The capture loop ends when ffmpeg, its reader, goes.
   pkill -INT -x ffmpeg 2>/dev/null || true
   wait "$REC_PID" 2>/dev/null || true
-  local raw=$RAW/$CLIP.mkv frames secs rate
+  local raw=$RAW/$CLIP.mkv frames secs rate t0 from to
   frames=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$raw")
-  secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$raw")
+  # With -copyts the stamps are wall-clock: duration is the last frame's
+  # stamp, so the length is that less the first frame's.
+  t0=$(ffprobe -v error -show_entries format=start_time -of csv=p=0 "$raw")
+  secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$raw" | awk -v t="$t0" '{ printf "%.3f", $1 - t }')
   rate=$(echo "$frames $secs" | awk '{ printf "%.1f", $1 / $2 }')
   printf '%-15s %5s frames in %6.2f s: %5.1f captured frames/s\n' "$CLIP" "$frames" "$secs" "$rate" \
     >>"$DIR/capture.txt"
@@ -600,9 +536,13 @@ record_stop() {
     echo "promo-shots: $CLIP caught only $rate frames/s; its slides will stutter (not promo quality)" |
       tee -a "$DIR/capture.txt" >&2
   fi
+  # The action, 0.3 s before it and 0.5 s after: offsets from the first
+  # frame's wall-clock stamp.
+  from=$(awk -v a="$ACT_START" -v t="$t0" 'BEGIN { f = a - 0.3 - t; printf "%.3f", f < 0 ? 0 : f }')
+  to=$(awk -v e="$act_end" -v t="$t0" 'BEGIN { printf "%.3f", e + 0.5 - t }')
   # Constant 60 fps H.264 (a frame repeats where nothing changed), then a
   # looping GIF and WebP for places that take no video.
-  ffmpeg -loglevel error -y -i "$raw" -vf "fps=60,format=yuv420p" -c:v libx264 -preset slow \
+  ffmpeg -loglevel error -y -ss "$from" -to "$to" -i "$raw" -vf "fps=60,format=yuv420p" -c:v libx264 -preset slow \
     -crf 16 -movflags +faststart "$DIR/$CLIP.mp4"
   ffmpeg -loglevel error -y -i "$DIR/$CLIP.mp4" -vf \
     "fps=25,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a" \
@@ -629,44 +569,47 @@ binds = true'
   term btop 'exec btop'
   term lazygit 'exec lazygit'
   term yazi 'exec yazi crates'
+  width 2
   # Workspace 2: fastfetch.
   focus_ws 1
   term fastfetch 'clear; run fastfetch'
   width 2
   focus_ws 0
-  scoot msg action scroll-view-to-column 1 >/dev/null
+  scoot msg action scroll-view-to-column 0 >/dev/null
   park_pointer
   settle
 
-  # Columns: focus walks right across the strip, then a workspace switch
-  # and back. Driven through the default binds over IPC.
+  # Columns: focus walks right to the end of the strip, so the off-screen
+  # columns slide in and the first ones leave on the left, then back to the
+  # start, then a workspace switch and back. Driven through the default
+  # binds over IPC.
   record_start columns
-  for _ in 1 2 3; do scoot msg key super+l >/dev/null; pause 0.8; done
-  scoot msg key super+h >/dev/null; pause 0.8
-  scoot msg key super+ctrl+j >/dev/null; pause 1.4
-  scoot msg key super+ctrl+k >/dev/null; pause 1
+  for _ in 1 2 3; do scoot msg key super+l >/dev/null; pause 0.55; done
+  for _ in 1 2 3; do scoot msg key super+h >/dev/null; pause 0.55; done
+  scoot msg key super+ctrl+j >/dev/null; pause 0.9
+  scoot msg key super+ctrl+k >/dev/null; pause 0.6
   record_stop
 
   # The switcher: hold the modifier, tap Tab three times, let go.
   for mod in Alt_L Super_L; do
     name=switcher-alt; [ "$mod" = Super_L ] && name=switcher-super
     record_start "$name"
-    vkey -P "$mod" -s 200 -k Tab -s 700 -k Tab -s 700 -k Tab -s 900 -p "$mod"
-    pause 1
+    vkey -P "$mod" -s 200 -k Tab -s 600 -k Tab -s 600 -k Tab -s 700 -p "$mod"
+    pause 0.5
     record_stop
   done
 
   # The launcher opening on a search, Escape, then a notification arriving.
   record_start launcher
   scootlaunch >"$DIR/logs/launch.log" 2>&1 & LAUNCH_PID=$!; PIDS="$PIDS $LAUNCH_PID"
-  pause 1
-  for ch in b t o p; do scoot msg type "$ch" >/dev/null; pause 0.18; done
-  pause 1
+  pause 0.6
+  for ch in b t o p; do scoot msg type "$ch" >/dev/null; pause 0.15; done
+  pause 0.7
   scoot msg key Escape >/dev/null
   wait "$LAUNCH_PID" 2>/dev/null || true
-  pause 0.6
+  pause 0.4
   notify lazygit "Pushed to origin/main" "3 commits, 12 files changed" 0
-  pause 2.4
+  pause 2
   record_stop
   scootnotify msg dismiss --all >/dev/null 2>&1 || true
   settle
@@ -676,35 +619,19 @@ binds = true'
     record_start lock
     scoot msg key super+Escape >/dev/null
     i=0; until scoot msg locked 2>/dev/null | grep -q true; do i=$((i + 1)); [ $i -lt 100 ] || die "did not lock"; pause 0.1; done
-    pause 1.6
+    pause 1.2
     for ch in s c o o t; do scoot msg type "$ch" >/dev/null; pause 0.09; done
-    pause 0.4
+    pause 0.3
     scoot msg key Return >/dev/null
     i=0; until scoot msg locked 2>/dev/null | grep -q false; do
       i=$((i + 1)); [ $i -lt 100 ] || die "the test password did not unlock (see $DIR/logs/scoot.log)"; pause 0.1
     done
-    pause 1.6
+    pause 1.2
     record_stop
   else
     echo "promo-shots: no throwaway PAM service (no linux-pam or /etc/pam.d); skipping the unlock clip" >&2
   fi
 
-  # Login: the login screen, the password typed (ReGreet's demo mode takes
-  # `pass`), then the desktop.
-  if [ -n "$GREETER" ]; then
-    start_greeter
-    record_start login
-    pause 0.8
-    scoot msg key Return >/dev/null
-    pause 0.8
-    for ch in p a s s; do scoot msg type "$ch" >/dev/null; pause 0.09; done
-    pause 0.4
-    scoot msg key Return >/dev/null
-    pause 0.8
-    stop_greeter
-    pause 1.6
-    record_stop
-  fi
   end_session
 }
 
