@@ -58,6 +58,7 @@ color = "#101014"
 | `workspace."NAME"` | table | live | The same keys while workspace `NAME` is active, on every output (the name is what the compositor announces: `"1"`, `"2"`, ... on scoot). Each workspace table stands alone: it takes no other table's `mode` or `transition`. An empty table takes that mapping back off. Absent tables leave live mappings alone. |
 | `output."NAME".workspace."WS"` | table | live | The same keys while workspace `WS` is active on output `NAME` alone. Within one section, where both it and `workspace."WS"` name one output, this table wins for that output (it applies after the global one). Against `set --workspace` the newest change wins. |
 | `variant."NAME"` | table | live | Another image that stands in for the top-level `image` at a time of day or in a scheme: `image` (a file, resolved like `image`), and `time` (`dawn`, `day`, `dusk` or `night`), `scheme` (`dark` or `light`), or both. Needs a file `image` at the top level. See [Variants by time of day](#variants-by-time-of-day). |
+| `aspects` | string | live | The shapes the image comes in, `"W:H,W:H,..."`: the first is the image's own, each other a file beside it named for its shape. Needs a file `image` at the top level. See [A file per output shape](#a-file-per-output-shape). |
 | `scheme` | string | live | `dark` or `light`: the scheme a `scheme` variant is matched against. A look sets it from its polarity. |
 | `times` | table | live | When each time of day starts, `"HH:MM"` local time: `dawn` (default `06:00`), `day` (`08:00`), `dusk` (`18:00`), `night` (`20:00`), in that order through the day. |
 | `command` | string | live | The `scootbg` to run. Default `"scootbg"` on `PATH`; the Nix modules set it to the installed package's store path. |
@@ -120,6 +121,40 @@ night = "20:00"
 
 Two variants naming the same conditions, a variant naming none, more than
 eight, and a variant beside a `color` or a URL `image` are refused.
+
+## A file per output shape
+
+One picture made for 16:9 is cropped on an ultrawide or a portrait
+output. `aspects` names more files, one per shape, and each output shows
+the one nearest its own shape. Afterglow ships four; your own section can
+too.
+
+```toml
+[wallpaper]
+image = "~/Pictures/hills.jpg"   # 16:9, the first shape listed
+aspects = "16:9,21:9,9:16"       # hills.21x9.jpg, hills.9x16.jpg beside it
+
+[wallpaper.variant.night]
+image = "~/Pictures/hills-night.jpg"   # hills-night.21x9.jpg, ... beside it
+time = "night"
+```
+
+- **The files.** Each shape after the first is a file beside the image,
+  its shape before the extension: `hills.21x9.jpg` for `21:9`. A variant's
+  image takes the same shapes beside it (`hills-night.21x9.jpg`).
+- **Which one shows.** The shape whose ratio is nearest the output's
+  pixels (1920x1080 takes 16:9, 2560x1080 and 3440x1440 take 21:9,
+  1080x1920 takes 9:16), the first listed on a tie. Each is then drawn by
+  `mode` as the image would be. A mode change or a new output picks
+  again.
+- **A missing or broken file** shows the image itself on that output,
+  with a warning in scootbg's log. It is never an error.
+- **Nothing else changes.** `scootbg query` and saved state still name the
+  image; `output` and `workspace` tables do not take `aspects`.
+
+Each shape is `W:H` with sides 1 to 100. Two to eight shapes, no two of
+one ratio (`16:9` and `32:18` are one), beside a file `image` only:
+anything else is refused.
 
 ## One wallpaper per workspace
 
