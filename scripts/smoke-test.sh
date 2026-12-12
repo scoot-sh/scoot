@@ -1341,37 +1341,24 @@ EOF
     fi
 
     local shot="$dir/shot.png"
-    # The wallpaper's top-left at 800x600, as scootbg draws it: the files
-    # are fixed bytes and scootbg's scaling is pure Rust, so the pixel is
-    # the same on every machine. Frostline has one 16:9 image, which `fill`
-    # crops. Afterglow lists aspects, and 800x600 (4:3) is nearest 16:10,
-    # so scootbg shows wallpaper.16x10.webp; its sky here (c9b2fa) is not
-    # the 16:9 image's (ccb5fc), so by day this proves the aspect choice
-    # too (the night files' skies, 2b2b46 and 2a2b48, are within the
-    # check's tolerance of each other).
-    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=c9b2fa
-    # Afterglow shows its night variant (wallpaper.night.16x10.webp here)
-    # from 20:00 to 06:00, local time; the session runs in UTC (TZ below),
-    # so which one shows follows the UTC clock. Within a minute of either
-    # boundary the switch can land mid-check: there either picture passes.
-    local AFTERGLOW_NIGHT_SKY=2b2b46 hhmm
-    hhmm=$(date -u +%H%M)
-    hhmm=$((10#$hhmm))
-    if [ "$hhmm" -ge 2000 ] || [ "$hhmm" -lt 600 ]; then
-        AFTERGLOW_SKY=$AFTERGLOW_NIGHT_SKY
-    fi
-    local AFTERGLOW_EITHER=""
-    case "$hhmm" in
-        1959 | 2000 | 559 | 600) AFTERGLOW_EITHER="c9b2fa $AFTERGLOW_NIGHT_SKY" ;;
-    esac
+    # A wallpaper pixel at 800x600, as scootbg draws it: the files are
+    # fixed bytes and scootbg's scaling is pure Rust, so the pixel is the
+    # same on every machine. Frostline has one 16:9 image, which `fill`
+    # crops; its top-left (10,10) is checked. Afterglow lists aspects, and
+    # 800x600 (4:3) is nearest 16:10, so scootbg shows
+    # wallpaper.16x10.webp; at (120,180), a smooth stretch of its violet
+    # sky, that file gives 212131 where the 16:9 crop gives about 312c40,
+    # so this proves the aspect choice too (the dark top-left corner is
+    # nearly the same in both). Afterglow has no time-of-day variant: the
+    # same file shows day and night.
+    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=212131
     wait_wallpaper_pixel() {
-        local want="$1" what="$2"
+        local want="$1" what="$2" x="${3:-10}" y="${4:-10}"
         local wants="$want"
-        [ "$want" = "$AFTERGLOW_SKY" ] && [ -n "$AFTERGLOW_EITHER" ] && wants="$AFTERGLOW_EITHER"
         for _ in $(seq 1 75); do
             if "$SCOOT" msg screenshot --no-cursor --out "$shot" >/dev/null 2>&1; then
                 for one in $wants; do
-                    if expect_pixel_color "$shot" 10 10 "$one" "$what" >/dev/null 2>&1; then
+                    if expect_pixel_color "$shot" "$x" "$y" "$one" "$what" >/dev/null 2>&1; then
                         echo "ok: the screen shows $what (#$one)"
                         return 0
                     fi
@@ -1380,7 +1367,7 @@ EOF
             sleep 0.2
         done
         echo "BUG: the screen never showed $what:"
-        expect_pixel_color "$shot" 10 10 "$want" "$what (after two looks)" || true
+        expect_pixel_color "$shot" "$x" "$y" "$want" "$what (after two looks)" || true
         tail -30 "$log"
         return 1
     }
@@ -1410,7 +1397,7 @@ EOF
         tail -30 "$log"
         return 1
     fi
-    wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow's bundled wallpaper" || return 1
+    wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow's bundled wallpaper" 120 180 || return 1
     if ! "$SCOOT" look current --state "$state" | grep -q "afterglow"; then
         echo "BUG: current does not name the applied look"
         return 1
@@ -1448,7 +1435,7 @@ EOF
         cat "$dir/msg-apply.out"
         return 1
     fi
-    wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow over IPC" || return 1
+    wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow over IPC" 120 180 || return 1
     if ! "$SCOOT" msg looks | grep -q "afterglow"; then
         echo "BUG: msg looks does not name the applied look"
         return 1

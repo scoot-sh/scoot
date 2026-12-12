@@ -52,8 +52,8 @@ recolored:
 
 | Look | Side | Why |
 |---|---|---|
-| Afterglow | right | The default look and the first desktop most people see. Its poster sun is the whole picture, so it stays where one window leaves it showing. |
-| Linen | right | The light flagship and the `--from-image` base for light images; same reason as Afterglow. Its house and cypresses stand beside the sun. |
+| Afterglow | right | The default look and the first desktop most people see. A painting (ESO's Proxima b), mirrored so the sun sits low in the right third over the ridge, where one window or the wallpaper-forward layout leaves it showing; the rock spur fills the left. The lock text goes left (`[apps.scootlock] text-side`). |
+| Linen | right | The light flagship and the `--from-image` base for light images. A photo (Rodion Kutsaiev's cloudy sky), mirrored so the big cumulus sits in the right third, smaller clouds to its left. The lock text goes left. |
 | Matte Ink | right | Its halftone field grows out of the lower right; no subject layer, so the side only documents where the mass sits. |
 | Hearth | right | The spires and banded sun need the side the first columns leave open: on the left they only show through the window gaps, and the scene has no right-side counterweight (a moon, a tree) to carry the open half. |
 | Frostline | left | The snow peak and the lit cabin on the left, mirrored, with the moon moved to the upper right (x 0.78) as a counterweight: one window open still shows the moon over the pines. |
@@ -135,10 +135,9 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   `rotateTowardHue`), so it never passes through gray and its contrast
   stays within a few percent of the accent's. Each look takes the
   strongest tint where every hue still reads as a variant of the look,
-  chosen on the twelve-hue sweep: Afterglow 0.25 (coral to amber, gold or
-  pink; stronger, the teal-side hues reach an olive gold the gradient does
-  not have), Linen 0.35 (ink blue to violet or teal; stronger, the
-  warm-side hues turn plum). The bar's active workspace and the launcher
+  chosen on the twelve-hue sweep: Afterglow 0 (its gold ring stays gold:
+  turned toward foot's or Firefox's hue it read as the red the photo does
+  not have), Linen 0 (its violet ring stays violet over the lilac sky). The bar's active workspace and the launcher
   caret keep the plain accent.
 - **One surface language** (native). Every floating
   surface takes its spacing and radii from `scootui::surface` (twin
@@ -204,12 +203,23 @@ inactive rings, foot at 0.9 alpha.
 
 ### Linen
 
-The light flagship: warm paper (`#f7f2ea`), ink text (`#1d2433`) and one
-ink-blue accent (`#2f5596`, 7:1 for white text), 1 px hairline rings on
-every window, opaque paper terminals (a photo wallpaper stays around the
-windows, never behind the text), a paper capsule bar. Wallpaper: risograph hills in ink blue on
-paper, a coral sun with print dots and rings, a white house and cypresses on
-the ridge, birds. Pairs with Hearth for a day/night switch.
+The light flagship, its palette drawn from its wallpaper: Rodion
+Kutsaiev's photo "Purple sky" (CC0 1.0 from Unsplash's 2016 terms, credited in `look.toml`
+and `credits.json`), a lilac sky with rose-white cumulus and violet-blue
+shadows, cropped per output shape and mirrored so the big cumulus sits in
+the right third. Cloud-white windows with a breath of
+rose (`#f5f1f4`), deep violet ink for text (`#241f33`), one violet-indigo
+accent deepened from the sky's shadows (`#4b4588`, 8.4:1 for white text)
+and a raspberry urgent from the clouds' pink (`#b03e5c`); the terminal
+colors are the same family, each at least 4.5:1 on the paper for the
+normal set. 1 px hairline rings on every window, terminals at 0.9 (the
+clouds show faintly through foot; the text stays at 12.5:1 or better over
+the darkest cloud shadow behind it), a
+paper capsule bar that reads as cloud against the mid-lilac sky (about
+1.9:1, plus its shadow). The ring keeps the plain accent (`ring-tint` 0)
+and the bar's title dot and app-colored minimap are off
+(`window-title.app-dot`, `minimap.app-colors`), so no app hue lands in
+the chrome. Pairs with Hearth for a day/night switch.
 
 - Mac: recognizes a calm, bright desktop with real depth and a light
   theme that is not an afterthought. Gains the same columns, minimap and
@@ -238,20 +248,26 @@ periwinkle-to-violet gradient ring and window glass.
 
 ### Afterglow
 
-The wallpaper owns one gradient, lavender to coral to amber
-([`gradient.json`](../looks/afterglow/gradient.json), pinned into the scene
-spec and tested), with a banded poster sun ringed with ripples and swells
-darkening toward the bottom. The accent (`#fd8c60`) is computed from it.
-Dark cards float on it on the one 12 px gap, the focused ring turns its
-hue a quarter of the way toward its app's; the bar is a full-width capsule at
-0.8 opacity natively, baked glass (`gap:wallpaper-preblur`) in aspirational.
+The wallpaper is a photo-real painting: M. Kornmesser's impression of the
+surface of Proxima b for ESO (eso1629a, CC BY 4.0, credited in `look.toml`
+and `credits.json`), a gold sun low over a rust ridge under a violet
+night, mirrored so the sun sits in the right third (the side the columns
+leave open longest, the shipped looks' signature). The palette is taken from it, every role checked against the picture
+(the swatch sheet on the PR shows each beside its nearest pixel): a
+violet-night charcoal straight from the upper sky (`#15131a`, with
+`surface` and `border` its neighbors), a gold accent from the sun (`#f2b35c`, also focus and match),
+and an ember urgent (`#e2775f`) that reads as alarm without the stock red.
+Nothing in the chrome is red: the ring keeps the plain gold (`ring-tint`
+0), and the bar's title dot and app-colored minimap are off
+(`window-title.app-dot`, `minimap.app-colors`). Dark cards float on it on
+the one 12 px gap; the bar is a full-width capsule at 0.8 opacity, and
+terminals are at 0.82, so the sun shows through foot while the text holds
+9:1 over it.
 Notification cards and the center are frosted (tint 0.82, 30 px blur).
-At night (from 20:00) scootbg shows the scene's `night` variant: the same
-picture under the `night` time palette, the sun turned to an unbanded
-moon over dark swells, the rings and print dots dimmed
-(`wallpaper.night.webp`). It is baked at four shapes (16:9, 16:10, 21:9 and
-9:16; [Output shapes](#output-shapes)), so an ultrawide or a portrait
-output shows the whole sun rather than a crop of the 16:9 file.
+There is no night variant: the picture is already dusk. It ships at four
+shapes (16:9, 16:10, 21:9 and 9:16; [Output shapes](#output-shapes)), each
+a mirrored crop of the 8000 px original, so an ultrawide shows more ridge and a
+portrait output keeps the sun.
 
 - Mac: recognizes a vivid wallpaper behind calm dark windows. Gains an
   accent that follows the wallpaper, columns, minimap.
@@ -355,9 +371,9 @@ The validator runs its keep-clear checks at each listed shape too.
 and scootbg shows each output the file nearest its own shape, by the rule
 the lab's tests, scoot-look's and scootbg's share
 (`crates/scootbg/src/aspect/cases.json`); the lab desktop picks the same
-way for its 2560x1080 output. Every file is about 0.7 to 1 MB, so only
-afterglow, the default, ships them; the other looks keep the cover-cropped
-16:9 file. `src/fidelity.ts` (`wallpaper-aspects`) names what differs.
+way for its 2560x1080 output. Afterglow and linen, the two defaults, ship
+them as crops of their photos (0.1 to 0.33 MB each); the other looks keep
+the cover-cropped 16:9 file. `src/fidelity.ts` (`wallpaper-aspects`) names what differs.
 
 ## The scene library
 
@@ -365,11 +381,13 @@ Wallpapers that belong to no look, in [`src/scenes/`](src/scenes/): they
 name only roles, so each takes the colors of whatever look composes it. The
 fifteen WebGL scenes (all but Observatory, the five cities, Harbor bridge and Rooftop dusk) are built on the WebGL layers and keep the signature: a subject in the
 right third (the default composition), a calm band under the bar. Their sky is the same four stops,
-from roles chosen to land on afterglow's own gradient (the `blue` and
-`magenta` terminal hues mixed toward the sky, `glow`, then `yellow`): under
-afterglow it reads lavender to coral to amber like the look's own wallpaper;
-under linen, dusty blue to blush to peach, the light look's ink blue and
-coral.
+from roles (the `blue` and `magenta` terminal hues mixed toward the sky,
+`glow`, then `yellow`). The "Under afterglow" and "Under linen" columns
+below were written under those looks' earlier palettes (afterglow coral on
+charcoal, linen ink blue and coral on paper), before both took their
+colors from their photos; under today's palettes the same roles read
+violet, ember and gold under afterglow and violet ink and rose under
+linen, so read the columns for value and structure, not exact hue.
 
 | Scene | What | Under afterglow | Under linen | Cost |
 |---|---|---|---|---|
@@ -573,9 +591,10 @@ toggle shows it; every state is switchable there and from the controls
 that appear beside the toggle.
 
 **The default: Editorial.** The text column sits in the third opposite the
-wallpaper's subject, read from the scene's `composition`: right (Afterglow,
-Linen, Hearth, Matte Ink, and Graphite, which states none) puts it at the
-left, left (Frostline, Sumi) at the right, as on the lock screen, 8 % of the width in (152 px at 1920, capped at 240). From the top: the
+wallpaper's subject, read from the scene's `composition` or the look's
+`[apps.scootlock] text-side`: right (Hearth, Matte Ink, Graphite, which
+states none, and the photo looks Afterglow and Linen, which name the side)
+puts it at the left, left (Frostline, Sumi) at the right, as on the lock screen, 8 % of the width in (152 px at 1920, capped at 240). From the top: the
 date as a small-caps kicker, the clock (output height × 0.15 on the 8 px
 step, 160 px at 1080, weight 300 on dark looks and 400 on light), then the
 form. A scrim of `background` is baked over the sharp wallpaper, strongest

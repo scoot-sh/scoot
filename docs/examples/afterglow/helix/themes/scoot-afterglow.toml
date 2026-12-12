@@ -8,19 +8,19 @@
 "ui.linenr.selected" = { fg = "blue", modifiers = ["bold"] }
 "ui.cursor" = { fg = "paper", bg = "blue" }
 "ui.cursor.primary" = { fg = "paper", bg = "blue" }
-"ui.cursorline.primary" = { bg = "#1f2120" }
-"ui.selection" = { bg = "#473026" }
-"ui.statusline" = { fg = "ink", bg = "#212322" }
-"ui.statusline.inactive" = { fg = "mist", bg = "#1c1e1c" }
+"ui.cursorline.primary" = { bg = "#201e24" }
+"ui.selection" = { bg = "#463629" }
+"ui.statusline" = { fg = "ink", bg = "#222026" }
+"ui.statusline.inactive" = { fg = "mist", bg = "#1d1b21" }
 "ui.statusline.normal" = { fg = "paper", bg = "blue", modifiers = ["bold"] }
 "ui.statusline.insert" = { fg = "paper", bg = "green", modifiers = ["bold"] }
 "ui.statusline.select" = { fg = "paper", bg = "purple", modifiers = ["bold"] }
-"ui.virtual.indent-guide" = "#2f302f"
-"ui.virtual.ruler" = { bg = "#1c1e1c" }
-"ui.menu" = { fg = "ink", bg = "#1c1e1c" }
+"ui.virtual.indent-guide" = "#2f2d33"
+"ui.virtual.ruler" = { bg = "#1d1b21" }
+"ui.menu" = { fg = "ink", bg = "#1d1b21" }
 "ui.menu.selected" = { fg = "paper", bg = "blue" }
-"ui.popup" = { bg = "#1c1e1c" }
-"ui.help" = { bg = "#1c1e1c" }
+"ui.popup" = { bg = "#1d1b21" }
+"ui.help" = { bg = "#1d1b21" }
 "ui.window" = "mist"
 keyword = { fg = "red", modifiers = ["bold"] }
 "keyword.control" = "red"
@@ -53,11 +53,11 @@ info = "blue"
 hint = "teal"
 [palette]
 ink = "#f1efea"
-slate = "#c0bfbb"
-mist = "#8e918d"
-paper = "#141615"
-blue = "#fd8c60"
-red = "#ff9580"
+slate = "#c1bfbc"
+mist = "#948f9c"
+paper = "#15131a"
+blue = "#f2b35c"
+red = "#f6a088"
 green = "#bddb9f"
 yellow = "#f7c77f"
 purple = "#ecbaf7"

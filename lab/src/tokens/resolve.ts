@@ -321,8 +321,10 @@ export interface BarLook {
   right: string[]
   titleMaxWidth: number
   bluetoothConnectedOnly: boolean
-  /** window-title `app-dot`. */
+  /** window-title `app-dot`: the user's bar.toml over the look's `window-title.app-dot`. */
   titleDot: boolean
+  /** minimap `app-colors`: the user's bar.toml over the look's `minimap.app-colors` (scootbar's default, on). */
+  minimapAppColors: boolean
 }
 
 /**
@@ -394,7 +396,8 @@ export function barLook(look: Look, r: ResolvedLook, desktop: DesktopConfig): Ba
     right: u.right,
     titleMaxWidth: u.titleMaxWidth,
     bluetoothConnectedOnly: u.bluetoothConnectedOnly,
-    titleDot: u.titleDot !== false,
+    titleDot: u.titleDot ?? bool(a["window-title.app-dot"], true),
+    minimapAppColors: u.minimapAppColors ?? bool(a["minimap.app-colors"], true),
   }
 }
 

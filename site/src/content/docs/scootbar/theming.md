@@ -35,9 +35,9 @@ The shipped looks, and what each gives the bar:
 | Look | Bar colors |
 |---|---|
 | `hearth` | graphite, warm white and clay |
-| `linen` | paper, ink and blue |
+| `linen` | cloud white, violet ink and violet |
 | `nocturne` | indigo, lavender and periwinkle |
-| `afterglow` (default) | charcoal, white and coral, 80 % opaque |
+| `afterglow` (default) | violet charcoal, white and gold, 80 % opaque |
 | `sumi` | ink, paper and gold |
 | `frostline` | navy, white and rose-peach, 55 % opaque |
 | `graphite` | near-black, white and indigo |

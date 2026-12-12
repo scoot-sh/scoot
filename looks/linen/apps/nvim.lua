@@ -1,4 +1,4 @@
--- The "linen" Neovim colorscheme: Warm paper, ink-blue accent, a risograph landscape. The look's own
+-- The "linen" Neovim colorscheme: Cloud white and violet ink over a lilac cloudy sky. The look's own
 -- palette, matching its apps/helix.toml (same hues, same roles). MIT.
 -- The look's apps/nvim.lua static leaf.
 
@@ -9,20 +9,20 @@ end
 vim.g.colors_name = "scoot-look"
 
 local c = {
-  ink = "#1d2433",
-  slate = "#4d515b",
-  mist = "#676b73",
-  paper = "#f7f2ea",
-  blue = "#2f5596",
-  red = "#c4462f",
-  green = "#4f7a3a",
-  yellow = "#a26f17",
-  purple = "#8e4d93",
-  teal = "#2b7a75",
-  surface = "#efebe4",
-  selection = "#cbcfd8",
-  cursorline = "#ece8e1",
-  guide = "#ddd9d4",
+  ink = "#241f33",
+  slate = "#524d5d",
+  mist = "#6c6577",
+  paper = "#f5f1f4",
+  blue = "#4b4588",
+  red = "#b03e5c",
+  green = "#3f7552",
+  yellow = "#93641c",
+  purple = "#85489a",
+  teal = "#2a7480",
+  surface = "#eeeaed",
+  selection = "#d0cbdc",
+  cursorline = "#ebe6ea",
+  guide = "#dcd8dd",
 }
 
 local function hi(group, opts)

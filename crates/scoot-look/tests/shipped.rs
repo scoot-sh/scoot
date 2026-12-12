@@ -219,11 +219,11 @@ fn every_shipped_look_validates_and_renders() {
         );
         if *name == "linen" {
             for line in [
-                "background-color=#f7f2ea",
-                "text-color=#1d2433",
-                "border-color=#2f5596",
-                "progress-color=over #2f5596",
-                "border-color=#c0392b",
+                "background-color=#f5f1f4",
+                "text-color=#241f33",
+                "border-color=#4b4588",
+                "progress-color=over #4b4588",
+                "border-color=#b03e5c",
             ] {
                 assert!(
                     mako.lines().any(|l| l == line),
@@ -362,11 +362,11 @@ fn shipped_contrast_warnings_are_the_known_pairs() {
     assert_eq!(
         below,
         vec![
-            known("afterglow", "border/background", "1.30"),
+            known("afterglow", "border/background", "1.29"),
             known("frostline", "border/background", "1.41"),
             known("graphite", "border/background", "1.24"),
             known("hearth", "border/background", "1.27"),
-            known("linen", "border/background", "1.25"),
+            known("linen", "border/background", "1.22"),
             known("matte-ink", "dim/surface", "3.72"),
             known("matte-ink", "border/background", "1.30"),
             known("nocturne", "border/background", "1.31"),

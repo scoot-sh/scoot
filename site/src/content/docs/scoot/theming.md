@@ -26,8 +26,8 @@ again only when you change it.
 
 | Look | Ring / background | Wallpaper | |
 |---|---|---|---|
-| [`afterglow`](https://github.com/scoot-sh/scoot/tree/main/looks/afterglow) (default) | coral `#fd8c60` on charcoal `#141615` | a lavender-to-amber gradient with a banded poster sun | ![The afterglow look: a translucent capsule bar over two dark terminal cards, a coral ring, a banded sun on a lavender-to-amber gradient](../../../assets/afterglow-preview.webp) |
-| [`linen`](https://github.com/scoot-sh/scoot/tree/main/looks/linen) | ink blue `#2f5596` on paper `#f7f2ea` | a risograph landscape: hills, a white house, cypresses and a coral sun | ![The linen look: a paper capsule bar over two light terminal columns, an ink-blue focus ring, a risograph landscape with a coral sun in the open third](../../../assets/linen-preview.webp) |
+| [`afterglow`](https://github.com/scoot-sh/scoot/tree/main/looks/afterglow) (default) | gold `#f2b35c` on violet charcoal `#15131a` | dusk on Proxima b: a gold sun low over rust rock under a violet sky (ESO/M. Kornmesser, CC BY 4.0) | ![The afterglow look: a translucent capsule bar over two dark terminal cards, a gold ring, a low sun over a rust-red rocky plain under a violet sky](../../../assets/afterglow-preview.webp) |
+| [`linen`](https://github.com/scoot-sh/scoot/tree/main/looks/linen) | violet ink `#4b4588` on cloud white `#f5f1f4` | a lilac cloudy sky with a rose-white cumulus (photo by Rodion Kutsaiev, CC0) | ![The linen look: a paper capsule bar over two light terminal columns, a violet focus ring, soft lilac and rose clouds in the open third](../../../assets/linen-preview.webp) |
 | [`nocturne`](https://github.com/scoot-sh/scoot/tree/main/looks/nocturne) | periwinkle `#7da6ff` on deep indigo `#16161f` | a lit harbor city under aurora curtains | ![The nocturne look: a mono bar over two indigo terminal columns, a periwinkle ring, a lit harbor city under green and violet aurora in the open third, its landmark tower beside a crescent moon](../../../assets/nocturne-preview.webp) |
 | [`hearth`](https://github.com/scoot-sh/scoot/tree/main/looks/hearth) | clay `#d97a54` on warm graphite `#1c1b1a` | desert spires against a banded ember sun | ![The hearth look: a floating capsule bar over two terminal columns on warm graphite, a clay focus ring, desert spires and a banded sun in the open third](../../../assets/hearth-preview.webp) |
 | [`sumi`](https://github.com/scoot-sh/scoot/tree/main/looks/sumi) | paper `#dcd7ba` ring, gold `#c0a36e` accent, on ink `#1f1f28` | a hanko-red sun over misty ink ridges, a pagoda and a pine | ![The sumi look: a capsule bar over two ink-dark terminal columns, a paper-colored ring, a red sun and a pagoda behind the terminals, a gnarled pine in the open third](../../../assets/sumi-preview.webp) |
@@ -36,7 +36,10 @@ again only when you change it.
 | [`matte-ink`](https://github.com/scoot-sh/scoot/tree/main/looks/matte-ink) | amber `#e68e0d` on black `#121212`, square corners | an amber halftone sun | ![The matte-ink look: a flush square bar over two black terminal columns, an amber ring, an amber halftone dot field](../../../assets/matte-ink-preview.webp) |
 
 Each look's wallpaper is a WebP at 2560x1440. `fill` mode scales it to the
-output, so on a 4K output fine detail is softer than at 1440p.
+output, so on a 4K output fine detail is softer than at 1440p. Afterglow and
+linen also ship 16:10, 21:9 and 9:16 crops, and scootbg picks the one
+nearest each output's shape. Their photos are not MIT: the credit and
+licence are in each look's `look.toml` and in the repository's `NOTICE`.
 
 ### Where the wallpaper's subject sits
 

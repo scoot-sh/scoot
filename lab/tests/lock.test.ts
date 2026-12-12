@@ -26,6 +26,7 @@ import {
 import { SAMPLE_CHARS, SAMPLE_CHECKING_MS, nextLock, type LockModel } from "../src/scene/lock/options"
 import { BOUNDS, boundText } from "../src/scene/auth/text"
 import { lockoutText } from "../src/tokens/auth"
+import { parse } from "smol-toml"
 
 /** Every shipped look's wallpaper scene (looks/<name>/wallpaper.scene.json), by look name. */
 const LOOKS_DIR = new URL("../../looks/", import.meta.url)
@@ -289,8 +290,8 @@ describe("lock text", () => {
 })
 
 describe("lock scrim", () => {
-  const afterglow = { bg: "#141615", fg: "#f1efea" }
-  const linen = { bg: "#f7f2ea", fg: "#1d2433" }
+  const afterglow = { bg: "#15131a", fg: "#f1efea" }
+  const linen = { bg: "#f5f1f4", fg: "#241f33" }
   const at = (x: number, rgb: [number, number, number]): Sample => ({ x, rgb })
   const dark = scrimPair("editorial", false)
   const light = scrimPair("editorial", true)
@@ -486,10 +487,13 @@ describe("lock fidelity", () => {
   })
 
   it("puts frostline's and sumi's text on the right and every other shipped look's on the left", () => {
+    // A look's own text-side wins; a look without one follows its scene.
+    // afterglow and linen wear photos (no scene): each names its side.
     const sides: Record<string, string> = {}
-    for (const name of Object.keys(SHIPPED_SCENES)) {
-      const subject = lockSubject(undefined, SHIPPED_SCENES[name]!, false, true)
-      sides[name] = subject === "left" ? "right" : subject === "center" ? "center" : "left"
+    for (const name of readdirSync(LOOKS_DIR).filter((n) => existsSync(new URL(`${n}/look.toml`, LOOKS_DIR)))) {
+      const look = parse(readFileSync(new URL(`${name}/look.toml`, LOOKS_DIR), "utf8")) as { apps?: { scootlock?: { "text-side"?: string } } }
+      const subject = lockSubject(look.apps?.scootlock?.["text-side"], SHIPPED_SCENES[name] ?? null, false, true)
+      sides[name] = subject === "left" ? "right" : subject === "center" ? "center" : subject === "right" ? "left" : "none"
     }
     expect(sides).toEqual({
       afterglow: "left",

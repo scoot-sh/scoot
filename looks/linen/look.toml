@@ -1,34 +1,43 @@
-# Linen: the light flagship. Warm paper windows on a risograph-print
-# landscape, a paper capsule bar, a 1 px ink edge on every unfocused window
-# (ring-edge: foreground at 20 %, so paper windows read on paper), one
-# ink-blue accent, its ring at 70 % chroma (ring-chroma), whose hue turns a
-# third of the way toward the focused window's app hue (ring-tint). Terminals are opaque paper: at
-# 0.92 a busy photo wallpaper ghosted through them as a haze.
-# Pairs with Hearth for a day/night swap.
+# Linen: the light flagship, drawn from its wallpaper, Rodion Kutsaiev's
+# photo "Purple sky" (Unsplash, 2016; credited below and in NOTICE),
+# cropped for each output shape, mirrored so the big cumulus sits in the
+# right third (the side scoot's columns leave open longest) and resized,
+# otherwise unchanged. A lilac sky with rose-white cumulus and violet-blue
+# shadows, so the palette is cloud and dusk: cloud-white windows with a breath of rose
+# (#f5f1f4), deep violet ink for text (#241f33), one violet-indigo accent
+# deepened from the sky's shadow (#4b4588, 8.4:1 for white text), and a
+# raspberry urgent from the cloud's pink rather than a stock red. The ring
+# keeps the plain accent (ring-tint 0) and the bar shows no app colors,
+# so nothing in the chrome fights the sky. A paper capsule bar, a 1 px ink
+# edge on every unfocused window (ring-edge), terminals at 0.9 so the
+# clouds show faintly through (ink stays 12.5:1 over the darkest). Pairs with
+# Hearth for a day/night swap. The look's tokens are MIT; the photo was
+# released under CC0 1.0 (Unsplash's licence until June 2017; NOTICE).
 schema = 1
 name = "linen"
 title = "Linen"
-description = "Warm paper, ink-blue accent, a risograph landscape."
+description = "Cloud white and violet ink over a lilac cloudy sky."
 polarity = "light"
-license = "MIT"
+license = "MIT AND CC0-1.0"
+credits = ["Wallpaper: Purple sky, Rodion Kutsaiev, CC0 1.0, https://unsplash.com/photos/8P-uQaTd8rw (cropped, mirrored, resized)"]
 
 [palette]
-background = "#f7f2ea"
-foreground = "#1d2433"
-dim = "#676b73"
-accent = "#2f5596"
-urgent = "#c0392b"
-surface = "#fffdf8"
-hover = "#24467f"
-focus = "#2f5596"
-border = "#e2d9cb"
+background = "#f5f1f4"
+foreground = "#241f33"
+dim = "#6c6577"
+accent = "#4b4588"
+urgent = "#b03e5c"
+surface = "#fcfafc"
+hover = "#3d3875"
+focus = "#4b4588"
+border = "#e2dae2"
 accent-fg = "#ffffff"
-selection = "#ebe4d8"
-selection-text = "#1d2433"
-match = "#2f5596"
+selection = "#ebe4ec"
+selection-text = "#241f33"
+match = "#4b4588"
 
 [terminal]
-colors = ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75", "#8a847b", "#6b665f", "#d65a3f", "#5f8f45", "#b98226", "#4176c0", "#a35fa8", "#378f89", "#1f1d1a"]
+colors = ["#2b2633", "#b03e5c", "#3f7552", "#93641c", "#4a5aa6", "#85489a", "#2a7480", "#8a8394", "#5d5768", "#c45270", "#4f8763", "#a8762a", "#5e6fbb", "#9b5bad", "#3a8892", "#1e1a2a"]
 
 [fonts]
 ui = "Inter"
@@ -44,13 +53,13 @@ ui-weight = 500
 [opacity]
 bar = 1.0
 popups = 1.0
-terminal = 1.0
+terminal = 0.9
 
 [shape]
 radius = 14
 ring-width = 2
 ring-inactive-width = 1
-ring-tint = 0.35
+ring-tint = 0.0
 ring-glow = 0.35
 ring-chroma = 0.7
 ring-edge = 0.2
@@ -71,9 +80,12 @@ size = 24
 [wallpaper]
 image = "wallpaper.webp"
 mode = "fill"
-fill = "#f7f2ea"
+fill = "#f5f1f4"
 transition = "curtain"
 duration-ms = 700
+# The photo cropped for each output shape (wallpaper.16x10.webp, .21x9,
+# .9x16 beside it): each output shows the nearest.
+aspects = "16:9,16:10,21:9,9:16"
 
 [night]
 temperature = 4200
@@ -83,28 +95,37 @@ temperature = 4200
 "bar.spacing" = 2
 "workspaces.pill-shape" = "pill"
 "workspaces.item-gap" = 4
-"workspaces.inactive-color" = "#8f887f"
+"workspaces.inactive-color" = "#8f8899"
 "bar.shadow" = "soft"
+# The app colors stay out of the bar (a terminal's pink beside the violet
+# ink fought the sky); the minimap's focused column wears the accent.
+"window-title.app-dot" = false
+"minimap.app-colors" = false
 
 [apps.scootlaunch]
 radius = 20
 font-size = 16
 shadow = "soft"
-"colors.focus" = "#e9e2d6"
-"colors.background" = "#fffdf8"
+"colors.focus" = "#ebe4ec"
+"colors.background" = "#fcfafc"
 
 [apps.scootnotify]
 radius = 20
-"colors.focus" = "#e9e2d6"
-"colors.border" = "#e6ded1"
+"colors.focus" = "#ebe4ec"
+"colors.border" = "#e6dfe7"
 "card.enter" = "slide"
 "card.exit" = "fade"
+
+# The big cumulus sits in the right third, so the lock screen's clock and
+# field take the left.
+[apps.scootlock]
+text-side = "left"
 
 # --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
 # bar proposal, not applied (native now; bar-design-generator picks): [apps.scootbar] "bar.shape" = "islands"
 # lab.hairline = 0.08
-# lab.surface-2 = "#f5f2ee"
-# lab.surface-3 = "#ede9e3"
+# lab.surface-2 = "#f3eff3"
+# lab.surface-3 = "#ebe6ec"
 # lab.state-alpha = 0.06
 # lab.corners = "continuous"
 # lab.concentric = true

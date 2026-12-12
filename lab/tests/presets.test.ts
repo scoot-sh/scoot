@@ -5,8 +5,6 @@ import { followGap } from "../src/tokens/desktop"
 import { validateSpec } from "../src/wallpaper/spec"
 import { GAP_BY_ID } from "../src/fidelity"
 import { activeGaps, validateLab } from "../src/tokens/lab-ext"
-import { accentFromGradient, type Stop } from "../src/tokens/wallpaper"
-import afterglow from "../../looks/afterglow/gradient.json"
 import { barLook, compositorLook, launchLook, notifyLook, resolveLook } from "../src/tokens/resolve"
 import { exportLook, importLook } from "../src/tokens/toml"
 import { validateLook } from "../src/tokens/validate"
@@ -51,7 +49,7 @@ describe("shipped looks as presets", () => {
   it("linen's terminal is the light flagship's paper", () => {
     const p = presetByName("linen")!
     expect(p.look.polarity).toBe("light")
-    expect(p.desktop.terminalAlpha).toBe(0.92)
+    expect(p.desktop.terminalAlpha).toBe(0.9)
   })
 })
 
@@ -63,7 +61,8 @@ describe("the shipped looks' scenes and desktops", () => {
     expect(lab.map((p) => p.name).sort()).toEqual(["afterglow", "frostline", "graphite", "hearth", "linen", "matte-ink", "nocturne", "sumi"])
   })
 
-  it.each(lab.map((p) => [p.name, p] as const))("%s: carries a valid wallpaper scene spec and its rendered WebP", (_, p) => {
+  // afterglow and linen wear credited photos instead (tested above).
+  it.each(lab.filter((p) => !["afterglow", "linen"].includes(p.name)).map((p) => [p.name, p] as const))("%s: carries a valid wallpaper scene spec and its rendered WebP", (_, p) => {
     expect(p.look.lab?.["wallpaper-scene"], p.name).toBeTruthy()
     expect(validateSpec(p.look.lab!["wallpaper-scene"]).errors).toEqual([])
     expect(p.look.wallpaper?.image).toBe("wallpaper.webp")
@@ -104,11 +103,15 @@ describe("the shipped looks' scenes and desktops", () => {
     expect(h.desktop.notify).toEqual({ widthPx: 400, borderPx: 1, marginPx: 12, marginGap: true })
   })
 
-  it("afterglow's accent is the one its wallpaper gradient implies", () => {
-    const p = presetByName("afterglow")!
-    const accent = accentFromGradient(afterglow.stops as Stop[], p.look.palette.background!)
-    expect(p.look.palette.accent?.toLowerCase()).toBe(accent)
-    expect(p.look.palette.focus?.toLowerCase()).toBe(accent)
+  it("afterglow and linen wear their credited picture, not a scene: every landscape aspect bundled, no scene to redraw", () => {
+    for (const name of ["afterglow", "linen"]) {
+      const p = presetByName(name)!
+      expect(p.look.lab?.["wallpaper-scene"], name).toBeUndefined()
+      expect(p.look.wallpaper?.aspects, name).toBe("16:9,16:10,21:9,9:16")
+      expect(Object.keys(p.assets).sort(), name).toEqual(["wallpaper.16x10.webp", "wallpaper.21x9.webp", "wallpaper.webp"])
+      expect(p.look.license, name).toMatch(/^MIT AND /)
+      expect(p.look.credits?.[0], name).toMatch(/^Wallpaper: .+ https:\/\//)
+    }
   })
 })
 

@@ -12,10 +12,16 @@
 //                                          its bytes equal a wallpaper.* (or
 //                                          an aspect file, wallpaper.21x9.*) in
 //                                          one of the LOOKS_DIRs: the shipped
-//                                          looks/ (NOTICE licenses those under
-//                                          MIT) and the lab's own proposals,
-//                                          lab/src/looks/ (the project's own
-//                                          work, MIT)
+//                                          looks/ and the lab's own proposals,
+//                                          lab/src/looks/. A look with no
+//                                          credits.json is the project's own
+//                                          work (MIT, as NOTICE says); a look
+//                                          with one wears a third-party image,
+//                                          and each of its wallpaper files
+//                                          passes only when credits.json
+//                                          credits it under an allowed licence
+//                                          (COVER_LICENSES) with a matching
+//                                          sha256 and size
 //   assets/record-*-*.{webp,jpg}           a photo the music player draws as
 //                                          album art, and only if its bytes
 //                                          equal a file that
@@ -159,17 +165,116 @@ function walk(dir) {
   })
 }
 
-/** The sha256 of every <dir>/<name>/wallpaper.<ext> across the look directories: the only images the bundle may carry. */
-export function shippedWallpapers(...looksDirs) {
+/** The file in a look directory that credits a third-party wallpaper. */
+export const WALLPAPER_CREDITS = "credits.json"
+
+/**
+ * One look's wallpaper credits checked against its files in `dir`: the
+ * sha256 of every listed file that checks out, and one error per problem.
+ * Every wallpaper file in the directory must be listed: a credited look's
+ * unlisted file could be anyone's. `credits` defaults to
+ * `dir`/credits.json; a missing or unreadable file is an error, not a throw.
+ */
+export function lookCredits(dir, credits) {
   const hashes = new Set()
-  for (const looksDir of looksDirs) {
-    if (!existsSync(looksDir)) continue
-    for (const look of readdirSync(looksDir, { withFileTypes: true })) {
-      if (!look.isDirectory()) continue
-      for (const f of readdirSync(join(looksDir, look.name))) if (WALLPAPER_SOURCE.test(f)) hashes.add(sha256(join(looksDir, look.name, f)))
+  const errors = []
+  const at = join(dir, WALLPAPER_CREDITS)
+  if (credits === undefined) {
+    try {
+      credits = JSON.parse(readFileSync(at, "utf8"))
+    } catch (err) {
+      return { hashes, errors: [`${at}: cannot read (${err instanceof Error ? err.message : String(err)})`] }
     }
   }
-  return hashes
+  const bad = []
+  for (const k of ["title", "author", "credit", "published"]) if (!text(credits?.[k])) bad.push(`no ${k}`)
+  for (const k of ["page", "original", "licenseUrl"]) if (!https(credits?.[k])) bad.push(`${k} must be an https URL`)
+  if (!Array.isArray(credits?.evidence) || !credits.evidence.length || !credits.evidence.every(https)) bad.push("evidence must list the https pages that show the licence")
+  if (!Array.isArray(credits?.transforms) || !credits.transforms.length || !credits.transforms.every(text)) bad.push("transforms must say what was done to the original")
+  if (!COVER_LICENSES.includes(credits?.license)) bad.push(`licence ${JSON.stringify(credits?.license)} is not one of ${COVER_LICENSES.join(", ")}`)
+  const files = Array.isArray(credits?.files) ? credits.files : null
+  if (!files || !files.length) bad.push("files must list each wallpaper file")
+  if (bad.length) return { hashes, errors: [`${at}: ${bad.join("; ")}`] }
+  const listed = new Set()
+  for (const [i, f] of files.entries()) {
+    const where = `${at} files[${i}] ${typeof f?.file === "string" ? f.file : "?"}`
+    if (typeof f?.file !== "string" || !WALLPAPER_SOURCE.test(f.file)) {
+      errors.push(`${where}: file must be wallpaper[.WxH].webp, .png or .jpg`)
+      continue
+    }
+    listed.add(f.file)
+    const path = join(dir, f.file)
+    if (!existsSync(path) || !statSync(path).isFile()) {
+      errors.push(`${where}: the file is missing`)
+      continue
+    }
+    const sum = sha256(path)
+    if (sum !== f.sha256) {
+      errors.push(`${where}: sha256 ${sum} does not match the entry's ${f.sha256}`)
+      continue
+    }
+    if (statSync(path).size !== f.bytes) {
+      errors.push(`${where}: ${statSync(path).size} bytes, the entry says ${f.bytes}`)
+      continue
+    }
+    hashes.add(sum)
+  }
+  for (const f of readdirSync(dir)) if (WALLPAPER_SOURCE.test(f) && !listed.has(f)) errors.push(`${at}: ${f} is a wallpaper file of this look that credits.json does not list`)
+  return { hashes, errors }
+}
+
+/** The look directories (`<looksDir>/<name>`) across `looksDirs`, skipping a looks directory that does not exist. */
+function lookDirs(looksDirs) {
+  return looksDirs.flatMap((looksDir) =>
+    existsSync(looksDir)
+      ? readdirSync(looksDir, { withFileTypes: true })
+          .filter((d) => d.isDirectory())
+          .map((d) => join(looksDir, d.name))
+      : [],
+  )
+}
+
+/**
+ * The sha256 of every <dir>/<name>/wallpaper.<ext> across the look
+ * directories that the bundle may carry: all of a look's own (no
+ * credits.json), and of a credited look only the files its credits.json
+ * checks out for (shippedWallpapersChecked also returns the problems).
+ */
+export function shippedWallpapers(...looksDirs) {
+  return shippedWallpapersChecked(looksDirs).hashes
+}
+
+/** shippedWallpapers with its credits problems: `{ hashes, errors }`. */
+export function shippedWallpapersChecked(looksDirs) {
+  const hashes = new Set()
+  const errors = []
+  for (const dir of lookDirs(looksDirs)) {
+    if (existsSync(join(dir, WALLPAPER_CREDITS))) {
+      const r = lookCredits(dir)
+      for (const h of r.hashes) hashes.add(h)
+      errors.push(...r.errors)
+      continue
+    }
+    for (const f of readdirSync(dir)) if (WALLPAPER_SOURCE.test(f)) hashes.add(sha256(join(dir, f)))
+  }
+  return { hashes, errors }
+}
+
+/** Every credited look across `looksDirs`, by directory name, with its parsed credits.json, sorted by name. */
+export function creditedLooks(...looksDirs) {
+  return lookDirs(looksDirs)
+    .filter((dir) => existsSync(join(dir, WALLPAPER_CREDITS)))
+    .map((dir) => ({ look: dir.split(sep).pop(), credits: JSON.parse(readFileSync(join(dir, WALLPAPER_CREDITS), "utf8")) }))
+    .sort((a, b) => (a.look < b.look ? -1 : a.look > b.look ? 1 : 0))
+}
+
+/**
+ * The THIRD-PARTY-LICENSES.txt section that credits the looks' third-party
+ * wallpapers, each with what was changed (CC BY 4.0 section 3(a)(1)(B)).
+ */
+export function wallpaperNotice(looks) {
+  const lines = looks.map(({ look, credits: c }) => `${look}: "${c.title}" by ${c.author} (${c.published.slice(0, 4)}), credit "${c.credit}", ${c.license} (${c.licenseUrl})\n  ${c.page}\n  Modified: ${c.transforms.join("; ")}`)
+  return `These looks wear a third-party image as their wallpaper.\n\n${lines.join("\n\n")}`
 }
 
 /**
@@ -195,7 +300,7 @@ export function checkBundle(dist, wallpapers, { covers = new Set(), trials = ORI
       continue
     }
     if (WALLPAPER.test(rel)) {
-      if (!wallpapers.has(sha256(file))) failures.push(`${rel}: an image that is no look's wallpaper (looks/*/wallpaper.*, lab/src/looks/*/wallpaper.*); ship it as one or do not bundle it`)
+      if (!wallpapers.has(sha256(file))) failures.push(`${rel}: an image that is no look's wallpaper (looks/*/wallpaper.*, lab/src/looks/*/wallpaper.*), or a third-party one its look's credits.json does not credit; ship it as one or do not bundle it`)
       continue
     }
     if (COVER.test(rel)) {
@@ -222,7 +327,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   }
   const warnings = []
   const credited = coverCredits(COVERS_DIR)
-  const failures = [...credited.errors, ...checkBundle(dist, shippedWallpapers(...looks), { covers: credited.hashes, warnings })]
+  const walls = shippedWallpapersChecked(looks)
+  const failures = [...credited.errors, ...walls.errors, ...checkBundle(dist, walls.hashes, { covers: credited.hashes, warnings })]
   for (const w of warnings) console.error(`check-bundle: warning: ${w}`)
   if (failures.length) {
     console.error(`check-bundle: FAIL (${failures.length})\n${failures.map((f) => `  - ${f}`).join("\n")}`)

@@ -208,7 +208,8 @@ describe("over a base (--base)", () => {
   it("carries a base's colors as the Rust does", () => {
     // The same cases as crates/scoot-look/src/from_image/base/tests.rs.
     const r = { background: "#0a1725", surface: "#142131", foreground: "#e1e9f2", dim: "#7f8d9e", border: "#4d5f73", accent: "#67b3ff", "accent-fg": "#0a1725", urgent: "#f66d67" }
-    const afterglow = resolveLook(PRESETS.find((p) => p.name === "afterglow")!.look).palette as Record<PaletteRole, string>
+    // Rust's fixed base: afterglow's palette from before it wore a photo (the cases test the carry, not the look).
+    const afterglow = { background: "#141615", foreground: "#f1efea", dim: "#8e918d", accent: "#fd8c60", urgent: "#ff5f6d", surface: "#1b1d1c", hover: "#f2b35c", focus: "#fd8c60", border: "#2a2d2b", "accent-fg": "#141615", selection: "#2a2c2b", "selection-text": "#f1efea", match: "#fd8c60" } as Record<PaletteRole, string>
     expect(carry("inactive-color", "#8e918d", afterglow, r)).toBe(r.dim)
     expect(carry("background", "#F1EFEA", afterglow, r)).toBe(r.foreground)
     expect(carry("accent-fg", "#141615", afterglow, r)).toBe(r["accent-fg"])

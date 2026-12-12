@@ -35,7 +35,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   st.state.drafts = {}
-  st.applyPreset("afterglow", "a", { fresh: true })
+  st.applyPreset("sumi", "a", { fresh: true })
   st.state.compare = null
   await nextTick()
 })
@@ -52,7 +52,7 @@ describe("start scenes", () => {
   it("lists the slot's own scene, each look's and the library's, marking WebGL and terrain", () => {
     const list = g.startScenes("a")
     expect(list[0]).toMatchObject({ value: "current", origin: "current" })
-    expect(list.some((s) => s.origin === "look" && s.value === "linen")).toBe(true)
+    expect(list.some((s) => s.origin === "look" && s.value === "hearth")).toBe(true)
     const terrain = list.filter((s) => s.terrain)
     expect(terrain.length).toBeGreaterThan(0)
     expect(terrain.every((s) => s.gl)).toBe(true)
@@ -64,15 +64,15 @@ describe("start scenes", () => {
     expect(g.startSpec(42, "a")).toMatchObject({ ok: false })
   })
   it("hands back a copy: changing it leaves the look's scene alone", () => {
-    const s = g.startSpec("linen", "a") as SceneSpec
+    const s = g.startSpec("hearth", "a") as SceneSpec
     s.layers.length = 0
-    expect(sceneOf("linen").layers.length).toBeGreaterThan(0)
+    expect(sceneOf("hearth").layers.length).toBeGreaterThan(0)
   })
 })
 
 describe("styles", () => {
   it("own leaves the scene as it is", () => {
-    const s = sceneOf("afterglow")
+    const s = sceneOf("sumi")
     expect(g.restyle(s, "own")).toBe(s)
   })
   it("duotone, lineart and pixel replace the scene's own filters with theirs, so styles never stack", () => {
@@ -87,7 +87,7 @@ describe("styles", () => {
     }
   })
   it("flat keeps the subjects over two flat fills", () => {
-    const r = g.restyle(sceneOf("afterglow"), "flat") as SceneSpec
+    const r = g.restyle(sceneOf("sumi"), "flat") as SceneSpec
     expect(types(r).slice(0, 2)).toEqual(["fill", "fill"])
     expect(types(r).slice(2).every((t) => ["sun", "crescent", "emblem", "peak", "spires", "building", "skyline", "bridge", "shadowed"].includes(String(t)))).toBe(true)
     expect(r.name).toMatch(/\(flat\)$/)
@@ -120,7 +120,7 @@ describe("terrain shape and hour", () => {
     expect(g.relight(terrain({}), { hour: "blue" }).layers[1]).toEqual({ type: "terrain3d", hour: "blue" })
   })
   it("generateScene refuses shape and hour for a scene without terrain", () => {
-    expect(g.generateScene({ from: "linen", hour: "golden" })).toMatchObject({ ok: false, error: expect.stringContaining("no") })
+    expect(g.generateScene({ from: "hearth", hour: "golden" })).toMatchObject({ ok: false, error: expect.stringContaining("no") })
   })
   it("every library terrain scene takes every shape and hour", () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), true)
@@ -145,7 +145,7 @@ describe("the generated spec and its refusals", () => {
     expect(JSON.stringify(st.state.look)).toBe(before)
   })
   it("checks its arguments", () => {
-    for (const o of [{}, { from: "linen", spec: {} }, { from: "linen", style: "watercolor" }, { from: "linen", seed: -1 }, { from: "linen", seed: 1.5 }, { from: "linen", slot: "c" }, { from: "linen", shape: "cliffs" }])
+    for (const o of [{}, { from: "hearth", spec: {} }, { from: "hearth", style: "watercolor" }, { from: "hearth", seed: -1 }, { from: "hearth", seed: 1.5 }, { from: "hearth", slot: "c" }, { from: "hearth", shape: "cliffs" }])
       expect(g.generateScene(o as never).ok, JSON.stringify(o)).toBe(false)
     expect(g.generateScene("x" as never).ok).toBe(false)
   })
@@ -165,23 +165,23 @@ describe("the generated spec and its refusals", () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), false)
     const gl = g.startScenes("a").find((s) => s.gl && s.origin === "library")!
     expect(g.generateScene({ from: gl.value })).toEqual({ ok: false, error: NO_WEBGL })
-    expect(g.generateScene({ from: "linen" }).ok).toBe(true)
+    expect(g.generateScene({ from: "hearth" }).ok).toBe(true)
   })
 })
 
 describe("seeds against the shipped looks", () => {
   it("a variant on a shipped look's own scene and seed is that look's wallpaper", () => {
-    const seed = sceneOf("afterglow").seed
-    expect(ok(g.generateScene({ from: "afterglow", seed })).twin).toBe("afterglow")
-    expect(ok(g.generateScene({ from: "afterglow", seed: seed + 1 })).twin).toBeNull()
+    const seed = sceneOf("sumi").seed
+    expect(ok(g.generateScene({ from: "sumi", seed })).twin).toBe("sumi")
+    expect(ok(g.generateScene({ from: "sumi", seed: seed + 1 })).twin).toBeNull()
     // Restyled, it is a new picture whatever the seed.
-    expect(ok(g.generateScene({ from: "afterglow", seed, style: "duotone" })).twin).toBeNull()
-    // The name is not the picture: renamed, the same scene is still afterglow's.
-    expect(g.shippedTwin({ ...sceneOf("afterglow"), name: "Mine" })).toBe("afterglow")
+    expect(ok(g.generateScene({ from: "sumi", seed, style: "duotone" })).twin).toBeNull()
+    // The name is not the picture: renamed, the same scene is still sumi's.
+    expect(g.shippedTwin({ ...sceneOf("sumi"), name: "Mine" })).toBe("sumi")
   })
   it("shuffle never deals a shipped look's seed for its scene, nor a seed twice", () => {
-    const spec = sceneOf("afterglow")
-    // A rigged source: the first draws land on afterglow's own seed.
+    const spec = sceneOf("sumi")
+    // A rigged source: the first draws land on sumi's own seed.
     const twin = (spec.seed - 0.5) / (g.SHUFFLE_MAX - 1)
     const draws = [twin, twin, 0.5, 0.5, 0.25, 0.75, 0.1]
     // Unrigged, the first draw would deal exactly that seed.
@@ -193,8 +193,8 @@ describe("seeds against the shipped looks", () => {
     expect(seeds.length).toBe(4)
   })
   it("shuffle ends with fewer seeds rather than hang on a source that repeats", () => {
-    expect(g.shuffleSeeds(sceneOf("linen"), 8, () => 0.3)).toHaveLength(1)
-    expect(g.shuffleSeeds(sceneOf("linen"), 0)).toEqual([])
+    expect(g.shuffleSeeds(sceneOf("hearth"), 8, () => 0.3)).toHaveLength(1)
+    expect(g.shuffleSeeds(sceneOf("hearth"), 0)).toEqual([])
   })
   it("a run of seeds stays within 0 to the largest seed", () => {
     expect(g.seedRun(5, 4)).toEqual([5, 6, 7, 8])
@@ -207,12 +207,12 @@ describe("seeds against the shipped looks", () => {
 
 describe("one parameter", () => {
   it("lists composition, horizon, grain and each layer's numeric and enum params", () => {
-    const c = g.paramChoices(sceneOf("afterglow"))
+    const c = g.paramChoices(sceneOf("sumi"))
     expect(c.slice(0, 3).map((x) => x.id)).toEqual(["composition", "horizon", "grain"])
     expect(c.some((x) => x.param.layer !== undefined)).toBe(true)
     // Every listed choice makes a sweep lab.sweep takes.
     const { sweepVariants } = loop
-    for (const x of c) expect(sweepVariants({ spec: sceneOf("afterglow"), param: { ...x.param, values: g.spreadValues(x, 2) } }).ok, x.id).toBe(true)
+    for (const x of c) expect(sweepVariants({ spec: sceneOf("sumi"), param: { ...x.param, values: g.spreadValues(x, 2) } }).ok, x.id).toBe(true)
   })
   it("spreads values over a range, ends included, and dedupes whole numbers", () => {
     expect(g.spreadValues({ id: "h", label: "", param: { key: "horizon" }, range: { min: 0.4, max: 0.8, int: false } }, 3)).toEqual([0.4, 0.6, 0.8])
@@ -228,7 +228,7 @@ describe("one parameter", () => {
 
 describe("lab.sweep's palette", () => {
   it("is checked like generateFromSeeds' seeds, before anything draws", async () => {
-    const spec = sceneOf("linen")
+    const spec = sceneOf("hearth")
     expect(await lab.sweep({ spec, seeds: [1], palette: { base: "nope", accent: "#e8b04a" } })).toEqual({ ok: false, error: "palette.base must be #rrggbb" })
     expect(await lab.sweep({ spec, seeds: [1], palette: { base: "#1b2a2f", accent: "#e8b04a", contrast: 5 } })).toEqual({ ok: false, error: "palette.contrast must be a number 30 to 100" })
     // A good palette goes on to the next check (this runtime has no canvas).
@@ -260,7 +260,7 @@ describe("keeping a variant", () => {
     setBitmapStore(null)
     resetRefusals()
   })
-  const spec = () => ok(g.generateScene({ from: "linen", style: "duotone", seed: 4242 })).spec
+  const spec = () => ok(g.generateScene({ from: "hearth", style: "duotone", seed: 4242 })).spec
 
   it("composes the variant into the slot, repainted from the seeds first", async () => {
     const r = await g.keepVariant(spec(), "a", { base: "#1b2a2f", accent: "#e8b04a", contrast: 60 })
@@ -312,7 +312,8 @@ describe("a seeded look carries none of its base look's colors", () => {
     expect(look.wallpaper?.fill).toBe(look.palette.background)
     expect(look.wallpaper?.glow).toBe(look.palette.accent)
   })
-  const shipped = () => presets.PRESETS.filter((p) => p.origin === "shipped")
+  // afterglow and linen wear photos: an image is kept as it is, never redrawn (the next test).
+  const shipped = () => presets.PRESETS.filter((p) => p.origin === "shipped" && p.look.lab?.["wallpaper-scene"])
   const pinsOf = (spec: SceneSpec | undefined) => Object.values(spec?.pin ?? {}).map((h) => String(h).toLowerCase())
   it("for every shipped look: seeded and exported with no Keep, the bundle ships the scene redrawn, not the base's file", async () => {
     expect(shipped().length).toBeGreaterThan(0)
@@ -365,7 +366,7 @@ describe("a seeded look carries none of its base look's colors", () => {
   })
   it("a shipped look exported as it is keeps its scene's own name and description", () => {
     const b = d.exportBundle("a") as { ok: true; scene: string; wallpaper: string }
-    expect(JSON.parse(b.scene)).toMatchObject({ name: sceneOf("afterglow").name, description: sceneOf("afterglow").description })
+    expect(JSON.parse(b.scene)).toMatchObject({ name: sceneOf("sumi").name, description: sceneOf("sumi").description })
     expect(b.wallpaper).toBe("wallpaper.webp")
   })
   it("an uploaded photo on a scene look is kept, says so, and is what the export ships", async () => {
@@ -373,7 +374,7 @@ describe("a seeded look carries none of its base look's colors", () => {
     st.state.uploads["beach.jpg"] = jpeg
     expect(lab.setTokens({ "wallpaper.image": "beach.jpg" }).ok).toBe(true)
     expect(st.state.look.lab?.["wallpaper-scene"]).toBeDefined()
-    expect(d.showsScene(st.state.look, "afterglow")).toBe(false)
+    expect(d.showsScene(st.state.look, "sumi")).toBe(false)
     const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
     expect(r).toMatchObject({ ok: true, wallpaper: null })
     expect((r as { wallpaperNote: string }).wallpaperNote).toMatch(/beach\.jpg is an image, not a scene, so it is kept/)
@@ -390,15 +391,15 @@ describe("a seeded look carries none of its base look's colors", () => {
   it("a photo uploaded under the base file's name is not the base's scene", () => {
     st.state.uploads["wallpaper.webp"] = "data:image/webp;base64,AAAA"
     try {
-      expect(d.showsScene(st.state.look, "afterglow")).toBe(false)
+      expect(d.showsScene(st.state.look, "sumi")).toBe(false)
     } finally {
       delete st.state.uploads["wallpaper.webp"]
     }
-    expect(d.showsScene(st.state.look, "afterglow")).toBe(true)
+    expect(d.showsScene(st.state.look, "sumi")).toBe(true)
   })
   it("a solid-color wallpaper stays a solid color, in the new background, and is not replaced by the scene", async () => {
     expect(lab.setTokens({ "wallpaper.color": "#336699" }).ok).toBe(true)
-    expect(d.showsScene(st.state.look, "afterglow")).toBe(false)
+    expect(d.showsScene(st.state.look, "sumi")).toBe(false)
     const r = await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
     expect(r).toMatchObject({ ok: true, wallpaper: null })
     expect((r as { wallpaperNote: string }).wallpaperNote).toMatch(/solid color, so it stays one/)
@@ -429,7 +430,7 @@ describe("a seeded look carries none of its base look's colors", () => {
     expect(st.state.look.palette.background).toBe("#1b2a2f")
   })
   it("reseeding slots a and b at once redraws both", async () => {
-    lab.compare("afterglow")
+    lab.compare("sumi")
     const [a, b] = await Promise.all([
       lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" }, "a"),
       lab.generateFromSeeds({ base: "#2a1b2f", accent: "#4ae8b0" }, "b"),
@@ -443,7 +444,7 @@ describe("a seeded look carries none of its base look's colors", () => {
     }
   })
   it("of two composes into one slot, only the later commits", async () => {
-    const [first, second] = await Promise.all([d.composeWallpaper(sceneOf("linen"), "a"), d.composeWallpaper(sceneOf("hearth"), "a")])
+    const [first, second] = await Promise.all([d.composeWallpaper(sceneOf("hearth"), "a"), d.composeWallpaper(sceneOf("hearth"), "a")])
     expect(first).toMatchObject({ ok: false, error: "a later compose replaced this one; nothing changed" })
     expect(second.ok).toBe(true)
   })
@@ -462,33 +463,43 @@ describe("a seeded look carries none of its base look's colors", () => {
       expect(left, base.name).toEqual([])
     }
   })
+  it("a photo look's picture is kept as it is when seeded: only a scene can be redrawn", async () => {
+    for (const name of ["afterglow", "linen"]) {
+      st.applyPreset(name, "a", { fresh: true })
+      const r = (await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a", contrast: 65 })) as { ok: boolean; wallpaper: unknown; wallpaperNote?: string }
+      expect(r.ok, name).toBe(true)
+      expect(r.wallpaper, name).toBeNull()
+      expect(r.wallpaperNote, name).toMatch(/is an image, not a scene, so it is kept/)
+      expect(st.state.look.wallpaper?.image, name).toBe("wallpaper.webp")
+    }
+  })
 })
 
 describe("pinned roles", () => {
   it("a restyled scene drops its look's pins; its own style keeps them unless asked", () => {
-    expect(Object.keys(sceneOf("afterglow").pin).length).toBeGreaterThan(0)
-    expect(ok(g.generateScene({ from: "afterglow", style: "flat" })).spec.pin).toEqual({})
-    expect(Object.keys(ok(g.generateScene({ from: "afterglow" })).spec.pin).length).toBeGreaterThan(0)
-    expect(ok(g.generateScene({ from: "afterglow", pins: "drop" })).spec.pin).toEqual({})
-    expect(g.generateScene({ from: "afterglow", pins: "maybe" }).ok).toBe(false)
+    expect(Object.keys(sceneOf("sumi").pin).length).toBeGreaterThan(0)
+    expect(ok(g.generateScene({ from: "sumi", style: "flat" })).spec.pin).toEqual({})
+    expect(Object.keys(ok(g.generateScene({ from: "sumi" })).spec.pin).length).toBeGreaterThan(0)
+    expect(ok(g.generateScene({ from: "sumi", pins: "drop" })).spec.pin).toEqual({})
+    expect(g.generateScene({ from: "sumi", pins: "maybe" }).ok).toBe(false)
   })
   it("by default pins stay only where they fit: a given spec or a repainted slot drops them", async () => {
     const pinned = (o: object) => Object.keys(ok(g.generateScene(o)).spec.pin).length > 0
-    expect(pinned({ from: "afterglow" })).toBe(true)
+    expect(pinned({ from: "sumi" })).toBe(true)
     expect(pinned({ from: "current" })).toBe(true)
-    expect(pinned({ spec: sceneOf("afterglow") })).toBe(false)
+    expect(pinned({ spec: sceneOf("sumi") })).toBe(false)
     // One scene at a time: a spec with a from is refused, never drawn with from's pins decision.
-    expect(g.generateScene({ spec: sceneOf("afterglow"), from: "afterglow" })).toMatchObject({ ok: false, error: "give from or spec: one scene to start from" })
-    expect(pinned({ from: "afterglow", slot: "b" }), "no slot b").toBe(false)
-    expect(pinned({ spec: sceneOf("afterglow"), pins: "keep" })).toBe(true)
+    expect(g.generateScene({ spec: sceneOf("sumi"), from: "sumi" })).toMatchObject({ ok: false, error: "give from or spec: one scene to start from" })
+    expect(pinned({ from: "sumi", slot: "b" }), "no slot b").toBe(false)
+    expect(pinned({ spec: sceneOf("sumi"), pins: "keep" })).toBe(true)
     await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
-    expect(pinned({ from: "afterglow" })).toBe(false)
-    expect(pinned({ from: "afterglow", pins: "keep" })).toBe(true)
+    expect(pinned({ from: "sumi" })).toBe(false)
+    expect(pinned({ from: "sumi", pins: "keep" })).toBe(true)
   })
   it("pins fit only the palette they were chosen for", async () => {
     expect(g.pinsFit("current", "a")).toBe(true)
-    expect(g.pinsFit("afterglow", "a")).toBe(true)
-    expect(g.pinsFit("linen", "a")).toBe(false)
+    expect(g.pinsFit("sumi", "a")).toBe(true)
+    expect(g.pinsFit("hearth", "a")).toBe(false)
     expect(g.pinsFit("pixel-dusk", "a")).toBe(false)
     expect(g.pinsFit("current", "b")).toBe(false)
     await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })

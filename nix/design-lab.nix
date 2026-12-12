@@ -14,7 +14,9 @@
 # cover credited in lab/src/scene/clients/covers/credits.json, an image
 # inlined as base64, ...). The bundle carries
 # THIRD-PARTY-LICENSES.txt (lab/vite-licenses.ts) for the code and fonts it
-# includes, and the covers' photo credits.
+# includes, the covers' photo credits, and the credits of the third-party
+# images two shipped looks wear (looks/<look>/credits.json, which
+# check-bundle.mjs holds each of those wallpaper files to).
 #
 # Updating the `pnpmDeps.hash` below after `lab/pnpm-lock.yaml` changes: run
 # `scripts/update-pnpm-deps-hash` on Linux (dev/pnpm-deps-hash.md). By hand:
@@ -53,6 +55,7 @@ let
     f:
     f.name == "look.toml"
     || f.name == "wallpaper.scene.json"
+    || f.name == "credits.json"
     ||
       builtins.match "wallpaper(\\.[1-9][0-9]{0,2}x[1-9][0-9]{0,2})?\\.(png|jpg|jpeg|webp)" f.name != null
   ) ../looks;
@@ -128,7 +131,9 @@ stdenv.mkDerivation (finalAttrs: {
   meta = {
     description = "scoot design lab, a static bundle served at the docs site's /lab/";
     homepage = "https://github.com/scoot-sh/scoot";
-    license = lib.licenses.mit;
+    # MIT, plus the licenses of the third-party wallpapers it carries
+    # (afterglow's and linen's, NOTICE).
+    license = [ lib.licenses.mit ] ++ import ./lib/look-wallpaper-licenses.nix { inherit lib; };
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };
 })

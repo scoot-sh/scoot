@@ -211,8 +211,9 @@ const mini = computed(() => {
   const radius = Math.min(MINI.radius, Math.floor(h / 2))
   const blockRadius = Math.max(1, radius - MINI.pad)
   // scootbar's `app-colors`: each column in its app's color (the focused
-  // one whole, the others at half strength), the accent where no app reads.
-  const tint = (app: string) => appColor(app, b.colors.background, b.colors.foreground)?.fill ?? null
+  // one whole, the others at half strength), the accent where no app reads;
+  // with `app-colors = false` every column is plain and a mark is the accent.
+  const tint = (app: string) => (b.minimapAppColors ? (appColor(app, b.colors.background, b.colors.foreground)?.fill ?? null) : null)
   // The hovered/focused notification's source column, when it is on this
   // workspace's strip: scootnotify sends the bar a window id (and the
   // card's app hue), and a source on another workspace or output marks

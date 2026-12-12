@@ -41,11 +41,11 @@ fn color(hex: &str) -> Color {
 /// The shipped looks' panel roles (from `looks/*/look.toml`), plus the
 /// built-in default. `(background, accent, hover)` is all the rule reads.
 const SHIPPED: &[(&str, &str, &str, &str)] = &[
-    ("afterglow", "#141615", "#fd8c60", "#f2b35c"),
+    ("afterglow", "#15131a", "#f2b35c", "#f8cd8e"),
     ("frostline", "#151b2e", "#ffb199", "#ffcab8"),
     ("graphite", "#0f1011", "#7170ff", "#828fff"),
     ("hearth", "#1c1b1a", "#d97a54", "#f0a37f"),
-    ("linen", "#f7f2ea", "#2f5596", "#24467f"),
+    ("linen", "#f5f1f4", "#4b4588", "#3d3875"),
     ("matte-ink", "#121212", "#e68e0d", "#f2a43a"),
     ("nocturne", "#16161f", "#7da6ff", "#a6c1ff"),
     ("sumi", "#1f1f28", "#c0a36e", "#e6c384"),

@@ -55,7 +55,7 @@ describe("bar design spec", () => {
     expect(v.errors).toEqual([])
     const d = desktopFromExamples({ bar: barToml(base) }).bar
     expect([d.left, d.center, d.right]).toEqual([base.left, base.center, base.right])
-    expect([d.shape, d.chrome, d.radius, d.padding, d.spacing, d.opacity, d.ws.pillShape, d.marginGap, d.titleDot]).toEqual(["span", "none", 14, 10, 2, 0.86, "pill", true, undefined])
+    expect([d.shape, d.chrome, d.radius, d.padding, d.spacing, d.opacity, d.ws.pillShape, d.marginGap, d.titleDot]).toEqual(["span", "none", 14, 10, 2, 0.86, "pill", true, true])
     // The default's module tables ride along (icons, the notifications bell).
     const t = parse(barToml(base)) as Record<string, Record<string, unknown>>
     const def = parse(DEFAULT_BAR_SOURCE) as Record<string, Record<string, unknown>>
@@ -203,6 +203,22 @@ describe("bar.toml path, look.nix and the title dot", () => {
     expect(moduleView("window-title", barLook(look, r, on), sample, false)?.dot).toMatch(/^#/)
     expect((barSettings(off)["window-title"] as Record<string, unknown>)["app-dot"]).toBe(false)
     expect(lookNix(look, off)).toMatch(/\bapp-dot = (lib\.mkDefault )?false;/)
+  })
+
+  it("lets the user's [minimap] app-colors win over the look's, as scootbar does", () => {
+    const look = PRESETS.find((p) => p.name === "afterglow")!.look
+    const r = resolveLook(look)
+    const withMinimap = (value?: boolean) => {
+      const t = parse(barToml(base)) as Record<string, unknown>
+      if (value !== undefined) t.minimap = { ...(t.minimap as object), "app-colors": value }
+      return desktopFromExamples({ bar: stringify(t) })
+    }
+    // afterglow keeps app colors out of its bar; a user's bar.toml can bring them back.
+    expect(barLook(look, r, withMinimap()).minimapAppColors).toBe(false)
+    expect(barLook(look, r, withMinimap(true)).minimapAppColors).toBe(true)
+    const hearth = PRESETS.find((p) => p.name === "hearth")!.look
+    expect(barLook(hearth, resolveLook(hearth), withMinimap(false)).minimapAppColors).toBe(false)
+    expect(barLook(hearth, resolveLook(hearth), withMinimap()).minimapAppColors).toBe(true)
   })
 
   it("carries every module table of a generated bar into look.nix's settings", () => {
