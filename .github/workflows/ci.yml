@@ -288,6 +288,14 @@ jobs:
   #                                           pixels. flake.lock (the
   #                                           Chromium pin) reaches the
   #                                           catch-all, which runs it too.
+  #   addons/* (the add-on looks)            -> scoot, look, lab and docs_site
+  #                                           (the scoot-look add-on test,
+  #                                           the lab's presets, bundle gate
+  #                                           and leaves check, the /lab/
+  #                                           bundle's look.toml, and the
+  #                                           overlay pins in nix flake
+  #                                           check); never lab_gl (an
+  #                                           add-on photo is never baked).
   #   packaging/rpm/*                        -> nothing here: the Fedora and
   #                                           openSUSE container workflow
   #                                           (rpm.yml) owns those files,
@@ -820,6 +828,19 @@ jobs:
                 # scootnotify's accent test reads every look's palette
                 # (look/style/tests.rs: each app's tile reads in every
                 # shipped look).
+                # The add-on looks (addons/: evergreen, whose photo is not
+                # free): the scoot-look test validates and renders each
+                # (crates/scoot-look/tests/addon_looks.rs, look); the lab
+                # loads their tokens and desktops and its bundle gate and
+                # leaves check read them (lab), the docs site's /lab/
+                # bundle carries their look.toml (docs_site), and the
+                # overlay's add-on package and its module pins are in
+                # `nix flake check` (nix/tests.nix, scoot=true).
+                addons/*)
+                  scoot=true
+                  look=true
+                  lab=true
+                  docs_site=true ;;
                 # A shipped wallpaper, its scene or its bake manifest: all of
                 # the above, the GL determinism job (lab-gl), which re-bakes
                 # it against the manifest, and the docs site, whose /lab/
