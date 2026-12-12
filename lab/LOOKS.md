@@ -323,8 +323,8 @@ tree in the right third, clear of two 1/3 columns from the left.
 
 The chrome is near-black (`#121212`, surface `#1a1a1a`): the bar, the
 frames, the popups, the launcher and the cards. Text is the snow at its
-brightest (`#ebebeb`, 15.7:1). The photo has no colour, so the one green
-(`#5cc58a` accent, `#2b8a55` ring) is the colour the pine would have.
+brightest (`#ebebeb`, 15.7:1). The photo has no color, so the one green
+(`#5cc58a` accent, `#2b8a55` ring) is the color the pine would have.
 Foot is at 0.9, so fg reads at least 12.2:1 over the brightest snow behind
 a window. Polarity is `dark`: it describes the chrome, and the lock scrim
 follows the near-black background. The public lab draws the fill
