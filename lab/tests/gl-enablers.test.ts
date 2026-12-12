@@ -31,8 +31,8 @@ const refused = (layer: object, msg: string) => {
 }
 
 describe("density programs and the add blend", () => {
-  it("the noise programs write color, rain, grooves, clouds and mist their own coverage; the blend is a layer param, normal by default", () => {
-    for (const p of PROGRAMS) expect(PROGRAM_DEFS[p].output, p).toBe(p === "rain" || p === "grooves" || p === "clouds" || p === "mist" ? "density" : "color")
+  it("the noise programs write color, rain, grooves, clouds, mist and aurora their own coverage; the blend is a layer param, normal by default", () => {
+    for (const p of PROGRAMS) expect(PROGRAM_DEFS[p].output, p).toBe(p === "rain" || p === "grooves" || p === "clouds" || p === "mist" || p === "aurora" ? "density" : "color")
     expect(spec([{ type: "shader" }]).layers[0]!.blend).toBe("normal")
     expect(BLENDS).toEqual(["normal", "add"])
     refused({ type: "shader", blend: "screen" }, "layers[0].blend: must be one of normal, add")

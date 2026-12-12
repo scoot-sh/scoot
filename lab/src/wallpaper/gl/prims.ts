@@ -14,7 +14,7 @@ import { box, CANVAS, clamp01, COST, span } from "../cost.ts"
 import { f } from "../svg.ts"
 import type { ColorRef } from "../palette.ts"
 import type { GrooveDisc, ShaderJob, TerrainJob } from "./jobs.ts"
-import { BLENDS, CLOUDS, MIST, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
+import { AURORA, BLENDS, CLOUDS, MIST, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
 import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
 import { checkShape, resolveShape, SHAPE_AMP, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
 
@@ -59,7 +59,7 @@ export function shaderBand(p: Params): number {
 export function shaderEvals(p: Params): number {
   const e = PROGRAM_EVALS[p.program as Program] ?? PROGRAM_EVALS.warp
   if (p.program === "grooves") return e.fixed * discShare(p)
-  const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density ?? RAIN.density) + (e.perStreak ?? 0) * N(p.streaks ?? RAIN.streaks)
+  const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density ?? RAIN.density) + (e.perStreak ?? 0) * N(p.streaks ?? RAIN.streaks) + (e.perCurtain ?? 0) * N(p.curtains ?? AURORA.curtains)
   const covered = shaderBand(p) * span(p.left ?? 0, p.right ?? 1)
   return e.fixed * (e.banded ? covered : 1) + inside * covered
 }
@@ -124,6 +124,8 @@ const CLOUDS_ONLY = { param: "program", is: ["clouds"] } as const
 const cloudsOnly = (def: ParamDef): ParamDef => ({ ...def, only: CLOUDS_ONLY })
 const MIST_ONLY = { param: "program", is: ["mist"] } as const
 const mistOnly = (def: ParamDef): ParamDef => ({ ...def, only: MIST_ONLY })
+const AURORA_ONLY = { param: "program", is: ["aurora"] } as const
+const auroraOnly = (def: ParamDef): ParamDef => ({ ...def, only: AURORA_ONLY })
 
 /**
  * How many times over a terrain's land is drawn: steep land (tall for its
@@ -201,6 +203,7 @@ export const PROGRAM_EXAMPLES: Record<Program, Params> = {
   sea: { type: "shader", program: "sea", colors: ["ground", "horizon", "sky-mid", "sun"], scale: 6, octaves: 4, stretch: 2.5 },
   clouds: { type: "shader", program: "clouds", colors: [{ mix: ["sky-mid", "ground"], t: 0.35 }, "haze", "glow", "sun"], top: "bar", feather: 120, bottom: "horizon", scale: 3, stretch: 1.6, octaves: 5, coverage: 0.4, resolution: 0.5 },
   mist: { type: "shader", program: "mist", colors: ["far", "haze", "glow"], top: { at: "horizon", d: -0.25 }, feather: 80, floor: { at: "horizon", d: 0.03 }, rise: 70, fog: 4, wisp: 0.8, scale: 2.2, stretch: 3.5, octaves: 5, resolution: 0.5 },
+  aurora: { type: "shader", program: "aurora", colors: [{ mix: ["green", "white"], t: 0.25 }, "green", { mix: ["magenta", "blue"], t: 0.4 }], blend: "add", top: "bar", feather: 120, bottom: "horizon", hem: { at: "horizon", d: -0.15 }, curtains: 2, fold: 0.6, height: 150, rays: 0.6, scale: 1.6 },
 }
 
 /** A grooves layer's disc, its anchors resolved to design px and its label to hex. */
@@ -253,7 +256,7 @@ export const GL_PRIMITIVES: Primitive[] = [
       contrast: num(0.2, 3, 1, "how hard the ramp is driven (mesh: how crisp the blend is)"),
       lines: int(2, 80, 18, "contours: lines across the value range"),
       lineWidth: num(0.5, 6, 1.2, "contours: line width, px at 1080p"),
-      top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers (sea: never above the scene's horizon; clouds and mist: \"bar\" or below, clear of the bar band)" },
+      top: { kind: "pos", axis: "y", default: 0, help: "top of the band it covers (sea: never above the scene's horizon; clouds, mist and aurora: \"bar\" or below, clear of the bar band)" },
       bottom: { kind: "pos", axis: "y", default: 1, help: "bottom of the band (clouds: never below the scene's horizon)" },
       left: { kind: "pos", axis: "x", default: 0, help: "left edge of what it covers (a hard edge)", absent: "left out: the canvas's left edge" },
       right: { kind: "pos", axis: "x", default: 1, help: "right edge of what it covers (a hard edge)", absent: "left out: the canvas's right edge" },
@@ -296,11 +299,18 @@ export const GL_PRIMITIVES: Primitive[] = [
       rise: mistOnly(num(10, 400, MIST.rise, "mist: how high the bank reaches: it thins by e every rise px above its floor, at 1080p")),
       fog: mistOnly(num(0.5, 12, MIST.fog, "mist: how thick the bank is, its optical depth at the floor (higher: opaque further up, and denser fog shades toward the shade color)")),
       wisp: mistOnly(num(0, 2, MIST.wisp, "mist: how ragged the bank's top is, in e-folds of rise per deviation of the noise (0: a smooth bank)")),
+      curtains: auroraOnly(int(1, 3, AURORA.curtains, "aurora: how many curtains; each one behind stands 70 px higher (at 1080p) and dimmer")),
+      hem: auroraOnly({ kind: "pos", axis: "y", default: AURORA.hem, help: "aurora: the lowest hem's baseline; every hem rises from its own baseline, never below this" }),
+      fold: auroraOnly(num(0, 1, AURORA.fold, "aurora: how far the hems fold into S-bends (each rises up to 120 px times fold above its baseline, at 1080p)")),
+      height: auroraOnly(num(20, 600, AURORA.height, "aurora: how tall the curtains glow: their light falls by e every height px above the hem, at 1080p")),
+      rays: auroraOnly(num(0, 1, AURORA.rays, "aurora: how strongly the curtains are combed into vertical rays (0: smooth)")),
     },
     check: (p) => {
       if (p.program === "sea" && (p.colors as unknown[]).length !== 4) return 'program "sea" takes 4 colors: deep water, the sky low, the sky high and the glint'
       if (p.program === "clouds" && (p.colors as unknown[]).length !== 4) return 'program "clouds" takes 4 colors: shadow, body, lit and rim'
       if (p.program === "mist" && (p.colors as unknown[]).length !== 3) return 'program "mist" takes 3 colors: shade, body and lit'
+      if (p.program === "aurora" && (p.colors as unknown[]).length !== 3) return 'program "aurora" takes 3 colors: hem, body and crown'
+      if (p.program === "aurora" && p.blend !== "add") return 'program "aurora" adds light: set blend to "add"'
       const l = p.left
       const r = p.right
       return typeof l === "number" && typeof r === "number" && r <= l ? "right must be right of left" : null
@@ -350,6 +360,7 @@ export const GL_PRIMITIVES: Primitive[] = [
         ...(p.program === "sea" ? { swell: N(p.swell), glint: N(p.glint), shininess: N(p.shininess), haze: N(p.haze) } : {}),
         ...(p.program === "clouds" ? { coverage: N(p.coverage), softness: N(p.softness), lining: N(p.lining), thickness: N(p.thickness) } : {}),
         ...(p.program === "mist" ? { floor: e.y(p.floor), rise: N(p.rise), fog: N(p.fog), wisp: N(p.wisp) } : {}),
+        ...(p.program === "aurora" ? { curtains: N(p.curtains), hem: e.y(p.hem), fold: N(p.fold), height: N(p.height), rays: N(p.rays) } : {}),
       }
       if (p.program === "grooves") job.disc = grooveDisc(p, e)
       return embed(e, e.gl(job), job.blend)
