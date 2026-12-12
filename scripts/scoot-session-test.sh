@@ -106,9 +106,12 @@ log() {
     n=0
     if [ -f "$S/calls-seq" ]; then n=$(cat "$S/calls-seq"); fi
     n=$((n + 1)); printf '%s' "$n" >"$S/calls-seq"
-    printf '%s: systemctl' "$n" >>"$S/calls.log"
-    for a in "$@"; do printf ' %s' "$a" >>"$S/calls.log"; done
-    printf '\n' >>"$S/calls.log"
+    # One write per line: a bus waiter runs beside each `show`, and a
+    # line built from several appends interleaves with its and hides the
+    # call from the greps (show_count undercounts).
+    line="$n: systemctl"
+    for a in "$@"; do line="$line $a"; done
+    printf '%s\n' "$line" >>"$S/calls.log"
 }
 [ "${1:-}" = "--user" ] && shift
 log "$@"
@@ -116,10 +119,18 @@ log "$@"
 # exists every manager call fails, the way `systemctl --user` exits 1 when
 # the manager's socket is gone. The bus (fake busctl below) stays up
 # through it, as the real user bus does through a daemon-reexec.
+# Each refused ActiveState `show` (an unanswered liveness re-ask) adds
+# a line to $HARNESS_STATE/shows-unanswered, one write each.
+refuse() {
+    case " $* " in
+        *" show -p ActiveState "*) printf 'x\n' >>"$S/shows-unanswered" ;;
+    esac
+    exit 1
+}
 if [ -f "$S/manager-down" ]; then
     case "${1:-}" in
         list-units|show|show-environment|set-environment|unset-environment|import-environment|start|stop|reset-failed)
-            exit 1 ;;
+            refuse "$@" ;;
     esac
 fi
 # No manager at all (gh-462: a `user-light` login never starts
@@ -160,10 +171,17 @@ case "${1:-}" in
             esac
         done
         case "$prop" in
-            ActiveState) printf '%s\n' "$(state_of "$unit")" ;;
-            ExecMainStatus) printf '0\n' ;;
-            *) printf '\n' ;;
+            ActiveState) answer="$(state_of "$unit")" ;;
+            ExecMainStatus) answer=0 ;;
+            *) answer="" ;;
         esac
+        # A call that spans the start of an outage fails too: the manager
+        # must be up for the whole call, as a real call caught by a
+        # re-exec gets no reply. Checking the flag only on entry lets a
+        # `show` that straddles a driver's "down flag, then stop" read
+        # the stop as a definite answer from a manager that is down.
+        [ -f "$S/manager-down" ] && refuse show "$@"
+        printf '%s\n' "$answer"
         exit 0 ;;
     show-environment) cat "$S/env-manager" 2>/dev/null; exit 0 ;;
     set-environment)
@@ -244,9 +262,9 @@ S="$HARNESS_STATE"
 n=0
 if [ -f "$S/calls-seq" ]; then n=$(cat "$S/calls-seq"); fi
 n=$((n + 1)); printf '%s' "$n" >"$S/calls-seq"
-printf '%s: dbus-update-activation-environment' "$n" >>"$S/calls.log"
-for a in "$@"; do printf ' %s' "$a" >>"$S/calls.log"; done
-printf '\n' >>"$S/calls.log"
+line="$n: dbus-update-activation-environment"
+for a in "$@"; do line="$line $a"; done
+printf '%s\n' "$line" >>"$S/calls.log"
 if [ "${DBUS_FAIL:-0}" = 1 ]; then exit 1; fi
 [ "${1:-}" = "--systemd" ] && shift
 [ "${1:-}" = "--all" ] && shift && {
@@ -285,9 +303,9 @@ S="$HARNESS_STATE"
 n=0
 if [ -f "$S/calls-seq" ]; then n=$(cat "$S/calls-seq"); fi
 n=$((n + 1)); printf '%s' "$n" >"$S/calls-seq"
-printf '%s: busctl' "$n" >>"$S/calls.log"
-for a in "$@"; do printf ' %s' "$a" >>"$S/calls.log"; done
-printf '\n' >>"$S/calls.log"
+line="$n: busctl"
+for a in "$@"; do line="$line $a"; done
+printf '%s\n' "$line" >>"$S/calls.log"
 args=""
 for a in "$@"; do
     case "$a" in
@@ -352,9 +370,9 @@ S="$HARNESS_STATE"
 n=0
 if [ -f "$S/calls-seq" ]; then n=$(cat "$S/calls-seq"); fi
 n=$((n + 1)); printf '%s' "$n" >"$S/calls-seq"
-printf '%s: loginctl' "$n" >>"$S/calls.log"
-for a in "$@"; do printf ' %s' "$a" >>"$S/calls.log"; done
-printf '\n' >>"$S/calls.log"
+line="$n: loginctl"
+for a in "$@"; do line="$line $a"; done
+printf '%s\n' "$line" >>"$S/calls.log"
 if [ -f "$S/session-class" ]; then cat "$S/session-class"; exit 0; fi
 exit 1
 EOF
@@ -368,9 +386,9 @@ S="$HARNESS_STATE"
 n=0
 if [ -f "$S/calls-seq" ]; then n=$(cat "$S/calls-seq"); fi
 n=$((n + 1)); printf '%s' "$n" >"$S/calls-seq"
-printf '%s: systemd-cat' "$n" >>"$S/calls.log"
-for a in "$@"; do printf ' %s' "$a" >>"$S/calls.log"; done
-printf '\n' >>"$S/calls.log"
+line="$n: systemd-cat"
+for a in "$@"; do line="$line $a"; done
+printf '%s\n' "$line" >>"$S/calls.log"
 cat >>"$S/journal.log"
 EOF
 
@@ -478,7 +496,7 @@ new_test() {
         "$HARNESS_STATE/env-at-graphical" "$HARNESS_STATE/manager-down" \
         "$HARNESS_STATE/bus-call-fail" "$HARNESS_STATE/wait-ready" \
         "$HARNESS_STATE/no-manager" "$HARNESS_STATE/session-class" \
-        "$HARNESS_STATE/journal.log"
+        "$HARNESS_STATE/journal.log" "$HARNESS_STATE/shows-unanswered"
     unset XDG_SESSION_ID
     export ANSWER_AFTER=3 DBUS_FAIL=0
     unset FOREIGN_SOCKET
@@ -491,6 +509,10 @@ set_state() { printf '%s' "$2" >"$HARNESS_STATE/active/$1"; }
 env_has() { grep -q "^$1=" "$HARNESS_STATE/env-manager" 2>/dev/null; }
 call_index() { grep -n -F "$1" "$HARNESS_STATE/calls.log" | head -1 | cut -d: -f1; }
 show_count() { grep -c -F "show -p ActiveState" "$HARNESS_STATE/calls.log" 2>/dev/null || printf '0'; }
+# Liveness re-asks the fake manager refused (down at the start or the end
+# of the call): the outage's own count, untouched by rounds answered
+# before it.
+unanswered_count() { grep -c . "$HARNESS_STATE/shows-unanswered" 2>/dev/null || printf '0'; }
 
 # Run the launcher in the background; the caller drives the session
 # (flips service state to end it) and waits. The exit status lands in
@@ -861,30 +883,31 @@ ok "T13: recovered session quits cleanly"
 # then the manager answers "down". Polling through the outage ends the
 # session at once; blocking on the fresh waiter -- whose baseline
 # already includes the stop, so nothing will ever wake it -- stalls to
-# the wait's timeout. Driver order (down flag first, then the stop)
-# guarantees the wake's re-ask lands in the window whatever the
-# scheduler does: pre-flip the launcher is blocked in its waiter with
-# no round in flight, so on the unfixed code exactly one more `show`
-# ever lands (the wake's re-ask) and the gate below never passes.
+# the wait's timeout. Driver order: down flag first, then the stop.
+# Every re-ask from the flag on is refused (the fake also refuses a
+# `show` the flag catches mid-call), so the wake's re-ask is always
+# unanswered, and a round still in flight at the flip can only add
+# refusals, never a definite answer. The gate counts refusals, not
+# shows: on the unfixed loop at most two ever land (that in-flight
+# round's, then the wake's) before it blocks on a waiter that saw the
+# stop, so it fails here or, at the latest, below.
 new_test 14
 start_launcher
 wait_blocked "T14"
-c0="$(show_count)"
 : >"$HARNESS_STATE/manager-down"
 set_state scoot.service inactive
-# The launcher must keep re-asking through the outage (each unanswered
-# re-ask is one more `show`): two more within 5 s. The fixed loop
-# lands them in milliseconds (its `sleep 1` is instant under the fake);
-# the unfixed loop blocks on the fresh waiter after the first and the
-# count sticks at c0+1.
+# The launcher must keep re-asking through the outage: three refused
+# re-asks within 5 s. The fixed loop lands them in milliseconds (its
+# `sleep 1` is instant under the fake); the unfixed loop blocks on the
+# fresh waiter after at most two and the count sticks.
 i=0
 while [ "$i" -lt 50 ]; do
-    [ "$(show_count)" -ge "$((c0 + 2))" ] && break
+    [ "$(unanswered_count)" -ge 3 ] && break
     "$REAL_SLEEP" 0.1
     i=$((i + 1))
 done
-[ "$(show_count)" -ge "$((c0 + 2))" ] \
-    || bad "T14: launcher stopped asking while the manager was down (shows stuck at $(show_count), was $c0)"
+[ "$(unanswered_count)" -ge 3 ] \
+    || bad "T14: launcher stopped asking while the manager was down ($(unanswered_count) re-asks refused, want 3)"
 ok "T14: unanswered re-asks poll through the outage instead of blocking on a fresh waiter"
 # The outage over and the service down, the session must end at once:
 # gone within ~2 s, not at the wait's timeout.
