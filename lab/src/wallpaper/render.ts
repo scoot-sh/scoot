@@ -128,6 +128,13 @@ export interface Rendered {
    * (`opts.idMap`, the ID-map debug view); else null.
    */
   ids: GbufferJob | null
+  /**
+   * The body's top-level markup, one entry per layer as drawn (after a
+   * filter layer's wrap and a shadow's swap): `svg` ends with
+   * `parts.join("")` and `</svg>`. The bake splits the picture at its GL
+   * layers' embeds with it (scripts/bake.cjs compositePlan).
+   */
+  parts: string[]
 }
 
 /**
@@ -290,11 +297,11 @@ export function renderSpec(
       } catch (e) {
         errors.push(`style: ${(e as Error)?.message ?? String(e)}`)
       }
-    return { svg: document(c, outputs.join(""), w, h), grain: spec.grain, subjects, errors, palette, comp, gl: { jobs, pending }, style, ids }
+    return { svg: document(c, outputs.join(""), w, h), grain: spec.grain, subjects, errors, palette, comp, gl: { jobs, pending }, style, ids, parts: outputs }
   } catch (e) {
     // Out of memory joining, or anything else: an empty picture and the reason.
     errors.push(`render: ${(e as Error)?.message ?? String(e)}`)
-    return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp, gl: { jobs, pending }, style: null, ids: null }
+    return { svg: document({ ...c, defs: [] }, "", w, h), grain: spec.grain, subjects: [], errors, palette, comp, gl: { jobs, pending }, style: null, ids: null, parts: [] }
   }
 }
 

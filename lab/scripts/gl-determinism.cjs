@@ -2,10 +2,20 @@
 // Check that scenes bake to the same bytes every time, those with WebGL
 // layers (shader, terrain3d, scene3d), filter layers (duotone, pixelate,
 // outline) or a style chain above all: each scene under each look is
-// rendered twice in one browser and once more in a fresh one, and compared
-// at three points: each GL layer's raw RGBA (a 64-bit hash), its encoded
-// bitmap (SHA-256), and the final WebP (SHA-256), which includes the style
-// chain's output.
+// rendered twice in one browser and once more in a fresh one, the way the
+// bake renders it (scripts/bake.cjs: GL layers composited straight onto the
+// canvas, or embedded as data URLs where a scene draws one again inside
+// other markup), and compared at three points: each GL layer's raw RGBA (a
+// 64-bit hash), its encoded bitmap (SHA-256; only on the data-URL path and
+// for a G-buffer ID bitmap), and the final WebP (SHA-256), which includes
+// the style chain's output.
+//
+// In the fresh browser, each scene whose GL layers are composited is baked
+// once more with each GL bitmap embedded in the SVG losslessly (PNG), the
+// way the data-URL path composites, and the two pictures must pass the
+// perceptual gates (src/wallpaper/perceptual.ts; on the bake's own
+// toolchain they are the same pixels): premultiplied alpha, the add blend
+// and a part-resolution layer's stretch composite as the SVG does.
 // CI's GL determinism job (lab-gl) runs it with the pinned Chromium
 // (nixpkgs', from the flake) whenever the wallpaper renderer, the scenes or
 // the bake scripts change; run it yourself after touching src/wallpaper/gl/,
@@ -46,12 +56,17 @@
 //     lining 0, and still follows the sun with no lining;
 //   - the bake's rasterizer composites an embed with
 //     mix-blend-mode:plus-lighter as dst + src (the `add` blend) and a
-//     half-size bitmap stretched over the canvas.
+//     half-size bitmap stretched over the canvas;
+//   - a G-buffer ID draw reuses its pooled render targets: a second draw at
+//     one size makes none, and draws the same pixels;
+//   - the bake's direct composite of an added half-resolution layer and a
+//     quarter-resolution one over it, and of a terrain under a chain that
+//     reads the G-buffer, repeats and looks like the lossless data-URL embed.
 
 const crypto = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
-const { MSAA_SAMPLES, bakeLimits, chainBuffers, closeBrowser, drawHashed, estimateBytes, glBundle, open, paletteOf, rasterize, withDeadline } = require("./bake.cjs")
+const { bakeLimits, closeBrowser, decodeRgba, glBundle, open, paletteOf, rasterWithGl, renderWithGl, withDeadline } = require("./bake.cjs")
 
 const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.ts")
 // The chain --styles appends: every fixture kind, in class order, noise
@@ -96,6 +111,7 @@ async function main() {
   const { renderSpec, defaultGeometry } = await import("../src/wallpaper/render.ts")
   const { derivePalette } = await import("../src/wallpaper/palette.ts")
   const { jobKey } = await import("../src/wallpaper/gl/jobs.ts")
+  const { comparePerceptual } = await import("../src/wallpaper/perceptual.ts")
   if (styles) (await import("../tests/chain/fixture-stages.ts")).registerFixtureStages()
   const bundle = await glBundle(styles ? FIXTURE_PAGE : undefined)
   const SUFFIX = " +chain"
@@ -128,23 +144,21 @@ async function main() {
     }
   const paletteFor = (look) => paletteOf(derivePalette, parse(fs.readFileSync(path.join(LOOKS, look, "look.toml"), "utf8")))
 
-  // One render of a scene under a look in `page`, bounded (bake.cjs): its GL layers' hashes, its G-buffer's and its WebP's.
-  const renderOne = async (page, scene, look) => {
+  // One render of a scene under a look in `page`, bounded and drawn as the bake does (bake.cjs): its GL layers' hashes, its G-buffer's and its WebP's.
+  // `as` swaps the bake's options ({ direct: false, png: true }: the lossless data-URL reference).
+  const renderOne = async (page, scene, look, as = {}) => {
     const spec = specOf(scene)
     const palette = paletteFor(look)
-    const geo = defaultGeometry(1920, 1080)
-    const first = renderSpec(spec, palette, geo, { w, h })
-    const mb = estimateBytes(w, h, first.gl.jobs, MSAA_SAMPLES, await chainBuffers(first.style, w, h)) / 1e6
-    if (mb > maxMb) throw new Error(`${scene} under ${look}: its buffers at ${w}x${h} come to about ${Math.round(mb)} MB, over --max-mb ${maxMb}: refusing to bake`)
-    const layers = []
-    const bitmaps = new Map()
-    for (const job of first.gl.jobs) {
-      const r = await drawHashed(page, job)
-      bitmaps.set(jobKey(job), r.url)
-      layers.push({ kind: job.id ? `${job.kind} ID` : job.kind, pixels: r.rgba, bitmap: sha(r.url) })
+    const ctx = { page, renderSpec, defaultGeometry, jobKey, maxMb, glLoaded: true, ...as }
+    let r
+    try {
+      r = await renderWithGl(ctx, spec, palette, { w, h })
+    } catch (e) {
+      throw new Error(`${scene} under ${look}: ${e.message}`)
     }
-    const r = renderSpec(spec, palette, geo, { w, h }, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
-    if (r.errors.length || r.gl.pending.length) throw new Error(`${scene} under ${look}: ${r.errors.join("; ") || "pending GL layers"}`)
+    if (r.errors.length) throw new Error(`${scene} under ${look}: ${r.errors.join("; ")}`)
+    const buf = await rasterWithGl(ctx, r, { w, h })
+    const layers = r.glLayers.map((l, i) => ({ kind: r.gl.jobs[i].id ? `${l.kind} ID` : l.kind, pixels: l.rgba, bitmap: l.bitmap }))
     const chain = r.style ? r.style.stages.map((s) => s.type).join(",") : null
     // The G-buffer as the chain reads it: the ID-mode SVG drawn and resolved.
     const ids = r.style?.gbuffer
@@ -163,7 +177,23 @@ async function main() {
           { job: r.style, w, h },
         )
       : null
-    return { layers, chain, ids, webp: sha(await rasterize(page, r.svg, w, h, r.grain, undefined, r.style)) }
+    // The WebP itself rides along for the reference comparison (left out of the comparison of runs).
+    const out = { layers, chain, ids, path: r.plan ? "direct" : r.gl.jobs.length ? "data-url" : "svg", webp: sha(buf) }
+    Object.defineProperty(out, "buf", { value: buf, enumerable: false })
+    return out
+  }
+  // Each directly composited result of a pass against the lossless data-URL reference, in `page`: the perceptual gates, and how many pixels differ.
+  const references = async (browser, page, results) => {
+    const bar = Math.round(defaultGeometry(w, h).barBottom)
+    const out = new Map()
+    for (const [key, res] of results) {
+      if (res.path !== "direct") continue
+      const [scene, look] = key.split(" @ ")
+      const ref = await withDeadline(browser, `${scene} under ${look} at ${w}x${h} (reference)`, maxMs, () => renderOne(page, scene, look, { direct: false, png: true }))
+      const [a, b] = [await decodeRgba(page, res.buf), await decodeRgba(page, ref.buf)]
+      out.set(key, comparePerceptual(a.rgba, b.rgba, w, h, bar))
+    }
+    return out
   }
   // One pass: every scene under every look, in one browser.
   const pass = async (browser, page) => {
@@ -173,7 +203,8 @@ async function main() {
     return out
   }
   let fingerprint = null
-  const run = async (times) => {
+  let refs = null
+  const run = async (times, withReferences = false) => {
     // Refuses a browser without WebGL2 on SwiftShader before any GL job draws.
     const { browser, page, toolchain } = await open()
     fingerprint ??= toolchain
@@ -181,28 +212,36 @@ async function main() {
       await page.addScriptTag({ content: bundle })
       const results = []
       for (let i = 0; i < times; i++) results.push(await pass(browser, page))
+      if (withReferences) refs = await references(browser, page, results[0])
       return results
     } finally {
       await closeBrowser(browser)
     }
   }
   const t0 = Date.now()
-  const checks = await sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec, derivePalette })
+  const checks = await sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec, derivePalette, comparePerceptual })
   const [a, b] = await run(2)
-  const [c] = await run(1)
+  const [c] = await run(1, true)
   const f = fingerprint
   console.log(`toolchain: Chromium ${f.chromium}, ${f.renderer}, CPU ${f.cpu ? f.cpu.relevant.join(" ") : "unknown"} (all flags ${f.cpu ? f.cpu.all : "unknown"})`)
   let bad = 0
   for (const [key, ra] of a) {
     const same = [b.get(key), c.get(key)].every((r) => JSON.stringify(r) === JSON.stringify(ra))
     if (!same) bad++
-    const gl = (ra.layers.map((l) => `${l.kind} rgba ${l.pixels} bitmap ${l.bitmap}`).join(", ") || "no GL layers") + (ra.chain ? `; chain ${ra.chain}` : "") + (ra.ids ? `; ids ${ra.ids}` : "")
-    console.log(`${same ? "same" : "DIFFERENT"}  ${key} (${w}x${h}): ${gl}; webp ${ra.webp}`)
+    const gl = (ra.layers.map((l) => `${l.kind} rgba ${l.pixels}${l.bitmap ? ` bitmap ${l.bitmap}` : ""}`).join(", ") || "no GL layers") + (ra.chain ? `; chain ${ra.chain}` : "") + (ra.ids ? `; ids ${ra.ids}` : "")
+    console.log(`${same ? "same" : "DIFFERENT"}  ${key} (${w}x${h}, ${ra.path}): ${gl}; webp ${ra.webp}`)
     if (!same) console.log(`  same browser: ${JSON.stringify(b.get(key))}\n  fresh browser: ${JSON.stringify(c.get(key))}`)
   }
+  let unlike = 0
+  for (const [key, p] of refs) {
+    if (!p.pass) unlike++
+    console.log(`${p.pass ? "alike" : "UNLIKE"}  ${key}: direct composite against the lossless data-URL embed: ${p.differing} px differ, max ΔE00 ${p.maxDeltaE.toFixed(3)}${p.pass ? "" : ` (${p.failures.join("; ")})`}`)
+  }
   console.log(bad ? `\nFAIL: ${bad} of ${a.size} differ` : `\nok: ${a.size} scene/look pairs, byte-identical across 3 renders (2 in one browser, 1 in a fresh one), ${((Date.now() - t0) / 1000).toFixed(1)} s`)
+  if (unlike) console.log(`FAIL: ${unlike} of ${refs.size} direct composites do not look like the data-URL embed`)
+  else console.log(`ok: ${refs.size} direct composites look like the lossless data-URL embed`)
   if (checks) console.log(`FAIL: ${checks} shared check(s) above`)
-  process.exit(bad || checks ? 1 : 0)
+  process.exit(bad || unlike || checks ? 1 : 0)
 }
 
 // --- what the programs share -------------------------------------------------------
@@ -239,7 +278,7 @@ void main() {
   outColor = vec4(s * 0.01 + 0.5);
 }`
 
-async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec, derivePalette }) {
+async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec, derivePalette, comparePerceptual }) {
   const P = await import("../src/wallpaper/gl/programs.ts")
   const { FOG_FIXTURE } = await import("../tests/fixtures/gl-programs.ts")
   // PRELUDE + SHADER_HEAD, without SHADER_MAIN (which needs shade()).
@@ -447,6 +486,58 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
     const okComp = near(comp.add, 0x80) && near(comp.normal, 0x70)
     if (!okComp) failed++
     console.log(`${okComp ? "ok  " : "FAIL"}  composite in the bake's rasterizer: add ${JSON.stringify(comp.add)} (want 128), normal ${JSON.stringify(comp.normal)} (want 112)`)
+
+    // 4. The G-buffer ID draws' pooled targets: the second draw at one size makes none and draws the same pixels.
+    {
+      const v = validateSpec({ version: 1, seed: 7, grain: 0, layers: [{ type: "sky" }, { type: "terrain3d", detail: 32 }], style: [{ type: "quantize", roles: ["ink", "paper"], dither: "none", layers: [1] }] })
+      if (!v.spec) throw new Error(v.errors.join("; "))
+      const idJob = renderSpec(v.spec, pal, defaultGeometry(1920, 1080), { w: 960, h: 540 }).gl.jobs.find((j) => j.id)
+      const pool = await page.evaluate((job) => {
+        const hash = (px) => {
+          let h = 0x811c9dc5
+          for (let i = 0; i < px.length; i++) h = Math.imul(h ^ px[i], 0x01000193) >>> 0
+          return h.toString(16)
+        }
+        const before = window.scootGl.glCache().idTargetsMade
+        const first = hash(window.scootGl.drawIdJobSync(job).pixels)
+        const made = window.scootGl.glCache().idTargetsMade - before
+        const second = hash(window.scootGl.drawIdJobSync(job).pixels)
+        const cache = window.scootGl.glCache()
+        return { made, again: cache.idTargetsMade - before - made, kept: cache.idTargets, first, second }
+      }, idJob)
+      const okPool = pool.made >= 1 && pool.again === 0 && pool.kept <= 2 && pool.first === pool.second
+      if (!okPool) failed++
+      console.log(`${okPool ? "ok  " : "FAIL"}  ID targets pooled: the first draw made ${pool.made}, the second ${pool.again} (${pool.kept} kept), pixels ${pool.first === pool.second ? "the same" : `${pool.first} then ${pool.second}`}`)
+    }
+
+    // 5. The direct composite of what no library scene has, against the lossless data-URL embed: an added layer at
+    // half resolution and a quarter-resolution one over it (the SVG stretches a blended image in a layer of its own);
+    // and a terrain whose style chain reads the G-buffer (its ID bitmap drawn first, the color layer composited).
+    {
+      const { jobKey } = await import("../src/wallpaper/gl/jobs.ts")
+      const fixtures = {
+        "an added half-resolution layer and a quarter-resolution one over it": { version: 1, seed: 5, grain: 0.04, layers: [{ type: "sky" }, { type: "sun" }, { type: "shader", program: "clouds", colors: ["black", "sky-mid", "horizon", "white"], top: "bar", feather: 60, bottom: 0.6, octaves: 3, blend: "add", resolution: 0.5 }, { type: "ridges" }, { type: "shader", program: "warp", colors: ["far", "horizon"], top: 0.8, octaves: 2, resolution: 0.25 }] },
+        "a terrain under a chain that reads the G-buffer": { version: 1, seed: 7, grain: 0, layers: [{ type: "sky" }, { type: "terrain3d", detail: 32 }, { type: "sun" }], style: [{ type: "quantize", roles: ["ink", "paper"], dither: "none", layers: [1] }] },
+      }
+      const size = { w: 1920, h: 1080 }
+      for (const [name, raw] of Object.entries(fixtures)) {
+        const v = validateSpec(raw)
+        if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
+        const bakeOf = async (as) => {
+          const ctx = { page, renderSpec, defaultGeometry, jobKey, glLoaded: true, ...as }
+          const r = await renderWithGl(ctx, v.spec, pal, size)
+          if (r.errors.length) throw new Error(`${name}: ${r.errors.join("; ")}`)
+          const buf = await rasterWithGl(ctx, r, size)
+          return { direct: !!r.plan, layers: r.glLayers.map((l) => l.rgba), img: await decodeRgba(page, buf) }
+        }
+        const [direct, again, ref] = [await bakeOf({}), await bakeOf({}), await bakeOf({ direct: false, png: true })]
+        const p = comparePerceptual(direct.img.rgba, ref.img.rgba, size.w, size.h, Math.round(defaultGeometry(1920, 1080).barBottom))
+        const same = JSON.stringify(direct.layers) === JSON.stringify(ref.layers) && JSON.stringify(direct.layers) === JSON.stringify(again.layers) && Buffer.compare(Buffer.from(direct.img.rgba), Buffer.from(again.img.rgba)) === 0
+        const okRef = direct.direct && p.pass && same && direct.layers.every(Boolean)
+        if (!okRef) failed++
+        console.log(`${okRef ? "ok  " : "FAIL"}  direct composite of ${name} (${direct.layers.length} GL job(s)${direct.direct ? "" : ", NOT composited directly"}): twice ${same ? "the same" : "DIFFERENT"}; against the lossless embed ${p.differing} px differ, max ΔE00 ${p.maxDeltaE.toFixed(3)}${p.pass ? "" : ` (${p.failures.join("; ")})`}`)
+      }
+    }
   } finally {
     await closeBrowser(browser)
   }
