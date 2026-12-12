@@ -55,6 +55,24 @@ let
     else
       name;
 
+  # One `programs.scoot.looks` item as the catalog reads it: an add-on
+  # look package (nix/look-addon.nix, such as `pkgs.scoot-look-evergreen`)
+  # becomes its look's source directory (`passthru.lookSource`, a plain
+  # path, so no import-from-derivation), after forcing the package's
+  # derivation so nixpkgs' licence check runs: an unfree add-on under
+  # `allowUnfree = false` fails the evaluation naming the package, exactly
+  # as installing it would. Any other package refuses; a name or a path
+  # goes through `migrateName`.
+  lookItem =
+    item:
+    if lib.isDerivation item then
+      if item ? lookSource then
+        builtins.seq item.drvPath item.lookSource
+      else
+        throw "programs.scoot.looks: the package `${item.name or "?"}` is not a scoot add-on look (no `lookSource`); a look goes as a shipped name, a path or an add-on look package such as pkgs.scoot-look-evergreen"
+    else
+      migrateName [ ] item;
+
   # Every directory under `looks/` carrying a manifest, sorted (like
   # every directory scan in the catalog: order among declared entries
   # is the catalog's own, and the runtime scan sorts within a
@@ -187,6 +205,7 @@ in
     lookFor
     retired
     migrateName
+    lookItem
     ;
 
   # A look's font package for `slot` (`ui`, `sans` or `mono`): the

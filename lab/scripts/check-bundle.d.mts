@@ -7,7 +7,8 @@ export function coverCredits(dir?: string, credits?: { photos: CoverCredit[] }):
 export function coverNotice(credits: { photos: CoverCredit[] }): string
 export type LookCredit = { title: string; author: string; credit: string; profile?: string; kind?: string; published: string; page: string; original: string; originalSize?: [number, number]; originalSha256?: string; license: string; licenseUrl: string; evidence: string[]; provenance?: string; transforms: string[]; files: { file: string; sha256: string; bytes: number; crop?: [number, number, number, number] }[] }
 export const WALLPAPER_CREDITS: string
-export function lookCredits(dir: string, credits?: LookCredit): { hashes: Set<string>; errors: string[] }
+export const FREE_WALLPAPER_LICENSES: string[]
+export function lookCredits(dir: string, credits?: LookCredit): { hashes: Set<string>; errors: string[]; license: string | null }
 export function shippedWallpapers(...looksDirs: string[]): Set<string>
 export function shippedWallpapersChecked(looksDirs: string[]): { hashes: Set<string>; errors: string[] }
 export function creditedLooks(...looksDirs: string[]): { look: string; credits: LookCredit }[]

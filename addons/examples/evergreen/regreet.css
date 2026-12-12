@@ -1,0 +1,64 @@
+/* The "evergreen" look for ReGreet: Evergreen's palette.
+ * Pair it with `application_prefer_dark_theme = true`.
+ *
+ * Copy this beside your NixOS configuration and point
+ * `services.displayManager.regreet.extraCss` at it.
+ *
+ * The card rules scope to `frame.background`, not bare `frame`: ReGreet's
+ * login card and its clock card both carry the `background` CSS class, while
+ * the empty notification bar above Reboot/Power Off carries none. A bare
+ * `label` rule inks button labels too, so the colored buttons below name
+ * their labels explicitly.
+ */
+window {
+  font-family: "Inter";
+}
+frame.background {
+  background-color: alpha(#121212, 0.88);
+  border-radius: 14px;
+  padding: 20px 26px;
+  box-shadow: 0 10px 32px alpha(#000000, 0.35);
+  color: #ebebeb;
+}
+frame.background > border {
+  border: none;
+}
+label {
+  color: #ebebeb;
+}
+button, entry, dropdown > button, combobox > box > button {
+  border-radius: 10px;
+}
+entry, dropdown > button, combobox > box > button, button.image-button {
+  background: #1f1f1f;
+  color: #ebebeb;
+  border: 1px solid #363636;
+}
+button.suggested-action {
+  background: #5cc58a;
+  border: none;
+  padding: 6px 18px;
+}
+button.suggested-action label {
+  color: #121212;
+}
+button.suggested-action:hover {
+  background: #86dcaa;
+}
+button.destructive-action {
+  background: alpha(#121212, 0.88);
+  border: 2px solid alpha(#f2604e, 0.7);
+  padding: 4px 16px;
+}
+button.destructive-action label {
+  color: #f2604e;
+}
+button.destructive-action:hover {
+  background: #f2604e;
+}
+button.destructive-action:hover label {
+  color: #121212;
+}
+entry:focus-within {
+  outline-color: #2b8a55;
+}

@@ -146,6 +146,58 @@ look and removes the retired looks it installed earlier. On a plain binary
 install, run `scoot look sync`. A look of your own with a retired name is
 still yours and wins; rename it in your config to stop the note.
 
+### Add-on looks
+
+An add-on look ships outside the eight, so it is never scoot's default and
+nothing installs it unless you ask. There is one:
+
+| Look | Ring / background | Wallpaper | |
+|---|---|---|---|
+| [`evergreen`](https://github.com/scoot-sh/scoot/tree/main/addons/looks/evergreen) | pine `#2b8a55` ring, mint-pine `#5cc58a` accent, on near-black `#121212` | a lone fir on a white snowfield ("snowy pine", photo by Cristina Gottardi, [Unsplash License](https://unsplash.com/license)) | ![The evergreen look's chrome: a near-black capsule bar over two near-black terminal columns and a pine-green focus ring, over a flat snow-grey fill standing in for the photo](../../../assets/evergreen-preview.webp) |
+
+evergreen is high contrast: near-black bar, windows, popups, launcher and
+notifications over bright snow, text at 15.7:1, and one green. Its polarity
+is `dark`, because polarity describes the chrome, not the wallpaper. The
+preview above shows the chrome over the look's fill, not the photo: this
+site carries only free images.
+
+The Unsplash License lets anyone use and share the photo, but it is not a
+free licence: it forbids selling it unmodified and compiling photos into a
+service like Unsplash. So the add-on is its own package, and nixpkgs
+counts it unfree (redistributable). Allow it by name:
+
+```nix title="configuration.nix (or home.nix with standalone home-manager)"
+nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "scoot-look-evergreen" ];
+```
+
+Then add it to the catalog from the flake's overlay and pick it:
+
+```nix title="configuration.nix and home.nix"
+programs.scoot = {
+  looks = [ "afterglow" "linen" pkgs.scoot-look-evergreen ];
+  look = "evergreen";
+};
+```
+
+`looks` replaces the default list (every shipped look), so name the shipped
+looks you keep. Without the allowance, evaluation stops with nixpkgs'
+refusal, naming `scoot-look-evergreen`; nothing else changes. On NixOS,
+`environment.systemPackages = [ pkgs.scoot-look-evergreen ];` alone also
+makes it a choice for `scoot look apply evergreen` and the picker.
+
+Without Nix, copy it from a checkout of the repository into your own
+looks:
+
+```sh
+mkdir -p ~/.local/share/scoot/user-looks
+cp -r addons/looks/evergreen ~/.local/share/scoot/user-looks/
+scoot look apply evergreen
+```
+
+Its example desktop is in
+[`addons/examples/evergreen/`](https://github.com/scoot-sh/scoot/tree/main/addons/examples/evergreen),
+used like the [example desktops](#the-example-desktops) above.
+
 ### Where looks live
 
 Each look's tokens live in `looks/<name>/look.toml`, in the [look

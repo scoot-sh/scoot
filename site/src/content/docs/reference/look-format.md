@@ -38,6 +38,14 @@ directory. Installed looks (someone else's) apply but never serve as an
 optional in one file and required after `extends` resolves, so a child
 with `extends = "base"` writes only its overrides.
 
+`polarity`, `dark` or `light`, describes the chrome: light text on dark
+panels, or the reverse. It says nothing about the wallpaper, so a dark
+look can wear a bright photo (the [evergreen
+add-on](../scoot/theming.md#add-on-looks) is near-black chrome over
+snow). Dark mode for apps, the terminal's color theme and a wallpaper
+`variant`'s `scheme` follow it; the lock screen's scrim follows
+`background`, dark under dark chrome.
+
 ```toml
 schema = 1
 name = "dusk"

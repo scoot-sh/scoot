@@ -51,6 +51,12 @@ they come from the binary cache. With the overlay applied, the modules'
 `package` and `wallpaper.package` default to them. On macOS it adds only
 the client-only `scoot`. It never adds `scootbar-demo`.
 
+On every platform it also adds `pkgs.scoot-look-evergreen`, an
+[add-on look](../scoot/theming.md#add-on-looks). That one is built from
+your own package set, not the flake's, and it is unfree, so nixpkgs
+refuses it unless you allow it. Nothing uses it until you add it to
+`programs.scoot.looks`.
+
 Keep the flake's inputs following your nixpkgs, or the modules build
 against a second nixpkgs:
 

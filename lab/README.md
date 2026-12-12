@@ -113,7 +113,17 @@ A shipped look whose wallpaper is a third-party photo (afterglow and
 linen) carries a `credits.json` of the same shape beside it, one entry
 per wallpaper file. The bundle gate checks each entry against its file
 (hash, size, licence) and fails on a mismatch, and `vite-licenses.ts`
-adds the credit to `THIRD-PARTY-LICENSES.txt`.
+adds the credit to `THIRD-PARTY-LICENSES.txt`. A shipped look's wallpaper
+must be under a free licence (`FREE_WALLPAPER_LICENSES`: CC0, the Public
+Domain Mark, CC BY).
+
+An add-on look (`../addons/looks/`, evergreen) wears a photo under a
+licence that is not free, the Unsplash License. The lab lists it after the
+shipped looks with its tokens and example desktop but without its
+wallpaper: it draws the look's fill there (fidelity gap
+`addon-wallpaper-fill`). To see the photo locally, run the lab with
+`SCOOT_LAB_UNFREE=1 pnpm dev`. Never publish that build: the bundle gate
+refuses it.
 
 To build and check the bundle by hand:
 

@@ -546,6 +546,10 @@ export const NATIVE_EFFECTS = [
  */
 export const LAB_APPROXIMATIONS = [
   {
+    id: "addon-wallpaper-fill",
+    what: "An add-on look (../addons/looks/: evergreen) wears a photo whose licence is not free, so the published lab carries none of its wallpaper files and draws the look over its `[wallpaper] fill` (evergreen: #dfdfdf, the snow's mean grey). Natively, with the add-on installed, scootbg shows the photo. A local run with SCOOT_LAB_UNFREE=1 loads the photo and matches native; the chrome, ring, bar, popups and lock are the same either way, and the lock's scrim solves over the fill instead of the snow, which differ by a few levels of grey. The look picker lists the shipped catalog, as a default install does; natively an installed add-on is listed beside it.",
+  },
+  {
     id: "toast-size",
     what: "The volume/brightness toast is a fixed 14 em wide in the lab; natively the popup is sized to its text plus the 13 em minimum (close to 14 em for the volume/brightness values, and wider rather than clipped for a muted microphone line). Both draw the same surface, text row and slider widget; the lab positions it from the volume module's measured rect (the bar's right end when the module is not placed), the same anchor the native popup is given.",
   },

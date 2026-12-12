@@ -309,6 +309,27 @@ aspirational adds baked glass under the bar and the windows.
 | **Matte Ink** | Stealth, mono, square | `#121212`, `#bebebe`, amber `#e68e0d` | an amber halftone sun | Native today; the cheapest look with character |
 | **Graphite** | Linear-grade neutral | `#0f1011`, `#f7f8f8`, indigo `#7170ff` | an indigo bloom over a dot grid | Inter at `fonts.ui-weight = 500` (Linear's 510 is between Inter's static faces, so the lab and a static install would draw 600 for it) |
 
+## Add-on looks
+
+Add-on looks live in `../addons/looks/`, outside the shipped catalog,
+because their wallpaper's licence is not free. None is ever a default.
+
+### Evergreen
+
+A hybrid: dark, high-contrast chrome over a bright photo. The photo is
+"snowy pine" by Cristina Gottardi (Unsplash License): a lone fir on white
+snow, in black and white. Every crop (16:9, 16:10, 21:9, 9:16) puts the
+tree in the right third, clear of two 1/3 columns from the left.
+
+The chrome is near-black (`#121212`, surface `#1a1a1a`): the bar, the
+frames, the popups, the launcher and the cards. Text is the snow at its
+brightest (`#ebebeb`, 15.7:1). The photo has no color, so the one green
+(`#5cc58a` accent, `#2b8a55` ring) is the color the pine would have.
+Foot is at 0.9, so fg reads at least 12.2:1 behind a window over any
+wallpaper, white included (`scoot-look contrast`). Polarity is `dark`: it describes the chrome, and the lock scrim
+follows the near-black background. The public lab draws the fill
+`#dfdfdf` where the photo would be (`addon-wallpaper-fill`).
+
 ## Wallpapers: the procedural generator
 
 Every lab wallpaper is a scene spec rendered by the generator in

@@ -35,6 +35,7 @@ const BIN = process.env.SCOOT_LOOK_BIN
 const REQUIRE = process.env.SCOOT_LOOK_REQUIRE === "1"
 const LOOKS = fileURLToPath(new URL("../../looks", import.meta.url))
 const LAB_LOOKS = fileURLToPath(new URL("../src/looks", import.meta.url))
+const ADDON_LOOKS = fileURLToPath(new URL("../../addons/looks", import.meta.url))
 const looksIn = (root: string) => (existsSync(root) ? readdirSync(root).filter((d) => existsSync(join(root, d, "look.toml"))) : [])
 const ORIGINS: Origin[] = ["user", "shipped"]
 
@@ -94,16 +95,19 @@ describe("parity with scoot-look validate", () => {
   }
   afterAll(() => root && rmSync(root, { recursive: true, force: true }))
 
-  it("covers every shipped and lab look, and loads them all", () => {
+  it("covers every shipped, add-on and lab look, and loads them all", () => {
     expect(PRESETS.filter((p) => p.origin === "shipped").map((p) => p.name).sort()).toEqual(looksIn(LOOKS).sort())
+    expect(PRESETS.filter((p) => p.origin === "addon").map((p) => p.name).sort()).toEqual(looksIn(ADDON_LOOKS).sort())
     expect(PRESETS.filter((p) => p.origin === "lab").map((p) => p.name).sort()).toEqual(looksIn(LAB_LOOKS).sort())
     expect(PRESET_ERRORS).toEqual([])
   })
 
-  // Lab looks are proposals to ship, so they are held to the shipped origin too.
+  // Lab looks are proposals to ship, and add-on looks are held to the same
+  // bar as the shipped ones, so all are validated as the shipped origin.
   it("agrees on every preset directory, as a file and as the lab exports it", () => {
+    const rootOf = { shipped: LOOKS, addon: ADDON_LOOKS, lab: LAB_LOOKS } as const
     for (const p of PRESETS) {
-      const dir = join(p.origin === "shipped" ? LOOKS : LAB_LOOKS, p.name)
+      const dir = join(rootOf[p.origin], p.name)
       const real = runBin([dir, "--origin", "shipped"])
       expect(real.verdict, `${p.origin} ${p.name}: ${real.out}`).toBe("accept")
       const text = readFileSync(join(dir, "look.toml"), "utf8")

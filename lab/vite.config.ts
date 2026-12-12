@@ -11,7 +11,15 @@ import { trialMetaTags } from "./origin-trial.mjs"
 // the presets can never drift from the files scoot ships. `fs.allow` lets
 // the dev server serve those and the lab itself, and nothing else in the
 // repository.
-const allow = ["./", "../looks", "../docs/examples", "../crates/scootbar/default-bar.toml"].map((p) => fileURLToPath(new URL(p, import.meta.url)))
+const allow = ["./", "../looks", "../docs/examples", "../addons/looks", "../addons/examples", "../crates/scootbar/default-bar.toml"].map((p) => fileURLToPath(new URL(p, import.meta.url)))
+
+// The add-on looks' photos are not free, so the lab shows them only in a
+// local run that asks: with SCOOT_LAB_UNFREE=1, src/tokens/presets.ts's
+// `./addon-wallpapers` resolves to the module that imports them; otherwise
+// to the empty one, and no build carries them (scripts/check-bundle.mjs
+// refuses them besides).
+const unfree = process.env.SCOOT_LAB_UNFREE === "1"
+const alias = unfree ? [{ find: /^\.\/addon-wallpapers$/, replacement: fileURLToPath(new URL("./src/tokens/addon-wallpapers.unfree.ts", import.meta.url)) }] : []
 
 // The renderer's version for the bitmap cache's keys: a hash of the files
 // that decide a scene's pixels, so a bitmap cached by an older renderer is
@@ -75,6 +83,7 @@ export default defineConfig({
   plugins: [vue(), thirdPartyLicenses(), { name: "origin-trials", transformIndexHtml: () => trialMetaTags() }],
   define: { __RENDERER__: JSON.stringify(renderer.digest("hex").slice(0, 12)) },
   base: "./",
+  resolve: { alias },
   server: { fs: { allow } },
   // Only fonts are inlined (as data: URLs, under Vite's 4 KiB default): every
   // other asset imported as a URL is emitted as a file, which

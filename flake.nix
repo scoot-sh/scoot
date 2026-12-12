@@ -890,7 +890,15 @@
           "scootnotify"
           "scootlock"
           "scoot-globalshortcuts-portal"
-        ]) built;
+        ]) built
+        # The add-on looks (addons/looks/, nix/look-addon.nix): looks whose
+        # wallpaper is not free, outside scoot's own catalog. Built from the
+        # consumer's package set, so their `allowUnfree` decides; never in
+        # `packages` (see nix/look-addon.nix). Nothing installs one unless
+        # asked to.
+        // {
+          scoot-look-evergreen = final.callPackage ./nix/look-addon.nix { look = "evergreen"; };
+        };
 
       # `programs.scoot`: a home-manager module (per-user config file,
       # session script hook, portals.conf install) and a NixOS module

@@ -309,8 +309,19 @@ export function useWallpaper(t: ComputedRef<Theme>): ComputedRef<WallpaperPaint>
       const p = paintScene(scene)
       if (p) return p
     }
-    return { style: { background: wp.color ?? th.comp.background }, grain, scene: null, subjects: [] }
+    return { style: { background: flatOf(th) }, grain, scene: null, subjects: [] }
   })
+}
+
+/**
+ * The flat color a theme's wallpaper falls back to: the look's color, else,
+ * when it names an image the lab does not carry (an add-on look's photo in
+ * a public build), the image's fill, as scootbg draws around a picture;
+ * else the compositor background.
+ */
+export function flatOf(t: Theme): string {
+  const wp = t.r.wallpaper
+  return wp.color ?? (wp.image ? wp.fill : undefined) ?? t.comp.background
 }
 
 const KEY: InjectionKey<ComputedRef<WallpaperPaint>> = Symbol("wallpaper")

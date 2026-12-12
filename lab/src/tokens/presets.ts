@@ -6,6 +6,14 @@
 //   lab.wallpaper-scene) and its example desktop from
 //   ../docs/examples/<look>/ (scoot.toml, bar.toml, foot.ini, launch.toml,
 //   notify.toml);
+// - addon: the add-on looks in ../addons/looks/*/look.toml, with their
+//   example desktops from ../addons/examples/<look>/. They live outside the
+//   shipped catalog because their wallpaper is not free (evergreen wears an
+//   Unsplash License photo), so a public build carries their tokens but none
+//   of their wallpaper files: those load only from ./addon-wallpapers, which
+//   is empty unless vite.config.ts points it at addon-wallpapers.unfree.ts
+//   (a local run with SCOOT_LAB_UNFREE=1). Without the photo the lab draws
+//   the look's `[wallpaper] fill`;
 // - lab: design proposals in lab/src/looks/<look>/ (none today), laid out
 //   the same way with the desktop files beside the look. They never ship
 //   from here: a proposal ships by moving to ../looks/.
@@ -16,6 +24,7 @@ import { importLook } from "./toml"
 import type { LookError } from "./validate"
 import { generateFromSeeds } from "./seeds"
 import { validateSpec } from "../wallpaper/spec.ts"
+import { ADDON_WALLPAPERS } from "./addon-wallpapers"
 
 const shippedLooks = import.meta.glob("../../../looks/*/look.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 // Aspect files too, but not a portrait one: every lab output is
@@ -25,12 +34,15 @@ const shippedWallpapers = import.meta.glob(["../../../looks/*/wallpaper.{png,jpg
 const shippedScenes = import.meta.glob("../../../looks/*/wallpaper.scene.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const examples = import.meta.glob("../../../docs/examples/*/{scoot.toml,bar.toml,foot.ini,launch.toml,notify.toml}", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 
+const addonLooks = import.meta.glob("../../../addons/looks/*/look.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
+const addonDesktops = import.meta.glob("../../../addons/examples/*/{scoot.toml,bar.toml,foot.ini,launch.toml,notify.toml}", { query: "?raw", import: "default", eager: true }) as Record<string, string>
+
 const labLooks = import.meta.glob("../looks/*/look.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const labWallpapers = import.meta.glob("../looks/*/wallpaper.{png,jpg,jpeg,webp}", { query: "?url", import: "default", eager: true }) as Record<string, string>
 const labScenes = import.meta.glob("../looks/*/wallpaper.scene.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const labDesktops = import.meta.glob("../looks/*/{scoot.toml,bar.toml,foot.ini,launch.toml,notify.toml}", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 
-export type PresetOrigin = "shipped" | "lab"
+export type PresetOrigin = "shipped" | "addon" | "lab"
 
 export interface Preset {
   name: string
@@ -99,12 +111,22 @@ export function buildPresets(files: Record<string, string>, errorsOut: PresetErr
   return load(origin, files, {}, () => undefined, errorsOut)
 }
 
-/** Order and merge both kinds; a lab look that takes a shipped look's name is reported and skipped. */
-export function mergePresets(shipped: Preset[], lab: Preset[], errorsOut: PresetError[] = []): Preset[] {
+/**
+ * Order and merge the kinds: shipped, then add-on, then lab. An add-on look
+ * that takes a shipped look's name, or a lab look that takes either's, is
+ * reported and skipped.
+ */
+export function mergePresets(shipped: Preset[], lab: Preset[], errorsOut: PresetError[] = [], addon: Preset[] = []): Preset[] {
   const names = new Set(shipped.map((p) => p.name))
+  const addons = addon.filter((p) => {
+    if (!names.has(p.name)) return true
+    errorsOut.push({ dir: p.name, errors: [{ path: "name", message: `add-on look ${p.name} shadows a shipped look; skipped` }] })
+    return false
+  })
+  for (const p of addons) names.add(p.name)
   const kept = lab.filter((p) => {
     if (!names.has(p.name)) return true
-    errorsOut.push({ dir: p.name, errors: [{ path: "name", message: `lab look ${p.name} shadows a shipped look; skipped` }] })
+    errorsOut.push({ dir: p.name, errors: [{ path: "name", message: `lab look ${p.name} shadows a shipped look or an add-on look; skipped` }] })
     return false
   })
   // Shipped looks first, flagships in FLAGSHIPS order (afterglow, the default
@@ -115,8 +137,9 @@ export function mergePresets(shipped: Preset[], lab: Preset[], errorsOut: Preset
   }
   const order = (a: Preset, b: Preset) => rank(a) - rank(b) || a.name.localeCompare(b.name)
   shipped.sort(order)
+  addons.sort(order)
   kept.sort(order)
-  return [...shipped, ...kept]
+  return [...shipped, ...addons, ...kept]
 }
 
 /** The flagship looks, in the order the picker lists them. The first is scoot's default look. */
@@ -127,6 +150,7 @@ export const PRESETS: Preset[] = mergePresets(
   load("shipped", shippedLooks, shippedWallpapers, (dir, file) => examples[`../../../docs/examples/${dir}/${file}`], PRESET_ERRORS, (dir) => shippedScenes[`../../../looks/${dir}/wallpaper.scene.json`]),
   load("lab", labLooks, labWallpapers, (dir, file) => labDesktops[`../looks/${dir}/${file}`], PRESET_ERRORS, (dir) => labScenes[`../looks/${dir}/wallpaper.scene.json`]),
   PRESET_ERRORS,
+  load("addon", addonLooks, ADDON_WALLPAPERS, (dir, file) => addonDesktops[`../../../addons/examples/${dir}/${file}`], PRESET_ERRORS),
 )
 for (const e of PRESET_ERRORS)
   console.error(`scoot lab: ${e.dir}: ${e.errors.map((x) => `${x.path}: ${x.message}`).join("; ")}`)

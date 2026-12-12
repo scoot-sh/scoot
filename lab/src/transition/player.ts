@@ -15,6 +15,7 @@ import { presetByName } from "../tokens/presets"
 import type { Look } from "../tokens/schema"
 import { parseHex } from "../tokens/color"
 import { buildTheme, type Theme } from "../scene/theme"
+import { flatOf } from "../scene/wallpaper"
 import { clearPhoto, photoFromUrl } from "../photo/photo"
 import { arrivalField, blendFrame, ease, FEATHER, featherOf, GLOW_STRENGTH, isKind, KINDS, lumaGrid, type Easing, type Field, type FieldInputs, type Kind, type Pt } from "./field"
 import { chromeProgress, mixLook, mixRing } from "./chrome"
@@ -129,11 +130,11 @@ function buffers(oldSrc: HTMLImageElement | string, newSrc: HTMLImageElement | s
   return { w, h, old: pictureAt(oldSrc, w, h), neu: pictureAt(newSrc, w, h), out: new ImageData(w, h) }
 }
 
-/** The wallpaper a theme shows natively: its image file, else its color. */
+/** The wallpaper a theme shows natively: its image file, else its flat color (flatOf). */
 async function pictureOf(t: Theme): Promise<HTMLImageElement | string> {
   const wp = t.r.wallpaper
   if (!wp.color && t.wallpaperUrl) return loadImage(t.wallpaperUrl)
-  return wp.color ?? t.comp.background
+  return flatOf(t)
 }
 
 function draw() {

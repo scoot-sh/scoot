@@ -57,6 +57,23 @@ describe("presets", () => {
     expect(errors).toHaveLength(1)
     expect(errors[0]!.errors[0]!.message).toMatch(/shadows a shipped look/)
   })
+
+  it("an add-on look lists after the shipped ones, and one that shadows a shipped look is reported and skipped", () => {
+    const errors: PresetError[] = []
+    const shipped = buildPresets({ "../../../looks/tiny/look.toml": MINIMAL }, errors)
+    const addon = buildPresets(
+      {
+        "../../../addons/looks/tiny/look.toml": MINIMAL.replace('title = "Tiny"', 'title = "Tiny add-on"'),
+        "../../../addons/looks/wee/look.toml": MINIMAL.replace('name = "tiny"', 'name = "wee"').replace('title = "Tiny"', 'title = "Wee"'),
+      },
+      errors,
+      "addon",
+    )
+    const lab = buildPresets({ "../looks/wee/look.toml": MINIMAL.replace('name = "tiny"', 'name = "wee"').replace('title = "Tiny"', 'title = "Wee lab"') }, errors, "lab")
+    const merged = mergePresets(shipped, lab, errors, addon)
+    expect(merged.map((p) => `${p.origin}:${p.look.title}`)).toEqual(["shipped:Tiny", "addon:Wee"])
+    expect(errors.map((e) => e.errors[0]!.message)).toEqual([expect.stringMatching(/add-on look tiny shadows a shipped look/), expect.stringMatching(/lab look wee shadows a shipped look or an add-on look/)])
+  })
 })
 
 describe("drafts (next look keeps edits)", () => {
