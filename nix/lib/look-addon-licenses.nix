@@ -22,4 +22,5 @@ license:
   "CC0-1.0" = lib.licenses.cc0;
   "CC-BY-4.0" = lib.licenses.cc-by-40;
 }
-.${license} or (throw "nix/lib/look-addon-licenses.nix: no nixpkgs license for `${license}`; add one")
+.${license}
+  or (throw "nix/lib/look-addon-licenses.nix: no nixpkgs license for `${license}`; add one")
