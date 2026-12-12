@@ -384,9 +384,11 @@ class PromoShotsSets(unittest.TestCase):
         self.assertIn("only=,duo,lock,", (self.latest() / "passed.txt").read_text())
 
     def test_promo_commit_pins_the_commit_the_apps_show(self):
-        head = subprocess.run(["git", "-C", str(SCRIPT.parent), "rev-parse", "HEAD~1"],
+        # CI's checkout is one commit deep, so pin HEAD by a short id: the
+        # session gets the full id, which it fetches by.
+        head = subprocess.run(["git", "-C", str(SCRIPT.parent), "rev-parse", "HEAD"],
                               capture_output=True, text=True, check=True).stdout.strip()
-        result = self.run_script(PROMO_COMMIT="HEAD~1")
+        result = self.run_script(PROMO_COMMIT=head[:10])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"commit={head}", (self.latest() / "passed.txt").read_text())
 
