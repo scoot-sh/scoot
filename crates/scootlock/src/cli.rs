@@ -48,9 +48,9 @@ Options:
   --output NAME   Show the password field on the output named NAME
                   (as `scoot msg outputs` names it), whichever output
                   has the keyboard. Without it, or when no output has
-                  that name (or it is unplugged while locked), the
-                  field is on the output with the keyboard, else the
-                  first output.
+                  that name (or it is unplugged or its screen is off),
+                  the field is on the output with the keyboard, else
+                  the first lit output.
   --help          Print this help
   --version       Print the version
 

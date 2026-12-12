@@ -150,7 +150,7 @@ fn the_help_says_the_named_output_wins_and_how_it_falls_back() {
     assert!(help.contains("on the output named NAME"), "{help}");
     assert!(help.contains("whichever output has the keyboard"), "{help}");
     assert!(
-        help.contains("unplugged while locked), the field is on the output with the keyboard, else the first output"),
+        help.contains("unplugged or its screen is off), the field is on the output with the keyboard, else the first lit output"),
         "{help}"
     );
 }

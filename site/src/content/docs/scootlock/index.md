@@ -72,10 +72,15 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 - Every keyboard layout works, including dead keys and Compose. The field
   shows Caps Lock, and the active layout when you have more than one.
 - The field is on the output `--output NAME` names. Without it, or when
-  that output is not there (or is unplugged while locked), the field is
-  on the output with keyboard focus (on scoot, the output under the
-  pointer), or else the first output. Typing reaches the field wherever
-  it is. Other outputs show the date and time.
+  that output is not there, is unplugged, or has its screen off, the
+  field is on the output with keyboard focus (on scoot, the output under
+  the pointer, or the first lit output when that one is off), or else the
+  first lit output. It goes back to the named output when that output
+  returns or its screen comes back on, keeping what you typed. Typing
+  reaches the field wherever it is. Other outputs show the date and time.
+  scootlock learns which screens are off through
+  `wlr-output-power-management`; on a compositor without it, a named
+  output whose screen is off keeps the field, and typing still unlocks.
 - A half-typed password is cleared after 10 seconds without a key.
 - Messages from PAM (for example pam_faillock's "The account is locked
   due to 3 failed logins") stay on screen after the attempt fails, wrapped
@@ -93,7 +98,7 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 | Option | What it does |
 |---|---|
 | `--font PATH` | Draw text with this font file instead of the look's |
-| `--output NAME` | Show the field on the output named NAME (as `scoot msg outputs` lists it), whichever output has the keyboard. If no output has that name, or it is unplugged while locked, the field goes to the output with the keyboard, or else the first output |
+| `--output NAME` | Show the field on the output named NAME (as `scoot msg outputs` lists it), whichever output has the keyboard. If no output has that name, or it is unplugged or its screen is off, the field goes to the output with the keyboard, or else the first lit output, and comes back when NAME does |
 | `--ready-fd FD` | Write a newline to file descriptor FD (3 or more) once the lock is up, then close it. A descriptor that is not open for writing is a bad command line (status 2) |
 | `--help` | Print help |
 | `--version` | Print the version |

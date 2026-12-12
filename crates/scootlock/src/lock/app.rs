@@ -20,6 +20,7 @@ use wayland_client::{Proxy, QueueHandle};
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_manager_v1::ExtSessionLockManagerV1;
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSessionLockV1;
 use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
+use wayland_protocols_wlr::output_power_management::v1::client::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1;
 
 use super::field::FieldDrive;
 use super::output::{FrameInputs, LockSurface, Output};
@@ -108,6 +109,9 @@ pub struct App {
     /// `wp_presentation`, when the compositor offers it: how an output's
     /// first frame is known to be on screen (else its frame callback).
     pub presentation: Option<WpPresentation>,
+    /// `zwlr_output_power_manager_v1`, when offered: which panels are off
+    /// (read only), so the card is never put on a dark one.
+    pub output_power: Option<ZwlrOutputPowerManagerV1>,
     pub seat: Option<WlSeat>,
     pub keyboard: Option<WlKeyboard>,
     pub lock: Option<ExtSessionLock>,
@@ -160,9 +164,46 @@ impl App {
             name: None,
             scale: 1,
             lock: None,
+            power: None,
+            lit: true,
         };
+        self.watch_power(&mut output);
         self.cover(&mut output);
         self.outputs.push(output);
+    }
+
+    /// Ask for `output`'s panel power, if the manager is bound and it has
+    /// no power object yet. Its first `mode` event says the state now.
+    fn watch_power(&self, output: &mut Output) {
+        if output.power.is_none()
+            && let Some(manager) = self.output_power.as_ref()
+        {
+            output.power =
+                Some(manager.get_output_power(&output.wl_output, &self.qh, output.global));
+        }
+    }
+
+    /// The power manager arrived (after some outputs, perhaps): watch
+    /// every output.
+    pub fn watch_all_power(&mut self) {
+        let mut outputs = std::mem::take(&mut self.outputs);
+        for output in &mut outputs {
+            self.watch_power(output);
+        }
+        self.outputs = outputs;
+    }
+
+    /// `output`'s panel went on or off (`zwlr_output_power_v1.mode`), or
+    /// its power object failed (`lit` true: nothing says it is off).
+    pub fn set_lit(&mut self, global: u32, lit: bool) {
+        let Some(output) = self.output_mut(global) else {
+            return;
+        };
+        if output.lit != lit {
+            output.lit = lit;
+            // The card may move to (or off) it.
+            self.dirty_card();
+        }
     }
 
     /// Give `output` its lock surface, if the lock exists and it has none.
@@ -212,6 +253,9 @@ impl App {
         if let Some(lock) = output.lock {
             lock.destroy();
         }
+        if let Some(power) = output.power {
+            power.destroy();
+        }
         if output.wl_output.version() >= 3 {
             output.wl_output.release();
         }
@@ -235,6 +279,7 @@ impl App {
                 global: o.global,
                 name: o.name.as_deref(),
                 configured: o.lock.as_ref().is_some_and(LockSurface::is_configured),
+                lit: o.lit,
             }),
         )
     }
@@ -612,6 +657,8 @@ pub struct CardCandidate<'a> {
     pub name: Option<&'a str>,
     /// Its lock surface has been configured (it can draw).
     pub configured: bool,
+    /// Its panel is on (`zwlr_output_power_v1`; true without it).
+    pub lit: bool,
 }
 
 /// The output that shows the card: the configured output named `start`
@@ -619,7 +666,22 @@ pub struct CardCandidate<'a> {
 /// whose lock surface has the keyboard (`focus`); else the first
 /// configured one. Keys reach the field from any lock surface, so the
 /// card need not be where the keyboard is.
+///
+/// The rule runs over the outputs whose panel is on first, so the card
+/// never sits on a dark panel while another is lit: a named output that
+/// is off gives the card up until it comes back on. With every panel
+/// off, it runs over them all.
 pub fn card_output<'a>(
+    focus: Option<u32>,
+    start: Option<&str>,
+    outputs: impl Iterator<Item = CardCandidate<'a>> + Clone,
+) -> Option<u32> {
+    card_output_among(focus, start, outputs.clone().filter(|o| o.lit))
+        .or_else(|| card_output_among(focus, start, outputs))
+}
+
+/// [`card_output`]'s rule over `outputs`, lit or not.
+fn card_output_among<'a>(
     focus: Option<u32>,
     start: Option<&str>,
     outputs: impl Iterator<Item = CardCandidate<'a>> + Clone,

@@ -647,10 +647,25 @@ fn x_on_output(id: u32) -> u32 {
 /// Wait until the field's ring is on output `on` and on no other of the
 /// first `outputs`.
 fn wait_field_only_on(session: &Session, on: u64, outputs: u64, what: &str) {
+    wait_field_only_on_among(session, on, &(1..=outputs).collect::<Vec<_>>(), what);
+}
+
+/// [`wait_field_only_on`] over the outputs `ids` only (scoot refuses a
+/// screenshot of a powered-off output).
+fn wait_field_only_on_among(session: &Session, on: u64, ids: &[u64], what: &str) {
     let (x, y) = ring_probe();
     wait(what, || {
-        (1..=outputs).all(|id| (session.scoot_screenshot(id).at(x, y) == ACCENT) == (id == on))
+        ids.iter()
+            .all(|&id| (session.scoot_screenshot(id).at(x, y) == ACCENT) == (id == on))
     });
+}
+
+/// Switch output `id`'s panel off or on, as an idle daemon does.
+fn power(session: &Session, id: u64, on: bool) {
+    ipc_ok(
+        session,
+        &format!(r#"{{"type":"output_power","output":{id},"powered":{on}}}"#),
+    );
 }
 
 /// A locker for `--output NAME` (`None`: no `--output`).
@@ -734,6 +749,75 @@ fn without_a_name_the_field_follows_the_keyboard() {
     type_text(&session, "x");
     wait_field_only_on(&session, 2, 2, "the field on the keyboard's output");
     unlock(&session, &mut child);
+}
+
+#[test]
+fn a_named_output_that_is_off_puts_the_field_on_a_lit_one_until_it_comes_on() {
+    let Some(session) = session("named-dark", 3) else {
+        return;
+    };
+    // The pointer on output 2, and output 2's panel off before the lock:
+    // naming it must not put the field where no one can see it.
+    ipc_ok(
+        &session,
+        &format!(
+            r#"{{"type":"pointer_move","x":{},"y":500}}"#,
+            x_on_output(2)
+        ),
+    );
+    power(&session, 2, false);
+    let mut child = locker_on(&session, Some("headless-2"));
+    wait("locked", || locked(&session));
+    // The lit outputs show the lock screen (scoot refuses a screenshot of
+    // the dark one) before a key goes in.
+    for id in [1, 3] {
+        wait_corner(&session, id, LOCK_BG, "the lock screen on a lit output");
+    }
+    type_text(&session, "x");
+    wait_field_only_on_among(&session, 1, &[1, 3], "the field on the first lit output");
+    // Output 2 comes back on: the field returns to it, with what was
+    // typed (the last key completes the password). Typed just before, so
+    // the 10 s idle wipe cannot race a slow machine.
+    key(&session, "Escape");
+    type_text(&session, "hunter");
+    power(&session, 2, true);
+    wait_field_only_on(&session, 2, 3, "the field back on the named output");
+    type_text(&session, "2");
+    key(&session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+    assert!(!locked(&session));
+}
+
+#[test]
+fn powering_the_named_output_off_while_locked_moves_the_field_and_back() {
+    let Some(session) = session("named-off", 3) else {
+        return;
+    };
+    ipc_ok(
+        &session,
+        &format!(
+            r#"{{"type":"pointer_move","x":{},"y":500}}"#,
+            x_on_output(2)
+        ),
+    );
+    let mut child = locker_on(&session, Some("headless-3"));
+    wait("locked", || locked(&session));
+    wait_drawn(&session, 3);
+    type_text(&session, "x");
+    wait_field_only_on(&session, 3, 3, "the field on the named output");
+    // Its panel goes off: the field comes to the keyboard's lit output 2.
+    power(&session, 3, false);
+    key(&session, "Escape");
+    type_text(&session, "hunter");
+    wait_field_only_on_among(&session, 2, &[1, 2], "the field on the keyboard's output");
+    // And back on: the field returns to output 3 with what was typed.
+    power(&session, 3, true);
+    wait_field_only_on(&session, 3, 3, "the field back on the named output");
+    assert!(locked(&session));
+    type_text(&session, "2");
+    key(&session, "Return");
+    assert_eq!(wait_exit(&mut child.0).code(), Some(0));
+    assert!(!locked(&session));
 }
 
 /// A FIFO the compositor reads as its test hotplug control (scoot's

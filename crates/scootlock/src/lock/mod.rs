@@ -169,6 +169,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         shm: None,
         manager: None,
         presentation: None,
+        output_power: None,
         seat: None,
         keyboard: None,
         lock: None,
