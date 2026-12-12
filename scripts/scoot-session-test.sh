@@ -42,8 +42,9 @@
 #   - every background child (the bus waiter, the agent watcher) is
 #     forked with the launcher's signal traps dropped, so a reap's TERM
 #     landing just after the fork kills it instead of being dropped or
-#     running the launcher's cleanup in the child (T25, structural:
-#     the race sits inside the shell, out of a fake's reach);
+#     running the launcher's cleanup in the child (T25 runs the real
+#     spawner and TERMs each child at once; it also pins that every
+#     background spawn goes through it);
 #   - without `timeout(1)` the wait runs bare (no 5-minute stall bound)
 #     and the session still works;
 #   - with no user manager at all the launcher execs bare `scoot --tty`
@@ -1178,21 +1179,56 @@ grep -q -F "found 2 new Wayland sockets" "$HARNESS_STATE/journal.log" 2>/dev/nul
 grep -q -F -e "-t scoot-session" "$HARNESS_STATE/calls.log" || bad "T24: journal entry not tagged scoot-session"
 ok "T24: a refused login leaves its reason in the journal (tag scoot-session)"
 
-# --- T25: no background child is forked under the launcher's traps ---
+# --- T25: a reap's TERM kills a freshly forked child ----------------
 # A child inherits the launcher's HUP/INT/TERM trap handlers until its
-# shell resets them, a moment after the fork. A reap's TERM landing in
-# that moment is either dropped (dash marks it pending, then clears the
-# trap: the waiter lives on and the reap's `wait` blocks until it
-# exits -- up to the 300 s bound, the session ending that late) or runs
-# the launcher's own `cleanup; exit 143` in the child (stopping a live
-# session through a manager re-exec). Measured under load: both. No
-# fake can stretch that moment from outside the shell, so the guard is
-# pinned structurally: every background child the launcher forks goes
-# through `spawn_untrapped`, which drops the traps around the fork and
-# re-arms them after, so the child starts with default dispositions and
-# the kernel delivers the TERM whatever it is doing. Spawns inside
-# `supervise_agent` run in its child, under its own traps, and are exempt.
-# Stress evidence (the T14 loop under load) is in the PR that added it.
+# shell resets them, a moment after the fork. On dash a TERM landing in
+# that moment is dropped (marked pending, then the trap is cleared: the
+# child lives on and the reap's `wait` blocks until it exits -- up to
+# the waiter's 300 s bound) or runs the launcher's own `cleanup; exit
+# 143` in the child. A TERM sent straight after the spawn lands there
+# almost every time (measured on dash: 40/40 idle, 99/100 loaded), so
+# the check below is deterministic in practice: it runs the launcher's
+# real `arm_traps` and `spawn_untrapped` (extracted, `cleanup` stubbed
+# to leave a mark), with the traps armed as in the session, spawns a
+# child and TERMs it at once, 50 times. Every child must die of that
+# TERM (status 143) and none may run the launcher's trap. A trapped
+# spawn, or one that re-arms before the fork, fails here. Runs under
+# this harness's `sh` (dash on CI); bash resets traps before a child
+# can take a signal, so there it passes either way.
+fns="$(awk '/^arm_traps\(\) \{/,/^}/; /^spawn_untrapped\(\) \{/,/^}/' "$LAUNCHER")"
+printf '%s\n' "$fns" | grep -q '^spawn_untrapped() {' || bad "T25: launcher has no spawn_untrapped"
+printf '%s\n' "$fns" | grep -q '^arm_traps() {' || bad "T25: launcher has no arm_traps"
+T="$ROOT/t25"
+mkdir -p "$T"
+: >"$T/child-ran-trap"
+verdict="$(sh -c "$fns"'
+cleanup() { printf "x\n" >>"$2"; }
+arm_traps
+i=0
+while [ "$i" -lt 50 ]; do
+    i=$((i + 1))
+    spawn_untrapped "$1" 5
+    p=$_scoot_bg
+    kill "$p" 2>/dev/null
+    # A survivor would sleep its 5 s out: a watchdog ends it after 2 s
+    # (status 137) so a failure costs seconds, not minutes.
+    ( "$1" 2; kill -KILL "$p" 2>/dev/null ) &
+    dog=$!
+    wait "$p"
+    rc=$?
+    kill -KILL "$dog" 2>/dev/null
+    wait "$dog" 2>/dev/null
+    if [ "$rc" -ne 143 ]; then echo "child $i survived its TERM (status $rc)"; exit 0; fi
+done
+echo clean
+' t25 "$REAL_SLEEP" "$T/child-ran-trap" 2>/dev/null)"
+[ "$verdict" = "clean" ] || bad "T25: a TERM straight after spawn_untrapped did not kill the child: $verdict"
+[ ! -s "$T/child-ran-trap" ] \
+    || bad "T25: a child ran the launcher's signal trap ($(grep -c . "$T/child-ran-trap") times)"
+ok "T25: a TERM straight after spawn_untrapped kills the child, which never runs the launcher's trap (50/50)"
+# And every background child the launcher forks goes through it.
+# Spawns inside `supervise_agent` run in its child, under its own
+# traps, and are exempt.
 spawns="$(awk '
     /^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(\).*/, "", fn) }
     /^}/ { fn = "" }
@@ -1202,13 +1238,7 @@ spawns="$(awk '
     }
 ' "$LAUNCHER")"
 [ -z "$spawns" ] || bad "T25: background spawn under the launcher's traps (use spawn_untrapped): $spawns"
-grep -q '^spawn_untrapped() {' "$LAUNCHER" || bad "T25: launcher has no spawn_untrapped"
-untrapped="$(awk '/^spawn_untrapped\(\) \{/,/^}/' "$LAUNCHER")"
-printf '%s\n' "$untrapped" | grep -q 'trap - HUP INT TERM' \
-    || bad "T25: spawn_untrapped does not drop the launcher's traps before forking"
-printf '%s\n' "$untrapped" | grep -q 'arm_traps' \
-    || bad "T25: spawn_untrapped does not re-arm the launcher's traps after forking"
-ok "T25: every background child is forked with the launcher's traps dropped"
+ok "T25: every background child is forked through spawn_untrapped"
 
 echo "---"
 echo "$PASS/$TOTAL asserts passed"
