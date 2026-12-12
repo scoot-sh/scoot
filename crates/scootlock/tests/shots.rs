@@ -2,7 +2,7 @@
 //! every field state in afterglow and linen at 1920x1080, over scootbg's
 //! real blurred wallpaper, plus the zero-config screen and the looks whose
 //! text takes the right (frostline, sumi) at rest, and the add-on looks
-//! (`addons/looks/`, evergreen) at rest. Runs only when
+//! (every look in `addons/looks/`) at rest. Runs only when
 //! `SCOOTLOCK_SHOTS=DIR` names where to write them (and skips without the
 //! `scoot` and `scootbg` binaries beside the locker). With
 //! `SCOOTLOCK_SHOTS_PICTURE=FILE` also, each look is shot once more with
@@ -261,9 +261,17 @@ fn native_shots() {
         desk.shot(2, &out.join(format!("other-output-{look}.png")));
     }
 
-    // The add-on looks, over their own photo, at rest on both outputs.
+    // Every add-on look, over its own photo, at rest on both outputs.
     let addons = repo().join("addons/looks");
-    for look in ["evergreen"] {
+    let mut names: Vec<String> = std::fs::read_dir(&addons)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().join("look.toml").is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert!(!names.is_empty(), "no add-on looks in {}", addons.display());
+    for look in &names {
         let desk = Desk::start(look);
         desk.look_in(&addons, look);
         let _bg = desk.wallpaper(&addons.join(look).join("wallpaper.webp"));
