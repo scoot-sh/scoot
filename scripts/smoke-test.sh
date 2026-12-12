@@ -1341,15 +1341,20 @@ EOF
     fi
 
     local shot="$dir/shot.png"
-    # The wallpaper's top-left at 800x600 (`fill` crops the 16:9 image),
-    # as scootbg draws it: the files are fixed bytes and scootbg's scaling
-    # is pure Rust, so the pixel is the same on every machine.
-    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=ccb5fc
-    # Afterglow shows its night variant (wallpaper.night.webp) from 20:00
-    # to 06:00, local time; the session runs in UTC (TZ below), so which
-    # one shows follows the UTC clock. Within a minute of either boundary
-    # the switch can land mid-check: there either picture passes.
-    local AFTERGLOW_NIGHT_SKY=2a2b48 hhmm
+    # The wallpaper's top-left at 800x600, as scootbg draws it: the files
+    # are fixed bytes and scootbg's scaling is pure Rust, so the pixel is
+    # the same on every machine. Frostline has one 16:9 image, which `fill`
+    # crops. Afterglow lists aspects, and 800x600 (4:3) is nearest 16:10,
+    # so scootbg shows wallpaper.16x10.webp; its sky here (c9b2fa) is not
+    # the 16:9 image's (ccb5fc), so by day this proves the aspect choice
+    # too (the night files' skies, 2b2b46 and 2a2b48, are within the
+    # check's tolerance of each other).
+    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=c9b2fa
+    # Afterglow shows its night variant (wallpaper.night.16x10.webp here)
+    # from 20:00 to 06:00, local time; the session runs in UTC (TZ below),
+    # so which one shows follows the UTC clock. Within a minute of either
+    # boundary the switch can land mid-check: there either picture passes.
+    local AFTERGLOW_NIGHT_SKY=2b2b46 hhmm
     hhmm=$(date -u +%H%M)
     hhmm=$((10#$hhmm))
     if [ "$hhmm" -ge 2000 ] || [ "$hhmm" -lt 600 ]; then
@@ -1357,7 +1362,7 @@ EOF
     fi
     local AFTERGLOW_EITHER=""
     case "$hhmm" in
-        1959 | 2000 | 559 | 600) AFTERGLOW_EITHER="ccb5fc $AFTERGLOW_NIGHT_SKY" ;;
+        1959 | 2000 | 559 | 600) AFTERGLOW_EITHER="c9b2fa $AFTERGLOW_NIGHT_SKY" ;;
     esac
     wait_wallpaper_pixel() {
         local want="$1" what="$2"
