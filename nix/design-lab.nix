@@ -96,7 +96,7 @@ stdenv.mkDerivation (finalAttrs: {
       ];
     };
     fetcherVersion = 4;
-    hash = "sha256-iV3rC7sRag7tZWJKGCUH5NDAleVH2ww/46uyoEaHA44=";
+    hash = "sha256-xarMSNTu62r6nsfVyETFaKnMlE1QugHuGjR6b7N0eFs=";
   };
 
   nativeBuildInputs = [
