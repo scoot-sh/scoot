@@ -3430,6 +3430,7 @@ mod tests {
     mod scroll;
     mod toast;
     mod wallpaper_variants;
+    mod window_edge;
 
     use std::io::Write;
 

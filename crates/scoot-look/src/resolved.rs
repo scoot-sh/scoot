@@ -95,6 +95,10 @@ pub struct Shape {
     pub ring_tint: Option<f64>,
     /// `shape.ring-glow`; `None` renders no key.
     pub ring_glow: Option<f64>,
+    /// `shape.ring-chroma`; `None` renders `focus` as the focused ring.
+    pub ring_chroma: Option<f64>,
+    /// `shape.ring-edge`; `None` renders `border` as the inactive ring.
+    pub ring_edge: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -182,6 +186,8 @@ pub(crate) struct RawShapeAccum {
     pub ring_inactive_width: Option<i64>,
     pub ring_tint: Option<f64>,
     pub ring_glow: Option<f64>,
+    pub ring_chroma: Option<f64>,
+    pub ring_edge: Option<f64>,
 }
 
 #[derive(Debug, Default)]
@@ -289,6 +295,12 @@ impl Partial {
         }
         if raw.shape.ring_glow.is_some() {
             self.shape.ring_glow = raw.shape.ring_glow;
+        }
+        if raw.shape.ring_chroma.is_some() {
+            self.shape.ring_chroma = raw.shape.ring_chroma;
+        }
+        if raw.shape.ring_edge.is_some() {
+            self.shape.ring_edge = raw.shape.ring_edge;
         }
         if raw.effects.shadow.is_some() {
             self.effects.shadow = raw.effects.shadow.clone();
@@ -463,6 +475,8 @@ impl Partial {
                 ring_width,
                 ring_tint: self.shape.ring_tint,
                 ring_glow: self.shape.ring_glow,
+                ring_chroma: self.shape.ring_chroma,
+                ring_edge: self.shape.ring_edge,
             },
             effects: self.effects,
             state: self.state.as_ref().map(crate::ladder::RawState::finish),

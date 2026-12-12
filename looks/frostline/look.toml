@@ -47,8 +47,10 @@ popups = 0.92
 [shape]
 radius = 14
 ring-width = 2
-ring-inactive-width = 0
+ring-inactive-width = 1
 ring-glow = 0.35
+ring-chroma = 0.7
+ring-edge = 0.14
 
 [effects]
 shadow = "soft"

@@ -95,6 +95,21 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   shipped look but Matte Ink sets it: 0.35 in Afterglow, Linen, Hearth and
   Frostline, 0.3 in Graphite, Nocturne and Sumi. No inner line: it would
   paint over the client's own edge pixels.
+- **Calm ring, faint edge** (native: `shape.ring-chroma`,
+  `shape.ring-edge`). The focused ring keeps 2 px but only 70 % of the
+  accent's OKLCH chroma, at the accent's lightness and hue (twins
+  `scale_chroma` / `scaleChroma`, pinned by
+  `tests/fixtures/ring-chroma-sweep.json`), so the glow carries focus and
+  the ring stops shouting; it still clears 3:1 on the background
+  (`ring/background`, refusing). Matte Ink keeps its one amber at full
+  strength and Sumi's paper ring has no hue to calm. Every unfocused window
+  wears a 1 px edge of the look's foreground at a low alpha
+  (`focus_ring_inactive_color = "#rrggbbaa"`): each look's alpha puts the
+  edge at about 1.45:1 on its own background (0.14 in Afterglow,
+  Frostline, Graphite and Hearth, 0.16 Sumi, 0.17 Nocturne, 0.19 Matte
+  Ink, 0.2 Linen), quiet as a hairline. Translucent, so over a picture it
+  takes the picture's tone: it shows where a window and the wallpaper
+  share a tone, and steps back where they already differ.
 - **Window glass** (`gap:window-glass`, cheap). Translucent terminals and
   app panels show the pre-blurred wallpaper. Exact for tiled windows, which
   never overlap; the blur is baked once per wallpaper set. Natively the same

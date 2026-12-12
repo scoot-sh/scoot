@@ -482,3 +482,62 @@ fn a_hue_that_is_not_finite_returns_the_accent() {
         assert_eq!(rotate_toward_hue(hex("#fd8c60"), hue, 0.5), hex("#fd8c60"));
     }
 }
+
+/// The ring chroma's sweep, pinned against the lab's twin through one
+/// shared fixture (`lab/tests/fixtures/ring-chroma-sweep.json`, read by
+/// `lab/tests/signature.test.ts` too): the shipped looks' focus colors and
+/// a few gamut-edge primaries at the shares a look chooses from.
+/// `SCOOT_REGEN_RING_SWEEP=1` rewrites it.
+#[test]
+fn the_ring_chroma_sweep_matches_the_lab_fixture() {
+    const COLORS: [&str; 10] = [
+        "#fd8c60", "#ffb199", "#7170ff", "#d97a54", "#2f5596", "#e68e0d", "#7da6ff", "#dcd7ba",
+        "#ff00ff", "#0000ff",
+    ];
+    const SHARES: [f64; 6] = [0.0, 0.25, 0.5, 0.7, 0.85, 1.0];
+    let mut entries = Vec::new();
+    for color in COLORS {
+        for k in SHARES {
+            entries.push(serde_json::json!({
+                "color": color, "k": k, "ring": to_hex(scale_chroma(hex(color), k)),
+            }));
+        }
+    }
+    let ours = serde_json::to_string_pretty(&entries).unwrap() + "\n";
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../lab/tests/fixtures/ring-chroma-sweep.json");
+    if std::env::var_os("SCOOT_REGEN_RING_SWEEP").is_some() {
+        std::fs::write(&path, &ours).unwrap();
+    }
+    let theirs = std::fs::read_to_string(&path).expect("the shared fixture");
+    assert_eq!(
+        ours, theirs,
+        "regenerate with SCOOT_REGEN_RING_SWEEP=1, then run the lab tests"
+    );
+}
+
+#[test]
+fn scaling_the_chroma_keeps_lightness_and_hue_and_one_is_the_color() {
+    let lch = |rgb: Rgb| {
+        let [l, a, b] = linear_to_oklab(
+            srgb_to_linear(rgb[0]),
+            srgb_to_linear(rgb[1]),
+            srgb_to_linear(rgb[2]),
+        );
+        (l, a.hypot(b), b.atan2(a))
+    };
+    for color in [hex("#fd8c60"), hex("#2f5596"), hex("#7170ff")] {
+        assert_eq!(scale_chroma(color, 1.0), color);
+        assert_eq!(scale_chroma(color, 1.5), color);
+        assert_eq!(scale_chroma(color, f64::NAN), color);
+        let (l0, c0, h0) = lch(color);
+        for k in [0.25, 0.5, 0.7] {
+            let (l, c, h) = lch(scale_chroma(color, k));
+            assert!((l - l0).abs() < 0.01, "lightness moved: {l0} -> {l}");
+            assert!((c - c0 * k).abs() < 0.01, "chroma {c} for {k} of {c0}");
+            assert!((h - h0).abs() < 0.05, "hue moved: {h0} -> {h}");
+        }
+        let (_, gray, _) = lch(scale_chroma(color, -1.0));
+        assert!(gray < 0.005, "below 0 is gray: {gray}");
+    }
+}

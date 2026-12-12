@@ -45,8 +45,10 @@ terminal = 0.86
 [shape]
 radius = 10
 ring-width = 2
-ring-inactive-width = 2
+ring-inactive-width = 1
 ring-glow = 0.3
+ring-chroma = 0.7
+ring-edge = 0.17
 
 [effects]
 shadow = "none"

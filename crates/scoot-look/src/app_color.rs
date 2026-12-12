@@ -256,6 +256,26 @@ pub fn rotate_toward_hue(accent: Rgb, hue: f64, t: f64) -> Rgb {
     oklch(l, chroma, turned)
 }
 
+/// `color` with its OKLCH chroma scaled by `k` (0 gray, 1 the color
+/// itself), at its own lightness and hue: the focused ring's calmer color
+/// (`shape.ring-chroma`). Lowering the chroma at fixed lightness keeps the
+/// ring's contrast against what it sits on nearly where it was. `k` at or
+/// above 1, or NaN, returns `color` unchanged (no round trip through
+/// OKLCH); below 0 is 0. The lab's `scaleChroma`
+/// (`lab/src/tokens/app-color.ts`) is the twin.
+pub fn scale_chroma(color: Rgb, k: f64) -> Rgb {
+    if k.is_nan() || k >= 1.0 {
+        return color;
+    }
+    let [l, a, b] = linear_to_oklab(
+        srgb_to_linear(color[0]),
+        srgb_to_linear(color[1]),
+        srgb_to_linear(color[2]),
+    );
+    let hue = wrap_hue(b.atan2(a).to_degrees());
+    oklch(l, a.hypot(b) * k.max(0.0), hue)
+}
+
 /// WCAG relative luminance of sRGB bytes (0 black, 1 white).
 pub fn luminance(rgb: Rgb) -> f64 {
     let channel = |byte: u8| {

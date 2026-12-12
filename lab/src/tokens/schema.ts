@@ -81,7 +81,7 @@ export interface Look {
     nix?: Record<string, string>
   }
   opacity: { bar?: number; popups?: number; terminal?: number }
-  shape: { radius?: number; "ring-width"?: number; "ring-inactive-width"?: number; "ring-tint"?: number; "ring-glow"?: number }
+  shape: { radius?: number; "ring-width"?: number; "ring-inactive-width"?: number; "ring-tint"?: number; "ring-glow"?: number; "ring-chroma"?: number; "ring-edge"?: number }
   effects: {
     shadow?: Shadow
     fill?: Fill
@@ -132,6 +132,8 @@ export interface Look {
 
 export type LeafKind =
   | { type: "color" }
+  /** `#rrggbb` or `#rrggbbaa` (allowlist.rs ValueKind::ColorAlpha): the ring colors. */
+  | { type: "color-alpha" }
   | { type: "colors16" }
   | { type: "int"; min: number; max: number }
   | { type: "float"; min: number; max: number; step?: number }
@@ -207,6 +209,8 @@ export const LEAVES: Leaf[] = [
   { path: "shape.ring-inactive-width", group: "shape", kind: { type: "int", min: 0, max: 64 }, fallback: "ring-width" },
   { path: "shape.ring-tint", group: "shape", kind: { type: "float", min: 0, max: 1, step: 0.05 }, fallback: "0.0", help: "how far the focused ring's hue turns toward its window's app hue (OKLCH, lightness and chroma kept)" },
   { path: "shape.ring-glow", group: "shape", kind: { type: "float", min: 0, max: 1, step: 0.05 }, fallback: "0.0", help: "a soft bloom of the focused ring's color around its window, in the gaps (0: none)" },
+  { path: "shape.ring-chroma", group: "shape", kind: { type: "float", min: 0, max: 1, step: 0.05 }, fallback: "1.0", help: "the share of focus's OKLCH chroma the focused ring keeps, at focus's lightness and hue (below 1: a calmer ring)" },
+  { path: "shape.ring-edge", group: "shape", kind: { type: "float", min: 0, max: 1, step: 0.01 }, fallback: "border", help: "the inactive ring as a faint edge: foreground at this alpha instead of the opaque border color (unset: border)" },
 
   { path: "effects.shadow", group: "effects", kind: { type: "enum", options: SHADOW_STYLES }, fallback: "none" },
   { path: "effects.fill", group: "effects", kind: { type: "enum", options: FILL_STYLES }, fallback: "solid" },
@@ -241,6 +245,7 @@ export const LEAF_BY_PATH: ReadonlyMap<string, Leaf> = new Map(LEAVES.map((l) =>
 
 /** Value kinds for `apps.<app>.<key>` (crates/scoot-look/src/allowlist.rs). */
 const COLOR = { type: "color" } as const
+const COLOR_ALPHA = { type: "color-alpha" } as const
 const glyph = { type: "glyph" } as const
 const SHELL_COLORS = Object.fromEntries(PALETTE_ROLES.map((r) => [`colors.${r}`, COLOR]))
 const DEPTH = {
@@ -271,8 +276,8 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "appearance.focus_ring_inactive_width": { type: "int", min: 0, max: 64 },
     "appearance.focus_ring_app_tint": { type: "float", min: 0, max: 1 },
     "appearance.focus_ring_glow": { type: "float", min: 0, max: 1 },
-    "appearance.focus_ring_active_color": COLOR,
-    "appearance.focus_ring_inactive_color": COLOR,
+    "appearance.focus_ring_active_color": COLOR_ALPHA,
+    "appearance.focus_ring_inactive_color": COLOR_ALPHA,
     "appearance.background_color": COLOR,
     "appearance.corner_radius": { type: "int", min: 0, max: 64 },
     "appearance.cursor_size": { type: "int", min: 4, max: 256 },

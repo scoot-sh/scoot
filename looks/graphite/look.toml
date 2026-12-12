@@ -41,6 +41,8 @@ radius = 10
 ring-width = 2
 ring-inactive-width = 1
 ring-glow = 0.3
+ring-chroma = 0.7
+ring-edge = 0.14
 
 [effects]
 shadow = "soft"

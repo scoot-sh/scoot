@@ -1,5 +1,6 @@
-//! Contrast (design section 3.5): the four refusing pairs; `dim`, `urgent`,
-//! `dim` on `surface` and the inactive ring (`border`) reported. A
+//! Contrast (design section 3.5): the four refusing pairs, and the calmed
+//! focused ring (`ring/background`, with `shape.ring-chroma`); `dim`,
+//! `urgent`, `dim` on `surface` and `border` reported. A
 //! translucent bar, terminal or popup adds its text over any wallpaper
 //! ([`wallpaper`]): `foreground` refusing, the quiet inks reported.
 //!
@@ -238,8 +239,13 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
         // gradient fill shifts the surface across the card, so the worse
         // of its two stops is the one measured.
         dim_on_surface(look),
-        // The inactive focus ring is `border`: an unfocused window's edge,
-        // a UI outline held to the WCAG 3:1 floor. Reported, not refused.
+        // `border` outlines low-urgency cards, swaylock's line and
+        // separators, and is the inactive ring of a look without
+        // `shape.ring-edge`: a UI outline held to the WCAG 3:1 floor.
+        // Reported, not refused. A look's edge (`ring-edge`) is not
+        // measured: like the state ladder's hairline it outlines no control
+        // and signals no state; the focused ring carries focus, and is
+        // held to 3:1 (`focus/background`, and `ring/background` below).
         ContrastPair {
             name: "border/background",
             foreground: p.border.clone(),
@@ -259,6 +265,20 @@ pub fn check(look: &ResolvedLook, origin: Origin) -> ContrastReport {
             fix: None,
         },
     ];
+    // A look that calms its focused ring (`shape.ring-chroma`) draws a
+    // color `focus` does not name: it is held to the same refusing 3:1.
+    if look.shape.ring_chroma.is_some() {
+        let ring = crate::render::ring_active_color(look);
+        pairs.push(ContrastPair {
+            name: "ring/background",
+            ratio: ratio(&ring, &p.background),
+            foreground: ring,
+            background: p.background.clone(),
+            threshold: 3.0,
+            refuses,
+            fix: None,
+        });
+    }
     pairs.extend(state_pairs(look, refuses));
     pairs.extend(wallpaper::pairs(look, origin));
     // The stored ratio stays full-precision: `refusals` and `warnings`

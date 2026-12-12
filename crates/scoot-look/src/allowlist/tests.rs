@@ -690,3 +690,26 @@ fn a_look_override_never_reaches_the_variants_scheme_or_times() {
         assert!(!allows("scoot", key), "{key} is allowed");
     }
 }
+
+#[test]
+fn the_ring_colors_take_an_alpha_and_other_colors_do_not() {
+    // A look's edge renders the inactive ring as `#rrggbbaa`; the
+    // compositor validates its look layer through this check, so refusing
+    // the alpha here would refuse the whole look.
+    let s = |v: &str| toml::Value::String(v.to_string());
+    for key in [
+        "appearance.focus_ring_active_color",
+        "appearance.focus_ring_inactive_color",
+    ] {
+        for ok in ["#f1efea", "#f1efea24", "#F1EFEA24"] {
+            assert!(check_app_value("scoot", key, &s(ok)).is_none(), "{key} {ok}");
+        }
+        for bad in ["#f1efea2", "#f1efea2400", "f1efea24", "#f1efeg24", "red"] {
+            let err = check_app_value("scoot", key, &s(bad)).expect(bad);
+            assert!(err.to_string().contains("#rrggbbaa"), "{key} {bad}: {err}");
+        }
+    }
+    for key in ["appearance.background_color", "appearance.cursor_color"] {
+        assert!(check_app_value("scoot", key, &s("#14161524")).is_some(), "{key}");
+    }
+}

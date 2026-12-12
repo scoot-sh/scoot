@@ -1,11 +1,11 @@
 // Contrast checks. `scootPairs` is crates/scoot-look/src/contrast.rs exactly
 // (the four refusing pairs and the four report-only ones, dim/surface on
-// the worse gradient stop). `labPairs` adds the pairs the desktop actually
+// the worse gradient stop, and ring/background for a calmed focused ring). `labPairs` adds the pairs the desktop actually
 // draws text or state with, scored by WCAG 2 and APCA (Lc), so a failure
 // is flagged where it shows.
 
 import { apca, contrastRatio, gradientStops } from "./color"
-import type { ResolvedLook } from "./resolve"
+import { ringActiveColor, type ResolvedLook } from "./resolve"
 import type { Look } from "./schema"
 import { wallpaperPairs } from "./wallpaper-contrast"
 import type { Origin } from "./validate"
@@ -61,16 +61,21 @@ function solidPairs(r: ResolvedLook): ContrastPair[] {
   const p = r.palette
   const stops = r.effects.fill === "gradient" ? gradientStops(p.surface) : [p.surface, p.surface]
   const worst = stops.reduce((a, b) => (contrastRatio(p.dim, a) <= contrastRatio(p.dim, b) ? a : b))
-  return [
+  const pairs = [
     pair("foreground/background", p.foreground, p.background, 4.5, 75, "all body text", true),
     pair("accent-fg/accent", p["accent-fg"], p.accent, 4.5, 60, "text on accent chips", true),
     pair("accent/background", p.accent, p.background, 3.0, 45, "accent marks on the field", true),
     pair("focus/background", p.focus, p.background, 3.0, 30, "active focus ring", true),
     pair("dim/background", p.dim, p.background, 3.0, 45, "inactive, incidental text"),
     pair("dim/surface", p.dim, worst, 4.5, 60, "launcher placeholder, card meta"),
-    pair("border/background", p.border, p.background, 3.0, 15, "inactive focus ring"),
+    pair("border/background", p.border, p.background, 3.0, 15, r.ringEdge === null ? "inactive focus ring, low-urgency card rim" : "low-urgency card rim, lock line"),
     pair("urgent/background", p.urgent, p.background, 3.0, 45, "urgent state"),
   ]
+  // A calmed focused ring (shape.ring-chroma) is a color focus does not
+  // name: held to the same refusing 3:1 (contrast.rs ring/background). An
+  // edge (shape.ring-edge) is not measured, as scoot does not.
+  if (r.ringChroma !== null) pairs.push(pair("ring/background", ringActiveColor(r), p.background, 3.0, 30, "active focus ring (calmed)", true))
+  return pairs
 }
 
 /** Extra pairs the lab draws, beyond scoot's report. */

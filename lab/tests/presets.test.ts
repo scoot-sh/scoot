@@ -36,7 +36,8 @@ describe("shipped looks as presets", () => {
     const p = presetByName("hearth")!
     const r = resolveLook(p.look)
     const c = compositorLook(p.look, r)
-    expect(c).toMatchObject({ activeColor: "#d97a54", inactiveColor: "#302e2b", cornerRadius: 14, ringWidth: 2 })
+    // The calmed ring (ring-chroma 0.7) and the edge (ring-edge 0.14), as render_scoot writes them.
+    expect(c).toMatchObject({ activeColor: "#c7856b", inactiveColor: "#ece8e124", cornerRadius: 14, ringWidth: 2, ringInactiveWidth: 1 })
     const bar = barLook(p.look, r, p.desktop)
     expect(bar).toMatchObject({ height: 36, margin: [12, 12, 12, 12], radius: 18, opacity: 1, padding: 14, spacing: 2, shadow: "soft" })
     expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 4, inactiveColor: "#7d776f" })

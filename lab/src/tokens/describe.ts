@@ -38,6 +38,8 @@ function kindOf(k: LeafKind): Record<string, unknown> {
   switch (k.type) {
     case "color":
       return { type: "color", format: "#rrggbb" }
+    case "color-alpha":
+      return { type: "color", format: "#rrggbb or #rrggbbaa" }
     case "colors16":
       return { type: "colors", count: 16, format: "#rrggbb" }
     case "int":

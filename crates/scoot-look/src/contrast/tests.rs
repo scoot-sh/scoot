@@ -204,3 +204,37 @@ fn format_ratio_truncates_toward_zero_to_two_decimals() {
         assert_eq!(format_ratio(input), want, "format_ratio({input})");
     }
 }
+
+#[test]
+fn a_calmed_focus_ring_below_three_to_one_refuses_a_shipped_look() {
+    // Magenta on white clears 3:1 (3.14) but its gray at the same OKLCH
+    // lightness does not (2.65): the ring the compositor draws, not
+    // `focus`, is what is held to the bar.
+    let mut look = moonrise();
+    look.palette.background = "#ffffff".to_string();
+    look.palette.focus = "#ff00ff".to_string();
+    let report = check(&look, Origin::Shipped);
+    assert!(report.pairs.iter().all(|p| p.name != "ring/background"));
+    assert!(pair(&report, "focus/background").ratio >= 3.0);
+    look.shape.ring_chroma = Some(0.0);
+    let report = check(&look, Origin::Shipped);
+    let ring = pair(&report, "ring/background");
+    assert_eq!(ring.foreground, crate::render::ring_active_color(&look));
+    assert_ne!(ring.foreground, look.palette.focus);
+    assert!(ring.ratio < 3.0 && ring.refuses, "{ring:?}");
+    assert!(report.refusals().iter().any(|p| p.name == "ring/background"));
+    let user = check(&look, Origin::User);
+    assert!(!pair(&user, "ring/background").refuses, "a user's look warns");
+}
+
+#[test]
+fn an_edge_is_not_measured_as_a_ring() {
+    // `ring-edge` draws the inactive ring as a faint translucent edge that
+    // outlines no control; `border` keeps its own (reported) pair.
+    let mut look = moonrise();
+    let before = check(&look, Origin::Shipped).pairs.len();
+    look.shape.ring_edge = Some(0.14);
+    let report = check(&look, Origin::Shipped);
+    assert_eq!(report.pairs.len(), before);
+    assert_eq!(pair(&report, "border/background").foreground, look.palette.border);
+}

@@ -237,6 +237,17 @@ pub struct RawShape {
     /// ring color around the focused window. Unset renders no key (no glow).
     #[serde(default, rename = "ring-glow")]
     pub ring_glow: Option<f64>,
+    /// The share of `focus`'s OKLCH chroma the focused ring keeps, `0.0`
+    /// (gray) to `1.0`, at `focus`'s lightness and hue
+    /// (`app_color::scale_chroma`): a calmer ring than the accent the
+    /// rest of the desktop uses. Unset renders `focus` itself.
+    #[serde(default, rename = "ring-chroma")]
+    pub ring_chroma: Option<f64>,
+    /// The inactive ring as a faint edge: `foreground` at this alpha,
+    /// `0.0` to `1.0`, rendered as `#rrggbbaa`, so it reads over any
+    /// wallpaper the way a hairline does. Unset renders `border`.
+    #[serde(default, rename = "ring-edge")]
+    pub ring_edge: Option<f64>,
 }
 
 /// The depth and motion tokens (`[effects]`): the shell apps' shadow, card
@@ -785,10 +796,16 @@ fn validate_shape(shape: &RawShape, errors: &mut Vec<GrammarError>) {
     {
         errors.push(GrammarError::new("shape.ring-tint", "must be 0.0 to 1.0"));
     }
-    if let Some(glow) = shape.ring_glow
-        && !(0.0..=1.0).contains(&glow)
-    {
-        errors.push(GrammarError::new("shape.ring-glow", "must be 0.0 to 1.0"));
+    for (field, value) in [
+        ("shape.ring-glow", shape.ring_glow),
+        ("shape.ring-chroma", shape.ring_chroma),
+        ("shape.ring-edge", shape.ring_edge),
+    ] {
+        if let Some(v) = value
+            && !(0.0..=1.0).contains(&v)
+        {
+            errors.push(GrammarError::new(field, "must be 0.0 to 1.0"));
+        }
     }
 }
 
