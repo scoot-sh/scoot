@@ -62,8 +62,8 @@
 //!   normal clients".
 //! - **Keyboard focus** (`shell.rs::refresh_keyboard_focus`): a lock surface,
 //!   or nobody. Never a window, never a layer surface. With more than one
-//!   output, the pointer's output picks the surface (see
-//!   [`SessionLock::keyboard_focus`).
+//!   output, the pointer's output picks the surface if it is lit, else the
+//!   first lit output (see [`SessionLock::keyboard_focus`]).
 //! - **Pointer focus** (`state.rs::surface_under`, and the explicit
 //!   [`State::refresh_pointer_focus`] at every lock transition): the hit test
 //!   only ever sees lock surfaces, each against the output it was admitted
@@ -443,7 +443,8 @@ pub struct SessionLock {
     /// [`SessionLock::surface_outputs`]): a second `get_lock_surface` for an
     /// already-covered output is refused in
     /// [`SessionLockHandler::new_surface`]. The keyboard goes to the surface
-    /// on the pointer's output (see [`SessionLock::keyboard_focus`]).
+    /// on a lit output, the pointer's first (see
+    /// [`SessionLock::keyboard_focus`]).
     ///
     /// Not every entry is necessarily current: see this module's "Which lock
     /// surfaces count". Nothing may read this field directly -- reads go
@@ -904,13 +905,25 @@ impl SessionLock {
     }
 
     /// The surface the keyboard goes to while locked: the current surface on
-    /// the pointer's output, or the first current surface when the pointer is
-    /// over no output (or its output has no surface).
+    /// the first of `lit` that has one, else the one on `pointer`'s output,
+    /// else the first current surface.
     ///
-    /// The pointer picks the output -- the milestone-19 focus decision, the
-    /// same rule `layer_keyboard_focus` applies -- and the existing
-    /// derivation applies within it. With one output the preferred surface
-    /// *is* the first, so the single-output answer is unchanged.
+    /// `lit` is the caller's ordered list of outputs that are on and still
+    /// present -- the pointer's output first when it is lit, then every lit
+    /// output in creation order (see [`State::lock_keyboard_focus`]). A
+    /// powered-off output's lock surface is never drawn, so a password field
+    /// there would take every keystroke where nobody can see it; preferring
+    /// any lit surface over it is the whole point. Only when no lit output
+    /// has a surface -- every screen dark, or the locker has not covered the
+    /// lit ones yet -- does the older rule answer: the pointer's output
+    /// (the milestone-19 focus decision, the same rule
+    /// `layer_keyboard_focus` applies), else the first current surface. That
+    /// fallback keeps the keyboard on *some* lock surface rather than none,
+    /// for the reason below. With one lit output its surface is the answer,
+    /// so the single-output case is unchanged.
+    ///
+    /// At most eight outputs and one surface each: a few comparisons, no
+    /// allocation.
     ///
     /// Liveness, not mapped-ness, deliberately -- the opposite of
     /// `layer_shell.rs`'s rule, and for the opposite reason. There, a surface
@@ -923,9 +936,13 @@ impl SessionLock {
     /// than `alive()`: handing the keyboard to a *former* locker's surface is
     /// not "better than nobody", it is the whole password going to whoever
     /// left it there.
-    fn keyboard_focus(&self, preferred: Option<&Output>) -> Option<WlSurface> {
-        preferred
-            .and_then(|output| self.surface_for_output(output))
+    fn keyboard_focus<'a>(
+        &self,
+        mut lit: impl Iterator<Item = &'a Output>,
+        pointer: Option<&Output>,
+    ) -> Option<WlSurface> {
+        lit.find_map(|output| self.surface_for_output(output))
+            .or_else(|| pointer.and_then(|output| self.surface_for_output(output)))
             .or_else(|| self.current().next())
             .map(|surface| surface.wl_surface().clone())
     }
@@ -2126,18 +2143,29 @@ impl State {
 
     /// The keyboard focus while locked, for `shell.rs::refresh_keyboard_focus`.
     ///
-    /// The pointer's output picks the surface (see
-    /// [`SessionLock::keyboard_focus`]); with one output that is the first
-    /// current surface, exactly as before.
+    /// The pointer's output picks the surface when it is lit, else the first
+    /// lit output does (see [`SessionLock::keyboard_focus`]); with one lit
+    /// output that is its surface, exactly as before. "Lit" is "still in
+    /// `self.outputs` and not powered off" (`output_power.rs`), so an
+    /// unplugged output's leftover surface never counts either.
     pub(super) fn lock_keyboard_focus(&self) -> Option<WlSurface> {
         // Owned, so no borrow of `self.outputs` outlives the pointer read --
         // and an `Output` clone is an `Arc` bump. `None` where the pointer is
-        // over no output, which simply skips the preferred-output pass.
-        let preferred = self.seat.get_pointer().and_then(|pointer| {
+        // over no output, which simply skips the pointer's turn.
+        let pointer = self.seat.get_pointer().and_then(|pointer| {
             self.output_under(pointer.current_location())
                 .map(|(output, _)| output)
         });
-        self.session_lock.keyboard_focus(preferred.as_ref())
+        let is_lit = |output: &&Output| {
+            self.outputs
+                .id_of(output)
+                .is_some_and(|id| !self.output_power.is_off(id))
+        };
+        let lit = pointer
+            .iter()
+            .filter(is_lit)
+            .chain(self.outputs.iter().filter(is_lit));
+        self.session_lock.keyboard_focus(lit, pointer.as_ref())
     }
 
     /// The lock surface under `position`, if any -- the whole of pointer

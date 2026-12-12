@@ -14,6 +14,7 @@ import { hasOwn } from "./tokens/grammar"
 import type { Look } from "./tokens/schema"
 import { exportLook, importLook } from "./tokens/toml"
 import { defaultGreet } from "./greet"
+import { ARTICLE_WINDOW_TITLE } from "./scene/clients/article"
 import type { LockOutput, LockState, LockVariant } from "./scene/lock/layout"
 
 export type FidelityMode = "native" | "aspirational"
@@ -32,10 +33,25 @@ export interface ColumnModel {
   windows: WindowModel[]
   focused: number
 }
+/**
+ * A window in the workspace's floating layer, held by its centre as scoot
+ * holds one (scoot-core world/floating.rs): `cx`, `cy` as fractions of the
+ * usable area, `w`, `h` in logical px (kept inside the area). Floating
+ * windows never change the strip, and focus stays on the strip.
+ */
+export interface FloatingModel {
+  window: WindowModel
+  w: number
+  h: number
+  cx: number
+  cy: number
+}
 export interface WorkspaceModel {
   columns: ColumnModel[]
   focused: number
   view: number
+  /** The floating layer, bottom first, drawn above the strip. */
+  floating?: FloatingModel[]
 }
 
 export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "toast", "lock", "greeter", "agent", "authkit"] as const
@@ -53,19 +69,45 @@ export type OutputKey = keyof typeof OUTPUTS
 let nextId = 1
 const win = (kind: ClientKind, title: string, app = "foot"): WindowModel => ({ id: `w${nextId++}`, kind, title, app })
 
-export function initialWorkspaces(): WorkspaceModel[] {
-  return [
-    // The hero: a terminal over a music player, a browser, and the right
-    // third of the output left to the wallpaper (where a right-composed scene
-    // puts its subject; see a scene's `composition`).
-    {
+/**
+ * The scene's layout presets: what the first workspace holds.
+ * `wallpaper-forward` (the default, and the desktop every look is reviewed
+ * on) leaves about half the output to the wallpaper; `classic` is the
+ * earlier hero, two columns over two thirds of it.
+ */
+export const LAYOUT_PRESETS = ["wallpaper-forward", "classic"] as const
+export type LayoutPreset = (typeof LAYOUT_PRESETS)[number]
+export const isLayoutPreset = (v: unknown): v is LayoutPreset => typeof v === "string" && (LAYOUT_PRESETS as readonly string[]).includes(v)
+
+function heroWorkspace(preset: LayoutPreset): WorkspaceModel {
+  if (preset === "classic")
+    // A terminal over a music player, a browser, and the right third of the
+    // output left to the wallpaper (where a right-composed scene puts its
+    // subject; see a scene's `composition`).
+    return {
       focused: 1,
       view: 0,
       columns: [
         { width: 0, focused: 0, windows: [win("fastfetch", "fastfetch"), win("music", "Music", "music")] },
-        { width: 0, focused: 0, windows: [win("browser", "Above the frost line — Field Notes", "firefox")] },
+        { width: 0, focused: 0, windows: [win("browser", ARTICLE_WINDOW_TITLE, "firefox")] },
       ],
-    },
+    }
+  // One half-width column (column_widths' 1/2: a browser over a music
+  // player) and a floating terminal low beside it, just over its edge, so
+  // the look's terminal shows over the wallpaper and about half the output
+  // is the wallpaper's (a little less on a small output, where the
+  // terminal's fixed size is a larger share).
+  return {
+    focused: 0,
+    view: 0,
+    columns: [{ width: 1, focused: 0, windows: [win("browser", ARTICLE_WINDOW_TITLE, "firefox"), win("music", "Music", "music")] }],
+    floating: [{ window: win("fastfetch", "fastfetch"), w: 560, h: 340, cx: 0.59, cy: 0.84 }],
+  }
+}
+
+export function initialWorkspaces(preset: LayoutPreset = "wallpaper-forward"): WorkspaceModel[] {
+  return [
+    heroWorkspace(preset),
     // Work: files, chat, and an editor over btop.
     {
       focused: 1,
@@ -92,7 +134,7 @@ export function initialWorkspaces(): WorkspaceModel[] {
       columns: [
         { width: 1, focused: 0, windows: [win("fastfetch", "fastfetch"), win("btop", "btop")] },
         { width: 1, focused: 0, windows: [win("editor", "hx crates/scootbar/src/main.rs")] },
-        { width: 2, focused: 0, windows: [win("browser", "Above the frost line — Field Notes", "firefox")] },
+        { width: 2, focused: 0, windows: [win("browser", ARTICLE_WINDOW_TITLE, "firefox")] },
         { width: 0, focused: 0, windows: [win("gitlog", "git log"), win("terminal", "foot")] },
       ],
     },
@@ -149,6 +191,8 @@ export const state = reactive({
   popup: "volume" as PopupKind,
   /** The bar's modules: the preset's bar.toml ("example"), every module kind ("all"), or scootbar's built-in default with no bar.toml ("default"). */
   barLayout: "example" as "example" | "all" | "default",
+  /** The layout preset the workspaces were built from (LAYOUT_PRESETS). */
+  layoutPreset: "wallpaper-forward" as LayoutPreset,
   workspaces: initialWorkspaces(),
   activeWorkspace: 0,
   launcherQuery: "",
@@ -382,8 +426,16 @@ export function closeWindow() {
 }
 
 export function resetScene() {
-  state.workspaces = initialWorkspaces()
+  state.workspaces = initialWorkspaces(state.layoutPreset)
   state.activeWorkspace = 0
+}
+
+/** Rebuild the scene from a layout preset, on its first workspace; false (and no change) for anything but a preset's name. */
+export function setLayoutPreset(name: unknown): boolean {
+  if (!isLayoutPreset(name)) return false
+  state.layoutPreset = name
+  resetScene()
+  return true
 }
 
 /** The focused window of the active workspace, if any. */

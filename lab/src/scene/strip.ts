@@ -29,13 +29,16 @@ export interface PlacedWindow {
   rect: Rect
   model: WindowModel
   focused: boolean
+  /** In the floating layer: drawn above the strip, never focused here. */
+  floating: boolean
 }
 
 /**
  * Every window of a workspace placed in the usable area: columns at their
  * widths with `gap` between, scrolled by the view, stacked windows split
- * evenly. Shared by the Strip and by transitions that start from the
- * focused window.
+ * evenly, then the floating layer (bottom first) on top. Floating windows
+ * never move a column. Shared by the Strip, the critique's window rects and
+ * transitions that start from the focused window.
  */
 export function placeWindows(ws: WorkspaceModel, area: Rect, widths: number[], gap: number): PlacedWindow[] {
   const offs = columnOffsets(widths, gap)
@@ -50,9 +53,25 @@ export function placeWindows(ws: WorkspaceModel, area: Rect, widths: number[], g
         rect: { x: area.x + (offs[ci] ?? 0) - ws.view, y, w: widths[ci] ?? 1, h },
         model: w,
         focused: ci === ws.focused && wi === col.focused,
+        floating: false,
       })
       y += h + gap
     })
   })
+  for (const f of ws.floating ?? []) out.push({ key: f.window.id, rect: floatingRect(f, area), model: f.window, focused: false, floating: true })
   return out
+}
+
+/** A floating window's rect: its size capped to the area, centred on its point, then kept inside the area. */
+export function floatingRect(f: { w: number; h: number; cx: number; cy: number }, area: Rect): Rect {
+  const w = Math.max(1, Math.min(Math.round(f.w), area.w))
+  const h = Math.max(1, Math.min(Math.round(f.h), area.h))
+  const x = Math.round(area.x + area.w * f.cx - w / 2)
+  const y = Math.round(area.y + area.h * f.cy - h / 2)
+  return {
+    x: Math.max(area.x, Math.min(x, area.x + area.w - w)),
+    y: Math.max(area.y, Math.min(y, area.y + area.h - h)),
+    w,
+    h,
+  }
 }

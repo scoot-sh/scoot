@@ -14,6 +14,7 @@
 import { contrastRatio, mix } from "./color"
 import { PAD as SURFACE_PAD, STEP, WASH_ALPHA, washReach } from "./surface"
 import type { AppColor } from "./app-color"
+import type { WorkspaceModel } from "../state"
 
 /** The most cards shown at once; past it the strip scrolls around the selection. */
 export const MAX_CARDS = 7
@@ -81,4 +82,37 @@ export function cardWash(color: AppColor | null, base: string, ink: string, widt
     if (contrastRatio(ink, mix(base, color.fill, at)) >= 4.5) return { color: color.fill, alpha }
   }
   return null
+}
+
+/** One switcher card: the window, its workspace, and its column (null for a floating window, as model.rs bars takes it). */
+export interface SwitcherCard {
+  id: string
+  app: string
+  title: string
+  workspace: number
+  column: number | null
+  columns: number
+  floating: boolean
+}
+
+/**
+ * Every window, most recent first: the active workspace's focused window,
+ * the rest of its strip and its floating layer, then the other workspaces'
+ * (each strip, then its floating layer).
+ */
+export function switcherCards(workspaces: readonly WorkspaceModel[], active: number): SwitcherCard[] {
+  const out: SwitcherCard[] = []
+  const order = [active, ...workspaces.map((_, i) => i).filter((i) => i !== active)]
+  for (const wi of order) {
+    const ws = workspaces[wi]
+    if (!ws) continue
+    const cols = ws.columns.map((c, ci) => ({ c, ci }))
+    const first = wi === active ? [cols[ws.focused], ...cols.filter((x) => x.ci !== ws.focused)] : cols
+    for (const entry of first) {
+      if (!entry) continue
+      for (const w of entry.c.windows) out.push({ id: w.id, app: w.app, title: w.title, workspace: wi, column: entry.ci, columns: ws.columns.length, floating: false })
+    }
+    for (const f of ws.floating ?? []) out.push({ id: f.window.id, app: f.window.app, title: f.window.title, workspace: wi, column: null, columns: ws.columns.length, floating: true })
+  }
+  return out
 }
