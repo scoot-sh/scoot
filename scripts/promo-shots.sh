@@ -37,15 +37,46 @@
 # is a throwaway copy holding one `scootlock` service that accepts the
 # password `scoot` (for the unlock clip); the real one is never touched.
 # The git repo the apps show is a fresh copy of this checkout's last few
-# commits, re-committed as `scoot <scoot@scoot>`. Nothing from the caller's
-# home, accounts, hostname, Wi-Fi or process list can reach a shot. If the
+# commits, re-committed as `scoot <scoot@scoot>`. Before the session starts,
+# the script re-runs itself from fixed paths (/tmp/scoot, /tmp/src,
+# /tmp/out), so no command line holds the caller's home, checkout or
+# scratch path, and every shot and clip first checks that none does. If the
 # namespaces cannot be made, the script stops rather than shoot without them.
 set -euo pipefail
 
 die() { echo "promo-shots: $*" >&2; exit 1; }
 usage="usage: promo-shots.sh stills|clips|all LOOK OUT"
 
-if [ "${PROMO_STAGE:-}" != inner ]; then
+# check_cmdlines NEEDLE...: fails, naming the process, if any command line
+# under /proc holds one of the paths. A path that is one of the neutral
+# roots, or a parent of one, is no leak and is skipped.
+check_cmdlines() {
+  local f cmd n roots=" /tmp/scoot/ /tmp/src/ /tmp/out/"
+  for f in /proc/[0-9]*/cmdline; do
+    cmd=$(tr '\0' ' ' 2>/dev/null <"$f") || continue
+    for n in "$@"; do
+      n=${n%/}
+      [ -n "$n" ] || continue
+      case "$roots" in *" $n/"*) continue ;; esac
+      case "$cmd" in
+        *"$n"*)
+          echo "promo-shots: pid ${f//[^0-9]/} shows '$n' in its command line: $cmd" >&2
+          return 1 ;;
+      esac
+    done
+  done
+}
+
+# `promo-shots.sh --check-cmdlines [PATH...]` runs that check on this
+# machine's process list (default: $HOME), for tests.
+if [ "${1:-}" = --check-cmdlines ]; then
+  shift
+  [ $# -gt 0 ] || set -- "$HOME"
+  check_cmdlines "$@"
+  exit $?
+fi
+
+if [ -z "${PROMO_STAGE:-}" ]; then
   # --- Outer stage: resolve binaries and tools, then re-enter isolated. ---
   MODE=${1:?$usage} LOOK=${2:?$usage} OUT=${3:?$usage}
   case "$MODE" in stills|clips|all) ;; *) die "$usage" ;; esac
@@ -60,6 +91,13 @@ if [ "${PROMO_STAGE:-}" != inner ]; then
   [ -f "$REPO/looks/$LOOK/look.toml" ] || die "no shipped look named '$LOOK' in $REPO/looks"
   for s in ${SIZES:-4k 1080p ultrawide} ${CLIP_SIZE:-1080p}; do
     case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
+  done
+  # Never overwrite: each run writes into fresh directories only.
+  dirs=""
+  case "$MODE" in stills|all) for s in ${SIZES:-4k 1080p ultrawide}; do dirs="$dirs $s"; done ;; esac
+  case "$MODE" in clips|all) dirs="$dirs clips" ;; esac
+  for d in $dirs; do
+    [ ! -e "$OUT/$LOOK/$d" ] || die "$OUT/$LOOK/$d exists; remove it or pick another OUT (shots are never overwritten)"
   done
   command -v nix >/dev/null 2>&1 || die "needs nix on PATH (the apps come from the pinned nixpkgs)"
   REV=$(sed -n 's|^ *inputs\.nixpkgs\.url = "github:NixOS/nixpkgs/\([0-9a-f]*\)";|\1|p' "$REPO/flake.nix")
@@ -87,7 +125,7 @@ if [ "${PROMO_STAGE:-}" != inner ]; then
   export PROMO_STAGE=inner PROMO_MODE=$MODE PROMO_LOOK=$LOOK PROMO_OUT=$OUT PROMO_REPO=$REPO
   export PROMO_BIN=$BIN PROMO_TOOLS=${TOOLS#:} PROMO_FONTS=${FONTS#:} PROMO_DATA=${DATA#:}
   export PROMO_PAM=$PAM PROMO_SCRATCH=$SCRATCH PROMO_SIZES=${SIZES:-4k 1080p ultrawide}
-  export PROMO_CLIP_SIZE=${CLIP_SIZE:-1080p} PROMO_SETTLE=${SETTLE:-2}
+  export PROMO_CLIP_SIZE=${CLIP_SIZE:-1080p} PROMO_SETTLE=${SETTLE:-2} PROMO_CALLER_HOME=${HOME:-}
   rc=0
   PATH="$PROMO_TOOLS:$PATH" unshare --user --map-root-user --mount --uts --pid --net --fork \
     --mount-proc --kill-child bash "${BASH_SOURCE[0]}" || rc=$?
@@ -96,12 +134,38 @@ if [ "${PROMO_STAGE:-}" != inner ]; then
   exit 0
 fi
 
-# --- Inner stage: inside the namespaces. ---
+# --- Inner stage, first pass: inside the namespaces, give everything a
+# fixed neutral path, then re-run from there. /tmp becomes the scratch dir:
+# /tmp/scoot the session (the binaries in /tmp/scoot/bin), /tmp/src the
+# checkout, /tmp/out the output. The exec replaces this process's command
+# line (which holds the caller's path to the script) before anything starts.
+if [ "$PROMO_STAGE" = inner ]; then
+  mkdir -p "$PROMO_SCRATCH/scoot/bin" "$PROMO_SCRATCH/scoot/tmp" "$PROMO_SCRATCH/src" "$PROMO_SCRATCH/out"
+  mount --bind "$PROMO_BIN" "$PROMO_SCRATCH/scoot/bin"
+  mount --bind "$PROMO_REPO" "$PROMO_SCRATCH/src"
+  mount --bind "$PROMO_OUT" "$PROMO_SCRATCH/out"
+  mount --rbind "$PROMO_SCRATCH" /tmp
+  export PROMO_REAL_OUT=$PROMO_OUT PROMO_REAL_REPO=$PROMO_REPO PROMO_REAL_SCRATCH=$PROMO_SCRATCH \
+    PROMO_REAL_BIN=$PROMO_BIN
+  export PROMO_STAGE=session PROMO_OUT=/tmp/out PROMO_REPO=/tmp/src PROMO_SCRATCH=/tmp/scoot \
+    PROMO_BIN=/tmp/scoot/bin TMPDIR=/tmp/scoot/tmp
+  cd /
+  exec bash /tmp/src/scripts/promo-shots.sh
+fi
+[ "$PROMO_STAGE" = session ] || die "unknown stage '$PROMO_STAGE'"
+
+# --- Inner stage, second pass: the session. ---
 LOOK=$PROMO_LOOK OUT=$PROMO_OUT/$PROMO_LOOK REPO=$PROMO_REPO S=$PROMO_SCRATCH
+# Messages name the caller's output path, not the one in here.
+show() { printf '%s' "${1//\/tmp\/out/$PROMO_REAL_OUT}"; }
+die() { echo "promo-shots: $(show "$*")" >&2; exit 1; }
+note() { echo "promo-shots: $(show "$*")"; }
+# Refuses a shot or clip while any command line names a caller path.
+no_leaks() {
+  check_cmdlines "$PROMO_CALLER_HOME" "$PROMO_REAL_REPO" "$PROMO_REAL_SCRATCH" "$PROMO_REAL_OUT" "$PROMO_REAL_BIN" ||
+    die "a caller path would show in the process list; refusing to shoot"
+}
 mkdir -p "$OUT"
-# The binaries under a neutral path, so no process list shows the caller's.
-mkdir -p "$S/bin"
-mount --bind "$PROMO_BIN" "$S/bin"
 export PATH="$S/bin:$PROMO_TOOLS:/usr/bin:/bin"
 
 # A sleep that is not a process, so btop's list holds only the session.
@@ -153,6 +217,10 @@ if [ -n "$made_eth" ]; then
 else
   echo "promo-shots: no placeholder link could be made; the bar's network module will read offline" >&2
 fi
+# A sysfs of this network namespace, so nothing reads the host's
+# interfaces or their traffic counters.
+mount -t sysfs none /sys 2>/dev/null ||
+  echo "promo-shots: could not mount a fresh /sys; the host's network counters stay readable" >&2
 
 # Home: everything a session reads lives under the scratch dir.
 export HOME=$S/home USER=scoot LOGNAME=scoot
@@ -216,16 +284,17 @@ mkdir -p "$XDG_CONFIG_HOME/helix/themes" "$XDG_CONFIG_HOME/btop/themes" \
   "$XDG_CONFIG_HOME/lazygit" "$XDG_CONFIG_HOME/fastfetch"
 printf 'theme = "scoot-look"\n\n[editor]\ntrue-color = true\ncursorline = true\nbufferline = "always"\n\n[editor.indent-guides]\nrender = true\n' \
   >"$XDG_CONFIG_HOME/helix/config.toml"
+# btop: the process list only. Its cpu, memory and network boxes describe
+# the host (CPU model, RAM, uptime, load, container), not scoot.
 cat >"$XDG_CONFIG_HOME/btop/btop.conf" <<EOF
 color_theme = "$XDG_CONFIG_HOME/btop/themes/scoot-look.theme"
 theme_background = False
 truecolor = True
 rounded_corners = True
 update_ms = 2000
-shown_boxes = "cpu mem net proc"
+shown_boxes = "proc"
 proc_sorting = "memory"
-net_iface = "eth0"
-show_disks = False
+show_uptime = False
 EOF
 cat >"$XDG_CONFIG_HOME/lazygit/config.yml" <<'EOF'
 disableStartupPopups: true
@@ -323,8 +392,9 @@ park_pointer() {
 shot() { # name
   park_pointer
   settle
+  no_leaks
   scoot msg screenshot --no-cursor --out "$DIR/$1.png" >/dev/null
-  echo "promo-shots: $DIR/$1.png"
+  note "$DIR/$1.png"
 }
 # A terminal in the copied repo: an interactive bash with the prompt above
 # runs the given command line first (`run CMD` echoes the prompt and the
@@ -505,6 +575,7 @@ stills() { # size
 # record_stop was called.
 record_start() { # name
   CLIP=$1
+  no_leaks
   ( while :; do grim -t ppm - || exit 0; done ) 2>"$DIR/logs/rec-$CLIP.grim.log" |
     ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -f image2pipe -c:v ppm -i - \
       -c:v libx264 -preset ultrafast -crf 8 -fps_mode passthrough -copyts "$RAW/$CLIP.mkv" \
@@ -549,7 +620,7 @@ record_stop() {
     -loop 0 "$DIR/$CLIP.gif"
   ffmpeg -loglevel error -y -i "$DIR/$CLIP.mp4" -vf "fps=25,scale=960:-1:flags=lanczos" \
     -c:v libwebp -q:v 70 -loop 0 "$DIR/$CLIP.webp"
-  echo "promo-shots: $DIR/$CLIP.mp4"
+  note "$DIR/$CLIP.mp4"
 }
 vkey() { wtype "$@"; }
 

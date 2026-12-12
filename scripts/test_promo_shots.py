@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for scripts/promo-shots.sh's refusals: everything it checks before
-it fetches anything or enters its namespaces.
+"""Tests for scripts/promo-shots.sh's refusals (everything it checks before
+it fetches anything or enters its namespaces) and for its process-list
+check, the guard that refuses a shot while a command line names the
+caller's home or checkout.
 Run: python3 scripts/test_promo_shots.py
 
 Each case runs the real script with a stub BIN (empty executables under
@@ -89,6 +91,88 @@ class PromoShotsRefusals(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("needs nix", result.stderr)
         self.assertFalse(out.exists(), "nothing is written before the checks pass")
+
+    def test_an_existing_size_dir_is_refused_and_left_alone(self):
+        out = self.tmp / "out"
+        sentinel = out / "afterglow" / "1080p" / "hero.png"
+        sentinel.parent.mkdir(parents=True)
+        sentinel.write_text("an earlier shot")
+        result = self.run_script("stills", "afterglow", str(out), SIZES="1080p")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("afterglow/1080p exists", result.stderr)
+        self.assertEqual(sentinel.read_text(), "an earlier shot")
+
+    def test_an_existing_clips_dir_is_refused(self):
+        out = self.tmp / "out"
+        (out / "afterglow" / "clips").mkdir(parents=True)
+        result = self.run_script("clips", "afterglow", str(out))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("afterglow/clips exists", result.stderr)
+
+    def test_other_sizes_already_shot_do_not_block_a_new_one(self):
+        out = self.tmp / "out"
+        (out / "afterglow" / "4k").mkdir(parents=True)
+        result = self.run_script("stills", "afterglow", str(out), SIZES="1080p")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("needs nix", result.stderr)
+
+
+class PromoShotsProcessListCheck(unittest.TestCase):
+    """`promo-shots.sh --check-cmdlines [PATH...]` scans /proc the way the
+    session does before every shot. The fake home reaches the script only
+    through the environment, so the only command lines that can hold it
+    are the ones a case starts on purpose."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.home = self.tmp / "home" / "alice"
+        self.checkout = self.home / "code" / "scoot"
+        (self.checkout / "scripts").mkdir(parents=True)
+        shutil.copy(SCRIPT, self.checkout / "scripts" / "promo-shots.sh")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def check(self, script, home=None):
+        # The path to look for goes in through HOME, never argv: on the
+        # checker's own command line it would always be found.
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home or self.home)}
+        return subprocess.run(
+            ["bash", str(script), "--check-cmdlines"],
+            env=env, capture_output=True, text=True, timeout=60,
+        )
+
+    def test_a_run_from_under_the_callers_home_is_caught(self):
+        # Invoked by a path under the fake home: its own command line leaks.
+        result = self.check(self.checkout / "scripts" / "promo-shots.sh")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(str(self.home), result.stderr)
+        self.assertIn("in its command line", result.stderr)
+
+    def test_a_run_from_a_neutral_path_passes(self):
+        result = self.check(SCRIPT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_another_process_naming_the_checkout_is_caught_until_it_ends(self):
+        holder = subprocess.Popen(
+            ["sh", "-c", "read -r _", str(self.checkout / "scripts" / "promo-shots.sh")],
+            stdin=subprocess.PIPE,
+        )
+        try:
+            result = self.check(SCRIPT, home=self.checkout)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn(f"pid {holder.pid} ", result.stderr)
+        finally:
+            holder.communicate(b"\n", timeout=10)
+        after = self.check(SCRIPT, home=self.checkout)
+        self.assertEqual(after.returncode, 0, after.stderr)
+
+    def test_the_neutral_roots_are_not_leaks(self):
+        # A caller whose home is /tmp would otherwise match every path the
+        # session uses (/tmp/scoot, /tmp/src, /tmp/out).
+        for home in ("/tmp", "/tmp/scoot", "/"):
+            result = self.check(SCRIPT, home=home)
+            self.assertEqual(result.returncode, 0, f"{home}: {result.stderr}")
 
 
 if __name__ == "__main__":

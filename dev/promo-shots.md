@@ -48,7 +48,10 @@ shell. A run of `all` takes about ten minutes.
 | `launcher` | scootlaunch opening, `btop` typed, Escape, then a notification arriving |
 | `lock` | `Super+Escape`, the password typed, unlocked |
 
-Each session's logs go in a `logs/` directory beside its output.
+Each session's logs go in a `logs/` directory beside its output. The
+script never overwrites: if a size directory (or `clips/`) it would write
+already exists under `OUT/LOOK`, it stops before doing anything. Remove it,
+or pick another `OUT`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -82,15 +85,20 @@ namespaces. Inside them:
 - `HOME` and `XDG_*` are a scratch directory, removed on exit.
 - The system bus and nscd are hidden, so no Bluetooth device or account
   name gets through. The only network link is a placeholder `eth0`, so the
-  bar shows no Wi-Fi name.
+  bar shows no Wi-Fi name, and `/sys` is remounted for that network, so
+  nothing reads the host's interface counters.
 - fastfetch shows a scoot wordmark and only what the session is
   (compositor, look, terminal, font, shell, display). The host's distro,
   kernel, CPU, memory and uptime describe the machine the script ran on,
-  so they stay out. btop still shows the CPU model and any container
-  label.
+  so they stay out. For the same reason btop shows only its process list,
+  not its CPU, memory and network boxes.
 - The process list holds only the session, so btop shows no host process.
-  The scoot binaries are mounted under the scratch directory, so no command
-  line shows your build path.
+  Before the session starts the script re-runs itself from fixed paths:
+  the scratch directory at `/tmp/scoot` (binaries in `/tmp/scoot/bin`),
+  the checkout at `/tmp/src` and the output at `/tmp/out`. So no command
+  line holds your home, checkout, build or temp path, wherever you run it
+  from. Before every shot and clip it checks `/proc` for any command line
+  that names one of those paths, and stops if it finds one.
 - The repo the apps show is a copy of this checkout's last eight commits,
   re-committed as `scoot <scoot@scoot>` with the subjects and dates kept.
   The newest commit's change is left uncommitted, so lazygit and
@@ -143,4 +151,5 @@ NixOS guest. It needs:
   (regular files or symlinks, as on NixOS), and `/etc/pam.d` for the unlock
   clip. Without `/etc/pam.d` the unlock clip is skipped.
 - `/bin/sh`, for the throwaway PAM service's password check.
-- A writable `$TMPDIR` (default `/tmp`) for the scratch directory.
+- A writable `$TMPDIR` (default `/tmp`) for the scratch directory. Any
+  length works: inside the namespaces it is always `/tmp/scoot`.
