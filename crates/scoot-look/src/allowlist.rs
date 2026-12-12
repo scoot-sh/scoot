@@ -55,7 +55,9 @@ pub const SCOOT_ALLOWLIST: &[&str] = &[
 /// string. `workspaces.active-color` / `inactive-color` are the module's
 /// own override knobs (`crates/scootbar/src/config.rs:512-518`);
 /// `pill-shape`, `pill-radius`, `pill-inset` and `disc` are its pill knobs
-/// (the shape-compat refusals stay the loader's). Each `*.icon` key takes
+/// (the shape-compat refusals stay the loader's). `window-title.app-dot` and
+/// `minimap.app-colors` let a look keep the app colors out of its bar (a
+/// warm picture whose reds the app hues would fight). Each `*.icon` key takes
 /// exactly one glyph in the app; the array-valued icon levels
 /// (`brightness.icon`, `battery.icon`, `network.icon-wifi`) stay user-only
 /// in v1: they are not glyph strings. The bar's `font` and
@@ -120,6 +122,8 @@ pub const SCOOTBAR_ALLOWLIST: &[&str] = &[
     "workspaces.pill-inset",
     "workspaces.disc",
     "window-title.icon",
+    "window-title.app-dot",
+    "minimap.app-colors",
     "clock.icon",
     "volume.icon",
     "microphone.icon",
@@ -652,7 +656,9 @@ pub fn value_kind(app: &str, key: &str) -> Option<ValueKind> {
             "workspaces.pill-radius" | "workspaces.pill-inset" => {
                 Some(ValueKind::IntRange { min: 0, max: 1024 })
             }
-            "workspaces.disc" => Some(ValueKind::Bool),
+            "workspaces.disc" | "window-title.app-dot" | "minimap.app-colors" => {
+                Some(ValueKind::Bool)
+            }
             "window-title.icon"
             | "clock.icon"
             | "volume.icon"

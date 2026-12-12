@@ -324,6 +324,8 @@ export const APP_ALLOWLIST: Record<string, Record<string, LeafKind>> = {
     "workspaces.pill-inset": { type: "int", min: 0, max: 1024 },
     "workspaces.disc": { type: "bool" },
     "window-title.icon": glyph,
+    "window-title.app-dot": { type: "bool" },
+    "minimap.app-colors": { type: "bool" },
     "clock.icon": glyph,
     "volume.icon": glyph,
     "microphone.icon": glyph,

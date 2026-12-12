@@ -55,7 +55,7 @@ describe("bar design spec", () => {
     expect(v.errors).toEqual([])
     const d = desktopFromExamples({ bar: barToml(base) }).bar
     expect([d.left, d.center, d.right]).toEqual([base.left, base.center, base.right])
-    expect([d.shape, d.chrome, d.radius, d.padding, d.spacing, d.opacity, d.ws.pillShape, d.marginGap, d.titleDot]).toEqual(["span", "none", 14, 10, 2, 0.86, "pill", true, undefined])
+    expect([d.shape, d.chrome, d.radius, d.padding, d.spacing, d.opacity, d.ws.pillShape, d.marginGap, d.titleDot]).toEqual(["span", "none", 14, 10, 2, 0.86, "pill", true, true])
     // The default's module tables ride along (icons, the notifications bell).
     const t = parse(barToml(base)) as Record<string, Record<string, unknown>>
     const def = parse(DEFAULT_BAR_SOURCE) as Record<string, Record<string, unknown>>

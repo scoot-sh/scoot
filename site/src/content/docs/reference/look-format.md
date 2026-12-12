@@ -110,7 +110,8 @@ spaces and `_.+-`; anything else refuses, as does any key with a newline,
 
 `scootbar` takes its six colors, bar style and per-module visual keys,
 plus `bar.shadow`, `bar.fill`, `bar.motion`, `bar.motion-duration-ms` and
-`bar.motion-bounce`. Its `font` and `fallback-fonts` are file paths, not
+`bar.motion-bounce`, and `window-title.app-dot` and `minimap.app-colors`
+to keep the app colors out of the bar. Its `font` and `fallback-fonts` are file paths, not
 overrides: only `--ui-font-file` supplies them.
 
 `scootnotify`, `scootlaunch` and `scootgreet` take the thirteen color
@@ -155,6 +156,7 @@ The lock screen's colors and font are `scootgreet`'s.
 | `workspaces.display` | `numbers` or `dots` |
 | `workspaces.pill-shape` | `rect`, `pill`, `circle`, `square` or `underline` |
 | `window-title.icon` | glyph string (see [Values](#values)) |
+| `window-title.app-dot`, `minimap.app-colors` | `true` or `false` |
 | shell `radius` | whole number, 0 to 64 |
 | `scootnotify`, `scootlaunch` `shadow` | `none`, `soft`, `deep` or `glow` |
 | `scootnotify`, `scootlaunch` `fill` | `solid` or `gradient` |

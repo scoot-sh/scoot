@@ -227,7 +227,8 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     d.bar.titleMaxWidth = n(tab(b["window-title"])["max-width"]) ?? d.bar.titleMaxWidth
     d.bar.networkText = tab(b.network)["show-text"] !== false
     d.bar.bluetoothConnectedOnly = tab(b.bluetooth)["connected-only"] === true
-    if (tab(b["window-title"])["app-dot"] === false) d.bar.titleDot = false
+    const appDot = tab(b["window-title"])["app-dot"]
+    if (typeof appDot === "boolean") d.bar.titleDot = appDot
     const tables: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(b)) if (!["bar", "colors", "look"].includes(k) && v && typeof v === "object" && !Array.isArray(v)) tables[k] = structuredClone(v)
     if (Object.keys(tables).length) d.bar.tables = tables

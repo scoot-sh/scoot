@@ -38,7 +38,8 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
   })
 
   it("draws its own path icons, hides an idle bluetooth and dots the title in its app's color", () => {
-    const p = presetByName("afterglow")!
+    // hearth keeps the app colors in its bar; afterglow and linen leave them out (below).
+    const p = presetByName("hearth")!
     const bar = barLook(p.look, resolveLook(p.look), { ...p.desktop, bar: builtInBar() })
     const network = moduleView("network", bar, sample, false)!
     expect(network.icon).toMatch(/^M/)
@@ -48,5 +49,20 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
     // A title icon set: no dot (scootbar draws one or the other).
     const iconBar = { ...bar, icons: { ...bar.icons, "window-title.icon": "x" } }
     expect(moduleView("window-title", iconBar, sample, false)!.dot).toBeUndefined()
+  })
+
+  it("leaves the title's dot and the minimap's app colors out of afterglow's and linen's bars, as their looks say", () => {
+    for (const name of ["afterglow", "linen"]) {
+      const p = presetByName(name)!
+      const bar = barLook(p.look, resolveLook(p.look), { ...p.desktop, bar: builtInBar() })
+      expect(bar.titleDot, name).toBe(false)
+      expect(bar.minimapAppColors, name).toBe(false)
+      expect(moduleView("window-title", bar, sample, false)!.dot, name).toBeUndefined()
+      // A user's bar.toml that asks for the dot wins over the look, as scootbar's does.
+      const mine = barLook(p.look, resolveLook(p.look), { ...p.desktop, bar: { ...builtInBar(), titleDot: true } })
+      expect(mine.titleDot, name).toBe(true)
+    }
+    const hearth = presetByName("hearth")!
+    expect(barLook(hearth.look, resolveLook(hearth.look), { ...hearth.desktop, bar: builtInBar() }).minimapAppColors).toBe(true)
   })
 })
