@@ -66,13 +66,22 @@ interface StageCommon {
    */
   lastClass?: (p: Params) => StageClass
   /**
-   * For a stage with `lastClass`: how to fix a stage that follows it but
-   * belongs between its classes, completing the validator's "move ... before
-   * ..., or ...". `clean`: the follower adds no noise, so the stage can be
-   * split around it. `noisy`: the follower adds noise of its own, so a split
-   * would hold two noise sources; drop this stage's late part instead.
+   * For a stage with `lastClass`: its two parts, and how the validator words
+   * them when a stage belongs between them. `early` and `late` map a stage's
+   * params (shared ones included) to each part's (film: grain 0, and only
+   * grain); the validator builds each fix it might offer from them and
+   * offers only the ones that leave the chain in order and in budget.
+   * `clean(it)`: split the stage (`it`, as the error names it) into both
+   * parts, the late one at the chain's end. `noisy(it)`: keep only the early
+   * part, for when another stage adds noise (a split would hold two noise
+   * sources).
    */
-  split?: { clean: string; noisy: string }
+  split?: {
+    early: (p: Params) => Params
+    late: (p: Params) => Params
+    clean: (it: string) => string
+    noisy: (it: string) => string
+  }
   /** One sentence for the catalog. */
   help: string
   /**

@@ -183,18 +183,9 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
     const first = entries.findIndex((_, m) => m < n && lasts[m]! > c)
     if (first < 0) return
     const b = entries[first]!
-    const spans = lasts[first]! !== classes[first]!
-    const was = spans ? `${className(classes[first]!)} through ${className(lasts[first]!)}` : className(classes[first]!)
-    // A stage that belongs after the spanning stage's own class (between its parts) can stay where it is
-    // if the spanning stage gives up its late part: split it around a quiet stage; drop that part before a
-    // noisy one (a split would hold two noise sources).
-    const fix = spans && b.def.split && c >= classes[first]! ? (e.def.addsNoise?.(e.stage) === true ? b.def.split.noisy : b.def.split.clean) : null
-    // Two of one type read as themselves: "move style[1] before style[0]", not "move `film` before `film`".
-    const move = e.def.type === b.def.type ? `move style[${e.i}] before style[${b.i}]` : `move \`${e.def.type}\` before \`${b.def.type}\``
-    // Past the spanning stage's own class, moving the follower before it would break the order the other
-    // way (a print stage ahead of a lens), so only the fix is offered.
-    const advice = fix && c > classes[first]! ? fix : `${move}${fix ? `, or ${fix}` : ""}`
-    err(`style[${e.i}]`, `\`${e.def.type}\` (${className(c)}) comes after style[${b.i}] \`${b.def.type}\` (${was}): the order is ${ORDER}; ${advice}`)
+    const was = lasts[first]! !== classes[first]! ? `${className(classes[first]!)} through ${className(lasts[first]!)}` : className(classes[first]!)
+    const advice = orderFixes(entries, n, first).join(", or ")
+    err(`style[${e.i}]`, `\`${e.def.type}\` (${className(c)}) comes after style[${b.i}] \`${b.def.type}\` (${was}): the order is ${ORDER}${advice ? `; ${advice}` : ""}`)
   })
   const prints = entries.filter((_, n) => classes[n] === PRINT_CLASS)
   if (prints.length > 1)
@@ -217,6 +208,89 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
   } catch (e) {
     err("style", `a stage could not be planned: ${clip(String((e as Error)?.message ?? e), 160)}`)
     return { stages, cost: 0, passes: 0 }
+  }
+}
+
+interface Entry {
+  i: number
+  def: StageDef
+  stage: StyleStage
+}
+
+/**
+ * The fixes for entries[n] following entries[first] out of order, as the
+ * error words them. Each candidate is built as the chain it would give, and
+ * offered only when that chain no longer has this pair out of order, has no
+ * pair out of order that the chain did not already have, and plans within
+ * the pass budget:
+ *
+ * - move the follower before the earlier stage;
+ * - when the earlier stage spans classes and the follower belongs between
+ *   its parts: split it around the follower, or keep only its early part
+ *   when another stage adds noise;
+ * - when the follower spans classes and the earlier stage belongs between
+ *   its parts: the same, with the follower's early part moved before it.
+ */
+function orderFixes(entries: readonly Entry[], n: number, first: number): string[] {
+  const e = entries[n]!
+  const b = entries[first]!
+  // A type the chain holds more than once is named by its place.
+  const name = (x: Entry) => (entries.filter((y) => y.def.type === x.def.type).length > 1 ? `style[${x.i}]` : `\`${x.def.type}\``)
+  const noisyBesides = (x: Entry) => entries.some((y) => y !== x && y.def.addsNoise?.(y.stage) === true)
+  const span = (x: Entry) => [classOf(x.def, x.stage), Math.max(classOf(x.def, x.stage), lastClassOf(x.def, x.stage))] as const
+  // A part keeps its stage's place (`i`); a late part is told apart by `late`.
+  const part = (x: Entry, p: Params, late = false): Entry => ({ i: late ? -1 - x.i : x.i, def: x.def, stage: p as StyleStage })
+  const moved = (chain: Entry[], x: Entry, before: Entry) => {
+    const out = chain.filter((y) => y !== x)
+    out.splice(out.indexOf(before), 0, x)
+    return out
+  }
+  const fixes: { text: string; chain: Entry[] }[] = []
+  const move = `move ${name(e)} before ${name(b)}`
+  fixes.push({ text: move, chain: moved([...entries], e, b) })
+  const [bc, bl] = span(b)
+  const [ec, el] = span(e)
+  const c = classOf(e.def, e.stage)
+  // The earlier stage spans and the follower belongs between its parts (or at its first).
+  if (b.def.split && bl !== bc && c >= bc) {
+    const swapped = entries.map((y) => (y === b ? part(b, b.def.split!.early(b.stage)) : y))
+    if (noisyBesides(b)) fixes.push({ text: b.def.split.noisy(name(b)), chain: swapped })
+    else fixes.push({ text: b.def.split.clean(name(b)), chain: [...swapped, part(b, b.def.split.late(b.stage), true)] })
+  }
+  // The follower spans and the earlier stage belongs strictly between its parts.
+  if (e.def.split && ec < bc && bc < el) {
+    const early = part(e, e.def.split.early(e.stage))
+    const swapped = moved(
+      entries.map((y) => (y === e ? early : y)),
+      early,
+      b,
+    )
+    if (noisyBesides(e)) fixes.push({ text: `${move} and ${e.def.split.noisy(name(e))}`, chain: swapped })
+    else fixes.push({ text: `${move} and ${e.def.split.clean(name(e))}`, chain: [...swapped, part(e, e.def.split.late(e.stage), true)] })
+  }
+  const had = outOfOrder(entries)
+  had.delete(`${b.i}>${e.i}`)
+  return fixes.filter((f) => [...outOfOrder(f.chain)].every((k) => had.has(k)) && inBudget(f.chain)).map((f) => f.text)
+}
+
+/** Every pair in `chain` whose earlier stage ends past the later one's class, as "i>j" by their places. */
+function outOfOrder(chain: readonly Entry[]): Set<string> {
+  const out = new Set<string>()
+  for (let k = 0; k < chain.length; k++)
+    for (let m = 0; m < k; m++) {
+      const last = Math.max(classOf(chain[m]!.def, chain[m]!.stage), lastClassOf(chain[m]!.def, chain[m]!.stage))
+      if (last > classOf(chain[k]!.def, chain[k]!.stage)) out.add(`${chain[m]!.i}>${chain[k]!.i}`)
+    }
+  return out
+}
+
+/** Whether `chain` plans, within STYLE_LIMITS. */
+function inBudget(chain: readonly Entry[]): boolean {
+  if (chain.length > STYLE_LIMITS.styles) return false
+  try {
+    return planChain(chain.map((x) => planStage(x.stage))).passes.length <= STYLE_LIMITS.stylePasses
+  } catch {
+    return false
   }
 }
 

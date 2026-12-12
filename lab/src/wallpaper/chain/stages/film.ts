@@ -209,8 +209,10 @@ export const film: ConvStage = {
   class: (p: Params): StageClass => (!lens(p) && (p.grain as number) > 0 ? 7 : 5),
   lastClass: (p: Params): StageClass => ((p.grain as number) > 0 ? 7 : 5),
   split: {
-    clean: "split `film`: give it grain 0 and end the chain with a second `film` that has only grain (bloom, halation and vignette 0)",
-    noisy: "give `film` grain 0 (the stage after it adds noise of its own, and a chain keeps one noise source)",
+    early: (p: Params): Params => ({ ...p, grain: 0 }),
+    late: (p: Params): Params => ({ ...p, bloom: 0, halation: 0, vignette: 0 }),
+    clean: (it: string) => `split ${it}: give it grain 0 and end the chain with a second \`film\` that has only grain (bloom, halation and vignette 0)`,
+    noisy: (it: string) => `give ${it} grain 0 (another stage adds noise of its own, and a chain keeps one noise source)`,
   },
   kind: "convolution",
   help: "The scene photographed on film: highlights over threshold bloom softly (radius widens the glow), a rim tinted toward halationColor lights the dark side of the brightest edges, a vignette darkens the corners away from the focus, and a tonal grain sits in the midtones (grainSize design px). Its lens parts are class 5 and its grain class 7: with both, no print stage may follow it. Split it into a lens film with grain 0 and a grain-only film after the print stage; before a dither, which adds noise of its own, give it grain 0 instead. Grain over 0 adds noise.",

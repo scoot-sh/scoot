@@ -1342,10 +1342,13 @@ the image's bytes as they were, and it repeats to the byte.
    (`quantize`: `roles` or `ramp`, not both) goes in `check(params)`,
    which returns an error sentence or null. A stage that splits itself
    across classes (`film`: lens parts at 5, grain at 7) declares
-   `lastClass(params)`, where it ends, and `split`: the fix the validator
-   offers a stage that follows it but belongs between, `clean` when that
-   stage adds no noise (split it around the stage) and `noisy` when it does
-   (drop its late part, since a split would hold two noise sources).
+   `lastClass(params)`, where it ends, and `split`: its two parts
+   (`early(params)` and `late(params)`) and how an error words a fix,
+   `clean(it)` to split it around a stage that belongs between and
+   `noisy(it)` to drop its late part when another stage adds noise. The
+   validator builds each fix it could offer (a move, or either stage's split
+   or drop) as the chain it would give, and offers only the ones that leave
+   that chain in order and within the pass budget.
 3. A **point-wise** stage (`kind: "point"`) gives `taps(params, k)` and
    GLSL that defines `vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf)`:
    `c` is the color so far (sRGB 0..1), `p` the pixel in design px, `ip`
