@@ -963,3 +963,47 @@ fn a_malformed_variant_or_times_costs_only_the_wallpaper() {
         assert!(problem.contains(needle), "{toml}: {problem}");
     }
 }
+
+/// The `dropped_times` of `toml`'s `[wallpaper]`.
+fn dropped_times(toml: &str) -> Vec<String> {
+    let file: File = toml::from_str(toml).expect("the TOML itself parses");
+    file.wallpaper.expect("a [wallpaper] table").dropped_times
+}
+
+#[test]
+fn a_time_that_is_not_hh_mm_is_left_out_and_the_wallpaper_still_shows() {
+    let toml = "[wallpaper]\nimage = \"/srv/a.webp\"\n\n[wallpaper.times]\ndusk = \"17:30\"\nnight = \"8pm\"\n";
+    assert_eq!(
+        json(toml),
+        json!({ "image": "/srv/a.webp", "times": { "dusk": "17:30" } }),
+        "the good time stays, the bad one goes, the section stands"
+    );
+    let dropped = dropped_times(toml);
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert!(
+        dropped[0].contains("wallpaper.times.night") && dropped[0].contains("8pm"),
+        "{dropped:?}"
+    );
+    for bad in ["24:00", "7:00", "07:60", "07:00 ", ""] {
+        let toml =
+            format!("[wallpaper]\nimage = \"/srv/a.webp\"\n[wallpaper.times]\ndawn = {bad:?}\n");
+        assert_eq!(json(&toml), json!({ "image": "/srv/a.webp" }), "{bad:?}");
+        assert_eq!(dropped_times(&toml).len(), 1, "{bad:?}");
+    }
+}
+
+#[test]
+fn times_out_of_order_are_all_left_out_and_the_wallpaper_still_shows() {
+    // Night before dusk's default 18:00.
+    let toml = "[wallpaper]\nimage = \"/srv/a.webp\"\n[wallpaper.times]\ndawn = \"05:00\"\nnight = \"17:00\"\n";
+    assert_eq!(json(toml), json!({ "image": "/srv/a.webp" }));
+    let dropped = dropped_times(toml);
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert!(dropped[0].contains("order"), "{dropped:?}");
+    assert!(
+        dropped_times(
+            "[wallpaper]\nimage = \"/srv/a.webp\"\n[wallpaper.times]\nnight = \"21:00\"\n"
+        )
+        .is_empty()
+    );
+}

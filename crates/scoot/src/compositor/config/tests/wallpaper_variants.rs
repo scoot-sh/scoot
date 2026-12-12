@@ -116,3 +116,31 @@ fn a_look_layer_variant_is_checked_like_the_image() {
         .expect_err("a bad scheme parses");
     assert!(err.contains("wallpaper.scheme"), "{err}");
 }
+
+#[test]
+fn a_bad_user_time_under_a_look_keeps_the_look_wallpaper_and_is_reported() {
+    let layer = parse_layer(LAYER).expect("parses");
+    let (merged, shadowed) = merge_layer(
+        user("[wallpaper.times]\ndusk = \"17:30\"\nnight = \"8pm\"\n"),
+        &layer,
+    );
+    let wallpaper = merged.wallpaper.clone().expect("a merged section");
+    assert_eq!(
+        wallpaper.top.image.as_deref(),
+        Some("/looks/afterglow/wallpaper.webp"),
+        "the look's image stands"
+    );
+    assert!(wallpaper.variants.is_some(), "the look's variants stand");
+    let times = wallpaper.times.expect("the good time stays");
+    assert_eq!(times.get("dusk").map(String::as_str), Some("17:30"));
+    assert_eq!(times.get("night"), None, "the bad one is left out");
+    assert!(shadowed.is_empty());
+    let loaded = LoadedConfig::from_file(merged);
+    assert!(
+        matches!(loaded.wallpaper, WallpaperSetting::Section(_)),
+        "the wallpaper is usable: {:?}",
+        loaded.wallpaper
+    );
+    assert_eq!(loaded.dropped_times.len(), 1, "{:?}", loaded.dropped_times);
+    assert!(loaded.dropped_times[0].contains("8pm"));
+}

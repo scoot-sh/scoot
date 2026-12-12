@@ -882,6 +882,11 @@ pub struct LoadedConfig {
     /// problem (named; startup logs it and runs nothing, a reload refuses
     /// the field).
     pub wallpaper: WallpaperSetting,
+    /// `[wallpaper.times]` values left out of `wallpaper`, one line each
+    /// (see `wallpaper::section::check_times`): the wallpaper still shows,
+    /// with the default for each. Logged at load; a reload refuses them by
+    /// name.
+    pub dropped_times: Vec<String>,
     /// `[accessibility]`: what the shell apps are told over IPC
     /// (`reduce-transparency`), all off by default.
     pub accessibility: scoot_ipc::Accessibility,
@@ -936,6 +941,7 @@ impl LoadedConfig {
             floating_modifier: DEFAULT_DRAG_MODIFIER,
             invalid_floating_modifier: None,
             wallpaper: WallpaperSetting::Absent,
+            dropped_times: Vec::new(),
             animation: super::animation::AnimationSettings::default(),
             accessibility: scoot_ipc::Accessibility::default(),
             toast: super::toast::ToastSettings::default(),
@@ -1049,6 +1055,14 @@ impl LoadedConfig {
             invalid_scope: invalid_switcher_scope,
         } = file.switcher.unwrap_or_default().resolve();
         let lock = file.lock.unwrap_or_default().resolve();
+        let dropped_times = file
+            .wallpaper
+            .as_ref()
+            .map(|wallpaper| wallpaper.dropped_times.clone())
+            .unwrap_or_default();
+        for problem in &dropped_times {
+            tracing::warn!(%problem, "[wallpaper.times]: a time left out");
+        }
         let wallpaper =
             WallpaperSetting::resolve(file.wallpaper, path, std::env::var_os("HOME").as_deref());
         for skipped in &skipped_rules {
@@ -1076,6 +1090,7 @@ impl LoadedConfig {
                 floating_modifier,
                 invalid_floating_modifier,
                 wallpaper,
+                dropped_times,
                 animation,
                 accessibility,
                 toast,
@@ -1805,9 +1820,10 @@ fn merge_layer(mut user: FileConfig, layer: &LayerFile) -> (FileConfig, Vec<Stri
             // section and lays the user's times over it: the times are the
             // user's own clock, never a look's (the layer cannot carry
             // them: `validate_layer_wallpaper`).
-            let times = user.wallpaper.take().and_then(|wallpaper| wallpaper.times);
+            let mine = user.wallpaper.take().unwrap_or_default();
             let mut wallpaper = layer_wallpaper.clone();
-            wallpaper.times = times;
+            wallpaper.times = mine.times;
+            wallpaper.dropped_times = mine.dropped_times;
             user.wallpaper = Some(wallpaper);
         }
     }

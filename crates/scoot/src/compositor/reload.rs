@@ -149,7 +149,10 @@
 //!   "applied" meaning handed over, never waited on. A section with a
 //!   problem (inside `[wallpaper]`, an unknown key no longer fails the
 //!   whole reload) is refused by name on every reload that finds it, and
-//!   the running one is kept and re-run.
+//!   the running one is kept and re-run. A `[wallpaper.times]` value
+//!   that is not `HH:MM`, or times out of order, costs only the times:
+//!   refused as `wallpaper.times` on every reload that finds it, while the
+//!   section runs with the defaults in their place.
 //!
 //! Every refusal names the field; nothing is silently ignored. Both lists
 //! name only fields that *differed* -- a field the file and the session
@@ -328,6 +331,7 @@ mod field {
     pub const GESTURES_CLIENT_GESTURES: &str = "gestures.client_gestures";
     pub const GLOBAL_SHORTCUTS: &str = "global_shortcuts";
     pub const WALLPAPER: &str = "wallpaper";
+    pub const WALLPAPER_TIMES: &str = "wallpaper.times";
     pub const WALLPAPER_COMMAND: &str = "wallpaper.command";
 }
 
@@ -1362,6 +1366,13 @@ impl State {
     /// `State::reload_wallpaper`). Runs under lock too: the wallpaper is
     /// drawn on the background layer, which a locked frame does not show.
     fn apply_wallpaper_reload(&mut self, fresh: &LoadedConfig, report: &mut Report) {
+        // A bad time costs only itself: the section goes on with the
+        // default in its place, and the reply names what was left out.
+        for problem in &fresh.dropped_times {
+            report
+                .refused
+                .push(refused(field::WALLPAPER_TIMES, problem));
+        }
         match self.reload_wallpaper(&fresh.wallpaper) {
             Reloaded::Unchanged => {}
             Reloaded::Applied { values, command } => {

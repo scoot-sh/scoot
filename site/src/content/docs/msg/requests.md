@@ -234,8 +234,10 @@ $ scoot msg binds --json
   spawn entry that failed to start (it stays pending for the next
   reload), an unusable `[[window_rule]]` by its position in the file, or
   a `[wallpaper]` section with a problem (an unknown key inside it
-  included). Window rules and `[wallpaper]` problems are refused on every
-  reload that finds them.
+  included). A `[wallpaper.times]` value that is not `HH:MM`, or times
+  out of order, is refused as `wallpaper.times` while the rest of the
+  section applies with the default times. Window rules and `[wallpaper]`
+  problems are refused on every reload that finds them.
 - Both lists name only fields that *differed*, so two empty lists mean
   the reload changed nothing.
 - `shadowed` names the file keys that override the active look, and

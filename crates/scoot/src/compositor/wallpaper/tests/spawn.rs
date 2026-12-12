@@ -415,6 +415,45 @@ fn a_reload_reports_the_section() {
     );
 }
 
+/// Through `State::reload`: a bad `[wallpaper.times]` value is refused by
+/// name while the section, without it, applies and runs.
+#[test]
+fn a_reload_refuses_a_bad_time_and_runs_the_wallpaper_without_it() {
+    let stub = Stub::new();
+    let mut fixture = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fixture.state.config_path = Some(path.clone());
+    let command = stub.path();
+    let command = command.to_str().unwrap();
+    fs::write(
+        &path,
+        format!(
+            "[wallpaper]\ncommand = \"{command}\"\ncolor = \"#000001\"\n\
+             [wallpaper.times]\nnight = \"8pm\"\n"
+        ),
+    )
+    .unwrap();
+    let (applied, refused) = match fixture.state.reload() {
+        Response::Reloaded {
+            applied, refused, ..
+        } => (applied, refused),
+        other => panic!("unexpected reply {other:?}"),
+    };
+    assert_eq!(applied, ["wallpaper"], "the section applies");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(
+        refused[0].starts_with("wallpaper.times (") && refused[0].contains("8pm"),
+        "{refused:?}"
+    );
+    settle(&mut fixture);
+    assert_eq!(
+        stub.runs(),
+        [run_line("scoot-headless", r##"{"color":"#000001"}"##)],
+        "the section runs without the bad time"
+    );
+}
+
 /// A changed `command` alone is reported under its own name.
 #[test]
 fn a_new_command_is_reported_apart() {

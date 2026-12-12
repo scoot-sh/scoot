@@ -170,12 +170,59 @@ pub struct WallpaperConfig {
     /// conditions hold (scootbg's `variant`).
     pub variants: Option<BTreeMap<String, BTreeMap<String, String>>>,
     pub problems: Vec<String>,
+    /// What was wrong with `[wallpaper.times]` values, which were left out
+    /// rather than refusing the section (see [`check_times`]): reported
+    /// as config problems, while the wallpaper still shows.
+    pub dropped_times: Vec<String>,
 }
 
 /// The keys of `[wallpaper.times]`.
 pub const TIME_KEYS: &[&str] = &["dawn", "day", "dusk", "night"];
 /// The keys of one `[wallpaper.variant."NAME"]` table.
 pub const VARIANT_KEYS: &[&str] = &["image", "time", "scheme"];
+/// The times of day `[wallpaper.times]` leaves out start at, in minutes
+/// past midnight, in [`TIME_KEYS`] order: scootbg's defaults.
+const DEFAULT_TIMES: [u16; 4] = [6 * 60, 8 * 60, 18 * 60, 20 * 60];
+
+/// The usable part of `[wallpaper.times]`, checked as scootbg checks it,
+/// so a typo costs the time it names and not the whole wallpaper (scootbg
+/// refuses a section with a bad time). A value that is not `HH:MM` is left
+/// out; times out of order (dawn, day, dusk, night, with the defaults for
+/// any left out) are all left out. Each is a line in `dropped`. `None`
+/// when nothing is left.
+pub fn check_times(
+    mut times: BTreeMap<String, String>,
+    dropped: &mut Vec<String>,
+) -> Option<BTreeMap<String, String>> {
+    times.retain(|key, text| {
+        let ok = scoot_rt::tz::wall::parse_hhmm(text).is_some();
+        if !ok {
+            dropped.push(format!(
+                "`wallpaper.times.{key}` is {text:?}, not a time from 00:00 to 23:59; \
+                 {key} starts at its default"
+            ));
+        }
+        ok
+    });
+    let mut minutes = DEFAULT_TIMES;
+    for (slot, key) in minutes.iter_mut().zip(TIME_KEYS) {
+        if let Some(minute) = times
+            .get(*key)
+            .and_then(|text| scoot_rt::tz::wall::parse_hhmm(text))
+        {
+            *slot = minute;
+        }
+    }
+    if minutes.windows(2).any(|pair| pair[0] >= pair[1]) {
+        dropped.push(
+            "`wallpaper.times` are not in the order dawn, day, dusk, night (with the defaults \
+             06:00, 08:00, 18:00, 20:00 for any left out); the default times apply"
+                .to_owned(),
+        );
+        return None;
+    }
+    (!times.is_empty()).then_some(times)
+}
 
 /// What a config file says about the wallpaper, resolved and ready to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -581,11 +628,13 @@ impl<'de> Visitor<'de> for SectionVisitor {
                     config.scheme = value.into_string("wallpaper.scheme", &mut config.problems);
                 }
                 "times" => {
-                    config.times = map.next_value_seed(Leaves {
+                    let times = map.next_value_seed(Leaves {
                         at: "wallpaper.times",
                         keys: TIME_KEYS,
                         problems: &mut config.problems,
                     })?;
+                    config.times =
+                        times.and_then(|times| check_times(times, &mut config.dropped_times));
                 }
                 "variant" => {
                     config.variants = map.next_value_seed(VariantList {
