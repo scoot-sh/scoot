@@ -106,7 +106,12 @@ night = "20:00"
   safe across daylight-saving changes. scootbg wakes once per time of day
   and not otherwise.
 - **A `scootbg set` since wins.** The switch happens only while the
-  section's own image is what was last chosen.
+  section's own image is what was last chosen for every output. A `set`
+  of exactly the section's own image or one of its variant files counts
+  as the section's: the switch still follows the clock from it.
+- **A time that is not `HH:MM`** (`night = "8pm"`), or times out of
+  order, is left out with a config problem in scoot's log and reload
+  reply; the wallpaper shows with the default in its place.
 - **A variant file that is missing** shows the top-level `image` instead,
   with a warning in scootbg's log.
 - **Under a look,** `[wallpaper.times]` alone in your config keeps the
