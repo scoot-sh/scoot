@@ -1350,22 +1350,37 @@ fn a_broken_look_is_nothing_like_its_golden() {
     );
 }
 
-/// `look-apply linen` with a mapped client tints the focused ring by the
-/// client's app hue (`shape.ring-tint`, `appearance.focus_ring_app_tint`):
-/// the ring pixel just left of the window, halfway down, is Linen's focus
-/// color with its OKLCH hue turned toward `scoot-golden`'s by the look's own
-/// tint (`rotate_toward_hue`, which the lab's twin matches byte for byte). Font-independent (no glyph near it), so
-/// it pins the tint on any box, where the golden pins the whole scene.
+/// A look with `shape.ring-tint` tints the focused ring by the mapped
+/// client's app hue (`appearance.focus_ring_app_tint`): the ring pixel just
+/// left of the window, halfway down, is the look's focus color with its
+/// OKLCH hue turned toward `scoot-golden`'s by the tint (`rotate_toward_hue`,
+/// which the lab's twin matches byte for byte). No shipped look sets a tint
+/// any more (afterglow and linen keep the plain accent), so this renders a
+/// copy of linen with `ring-tint = 0.35` and the ink-blue focus `#2f5596`
+/// it wore with that tint, whose turned color stays inside sRGB (linen's
+/// violet turned toward green leaves the gamut, where the clamp is not what
+/// this pins). Font-independent (no glyph near
+/// it), so it pins the tint on any box, where the golden pins the whole scene.
 #[test]
-fn look_apply_linen_tints_the_focused_ring_with_its_app_color() {
+fn a_look_with_a_ring_tint_tints_the_focused_ring_with_its_app_color() {
     let Some(bar_bin) = bar_or_skip() else {
         return;
     };
-    let manifest = shipped_looks_dir().join("linen").join("look.toml");
-    let look: toml::Table = std::fs::read_to_string(&manifest)
-        .expect("linen's manifest")
-        .parse()
-        .expect("linen's manifest is TOML");
+    let scratch = Scratch::new("tinted");
+    let catalog = scratch.dir.join("catalog").join("tinted");
+    copy_dir(&shipped_looks_dir().join("linen"), &catalog);
+    let manifest = catalog.join("look.toml");
+    let text = std::fs::read_to_string(&manifest).expect("linen's manifest");
+    let text = text
+        .replace("name = \"linen\"", "name = \"tinted\"")
+        .replace("ring-tint = 0.0", "ring-tint = 0.35")
+        .replace("focus = \"#4b4588\"", "focus = \"#2f5596\"");
+    assert!(
+        text.contains("ring-tint = 0.35") && text.contains("focus = \"#2f5596\""),
+        "the copy really sets a tint and the ink-blue focus"
+    );
+    std::fs::write(&manifest, &text).expect("a tinted look manifest");
+    let look: toml::Table = text.parse().expect("the tinted manifest is TOML");
     let hex = |key: &str| -> [u8; 3] {
         let text = look["palette"][key].as_str().expect("a palette color");
         let byte = |i: usize| u8::from_str_radix(&text[i..i + 2], 16).expect("hex");
@@ -1374,12 +1389,17 @@ fn look_apply_linen_tints_the_focused_ring_with_its_app_color() {
     let focus = hex("focus");
     let tint = look["shape"]["ring-tint"]
         .as_float()
-        .expect("linen sets a ring tint");
-    assert!(tint > 0.0, "linen ships a visible tint");
+        .expect("the copy sets a ring tint");
     let hue = f64::from(scoot_look::app_color::app_hue("scoot-golden"));
     let expected = scoot_look::app_color::rotate_toward_hue(focus, hue, tint);
 
-    let image = render_look("tint", "linen", &shipped_looks_dir(), &bar_bin).expect("a screenshot");
+    let image = render_look(
+        "tint",
+        "tinted",
+        scratch.dir.join("catalog").as_path(),
+        &bar_bin,
+    )
+    .expect("a screenshot");
     let y = image.height / 2;
     let at = |x: u32| {
         let i = ((y * image.width + x) * 4) as usize;
@@ -1393,7 +1413,7 @@ fn look_apply_linen_tints_the_focused_ring_with_its_app_color() {
     let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= TOLERANCE);
     assert!(
         near(ring, expected),
-        "the focused ring is {ring:?}, want linen's focus {focus:?} turned {tint} toward hue {hue} = {expected:?}"
+        "the focused ring is {ring:?}, want the focus {focus:?} turned {tint} toward hue {hue} = {expected:?}"
     );
     assert!(
         !near(ring, focus),
