@@ -1,0 +1,64 @@
+# The "evergreen" Helix theme: Evergreen's palette, background left transparent
+# for a translucent terminal. Derived from the look's palette roles.
+# Copy to ~/.config/helix/themes/scoot-evergreen.toml.
+"ui.background" = {}
+"ui.text" = "ink"
+"ui.text.focus" = { fg = "ink", modifiers = ["bold"] }
+"ui.linenr" = "mist"
+"ui.linenr.selected" = { fg = "blue", modifiers = ["bold"] }
+"ui.cursor" = { fg = "paper", bg = "blue" }
+"ui.cursor.primary" = { fg = "paper", bg = "blue" }
+"ui.cursorline.primary" = { bg = "#1d1d1d" }
+"ui.selection" = { bg = "#22392c" }
+"ui.statusline" = { fg = "ink", bg = "#1f1f1f" }
+"ui.statusline.inactive" = { fg = "mist", bg = "#1a1a1a" }
+"ui.statusline.normal" = { fg = "paper", bg = "blue", modifiers = ["bold"] }
+"ui.statusline.insert" = { fg = "paper", bg = "green", modifiers = ["bold"] }
+"ui.statusline.select" = { fg = "paper", bg = "purple", modifiers = ["bold"] }
+"ui.virtual.indent-guide" = "#2c2c2c"
+"ui.virtual.ruler" = { bg = "#1a1a1a" }
+"ui.menu" = { fg = "ink", bg = "#1a1a1a" }
+"ui.menu.selected" = { fg = "paper", bg = "blue" }
+"ui.popup" = { bg = "#1a1a1a" }
+"ui.help" = { bg = "#1a1a1a" }
+"ui.window" = "mist"
+keyword = { fg = "red", modifiers = ["bold"] }
+"keyword.control" = "red"
+function = "blue"
+"function.macro" = "teal"
+type = "purple"
+"type.builtin" = "purple"
+constructor = "purple"
+string = "green"
+"constant.character" = "green"
+constant = "yellow"
+"constant.numeric" = "yellow"
+"constant.builtin" = "yellow"
+comment = { fg = "mist", modifiers = ["italic"] }
+variable = "ink"
+"variable.parameter" = "teal"
+"variable.other.member" = "ink"
+operator = "red"
+punctuation = "slate"
+namespace = "teal"
+attribute = "teal"
+label = "purple"
+special = "red"
+"markup.heading" = { fg = "blue", modifiers = ["bold"] }
+"diagnostic.error" = { underline = { color = "red", style = "curl" } }
+"diagnostic.warning" = { underline = { color = "yellow", style = "curl" } }
+error = "red"
+warning = "yellow"
+info = "blue"
+hint = "teal"
+[palette]
+ink = "#ebebeb"
+slate = "#bbbbbb"
+mist = "#a0a0a0"
+paper = "#121212"
+blue = "#5cc58a"
+red = "#f08a80"
+green = "#86dcaa"
+yellow = "#ecca7c"
+purple = "#cba9e6"
+teal = "#86d0d8"

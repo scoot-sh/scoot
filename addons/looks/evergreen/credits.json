@@ -1,0 +1,83 @@
+{
+  "$comment": "The third-party image this look wears as its wallpaper, and how each file was made from it. The photograph is under the Unsplash License (https://unsplash.com/license): free to use, copy, modify and distribute, commercially too, with no attribution required, but not to be sold without significant modification or compiled into a service like Unsplash. That makes it non-free in nixpkgs' sense (unfree, redistributable), so this look is an add-on outside looks/: no default scoot output carries it (not the packages, the docs site, the design lab's public bundle or NOTICE), and its Nix package (nix/look-addon.nix) is marked unfree. Cristina Gottardi is credited as a courtesy. The photo was uploaded on 18 February 2018: the CDN image id's millisecond timestamp (1518972734183) is 2018-02-18T16:52:14Z, years before public AI image generators. unsplash.com answered automated clients with a bot check on 12 December 2026, so the photographer is as the photo page named her when the picks were screened that day, and a Wayback Machine snapshot of the page exists from 16 October 2022 (`evidence`). The original is the CDN's untransformed file: 4506x3004, sha256 `originalSha256`, a black-and-white photograph (every pixel is grey). Each file is the original cropped to `crop` ([x, y, width, height] in the original's pixels), resized with Lanczos to the output shape and encoded as WebP (quality 90); it is not mirrored, since the fir already stands right of centre, and nothing else was changed.",
+  "title": "snowy pine",
+  "author": "Cristina Gottardi",
+  "credit": "Cristina Gottardi",
+  "kind": "photograph",
+  "published": "2018-02-18",
+  "page": "https://unsplash.com/photos/4L-AyDJM-yM",
+  "original": "https://images.unsplash.com/photo-1518972734183-c5b490a7c637",
+  "originalSize": [
+    4506,
+    3004
+  ],
+  "originalSha256": "e2d0fbd6a940c497fcc9130271c6e6438da91adebb15e8a62fafb6b82d307424",
+  "license": "Unsplash",
+  "licenseUrl": "https://unsplash.com/license",
+  "evidence": [
+    "https://unsplash.com/photos/4L-AyDJM-yM",
+    "https://unsplash.com/license",
+    "https://web.archive.org/web/20221016155703/https://unsplash.com/photos/4L-AyDJM-yM"
+  ],
+  "provenance": "A black-and-white photograph by a named photographer, uploaded to Unsplash on 18 February 2018 (the CDN image id's timestamp), years before public AI image generators; found under Unsplash's free-licence filter, not Unsplash+.",
+  "transforms": [
+    "cropped to each output shape (crop: x, y, width, height in the original's pixels)",
+    "resized (Lanczos) to 2560x1440, 2560x1600, 3440x1440 and 1440x2560",
+    "encoded as WebP"
+  ],
+  "subject": {
+    "what": "the tree, trunk to crown (x, y, width, height in the original's pixels)",
+    "box": [
+      2603,
+      1119,
+      394,
+      514
+    ]
+  },
+  "files": [
+    {
+      "file": "wallpaper.webp",
+      "sha256": "6c13dc79e731907e0dccdedc28064c5b34e482ba97e353cd79682e4df9626283",
+      "bytes": 64008,
+      "crop": [
+        430,
+        520,
+        3000,
+        1688
+      ]
+    },
+    {
+      "file": "wallpaper.16x10.webp",
+      "sha256": "1b03caceb4f6aa850f66a3cac3fe2d87a20701eccd7f1f59742e7451a8aaf049",
+      "bytes": 68356,
+      "crop": [
+        430,
+        420,
+        3000,
+        1875
+      ]
+    },
+    {
+      "file": "wallpaper.21x9.webp",
+      "sha256": "b605668e75d0c7675c12fc75b48957faecadeb0751b00804ccdf550bd94f9c75",
+      "bytes": 120892,
+      "crop": [
+        0,
+        600,
+        3400,
+        1423
+      ]
+    },
+    {
+      "file": "wallpaper.9x16.webp",
+      "sha256": "56e5da54f2504e8fc926903eb6686b7be070ed3d8c87de73ce45e6eb74cda4b8",
+      "bytes": 63470,
+      "crop": [
+        1440,
+        0,
+        1690,
+        3004
+      ]
+    }
+  ]
+}
