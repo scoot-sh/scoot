@@ -222,9 +222,17 @@ fn a_calmed_focus_ring_below_three_to_one_refuses_a_shipped_look() {
     assert_eq!(ring.foreground, crate::render::ring_active_color(&look));
     assert_ne!(ring.foreground, look.palette.focus);
     assert!(ring.ratio < 3.0 && ring.refuses, "{ring:?}");
-    assert!(report.refusals().iter().any(|p| p.name == "ring/background"));
+    assert!(
+        report
+            .refusals()
+            .iter()
+            .any(|p| p.name == "ring/background")
+    );
     let user = check(&look, Origin::User);
-    assert!(!pair(&user, "ring/background").refuses, "a user's look warns");
+    assert!(
+        !pair(&user, "ring/background").refuses,
+        "a user's look warns"
+    );
 }
 
 #[test]
@@ -236,5 +244,8 @@ fn an_edge_is_not_measured_as_a_ring() {
     look.shape.ring_edge = Some(0.14);
     let report = check(&look, Origin::Shipped);
     assert_eq!(report.pairs.len(), before);
-    assert_eq!(pair(&report, "border/background").foreground, look.palette.border);
+    assert_eq!(
+        pair(&report, "border/background").foreground,
+        look.palette.border
+    );
 }

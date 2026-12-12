@@ -826,7 +826,10 @@ fn every_shipped_look_draws_a_faint_edge_on_unfocused_windows() {
             look.palette.foreground,
             "{name}: the edge is the foreground"
         );
-        let shown = wcag(&over(edge, &look.palette.background), &look.palette.background);
+        let shown = wcag(
+            &over(edge, &look.palette.background),
+            &look.palette.background,
+        );
         assert!(
             (1.4..=1.6).contains(&shown),
             "{name}: the edge reads {shown:.2}:1 on the background, outside 1.4 to 1.6"

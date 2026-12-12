@@ -20,7 +20,11 @@ fn a_look_layer_with_a_translucent_edge_is_taken_and_keeps_its_alpha() {
     let a = &layered.loaded.appearance;
     assert_eq!(a.focus_ring_inactive_width, Some(1));
     assert_eq!(a.focus_ring_inactive_color.to_argb8888()[3], 0x24);
-    assert_eq!(a.painted_ring_width(false), 1, "a faint edge is still painted");
+    assert_eq!(
+        a.painted_ring_width(false),
+        1,
+        "a faint edge is still painted"
+    );
     assert_eq!(a.focus_ring_active_color.to_argb8888()[3], 0xff);
     assert!(layered.invalid.is_empty(), "{:?}", layered.invalid);
 }

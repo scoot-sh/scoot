@@ -1929,7 +1929,10 @@ fn wallpaper_aspects_render_as_given() {
 fn a_ring_edge_renders_the_inactive_ring_as_translucent_foreground() {
     let mut look = moonrise();
     let plain = render_scoot(&look, &inputs()).expect("renders");
-    assert!(plain.contains(&format!("focus_ring_inactive_color = \"{}\"", look.palette.border)));
+    assert!(plain.contains(&format!(
+        "focus_ring_inactive_color = \"{}\"",
+        look.palette.border
+    )));
     look.shape.ring_edge = Some(0.14);
     let frag = render_scoot(&look, &inputs()).expect("renders");
     let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
@@ -1942,9 +1945,15 @@ fn a_ring_edge_renders_the_inactive_ring_as_translucent_foreground() {
     // The ends: 0 is a transparent edge (the compositor paints no ring),
     // 1 the foreground opaque.
     look.shape.ring_edge = Some(0.0);
-    assert_eq!(ring_inactive_color(&look), format!("{}00", look.palette.foreground));
+    assert_eq!(
+        ring_inactive_color(&look),
+        format!("{}00", look.palette.foreground)
+    );
     look.shape.ring_edge = Some(1.0);
-    assert_eq!(ring_inactive_color(&look), format!("{}ff", look.palette.foreground));
+    assert_eq!(
+        ring_inactive_color(&look),
+        format!("{}ff", look.palette.foreground)
+    );
 }
 
 #[test]
@@ -1952,12 +1961,19 @@ fn a_ring_chroma_renders_a_calmer_focused_ring_and_unset_renders_focus() {
     let mut look = moonrise();
     assert_eq!(ring_active_color(&look), look.palette.focus);
     look.shape.ring_chroma = Some(1.0);
-    assert_eq!(ring_active_color(&look), look.palette.focus, "1.0 is focus itself");
+    assert_eq!(
+        ring_active_color(&look),
+        look.palette.focus,
+        "1.0 is focus itself"
+    );
     look.shape.ring_chroma = Some(0.7);
     let calm = ring_active_color(&look);
     assert_ne!(calm, look.palette.focus);
     let frag = render_scoot(&look, &inputs()).expect("renders");
-    assert!(frag.contains(&format!("focus_ring_active_color = \"{calm}\"")), "{frag}");
+    assert!(
+        frag.contains(&format!("focus_ring_active_color = \"{calm}\"")),
+        "{frag}"
+    );
 }
 
 #[test]
@@ -1977,6 +1993,12 @@ fn an_appearance_override_wins_over_the_derived_ring_colors() {
     look.apps.insert("scoot".to_string(), scoot);
     let frag = render_scoot(&look, &inputs()).expect("renders");
     let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
-    assert_eq!(parsed["appearance"]["focus_ring_active_color"].as_str(), Some("#112233"));
-    assert_eq!(parsed["appearance"]["focus_ring_inactive_color"].as_str(), Some("#445566"));
+    assert_eq!(
+        parsed["appearance"]["focus_ring_active_color"].as_str(),
+        Some("#112233")
+    );
+    assert_eq!(
+        parsed["appearance"]["focus_ring_inactive_color"].as_str(),
+        Some("#445566")
+    );
 }
