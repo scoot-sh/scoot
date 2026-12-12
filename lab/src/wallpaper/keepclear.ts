@@ -16,10 +16,12 @@
 // or a mesh, and fields (sky, fill, glow, blob, stars, aurora, columns,
 // halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
 // faint or full-canvas by design (stars, and their trails, keep the bar band empty already;
-// a clouds shader has a rule of its own on its cover, cloudsInBar), and
+// a clouds, mist or aurora shader has a rule of its own on its cover, softInBar,
+// and an aurora one more on its hem, auroraHemInBar), and
 // `rooftop` scales its props so nothing it draws can reach the band.
 
 import { isSubject, PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
+import { auroraHighestHem } from "./gl/programs.ts"
 import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
 import { OBSERVATORY_SCALE } from "./places/observatory.ts"
 import { skylineBox, skylineCeiling, skylineSubject } from "./places/skyline.ts"
@@ -206,23 +208,45 @@ function oneWindow(comp: Composition): { one: DefaultLayout | null; cover: Cover
   return lastOne
 }
 
+/** The shader programs whose cover is soft, so the bar band's rule is on their band (softInBar), not a box. */
+export const SOFT_PROGRAMS = ["clouds", "mist", "aurora"] as const
+
 /**
- * Why a clouds shader would cloud the bar band, or null when it leaves it
- * clear. Clouds are soft, so the rule is on their cover, not a box: none
- * above the bar's bottom (`top` at or below it), and fully faded in (`top`
- * plus `feather`) no higher than the band's bottom (the bar plus the
- * margin). A band that ends before it starts draws nothing.
+ * Why a clouds, mist or aurora shader would cloud the bar band, or null
+ * when it leaves it clear. They are soft, so the rule is on their cover, not a box:
+ * none above the bar's bottom (`top` at or below it), and fully faded in
+ * (`top` plus `feather`) no higher than the band's bottom (the bar plus the
+ * margin). A band that ends before it starts draws nothing (clouds end at
+ * the horizon).
  */
-export function cloudsInBar(l: Params, comp: Composition, band: number, subject: { x: number; y: number } | null = null, named?: NamedPoints): string | null {
-  if (l.type !== "shader" || l.program !== "clouds") return null
+export function softInBar(l: Params, comp: Composition, band: number, subject: { x: number; y: number } | null = null, named?: NamedPoints): string | null {
+  if (l.type !== "shader" || !SOFT_PROGRAMS.includes(l.program as (typeof SOFT_PROGRAMS)[number])) return null
   const top = resolvePos(l.top, "y", comp, subject, named)
-  const bottom = Math.min(resolvePos(l.bottom, "y", comp, subject, named), comp.horizon)
+  const end = resolvePos(l.bottom, "y", comp, subject, named)
+  const bottom = l.program === "clouds" ? Math.min(end, comp.horizon) : end
   if (bottom <= top) return null
   const full = top + n(l.feather)
   if (top >= comp.barBottom && full >= band) return null
   const fade = Math.ceil(band - comp.barBottom)
   const where = top < comp.barBottom ? `starts at y ${px(top)}, inside the bar band (the bar ends at y ${px(comp.barBottom)})` : `is not fully faded in until y ${px(full)}, inside the bar band (above y ${px(band)})`
-  return `the clouds layer ${where}: set top to "bar" with a feather of at least ${fade}, or a top below y ${Math.ceil(band)}${typeof l.opacity === "number" ? `, make it fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`
+  return `the ${l.program} layer ${where}: set top to "bar" with a feather of at least ${fade}, or a top below y ${Math.ceil(band)}${typeof l.opacity === "number" ? `, make it fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`
+}
+
+/**
+ * Why an aurora's hem would reach the bar band, or null when it stays
+ * below it. The hem is the curtains' bright edge: its highest point
+ * (auroraHighestHem: the farthest curtain's baseline less the fold's whole
+ * swing, an exact bound) must lie below the band's bottom, whatever its
+ * cover's fade. A band that ends before it starts draws nothing.
+ */
+export function auroraHemInBar(l: Params, comp: Composition, band: number, subject: { x: number; y: number } | null = null, named?: NamedPoints): string | null {
+  if (l.type !== "shader" || l.program !== "aurora") return null
+  if (resolvePos(l.bottom, "y", comp, subject, named) <= resolvePos(l.top, "y", comp, subject, named)) return null
+  const hem = resolvePos(l.hem, "y", comp, subject, named)
+  const high = auroraHighestHem(hem, n(l.curtains), n(l.fold), comp.H)
+  if (high >= band) return null
+  const lowest = Math.ceil(band + (hem - high))
+  return `the aurora's hem reaches up to y ${px(high)}, into the bar band (above y ${px(band)}): set a hem below y ${lowest}, or less fold or fewer curtains${typeof l.opacity === "number" ? `, make it fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`
 }
 
 /**
@@ -232,8 +256,8 @@ export function cloudsInBar(l: Params, comp: Composition, band: number, subject:
  * where the renderer puts them).
  * - an error for each boxed layer drawn at `opacity` KEEP_CLEAR.opacity or
  *   more whose box reaches into the bar band (to barBottom plus `margin`
- *   of the height), and for each such clouds shader whose cover does
- *   (cloudsInBar), unless `keepClear.bar` is false;
+ *   of the height), and for each such clouds or mist shader whose cover
+ *   does (softInBar), and for each such aurora whose hem does (auroraHemInBar), unless `keepClear.bar` is false;
  * - a warning for each subject whose body the one-window layout mostly
  *   covers (the critique's own check: under half its width shows), except
  *   a counterweight (its x mirrors the subject).
@@ -247,8 +271,7 @@ export function keepClearRules(layers: readonly Params[], comp: Composition, opt
   layers.forEach((l, i) => {
     const faint = typeof l.opacity === "number" && l.opacity < KEEP_CLEAR.opacity
     if (opts.bar && !faint) {
-      const msg = cloudsInBar(l, comp, band, subject, named)
-      if (msg) errors.push({ at: `layers[${i}]`, message: msg })
+      for (const msg of [softInBar(l, comp, band, subject, named), auroraHemInBar(l, comp, band, subject, named)]) if (msg) errors.push({ at: `layers[${i}]`, message: msg })
     }
     const b = layerBox(l, comp, subject, named)
     if (!b) return

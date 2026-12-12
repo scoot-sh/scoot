@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "name": "Valley mist",
+  "description": "A morning valley: a far range rising out of a bank of fog that lies between it and the nearer hills, lit warm on the side toward the low sun.",
+  "seed": 23,
+  "grain": 0.04,
+  "horizon": 0.6,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "sky-top",
+              "sky-mid"
+            ],
+            "t": 0.35
+          }
+        ],
+        [
+          0.55,
+          "sky-mid"
+        ],
+        [
+          0.85,
+          "horizon"
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "horizon",
+              "glow"
+            ],
+            "t": 0.5
+          }
+        ]
+      ]
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.1
+      },
+      "rx": 700,
+      "ry": 260,
+      "color": "glow",
+      "opacity": 0.4
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.22
+      },
+      "r": 70,
+      "halo": 2.2
+    },
+    {
+      "type": "ridges",
+      "count": 3,
+      "top": {
+        "at": "horizon",
+        "d": -0.07
+      },
+      "bottom": {
+        "at": "horizon",
+        "d": 0.0
+      },
+      "far": {
+        "mix": [
+          "far",
+          "sky-mid"
+        ],
+        "t": 0.45
+      },
+      "near": {
+        "mix": [
+          "far",
+          "ground"
+        ],
+        "t": 0.3
+      },
+      "haze": "haze",
+      "amp": 150,
+      "roughness": 0.5,
+      "mist": 0.25,
+      "peakAt": {
+        "at": "focus",
+        "d": -0.12
+      },
+      "peakHeight": 90,
+      "note": "the far range, its feet in the bank"
+    },
+    {
+      "type": "shader",
+      "program": "mist",
+      "colors": [
+        {
+          "mix": [
+            "far",
+            "ground"
+          ],
+          "t": 0.35
+        },
+        {
+          "mix": [
+            "haze",
+            "sky-mid"
+          ],
+          "t": 0.3
+        },
+        "glow"
+      ],
+      "top": {
+        "at": "horizon",
+        "d": -0.28
+      },
+      "feather": 120,
+      "floor": {
+        "at": "horizon",
+        "d": 0.04
+      },
+      "rise": 42,
+      "fog": 6,
+      "wisp": 1.4,
+      "scale": 3,
+      "stretch": 3.5,
+      "octaves": 5,
+      "resolution": 0.5,
+      "note": "the bank between the ranges, lit from the sun layer (sunX and sunY default to it)",
+      "warp": 1.0
+    },
+    {
+      "type": "ridges",
+      "count": 3,
+      "top": {
+        "at": "horizon",
+        "d": 0.1
+      },
+      "bottom": 0.98,
+      "far": {
+        "mix": [
+          "far",
+          "ground"
+        ],
+        "t": 0.55
+      },
+      "near": "ground",
+      "haze": "haze",
+      "amp": 120,
+      "roughness": 0.5,
+      "mist": 0.2,
+      "note": "the near hills, standing in front of the bank"
+    }
+  ]
+}
