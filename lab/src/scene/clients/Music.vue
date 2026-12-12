@@ -1,26 +1,25 @@
 <script setup lang="ts">
 // A GTK music player (Amberol-like): the cover large, title and artist,
-// a seek bar, transport controls and the queue. Covers are drawn by the
-// wallpaper generator in the look's palette; chrome follows the look's GTK
-// colors (headerbar from surface, accent for progress and the playing row).
+// a seek bar, transport controls and the queue. The album art crops real
+// photographs of records by named photographers, the same in every look
+// (covers/credits.json has each one's source and licence); chrome follows
+// the look's GTK colors (headerbar from surface, accent for progress and the
+// playing row).
 import { computed } from "vue"
-import { useTheme } from "../theme"
-import { useArt } from "./art"
+import turntable from "./covers/record-turntable.webp"
+import grooves from "./covers/record-grooves.webp"
+import coloredVinyl from "./covers/record-colored-vinyl.webp"
 import { G } from "./glyphs"
 import Glyph from "./Glyph.vue"
 
 const props = defineProps<{ kind: string; focused: boolean; w: number; h: number; title: string }>()
-const t = useTheme()
 const wide = computed(() => props.w >= 520)
-const cover = useArt(t, "cover-a", 320, 320)
-const coverB = useArt(t, "cover-b", 96, 96)
-const coverC = useArt(t, "cover-c", 96, 96)
 const QUEUE = [
-  { n: "Low Tide Lanterns", a: "Halden Rook", d: "3:58", on: true },
-  { n: "Paper Satellites", a: "Halden Rook", d: "4:21" },
-  { n: "The Long Shore", a: "Mira Okonedo", d: "5:02", art: "b" },
-  { n: "Copper Field Recordings", a: "Vell & Sato", d: "3:17", art: "c" },
-  { n: "Night Ferry", a: "Mira Okonedo", d: "6:40", art: "b" },
+  { n: "Low Tide Lanterns", a: "Halden Rook", d: "3:58", on: true, art: turntable },
+  { n: "Paper Satellites", a: "Halden Rook", d: "4:21", art: turntable },
+  { n: "The Long Shore", a: "Mira Okonedo", d: "5:02", art: grooves },
+  { n: "Copper Field Recordings", a: "Vell & Sato", d: "3:17", art: coloredVinyl },
+  { n: "Night Ferry", a: "Mira Okonedo", d: "6:40", art: grooves },
 ]
 </script>
 
@@ -32,7 +31,7 @@ const QUEUE = [
       <Glyph :d="G.search" :size="16" />
     </header>
     <div class="now">
-      <img class="cover" :src="cover" alt="" />
+      <img class="cover" :src="turntable" alt="" />
       <div class="meta">
         <div class="eyebrow">Now playing</div>
         <div class="track">Low Tide Lanterns</div>
@@ -51,8 +50,7 @@ const QUEUE = [
     <div class="queue">
       <div class="q-head">Up next</div>
       <div v-for="(q, i) in QUEUE" :key="q.n" class="row" :data-on="q.on || undefined">
-        <img v-if="q.art" class="thumb" :src="q.art === 'b' ? coverB : coverC" alt="" />
-        <img v-else class="thumb" :src="cover" alt="" />
+        <img class="thumb" :src="q.art" alt="" />
         <div class="q-text">
           <div class="q-name">{{ q.n }}</div>
           <div class="q-artist">{{ q.a }}</div>
@@ -106,6 +104,7 @@ const QUEUE = [
   height: 168px;
   border-radius: 12px;
   box-shadow: 0 12px 28px -10px rgb(0 0 0 / 0.55);
+  object-fit: cover;
   flex: none;
 }
 .meta {
@@ -211,6 +210,7 @@ const QUEUE = [
   width: 34px;
   height: 34px;
   border-radius: 6px;
+  object-fit: cover;
 }
 .q-text {
   flex: 1;

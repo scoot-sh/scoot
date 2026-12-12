@@ -4,11 +4,14 @@
 // The minifier drops the packages' own license comments, so without this a
 // deployed bundle (the docs site's /lab/) would carry their code and fonts
 // without the notices their licenses ask for. Read from the module graph, so
-// it lists what was bundled, not what package.json declares.
+// it lists what was bundled, not what package.json declares. It also
+// credits the photographs the music player crops for its album art
+// (src/scene/clients/covers/credits.json).
 
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Plugin } from "vite"
+import { COVERS_DIR, coverNotice } from "./scripts/check-bundle.mjs"
 
 export const LICENSES_FILE = "THIRD-PARTY-LICENSES.txt"
 
@@ -49,7 +52,8 @@ export function thirdPartyLicenses(): Plugin {
       }
       const entries = [...dirs].map(entry).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       const rule = `\n\n${"-".repeat(76)}\n\n`
-      const source = `The scoot design lab bundles the following third-party packages.${rule}${entries.map((e) => e.text).join(rule)}\n`
+      const covers = coverNotice(JSON.parse(readFileSync(join(COVERS_DIR, "credits.json"), "utf8")))
+      const source = `The scoot design lab bundles the following third-party packages.${rule}${entries.map((e) => e.text).join(rule)}${rule}${covers}\n`
       this.emitFile({ type: "asset", fileName: LICENSES_FILE, source })
     },
   }

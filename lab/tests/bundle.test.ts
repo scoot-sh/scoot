@@ -2,11 +2,12 @@
 // outside the allowlist ships) and vite-licenses.ts (every bundled package's
 // notice ships). Both directions: a clean tree passes, each planted file fails.
 
+import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { checkBundle, shippedWallpapers } from "../scripts/check-bundle.mjs"
+import { COVERS_DIR, checkBundle, coverCredits, shippedWallpapers } from "../scripts/check-bundle.mjs"
 import { packageDir } from "../vite-licenses"
 
 let root: string
@@ -55,7 +56,7 @@ describe("check-bundle: what the published lab may carry", () => {
       has = false
     }
     if (!has) return
-    expect(checkBundle(real, shippedWallpapers(join(__dirname, "..", "..", "looks"), join(__dirname, "..", "src", "looks")))).toEqual([])
+    expect(checkBundle(real, shippedWallpapers(join(__dirname, "..", "..", "looks"), join(__dirname, "..", "src", "looks")), { covers: coverCredits(COVERS_DIR).hashes })).toEqual([])
   })
 
   it.each([
@@ -140,6 +141,29 @@ describe("check-bundle: what the published lab may carry", () => {
     put(join(dist, "assets", "index-Bnqo_ViP.css"), "@font-face{src:url(data:font/woff2;base64,d09GMgABAAAAAA6kABAAAAAAHUAAAA6)}")
     put(join(dist, "index.html"), '<!doctype html><link rel="icon" href="data:,">')
     expect(check()).toEqual([])
+  })
+
+  it("passes a music-player record photo only when its bytes match a credits.json entry", () => {
+    const covers = new Set([createHash("sha256").update("a credited record photo").digest("hex")])
+    put(join(dist, "assets", "record-turntable-Ab1_x9.webp"), "a credited record photo")
+    expect(checkBundle(dist, shippedWallpapers(looks, proposals), { trials: [], covers })).toEqual([])
+    put(join(dist, "assets", "record-sleeve-Zz9.webp"), "an uncredited photo")
+    expect(checkBundle(dist, shippedWallpapers(looks, proposals), { trials: [], covers })).toEqual([expect.stringContaining("no credited music-player cover")])
+  })
+
+  it("fails a record photo when no credits are given, and a credited cover's bytes named as a wallpaper", () => {
+    put(join(dist, "assets", "record-turntable-Ab1.webp"), "a credited record photo")
+    expect(check()).toEqual([expect.stringContaining("no credited music-player cover")])
+    rmSync(join(dist, "assets", "record-turntable-Ab1.webp"))
+    const covers = new Set([createHash("sha256").update("a credited record photo").digest("hex")])
+    put(join(dist, "assets", "wallpaper-Cv1.webp"), "a credited record photo")
+    expect(checkBundle(dist, shippedWallpapers(looks, proposals), { trials: [], covers })).toEqual([expect.stringContaining("no look's wallpaper")])
+  })
+
+  it("the command line reads the lab's real credits.json and trusts its covers", () => {
+    const real = coverCredits(COVERS_DIR)
+    expect(real.errors).toEqual([])
+    expect(real.hashes.size).toBeGreaterThan(0)
   })
 
   it("fails a tree without its page, and a missing tree", () => {

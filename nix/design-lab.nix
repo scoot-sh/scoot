@@ -10,10 +10,11 @@
 #
 # The bundle is published, so `lab/scripts/check-bundle.mjs` fails the build
 # on any file outside its allowlist (a `.md`, a reference image, a photo that
-# is no shipped look's or lab proposal's wallpaper, an image inlined as
-# base64, ...). The bundle carries
+# is neither a shipped look's or lab proposal's wallpaper nor a music-player
+# cover credited in lab/src/scene/clients/covers/credits.json, an image
+# inlined as base64, ...). The bundle carries
 # THIRD-PARTY-LICENSES.txt (lab/vite-licenses.ts) for the code and fonts it
-# includes.
+# includes, and the covers' photo credits.
 #
 # Updating the `pnpmDeps.hash` below after `lab/pnpm-lock.yaml` changes: run
 # `scripts/update-pnpm-deps-hash` on Linux (dev/pnpm-deps-hash.md). By hand:
