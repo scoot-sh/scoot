@@ -103,7 +103,9 @@ fn a_child_that_keeps_the_wallpaper_keeps_its_credits_licence_and_lock_side() {
     assert_eq!(look.license.as_deref(), Some("MIT AND CC-BY-4.0"));
     assert_eq!(look.credits, ["Wallpaper: a painting, CC BY 4.0"]);
     assert_eq!(
-        look.apps["scootlock"].get("text-side").and_then(|v| v.as_str()),
+        look.apps["scootlock"]
+            .get("text-side")
+            .and_then(|v| v.as_str()),
         Some("left")
     );
 }
@@ -116,7 +118,9 @@ fn a_child_that_swaps_the_wallpaper_drops_the_parents_credits_licence_and_lock_s
     assert!(!look.apps["scootlock"].contains_key("text-side"));
     // Everything else the child inherits stays.
     assert_eq!(
-        look.apps["scootbar"].get("bar.padding").and_then(|v| v.as_integer()),
+        look.apps["scootbar"]
+            .get("bar.padding")
+            .and_then(|v| v.as_integer()),
         Some(14)
     );
 }
@@ -129,7 +133,9 @@ fn a_child_that_swaps_the_wallpaper_keeps_what_it_states_itself() {
     assert_eq!(look.license.as_deref(), Some("MIT"));
     assert_eq!(look.credits, ["Wallpaper: my own photo"]);
     assert_eq!(
-        look.apps["scootlock"].get("text-side").and_then(|v| v.as_str()),
+        look.apps["scootlock"]
+            .get("text-side")
+            .and_then(|v| v.as_str()),
         Some("right")
     );
 }

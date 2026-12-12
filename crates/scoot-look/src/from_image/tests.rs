@@ -587,9 +587,16 @@ fn a_look_from_an_image_does_not_inherit_the_bases_credit_licence_or_lock_side()
     let sources = shipped();
     for base in ["afterglow", "linen"] {
         let base_look = crate::resolve(&sources, base).expect("a shipped base resolves");
-        assert!(!base_look.credits.is_empty(), "the premise: {base} credits its art");
+        assert!(
+            !base_look.credits.is_empty(),
+            "the premise: {base} credits its art"
+        );
         let (_, text, child) = over_base(&noise(64, 36, 7), base, &sources);
-        assert!(child.credits.is_empty(), "{base}: {:?}\n{text}", child.credits);
+        assert!(
+            child.credits.is_empty(),
+            "{base}: {:?}\n{text}",
+            child.credits
+        );
         assert_eq!(child.license, None, "{base}");
         assert!(
             child
