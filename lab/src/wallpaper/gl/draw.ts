@@ -52,6 +52,45 @@ let idMaterial: RawShaderMaterial | null = null
 let triangle: BufferGeometry | null = null
 // Programs drawn once already (their pipeline is compiled), by kind and variant.
 const warmed = new Set<string>()
+/**
+ * The G-buffer ID draws' render targets, by size ("w x h"), most recently
+ * used last: a job and its warm-up's tiny one are reused draw after draw
+ * instead of made and freed each time. At most ID_TARGETS_MAX are kept.
+ */
+const idTargets = new Map<string, WebGLRenderTarget>()
+const ID_TARGETS_MAX = 2
+/** ID targets made so far (gl-determinism.cjs checks a repeat draw makes none). */
+let idTargetsMade = 0
+
+function dropIdTargets() {
+  for (const t of idTargets.values()) t.dispose()
+  idTargets.clear()
+}
+
+/** A pooled ID render target of w x h: no multisampling, nearest-sampled, with a depth buffer. */
+function idTarget(w: number, h: number): WebGLRenderTarget {
+  const key = `${w}x${h}`
+  const have = idTargets.get(key)
+  if (have) {
+    idTargets.delete(key)
+    idTargets.set(key, have)
+    return have
+  }
+  while (idTargets.size >= ID_TARGETS_MAX) {
+    const [k, old] = idTargets.entries().next().value as [string, WebGLRenderTarget]
+    old.dispose()
+    idTargets.delete(k)
+  }
+  const t = new WebGLRenderTarget(w, h, { type: UnsignedByteType, format: RGBAFormat, colorSpace: NoColorSpace, depthBuffer: true, stencilBuffer: false, samples: 0, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter })
+  idTargetsMade++
+  idTargets.set(key, t)
+  return t
+}
+
+/** What the GL layers' renderer keeps between draws: its pooled ID targets, and how many it has made. */
+export function glCache(): { idTargets: number; idTargetsMade: number } {
+  return { idTargets: idTargets.size, idTargetsMade }
+}
 
 function dropRenderer() {
   for (const m of shaderMaterials.values()) m.dispose()
@@ -61,6 +100,7 @@ function dropRenderer() {
   idMaterial?.dispose()
   idMaterial = null
   warmed.clear()
+  dropIdTargets()
   dropScene3d()
   triangle?.dispose()
   triangle = null
@@ -708,7 +748,7 @@ function idWarmup(job: IdJob): IdJob {
 
 /**
  * Draw an ID job (a terrain3d's or a scene3d's G-buffer bitmap) into a
- * render target of its own: no multisampling, so an edge pixel is one ID,
+ * pooled render target (idTarget): no multisampling, so an edge pixel is one ID,
  * never a blend. Returns its pixels top row first (A 255 where land or a
  * room is, 0 elsewhere), timed like drawJobSync.
  */
@@ -717,7 +757,7 @@ export function drawIdJobSync(job: IdJob): { pixels: Uint8Array<ArrayBuffer>; ms
   const max = r.capabilities.maxTextureSize
   if (job.w > max || job.h > max) throw new Error(`${job.w}x${job.h} is larger than this WebGL's ${max} px limit`)
   const draw = (j: IdJob, keep: boolean) => {
-    const target = new WebGLRenderTarget(j.w, j.h, { type: UnsignedByteType, format: RGBAFormat, colorSpace: NoColorSpace, depthBuffer: true, stencilBuffer: false, samples: 0, generateMipmaps: false, minFilter: NearestFilter, magFilter: NearestFilter })
+    const target = idTarget(j.w, j.h)
     const before = r.getRenderTarget()
     try {
       r.setRenderTarget(target)
@@ -736,7 +776,6 @@ export function drawIdJobSync(job: IdJob): { pixels: Uint8Array<ArrayBuffer>; ms
       return rows
     } finally {
       r.setRenderTarget(before)
-      target.dispose()
     }
   }
   let compileMs = 0

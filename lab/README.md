@@ -34,7 +34,9 @@ node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
                   # DIR/<scene>-<look>.webp (and .bake.json) at 2560x1440
 node scripts/gl-determinism.cjs [scene ...]
                   # render the library scenes three times and fail unless every
-                  # GL layer's pixels and every WebP are identical
+                  # GL layer's pixels and every WebP are identical, and unless
+                  # each directly composited scene looks like its GL layers
+                  # embedded losslessly
 NODE_PATH=<dir with playwright> node scripts/transition-strips.cjs OUT_DIR [URL] [--photos DIR]
                   # filmstrips of the wallpaper transitions (lab.transition) against
                   # a running dev server: full-size frames and a 2x2 sheet each
@@ -43,7 +45,9 @@ node scripts/verify-bakes.cjs [name ...] [--write]
                   # manifests (see "Determinism" below)
                   # all three bake scripts take --max-ms N (a job running longer
                   # fails the run) and --max-mb N (a scene whose page buffers
-                  # would pass N MB is refused before it draws)
+                  # would pass N MB is refused before it draws); a manifest's
+                  # memory records the estimate and the measured peak resident
+                  # memory of the browser's renderer and GPU processes
 NODE_PATH=<dir with playwright> node scripts/grooves-alias.cjs [N] [--seed S]
                   # draw random grooves layers at 720p to 4K and fail unless
                   # every size matches 4K on a 320x180 grid (no moire)
@@ -743,6 +747,17 @@ They compose like any layer: the layers before them show through their
 transparent parts (a terrain's sky, a shader band's soft edges), the
 layers after them paint on top, a water mirror reflects them, and the grain
 covers them. scoot never runs them: the lab bakes them into the WebP.
+
+The bake draws a GL layer straight from its pixels onto the picture,
+between the SVG layers below and above it, so one layer's buffers are live
+at a time and no bitmap is encoded. The lab's live view embeds each bitmap
+in the SVG as a WebP instead. A scene that draws a GL layer again inside
+other markup (a water mirror after it, a duotone, pixelate or outline layer,
+a `shadowed` layer over it) bakes that way too, and so does any bake smaller
+than the 1920x1080 design on both axes (1680x1050, 1366x768), where
+Chromium samples an embedded image differently from a canvas. The two paths composite
+alike: `scripts/gl-determinism.cjs` holds each directly composited scene
+to the same scene with its bitmaps embedded losslessly.
 
 - **`shader`**: a field from a curated program. `warp` (domain-warped
   noise: smoke, silk, marble), `contours` (topographic lines over warped
@@ -2168,8 +2183,10 @@ or CPU changed the bytes" (judged by eye).
   rasterizes and draws it), the bytes (the WebP's and each GL layer's
   hashes) and the environment (Chromium, WebGL renderer, bake flags, CPU
   feature flags). Code is hashed as parsed, so a comment or reformatting
-  never changes it. The bake's time and memory are recorded too, but
-  nothing checks them.
+  never changes it. The bake's time and memory are recorded too (`memory`:
+  the buffer estimate, the page's JS heap and the peak resident memory of
+  the renderer and GPU processes over the job, each summed over its
+  processes, so an upper bound), but nothing checks them.
 
 What each check guarantees:
 
@@ -2180,7 +2197,8 @@ What each check guarantees:
   step for a shipped scene fails here, however small its effect on the
   pixels. An edit that leaves the SVG and the code the same (a comment,
   reformatting, a refactor that writes the same SVG) passes; a code change to
-  `rasterize` or the GL bundle fails even if it moves no pixel. A failure means re-bake; if the pixels did not move,
+  `rasterize` (or, for a scene with GL layers, `compositeRaster`) or the GL
+  bundle fails even if it moves no pixel. A failure means re-bake; if the pixels did not move,
   `verify-bakes.cjs --write` on a machine that reproduces the WebP byte for
   byte records the new source.
 - **In the manifest's own environment** (same Chromium, WebGL, flags and CPU
