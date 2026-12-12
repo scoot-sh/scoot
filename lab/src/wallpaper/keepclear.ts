@@ -17,11 +17,12 @@
 // halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
 // faint or full-canvas by design (stars, and their trails, keep the bar band empty already;
 // a clouds, mist or aurora shader has a rule of its own on its cover, softInBar,
-// and an aurora one more on its hem, auroraHemInBar), and
+// and an aurora one more on its hem, auroraHemInBar; a nebula shader's moon
+// is a crisp body with a rule of its own, nebulaMoonInBar), and
 // `rooftop` scales its props so nothing it draws can reach the band.
 
 import { isSubject, PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
-import { auroraHighestHem } from "./gl/programs.ts"
+import { auroraHighestHem, nebulaMoonTop } from "./gl/programs.ts"
 import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
 import { OBSERVATORY_SCALE } from "./places/observatory.ts"
 import { skylineBox, skylineCeiling, skylineSubject } from "./places/skyline.ts"
@@ -250,6 +251,25 @@ export function auroraHemInBar(l: Params, comp: Composition, band: number, subje
 }
 
 /**
+ * Why a nebula's moon is in the bar band, or null: a moon (moon above 0)
+ * whose top (nebulaMoonTop: moonY less its radius, its halo left out) is
+ * above the band's bottom, where any of its disc shows (inside the layer's
+ * band and the canvas). The moon is a crisp body, as a crescent is.
+ */
+export function nebulaMoonInBar(l: Params, comp: Composition, band: number, subject: { x: number; y: number } | null = null, named?: NamedPoints): string | null {
+  if (l.type !== "shader" || l.program !== "nebula" || !(n(l.moon) > 0)) return null
+  const r = n(l.moon) * (comp.H / 1080)
+  const y = resolvePos(l.moonY, "y", comp, subject, named)
+  const x = resolvePos(l.moonX, "x", comp, subject, named)
+  const top = nebulaMoonTop(y, n(l.moon), comp.H)
+  if (top >= band) return null
+  // Hidden: wholly outside the layer's band, or off the canvas.
+  if (y + r <= resolvePos(l.top, "y", comp, subject, named) || top >= resolvePos(l.bottom, "y", comp, subject, named)) return null
+  if (y + r <= 0 || x + r <= 0 || x - r >= comp.W) return null
+  return `the nebula's moon reaches up to y ${px(top)}, into the bar band (above y ${px(band)}): set moonY below y ${Math.ceil(band + r)}, or a smaller moon${typeof l.opacity === "number" ? `, make it fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`
+}
+
+/**
  * The keep-clear rules for a normalized spec, at `comp` (the default
  * output, in design px, where 1 design px is 1 output px):
  * `named` holds the scene3d layers' exported anchors (positions at one land
@@ -257,7 +277,8 @@ export function auroraHemInBar(l: Params, comp: Composition, band: number, subje
  * - an error for each boxed layer drawn at `opacity` KEEP_CLEAR.opacity or
  *   more whose box reaches into the bar band (to barBottom plus `margin`
  *   of the height), and for each such clouds or mist shader whose cover
- *   does (softInBar), and for each such aurora whose hem does (auroraHemInBar), unless `keepClear.bar` is false;
+ *   does (softInBar), for each such aurora whose hem does (auroraHemInBar)
+ *   and for each such nebula whose moon does (nebulaMoonInBar), unless `keepClear.bar` is false;
  * - a warning for each subject whose body the one-window layout mostly
  *   covers (the critique's own check: under half its width shows), except
  *   a counterweight (its x mirrors the subject).
@@ -271,7 +292,7 @@ export function keepClearRules(layers: readonly Params[], comp: Composition, opt
   layers.forEach((l, i) => {
     const faint = typeof l.opacity === "number" && l.opacity < KEEP_CLEAR.opacity
     if (opts.bar && !faint) {
-      for (const msg of [softInBar(l, comp, band, subject, named), auroraHemInBar(l, comp, band, subject, named)]) if (msg) errors.push({ at: `layers[${i}]`, message: msg })
+      for (const msg of [softInBar(l, comp, band, subject, named), auroraHemInBar(l, comp, band, subject, named), nebulaMoonInBar(l, comp, band, subject, named)]) if (msg) errors.push({ at: `layers[${i}]`, message: msg })
     }
     const b = layerBox(l, comp, subject, named)
     if (!b) return

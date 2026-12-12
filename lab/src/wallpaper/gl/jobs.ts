@@ -103,6 +103,17 @@ export interface ShaderJob extends GlFrame {
   fold?: number
   height?: number
   rays?: number
+  /** nebula only (absent on every other program): the glow's center (design px) and reach (px at 1080p, 0: none), the dust lanes, the stars' share, size (px at 1080p) and bright share, the moon's center (design px), radius (px at 1080p, 0: none), phase and seas. */
+  center?: [number, number]
+  reach?: number
+  dust?: number
+  stars?: number
+  starSize?: number
+  bright?: number
+  moonAt?: [number, number]
+  moon?: number
+  phase?: number
+  maria?: number
 }
 
 export interface TerrainJob extends GlFrame {

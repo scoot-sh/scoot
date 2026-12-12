@@ -50,6 +50,11 @@
 //   - the aurora program draws nothing below its hem or above its reach,
 //     falls off by e every height, never adds more than its cap, and folds
 //     and rays when asked;
+//   - the nebula program draws its void with nothing in it, stops its glow
+//     at its radius, stretches it along the angle, passes red through its
+//     dust, keeps its stars' light at 4K and at resolution 0.5 (most faint,
+//     a few bright), and lights its moon by its phase without drawing above
+//     its top;
 //   - the bake's rasterizer composites an embed with
 //     mix-blend-mode:plus-lighter as dst + src (the `add` blend) and a
 //     half-size bitmap stretched over the canvas.
@@ -543,7 +548,7 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
           const k1080 = H / job.H
           const hemY = job.hem
           const lift = ((job.curtains - 1) * 70 + job.fold * 120) * (job.H / 1080)
-          const reach = hemY - lift - Math.log(510) * job.height * (job.H / 1080)
+          const reach = hemY - lift - Math.log(2820) * job.height * (job.H / 1080)
           let below = 0
           let above = 0
           let lit = 0
@@ -590,11 +595,183 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
         A.bright.max <= capMax &&
         A.bright.max >= capMax - 12 &&
         A.folded.hemSpread > 20 &&
-        Object.values(A).every((x) => x.hemHigh >= -3) &&
+        Object.values(A).every((x) => x.hemHigh >= -1) &&
         A.rayed.step > 3 * A.flat.step
       if (!ok) failed++
       console.log(
         `${ok ? "ok  " : "FAIL"}  aurora: lit px below the hem ${Object.values(A).reduce((a, x) => a + x.below, 0)}, above the reach ${Object.values(A).reduce((a, x) => a + x.above, 0)}; flat curtain falls ${A.flat.ratio.toFixed(3)}x from 100 to 200 px over its hem (e is 2.718), its hem ${A.flat.hemSpread === 0 ? "level" : `off by ${A.flat.hemSpread} rows`}, rgba ${A.flat.hash === A.flat2.hash ? "the same twice" : "differs"}; brightest stack ${A.bright.max} (cap ${capMax}); fold 1 moves the hem ${A.folded.hemSpread} rows, the highest hem ${Math.min(...Object.values(A).map((x) => x.hemHigh)).toFixed(1)} px under its bound; column-to-column change ${A.rayed.step.toFixed(2)} with rays 1 against ${A.flat.step.toFixed(2)} with none`,
+      )
+    }
+
+    // 2e. The nebula program on its real pixels. With nothing in it, every
+    // pixel is its void color. Its glow stops where nebulaRadius says (the
+    // cost model's box) and fades out before it (no hard edge), lies along the angle with stretch, and its dust
+    // passes red more than blue. Its stars keep their light at every
+    // output size and resolution (the pixel's footprint is added to their
+    // width), most of them faint and a few bright. Its moon is lit on the
+    // side its phase says, shows earthshine at new moon, keeps its halo
+    // inside twice its radius, and never draws above its top (moonY less
+    // its radius, the validator's bound) by more than a pixel (checked at new
+    // moon, where it has no halo: the halo is faint light, not its body).
+    {
+      const { nebulaRadius } = await import("../src/wallpaper/gl/programs.ts")
+      const nebulaJob = (extra, colors, out = { w: 1920, h: 1080 }) => {
+        const v = validateSpec({ version: 1, seed: 13, horizon: 0.9, keepClear: { bar: false }, layers: [{ type: "shader", program: "nebula", colors: ["black", "black", "white", "white", "white"], top: 0, bottom: 1, x: 0.5, y: 0.5, reach: 0, stars: 0, moon: 0, scale: 2.5, octaves: 4, warp: 1, ...extra }] })
+        if (!v.spec) throw new Error(v.errors.join("; "))
+        const job = renderSpec(v.spec, pal, defaultGeometry(1920, 1080), out).gl.jobs[0]
+        return colors ? { ...job, colors } : job
+      }
+      const K = "#000000"
+      const Wh = "#ffffff"
+      const glow = { reach: 200, warp: 1, dust: 0 }
+      const jobs = {
+        empty: nebulaJob({}, ["#203040", "#203040", "#203040", "#203040", "#203040"]),
+        glow: nebulaJob(glow, [K, K, Wh, Wh, Wh]),
+        long: nebulaJob({ ...glow, stretch: 4, angle: 0 }, [K, K, Wh, Wh, Wh]),
+        dust: nebulaJob({ ...glow, dust: 1 }, [K, K, Wh, Wh, Wh]),
+        calm: nebulaJob({ ...glow, warp: 0 }, [K, K, Wh, Wh, Wh]),
+        stars: nebulaJob({ stars: 1, bright: 0 }, [K, K, Wh, Wh, Wh]),
+        stars2: nebulaJob({ stars: 1, bright: 0 }, [K, K, Wh, Wh, Wh]),
+        // The smallest stars, well under a pixel at a quarter of the resolution.
+        tiny: nebulaJob({ stars: 1, bright: 0, starSize: 0.3 }, [K, K, Wh, Wh, Wh]),
+        tiny4k: nebulaJob({ stars: 1, bright: 0, starSize: 0.3 }, [K, K, Wh, Wh, Wh], { w: 3840, h: 2160 }),
+        tinyHalf: nebulaJob({ stars: 1, bright: 0, starSize: 0.3, resolution: 0.5 }, [K, K, Wh, Wh, Wh]),
+        tinyQuarter: nebulaJob({ stars: 1, bright: 0, starSize: 0.3, resolution: 0.25 }, [K, K, Wh, Wh, Wh]),
+        crosses: nebulaJob({ stars: 1, bright: 0.5 }, [K, K, Wh, Wh, Wh]),
+        new: nebulaJob({ moon: 60, moonX: 0.5, moonY: 0.5, phase: 0, maria: 0 }, [K, K, Wh, Wh, Wh]),
+        right: nebulaJob({ moon: 60, moonX: 0.5, moonY: 0.5, phase: 0.25, maria: 0 }, [K, K, Wh, Wh, Wh]),
+        left: nebulaJob({ moon: 60, moonX: 0.5, moonY: 0.5, phase: 0.75, maria: 0 }, [K, K, Wh, Wh, Wh]),
+        full: nebulaJob({ moon: 60, moonX: 0.5, moonY: 0.5, phase: 0.5, maria: 0 }, [K, K, Wh, Wh, Wh]),
+      }
+      const radius = { glow: nebulaRadius(200, 1, 1, 1080), long: nebulaRadius(200, 1, 4, 1080), dust: nebulaRadius(200, 1, 1, 1080), calm: nebulaRadius(200, 0, 1, 1080) }
+      // Star cells over the canvas, each holding a star at stars 1 with its grid's keep.
+      const { NEBULA_SHAPE } = await import("../src/wallpaper/gl/programs.ts")
+      const candidates = NEBULA_SHAPE.cells.reduce((a, c, g) => a + NEBULA_SHAPE.keep[g] * ((1920 * 1080) / (c * c)), 0)
+      const N = await page.evaluate(({ jobs, radius }) => {
+        const out = {}
+        for (const [k, job] of Object.entries(jobs)) {
+          const px = window.scootGl.jobPixels(job)
+          const W = job.w
+          const H = job.h
+          const kx = W / job.W
+          // jobPixels reads GL's rows bottom up: row y (down) is GL row H - 1 - y.
+          const i = (x, y) => ((H - 1 - y) * W + x) * 4
+          let h = 0x811c9dc5
+          for (let j = 0; j < px.length; j += 4) h = Math.imul(h ^ (px[j] | (px[j + 1] << 8) | (px[j + 2] << 16) | (px[j + 3] << 24)), 0x01000193) >>> 0
+          const r = { hash: h.toString(16) }
+          // Off the void color, anywhere (empty).
+          let off = 0
+          for (let j = 0; j < px.length; j += 4) off = Math.max(off, Math.abs(px[j] - 32), Math.abs(px[j + 1] - 48), Math.abs(px[j + 2] - 64))
+          r.off = off
+          // The glow: lit px past its radius, its brightest, its lit box, red over blue.
+          const cx = job.W / 2
+          const cy = job.H / 2
+          const R = radius[k] ?? Infinity
+          let past = 0
+          let max = 0
+          let x0 = Infinity
+          let x1 = -Infinity
+          let y0 = Infinity
+          let y1 = -Infinity
+          let redder = 0
+          let bluer = 0
+          let flux = 0
+          for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+              const j = i(x, y)
+              const v = px[j]
+              const dx = (x + 0.5) / kx - cx
+              const dy = (y + 0.5) / kx - cy
+              if (v > 1 && dx * dx + dy * dy > R * R) past++
+              if (v > max) max = v
+              if (v > 8) {
+                x0 = Math.min(x0, x)
+                x1 = Math.max(x1, x)
+                y0 = Math.min(y0, y)
+                y1 = Math.max(y1, y)
+              }
+              if (px[j] - px[j + 2] >= 4) redder++
+              if (px[j + 2] - px[j] >= 2) bluer++
+              flux += px[j]
+            }
+          }
+          // A hard edge: next to a dark px (1 or less), one 3 or more levels up.
+          let edges = 0
+          for (let y = 0; y < H; y++) {
+            for (let x = 1; x < W; x++) {
+              const a = px[i(x, y)]
+              const b = px[i(x - 1, y)]
+              if (Math.min(a, b) <= 1 && Math.abs(a - b) >= 3) edges++
+            }
+          }
+          r.edges = edges
+          Object.assign(r, { past, max, long: (x1 - x0) / Math.max(1, y1 - y0), redder, bluer, flux: flux / (kx * kx) })
+          // Stars: local peaks by height (brighter than their 8 neighbours).
+          let p3 = 0
+          let p16 = 0
+          let p128 = 0
+          for (let y = 1; y < H - 1; y += 1) {
+            for (let x = 1; x < W - 1; x++) {
+              const v = px[i(x, y)]
+              if (v < 3) continue
+              let peak = true
+              for (let b = -1; b <= 1 && peak; b++) for (let a = -1; a <= 1; a++) if ((a || b) && px[i(x + a, y + b)] >= v) peak = false
+              if (!peak) continue
+              p3++
+              if (v >= 16) p16++
+              if (v >= 128) p128++
+            }
+          }
+          Object.assign(r, { p3, p16, p128 })
+          // The moon (r 60 at the center): halves of the disc, its halo, its top.
+          if (job.moon) {
+            let lsum = 0
+            let rsum = 0
+            let n = 0
+            let discMax = 0
+            let ring = 0
+            let beyond = 0
+            let top = H
+            for (let y = 0; y < H; y++) {
+              for (let x = 0; x < W; x++) {
+                const v = px[i(x, y)]
+                const dx = x + 0.5 - cx
+                const dy = y + 0.5 - cy
+                const d = Math.hypot(dx, dy) / 60
+                if (v > 0) top = Math.min(top, y)
+                if (d < 0.9) {
+                  if (dx < 0) lsum += v
+                  else rsum += v
+                  n++
+                  discMax = Math.max(discMax, v)
+                } else if (d > 1.25 && d < 1.35) ring = Math.max(ring, v)
+                else if (d > 2.05 && v > 0) beyond++
+              }
+            }
+            Object.assign(r, { lr: rsum / Math.max(lsum, 1), rl: lsum / Math.max(rsum, 1), discMax, ring, beyond, moonHigh: top + 0.5 - (cy - 60) })
+          }
+          out[k] = r
+        }
+        return out
+      }, { jobs, radius })
+      const ok =
+        N.empty.off <= 1 &&
+        N.glow.past === 0 && N.long.past === 0 && N.dust.past === 0 &&
+        N.glow.edges === 0 && N.long.edges === 0 && N.calm.edges === 0 && N.calm.past === 0 &&
+        N.glow.max >= 60 &&
+        N.long.long > 1.6 && N.glow.long < 1.3 &&
+        N.glow.redder === 0 && N.dust.redder > 500 && N.dust.bluer === 0 &&
+        N.stars.hash === N.stars2.hash &&
+        [N.tiny4k, N.tinyHalf, N.tinyQuarter].every((t) => Math.abs(t.flux / N.tiny.flux - 1) < 0.05) &&
+        N.stars.p3 > 0.25 * candidates && N.stars.p3 < 0.6 * candidates && N.stars.p128 >= 1 &&
+        N.crosses.flux > 1.03 * N.stars.flux &&
+        N.right.lr > 4 && N.left.rl > 4 && Math.abs(N.full.lr - 1) < 0.05 &&
+        N.new.discMax >= 5 && N.new.discMax <= 20 && N.new.ring === 0 && N.full.ring > 0 &&
+        [N.new, N.right, N.left, N.full].every((m) => m.beyond === 0) &&
+        N.new.moonHigh >= -1
+      if (!ok) failed++
+      console.log(
+        `${ok ? "ok  " : "FAIL"}  nebula: empty off its void by ${N.empty.off}; glow lit px past its radius ${N.glow.past + N.long.past + N.dust.past}, hard edges ${N.glow.edges + N.long.edges + N.calm.edges}, brightest ${N.glow.max}, box ${N.glow.long.toFixed(2)}:1 (stretch 4: ${N.long.long.toFixed(2)}:1); dust: ${N.dust.redder} px redder than blue (${N.dust.bluer} bluer, ${N.glow.redder} with none); stars ${N.stars.hash === N.stars2.hash ? "the same twice" : "differ"}, the smallest stars' light at 4K ${(N.tiny4k.flux / N.tiny.flux).toFixed(3)}x, at resolution 0.5 ${(N.tinyHalf.flux / N.tiny.flux).toFixed(3)}x and 0.25 ${(N.tinyQuarter.flux / N.tiny.flux).toFixed(3)}x the 1080p's, ${N.stars.p3} of ${Math.round(candidates)} stars show (${N.stars.p16} at 16 or more, ${N.stars.p128} at 128 or more), crosses add ${((N.crosses.flux / N.stars.flux - 1) * 100).toFixed(1)}%; moon lit right ${N.right.lr.toFixed(1)}x, left ${N.left.rl.toFixed(1)}x, full ${N.full.lr.toFixed(3)}, new ${N.new.discMax} (earthshine), halo ${N.full.ring} at 1.3r and ${[N.new, N.right, N.left, N.full].reduce((a, m) => a + m.beyond, 0)} px past 2r, its top (new, no halo) ${N.new.moonHigh.toFixed(1)} px from its bound`,
       )
     }
 

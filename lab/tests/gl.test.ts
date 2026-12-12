@@ -60,6 +60,8 @@ describe("GL layer params", () => {
   })
 })
 
+const NEBULA5 = ["black", "ground", "magenta", "blue", "white"]
+
 describe("GL layer cost", () => {
   const cost = (l: object) => rasterCost(spec([l]).layers) - COST.base
   it("grows with octaves and shrinks with the band, never below the fixed part", () => {
@@ -90,14 +92,21 @@ describe("GL layer cost", () => {
   })
   it("lets each GL layer at its most expensive stand alone, and refuses two of them", () => {
     const worst = [
-      // Clouds, mist and aurora must leave the bar band clear (aurora adds light); an anchored top is still priced as the whole axis.
-      ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}), ...(program === "mist" ? { top: "bar", feather: 120, colors: ["far", "haze", "glow"] } : {}), ...(program === "aurora" ? { top: "bar", feather: 120, colors: ["green", "cyan", "magenta"], blend: "add", curtains: 3 } : {}) })),
+      // Clouds, mist and aurora must leave the bar band clear (aurora adds light), as must a nebula's moon; an anchored top is still priced as the whole axis.
+      ...PROGRAMS.map((program) => ({ type: "shader", program, octaves: 6, ...(program === "clouds" ? { top: "bar", feather: 120 } : {}), ...(program === "mist" ? { top: "bar", feather: 120, colors: ["far", "haze", "glow"] } : {}), ...(program === "aurora" ? { top: "bar", feather: 120, colors: ["green", "cyan", "magenta"], blend: "add", curtains: 3 } : {}) })).filter((l) => l.program !== "nebula"),
+      // A nebula is three things at once, and each stands alone at its worst: the glow over the whole canvas (with the moon), and the stars at their largest.
+      { type: "shader", program: "nebula", octaves: 6, colors: NEBULA5, reach: 900, warp: 2, stars: 0, moon: 160, moonY: 0.6 },
+      { type: "shader", program: "nebula", colors: NEBULA5, reach: 0, stars: 1, starSize: 1.5, bright: 0.5, moon: 160, moonY: 0.6 },
       { type: "terrain3d", detail: 330, octaves: 8, ridged: 1 },
     ]
     for (const l of worst) expect(validateSpec(minimal([{ type: "sky" }, l])).errors, JSON.stringify(l)).toEqual([])
     const r = validateSpec(minimal([worst[0], worst[worst.length - 1]]))
     expect(r.spec).toBeNull()
     expect(r.errors.join()).toContain("too slow to rasterize")
+    // All three at their worst together are refused by the budget, with its own message.
+    const all = validateSpec(minimal([{ type: "sky" }, { type: "shader", program: "nebula", octaves: 6, colors: NEBULA5, reach: 900, warp: 2, stars: 1, starSize: 1.5, moon: 160, moonY: 0.6 }]))
+    expect(all.spec).toBeNull()
+    expect(all.errors.join()).toContain("too slow to rasterize")
   })
   it("doubles under a mirror like any layer", () => {
     const one = validateSpec(minimal([{ type: "shader", program: "mesh", octaves: 1 }])).raster

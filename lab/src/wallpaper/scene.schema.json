@@ -51,7 +51,7 @@
     "keepClear": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, bridge, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03), and a shader with program clouds, mist or aurora whose top is above the bar's bottom or whose top plus feather is above the band's bottom, and an aurora whose highest hem (hem, less 70 px a curtain behind the first, less 120 px times fold, at 1080p) is above the band's bottom. Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
+      "description": "Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default true): refuse a crisp layer (sun, crescent, emblem, peak, spires, building, skyline, bridge, birds, rings, tree, and a shader with program grooves) drawn at opacity 0.5 or more whose box reaches into the bar band, down to the bar's bottom plus margin (0 to 0.1 of the height, default 0.03), and a shader with program clouds, mist or aurora whose top is above the bar's bottom or whose top plus feather is above the band's bottom, and an aurora whose highest hem (hem, less 70 px a curtain behind the first, less 120 px times fold, at 1080p) is above the band's bottom, and a nebula whose moon's top (moonY less moon, at 1080p) is above the band's bottom where its disc shows. Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.",
       "properties": {
         "bar": {
           "type": "boolean",
@@ -12041,7 +12041,7 @@
           },
           {
             "type": "object",
-            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is); rain: rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks); grooves: the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon; sea: a sea in perspective from the horizon down, with a glitter path under the sun or moon (sunX, sunY): colors are deep water, the sky low, the sky high and the glint; swell, scale (swells across the width), angle (wind), stretch, octaves, glint, shininess, haze; clouds: a lit cloud deck in perspective from top down to the horizon, clear between the clouds (its own coverage), lit from the sun (sunX, sunY): colors are shadow, body, lit and rim (cores darken toward the shadow, the side toward the sun takes the lit color, thin cloud near the sun glows in the rim); coverage (the share of sky covered), softness, lining (the rim's strength), thickness (how dark the cores are), scale (cells across the width at the top), warp, angle (wind), stretch (above 2: streaks of cirrus), octaves. It must leave the bar band clear: top \"bar\" with a feather of at least the keep-clear margin. Soft: draw it at resolution 0.5; mist: a bank of fog lying on a floor (floor: a y, the horizon by default), opaque there and below it, thinning upward by e every rise px, clear above it, so the layers behind show through where it is thin: put it between two ridges layers and the far range rises out of it. Lit from the sun (sunX, sunY): colors are shade, body and lit (dense fog shades, thin fog near the sun takes the lit color); fog (its optical depth at the floor), wisp (how ragged its top is), scale, warp, angle, stretch (above 2: long low banks), octaves. It must leave the bar band clear, as clouds do. Soft: draw it at resolution 0.5; aurora: aurora curtains (draw it with blend \"add\": it adds light, at most 0.8 of a color): 1 to 3 curtains, each with a sharp lower hem at hem (a y, the lowest of them), folded into S-bends (fold), combed into vertical rays (rays), its light falling upward by e every height px; colors are hem, body and crown, ramped from the hem up; scale (folds across the width). The farther curtains stand higher and dimmer. Its highest hem must stay below the bar band (hem, less 70 px a curtain behind the first, less 120 px times fold), and its cover leaves the bar band clear as clouds do. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers. CPU: moderate.",
+            "description": "A fragment-shader field over the canvas or a band of it, from a curated program: warp: domain-warped noise: marbled smoke and silk (scale, warp, octaves, contrast, angle, stretch); contours: topographic lines over warped noise: the last color draws the lines (lines, lineWidth, warp, octaves); mesh: a gradient mesh: one soft point of each color, blended and warped (warp, contrast: how crisp the blend is); rain: rain on glass, clipped to a rectangle (top, bottom, left, right: the box of a scene3d window's glass, set:window.tl and set:window.br; fractions are priced by their area, an anchored edge as the whole axis): seeded still drops, each a small lens with a darker rim (the first color), a tinted body (the second) and a light highlight (the third, horizon by default) on the side away from the horizon, as a lens inverts the view, plus `streaks` trails that wobble and fade upward; transparent between them (density, size, streaks); grooves: the groove sun: a vinyl record as the sun or moon disc at x, y (radius r, tilt squashes it into an ellipse), ramping down the colors but the last, which tints the grooves; a label disc, a spindle hole, seeded track gaps and a bow-tie sheen (label, labelR, grooves, tracks, sheen, sheenAngle). A focal subject; bottom: \"horizon\" sets it into the horizon; sea: a sea in perspective from the horizon down, with a glitter path under the sun or moon (sunX, sunY): colors are deep water, the sky low, the sky high and the glint; swell, scale (swells across the width), angle (wind), stretch, octaves, glint, shininess, haze; clouds: a lit cloud deck in perspective from top down to the horizon, clear between the clouds (its own coverage), lit from the sun (sunX, sunY): colors are shadow, body, lit and rim (cores darken toward the shadow, the side toward the sun takes the lit color, thin cloud near the sun glows in the rim); coverage (the share of sky covered), softness, lining (the rim's strength), thickness (how dark the cores are), scale (cells across the width at the top), warp, angle (wind), stretch (above 2: streaks of cirrus), octaves. It must leave the bar band clear: top \"bar\" with a feather of at least the keep-clear margin. Soft: draw it at resolution 0.5; mist: a bank of fog lying on a floor (floor: a y, the horizon by default), opaque there and below it, thinning upward by e every rise px, clear above it, so the layers behind show through where it is thin: put it between two ridges layers and the far range rises out of it. Lit from the sun (sunX, sunY): colors are shade, body and lit (dense fog shades, thin fog near the sun takes the lit color); fog (its optical depth at the floor), wisp (how ragged its top is), scale, warp, angle, stretch (above 2: long low banks), octaves. It must leave the bar band clear, as clouds do. Soft: draw it at resolution 0.5; aurora: aurora curtains (draw it with blend \"add\": it adds light, at most 0.8 of a color): 1 to 3 curtains, each with a sharp lower hem at hem (a y, the lowest of them), folded into S-bends (fold), combed into vertical rays (rays), its light falling upward by e every height px; colors are hem, body and crown, ramped from the hem up; scale (folds across the width). The farther curtains stand higher and dimmer. Its highest hem must stay below the bar band (hem, less 70 px a curtain behind the first, less 120 px times fold), and its cover leaves the bar band clear as clouds do; nebula: a deep night sky, opaque over its band: colors are void (the sky), dust, two emission colors and the stars and moon. A faint nebula glows around x, y (fading by e at reach px, at 1080p; reach 0: none), its warped noise blending the two emissions (scale, warp, octaves, angle, stretch) and threaded by dark dust lanes (dust) that pass red more than blue. Stars in three sizes, many faint and few bright (stars: how many; starSize: their size, px at 1080p; bright: the share of the largest drawn bright, with a soft cross), tinted toward the emissions. A shaded moon at moonX, moonY when moon (its radius, px at 1080p) is above 0: lit by phase (0 new, 0.25 lit on the right, 0.5 full), darker seas (maria), a faint earthshine on its night side. The moon is a crisp body: its top must stay below the bar band. Colors are a ramp of roles. Seeded and deterministic; drawn with WebGL2 and baked into the WebP (scoot itself only loads the file). At most 3 GL layers. CPU: moderate.",
             "additionalProperties": false,
             "required": [
               "type"
@@ -12071,7 +12071,8 @@
                   "sea",
                   "clouds",
                   "mist",
-                  "aurora"
+                  "aurora",
+                  "nebula"
                 ]
               },
               "colors": {
@@ -12601,7 +12602,7 @@
                 "maximum": 1
               },
               "x": {
-                "description": "grooves: the disc's center (only when program is grooves)",
+                "description": "grooves: the disc's center; nebula: the glow's center (only when program is grooves or nebula)",
                 "default": "focus",
                 "anyOf": [
                   {
@@ -12687,7 +12688,7 @@
                 ]
               },
               "y": {
-                "description": "grooves: the disc's center (on the horizon with bottom: \"horizon\" to set it) (only when program is grooves)",
+                "description": "grooves: the disc's center (on the horizon with bottom: \"horizon\" to set it); nebula: the glow's center (left out: 0.35) (only when program is grooves or nebula)",
                 "default": {
                   "at": "horizon",
                   "d": -0.1
@@ -13383,9 +13384,258 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              },
+              "reach": {
+                "description": "nebula: how far the glow reaches from x, y: it fades by e at reach px (at 1080p), sqrt(stretch) times further along the angle, and nothing is drawn past about 2.5 times that (0: no nebula, only stars and the moon) (only when program is nebula)",
+                "default": 220,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 900
+              },
+              "dust": {
+                "description": "nebula: how dark the dust lanes through the glow are (0: none) (only when program is nebula)",
+                "default": 0.5,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "stars": {
+                "description": "nebula: how many stars (the share of star cells holding one; 0: none) (only when program is nebula)",
+                "default": 0.5,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "starSize": {
+                "description": "nebula: the stars' size, px at 1080p (the brightest about 1.6 times it; smaller stars are also fainter) (only when program is nebula)",
+                "default": 0.8,
+                "type": "number",
+                "minimum": 0.3,
+                "maximum": 1.5
+              },
+              "bright": {
+                "description": "nebula: the share of the largest stars drawn bright, with a soft cross (only when program is nebula)",
+                "default": 0.15,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.5
+              },
+              "moon": {
+                "description": "nebula: the moon's radius, px at 1080p (0: no moon) (only when program is nebula)",
+                "default": 0,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 160
+              },
+              "moonX": {
+                "description": "nebula: the moon's center (only when program is nebula)",
+                "default": "focus",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "moonY": {
+                "description": "nebula: the moon's center; its top (moonY less moon) must stay below the bar band (only when program is nebula)",
+                "default": 0.3,
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": -0.5,
+                    "maximum": 1.5
+                  },
+                  {
+                    "enum": [
+                      "focus",
+                      "horizon",
+                      "bar",
+                      "open",
+                      "thirds.tl",
+                      "thirds.tr",
+                      "thirds.bl",
+                      "thirds.br",
+                      "golden.l",
+                      "golden.r"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                    "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "at",
+                      "d"
+                    ],
+                    "properties": {
+                      "at": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "focus",
+                              "horizon",
+                              "bar",
+                              "open",
+                              "thirds.tl",
+                              "thirds.tr",
+                              "thirds.bl",
+                              "thirds.br",
+                              "golden.l",
+                              "golden.r"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                            "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                          }
+                        ]
+                      },
+                      "d": {
+                        "type": "number",
+                        "minimum": -1,
+                        "maximum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mirror"
+                    ],
+                    "properties": {
+                      "mirror": {
+                        "const": "subject"
+                      },
+                      "scale": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "default": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "phase": {
+                "description": "nebula: the moon's phase (0 new, 0.25 lit on the right, 0.5 full, 0.75 lit on the left) (only when program is nebula)",
+                "default": 0.3,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "maria": {
+                "description": "nebula: how dark the moon's seas are (0: none) (only when program is nebula)",
+                "default": 0.5,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
               }
             },
             "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "program"
+                  ],
+                  "properties": {
+                    "program": {
+                      "enum": [
+                        "grooves",
+                        "nebula"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "x": false,
+                    "y": false
+                  }
+                }
+              },
               {
                 "if": {
                   "required": [
@@ -13401,8 +13651,6 @@
                 },
                 "else": {
                   "properties": {
-                    "x": false,
-                    "y": false,
                     "r": false,
                     "tilt": false,
                     "label": false,
@@ -13500,6 +13748,34 @@
                     "fold": false,
                     "height": false,
                     "rays": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "program"
+                  ],
+                  "properties": {
+                    "program": {
+                      "enum": [
+                        "nebula"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "reach": false,
+                    "dust": false,
+                    "stars": false,
+                    "starSize": false,
+                    "bright": false,
+                    "moon": false,
+                    "moonX": false,
+                    "moonY": false,
+                    "phase": false,
+                    "maria": false
                   }
                 }
               }

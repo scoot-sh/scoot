@@ -342,6 +342,19 @@
 //   Fixed cases (GL=only ONLY='^(aurora|warp6$)' N=0): aurora3 0.58,
 //     aurora3_s12 0.54, aurora1 0.63, aurora3_half 0.38, aurora2_w 0.31
 //     (warp6 beside them 0.47).
+// The nebula program, recorded 2026-12-12 (4 vCPU container, load about
+// 2.5, headless Chrome on SwiftShader):
+//   PROGRAM_EVALS.nebula from interleaved draw timings (median of 9) against
+//     warp at 1920x1080: warp 81-83 ms at 12 evaluations, 200-209 at 27
+//     (about 8.0 ms an evaluation); 28 ms for an empty nebula (the draw's
+//     overhead); stars over the whole canvas 98-100 ms at starSize 0.8 and
+//     123-124 at 1.5 (8.9 and 12 evaluations); the moon 36 ms (1); the glow
+//     over the whole canvas 80 ms at 1 octave and 201 at 6 (3.5 fixed, 3.0
+//     an octave). Set to stars 7.5 + 4.5 starSize, moon 1.5, glow 4 + 3.4
+//     an octave, 0.5 fixed.
+//   Fixed cases (GL=only ONLY='^(nebula|warp6$)' N=0): nebula_glow 0.51-0.59,
+//     nebula_stars 0.50-0.53, nebula_mid 0.37-0.39, nebula_half 0.54-0.64,
+//     nebula_w 0.30 (warp6 beside them 0.52-0.61).
 // rooftop (2026-12-01, 4 vCPU container, blobs8 626-753 ms raw):
 // ONLY='^rooftop|^blobs8' TYPES=rooftop N=40 SEED=8 and SEED=9: random max
 // 0.39 and 0.50 (median 0.20); rooftop_max 0.14-0.16, rooftop_left
@@ -718,6 +731,11 @@ const FIXED = {
   aurora1: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "aurora", colors: ["green", "cyan", "magenta"], blend: "add", curtains: 1, hem: 1, height: 600, fold: 1, rays: 1, top: 0, bottom: 1 }] },
   aurora3_half: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "aurora", colors: ["green", "cyan", "magenta"], blend: "add", curtains: 3, hem: 1, height: 600, fold: 1, rays: 1, top: 0, bottom: 1, resolution: 0.5 }] },
   aurora2_w: { version: 1, horizon: 0.5, keepClear: { bar: false }, layers: [{ type: "shader", program: "aurora", colors: ["green", "cyan", "magenta"], blend: "add", curtains: 2, hem: 0.5, height: 600, fold: 1, rays: 1, top: 0, bottom: 0.5 }, W] },
+  nebula_glow: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "nebula", colors: ["black", "ground", "magenta", "blue", "white"], octaves: 6, reach: 900, warp: 2, stars: 0, moon: 160, moonY: 0.6, top: 0, bottom: 1 }] },
+  nebula_stars: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "nebula", colors: ["black", "ground", "magenta", "blue", "white"], reach: 0, stars: 1, starSize: 1.5, bright: 0.5, moon: 160, moonY: 0.6, top: 0, bottom: 1 }] },
+  nebula_mid: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "nebula", colors: ["black", "ground", "magenta", "blue", "white"], octaves: 4, reach: 220, warp: 1, stretch: 2.5, stars: 0.6, moon: 30, moonY: 0.3, top: 0, bottom: 1 }] },
+  nebula_half: { version: 1, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "nebula", colors: ["black", "ground", "magenta", "blue", "white"], octaves: 6, reach: 900, warp: 2, stars: 1, starSize: 1.5, moon: 160, moonY: 0.6, top: 0, bottom: 1, resolution: 0.5 }] },
+  nebula_w: { version: 1, horizon: 0.5, keepClear: { bar: false }, layers: [{ type: "shader", program: "nebula", colors: ["black", "ground", "magenta", "blue", "white"], octaves: 2, reach: 200, stars: 0.5, top: 0, bottom: 0.5 }, W] },
 }
 
 // GL=cap: two GL layers against three (validated one layer at a time).
