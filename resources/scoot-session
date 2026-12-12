@@ -480,9 +480,34 @@ cleanup() {
     done
     restore_session_env
 }
-trap 'cleanup; exit 129' HUP
-trap 'cleanup; exit 130' INT
-trap 'cleanup; exit 143' TERM
+arm_traps() {
+    trap 'cleanup; exit 129' HUP
+    trap 'cleanup; exit 130' INT
+    trap 'cleanup; exit 143' TERM
+}
+arm_traps
+# spawn_untrapped CMD [ARG...]: run CMD in the background (its pid in
+# `_scoot_bg`) with the traps above dropped around the fork. A forked
+# child keeps the launcher's trap handlers until its shell resets them,
+# a moment after the fork, and a TERM landing in that moment -- a
+# `reap_waiter` or `stop_agent` right after the spawn, which a loaded
+# machine stretches -- is either dropped (dash marks it pending, then
+# clears the trap: the child lives on and the reaper's `wait` blocks
+# until it exits, up to the waiter's 300 s bound) or runs the
+# launcher's own `cleanup; exit 143` inside the child (starting the
+# shutdown target under a live session). Measured on dash under load:
+# both. Forked with the traps dropped, the child starts with default
+# dispositions and the kernel delivers the TERM whatever it is doing.
+# The cost is the reverse window: a signal to the launcher itself
+# between the `trap -` and the re-arm (one fork) kills it without
+# cleanup, which leaves the units up for the next login to heal.
+# Every background child goes through here (the harness pins it).
+spawn_untrapped() {
+    trap - HUP INT TERM
+    "$@" &
+    _scoot_bg=$!
+    arm_traps
+}
 
 # Who this session is, before anything the session starts could ask: the
 # greeter sets this from the entry's `DesktopNames=scoot`, a hand run
@@ -679,20 +704,25 @@ start_agent() {
     # orphaning it into the scope. Both the agent and the backoff run in
     # the background and are waited on, so a stop interrupts either at
     # once instead of after the current run or the 2 s sleep.
-    (
-        exec 9>&-
+    spawn_untrapped supervise_agent
+    agent_watch=$_scoot_bg
+}
+# supervise_agent: the watcher loop, run in its own background child
+# (start_agent above). Its own spawns happen under its own trap, not
+# the launcher's.
+# shellcheck disable=SC2329 # invoked by name through spawn_untrapped
+supervise_agent() {
+    exec 9>&-
+    agent_pid=""
+    trap 'if [ -n "$agent_pid" ]; then kill "$agent_pid" 2>/dev/null; fi; exit 0' TERM INT HUP
+    while :; do
+        env -u XDG_SESSION_ID "$SCOOT_POLKIT_AGENT" &
+        agent_pid=$!
+        wait "$agent_pid"
         agent_pid=""
-        trap 'if [ -n "$agent_pid" ]; then kill "$agent_pid" 2>/dev/null; fi; exit 0' TERM INT HUP
-        while :; do
-            env -u XDG_SESSION_ID "$SCOOT_POLKIT_AGENT" &
-            agent_pid=$!
-            wait "$agent_pid"
-            agent_pid=""
-            sleep 2 &
-            wait "$!"
-        done
-    ) &
-    agent_watch=$!
+        sleep 2 &
+        wait "$!"
+    done
 }
 # stop_agent: end the supervised agent, if one is configured and
 # running: the watcher kills the agent it is running, then exits. A
@@ -785,12 +815,14 @@ while :; do
     fi
     if [ -n "$unit_path" ]; then
         # `--quiet` keeps the signal payload off the greeter log.
+        # Forked untrapped: `reap_waiter` kills it right after the
+        # spawn on every unanswered or down round (see spawn_untrapped).
         if [ "$have_timeout" -eq 1 ]; then
-            timeout 300 busctl --user --quiet wait org.freedesktop.systemd1 "$unit_path" org.freedesktop.DBus.Properties PropertiesChanged 2>/dev/null &
+            spawn_untrapped timeout 300 busctl --user --quiet wait org.freedesktop.systemd1 "$unit_path" org.freedesktop.DBus.Properties PropertiesChanged 2>/dev/null
         else
-            busctl --user --quiet wait org.freedesktop.systemd1 "$unit_path" org.freedesktop.DBus.Properties PropertiesChanged 2>/dev/null &
+            spawn_untrapped busctl --user --quiet wait org.freedesktop.systemd1 "$unit_path" org.freedesktop.DBus.Properties PropertiesChanged 2>/dev/null
         fi
-        _scoot_waiter=$!
+        _scoot_waiter=$_scoot_bg
     fi
     service_up "$SERVICE"
     svc_rc=$?
