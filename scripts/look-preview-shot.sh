@@ -29,6 +29,9 @@
 #   W, H   output size (default 1920x1080)
 #   CLOCK  the bar clock's wall time, HH:MM (default 20:32, the time the
 #          committed shots show), set through TZ for the session only
+#   LOOKS  the directory the look is in (default: looks/ beside this
+#          script); EX, its example desktop (default: docs/examples/LOOK).
+#          An add-on look: LOOKS=addons/looks EX=addons/examples/evergreen
 #   SYMBOLS_FONT  a Nerd Fonts symbols file (SymbolsNerdFont-Regular.ttf;
 #          NixOS: pkgs.nerd-fonts.symbols-only), added as the bar's
 #          fallback-fonts as the example bar.toml says to; without it the
@@ -45,7 +48,8 @@ LOOK=${1:?look name}; OUT=${2:?output dir}
 W=${W:-1920}; H=${H:-1080}; CLOCK=${CLOCK:-20:32}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${BIN:-$REPO/target/debug}
-EX=$REPO/docs/examples/$LOOK
+LOOKS=${LOOKS:-$REPO/looks}
+EX=${EX:-$REPO/docs/examples/$LOOK}
 [ -d "$EX" ] || { echo "look-preview-shot: no example desktop at $EX"; exit 2; }
 for b in scoot scoot-look scootbg scootbar scootnotify; do
   [ -x "$BIN/$b" ] || { echo "look-preview-shot: $BIN/$b missing"; exit 2; }
@@ -83,7 +87,7 @@ export XDG_RUNTIME_DIR="$RT" HOME="$RT/home"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
 export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache"
 mkdir -p "$XDG_CONFIG_HOME/scoot" "$XDG_CONFIG_HOME/foot" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
-export SCOOT_SOCKET="$RT/scoot.sock" SCOOT_LOOKS_DIR="$REPO/looks"
+export SCOOT_SOCKET="$RT/scoot.sock" SCOOT_LOOKS_DIR="$LOOKS"
 export SCOOT_LOOK_STATE="$XDG_STATE_HOME/scoot"
 export PATH="$BIN:$PATH"
 

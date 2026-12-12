@@ -1,7 +1,8 @@
 //! Native screenshots of the lock screen, for review beside the lab's:
 //! every field state in afterglow and linen at 1920x1080, over scootbg's
 //! real blurred wallpaper, plus the zero-config screen and the looks whose
-//! text takes the right (frostline, sumi) at rest. Runs only when
+//! text takes the right (frostline, sumi) at rest, and the add-on looks
+//! (`addons/looks/`, evergreen) at rest. Runs only when
 //! `SCOOTLOCK_SHOTS=DIR` names where to write them (and skips without the
 //! `scoot` and `scootbg` binaries beside the locker). With
 //! `SCOOTLOCK_SHOTS_PICTURE=FILE` also, each look is shot once more with
@@ -154,11 +155,16 @@ impl Desk {
 
     /// The look's rendered fragment, where `scoot look apply` puts it.
     fn look(&self, name: &str) {
+        self.look_in(&repo().join("looks"), name);
+    }
+
+    /// [`Desk::look`] over another looks directory (the add-ons).
+    fn look_in(&self, looks: &Path, name: &str) {
         let out = self.dir.join("build");
         let status = Command::new(bin("scoot"))
             .args(["look", "build", name, "--out"])
             .arg(&out)
-            .env("SCOOT_LOOKS_DIR", repo().join("looks"))
+            .env("SCOOT_LOOKS_DIR", looks)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
@@ -250,6 +256,17 @@ fn native_shots() {
         let desk = Desk::start(look);
         desk.look(look);
         let _bg = desk.wallpaper(&repo().join("looks").join(look).join("wallpaper.webp"));
+        let _lock = desk.locker("password:right");
+        desk.shot(1, &out.join(format!("state-idle-{look}.png")));
+        desk.shot(2, &out.join(format!("other-output-{look}.png")));
+    }
+
+    // The add-on looks, over their own photo, at rest on both outputs.
+    let addons = repo().join("addons/looks");
+    for look in ["evergreen"] {
+        let desk = Desk::start(look);
+        desk.look_in(&addons, look);
+        let _bg = desk.wallpaper(&addons.join(look).join("wallpaper.webp"));
         let _lock = desk.locker("password:right");
         desk.shot(1, &out.join(format!("state-idle-{look}.png")));
         desk.shot(2, &out.join(format!("other-output-{look}.png")));
