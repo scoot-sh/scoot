@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch, SwitchThumb } from "@ui-sdk/vue/switch"
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/vue/segmented-control"
 import { Toggle } from "@ui-sdk/vue/toggle"
-import { applyLook, applyPreset, drawnGaps, isModified, OUTPUTS, revertLook, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
+import { applyLook, applyPreset, drawnGaps, isModified, isLayoutPreset, OUTPUTS, revertLook, setLayoutPreset, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
 import { PRESET_ERRORS, PRESETS } from "./tokens/presets"
 import { useSceneKeys, KEYMAP } from "./keyboard"
 import Desktop from "./scene/Desktop.vue"
@@ -43,6 +43,8 @@ const lookB = computed({
   set: (v: string | null) => v && applyPreset(v, "b"),
 })
 const output = computed({ get: () => state.output, set: (v: string | null) => v && (state.output = v as OutputKey) })
+// The scene's layout preset (state.ts LAYOUT_PRESETS): wallpaper-forward is the look-review desktop.
+const layoutPreset = computed({ get: () => state.layoutPreset, set: (v: string | null) => isLayoutPreset(v) && setLayoutPreset(v) })
 const popupKind = computed({
   get: () => state.popup,
   set: (v: string | null) => {
@@ -121,6 +123,13 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
             <SegmentedControlItem value="1920x1080" class="l-chip">1920×1080</SegmentedControlItem>
             <SegmentedControlItem value="1280x800" class="l-chip">1280×800</SegmentedControlItem>
             <SegmentedControlItem value="2560x1080" class="l-chip">2560×1080</SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+        <div class="l-capsule">
+          <SegmentedControl v-model="layoutPreset" aria-label="Layout" class="seg">
+            <SegmentedControlIndicator class="seg-ind" />
+            <SegmentedControlItem value="wallpaper-forward" class="l-chip" title="One half-width column and a floating terminal: about half the output left to the wallpaper (the look-review desktop)">Wallpaper-forward</SegmentedControlItem>
+            <SegmentedControlItem value="classic" class="l-chip" title="A terminal over a music player beside a browser: two thirds of the output covered">Classic</SegmentedControlItem>
           </SegmentedControl>
         </div>
         <div class="l-capsule">

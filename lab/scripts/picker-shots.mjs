@@ -2,10 +2,11 @@
 // (src/scene/picker/, the twin of scootlaunch --looks). Needs the lab served
 // (pnpm dev) and Playwright:
 //
-//   NODE_PATH=<dir with playwright> node scripts/picker-shots.mjs URL OUTDIR [--looks a,b] [--measure]
+//   NODE_PATH=<dir with playwright> node scripts/picker-shots.mjs URL OUTDIR [--looks a,b] [--layout wallpaper-forward|classic] [--measure]
 //
-// Writes OUTDIR/lab-picker-<look>.png (the full default desktop: the hero
-// workspace's windows, scootbar's built-in bar, no user config, at device
+// Writes OUTDIR/lab-picker-<look>.png (the full default desktop: the first
+// workspace's windows in the layout preset, default wallpaper-forward, the
+// look-review desktop; scootbar's built-in bar, no user config, at device
 // scale 2, the picker open on the look) and lab-picker-moved-<look>.png
 // (two looks right, one wallpaper down: what scripts/default-desktop-shot.sh
 // PICKER=1 shoots natively), for each look (default: afterglow and linen),
@@ -25,12 +26,13 @@ const { chromium } = require("playwright")
 
 const [url, outDir, ...rest] = process.argv.slice(2)
 if (!url || !outDir) {
-  console.error("usage: picker-shots.mjs URL OUTDIR [--looks a,b] [--measure]")
+  console.error("usage: picker-shots.mjs URL OUTDIR [--looks a,b] [--layout wallpaper-forward|classic] [--measure]")
   process.exit(2)
 }
 const flag = (n) => rest.includes(n)
 const looksArg = rest[rest.indexOf("--looks") + 1]
 const LOOKS = rest.includes("--looks") && looksArg ? looksArg.split(",") : ["afterglow", "linen"]
+const LAYOUT = rest.includes("--layout") ? rest[rest.indexOf("--layout") + 1] : "wallpaper-forward"
 const VARIANTS = ["columns"]
 mkdirSync(outDir, { recursive: true })
 
@@ -53,10 +55,12 @@ async function page(scale) {
 
 async function setup(p, look, output = "1920x1080") {
   await p.evaluate(
-    ([look, output]) => {
+    ([look, output, layout]) => {
       const l = window.lab
       l.setPicker({ open: false })
       l.applyLook(look, "a", { fresh: true })
+      const set = l.setLayoutPreset(layout)
+      if (!set.ok) throw new Error(set.error)
       l.setOutput(output)
       l.setBarLayout("default")
       l.setFidelity("native")
@@ -64,7 +68,7 @@ async function setup(p, look, output = "1920x1080") {
       l.setPhoto(null)
       l.scene("workspace", 0)
     },
-    [look, output],
+    [look, output, LAYOUT],
   )
 }
 

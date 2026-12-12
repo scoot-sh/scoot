@@ -9,7 +9,8 @@ import { setToken, type Slot } from "./edit"
 import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./state"
 import { drawnPairs } from "./scene/drawn"
 import { buildTheme, type Theme } from "./scene/theme"
-import { columnOffsets, columnWidth, distribute, usableArea, type Rect } from "./scene/layout"
+import { columnWidth, usableArea, type Rect } from "./scene/layout"
+import { placeWindows } from "./scene/strip"
 import { coverOf, defaultLayouts, openShare, subjectShown, type LayoutName } from "./scene/visibility"
 import { bakedWebp, geometryOf, prerasterize, renderComplete, renderFor, wallPaletteOf } from "./scene/wallpaper"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
@@ -391,8 +392,9 @@ function resolveDark(hex: string): boolean {
 
 // --- critique ------------------------------------------------------------------------
 
-/** The window rects of the active workspace, as the Strip lays them out. */
+/** The window rects of the active workspace that reach the output, as the Strip lays them out (the floating layer included). */
 export function windowRects(t: Theme): Rect[] {
+  if (!state.surfaces.windows) return []
   const out = OUTPUTS[state.output]
   const gap = t.desktop.layout.gap
   const bar = state.surfaces.bar ? { edge: t.bar.edge, exclusive: t.bar.height + (t.bar.edge === "top" ? t.bar.margin[0] : t.bar.margin[2]) } : null
@@ -400,20 +402,9 @@ export function windowRects(t: Theme): Rect[] {
   const ws = state.workspaces[state.activeWorkspace]!
   const props = t.desktop.layout.columnWidths
   const widths = ws.columns.map((c) => columnWidth(area.w, gap, props[c.width % props.length] ?? 0.5))
-  const offs = columnOffsets(widths, gap)
-  const rects: Rect[] = []
-  if (!state.surfaces.windows) return rects
-  ws.columns.forEach((col, ci) => {
-    const hs = distribute(area.h, col.windows.length, gap)
-    let y = area.y
-    col.windows.forEach((_, wi) => {
-      const h = hs[wi] ?? 1
-      const x = area.x + (offs[ci] ?? 0) - ws.view
-      if (x + (widths[ci] ?? 0) > 0 && x < out.w) rects.push({ x, y, w: widths[ci] ?? 1, h })
-      y += h + gap
-    })
-  })
-  return rects
+  return placeWindows(ws, area, widths, gap)
+    .map((p) => p.rect)
+    .filter((r) => r.x + r.w > 0 && r.x < out.w)
 }
 
 export interface Critique {
