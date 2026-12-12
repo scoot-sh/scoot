@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "name": "Film dusk",
+  "description": "A low sun over a dark range, finished as film: the sun and the horizon glow bloom, a warm halation rims the sun, a light vignette and a fine tonal grain.",
+  "seed": 21,
+  "grain": 0,
+  "horizon": 0.68,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [0, "sky-top"],
+        [0.5, "sky-mid"],
+        [0.82, "horizon"],
+        [1, "glow"]
+      ]
+    },
+    {
+      "type": "glow",
+      "x": "focus",
+      "y": "horizon",
+      "rx": 820,
+      "ry": 300,
+      "color": "glow",
+      "opacity": 0.5
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": { "at": "horizon", "d": -0.09 },
+      "r": 130,
+      "top": { "mix": ["sun", "white"], "t": 0.35 },
+      "bottom": { "mix": ["sun", "white"], "t": 0.15 },
+      "halo": 0
+    },
+    {
+      "type": "ridges",
+      "count": 3,
+      "top": { "at": "horizon", "d": -0.03 },
+      "bottom": 0.97,
+      "far": { "mix": ["far", "glow"], "t": 0.25 },
+      "near": "ground",
+      "haze": "glow",
+      "amp": 80,
+      "roughness": 0.35,
+      "mist": 0.35,
+      "peakAt": { "at": "focus", "d": -0.08 },
+      "peakHeight": 30
+    }
+  ],
+  "style": [
+    {
+      "type": "film",
+      "bloom": 0.6,
+      "threshold": 0.7,
+      "radius": 0.6,
+      "halation": 0.5,
+      "halationColor": "red",
+      "grain": 0.05,
+      "grainSize": 1.2,
+      "vignette": 0.1
+    }
+  ]
+}
