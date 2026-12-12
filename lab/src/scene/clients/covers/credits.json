@@ -1,0 +1,77 @@
+{
+  "$comment": "The design lab's music player draws its album art from these photographs of records (Music.vue). Each is by a named photographer, taken before 2022, and released under CC0 1.0: Unsplash published photos under CC0 until 5 June 2017 (its licence then: https://web.archive.org/web/20170403233634/https://unsplash.com/license), and all three were on Unsplash before that, as the May 2017 Wayback Machine snapshots of each photo's page and image show. `evidence` lists, per photo, the Wikimedia Commons file page that mirrors it under CC0 and those two snapshots, which the Commons page links as its source; \"Playing a new vinyl\" is still in Commons' \"Images from Unsplash (review needed)\" category, so the snapshots are its evidence. They ship in the lab's public bundle: scripts/check-bundle.mjs lets an image through only when its bytes match an entry here, and vite-licenses.ts credits each in THIRD-PARTY-LICENSES.txt, with the changes made to it. A test (tests/music-covers.test.ts) checks every entry against its file.",
+  "photos": [
+    {
+      "file": "record-colored-vinyl.webp",
+      "title": "Playing a new vinyl",
+      "photographer": "Lee Campbell",
+      "profile": "https://unsplash.com/@leecampbell",
+      "taken": "2016-08-12",
+      "page": "https://commons.wikimedia.org/wiki/File:Playing_a_new_vinyl_(Unsplash).jpg",
+      "original": "https://unsplash.com/photos/1w1OMV8CEeM",
+      "evidence": [
+        "https://commons.wikimedia.org/wiki/File:Playing_a_new_vinyl_(Unsplash).jpg",
+        "https://web.archive.org/web/20170505114930/https%3A//unsplash.com/photos/1w1OMV8CEeM",
+        "https://web.archive.org/web/20170510061200/https%3A//images.unsplash.com/photo-1471029093449-ca61fffdc2af"
+      ],
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "f0c1235a4eeded90cf4fbfbcecf344f16a02de528dcb366fb353bb9e6b5f301a",
+      "bytes": 1400,
+      "transforms": [
+        "took the 1600 px wide JPEG of the Unsplash original (images.unsplash.com/photo-1471029093449-ca61fffdc2af)",
+        "cropped the 560 px square at (560, 180): the colored vinyl under the stylus, the record label left out",
+        "resized to 72x72 (Lanczos)",
+        "WebP, quality 86"
+      ]
+    },
+    {
+      "file": "record-grooves.webp",
+      "title": "Spinnin' Record",
+      "photographer": "Jack Hamilton",
+      "profile": "https://unsplash.com/@jackhamilton",
+      "taken": "2016-09-11",
+      "page": "https://commons.wikimedia.org/wiki/File:Spinnin%27_Record_(Unsplash).jpg",
+      "original": "https://unsplash.com/photos/CMnNiQBkwBI",
+      "evidence": [
+        "https://commons.wikimedia.org/wiki/File:Spinnin%27_Record_(Unsplash).jpg",
+        "https://web.archive.org/web/20170505132545/https%3A//unsplash.com/photos/CMnNiQBkwBI",
+        "https://web.archive.org/web/20170510060628/https%3A//images.unsplash.com/photo-1473646590311-c48e1bc77b44"
+      ],
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "6c3a7ab1f60de388ffd499289175c548996c3251a6d9234ddf80713dc9ac1bf3",
+      "bytes": 1040,
+      "transforms": [
+        "took the 1600 px wide JPEG of the Unsplash original (images.unsplash.com/photo-1473646590311-c48e1bc77b44)",
+        "cropped the 520 px square at (560, 546): grooves and a streak of light, the record label left out",
+        "resized to 72x72 (Lanczos)",
+        "WebP, quality 86"
+      ]
+    },
+    {
+      "file": "record-turntable.webp",
+      "title": "Minimal vinyl player",
+      "photographer": "Lee Campbell",
+      "profile": "https://unsplash.com/@leecampbell",
+      "taken": "2017-04-18",
+      "page": "https://commons.wikimedia.org/wiki/File:Minimal_vinyl_player_(Unsplash).jpg",
+      "original": "https://unsplash.com/photos/4f_Kk-AYf64",
+      "evidence": [
+        "https://commons.wikimedia.org/wiki/File:Minimal_vinyl_player_(Unsplash).jpg",
+        "https://web.archive.org/web/20170510060919/https%3A//unsplash.com/photos/4f_Kk-AYf64",
+        "https://web.archive.org/web/20170510060631/https%3A//images.unsplash.com/photo-1492560704044-e15259ca1c61"
+      ],
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "sha256": "b8f34ace5c1db0e282a975fddb018fc1ae20d5ab0e1ab2ea6460fb874c9a298f",
+      "bytes": 5698,
+      "transforms": [
+        "took the 1600 px wide JPEG of the Unsplash original (images.unsplash.com/photo-1492560704044-e15259ca1c61)",
+        "cropped the 820 px square at (380, 200): the tonearm over a black record on a grey turntable",
+        "resized to 336x336 (Lanczos)",
+        "WebP, quality 86"
+      ]
+    }
+  ]
+}

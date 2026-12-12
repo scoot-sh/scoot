@@ -84,15 +84,29 @@ page).
 
 The bundle is public. `scripts/check-bundle.mjs DIST LOOKS_DIR...` (run
 by the Nix build and the CI `lab` job) fails on any file outside an
-allowlist: the page, `THIRD-PARTY-LICENSES.txt`, JS, CSS, fonts, and a
-look's or proposal's own wallpaper. A `.md`, a source map, a `reference/`
-or `research/` directory, an SVG file, a photo that is no look's wallpaper
+allowlist: the page, `THIRD-PARTY-LICENSES.txt`, JS, CSS, fonts, a
+look's or proposal's own wallpaper, and the music player's credited record
+photos. A `.md`, a source map, a `reference/` or `research/` directory, an
+SVG file, a photo that is neither a look's wallpaper nor a credited cover,
 or an image inlined as base64 fails it. Keep internal notes, reference
 screenshots and third-party images out of `src/` and out of a `public/`
 directory. The same script checks the page's origin-trial tokens (see
 [The origin trial token](#the-origin-trial-token)). `vite-licenses.ts`
 writes `THIRD-PARTY-LICENSES.txt` with the license of every npm package in
-the bundle.
+the bundle, and credits each cover photo.
+
+The music player's album art crops real photographs of records, taken by
+named photographers before 2022. They live in `src/scene/clients/covers/`
+as small WebPs (at most twice the size they are drawn at), with
+`credits.json` beside them: each file's title, photographer, date taken,
+source page, original, licence and the pages that show it (`evidence`),
+sha256, size and the crop that made it, which the notices repeat. A
+cover's licence must be CC0, the Public Domain Mark, CC BY or the Unsplash
+License, never share-alike, non-commercial or no-derivatives. The bundle
+gate lets a `record-*` image through only when its bytes match an entry
+that checks out, and `tests/music-covers.test.ts` checks every entry
+against its file. To add or swap one: crop it to a square, save it as
+`record-<name>.webp`, add its entry, and import it in `Music.vue`.
 
 To build and check the bundle by hand:
 
@@ -2468,7 +2482,8 @@ scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's brow
                files from a look's palette), check-nix-export.sh/.nix, a11y-check.cjs
                (tool-to-control coverage, axe and the keyboard pass)
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
-               editor, btop, browser, files, music, chat), bar/, Launcher,
+               editor, btop, browser, files, music, chat; covers/ the music
+               player's credited record photos), bar/, Launcher,
                NotifyStack, Osd, Lock, Badges, greet/ (the greeter mock: Greeter
                and GreetForm, composing auth/'s components); layout.ts and motion.ts (pure);
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
