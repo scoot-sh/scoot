@@ -641,7 +641,8 @@ fn each_look_renders_exactly_its_depth_and_motion() {
     // `[apps.scootlaunch] shadow` (hearth, afterglow, frostline and
     // graphite lift the panel to `deep`). Cards slide in and fade out
     // where the look moves them; nothing else reaches `[card]` or
-    // `[title]`, and the greeter never carries any of it.
+    // `[title]`, and the greeter's fragment carries only the curve and
+    // its bounce, for the lock screen's field.
     let spring = |ms, bounce| Some(("spring", ms, bounce));
     for name in SHIPPED {
         let (notify_fx, launch_shadow, slides): (Effects, &str, bool) = match *name {
@@ -707,13 +708,26 @@ fn each_look_renders_exactly_its_depth_and_motion() {
                 "{name}: `card` without an opt-in"
             );
         }
+        // The lock reads the curve and its bounce from `greet.toml`, and
+        // no other effect.
         let greet = render_greet(&look, &scoot_look::RenderInputs::default()).expect("renders");
         let table: toml::Table = toml::from_str(&greet).expect("TOML");
         for key in SHELL_EFFECT_KEYS {
+            let lock_reads = matches!(*key, "motion" | "motion-bounce");
             assert!(
-                !table.contains_key(*key),
+                lock_reads || !table.contains_key(*key),
                 "{name}: greet.toml carries `{key}`"
             );
+        }
+        match motion {
+            Some((kind, _, bounce)) => {
+                assert_eq!(table["motion"].as_str(), Some(kind), "{name}");
+                assert_eq!(table["motion-bounce"].as_float(), Some(bounce), "{name}");
+            }
+            None => {
+                assert!(!table.contains_key("motion"), "{name}");
+                assert!(!table.contains_key("motion-bounce"), "{name}");
+            }
         }
     }
 }

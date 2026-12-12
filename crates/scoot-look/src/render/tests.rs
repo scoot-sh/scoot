@@ -1457,7 +1457,7 @@ fn a_look_without_motion_renders_no_motion_key() {
 }
 
 #[test]
-fn motion_reaches_the_notifier_and_launcher_fragments_and_no_other() {
+fn motion_reaches_the_notifier_launcher_and_lock_fragments() {
     let look = with_effects(
         "[effects]\nmotion = \"spring\"\nmotion-duration-ms = 380\nmotion-bounce = 0.12\n",
     );
@@ -1477,8 +1477,15 @@ fn motion_reaches_the_notifier_and_launcher_fragments_and_no_other() {
     assert_eq!(launch["motion-duration-ms"].as_integer(), Some(380));
     assert_eq!(launch["motion-bounce"].as_float(), Some(0.12));
     assert!(launch.get("card").is_none());
-    let greet = render_greet(&look, &crate::render::RenderInputs::default()).expect("renders");
-    assert!(!greet.contains("motion"), "{greet}");
+    // The lock screen reads the curve and its bounce, not the duration
+    // (its field's durations are the auth kit's).
+    let greet: toml::Table = toml::from_str(
+        &render_greet(&look, &crate::render::RenderInputs::default()).expect("renders"),
+    )
+    .expect("TOML");
+    assert_eq!(greet["motion"].as_str(), Some("spring"));
+    assert_eq!(greet["motion-bounce"].as_float(), Some(0.12));
+    assert!(!greet.contains_key("motion-duration-ms"));
 }
 
 #[test]
@@ -1506,9 +1513,13 @@ fn a_hand_built_look_with_a_bad_motion_value_is_refused_not_rendered() {
     assert!(render_notify(&look, &RenderInputs::default()).is_err());
     look.effects.motion_bounce = Some(7.0);
     assert!(render_notify(&look, &RenderInputs::default()).is_err());
-    // The launcher reads the same keys and refuses the same values; an app
-    // that never reads them does not look at them.
+    // The launcher reads the same keys and refuses the same values, and
+    // so does the lock's fragment (it reads the curve and the bounce);
+    // the duration it never reads, so it does not look at it.
     assert!(render_launch(&look, &RenderInputs::default()).is_err());
+    assert!(render_greet(&look, &crate::render::RenderInputs::default()).is_err());
+    look.effects.motion_bounce = None;
+    look.effects.motion_duration_ms = Some(60_000);
     assert!(render_greet(&look, &crate::render::RenderInputs::default()).is_ok());
 }
 

@@ -489,13 +489,15 @@ fn notify_state_colors(
 /// role, and a dotless key (`font`, `font-size`, `opacity`, `radius`)
 /// replaces the top-level value, so each is emitted once.
 ///
-/// The lock screen reads this fragment too, and two keys are its own,
-/// both the tool's (no `[apps.scootgreet]` override sets them):
+/// The lock screen reads this fragment too, and four keys are its own,
+/// all the tool's (no `[apps.scootgreet]` override sets them):
 /// `text-side`, the side its text column takes
 /// ([`crate::scene::text_side`]: the look's `[apps.scootlock] text-side`,
 /// else opposite the worn scene's subject; absent, the left), and
 /// `display-font`, the clock's family (`fonts.display`; absent, the UI
-/// face at its display optical size).
+/// face at its display optical size), and `motion` and `motion-bounce`,
+/// the password field's curve (`[effects]`, each only when the look sets
+/// it; no `motion` is reduced motion).
 pub fn render_greet(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String, GrammarError> {
     let p = &look.palette;
     // A hand-built `ResolvedLook` skips the name grammar, so the comment
@@ -522,6 +524,30 @@ pub fn render_greet(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
         top.insert(
             crate::allowlist::DISPLAY_FONT_KEY.to_string(),
             toml_str(family),
+        );
+    }
+    // The field's motion, only when the look sets it (a fragment without
+    // `motion` is the lock's reduced motion, as `none` is). A hand-built
+    // `ResolvedLook` skips the schema, so the values are checked here too.
+    if let Some(curve) = &look.effects.motion {
+        if !MOTION_CURVES.contains(&curve.as_str()) {
+            return Err(GrammarError::new(
+                "effects.motion",
+                format!("must be one of {}", MOTION_CURVES.join(", ")),
+            ));
+        }
+        top.insert(crate::allowlist::MOTION_KEY.to_string(), toml_str(curve));
+    }
+    if let Some(bounce) = look.effects.motion_bounce {
+        if !(0.0..=1.0).contains(&bounce) {
+            return Err(GrammarError::new(
+                "effects.motion-bounce",
+                "must be a number from 0 to 1",
+            ));
+        }
+        top.insert(
+            crate::allowlist::MOTION_BOUNCE_KEY.to_string(),
+            format!("{bounce:?}"),
         );
     }
     let mut colors: BTreeMap<String, String> = BTreeMap::new();
@@ -1479,6 +1505,8 @@ pub fn render_json(name: &str, hash: &str, inputs: &RenderInputs) -> String {
     )
 }
 
+#[cfg(test)]
+mod lock_motion_tests;
 #[cfg(test)]
 mod lock_side_tests;
 #[cfg(test)]

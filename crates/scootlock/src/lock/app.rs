@@ -21,6 +21,7 @@ use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_manager_v
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1::ExtSessionLockV1;
 use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
 
+use super::field::FieldDrive;
 use super::output::{FrameInputs, LockSurface, Output};
 use super::ready::{self, Verdict};
 use crate::auth::policy::{Policy, UiState};
@@ -88,8 +89,10 @@ pub struct Ui {
     pub message: Option<String>,
     /// The message row's line, with its fades and its clock.
     pub row: MessageLine,
-    /// The row's clock: milliseconds since this.
+    /// The row's and the field's clock: milliseconds since this.
     pub epoch: Instant,
+    /// The field's tweens, spinner and shake.
+    pub field: FieldDrive,
     /// scootbg's lockscreen directory, when there is a runtime dir.
     pub backdrops: Option<PathBuf>,
 }
@@ -136,6 +139,8 @@ pub struct App {
     pub exit: Option<i32>,
     /// The message row is fading: draw the card again at this time.
     pub row_wake: Option<Instant>,
+    /// The field is moving: draw the card again at this time.
+    pub field_wake: Option<Instant>,
 }
 
 /// How soon a fading message row draws its next frame.
@@ -491,6 +496,7 @@ impl App {
         let card_global = self.card_output();
         let now = Instant::now();
         let state = self.policy.ui_state(now, self.entry.is_empty());
+        let elapsed_ms = self.policy.elapsed_ms(now);
         let caps_lock = self.input.caps_lock();
         let Ui {
             look,
@@ -501,6 +507,7 @@ impl App {
             message,
             row,
             epoch,
+            field,
             backdrops,
             ..
         } = &mut self.ui;
@@ -510,14 +517,20 @@ impl App {
         let shown = view::row_for(state, self.policy.lockout_over(now), message.as_deref());
         view::show_row(row, now_ms, shown);
         let frame = row.observe(now_ms);
-        if frame.changed {
-            for output in &mut self.outputs {
-                if let Some(lock) = output.lock.as_mut() {
-                    lock.repaint.card = true;
-                }
+        // The field's next frame is due: the card owes it.
+        let field_due = self.field_wake.is_some_and(|at| now >= at);
+        if field_due {
+            self.field_wake = None;
+        }
+        for output in &mut self.outputs {
+            let owes = frame.changed || (field_due && card_global == Some(output.global));
+            if let Some(lock) = output.lock.as_mut().filter(|_| owes) {
+                lock.repaint.card = true;
             }
         }
         self.row_wake = (frame.wake_ms == Some(0)).then(|| now + FADE_FRAME);
+        field.begin(now_ms);
+        let reduced_motion = look.reduced_motion();
         let layout = self.input.layout_name().map(crate::view::short_layout);
         for output in &mut self.outputs {
             let Some(lock) = output.lock.as_mut() else {
@@ -530,10 +543,15 @@ impl App {
             } else {
                 None
             };
-            let card = (card_global == Some(output.global)).then(|| CardContent {
+            let has_card = card_global == Some(output.global);
+            let card = has_card.then(|| CardContent {
                 name,
                 entry: &self.entry,
-                field: view::field_view(state, caps_lock, layout),
+                field: scootui::entry::FieldView {
+                    elapsed_ms,
+                    reduced_motion,
+                    ..view::field_view(state, caps_lock, layout)
+                },
                 message: row,
             });
             let mut inputs = FrameInputs {
@@ -544,6 +562,7 @@ impl App {
                 clock,
                 card,
                 avatar,
+                field: has_card.then_some(&mut *field),
             };
             lock.present(
                 output.scale,
@@ -554,6 +573,7 @@ impl App {
                 output.global,
             );
         }
+        self.field_wake = field.wake(now, self.field_wake);
     }
 }
 

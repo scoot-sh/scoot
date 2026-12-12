@@ -1,7 +1,10 @@
 //! The keystroke-to-frame paint cost and the bake cost, outside Wayland:
 //! what `lock/output.rs` does per key (restore the card's box in a band
 //! buffer from the frame, repaint the card there) and once per output
-//! (cover, then `bake::bake`: solve, scrim, glow).
+//! (cover, then `bake::bake`: solve, scrim, glow). The keystroke is timed
+//! with the field's clock observed first, as the locker does, and without
+//! (the paint alone); a moving field's frame (the failure shake, the
+//! spinner) is the same paint.
 //!
 //! `cargo run --release -p scootlock --example bench_frame -- FONT [PICTURE.png]`
 
@@ -14,6 +17,7 @@ use scootlock::look::Look;
 use scootlock::view::{self, CardContent, Kit};
 use scootlock::{backdrop, bake};
 use scootui::bound_text::LOCK_MESSAGE;
+use scootui::entry::{FieldClock, FieldView};
 use scootui::entry::{MessageLine, PasswordEntry};
 
 fn main() {
@@ -69,48 +73,103 @@ fn main() {
         let line = MessageLine::new(LOCK_MESSAGE);
         let mut store = [0u8; 64];
         let mut entry = PasswordEntry::new(&mut store[..]);
-        let mut frame =
-            |typed: usize, text: &mut scootui::text::Text, scene: &[u8], buffer: &mut Vec<u8>| {
-                // The field as typed so far: `typed` characters.
-                entry.clear();
-                for _ in 0..typed {
-                    entry.insert_text("x");
-                }
-                let content = CardContent {
-                    name: "Ada Lovelace",
-                    entry: &entry,
-                    field: view::field_view(UiState::Typing, true, Some("US")),
-                    message: &line,
-                };
-                let paint = Scene {
-                    look: &look,
-                    layout: &local,
-                    clock: &clock,
-                    inks,
-                    card: Some((&content, &kit, &avatar)),
-                };
-                band::paint(
-                    buffer,
-                    card_band,
-                    scene,
-                    w,
-                    Owed::Regions(Repaint {
-                        clock: false,
-                        card: true,
-                    }),
-                    Some(text),
-                    &paint,
-                );
+        let placed = local.card.expect("the band holds the card");
+        let mut clock_ms = 0u32;
+        let mut field = FieldClock::new();
+        // One frame: the field holding `typed` characters in `state`,
+        // `elapsed` ms into it; `observe`: the field's clock moves on
+        // first, as the locker's draw does.
+        let mut frame = |typed: usize,
+                         state: UiState,
+                         elapsed_ms: u32,
+                         observe: bool,
+                         text: &mut scootui::text::Text,
+                         scene: &[u8],
+                         buffer: &mut Vec<u8>| {
+            entry.clear();
+            for _ in 0..typed {
+                entry.insert_text("x");
+            }
+            entry.set_disabled(matches!(state, UiState::Checking { .. }));
+            let mut content = CardContent {
+                name: "Ada Lovelace",
+                entry: &entry,
+                field: FieldView {
+                    elapsed_ms,
+                    ..view::field_view(state, true, Some("US"))
+                },
+                message: &line,
             };
+            clock_ms = clock_ms.wrapping_add(16);
+            if observe {
+                view::observe_field(&mut field, clock_ms, text, &placed, &mut content, &kit);
+            }
+            let paint = Scene {
+                look: &look,
+                layout: &local,
+                clock: &clock,
+                inks,
+                card: Some((&content, &kit, &avatar)),
+            };
+            band::paint(
+                buffer,
+                card_band,
+                scene,
+                w,
+                Owed::Regions(Repaint {
+                    clock: false,
+                    card: true,
+                }),
+                Some(text),
+                &paint,
+            );
+        };
+        let typing = UiState::Typing;
         for typed in 0..5 {
-            frame(typed, &mut text, &scene, &mut buffer);
+            frame(typed, typing, 0, true, &mut text, &scene, &mut buffer);
         }
         let keys = 500;
-        let t = Instant::now();
-        for i in 0..keys {
-            frame(i % 24, &mut text, &scene, &mut buffer);
-        }
-        let per_key_us = t.elapsed().as_secs_f64() * 1e6 / keys as f64;
+        let time = |label: &str, f: &mut dyn FnMut(usize)| {
+            let t = Instant::now();
+            for i in 0..keys {
+                f(i);
+            }
+            let us = t.elapsed().as_secs_f64() * 1e6 / keys as f64;
+            println!("{w}x{h}@{scale}: {label} {us:.1} us");
+            us
+        };
+        let per_key_us = time("keystroke, paint only", &mut |i| {
+            frame(i % 24, typing, 0, false, &mut text, &scene, &mut buffer)
+        });
+        time("keystroke, clock observed", &mut |i| {
+            frame(i % 24, typing, 0, true, &mut text, &scene, &mut buffer)
+        });
+        let failed = UiState::Failed { failures: 1 };
+        time("shake frame", &mut |i| {
+            frame(
+                0,
+                failed,
+                (i as u32 * 16) % 360,
+                true,
+                &mut text,
+                &scene,
+                &mut buffer,
+            )
+        });
+        let checking = UiState::Checking {
+            progress: scootlock::auth::policy::Progress::Working,
+        };
+        time("spinner frame", &mut |i| {
+            frame(
+                8,
+                checking,
+                300 + (i as u32 * 33) % 9000,
+                true,
+                &mut text,
+                &scene,
+                &mut buffer,
+            )
+        });
         println!(
             "{w}x{h}@{scale}: bake {bake_ms:.2} ms/output; keystroke band repaint {per_key_us:.1} us ({}x{} px card region, {}x{} px band)",
             card.rect.w, card.rect.h, band_box.w, band_box.h

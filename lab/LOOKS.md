@@ -641,8 +641,13 @@ ones, held to 36 % across and falling to 72 %; the text side raised in
 pixels under it, up to 204/255, then high contrast's 217/255), plus a faint
 accent bloom behind the clock (51/255 dark, 28/255 light, 1.3 times its
 width). The kicker draws in full foreground, and the time in the font's
-display optical size where it has one (Inter's opsz axis). Nothing from
-the session shows. `lab.setLock({ state, caps, layout, message, lockoutSeconds, output, login, picture })`
+display optical size where it has one (Inter's opsz axis). The field
+moves as the kit's does on the look's curve (spring with its
+`motion-bounce`, else ease-out): it lifts as it activates, turns its
+spinner once a check has run 300 ms and shakes on a failure; a look with no
+`[effects] motion` (Graphite, Matte Ink, Sumi) or `motion = "none"` is
+reduced motion there, as natively, where `greet.toml` carries the curve.
+Nothing from the session shows. `lab.setLock({ state, caps, layout, message, lockoutSeconds, output, login, picture })`
 draws each field state, the avatar with or without a picture, (`lockoutSeconds: 0` is a lockout that has run out:
 "You can try again now.") and the clock-only view of other outputs.
 

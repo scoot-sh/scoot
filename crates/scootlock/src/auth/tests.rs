@@ -608,3 +608,39 @@ fn the_idle_clear_waits_out_a_lockout_and_counts_from_its_end() {
     let later = until + Duration::from_secs(5);
     assert_eq!(policy.idle_clear_at(later, idle), Some(later + idle));
 }
+
+#[test]
+fn the_field_times_its_spinner_from_enter_and_its_shake_from_the_answer() {
+    let mut policy = Policy::new();
+    let t0 = Instant::now();
+    assert_eq!(policy.elapsed_ms(t0), 0, "disabled has no timed state");
+    policy.locked();
+    assert_eq!(policy.elapsed_ms(t0 + Duration::from_secs(5)), 0, "at rest");
+    policy.submitted(t0);
+    assert_eq!(policy.elapsed_ms(t0), 0);
+    assert_eq!(policy.elapsed_ms(t0 + Duration::from_millis(450)), 450);
+    // The answer restarts the count: the shake runs from the failure.
+    let t1 = t0 + Duration::from_millis(900);
+    policy.rejected(t1, true);
+    assert_eq!(policy.ui_state(t1, true), UiState::Failed { failures: 1 });
+    assert_eq!(policy.elapsed_ms(t1), 0);
+    assert_eq!(policy.elapsed_ms(t1 + Duration::from_millis(120)), 120);
+    // A clock that went backwards reads as no time, never a panic.
+    assert_eq!(policy.elapsed_ms(t0), 0);
+    // A check that never answers saturates instead of wrapping.
+    policy.submitted(t1);
+    let far = t1 + Duration::from_secs(u64::from(u32::MAX) / 500);
+    assert_eq!(policy.elapsed_ms(far), u32::MAX);
+    // A lockout is not timed here (its countdown is the row's).
+    let mut locked_out = Policy::new();
+    locked_out.locked();
+    for _ in 0..FREE_ATTEMPTS {
+        locked_out.submitted(t0);
+        locked_out.rejected(t0, true);
+    }
+    assert!(matches!(
+        locked_out.ui_state(t0, true),
+        UiState::Lockout { .. }
+    ));
+    assert_eq!(locked_out.elapsed_ms(t0 + Duration::from_millis(50)), 0);
+}

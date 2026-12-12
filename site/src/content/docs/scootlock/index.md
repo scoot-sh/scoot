@@ -179,6 +179,19 @@ The colors, the font and the side come from your look's login-screen fragment
 (`~/.local/state/scoot/look/greet.toml`), so the lock screen matches the
 login screen. With no look, the built-in colors are afterglow's.
 
+## Motion
+
+The password field moves with your look's `[effects] motion`: it lifts
+as you start typing, a spinner turns once a check has taken 300 ms, and
+the field shakes when a password is refused. `spring` moves it with the
+look's `motion-bounce`; `ease-out` without overshoot. A look with
+`motion = "none"`, or no `motion` at all (Graphite, Matte Ink and Sumi),
+keeps the field still: no lift, spinner or shake, and its fades take at
+most 120 ms. "Unlocking…" and the failure message show either way.
+
+Motion never slows unlocking: keys and the password check go on while
+the field moves.
+
 ## Your picture
 
 scootlock shows the picture you chose for your account in GNOME Settings,

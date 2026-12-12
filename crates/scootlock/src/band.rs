@@ -58,6 +58,17 @@ pub enum Owed {
     Regions(Repaint),
 }
 
+impl Owed {
+    /// Whether a band holding the card repaints it: the field's motion
+    /// moves on only for a frame that does.
+    pub fn paints_card(self) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Regions(repaint) => repaint.card,
+        }
+    }
+}
+
 /// What each band buffer has missed, by its `wl_buffer` protocol id. The
 /// band has two buffers; a buffer not in here owes everything.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

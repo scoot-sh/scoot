@@ -48,6 +48,7 @@ use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_surface_v
 use wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation;
 use wayland_protocols::wp::presentation_time::client::wp_presentation_feedback::WpPresentationFeedback;
 
+use super::field::FieldDrive;
 use crate::backdrop::{self, Picture};
 use crate::bake;
 pub use crate::band::Repaint;
@@ -221,6 +222,9 @@ pub struct FrameInputs<'a> {
     pub card: Option<CardContent<'a>>,
     /// The user's avatar, its picture scaled here for the card's diameter.
     pub avatar: &'a mut Avatar,
+    /// The field's clock, with the card: observed for each frame that
+    /// paints the card.
+    pub field: Option<&'a mut FieldDrive>,
 }
 
 impl LockSurface {
@@ -567,9 +571,9 @@ impl LockSurface {
             return false;
         };
         let band = target.band;
-        let card = inputs.card.as_ref().filter(|_| band.holds.card);
-        let kit = match (target.layout.card, card) {
-            (Some(placed), Some(_)) => {
+        let mut card = inputs.card.as_mut().filter(|_| band.holds.card);
+        let kit = match (target.layout.card, card.is_some()) {
+            (Some(placed), true) => {
                 // `placed` is in band coordinates; the kit compares only
                 // the card's sizes, which the translation keeps.
                 let kit = match self.kit.take() {
@@ -606,12 +610,27 @@ impl LockSurface {
         };
         let id = wayland_client::Proxy::id(slot.buffer()).protocol_id();
         let owed = target.ledger.owed_by(id, band.owes(self.repaint));
+        // The field's tweens move on to this frame, which paints the card
+        // (with no font the field is drawn plain and settled).
+        if let (Some(content), Some(kit), Some(placed), Some(text), Some(drive)) = (
+            card.as_deref_mut(),
+            kit.as_ref(),
+            target.layout.card.as_ref(),
+            inputs.text.as_deref_mut(),
+            inputs.field.as_deref_mut(),
+        ) && owed.paints_card()
+        {
+            let wake =
+                view::observe_field(&mut drive.clock, drive.now_ms, text, placed, content, kit);
+            drive.painted(wake);
+        }
         let scene = Scene {
             look: inputs.look,
             layout: &target.layout,
             clock: inputs.clock,
             inks: self.inks,
             card: card
+                .map(|content| &*content)
                 .zip(kit.as_ref())
                 .map(|(content, kit)| (content, kit, &*inputs.avatar)),
         };

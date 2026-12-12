@@ -26,15 +26,25 @@
 //! | Card corner radius | `radius` |
 //! | Text column's side | `text-side` (`left`, `right`, `center`: hero) |
 //! | Clock's family | `display-font` |
+//! | The field's curve, and reduced motion | `motion`, `motion-bounce` |
 //!
-//! `text-side` and `display-font` are the look tool's (`scoot look
-//! apply` resolves them from `[apps.scootlock] text-side`, the worn
-//! wallpaper's scene and `fonts.display`), not `[apps.scootgreet]`
-//! overrides, so they are checked by their own rules.
+//! `text-side`, `display-font`, `motion` and `motion-bounce` are the look
+//! tool's (`scoot look apply` resolves them from `[apps.scootlock]
+//! text-side`, the worn wallpaper's scene, `fonts.display` and
+//! `[effects]`), not `[apps.scootgreet]` overrides, so they are checked by
+//! their own rules.
+//!
+//! **Motion.** The field moves on the look's curve: `spring` with its
+//! `motion-bounce` (1.0 when unset), else ease-out. A fragment without
+//! `motion`, or with `motion = "none"`, is reduced motion (the kit's: no
+//! lift, spinner or shake, every fade at most 120 ms), as `none` stills
+//! the launcher, the notifier and the bar; the global reduced-motion
+//! setting will arrive through the same switch.
 
 use std::path::{Path, PathBuf};
 
 use scootui::color::Color;
+use scootui::motion::{Curve, DEFAULT_BOUNCE};
 
 use crate::layout::Side;
 
@@ -68,6 +78,11 @@ pub struct Look {
     /// The clock's family; empty: the text family at its display
     /// optical size.
     pub display_family: String,
+    /// The look's motion curve (`motion`): [`Curve::None`] is reduced
+    /// motion.
+    pub motion: Curve,
+    /// The spring's overshoot (`motion-bounce`, 0 to 1).
+    pub bounce: f32,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
@@ -93,7 +108,16 @@ impl Default for Look {
             font_file: None,
             side: Side::Left,
             display_family: String::new(),
+            motion: Curve::Spring,
+            bounce: 0.15,
         }
+    }
+}
+
+impl Look {
+    /// Whether the field's motion is reduced: the look has no motion.
+    pub fn reduced_motion(&self) -> bool {
+        self.motion == Curve::None
     }
 }
 
@@ -133,7 +157,14 @@ pub fn load(explicit: Option<&Path>) -> (Look, Vec<String>) {
 /// Parses a fragment over the defaults; every refused or unknown key is a
 /// note and keeps its default. Pure, for the tests.
 pub fn parse(text: &str) -> (Look, Vec<String>) {
-    let mut look = Look::default();
+    // A fragment with no `motion` is a look without motion (the tool
+    // renders the key only when the look sets it), unlike a missing
+    // fragment, which is afterglow's.
+    let mut look = Look {
+        motion: Curve::None,
+        bounce: DEFAULT_BOUNCE,
+        ..Look::default()
+    };
     let mut notes = Vec::new();
     let table: toml::Table = match text.parse() {
         Ok(table) => table,
@@ -213,6 +244,30 @@ fn set_dotless(look: &mut Look, key: &str, value: &toml::Value, notes: &mut Vec<
             notes.push(format!("`{key}` refused ({refused}): default kept"));
         } else if let Some(family) = value.as_str() {
             look.display_family = family.to_owned();
+        }
+        return;
+    }
+    if key == scoot_look::allowlist::MOTION_KEY {
+        if let Some(refused) = scoot_look::allowlist::check_motion(value) {
+            notes.push(format!("`{key}` refused ({refused}): no motion"));
+        } else {
+            look.motion = match value.as_str() {
+                Some("spring") => Curve::Spring,
+                Some("ease-out") => Curve::EaseOut,
+                _ => Curve::None,
+            };
+        }
+        return;
+    }
+    if key == scoot_look::allowlist::MOTION_BOUNCE_KEY {
+        match scoot_look::allowlist::check_motion_bounce(value) {
+            Some(refused) => notes.push(format!("`{key}` refused ({refused}): default kept")),
+            None => {
+                let bounce = value
+                    .as_float()
+                    .or_else(|| value.as_integer().map(|i| i as f64));
+                look.bounce = bounce.map_or(DEFAULT_BOUNCE, |b| b as f32);
+            }
         }
         return;
     }
