@@ -621,6 +621,10 @@ export const LAB_APPROXIMATIONS = [
     what: "The paper style stage's shadow, cut-edge highlight and fiber are in design px, so the 2560x1440 bake scootbg loads and a 1920-wide lab view show the same paper. A lab preview under 1920 px wide draws a design px smaller than a pixel: its edge highlight is one output px (wider than one design px there) and its fiber, about 2 design px across, is sampled once a pixel, so both look coarser than in the bake. The shadow scales with the output and matches.",
   },
   {
+    id: "riso-at-preview-size",
+    what: "The riso style stage's offsets, dot cells and grain are in design px, so the 2560x1440 bake scootbg loads and a 1920-wide lab view print the same. Its speck screen's cell rounds to whole output px (the default 1.5 design px is 2 px in the bake and at 1920 wide, so a 1920 lab speck is a third larger), and a lab preview narrower than 1920 / cell px (1280 at the default) draws one-px specks, coarser than the bake's; a dot screen there can alias. The separation and the misregistration scale with the output and match.",
+  },
+  {
     id: "default-bar-sample-data",
     what: "With the built-in default bar (lab.setBarLayout(\"default\")) the lab draws every module of crates/scootbar/default-bar.toml with sample data: four workspaces, a sample window title, Wi-Fi, volume, battery, a playing track, brightness, three tray items. scootbar drops a module whose source is absent and shows the session's own values, so a headless native shot (PROFILE=laptop) has no volume, media, Bluetooth or tray, a wired network icon and its own title and clock. Layout, spacing, colors and opacity match.",
   },

@@ -1393,6 +1393,70 @@ full-scale pass, about 1.0. `scripts/film-check.cjs` checks it in the
 bake's browser: each part does what this table says, every part at 0 leaves
 the image's bytes as they were, and it repeats to the byte.
 
+**`riso`** prints the scene on a risograph. The picture is separated into
+one to three spot inks over a paper, then printed plate by plate. Every
+plate after the first is shifted a little and turned a fraction of a
+degree, so a sliver of bare paper or a darker overprint line shows along
+the edges of shapes. The ink is mottled where the drum starved, each plate
+is screened, and the inks overprint subtractively: blue over coral reads
+as a deep plum, and blue over yellow as green. The defaults print in the
+land's darkest tone and red, so a dark look prints near black and a light
+one in its own ink.
+
+```json
+{ "type": "riso", "inks": ["blue", "red"], "paper": "paper", "offset": 2.5, "rotate": 0.15, "grain": 0.5, "screen": "grain", "cell": 1.5, "tone": "fit", "mixing": "km" }
+```
+
+| Param | Type, range | Default | Does |
+|---|---|---|---|
+| `inks` | 1 to 3 colors | `["ground", "red"]` | the spot inks, as roles. The first is the key plate, which never moves. One ink is a mono print |
+| `paper` | color | `paper` | the paper the inks print on. Inks only darken it, so use a light role |
+| `offset` | number, 0..8 | 2.5 | how far each plate after the first is shifted, in design px, in a seeded direction |
+| `rotate` | number, 0..1 | 0.15 | how far each plate after the first may turn about the canvas's centre, in degrees. At 0.15, a corner moves up to about 2.9 design px |
+| `grain` | number, 0..1 | 0.5 | how much ink the drum starves away, in blotches of about 28 design px with a 1.5 design px paper tooth |
+| `screen` | `grain`, `dots` or `none` | `grain` | how each plate's coverage becomes ink. `grain` is a stochastic speck screen, the risograph's own, from a blue-noise map. `dots` is an angled dot screen (15, 75 and 45 degrees). `none` is continuous tone |
+| `cell` | number, 1..8 | 1.5 | the screen's cell in design px: the speck's size, or the dot screen's pitch. A speck rounds to whole screen pixels |
+| `tone` | `fit` or `exact` | `fit` | `fit` maps the scene's black to the darkest overprint and its white to the paper before separating, so a dark scene keeps its steps. `exact` separates each color as it is, and the inks clip what they cannot reach |
+| `mixing` | `km` or `multiply` | `km` | how overprints mix. `km` uses Kubelka-Munk over the colors' spectra (from [spectral.js](https://github.com/rvanwijnen/spectral.js), MIT). `multiply` multiplies in linear light |
+
+- **Separation.** Each pixel becomes the coverages of the inks whose print
+  is nearest to it. The print is the area-weighted mix of the paper, each
+  ink alone and every overprint. A picture made only of those colors
+  separates back to them. A color the inks cannot make prints as the
+  nearest one they can. An ink of the paper's own color prints nothing.
+- **Duotone** is riso with two inks, `offset` 0, `rotate` 0, `grain` 0 and
+  `screen` `none`. With `tone` `exact`, it gives back a picture printed in
+  its inks.
+- **Print, class 6.** It comes after every other class except grain. A
+  chain takes one print stage, so riso cannot share a chain with a
+  dithering `quantize`.
+- **Noise.** With a screen or `grain` over 0, riso adds noise. The spec
+  then sets `"grain": 0` and holds no film grain. A duotone adds none.
+- **`quiet`** turns the screen and the grain down inside the bar band. At
+  1, the band prints in continuous tone with even ink. The
+  misregistration stays.
+- **The same picture at every size.** Offsets, cells and noise are in
+  design px. A speck's cell rounds to whole screen pixels, so at sizes
+  where it is not a whole number the specks are a little larger or
+  smaller.
+- **Seeded.** Each plate's direction, turn, grain and specks come from the
+  stage's seed.
+
+Cost: two full-scale passes, a separation and a print. A mono print takes
+about 1.5 to 2.1 of the 8.5 passes, a duotone 2.5, the defaults 3.6, and
+three inks 5.1. `km` costs no more than `multiply`, because the overprints are
+mixed once per scene, not per pixel. Riso with `paper` and a blooming
+`film` is over budget for most scenes.
+
+`scripts/riso-check.cjs` checks it in the bake's browser:
+
+- the GPU's print matches the CPU mirror in `riso.ts`, with either `tone`;
+- the key plate stays put while the others shift and turn by the right
+  amount;
+- the screens keep each area's average;
+- grain mottles, and `quiet` 1 clears the bar band byte for byte;
+- the picture is the same at two sizes, and it repeats to the byte.
+
 #### Adding a style stage
 
 1. Write `src/wallpaper/chain/stages/<type>.ts` exporting a `StageDef`
