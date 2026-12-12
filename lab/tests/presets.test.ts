@@ -22,8 +22,9 @@ describe("shipped looks as presets", () => {
     const again = importLook(exportLook(p.look))
     expect(again.errors).toEqual([])
     expect(again.look).toEqual(p.look)
-    // The wallpaper the look names is bundled.
-    expect(p.assets[p.look.wallpaper!.image!]).toBeTruthy()
+    // The wallpaper the look names is bundled, except an add-on look's,
+    // whose photo is not free (tests/addon-looks.test.ts).
+    if (p.origin !== "addon") expect(p.assets[p.look.wallpaper!.image!]).toBeTruthy()
   })
 
   it.each(PRESETS.map((p) => [p.name, p] as const))("%s passes scoot's refusing contrast pairs", (_, p) => {

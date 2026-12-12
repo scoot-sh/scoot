@@ -8,7 +8,11 @@ desktop (docs/examples/<name>/: foot.ini, starship.toml, helix/, btop/,
 regreet.css), all from the palette roles and the sixteen terminal hues.
 foot.ini keeps the example's own font, padding and alpha.
 
-    python3 lab/scripts/look-leaves.py [--check] [name ...]
+    python3 lab/scripts/look-leaves.py [--check] [--addons] [name ...]
+
+--addons does the same for the add-on looks: addons/looks/<name>/apps/ and
+addons/examples/<name>/ (looks that ship outside scoot's own, such as
+evergreen, whose wallpaper is not free).
 
 --check writes nothing and exits 1 naming every file that differs from
 what it would write (tests/leaves.test.ts runs it). Edit a look's colors,
@@ -20,8 +24,11 @@ import tomllib
 
 repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 check = "--check" in sys.argv[1:]
+addons = "--addons" in sys.argv[1:]
+looks_rel = "addons/looks" if addons else "looks"
+examples_rel = "addons/examples" if addons else "docs/examples"
 names = [a for a in sys.argv[1:] if not a.startswith("--")] or sorted(
-    d for d in os.listdir(os.path.join(repo, "looks")) if os.path.isfile(os.path.join(repo, "looks", d, "look.toml"))
+    d for d in os.listdir(os.path.join(repo, looks_rel)) if os.path.isfile(os.path.join(repo, looks_rel, d, "look.toml"))
 )
 
 def rgb(h): h = h.lstrip('#'); return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
@@ -186,7 +193,7 @@ def foot(name, title, t, r, lab_foot):
 # name, resolved through fontconfig. With the look applied, the look's own
 # foot fragment carries the same colors.
 #
-#   foot --config docs/examples/{name}/foot.ini
+#   foot --config {examples_rel}/{name}/foot.ini
 #
 [main]
 dpi-aware=no
@@ -317,8 +324,8 @@ entry:focus-within {{
 template = open(os.path.join(repo, "looks", "afterglow", "apps", "nvim.lua")).read()
 differs = []
 for name in names:
-    look_dir = os.path.join(repo, 'looks', name)
-    ex = os.path.join(repo, 'docs/examples', name)
+    look_dir = os.path.join(repo, looks_rel, name)
+    ex = os.path.join(repo, examples_rel, name)
     t = tomllib.load(open(os.path.join(look_dir, 'look.toml'), 'rb'))
     r = roles(t)
     title = t['title']
@@ -354,5 +361,5 @@ if differs:
     print("look-leaves: these files differ from what lab/scripts/look-leaves.py writes:", file=sys.stderr)
     for p in differs:
         print("  " + p, file=sys.stderr)
-    print("run: python3 lab/scripts/look-leaves.py", file=sys.stderr)
+    print("run: python3 lab/scripts/look-leaves.py" + (" --addons" if addons else ""), file=sys.stderr)
     sys.exit(1)

@@ -37,8 +37,9 @@ let
   # not rebuild the bundle: lab/ without its tests, scripts (but the bundle
   # gate), Markdown and local build state, plus what
   # lab/src/tokens/presets.ts and default-bar.ts import from outside lab/
-  # (the shipped looks, their example desktops, scootbar's built-in bar).
-  # Keep `looks` and `examples` in step with those `import.meta.glob`s.
+  # (the shipped looks, their example desktops, the add-on looks' tokens
+  # and desktops, scootbar's built-in bar). Keep `looks`, `examples` and
+  # `addons` in step with those `import.meta.glob`s.
   lab = fs.unions [
     (fs.difference ../lab (
       fs.unions [
@@ -59,7 +60,7 @@ let
     ||
       builtins.match "wallpaper(\\.[1-9][0-9]{0,2}x[1-9][0-9]{0,2})?\\.(png|jpg|jpeg|webp)" f.name != null
   ) ../looks;
-  examples = fs.fileFilter (
+  exampleFiles =
     f:
     builtins.elem f.name [
       "scoot.toml"
@@ -67,8 +68,15 @@ let
       "foot.ini"
       "launch.toml"
       "notify.toml"
-    ]
-  ) ../docs/examples;
+    ];
+  examples = fs.fileFilter exampleFiles ../docs/examples;
+  # The add-on looks (addons/): their tokens and example desktops only,
+  # never a wallpaper file. Their photos are not free, and this bundle is
+  # (lab/src/tokens/addon-wallpapers.ts; check-bundle.mjs refuses them).
+  addons = fs.unions [
+    (fs.fileFilter (f: f.name == "look.toml") ../addons/looks)
+    (fs.fileFilter exampleFiles ../addons/examples)
+  ];
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "scoot-design-lab";
@@ -81,6 +89,7 @@ stdenv.mkDerivation (finalAttrs: {
       lab
       looks
       examples
+      addons
       ../crates/scootbar/default-bar.toml
     ];
   };

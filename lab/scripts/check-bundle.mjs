@@ -19,9 +19,11 @@
 //                                          with one wears a third-party image,
 //                                          and each of its wallpaper files
 //                                          passes only when credits.json
-//                                          credits it under an allowed licence
-//                                          (COVER_LICENSES) with a matching
-//                                          sha256 and size
+//                                          credits it under a free licence
+//                                          (FREE_WALLPAPER_LICENSES: the lab's
+//                                          package is free in nixpkgs' sense,
+//                                          so an Unsplash License photo stays
+//                                          out) with a matching sha256 and size
 //   assets/record-*-*.{webp,jpg}           a photo the music player draws as
 //                                          album art, and only if its bytes
 //                                          equal a file that
@@ -91,6 +93,16 @@ export const COVERS_DIR = fileURLToPath(new URL("../src/scene/clients/covers/", 
  * the Unsplash License. Never share-alike, non-commercial or no-derivatives.
  */
 export const COVER_LICENSES = ["CC0-1.0", "PDM-1.0", "CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0", "Unsplash"]
+
+/**
+ * The licences a look's wallpaper may carry into the public bundle: the
+ * free ones (public-domain dedications and attribution-only licences), the
+ * ones nix/lib/look-wallpaper-licenses.nix lists beside the lab's and the
+ * docs site's MIT. The Unsplash License is not among them: nixpkgs counts it
+ * unfree (redistributable), so a look wearing such a photo is an add-on
+ * (../addons/looks/) whose wallpaper never enters the bundle.
+ */
+export const FREE_WALLPAPER_LICENSES = ["CC0-1.0", "PDM-1.0", "CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0"]
 
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
 
@@ -170,7 +182,8 @@ export const WALLPAPER_CREDITS = "credits.json"
 
 /**
  * One look's wallpaper credits checked against its files in `dir`: the
- * sha256 of every listed file that checks out, and one error per problem.
+ * sha256 of every listed file that checks out, the licence the credits name
+ * (`license`, null when unreadable), and one error per problem.
  * Every wallpaper file in the directory must be listed: a credited look's
  * unlisted file could be anyone's. `credits` defaults to
  * `dir`/credits.json; a missing or unreadable file is an error, not a throw.
@@ -183,9 +196,10 @@ export function lookCredits(dir, credits) {
     try {
       credits = JSON.parse(readFileSync(at, "utf8"))
     } catch (err) {
-      return { hashes, errors: [`${at}: cannot read (${err instanceof Error ? err.message : String(err)})`] }
+      return { hashes, errors: [`${at}: cannot read (${err instanceof Error ? err.message : String(err)})`], license: null }
     }
   }
+  const license = typeof credits?.license === "string" ? credits.license : null
   const bad = []
   for (const k of ["title", "author", "credit", "published"]) if (!text(credits?.[k])) bad.push(`no ${k}`)
   for (const k of ["page", "original", "licenseUrl"]) if (!https(credits?.[k])) bad.push(`${k} must be an https URL`)
@@ -194,7 +208,7 @@ export function lookCredits(dir, credits) {
   if (!COVER_LICENSES.includes(credits?.license)) bad.push(`licence ${JSON.stringify(credits?.license)} is not one of ${COVER_LICENSES.join(", ")}`)
   const files = Array.isArray(credits?.files) ? credits.files : null
   if (!files || !files.length) bad.push("files must list each wallpaper file")
-  if (bad.length) return { hashes, errors: [`${at}: ${bad.join("; ")}`] }
+  if (bad.length) return { hashes, errors: [`${at}: ${bad.join("; ")}`], license }
   const listed = new Set()
   for (const [i, f] of files.entries()) {
     const where = `${at} files[${i}] ${typeof f?.file === "string" ? f.file : "?"}`
@@ -220,7 +234,7 @@ export function lookCredits(dir, credits) {
     hashes.add(sum)
   }
   for (const f of readdirSync(dir)) if (WALLPAPER_SOURCE.test(f) && !listed.has(f)) errors.push(`${at}: ${f} is a wallpaper file of this look that credits.json does not list`)
-  return { hashes, errors }
+  return { hashes, errors, license }
 }
 
 /** The look directories (`<looksDir>/<name>`) across `looksDirs`, skipping a looks directory that does not exist. */
@@ -238,7 +252,9 @@ function lookDirs(looksDirs) {
  * The sha256 of every <dir>/<name>/wallpaper.<ext> across the look
  * directories that the bundle may carry: all of a look's own (no
  * credits.json), and of a credited look only the files its credits.json
- * checks out for (shippedWallpapersChecked also returns the problems).
+ * checks out for, under a free licence (FREE_WALLPAPER_LICENSES);
+ * shippedWallpapersChecked also returns the problems, a credited look
+ * under any other licence among them.
  */
 export function shippedWallpapers(...looksDirs) {
   return shippedWallpapersChecked(looksDirs).hashes
@@ -251,8 +267,12 @@ export function shippedWallpapersChecked(looksDirs) {
   for (const dir of lookDirs(looksDirs)) {
     if (existsSync(join(dir, WALLPAPER_CREDITS))) {
       const r = lookCredits(dir)
-      for (const h of r.hashes) hashes.add(h)
       errors.push(...r.errors)
+      if (r.license !== null && !FREE_WALLPAPER_LICENSES.includes(r.license)) {
+        errors.push(`${join(dir, WALLPAPER_CREDITS)}: licence ${JSON.stringify(r.license)} is not free (${FREE_WALLPAPER_LICENSES.join(", ")}): a look wearing it is an add-on (addons/looks/), and its wallpaper stays out of the public bundle`)
+        continue
+      }
+      for (const h of r.hashes) hashes.add(h)
       continue
     }
     for (const f of readdirSync(dir)) if (WALLPAPER_SOURCE.test(f)) hashes.add(sha256(join(dir, f)))
