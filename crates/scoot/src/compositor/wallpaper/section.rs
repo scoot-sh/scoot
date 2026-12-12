@@ -175,9 +175,12 @@ pub struct WallpaperConfig {
     /// output (`crates/scootbg/src/aspect.rs`).
     pub aspects: Option<String>,
     pub problems: Vec<String>,
-    /// What was wrong with `[wallpaper.times]` values, which were left out
-    /// rather than refusing the section (see [`check_times`]): reported
-    /// as config problems, while the wallpaper still shows.
+    /// What was left out while a wallpaper still shows, one line each,
+    /// naming its key, reported as config problems: `[wallpaper.times]`
+    /// values (see [`check_times`]), and, once `merge_layer` in
+    /// `config.rs` has kept a look's section over a user section with no
+    /// key of its own, that user section's `problems` (a misspelled key,
+    /// a value of the wrong type).
     pub dropped_times: Vec<String>,
 }
 

@@ -228,17 +228,20 @@ describe("the bake's bounds", () => {
   it("pass every valid scene up to 4K under the default budget, and refuse the most a scene can hold at 8K", async () => {
     const gl = (w: number, h: number) => Array.from({ length: LIMITS.gl }, () => ({ w, h }))
     expect(bake.estimateBytes(3840, 2160, gl(3840, 2160)) / 1e6).toBeLessThan(bake.MAX_MB)
-    // Plus a scoped chain (it reads the G-buffer; every shipped stage is point-wise, so one pass, one target): valid beside three full-size grooves layers.
-    expect(bake.estimateBytes(3840, 2160, gl(3840, 2160), bake.MSAA_SAMPLES, { targetPixels: 3840 * 2160, gbuffer: true }) / 1e6).toBeLessThan(bake.MAX_MB)
-    // That chain is the most a valid one holds: every shipped stage is point-wise (one pass, one target), and quantize, the
-    // only one; point-wise stages (quantize included, which may repeat as a tone stage) merge into one pass with one target. A convolution stage shipping changes this.
-    expect(SHIPPED_STAGES.every((d) => d.kind === "point")).toBe(true)
-    const longest = SHIPPED_STAGES.map((d) => ({ ...d.example, layers: [0] }))
-    const styled = validateSpec(JSON.stringify({ version: 1, grain: 0, layers: [{ type: "sky" }], style: longest }))
+    // Plus the chain that holds the most targets: two lens films, scoped (so it reads the G-buffer), fill the
+    // 12-pass budget. Each holds two half-size and two quarter-size targets at once, and the first one's
+    // full-size result stays live as the second's input: two full frames, two half, two quarter. A point-wise
+    // stage merges into a film's last pass (no target), and anything before the first film is a 13th pass.
+    // Film is the only shipped convolution stage: another one changes this.
+    expect(SHIPPED_STAGES.filter((d) => d.kind === "convolution").map((d) => d.type)).toEqual(["film"])
+    const lensFilm = { type: "film", grain: 0, layers: [0] }
+    const styled = validateSpec(JSON.stringify({ version: 1, grain: 0, layers: [{ type: "sky" }], style: [lensFilm, lensFilm] }))
     expect(styled.errors).toEqual([])
     const palette0 = derivePalette({ background: "#101418", foreground: "#e8e4dc", accent: "#d08040", polarity: "dark" } as never)
     const job = renderSpec(styled.spec!, palette0, defaultGeometry(1920, 1080), { w: 3840, h: 2160 }).style
-    expect(await bake.chainBuffers(job, 3840, 2160)).toEqual({ targetPixels: 3840 * 2160, gbuffer: true })
+    const most = await bake.chainBuffers(job, 3840, 2160)
+    expect(most).toEqual({ targetPixels: 2 * 3840 * 2160 + 2 * 1920 * 1080 + 2 * 960 * 540, gbuffer: true })
+    expect(bake.estimateBytes(3840, 2160, gl(3840, 2160), bake.MSAA_SAMPLES, most) / 1e6).toBeLessThan(bake.MAX_MB)
     expect(bake.estimateBytes(7680, 4320, gl(7680, 4320)) / 1e6).toBeGreaterThan(bake.MAX_MB)
     // And the shipped ones, as they are.
     const scenes = readdirSync(SCENES).map((f) => join(SCENES, f))

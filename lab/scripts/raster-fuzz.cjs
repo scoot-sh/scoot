@@ -132,6 +132,36 @@
 //   around the pixel's lightness and is repriced to 3 + 5 + 0.6 per step
 //   (+ 4 dithered). ONLY=^quantize: N=0: roles8Blue 0.77, roles2None
 //   0.72, ramp16Ign 0.72 (raster 2.51, 126 ms).
+//   film (shipped stage, the first convolution one), 2026-12-12, 4 vCPU box
+//   shared with other agents' builds (load 3.6 to 4.9; blobs8 528-565 ms):
+//   with its blur loop taps priced as 1 tap, ONLY=^film N=0: film:widest
+//   1.37 (217 ms at raster 2.43), over the bound; at 2.5 taps a loop tap,
+//   film:defaults 0.84-0.95, film:widest 1.03-1.13, film:grainOnly
+//   0.69-0.94, and ONLY=^film CHAIN=only N=40 SEED=12: median 0.72, p90
+//   0.99, max 1.23 (birds, rings, film, speckle at raster 2.79), every one
+//   of the top four holding a film. Shipped at 3.5 (LOOP_TAP): defaults
+//   0.74, widest 0.80 (230 ms at raster 4.39), grainOnly 0.70.
+//   paper (shipped stage, point-wise over the G-buffer), 2026-12-12, 4 vCPU
+//   box shared with three other agents' builds (load 10 to 12; blobs8
+//   546-724 ms): at 12 shadow taps and an 8-tap edge, ONLY=^paper N=0:
+//   paper:defaults 1.57 (427 ms at raster 3.69), over the bound; paper-check
+//   showed each G-buffer fetch at about 15 ms a frame at 1080p, so the stage
+//   was cut to 8 shadow taps and a 2-tap edge (15 taps priced). Then three
+//   runs of ONLY='^(paper|style_invert|gbuf_sky)' N=0: paper:defaults 0.80,
+//   0.95, 1.06; widest 1.02, 1.17, 1.28; scoped 0.74, 0.91, 1.28; and in
+//   the same runs style_invert 1.20, 1.26, 1.38 (0.54 on the idle box
+//   above), gbuf_sky 0.83, 0.86, 0.90. Against style_invert, paper's
+//   defaults run at 0.67 to 0.84 of its ratio and its widest at 0.81 to
+//   0.98: about 0.45 to 0.53 at the idle box's scale. The shadow's disc
+//   then took a cos and sin per tap; three more runs (load 4.4 to 7.6):
+//   paper:defaults 0.94, 0.97, 0.89, widest 1.14, 0.84, 0.90, scoped 1.00,
+//   1.15, 1.08, against gbuf_sky 0.55, 0.72, 0.84 (0.62 idle): up to about
+//   1.06 at idle scale, too near the bound. Shipped: the disc turns by a
+//   rotation (no trig), and a read at an offset is priced FETCH_TAP = 2
+//   taps (paper's defaults 3.35 over a sky, from 2.65). Two runs (load 5
+//   to 7): paper:defaults 0.73, 0.59, widest 0.60, 0.68, scoped 0.63,
+//   0.66, against gbuf_sky 0.76, 0.71 and style_invert 0.91, 1.30. To
+//   re-fit on an idle box with the rest of the style terms.
 //   styleBase 0.45 is kept from the measured fixed part, which nnls cannot
 //   separate (every sample has exactly one): an invert at 1920x1080, canvas
 //   read and write included, takes 36 ms in style-check.cjs, about 0.5 of

@@ -459,7 +459,15 @@ Scenes that end with a [style chain](README.md#the-style-chain).
 
 | Scene | Chain | What | Under afterglow | Under linen | Cost |
 |---|---|---|---|---|---|
+| **Film dusk** | `film` | A low sun over three misty ridges, then `film`: bloom 0.6 over a 0.7 threshold, a `red` halation, grain 0.05 at 1.2 design px, a 0.1 vignette | a glowing pale sun with a warm halo over rust ridges, a fine grain, the corners a little darker | a coral sun in a pale, slightly hazy sky (the whole sky is over the threshold, so it lifts a little), ink-blue ridges | 4.24 |
+| **Paper hills** | `paper` | A paper sun over four ridges and dunes, then `paper` lit from `thirds.tl`: shadow 0.4 over 18 design px, softness 6, edge 0.4, fiber 0.06 | brown card ridges under a pale paper sun, thin lit edges, a faint fiber; the shadows are dark on dark and quiet | ink-blue card sheets on cream, the sun throwing a soft shadow down and to the right, lit cut edges, a visible paper tooth | 3.82 |
 | **Stipple dusk** | `quantize` | A sunset over four misty ridges, then `quantize` to four roles (`ground`, a lavender sky mix, `glow`, a light `sun` mix) with a blue-noise dither at 2 design px cells, spread 0.8 | a lavender and coral stipple print, near-black ridges, a pale sun | a dusty-blue and salmon print, ink-blue ridges, a coral sun | 2.76 |
+
+Film's grain, like a dither, makes its WebP larger than a smooth scene's.
+Paper reads best under a light look (its shadows are `ink` on a light
+sheet); under a dark one its edges and fiber carry it.
+Under a light look most of the sky is over `threshold`, so bloom lifts it
+evenly as a faint haze; raise `threshold` for a crisper light scene.
 
 A dither compresses worse than smooth gradients, so its WebP is several
 times a smooth scene's. The bar band keeps the flat sky color (`quiet`

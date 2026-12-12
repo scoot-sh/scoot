@@ -2944,6 +2944,70 @@ fn a_user_wallpaper_color_wins_the_unit_whole() {
     }
 }
 
+/// Under a look, what the user's `[wallpaper]` got wrong is refused by the
+/// name of what it is about -- `wallpaper.times` for the times table and
+/// its keys, `wallpaper` for anything else, a top-level key that merely
+/// begins with `times` included -- and the look's wallpaper keeps running.
+#[test]
+fn a_bad_user_wallpaper_key_under_a_look_is_refused_by_name_and_the_look_runs() {
+    for (user, field, needle) in [
+        (
+            "[wallpaper.times]\nnite = \"21:00\"\n",
+            "wallpaper.times",
+            "wallpaper.times.nite",
+        ),
+        (
+            "[wallpaper.times]\nnight = 2100\n",
+            "wallpaper.times",
+            "wallpaper.times.night",
+        ),
+        (
+            "[wallpaper.times]\nnight = \"8pm\"\n",
+            "wallpaper.times",
+            "8pm",
+        ),
+        (
+            "[wallpaper]\ntimes = 3\n",
+            "wallpaper.times",
+            "`wallpaper.times`",
+        ),
+        ("[wallpaper]\ntimesx = 1\n", "wallpaper", "wallpaper.timesx"),
+        (
+            "[wallpaper]\ncolr = \"#112233\"\n",
+            "wallpaper",
+            "wallpaper.colr",
+        ),
+    ] {
+        let mut fixture = Fixture::with_config(user);
+        let response = reload_with_look(
+            &mut fixture,
+            "[wallpaper]\nimage = \"/looks/moonrise.png\"\nmode = \"fill\"\n",
+        );
+        let refused = match &response {
+            Response::Reloaded { refused, .. } => refused.clone(),
+            other => panic!("{user}: expected a reload report, got {other:?}"),
+        };
+        let ours: Vec<&String> = refused
+            .iter()
+            .filter(|line| line.starts_with("wallpaper"))
+            .collect();
+        assert_eq!(ours.len(), 1, "{user}: {refused:?}");
+        assert!(
+            ours[0].starts_with(&format!("{field} (")) && ours[0].contains(needle),
+            "{user}: refused as {field}: {refused:?}"
+        );
+        assert!(shadowed(&response).is_empty(), "{user}: {response:?}");
+        match fixture.state.wallpaper.live_section() {
+            Some(section) => assert!(
+                section.json.contains("moonrise.png"),
+                "{user}: the look's wallpaper runs: {}",
+                section.json
+            ),
+            None => panic!("{user}: the look's section should run: {response:?}"),
+        }
+    }
+}
+
 #[test]
 fn a_user_active_width_alone_drops_the_look_inactive_width() {
     let mut fixture = Fixture::with_config("[appearance]\nfocus_ring_width = 5\n");
