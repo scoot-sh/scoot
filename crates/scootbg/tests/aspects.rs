@@ -45,6 +45,25 @@ fn offset_to_night() -> String {
     (midnight + 23 * 3600 - now).to_string()
 }
 
+/// Waits until scoot's first output shows `rgb` at its centre; `log` is
+/// the daemon's, shown on failure.
+fn wait_scoot_centre(session: &Session, rgb: [u8; 3], what: &str, log: &Path) {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let shot = session.scoot_screenshot(1);
+        let centre = shot.at(shot.width / 2, shot.height / 2);
+        if centre == rgb {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what}: the centre is {centre:?}, not {rgb:?}\n{}",
+            std::fs::read_to_string(log).unwrap_or_default()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 struct Desk {
     session: Session,
     daemon: Child,
@@ -85,20 +104,7 @@ impl Desk {
 
     /// Waits until the output's centre is `rgb`.
     fn wait_centre(&self, rgb: [u8; 3], what: &str) {
-        let deadline = Instant::now() + PATIENCE;
-        loop {
-            let shot = self.session.scoot_screenshot(1);
-            let centre = shot.at(shot.width / 2, shot.height / 2);
-            if centre == rgb {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{what}: the centre is {centre:?}, not {rgb:?}\n{}",
-                self.log()
-            );
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
+        wait_scoot_centre(&self.session, rgb, what, &self.session.daemon_log());
     }
 
     fn log(&self) -> String {
@@ -123,6 +129,53 @@ fn an_ultrawide_output_shows_its_aspect_file() {
     desk.apply(&json!({"image": desk.file("w.png"), "aspects": "16:9,21:9,9:16"}));
     desk.wait_centre(BLUE, "21:9 shows w.21x9.png");
     desk.stop();
+}
+
+/// A daemon `apply-config` starts with the section unchanged since its
+/// last run (every login after the first): the saved choice is restored,
+/// and the output still draws its aspect file.
+#[test]
+fn a_restart_with_the_section_unchanged_keeps_the_aspect_file() {
+    let Some(desk) = desk("asp-rest", 210, 90) else {
+        return;
+    };
+    solid_png(&desk.dir.join("w.png"), RED);
+    solid_png(&desk.dir.join("w.21x9.png"), BLUE);
+    let section = json!({"image": desk.file("w.png"), "aspects": "16:9,21:9"});
+    desk.apply(&section);
+    desk.wait_centre(BLUE, "21:9 before the restart");
+    let Desk {
+        session,
+        mut daemon,
+        ..
+    } = desk;
+    let out = session.run(&["kill"]);
+    assert!(out.status.success());
+    wait_exit(&mut daemon);
+    // The daemon `apply-config` starts, with the section as its starting
+    // point and nothing delivered after: what it shows comes from start-up
+    // alone, not from the `apply-config` request that follows a real start.
+    let log = session.scratch.0.join("started.log");
+    let mut daemon = session
+        .scootbg()
+        .args([
+            "apply-config",
+            "--serve",
+            "--profile=scoot",
+            &section.to_string(),
+        ])
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    wait_scoot_centre(
+        &session,
+        BLUE,
+        "21:9 after a restart with the section unchanged",
+        &log,
+    );
+    let out = session.run(&["kill"]);
+    assert!(out.status.success());
+    wait_exit(&mut daemon);
 }
 
 #[test]

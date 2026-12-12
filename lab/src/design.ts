@@ -33,7 +33,7 @@ import { SUBJECT_TYPES } from "./wallpaper/catalog.ts"
 import { addGrainPixels, GRAIN_SEED, sceneHash } from "./wallpaper/grain.ts"
 import { barBand, CRITIQUE_W, measure, metricIssues, type ImageMetrics } from "./critique/score"
 import { frameOf, stageOf } from "./critique/picture"
-import { legacySpecFile, LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
+import { aspectVisibility, legacySpecFile, LIMITS, specFile, specHash, usesGl, validateSpec, type SceneSpec } from "./wallpaper/spec.ts"
 import { styleRaster } from "./wallpaper/chain/validate.ts"
 import { idView } from "./wallpaper/chain/gbuffer.ts"
 
@@ -457,6 +457,13 @@ export interface Critique {
      * the gaps show wallpaper), so hiding a subject there is not an issue.
      */
     layouts: { name: LayoutName; label: string; windows: number; visibleShare: number; coversAll: boolean; subjects: { layer: number; type: string; shown: number; visible: boolean; covered_by: string | null }[] }[]
+    /**
+     * Per shape the scene bakes at (its outputs.aspects, else 16:9 alone),
+     * at the check size (1920 wide) under the default bar: where each
+     * subject lands and the default layouts that hide it. Empty without a
+     * scene. A shape that hides a subject 16:9 shows is an issue.
+     */
+    aspects: { aspect: string; size: [number, number]; layouts: { name: LayoutName; label: string; coversAll: boolean }[]; subjects: { layer: number; type: string; x: number; y: number; hidden_in: LayoutName[] }[] }[]
     /** Share of the output the wallpaper shows through, on the workspace as it stands. */
     visibleShare: number
     /**
@@ -562,6 +569,16 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     const what = types.length === 1 ? `the ${types[0]} is` : `the ${types.slice(0, -1).join(", ")} and ${types[types.length - 1]} are`
     issues.push(`wallpaper: ${what} hidden on ${hiding.map((l) => l.label).join(" and ")} under scoot's default layout (composition "${side}")${shows.length ? `; visible on ${shows.map((l) => l.label).join(" and ")}` : ""}`)
   }
+  // Each shape the scene bakes at: a layout that hides a subject there but
+  // not at 16:9 is named once, for that shape.
+  const aspects = checked?.spec ? aspectVisibility(checked.spec) : []
+  const base = aspects[0]
+  for (const a of aspects.slice(1))
+    for (const sub of a.subjects) {
+      const before = base?.subjects.find((b) => b.layer === sub.layer)?.hidden_in ?? []
+      const newly = a.layouts.filter((l) => !l.coversAll && sub.hidden_in.includes(l.name) && !before.includes(l.name))
+      if (newly.length) issues.push(`wallpaper: at ${a.aspect}: the ${sub.type} is hidden on ${newly.map((l) => l.label).join(" and ")} under scoot's default layout, though ${base!.aspect} shows it`)
+    }
   const open = openShare(out, coveredBy)
   const sampled = await sampleWallpaper(rendered ? svgDataUrl(rendered.svg) : t.wallpaperUrl, geo.barBottom)
   const bar = sampled.bar
@@ -608,7 +625,7 @@ export async function critique(slot: unknown = "a"): Promise<Critique | Fail> {
     validation,
     contrast: { failures, apca, drawn: drawnBy },
     gaps: { drawn, set, costs, setCosts },
-    wallpaper: { scene: !!spec, elements: checked ? checked.elements : null, raster: checked ? checked.raster : null, bar, subjects, layouts, visibleShare: open, image },
+    wallpaper: { scene: !!spec, elements: checked ? checked.elements : null, raster: checked ? checked.raster : null, bar, subjects, layouts, aspects, visibleShare: open, image },
     issues,
   }
 }

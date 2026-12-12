@@ -23,7 +23,7 @@ import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
 import { OBSERVATORY_SCALE } from "./places/observatory.ts"
 import { skylineBox, skylineCeiling, skylineSubject } from "./places/skyline.ts"
 import { DEFAULT_LAYOUT, resolvePos } from "./anchors.ts"
-import { coverOf, defaultLayouts, subjectShown, type Cover, type DefaultLayout } from "../scene/visibility.ts"
+import { coverOf, defaultLayouts, subjectShown, type Cover, type DefaultLayout, type LayoutName } from "../scene/visibility.ts"
 import type { Composition } from "./svg.ts"
 import { bridgeBox, bridgeSubject } from "./places/bridge.ts"
 
@@ -247,4 +247,33 @@ export function keepClearRules(layers: readonly Params[], comp: Composition, opt
     }
   })
   return { errors, warnings }
+}
+
+/** Each subject's place at `comp`, and the default layouts that hide it. */
+export interface LayoutVisibility {
+  layouts: { name: LayoutName; label: string; coversAll: boolean }[]
+  subjects: { layer: number; type: string; x: number; y: number; hidden_in: LayoutName[] }[]
+}
+
+/**
+ * Where each boxed subject lands at `comp` (design px, as the validator
+ * boxes it), and which of the layouts scoot's default config gives a
+ * workspace hide it (under half its body shows), under the default bar.
+ * A counterweight (its x mirrors the subject) is left out, as the
+ * one-window rule leaves it out. Pure.
+ */
+export function layoutVisibility(layers: readonly Params[], comp: Composition, named?: NamedPoints): LayoutVisibility {
+  const out = { w: comp.W, h: comp.H }
+  const defaults = defaultLayouts(out, comp.barBottom > 0 ? { edge: "top", exclusive: comp.barBottom } : null, DEFAULT_LAYOUT)
+  const covers = defaults.map((l) => coverOf(out, comp.barBottom, l.windows))
+  const subject = subjectPoint({ layers }, comp, named)
+  const subjects: LayoutVisibility["subjects"] = []
+  layers.forEach((l, i) => {
+    if (!isSubject(PRIMITIVE_BY_TYPE.get(l.type as string), l) || isMirror(l.x)) return
+    const b = layerBox(l, comp, subject, named)
+    if (!b) return
+    const hidden_in = defaults.filter((_, k) => !subjectShown({ x: b.cx, y: b.cy, half: b.half }, covers[k]!).visible).map((d) => d.name)
+    subjects.push({ layer: i, type: l.type as string, x: px(b.cx), y: px(b.cy), hidden_in })
+  })
+  return { layouts: defaults.map((d) => ({ name: d.name, label: d.label, coversAll: d.fills })), subjects }
 }

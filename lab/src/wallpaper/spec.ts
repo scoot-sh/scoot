@@ -27,7 +27,7 @@ import { describeStyles, styleSchema } from "./chain/describe.ts"
 import type { StyleStage } from "./chain/types.ts"
 import { TERRAIN_LIGHT_HELP } from "./gl/light.ts"
 import { ANCHOR_HELP, ANCHORS, MIRROR_SCALE, NAMED, SUN_ANCHOR, SUN_ANCHOR_HELP, isAnchor, isNamed, resolvePos } from "./anchors.ts"
-import { BOXED, KEEP_CLEAR, isMirror, keepClearRules, subjectIndex, subjectPoint, type KeepClear } from "./keepclear.ts"
+import { BOXED, KEEP_CLEAR, isMirror, keepClearRules, layoutVisibility, subjectIndex, subjectPoint, type KeepClear, type LayoutVisibility } from "./keepclear.ts"
 import { composition, defaultGeometry, exportedAnchors } from "./render.ts"
 import { TERRAIN_SHAPE_HELP } from "./gl/shapes.ts"
 import { HORIZON_MIN, PROGRAM_EXAMPLES } from "./gl/prims.ts"
@@ -618,8 +618,10 @@ export function validateSpec(input: unknown): SpecResult {
       const c = composition(defaultGeometry(w, h), horizon as number, (composition_ as SceneComposition | undefined) ?? "right")
       const at = `at ${a.w}:${a.h}`
       const kcAt = keepClearRules(layers, c, opts, exportedAnchors({ seed: seed as number, layers }, c, subjectPoint({ layers }, c)))
-      for (const e of kcAt.errors) err(e.at, `${at}: ${e.message}`)
-      for (const w of kcAt.warnings) warnings.push(`${w.at}: ${at}: ${w.message}`)
+      // Only what this shape adds: a layer the 16:9 check already names is
+      // not named again for each shape.
+      for (const e of kcAt.errors) if (!kc.errors.some((b) => b.at === e.at)) err(e.at, `${at}: ${e.message}`)
+      for (const w of kcAt.warnings) if (!kc.warnings.some((b) => b.at === w.at)) warnings.push(`${w.at}: ${at}: ${w.message}`)
     }
     warnings.push(...framed)
   }
@@ -1133,3 +1135,20 @@ export function describeCatalog() {
 }
 
 export type { ColorRef, Role }
+
+/**
+ * Each shape a scene lists (`outputs.aspects`, else 16:9 alone), at its
+ * check size (1920 wide, as the validator checks it): where each subject
+ * lands and which of scoot's default layouts hide it. What lab_critique
+ * reports per aspect. Pure.
+ */
+export function aspectVisibility(spec: SceneSpec): ({ aspect: string; size: [number, number] } & LayoutVisibility)[] {
+  const parsed = spec.outputs ? parseAspects(spec.outputs.aspects.join(","), 1) : null
+  const list = parsed && "aspects" in parsed ? parsed.aspects : [{ w: 16, h: 9 }]
+  return list.map((a) => {
+    const [w, h] = checkSize(a)
+    const c = composition(defaultGeometry(w, h), spec.horizon, spec.composition ?? "right")
+    const named = exportedAnchors({ seed: spec.seed, layers: spec.layers }, c, subjectPoint({ layers: spec.layers }, c))
+    return { aspect: `${a.w}:${a.h}`, size: [w, h] as [number, number], ...layoutVisibility(spec.layers, c, named) }
+  })
+}

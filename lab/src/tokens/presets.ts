@@ -18,7 +18,10 @@ import { generateFromSeeds } from "./seeds"
 import { validateSpec } from "../wallpaper/spec.ts"
 
 const shippedLooks = import.meta.glob("../../../looks/*/look.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>
-const shippedWallpapers = import.meta.glob(["../../../looks/*/wallpaper.{png,jpg,jpeg,webp}", "../../../looks/*/wallpaper.[1-9]*x[1-9]*.{png,jpg,jpeg,webp}"], { query: "?url", import: "default", eager: true }) as Record<string, string>
+// Aspect files too, but not a portrait one: every lab output is
+// landscape, so none would ever show (tests/aspects.test.ts checks the
+// bundle holds exactly the files some lab output picks).
+const shippedWallpapers = import.meta.glob(["../../../looks/*/wallpaper.{png,jpg,jpeg,webp}", "../../../looks/*/wallpaper.[1-9]*x[1-9]*.{png,jpg,jpeg,webp}", "!../../../looks/*/wallpaper.9x16.*"], { query: "?url", import: "default", eager: true }) as Record<string, string>
 const shippedScenes = import.meta.glob("../../../looks/*/wallpaper.scene.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 const examples = import.meta.glob("../../../docs/examples/*/{scoot.toml,bar.toml,foot.ini,launch.toml,notify.toml}", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 

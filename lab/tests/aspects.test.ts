@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import { aspectFile, bakeSize, nearestAspect, parseAspects, type Aspect } from "../src/wallpaper/aspects"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { specHash, validateSpec } from "../src/wallpaper/spec"
+import { aspectVisibility, specHash, validateSpec } from "../src/wallpaper/spec"
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8")
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
@@ -150,5 +150,72 @@ describe("the lab desktop's wallpaper at each output", () => {
     } finally {
       state.output = was
     }
+  })
+})
+
+describe("the aspect files the lab bundles", () => {
+  // Exactly those some lab output picks: a portrait bake (afterglow's
+  // 9:16, 705 KB) would ship in dist and never show.
+  it("are the files some lab output shows, for every shipped look", async () => {
+    const { OUTPUTS } = await import("../src/state")
+    const { PRESETS } = await import("../src/tokens/presets")
+    for (const p of PRESETS.filter((p) => p.origin === "shipped")) {
+      const bundled = Object.keys(p.assets).filter((f) => /\.\d+x\d+\.[a-z]+$/.test(f))
+      const text = p.look.wallpaper?.aspects
+      const image = p.look.wallpaper?.image
+      const shown = new Set<string>()
+      if (text && image) {
+        const parsed = parseAspects(text)
+        if ("error" in parsed) throw new Error(parsed.error)
+        for (const o of Object.values(OUTPUTS)) {
+          const i = nearestAspect(parsed.aspects, o.w, o.h)
+          if (i > 0) shown.add(aspectFile(image, parsed.aspects[i]!))
+        }
+      }
+      expect(bundled.sort(), p.name).toEqual([...shown].sort())
+    }
+  })
+})
+
+describe("the one-window rule at each shape", () => {
+  const sunAt = (x: unknown, y: number, extra: Record<string, unknown> = {}, more: unknown[] = []) => ({
+    version: 1,
+    seed: 3,
+    layers: [{ type: "sky", stops: [[0, "sky-top"], [1, "horizon"]] }, { type: "sun", x, y, r: 20 }, ...more],
+    ...extra,
+  })
+  const covered = (w: string[]) => w.filter((m) => m.includes("covered by"))
+
+  it("warns for a shape whose window covers a subject 16:9 leaves clear", () => {
+    // Below the window's bottom edge at 16:9; a 9:16 column reaches lower.
+    const v = validateSpec(sunAt(0.3, 0.99, { outputs: { aspects: ["16:9", "9:16"] } }))
+    expect(v.errors).toEqual([])
+    expect(covered(v.warnings)).toEqual([expect.stringMatching(/^layers\[1\]: at 9:16: the sun layer .* covered by one window/)])
+    expect(covered(validateSpec(sunAt(0.3, 0.99)).warnings)).toEqual([])
+  })
+
+  it("names a subject every shape covers once, at 16:9", () => {
+    const v = validateSpec(sunAt(0.3, 0.5, { outputs: { aspects: ["16:9", "16:10", "21:9", "9:16"] } }))
+    expect(covered(v.warnings)).toHaveLength(1)
+    expect(covered(v.warnings)[0]).not.toMatch(/: at \d+:\d+: /)
+  })
+
+  it("keeps a counterweight exempt at every shape", () => {
+    // The sun in the right third; a crescent mirrored into the left one, under the window.
+    const spec = sunAt("focus", 0.5, { outputs: { aspects: ["16:9", "21:9", "9:16"] } }, [{ type: "crescent", x: { mirror: "subject" }, y: 0.3, r: 40 }])
+    const v = validateSpec(spec)
+    expect(v.errors).toEqual([])
+    expect(covered(v.warnings)).toEqual([])
+    const shapes = aspectVisibility(v.spec!)
+    expect(shapes.map((a) => a.aspect)).toEqual(["16:9", "21:9", "9:16"])
+    for (const a of shapes) expect(a.subjects.map((s) => s.type), a.aspect).toEqual(["sun"])
+  })
+
+  it("lists, per shape, the default layouts that hide each subject", () => {
+    const shapes = aspectVisibility(validateSpec(sunAt(0.3, 0.99, { outputs: { aspects: ["16:9", "9:16"] } })).spec!)
+    expect(shapes.map((a) => [a.aspect, a.subjects[0]!.hidden_in.includes("one-window")])).toEqual([
+      ["16:9", false],
+      ["9:16", true],
+    ])
   })
 })

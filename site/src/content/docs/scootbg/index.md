@@ -149,8 +149,11 @@ time = "night"
   again.
 - **A missing or broken file** shows the image itself on that output,
   with a warning in scootbg's log. It is never an error.
-- **Nothing else changes.** `scootbg query` and saved state still name the
-  image; `output` and `workspace` tables do not take `aspects`.
+- **They go with the image's path.** While the section is applied, an
+  `output` or `workspace` table, or a `scootbg set`, that names the image
+  or a variant's image shows its shape files too. Those tables cannot set
+  `aspects` of their own. `scootbg query` and saved state still name the
+  image.
 
 Each shape is `W:H` with sides 1 to 100. Two to eight shapes, no two of
 one ratio (`16:9` and `32:18` are one), beside a file `image` only:
