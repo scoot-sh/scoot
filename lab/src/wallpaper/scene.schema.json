@@ -21645,7 +21645,7 @@
     "style": {
       "type": "array",
       "maxItems": 6,
-      "description": "Optional post-process styles over the whole raster, in order: after the SVG and its WebGL layers, before the grain. A stage is a curated program with typed, ranged params (never GLSL). The validator holds the chain to the class order 1 paint, 2 tone, 3 line, 4 material, 5 lens, 6 print, 7 grain and never reorders it: a stage out of order is refused with the move that fixes it. At most 6 stages, one print stage (class 6), and one stage that adds noise (none when the top-level grain is over 0); at most 12 shader passes after merging (consecutive point-wise stages share a pass, and point-wise stages after a convolution stage join its last pass). Every stage also takes mix (0..1, default 1), quiet (0..1, default 0.6: its screens, hatching, grain or dither turned down inside the bar band, fading out over 24 design px below it), region ({ top, bottom, feather }: where it applies) and layers or exceptLayers (a layer scope: only, or everywhere but, where the named layers are on top, per pixel from the G-buffer). Colors are palette roles and lengths are design px, so a styled scene re-themes and looks the same at every size. A styled scene needs WebGL2 and exists only as a raster: the live SVG never shows the chain.",
+      "description": "Optional post-process styles over the whole raster, in order: after the SVG and its WebGL layers, before the grain. A stage is a curated program with typed, ranged params (never GLSL). The validator holds the chain to the class order 1 paint, 2 tone, 3 line, 4 material, 5 lens, 6 print, 7 grain and never reorders it: a stage out of order is refused with the move that fixes it. A stage can span classes (film: its lens parts at 5, its grain at 7); a stage of a class it spans may not follow it. At most 6 stages, one print stage (class 6), and one stage that adds noise (none when the top-level grain is over 0); at most 12 shader passes after merging (consecutive point-wise stages share a pass, and point-wise stages after a convolution stage join its last pass). Every stage also takes mix (0..1, default 1), quiet (0..1, default 0.6: its screens, hatching, grain or dither turned down inside the bar band, fading out over 24 design px below it), region ({ top, bottom, feather }: where it applies) and layers or exceptLayers (a layer scope: only, or everywhere but, where the named layers are on top, per pixel from the G-buffer). Colors are palette roles and lengths are design px, so a styled scene re-themes and looks the same at every size. A styled scene needs WebGL2 and exists only as a raster: the live SVG never shows the chain.",
       "items": {
         "oneOf": [
           {
@@ -22139,6 +22139,421 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The scene photographed on film: highlights over threshold bloom softly (radius widens the glow), a rim tinted toward halationColor lights the dark side of the brightest edges, a vignette darkens the corners away from the focus, and a tonal grain sits in the midtones (grainSize design px). Its lens parts are class 5 and its grain class 7: with both, no print stage may follow it. Split it into a lens film with grain 0 and a grain-only film after the print stage; before a dither, which adds noise of its own, give it grain 0 instead. Grain over 0 adds noise. Class by its params; convolution.",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "not": {
+              "required": [
+                "layers",
+                "exceptLayers"
+              ]
+            },
+            "properties": {
+              "type": {
+                "const": "film"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "mix": {
+                "description": "how much of the stage shows over its input (0 leaves the input as it was)",
+                "default": 1,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "quiet": {
+                "description": "how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm (1 removes it there)",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "region": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Where the stage applies: from top to bottom (positions), with a soft edge. Absent: the whole canvas.",
+                "properties": {
+                  "top": {
+                    "description": "where the region starts: a fraction of the canvas height, an anchor (focus, horizon, bar, open, thirds.tl, thirds.tr, thirds.bl, thirds.br, golden.l, golden.r), { at, d } or { mirror: \"subject\", scale }",
+                    "default": 0,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "bottom": {
+                    "description": "where the region ends: the same forms as top",
+                    "default": 1,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "feather": {
+                    "description": "the region's soft edge, design px",
+                    "default": 0,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 400
+                  }
+                }
+              },
+              "layers": {
+                "description": "Only where these layers are on top. A layer scope, per pixel from the G-buffer: \"solid\" (every layer that writes an ID), \"all\", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "solid",
+                      "all"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 254
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "exceptLayers": {
+                "description": "Everywhere but where these layers are on top. A layer scope, per pixel from the G-buffer: \"solid\" (every layer that writes an ID), \"all\", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "solid"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 254
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "bloom": {
+                "description": "how strongly light over the threshold glows into its surroundings (0: no bloom)",
+                "default": 0.35,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "threshold": {
+                "description": "the luma (0..1) light must pass to bloom; only the part over it glows, with a soft knee of 0.1 either side",
+                "default": 0.72,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "radius": {
+                "description": "how wide the glow spreads: 0 tight (about 10 design px), 1 wide (about 150 design px)",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "halation": {
+                "description": "how strongly a tinted rim lights the dark side of bright edges (0: none)",
+                "default": 0.25,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "halationColor": {
+                "description": "the halation rim's color: a role (a warm one, such as horizon or red, reads as film)",
+                "default": "horizon",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "grain": {
+                "description": "the grain's strength in the midtones (0: none; it fades to nothing in black and white)",
+                "default": 0.05,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.2
+              },
+              "grainSize": {
+                "description": "the grain's cell, design px (the same cells at every output size; an output too small to draw one shows a pixel), with a clumping octave at twice it",
+                "default": 1.2,
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 4
+              },
+              "vignette": {
+                "description": "how far the corners farthest from the focus darken (0: none)",
+                "default": 0.08,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.5
               }
             }
           }

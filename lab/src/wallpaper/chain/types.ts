@@ -59,6 +59,29 @@ interface StageCommon {
   type: string
   /** Where it sits in the canonical order; a function when a param moves it (a dithering quantize prints). */
   class: StageClass | ((p: Params) => StageClass)
+  /**
+   * Where it ends, for a stage that splits itself across classes (film: its
+   * lens parts at 5, its grain at 7): no stage of a class before this one may
+   * follow it. Absent: it ends where it sits (`class`).
+   */
+  lastClass?: (p: Params) => StageClass
+  /**
+   * For a stage with `lastClass`: its two parts, and how the validator words
+   * them when a stage belongs between them. `early` and `late` map a stage's
+   * params (shared ones included) to each part's (film: grain 0, and only
+   * grain); the validator builds each fix it might offer from them and
+   * offers only the ones that leave the chain in order and in budget.
+   * `clean(it)`: split the stage (`it`, as the error names it) into both
+   * parts, the late one at the chain's end. `noisy(it)`: keep only the early
+   * part, for when another stage adds noise (a split would hold two noise
+   * sources).
+   */
+  split?: {
+    early: (p: Params) => Params
+    late: (p: Params) => Params
+    clean: (it: string) => string
+    noisy: (it: string) => string
+  }
   /** One sentence for the catalog. */
   help: string
   /**
@@ -98,7 +121,8 @@ interface StageCommon {
   addsNoise?: (p: Params) => boolean
   /**
    * Its uniform values, by the names its GLSL declares (without the `$`
-   * prefix). Return every name every time. Lengths go through `ctx.k`, so
+   * prefix). Return every name its passes at these params declare, and no
+   * other (the runner refuses either gap). Lengths go through `ctx.k`, so
    * a 2560 and a 3840 bake are the same picture.
    */
   uniforms: (p: Params, ctx: StageContext) => Record<string, UniformValue>

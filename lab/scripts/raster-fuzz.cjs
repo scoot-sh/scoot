@@ -132,6 +132,15 @@
 //   around the pixel's lightness and is repriced to 3 + 5 + 0.6 per step
 //   (+ 4 dithered). ONLY=^quantize: N=0: roles8Blue 0.77, roles2None
 //   0.72, ramp16Ign 0.72 (raster 2.51, 126 ms).
+//   film (shipped stage, the first convolution one), 2026-12-12, 4 vCPU box
+//   shared with other agents' builds (load 3.6 to 4.9; blobs8 528-565 ms):
+//   with its blur loop taps priced as 1 tap, ONLY=^film N=0: film:widest
+//   1.37 (217 ms at raster 2.43), over the bound; at 2.5 taps a loop tap,
+//   film:defaults 0.84-0.95, film:widest 1.03-1.13, film:grainOnly
+//   0.69-0.94, and ONLY=^film CHAIN=only N=40 SEED=12: median 0.72, p90
+//   0.99, max 1.23 (birds, rings, film, speckle at raster 2.79), every one
+//   of the top four holding a film. Shipped at 3.5 (LOOP_TAP): defaults
+//   0.74, widest 0.80 (230 ms at raster 4.39), grainOnly 0.70.
 //   styleBase 0.45 is kept from the measured fixed part, which nnls cannot
 //   separate (every sample has exactly one): an invert at 1920x1080, canvas
 //   read and write included, takes 36 ms in style-check.cjs, about 0.5 of
