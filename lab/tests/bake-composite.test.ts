@@ -23,14 +23,16 @@ const bake = require("../scripts/bake.cjs") as {
   GL_HREF: string
   placeholders: (ids?: Map<string, string>, key?: (job: GlJob) => string) => GlSource
   compositePlan: (r: Rendered) => Step[] | null
-  estimateBytes: (w: number, h: number, jobs: { w: number; h: number; id?: unknown; blend?: string }[], samples?: number, chain?: { targetPixels: number; gbuffer: boolean } | null, opts?: { direct?: boolean }) => number
+  estimateBytes: (w: number, h: number, jobs: { w: number; h: number; W?: number; H?: number; id?: unknown; blend?: string }[], samples?: number, chain?: { targetPixels: number; gbuffer: boolean } | null, opts?: { direct?: boolean }) => number
   MSAA_SAMPLES: number
   MAX_MB: number
   SHIP: [number, number]
   rasterHash: (source?: string) => string
   sourceOf: (ctx: Json, spec: unknown, palette: unknown, size: { w: number; h: number }) => Promise<Json>
+  glPlacement: (W: number, H: number, w: number, h: number) => { x: number; y: number; w: number; h: number }
   processTree: (procs: { pid: number; ppid: number; cmdline: string }[], root: number) => { pid: number; type: string }[]
   peakRssMb: (status: string) => number | null
+  upscaled: (jobs: { W: number; H: number }[], size: { w: number; h: number }) => boolean
 }
 const jobsTs = (await import("../src/wallpaper/gl/jobs")) as { jobKey: (j: GlJob) => string }
 const LOOKS = resolve(__dirname, "../../looks")
@@ -121,22 +123,63 @@ describe("the bake's direct GL composite", () => {
   })
 })
 
+describe("where the bake draws a GL layer", () => {
+  it("covers the output at the design's aspect", () => {
+    expect(bake.glPlacement(1920, 1080, 1920, 1080)).toEqual({ x: 0, y: 0, w: 1920, h: 1080 })
+    expect(bake.glPlacement(1920, 1080, 2560, 1440)).toEqual({ x: 0, y: 0, w: 2560, h: 1440 })
+    expect(bake.glPlacement(1920, 1080, 3840, 2160)).toEqual({ x: 0, y: 0, w: 3840, h: 2160 })
+  })
+
+  it("follows the SVG's xMidYMid slice at another aspect: scaled to cover, centred, cropped on one axis", () => {
+    // 16:10: the height decides; the 16:9 image overflows left and right.
+    const tall = bake.glPlacement(1920, 1080, 2560, 1600)
+    expect(tall.h).toBe(1600)
+    expect(tall.w).toBeCloseTo((1920 * 1600) / 1080, 9)
+    expect(tall.x).toBeCloseTo((2560 - tall.w) / 2, 9)
+    expect(tall.y).toBe(0)
+    // 21:9: the width decides; it overflows top and bottom.
+    const wide = bake.glPlacement(1920, 1080, 2560, 1080)
+    expect(wide).toEqual({ x: 0, y: (1080 - 1440) / 2, w: 2560, h: 1440 })
+    // 9:16: the height decides, a wide overflow.
+    const portrait = bake.glPlacement(1920, 1080, 1440, 2560)
+    expect(portrait.h).toBe(2560)
+    expect(portrait.x).toBeCloseTo((1440 - (1920 * 2560) / 1080) / 2, 9)
+  })
+
+  it("composites directly only where the design scales up or not at all, else keeps the data-URL path", () => {
+    const job = { W: 1920, H: 1080 }
+    for (const [w, h] of ([[1920, 1080], [3840, 2160], [2560, 1600], [1080, 1920], [1920, 1200], [1440, 1080]] as [number, number][])) expect(bake.upscaled([job], { w, h })).toBe(true)
+    for (const [w, h] of ([[1680, 1050], [1366, 768], [1280, 720], [800, 600]] as [number, number][])) expect(bake.upscaled([job], { w, h })).toBe(false)
+    expect(bake.upscaled([], { w: 800, h: 600 })).toBe(true)
+  })
+
+  it("is where the render's own GL image lands (its viewBox and the job's design size agree)", () => {
+    const r = placed(library("silk"), { w: 2560, h: 1600 })
+    const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)" preserveAspectRatio="xMidYMid slice"/.exec(r.svg)!
+    const job = r.gl.jobs[0]!
+    expect([job.W, job.H]).toEqual([Number(vb[1]), Number(vb[2])])
+    expect(new RegExp(`<image id="gl\\d+" href="${bake.GL_HREF}0" x="0" y="0" width="${job.W}" height="${job.H}" preserveAspectRatio="none"/>`).test(r.svg)).toBe(true)
+  })
+})
+
 describe("the bake's buffer estimate on the direct path", () => {
   const frame = (w: number, h: number) => w * h * 4
   const gl = (n: number, w: number, h: number) => Array.from({ length: n }, () => ({ w, h }))
 
-  it("counts the renderer once, at its largest GL job, with its multisampled depth buffer and the hash's readback", () => {
+  it("counts the renderer once, at its largest GL job, with its multisampled depth buffer, the readback and the bitmap it is drawn from", () => {
     const [w, h] = bake.SHIP
     const s = bake.MSAA_SAMPLES
     // Three output frames (the canvas, one segment's decoded image, the grain's copy) and, per pixel of the largest job,
-    // the multisampled color and depth (4 B each a sample), the resolved buffer and the readback (4 B each).
-    expect(bake.estimateBytes(w, h, gl(1, w, h), s, null, { direct: true })).toBe(3 * frame(w, h) + w * h * (8 * s + 8))
-    expect(bake.estimateBytes(w, h, [{ w: w / 2, h: h / 2 }, { w, h }], s, null, { direct: true })).toBe(3 * frame(w, h) + w * h * (8 * s + 8))
+    // the multisampled color and depth (4 B each a sample), the resolved buffer, the readback, its ImageData and its 2D canvas (4 B each).
+    expect(bake.estimateBytes(w, h, gl(1, w, h), s, null, { direct: true })).toBe(3 * frame(w, h) + w * h * (8 * s + 16))
+    expect(bake.estimateBytes(w, h, [{ w: w / 2, h: h / 2 }, { w, h }], s, null, { direct: true })).toBe(3 * frame(w, h) + w * h * (8 * s + 16))
     // More GL layers cost nothing more: one is on the canvas at a time.
     expect(bake.estimateBytes(w, h, gl(LIMITS.gl, w, h), s, null, { direct: true })).toBe(bake.estimateBytes(w, h, gl(1, w, h), s, null, { direct: true }))
     // An added layer drawn at part resolution is stretched on an output-size canvas of its own first.
-    expect(bake.estimateBytes(w, h, [{ w: w / 2, h: h / 2, blend: "add" }], s, null, { direct: true })).toBe(3 * frame(w, h) + (w / 2) * (h / 2) * (8 * s + 8) + frame(w, h))
+    expect(bake.estimateBytes(w, h, [{ w: w / 2, h: h / 2, blend: "add" }], s, null, { direct: true })).toBe(3 * frame(w, h) + (w / 2) * (h / 2) * (8 * s + 16) + frame(w, h))
     expect(bake.estimateBytes(w, h, [{ w, h, blend: "add" }], s, null, { direct: true })).toBe(bake.estimateBytes(w, h, [{ w, h }], s, null, { direct: true }))
+    // At another aspect than the design's, an added layer is scaled too (glPlacement): the same frame.
+    expect(bake.estimateBytes(2560, 1600, [{ w: 2560, h: 1600, W: 1920, H: 1080, blend: "add" }], s, null, { direct: true }) - bake.estimateBytes(2560, 1600, [{ w: 2560, h: 1600, W: 1920, H: 1080 }], s, null, { direct: true })).toBe(frame(2560, 1600))
     // No GL layer: as before.
     expect(bake.estimateBytes(w, h, [], s, null, { direct: true })).toBe(bake.estimateBytes(w, h, []))
     // The data-URL path keeps its count, per job.

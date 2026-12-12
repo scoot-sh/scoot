@@ -748,12 +748,14 @@ transparent parts (a terrain's sky, a shader band's soft edges), the
 layers after them paint on top, a water mirror reflects them, and the grain
 covers them. scoot never runs them: the lab bakes them into the WebP.
 
-The bake draws a GL layer straight from its WebGL canvas onto the picture,
+The bake draws a GL layer straight from its pixels onto the picture,
 between the SVG layers below and above it, so one layer's buffers are live
 at a time and no bitmap is encoded. The lab's live view embeds each bitmap
 in the SVG as a WebP instead. A scene that draws a GL layer again inside
 other markup (a water mirror after it, a duotone, pixelate or outline layer,
-a `shadowed` layer over it) bakes that way too. The two paths composite
+a `shadowed` layer over it) bakes that way too, and so does any bake smaller
+than the 1920x1080 design on both axes (1680x1050, 1366x768), where
+Chromium samples an embedded image differently from a canvas. The two paths composite
 alike: `scripts/gl-determinism.cjs` holds each directly composited scene
 to the same scene with its bitmaps embedded losslessly.
 
@@ -2119,7 +2121,8 @@ or CPU changed the bytes" (judged by eye).
   feature flags). Code is hashed as parsed, so a comment or reformatting
   never changes it. The bake's time and memory are recorded too (`memory`:
   the buffer estimate, the page's JS heap and the peak resident memory of
-  the renderer and GPU processes over the job), but nothing checks them.
+  the renderer and GPU processes over the job, each summed over its
+  processes, so an upper bound), but nothing checks them.
 
 What each check guarantees:
 

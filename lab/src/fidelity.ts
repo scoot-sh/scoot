@@ -598,7 +598,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "gl-layers-lossy-in-the-live-view",
-    what: "The live lab embeds each shader, terrain3d and scene3d bitmap in the scene's SVG as a WebP at quality 0.95, whose 4:2:0 chroma softens a sharp color edge by a few ΔE00 (up to about 10 on a lit rim or a groove). The bake draws each layer straight from its WebGL canvas onto the picture (scripts/bake.cjs compositeRaster), so the shipped WebP has the layer's exact pixels. A scene that bakes through the data-URL path (a water mirror, a filter layer or a shadow over a GL layer) is the exception. The bake encodes its bitmaps the same way, so lab and bake match there.",
+    what: "The live lab embeds each shader, terrain3d and scene3d bitmap in the scene's SVG as a WebP at quality 0.95, whose 4:2:0 chroma softens a sharp color edge by a few ΔE00 (up to about 10 on a lit rim or a groove). The bake draws each layer straight from its read-back pixels onto the picture (scripts/bake.cjs compositeRaster), so the shipped WebP has the layer's exact pixels. A bake through the data-URL path (a water mirror, a filter layer or a shadow over a GL layer, or an output smaller than 1920x1080 on both axes) is the exception. The bake encodes its bitmaps the same way, so lab and bake match there.",
   },
   {
     id: "grooves-at-the-bake-size",
