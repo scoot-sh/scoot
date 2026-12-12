@@ -72,7 +72,7 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 - Every keyboard layout works, including dead keys and Compose. The field
   shows Caps Lock, and the active layout when you have more than one.
 - The field is on the output with keyboard focus (on scoot, the output
-  under the pointer). Until a lock surface has the keyboard, it is on the
+  under the pointer, or the first lit output when that one is off). Until a lock surface has the keyboard, it is on the
   output `--output NAME` names, or else the first output. Other outputs
   show the date and time.
 - A half-typed password is cleared after 10 seconds without a key.
