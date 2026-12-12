@@ -66,10 +66,13 @@ interface StageCommon {
    */
   lastClass?: (p: Params) => StageClass
   /**
-   * For a stage with `lastClass`: how to split it around a stage that must
-   * sit between its classes, completing the validator's "or split `<type>`: ..."
+   * For a stage with `lastClass`: how to fix a stage that follows it but
+   * belongs between its classes, completing the validator's "move ... before
+   * ..., or ...". `clean`: the follower adds no noise, so the stage can be
+   * split around it. `noisy`: the follower adds noise of its own, so a split
+   * would hold two noise sources; drop this stage's late part instead.
    */
-  split?: string
+  split?: { clean: string; noisy: string }
   /** One sentence for the catalog. */
   help: string
   /**

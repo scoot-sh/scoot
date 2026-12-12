@@ -13,9 +13,9 @@
 // - bloom: around a bright disc on a dark ground the dark pixels just
 //   outside it get lighter, the far corner stays as it was, and a larger
 //   radius carries the glow further;
-// - halation: around the same disc a red halationColor lights a rim whose
-//   red rises more than its green and blue, and the disc's own pixels keep
-//   their color;
+// - halation: around a grey disc a red halationColor lights a rim whose
+//   red rises more than its green and blue, and the disc's own pixels are
+//   the same as with halation 0 (grey has headroom: a tint would show);
 // - grain: on flat greys it averages to the input (within a level), is
 //   strongest at mid grey and absent at black and white, and a larger
 //   grainSize makes neighboring pixels more alike;
@@ -23,7 +23,8 @@
 //   by `vignette` (squared falloff);
 // - quiet 1 keeps the grain out of the bar band; quiet does not change bloom;
 // - the same picture at two sizes: the glow at a design point differs by a
-//   few levels at most between 960 and 1920 wide;
+//   few levels at most between 960 and 1920 wide, and the grain (its cells
+//   in design px) agrees pixel for pixel up to its clumping octave;
 // - the same bytes twice, and in a fresh browser; another seed moves the grain;
 // - speed (unless --no-bench): runChain ms at 1920x1080 and 3840x2160 for
 //   film at its defaults, at radius 1, grain-only, beside the invert fixture.
@@ -193,14 +194,27 @@ async function main() {
     check("a larger radius carries the glow further", lum(at(wide.out, W, far, cy)) > lum(at(tight.out, W, far, cy)) + 1.5, `radius 1 ${lum(at(wide.out, W, far, cy)).toFixed(1)}, radius 0 ${lum(at(tight.out, W, far, cy)).toFixed(1)}`)
   }
 
-  // --- halation -------------------------------------------------------------------------
+  // --- halation ---------------------------------------------------------------------------
   {
-    const r = await run(page, jobFor([{ type: "film", ...NONE, halation: 1, halationColor: "red" }], W, H), W, H, disc)
+    // A grey disc over the threshold (luma 0.9) with headroom in every channel, so a red tint on it would show.
+    const grey = { ...disc, fg: [230, 230, 230] }
+    const style = (halation) => [{ type: "film", ...NONE, halation, halationColor: "red" }]
+    const r = await run(page, jobFor(style(1), W, H), W, H, grey)
+    const none = await run(page, jobFor(style(0), W, H), W, H, grey)
     const rim = at(r.out, W, Math.round(cx + R + 4), cy)
     const dr = rim[0] - disc.bg[0]
     const dg = rim[1] - disc.bg[1]
     check("halation lights a rim outside the disc toward its color (red rises most)", dr > 8 && dr > 3 * Math.max(dg, rim[2] - disc.bg[2], 0), `rim ${rim.join(",")} over ${disc.bg.join(",")}`)
-    check("halation leaves the disc's own pixels", same(at(r.out, W, cx, cy), disc.fg), at(r.out, W, cx, cy).join(","))
+    // Inside the disc, short of its edge (the knee's soft edge is a pixel or two), the bright pixels keep their color.
+    let worst = 0
+    for (let y = Math.round(cy - R + 4); y <= Math.round(cy + R - 4); y += 3)
+      for (let x = Math.round(cx - R + 4); x <= Math.round(cx + R - 4); x += 3) {
+        if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) > R - 4) continue
+        const a = at(r.out, W, x, y)
+        const b = at(none.out, W, x, y)
+        worst = Math.max(worst, ...a.map((v, k) => Math.abs(v - b[k])))
+      }
+    check("halation leaves the disc's own pixels (the same as halation 0)", worst === 0, `worst channel difference ${worst} levels; center ${at(r.out, W, cx, cy).join(",")}`)
   }
 
   // --- grain ----------------------------------------------------------------------------
@@ -253,6 +267,23 @@ async function main() {
       worst = Math.max(worst, Math.abs(a - b))
     }
     check("the glow is the same picture at 960 and 1920 wide", worst <= 6, `worst luma difference ${worst.toFixed(1)} levels`)
+  }
+
+  {
+    // The grain's cells are in design px: at 960 and 1920 wide (cells of 4 design px: 2 and 4 output px) the
+    // two images agree pixel for pixel, up to the clumping octave's sampling point within a cell.
+    const style = [{ type: "film", ...NONE, grain: 0.2, grainSize: 4 }]
+    const small = await run(page, jobFor(style, W, H), W, H, { kind: "flat", rgb: [128, 128, 128] })
+    const big = await run(page, jobFor(style, 2 * W, 2 * H), 2 * W, 2 * H, { kind: "flat", rgb: [128, 128, 128] })
+    let diff = 0
+    let n = 0
+    for (let y = 0; y < H; y += 2)
+      for (let x = 0; x < W; x += 2) {
+        diff += Math.abs(at(small.out, W, x, y)[0] - at(big.out, 2 * W, 2 * x, 2 * y)[0])
+        n++
+      }
+    const sd = stats(small.out, W).sd
+    check("the grain is the same picture at 960 and 1920 wide", diff / n < 0.25 * sd, `mean difference ${(diff / n).toFixed(2)} levels against a grain sd of ${sd.toFixed(2)}`)
   }
 
   // --- determinism ------------------------------------------------------------------------

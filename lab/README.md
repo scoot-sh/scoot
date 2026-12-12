@@ -1295,16 +1295,18 @@ the midtones and fades to nothing in black and white.
 | `halation` | number, 0..1 | 0.25 | how strongly the tinted rim lights the dark side of bright edges; the bright pixels themselves keep their color |
 | `halationColor` | color | `horizon` | the rim's color, a role (`red` or `horizon` read as film) |
 | `grain` | number, 0..0.2 | 0.05 | the grain's strength in the midtones |
-| `grainSize` | number, 0.5..4 | 1.2 | the grain's cell in design px, rounded to whole output px (at least 1), with a clumping octave at twice the cell |
+| `grainSize` | number, 0.5..4 | 1.2 | the grain's cell in design px (the same cells at every output size), with a clumping octave at twice the cell |
 | `vignette` | number, 0..0.5 | 0.08 | how far the corner farthest from the focus darkens (squared falloff from the focus, which keeps its color) |
 
 - **Its class is split.** Bloom, halation and the vignette are lens
   (class 5); the grain is grain (class 7). A film with grain runs from
   lens through grain, so no stage after it may sit before grain: a print
-  stage (a dithering `quantize`) after it is refused, with the fix. To put
-  a print between, split it: a film with `"grain": 0` before the print and
-  a film with only grain (`bloom`, `halation` and `vignette` 0) after it.
-  A film with only grain is a grain stage.
+  stage after it is refused, with the fix. A dithering `quantize` adds
+  noise of its own, so the fix is a film with `"grain": 0` before it (the
+  dither is the chain's grain). Before a print that adds no noise, split
+  the film instead: one with `"grain": 0` before the print and one with
+  only grain (`bloom`, `halation` and `vignette` 0) after it. A film with
+  only grain is a grain stage; any other film is lens.
 - **One noise source.** Grain over 0 adds noise, so the spec sets
   `"grain": 0` and holds no other noise stage. A film with `"grain": 0`
   adds none and keeps the top-level grain.
@@ -1312,9 +1314,11 @@ the midtones and fades to nothing in black and white.
   there). Bloom, halation and the vignette are low-frequency and stay as
   they are.
 - **The same picture at every size.** The glow's width and the grain's
-  cell are in design px. A preview narrower than 1920 rounds the grain up to
-  one output px, so its grain is coarser there than in the bake.
-- **Seeded.** The grain is a hash of each output pixel and the stage's seed.
+  cells are in design px: a 1920-, 2560- and 3840-wide render hash the same
+  cells. Only an output whose pixel is wider than a cell (under 1600 px
+  wide at the default 1.2, such as a small lab preview) shows one cell per
+  pixel, so its grain looks coarser there than in the bake.
+- **Seeded.** The grain is a hash of each grain cell and the stage's seed.
 
 Cost: with bloom or halation, six passes (a bright pass and a blur at half
 scale, a wider blur at quarter scale, the composite at full scale): about
@@ -1338,8 +1342,10 @@ the image's bytes as they were, and it repeats to the byte.
    (`quantize`: `roles` or `ramp`, not both) goes in `check(params)`,
    which returns an error sentence or null. A stage that splits itself
    across classes (`film`: lens parts at 5, grain at 7) declares
-   `lastClass(params)`, where it ends, and `split`, the sentence that tells
-   a spec how to split it around a stage that belongs between.
+   `lastClass(params)`, where it ends, and `split`: the fix the validator
+   offers a stage that follows it but belongs between, `clean` when that
+   stage adds no noise (split it around the stage) and `noisy` when it does
+   (drop its late part, since a split would hold two noise sources).
 3. A **point-wise** stage (`kind: "point"`) gives `taps(params, k)` and
    GLSL that defines `vec3 $apply(vec3 c, vec2 p, ivec2 ip, float hf)`:
    `c` is the color so far (sRGB 0..1), `p` the pixel in design px, `ip`

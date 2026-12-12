@@ -22352,7 +22352,7 @@
                 "maximum": 0.2
               },
               "grainSize": {
-                "description": "the grain's cell, design px (rounded to whole output px, at least 1), with a clumping octave at twice it",
+                "description": "the grain's cell, design px (the same cells at every output size; an output too small to draw one shows a pixel), with a clumping octave at twice it",
                 "default": 1.2,
                 "type": "number",
                 "minimum": 0.5,

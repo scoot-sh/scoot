@@ -104,7 +104,7 @@ function classEntry(s: StageDef) {
   const entry: { n: number; name: string; through?: { n: number; name: string } } =
     typeof s.class === "number" && !s.lastClass ? { n, name: className(n) } : { n, name: `${className(n)} at its defaults; it depends on its params` }
   const last = lastClassOf(s, d)
-  if (last !== n) entry.through = { n: last, name: `${className(last)}: ${s.split ? `no stage between may follow it; to put one between, ${s.split}` : "no stage between may follow it"}` }
+  if (last !== n) entry.through = { n: last, name: `${className(last)}: ${s.split ? `no stage between may follow it; to put one between, ${s.split.clean}` : "no stage between may follow it"}` }
   return entry
 }
 

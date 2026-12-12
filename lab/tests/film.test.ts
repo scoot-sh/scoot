@@ -11,7 +11,7 @@ import { styleJob } from "../src/wallpaper/chain/job"
 import { classOf, lastClassOf, stageByType } from "../src/wallpaper/chain/registry"
 import { planChain, peakTargetPixels } from "../src/wallpaper/chain/plan"
 import { planStage, STYLE_LIMITS } from "../src/wallpaper/chain/validate"
-import { film, filmKernel, grainCellPx, LOOP_TAP, MAX_PAIRS, sigmaA, sigmaB } from "../src/wallpaper/chain/stages/film"
+import { film, filmKernel, LOOP_TAP, MAX_PAIRS, sigmaA, sigmaB } from "../src/wallpaper/chain/stages/film"
 import { registerFixtureStages } from "./chain/fixture-stages"
 
 let off: () => void
@@ -91,9 +91,10 @@ describe("class: lens parts at 5, grain at 7", () => {
   it("is a lens stage alone with grain 0, and a grain stage alone with only grain", () => {
     expect([classOf(film, p(lensOnly)), lastClassOf(film, p(lensOnly))]).toEqual([5, 5])
     expect([classOf(film, p(grainOnly)), lastClassOf(film, p(grainOnly))]).toEqual([7, 7])
-    // Every part at 0: a grain stage that adds nothing.
+    // Every part at 0 changes nothing: a lens stage, so a lens film may follow it.
     const zero = p({ bloom: 0, halation: 0, vignette: 0, grain: 0 })
-    expect([classOf(film, zero), lastClassOf(film, zero), film.addsNoise!(zero)]).toEqual([7, 7, false])
+    expect([classOf(film, zero), lastClassOf(film, zero), film.addsNoise!(zero)]).toEqual([5, 5, false])
+    expect(styled([{ type: "film", bloom: 0, halation: 0, vignette: 0, grain: 0 }, lensOnly]).errors).toEqual([])
     // A vignette is optics: lens.
     expect(classOf(film, p({ ...grainOnly, vignette: 0.1 }))).toBe(5)
   })
@@ -107,6 +108,23 @@ describe("class: lens parts at 5, grain at 7", () => {
     ])
     // The split is valid: lens, print, grain.
     expect(styled([lensOnly, { type: "posterize" }, grainOnly]).errors).toEqual([])
+  })
+  it("before a dither, which adds noise of its own, offers grain 0 rather than a split", () => {
+    const dots = { type: "quantize", roles: ["ink", "paper"], dither: "blue" }
+    expect(styled([{ type: "film" }, dots]).errors).toContain(
+      "style[1]: `quantize` (print) comes after style[0] `film` (lens through grain): the order is paint, tone, line, material, lens, print, grain; move `quantize` before `film`, or give `film` grain 0 (the stage after it adds noise of its own, and a chain keeps one noise source)",
+    )
+    // The fix it offers is valid; the split would not be (two noise sources).
+    expect(styled([lensOnly, dots]).errors).toEqual([])
+    expect(styled([lensOnly, dots, grainOnly]).errors).toEqual(["style[2]: `film` adds noise, and so does style[1] `quantize`: keep one (two noise sources double the grain)"])
+  })
+  it("offers no split to a stage that belongs before the film's lens part", () => {
+    expect(styled([{ type: "film" }, { type: "invert" }]).errors).toEqual([
+      "style[1]: `invert` (tone) comes after style[0] `film` (lens through grain): the order is paint, tone, line, material, lens, print, grain; move `invert` before `film`",
+    ])
+  })
+  it("names two films by their places", () => {
+    expect(styled([grainOnly, lensOnly]).errors).toEqual(["style[1]: `film` (lens) comes after style[0] `film` (grain): the order is paint, tone, line, material, lens, print, grain; move style[1] before style[0]"])
   })
   it("refuses a lens stage after its grain, and itself after a print stage", () => {
     expect(styled([{ type: "film" }, { type: "boxblur" }]).errors[0]).toMatch(/^style\[1\]: `boxblur` \(lens\) comes after style\[0\] `film` \(lens through grain\)/)
@@ -208,11 +226,8 @@ describe("uniforms", () => {
       expect(u.nB).toBe(b.n)
       expect((u.wB as number[]).slice(0, b.n + 1)).toEqual(b.w.slice(0, b.n + 1))
     }
-    expect(grainCellPx(1.2, 4 / 3)).toBe(2)
-    expect(grainCellPx(1.2, 2)).toBe(2)
-    expect(grainCellPx(0.5, 1)).toBe(1)
-    expect(grainCellPx(0.5, 0.25)).toBe(1)
-    expect(grainCellPx(4, 2)).toBe(8)
+    // The grain's cell is in design px, not rounded to output px: the same cells at 1920, 2560 and 3840.
+    for (const w of [1920, 2560, 3840]) expect(job([{ type: "film", grainSize: 1.2 }], w, (w * 9) / 16).stages[0]!.uniforms.size).toBe(1.2)
   })
   it("widens both levels with its radius", () => {
     expect(sigmaA(1)).toBeGreaterThan(sigmaA(0))
@@ -221,6 +236,6 @@ describe("uniforms", () => {
   })
   it("gives a one-pass film only the uniforms its pass declares", () => {
     const u = job([grainOnly]).stages[0]!.uniforms
-    expect(Object.keys(u).sort()).toEqual(["bloom", "cell", "far", "focus", "grain", "halation", "halo", "mixB", "threshold", "vignette"])
+    expect(Object.keys(u).sort()).toEqual(["bloom", "far", "focus", "grain", "halation", "halo", "mixB", "size", "threshold", "vignette"])
   })
 })

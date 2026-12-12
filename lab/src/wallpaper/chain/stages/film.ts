@@ -29,8 +29,9 @@
 // already a blurred level, so the gaps do not show). The GLSL loops have
 // constant bounds.
 //
-// Grain: the prelude's PCG hash per integer output pixel at `grainSize` cells
-// (rounded to whole output px, at least 1; triangular, two hashes), plus a
+// Grain: the prelude's PCG hash per grain cell, `grainSize` design px square
+// and counted in whole cells from the canvas's corner (an exact integer hash,
+// and the same cells at every output size; triangular, two hashes), plus a
 // clumping octave of value noise at twice the cell, shaped by 4 l (1 - l)
 // so midtones carry it and black and white stay clean. Multiplied by the
 // quiet weight `hf`: the bar band stays calm. Bloom, halation and the
@@ -39,8 +40,10 @@
 // Class: film splits itself. Its lens parts (bloom, halation, vignette) sit
 // at class 5 and its grain at class 7, so a film with both spans 5 to 7 and
 // no stage of class 6 (a print) may follow it; split it into a lens film
-// (grain 0) before the print and a grain-only film after it. A film with
-// only grain is a grain stage (7).
+// (grain 0) before the print and a grain-only film after it (or, when the
+// print adds noise, as a dither does, give it grain 0). A film with only
+// grain is a grain stage (7); any other film, every part at 0 included, is
+// lens (5).
 
 import type { Params } from "../../catalog.ts"
 import type { ConvPass, ConvStage, StageClass } from "../types.ts"
@@ -70,8 +73,6 @@ export const sigmaB = (radius: number) => 12 + 36 * radius
 /** How far the composite weighs level B over level A at a radius 0..1. */
 export const mixB = (radius: number) => 0.25 + 0.5 * radius
 
-/** Output px per grain cell: `grainSize` design px at `k` output px each, whole, at least 1. */
-export const grainCellPx = (grainSize: number, k: number) => Math.max(1, Math.round(grainSize * k))
 
 /** Whether these params draw the glow (bloom or halation): the six-pass form. */
 export const glows = (p: Params) => (p.bloom as number) > 0 || (p.halation as number) > 0
@@ -157,18 +158,21 @@ uniform float $mixB;
 uniform float $halation;
 uniform vec3 $halo;
 uniform float $grain;
-uniform int $cell;
+uniform float $size;
 uniform float $vignette;
 uniform vec2 $focus;
 uniform float $far;
 vec3 $screen(vec3 a, vec3 b) { return 1.0 - (1.0 - a) * (1.0 - clamp(b, 0.0, 1.0)); }
-// Zero-mean grain about -1.2..1.2: a triangular hash per cell plus a clumping value-noise octave at twice the cell.
-float $noise(ivec2 ip) {
-  ivec2 q = ip / $cell;
+// Zero-mean grain about -1.2..1.2 at design px p: a triangular hash per
+// grain cell ($size design px, whole cells counted from the canvas's corner,
+// so every output size hashes the same cells) plus a clumping value-noise
+// octave at twice the cell.
+float $noise(vec2 p) {
+  ivec2 q = ivec2(floor(p / $size));
   float fine = sHash01(q, $seed) + sHash01(q, $seed ^ 0x9e3779b9u) - 1.0;
-  int cc = 2 * $cell;
-  ivec2 g = ip / cc;
-  vec2 f = (vec2(ip - g * cc) + 0.5) / float(cc);
+  vec2 u = p / (2.0 * $size);
+  ivec2 g = ivec2(floor(u));
+  vec2 f = fract(u);
   f = f * f * (3.0 - 2.0 * f);
   uint s2 = $seed ^ 0x85ebca6bu;
   float v00 = sHash01(g, s2);
@@ -192,7 +196,7 @@ ${
 }  float d = clamp(length(p - $focus) / $far, 0.0, 1.0);
   c *= 1.0 - $vignette * d * d;
   float l = clamp(luma(c), 0.0, 1.0);
-  c += $grain * 4.0 * l * (1.0 - l) * hf * $noise(ip);
+  c += $grain * 4.0 * l * (1.0 - l) * hf * $noise(p);
   return vec4(c, 1.0);
 }
 `
@@ -201,9 +205,13 @@ const num = (min: number, max: number, def: number, help: string) => ({ kind: "n
 
 export const film: ConvStage = {
   type: "film",
-  class: (p: Params): StageClass => (lens(p) ? 5 : 7),
-  lastClass: (p: Params): StageClass => ((p.grain as number) > 0 ? 7 : lens(p) ? 5 : 7),
-  split: "give it grain 0 and end the chain with a second `film` that has only grain (bloom, halation and vignette 0)",
+  // Only grain: a grain stage. Anything else (every part at 0 included, which changes nothing) is lens.
+  class: (p: Params): StageClass => (!lens(p) && (p.grain as number) > 0 ? 7 : 5),
+  lastClass: (p: Params): StageClass => ((p.grain as number) > 0 ? 7 : 5),
+  split: {
+    clean: "split `film`: give it grain 0 and end the chain with a second `film` that has only grain (bloom, halation and vignette 0)",
+    noisy: "give `film` grain 0 (the stage after it adds noise of its own, and a chain keeps one noise source)",
+  },
   kind: "convolution",
   help: "The scene photographed on film: highlights over threshold bloom softly (radius widens the glow), a rim tinted toward halationColor lights the dark side of the brightest edges, a vignette darkens the corners away from the focus, and a tonal grain sits in the midtones (grainSize design px). Its lens parts are class 5 and its grain class 7: with both, no print stage may follow it (split it into a lens film with grain 0 and a grain-only film). Grain over 0 adds noise.",
   params: {
@@ -213,7 +221,7 @@ export const film: ConvStage = {
     halation: num(0, 1, 0.25, "how strongly a tinted rim lights the dark side of bright edges (0: none)"),
     halationColor: { kind: "color", default: "horizon", help: "the halation rim's color: a role (a warm one, such as horizon or red, reads as film)" },
     grain: num(0, 0.2, 0.05, "the grain's strength in the midtones (0: none; it fades to nothing in black and white)"),
-    grainSize: num(0.5, 4, 1.2, "the grain's cell, design px (rounded to whole output px, at least 1), with a clumping octave at twice it"),
+    grainSize: num(0.5, 4, 1.2, "the grain's cell, design px (the same cells at every output size; an output too small to draw one shows a pixel), with a clumping octave at twice it"),
     vignette: num(0, 0.5, 0.08, "how far the corners farthest from the focus darken (0: none)"),
   },
   example: { type: "film", bloom: 0.35, threshold: 0.72, radius: 0.6, halation: 0.25, halationColor: "horizon", grain: 0.05, grainSize: 1.2, vignette: 0.08 },
@@ -246,7 +254,7 @@ export const film: ConvStage = {
       halation: p.halation as number,
       halo: ctx.color(p.halationColor),
       grain: p.grain as number,
-      cell: grainCellPx(p.grainSize as number, ctx.k),
+      size: p.grainSize as number,
       vignette: p.vignette as number,
       focus: [fx, fy],
       far,

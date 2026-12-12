@@ -185,8 +185,13 @@ export function validateStyle(raw: unknown, o: StyleOptions): StyleResult {
     const b = entries[first]!
     const spans = lasts[first]! !== classes[first]!
     const was = spans ? `${className(classes[first]!)} through ${className(lasts[first]!)}` : className(classes[first]!)
-    const split = spans && b.def.split && c >= classes[first]! ? `, or split \`${b.def.type}\`: ${b.def.split}` : ""
-    err(`style[${e.i}]`, `\`${e.def.type}\` (${className(c)}) comes after style[${b.i}] \`${b.def.type}\` (${was}): the order is ${ORDER}; move \`${e.def.type}\` before \`${b.def.type}\`${split}`)
+    // A stage that belongs after the spanning stage's own class (between its parts) can stay where it is
+    // if the spanning stage gives up its late part: split it around a quiet stage; drop that part before a
+    // noisy one (a split would hold two noise sources).
+    const fix = spans && b.def.split && c >= classes[first]! ? (e.def.addsNoise?.(e.stage) === true ? b.def.split.noisy : b.def.split.clean) : null
+    // Two of one type read as themselves: "move style[1] before style[0]", not "move `film` before `film`".
+    const move = e.def.type === b.def.type ? `move style[${e.i}] before style[${b.i}]` : `move \`${e.def.type}\` before \`${b.def.type}\``
+    err(`style[${e.i}]`, `\`${e.def.type}\` (${className(c)}) comes after style[${b.i}] \`${b.def.type}\` (${was}): the order is ${ORDER}; ${move}${fix ? `, or ${fix}` : ""}`)
   })
   const prints = entries.filter((_, n) => classes[n] === PRINT_CLASS)
   if (prints.length > 1)
