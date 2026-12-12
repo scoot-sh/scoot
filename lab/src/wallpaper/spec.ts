@@ -30,7 +30,7 @@ import { ANCHOR_HELP, ANCHORS, MIRROR_SCALE, NAMED, SUN_ANCHOR, SUN_ANCHOR_HELP,
 import { BOXED, KEEP_CLEAR, isMirror, keepClearRules, subjectIndex, subjectPoint, type KeepClear } from "./keepclear.ts"
 import { composition, defaultGeometry, exportedAnchors } from "./render.ts"
 import { TERRAIN_SHAPE_HELP } from "./gl/shapes.ts"
-import { HORIZON_MIN, PROGRAM_EXAMPLES } from "./gl/prims.ts"
+import { HORIZON_MAX, HORIZON_MIN, PROGRAM_EXAMPLES } from "./gl/prims.ts"
 import { describeProps, SCENE3D_LIMITS } from "./gl/scene3d/layer.ts"
 import { scene3dIdCost } from "./gl/scene3d/prim.ts"
 import { propCounts, propLayout } from "./gl/scene3d/props/index.ts"
@@ -169,7 +169,7 @@ export const COMPOSITIONS: readonly SceneComposition[] = ["left", "center", "rig
 const COMPOSITION_HELP =
   'which third of the output the focal subject sits in, where the focus anchor resolves: "right" (the default; the side scoot\'s first columns leave open), "left" (shows on an empty workspace, covered once the first window opens) or "center" (shows on an empty workspace; the first window covers about half of it)'
 
-const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}, and a shader with program grooves) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}). Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.`
+const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}, and a shader with program grooves) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}), and a shader with program clouds whose top is above the bar's bottom or whose top plus feather is above the band's bottom. Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.`
 
 const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "keepClear", "pin", "layers", "style", "time", "variants"]
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"])
@@ -342,7 +342,7 @@ export function validateSpec(input: unknown): SpecResult {
   const grain = raw.grain ?? 0.04
   if (!isNum(grain) || grain < 0 || grain > 0.2) err("grain", "must be 0 to 0.2")
   const horizon = raw.horizon ?? 0.72
-  if (!isNum(horizon) || horizon < HORIZON_MIN || horizon > 0.95) err("horizon", `must be ${HORIZON_MIN} to 0.95`)
+  if (!isNum(horizon) || horizon < HORIZON_MIN || horizon > HORIZON_MAX) err("horizon", `must be ${HORIZON_MIN} to ${HORIZON_MAX}`)
   const composition_ = raw.composition
   if (composition_ !== undefined && !COMPOSITIONS.includes(composition_ as SceneComposition))
     err("composition", `must be "left", "center" or "right" (${typeof composition_ === "string" ? `got "${clip(composition_)}"` : `got ${composition_ === null ? "null" : typeof composition_}`}; absent means "right")`)
@@ -932,7 +932,7 @@ export function sceneJsonSchema(): object {
       description: { type: "string", maxLength: 200 },
       seed: { type: "integer", minimum: 0, maximum: 2147483647, default: 1 },
       grain: { type: "number", minimum: 0, maximum: 0.2, default: 0.04 },
-      horizon: { type: "number", minimum: HORIZON_MIN, maximum: 0.95, default: 0.72 },
+      horizon: { type: "number", minimum: HORIZON_MIN, maximum: HORIZON_MAX, default: 0.72 },
       composition: { enum: [...COMPOSITIONS], default: "right", description: `${COMPOSITION_HELP[0]!.toUpperCase()}${COMPOSITION_HELP.slice(1)}.` },
       keepClear: {
         type: "object",

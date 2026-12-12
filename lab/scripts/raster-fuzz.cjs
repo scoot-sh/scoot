@@ -302,6 +302,21 @@
 //     sea6_add 0.44-0.49, sea2_w 0.25 (warp6 beside them 0.45-0.49).
 //     GL=only N=40 SEED=33 (f162084, rebased as 014c466): max 0.54, the sea samples
 //     0.14 and 0.54.
+// The clouds program, recorded 2026-12-12 (4 vCPU container, load 0.4-2.0,
+// headless Chrome on SwiftShader (Subzero); blobs8 541-566 ms raw):
+//   PROGRAM_EVALS.clouds from interleaved draw timings (median of 7 and 9,
+//     three runs) against warp at 1920x1080: warp 81-82 ms at 12
+//     evaluations, 201-203 ms at 27 (about 7 ms an evaluation over the
+//     canvas once the ~19 ms draw overhead is taken off); clouds over a
+//     0.95 band, every pixel covered, no octave fine enough to skip: 79-81
+//     ms at 1 octave, 102-104 at 3, 136-138 at 6, and 82-84 at 6 over a 0.5
+//     band: about 7.2 evaluations fixed and 1.8 per octave over its band,
+//     set to 8 and 2. At coverage 0.001 the draw is no cheaper (126 ms: the
+//     noise runs before the threshold); at 0 it returns at once.
+//   Fixed cases (GL=only ONLY='^(clouds|warp6$)', two runs): clouds6
+//     0.44-0.46, clouds6_s12 0.48-0.50, clouds6_add 0.55-0.58, clouds6_half
+//     0.33-0.34, clouds2_w 0.29 (warp6 beside them 0.41-0.50). With N=40
+//     SEED=5: median 0.41, p90 0.77, max 0.87 (an outline: no GL layer).
 // rooftop (2026-12-01, 4 vCPU container, blobs8 626-753 ms raw):
 // ONLY='^rooftop|^blobs8' TYPES=rooftop N=40 SEED=8 and SEED=9: random max
 // 0.39 and 0.50 (median 0.20); rooftop_max 0.14-0.16, rooftop_left
@@ -649,6 +664,15 @@ const FIXED = {
   sea6_steep: { version: 1, horizon: 0.3, layers: [{ type: "sun", r: 60, y: { at: "horizon", d: -0.05 } }, { type: "shader", program: "sea", octaves: 6, scale: 12, swell: 3, stretch: 0.25, angle: 45 }] },
   sea6_add: { version: 1, horizon: 0.3, layers: [{ type: "sky" }, { type: "shader", program: "sea", octaves: 6, scale: 0.2, blend: "add" }] },
   sea2_w: { version: 1, horizon: 0.3, layers: [{ type: "shader", program: "sea", octaves: 2, scale: 0.2 }, W] },
+  // Clouds at their most expensive: the lowest horizon (the widest band),
+  // from the canvas's top (keepClear off), six octaves none of which is fine
+  // enough to skip (scale 0.2), every pixel covered (no early return); then
+  // the widest warp and cells, the add blend, half size, and under a mirror.
+  clouds6: { version: 1, horizon: 0.95, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "sun", r: 60, y: { at: "horizon", d: -0.05 } }, { type: "shader", program: "clouds", colors: ["ground", "sky-mid", "glow", "sun"], octaves: 6, scale: 0.2, coverage: 1, top: 0, bottom: 1 }] },
+  clouds6_s12: { version: 1, horizon: 0.95, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "clouds", colors: ["ground", "sky-mid", "glow", "sun"], octaves: 6, scale: 12, warp: 2, stretch: 0.25, angle: 45, coverage: 1, top: 0, bottom: 1 }] },
+  clouds6_add: { version: 1, horizon: 0.95, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "clouds", colors: ["ground", "sky-mid", "glow", "sun"], octaves: 6, scale: 0.2, coverage: 1, top: 0, bottom: 1, blend: "add" }] },
+  clouds6_half: { version: 1, horizon: 0.95, keepClear: { bar: false }, layers: [{ type: "sky" }, { type: "shader", program: "clouds", colors: ["ground", "sky-mid", "glow", "sun"], octaves: 6, scale: 0.2, coverage: 1, top: 0, bottom: 1, resolution: 0.5 }] },
+  clouds2_w: { version: 1, horizon: 0.5, keepClear: { bar: false }, layers: [{ type: "shader", program: "clouds", colors: ["ground", "sky-mid", "glow", "sun"], octaves: 2, scale: 0.2, coverage: 1, top: 0, bottom: 0.5 }, W] },
 }
 
 // GL=cap: two GL layers against three (validated one layer at a time).

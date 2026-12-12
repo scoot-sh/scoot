@@ -15,7 +15,8 @@
 // waves, water, forest, cypresses, terrain3d) has its top in seeded noise
 // or a mesh, and fields (sky, fill, glow, blob, stars, aurora, columns,
 // halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
-// faint or full-canvas by design (stars, and their trails, keep the bar band empty already), and
+// faint or full-canvas by design (stars, and their trails, keep the bar band empty already;
+// a clouds shader has a rule of its own on its cover, cloudsInBar), and
 // `rooftop` scales its props so nothing it draws can reach the band.
 
 import { isSubject, PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
@@ -206,13 +207,33 @@ function oneWindow(comp: Composition): { one: DefaultLayout | null; cover: Cover
 }
 
 /**
+ * Why a clouds shader would cloud the bar band, or null when it leaves it
+ * clear. Clouds are soft, so the rule is on their cover, not a box: none
+ * above the bar's bottom (`top` at or below it), and fully faded in (`top`
+ * plus `feather`) no higher than the band's bottom (the bar plus the
+ * margin). A band that ends before it starts draws nothing.
+ */
+export function cloudsInBar(l: Params, comp: Composition, band: number, subject: { x: number; y: number } | null = null, named?: NamedPoints): string | null {
+  if (l.type !== "shader" || l.program !== "clouds") return null
+  const top = resolvePos(l.top, "y", comp, subject, named)
+  const bottom = Math.min(resolvePos(l.bottom, "y", comp, subject, named), comp.horizon)
+  if (bottom <= top) return null
+  const full = top + n(l.feather)
+  if (top >= comp.barBottom && full >= band) return null
+  const fade = Math.ceil(band - comp.barBottom)
+  const where = top < comp.barBottom ? `starts at y ${px(top)}, inside the bar band (the bar ends at y ${px(comp.barBottom)})` : `is not fully faded in until y ${px(full)}, inside the bar band (above y ${px(band)})`
+  return `the clouds layer ${where}: set top to "bar" with a feather of at least ${fade}, or a top below y ${Math.ceil(band)}${typeof l.opacity === "number" ? `, make it fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`
+}
+
+/**
  * The keep-clear rules for a normalized spec, at `comp` (the default
  * output, in design px, where 1 design px is 1 output px):
  * `named` holds the scene3d layers' exported anchors (positions at one land
  * where the renderer puts them).
  * - an error for each boxed layer drawn at `opacity` KEEP_CLEAR.opacity or
  *   more whose box reaches into the bar band (to barBottom plus `margin`
- *   of the height), unless `keepClear.bar` is false;
+ *   of the height), and for each such clouds shader whose cover does
+ *   (cloudsInBar), unless `keepClear.bar` is false;
  * - a warning for each subject whose body the one-window layout mostly
  *   covers (the critique's own check: under half its width shows), except
  *   a counterweight (its x mirrors the subject).
@@ -224,9 +245,13 @@ export function keepClearRules(layers: readonly Params[], comp: Composition, opt
   const band = comp.barBottom + opts.margin * comp.H
   const { one, cover } = oneWindow(comp)
   layers.forEach((l, i) => {
+    const faint = typeof l.opacity === "number" && l.opacity < KEEP_CLEAR.opacity
+    if (opts.bar && !faint) {
+      const msg = cloudsInBar(l, comp, band, subject, named)
+      if (msg) errors.push({ at: `layers[${i}]`, message: msg })
+    }
     const b = layerBox(l, comp, subject, named)
     if (!b) return
-    const faint = typeof l.opacity === "number" && l.opacity < KEEP_CLEAR.opacity
     if (opts.bar && !faint && b.y0 !== null && b.y1 !== null && b.y0 < band && b.y1 > 0 && b.x1 > 0 && b.x0 < comp.W)
       errors.push({
         at: `layers[${i}]`,
