@@ -597,7 +597,11 @@ a pack is as trusted as the flake input that supplies it: pin the
 input. An entry is a path (`./looks`, `inputs.<name>.lookPacks.<pack>`)
 or an absolute string (`"${inputs.friend}/looks"`). A derivation output
 not yet built is built during evaluation, which fails where import from
-derivation is disabled.
+derivation is disabled. An entry can also be an add-on look package
+(`pkgs.scoot-look-evergreen`, from the overlay): evaluation fails with
+nixpkgs' unfree refusal unless you allow it
+([Add-on looks](../scoot/theming.md#add-on-looks)), and any other package
+fails.
 
 > **Symptom:** ``programs.scoot.looks: look name `twin` is declared twice
 > with different sources: /nix/store/...-source/dup/one and
