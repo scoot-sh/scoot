@@ -750,7 +750,8 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   (rain on glass, below), `grooves` (the groove sun, below), `sea` (an
   open sea in perspective with a glitter path under the sun, below),
   `clouds` (a lit cloud deck, below), `mist` (a bank of fog between
-  ridges, below) and `aurora` (curtains of light, below). `colors` is a ramp of 2 to 5 roles; `scale`,
+  ridges, below), `aurora` (curtains of light, below) and `nebula` (a deep
+  night sky with stars and a moon, below). `colors` is a ramp of 2 to 5 roles; `scale`,
   `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, `top`,
   `bottom` and `feather` limit it to a soft-edged band, and `left` and
   `right` clip it with hard edges. Raw GLSL is not accepted (a
@@ -1039,9 +1040,9 @@ sharp, bright lower hem that folds in S-bends, its light combed into fine
 vertical rays and fading upward from the hem color through the body into
 the crown. The curtains behind stand higher and dimmer. It adds light, so
 stars and sky show through, and it needs `"blend": "add"` (a layer without
-it is refused). The light it adds is capped at 0.8 of a color, so the
-brightest hem never burns out. On a light look's pale sky it reads faint:
-it is for night scenes.
+it is refused). Each aurora layer adds at most 0.8 of a color. That caps
+the light it adds, not the result: over a pale sky, or with a second aurora
+layer, a bright hem still clips toward white, so it is for night scenes.
 
 ```json
 { "type": "shader", "program": "aurora", "blend": "add",
@@ -1074,6 +1075,65 @@ it is for night scenes.
 
 `curtains`, `hem`, `fold`, `height` and `rays` belong to `aurora` alone:
 another program refuses them.
+
+#### Deep sky: `program: "nebula"`
+
+`nebula` paints a whole night sky over its band, opaque: a faint nebula of
+two colors threaded by dark dust lanes, a star field from faint specks to a
+few bright stars with a soft cross, and, if you want one, a shaded moon. It
+is meant to be very dark and quiet, so it sits well behind dark windows; on
+a light look's pale void it reads as a gray day sky. It is refused with
+`"blend": "add"`.
+
+```json
+{ "type": "shader", "program": "nebula",
+  "colors": [{ "mix": ["sky-top", "black"], "t": 0.5 }, { "mix": ["ground", "black"], "t": 0.55 },
+             { "mix": ["magenta", "black"], "t": 0.15 }, { "mix": ["blue", "black"], "t": 0.1 }, "paper"],
+  "top": "bar", "feather": 90, "bottom": "horizon",
+  "x": { "at": "focus", "d": -0.4 }, "y": 0.44, "reach": 170,
+  "scale": 2.4, "warp": 1.1, "stretch": 2.2, "angle": 332, "octaves": 4, "dust": 0.7,
+  "stars": 0.6, "starSize": 0.8, "bright": 0.2,
+  "moon": 30, "moonX": { "at": "focus", "d": 0.06 }, "moonY": 0.24, "phase": 0.16, "maria": 0.6 }
+```
+
+- **`colors`**: exactly 5 roles: the void (the sky itself), the dust, two
+  emission colors and the stars and moon. Any other count is refused.
+- **`x`**, **`y`** (default the focus, 0.35): the nebula's center.
+- **`reach`** (0 to 900 px at 1080p, default 220): the glow fades by e at
+  `reach` from its center, `sqrt(stretch)` times further along `angle`, and
+  stops at about 2.5 times that. 0 leaves only stars and the moon.
+- **`scale`**, **`warp`**, **`octaves`**, **`angle`**, **`stretch`**: the
+  glow's noise, as for the other programs. `stretch` above 2 lays it out as
+  a long band, like the Milky Way.
+- **`dust`** (0 to 1, default 0.5): how dark the dust lanes are. They run
+  where the two emissions meet, and pass red more than blue.
+- **`stars`** (0 to 1, default 0.5): how many stars. Most are faint and a
+  few bright; each is tinted a little toward one emission or the other.
+- **`starSize`** (0.3 to 1.5 px at 1080p, default 0.8): their size. A
+  smaller star is also fainter: one under a pixel spreads its light over
+  the pixel. A star keeps its light at any output size, so a 4K bake has
+  the same sky.
+- **`bright`** (0 to 0.5, default 0.15): the share of the largest stars
+  drawn bright, with a soft cross.
+- **`moon`** (0 to 160 px at 1080p, default 0: none): the moon's radius,
+  at **`moonX`**, **`moonY`** (default the focus, 0.3). **`phase`** (0 to 1,
+  default 0.3) lights it: 0 new, 0.25 lit on the right, 0.5 full, 0.75 lit
+  on the left. **`maria`** (0 to 1, default 0.5) darkens its seas. Its
+  night side keeps a faint earthshine, and a faint halo reaches one radius
+  past its edge.
+- **The bar band**: a nebula is held to the same rule as clouds, mist and
+  aurora, so neither its stars nor its glow sit under the bar. Its `top`
+  must be at or below the bar's bottom, and it must be fully faded in
+  (`top` plus `feather`) by the band's bottom: `"top": "bar"` with a
+  `feather` of 90 does it at the default margin. Put a sky layer in the
+  void's color behind it. The moon is a crisp body, and its halo reaches
+  one radius past its edge, so its light (`moonY` less twice `moon`, at
+  1080p) must be below the band. Each message names the fix. Both rules
+  are waived by `keepClear.bar: false` or an `opacity` under 0.5.
+
+`reach`, `dust`, `stars`, `starSize`, `bright`, `moon`, `moonX`, `moonY`,
+`phase` and `maria` belong to `nebula` alone, and `x` and `y` to `grooves`
+and `nebula`: another program refuses them.
 
 A program writes either opaque color inside its band, as the current
 programs do, or a density: premultiplied color with its own coverage, so its
@@ -1108,6 +1168,10 @@ for a design:
   of the canvas, 1.6 at `resolution` 0.5. `aurora` costs 1 evaluation
   plus 7 per curtain over its band, and always the `add` blend's 0.65:
   about 5.4 for three curtains from the bar to a horizon at 0.74.
+  `nebula` costs, over its band, 0.5 evaluations, its stars 7.5 plus 4.5
+  times `starSize` and its moon 1.5, and over its glow's box 4 plus 3.4
+  per octave: about 7.7 for Deep sky's. Each part fits a scene alone at its
+  most; all three at their most do not.
 - A terrain's cost grows with `detail` (vertices), octaves, the lit hours
   (`golden`, `blue`) and its shadow bake, and with steep land (`amp` large
   for its `scale`), which stands its triangles up toward the camera. Its

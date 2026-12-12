@@ -14,7 +14,7 @@ import { box, CANVAS, clamp01, COST, span } from "../cost.ts"
 import { f } from "../svg.ts"
 import type { ColorRef } from "../palette.ts"
 import type { GrooveDisc, ShaderJob, TerrainJob } from "./jobs.ts"
-import { AURORA, BLENDS, CLOUDS, MIST, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
+import { AURORA, BLENDS, CLOUDS, MIST, NEBULA, nebulaRadius, PROGRAM_EVALS, PROGRAM_HELP, PROGRAMS, type Blend, type Program } from "./programs.ts"
 import { checkLight, HOUR_LIGHT, HOURS, presetNote, resolveLight, type HourLight } from "./light.ts"
 import { checkShape, resolveShape, SHAPE_AMP, SHAPE_PARAMS, SHAPES, shapeNoiseEvals, shapeNote, type Shape, type ShapeParam } from "./shapes.ts"
 
@@ -59,6 +59,12 @@ export function shaderBand(p: Params): number {
 export function shaderEvals(p: Params): number {
   const e = PROGRAM_EVALS[p.program as Program] ?? PROGRAM_EVALS.warp
   if (p.program === "grooves") return e.fixed * discShare(p)
+  if (p.program === "nebula") {
+    // Stars and moon over the band; the glow and its noise only over its box.
+    const covered = shaderBand(p) * span(p.left ?? 0, p.right ?? 1)
+    const band = e.fixed + (N(p.stars ?? NEBULA.stars) > 0 ? (e.stars ?? 0) + (e.perStarSize ?? 0) * N(p.starSize ?? NEBULA.starSize) : 0) + (N(p.moon ?? NEBULA.moon) > 0 ? (e.moon ?? 0) : 0)
+    return band * covered + ((e.glow ?? 0) + e.perOctave * N(p.octaves)) * Math.min(covered, nebulaShare(p))
+  }
   const inside = e.perOctave * N(p.octaves) + (e.area ?? 0) + (e.perDensity ?? 0) * N(p.density ?? RAIN.density) + (e.perStreak ?? 0) * N(p.streaks ?? RAIN.streaks) + (e.perCurtain ?? 0) * N(p.curtains ?? AURORA.curtains)
   const covered = shaderBand(p) * span(p.left ?? 0, p.right ?? 1)
   return e.fixed * (e.banded ? covered : 1) + inside * covered
@@ -97,6 +103,16 @@ export function discShare(p: Params): number {
   return box(2 * r, Math.min(2 * r * (1 - N(p.tilt)), span(p.top, p.bottom) * CANVAS.h))
 }
 
+/**
+ * The share of the canvas a nebula's glow covers: the box around its
+ * reach (nebulaRadius), no taller than its band. Unplaced, so costed as if
+ * it lay wholly on the canvas, like every box; 0 with no glow (reach 0).
+ */
+export function nebulaShare(p: Params): number {
+  const r = nebulaRadius(N(p.reach ?? NEBULA.reach), N(p.warp), N(p.stretch), CANVAS.h)
+  return box(2 * r, Math.min(2 * r, span(p.top, p.bottom) * CANVAS.h))
+}
+
 /** A grooves layer to start from (describeCatalog lists it with the program): a record sun setting into the horizon. */
 export const GROOVES_EXAMPLE: Params = {
   type: "shader",
@@ -118,6 +134,10 @@ export const GROOVES_EXAMPLE: Params = {
 /** A grooves-only param. */
 const GROOVES = { param: "program", is: ["grooves"] } as const
 const g = (def: ParamDef): ParamDef => ({ ...def, only: GROOVES })
+/** x and y: the grooves disc's center, or the nebula's. */
+const CENTERED = { param: "program", is: ["grooves", "nebula"] } as const
+const NEBULA_ONLY = { param: "program", is: ["nebula"] } as const
+const nebulaOnly = (def: ParamDef): ParamDef => ({ ...def, only: NEBULA_ONLY })
 const SEA = { param: "program", is: ["sea"] } as const
 const seaOnly = (def: ParamDef): ParamDef => ({ ...def, only: SEA })
 const CLOUDS_ONLY = { param: "program", is: ["clouds"] } as const
@@ -203,6 +223,7 @@ export const PROGRAM_EXAMPLES: Record<Program, Params> = {
   sea: { type: "shader", program: "sea", colors: ["ground", "horizon", "sky-mid", "sun"], scale: 6, octaves: 4, stretch: 2.5 },
   clouds: { type: "shader", program: "clouds", colors: [{ mix: ["sky-mid", "ground"], t: 0.35 }, "haze", "glow", "sun"], top: "bar", feather: 120, bottom: "horizon", scale: 3, stretch: 1.6, octaves: 5, coverage: 0.4, resolution: 0.5 },
   mist: { type: "shader", program: "mist", colors: ["far", "haze", "glow"], top: { at: "horizon", d: -0.25 }, feather: 80, floor: { at: "horizon", d: 0.03 }, rise: 70, fog: 4, wisp: 0.8, scale: 2.2, stretch: 3.5, octaves: 5, resolution: 0.5 },
+  nebula: { type: "shader", program: "nebula", colors: [{ mix: ["sky-top", "black"], t: 0.5 }, { mix: ["ground", "black"], t: 0.55 }, { mix: ["magenta", "black"], t: 0.15 }, { mix: ["blue", "black"], t: 0.1 }, "paper"], top: "bar", feather: 90, bottom: "horizon", x: { at: "focus", d: -0.4 }, y: 0.44, reach: 170, scale: 2.4, warp: 1.1, octaves: 4, stretch: 2.2, angle: 332, dust: 0.7, stars: 0.6, bright: 0.2, moon: 30, moonX: { at: "focus", d: 0.06 }, moonY: 0.24, phase: 0.16, maria: 0.6 },
   aurora: { type: "shader", program: "aurora", colors: [{ mix: ["green", "white"], t: 0.25 }, "green", { mix: ["magenta", "blue"], t: 0.4 }], blend: "add", top: "bar", feather: 120, bottom: "horizon", hem: { at: "horizon", d: -0.15 }, curtains: 2, fold: 0.6, height: 150, rays: 0.6, scale: 1.6 },
 }
 
@@ -265,8 +286,15 @@ export const GL_PRIMITIVES: Primitive[] = [
       size: { ...num(0.4, 2.5, RAIN.size, "rain: drop and streak size (1: drops about 7 to 16 px across at 1080p)"), absent: "left out: 1 (rain only)" },
       streaks: { ...int(0, 48, RAIN.streaks, "rain: trails running down the glass"), absent: "left out: 30 (rain only)" },
       opacity: num(0, 1, 1, "opacity"),
-      x: g({ kind: "pos", axis: "x", default: "focus", help: "grooves: the disc's center" }),
-      y: g({ kind: "pos", axis: "y", default: { at: "horizon", d: -0.1 }, help: "grooves: the disc's center (on the horizon with bottom: \"horizon\" to set it)" }),
+      x: { kind: "pos", axis: "x", default: "focus", help: "grooves: the disc's center; nebula: the glow's center", only: CENTERED },
+      y: {
+        kind: "pos",
+        axis: "y",
+        default: { at: "horizon", d: -0.1 },
+        help: "grooves: the disc's center (on the horizon with bottom: \"horizon\" to set it; left out: 0.1 of the height above the horizon, { at: \"horizon\", d: -0.1 }); nebula: the glow's center (left out: 0.35)",
+        only: CENTERED,
+        defaultFrom: (named) => (named.program === "nebula" ? 0.35 : { at: "horizon", d: -0.1 }),
+      },
       r: g(num(40, 600, 200, "grooves: the disc's radius, px")),
       tilt: g(num(0, 0.6, 0, "grooves: the record tilted away: its height is 1 - tilt of its width")),
       label: g({ kind: "color", default: "accent", help: "grooves: the label's color" }),
@@ -304,6 +332,16 @@ export const GL_PRIMITIVES: Primitive[] = [
       fold: auroraOnly(num(0, 1, AURORA.fold, "aurora: how far the hems fold into S-bends (each rises up to 120 px times fold above its baseline, at 1080p)")),
       height: auroraOnly(num(20, 600, AURORA.height, "aurora: how tall the curtains glow: their light falls by e every height px above the hem, at 1080p")),
       rays: auroraOnly(num(0, 1, AURORA.rays, "aurora: how strongly the curtains are combed into vertical rays (0: smooth)")),
+      reach: nebulaOnly(num(0, 900, NEBULA.reach, "nebula: how far the glow reaches from x, y: it fades by e at reach px (at 1080p), sqrt(stretch) times further along the angle, and nothing is drawn past about 2.5 times that (0: no nebula, only stars and the moon)")),
+      dust: nebulaOnly(num(0, 1, NEBULA.dust, "nebula: how dark the dust lanes through the glow are (0: none)")),
+      stars: nebulaOnly(num(0, 1, NEBULA.stars, "nebula: how many stars (the share of star cells holding one; 0: none)")),
+      starSize: nebulaOnly(num(0.3, 1.5, NEBULA.starSize, "nebula: the stars' size, px at 1080p (the brightest about 1.6 times it; smaller stars are also fainter)")),
+      bright: nebulaOnly(num(0, 0.5, NEBULA.bright, "nebula: the share of the largest stars drawn bright, with a soft cross")),
+      moon: nebulaOnly(num(0, 160, NEBULA.moon, "nebula: the moon's radius, px at 1080p (0: no moon)")),
+      moonX: nebulaOnly({ kind: "pos", axis: "x", default: "focus", help: "nebula: the moon's center" }),
+      moonY: nebulaOnly({ kind: "pos", axis: "y", default: 0.3, help: "nebula: the moon's center; its top (moonY less moon) must stay below the bar band" }),
+      phase: nebulaOnly(num(0, 1, NEBULA.phase, "nebula: the moon's phase (0 new, 0.25 lit on the right, 0.5 full, 0.75 lit on the left)")),
+      maria: nebulaOnly(num(0, 1, NEBULA.maria, "nebula: how dark the moon's seas are (0: none)")),
     },
     check: (p) => {
       if (p.program === "sea" && (p.colors as unknown[]).length !== 4) return 'program "sea" takes 4 colors: deep water, the sky low, the sky high and the glint'
@@ -311,6 +349,8 @@ export const GL_PRIMITIVES: Primitive[] = [
       if (p.program === "mist" && (p.colors as unknown[]).length !== 3) return 'program "mist" takes 3 colors: shade, body and lit'
       if (p.program === "aurora" && (p.colors as unknown[]).length !== 3) return 'program "aurora" takes 3 colors: hem, body and crown'
       if (p.program === "aurora" && p.blend !== "add") return 'program "aurora" adds light: set blend to "add"'
+      if (p.program === "nebula" && (p.colors as unknown[]).length !== 5) return 'program "nebula" takes 5 colors: void, dust, the two emissions and the stars'
+      if (p.program === "nebula" && p.blend === "add") return 'program "nebula" paints a whole sky: leave blend "normal"'
       const l = p.left
       const r = p.right
       return typeof l === "number" && typeof r === "number" && r <= l ? "right must be right of left" : null
@@ -361,6 +401,20 @@ export const GL_PRIMITIVES: Primitive[] = [
         ...(p.program === "clouds" ? { coverage: N(p.coverage), softness: N(p.softness), lining: N(p.lining), thickness: N(p.thickness) } : {}),
         ...(p.program === "mist" ? { floor: e.y(p.floor), rise: N(p.rise), fog: N(p.fog), wisp: N(p.wisp) } : {}),
         ...(p.program === "aurora" ? { curtains: N(p.curtains), hem: e.y(p.hem), fold: N(p.fold), height: N(p.height), rays: N(p.rays) } : {}),
+        ...(p.program === "nebula"
+          ? {
+              center: [e.x(p.x), e.y(p.y)] as [number, number],
+              reach: N(p.reach),
+              dust: N(p.dust),
+              stars: N(p.stars),
+              starSize: N(p.starSize),
+              bright: N(p.bright),
+              moonAt: [e.x(p.moonX), e.y(p.moonY)] as [number, number],
+              moon: N(p.moon),
+              phase: N(p.phase),
+              maria: N(p.maria),
+            }
+          : {}),
       }
       if (p.program === "grooves") job.disc = grooveDisc(p, e)
       return embed(e, e.gl(job), job.blend)

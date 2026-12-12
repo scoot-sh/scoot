@@ -15,13 +15,15 @@
 // waves, water, forest, cypresses, terrain3d) has its top in seeded noise
 // or a mesh, and fields (sky, fill, glow, blob, stars, aurora, columns,
 // halftone, pattern, texture, shader, linework, shadowed, the filters) are soft,
-// faint or full-canvas by design (stars, and their trails, keep the bar band empty already;
-// a clouds, mist or aurora shader has a rule of its own on its cover, softInBar,
-// and an aurora one more on its hem, auroraHemInBar), and
+// faint or full-canvas by design (the `stars` layer, and its trails, keep the bar band empty already;
+// a clouds, mist, aurora or nebula shader has a rule of its own on its cover, softInBar,
+// so neither a nebula's stars nor its glow sit under the bar; an aurora has one more
+// on its hem, auroraHemInBar, and a nebula's moon, a crisp body, one on its
+// disc and halo, nebulaMoonInBar), and
 // `rooftop` scales its props so nothing it draws can reach the band.
 
 import { isSubject, PRIMITIVE_BY_TYPE, type Params } from "./catalog.ts"
-import { auroraHighestHem } from "./gl/programs.ts"
+import { auroraHighestHem, nebulaMoonReach } from "./gl/programs.ts"
 import { EMBLEM_BOX, type Emblem } from "./emblems.ts"
 import { OBSERVATORY_SCALE } from "./places/observatory.ts"
 import { skylineBox, skylineCeiling, skylineSubject } from "./places/skyline.ts"
@@ -209,10 +211,10 @@ function oneWindow(comp: Composition): { one: DefaultLayout | null; cover: Cover
 }
 
 /** The shader programs whose cover is soft, so the bar band's rule is on their band (softInBar), not a box. */
-export const SOFT_PROGRAMS = ["clouds", "mist", "aurora"] as const
+export const SOFT_PROGRAMS = ["clouds", "mist", "aurora", "nebula"] as const
 
 /**
- * Why a clouds, mist or aurora shader would cloud the bar band, or null
+ * Why a clouds, mist, aurora or nebula shader would cloud the bar band, or null
  * when it leaves it clear. They are soft, so the rule is on their cover, not a box:
  * none above the bar's bottom (`top` at or below it), and fully faded in
  * (`top` plus `feather`) no higher than the band's bottom (the bar plus the
@@ -250,14 +252,36 @@ export function auroraHemInBar(l: Params, comp: Composition, band: number, subje
 }
 
 /**
+ * Why a nebula's moon is in the bar band, or null: a moon (moon above 0)
+ * whose light (nebulaMoonReach: moonY less twice its radius, its halo
+ * included) reaches above the band's bottom, where any of it shows (inside
+ * the layer's band and the canvas). The moon is a crisp body, as a
+ * crescent is, and its halo is part of it.
+ */
+export function nebulaMoonInBar(l: Params, comp: Composition, band: number, subject: { x: number; y: number } | null = null, named?: NamedPoints): string | null {
+  if (l.type !== "shader" || l.program !== "nebula" || !(n(l.moon) > 0)) return null
+  const y = resolvePos(l.moonY, "y", comp, subject, named)
+  const x = resolvePos(l.moonX, "x", comp, subject, named)
+  // The halo reaches one radius past the limb: the light spans 2r around the center.
+  const top = nebulaMoonReach(y, n(l.moon), comp.H)
+  const lit = y - top
+  if (top >= band) return null
+  // Hidden: wholly outside the layer's band, or off the canvas.
+  if (y + lit <= resolvePos(l.top, "y", comp, subject, named) || top >= resolvePos(l.bottom, "y", comp, subject, named)) return null
+  if (y + lit <= 0 || x + lit <= 0 || x - lit >= comp.W) return null
+  return `the nebula's moon and its halo reach up to y ${px(top)}, into the bar band (above y ${px(band)}): set moonY below y ${Math.ceil(band + lit)}, or a smaller moon${typeof l.opacity === "number" ? `, make it fainter (opacity under ${KEEP_CLEAR.opacity})` : ""}, or set keepClear.bar to false`
+}
+
+/**
  * The keep-clear rules for a normalized spec, at `comp` (the default
  * output, in design px, where 1 design px is 1 output px):
  * `named` holds the scene3d layers' exported anchors (positions at one land
  * where the renderer puts them).
  * - an error for each boxed layer drawn at `opacity` KEEP_CLEAR.opacity or
  *   more whose box reaches into the bar band (to barBottom plus `margin`
- *   of the height), and for each such clouds or mist shader whose cover
- *   does (softInBar), and for each such aurora whose hem does (auroraHemInBar), unless `keepClear.bar` is false;
+ *   of the height), and for each such clouds, mist, aurora or nebula shader whose cover
+ *   does (softInBar), for each such aurora whose hem does (auroraHemInBar)
+ *   and for each such nebula whose moon or its halo does (nebulaMoonInBar), unless `keepClear.bar` is false;
  * - a warning for each subject whose body the one-window layout mostly
  *   covers (the critique's own check: under half its width shows), except
  *   a counterweight (its x mirrors the subject).
@@ -271,7 +295,7 @@ export function keepClearRules(layers: readonly Params[], comp: Composition, opt
   layers.forEach((l, i) => {
     const faint = typeof l.opacity === "number" && l.opacity < KEEP_CLEAR.opacity
     if (opts.bar && !faint) {
-      for (const msg of [softInBar(l, comp, band, subject, named), auroraHemInBar(l, comp, band, subject, named)]) if (msg) errors.push({ at: `layers[${i}]`, message: msg })
+      for (const msg of [softInBar(l, comp, band, subject, named), auroraHemInBar(l, comp, band, subject, named), nebulaMoonInBar(l, comp, band, subject, named)]) if (msg) errors.push({ at: `layers[${i}]`, message: msg })
     }
     const b = layerBox(l, comp, subject, named)
     if (!b) return
