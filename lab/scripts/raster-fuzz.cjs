@@ -311,8 +311,8 @@
 //     0.95 band, every pixel covered, no octave fine enough to skip: 79-81
 //     ms at 1 octave, 102-104 at 3, 136-138 at 6, and 82-84 at 6 over a 0.5
 //     band: about 7.2 evaluations fixed and 1.8 per octave over its band,
-//     set to 8 and 2. At coverage 0 the draw is no cheaper (126 ms: the
-//     noise runs before the threshold).
+//     set to 8 and 2. At coverage 0.001 the draw is no cheaper (126 ms: the
+//     noise runs before the threshold); at 0 it returns at once.
 //   Fixed cases (GL=only ONLY='^(clouds|warp6$)', two runs): clouds6
 //     0.44-0.46, clouds6_s12 0.48-0.50, clouds6_add 0.55-0.58, clouds6_half
 //     0.33-0.34, clouds2_w 0.29 (warp6 beside them 0.41-0.50). With N=40

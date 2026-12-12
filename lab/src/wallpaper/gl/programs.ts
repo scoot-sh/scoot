@@ -659,7 +659,7 @@ vec4 shadeA(vec2 p) {
   // fades out where it would alias.
   float wk = 1.0 - smoothstep(0.4, 1.2, foot);
   vec2 h = q * 0.5;
-  q += uWarp * 0.6 * wk * vec2(gnoise(h + vec2(3.1, 7.4)), gnoise(h + vec2(8.3, 2.8)));
+  q += uWarp * 0.6 * wk * vec2(gnoise(h + vec2(3.1, 7.4)), gnoise(h + vec2(6.9, 4.6)));
 
   // The density field: octaves of gradient noise, each twice as fine and
   // turned, with their gradient (gnoiseD: no second sample for the light).
@@ -693,15 +693,20 @@ vec4 shadeA(vec2 p) {
   }
   n /= total;
   g /= total;
-  // The field's deviation (gradient noise deviates about 0.3 of its range),
-  // and the part of it the octaves left out carry.
+  // The field's deviation: one octave of this gradient noise deviates 0.21
+  // (measured over 200k samples, tests/clouds.test.ts ports it), so the
+  // normalized sum deviates 0.21 sqrt(sum a^2) / sum a. The edge and the
+  // cores are shaped on a wider scale (0.3 an octave), a look choice; the
+  // part the octaves left out carry widens the edge.
+  float sd = 0.21 * sqrt(all2) / total;
   float sig = 0.3 * sqrt(all2) / total;
   float lost = 0.3 * sqrt(left) / total;
 
   // Coverage: the threshold the given share of a normal field lies above
-  // (the probit, from a logistic: ln(x / (1 - x)) / 1.7).
+  // (the probit, from a logistic: ln(x / (1 - x)) / 1.7), on the measured
+  // deviation, so coverage is the share of the deck covered.
   float c0 = clamp(uCoverage, 0.001, 0.999);
-  float t0 = sig * log((1.0 - c0) / c0) / 1.7;
+  float t0 = sd * log((1.0 - c0) / c0) / 1.7;
   float edge = uSoftness * 2.0 * sig + lost;
   float a = smoothstep(t0 - edge, t0 + edge, n);
   // Far off, the deck thins into the air: the last few px over the horizon clear.
@@ -731,7 +736,8 @@ vec4 shadeA(vec2 p) {
   float den = 1.36 - 1.2 * dot(ray, sun);
   float lobe = 0.064 / (den * sqrt(den));
   float thin = 1.0 - core;
-  c += uColors[3] * uLining * 1.6 * lobe * thin * thin * (0.4 + 0.6 * lit);
+  // Mixed toward the rim, not added: no channel clips to a hue of its own.
+  c = mix(c, uColors[3], clamp(uLining * 1.6 * lobe * thin * thin * (0.4 + 0.6 * lit), 0.0, 1.0));
   return vec4(clamp(c, 0.0, 1.0) * a, a);
 }`,
 }

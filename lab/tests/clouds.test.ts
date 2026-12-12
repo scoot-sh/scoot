@@ -52,13 +52,94 @@ describe("the clouds program", () => {
     expect(body).not.toMatch(/uTime|iTime/)
     // Beer law: light falls off as exp(-optical depth), floored so no denormal reaches SwiftShader.
     expect(body).toMatch(/exp\(max\(-/)
-    // The silver lining scales with lining alone: lining 0 adds no rim.
-    expect(body).toMatch(/uColors\[3\] \* uLining \*/)
+    // The silver lining mixes toward the rim by lining alone: lining 0 mixes none, and nothing is added and clipped.
+    expect(body).toMatch(/c = mix\(c, uColors\[3\], clamp\(uLining \* /)
+    expect(body).not.toMatch(/c \+= uColors\[3\]/)
+    // The warp's offsets are scoot's own, not the domain-warping article's.
+    expect(body).not.toMatch(/vec2\(8\.3, 2\.8\)|vec2\(5\.2, 1\.3\)|vec2\(1\.7, 9\.2\)/)
   })
   it("reads every uniform it needs from the shared head", () => {
     const src = fragmentSource("clouds")
     for (const u of ["uCoverage", "uSoftness", "uLining", "uThickness", "uHorizon"]) expect(src, u).toContain(`uniform float ${u};`)
     expect(src).toContain("uniform vec2 uSun;")
+  })
+})
+
+// The prelude's gradient noise and the clouds' fbm, ported to JS (uint math
+// as GLSL does it): the coverage threshold rests on its deviation.
+const pcg = (v: number) => {
+  const s = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0
+  const w = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s) >>> 0, 277803737) >>> 0
+  return ((w >>> 22) ^ w) >>> 0
+}
+const hash2 = (x: number, y: number, seed: number) => pcg((Math.imul(x >>> 0, 1597334677) ^ Math.imul(y >>> 0, 3812015801) ^ seed) >>> 0)
+function gnoise(px: number, py: number, seed: number): number {
+  const ix = Math.floor(px)
+  const iy = Math.floor(py)
+  const fx = px - ix
+  const fy = py - iy
+  const fade = (f: number) => f * f * f * (f * (f * 6 - 15) + 10)
+  const corner = (x: number, y: number, a: number, b: number) => {
+    const h = hash2(x, y, seed)
+    return ((h & 65535) * (2 / 65535) - 1) * a + ((h >>> 16) * (2 / 65535) - 1) * b
+  }
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t
+  const ux = fade(fx)
+  return 1.2 * mix(mix(corner(ix, iy, fx, fy), corner(ix + 1, iy, fx - 1, fy), ux), mix(corner(ix, iy + 1, fx, fy - 1), corner(ix + 1, iy + 1, fx - 1, fy - 1), ux), fade(fy))
+}
+/** The clouds' fbm at a point, normalized, and sqrt(sum a^2) / sum a for its octaves. */
+function cloudField(x: number, y: number, octaves: number, seed: number): [number, number] {
+  let n = 0
+  let total = 0
+  let all2 = 0
+  let a = 0.5
+  for (let i = 0; i < octaves; i++) {
+    n += a * gnoise(x, y, seed)
+    total += a
+    all2 += a * a
+    const nx = 0.8 * x - 0.6 * y
+    const ny = 0.6 * x + 0.8 * y
+    x = 2 * nx + 13.1
+    y = 2 * ny + 7.7
+    a *= 0.5
+  }
+  return [n / total, Math.sqrt(all2) / total]
+}
+
+describe("clouds' coverage", () => {
+  // The deviation constant the shader's threshold uses.
+  const K = Number(/float sd = ([0-9.]+) \* sqrt\(all2\) \/ total;/.exec(PROGRAM_DEFS.clouds.body)?.[1])
+  const sample = (octaves: number, seed: number, count = 60000) => {
+    let r = 12345
+    const rnd = () => (r = (Math.imul(r, 1664525) + 1013904223) >>> 0) / 4294967296
+    const out: number[] = []
+    let k = 0
+    for (let i = 0; i < count; i++) {
+      const [n, kk] = cloudField(rnd() * 500 - 250, rnd() * 500 - 250, octaves, seed)
+      out.push(n)
+      k = kk
+    }
+    return { out, k }
+  }
+  it("models the field's deviation within 5% at every octave count", () => {
+    expect(K).toBeGreaterThan(0)
+    for (const octaves of [1, 3, 6]) {
+      const { out, k } = sample(octaves, 11)
+      const mean = out.reduce((a, b) => a + b, 0) / out.length
+      const sd = Math.sqrt(out.reduce((a, b) => a + (b - mean) ** 2, 0) / out.length)
+      expect(Math.abs((K * k) / sd - 1), `octaves ${octaves}: sd ${sd}`).toBeLessThan(0.05)
+    }
+  })
+  it("covers about the share asked: within 0.04 from 0.15 to 0.85", () => {
+    for (const [octaves, seed] of [[5, 11], [3, 7]] as const) {
+      const { out, k } = sample(octaves, seed)
+      for (const c of [0.15, 0.4, 0.6, 0.85]) {
+        // The shader's threshold (t0): the logistic probit on the modelled deviation.
+        const t0 = (K * k * Math.log((1 - c) / c)) / 1.7
+        const share = out.filter((n) => n > t0).length / out.length
+        expect(Math.abs(share - c), `coverage ${c}, octaves ${octaves}: ${share}`).toBeLessThan(0.04)
+      }
+    }
   })
 })
 
