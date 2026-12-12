@@ -205,6 +205,22 @@ describe("bar.toml path, look.nix and the title dot", () => {
     expect(lookNix(look, off)).toMatch(/\bapp-dot = (lib\.mkDefault )?false;/)
   })
 
+  it("lets the user's [minimap] app-colors win over the look's, as scootbar does", () => {
+    const look = PRESETS.find((p) => p.name === "afterglow")!.look
+    const r = resolveLook(look)
+    const withMinimap = (value?: boolean) => {
+      const t = parse(barToml(base)) as Record<string, unknown>
+      if (value !== undefined) t.minimap = { ...(t.minimap as object), "app-colors": value }
+      return desktopFromExamples({ bar: stringify(t) })
+    }
+    // afterglow keeps app colors out of its bar; a user's bar.toml can bring them back.
+    expect(barLook(look, r, withMinimap()).minimapAppColors).toBe(false)
+    expect(barLook(look, r, withMinimap(true)).minimapAppColors).toBe(true)
+    const hearth = PRESETS.find((p) => p.name === "hearth")!.look
+    expect(barLook(hearth, resolveLook(hearth), withMinimap(false)).minimapAppColors).toBe(false)
+    expect(barLook(hearth, resolveLook(hearth), withMinimap()).minimapAppColors).toBe(true)
+  })
+
   it("carries every module table of a generated bar into look.nix's settings", () => {
     for (const name of ["seed-1-calm-afterglow.toml", "seed-3-floating-afterglow.toml", "seed-4-flush-linen.toml"]) {
       const s = barSettings(goldenDesktop(name)) as Record<string, Record<string, unknown>>

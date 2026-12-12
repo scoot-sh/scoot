@@ -72,6 +72,8 @@ export interface DesktopConfig {
     bluetoothConnectedOnly: boolean
     /** window-title `app-dot`: unset is on, as scootbar's default. */
     titleDot?: boolean
+    /** minimap `app-colors`: unset leaves the look's key (scootbar's default, on). */
+    minimapAppColors?: boolean
     /**
      * Every module table of the bar.toml as written (`[network]`,
      * `[bell.notifications]`, `[media] max-width`, ...), so look.nix carries
@@ -229,6 +231,8 @@ export function desktopFromExamples(files: { scoot?: string; bar?: string; foot?
     d.bar.bluetoothConnectedOnly = tab(b.bluetooth)["connected-only"] === true
     const appDot = tab(b["window-title"])["app-dot"]
     if (typeof appDot === "boolean") d.bar.titleDot = appDot
+    const appColors = tab(b.minimap)["app-colors"]
+    if (typeof appColors === "boolean") d.bar.minimapAppColors = appColors
     const tables: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(b)) if (!["bar", "colors", "look"].includes(k) && v && typeof v === "object" && !Array.isArray(v)) tables[k] = structuredClone(v)
     if (Object.keys(tables).length) d.bar.tables = tables
