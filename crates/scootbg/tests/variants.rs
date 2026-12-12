@@ -49,9 +49,11 @@ struct Scene {
     night: PathBuf,
 }
 
-/// A session, a daemon whose now is `offset` seconds off, a day base and
-/// a night variant (written unless `missing_night`).
-fn scene(tag: &str, offset: &str, missing_night: bool) -> Option<Scene> {
+/// A session, a daemon whose now is `at` (`hh, mm, ss` UTC today), a day
+/// base and a night variant (written unless `missing_night`). The offset
+/// is taken once the session is up, just before the daemon starts, so a
+/// slow session start does not eat the seconds a test leaves before 20:00.
+fn scene(tag: &str, at: (i64, i64, i64), missing_night: bool) -> Option<Scene> {
     let session = Session::start_sized(tag, SMALL, SMALL)?;
     let day = session.scratch.0.join("day.png");
     let night = session.scratch.0.join("night.png");
@@ -59,7 +61,8 @@ fn scene(tag: &str, offset: &str, missing_night: bool) -> Option<Scene> {
     if !missing_night {
         solid_png(&night, [10, 12, 40]);
     }
-    let daemon = session.daemon_logged(&[("TZ", "UTC"), ("SCOOTBG_DEBUG_CLOCK_OFFSET", offset)]);
+    let offset = offset_to(at.0, at.1, at.2);
+    let daemon = session.daemon_logged(&[("TZ", "UTC"), ("SCOOTBG_DEBUG_CLOCK_OFFSET", &offset)]);
     Some(Scene {
         session,
         daemon,
@@ -113,7 +116,7 @@ impl Scene {
 
 #[test]
 fn the_night_variant_shows_at_night() {
-    let Some(scene) = scene("var-night", &offset_to(23, 0, 0), false) else {
+    let Some(scene) = scene("var-night", (23, 0, 0), false) else {
         return;
     };
     scene.apply();
@@ -123,7 +126,7 @@ fn the_night_variant_shows_at_night() {
 
 #[test]
 fn the_base_shows_by_day() {
-    let Some(scene) = scene("var-day", &offset_to(12, 0, 0), false) else {
+    let Some(scene) = scene("var-day", (12, 0, 0), false) else {
         return;
     };
     scene.apply();
@@ -133,7 +136,7 @@ fn the_base_shows_by_day() {
 
 #[test]
 fn night_arrives_on_its_own_at_its_time() {
-    let Some(scene) = scene("var-step", &offset_to(19, 59, 56), false) else {
+    let Some(scene) = scene("var-step", (19, 59, 56), false) else {
         return;
     };
     scene.apply();
@@ -148,7 +151,7 @@ fn night_arrives_on_its_own_at_its_time() {
 /// waited for some other wakeup to start its image would still show day.
 #[test]
 fn night_arrives_on_an_idle_desktop_without_a_query_to_wake_it() {
-    let Some(scene) = scene("var-idle", &offset_to(19, 59, 57), false) else {
+    let Some(scene) = scene("var-idle", (19, 59, 57), false) else {
         return;
     };
     scene.apply();
@@ -170,7 +173,7 @@ fn night_arrives_on_an_idle_desktop_without_a_query_to_wake_it() {
 
 #[test]
 fn a_missing_variant_file_shows_the_base_and_the_daemon_carries_on() {
-    let Some(scene) = scene("var-miss", &offset_to(23, 0, 0), true) else {
+    let Some(scene) = scene("var-miss", (23, 0, 0), true) else {
         return;
     };
     scene.apply();
@@ -189,7 +192,7 @@ fn a_missing_variant_file_shows_the_base_and_the_daemon_carries_on() {
 
 #[test]
 fn a_set_since_wins_over_the_switch() {
-    let Some(scene) = scene("var-set", &offset_to(19, 59, 56), false) else {
+    let Some(scene) = scene("var-set", (19, 59, 56), false) else {
         return;
     };
     scene.apply();
@@ -227,7 +230,7 @@ fn a_set_since_wins_over_the_switch() {
 /// has come since, so the unchanged section shows the night variant.
 #[test]
 fn a_restart_at_night_shows_the_night_variant_over_a_day_saved() {
-    let Some(scene) = scene("var-rest", &offset_to(12, 0, 0), false) else {
+    let Some(scene) = scene("var-rest", (12, 0, 0), false) else {
         return;
     };
     scene.apply();
