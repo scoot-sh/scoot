@@ -35,8 +35,8 @@
 //!
 //! scoot checks what it owns: the keys (`image`, `color`, `mode`, `fill`,
 //! `filter`, `sha256`, `transition`, `duration-ms`, `easing`, `angle`,
-//! `position`, `feather`, `glow`, `scheme`, `times`, `variant`, `output`,
-//! `workspace` and `command`; each output table the first thirteen plus
+//! `position`, `feather`, `glow`, `scheme`, `times`, `variant`, `aspects`,
+//! `output`, `workspace` and `command`; each output table the first thirteen plus
 //! `workspace`, each workspace table the thirteen, `times` its four times
 //! of day and each `variant` table `image`, `time` and `scheme`), that
 //! each value is a string (the output and workspace lists tables of
@@ -169,6 +169,11 @@ pub struct WallpaperConfig {
     /// name: the files shown instead of the top-level image when their
     /// conditions hold (scootbg's `variant`).
     pub variants: Option<BTreeMap<String, BTreeMap<String, String>>>,
+    /// `aspects`: the aspects the image (and each variant's) was made at,
+    /// the image's own first (`"16:9,21:9,9:16"`); each other is a file
+    /// beside it. Passed through; scootbg validates it and picks per
+    /// output (`crates/scootbg/src/aspect.rs`).
+    pub aspects: Option<String>,
     pub problems: Vec<String>,
     /// What was wrong with `[wallpaper.times]` values, which were left out
     /// rather than refusing the section (see [`check_times`]): reported
@@ -402,6 +407,7 @@ impl WallpaperConfig {
             scheme: self.scheme.as_deref(),
             times: self.times.as_ref(),
             variant: variant.as_ref(),
+            aspects: self.aspects.as_deref(),
         })
         .map_err(|error| format!("the [wallpaper] section cannot be encoded as JSON: {error}"))?;
         if json.len() > MAX_JSON {
@@ -468,6 +474,8 @@ struct Json<'a> {
     times: Option<&'a BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     variant: Option<&'a BTreeMap<String, BTreeMap<String, String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aspects: Option<&'a str>,
 }
 
 /// A TOML key as the user would write it in a dotted path: bare when TOML
@@ -627,6 +635,10 @@ impl<'de> Visitor<'de> for SectionVisitor {
                     let value = map.next_value::<Text>()?;
                     config.scheme = value.into_string("wallpaper.scheme", &mut config.problems);
                 }
+                "aspects" => {
+                    let value = map.next_value::<Text>()?;
+                    config.aspects = value.into_string("wallpaper.aspects", &mut config.problems);
+                }
                 "times" => {
                     let times = map.next_value_seed(Leaves {
                         at: "wallpaper.times",
@@ -653,7 +665,8 @@ impl<'de> Visitor<'de> for SectionVisitor {
                         config.problems.push(format!(
                             "unknown key `wallpaper.{}` (expected image, color, mode, fill, \
                              filter, sha256, transition, duration-ms, easing, angle, position, \
-                             feather, glow, scheme, times, variant, output, workspace or command)",
+                             feather, glow, scheme, times, variant, aspects, output, workspace or \
+                             command)",
                             quoted(&key)
                         ));
                     }

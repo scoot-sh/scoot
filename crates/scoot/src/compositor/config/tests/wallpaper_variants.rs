@@ -188,3 +188,30 @@ fn an_unknown_time_key_or_a_non_string_time_under_a_look_is_reported_not_dropped
         );
     }
 }
+
+#[test]
+fn a_look_layer_carries_its_aspects() {
+    let layer = parse_layer(&format!("{LAYER}aspects = \"16:9,16:10,21:9,9:16\"\n"))
+        .expect("a layer with aspects parses");
+    let (merged, shadowed) = merge_layer(user(""), &layer);
+    let wallpaper = merged.wallpaper.expect("the look's section passes through");
+    assert_eq!(wallpaper.aspects.as_deref(), Some("16:9,16:10,21:9,9:16"));
+    assert!(shadowed.is_empty());
+}
+
+#[test]
+fn a_user_section_with_only_aspects_wins_the_unit_whole() {
+    // `aspects` is the user's own key like any other: it takes the unit,
+    // so the look's image does not show with a user's list it was never
+    // baked for.
+    let layer = parse_layer(LAYER).expect("parses");
+    let (merged, shadowed) = merge_layer(
+        user("[wallpaper]\nimage = \"/me/w.webp\"\naspects = \"16:9,21:9\"\n"),
+        &layer,
+    );
+    let wallpaper = merged.wallpaper.expect("a merged section");
+    assert_eq!(wallpaper.top.image.as_deref(), Some("/me/w.webp"));
+    assert_eq!(wallpaper.aspects.as_deref(), Some("16:9,21:9"));
+    assert!(wallpaper.variants.is_none());
+    assert_eq!(shadowed, ["wallpaper"]);
+}
