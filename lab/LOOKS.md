@@ -212,8 +212,9 @@ rose (`#f5f1f4`), deep violet ink for text (`#241f33`), one violet-indigo
 accent deepened from the sky's shadows (`#4b4588`, 8.4:1 for white text)
 and a raspberry urgent from the clouds' pink (`#b03e5c`); the terminal
 colors are the same family, each at least 4.5:1 on the paper for the
-normal set. 1 px hairline rings on every window, opaque terminals (a
-photo wallpaper stays around the windows, never behind the text), a
+normal set. 1 px hairline rings on every window, terminals at 0.9 (the
+clouds show faintly through foot; the text stays at 12.5:1 or better over
+the darkest cloud shadow behind it), a
 paper capsule bar that reads as cloud against the mid-lilac sky (about
 1.9:1, plus its shadow). The ring keeps the plain accent (`ring-tint` 0)
 and the bar's title dot and app-colored minimap are off
@@ -259,7 +260,9 @@ and an ember urgent (`#e2775f`) that reads as alarm without the stock red.
 Nothing in the chrome is red: the ring keeps the plain gold (`ring-tint`
 0), and the bar's title dot and app-colored minimap are off
 (`window-title.app-dot`, `minimap.app-colors`). Dark cards float on it on
-the one 12 px gap; the bar is a full-width capsule at 0.8 opacity.
+the one 12 px gap; the bar is a full-width capsule at 0.8 opacity, and
+terminals are at 0.82, so the sun shows through foot while the text holds
+9:1 over it.
 Notification cards and the center are frosted (tint 0.82, 30 px blur).
 There is no night variant: the picture is already dusk. It ships at four
 shapes (16:9, 16:10, 21:9 and 9:16; [Output shapes](#output-shapes)), each

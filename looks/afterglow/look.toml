@@ -51,7 +51,7 @@ ui-weight = 500
 [opacity]
 bar = 0.8
 popups = 1.0
-terminal = 0.88
+terminal = 0.82
 
 [shape]
 radius = 16

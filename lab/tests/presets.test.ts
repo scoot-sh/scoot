@@ -49,7 +49,7 @@ describe("shipped looks as presets", () => {
   it("linen's terminal is the light flagship's paper", () => {
     const p = presetByName("linen")!
     expect(p.look.polarity).toBe("light")
-    expect(p.desktop.terminalAlpha).toBe(0.92)
+    expect(p.desktop.terminalAlpha).toBe(0.9)
   })
 })
 

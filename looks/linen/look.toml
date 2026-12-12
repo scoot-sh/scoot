@@ -9,7 +9,8 @@
 # raspberry urgent from the cloud's pink rather than a stock red. The ring
 # keeps the plain accent (ring-tint 0) and the bar shows no app colors,
 # so nothing in the chrome fights the sky. A paper capsule bar, a 1 px ink
-# edge on every unfocused window (ring-edge), opaque terminals. Pairs with
+# edge on every unfocused window (ring-edge), terminals at 0.9 so the
+# clouds show faintly through (ink stays 12.5:1 over the darkest). Pairs with
 # Hearth for a day/night swap. The look's tokens are MIT; the photo was
 # released under CC0 1.0 (Unsplash's licence until June 2017; NOTICE).
 schema = 1
@@ -52,7 +53,7 @@ ui-weight = 500
 [opacity]
 bar = 1.0
 popups = 1.0
-terminal = 1.0
+terminal = 0.9
 
 [shape]
 radius = 14
