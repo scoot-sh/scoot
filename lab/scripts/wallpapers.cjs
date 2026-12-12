@@ -11,7 +11,9 @@
 //
 //   NODE_PATH=/path/to/node_modules node scripts/wallpapers.cjs [name ...] [--svg] [--sizes DIR]
 //
-// --svg     also write wallpaper.svg beside the WebP, for inspection.
+// --svg     also write wallpaper.svg beside the WebP, for inspection (a GL
+//           layer the bake composites straight onto the canvas is an image
+//           whose href is a scoot-gl: placeholder there).
 //
 // A scene's variants (its `variants`, but a season one, which only the lab
 // shows) are baked too, at the shipped size: wallpaper.<variant>.webp and
@@ -178,7 +180,7 @@ async function main() {
           const source = await sourceOf(ctx, v.spec, palette, { w, h })
           writeManifest(path.join(dir, "wallpaper.bake.json"), manifest({ buf, scene: `looks/${name}/wallpaper.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs, memory }))
         }
-        report.push(`${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, svg ${(r.svg.length / 1024).toFixed(0)} KiB, buffers ~${memory.estimateMb} MB, JS heap ${memory.jsHeapPeakMb ?? "?"} MB)`)
+        report.push(`${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, svg ${(r.svg.length / 1024).toFixed(0)} KiB, buffers ~${memory.estimateMb} MB, JS heap ${memory.jsHeapPeakMb ?? "?"} MB, renderer peak ${memory.rssPeakMb?.renderer ?? "?"} MB, GPU process peak ${memory.rssPeakMb?.gpu ?? "?"} MB)`)
       }
       console.log(`${name}: ${report.join(", ")}`)
     }

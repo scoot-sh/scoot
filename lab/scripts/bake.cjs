@@ -5,6 +5,16 @@
 // RGBA), rasterizing the SVG, then its style chain, then its grain, and
 // bounding each job: a wall clock (--max-ms) that kills the browser, and a
 // buffer budget (--max-mb) checked before anything draws.
+//
+// A scene with GL layers is composited straight onto the bake's canvas
+// (compositePlan, compositeRaster): the SVG is drawn in segments, the layers
+// between its GL layers, and each GL layer is drawn from its read-back
+// pixels between them, in z-order. No GL bitmap is encoded, inlined or
+// decoded, and one GL layer's buffers are live at a time. A scene that draws
+// a GL layer's bitmap again inside other markup (a water mirror, a filter
+// layer's wrap, a shadow), or a bake that scales the design down (upscaled),
+// falls back to embedding each layer in the SVG as a WebP data URL, as the
+// lab's live view does.
 
 const crypto = require("node:crypto")
 const fs = require("node:fs")
@@ -225,6 +235,8 @@ const MAX_MS = 60_000
 const MAX_MB = 1280
 /** The samples of the GL canvas's multisampled buffer (antialias: true; Chromium takes 4). */
 const MSAA_SAMPLES = 4
+/** Bytes a pixel of the GL canvas's multisampled depth-stencil buffer takes per sample (24-bit depth, 8-bit stencil). */
+const DEPTH_BYTES = 4
 /** The output-size frames a style chain holds besides its targets (estimateBytes). */
 const CHAIN_FRAMES = 4
 /** The output-size frames reading the G-buffer adds (estimateBytes). */
@@ -261,18 +273,30 @@ function bakeLimits(args) {
 
 /**
  * A budget proxy for the page buffers a job holds at once, made before
- * anything draws, not a measurement: at the output size, the decoded SVG image, the 2D
- * canvas and the grain's getImageData copy; for each GL job at its size, the
- * multisampled buffer, the resolved (preserved) drawing buffer, the hash's
- * readPixels copy and its bitmap decoded into the SVG. Strings (the SVG, the
- * WebP data URLs) are left out: they are a fraction of a frame. Two
- * errors pull opposite ways: the renderer's multisampled depth buffer
- * (about 16 B/px) is left out, and the multisampled color buffer is
- * counted per GL job although the page reuses one renderer. So a one-layer
- * scene is estimated low (at 4K about 332 MB against about 465 MB) and a
- * two-layer one about even (the extra color buffer and the missing depth
- * buffer are the same size), and a three-layer one high by one color
- * buffer. MAX_MB leaves headroom over the three-layer 4K worst case either way.
+ * anything draws, not a measurement. At the output size: the 2D canvas, the
+ * decoded SVG image (one segment's at a time on the direct path) and the
+ * grain's getImageData copy.
+ *
+ * GL layers on the direct path (`opts.direct`, compositePlan): one layer
+ * is on the shared renderer's canvas at a time, so the renderer counts once,
+ * at the largest color job: its multisampled color and depth-stencil
+ * buffers (4 B a sample each), its resolved (preserved) drawing buffer,
+ * the hash's readPixels copy, and the unpremultiplied ImageData and the 2D
+ * canvas it is put into to be drawn (4 B a pixel each). More layers add nothing, except one output
+ * frame when an added (blend "add") layer is scaled (part resolution, or an
+ * output of another aspect than the design's: compositeRaster).
+ *
+ * On the data-URL path (a scene that falls back) and for a G-buffer ID job
+ * on either: per job, the multisampled buffer, the resolved drawing buffer,
+ * the hash's readPixels copy and its bitmap decoded into the SVG. Strings
+ * (the SVG, the WebP data URLs) are left out: they are a fraction of a
+ * frame. Two errors pull opposite ways there: the renderer's multisampled
+ * depth buffer (about 16 B/px) is left out, and the multisampled color
+ * buffer is counted per GL job although the page reuses one renderer. So a
+ * one-layer scene is estimated low (at 4K about 332 MB against about 465
+ * MB) and a two-layer one about even, and a three-layer one high by one
+ * color buffer. MAX_MB leaves headroom over the three-layer 4K worst case
+ * either way.
  *
  * `chain` (chainBuffers, or null for a scene without a style chain) adds
  * what the chain holds while it runs: CHAIN_FRAMES output-size frames (its
@@ -290,15 +314,27 @@ function bakeLimits(args) {
  * 4K runs: +264 MB plain, +457 MB with the G-buffer). Not counted either:
  * the targets an earlier job left in the runner's pool beyond what this job reuses (at another size, or extra at the same size),
  * freed when this job's run ends; that job passed this budget at its own
- * size, and its targets are at most this term's at that size.
+ * size, and its targets are at most this term's at that size. Likewise the
+ * G-buffer ID draws' pool (gl/draw.ts idTarget) keeps one target (color and
+ * depth, 8 B/px) from an earlier job until a job at another size replaces it.
  */
-function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES, chain = null) {
+function estimateBytes(w, h, glJobs, samples = MSAA_SAMPLES, chain = null, opts = {}) {
   let bytes = w * h * 4 * 3
-  for (const j of glJobs) bytes += j.w * j.h * 4 * (samples + 3)
+  let canvas = 0
+  let stretch = false
+  for (const j of glJobs) {
+    if (opts.direct && !j.id) {
+      canvas = Math.max(canvas, j.w * j.h)
+      if (j.blend === "add") {
+        const at = glPlacement(j.W ?? w, j.H ?? h, w, h)
+        stretch ||= j.w !== w || j.h !== h || at.w !== w || at.h !== h
+      }
+    } else bytes += j.w * j.h * 4 * (samples + 3)
+  }
+  bytes += canvas * (samples * (4 + DEPTH_BYTES) + 16) + (stretch ? w * h * 4 : 0)
   if (chain) bytes += (w * h * (CHAIN_FRAMES + (chain.gbuffer ? GBUFFER_FRAMES : 0)) + chain.targetPixels) * 4
   return bytes
 }
-
 
 /** What a render's style job (`r.style`, or null) holds at w x h, for estimateBytes: its targets' peak pixels and whether it reads the G-buffer. */
 async function chainBuffers(job, w, h) {
@@ -349,6 +385,100 @@ async function heapMb(ctx) {
   }
 }
 
+// --- the browser's processes' peak memory -----------------------------------------
+
+/**
+ * The processes under `root` (a pid) in `procs` ({ pid, ppid, cmdline: args
+ * separated by NULs, or by spaces where Chromium rewrote it }), by pid, each with its type: Chromium's `--type=`
+ * (renderer, gpu-process, zygote, utility), "browser" for a Chromium
+ * without one, else "other".
+ */
+function processTree(procs, root) {
+  const under = new Set([root])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const p of procs)
+      if (!under.has(p.pid) && under.has(p.ppid)) {
+        under.add(p.pid)
+        grew = true
+      }
+  }
+  return procs
+    .filter((p) => p.pid !== root && under.has(p.pid))
+    .sort((a, b) => a.pid - b.pid)
+    .map((p) => {
+      // Chromium rewrites its children's command lines as one string with spaces between the args.
+      const type = /(?:^|[\0 ])--type=([a-z-]+)/.exec(p.cmdline)?.[1]
+      const exe = path.basename(p.cmdline.split(/[\0 ]/)[0] ?? "")
+      return { pid: p.pid, type: type ?? (/chrom|headless_shell/i.test(exe) ? "browser" : "other") }
+    })
+}
+
+/** The peak resident set (VmHWM) in /proc/<pid>/status text, in MB (10^6 bytes); null when it is not there. */
+function peakRssMb(status) {
+  const m = /^VmHWM:\s+(\d+)\s+kB/m.exec(status)
+  return m ? (Number(m[1]) * 1024) / 1e6 : null
+}
+
+/** Every process on the machine as processTree takes them (an empty list where /proc is not there). */
+function readProcs() {
+  let pids
+  try {
+    pids = fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d))
+  } catch {
+    return []
+  }
+  const out = []
+  for (const d of pids)
+    try {
+      const stat = fs.readFileSync(`/proc/${d}/stat`, "utf8")
+      // The command name (in parentheses) may hold spaces: the fields after it start past the last ")".
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
+      out.push({ pid: Number(d), ppid, cmdline: fs.readFileSync(`/proc/${d}/cmdline`, "utf8") })
+    } catch {
+      /* gone, or not ours to read */
+    }
+  return out
+}
+
+/**
+ * Start measuring the peak resident memory of this bake's renderer and GPU
+ * processes over one job: their peaks are reset (writing 5 to
+ * /proc/<pid>/clear_refs) and the returned function reads them back, in MB,
+ * summed over each type's processes: { renderer, gpu } (gpu null where
+ * there is no GPU process), or null where /proc cannot say (not Linux, a
+ * process that could not be reset). A sum of per-process peaks is an upper
+ * bound: those peaks need not coincide. The bake has one page, so one
+ * renderer in practice, and the sum is its peak.
+ */
+function startPeaks() {
+  const procs = processTree(readProcs(), process.pid).filter((p) => p.type === "renderer" || p.type === "gpu-process")
+  if (!procs.some((p) => p.type === "renderer")) return () => null
+  for (const p of procs)
+    try {
+      fs.writeFileSync(`/proc/${p.pid}/clear_refs`, "5")
+    } catch {
+      return () => null
+    }
+  return () => {
+    const sum = { renderer: null, gpu: null }
+    for (const p of procs) {
+      let mb
+      try {
+        mb = peakRssMb(fs.readFileSync(`/proc/${p.pid}/status`, "utf8"))
+      } catch {
+        mb = null
+      }
+      if (mb === null) continue
+      const k = p.type === "renderer" ? "renderer" : "gpu"
+      sum[k] = (sum[k] ?? 0) + mb
+    }
+    if (sum.renderer === null) return null
+    return { renderer: Math.round(sum.renderer), gpu: sum.gpu === null ? null : Math.round(sum.gpu) }
+  }
+}
+
 // --- drawing ---------------------------------------------------------------------
 
 /**
@@ -358,10 +488,12 @@ async function heapMb(ctx) {
  * One draw serves both: the pixels are read back from the canvas the bitmap
  * is encoded from (its drawing buffer is preserved). A terrain's G-buffer ID
  * job (a chain that reads the G-buffer) draws apart, without multisampling,
- * and encodes losslessly, as drawJob does.
+ * and encodes losslessly, as drawJob does. `png` encodes a color job
+ * losslessly too (the reference gl-determinism.cjs holds the direct
+ * composite to).
  */
-function drawHashed(page, job) {
-  return page.evaluate(async (j) => {
+function drawHashed(page, job, png = false) {
+  return page.evaluate(async ({ j, png }) => {
     const hash = (bytes) => {
       const px = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2)
       let a = 0x811c9dc5
@@ -381,43 +513,168 @@ function drawHashed(page, job) {
     const bytes = new Uint8Array(canvas.width * canvas.height * 4)
     gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
     const rgba = hash(bytes)
-    const url = await window.scootGl.encodeCanvas(canvas)
+    const url = png ? canvas.toDataURL("image/png") : await window.scootGl.encodeCanvas(canvas)
     return { rgba, url }
-  }, job)
+  }, { j: job, png })
+}
+
+/** The href a GL color layer's image takes until the bake draws the layer straight onto its canvas (compositePlan), then the job's place in the render's `gl.jobs`. */
+const GL_HREF = "scoot-gl:"
+
+/**
+ * A GlSource for a render the bake composites: each GL color job gets a
+ * placeholder href naming its place in `gl.jobs`; a G-buffer ID job gets
+ * its drawn bitmap from `ids` (by `key`, jobKey), or none yet (pending).
+ */
+function placeholders(ids = new Map(), key = null) {
+  let n = 0
+  return (job) => {
+    const at = n++
+    if (job.id) return key ? (ids.get(key(job)) ?? null) : null
+    return `${GL_HREF}${at}`
+  }
+}
+
+/** A top-level GL embed (gl/prims.ts embed): the image's def id and its blend. */
+const EMBED = /^<use href="#([^"]+)"( style="mix-blend-mode:plus-lighter")?\/>$/
+
+/**
+ * How the bake composites a render made with `placeholders()`: its steps in
+ * z-order, each an SVG segment ({ svg }: the scene's root and defs, less the
+ * GL images, around the layers between two GL layers) or a GL color layer
+ * ({ job, blend, index }: its job, "add" for a plus-lighter embed, and its
+ * place in `gl.jobs`). Empty segments are left out. null when the scene has
+ * no GL color layer, or draws one's bitmap anywhere but its own top-level
+ * embed (a water mirror, a filter layer's wrap, a shadow, a reference from
+ * the defs): the bake then embeds each bitmap as a data URL instead.
+ */
+function compositePlan(r) {
+  const body = r.parts.join("")
+  if (!r.svg.endsWith(`${body}</svg>`)) return null
+  const head = r.svg.slice(0, r.svg.length - body.length - "</svg>".length)
+  const images = new Map()
+  const bare = head.replace(/<image id="([^"]+)" href="scoot-gl:(\d+)"[^>]*\/>/g, (_, id, at) => {
+    images.set(id, Number(at))
+    return ""
+  })
+  if (!images.size || bare.includes(GL_HREF)) return null
+  const text = bare + body
+  for (const id of images.keys()) {
+    const refs = text.match(new RegExp(`#${id}(?![\\w-])`, "g"))?.length ?? 0
+    if (refs !== 1) return null
+  }
+  const steps = []
+  let seg = ""
+  let used = 0
+  for (const part of r.parts) {
+    const m = EMBED.exec(part)
+    if (!m || !images.has(m[1])) {
+      seg += part
+      continue
+    }
+    const index = images.get(m[1])
+    const job = r.gl.jobs[index]
+    if (!job || job.id) return null
+    if (seg) steps.push({ svg: `${bare}${seg}</svg>` })
+    seg = ""
+    steps.push({ job, blend: m[2] ? "add" : "normal", index })
+    used++
+  }
+  // An image used only inside a part (its one reference is not a top-level embed).
+  if (used !== images.size) return null
+  if (seg) steps.push({ svg: `${bare}${seg}</svg>` })
+  return steps
 }
 
 /**
- * Render a validated spec with its GL layers drawn in `page`: every job's
- * bitmap first, then the SVG with them embedded. Throws on any render error
- * or a layer still pending. `r.glLayers` lists each GL job's kind, key, raw
- * RGBA hash and encoded bitmap's hash, in draw order.
+ * Render a validated spec for the bake, its GL layers placed: on the direct
+ * path (compositePlan, when the output is at least the design size on one
+ * axis: upscaled; `ctx.direct` false forces the data-URL path, and
+ * `ctx.png` its bitmaps lossless) the
+ * color layers stay placeholders and only the G-buffer's ID bitmaps are
+ * drawn; on the data-URL path every job's bitmap is drawn and embedded.
+ * Throws on any render error or a layer still pending, and refuses a spec
+ * over ctx.maxMb before anything draws. Sets `r.plan` (the steps, or null),
+ * `r.estimateMb`, and `r.glLayers` (each GL job's kind, key, raw RGBA hash
+ * and encoded bitmap's hash, in `gl.jobs` order; a direct color layer's
+ * hash is filled in by rasterWithGl, its bitmap null).
  */
 async function renderWithGl(ctx, spec, palette, size) {
   const { renderSpec, defaultGeometry, jobKey } = ctx
   const geo = defaultGeometry(1920, 1080)
-  let r = renderSpec(spec, palette, geo, size)
-  const estimateMb = estimateBytes(size.w, size.h, r.gl.jobs, MSAA_SAMPLES, await chainBuffers(r.style, size.w, size.h)) / 1e6
+  const direct = ctx.direct !== false
+  let r = renderSpec(spec, palette, geo, size, undefined, direct ? placeholders() : undefined)
+  let plan = direct && upscaled(r.gl.jobs, size) ? compositePlan(r) : null
+  const estimateMb = estimateBytes(size.w, size.h, r.gl.jobs, MSAA_SAMPLES, await chainBuffers(r.style, size.w, size.h), { direct: plan !== null }) / 1e6
   const maxMb = ctx.maxMb ?? MAX_MB
   if (estimateMb > maxMb)
     throw new Error(`its buffers at ${size.w}x${size.h} come to about ${Math.round(estimateMb)} MB (${r.gl.jobs.length} GL layer(s)${r.style ? ", a style chain" : ""}), over --max-mb ${maxMb}: refusing to bake`)
-  const glLayers = []
   if ((r.gl.jobs.length || r.style) && !ctx.glLoaded) {
     await ctx.page.addScriptTag({ content: await glBundle() })
     ctx.glLoaded = true
   }
-  if (r.gl.jobs.length) {
-    const bitmaps = new Map()
-    for (const job of r.gl.jobs) {
-      const { url, rgba } = await drawHashed(ctx.page, job)
-      bitmaps.set(jobKey(job), url)
-      glLayers.push({ kind: job.kind, key: jobKey(job), rgba, bitmap: sha256(url).slice(0, 16) })
-    }
-    r = renderSpec(spec, palette, geo, size, undefined, (job) => bitmaps.get(jobKey(job)) ?? null)
-    if (r.gl.pending.length) throw new Error(`GL layers ${r.gl.pending.join(", ")} still pending`)
+  const glLayers = r.gl.jobs.map((job) => ({ kind: job.kind, key: jobKey(job), rgba: null, bitmap: null }))
+  // Every job's bitmap on the data-URL path; only the ID jobs' on the direct one.
+  const drawn = new Map()
+  for (const [i, job] of r.gl.jobs.entries()) {
+    if (plan && !job.id) continue
+    const { url, rgba } = await drawHashed(ctx.page, job, ctx.png === true)
+    drawn.set(jobKey(job), url)
+    Object.assign(glLayers[i], { rgba, bitmap: sha256(url).slice(0, 16) })
   }
+  if (plan) {
+    if (drawn.size) {
+      r = renderSpec(spec, palette, geo, size, undefined, placeholders(drawn, jobKey))
+      plan = compositePlan(r)
+      if (!plan) throw new Error("its GL layers could not be composited once the G-buffer was drawn")
+    }
+  } else if (r.gl.jobs.length) r = renderSpec(spec, palette, geo, size, undefined, (job) => drawn.get(jobKey(job)) ?? null)
+  if (r.gl.pending.length) throw new Error(`GL layers ${r.gl.pending.join(", ")} still pending`)
+  r.plan = plan
   r.glLayers = glLayers
   r.estimateMb = estimateMb
   return r
+}
+
+/**
+ * Whether every GL job's viewBox scales up (or not at all) onto a w x h
+ * output, the slice scale max(w / W, h / H) at least 1. Below 1 Chromium
+ * samples an SVG <image> differently from a canvas drawImage of the same
+ * bitmap (ΔE up to 8 at 1680x1050, on both Chrome for Testing and nixpkgs
+ * chromium), so a downscaled output keeps the data-URL path.
+ */
+function upscaled(jobs, size) {
+  return jobs.every((j) => Math.max(size.w / j.W, size.h / j.H) >= 1 - 1e-9)
+}
+
+/**
+ * Where a GL layer's bitmap lands on a w x h output: the rectangle its
+ * image (gl/prims.ts embed: the whole W x H viewBox) covers under the SVG
+ * root's preserveAspectRatio="xMidYMid slice" (svg.ts document). The
+ * viewBox scales by max(w / W, h / H) and is centred, so at another aspect
+ * than W:H the bitmap overflows the output on one axis, exactly as the SVG
+ * layers do. Snapped to the output where it covers it within float error.
+ */
+function glPlacement(W, H, w, h) {
+  const k = Math.max(w / W, h / H)
+  const snap = (v, to) => (Math.abs(v - to) < 1e-6 ? to : v)
+  const pw = snap(W * k, w)
+  const ph = snap(H * k, h)
+  return { x: snap((w - pw) / 2, 0), y: snap((h - ph) / 2, 0), w: pw, h: ph }
+}
+
+/**
+ * The WebP bytes of a render from renderWithGl: composited straight onto the
+ * canvas on the direct path (filling in each color layer's RGBA hash in
+ * `r.glLayers`), else the one SVG rasterized; then the style chain and the
+ * grain either way.
+ */
+async function rasterWithGl(ctx, r, size) {
+  if (!r.plan) return rasterize(ctx.page, r.svg, size.w, size.h, r.grain, undefined, r.style)
+  const steps = r.plan.map((s) => (s.job ? { ...s, at: glPlacement(s.job.W, s.job.H, size.w, size.h) } : s))
+  const { buf, layers } = await compositeRaster(ctx.page, steps, size.w, size.h, r.grain, undefined, r.style)
+  r.plan.filter((s) => s.job).forEach((s, k) => (r.glLayers[s.index].rgba = layers[k]))
+  return buf
 }
 
 /**
@@ -425,12 +682,14 @@ async function renderWithGl(ctx, spec, palette, size) {
  * rasterize it, within ctx.maxMs (killing the browser past it) and refusing
  * a spec over ctx.maxMb before anything draws. Every error names `label`.
  * Returns the render, the WebP bytes and `memory` for the manifest: the
- * buffer estimate and the page's JS heap sampled after the GL draws and
- * after the raster (the peak of the two; canvas and GL buffers live outside
- * the JS heap, which the estimate covers).
+ * buffer estimate, the page's JS heap sampled after the GL draws and after
+ * the raster (the peak of the two), and the peak resident memory of the
+ * renderer and GPU processes over the job (startPeaks; null where /proc
+ * cannot say).
  */
 async function bakeJob(ctx, label, spec, palette, size) {
   return withDeadline(ctx.browser, label, ctx.maxMs ?? MAX_MS, async () => {
+    const peaks = startPeaks()
     let r
     try {
       r = await renderWithGl(ctx, spec, palette, size)
@@ -439,10 +698,10 @@ async function bakeJob(ctx, label, spec, palette, size) {
     }
     if (r.errors.length) throw new Error(`${label}: ${r.errors.join("; ")}`)
     const drawn = await heapMb(ctx)
-    const buf = await rasterize(ctx.page, r.svg, size.w, size.h, r.grain, undefined, r.style)
+    const buf = await rasterWithGl(ctx, r, size)
     const rastered = await heapMb(ctx)
-    const peaks = [drawn, rastered].filter((v) => v !== null)
-    const memory = { estimateMb: Math.round(r.estimateMb), jsHeapPeakMb: peaks.length ? Number(Math.max(...peaks).toFixed(1)) : null }
+    const heaps = [drawn, rastered].filter((v) => v !== null)
+    const memory = { estimateMb: Math.round(r.estimateMb), jsHeapPeakMb: heaps.length ? Number(Math.max(...heaps).toFixed(1)) : null, rssPeakMb: peaks() }
     return { r, buf, memory }
   })
 }
@@ -484,6 +743,134 @@ async function rasterize(page, svg, w, h, grain, quality = QUALITY, style = null
     { text: svg, w, h, q: quality, amp: grain * 100, style },
   )
   return Buffer.from(dataUrl.split(",")[1], "base64")
+}
+
+/**
+ * Composite a render's plan (compositePlan) in the page at w x h: each SVG
+ * segment drawn as an image, each GL layer drawn on the shared WebGL canvas
+ * and drawn from it onto the 2D canvas (added for blend "add", stretched
+ * over the output from its bitmap size; an added one that stretches is
+ * stretched on a canvas of its own first, as the SVG's isolated layer does
+ * it), in order; then the style chain and
+ * the grain as rasterize does. Each GL layer's raw RGBA is hashed from the
+ * canvas it was drawn on, as drawHashed does (one readback buffer, reused).
+ * The WebP bytes, and the layers' hashes in plan order.
+ */
+async function compositeRaster(page, steps, w, h, grain, quality = QUALITY, style = null) {
+  const out = await page.evaluate(
+    async ({ steps, w, h, q, amp, style }) => {
+      const hash = (bytes) => {
+        const px = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2)
+        let a = 0x811c9dc5
+        let b = 0x01000193
+        for (let i = 0; i < px.length; i++) {
+          a = Math.imul(a ^ px[i], 0x01000193) >>> 0
+          b = Math.imul(b ^ px[i] ^ i, 0x5bd1e995) >>> 0
+        }
+        return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0")
+      }
+      const c = document.createElement("canvas")
+      c.width = w
+      c.height = h
+      const ctx = c.getContext("2d")
+      const layers = []
+      let px = null
+      let pixels = null
+      let bitmap = null
+      let stretched = null
+      for (const step of steps) {
+        if (step.svg !== undefined) {
+          const img = new Image()
+          img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(step.svg)
+          await img.decode()
+          ctx.drawImage(img, 0, 0, w, h)
+          continue
+        }
+        const { canvas } = window.scootGl.drawJobSync(step.job)
+        const gl = canvas.getContext("webgl2")
+        const n = canvas.width * canvas.height * 4
+        if (!px || px.length !== n) px = new Uint8Array(n)
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px)
+        layers.push(hash(px))
+        // The layer as an image the 2D canvas draws the same way in every Chromium build: its readback,
+        // unpremultiplied and flipped top row first, put on a canvas of its own. (Drawing the WebGL canvas
+        // itself takes a build-dependent path: Chrome for Testing and nixpkgs' Chromium of one version
+        // composite its edges and stretches differently, where a PNG of the same pixels never differs.)
+        const bw = canvas.width
+        const bh = canvas.height
+        if (!pixels || pixels.width !== bw || pixels.height !== bh) pixels = new ImageData(bw, bh)
+        const d = pixels.data
+        const stride = bw * 4
+        for (let y = 0; y < bh; y++) {
+          const from = (bh - 1 - y) * stride
+          const to = y * stride
+          for (let i = 0; i < stride; i += 4) {
+            const a = px[from + i + 3]
+            d[to + i + 3] = a
+            if (a === 255) {
+              d[to + i] = px[from + i]
+              d[to + i + 1] = px[from + i + 1]
+              d[to + i + 2] = px[from + i + 2]
+            } else if (a === 0) {
+              d[to + i] = d[to + i + 1] = d[to + i + 2] = 0
+            } else {
+              d[to + i] = Math.round((px[from + i] * 255) / a)
+              d[to + i + 1] = Math.round((px[from + i + 1] * 255) / a)
+              d[to + i + 2] = Math.round((px[from + i + 2] * 255) / a)
+            }
+          }
+        }
+        bitmap ??= document.createElement("canvas")
+        bitmap.width = bw
+        bitmap.height = bh
+        bitmap.getContext("2d").putImageData(pixels, 0, 0)
+        // Where the SVG's slice puts the layer's image (glPlacement).
+        const at = step.at
+        const exact = at.x === 0 && at.y === 0 && at.w === w && at.h === h && canvas.width === w && canvas.height === h
+        // A bitmap drawn smaller than it is samples its mipmaps, as the SVG's image does; a larger one bilinear.
+        const quality = at.w < canvas.width || at.h < canvas.height ? "medium" : "low"
+        if (step.blend === "add" && !exact) {
+          // The SVG scales a blended image in a layer of its own, then adds the layer: so does this, to the same bytes.
+          stretched ??= document.createElement("canvas")
+          stretched.width = w
+          stretched.height = h
+          const sctx = stretched.getContext("2d")
+          sctx.imageSmoothingQuality = quality
+          sctx.drawImage(bitmap, at.x, at.y, at.w, at.h)
+          ctx.globalCompositeOperation = "lighter"
+          ctx.drawImage(stretched, 0, 0)
+          ctx.globalCompositeOperation = "source-over"
+          stretched.width = stretched.height = 0
+          continue
+        }
+        ctx.globalCompositeOperation = step.blend === "add" ? "lighter" : "source-over"
+        ctx.imageSmoothingQuality = quality
+        ctx.drawImage(bitmap, at.x, at.y, at.w, at.h)
+        ctx.imageSmoothingQuality = "low"
+        ctx.globalCompositeOperation = "source-over"
+      }
+      px = pixels = null
+      if (bitmap) bitmap.width = bitmap.height = 0
+      if (style) window.scootGl.styleCanvas(c, style, await window.scootGl.idImage(style))
+      // The grain loop of src/wallpaper/grain.ts (addGrainPixels), as rasterize has it; keep the three identical.
+      if (amp > 0) {
+        const im = ctx.getImageData(0, 0, w, h)
+        const d = im.data
+        let s = 0x9e3779b9
+        const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296
+        for (let i = 0; i < d.length; i += 4) {
+          const n = (rnd() + rnd() - 1) * amp
+          d[i] += n
+          d[i + 1] += n
+          d[i + 2] += n
+        }
+        ctx.putImageData(im, 0, 0)
+      }
+      return { url: c.toDataURL("image/webp", q), layers }
+    },
+    { steps, w, h, q: quality, amp: grain * 100, style },
+  )
+  return { buf: Buffer.from(out.url.split(",")[1], "base64"), layers: out.layers }
 }
 
 /** Decode an image file's bytes in the page: its size and RGBA, top row first, unconverted. */
@@ -528,12 +915,19 @@ function svgHash(ctx, spec, palette, size) {
   // and its runner (inside the page bundle) is fingerprinted with `gl`; a
   // scene without a chain hashes as before.
   const chain = r.style ? `\n${JSON.stringify(r.style)}` : ""
-  return { hash: sha256(`${r.grain}\n${r.svg}${chain}`).slice(0, 16), gl: r.gl.jobs.length > 0 || r.style != null }
+  // Whether the bake composites its GL layers (compositeRaster) rather than rasterizing one SVG.
+  const direct = r.gl.jobs.length > 0 && compositePlan(renderSpec(spec, palette, defaultGeometry(1920, 1080), size, undefined, placeholders())) !== null
+  return { hash: sha256(`${r.grain}\n${r.svg}${chain}`).slice(0, 16), gl: r.gl.jobs.length > 0 || r.style != null, direct }
 }
 
-/** A hash of the page code that turns the SVG into the WebP (rasterize and its grain loop, as code: codeHash) and the quality. */
-function rasterHash(source = rasterize.toString()) {
-  return codeHash(`${QUALITY};${source}`)
+/**
+ * A hash of the page code that turns the SVG into the WebP (rasterize and its
+ * grain loop, as code: codeHash) and the quality; with compositeRaster too
+ * for a scene whose GL layers are composited (`direct`), so a scene without
+ * one keeps its hash.
+ */
+function rasterHash(source = rasterize.toString(), direct = false) {
+  return codeHash(`${QUALITY};${source}${direct ? `;${compositeRaster.toString()}` : ""}`)
 }
 
 /**
@@ -543,7 +937,7 @@ function rasterHash(source = rasterize.toString()) {
  */
 async function sourceOf(ctx, spec, palette, size) {
   const svg = svgHash(ctx, spec, palette, size)
-  return { svg: svg.hash, raster: rasterHash(), gl: svg.gl ? await glSourceHash() : null, three: svg.gl ? threeVersion() : null }
+  return { svg: svg.hash, raster: rasterHash(undefined, svg.direct), gl: svg.gl ? await glSourceHash() : null, three: svg.gl ? threeVersion() : null }
 }
 
 function paletteOf(derivePalette, look) {
@@ -559,6 +953,7 @@ function paletteOf(derivePalette, look) {
 module.exports = {
   ARGS,
   BakeTimeout,
+  GL_HREF,
   MAX_MB,
   MAX_MS,
   MSAA_SAMPLES,
@@ -570,7 +965,10 @@ module.exports = {
   chainBuffers,
   closeBrowser,
   codeHash,
+  compositePlan,
+  compositeRaster,
   cpuFlags,
+  glPlacement,
   decodeRgba,
   drawHashed,
   estimateBytes,
@@ -579,13 +977,19 @@ module.exports = {
   launch,
   open,
   paletteOf,
+  peakRssMb,
+  placeholders,
   playwright,
   probeGl,
+  processTree,
   rasterHash,
+  rasterWithGl,
+  upscaled,
   rasterize,
   renderWithGl,
   sha256,
   sourceOf,
+  startPeaks,
   svgHash,
   threeVersion,
   toolchain,
