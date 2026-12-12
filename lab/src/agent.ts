@@ -19,7 +19,7 @@ import { createAgent } from "@ui-sdk/vue/agent"
 import { registerWebMcp, webmcpStatus, type ModelContext, type WebMcpTool } from "./webmcp"
 import { GAPS } from "./fidelity"
 import { getToken, setToken, type Slot } from "./edit"
-import { applyLook, applyPreset, drawnGaps, revertLook, focusColumn, focusWorkspace, OUTPUTS, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
+import { applyLook, applyPreset, drawnGaps, revertLook, focusColumn, focusWorkspace, LAYOUT_PRESETS, OUTPUTS, setLayoutPreset, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
 import { allPairs } from "./tokens/contrast"
 import { activeGaps } from "./tokens/lab-ext"
 import { PRESETS } from "./tokens/presets"
@@ -225,6 +225,16 @@ export const lab = {
       return { ok: false, error: 'layout must be "example", "all" or "default"' }
     state.barLayout = layout
     return { ok: true }
+  },
+  /**
+   * Rebuild the scene from a layout preset, on its first workspace:
+   * "wallpaper-forward" (the default and the look-review desktop: one
+   * half-width column and a floating terminal, about half the output left
+   * to the wallpaper) or "classic" (two columns over two thirds of it).
+   */
+  setLayoutPreset(preset: string) {
+    if (!setLayoutPreset(preset)) return { ok: false, error: `preset must be one of ${LAYOUT_PRESETS.map((p) => `"${p}"`).join(", ")}` }
+    return { ok: true, preset: state.layoutPreset }
   },
   /** Drive the scene: focus a column (±1) or a workspace (index). */
   scene(action: "focus-left" | "focus-right" | "workspace", index = 0) {
@@ -591,6 +601,7 @@ export const lab = {
       greeter: { labOnly: true, ...greetOptionsOf(state.greet, state.surfaces.greeter) },
       barLayout: state.barLayout,
       photo: state.photo?.name ?? null,
+      layoutPreset: state.layoutPreset,
       workspace: state.activeWorkspace,
       focusedColumn: state.workspaces[state.activeWorkspace]?.focused ?? 0,
       // Whether the browser's agent has the lab's tools: "on", "absent"
@@ -788,7 +799,8 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_preset_scene", description: "A wallpaper scene spec to read and remix before lab_compose_wallpaper (defaults filled): a look's own (by look name) or a library scene's (lab_list_scenes).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
   { name: "lab_list_scenes", description: "Every scene to start from: each look's own and the library's, with titles and whether it has a shader, terrain3d or scene3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },
   { name: "lab_describe_tokens", description: "Every settable token path for lab_set_tokens: look leaves, apps.<app>.<key>, lab.* gap tokens and desktop.* config, each with its type, range or options and fallback; the palette roles and what each falls back to; the fonts the lab bundles.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeTokens() },
-  { name: "lab_scene", description: "Drive the scene: focus-left, focus-right, or workspace with index (0 hero: terminal, music, browser; 1 files, chat, editor; 2 calm; 3 dense).", inputSchema: { type: "object", properties: { action: { enum: ["focus-left", "focus-right", "workspace"] }, index: { type: "integer" } }, required: ["action"] }, run: (i) => lab.scene(i.action as "workspace", (i.index as number) ?? 0) },
+  { name: "lab_set_layout_preset", description: "Rebuild the scene's workspaces from a layout preset and show its first workspace: wallpaper-forward (the default, used for look reviews: one half-width column, a browser over a music player, and a floating terminal; about half the output left to the wallpaper) or classic (a terminal over a music player beside a browser, two thirds of the output covered). Workspaces 2 to 4 are the same in both.", inputSchema: { type: "object", properties: { preset: { enum: [...LAYOUT_PRESETS] } }, required: ["preset"] }, run: (i) => lab.setLayoutPreset(i.preset as string) },
+  { name: "lab_scene", description: "Drive the scene: focus-left, focus-right, or workspace with index (0 the layout preset's hero: lab_set_layout_preset; 1 files, chat, editor; 2 calm; 3 dense).", inputSchema: { type: "object", properties: { action: { enum: ["focus-left", "focus-right", "workspace"] }, index: { type: "integer" } }, required: ["action"] }, run: (i) => lab.scene(i.action as "workspace", (i.index as number) ?? 0) },
   {
     name: "lab_set_greeter",
     description:

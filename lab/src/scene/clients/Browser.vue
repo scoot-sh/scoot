@@ -2,17 +2,15 @@
 // A GTK browser (Firefox follows the look's GTK theme: tab strip and
 // toolbar from surface, text from foreground, focus from accent) showing an
 // editorial web page that honors prefers-color-scheme, so it reads the
-// look's polarity, background, text and accent. The hero image is drawn by
-// the wallpaper generator in the look's palette.
+// look's polarity, background, text and accent. The article (article.ts)
+// is studio craft, and its figure a still life of three pots drawn in CSS
+// from the look's colors, so the page never repeats the wallpaper's motif.
 import { computed } from "vue"
-import { useTheme } from "../theme"
-import { useArt } from "./art"
+import { ARTICLE } from "./article"
 import { G } from "./glyphs"
 import Glyph from "./Glyph.vue"
 
 const props = defineProps<{ kind: string; focused: boolean; w: number; h: number; title: string }>()
-const t = useTheme()
-const hero = useArt(t, "hero", 960, 540)
 const tab = computed(() => props.title.split(" — ")[0] ?? props.title)
 const narrow = computed(() => props.w < 760)
 </script>
@@ -29,23 +27,31 @@ const narrow = computed(() => props.w < 760)
         <Glyph :d="G.left" :size="16" class="nav" />
         <Glyph :d="G.right" :size="16" class="nav faint" />
         <Glyph :d="G.reload" :size="15" class="nav" />
-        <div class="url" :data-focused="focused || undefined"><Glyph :d="G.lock" :size="12" class="lock" />fieldnotes.example/above-the-frost-line</div>
+        <div class="url" :data-focused="focused || undefined"><Glyph :d="G.lock" :size="12" class="lock" />{{ ARTICLE.url }}</div>
         <Glyph :d="G.menu" :size="16" class="nav" />
       </div>
     </div>
     <div class="page">
       <nav class="site">
-        <span class="mark">Field Notes</span>
-        <span class="links"><span>Journeys</span><span>Maps</span><span>Letters</span></span>
+        <span class="mark">{{ ARTICLE.site }}</span>
+        <span class="links"><span v-for="l in ARTICLE.sections" :key="l">{{ l }}</span></span>
       </nav>
-      <img class="hero" :src="hero" alt="" />
-      <div class="eyebrow">Journeys · The Alps</div>
-      <h1>Above the frost line</h1>
-      <p class="dek">Three days on a high traverse, one cabin with a lit window, and what the mountains do to a schedule.</p>
-      <div class="byline"><span class="avatar" />Ines Varga <span class="dot">·</span> 8 min read</div>
-      <p>We left the valley before the light reached it. By the second switchback the town was a smudge of roofs and the only sound was the creak of frozen grass under our boots.</p>
-      <blockquote>The ridge doesn't care when you meant to arrive. It gives you the hour it has.</blockquote>
-      <p>The hut sat where the last larches gave up, a square of warm yellow in a field of blue snow.</p>
+      <div class="eyebrow">{{ ARTICLE.eyebrow }}</div>
+      <h1>{{ ARTICLE.title }}</h1>
+      <p class="dek">{{ ARTICLE.dek }}</p>
+      <div class="byline"><span class="avatar" />{{ ARTICLE.author }} <span class="dot">·</span> {{ ARTICLE.minutes }} min read</div>
+      <figure class="figure">
+        <div class="still" aria-hidden="true">
+          <span class="pot bottle" />
+          <span class="pot bowl" />
+          <span class="pot cup" />
+          <span class="shelf" />
+        </div>
+        <figcaption>{{ ARTICLE.caption }}</figcaption>
+      </figure>
+      <p>{{ ARTICLE.paragraphs[0] }}</p>
+      <blockquote>{{ ARTICLE.quote }}</blockquote>
+      <p>{{ ARTICLE.paragraphs[1] }}</p>
     </div>
   </div>
 </template>
@@ -160,13 +166,57 @@ const narrow = computed(() => props.w < 760)
   font-size: 0.85em;
   color: var(--dim);
 }
-.hero {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  margin-top: 18px;
+.figure {
+  margin: 14px 0 0;
+}
+/* A still life: a bottle, a bowl and a cup on a shelf against a plain wall,
+   lit from the left, in muted mixes of the look's own colors. */
+.still {
+  position: relative;
+  aspect-ratio: 16 / 5;
   border-radius: 14px;
-  object-fit: cover;
+  overflow: hidden;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--fg) 14%, var(--bg)), color-mix(in srgb, var(--fg) 6%, var(--bg)));
+}
+.shelf {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 24%;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--fg) 22%, var(--bg)), color-mix(in srgb, var(--fg) 10%, var(--bg)));
+}
+.pot {
+  position: absolute;
+  bottom: 18%;
+  z-index: 1;
+  box-shadow: 14px 6px 22px -10px rgb(0 0 0 / 0.35);
+}
+.bottle {
+  left: 26%;
+  width: 11%;
+  height: 62%;
+  border-radius: 40% 40% 22% 22% / 18% 18% 10% 10%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--fg) 62%, var(--bg)), color-mix(in srgb, var(--fg) 30%, var(--bg)));
+}
+.bowl {
+  left: 41%;
+  width: 22%;
+  height: 26%;
+  border-radius: 8% 8% 50% 50% / 10% 10% 90% 90%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, color-mix(in srgb, var(--fg) 40%, var(--bg))), color-mix(in srgb, var(--accent) 25%, color-mix(in srgb, var(--fg) 18%, var(--bg))));
+}
+.cup {
+  left: 66%;
+  width: 8%;
+  height: 22%;
+  border-radius: 10% 10% 26% 26%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--fg) 80%, var(--bg)), color-mix(in srgb, var(--fg) 48%, var(--bg)));
+}
+figcaption {
+  margin-top: 6px;
+  font-size: 0.78em;
+  color: var(--dim);
 }
 .eyebrow {
   margin-top: 18px;

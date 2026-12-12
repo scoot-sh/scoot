@@ -117,7 +117,9 @@ describe("scene", () => {
   })
 
   it("Alt+Shift+L moves the column right; Alt+Escape locks", () => {
-    const ws = state.workspaces[0]!
+    // Workspace 2 (files, chat, editor) has several columns in every layout preset.
+    state.activeWorkspace = 1
+    const ws = state.workspaces[1]!
     ws.focused = 0
     const id = ws.columns[0]!.windows[0]!.id
     handleKey(key("KeyL", { shiftKey: true }))
