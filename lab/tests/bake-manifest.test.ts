@@ -228,19 +228,28 @@ describe("the bake's bounds", () => {
   it("pass every valid scene up to 4K under the default budget, and refuse the most a scene can hold at 8K", async () => {
     const gl = (w: number, h: number) => Array.from({ length: LIMITS.gl }, () => ({ w, h }))
     expect(bake.estimateBytes(3840, 2160, gl(3840, 2160)) / 1e6).toBeLessThan(bake.MAX_MB)
-    // Plus the chain that holds the most targets: two lens films, scoped (so it reads the G-buffer), fill the
+    // Plus the chain that holds the most targets. Two lens films, scoped (so it reads the G-buffer), fill the
     // 12-pass budget. Each holds two half-size and two quarter-size targets at once, and the first one's
     // full-size result stays live as the second's input: two full frames, two half, two quarter. A point-wise
     // stage merges into a film's last pass (no target), and anything before the first film is a 13th pass.
-    // Film is the only shipped convolution stage: another one changes this.
-    expect(SHIPPED_STAGES.filter((d) => d.kind === "convolution").map((d) => d.type)).toEqual(["film"])
+    // A lens film then riso (8 passes) holds one more full frame: the film's result stays live as the print's
+    // input beside the separation's. A point stage before the film, or a second riso, adds none (or is refused).
+    // Film and riso are the shipped convolution stages: another one changes this.
+    expect(SHIPPED_STAGES.filter((d) => d.kind === "convolution").map((d) => d.type)).toEqual(["film", "riso"])
     const lensFilm = { type: "film", grain: 0, layers: [0] }
-    const styled = validateSpec(JSON.stringify({ version: 1, grain: 0, layers: [{ type: "sky" }], style: [lensFilm, lensFilm] }))
-    expect(styled.errors).toEqual([])
     const palette0 = derivePalette({ background: "#101418", foreground: "#e8e4dc", accent: "#d08040", polarity: "dark" } as never)
-    const job = renderSpec(styled.spec!, palette0, defaultGeometry(1920, 1080), { w: 3840, h: 2160 }).style
-    const most = await bake.chainBuffers(job, 3840, 2160)
-    expect(most).toEqual({ targetPixels: 2 * 3840 * 2160 + 2 * 1920 * 1080 + 2 * 960 * 540, gbuffer: true })
+    const held = async (chain: unknown[]) => {
+      const v = validateSpec(JSON.stringify({ version: 1, grain: 0, layers: [{ type: "sky" }], style: chain }))
+      expect(v.errors).toEqual([])
+      return bake.chainBuffers(renderSpec(v.spec!, palette0, defaultGeometry(1920, 1080), { w: 3840, h: 2160 }).style, 3840, 2160)
+    }
+    expect(await held([lensFilm, lensFilm])).toEqual({ targetPixels: 2 * 3840 * 2160 + 2 * 1920 * 1080 + 2 * 960 * 540, gbuffer: true })
+    const riso = { type: "riso", layers: [0] }
+    const duotone = { ...riso, offset: 0, rotate: 0, grain: 0, screen: "none" }
+    const most = (await held([lensFilm, riso]))!
+    expect(most).toEqual({ targetPixels: 3 * 3840 * 2160 + 2 * 1920 * 1080 + 2 * 960 * 540, gbuffer: true })
+    expect((await held([riso]))!.targetPixels).toBeLessThan(most.targetPixels)
+    expect((await held([{ type: "quantize", roles: ["ink", "paper"], dither: "none" }, lensFilm, duotone]))!.targetPixels).toBeLessThanOrEqual(most.targetPixels)
     expect(bake.estimateBytes(3840, 2160, gl(3840, 2160), bake.MSAA_SAMPLES, most) / 1e6).toBeLessThan(bake.MAX_MB)
     expect(bake.estimateBytes(7680, 4320, gl(7680, 4320)) / 1e6).toBeGreaterThan(bake.MAX_MB)
     // And the shipped ones, as they are.

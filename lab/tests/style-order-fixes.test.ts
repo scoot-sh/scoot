@@ -1,10 +1,13 @@
 // The ordering error's fixes, for every stage whose place in the chain is
-// subtle (film spans classes; paper is material, class 4): each suggestion
+// subtle (film spans classes; paper is material, class 4; riso is a print,
+// class 6, that adds noise unless it is a duotone): each suggestion
 // the error gives is read from its text as a user would, applied to the
 // chain, and the result checked. A property over every registered stage, in
 // both orders, so a new stage is covered by registering it.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { validateSpec } from "../src/wallpaper/spec"
+import { LIMITS, validateSpec } from "../src/wallpaper/spec"
+import { planChain, planCost } from "../src/wallpaper/chain/plan"
+import { planStage } from "../src/wallpaper/chain/validate"
 import { allStages } from "../src/wallpaper/chain/registry"
 import { film } from "../src/wallpaper/chain/stages/film"
 import { registerFixtureStages } from "./chain/fixture-stages"
@@ -21,6 +24,18 @@ type Raw = Record<string, unknown>
 const ORDER_ERROR = /^style\[(\d+)\]: `\w+` \(\w+\) comes after style\[(\d+)\] `\w+` \([^)]*\): the order is [a-z, ]+; (.*)$/
 const SPLIT_TAIL = ": give it grain 0 and end the chain with a second `film` that has only grain (bloom, halation and vignette 0)"
 const NOISE_ERROR = /adds noise, and so does/
+const BUDGET_ERROR = /^layers: too slow to rasterize: /
+
+/**
+ * Whether a chain is over the raster budget as it stands, ordered or not: its
+ * stages priced in place (the validator reports the budget only once the
+ * order is right, so an ordering error hides it).
+ */
+function overBudget(chain: readonly Raw[]): boolean {
+  const filled = chain.map((s) => styled([s]).spec?.style?.[0])
+  if (filled.some((s) => !s)) return false
+  return styled([]).raster + planCost(planChain(filled.map((s) => planStage(s!)), 1)) > LIMITS.raster
+}
 
 /** The stage a suggestion names: `type` (it must be the only one) or style[i]. */
 function refer(chain: readonly Raw[], ref: string): Raw {
@@ -76,6 +91,8 @@ describe("every fix an ordering error offers", () => {
     { type: "paper" },
     { type: "paper", shadow: 0, edge: 0, fiber: 0 },
     { type: "paper", layers: "solid" },
+    { type: "riso" },
+    { type: "riso", offset: 0, rotate: 0, grain: 0, screen: "none" },
   ]
   // Each registered stage's example and the single stages of its fuzz chains, where they validate alone.
   // Built in the tests: the fixture stages register in beforeAll.
@@ -83,7 +100,7 @@ describe("every fix an ordering error offers", () => {
     allStages()
       .flatMap((d) => [d.example as Raw, ...Object.values(d.fuzz ?? {}).flatMap((c) => c.filter((s) => s.type === d.type) as Raw[])])
       .filter((s) => styled([s]).errors.length === 0)
-  it("covers film and paper against every registered stage", () => {
+  it("covers film, paper and riso against every registered stage", () => {
     expect(new Set(others().map((s) => s.type))).toEqual(new Set(allStages().map((d) => d.type).filter((t) => t !== "broken")))
   })
   it("leaves a chain in order, with no error the chain did not already have", () => {
@@ -103,8 +120,9 @@ describe("every fix an ordering error offers", () => {
           } catch (x) {
             after = [String((x as Error).message)]
           }
-          // Two noise sources do not depend on order: a chain that had them may keep them.
-          const left = after.filter((a) => !(NOISE_ERROR.test(a) && before.some((b) => NOISE_ERROR.test(b))))
+          // Two noise sources do not depend on order: a chain that had them may keep them. Nor does a chain
+          // over the raster budget come under it by moving its stages (riso's widest with a blooming film).
+          const left = after.filter((a) => !(NOISE_ERROR.test(a) && before.some((b) => NOISE_ERROR.test(b))) && !(BUDGET_ERROR.test(a) && overBudget(chain)))
           if (left.length) bad.push(`${JSON.stringify(chain)}: "${advice}" -> ${left.join(" | ")}`)
         }
       }

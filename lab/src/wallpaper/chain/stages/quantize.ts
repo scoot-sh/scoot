@@ -104,8 +104,8 @@ const ditherIndex = (d: unknown) => Math.max(0, DITHERS.indexOf(d as Dither))
 /** Output px per map cell: `cell` design px at `k` output px each, whole, at least 1. */
 export const cellPx = (cell: number, k: number) => Math.max(1, Math.round(cell * k))
 
-/** The blue-noise map as a table: each texel's rank, low byte in R, high byte in G. */
-const BLUE_TABLE = (() => {
+/** The blue-noise map as a table: each texel's rank, low byte in R, high byte in G (riso screens with it too). */
+export const BLUE_TABLE = (() => {
   const n = BLUE_SIZE * BLUE_SIZE
   const data = new Uint8Array(n * 4)
   for (let i = 0; i < n; i++) {

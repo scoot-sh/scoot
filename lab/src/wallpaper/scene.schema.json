@@ -22973,6 +22973,519 @@
                 "maximum": 0.5
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The scene printed on a risograph: separated into 1 to 3 spot inks (roles) over a paper role, each plate after the first misregistered by offset design px and turned up to rotate degrees, the ink mottled where the drum starves (grain), each plate screened (grain: a blue-noise speck of cell design px; dots: an angled dot screen; none), the scene's tones fitted between the darkest overprint and the paper (tone fit) or taken as they are (exact), and the inks overprinted subtractively (km: Kubelka-Munk over the colors' spectra, blue over yellow reads green; multiply: linear light). Class 6 (print): one print stage a chain. With a screen or grain it adds noise. Two inks, offset 0, rotate 0, grain 0 and screen none is a duotone. Class 6 (print); convolution.",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "not": {
+              "required": [
+                "layers",
+                "exceptLayers"
+              ]
+            },
+            "properties": {
+              "type": {
+                "const": "riso"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "mix": {
+                "description": "how much of the stage shows over its input (0 leaves the input as it was)",
+                "default": 1,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "quiet": {
+                "description": "how far the stage's high-frequency work (a screen, hatching, grain, a dither) is turned down inside the bar band, so the bar stays calm (1 removes it there)",
+                "default": 0.6,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "region": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Where the stage applies: from top to bottom (positions), with a soft edge. Absent: the whole canvas.",
+                "properties": {
+                  "top": {
+                    "description": "where the region starts: a fraction of the canvas height, an anchor (focus, horizon, bar, open, thirds.tl, thirds.tr, thirds.bl, thirds.br, golden.l, golden.r), { at, d } or { mirror: \"subject\", scale }",
+                    "default": 0,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "bottom": {
+                    "description": "where the region ends: the same forms as top",
+                    "default": 1,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -0.5,
+                        "maximum": 1.5
+                      },
+                      {
+                        "enum": [
+                          "focus",
+                          "horizon",
+                          "bar",
+                          "open",
+                          "thirds.tl",
+                          "thirds.tr",
+                          "thirds.bl",
+                          "thirds.br",
+                          "golden.l",
+                          "golden.r"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                        "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "at",
+                          "d"
+                        ],
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "focus",
+                                  "horizon",
+                                  "bar",
+                                  "open",
+                                  "thirds.tl",
+                                  "thirds.tr",
+                                  "thirds.bl",
+                                  "thirds.br",
+                                  "golden.l",
+                                  "golden.r"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(prop:[a-z][a-z0-9-]{0,23}(\\.[a-z][a-z0-9-]{0,23})?|set:window(\\.(tl|br))?)$",
+                                "description": "a point a scene3d layer exports: prop:<id> (a prop's center), prop:<id>.<anchor>, set:window (the opening's center), set:window.tl and set:window.br (the top-left and bottom-right of its screen box)"
+                              }
+                            ]
+                          },
+                          "d": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mirror"
+                        ],
+                        "properties": {
+                          "mirror": {
+                            "const": "subject"
+                          },
+                          "scale": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                            "default": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "feather": {
+                    "description": "the region's soft edge, design px",
+                    "default": 0,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 400
+                  }
+                }
+              },
+              "layers": {
+                "description": "Only where these layers are on top. A layer scope, per pixel from the G-buffer: \"solid\" (every layer that writes an ID), \"all\", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "solid",
+                      "all"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 254
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "exceptLayers": {
+                "description": "Everywhere but where these layers are on top. A layer scope, per pixel from the G-buffer: \"solid\" (every layer that writes an ID), \"all\", or a list of layer indices (into layers) and layer types. Only solid layers can be named (see gbuffer.layers); a scope reads the G-buffer, which costs.",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "solid"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 254
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "inks": {
+                "description": "the spot inks, 1 to 3 roles, the first the key plate (never moved)",
+                "default": [
+                  "ground",
+                  "red"
+                ],
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "items": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "sky-top",
+                        "sky-mid",
+                        "horizon",
+                        "glow",
+                        "sun",
+                        "sun-low",
+                        "haze",
+                        "far",
+                        "mid",
+                        "near",
+                        "ground",
+                        "accent",
+                        "accent-2",
+                        "ink",
+                        "star",
+                        "paper",
+                        "bg",
+                        "fg",
+                        "white",
+                        "black",
+                        "red",
+                        "green",
+                        "yellow",
+                        "blue",
+                        "magenta",
+                        "cyan"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "mix",
+                        "t"
+                      ],
+                      "properties": {
+                        "mix": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "enum": [
+                              "sky-top",
+                              "sky-mid",
+                              "horizon",
+                              "glow",
+                              "sun",
+                              "sun-low",
+                              "haze",
+                              "far",
+                              "mid",
+                              "near",
+                              "ground",
+                              "accent",
+                              "accent-2",
+                              "ink",
+                              "star",
+                              "paper",
+                              "bg",
+                              "fg",
+                              "white",
+                              "black",
+                              "red",
+                              "green",
+                              "yellow",
+                              "blue",
+                              "magenta",
+                              "cyan"
+                            ]
+                          }
+                        },
+                        "t": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "paper": {
+                "description": "the paper the inks print on: a role (a light one; inks only darken it)",
+                "default": "paper",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "sky-top",
+                      "sky-mid",
+                      "horizon",
+                      "glow",
+                      "sun",
+                      "sun-low",
+                      "haze",
+                      "far",
+                      "mid",
+                      "near",
+                      "ground",
+                      "accent",
+                      "accent-2",
+                      "ink",
+                      "star",
+                      "paper",
+                      "bg",
+                      "fg",
+                      "white",
+                      "black",
+                      "red",
+                      "green",
+                      "yellow",
+                      "blue",
+                      "magenta",
+                      "cyan"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mix",
+                      "t"
+                    ],
+                    "properties": {
+                      "mix": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "enum": [
+                            "sky-top",
+                            "sky-mid",
+                            "horizon",
+                            "glow",
+                            "sun",
+                            "sun-low",
+                            "haze",
+                            "far",
+                            "mid",
+                            "near",
+                            "ground",
+                            "accent",
+                            "accent-2",
+                            "ink",
+                            "star",
+                            "paper",
+                            "bg",
+                            "fg",
+                            "white",
+                            "black",
+                            "red",
+                            "green",
+                            "yellow",
+                            "blue",
+                            "magenta",
+                            "cyan"
+                          ]
+                        }
+                      },
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              "offset": {
+                "description": "how far each plate after the first is shifted, design px, in a seeded direction (0: in register)",
+                "default": 2.5,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "rotate": {
+                "description": "how far each plate after the first may turn about the centre, degrees (0.15 moves a corner up to about 2.9 design px)",
+                "default": 0.15,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "grain": {
+                "description": "how much the drum starves the ink in blotches (about 28 design px, with a 1.5 design px paper tooth); 0: even ink",
+                "default": 0.5,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "screen": {
+                "description": "how each plate's coverage becomes ink: grain (a stochastic blue-noise speck screen, the risograph's own), dots (an angled dot screen: 15, 75 and 45 degrees) or none (continuous tone)",
+                "default": "grain",
+                "enum": [
+                  "none",
+                  "dots",
+                  "grain"
+                ]
+              },
+              "cell": {
+                "description": "the screen's cell, design px: the speck's size, or the dot screen's pitch",
+                "default": 1.5,
+                "type": "number",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "tone": {
+                "description": "how the scene's tones meet the print's: fit (the scene's black prints as the darkest overprint and its white as the paper, so a dark scene keeps its steps) or exact (each color separates as it is: a picture already printed in the inks comes back as it was)",
+                "default": "fit",
+                "enum": [
+                  "fit",
+                  "exact"
+                ]
+              },
+              "mixing": {
+                "description": "how overprints mix: km (Kubelka-Munk over the colors' spectra, from spectral.js: blue over yellow is green) or multiply (linear light)",
+                "default": "km",
+                "enum": [
+                  "multiply",
+                  "km"
+                ]
+              }
+            }
           }
         ]
       }
