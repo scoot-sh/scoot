@@ -58,14 +58,32 @@ export const MAX_INKS = 3
 /** The primaries a print of MAX_INKS inks can make (paper, each ink, every overprint). */
 export const MAX_PRIMS = 1 << MAX_INKS
 /**
- * Projected Gauss-Newton steps in the separation, by ink count (then one
- * coordinate sweep): one ink needs none (the sweep is exact), two converge
+ * Levenberg-Marquardt steps in the separation, by ink count (then SWEEPS
+ * coordinate sweeps): one ink needs none (a sweep is exact), two converge
  * in two to within a level, three in four (scripts/riso-check.cjs and
  * tests/riso.test.ts hold them to it).
  */
 export const NEWTON = [0, 0, 2, 4] as const
-/** The Gauss-Newton step's ridge: keeps the solve finite for an ink that prints nothing, or two that print alike. */
-export const RIDGE = 1e-5
+/** The step's floor of damping: keeps the solve finite for an ink that prints nothing. */
+export const RIDGE = 1e-6
+/**
+ * The step's damping, as a share of the normal matrix's trace (so it scales
+ * with the inks' contrast). A step is kept only if it brings the print
+ * nearer, and the damping then shrinks by DAMP_DOWN; a step that does not is
+ * dropped and the damping grows by DAMP_UP. Two near-identical inks make the
+ * matrix near singular; the damping keeps their step short, and the test
+ * keeps fp32 noise from flipping neighbouring pixels between them.
+ */
+export const DAMP = 1e-3
+export const DAMP_DOWN = 0.25
+export const DAMP_UP = 8
+/** Coordinate sweeps after the steps: each is exact for its ink with the rest held, so never worse. */
+export const SWEEPS = 1
+/** Sweeps over the other two inks for each three-ink separation tried with one ink dropped. */
+export const DROP_SWEEPS = 2
+const dist2 = (a: readonly number[], b: readonly number[]) => (a[0]! - b[0]!) ** 2 + (a[1]! - b[1]!) ** 2 + (a[2]! - b[2]!) ** 2
+/** Inks within this of each other in every sRGB channel (0..1) print as one: merged onto the first's plate. */
+export const SAME_INK = 1.5 / 255
 export const SCREENS = ["none", "dots", "grain"] as const
 export const MIXINGS = ["multiply", "km"] as const
 export const TONES = ["fit", "exact"] as const
@@ -177,9 +195,13 @@ export function print(paper: RGB, inks: readonly RGB[], cov: readonly number[], 
   return model(primaries(paper, inks, mixing), cov).f.map((v) => clamp01(unlin(clamp01(v)))) as [number, number, number]
 }
 
-/** The 3 x 3 solve of (A + RIDGE I) x = g, by the adjugate (as GLSL's inverse does). */
-function solve3(A: number[][], g: readonly number[]): number[] {
-  const a = A.map((r, i) => r.map((v, j) => v + (i === j ? RIDGE : 0)))
+/**
+ * The damped 3 x 3 solve of (A + lambda I) x = g, by the adjugate (as GLSL's
+ * inverse does), lambda being `damp` of A's trace plus RIDGE.
+ */
+function solve3(A: number[][], g: readonly number[], damp: number): number[] {
+  const lambda = damp * (A[0]![0]! + A[1]![1]! + A[2]![2]!) + RIDGE
+  const a = A.map((r, i) => r.map((v, j) => v + (i === j ? lambda : 0)))
   const [r0, r1, r2] = a as [number[], number[], number[]]
   const c00 = r1[1]! * r2[2]! - r1[2]! * r2[1]!
   const c01 = r1[2]! * r2[0]! - r1[0]! * r2[2]!
@@ -193,34 +215,99 @@ function solve3(A: number[][], g: readonly number[]): number[] {
   return inv.map((row) => dot3(row, g) / det)
 }
 
-/** The separation, as the GLSL does it: each ink's coverage 0..1 of an sRGB pixel. */
-export function separate(px: RGB, paper: RGB, inks: readonly RGB[], mixing: Mixing, tone: Tone = "exact"): number[] {
+/**
+ * The inks that print: each one, unless it repeats an earlier one (within
+ * SAME_INK in every channel), with the index of each kept ink. A repeat would
+ * make the separation's normal matrix singular, its plate a coin toss with
+ * the first's; merged, it prints nothing and the first carries its share.
+ */
+export function mergeInks<T extends RGB>(inks: readonly T[]): { inks: T[]; kept: number[] } {
+  const kept: number[] = []
+  inks.forEach((c, i) => {
+    if (!kept.some((j) => c.every((v, ch) => Math.abs(v - inks[j]![ch]!) <= SAME_INK))) kept.push(i)
+  })
+  return { inks: kept.map((i) => inks[i]!), kept }
+}
+
+/**
+ * The separation, as the GLSL does it: each ink's coverage 0..1 of an sRGB
+ * pixel (0 for an ink merged onto an earlier one's plate). `tone` defaults to
+ * "exact" here, the strict inverse the tests round-trip; the stage's own
+ * default is "fit".
+ */
+export function separate(px: RGB, paper: RGB, all: readonly RGB[], mixing: Mixing, tone: Tone = "exact"): number[] {
+  const { inks, kept } = mergeInks(all)
+  const out = all.map(() => 0)
+  separateMerged(px, paper, inks, mixing, tone).forEach((v, i) => (out[kept[i]!] = v))
+  return out
+}
+
+function separateMerged(px: RGB, paper: RGB, inks: readonly RGB[], mixing: Mixing, tone: Tone): number[] {
   const prims = primaries(paper, inks, mixing)
   const L = (tone === "fit" ? fitTone(px, prims, paper) : px).map(lin)
   const n = inks.length
-  const k = inks.map(() => 0)
+  let k = inks.map(() => 0)
+  let { f, d } = model(prims, k)
+  let e = dist2(L, f)
+  let damp = DAMP
   for (let it = 0; it < NEWTON[n]!; it++) {
-    const { f, d } = model(prims, k)
     const r = L.map((v, c) => v - f[c]!)
     const step = solve3(
       d.map((a) => d.map((b) => dot3(a, b))),
       d.map((a) => dot3(a, r)),
+      damp,
     )
-    for (let i = 0; i < n; i++) k[i] = clamp01(k[i]! + step[i]!)
+    const next = k.map((v, i) => clamp01(v + step[i]!))
+    const m = model(prims, next)
+    const en = dist2(L, m.f)
+    // Levenberg-Marquardt: keep a step only if it brings the print nearer; else damp harder next time.
+    if (en < e) {
+      k = next
+      f = m.f
+      d = m.d
+      e = en
+      damp *= DAMP_DOWN
+    } else damp *= DAMP_UP
   }
-  for (let i = 0; i < n; i++) {
-    const { f, d } = model(prims, k)
-    const dd = dot3(d[i]!, d[i]!)
-    if (dd > 1e-10) k[i] = clamp01(k[i]! + dot3(d[i]!, L.map((v, c) => v - f[c]!)) / dd)
+  /** One coordinate sweep over every ink but `skip`: each exact for its ink with the rest held. */
+  const sweep = (k: number[], skip: number) => {
+    for (let i = 0; i < n; i++) {
+      if (i === skip) continue
+      const { f, d } = model(prims, k)
+      const dd = dot3(d[i]!, d[i]!)
+      if (dd > 1e-10) k[i] = clamp01(k[i]! + dot3(d[i]!, L.map((v, c) => v - f[c]!)) / dd)
+    }
+  }
+  for (let sw = 0; sw < SWEEPS; sw++) sweep(k, -1)
+  // Three inks: also try each with one ink dropped (DROP_SWEEPS sweeps over the other two) and keep
+  // the nearest print, so a third ink never separates worse than the best pair of them does (two
+  // near-alike inks otherwise settle where both share the work, a local minimum the steps miss).
+  if (n === 3) {
+    let best = dist2(L, model(prims, k).f)
+    let kb = k
+    for (let j = 0; j < 3; j++) {
+      const c = k.slice()
+      c[j] = 0
+      for (let sw = 0; sw < DROP_SWEEPS; sw++) sweep(c, j)
+      const e = dist2(L, model(prims, c).f)
+      if (e < best) {
+        best = e
+        kb = c
+      }
+    }
+    k = kb
   }
   return k
 }
 
 /**
  * Taps (or their ALU equivalent) per pass, beyond each pass's own read.
- * Separation: the sRGB decode (2), then NEWTON[n] + n evaluations of the
- * print model (MODEL_TAPS each: a trilinear lerp over the eight primaries
- * and its slopes) and NEWTON[n] 3 x 3 solves (SOLVE_TAPS each, an inverse).
+ * Separation: the sRGB decode (2), then 1 + NEWTON[n] + SWEEPS x n
+ * evaluations of the print model (MODEL_TAPS each: a trilinear lerp over the
+ * eight primaries and its slopes; one at the start, one per step to test it,
+ * one per ink per sweep; for three inks, one more and, per ink dropped,
+ * DROP_SWEEPS x 2 + 1) and NEWTON[n] 3 x 3 solves (SOLVE_TAPS each, an
+ * inverse).
  * Print, per plate: its read at an offset (2), the grain's two blotch
  * octaves and its tooth (12 hashes and two turns: 6), the screen (a table
  * read and two hashes, or two cosines: 2); then one model and the sRGB
@@ -232,7 +319,8 @@ export const MODEL_TAPS = 2
 export const SOLVE_TAPS = 3
 export const separationTaps = (n: number) => {
   const steps = NEWTON[n as 1 | 2 | 3]
-  return 2 + (steps + n) * MODEL_TAPS + steps * SOLVE_TAPS
+  const drop = n === 3 ? 1 + 3 * (DROP_SWEEPS * 2 + 1) : 0
+  return 2 + (1 + steps + SWEEPS * n + drop) * MODEL_TAPS + steps * SOLVE_TAPS
 }
 export const printTaps = (p: Params, n: number) => n * (2 + ((p.grain as number) > 0 ? 6 : 0) + (p.screen === "none" ? 0 : 2)) + 2 + MODEL_TAPS
 
@@ -263,6 +351,12 @@ void $model(vec3 k, out vec3 f, out vec3 d0, out vec3 d1, out vec3 d2) {
 }
 `
 
+/** GLSL: one exact coordinate update of ink i of the coverages in `v`, if `cond`. */
+const sweepGlsl = (v: string, i: number, cond: string, pad = "  ") => `${pad}if (${cond}) {
+${pad}  $model(${v}, f, d0, d1, d2);
+${pad}  float dd = dot(d${i}, d${i});
+${pad}  if (dd > 1e-10) ${v}.${"xyz"[i]} = clamp(${v}.${"xyz"[i]} + dot(d${i}, L - f) / dd, 0.0, 1.0);
+${pad}}`
 const SEPARATION = `${PRINT_MODEL}
 uniform int $tone;
 uniform vec3 $dark;
@@ -277,26 +371,50 @@ vec4 $pass(vec2 p, ivec2 ip, vec2 uv, float hf) {
   vec3 f, d0, d1, d2;
   vec3 live = vec3(1.0, $n > 1 ? 1.0 : 0.0, $n > 2 ? 1.0 : 0.0);
   int steps = $n == 1 ? ${NEWTON[1]} : $n == 2 ? ${NEWTON[2]} : ${NEWTON[3]};
+  $model(k, f, d0, d1, d2);
+  vec3 r = L - f;
+  float e = dot(r, r);
+  float damp = ${DAMP.toExponential()};
   for (int it = 0; it < ${NEWTON[3]}; it++) {
     if (it >= steps) break;
-    $model(k, f, d0, d1, d2);
-    vec3 r = L - f;
+    // Levenberg-Marquardt, as riso.ts separate: damped by a share of the trace, a step kept only if it brings the print nearer.
+    float lam = damp * (dot(d0, d0) + dot(d1, d1) + dot(d2, d2)) + ${RIDGE.toExponential()};
     mat3 A = mat3(
-      dot(d0, d0) + ${RIDGE.toExponential()}, dot(d1, d0), dot(d2, d0),
-      dot(d0, d1), dot(d1, d1) + ${RIDGE.toExponential()}, dot(d2, d1),
-      dot(d0, d2), dot(d1, d2), dot(d2, d2) + ${RIDGE.toExponential()});
-    k = clamp(k + inverse(A) * vec3(dot(d0, r), dot(d1, r), dot(d2, r)), 0.0, 1.0) * live;
+      dot(d0, d0) + lam, dot(d1, d0), dot(d2, d0),
+      dot(d0, d1), dot(d1, d1) + lam, dot(d2, d1),
+      dot(d0, d2), dot(d1, d2), dot(d2, d2) + lam);
+    vec3 kn = clamp(k + inverse(A) * vec3(dot(d0, r), dot(d1, r), dot(d2, r)), 0.0, 1.0) * live;
+    vec3 fn, n0, n1, n2;
+    $model(kn, fn, n0, n1, n2);
+    vec3 rn = L - fn;
+    float en = dot(rn, rn);
+    if (en < e) {
+      k = kn; r = rn; e = en; d0 = n0; d1 = n1; d2 = n2;
+      damp *= ${DAMP_DOWN.toFixed(2)};
+    } else damp *= ${DAMP_UP.toFixed(1)};
   }
-  // One coordinate sweep: exact for each ink with the others held (the model is linear in each).
-${[0, 1, 2]
-  .map(
-    (i) => `  if ($n > ${i}) {
+  // ${SWEEPS} coordinate sweep(s): each exact for its ink with the others held (the model is linear in each).
+${Array.from({ length: SWEEPS }, () => [0, 1, 2].map((i) => sweepGlsl("k", i, `$n > ${i}`)).join("\n")).join("\n")}
+  // Three inks: each with one ink dropped, ${DROP_SWEEPS} sweeps over the other two; the nearest print wins (as riso.ts separate).
+  if ($n > 2) {
     $model(k, f, d0, d1, d2);
-    float dd = dot(d${i}, d${i});
-    if (dd > 1e-10) k.${"xyz"[i]} = clamp(k.${"xyz"[i]} + dot(d${i}, L - f) / dd, 0.0, 1.0);
-  }`,
-  )
+    float best = dot(L - f, L - f);
+    vec3 kb = k;
+${[0, 1, 2]
+  .map((j) => {
+    const others = [0, 1, 2].filter((i) => i !== j)
+    return `    {
+      vec3 c = k;
+      c.${"xyz"[j]} = 0.0;
+${Array.from({ length: DROP_SWEEPS }, () => others.map((i) => sweepGlsl("c", i, "true", "      ")).join("\n")).join("\n")}
+      $model(c, f, d0, d1, d2);
+      float ec = dot(L - f, L - f);
+      if (ec < best) { best = ec; kb = c; }
+    }`
+  })
   .join("\n")}
+    k = kb;
+  }
   return vec4(k, 1.0);
 }
 `
@@ -382,7 +500,8 @@ vec4 $pass(vec2 p, ivec2 ip, vec2 uv, float hf) {
 
 /** The uniforms of a print at these params. */
 export function risoUniforms(p: Params, ctx: StageContext) {
-  const inks = (p.inks as unknown[]).map((v) => ctx.color(v))
+  // A repeated ink is merged onto the first's plate (see mergeInks); the plates after it move up.
+  const inks = mergeInks((p.inks as unknown[]).map((v) => ctx.color(v))).inks
   const prims = primaries(ctx.color(p.paper), inks, p.mixing as Mixing)
   // Every corner of the GLSL's trilinear model: a corner naming an ink past the n'th is the
   // primary without it (that ink's coverage is 0, so it never weighs in).

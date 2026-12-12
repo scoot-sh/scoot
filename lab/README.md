@@ -1424,6 +1424,8 @@ one in its own ink.
   ink alone and every overprint. A picture made only of those colors
   separates back to them. A color the inks cannot make prints as the
   nearest one they can. An ink of the paper's own color prints nothing.
+  An ink that repeats an earlier one is merged onto its plate, and three
+  inks never separate worse than the best two of them.
 - **Duotone** is riso with two inks, `offset` 0, `rotate` 0, `grain` 0 and
   `screen` `none`. With `tone` `exact`, it gives back a picture printed in
   its inks.
@@ -1443,8 +1445,8 @@ one in its own ink.
   stage's seed.
 
 Cost: two full-scale passes, a separation and a print. A mono print takes
-about 1.5 to 2.1 of the 8.5 passes, a duotone 2.5, the defaults 3.6, and
-three inks 5.1. `km` costs no more than `multiply`, because the overprints are
+about 1.6 to 2.2 of the 8.5 passes, a duotone 2.6, the defaults 3.7, and
+three inks 7.5, which leaves room for little else. `km` costs no more than `multiply`, because the overprints are
 mixed once per scene, not per pixel. Riso with `paper` and a blooming
 `film` is over budget for most scenes.
 

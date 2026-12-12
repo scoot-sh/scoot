@@ -15,7 +15,7 @@ import { classOf, stageByType } from "../src/wallpaper/chain/registry"
 import { planChain, planCost, PASS_TAPS } from "../src/wallpaper/chain/plan"
 import { planStage } from "../src/wallpaper/chain/validate"
 import { declaredUniforms, renamed } from "../src/wallpaper/chain/glsl"
-import { MAX_PRIMS, fitTone, primaries, print, printTaps, riso, separate, separationTaps } from "../src/wallpaper/chain/stages/riso"
+import { MAX_PRIMS, fitTone, mergeInks, primaries, print, printTaps, riso, separate, separationTaps } from "../src/wallpaper/chain/stages/riso"
 import { registerFixtureStages } from "./chain/fixture-stages"
 
 let off: () => void
@@ -274,6 +274,54 @@ describe("the separation and the composite (CPU mirror)", () => {
     expect(a[0]! + a[1]!).toBeGreaterThan(b[0]! + b[1]! + 0.1)
     expect(close(separate([0.05, 0.05, 0.05], paper, [blue, coral], "km"), separate([0.2, 0.2, 0.2], paper, [blue, coral], "km"), 0.02)).toBe(true)
     expect(dark.every((v) => v >= 0 && v <= 1)).toBe(true)
+  })
+  it("merges an ink that repeats an earlier one (to within a level) onto its plate", () => {
+    const off1 = [blue[0] + 1 / 255, blue[1] - 1 / 255, blue[2]] as [number, number, number]
+    expect(mergeInks([blue, coral, off1]).kept).toEqual([0, 1])
+    expect(mergeInks([blue, coral, yellow]).kept).toEqual([0, 1, 2])
+    let s = 7
+    const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648
+    for (let i = 0; i < 50; i++) {
+      const px: [number, number, number] = [rnd(), rnd(), rnd()]
+      for (const tone of ["fit", "exact"] as const) {
+        expect(separate(px, paper, [blue, coral, blue], "km", tone)).toEqual([...separate(px, paper, [blue, coral], "km", tone), 0])
+        expect(separate(px, paper, [blue, blue, blue], "km", tone)).toEqual([...separate(px, paper, [blue], "km", tone), 0, 0])
+      }
+    }
+    // A mid grey through three blues prints as one blue would, not as all three solid.
+    expect(separate([0.5, 0.5, 0.5], paper, [blue, off1, off1], "km")).toEqual([...separate([0.5, 0.5, 0.5], paper, [blue], "km"), 0, 0])
+    // The uniforms print the merged set: two plates.
+    expect(job([{ type: "riso", inks: ["blue", "accent", "blue"] }]).stages[0]!.uniforms.n).toBe(2)
+  })
+  it("never separates worse with three inks than with the best two of them, a near-repeat among them or not", () => {
+    // Three levels off blue: past the merge, so a plate of its own, and a near-singular separation.
+    const near = [blue[0] + 3 / 255, blue[1] - 3 / 255, blue[2] - 3 / 255] as [number, number, number]
+    const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    // The separation's own measure: distance in linear light, in levels.
+    const miss = (px: readonly number[], inks: [number, number, number][]) => {
+      const p = print(paper, inks, separate(px, paper, inks, "km"), "km")
+      return Math.hypot(...p.map((v, c) => lin(v) - lin(px[c]!))) * 255
+    }
+    let s = 11
+    const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648
+    for (const inks of [
+      [blue, coral, near],
+      [blue, coral, yellow],
+    ]) {
+      const pairs = [0, 1, 2].map((j) => inks.filter((_, i) => i !== j))
+      let worst = 0
+      let back = 0
+      for (let i = 0; i < 500; i++) {
+        const px = [rnd(), rnd(), rnd()]
+        worst = Math.max(worst, miss(px, inks) - Math.min(...pairs.map((p) => miss(px, p))))
+        // A color the first two print, separated through all three, prints back.
+        const reached = print(paper, pairs[2]!, [rnd(), rnd()], "km")
+        back = Math.max(back, ...print(paper, inks, separate(reached, paper, inks, "km"), "km").map((v, c) => Math.abs(v - reached[c]!) * 255))
+      }
+      // Within 2 levels: the dropped-ink tries take two sweeps, not a pair's whole separation.
+      expect(worst).toBeLessThan(2)
+      expect(back).toBeLessThan(1)
+    }
   })
   it("leaves a pixel the inks cannot reach at its nearest print, and prints nothing for an ink the paper's own color", () => {
     const cov = separate([0, 1, 0], paper, [blue, coral], "km")

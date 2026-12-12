@@ -14,7 +14,8 @@
 //   half tone gives each band back (both mixings), and blue over yellow in
 //   km prints green; with tone fit, a black-to-white ramp prints as the
 //   mirror's fitted separation, black as the darkest overprint, white as
-//   the paper;
+//   the paper; three inks with one repeated (merged onto its plate) or a
+//   few levels off print as the mirror's separation, each flat patch flat;
 // - misregistration: over a square printed in both inks, the key plate (the
 //   first ink) stays on the square and the second plate shifts out of it,
 //   leaving an ink-only sliver about offset design px wide on each side;
@@ -44,7 +45,7 @@ const path = require("node:path")
 const { glBundle, launch } = require("./bake.cjs")
 
 const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.ts")
-const ROLES = { paper: "#f4efe4", blue: "#2a5bd7", accent: "#ff6b5a", yellow: "#f2c230", ink: "#1b2330", ground: "#141615", red: "#e0533f" }
+const ROLES = { paper: "#f4efe4", blue: "#2a5bd7", accent: "#ff6b5a", yellow: "#f2c230", ink: "#1b2330", ground: "#141615", red: "#e0533f", cyan: "#2d58d4" }
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
 
 async function main() {
@@ -219,6 +220,40 @@ async function main() {
     const worst = Math.max(...greys.map((_, j) => dist(at(r, j * 320 + 160, 540), want[j])))
     const ends = dist(at(r, 160, 540), to8(print(PAPER, [BLUE, CORAL], [1, 1], "km"))) <= 3 && dist(at(r, 5 * 320 + 160, 540), P8) <= 3
     check("tone fit: a black-to-white ramp prints as the CPU's fitted separation, from the overprint to the paper", worst <= 3 && ends, `worst ${worst} levels`)
+  }
+
+  // --- a repeated ink, and a near-repeat -----------------------------------------------------
+  {
+    // 48 colors in an 8 x 6 grid, each separated on the GPU and on the CPU mirror. An ink that repeats
+    // an earlier one merges onto its plate; one a few levels off stays a plate of its own, and the
+    // damped steps keep fp32 from flipping neighbouring pixels between the two.
+    const grid = []
+    for (let j = 0; j < 48; j++) {
+      const t = j / 47
+      grid.push([Math.round(255 * t), Math.round(255 * ((j * 37) % 48) / 47), Math.round(255 * (1 - t * 0.6))])
+    }
+    const rects = grid.map((c, j) => ({ x0: (j % 8) * 240, y0: Math.floor(j / 8) * 180, x1: (j % 8) * 240 + 240, y1: Math.floor(j / 8) * 180 + 180, c }))
+    for (const [name, roles] of [
+      ["blue, coral, blue", ["blue", "accent", "blue"]],
+      ["blue, blue, blue", ["blue", "blue", "blue"]],
+      ["blue, coral, a blue 3 levels off (as cyan)", ["blue", "accent", "cyan"]],
+    ]) {
+      const inks = roles.map((x) => rgb(ROLES[x]))
+      for (const tone of ["fit", "exact"]) {
+        const r = await run(page, jobFor([{ type: "riso", ...DUO, inks: roles, tone, mixing: "km" }], W, H), W, H, P8, rects)
+        let worst = 0
+        let speck = 0
+        rects.forEach((q, j) => {
+          const want = to8(print(PAPER, inks, separate(q.c.map((v) => v / 255), PAPER, inks, "km", tone), "km"))
+          const cx = q.x0 + 120
+          const cy = q.y0 + 90
+          worst = Math.max(worst, dist(at(r, cx, cy), want))
+          // A flat patch prints flat: no pixel of its middle differs from its centre.
+          for (let dy = -60; dy <= 60; dy += 6) for (let dx = -80; dx <= 80; dx += 6) if (dist(at(r, cx + dx, cy + dy), at(r, cx, cy)) > 1) speck++
+        })
+        check(`${tone}: ${name} prints as the CPU's separation, each patch flat`, worst <= 3 && speck === 0, `worst ${worst} levels, ${speck} off-centre pixels`)
+      }
+    }
   }
 
   // --- misregistration ---------------------------------------------------------------------
