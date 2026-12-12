@@ -7597,13 +7597,6 @@ let
         assert !(builtins.elem "evergreen" (packNames [ ../looks ]));
         true
       )
-      # A home-manager user who adds evergreen beside a shipped look and
-      # picks it: every assertion holds and the declared look is evergreen.
-      (
-        assert allAssertionsHold hmAddon.config;
-        assert hmAddon.config.programs.scoot.look == "evergreen";
-        true
-      )
       # `programs.scoot.looks` takes the add-on package as its look: allowed
       # unfree, it is the look `evergreen`; refused, the evaluation fails
       # (nixpkgs' unfree refusal, naming the package); any other package
@@ -7618,6 +7611,15 @@ let
     # NixOS is Linux: on this check's Darwin run there is no scootbg to
     # install, and no NixOS to install it on.
     ++ lib.optionals (withFlake && isLinux) [
+      # A home-manager user who adds evergreen beside a shipped look and
+      # picks it: every assertion holds and the declared look is evergreen.
+      # Linux only, like the desktop pins: it turns the desktop on, whose
+      # assertions fail on Darwin (CI's aarch64-darwin run).
+      (
+        assert allAssertionsHold hmAddon.config;
+        assert hmAddon.config.programs.scoot.look == "evergreen";
+        true
+      )
       # A flake NixOS consumer who only sets `enable`: scoot and scootbg,
       # the flake's own builds, and every assertion holds.
       # Merely importing the module into a real NixOS evaluates (the
