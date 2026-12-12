@@ -106,6 +106,9 @@ fn commands_binds_and_geometry_refuse() {
         ("scoot", "autostart.foo"),
         ("scoot", "binds.foo"),
         ("scoot", "wallpaper.command"),
+        // A look's own `[wallpaper]` names its aspect files; an override
+        // cannot, since the files sit beside the look's image.
+        ("scoot", "wallpaper.aspects"),
         ("scoot", "tty.gpu"),
         ("scoot", "renderer.backend"),
         ("scoot", "xwayland.enabled"),

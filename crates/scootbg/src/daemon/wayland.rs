@@ -179,6 +179,10 @@ pub struct State {
     /// The applied section's wallpaper variants (`daemon::variants`), if
     /// it has any, with the timer for the next time of day.
     pub variants: Option<super::variants::Variants>,
+    /// The applied section's aspects (`crate::aspect`), if it has
+    /// `aspects`: the files by aspect of the images it owns, handed to the
+    /// worker with a job for one of them (`daemon::images::pump`).
+    pub aspects: Option<crate::section::AspectPlan>,
     /// `ext-workspace-v1`: which workspace is active where, and the
     /// manager binding that says so. Unbound (and empty) while no
     /// workspace wallpaper is mapped: zero cost (`daemon::workspaces`).
@@ -267,6 +271,7 @@ impl Wayland {
             transitions: Transitions::default(),
             rotation: None,
             variants: None,
+            aspects: None,
             workspaces: Workspaces::default(),
             lockscreen: PictureDir::disabled(),
             backdrops: PictureDir::disabled(),

@@ -86,6 +86,13 @@ describe("check-bundle: what the published lab may carry", () => {
     expect(check()).toEqual([expect.stringContaining("no look's wallpaper")])
   })
 
+  it("passes a look's aspect file (wallpaper.21x9.webp) only with a look's bytes", () => {
+    put(join(dist, "assets", "wallpaper.21x9-Ab1.webp"), "afterglow ultrawide pixels")
+    expect(check()).toEqual([expect.stringContaining("no look's wallpaper")])
+    put(join(looks, "afterglow", "wallpaper.21x9.webp"), "afterglow ultrawide pixels")
+    expect(check()).toEqual([])
+  })
+
   it("passes a lab proposal's own wallpaper (lab/src/looks/<name>/), absent until there is one", () => {
     put(join(dist, "assets", "wallpaper-Pr0.png"), "a proposal's pixels")
     expect(check()).toEqual([expect.stringContaining("no look's wallpaper")])

@@ -52,7 +52,8 @@ let
     f:
     f.name == "look.toml"
     || f.name == "wallpaper.scene.json"
-    || builtins.match "wallpaper\\.(png|jpg|jpeg|webp)" f.name != null
+    ||
+      builtins.match "wallpaper(\\.[1-9][0-9]{0,2}x[1-9][0-9]{0,2})?\\.(png|jpg|jpeg|webp)" f.name != null
   ) ../looks;
   examples = fs.fileFilter (
     f:

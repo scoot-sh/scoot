@@ -1,0 +1,43 @@
+{
+  "about": "The aspect rule, shared by the lab (lab/tests/aspects.test.ts) and scootbg (src/aspect/tests.rs). `aspects` is a comma-separated list of W:H (1 to 100 each, spaces around an entry allowed), at least 2 and at most 8, no two of one ratio; the first is the image's own aspect, each other a file beside it named <stem>.<W>x<H>.<ext>. An output shows the listed aspect nearest its own: the smallest max(r, a) / min(r, a) of its ratio r and the aspect's a, compared exactly; on a tie the one listed first; an output with no size yet takes the first.",
+  "parse": [
+    { "text": "16:9,16:10,21:9,9:16", "aspects": [[16, 9], [16, 10], [21, 9], [9, 16]] },
+    { "text": " 16:9 , 21:9 ", "aspects": [[16, 9], [21, 9]] },
+    { "text": "4:3,1:1,100:1", "aspects": [[4, 3], [1, 1], [100, 1]] },
+    { "text": "", "error": "empty" },
+    { "text": "16:9", "error": "at least two" },
+    { "text": "16x9,21:9", "error": "W:H" },
+    { "text": "16:9,,21:9", "error": "W:H" },
+    { "text": "0:9,1:1", "error": "1 to 100" },
+    { "text": "101:1,1:1", "error": "1 to 100" },
+    { "text": "+16:9,1:1", "error": "W:H" },
+    { "text": "16:9:1,1:1", "error": "W:H" },
+    { "text": "16:9,32:18", "error": "same shape" },
+    { "text": "16:9,16:9", "error": "same shape" },
+    { "text": "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1", "error": "at most 8" }
+  ],
+  "nearest": [
+    { "name": "a 16:9 output: the image itself", "aspects": "16:9,16:10,21:9,9:16", "output": [1920, 1080], "pick": 0 },
+    { "name": "a 4K output: the image itself", "aspects": "16:9,16:10,21:9,9:16", "output": [3840, 2160], "pick": 0 },
+    { "name": "a 16:10 laptop", "aspects": "16:9,16:10,21:9,9:16", "output": [2560, 1600], "pick": 1 },
+    { "name": "a 3440x1440 ultrawide", "aspects": "16:9,16:10,21:9,9:16", "output": [3440, 1440], "pick": 2 },
+    { "name": "a 2560x1080 ultrawide", "aspects": "16:9,16:10,21:9,9:16", "output": [2560, 1080], "pick": 2 },
+    { "name": "a 32:9 super-ultrawide takes the widest", "aspects": "16:9,16:10,21:9,9:16", "output": [5120, 1440], "pick": 2 },
+    { "name": "a portrait monitor", "aspects": "16:9,16:10,21:9,9:16", "output": [1080, 1920], "pick": 3 },
+    { "name": "a 4:3 output is nearer 16:10 than 16:9", "aspects": "16:9,16:10,21:9,9:16", "output": [1024, 768], "pick": 1 },
+    { "name": "a 5:4 output", "aspects": "16:9,16:10,21:9,9:16", "output": [1280, 1024], "pick": 1 },
+    { "name": "a square output", "aspects": "16:9,16:10,21:9,9:16", "output": [1000, 1000], "pick": 1 },
+    { "name": "an exact tie goes to the one listed first", "aspects": "16:9,9:16", "output": [1200, 1200], "pick": 0 },
+    { "name": "an exact tie, the other order", "aspects": "9:16,16:9", "output": [1200, 1200], "pick": 0 },
+    { "name": "only wider aspects: a portrait output takes the narrowest", "aspects": "16:9,21:9", "output": [1080, 1920], "pick": 0 },
+    { "name": "an output with no size yet takes the first", "aspects": "16:9,21:9", "output": [0, 0], "pick": 0 },
+    { "name": "a huge output", "aspects": "16:9,21:9", "output": [4294967295, 1], "pick": 1 }
+  ],
+  "files": [
+    { "image": "/l/wallpaper.webp", "aspect": [21, 9], "file": "/l/wallpaper.21x9.webp" },
+    { "image": "/l/wallpaper.night.webp", "aspect": [16, 10], "file": "/l/wallpaper.night.16x10.webp" },
+    { "image": "/l.d/pic", "aspect": [9, 16], "file": "/l.d/pic.9x16" },
+    { "image": "/l/.bg", "aspect": [21, 9], "file": "/l/.bg.21x9" },
+    { "image": "/l/photo.JPG", "aspect": [4, 3], "file": "/l/photo.4x3.JPG" }
+  ]
+}

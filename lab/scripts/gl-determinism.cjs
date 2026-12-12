@@ -44,6 +44,12 @@
 //     brightest channel, at resolution 1 and 0.5, the same bytes twice;
 //   - the clouds program draws nothing at coverage 0, loses its rim at
 //     lining 0, and still follows the sun with no lining;
+//   - the mist program's bank follows its formula pixel for pixel with no
+//     wisp, is clear above its reach, frays with wisp, and is lit on the
+//     sun's side;
+//   - the aurora program draws nothing below its hem or above its reach,
+//     falls off by e every height, never adds more than its cap, and folds
+//     and rays when asked;
 //   - the bake's rasterizer composites an embed with
 //     mix-blend-mode:plus-lighter as dst + src (the `add` blend) and a
 //     half-size bitmap stretched over the canvas.
@@ -411,10 +417,184 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
         }
         return out
       }, jobs)
+      // `over` guards the pipeline, not the program: SHADER_MAIN clamps rgb
+      // to the density (clamp(c, 0.0, d)) before it writes, so no body can
+      // fail it; the other conditions are the clouds' own.
       const ok = c.none.lit === 0 && Object.values(c).every((x) => x.over === 0) && c.rim.white > 1000 && c.flat.white * 10 < c.rim.white && c.flat.hash !== c.flatLeft.hash && c.flat.lit > 0
       if (!ok) failed++
       console.log(
         `${ok ? "ok  " : "FAIL"}  clouds: coverage 0 covers ${c.none.lit} px; rim-white px ${c.rim.white} at lining 1, ${c.flat.white} at lining 0; lining 0 with the sun moved ${c.flat.hash !== c.flatLeft.hash ? "redraws" : "draws the same"}; px with rgb above alpha ${Object.values(c).reduce((a, x) => a + x.over, 0)}`,
+      )
+    }
+
+    // 2c. The mist program on its real pixels (half size, 960x540, so a
+    // bitmap row is two design px). With no wisp every column is the formula
+    // 1 - exp(-fog e^-h), h the height above the floor in rises; with the
+    // thickest, most ragged bank nothing shows above its reach (where even
+    // four deviations of wisp leave under half a level); wisp frays the top
+    // (columns differ); and the lit color gathers on the sun's side.
+    {
+      const mistJob = (extra, sunX = 0.85) => {
+        const v = validateSpec({ version: 1, seed: 7, horizon: 0.6, keepClear: { bar: false }, layers: [{ type: "sun", x: sunX, r: 60, y: { at: "horizon", d: -0.1 } }, { type: "shader", program: "mist", colors: [{ mix: ["black", "white"], t: 0.2 }, { mix: ["black", "white"], t: 0.5 }, "accent"], top: 0, bottom: 1, octaves: 5, scale: 3, stretch: 3, ...extra }] })
+        if (!v.spec) throw new Error(v.errors.join("; "))
+        return renderSpec(v.spec, pal, defaultGeometry(1920, 1080), { w: 960, h: 540 }).gl.jobs[0]
+      }
+      const FLAT = { floor: 0.8, rise: 100, fog: 4, wisp: 0 }
+      const jobs = { flat: mistJob(FLAT), flat2: mistJob(FLAT), thick: mistJob({ floor: 1, rise: 20, fog: 12, wisp: 2 }), wispy: mistJob({ floor: 0.8, rise: 60, fog: 4, wisp: 1.4 }), right: mistJob({ wisp: 0.8 }, 0.85), left: mistJob({ wisp: 0.8 }, 0.15) }
+      const m = await page.evaluate(({ jobs, FLAT }) => {
+        const out = {}
+        for (const [k, job] of Object.entries(jobs)) {
+          const px = window.scootGl.jobPixels(job)
+          const W = job.w
+          const H = job.h
+          let h = 0x811c9dc5
+          let err = 0
+          let reach = 0
+          let below = 0
+          let sideR = 0
+          let sideL = 0
+          let wR = 0
+          let wL = 0
+          for (let i = 0; i < px.length; i += 4) {
+            h = Math.imul(h ^ (px[i] | (px[i + 1] << 8) | (px[i + 2] << 16) | (px[i + 3] << 24)), 0x01000193) >>> 0
+            const x = (i / 4) % W
+            // jobPixels reads GL's rows bottom up: y down is the last row first.
+            const y = H - 1 - Math.floor(i / 4 / W)
+            // The pixel's center in design px (1080 tall): two per bitmap px.
+            const dy = ((y + 0.5) * job.H) / H
+            const a = px[i + 3]
+            if (k === "flat") {
+              const hh = Math.max(FLAT.floor * job.H - dy, 0) / FLAT.rise
+              err = Math.max(err, Math.abs(a / 255 - (1 - Math.exp(-FLAT.fog * Math.exp(-hh)))))
+            }
+            if (k === "thick") {
+              const hh = Math.max(job.H - dy, 0) / 20
+              if (hh > Math.log(12 * 512) + 8) reach += a > 0 ? 1 : 0
+              else below += a > 0 ? 1 : 0
+            }
+            // The lit color's share: red over blue, per unit of alpha, by half.
+            if (a > 16) {
+              const lean = (px[i] - px[i + 2]) / a
+              if (x >= W / 2) (sideR += lean), wR++
+              else (sideL += lean), wL++
+            }
+          }
+          // How much the columns differ: the deviation of alpha across a row near the bank's top.
+          const row = Math.round((((job.floor ?? 0) - 2 * (job.rise ?? 90)) * H) / job.H)
+          let s1 = 0
+          let s2 = 0
+          for (let x = 0; x < W; x++) {
+            const a = px[((H - 1 - row) * W + x) * 4 + 3]
+            s1 += a
+            s2 += a * a
+          }
+          out[k] = { hash: h.toString(16), err, reach, below, right: wR ? sideR / wR : 0, left: wL ? sideL / wL : 0, rowSd: Math.sqrt(Math.max(s2 / W - (s1 / W) ** 2, 0)) }
+        }
+        return out
+      }, { jobs, FLAT })
+      const ok =
+        m.flat.err <= 1.5 / 255 &&
+        m.flat.hash === m.flat2.hash &&
+        m.flat.rowSd === 0 &&
+        m.thick.reach === 0 &&
+        m.thick.below > 0 &&
+        m.wispy.rowSd > 8 &&
+        m.right.right > m.right.left + 0.02 &&
+        m.left.left > m.left.right + 0.02
+      if (!ok) failed++
+      console.log(
+        `${ok ? "ok  " : "FAIL"}  mist: no wisp, worst alpha off the formula ${(m.flat.err * 255).toFixed(2)} levels, columns ${m.flat.rowSd === 0 ? "identical" : `differ (${m.flat.rowSd.toFixed(1)})`}, rgba ${m.flat.hash === m.flat2.hash ? "the same twice" : "differs"}; thickest bank: ${m.thick.reach} px above its reach (${m.thick.below} below); wisp 1.4 varies its top by ${m.wispy.rowSd.toFixed(1)} levels across a row; lit lean sun right ${m.right.right.toFixed(3)} right / ${m.right.left.toFixed(3)} left, sun left ${m.left.right.toFixed(3)} right / ${m.left.left.toFixed(3)} left`,
+      )
+    }
+
+    // 2d. The aurora program on its real pixels (full size, blend add, its
+    // alpha the brightest channel). One flat curtain (no fold, no rays,
+    // white) is dark below its hem, its hem level, and falls by e from 100 to
+    // 200 px above it column by column; no hem rises past the validator's
+    // bound (auroraHighestHem) and the tallest folded stack is dark above
+    // its reach; the light never passes the cap; fold bends the hem
+    // and rays comb the light into fine columns.
+    {
+      const W3 = ["white", "white", "white"]
+      const auroraJob = (extra) => {
+        const v = validateSpec({ version: 1, seed: 9, horizon: 0.9, keepClear: { bar: false }, layers: [{ type: "shader", program: "aurora", colors: W3, blend: "add", top: 0, bottom: 1, scale: 2, ...extra }] })
+        if (!v.spec) throw new Error(v.errors.join("; "))
+        return renderSpec(v.spec, pal, defaultGeometry(1920, 1080), { w: 1920, h: 1080 }).gl.jobs[0]
+      }
+      const FLAT = { hem: 0.8, curtains: 1, fold: 0, rays: 0, height: 100 }
+      const jobs = {
+        flat: auroraJob(FLAT),
+        flat2: auroraJob(FLAT),
+        stack: auroraJob({ hem: 0.8, curtains: 3, fold: 1, rays: 0.6, height: 20 }),
+        bright: auroraJob({ hem: 0.8, curtains: 3, fold: 1, rays: 1, height: 300 }),
+        folded: auroraJob({ hem: 0.8, curtains: 1, fold: 1, rays: 0, height: 100 }),
+        rayed: auroraJob({ hem: 0.8, curtains: 1, fold: 0, rays: 1, height: 100 }),
+      }
+      const A = await page.evaluate((jobs) => {
+        const out = {}
+        for (const [k, job] of Object.entries(jobs)) {
+          const px = window.scootGl.jobPixels(job)
+          const W = job.w
+          const H = job.h
+          // jobPixels reads GL's rows bottom up: row y (down) is GL row H - 1 - y.
+          const at = (x, y) => px[((H - 1 - y) * W + x) * 4 + 3]
+          let h = 0x811c9dc5
+          for (let i = 0; i < px.length; i += 4) h = Math.imul(h ^ (px[i] | (px[i + 1] << 8) | (px[i + 2] << 16) | (px[i + 3] << 24)), 0x01000193) >>> 0
+          const k1080 = H / job.H
+          const hemY = job.hem
+          const lift = ((job.curtains - 1) * 70 + job.fold * 120) * (job.H / 1080)
+          const reach = hemY - lift - Math.log(510) * job.height * (job.H / 1080)
+          let below = 0
+          let above = 0
+          let lit = 0
+          let max = 0
+          for (let y = 0; y < H; y++) {
+            const dy = (y + 0.5) / k1080
+            for (let x = 0; x < W; x++) {
+              const a = at(x, y)
+              if (a > max) max = a
+              if (a > 0) lit++
+              if (dy > hemY + 3 && a > 0) below++
+              if (dy < reach && a > 0) above++
+            }
+          }
+          // The hem per column: the lowest lit row; its spread across the columns.
+          let lo = Infinity
+          let hi = -Infinity
+          for (let x = 0; x < W; x += 4) {
+            let y = H - 1
+            while (y > 0 && at(x, y) === 0) y--
+            lo = Math.min(lo, y)
+            hi = Math.max(hi, y)
+          }
+          // The falloff: a at 100 px over the hem against 200 px, column by column (median).
+          const r1 = Math.round((hemY - 100) * k1080 - 0.5)
+          const r2 = Math.round((hemY - 200) * k1080 - 0.5)
+          const ratios = []
+          for (let x = 0; x < W; x++) if (at(x, r2) >= 20) ratios.push(at(x, r1) / at(x, r2))
+          ratios.sort((p, q) => p - q)
+          // Rays: how much the light changes from one column to the next, 50 px over the hem.
+          const r3 = Math.round((hemY - 50) * k1080 - 0.5)
+          let step = 0
+          for (let x = 1; x < W; x++) step += Math.abs(at(x, r3) - at(x - 1, r3))
+          out[k] = { hash: h.toString(16), below, above, lit, max, hemSpread: hi - lo, hemHigh: lo / k1080 - (hemY - lift), ratio: ratios.length ? ratios[ratios.length >> 1] : 0, step: step / (W - 1) }
+        }
+        return out
+      }, jobs)
+      const capMax = Math.ceil(255 * 0.8 + 1)
+      const ok =
+        A.flat.hash === A.flat2.hash &&
+        Object.values(A).every((x) => x.below === 0 && x.above === 0 && x.lit > 0) &&
+        Math.abs(A.flat.ratio / Math.E - 1) < 0.03 &&
+        A.flat.hemSpread === 0 &&
+        A.bright.max <= capMax &&
+        A.bright.max >= capMax - 12 &&
+        A.folded.hemSpread > 20 &&
+        Object.values(A).every((x) => x.hemHigh >= -3) &&
+        A.rayed.step > 3 * A.flat.step
+      if (!ok) failed++
+      console.log(
+        `${ok ? "ok  " : "FAIL"}  aurora: lit px below the hem ${Object.values(A).reduce((a, x) => a + x.below, 0)}, above the reach ${Object.values(A).reduce((a, x) => a + x.above, 0)}; flat curtain falls ${A.flat.ratio.toFixed(3)}x from 100 to 200 px over its hem (e is 2.718), its hem ${A.flat.hemSpread === 0 ? "level" : `off by ${A.flat.hemSpread} rows`}, rgba ${A.flat.hash === A.flat2.hash ? "the same twice" : "differs"}; brightest stack ${A.bright.max} (cap ${capMax}); fold 1 moves the hem ${A.folded.hemSpread} rows, the highest hem ${Math.min(...Object.values(A).map((x) => x.hemHigh)).toFixed(1)} px under its bound; column-to-column change ${A.rayed.step.toFixed(2)} with rays 1 against ${A.flat.step.toFixed(2)} with none`,
       )
     }
 

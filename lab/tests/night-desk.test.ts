@@ -95,8 +95,8 @@ describe("the rain program", () => {
     expect(src.startsWith("#define DENSITY\n")).toBe(true)
     expect(src).toContain("vec4 shadeA(vec2 p)")
     expect(src).toMatch(/for \(int i = 0; i < 48; i\+\+\)/)
-    // grooves (its disc) and clouds have their own coverage too; the other field programs do not.
-    for (const p of PROGRAMS.filter((p) => p !== "rain" && p !== "grooves" && p !== "clouds")) expect(fragmentSource(p)).not.toContain("#define DENSITY")
+    // grooves (its disc), clouds, mist and aurora have their own coverage too; the other field programs do not.
+    for (const p of PROGRAMS.filter((p) => p !== "rain" && p !== "grooves" && p !== "clouds" && p !== "mist" && p !== "aurora")) expect(fragmentSource(p)).not.toContain("#define DENSITY")
   })
   it("resolves its rectangle and the horizon into the job, so the bitmap is keyed by them", () => {
     const r = renderSpec(

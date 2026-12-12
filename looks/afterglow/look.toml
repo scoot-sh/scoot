@@ -72,6 +72,9 @@ transition = "bloom"
 duration-ms = 1100
 position = "0.83,0.47"
 glow = "#fd8c60"
+# The scene baked at each output shape (wallpaper.16x10.webp, .21x9, .9x16
+# beside the image and the night variant's): each output shows the nearest.
+aspects = "16:9,16:10,21:9,9:16"
 
 # Night: the sun turns moon over dark swells, from 20:00 to dawn
 # (wallpaper.scene.json's "night" variant, baked beside the base).

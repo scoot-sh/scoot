@@ -1902,3 +1902,25 @@ fn a_light_look_renders_the_light_scheme() {
         "{frag}"
     );
 }
+
+#[test]
+fn a_look_without_aspects_renders_no_aspects() {
+    let frag = render_scoot(&moonrise(), &inputs()).expect("renders");
+    assert!(!frag.contains("aspects"), "{frag}");
+}
+
+#[test]
+fn wallpaper_aspects_render_as_given() {
+    let text = crate::schema::tests::minimal_toml().replacen(
+        "mode = \"fill\"\n",
+        "mode = \"fill\"\naspects = \"16:9,21:9,9:16\"\n",
+        1,
+    );
+    let frag = render_scoot(&look_with(&text), &inputs()).expect("renders");
+    let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
+    assert_eq!(
+        parsed["wallpaper"]["aspects"].as_str(),
+        Some("16:9,21:9,9:16"),
+        "{frag}"
+    );
+}

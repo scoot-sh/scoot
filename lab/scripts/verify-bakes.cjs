@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Re-bake every shipped look's wallpaper, and each of its variants
-// (wallpaper.<variant>.webp), and hold it to its manifest
-// (looks/<name>/wallpaper.bake.json, wallpaper.<variant>.bake.json;
-// scripts/manifest.cjs):
+// Re-bake every shipped look's wallpaper, each of its variants
+// (wallpaper.<variant>.webp) and each other aspect its scene lists in
+// outputs.aspects (wallpaper.21x9.webp, wallpaper.<variant>.21x9.webp, at
+// src/wallpaper/aspects.ts bakeSize), and hold it to its manifest
+// (looks/<name>/wallpaper.bake.json, wallpaper.<variant>.bake.json,
+// wallpaper.21x9.bake.json; scripts/manifest.cjs):
 //
 // 1. The manifest must still describe the source: the scene's spec hash, the
 //    look's palette and the size, and for a scene with a GL layer, three.js
@@ -52,6 +54,7 @@ async function main() {
   const { sceneHash } = await import("../src/wallpaper/grain.ts")
   const { jobKey } = await import("../src/wallpaper/gl/jobs.ts")
   const { comparePerceptual } = await import("../src/wallpaper/perceptual.ts")
+  const { aspectTag, aspectText, bakeSize, parseAspects } = await import("../src/wallpaper/aspects.ts")
 
   const all = fs.readdirSync(LOOKS).filter((d) => fs.existsSync(path.join(LOOKS, d, "wallpaper.scene.json")))
   for (const n of names) if (!all.includes(n)) throw new Error(`${n}: no looks/${n}/wallpaper.scene.json`)
@@ -72,12 +75,19 @@ async function main() {
       const base = validateSpec(text)
       // The base, then each variant scootbg can show (a season variant is
       // the lab's alone, never baked): wallpaper.<variant>.webp beside it.
-      const jobs = [{ name: look, stem: "wallpaper", scene: `looks/${look}/wallpaper.scene.json`, v: base }]
+      const jobs = [{ name: look, stem: "wallpaper", scene: `looks/${look}/wallpaper.scene.json`, v: base, size: SHIP }]
       for (const variant of base.spec?.variants ?? []) {
         if (variant.when.season !== undefined) continue
-        jobs.push({ name: `${look} (${variant.name})`, stem: `wallpaper.${variant.name}`, scene: `looks/${look}/wallpaper.scene.json#${variant.name}`, v: variantSpec(text, variant.name) })
+        jobs.push({ name: `${look} (${variant.name})`, stem: `wallpaper.${variant.name}`, scene: `looks/${look}/wallpaper.scene.json#${variant.name}`, v: variantSpec(text, variant.name), size: SHIP })
       }
-      for (const { name, stem, scene, v } of jobs) {
+      // Then each of those at every other aspect the scene lists:
+      // wallpaper.21x9.webp, wallpaper.<variant>.21x9.webp.
+      const listed = base.spec?.outputs ? parseAspects(base.spec.outputs.aspects.join(","), 1) : { aspects: [] }
+      if ("error" in listed) fail(look, `outputs.aspects: ${listed.error}`)
+      for (const aspect of "error" in listed ? [] : listed.aspects.slice(1))
+        for (const job of jobs.filter((j) => j.size === SHIP))
+          jobs.push({ ...job, name: `${job.name} at ${aspectText(aspect)}`, stem: `${job.stem}.${aspectTag(aspect)}`, scene: `${job.scene}@${aspectText(aspect)}`, size: bakeSize(aspect) })
+      for (const { name, stem, scene, v, size } of jobs) {
       const file = path.join(dir, `${stem}.bake.json`)
       if (!v.spec) {
         fail(name, `the scene does not validate: ${v.errors.join("; ")}`)
@@ -91,8 +101,9 @@ async function main() {
       const shipped = fs.readFileSync(path.join(dir, `${stem}.webp`))
       const shippedWebp = { sha256: sha256(shipped), bytes: shipped.length }
       const manifest = readManifest(file)
-      // Always the shipped size: a manifest that says otherwise is stale (sourceDiff).
-      const [w, h] = SHIP
+      // Always the job's size (the shipped 2560x1440, or the aspect's bake
+      // size): a manifest that says otherwise is stale (sourceDiff).
+      const [w, h] = size
 
       const t0 = Date.now()
       let job

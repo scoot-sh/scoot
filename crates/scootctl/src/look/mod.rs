@@ -1755,6 +1755,7 @@ fn run_show(look: &Look, name: &str) -> Result<(), String> {
                     "fill": wallpaper.fill, "transition": wallpaper.transition.map(|transition| transition.as_str()),
                     "duration-ms": wallpaper.duration_ms, "position": wallpaper.position,
                     "feather": wallpaper.feather, "glow": wallpaper.glow,
+                    "aspects": wallpaper.aspects,
                     "variant": wallpaper.variant.as_ref().map(|variants| variants
                         .iter()
                         .map(|(name, variant)| (name.clone(), serde_json::json!({

@@ -114,6 +114,13 @@ export interface Look {
      * scootbg selects natively). Only beside a file image.
      */
     variant?: Record<string, WallpaperVariant>
+    /**
+     * The aspects the scene was baked at, the image's own first
+     * ("16:9,16:10,21:9,9:16"): each other is a file beside the image and
+     * each variant's (wallpaper.21x9.webp), and scootbg shows each output the
+     * nearest (wallpaper/aspects.ts). Only beside a file image.
+     */
+    aspects?: string
   }
   icons?: { theme: string }
   night?: { temperature: number }
@@ -224,6 +231,7 @@ export const LEAVES: Leaf[] = [
   { path: "wallpaper.position", group: "wallpaper", kind: { type: "fraction-pair" }, help: "X,Y fractions where a bloom or grow opens: the scene's subject" },
   { path: "wallpaper.feather", group: "wallpaper", kind: { type: "int", min: 0, max: FEATHER_MAX_PX }, help: "a wipe's or grow's soft edge in px; 0 is hard" },
   { path: "wallpaper.glow", group: "wallpaper", kind: { type: "color" }, help: "glows in the soft front: the accent" },
+  { path: "wallpaper.aspects", group: "wallpaper", kind: { type: "text", max: 64 }, help: "the shapes the scene was baked at, its own first (16:9,16:10,21:9,9:16): each output shows the nearest file" },
 
   { path: "icons.theme", group: "icons", kind: { type: "ident" }, fallback: "Adwaita" },
   { path: "night.temperature", group: "night", kind: { type: "int", min: 1000, max: 10000 } },

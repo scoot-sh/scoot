@@ -25,7 +25,9 @@ chromium=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-pat
 node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
                   # at 2560x1440, with its manifest wallpaper.bake.json, and
-                  # each variant (but a season one) to wallpaper.<variant>.webp
+                  # each variant (but a season one) to wallpaper.<variant>.webp,
+                  # and each other shape in the scene's outputs.aspects
+                  # to wallpaper.21x9.webp, wallpaper.<variant>.21x9.webp
                   # (--sizes also writes 1080p and 4K and prints sizes)
 node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
                   # bake the scene library (src/scenes/) under each look to
@@ -633,6 +635,19 @@ picks natively ([Variant sets](LOOKS.md#variant-sets)). `lab_compose_wallpaper`
 and `lab_sweep` take `variant` to draw one; the Scene tab has a variant
 choice once the text has variants.
 
+**Output shapes.** `outputs` is `{ "aspects": ["16:9", "21:9", ...],
+"fit"?: "horizontal" }`. `aspects` (1 to 8 `W:H` shapes, 16:9 first, no
+two of one shape) are the shapes the scene is baked at
+([Output shapes](LOOKS.md#output-shapes)); the keep-clear checks run at
+each, 1920 wide; what a shape adds to the 16:9 check (a band it reaches, a
+window that covers its subject there) starts `at 21:9:`, and a layer the 16:9
+check already names is not named again.
+`fit` is how a `terrain3d` layer's camera follows the shape: `"vertical"`
+(the default) keeps its vertical field of view, so an ultrawide shows more
+of the terrain's sides; `"horizontal"` keeps the 16:9 frame's horizontal
+one, so a portrait output sees the same width of land. Neither `aspects` nor the default `fit`
+changes the spec's hash.
+
 **Keep-clear rules.** The validator places the layers it can box from their
 params at the default 1920x1080 output and checks two things:
 
@@ -733,8 +748,9 @@ covers them. scoot never runs them: the lab bakes them into the WebP.
   noise: smoke, silk, marble), `contours` (topographic lines over warped
   noise), `mesh` (a gradient mesh: one soft point per color), `rain`
   (rain on glass, below), `grooves` (the groove sun, below), `sea` (an
-  open sea in perspective with a glitter path under the sun, below) and
-  `clouds` (a lit cloud deck, below). `colors` is a ramp of 2 to 5 roles; `scale`,
+  open sea in perspective with a glitter path under the sun, below),
+  `clouds` (a lit cloud deck, below), `mist` (a bank of fog between
+  ridges, below) and `aurora` (curtains of light, below). `colors` is a ramp of 2 to 5 roles; `scale`,
   `warp`, `octaves`, `angle`, `stretch` and `contrast` shape it, `top`,
   `bottom` and `feather` limit it to a soft-edged band, and `left` and
   `right` clip it with hard edges. Raw GLSL is not accepted (a
@@ -870,8 +886,8 @@ Every `shader` layer also takes these:
   stand: the focus, 12% of the canvas height above the horizon. Any
   position works, and `{ "at": "sun", "d": 0.05 }` offsets from the sun
   (only these two params take the `sun` anchor, which sits beside the
-  composition anchors in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts)). `sea` and `clouds`
-  read it; the other programs ignore it.
+  composition anchors in [`src/wallpaper/anchors.ts`](src/wallpaper/anchors.ts)). `sea`, `clouds` and
+  `mist` read it; the other programs ignore it.
 
 #### A sea with a glitter path: `program: "sea"`
 
@@ -973,6 +989,92 @@ draw is left out and softens the cloud edges instead, so the far deck
 blurs into a band of its average coverage rather than flickering, and
 the last few pixels over the horizon clear.
 
+#### A bank of fog: `program: "mist"`
+
+`mist` draws a bank of fog lying on a `floor`: opaque there and below it,
+thinning upward, its top ragged, clear above. It writes its own coverage,
+so the layers behind it show through where it is thin: put it between two
+`ridges` layers and the far range rises out of the fog while the near
+hills stand in front of it. Thin fog near the sun takes the lit color,
+dense fog shades toward the shade color, and the light comes from the
+scene's `sun` or `crescent` layer on its own (`sunX`, `sunY`). Mist is
+soft: draw it at `resolution` 0.5.
+
+```json
+{ "type": "shader", "program": "mist",
+  "colors": [{ "mix": ["far", "ground"], "t": 0.35 }, { "mix": ["haze", "sky-mid"], "t": 0.3 }, "glow"],
+  "top": { "at": "horizon", "d": -0.28 }, "feather": 120,
+  "floor": { "at": "horizon", "d": 0.04 }, "rise": 42, "fog": 6, "wisp": 1.4,
+  "scale": 3, "warp": 1, "stretch": 3.5, "octaves": 5, "resolution": 0.5 }
+```
+
+- **`colors`**: exactly 3 roles, in this order: the shade (deep in the
+  bank), the body (the fog in its own light) and the lit color (thin fog
+  toward the sun). Any other count is refused.
+- **`floor`** (a y position, default the horizon): where the bank lies.
+  It is opaque there and stays so below it, down to the band's `bottom`;
+  put the floor just under a far `ridges` layer's line, and a nearer
+  `ridges` layer after the mist covers the rest.
+- **`rise`** (10 to 400 px at 1080p, default 90): how high the bank
+  reaches. Its density falls by e every `rise` above the floor.
+- **`fog`** (0.5 to 12, default 4): how thick the bank is, its optical
+  depth at the floor. Higher stays opaque further up and shades the
+  dense fog more.
+- **`wisp`** (0 to 2, default 0.8): how ragged the top is, in heights of
+  `rise` per deviation of the noise. 0 is a smooth bank.
+- **`top`** and **`feather`**: as for `clouds`, the bank must leave the
+  bar band clear, with the same rule and the same waivers. A bank usually
+  sits well below the bar: a `top` a quarter of the canvas above the
+  horizon is plenty.
+- **`scale`**, **`warp`**, **`angle`**, **`stretch`** (above 2, long low
+  banks) and **`octaves`** shape the wisps, as for `clouds`.
+
+`floor`, `rise`, `fog` and `wisp` belong to `mist` alone: another program
+refuses them.
+
+#### Aurora curtains: `program: "aurora"`
+
+`aurora` draws one to three curtains of light across the sky. Each has a
+sharp, bright lower hem that folds in S-bends, its light combed into fine
+vertical rays and fading upward from the hem color through the body into
+the crown. The curtains behind stand higher and dimmer. It adds light, so
+stars and sky show through, and it needs `"blend": "add"` (a layer without
+it is refused). The light it adds is capped at 0.8 of a color, so the
+brightest hem never burns out. On a light look's pale sky it reads faint:
+it is for night scenes.
+
+```json
+{ "type": "shader", "program": "aurora", "blend": "add",
+  "colors": [{ "mix": ["green", "white"], "t": 0.3 }, "green", { "mix": ["magenta", "blue"], "t": 0.35 }],
+  "top": "bar", "feather": 160, "bottom": "horizon",
+  "hem": { "at": "horizon", "d": -0.1 }, "curtains": 3, "fold": 0.75,
+  "height": 170, "rays": 0.7, "scale": 1.4 }
+```
+
+- **`colors`**: exactly 3 roles: the hem, the body and the crown, from the
+  hem up. Any other count is refused.
+- **`hem`** (a y position, default 20% of the canvas above the horizon):
+  the lowest hem's baseline. Nothing is drawn below it.
+- **`curtains`** (1 to 3, default 2): each curtain behind the first stands
+  70 px higher (at 1080p) and dimmer.
+- **`fold`** (0 to 1, default 0.5): how far the hems fold. Each rises up to
+  120 px times `fold` above its baseline (at 1080p); 0 is a level hem.
+- **`height`** (20 to 600 px at 1080p, default 160): how tall the curtains
+  glow. Their light falls by e every `height` above the hem.
+- **`rays`** (0 to 1, default 0.6): how strongly the light is combed into
+  vertical rays, about 9 px apart; 0 is smooth. Rays are fine detail: draw
+  an aurora at full `resolution`.
+- **`scale`**: about how many folds cross the canvas.
+- **The bar band**: the cover follows the rule for `clouds` (a `top` at
+  or below the bar, faded in by the band's bottom), and the hem has its
+  own: the highest any hem can reach (`hem`, less 70 px for each curtain
+  behind the first, less 120 px times `fold`, at 1080p) must be below the
+  band. The message names the lowest `hem` that clears it. Both are waived
+  by `keepClear.bar: false` or an `opacity` under 0.5.
+
+`curtains`, `hem`, `fold`, `height` and `rays` belong to `aurora` alone:
+another program refuses them.
+
 A program writes either opaque color inside its band, as the current
 programs do, or a density: premultiplied color with its own coverage, so its
 thin parts let the layers behind show through (a mist between two
@@ -1001,7 +1103,11 @@ for a design:
   the largest about 2.5. A `sea` costs about 4 to 5. `clouds` cost 8
   evaluations plus 2 per octave over their band, charged as at most the
   canvas above 0.95 (the lowest a horizon goes): about 5.2 at 5 octaves
-  over the whole sky, 2.3 at `resolution` 0.5.
+  over the whole sky, 2.3 at `resolution` 0.5. `mist` costs 5 evaluations
+  plus 1.5 per octave over its band: about 2.3 at 5 octaves over a third
+  of the canvas, 1.6 at `resolution` 0.5. `aurora` costs 1 evaluation
+  plus 7 per curtain over its band, and always the `add` blend's 0.65:
+  about 5.4 for three curtains from the bar to a horizon at 0.74.
 - A terrain's cost grows with `detail` (vertices), octaves, the lit hours
   (`golden`, `blue`) and its shadow bake, and with steep land (`amp` large
   for its `scale`), which stands its triangles up toward the camera. Its
@@ -1847,7 +1953,11 @@ and `two-columns`, each with its `visibleShare` and, per subject, `shown`
 (the share of the subject's body nothing covers) and `visible` (half or
 more). Each subject in `wallpaper.subjects` lists the layouts that hide it in
 `hidden_in`. Two default columns fill the output (`coversAll`), so hiding a
-subject there is reported but not an issue. Contrast is
+subject there is reported but not an issue. `wallpaper.aspects` repeats
+that check at each shape the scene bakes at (its `outputs.aspects`, 1920
+wide, under the default bar), with each subject's `hidden_in` there; a
+shape that hides a subject 16:9 shows is an issue (`at 9:16: ...`). The
+validator's keep-clear rules name such a shape the same way, once. Contrast is
 checked twice: palette pairs, and the pairs as the scene draws them in both
 fidelity modes (`contrast.drawn.native` and `.aspirational`): bar text over
 the wallpaper behind it, the launcher's rows and selected row, popups and

@@ -73,7 +73,7 @@ fn every_size_gets_one_buffer_from_one_decode() {
             dims: (64, 40),
         },
     ];
-    let done = work(&image(&file, Mode::Fill), &targets).unwrap();
+    let done = work(&image(&file, Mode::Fill), &targets, None).unwrap();
     let mut sizes: Vec<(u32, u32)> = done
         .into_iter()
         .map(|(dims, buffer)| {
@@ -95,7 +95,7 @@ fn a_file_that_cannot_be_decoded_fails_the_whole_job() {
         output: a,
         dims: (8, 8),
     }];
-    let missing = work(&image(&dir.join("missing.png"), Mode::Fit), &target);
+    let missing = work(&image(&dir.join("missing.png"), Mode::Fit), &target, None);
     assert!(matches!(
         missing,
         Err(JobError::Decode(DecodeError::NotFound))
@@ -105,12 +105,16 @@ fn a_file_that_cannot_be_decoded_fails_the_whole_job() {
     let text = dir.join("text.png");
     std::fs::write(&text, "text").unwrap();
     assert!(matches!(
-        work(&image(&text, Mode::Fit), &[]),
+        work(&image(&text, Mode::Fit), &[], None),
         Err(JobError::Decode(DecodeError::NotAnImage))
     ));
     let good = dir.join("q.jpg");
     std::fs::write(&good, samples::QUADRANTS_JPEG).unwrap();
-    assert!(work(&image(&good, Mode::Fit), &[]).unwrap().is_empty());
+    assert!(
+        work(&image(&good, Mode::Fit), &[], None)
+            .unwrap()
+            .is_empty()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -133,7 +137,7 @@ fn one_target_failing_leaves_the_others() {
         },
     ];
     for mode in Mode::ALL {
-        let done = work(&image(&file, mode), &targets).unwrap();
+        let done = work(&image(&file, mode), &targets, None).unwrap();
         assert_eq!(done.len(), 2, "{mode:?}");
         for (dims, result) in done {
             assert_eq!(result.is_ok(), dims == (16, 16), "{mode:?} {dims:?}");
@@ -160,6 +164,7 @@ fn a_job_runs_on_its_own_thread_and_wakes_the_loop() {
                 output: a,
                 dims: (32, 32),
             }],
+            None,
         )
         .unwrap();
     assert!(readable(&worker, 20));
@@ -228,7 +233,7 @@ fn a_thread_that_cannot_start_leaves_no_result_behind() {
     };
     let mut worker = Worker::with_spawn(refuse).unwrap();
     for _ in 0..2 {
-        let refused = worker.start(Arc::new(image(&blue, Mode::Stretch)), target());
+        let refused = worker.start(Arc::new(image(&blue, Mode::Stretch)), target(), None);
         assert!(matches!(refused, Err(JobError::Spawn(_))));
         assert!(!readable(&worker, 0), "a refused spawn wakes nothing");
         assert!(worker.take().is_none(), "and sends nothing");
@@ -236,7 +241,7 @@ fn a_thread_that_cannot_start_leaves_no_result_behind() {
     worker.set_spawn(super::spawn_thread);
     for (file, want) in [(&blue, [255, 0, 0, 0xff]), (&yellow, [0, 255, 255, 0xff])] {
         worker
-            .start(Arc::new(image(file, Mode::Stretch)), target())
+            .start(Arc::new(image(file, Mode::Stretch)), target(), None)
             .unwrap();
         assert!(readable(&worker, 20));
         let mut done = worker.take().unwrap().unwrap();
@@ -266,6 +271,7 @@ fn a_result_for_another_job_is_discarded() {
                 output: a,
                 dims: (8, 8),
             }],
+            None,
         )
         .unwrap();
     // A stale one ahead of the real one: skipped.
@@ -311,6 +317,7 @@ fn eagain_retries_then_starts() {
                 output: a,
                 dims: (16, 16),
             }],
+            None,
         )
         .expect("two EAGAINs then a thread");
     assert_eq!(EAGAIN_COUNT.load(Ordering::SeqCst), 3, "retried twice");
@@ -343,7 +350,7 @@ fn an_animated_gif_with_checks_draws_its_first_frame() {
         output: a,
         dims: (2, 1),
     }];
-    let mut done = work(&image(&file, Mode::Stretch), &targets).unwrap();
+    let mut done = work(&image(&file, Mode::Stretch), &targets, None).unwrap();
     assert_eq!(done.len(), 1);
     let (dims, buffer) = done.pop().unwrap();
     assert_eq!(dims, (2, 1));
@@ -371,7 +378,7 @@ fn an_animation_past_the_cap_is_refused_naming_no_animate() {
         dims: (1, 1),
     }];
     let Err(JobError::Decode(DecodeError::Corrupt(message))) =
-        work(&image(&file, Mode::Stretch), &targets)
+        work(&image(&file, Mode::Stretch), &targets, None)
     else {
         panic!("an over-cap animation was drawn");
     };
@@ -394,7 +401,7 @@ fn no_animate_draws_the_first_frame_past_the_cap() {
         output: a,
         dims: (1, 1),
     }];
-    let mut done = work(&image_animated(&file, Mode::Stretch, false), &targets).unwrap();
+    let mut done = work(&image_animated(&file, Mode::Stretch, false), &targets, None).unwrap();
     assert_eq!(done.len(), 1);
     let (dims, buffer) = done.pop().unwrap();
     assert_eq!(dims, (1, 1));
@@ -421,7 +428,7 @@ fn every_drawn_size_carries_its_lock_screen_picture() {
             dims: (1920, 1080),
         },
     ];
-    let done = work(&image(&file, Mode::Stretch), &targets).unwrap();
+    let done = work(&image(&file, Mode::Stretch), &targets, None).unwrap();
     assert_eq!(done.len(), 2);
     for (dims, drawn) in done {
         let drawn = drawn.unwrap();

@@ -6,6 +6,14 @@
   "grain": 0.1,
   "horizon": 0.7,
   "composition": "right",
+  "outputs": {
+    "aspects": [
+      "16:9",
+      "16:10",
+      "21:9",
+      "9:16"
+    ]
+  },
   "pin": {
     "sky-top": "#cbb4fd",
     "sky-mid": "#d6aef0",

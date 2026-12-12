@@ -288,6 +288,15 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
         if let Some(glow) = &wallpaper.glow {
             table.insert("glow".to_string(), toml_str(glow));
         }
+        // Aspects, only when the look lists some (so no other look's
+        // section, nor its fingerprint, changes), as given: scootbg finds
+        // each file beside the image and beside each variant's.
+        if let Some(aspects) = &wallpaper.aspects
+            && wallpaper.color.is_none()
+            && inputs.wallpaper_abs.is_some()
+        {
+            table.insert("aspects".to_string(), toml_str(aspects));
+        }
         // Variants, only when the look has some: a `scheme` on every
         // look would change every section's fingerprint, and scootbg
         // would put each look's wallpaper back over a user's `set`.
