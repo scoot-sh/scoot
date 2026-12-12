@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests for scripts/promo-shots.sh's refusals (everything it checks before
-it fetches anything or enters its namespaces) and for its process-list
+it fetches anything or enters its namespaces), for its process-list
 check, the guard that refuses a shot while a command line names the
-caller's home or checkout.
+caller's home or checkout, and for the tour stitch, which joins the
+clips into one video.
 Run: python3 scripts/test_promo_shots.py
 
 Each case runs the real script with a stub BIN (empty executables under
@@ -83,7 +84,37 @@ class PromoShotsRefusals(unittest.TestCase):
         result = self.run_script("stills", "afterglow", str(self.tmp / "out"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("scootlock missing", result.stderr)
-        self.assertIn("cargo build", result.stderr)
+        self.assertIn("cargo build --release", result.stderr)
+
+    def make_target(self, *profiles):
+        target = self.tmp / "target"
+        for profile in profiles:
+            (target / profile).mkdir(parents=True)
+            for name in BINARIES:
+                path = target / profile / name
+                path.write_text("#!/bin/sh\nexit 0\n")
+                path.chmod(0o755)
+        return target
+
+    def run_without_bin(self, target):
+        env = {"PATH": str(self.path), "HOME": str(self.tmp), "CARGO_TARGET_DIR": str(target)}
+        return subprocess.run(
+            ["bash", str(SCRIPT), "clips", "afterglow", str(self.tmp / "out")],
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+
+    def test_release_builds_are_preferred_when_all_are_there(self):
+        target = self.make_target("debug", "release")
+        result = self.run_without_bin(target)
+        self.assertIn(f"binaries from {target / 'release'}", result.stdout)
+        self.assertNotIn("debug builds draw slowly", result.stderr)
+
+    def test_a_partial_release_dir_falls_back_to_debug_and_says_so(self):
+        target = self.make_target("debug", "release")
+        (target / "release" / "scootlock").unlink()
+        result = self.run_without_bin(target)
+        self.assertIn(f"binaries from {target / 'debug'}", result.stdout)
+        self.assertIn("debug builds draw slowly", result.stderr)
 
     def test_no_nix_is_a_refusal_before_anything_runs(self):
         out = self.tmp / "out"
@@ -173,6 +204,100 @@ class PromoShotsProcessListCheck(unittest.TestCase):
         for home in ("/tmp", "/tmp/scoot", "/"):
             result = self.check(SCRIPT, home=home)
             self.assertEqual(result.returncode, 0, f"{home}: {result.stderr}")
+
+
+TOUR = ("opening", "notification", "columns", "switcher-super", "lock")
+
+
+class PromoShotsTour(unittest.TestCase):
+    """`promo-shots.sh --stitch-plan DIR` prints the clips the tour joins,
+    in order; `--stitch DIR` joins them into DIR/tour.mp4 and tour.webm.
+    The plan needs no ffmpeg; the stitch cases make tiny real clips and
+    skip where ffmpeg is missing."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.clips = self.tmp / "clips"
+        self.clips.mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_hook(self, hook):
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp)}
+        return subprocess.run(
+            ["bash", str(SCRIPT), hook, str(self.clips)],
+            env=env, capture_output=True, text=True, timeout=300,
+        )
+
+    def touch(self, *names):
+        for name in names:
+            (self.clips / f"{name}.mp4").write_bytes(b"")
+
+    def test_the_tour_runs_blank_to_lock_in_order(self):
+        self.touch(*reversed(TOUR))
+        result = self.run_hook("--stitch-plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), [str(self.clips / f"{n}.mp4") for n in TOUR])
+
+    def test_a_missing_clip_is_left_out_and_named(self):
+        # No throwaway PAM service means no lock clip: the tour goes on
+        # without it and says so.
+        self.touch(*TOUR[:-1])
+        result = self.run_hook("--stitch-plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(result.stdout.split()), len(TOUR) - 1)
+        self.assertIn("no lock clip", result.stderr)
+
+    def test_no_clips_at_all_is_a_refusal(self):
+        result = self.run_hook("--stitch-plan")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nothing to stitch", result.stderr)
+
+    def test_other_clips_in_the_dir_are_not_in_the_tour(self):
+        self.touch(*TOUR, "switcher-alt", "launcher")
+        result = self.run_hook("--stitch-plan")
+        self.assertNotIn("launcher", result.stdout)
+        self.assertNotIn("switcher-alt", result.stdout)
+
+    def test_an_existing_tour_is_refused_and_left_alone(self):
+        self.touch(*TOUR)
+        (self.clips / "tour.mp4").write_text("an earlier tour")
+        result = self.run_hook("--stitch")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("tour.mp4 exists", result.stderr)
+        self.assertEqual((self.clips / "tour.mp4").read_text(), "an earlier tour")
+
+    def make_clip(self, name, seconds, color):
+        subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+             f"color=c={color}:s=320x180:r=60:d={seconds}",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(self.clips / f"{name}.mp4")],
+            check=True, timeout=120,
+        )
+
+    def duration(self, path):
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+            check=True, capture_output=True, text=True,
+        )
+        return float(out.stdout)
+
+    def test_the_stitch_joins_every_clip_end_to_end_silently(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("no ffmpeg")
+        for name, color in zip(TOUR, ("black", "red", "green", "blue", "white")):
+            self.make_clip(name, 1, color)
+        result = self.run_hook("--stitch")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for ext in ("mp4", "webm"):
+            tour = self.clips / f"tour.{ext}"
+            self.assertAlmostEqual(self.duration(tour), len(TOUR), delta=0.2)
+            streams = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(tour)],
+                check=True, capture_output=True, text=True,
+            ).stdout.split()
+            self.assertEqual(streams, ["video"], f"{ext}: silent, one video stream")
 
 
 if __name__ == "__main__":

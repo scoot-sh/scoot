@@ -13,14 +13,17 @@
 # at scale 2), 1080p (1920x1080) and ultrawide (3440x1440), NAME in hero,
 # duo, trio, launcher, notification, switcher and lock.
 # clips writes OUT/LOOK/clips/NAME.{mp4,gif,webp} at 1920x1080, NAME in
-# columns, switcher-alt, switcher-super, launcher, lock, plus
+# opening, notification, columns, switcher-alt, switcher-super, launcher,
+# lock; clips/tour.{mp4,webm}, the opening, notification, columns,
+# switcher-super and lock clips joined into one silent video; and
 # clips/capture.txt (how many distinct frames each clip caught per second).
 # Each session's logs land in a logs/ dir beside its output.
 #
 # Environment:
 #   BIN        directory holding scoot, scoot-look, scootbg, scootbar,
-#              scootnotify, scootlaunch and scootlock (default:
-#              $CARGO_TARGET_DIR/debug, else target/debug beside this script)
+#              scootnotify, scootlaunch and scootlock (default: release/
+#              under $CARGO_TARGET_DIR, else under target/ beside this
+#              script, if all seven are there; debug/ otherwise)
 #   SIZES      which sizes `stills` shoots, space-separated (default: all
 #              three)
 #   CLIP_SIZE  the size `clips` records at (default 1080p)
@@ -67,6 +70,40 @@ check_cmdlines() {
   done
 }
 
+# The tour: the clips that tell the story, in order, joined end to end with
+# hard cuts into one silent video. A clip that was not made (no lock clip
+# without a throwaway PAM service) is left out and named.
+TOUR_CLIPS="opening notification columns switcher-super lock"
+stitch_plan() { # clips dir
+  local name found=0
+  for name in $TOUR_CLIPS; do
+    if [ -f "$1/$name.mp4" ]; then echo "$1/$name.mp4"; found=1
+    else echo "promo-shots: no $name clip; the tour goes on without it" >&2; fi
+  done
+  [ "$found" = 1 ] || { echo "promo-shots: nothing to stitch in $1" >&2; return 1; }
+}
+# Writes DIR/tour.mp4 (H.264) and DIR/tour.webm (VP9) from the plan, video
+# only. Never overwrites an earlier tour.
+stitch() { # clips dir
+  local dir=$1 plan n=0 inputs=() chain="" f ext
+  for ext in mp4 webm; do
+    [ ! -e "$dir/tour.$ext" ] || { echo "promo-shots: $dir/tour.$ext exists; not overwriting it" >&2; return 1; }
+  done
+  plan=$(stitch_plan "$dir") || return 1
+  for f in $plan; do inputs+=(-i "$f"); chain="${chain}[$n:v]"; n=$((n + 1)); done
+  chain="${chain}concat=n=$n:v=1:a=0,fps=60,format=yuv420p[v]"
+  ffmpeg -loglevel error -n "${inputs[@]}" -filter_complex "$chain" -map '[v]' -an \
+    -c:v libx264 -preset slow -crf 16 -movflags +faststart "$dir/tour.mp4" || return 1
+  ffmpeg -loglevel error -n -i "$dir/tour.mp4" -an -c:v libvpx-vp9 -crf 31 -b:v 0 -row-mt 1 \
+    -deadline good -cpu-used 4 "$dir/tour.webm" || return 1
+}
+# `promo-shots.sh --stitch-plan DIR` prints the tour's clips found in DIR;
+# `--stitch DIR` joins them, to re-make a tour without re-recording.
+case "${1:-}" in
+  --stitch-plan) stitch_plan "${2:?usage: --stitch-plan CLIPS_DIR}"; exit $? ;;
+  --stitch) stitch "${2:?usage: --stitch CLIPS_DIR}"; exit $? ;;
+esac
+
 # `promo-shots.sh --check-cmdlines [PATH...]` runs that check on this
 # machine's process list (default: $HOME), for tests.
 if [ "${1:-}" = --check-cmdlines ]; then
@@ -81,13 +118,20 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   MODE=${1:?$usage} LOOK=${2:?$usage} OUT=${3:?$usage}
   case "$MODE" in stills|clips|all) ;; *) die "$usage" ;; esac
   REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  BINARIES="scoot scoot-look scootbg scootbar scootnotify scootlaunch scootlock"
+  have_all() { for b in $BINARIES; do [ -x "$1/$b" ] || return 1; done; }
+  # Release builds if they are all there: a debug scootlock takes about
+  # 0.4 s to draw its first frame, which the lock clip shows as black.
   if [ -z "${BIN:-}" ]; then
-    if [ -n "${CARGO_TARGET_DIR:-}" ]; then BIN=$CARGO_TARGET_DIR/debug; else BIN=$REPO/target/debug; fi
+    target=${CARGO_TARGET_DIR:-$REPO/target}
+    if have_all "$target/release"; then BIN=$target/release; else BIN=$target/debug; fi
   fi
-  for b in scoot scoot-look scootbg scootbar scootnotify scootlaunch scootlock; do
-    [ -x "$BIN/$b" ] || die "$BIN/$b missing (build with: cargo build -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch -p scootlock)"
+  for b in $BINARIES; do
+    [ -x "$BIN/$b" ] || die "$BIN/$b missing (build with: cargo build --release -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch -p scootlock)"
   done
   BIN=$(cd "$BIN" && pwd)
+  echo "promo-shots: binaries from $BIN"
+  case "$BIN" in */debug) echo "promo-shots: debug builds draw slowly (the lock clip shows black while scootlock draws); build with --release for promo use" >&2 ;; esac
   [ -f "$REPO/looks/$LOOK/look.toml" ] || die "no shipped look named '$LOOK' in $REPO/looks"
   for s in ${SIZES:-4k 1080p ultrawide} ${CLIP_SIZE:-1080p}; do
     case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
@@ -431,6 +475,12 @@ card_count() {
 # Starts one session at size $1 with extra config lines $2: a private bus,
 # the look applied, scoot, the bar and the notification daemon.
 start_session() { # size, extra config
+  start_compositor "$1" "$2"
+  start_shell
+}
+# The first half: the bus, the look and scoot itself, before the wallpaper
+# and the bar are on screen.
+start_compositor() { # size, extra config
   read -r W H SCALE <<<"$(size_spec "$1")"
   LW=$((W / SCALE)) LH=$((H / SCALE))
   mkdir -p "$DIR/logs"
@@ -473,7 +523,10 @@ EOF
     if [ -f "$src" ]; then ln -sf "$src" "$XDG_CONFIG_HOME/${leaf%%:*}"
     else echo "promo-shots: the look has no apps/${leaf#*:}; that app keeps its own colors" >&2; fi
   done
-  # The look's wallpaper on screen before anything is shot.
+}
+# The second half: the look's wallpaper on screen, then the bar and the
+# notification daemon.
+start_shell() {
   i=0; until scootbg query 2>/dev/null | grep -q '"shows":{"image"'; do
     i=$((i + 1)); [ $i -lt 300 ] || die "the wallpaper never showed (see $DIR/logs/scoot.log)"; pause 0.1
   done
@@ -623,6 +676,18 @@ record_stop() {
   note "$DIR/$CLIP.mp4"
 }
 vkey() { wtype "$@"; }
+# Opens a terminal as term does, for the opening clip: on camera there is
+# no waiting for the screen to go quiet, only until the window is mapped,
+# then a beat for its open animation and its app's first frame.
+open_window() { # app id, command line
+  scoot msg action spawn env PROMO_RUN="$2" foot --app-id "$1" --working-directory "$WORK" \
+    bash --noprofile --rcfile "$S/bashrc" -i >/dev/null
+  i=0
+  until [ -n "$(window_id "^$1\$")" ]; do
+    i=$((i + 1)); [ $i -lt 300 ] || die "window $1 never appeared"; pause 0.05
+  done
+  pause 1.1
+}
 
 clips() {
   DIR=$OUT/clips RAW=$S/raw
@@ -631,16 +696,26 @@ clips() {
   # The virtual keyboard holds Alt or Super across Tab taps: IPC `key`
   # presses and releases a whole combo at once, which would commit the
   # switcher at once. Everything else is IPC input.
-  start_session "$PROMO_CLIP_SIZE" '
+  start_compositor "$PROMO_CLIP_SIZE" '
 [virtual_input]
 enabled = true
 binds = true'
-  # Workspace 1: four columns, more than fit, so focus scrolls the strip.
-  term helix 'exec hx crates/scoot-core/src/layout.rs:52'
-  term btop 'exec btop'
-  term lazygit 'exec lazygit'
-  term yazi 'exec yazi crates'
-  width 2
+  park_pointer
+
+  # The opening: the session coming up on camera. The wallpaper and the
+  # bar arrive, then workspace 1's four columns open one at a time with
+  # scoot's open animation, more than fit, so the strip scrolls as they do.
+  record_start opening
+  start_shell
+  pause 0.5
+  open_window helix 'exec hx crates/scoot-core/src/layout.rs:52'
+  open_window btop 'exec btop'
+  open_window lazygit 'exec lazygit'
+  open_window yazi 'exec yazi crates'
+  scoot msg action set-column-width 2 >/dev/null
+  pause 0.8
+  record_stop
+
   # Workspace 2: fastfetch.
   focus_ws 1
   term fastfetch 'clear; run fastfetch'
@@ -648,6 +723,20 @@ binds = true'
   focus_ws 0
   scoot msg action scroll-view-to-column 0 >/dev/null
   park_pointer
+  settle
+
+  # A notification: the card slides in, is dismissed, then the notification
+  # centre opens under the bell with it in the history, and closes.
+  record_start notification
+  notify foot "Build finished" "cargo build -p scoot in 41.2 s" 0
+  pause 2.2
+  scootnotify msg dismiss --all >/dev/null 2>&1 || true
+  pause 0.8
+  scootnotify msg center open >/dev/null 2>&1 || note "the notification centre did not open"
+  pause 1.8
+  scootnotify msg center toggle >/dev/null 2>&1 || true
+  pause 0.6
+  record_stop
   settle
 
   # Columns: focus walks right to the end of the strip, so the off-screen
@@ -670,7 +759,7 @@ binds = true'
     record_stop
   done
 
-  # The launcher opening on a search, Escape, then a notification arriving.
+  # The launcher opening on a search, then Escape.
   record_start launcher
   scootlaunch >"$DIR/logs/launch.log" 2>&1 & LAUNCH_PID=$!; PIDS="$PIDS $LAUNCH_PID"
   pause 0.6
@@ -679,10 +768,7 @@ binds = true'
   scoot msg key Escape >/dev/null
   wait "$LAUNCH_PID" 2>/dev/null || true
   pause 0.4
-  notify lazygit "Pushed to origin/main" "3 commits, 12 files changed" 0
-  pause 2
   record_stop
-  scootnotify msg dismiss --all >/dev/null 2>&1 || true
   settle
 
   # Lock, type the password, unlock.
@@ -704,6 +790,8 @@ binds = true'
   fi
 
   end_session
+  stitch "$DIR" || die "the tour stitch failed"
+  note "$DIR/tour.mp4"
 }
 
 case "$PROMO_MODE" in
