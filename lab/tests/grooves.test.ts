@@ -86,7 +86,11 @@ describe("grooves params", () => {
     // One condition per program with params of its own (grooves, sea).
     const only = branch.allOf!.filter((c) => JSON.stringify(c.if) === JSON.stringify({ required: ["program"], properties: { program: { enum: ["grooves"] } } }))
     expect(only).toHaveLength(1)
-    expect(Object.keys(only[0]!.else.properties).sort()).toEqual([...GROOVES_KEYS].sort())
+    // x and y are the disc's center, and the nebula's (their own condition).
+    expect(Object.keys(only[0]!.else.properties).sort()).toEqual(GROOVES_KEYS.filter((k) => k !== "x" && k !== "y").sort())
+    const centered = branch.allOf!.filter((c) => JSON.stringify(c.if) === JSON.stringify({ required: ["program"], properties: { program: { enum: ["grooves", "nebula"] } } }))
+    expect(centered).toHaveLength(1)
+    expect(Object.keys(centered[0]!.else.properties).sort()).toEqual(["x", "y"])
   })
   it("are described for an agent: the program's params, its example, the subject condition", () => {
     const c = describeCatalog()

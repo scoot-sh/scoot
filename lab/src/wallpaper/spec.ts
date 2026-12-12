@@ -187,7 +187,7 @@ export const COMPOSITIONS: readonly SceneComposition[] = ["left", "center", "rig
 const COMPOSITION_HELP =
   'which third of the output the focal subject sits in, where the focus anchor resolves: "right" (the default; the side scoot\'s first columns leave open), "left" (shows on an empty workspace, covered once the first window opens) or "center" (shows on an empty workspace; the first window covers about half of it)'
 
-const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}, and a shader with program grooves) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}), and a shader with program clouds, mist or aurora whose top is above the bar's bottom or whose top plus feather is above the band's bottom, and an aurora whose highest hem (hem, less 70 px a curtain behind the first, less 120 px times fold, at 1080p) is above the band's bottom. Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.`
+const KEEP_CLEAR_HELP = `Keep-clear rules, checked at validate time at the default 1920x1080 output with the default bar. bar (default ${KEEP_CLEAR.bar}): refuse a crisp layer (${BOXED.join(", ")}, and a shader with program grooves) drawn at opacity ${KEEP_CLEAR.opacity} or more whose box reaches into the bar band, down to the bar's bottom plus margin (${KEEP_CLEAR.margin.min} to ${KEEP_CLEAR.margin.max} of the height, default ${KEEP_CLEAR.margin.default}), and a shader with program clouds, mist, aurora or nebula whose top is above the bar's bottom or whose top plus feather is above the band's bottom, and an aurora whose highest hem (hem, less 70 px a curtain behind the first, less 120 px times fold, at 1080p) is above the band's bottom, and a nebula whose moon's light, halo included (moonY less twice moon, at 1080p), is above the band's bottom where it shows. Always on, as a warning: a subject the one-window layout (a 1/2 column at the left edge) mostly covers (a counterweight whose x mirrors the subject excepted). Buildings and trees on land are checked by x only; land, fields, shadowed and filters are not checked.`
 
 const TOP_KEYS = ["version", "name", "description", "seed", "grain", "horizon", "composition", "keepClear", "pin", "layers", "style", "time", "variants", "outputs"]
 
@@ -936,9 +936,10 @@ const posSchema = (sun: boolean) => ({
 })
 
 function paramSchema(def: ParamDef): object {
-  // A param left out of the normalized spec has no one default: its help says what decides it.
+  // A param left out of the normalized spec, or one whose default depends on
+  // another param (defaultFrom), has no one default: its help says what decides it.
   const help = def.only ? `${def.help} (only when ${def.only.param} is ${def.only.is.join(" or ")})` : def.help
-  const base = def.absent === undefined ? { description: help, default: def.default } : { description: `${help}; ${def.absent}` }
+  const base = def.absent !== undefined ? { description: `${help}; ${def.absent}` } : def.defaultFrom ? { description: help } : { description: help, default: def.default }
   switch (def.kind) {
     case "number":
       return def.steps ? { ...base, type: "number", enum: [...def.steps] } : { ...base, type: "number", minimum: def.min, maximum: def.max }

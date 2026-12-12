@@ -20,7 +20,7 @@
 // code (CC BY-NC-SA 3.0 unless it says otherwise) and unlicensed article
 // code may be read for technique, never copied.
 
-export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea", "clouds", "mist", "aurora"] as const
+export const PROGRAMS = ["warp", "contours", "mesh", "rain", "grooves", "sea", "clouds", "mist", "aurora", "nebula"] as const
 export type Program = (typeof PROGRAMS)[number]
 
 /**
@@ -34,7 +34,7 @@ export type Program = (typeof PROGRAMS)[number]
  * (a program that runs every pixel, or may fill the canvas, is charged its
  * fixed part over the whole canvas).
  */
-export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number; perCurtain?: number; banded?: true }> = {
+export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; area?: number; perDensity?: number; perStreak?: number; perCurtain?: number; stars?: number; perStarSize?: number; moon?: number; glow?: number; banded?: true }> = {
   // One warp pass (two fbm), then the field.
   warp: { perOctave: 3, fixed: 9 },
   // One warp pass (two fbm), then the field and its derivatives.
@@ -77,6 +77,17 @@ export const PROGRAM_EVALS: Record<Program, { perOctave: number; fixed: number; 
   // three runs): about 5.9 evaluations a curtain and nothing fixed past the
   // draw's overhead, priced at 7 and 1 (22 at 3 curtains against 17).
   aurora: { perOctave: 0, fixed: 1, perCurtain: 7, banded: true },
+  // Over its band: the stars when there are any (three grids of cells,
+  // each pixel testing the one to four cells in reach: hashes, no noise)
+  // and the moon when there is one (its disc's few px shaded, the rest a
+  // distance test); over the glow's box only (nebulaShare), its shading
+  // (glow, the dust lanes included) and three fbm per octave: two for the
+  // warp and the glow's own. Measured 2026-12-12 on SwiftShader (4 vCPU,
+  // interleaved with warp at 8.0 ms an evaluation, medians of 9, less the
+  // 28 ms of an empty draw): stars 8.9 evaluations at starSize 0.8 and 12
+  // at 1.5 (a larger star reaches more cells), the moon 1, the glow 3.5
+  // and 3.0 an octave; priced above each (stars 11.1 and 14.3).
+  nebula: { perOctave: 3.4, fixed: 0.5, stars: 7.5, perStarSize: 4.5, moon: 1.5, glow: 4, banded: true },
 }
 
 /** The clouds program's own params when a layer leaves them out. */
@@ -101,6 +112,48 @@ export const AURORA_SHAPE = { stagger: 70, swing: 120, cap: 0.8 } as const
  */
 export function auroraHighestHem(hem: number, curtains: number, fold: number, H: number): number {
   return hem - ((curtains - 1) * AURORA_SHAPE.stagger + fold * AURORA_SHAPE.swing) * (H / 1080)
+}
+
+/**
+ * The nebula program's own params when a layer leaves them out: no moon.
+ * Sizes are px at 1080p.
+ */
+export const NEBULA = { reach: 220, dust: 0.5, stars: 0.5, starSize: 0.8, bright: 0.15, moon: 0, phase: 0.3, maria: 0.5 } as const
+
+/**
+ * The nebula's fixed geometry (the shader's constants: a test pins them to
+ * its body). Its glow is exp(-|d|^2) in reach units around its center,
+ * with d pushed by up to `shift` times warp, so past `glowR + shift *
+ * warp` reaches it is under half a level (in the field's turned and
+ * stretched units: up to sqrt(stretch) times that along the angle). Star
+ * cells are `cells` px at 1080p (faint, middle, bright), each holding a
+ * star with probability `keep` times stars, and the moon's halo reaches
+ * `halo` of its radius past its limb.
+ */
+export const NEBULA_SHAPE = { glowR: 2.5, shift: 0.8, cells: [28, 64, 160], keep: [1, 0.7, 0.5], halo: 1 } as const
+
+/**
+ * How far a nebula's glow reaches from its center, design px, on a canvas
+ * `H` tall: nothing is drawn past it (the shader returns before its
+ * noise), so the cost model charges the noise over this box only.
+ */
+export function nebulaRadius(reach: number, warp: number, stretch: number, H: number): number {
+  const along = Math.sqrt(Math.max(stretch, 1 / stretch))
+  return reach > 0 ? (NEBULA_SHAPE.glowR + NEBULA_SHAPE.shift * warp) * along * reach * (H / 1080) : 0
+}
+
+/** The highest a nebula's moon reaches (its halo left out), design px, y down. */
+export function nebulaMoonTop(moonY: number, moon: number, H: number): number {
+  return moonY - moon * (H / 1080)
+}
+
+/**
+ * The highest a nebula's moon lights, halo and all, design px, y down: its
+ * halo (up to 8% of the star color) reaches `halo` of its radius past its
+ * limb, so one radius above its top. The bar band's rule is on this.
+ */
+export function nebulaMoonReach(moonY: number, moon: number, H: number): number {
+  return moonY - (1 + NEBULA_SHAPE.halo) * moon * (H / 1080)
 }
 
 /** The mist program's own params when a layer leaves them out (floor: the horizon). */
@@ -148,6 +201,8 @@ export const PROGRAM_HELP: Record<Program, string> = {
     'a bank of fog lying on a floor (floor: a y, the horizon by default), opaque there and below it, thinning upward by e every rise px, clear above it, so the layers behind show through where it is thin: put it between two ridges layers and the far range rises out of it. Lit from the sun (sunX, sunY): colors are shade, body and lit (dense fog shades, thin fog near the sun takes the lit color); fog (its optical depth at the floor), wisp (how ragged its top is), scale, warp, angle, stretch (above 2: long low banks), octaves. It must leave the bar band clear, as clouds do. Soft: draw it at resolution 0.5',
   aurora:
     'aurora curtains (draw it with blend "add": it adds light, at most 0.8 of a color): 1 to 3 curtains, each with a sharp lower hem at hem (a y, the lowest of them), folded into S-bends (fold), combed into vertical rays (rays), its light falling upward by e every height px; colors are hem, body and crown, ramped from the hem up; scale (folds across the width). The farther curtains stand higher and dimmer. Its highest hem must stay below the bar band (hem, less 70 px a curtain behind the first, less 120 px times fold), and its cover leaves the bar band clear as clouds do',
+  nebula:
+    'a deep night sky, opaque over its band: colors are void (the sky), dust, two emission colors and the stars and moon. A faint nebula glows around x, y (fading by e at reach px, at 1080p; reach 0: none), its warped noise blending the two emissions (scale, warp, octaves, angle, stretch) and threaded by dark dust lanes (dust) that pass red more than blue. Stars in three sizes, many faint and few bright (stars: how many; starSize: their size, px at 1080p; bright: the share of the largest drawn bright, with a soft cross), tinted toward the emissions. A shaded moon at moonX, moonY when moon (its radius, px at 1080p) is above 0: lit by phase (0 new, 0.25 lit on the right, 0.5 full), darker seas (maria), a faint earthshine on its night side. The moon is a crisp body: its top must stay below the bar band',
 }
 
 /**
@@ -164,6 +219,7 @@ export const PROGRAM_PARAMS: Record<Program, readonly string[]> = {
   clouds: ["scale", "octaves", "angle", "stretch", "warp", "coverage", "softness", "lining", "thickness"],
   mist: ["scale", "octaves", "angle", "stretch", "warp", "floor", "rise", "fog", "wisp"],
   aurora: ["scale", "curtains", "hem", "fold", "height", "rays"],
+  nebula: ["x", "y", "reach", "scale", "warp", "octaves", "angle", "stretch", "dust", "stars", "starSize", "bright", "moon", "moonX", "moonY", "phase", "maria"],
 }
 
 /** The vertex shader: one triangle covering the canvas. */
@@ -282,6 +338,19 @@ uniform float uHem;
 uniform float uFold;
 uniform float uAuroraHeight;
 uniform float uRays;
+// nebula: the glow's center (design px) and reach (px at 1080p), the dust
+// lanes, the stars' share, size and bright share, the moon's center (design
+// px), radius (px at 1080p, 0: none), phase and seas.
+uniform vec2 uNebula;
+uniform float uReach;
+uniform float uDust;
+uniform float uStars;
+uniform float uStarSize;
+uniform float uBright;
+uniform vec2 uMoonAt;
+uniform float uMoon;
+uniform float uPhase;
+uniform float uMaria;
 out vec4 outColor;
 
 const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
@@ -872,9 +941,12 @@ vec4 shadeA(vec2 p) {
   float stagger = 70.0 * s1;
   float edge = 2.0 * s1;
   // Below the lowest hem's soft edge, or above where even the highest hem's
-  // light is under half a level (e^-d/hs < 1/510), the sky is dark: no noise.
+  // light is under half a level, the sky is dark: no noise. At worst there
+  // the rays gather 3.2 times the light, the three curtains add 1 + 0.72 +
+  // 0.44 of it and the cap keeps 0.8: 5.53 e^-d/hs < 1/510 past
+  // d = log(2821) hs (5.53 x 510 is 2820.1).
   if (p.y > uHem + edge) return vec4(0.0);
-  if (p.y < uHem - float(uCurtains - 1) * stagger - swing - log(510.0) * hs) return vec4(0.0);
+  if (p.y < uHem - float(uCurtains - 1) * stagger - swing - log(2821.0) * hs) return vec4(0.0);
   // A noise cell along the curtains: scale folds across the width, two cells a fold.
   float L = uW / (2.0 * max(uScale, 0.2));
   vec3 c = vec3(0.0);
@@ -913,6 +985,159 @@ vec4 shadeA(vec2 p) {
   c = min(c, vec3(1.0)) * 0.8;
   return vec4(c, max(max(c.r, c.g), c.b));
 }`,
+  nebula: `
+// erf, to about 1e-4 (Winitzki's approximation, a = 0.147).
+float erfa(float x) {
+  float x2 = x * x;
+  float ax2 = 0.147 * x2;
+  return sign(x) * sqrt(1.0 - exp(-x2 * (1.2732395 + ax2) / (1.0 + ax2)));
+}
+// The share of a unit Gaussian (width sig) inside [d - h, d + h].
+float boxShare(float d, float h, float sig) {
+  float k = 0.70710678 / sig;
+  return 0.5 * (erfa((d + h) * k) - erfa((d - h) * k));
+}
+
+// One grid of star cells, px at 1080p, each holding at most one star, kept
+// with probability keep. A star's light never reaches half a cell (the
+// cells are sized so, NEBULA_SHAPE), so only the cells within that reach
+// of p can light it: its own, and near an edge or a corner one or three
+// more (most pixels test one or two cells, not nine). A star too faint to
+// show is dropped before it is placed, one out of reach before it is
+// drawn. Its brightness is a power of a
+// uniform hash, so most are faint and few bright. It is a Gaussian
+// integrated over the pixel's own box (the pixel's mean, not a sample at
+// its center), so a star smaller than a pixel keeps its light at any
+// output size: it neither vanishes nor aliases. With cross, the brightest
+// share (uBright) of them also throw a soft cross.
+vec3 starGrid(vec2 p, float cell, float keep, float gain, int lane, bool cross) {
+  float s1 = uH / 1080.0;
+  float cpx = cell * s1;
+  // Half a bitmap px, design px, across and down.
+  vec2 hp = vec2(0.5 / uK, 0.5 / uKy);
+  float sigMax = 1.3 * uStarSize * s1;
+  float v2Max = sigMax * sigMax + hp.x * hp.x / 3.0;
+  float armMax = 3.0 * sqrt(v2Max) + 2.0 * s1;
+  float reach = cross ? 6.5 * armMax : 5.0 * sigMax + 1.5 * max(hp.x, hp.y);
+  ivec2 lo = ivec2(floor((p - reach) / cpx));
+  ivec2 hi = ivec2(floor((p + reach) / cpx));
+  vec3 sum = vec3(0.0);
+  for (int j = 0; j < 2; j++) {
+    if (lo.y + j > hi.y) break;
+    for (int i = 0; i < 2; i++) {
+      if (lo.x + i > hi.x) break;
+      ivec2 ci = lo + ivec2(i, j);
+      uint h = hash2(ci + ivec2(0, 7001 * lane));
+      if (float(h & 65535u) / 65535.0 >= keep) continue;
+      // Magnitude: u^6, so half of them are under 1/64 of the brightest. One
+      // too faint to reach half a level even with its cross is dropped here.
+      float u = float(h >> 16u) / 65535.0;
+      float u3 = u * u * u;
+      float m = gain * u3 * u3;
+      if (1.7 * m < 1.0 / 510.0) continue;
+      uint h1 = pcg(h);
+      vec2 at = (vec2(ci) + vec2(float(h1 & 65535u), float(h1 >> 16u)) / 65535.0) * cpx;
+      vec2 d = p - at;
+      if (max(abs(d.x), abs(d.y)) > reach) continue;
+      float sig = uStarSize * s1 * (0.6 + 0.7 * u3);
+      // Its light, m at its peak drawn sharp (2 pi sig^2 m in all), over the
+      // pixel's area: the Gaussian's share of the box, per design px.
+      float light = 0.0;
+      if (max(abs(d.x) - hp.x, abs(d.y) - hp.y) < 5.0 * sig) {
+        float share = boxShare(d.x, hp.x, sig) * boxShare(d.y, hp.y, sig);
+        light = m * 6.2831853 * sig * sig * share / (4.0 * hp.x * hp.y);
+      }
+      if (cross && u > 1.0 - uBright) {
+        // Two thin arms through the star, falling by e every 3 widths plus 2
+        // px, as wide as the star and the pixel together.
+        float v2 = sig * sig + hp.x * hp.x / 3.0;
+        float arm = 3.0 * sqrt(v2) + 2.0 * s1;
+        float ax = exp(-abs(d.x) / arm - 0.5 * d.y * d.y / v2);
+        float ay = exp(-abs(d.y) / arm - 0.5 * d.x * d.x / v2);
+        light += 0.35 * m * (sig * sig / v2) * (ax + ay);
+      }
+      // Warm or cool: toward the first emission or the second, by up to a third.
+      float tint = float(pcg(h1) & 65535u) / 65535.0;
+      vec3 col = tint < 0.5 ? mix(uColors[4], uColors[2], (0.5 - tint) * 0.66) : mix(uColors[4], uColors[3], (tint - 0.5) * 0.66);
+      sum += col * light;
+    }
+  }
+  return sum;
+}
+
+vec3 shade(vec2 p) {
+  float s1 = uH / 1080.0;
+  vec3 c = uColors[0];
+  // What the dust lets through, per channel (stars behind it dim too).
+  vec3 pass = vec3(1.0);
+  if (uReach > 0.0) {
+    float R = uReach * s1;
+    // In reach units, turned and stretched as the field is: the glow lies
+    // along the angle, sqrt(stretch) times longer than across.
+    vec2 d = uRot * (p - uNebula) / R;
+    // The warp moves d by at most 0.8 warp reaches (|q| stays under 1 on
+    // each axis), so past 2.5 + 0.8 warp the glow is under e^-6.25, half a
+    // level: no noise there.
+    float far = 2.5 + 0.8 * uWarp;
+    if (dot(d, d) < far * far) {
+      vec2 f = field(p);
+      // A two-fbm warp of the field, then the glow's noise, each from its
+      // own place in the noise.
+      vec2 q = vec2(fbm(f + vec2(2.9, -1.3)), fbm(f + vec2(-4.1, 3.6)));
+      vec2 w = f + 1.7 * uWarp * q;
+      float e = fbm(w + vec2(0.7, 5.3));
+      // The glow: a radial falloff whose edge the warp tears, times wisps.
+      vec2 dw = d + 0.565 * uWarp * clamp(q, -1.0, 1.0);
+      float fall = exp(-dot(dw, dw));
+      float wisp = clamp(0.4 + 1.1 * e, 0.0, 1.0);
+      float glow = fall * wisp * wisp;
+      // The two emissions blend where the warp turns.
+      float t = clamp(0.5 + 1.4 * (q.x - q.y), 0.0, 1.0);
+      vec3 em = mix(uColors[2], uColors[3], t);
+      // Dust: thin lanes where the two emissions meet (q.x - q.y near 0,
+      // roughened by the glow's own noise: no noise of its own), as dense as
+      // the glow (so it too is gone past the cut, and a star there is not
+      // dimmed on one side of it only); red passes more than blue.
+      float ridge = 1.0 - abs(q.x - q.y + 0.25 * e);
+      float lane = smoothstep(0.82, 0.98, ridge) * fall;
+      float tau = 2.4 * uDust * lane;
+      pass = exp(-tau * vec3(0.55, 0.75, 1.0));
+      c = mix(c + em * glow * pass, uColors[1], 0.6 * (1.0 - exp(-tau)) * fall);
+    }
+  }
+  // Stars: faint, middle and bright grids; the bright one throws crosses.
+  if (uStars > 0.0) {
+    vec3 st = starGrid(p, 28.0, uStars, 0.55, 0, false);
+    st += starGrid(p, 64.0, 0.7 * uStars, 0.8, 1, false);
+    st += starGrid(p, 160.0, 0.5 * uStars, 1.0, 2, true);
+    c += st * pass;
+  }
+  if (uMoon > 0.0) {
+    float mr = uMoon * s1;
+    vec2 m = (p - uMoonAt) / mr;
+    float r = length(m);
+    // Lit by the sun's direction for the phase: 0 behind it, 0.5 in front.
+    float th = uPhase * 6.2831853;
+    vec3 L = vec3(sin(th), 0.0, -cos(th));
+    float lit = 0.5 - 0.5 * cos(th);
+    // A halo as bright as the lit share, out to one radius past the limb.
+    if (r > 1.0 && r < 2.0) c += uColors[4] * (0.08 * lit) * exp(-4.0 * (r - 1.0)) * smoothstep(2.0, 1.6, r);
+    float aa = 1.0 / (mr * uK);
+    if (r < 1.0 + aa) {
+      vec3 n = vec3(m.x, -m.y, sqrt(max(1.0 - r * r, 0.0)));
+      float l = dot(n, L);
+      // A soft terminator, the limb a little darker.
+      float day = smoothstep(-0.05, 0.15, l) * (0.35 + 0.65 * max(l, 0.0)) * (0.8 + 0.2 * n.z);
+      // Seas: two octaves of noise on the sphere, darker patches.
+      float sea = 0.6 * gnoise(n.xy * 2.1 + vec2(4.7, -1.9)) + 0.4 * gnoise(n.xy * 4.6 + vec2(-3.2, 2.6));
+      float albedo = 1.0 - 0.45 * uMaria * smoothstep(-0.1, 0.35, sea);
+      // Earthshine: the night side faintly lit.
+      vec3 moon = uColors[4] * albedo * (day + 0.06);
+      c = mix(c, moon, 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r));
+    }
+  }
+  return c;
+}`,
 }
 
 export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
@@ -927,6 +1152,8 @@ export const PROGRAM_DEFS: Record<Program, ProgramDef> = {
   mist: { body: BODIES.mist, output: "density" },
   // Light: premultiplied, its alpha its brightest channel (drawn with blend add).
   aurora: { body: BODIES.aurora, output: "density" },
+  // A whole sky: opaque over its band.
+  nebula: { body: BODIES.nebula, output: "color" },
 }
 
 // The output is always premultiplied: the band's alpha times, for a density

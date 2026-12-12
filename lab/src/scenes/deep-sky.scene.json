@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "name": "Deep sky",
+  "description": "A deep night sky over a lone peak: a faint two-color nebula threaded by dust lanes, stars from faint specks to a few bright crosses, and a shaded crescent moon.",
+  "seed": 47,
+  "grain": 0.04,
+  "horizon": 0.8,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [
+          0,
+          {
+            "mix": [
+              "sky-top",
+              "black"
+            ],
+            "t": 0.5
+          }
+        ],
+        [
+          1,
+          {
+            "mix": [
+              "sky-top",
+              "black"
+            ],
+            "t": 0.5
+          }
+        ]
+      ]
+    },
+    {
+      "type": "shader",
+      "program": "nebula",
+      "colors": [
+        {
+          "mix": [
+            "sky-top",
+            "black"
+          ],
+          "t": 0.5
+        },
+        {
+          "mix": [
+            "ground",
+            "black"
+          ],
+          "t": 0.55
+        },
+        {
+          "mix": [
+            "magenta",
+            "black"
+          ],
+          "t": 0.15
+        },
+        {
+          "mix": [
+            "blue",
+            "black"
+          ],
+          "t": 0.1
+        },
+        "paper"
+      ],
+      "top": "bar",
+      "feather": 90,
+      "bottom": "horizon",
+      "x": {
+        "at": "focus",
+        "d": -0.4
+      },
+      "y": 0.44,
+      "reach": 170,
+      "scale": 2.4,
+      "warp": 1.1,
+      "octaves": 4,
+      "dust": 0.7,
+      "stars": 0.6,
+      "starSize": 0.8,
+      "bright": 0.2,
+      "moon": 30,
+      "moonX": {
+        "at": "focus",
+        "d": 0.06
+      },
+      "moonY": 0.24,
+      "phase": 0.16,
+      "maria": 0.6,
+      "stretch": 2.2,
+      "angle": 332
+    },
+    {
+      "type": "peak",
+      "x": "focus",
+      "top": 0.56,
+      "base": "horizon",
+      "width": 620,
+      "light": "right",
+      "lit": {
+        "mix": [
+          "blue",
+          "black"
+        ],
+        "t": 0.5
+      },
+      "shadow": {
+        "mix": [
+          "ground",
+          "black"
+        ],
+        "t": 0.75
+      },
+      "snow": {
+        "mix": [
+          "paper",
+          "black"
+        ],
+        "t": 0.45
+      }
+    },
+    {
+      "type": "ridges",
+      "count": 2,
+      "top": {
+        "at": "horizon",
+        "d": -0.03
+      },
+      "bottom": 0.98,
+      "far": {
+        "mix": [
+          "far",
+          "black"
+        ],
+        "t": 0.5
+      },
+      "near": {
+        "mix": [
+          "ground",
+          "black"
+        ],
+        "t": 0.6
+      },
+      "haze": {
+        "mix": [
+          "sky-top",
+          "black"
+        ],
+        "t": 0.4
+      },
+      "amp": 60,
+      "roughness": 0.5,
+      "mist": 0.1
+    }
+  ]
+}
