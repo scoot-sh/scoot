@@ -374,7 +374,10 @@ describe("chrome cross-fade", () => {
     // afterglow (dark) to linen (light): the paper's L rises.
     expect(isInk(a.foreground, b.foreground, { now: mid.background, dL: 0.7 })).toBe(true)
     expect(isInk(a.background, b.background, { now: mid.background, dL: 0.7 })).toBe(false)
-    expect(isInk(a.accent, b.accent, { now: mid.background, dL: 0.7 })).toBe(false)
+    // The urgent ember to linen's brick moves too little in L to flip: it mixes.
+    expect(isInk(a.urgent, b.urgent, { now: mid.background, dL: 0.7 })).toBe(false)
+    // afterglow's gold accent to linen's ink blue drops more than INK_FLIP against a rising paper: an ink, it flips.
+    expect(isInk(a.accent, b.accent, { now: mid.background, dL: 0.7 })).toBe(true)
   })
   it("fades the ring glow with the ring, in and out, as scoot fades focus_ring_glow", () => {
     const glowing = { ...afterglow, shape: { ...afterglow.shape, "ring-glow": 0.4 } }
@@ -444,21 +447,23 @@ describe("each look's own transition", () => {
       expect(validateLook(p.look, "shipped").filter((e) => e.path.startsWith("wallpaper")), p.name).toEqual([])
     }
   })
-  it("a bloom opens from its scene's subject and glows in the look's accent", () => {
+  it("a bloom opens from its scene's subject (or, on a photo, the subject its look names) and glows in the look's accent", () => {
     for (const p of PRESETS.filter((p) => p.origin === "shipped" && p.look.wallpaper?.transition === "bloom")) {
       const wp = p.look.wallpaper!
-      expect(wp.position, p.name).toBe(subjectPosition(p.look))
+      // A photo has no scene to read a subject from: its look names it (afterglow's sun).
+      if (p.look.lab?.["wallpaper-scene"]) expect(wp.position, p.name).toBe(subjectPosition(p.look))
+      else expect(wp.position, p.name).toMatch(/^0\.\d+,0\.\d+$/)
       expect(wp.glow, p.name).toBe(p.look.palette.accent)
       expect(wp["duration-ms"], p.name).toBeGreaterThanOrEqual(900)
       expect(wp["duration-ms"], p.name).toBeLessThanOrEqual(1200)
     }
   })
   it("the export writes a bloom's subject position when the look has none", () => {
-    const afterglow = presetByName("afterglow")!.look
-    const bare: Look = { ...afterglow, wallpaper: { ...afterglow.wallpaper!, position: undefined } }
+    const bloom = PRESETS.find((p) => p.origin === "shipped" && p.look.wallpaper?.transition === "bloom" && p.look.lab?.["wallpaper-scene"])!.look
+    const bare: Look = { ...bloom, wallpaper: { ...bloom.wallpaper!, position: undefined } }
     const text = exportLook(withSubjectPosition(bare))
     const back = importLook(text).look!
-    expect(back.wallpaper!.position).toBe(afterglow.wallpaper!.position)
+    expect(back.wallpaper!.position).toBe(bloom.wallpaper!.position)
     // A curtain has no point to open from: nothing added.
     const linen = presetByName("linen")!.look
     expect(withSubjectPosition(linen)).toBe(linen)

@@ -7,8 +7,8 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { COVERS_DIR, checkBundle, coverCredits, shippedWallpapers } from "../scripts/check-bundle.mjs"
-import { packageDir } from "../vite-licenses"
+import { COVERS_DIR, checkBundle, coverCredits, creditedLooks, lookCredits, shippedWallpapers, shippedWallpapersChecked, wallpaperNotice } from "../scripts/check-bundle.mjs"
+import { LOOKS_DIRS, packageDir } from "../vite-licenses"
 
 let root: string
 let dist: string
@@ -184,5 +184,77 @@ describe("vite-licenses: the package a bundled module comes from", () => {
 
   it.each([["/b/lab/src/main.ts"], ["\0vite/preload-helper.js"], ["/b/node_modules/@scope"], ["/b/node_modules/"]])("%s is the lab's own (or no package)", (id) => {
     expect(packageDir(id)).toBeNull()
+  })
+})
+
+describe("check-bundle: a look's third-party wallpaper (looks/<look>/credits.json)", () => {
+  const sha = (t: string) => createHash("sha256").update(t).digest("hex")
+  const credit = (files: { file: string; text: string }[], over: Record<string, unknown> = {}) => ({
+    title: "A photo",
+    author: "A. Photographer",
+    credit: "A. Photographer",
+    published: "2019-04-01",
+    page: "https://example.org/photo",
+    original: "https://example.org/photo.jpg",
+    license: "CC-BY-4.0",
+    licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+    evidence: ["https://example.org/photo"],
+    transforms: ["cropped", "resized", "encoded as WebP"],
+    files: files.map(({ file, text }) => ({ file, sha256: sha(text), bytes: Buffer.byteLength(text) })),
+    ...over,
+  })
+  const photoLook = (files: { file: string; text: string }[], over: Record<string, unknown> = {}, listed = files) => {
+    for (const { file, text } of files) put(join(looks, "photo", file), text)
+    put(join(looks, "photo", "credits.json"), JSON.stringify(credit(listed, over)))
+  }
+
+  it("passes a credited look's wallpaper whose bytes its credits.json lists, and credits it in the notices", () => {
+    photoLook([{ file: "wallpaper.webp", text: "photo pixels" }, { file: "wallpaper.21x9.webp", text: "wide photo pixels" }])
+    put(join(dist, "assets", "wallpaper-Ph0to.webp"), "photo pixels")
+    put(join(dist, "assets", "wallpaper.21x9-Ph0tw.webp"), "wide photo pixels")
+    expect(shippedWallpapersChecked([looks, proposals]).errors).toEqual([])
+    expect(check()).toEqual([])
+    const notice = wallpaperNotice(creditedLooks(looks, proposals))
+    expect(notice).toContain('photo: "A photo" by A. Photographer (2019), credit "A. Photographer", CC-BY-4.0')
+    expect(notice).toContain("Modified: cropped; resized; encoded as WebP")
+  })
+
+  it("refuses a credited look's file whose bytes changed since its entry, and names the mismatch", () => {
+    photoLook([{ file: "wallpaper.webp", text: "photo pixels" }], {}, [{ file: "wallpaper.webp", text: "the photo before a re-crop" }])
+    put(join(dist, "assets", "wallpaper-Ph0to.webp"), "photo pixels")
+    expect(check()).toEqual([expect.stringContaining("no look's wallpaper")])
+    expect(shippedWallpapersChecked([looks, proposals]).errors).toEqual([expect.stringContaining("does not match the entry's")])
+  })
+
+  it("refuses a wallpaper file of a credited look that its credits.json does not list", () => {
+    photoLook([{ file: "wallpaper.webp", text: "photo pixels" }, { file: "wallpaper.9x16.webp", text: "tall pixels" }], {}, [{ file: "wallpaper.webp", text: "photo pixels" }])
+    put(join(dist, "assets", "wallpaper.9x16-T4ll.webp"), "tall pixels")
+    expect(check()).toEqual([expect.stringContaining("no look's wallpaper")])
+    expect(shippedWallpapersChecked([looks, proposals]).errors).toEqual([expect.stringContaining("wallpaper.9x16.webp is a wallpaper file of this look that credits.json does not list")])
+  })
+
+  it("refuses a licence outside the allowed list, and an entry missing its credit or evidence", () => {
+    photoLook([{ file: "wallpaper.webp", text: "photo pixels" }], { license: "CC-BY-NC-4.0" })
+    put(join(dist, "assets", "wallpaper-Ph0to.webp"), "photo pixels")
+    expect(check()).toEqual([expect.stringContaining("no look's wallpaper")])
+    expect(lookCredits(join(looks, "photo")).errors).toEqual([expect.stringContaining('licence "CC-BY-NC-4.0" is not one of')])
+    expect(lookCredits(join(looks, "photo"), { ...credit([{ file: "wallpaper.webp", text: "photo pixels" }]), credit: "", evidence: [] } as never).errors).toEqual([expect.stringMatching(/no credit; evidence must list/)])
+  })
+
+  it("still takes a look without credits.json as the project's own work", () => {
+    put(join(looks, "own", "wallpaper.webp"), "own pixels")
+    put(join(dist, "assets", "wallpaper-0wn.webp"), "own pixels")
+    expect(check()).toEqual([])
+  })
+
+  it("checks the shipped looks' real credits: afterglow and linen, every file listed and matching", () => {
+    const real = shippedWallpapersChecked(LOOKS_DIRS)
+    expect(real.errors).toEqual([])
+    const credited = creditedLooks(...LOOKS_DIRS)
+    expect(credited.map((c) => c.look)).toEqual(["afterglow", "linen"])
+    expect(credited.map((c) => c.credits.license)).toEqual(["CC-BY-4.0", "Unsplash"])
+    expect(credited[0]!.credits.credit).toBe("ESO/M. Kornmesser")
+    expect(credited[1]!.credits.author).toBe("John Fowler")
+    for (const c of credited) expect(c.credits.files.map((f) => f.file).sort(), c.look).toEqual(["wallpaper.16x10.webp", "wallpaper.21x9.webp", "wallpaper.9x16.webp", "wallpaper.webp"])
   })
 })

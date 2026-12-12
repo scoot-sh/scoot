@@ -362,7 +362,7 @@ fn shipped_contrast_warnings_are_the_known_pairs() {
     assert_eq!(
         below,
         vec![
-            known("afterglow", "border/background", "1.30"),
+            known("afterglow", "border/background", "1.29"),
             known("frostline", "border/background", "1.41"),
             known("graphite", "border/background", "1.24"),
             known("hearth", "border/background", "1.27"),

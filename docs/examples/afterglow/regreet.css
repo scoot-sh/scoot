@@ -14,7 +14,7 @@ window {
   font-family: "Inter";
 }
 frame.background {
-  background-color: alpha(#141615, 0.88);
+  background-color: alpha(#15131a, 0.88);
   border-radius: 16px;
   padding: 20px 26px;
   box-shadow: 0 10px 32px alpha(#000000, 0.35);
@@ -30,35 +30,35 @@ button, entry, dropdown > button, combobox > box > button {
   border-radius: 10px;
 }
 entry, dropdown > button, combobox > box > button, button.image-button {
-  background: #212322;
+  background: #222026;
   color: #f1efea;
-  border: 1px solid #2a2d2b;
+  border: 1px solid #2c2933;
 }
 button.suggested-action {
-  background: #fd8c60;
+  background: #f2b35c;
   border: none;
   padding: 6px 18px;
 }
 button.suggested-action label {
-  color: #141615;
+  color: #15131a;
 }
 button.suggested-action:hover {
-  background: #f2b35c;
+  background: #f8cd8e;
 }
 button.destructive-action {
-  background: alpha(#141615, 0.88);
-  border: 2px solid alpha(#ff5f6d, 0.7);
+  background: alpha(#15131a, 0.88);
+  border: 2px solid alpha(#e2775f, 0.7);
   padding: 4px 16px;
 }
 button.destructive-action label {
-  color: #ff5f6d;
+  color: #e2775f;
 }
 button.destructive-action:hover {
-  background: #ff5f6d;
+  background: #e2775f;
 }
 button.destructive-action:hover label {
-  color: #141615;
+  color: #15131a;
 }
 entry:focus-within {
-  outline-color: #fd8c60;
+  outline-color: #f2b35c;
 }

@@ -2,8 +2,9 @@
 
 A web recreation of the scoot desktop and its apps, drawn from a look's
 tokens, for designing new looks before writing any Rust. It reads the eight
-shipped looks straight from `../looks/*/` (`look.toml`, the wallpaper and its
-`wallpaper.scene.json`) and their example desktops from `../docs/examples/`,
+shipped looks straight from `../looks/*/` (`look.toml`, the wallpaper and,
+for a generated one, its `wallpaper.scene.json`; afterglow and linen ship
+credited photos instead, with `credits.json`) and their example desktops from `../docs/examples/`,
 so those presets are the shipped files (six flagships first). A new
 proposal goes in `src/looks/<name>/` with its desktop files beside it, and
 ships by moving to `../looks/`. [LOOKS.md](LOOKS.md) describes each look.
@@ -107,6 +108,12 @@ gate lets a `record-*` image through only when its bytes match an entry
 that checks out, and `tests/music-covers.test.ts` checks every entry
 against its file. To add or swap one: crop it to a square, save it as
 `record-<name>.webp`, add its entry, and import it in `Music.vue`.
+
+A shipped look whose wallpaper is a third-party photo (afterglow and
+linen) carries a `credits.json` of the same shape beside it, one entry
+per wallpaper file. The bundle gate checks each entry against its file
+(hash, size, licence) and fails on a mismatch, and `vite-licenses.ts`
+adds the credit to `THIRD-PARTY-LICENSES.txt`.
 
 To build and check the bundle by hand:
 
@@ -2094,7 +2101,7 @@ scene spec:
    replace the scene's filters with a duotone of ground and glow, an ink
    outline, or a color pixelate). A scene with a `terrain3d` layer also
    takes a **terrain shape** and **terrain hour**. A look's scene can pin
-   some roles to that look's hexes (afterglow pins its sky and glow); the
+   some roles to that look's hexes (sumi pins its own); the
    pins stay only for the scene's own style on its own, unrepainted look,
    so anywhere else every color comes from the palette the variant is
    drawn with. The line under the menus

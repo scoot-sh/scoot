@@ -10,7 +10,6 @@ import { derivePalette } from "../src/wallpaper/palette"
 import { clipArc, MAX_SWEEP } from "../src/wallpaper/places/trails"
 import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/render"
 import { describeCatalog, sceneJsonSchema, specHash, validateSpec, type SceneSpec } from "../src/wallpaper/spec"
-import { presetByName } from "../src/tokens/presets"
 import { rng } from "../src/wallpaper/svg"
 // Loads vue before the agent bridge's test sets a bare `document` (as tests/agent.test.ts does).
 import "../src/state"
@@ -37,8 +36,10 @@ function arcsOf(svg: string): { x0: number; y0: number; x1: number; y1: number; 
   return out
 }
 
+// afterglow and linen wear photos now; their old generated scenes stay as fixtures.
 const SHIPPED = ["afterglow", "frostline", "graphite", "hearth", "linen", "matte-ink", "nocturne", "sumi"]
-const readLook = (n: string) => JSON.parse(readFileSync(resolve(__dirname, "../../looks", n, "wallpaper.scene.json"), "utf8")) as Record<string, unknown>
+const FIXTURES = new Set(["afterglow", "linen"])
+const readLook = (n: string) => JSON.parse(readFileSync(FIXTURES.has(n) ? resolve(__dirname, "fixtures/scenes", `${n}-generated.scene.json`) : resolve(__dirname, "../../looks", n, "wallpaper.scene.json"), "utf8")) as Record<string, unknown>
 
 describe("clipArc", () => {
   it("keeps an arc wholly inside the band as one piece, and drops one wholly outside", () => {
@@ -117,7 +118,7 @@ describe("star trails", () => {
     expect(specHash(readLook("frostline"))).toBe("e759e2f4")
     expect(specHash(readLook("hearth"))).toBe("cd92e50d")
     expect(specHash(readLook("nocturne"))).toBe("06f13945")
-    expect(specHash(presetByName("afterglow")!.look.lab!["wallpaper-scene"])).toBe("d90de9b2")
+    expect(specHash(readLook("afterglow"))).toBe("d90de9b2")
   })
   it("changes the hash once a late param leaves its default", () => {
     const base = minimal([{ type: "stars" }])

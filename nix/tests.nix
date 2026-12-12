@@ -19594,8 +19594,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -x "@define-color accent_bg_color #ffb199;" ${gtkCssDark}
     grep -F -x "@define-color accent_fg_color #151b2e;" ${gtkCssDark}
     grep -F -x "@define-color window_bg_color #151b2e;" ${gtkCssDark}
-    grep -F -x "@define-color accent_bg_color #fd8c60;" ${gtkCssBurst}
-    grep -F -x "@define-color window_bg_color #141615;" ${gtkCssBurst}
+    grep -F -x "@define-color accent_bg_color #f2b35c;" ${gtkCssBurst}
+    grep -F -x "@define-color window_bg_color #15131a;" ${gtkCssBurst}
     grep -F -x "@define-color accent_bg_color #c0a36e;" ${gtkCssMoon}
     grep -F -x "@define-color accent_fg_color #1f1f28;" ${gtkCssMoon}
     grep -F -x "@define-color window_bg_color #1f1f28;" ${gtkCssMoon}
@@ -19639,7 +19639,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q "#ffc0a36e, #ff1f1f28" ${qtSchemeMoon}
     grep -F -q "active_colors=#ff1d2433, #fff7f2ea" ${qtSchemeLight}
     grep -F -q "#ff2f5596, #fff7f2ea" ${qtSchemeLight}
-    grep -F -q "active_colors=#fff1efea, #ff141615" ${qtSchemeBurst}
+    grep -F -q "active_colors=#fff1efea, #ff15131a" ${qtSchemeBurst}
     grep -F -q "active_colors=#fff4f6fb, #ff151b2e" ${qtSchemeDark}
     grep -F -q "active_colors=#ffece8e1, #ff1c1b1a" ${qtSchemeGinger}
     grep -F -q "#ffd97a54, #ff1c1b1a" ${qtSchemeGinger}
@@ -19964,11 +19964,11 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q "clipboard_unlocked" ${clipPickerTargetOff}
     echo "ok: opting out (or no look) leaves the menu unthemed but guarded"
 
-    # 16c2. afterglow: no `hover` in its bar palette, so the match
-    #       highlight falls back to the accent (blue `fd8c60`).
-    grep -F -q -- "--background-color=141615ff" ${clipPickerBurst}
-    grep -F -q -- "--match-color=f2b35cff" ${clipPickerBurst}
-    echo "ok: a look without hover falls back to the accent"
+    # 16c2. afterglow: the match highlight is its palette's `hover`
+    #       (the sun's pale halo `f8cd8e`), not the accent.
+    grep -F -q -- "--background-color=15131aff" ${clipPickerBurst}
+    grep -F -q -- "--match-color=f8cd8eff" ${clipPickerBurst}
+    echo "ok: the match highlight is the look's hover"
 
     # 16d. The store entry: the lock probe first (fail-open without
     #      IPC, so a broken probe costs the lock guarantee rather than
@@ -20153,8 +20153,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      here: each background role as its opaque flag).
     grep -F -q -- "--background-color=151b2eff" ${launchVinyl}
     grep -F -q -- "--text-color=f4f6fbff" ${launchVinyl}
-    grep -F -q -- "--background-color=141615ff" ${launchBurst}
-    grep -F -q -- "--match-color=f2b35cff" ${launchBurst}
+    grep -F -q -- "--background-color=15131aff" ${launchBurst}
+    grep -F -q -- "--match-color=f8cd8eff" ${launchBurst}
     grep -F -q -- "--background-color=1f1f28ff" ${launchMoon}
     grep -F -q -- "--text-color=dcd7baff" ${launchMoon}
     grep -F -q -- "--background-color=1c1b1aff" ${launchGinger}

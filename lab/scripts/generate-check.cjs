@@ -8,12 +8,14 @@
 //
 // DIST defaults to lab/dist; CHROME names a Chromium, as for
 // webmcp-check.cjs (whose server and launcher this shares). The checks:
-//   1. An image on a scene look (afterglow with wallpaper.image set): Seeds
+//   1. An image on a scene look (sumi with wallpaper.image set): Seeds
 //      keep the image, say so, and the export ships the image, never the
 //      scene rendered under the image's name.
 //   2. A solid-color wallpaper on a scene look: it stays a solid color.
 //   3. Seeds applied to slots a and b at once: both redraw their scene, and
-//      neither exports afterglow's wallpaper.webp or its pinned colors.
+//      neither exports sumi's wallpaper.webp or its pinned colors (sumi:
+//      a scene look whose scene pins colors; afterglow and linen are photo
+//      looks with no scene).
 //   4. Untouched seed fields show the slot's look's colors, and follow it
 //      when another look is applied.
 //   5. The Generate tab's variants survive a tab switch (Look and back),
@@ -67,20 +69,20 @@ async function wallpapers(page) {
     const SEEDS = { base: "#1b2a2f", accent: "#e8b04a", contrast: 60 }
     const out = {}
     // 1. an image on a scene look
-    L.applyLook("afterglow", "a", { fresh: true })
+    L.applyLook("sumi", "a", { fresh: true })
     out.setImage = L.setTokens({ "wallpaper.image": "beach.jpg" }).ok
     const g1 = await L.generateFromSeeds(SEEDS)
     const e1 = L.exportLook("a")
     out.image = { ok: g1.ok, wallpaper: g1.wallpaper, note: g1.wallpaperNote, exported: e1.wallpaper, file: e1.wallpaperFile, scene: !!L.snapshot && true }
     // 2. a solid color on a scene look
-    L.applyLook("afterglow", "a", { fresh: true })
+    L.applyLook("sumi", "a", { fresh: true })
     out.setColor = L.setTokens({ "wallpaper.color": "#336699" }).ok
     const g2 = await L.generateFromSeeds(SEEDS)
     const e2 = L.exportLook("a")
     out.color = { ok: g2.ok, wallpaper: g2.wallpaper, note: g2.wallpaperNote, toml: (e2.toml.match(/\[wallpaper\][^[]*/) ?? [""])[0], file: e2.wallpaperFile }
     // 3. slots a and b at once
-    L.applyLook("afterglow", "a", { fresh: true })
-    L.compare("afterglow")
+    L.applyLook("sumi", "a", { fresh: true })
+    L.compare("sumi")
     const [a, b] = await Promise.all([L.generateFromSeeds(SEEDS, "a"), L.generateFromSeeds({ base: "#2a1b2f", accent: "#4ae8b0" }, "b")])
     const ea = L.exportLook("a")
     const eb = L.exportLook("b")
@@ -89,7 +91,7 @@ async function wallpapers(page) {
       b: [b.ok, b.wallpaper && b.wallpaper.ok, b.wallpaperNote ?? null, eb.wallpaper, JSON.parse(eb.scene).pin ?? {}],
     }
     L.compare(null)
-    L.applyLook("afterglow", "a", { fresh: true })
+    L.applyLook("sumi", "a", { fresh: true })
     return out
   })
   check(r.setImage && r.image.ok, "Seeds apply over an image", r.image)

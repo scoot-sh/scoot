@@ -1,0 +1,73 @@
+{
+  "$comment": "The third-party image this look wears as its wallpaper, and how each file was made from it. NOTICE credits it; lab/scripts/check-bundle.mjs lets a file of this look into the design lab's public bundle only when its bytes match an entry here, and lab/vite-licenses.ts credits it in THIRD-PARTY-LICENSES.txt. Each file is the original cropped to `crop` ([x, y, width, height] in the original's pixels), resized with Lanczos to the output shape and encoded as WebP; nothing else was changed.",
+  "title": "Artist's impression of the planet orbiting Proxima Centauri",
+  "author": "M. Kornmesser for ESO",
+  "credit": "ESO/M. Kornmesser",
+  "kind": "illustration",
+  "published": "2016-08-24",
+  "page": "https://www.eso.org/public/images/eso1629a/",
+  "original": "https://cdn.eso.org/images/large/eso1629a.jpg",
+  "originalSize": [
+    8000,
+    5196
+  ],
+  "originalSha256": "543c741512214e4ec249ae37342e279ff58165ac2f3e4d0b5c6959d89d51818c",
+  "license": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "evidence": [
+    "https://www.eso.org/public/images/eso1629a/",
+    "https://www.eso.org/public/copyright/"
+  ],
+  "provenance": "An illustration by a named ESO artist, released 24 August 2016; ESO's image page states 'This material is not AI generated'.",
+  "transforms": [
+    "cropped to each output shape (crop: x, y, width, height in the original's pixels)",
+    "resized (Lanczos) to 2560x1440, 2560x1600, 3440x1440 and 1440x2560",
+    "encoded as WebP"
+  ],
+  "files": [
+    {
+      "file": "wallpaper.webp",
+      "sha256": "83c801fd5ba34ef9f5bee78fe2b3c2c908ef9aed090e7f3c8a654cc06d619863",
+      "bytes": 295208,
+      "crop": [
+        0,
+        468,
+        8000,
+        4500
+      ]
+    },
+    {
+      "file": "wallpaper.16x10.webp",
+      "sha256": "5c077b3a882873790d1cff83dc8fe02e1127374f8430460ba5b7a7c6e0426e07",
+      "bytes": 326428,
+      "crop": [
+        0,
+        156,
+        8000,
+        5000
+      ]
+    },
+    {
+      "file": "wallpaper.21x9.webp",
+      "sha256": "4d1dcef78a160aa4df681c52b9abf744e23d94ae0ba9f49945358d30ec6ba0f3",
+      "bytes": 298396,
+      "crop": [
+        0,
+        779,
+        8000,
+        3349
+      ]
+    },
+    {
+      "file": "wallpaper.9x16.webp",
+      "sha256": "a4076e34641218899a54273cf89fd27c9f58f2d79aa1a801d97b65386240e454",
+      "bytes": 240000,
+      "crop": [
+        1418,
+        0,
+        2923,
+        5196
+      ]
+    }
+  ]
+}

@@ -21,7 +21,7 @@ catalog and no sync step.
 
 | Look | Compositor ring / background | Bar |
 |---|---|---|
-| `afterglow` (default) | coral ring `#fd8c60`, charcoal `#141615` | charcoal, white and coral (80 % opaque) |
+| `afterglow` (default) | gold ring `#f2b35c`, violet charcoal `#15131a` | violet charcoal, white and gold (80 % opaque) |
 | `hearth` | clay ring `#d97a54`, warm graphite `#1c1b1a` | graphite, warm white and clay |
 | `linen` | ink-blue ring `#2f5596`, paper `#f7f2ea` | paper, ink and blue |
 | `nocturne` | periwinkle ring `#7da6ff`, indigo `#16161f` | indigo, lavender and periwinkle |

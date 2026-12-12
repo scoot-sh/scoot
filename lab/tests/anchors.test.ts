@@ -146,7 +146,8 @@ describe("keep-clear rules", () => {
     // The shipped files themselves: the preset loader reports a refused scene elsewhere and loads the look without it.
     const looksDir = resolve(__dirname, "../../looks")
     const shipped = readdirSync(looksDir).filter((d) => existsSync(resolve(looksDir, d, "wallpaper.scene.json")))
-    expect(shipped.length).toBeGreaterThanOrEqual(8)
+    // afterglow and linen wear photos, not scenes.
+    expect(shipped.length).toBeGreaterThanOrEqual(6)
     for (const d of shipped) expect(validateSpec(readFileSync(resolve(looksDir, d, "wallpaper.scene.json"), "utf8")).errors, d).toEqual([])
     // The raw files, not library.ts's list (which drops a refused scene with a console error).
     const dir = resolve(__dirname, "../src/scenes")

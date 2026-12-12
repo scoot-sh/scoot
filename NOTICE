@@ -81,7 +81,31 @@ DAMAGE.
 
 ----------------------------------------------------------------------------
 
-The wallpapers of the shipped looks (looks/*/wallpaper.webp) are drawn by
+Two shipped looks wear third-party photographs and artwork as their
+wallpapers. Each file is a crop of the original, resized to one output
+shape (wallpaper.webp at 16:9, wallpaper.16x10.webp, wallpaper.21x9.webp,
+wallpaper.9x16.webp) and re-encoded as WebP; nothing else was changed.
+They stay under their own licenses, not this repository's MIT license,
+wherever they or a screenshot showing them is redistributed (the design
+lab's bundle, the docs site's screenshots of these looks, release
+artifacts and Nix outputs that carry looks/):
+
+- looks/afterglow/wallpaper*.webp: "Artist's impression of the planet
+  orbiting Proxima Centauri" by M. Kornmesser for ESO (eso1629a, released
+  24 August 2016), credit "ESO/M. Kornmesser", licensed under the
+  Creative Commons Attribution 4.0 International license (CC BY 4.0,
+  https://creativecommons.org/licenses/by/4.0/).
+  Source: https://www.eso.org/public/images/eso1629a/
+- looks/linen/wallpaper*.webp: "The moon above white gypsum sand dunes at
+  White Sands National Monument in New Mexico" by John Fowler
+  (https://unsplash.com/@wildhoney), published on Unsplash on 1 April
+  2019 (https://unsplash.com/photos/RsRTIofe0HE) and free to use under the
+  Unsplash License (https://unsplash.com/license), which allows
+  downloading, copying, modifying and distributing it, including
+  commercially and without attribution, but not compiling images to build
+  a similar or competing service.
+
+The other shipped looks' wallpapers (looks/*/wallpaper.webp) are drawn by
 scoot's design lab from the scene specs beside them
 (looks/*/wallpaper.scene.json) and ship under this repository's MIT
 license, as do the screenshots of those looks (site/public/looks/,

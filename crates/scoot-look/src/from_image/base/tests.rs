@@ -17,7 +17,8 @@ fn roles() -> Roles {
     }
 }
 
-/// Afterglow's palette.
+/// Afterglow's palette from before it wore a photo: a fixed base for the
+/// carry cases (lab/tests/from-image.test.ts holds the same literal).
 fn afterglow() -> Palette {
     Palette {
         background: "#141615".into(),

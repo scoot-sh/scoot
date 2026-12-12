@@ -1,4 +1,4 @@
--- The "afterglow" Neovim colorscheme: One lavender-coral-amber gradient owns the screen; the accent comes from it. The look's own
+-- The "afterglow" Neovim colorscheme: Dusk on Proxima b: violet night, a gold sun, rust rock. The look's own
 -- palette, matching its apps/helix.toml (same hues, same roles). MIT.
 -- The look's apps/nvim.lua static leaf.
 
@@ -10,19 +10,19 @@ vim.g.colors_name = "scoot-look"
 
 local c = {
   ink = "#f1efea",
-  slate = "#c0bfbb",
-  mist = "#8e918d",
-  paper = "#141615",
-  blue = "#fd8c60",
-  red = "#ff9580",
+  slate = "#c1bfbc",
+  mist = "#948f9c",
+  paper = "#15131a",
+  blue = "#f2b35c",
+  red = "#f6a088",
   green = "#bddb9f",
   yellow = "#f7c77f",
   purple = "#ecbaf7",
   teal = "#a7e0d5",
-  surface = "#1c1e1c",
-  selection = "#473026",
-  cursorline = "#1f2120",
-  guide = "#2f302f",
+  surface = "#1d1b21",
+  selection = "#463629",
+  cursorline = "#201e24",
+  guide = "#2f2d33",
 }
 
 local function hi(group, opts)

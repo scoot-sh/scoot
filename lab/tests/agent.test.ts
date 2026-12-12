@@ -194,7 +194,8 @@ describe("agent bridge: never throws", () => {
     expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "Bad Name" }).ok).toBe(false)
     expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "hearth" }).ok).toBe(false)
     expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "ok-name", wallpaperSpec: { version: 1, layers: [] } }).ok).toBe(false)
-    const r = lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7", contrast: 70 }, name: "harbor", title: "Harbor" })
+    // From hearth, a look with a scene (afterglow, the dark default, wears a photo a generated look never inherits).
+    const r = lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7", contrast: 70 }, name: "harbor", title: "Harbor", from: "hearth" })
     expect(r.ok).toBe(true)
     expect(state.look.name).toBe("harbor")
     expect(state.look.polarity).toBe("dark")

@@ -13,7 +13,6 @@ import { COST } from "../src/wallpaper/cost"
 import { bundleOf } from "../src/design"
 import { presetByName, PRESETS } from "../src/tokens/presets"
 import { exportLook, importLook } from "../src/tokens/toml"
-import afterglow from "../../looks/afterglow/gradient.json"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light", terminal: ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75"] })
@@ -411,7 +410,7 @@ describe("renderer", () => {
     expect(sides.size).toBeGreaterThanOrEqual(2)
   })
   it("is resolution independent: the same SVG body at 1080p and 4K", () => {
-    const spec = validateSpec(presetByName("linen")!.look.lab!["wallpaper-scene"]).spec!
+    const spec = validateSpec(presetByName("hearth")!.look.lab!["wallpaper-scene"]).spec!
     const a = renderSpec(spec, light, defaultGeometry(), { w: 1920, h: 1080 }).svg
     const b = renderSpec(spec, light, defaultGeometry(), { w: 3840, h: 2160 }).svg
     expect(a.replace(/width="\d+" height="\d+"/, "")).toBe(b.replace(/width="\d+" height="\d+"/, ""))
@@ -465,14 +464,15 @@ describe("renderer", () => {
     expect(specHash({ ...old, composition: "right" })).toBe(specHash(old))
     expect(specFile({ ...old, composition: "center" })).not.toBe(specFile(old))
   })
-  it("names afterglow's wallpaper file the same with or without an explicit right, and still knows its name from before key order was canonical", () => {
-    const shipped = JSON.parse(readFileSync(resolve(__dirname, "../../looks/afterglow/wallpaper.scene.json"), "utf8")) as Record<string, unknown>
+  it("names afterglow's old generated wallpaper file the same with or without an explicit right, and still knows its name from before key order was canonical", () => {
+    // afterglow wears a photo now; its old scene stays as a fixture.
+    const shipped = JSON.parse(readFileSync(resolve(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), "utf8")) as Record<string, unknown>
     expect(shipped.composition).toBe("right")
     const bare = { ...shipped }
     delete bare.composition
     expect(specFile(bare)).toBe("wallpaper-d90de9b2.webp")
     expect(specFile(shipped)).toBe("wallpaper-d90de9b2.webp")
-    expect(specHash(presetByName("afterglow")!.look.lab!["wallpaper-scene"])).toBe("d90de9b2")
+    expect(specHash(validateSpec(shipped).spec)).toBe("d90de9b2")
     // The name a look saved before the hash ignored key order (origin/main's
     // name since before composition existed): still this scene's own file.
     expect(legacySpecFile(bare)).toBe("wallpaper-6941e240.webp")
@@ -482,7 +482,7 @@ describe("renderer", () => {
   })
   it("takes a look naming its scene's file by today's name or the name saved before key order was canonical as that scene's stand-in, and nothing else", async () => {
     const { isStandIn } = await import("../src/scene/wallpaper")
-    const scene = validateSpec(JSON.parse(readFileSync(resolve(__dirname, "../../looks/afterglow/wallpaper.scene.json"), "utf8"))).spec!
+    const scene = validateSpec(JSON.parse(readFileSync(resolve(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), "utf8"))).spec!
     const theme = (image: string | null, color: string | null = null) => ({ r: { wallpaper: { image, color } } }) as unknown as Parameters<typeof isStandIn>[0]
     expect(isStandIn(theme("wallpaper-d90de9b2.webp"), scene)).toBe(true)
     expect(isStandIn(theme("wallpaper-6941e240.webp"), scene)).toBe(true)
@@ -498,6 +498,7 @@ describe("renderer", () => {
     const files = [
       ...readdirSync(resolve(__dirname, "../../looks")).map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json")),
       ...readdirSync(resolve(__dirname, "../src/scenes")).map((f) => resolve(__dirname, "../src/scenes", f)),
+      ...readdirSync(resolve(__dirname, "fixtures/scenes")).map((f) => resolve(__dirname, "fixtures/scenes", f)),
     ].filter((f) => existsSync(f))
     expect(files.length).toBeGreaterThan(8)
     for (const f of files) {
@@ -526,10 +527,6 @@ describe("renderer", () => {
     const b = renderSpec(spec, light, defaultGeometry()).svg
     expect(a).not.toBe(b)
     expect(a.replace(/#[0-9a-f]{6}/g, "#")).toBe(b.replace(/#[0-9a-f]{6}/g, "#"))
-  })
-  it("afterglow's scene pins exactly its gradient.json stops", () => {
-    const spec = presetByName("afterglow")!.look.lab!["wallpaper-scene"]!
-    expect(Object.values(spec.pin)).toEqual(afterglow.stops.map(([, c]) => c))
   })
 })
 
@@ -561,10 +558,10 @@ describe("an exported look's aspects", () => {
   // `aspects`, so scootbg never looks for files the bundle lacks or takes
   // a 21:9 export for a 16:9 picture.
   it("are dropped where the bundle renders the scene's one file", () => {
-    const p = presetByName("afterglow")!
-    expect(p.look.wallpaper?.aspects).toBe("16:9,16:10,21:9,9:16")
+    const p = presetByName("hearth")!
+    const look = { ...p.look, wallpaper: { ...p.look.wallpaper!, aspects: "16:9,16:10,21:9,9:16" } }
     for (const output of [{ w: 1920, h: 1080 }, { w: 2560, h: 1080 }]) {
-      const b = bundleOf(p.look, p.desktop, output)
+      const b = bundleOf(look, p.desktop, output)
       expect(b.wallpaperFile, `${output.w}x${output.h}`).not.toBeNull()
       expect(importLook(b.toml).look!.wallpaper?.aspects, `${output.w}x${output.h}`).toBeUndefined()
     }

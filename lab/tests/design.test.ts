@@ -220,7 +220,12 @@ describe("generateLook", () => {
     const r = d.generateLook({ seeds, name: "harbor" }) as Extract<ReturnType<Design["generateLook"]>, { ok: true }>
     expect(r.ok).toBe(true)
     expect(r.inherited.from).toBe("afterglow")
-    expect(r.inherited.wallpaper).toBe("base scene")
+    // afterglow wears a photo: a generated look never inherits it, so it starts on a color.
+    expect(r.inherited.wallpaper).toBe("none")
+    expect(st.state.look.wallpaper?.image).toBeUndefined()
+    expect(st.state.look.wallpaper?.color).toBe(st.state.look.palette.background)
+    const scened = d.generateLook({ seeds, name: "harbor", from: "hearth" }) as typeof r
+    expect(scened.inherited.wallpaper).toBe("base scene")
     expect(r.note).toContain("from: null")
     const clean = d.generateLook({ seeds, name: "harbor", base: null }) as typeof r
     expect(clean.ok).toBe(true)

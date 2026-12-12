@@ -9,7 +9,7 @@ trailing motion lines](docs/assets/logo.png)
 that puts windows in columns on a strip that scrolls left and right. A
 new window never squeezes the others; the strip just gets longer.
 
-![The scoot desktop in the afterglow look, the default: a translucent capsule bar, two dark terminal cards with a coral focus ring, a notification card, and a banded poster sun on a lavender-to-amber gradient](docs/assets/afterglow-desktop.webp)
+![The scoot desktop in the afterglow look, the default: a translucent capsule bar, two dark terminal cards with a gold focus ring, a notification card, and a low sun over a rust-red rocky plain under a violet sky](docs/assets/afterglow-desktop.webp)
 
 ## See it now
 

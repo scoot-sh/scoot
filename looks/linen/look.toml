@@ -1,16 +1,21 @@
-# Linen: the light flagship. Warm paper windows on a risograph-print
-# landscape, a paper capsule bar, a 1 px ink edge on every unfocused window
+# Linen: the light flagship. Warm paper windows over John Fowler's photo
+# of the moon above the White Sands dunes (Unsplash, 2019; credited below
+# and in NOTICE), cropped and resized for each output shape and otherwise
+# unchanged. A paper capsule bar, a 1 px ink edge on every unfocused window
 # (ring-edge: foreground at 20 %, so paper windows read on paper), one
-# ink-blue accent, its ring at 70 % chroma (ring-chroma), whose hue turns a
-# third of the way toward the focused window's app hue (ring-tint). Terminals are opaque paper: at
-# 0.92 a busy photo wallpaper ghosted through them as a haze.
-# Pairs with Hearth for a day/night swap.
+# ink-blue accent that answers the peach dusk, its ring at 70 % chroma
+# (ring-chroma), whose hue turns a third of the way toward the focused
+# window's app hue (ring-tint). Terminals are opaque paper: at 0.92 a photo
+# wallpaper ghosted through them as a haze. Pairs with Hearth for a
+# day/night swap. The look's tokens are MIT; the image is under the
+# Unsplash License.
 schema = 1
 name = "linen"
 title = "Linen"
-description = "Warm paper, ink-blue accent, a risograph landscape."
+description = "Warm paper and ink blue over the moon above the White Sands dunes."
 polarity = "light"
-license = "MIT"
+license = "MIT AND LicenseRef-Unsplash"
+credits = ["Wallpaper: The moon above white gypsum sand dunes at White Sands, John Fowler, Unsplash License, https://unsplash.com/photos/RsRTIofe0HE (cropped, resized)"]
 
 [palette]
 background = "#f7f2ea"
@@ -74,6 +79,9 @@ mode = "fill"
 fill = "#f7f2ea"
 transition = "curtain"
 duration-ms = 700
+# The photo cropped for each output shape (wallpaper.16x10.webp, .21x9,
+# .9x16 beside it): each output shows the nearest.
+aspects = "16:9,16:10,21:9,9:16"
 
 [night]
 temperature = 4200
@@ -85,6 +93,10 @@ temperature = 4200
 "workspaces.item-gap" = 4
 "workspaces.inactive-color" = "#8f887f"
 "bar.shadow" = "soft"
+# The app colors stay out of the bar (a terminal's magenta beside the ink
+# blue fought the dusk); the minimap's focused column wears the accent.
+"window-title.app-dot" = false
+"minimap.app-colors" = false
 
 [apps.scootlaunch]
 radius = 20
@@ -99,6 +111,11 @@ radius = 20
 "colors.border" = "#e6ded1"
 "card.enter" = "slide"
 "card.exit" = "fade"
+
+# The moon sits on the right, so the lock screen's clock and field take the
+# left.
+[apps.scootlock]
+text-side = "left"
 
 # --- scoot design lab: proposed tokens (gap effects; scoot ignores comments) ---
 # bar proposal, not applied (native now; bar-design-generator picks): [apps.scootbar] "bar.shape" = "islands"

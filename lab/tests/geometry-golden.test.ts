@@ -17,7 +17,6 @@
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { parse } from "smol-toml"
 import { BufferAttribute, BufferGeometry } from "three"
 import { describe, expect, it } from "vitest"
 import type { TerrainJob } from "../src/wallpaper/gl/jobs"
@@ -94,10 +93,14 @@ function sceneGeometryOf(job: Scene3dJob) {
   }
 }
 
-/** Every terrain3d job a library or look scene draws, at the bake sizes, under afterglow's palette (colors do not reach the geometry). */
+/**
+ * Every terrain3d job a library or look scene draws, at the bake sizes,
+ * under one fixed dark palette (the one the fixture was recorded under,
+ * afterglow's before it wore a photo). A scene3d still's vertex colors do
+ * read the palette, so a look's retune must not move the fixture.
+ */
 function sceneJobs(): Map<string, TerrainJob | Scene3dJob> {
-  const look = parse(readFileSync(resolve(LOOKS, "afterglow/look.toml"), "utf8")) as { polarity: string; palette: Record<string, string> }
-  const palette = derivePalette({ background: look.palette.background!, foreground: look.palette.foreground!, accent: look.palette.accent!, polarity: look.polarity as "dark" })
+  const palette = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
   const files: [string, string][] = [
     ...readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f): [string, string] => [`scene ${f.replace(/\.scene\.json$/, "")}`, resolve(SCENES, f)]),
     ...readdirSync(LOOKS).map((l): [string, string] => [`look ${l}`, resolve(LOOKS, l, "wallpaper.scene.json")]).filter(([, f]) => existsSync(f)),

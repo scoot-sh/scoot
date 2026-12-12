@@ -63,6 +63,17 @@ fn the_shipped_looks_put_the_lock_text_opposite_their_subject() {
         let dir = entry.unwrap().path();
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
         if !dir.join(SCENE_FILE).is_file() {
+            // A photo look has no scene to name its subject, so it picks
+            // the lock's side itself.
+            if dir.join("credits.json").is_file() {
+                let toml = std::fs::read_to_string(dir.join("look.toml")).unwrap();
+                let lock = toml.split("[apps.scootlock]").nth(1).unwrap_or("");
+                let lock = lock.split("\n[").next().unwrap_or("");
+                assert!(
+                    lock.contains("text-side = "),
+                    "{name}: a photo look sets [apps.scootlock] text-side"
+                );
+            }
             continue;
         }
         seen += 1;
@@ -73,5 +84,5 @@ fn the_shipped_looks_put_the_lock_text_opposite_their_subject() {
         };
         assert_eq!(composition, Some(expected), "{name}");
     }
-    assert!(seen >= 8, "found {seen} shipped scenes");
+    assert!(seen >= 6, "found {seen} shipped scenes");
 }

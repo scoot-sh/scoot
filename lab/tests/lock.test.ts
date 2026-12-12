@@ -26,6 +26,7 @@ import {
 import { SAMPLE_CHARS, SAMPLE_CHECKING_MS, nextLock, type LockModel } from "../src/scene/lock/options"
 import { BOUNDS, boundText } from "../src/scene/auth/text"
 import { lockoutText } from "../src/tokens/auth"
+import { parse } from "smol-toml"
 
 /** Every shipped look's wallpaper scene (looks/<name>/wallpaper.scene.json), by look name. */
 const LOOKS_DIR = new URL("../../looks/", import.meta.url)
@@ -485,14 +486,17 @@ describe("lock fidelity", () => {
     expect(lockSubject(undefined, { composition: "left" }, true, false)).toBe("left")
   })
 
-  it("puts frostline's and sumi's text on the right and every other shipped look's on the left", () => {
+  it("puts afterglow's, frostline's and sumi's text on the right and every other shipped look's on the left", () => {
+    // A look's own text-side wins; a look without one follows its scene.
+    // afterglow and linen wear photos (no scene): each names its side.
     const sides: Record<string, string> = {}
-    for (const name of Object.keys(SHIPPED_SCENES)) {
-      const subject = lockSubject(undefined, SHIPPED_SCENES[name]!, false, true)
-      sides[name] = subject === "left" ? "right" : subject === "center" ? "center" : "left"
+    for (const name of readdirSync(LOOKS_DIR).filter((n) => existsSync(new URL(`${n}/look.toml`, LOOKS_DIR)))) {
+      const look = parse(readFileSync(new URL(`${name}/look.toml`, LOOKS_DIR), "utf8")) as { apps?: { scootlock?: { "text-side"?: string } } }
+      const subject = lockSubject(look.apps?.scootlock?.["text-side"], SHIPPED_SCENES[name] ?? null, false, true)
+      sides[name] = subject === "left" ? "right" : subject === "center" ? "center" : subject === "right" ? "left" : "none"
     }
     expect(sides).toEqual({
-      afterglow: "left",
+      afterglow: "right",
       frostline: "right",
       graphite: "left",
       hearth: "left",

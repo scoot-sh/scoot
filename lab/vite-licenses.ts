@@ -6,12 +6,17 @@
 // without the notices their licenses ask for. Read from the module graph, so
 // it lists what was bundled, not what package.json declares. It also
 // credits the photographs the music player crops for its album art
-// (src/scene/clients/covers/credits.json).
+// (src/scene/clients/covers/credits.json) and the third-party images the
+// shipped looks wear as wallpapers (looks/<look>/credits.json).
 
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Plugin } from "vite"
-import { COVERS_DIR, coverCredits, coverNotice } from "./scripts/check-bundle.mjs"
+import { fileURLToPath } from "node:url"
+import { COVERS_DIR, coverCredits, coverNotice, creditedLooks, shippedWallpapersChecked, wallpaperNotice } from "./scripts/check-bundle.mjs"
+
+/** The look directories whose wallpapers the lab bundles: the shipped looks and the lab's proposals. */
+export const LOOKS_DIRS = [fileURLToPath(new URL("../looks/", import.meta.url)), fileURLToPath(new URL("./src/looks/", import.meta.url))]
 
 export const LICENSES_FILE = "THIRD-PARTY-LICENSES.txt"
 
@@ -56,7 +61,10 @@ export function thirdPartyLicenses(): Plugin {
       const credited = coverCredits(COVERS_DIR)
       if (credited.errors.length) this.error(`cover credits do not check out:\n${credited.errors.join("\n")}`)
       const covers = coverNotice(JSON.parse(readFileSync(join(COVERS_DIR, "credits.json"), "utf8")))
-      const source = `The scoot design lab bundles the following third-party packages.${rule}${entries.map((e) => e.text).join(rule)}${rule}${covers}\n`
+      const walls = shippedWallpapersChecked(LOOKS_DIRS)
+      if (walls.errors.length) this.error(`look wallpaper credits do not check out:\n${walls.errors.join("\n")}`)
+      const wallpapers = wallpaperNotice(creditedLooks(...LOOKS_DIRS))
+      const source = `The scoot design lab bundles the following third-party packages.${rule}${entries.map((e) => e.text).join(rule)}${rule}${covers}${rule}${wallpapers}\n`
       this.emitFile({ type: "asset", fileName: LICENSES_FILE, source })
     },
   }

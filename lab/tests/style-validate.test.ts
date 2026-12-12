@@ -214,11 +214,11 @@ describe("hashes", () => {
   })
   it("keeps every shipped look's and library scene's hash (main's values, computed without the chain)", () => {
     const main: Record<string, string> = {
-      "looks/afterglow": "d90de9b2",
+      "lab/tests/fixtures/scenes/afterglow-generated": "d90de9b2",
       "looks/frostline": "e759e2f4",
       "looks/graphite": "b9569ba0",
       "looks/hearth": "cd92e50d",
-      "looks/linen": "8de1f559",
+      "lab/tests/fixtures/scenes/linen-generated": "8de1f559",
       "looks/matte-ink": "f80c93f8",
       "looks/nocturne": "06f13945",
       "looks/sumi": "d8bfce65",

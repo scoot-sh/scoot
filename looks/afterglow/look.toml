@@ -1,34 +1,40 @@
-# Afterglow: the wallpaper owns one gradient, lavender to coral to
-# amber (gradient.json); the accent is sampled from it (accentFromGradient,
-# pinned by a test), so ring, active workspace and launcher matches belong
-# to the picture. Dark cards float on it; the focused ring keeps 70 % of the
-# accent's chroma (ring-chroma) and turns its hue a quarter of the way toward
-# its window's app hue (ring-tint), its glow carrying focus; unfocused
-# windows wear a 1 px edge of foreground at 14 % (ring-edge). Flagship.
+# Afterglow: dusk on the surface of Proxima b. The wallpaper is ESO's
+# artist's impression by M. Kornmesser (eso1629a, 2016, CC BY 4.0; credited
+# below and in NOTICE), cropped and resized for each output shape and
+# otherwise unchanged. The chrome takes its colors from the picture: a deep
+# violet-night charcoal from the sky, the sun's gold as the accent and ring,
+# its paler halo as hover, and an ember from the horizon for urgent. No
+# stock red: the ring keeps the accent's own hue on every window (ring-tint
+# 0, so no app's red pulls it pink) and the bar leaves the app colors out.
+# Dark cards float on it; the focused ring keeps 70 % of the accent's
+# chroma (ring-chroma), its glow carrying focus; unfocused windows wear a
+# 1 px edge of foreground at 14 % (ring-edge). The default look. The
+# look's tokens are MIT; the image is CC BY 4.0.
 schema = 1
 name = "afterglow"
 title = "Afterglow"
-description = "One lavender-coral-amber gradient owns the screen; the accent comes from it."
+description = "Dusk on Proxima b: violet night, a gold sun, rust rock."
 polarity = "dark"
-license = "MIT"
+license = "MIT AND CC-BY-4.0"
+credits = ["Wallpaper: Artist's impression of the planet orbiting Proxima Centauri, ESO/M. Kornmesser, CC BY 4.0, https://www.eso.org/public/images/eso1629a/ (cropped, resized)"]
 
 [palette]
-background = "#141615"
+background = "#15131a"
 foreground = "#f1efea"
-dim = "#8e918d"
-accent = "#fd8c60"
-urgent = "#ff5f6d"
-surface = "#1b1d1c"
-hover = "#f2b35c"
-focus = "#fd8c60"
-border = "#2a2d2b"
-accent-fg = "#141615"
-selection = "#2a2c2b"
+dim = "#948f9c"
+accent = "#f2b35c"
+urgent = "#e2775f"
+surface = "#1c1a22"
+hover = "#f8cd8e"
+focus = "#f2b35c"
+border = "#2c2933"
+accent-fg = "#15131a"
+selection = "#2b2832"
 selection-text = "#f1efea"
-match = "#fd8c60"
+match = "#f2b35c"
 
 [terminal]
-colors = ["#232625", "#ff7a6b", "#a7c98a", "#f2b35c", "#a9a3ff", "#e0a3f0", "#8fd0c4", "#d8d6d0", "#5d615e", "#ff9580", "#bddb9f", "#f7c77f", "#c2bdff", "#ecbaf7", "#a7e0d5", "#f7f5f0"]
+colors = ["#25222b", "#f0846c", "#a7c98a", "#f2b35c", "#a9a3ff", "#e0a3f0", "#8fd0c4", "#d8d6d0", "#605b68", "#f6a088", "#bddb9f", "#f7c77f", "#c2bdff", "#ecbaf7", "#a7e0d5", "#f7f5f0"]
 
 [fonts]
 ui = "Inter"
@@ -50,7 +56,7 @@ terminal = 0.88
 radius = 16
 ring-width = 2
 ring-inactive-width = 1
-ring-tint = 0.25
+ring-tint = 0.0
 ring-glow = 0.35
 ring-chroma = 0.7
 ring-edge = 0.14
@@ -71,20 +77,15 @@ size = 24
 [wallpaper]
 image = "wallpaper.webp"
 mode = "fill"
-fill = "#141615"
+fill = "#15131a"
 transition = "bloom"
 duration-ms = 1100
-position = "0.83,0.47"
-glow = "#fd8c60"
-# The scene baked at each output shape (wallpaper.16x10.webp, .21x9, .9x16
-# beside the image and the night variant's): each output shows the nearest.
+# The bloom opens from the sun.
+position = "0.29,0.39"
+glow = "#f2b35c"
+# The photo cropped for each output shape (wallpaper.16x10.webp, .21x9,
+# .9x16 beside it): each output shows the nearest.
 aspects = "16:9,16:10,21:9,9:16"
-
-# Night: the sun turns moon over dark swells, from 20:00 to dawn
-# (wallpaper.scene.json's "night" variant, baked beside the base).
-[wallpaper.variant.night]
-image = "wallpaper.night.webp"
-time = "night"
 
 [night]
 temperature = 3600
@@ -94,20 +95,30 @@ temperature = 3600
 "bar.spacing" = 4
 "workspaces.pill-shape" = "pill"
 "workspaces.item-gap" = 4
-"workspaces.inactive-color" = "#8e918d"
+"workspaces.inactive-color" = "#948f9c"
 "bar.shadow" = "soft"
+# The app colors stay out of the bar: their reds and pinks fought the
+# sunset. The minimap's focused column and the active workspace wear the
+# accent instead.
+"window-title.app-dot" = false
+"minimap.app-colors" = false
+
+# The sun sits on the left, so the lock screen's clock and field take the
+# right.
+[apps.scootlock]
+text-side = "right"
 
 [apps.scootlaunch]
 radius = 22
 font-size = 16
 shadow = "deep"
-"colors.focus" = "#2c2f2d"
+"colors.focus" = "#2d2a35"
 "colors.background" = "#f1efea"
 
 [apps.scootnotify]
 radius = 20
-"colors.focus" = "#2c2f2d"
-"colors.border" = "#262928"
+"colors.focus" = "#2d2a35"
+"colors.border" = "#28252f"
 "card.enter" = "slide"
 "card.exit" = "fade"
 
@@ -116,8 +127,8 @@ radius = 20
 # lab.glass-blur = 30
 # lab.hairline = 0.08
 # lab.highlight = 0.08
-# lab.surface-2 = "#222524"
-# lab.surface-3 = "#2a2d2c"
+# lab.surface-2 = "#232029"
+# lab.surface-3 = "#2b2831"
 # lab.state-alpha = 0.08
 # lab.corners = "continuous"
 # lab.concentric = true

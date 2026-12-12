@@ -5,7 +5,7 @@
 // mask, the plan's GLSL), the job the renderer builds, and the cost. The
 // browser half (the ID raster drawn, decoded by a stage, determinism) is
 // scripts/gbuffer-check.cjs.
-import { readFileSync, readdirSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { CATALOG, PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
@@ -43,7 +43,8 @@ const probed = (raw: Record<string, unknown>, stage: Record<string, unknown> = {
 
 const SCENE_FILES = [
   ...readdirSync(resolve(__dirname, "../src/scenes")).map((f) => resolve(__dirname, "../src/scenes", f)),
-  ...readdirSync(resolve(__dirname, "../../looks")).map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json")),
+  ...readdirSync(resolve(__dirname, "../../looks")).map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json")).filter((f) => existsSync(f)),
+  ...readdirSync(resolve(__dirname, "fixtures/scenes")).map((f) => resolve(__dirname, "fixtures/scenes", f)),
 ]
 const readScene = (f: string) => JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>
 

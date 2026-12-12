@@ -1,0 +1,74 @@
+{
+  "$comment": "The third-party image this look wears as its wallpaper, and how each file was made from it. NOTICE credits it; lab/scripts/check-bundle.mjs lets a file of this look into the design lab's public bundle only when its bytes match an entry here, and lab/vite-licenses.ts credits it in THIRD-PARTY-LICENSES.txt. Each file is the original cropped to `crop` ([x, y, width, height] in the original's pixels), resized with Lanczos to the output shape and encoded as WebP; nothing else was changed.",
+  "title": "The moon above white gypsum sand dunes at White Sands National Monument in New Mexico",
+  "author": "John Fowler",
+  "credit": "John Fowler (Unsplash)",
+  "profile": "https://unsplash.com/@wildhoney",
+  "kind": "photograph",
+  "published": "2019-04-01",
+  "page": "https://unsplash.com/photos/RsRTIofe0HE",
+  "original": "https://unsplash.com/photos/RsRTIofe0HE/download",
+  "originalSize": [
+    5120,
+    3503
+  ],
+  "originalSha256": "76fef8bac3bf6e19fb25e2c501a4fbc97311498ec6447a5bf03f83abad6154ab",
+  "license": "Unsplash",
+  "licenseUrl": "https://unsplash.com/license",
+  "evidence": [
+    "https://unsplash.com/photos/RsRTIofe0HE",
+    "https://unsplash.com/license"
+  ],
+  "provenance": "A photograph by a named photographer (Nikon D800E, near sunset at White Sands, New Mexico), published on Unsplash on 1 April 2019, years before public AI image generators; free under the Unsplash License, not Unsplash+.",
+  "transforms": [
+    "cropped to each output shape (crop: x, y, width, height in the original's pixels)",
+    "resized (Lanczos) to 2560x1440, 2560x1600, 3440x1440 and 1440x2560",
+    "encoded as WebP"
+  ],
+  "files": [
+    {
+      "file": "wallpaper.webp",
+      "sha256": "64815e8516952f9d172067fb80797c6937004184b70fa5375be90651e96d7739",
+      "bytes": 103104,
+      "crop": [
+        0,
+        175,
+        5120,
+        2880
+      ]
+    },
+    {
+      "file": "wallpaper.16x10.webp",
+      "sha256": "fca98b9a00600d1926b0a569ff000f7feb1ebf58652d6585fe678093ff973a22",
+      "bytes": 110106,
+      "crop": [
+        0,
+        140,
+        5120,
+        3200
+      ]
+    },
+    {
+      "file": "wallpaper.21x9.webp",
+      "sha256": "5845b4b46faddad51ce861eafbb92472da77642ec037161ae0b5e915a398ff6b",
+      "bytes": 241052,
+      "crop": [
+        0,
+        350,
+        5120,
+        2143
+      ]
+    },
+    {
+      "file": "wallpaper.9x16.webp",
+      "sha256": "3022c7477ff504d90c224e381b140cc2d9336f4348548e4b91cc2ffddf4f4439",
+      "bytes": 179368,
+      "crop": [
+        2394,
+        0,
+        1970,
+        3503
+      ]
+    }
+  ]
+}

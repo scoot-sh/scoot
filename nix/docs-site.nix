@@ -105,7 +105,9 @@ stdenv.mkDerivation (finalAttrs: {
   meta = {
     description = "scoot documentation site (Astro Starlight, with llms.txt)";
     homepage = "https://github.com/scoot-sh/scoot";
-    license = lib.licenses.mit;
+    # MIT, plus the licenses of the third-party wallpapers it carries
+    # (afterglow's and linen's, NOTICE).
+    license = [ lib.licenses.mit ] ++ import ./lib/look-wallpaper-licenses.nix { inherit lib; };
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };
 })

@@ -1,4 +1,4 @@
--- The "linen" Neovim colorscheme: Warm paper, ink-blue accent, a risograph landscape. The look's own
+-- The "linen" Neovim colorscheme: Warm paper and ink blue over the moon above the White Sands dunes. The look's own
 -- palette, matching its apps/helix.toml (same hues, same roles). MIT.
 -- The look's apps/nvim.lua static leaf.
 

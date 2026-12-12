@@ -52,8 +52,8 @@ recolored:
 
 | Look | Side | Why |
 |---|---|---|
-| Afterglow | right | The default look and the first desktop most people see. Its poster sun is the whole picture, so it stays where one window leaves it showing. |
-| Linen | right | The light flagship and the `--from-image` base for light images; same reason as Afterglow. Its house and cypresses stand beside the sun. |
+| Afterglow | left | The default look and the first desktop most people see. A photo (ESO's Proxima b): the sun sits low in the left third over the ridge, the rock spur fills the right. The lock text goes right (`[apps.scootlock] text-side`). |
+| Linen | right | The light flagship and the `--from-image` base for light images. A photo (the moon over White Sands): the moon hangs in the right third above the dunes. The lock text goes left. |
 | Matte Ink | right | Its halftone field grows out of the lower right; no subject layer, so the side only documents where the mass sits. |
 | Hearth | right | The spires and banded sun need the side the first columns leave open: on the left they only show through the window gaps, and the scene has no right-side counterweight (a moon, a tree) to carry the open half. |
 | Frostline | left | The snow peak and the lit cabin on the left, mirrored, with the moon moved to the upper right (x 0.78) as a counterweight: one window open still shows the moon over the pines. |
@@ -135,8 +135,8 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   `rotateTowardHue`), so it never passes through gray and its contrast
   stays within a few percent of the accent's. Each look takes the
   strongest tint where every hue still reads as a variant of the look,
-  chosen on the twelve-hue sweep: Afterglow 0.25 (coral to amber, gold or
-  pink; stronger, the teal-side hues reach an olive gold the gradient does
+  chosen on the twelve-hue sweep: Afterglow 0 (its gold ring stays gold:
+  turned toward foot's or Firefox's hue it read as the red the photo does
   not have), Linen 0.35 (ink blue to violet or teal; stronger, the
   warm-side hues turn plum). The bar's active workspace and the launcher
   caret keep the plain accent.
@@ -207,9 +207,13 @@ inactive rings, foot at 0.9 alpha.
 The light flagship: warm paper (`#f7f2ea`), ink text (`#1d2433`) and one
 ink-blue accent (`#2f5596`, 7:1 for white text), 1 px hairline rings on
 every window, opaque paper terminals (a photo wallpaper stays around the
-windows, never behind the text), a paper capsule bar. Wallpaper: risograph hills in ink blue on
-paper, a coral sun with print dots and rings, a white house and cypresses on
-the ridge, birds. Pairs with Hearth for a day/night switch.
+windows, never behind the text), a paper capsule bar. Wallpaper: John
+Fowler's photo of the moon above the White Sands dunes (Unsplash License,
+credited in `look.toml` and `credits.json`), cropped per output shape: a
+pale blush sky over white gypsum, which the paper and ink blue sit on
+without a fight. The bar's title dot and app-colored minimap are off
+(`window-title.app-dot`, `minimap.app-colors`), so no app hue lands in
+the bar. Pairs with Hearth for a day/night switch.
 
 - Mac: recognizes a calm, bright desktop with real depth and a light
   theme that is not an afterthought. Gains the same columns, minimap and
@@ -238,20 +242,21 @@ periwinkle-to-violet gradient ring and window glass.
 
 ### Afterglow
 
-The wallpaper owns one gradient, lavender to coral to amber
-([`gradient.json`](../looks/afterglow/gradient.json), pinned into the scene
-spec and tested), with a banded poster sun ringed with ripples and swells
-darkening toward the bottom. The accent (`#fd8c60`) is computed from it.
-Dark cards float on it on the one 12 px gap, the focused ring turns its
-hue a quarter of the way toward its app's; the bar is a full-width capsule at
-0.8 opacity natively, baked glass (`gap:wallpaper-preblur`) in aspirational.
+The wallpaper is a photo-real painting: M. Kornmesser's impression of the
+surface of Proxima b for ESO (eso1629a, CC BY 4.0, credited in `look.toml`
+and `credits.json`), a gold sun low over a rust ridge under a violet
+night. The palette is taken from it: a violet-night charcoal
+(`#15131a`), a gold accent from the sun (`#f2b35c`, also focus and match),
+and an ember urgent (`#e2775f`) that reads as alarm without the stock red.
+Nothing in the chrome is red: the ring keeps the plain gold (`ring-tint`
+0), and the bar's title dot and app-colored minimap are off
+(`window-title.app-dot`, `minimap.app-colors`). Dark cards float on it on
+the one 12 px gap; the bar is a full-width capsule at 0.8 opacity.
 Notification cards and the center are frosted (tint 0.82, 30 px blur).
-At night (from 20:00) scootbg shows the scene's `night` variant: the same
-picture under the `night` time palette, the sun turned to an unbanded
-moon over dark swells, the rings and print dots dimmed
-(`wallpaper.night.webp`). It is baked at four shapes (16:9, 16:10, 21:9 and
-9:16; [Output shapes](#output-shapes)), so an ultrawide or a portrait
-output shows the whole sun rather than a crop of the 16:9 file.
+There is no night variant: the picture is already dusk. It ships at four
+shapes (16:9, 16:10, 21:9 and 9:16; [Output shapes](#output-shapes)), each
+a crop of the 8000 px original, so an ultrawide shows more ridge and a
+portrait output keeps the sun.
 
 - Mac: recognizes a vivid wallpaper behind calm dark windows. Gains an
   accent that follows the wallpaper, columns, minimap.
@@ -355,9 +360,9 @@ The validator runs its keep-clear checks at each listed shape too.
 and scootbg shows each output the file nearest its own shape, by the rule
 the lab's tests, scoot-look's and scootbg's share
 (`crates/scootbg/src/aspect/cases.json`); the lab desktop picks the same
-way for its 2560x1080 output. Every file is about 0.7 to 1 MB, so only
-afterglow, the default, ships them; the other looks keep the cover-cropped
-16:9 file. `src/fidelity.ts` (`wallpaper-aspects`) names what differs.
+way for its 2560x1080 output. Afterglow and linen, the two defaults, ship
+them as crops of their photos (0.1 to 0.33 MB each); the other looks keep
+the cover-cropped 16:9 file. `src/fidelity.ts` (`wallpaper-aspects`) names what differs.
 
 ## The scene library
 
