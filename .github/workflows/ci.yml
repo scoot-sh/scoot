@@ -923,12 +923,13 @@ jobs:
         run: python3 scripts/test_check_release_plz_crates.py
 
   # The repository's mechanical rules (scripts/check-repo-rules): spelling,
-  # no names after issue numbers, one nixpkgs pin, ci-ok's needs. A few
-  # seconds of python with no build, so it runs on every change.
+  # no names after issue numbers, one nixpkgs pin, ci-ok's needs. Seconds
+  # of python with no build (plus an ffmpeg install), so it runs on every
+  # change.
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Check the repository's rules
@@ -936,9 +937,17 @@ jobs:
       - name: The check's own tests
         run: python3 scripts/test_check_repo_rules.py
       # The promo script (scripts/promo-shots.sh) needs nix and minutes for
-      # a real run; its refusals and process-list check are a second of
-      # python, and shellcheck is on the runner image.
+      # a real run; its refusals, sets and process-list check are seconds
+      # of python, and shellcheck is on the runner image. ffmpeg is not, and
+      # the tour-stitch tests need it: PROMO_TESTS_NEED_FFMPEG makes them
+      # fail rather than skip without it.
+      - name: Install ffmpeg for the promo stitch tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - name: The promo script's tests and shellcheck
+        env:
+          PROMO_TESTS_NEED_FFMPEG: "1"
         run: |
           python3 scripts/test_promo_shots.py
           shellcheck scripts/promo-shots.sh
