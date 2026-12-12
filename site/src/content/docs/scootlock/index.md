@@ -71,10 +71,11 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 - Type your password and press Enter. Escape or Ctrl+U clears the field.
 - Every keyboard layout works, including dead keys and Compose. The field
   shows Caps Lock, and the active layout when you have more than one.
-- The field is on the output with keyboard focus (on scoot, the output
-  under the pointer). Until a lock surface has the keyboard, it is on the
-  output `--output NAME` names, or else the first output. Other outputs
-  show the date and time.
+- The field is on the output `--output NAME` names. Without it, or when
+  that output is not there (or is unplugged while locked), the field is
+  on the output with keyboard focus (on scoot, the output under the
+  pointer), or else the first output. Typing reaches the field wherever
+  it is. Other outputs show the date and time.
 - A half-typed password is cleared after 10 seconds without a key.
 - Messages from PAM (for example pam_faillock's "The account is locked
   due to 3 failed logins") stay on screen after the attempt fails, wrapped
@@ -92,7 +93,7 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 | Option | What it does |
 |---|---|
 | `--font PATH` | Draw text with this font file instead of the look's |
-| `--output NAME` | Start the field on the output named NAME (as `scoot msg outputs` lists it) while no lock surface has the keyboard. On scoot the keyboard arrives with the lock, so the keyboard's output wins; this matters on compositors that give the keyboard later. A name that matches no output falls back to the first output |
+| `--output NAME` | Show the field on the output named NAME (as `scoot msg outputs` lists it), whichever output has the keyboard. If no output has that name, or it is unplugged while locked, the field goes to the output with the keyboard, or else the first output |
 | `--ready-fd FD` | Write a newline to file descriptor FD (3 or more) once the lock is up, then close it. A descriptor that is not open for writing is a bad command line (status 2) |
 | `--help` | Print help |
 | `--version` | Print the version |
