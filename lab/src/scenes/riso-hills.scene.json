@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "name": "Riso hills",
+  "description": "A sun over three ridges and a dune, printed on a risograph in the dark land ink and red over paper: the red plate a little off register, a fine speck screen, ink starved in blotches.",
+  "seed": 14,
+  "grain": 0,
+  "horizon": 0.6,
+  "layers": [
+    {
+      "type": "sky",
+      "stops": [
+        [0, "sky-top"],
+        [0.55, "sky-mid"],
+        [1, "horizon"]
+      ]
+    },
+    {
+      "type": "sun",
+      "x": "focus",
+      "y": {
+        "at": "horizon",
+        "d": -0.14
+      },
+      "r": 120,
+      "halo": 0
+    },
+    {
+      "type": "ridges",
+      "count": 3,
+      "top": {
+        "at": "horizon",
+        "d": -0.04
+      },
+      "bottom": 0.9,
+      "amp": 100,
+      "roughness": 0.3,
+      "mist": 0
+    },
+    {
+      "type": "dunes",
+      "base": 0.88,
+      "amp": 36,
+      "fill": "ground",
+      "ripples": 0
+    }
+  ],
+  "style": [
+    {
+      "type": "riso",
+      "inks": ["ground", "red"],
+      "paper": "paper",
+      "offset": 3,
+      "rotate": 0.15,
+      "grain": 0.35,
+      "screen": "grain",
+      "cell": 1.5,
+      "tone": "fit",
+      "mixing": "km"
+    }
+  ]
+}

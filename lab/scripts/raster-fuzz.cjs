@@ -162,6 +162,32 @@
 //   to 7): paper:defaults 0.73, 0.59, widest 0.60, 0.68, scoped 0.63,
 //   0.66, against gbuf_sky 0.76, 0.71 and style_invert 0.91, 1.30. To
 //   re-fit on an idle box with the rest of the style terms.
+//   riso (shipped stage, two full-scale convolution passes, priced in
+//   taps by riso.ts separationTaps and printTaps: MODEL_TAPS 2, SOLVE_TAPS
+//   3), 2026-12-12, 4 vCPU box shared with other agents (load 3.4 to 6;
+//   blobs8 562-585 ms): first at 1 tap a model evaluation and 4 a grain,
+//   ONLY='^(riso|style_invert)' N=0: riso:defaults 0.83, widest 0.83,
+//   duotone 0.94, style_invert 0.63. Repriced (MODEL_TAPS 2, SOLVE_TAPS 3,
+//   6 taps a grain's two turned blotch octaves and tooth), two runs:
+//   riso:defaults 0.72, 0.87 (raster 3.94, 192-228 ms), widest 0.64, 0.71
+//   (5.48, 249-263 ms), duotone 0.67, 0.71 (2.82, 130-134 ms), against
+//   style_invert 0.73; and ONLY=^riso CHAIN=only N=20 SEED=12: median
+//   0.58, p90 0.77, max 0.83 (blob, dunes, posterize at raster 1.89), the
+//   riso samples 0.60 to 0.76. Review round 1: the separation's steps are
+//   kept only if they bring the print nearer, then one sweep, and three
+//   inks also try each pair (one ink dropped, two sweeps), so a model
+//   evaluation per step and 13 more for three inks (load 1.9 to 2.8, blobs8
+//   about 560 ms): riso:defaults 0.81 (raster 4.08, 211 ms), widest 0.63
+//   (7.86, 314 ms), duotone 0.71 (2.96, 137 ms), style_invert 0.76; and
+//   ONLY=^riso CHAIN=only N=20 SEED=12: median 0.56, p90 0.76, max 0.81.
+//   Review round 2: near-repeat inks merge, alike inks are pulled toward
+//   equal coverage, and the steps run a fixed damping schedule over an
+//   active set (two inks 2 steps and two sweeps, three 6 and two; no pair
+//   tries): separation 22 taps for two inks, 46 for three (load 3.2 to
+//   4.6, blobs8 554-585 ms): riso:defaults 0.78, 0.91 (raster 4.36,
+//   224-266 ms), widest 0.78, 0.74 (6.74, 330-349 ms), duotone 0.78, 0.75
+//   (3.24, 159-170 ms), style_invert 0.87; and ONLY=^riso CHAIN=only N=20
+//   SEED=12: median 0.72, p90 0.85, max 0.85.
 //   styleBase 0.45 is kept from the measured fixed part, which nnls cannot
 //   separate (every sample has exactly one): an invert at 1920x1080, canvas
 //   read and write included, takes 36 ms in style-check.cjs, about 0.5 of
