@@ -17,7 +17,9 @@
 //      `/scoot/` base as well as `/`); page-relative URLs resolve against
 //      the linking file's own directory, CSS-relative URLs against the
 //      stylesheet's.
-//   4. Scope is assets only: images, fonts, CSS/JS, icons (see ASSET_EXTS).
+//   4. Scope is assets only: images, video, fonts, CSS/JS, icons (see
+//      ASSET_EXTS; `<source src>` in a `<video>` counts, and so does its
+//      `poster`).
 //      Intentional `.md` twin links are excluded (the llms gate already
 //      covers those; a naive version of this check false-positived on 202
 //      of them in the #466 review), as are `.txt` bundles, feeds, page
@@ -25,7 +27,7 @@
 //      External links are out of scope for this ticket (a link checker,
 //      with network).
 //
-// Only `src`/`href`/`srcset` attributes and CSS `url()` are scanned:
+// Only `src`/`href`/`srcset`/`poster` attributes and CSS `url()` are scanned:
 // `content=""` metadata (e.g. `og:image`, absolute here) and `url()`
 // inside `<script>` blocks are deliberately not (the former is out of the
 // ticket's mechanism, the latter is code, not a reference).
@@ -35,7 +37,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 const root = new URL('..', import.meta.url).pathname;
 const defaultDist = join(root, 'dist');
 
-// Images, fonts, CSS/JS, icons — the ticket's scope. Everything else
+// Images, video, fonts, CSS/JS, icons — the ticket's scope. Everything else
 // (`.md` twins, `.txt` bundles, feeds, extensionless page links) is
 // another gate's or out of scope, and is skipped, never failed.
 const ASSET_EXTS = new Set([
@@ -50,6 +52,8 @@ const ASSET_EXTS = new Set([
   '.bmp',
   '.tif',
   '.tiff',
+  '.mp4',
+  '.webm',
   '.woff',
   '.woff2',
   '.ttf',
@@ -95,7 +99,7 @@ function htmlUrls(html) {
     (block) => block.match(/^<script[^>]*>/)[0],
   );
   const found = [];
-  for (const match of noscript.matchAll(/(?:src|href)\s*=\s*"([^"]*)"/g)) {
+  for (const match of noscript.matchAll(/(?:src|href|poster)\s*=\s*"([^"]*)"/g)) {
     found.push(match[1]);
   }
   for (const match of noscript.matchAll(/srcset\s*=\s*"([^"]*)"/g)) {
