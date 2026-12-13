@@ -80,6 +80,7 @@ use pixman::PixmanBackend;
 mod capture_cursor;
 #[cfg(feature = "gpu-scanout")]
 mod cursor_plane;
+mod egl_display;
 mod elements;
 mod gles;
 pub(crate) mod loader;

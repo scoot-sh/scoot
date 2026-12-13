@@ -85,7 +85,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
+use smithay::backend::egl::{EGLContext, EGLDevice};
 use smithay::backend::renderer::gles::{GlesRenderbuffer, GlesRenderer};
 use smithay::backend::renderer::{Bind, Offscreen, Renderer};
 
@@ -380,12 +380,7 @@ fn build(
     height: i32,
     identity: GlesDevice,
 ) -> Result<GlesBackend, Box<dyn Error>> {
-    // SAFETY: `EGLDisplay::new`'s contract is that nothing *else* in this
-    // process calls `eglGetPlatformDisplay`/`eglTerminate` behind smithay's
-    // back, so that smithay's own refcounting of displays stays truthful.
-    // scoot only ever reaches EGL through smithay -- this function is the
-    // one place in the compositor that opens a display at all.
-    let display = unsafe { EGLDisplay::new(device) }?;
+    let display = super::egl_display::shared_display(device, identity)?;
     let context = EGLContext::new(&display)?;
     // SAFETY: the context must not be current on another thread. It was
     // created on this thread one line ago and has never been handed
