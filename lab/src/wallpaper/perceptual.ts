@@ -1,6 +1,6 @@
-// Whether two renders of one wallpaper look the same, for a re-bake under a
-// browser build other than the one that made the shipped file (where exact
-// bytes cannot be expected: lab/scripts/verify-bakes.cjs). Modeled on three.js's
+// Whether two renders of one wallpaper look the same, where exact bytes
+// cannot be expected (lab/scripts/gl-determinism.cjs holds the direct GL
+// composite to the lossless data-URL path with it). Modeled on three.js's
 // own screenshot tests (a per-pixel threshold and a cap on the share of
 // pixels past it), in CIEDE2000, plus the bar band's calm, which is what the
 // critique judges a wallpaper by. Pure and DOM-free.

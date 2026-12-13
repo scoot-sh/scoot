@@ -1,15 +1,12 @@
 // The bake's direct GL compositing, as far as it needs no browser
 // (scripts/bake.cjs): how a render is split into SVG segments and GL
 // layers in z-order, when a scene falls back to the data-URL path, what
-// the buffer estimate counts on each path, which source fingerprint a
-// scene gets, and how the renderer's and GPU process's peak memory is read
-// from /proc. The pixels themselves (that the composite matches the
+// and what the buffer estimate counts on each path. The pixels themselves (that the composite matches the
 // data-URL path, and repeats byte for byte) are checked in the browser by
 // scripts/gl-determinism.cjs.
 import { createRequire } from "node:module"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { parse } from "smol-toml"
 import { describe, expect, it } from "vitest"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec, type Rendered } from "../src/wallpaper/render"
@@ -27,15 +24,10 @@ const bake = require("../scripts/bake.cjs") as {
   MSAA_SAMPLES: number
   MAX_MB: number
   SHIP: [number, number]
-  rasterHash: (source?: string) => string
-  sourceOf: (ctx: Json, spec: unknown, palette: unknown, size: { w: number; h: number }) => Promise<Json>
   glPlacement: (W: number, H: number, w: number, h: number) => { x: number; y: number; w: number; h: number }
-  processTree: (procs: { pid: number; ppid: number; cmdline: string }[], root: number) => { pid: number; type: string }[]
-  peakRssMb: (status: string) => number | null
   upscaled: (jobs: { W: number; H: number }[], size: { w: number; h: number }) => boolean
 }
 const jobsTs = (await import("../src/wallpaper/gl/jobs")) as { jobKey: (j: GlJob) => string }
-const LOOKS = resolve(__dirname, "../../looks")
 const SCENES = resolve(__dirname, "./fixtures/scenes/library")
 const palette = derivePalette({ background: "#101418", foreground: "#e8e4dc", accent: "#d08040", polarity: "dark" } as never)
 const geo = defaultGeometry(1920, 1080)
@@ -197,49 +189,5 @@ describe("the bake's buffer estimate on the direct path", () => {
   it("still passes the most GL layers up to 4K and refuses an 8K GL bake under the default budget", () => {
     expect(bake.estimateBytes(3840, 2160, gl(LIMITS.gl, 3840, 2160), bake.MSAA_SAMPLES, null, { direct: true }) / 1e6).toBeLessThan(bake.MAX_MB)
     expect(bake.estimateBytes(7680, 4320, gl(1, 7680, 4320), bake.MSAA_SAMPLES, null, { direct: true }) / 1e6).toBeGreaterThan(bake.MAX_MB)
-  })
-})
-
-describe("the bake's source fingerprint", () => {
-  const ctx = { renderSpec, defaultGeometry, jobKey: jobsTs.jobKey }
-  const afterglow = () => {
-    const look = parse(readFileSync(join(LOOKS, "afterglow", "look.toml"), "utf8"))
-    return derivePalette({ background: (look as never as { palette: Json }).palette.background, foreground: (look as never as { palette: Json }).palette.foreground, accent: (look as never as { palette: Json }).palette.accent, polarity: (look as never as Json).polarity } as never)
-  }
-
-  it("keeps the raster hash of a scene without GL layers (as every scene a look wore was), and moves it for a GL scene", async () => {
-    const plain = await bake.sourceOf(ctx, specOf(readFileSync(join(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), "utf8")), afterglow(), { w: 2560, h: 1440 })
-    expect(plain.raster).toBe(bake.rasterHash())
-    const glScene = await bake.sourceOf(ctx, library("silk"), afterglow(), { w: 2560, h: 1440 })
-    expect(glScene.raster).not.toBe(bake.rasterHash())
-  }, 60_000)
-})
-
-describe("the bake's process memory reading", () => {
-  it("finds the browser's renderer and GPU processes under the bake, by their --type", () => {
-    const procs = [
-      { pid: 10, ppid: 1, cmdline: "node\0bake.cjs" },
-      { pid: 11, ppid: 10, cmdline: "/usr/bin/chrome\0--headless" },
-      { pid: 12, ppid: 11, cmdline: "/usr/bin/chrome\0--type=gpu-process\0--use-angle=swiftshader" },
-      { pid: 13, ppid: 11, cmdline: "/usr/bin/chrome\0--type=zygote" },
-      { pid: 14, ppid: 13, cmdline: "/usr/bin/chrome\0--type=renderer\0--lang=en" },
-      // Chromium rewrites a child's command line as one string, args separated by spaces.
-      { pid: 16, ppid: 13, cmdline: "/usr/bin/chrome --type=renderer --enable-unsafe-swiftshader\0" },
-      { pid: 15, ppid: 1, cmdline: "/usr/bin/chrome\0--type=renderer" },
-    ]
-    expect(bake.processTree(procs, 10)).toEqual([
-      { pid: 11, type: "browser" },
-      { pid: 12, type: "gpu-process" },
-      { pid: 13, type: "zygote" },
-      { pid: 14, type: "renderer" },
-      { pid: 16, type: "renderer" },
-    ])
-    expect(bake.processTree(procs, 99)).toEqual([])
-  })
-
-  it("reads the peak resident set from /proc/<pid>/status, or null", () => {
-    expect(bake.peakRssMb("Name:\tchrome\nVmPeak:\t 9000 kB\nVmHWM:\t  204800 kB\nVmRSS:\t 1000 kB\n")).toBe(209.7152)
-    expect(bake.peakRssMb("Name:\tchrome\n")).toBeNull()
-    expect(bake.peakRssMb("")).toBeNull()
   })
 })

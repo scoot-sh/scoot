@@ -149,7 +149,7 @@ describe("GL geometry golden hashes", () => {
     if (changed.length)
       problems.push(
         `geometry changed for ${changed.join(", ")}: the GL layers' geometry moved (src/wallpaper/gl/terrain.ts, its noise or its seeds, or that scene's terrain3d layer). ` +
-          `If that is intended, re-baseline with ${rebaseline}, and re-bake any shipped wallpaper it moves (node lab/scripts/wallpapers.cjs); if not, a seed path broke`,
+          `If that is intended, re-baseline with ${rebaseline}; if not, a seed path broke`,
       )
     if (added.length) problems.push(`new terrain job(s) ${added.join(", ")} (a new scene or layer, no geometry changed): re-baseline with ${rebaseline}`)
     if (removed.length) problems.push(`terrain job(s) gone: ${removed.join(", ")} (a scene or layer removed): re-baseline with ${rebaseline}`)

@@ -1,7 +1,7 @@
-// Shared by the scripts that bake scenes in headless Chromium
-// (wallpapers.cjs, gl-determinism.cjs, verify-bakes.cjs and style-check.cjs):
-// launching the browser the way every baked WebP is made and fingerprinting
-// it, drawing a scene's WebGL layers in the page (hashing each layer's raw
+// The headless-Chromium harness the scene engine's checks draw with
+// (gl-determinism.cjs, style-check.cjs and the other *-check.cjs scripts):
+// launching the browser with WebGL on SwiftShader and recording its
+// toolchain, drawing a scene's WebGL layers in the page (hashing each layer's raw
 // RGBA), rasterizing the SVG, then its style chain, then its grain, and
 // bounding each job: a wall clock (--max-ms) that kills the browser, and a
 // buffer budget (--max-mb) checked before anything draws.
@@ -22,7 +22,7 @@ const path = require("node:path")
 const { pathToFileURL } = require("node:url")
 
 const QUALITY = 0.9
-/** The size a shipped look's wallpaper.webp is baked at. */
+/** The size the engine's checks draw a scene at by default (2560x1440). */
 const SHIP = [2560, 1440]
 const LAB = path.join(__dirname, "..")
 
@@ -98,36 +98,6 @@ function cpuFlags(cpuinfo) {
 }
 
 /**
- * A hash of JavaScript as code: parsed and printed back without comments
- * (TypeScript's parser and printer), so a comment, a bundler's path
- * annotation or reformatting never changes it and any change to what runs
- * does.
- */
-function codeHash(text) {
-  const ts = require("typescript")
-  const sf = ts.createSourceFile("code.js", text, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
-  const printed = ts.createPrinter({ removeComments: true }).printFile(sf)
-  return sha256(printed).slice(0, 16)
-}
-
-/**
- * A hash of the GL renderer and the style chain's runner as the page runs
- * them: the vite bundle of src/wallpaper/chain/page.ts (gl/draw.ts and
- * chain/run.ts) with everything they import and three.js inlined, as code
- * (codeHash: comments, the bundler's path annotations and whitespace left
- * out). A GL layer's or a chain's pixels can change only if this does (or
- * the environment does).
- */
-async function glSourceHash() {
-  return codeHash(await glBundle())
-}
-
-/** The three.js version the GL layers draw with (also inside glSourceHash; recorded to say why it moved). */
-function threeVersion() {
-  return JSON.parse(fs.readFileSync(path.join(LAB, "node_modules", "three", "package.json"), "utf8")).version
-}
-
-/**
  * The page's WebGL as the bake sees it. Throws (before any GL job draws)
  * when it is not WebGL2 on SwiftShader: a browser without it would bake a
  * scene's GL layers as nothing, or on a GPU, and still write a WebP.
@@ -161,9 +131,8 @@ function assertSwiftShader(gl) {
 
 /**
  * The environment a bake ran in: the browser build, its WebGL, the bake
- * flags and the CPU features that pick code paths. Two bakes of one source
- * in one environment give the same bytes; manifest.cjs says how a
- * difference here is judged.
+ * flags and the CPU features that pick code paths. Two renders of one
+ * source in one environment give the same bytes (gl-determinism.cjs).
  */
 async function toolchain(browser, page) {
   const gl = await probeGl(page)
@@ -217,7 +186,7 @@ async function closeBrowser(browser) {
  * raster, its encode). Fixed rather than derived from the spec's raster
  * estimate: the estimate is calibrated against the lab's 2 s ceiling at
  * 1080p on a quiet machine, and a shared CI runner on SwiftShader is not
- * one, so a derived bound would flake. Every shipped look bakes at 2560x1440
+ * one, so a derived bound would flake. A test scene draws at 2560x1440
  * in under 1 s and the heaviest 4K GL scene in a few: 60 s says only that a
  * job is stuck, which is what it is for.
  */
@@ -369,117 +338,6 @@ async function withDeadline(browser, label, ms, fn) {
     clearTimeout(timer)
   }
 }
-
-/** The page's JS heap in use, in MB (CDP Performance.getMetrics JSHeapUsedSize); null where CDP cannot say. */
-async function heapMb(ctx) {
-  try {
-    if (!ctx.cdp) {
-      ctx.cdp = await ctx.page.context().newCDPSession(ctx.page)
-      await ctx.cdp.send("Performance.enable")
-    }
-    const { metrics } = await ctx.cdp.send("Performance.getMetrics")
-    const m = metrics.find((x) => x.name === "JSHeapUsedSize")
-    return m ? m.value / 1e6 : null
-  } catch {
-    return null
-  }
-}
-
-// --- the browser's processes' peak memory -----------------------------------------
-
-/**
- * The processes under `root` (a pid) in `procs` ({ pid, ppid, cmdline: args
- * separated by NULs, or by spaces where Chromium rewrote it }), by pid, each with its type: Chromium's `--type=`
- * (renderer, gpu-process, zygote, utility), "browser" for a Chromium
- * without one, else "other".
- */
-function processTree(procs, root) {
-  const under = new Set([root])
-  let grew = true
-  while (grew) {
-    grew = false
-    for (const p of procs)
-      if (!under.has(p.pid) && under.has(p.ppid)) {
-        under.add(p.pid)
-        grew = true
-      }
-  }
-  return procs
-    .filter((p) => p.pid !== root && under.has(p.pid))
-    .sort((a, b) => a.pid - b.pid)
-    .map((p) => {
-      // Chromium rewrites its children's command lines as one string with spaces between the args.
-      const type = /(?:^|[\0 ])--type=([a-z-]+)/.exec(p.cmdline)?.[1]
-      const exe = path.basename(p.cmdline.split(/[\0 ]/)[0] ?? "")
-      return { pid: p.pid, type: type ?? (/chrom|headless_shell/i.test(exe) ? "browser" : "other") }
-    })
-}
-
-/** The peak resident set (VmHWM) in /proc/<pid>/status text, in MB (10^6 bytes); null when it is not there. */
-function peakRssMb(status) {
-  const m = /^VmHWM:\s+(\d+)\s+kB/m.exec(status)
-  return m ? (Number(m[1]) * 1024) / 1e6 : null
-}
-
-/** Every process on the machine as processTree takes them (an empty list where /proc is not there). */
-function readProcs() {
-  let pids
-  try {
-    pids = fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d))
-  } catch {
-    return []
-  }
-  const out = []
-  for (const d of pids)
-    try {
-      const stat = fs.readFileSync(`/proc/${d}/stat`, "utf8")
-      // The command name (in parentheses) may hold spaces: the fields after it start past the last ")".
-      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
-      out.push({ pid: Number(d), ppid, cmdline: fs.readFileSync(`/proc/${d}/cmdline`, "utf8") })
-    } catch {
-      /* gone, or not ours to read */
-    }
-  return out
-}
-
-/**
- * Start measuring the peak resident memory of this bake's renderer and GPU
- * processes over one job: their peaks are reset (writing 5 to
- * /proc/<pid>/clear_refs) and the returned function reads them back, in MB,
- * summed over each type's processes: { renderer, gpu } (gpu null where
- * there is no GPU process), or null where /proc cannot say (not Linux, a
- * process that could not be reset). A sum of per-process peaks is an upper
- * bound: those peaks need not coincide. The bake has one page, so one
- * renderer in practice, and the sum is its peak.
- */
-function startPeaks() {
-  const procs = processTree(readProcs(), process.pid).filter((p) => p.type === "renderer" || p.type === "gpu-process")
-  if (!procs.some((p) => p.type === "renderer")) return () => null
-  for (const p of procs)
-    try {
-      fs.writeFileSync(`/proc/${p.pid}/clear_refs`, "5")
-    } catch {
-      return () => null
-    }
-  return () => {
-    const sum = { renderer: null, gpu: null }
-    for (const p of procs) {
-      let mb
-      try {
-        mb = peakRssMb(fs.readFileSync(`/proc/${p.pid}/status`, "utf8"))
-      } catch {
-        mb = null
-      }
-      if (mb === null) continue
-      const k = p.type === "renderer" ? "renderer" : "gpu"
-      sum[k] = (sum[k] ?? 0) + mb
-    }
-    if (sum.renderer === null) return null
-    return { renderer: Math.round(sum.renderer), gpu: sum.gpu === null ? null : Math.round(sum.gpu) }
-  }
-}
-
-// --- drawing ---------------------------------------------------------------------
 
 /**
  * Draw one GL job in the page: its bitmap's data URL, and a 64-bit hash of
@@ -678,35 +536,6 @@ async function rasterWithGl(ctx, r, size) {
 }
 
 /**
- * Bake one job, bounded: render `spec` at `size` with its GL layers and
- * rasterize it, within ctx.maxMs (killing the browser past it) and refusing
- * a spec over ctx.maxMb before anything draws. Every error names `label`.
- * Returns the render, the WebP bytes and `memory` for the manifest: the
- * buffer estimate, the page's JS heap sampled after the GL draws and after
- * the raster (the peak of the two), and the peak resident memory of the
- * renderer and GPU processes over the job (startPeaks; null where /proc
- * cannot say).
- */
-async function bakeJob(ctx, label, spec, palette, size) {
-  return withDeadline(ctx.browser, label, ctx.maxMs ?? MAX_MS, async () => {
-    const peaks = startPeaks()
-    let r
-    try {
-      r = await renderWithGl(ctx, spec, palette, size)
-    } catch (e) {
-      throw new Error(`${label}: ${e.message}`)
-    }
-    if (r.errors.length) throw new Error(`${label}: ${r.errors.join("; ")}`)
-    const drawn = await heapMb(ctx)
-    const buf = await rasterWithGl(ctx, r, size)
-    const rastered = await heapMb(ctx)
-    const heaps = [drawn, rastered].filter((v) => v !== null)
-    const memory = { estimateMb: Math.round(r.estimateMb), jsHeapPeakMb: heaps.length ? Number(Math.max(...heaps).toFixed(1)) : null, rssPeakMb: peaks() }
-    return { r, buf, memory }
-  })
-}
-
-/**
  * Rasterize an SVG in the page at w x h, run its style chain (a render's
  * `style`, or null; it needs the bundle in the page, which renderWithGl
  * loads), and bake the grain in: the WebP bytes.
@@ -898,48 +727,6 @@ async function decodeRgba(page, buf, mime = "image/webp") {
   return { w: r.w, h: r.h, rgba: new Uint8Array(Buffer.from(r.b64, "base64")) }
 }
 
-// --- the source fingerprint --------------------------------------------------------
-
-/**
- * A hash of what the bake rasterizes, computed in Node with no browser: the
- * scene's SVG at `size` (every GL layer stood in for by its job's key, so
- * the hash holds the job but not the browser's bitmap) and its grain. Any
- * change to the generator that changes a shipped picture changes this; an
- * edit that does not (a comment, a refactor) leaves it alone.
- */
-function svgHash(ctx, spec, palette, size) {
-  const { renderSpec, defaultGeometry, jobKey } = ctx
-  const r = renderSpec(spec, palette, defaultGeometry(1920, 1080), size, undefined, (job) => `gl:${jobKey(job)}`)
-  if (r.errors.length) throw new Error(`the scene failed to render: ${r.errors.join("; ")}`)
-  // A styled scene's chain job (its stages, params, uniforms) joins the hash,
-  // and its runner (inside the page bundle) is fingerprinted with `gl`; a
-  // scene without a chain hashes as before.
-  const chain = r.style ? `\n${JSON.stringify(r.style)}` : ""
-  // Whether the bake composites its GL layers (compositeRaster) rather than rasterizing one SVG.
-  const direct = r.gl.jobs.length > 0 && compositePlan(renderSpec(spec, palette, defaultGeometry(1920, 1080), size, undefined, placeholders())) !== null
-  return { hash: sha256(`${r.grain}\n${r.svg}${chain}`).slice(0, 16), gl: r.gl.jobs.length > 0 || r.style != null, direct }
-}
-
-/**
- * A hash of the page code that turns the SVG into the WebP (rasterize and its
- * grain loop, as code: codeHash) and the quality; with compositeRaster too
- * for a scene whose GL layers are composited (`direct`), so a scene without
- * one keeps its hash.
- */
-function rasterHash(source = rasterize.toString(), direct = false) {
-  return codeHash(`${QUALITY};${source}${direct ? `;${compositeRaster.toString()}` : ""}`)
-}
-
-/**
- * The source fingerprint of a bake: what our code made of the scene. `gl`
- * and `three` are set only for a scene with a GL layer or a style chain (they
- * cannot change another scene's pixels).
- */
-async function sourceOf(ctx, spec, palette, size) {
-  const svg = svgHash(ctx, spec, palette, size)
-  return { svg: svg.hash, raster: rasterHash(undefined, svg.direct), gl: svg.gl ? await glSourceHash() : null, three: svg.gl ? threeVersion() : null }
-}
-
 function paletteOf(derivePalette, look) {
   return derivePalette({
     background: look.palette.background,
@@ -960,11 +747,9 @@ module.exports = {
   QUALITY,
   SHIP,
   assertSwiftShader,
-  bakeJob,
   bakeLimits,
   chainBuffers,
   closeBrowser,
-  codeHash,
   compositePlan,
   compositeRaster,
   cpuFlags,
@@ -973,25 +758,17 @@ module.exports = {
   drawHashed,
   estimateBytes,
   glBundle,
-  glSourceHash,
   launch,
   open,
   paletteOf,
-  peakRssMb,
   placeholders,
   playwright,
   probeGl,
-  processTree,
-  rasterHash,
   rasterWithGl,
   upscaled,
   rasterize,
   renderWithGl,
   sha256,
-  sourceOf,
-  startPeaks,
-  svgHash,
-  threeVersion,
   toolchain,
   withDeadline,
 }

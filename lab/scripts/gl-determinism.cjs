@@ -17,14 +17,14 @@
 // toolchain they are the same pixels): premultiplied alpha, the add blend
 // and a part-resolution layer's stretch composite as the SVG does.
 // CI's GL determinism job (lab-gl) runs it with the pinned Chromium
-// (nixpkgs', from the flake) whenever the wallpaper renderer, the scenes or
-// the bake scripts change; run it yourself after touching src/wallpaper/gl/,
-// src/wallpaper/chain/, src/wallpaper/filters.ts or the scenes, and before
-// re-baking a shipped WebP.
+// (nixpkgs', from the flake) whenever the wallpaper renderer, the test
+// scenes or this harness change; run it yourself after touching
+// src/wallpaper/gl/, src/wallpaper/chain/, src/wallpaper/filters.ts or the
+// scenes.
 //
 //   CHROME=/path/to/chromium node scripts/gl-determinism.cjs [scene ...] [--looks afterglow,linen] [--size 1920x1080] [--max-ms N] [--max-mb N] [--styles]
 //
-// --max-ms and --max-mb bound each render as wallpapers.cjs does: one past N
+// --max-ms and --max-mb bound each render (bake.cjs bakeLimits): one past N
 // ms kills the browser and fails the run, naming it; one whose buffers are
 // estimated over N MB is refused before it draws.
 //

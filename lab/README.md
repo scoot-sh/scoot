@@ -1,11 +1,11 @@
 # scoot design lab
 
 A web recreation of the scoot desktop and its apps, drawn from a look's
-tokens, for designing new looks before writing any Rust. It reads the eight
-shipped looks straight from `../looks/*/` (`look.toml`, the wallpaper and,
-for a generated one, its `wallpaper.scene.json`; afterglow and linen ship
-credited photos instead, with `credits.json`) and their example desktops from `../docs/examples/`,
-so those presets are the shipped files (six flagships first). A new
+tokens, for designing new looks before writing any Rust. It reads the
+shipped looks straight from `../looks/*/` (`look.toml`, the wallpaper,
+a credited photo, and its `credits.json`; a look that wears a scene
+would carry its `wallpaper.scene.json` too) and their example desktops from `../docs/examples/`,
+so those presets are the shipped files (afterglow and linen first). A new
 proposal goes in `src/looks/<name>/` with its desktop files beside it, and
 ships by moving to `../looks/`. [LOOKS.md](LOOKS.md) describes each look.
 The published build runs at [www.scoot.sh/lab/](https://www.scoot.sh/lab/)
@@ -20,36 +20,20 @@ pnpm typecheck
 pnpm build        # static site in dist/
 chromium=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-paths) &&
   export CHROME=$chromium/bin/chromium
-                  # the bake's pinned Chromium (the flake's nixpkgs). In a git
-                  # worktree, where nix may not read the flake, build chromium
-                  # from the nixpkgs rev in flake.lock instead
-node scripts/wallpapers.cjs [name ...] [--sizes DIR]
-                  # rasterize ../looks/*/wallpaper.scene.json to wallpaper.webp
-                  # at 2560x1440, with its manifest wallpaper.bake.json, and
-                  # each variant (but a season one) to wallpaper.<variant>.webp,
-                  # and each other shape in the scene's outputs.aspects
-                  # to wallpaper.21x9.webp, wallpaper.<variant>.21x9.webp
-                  # (--sizes also writes 1080p and 4K and prints sizes)
-node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
-                  # bake the engine's test scenes
-                  # (tests/fixtures/scenes/library/) under each look to
-                  # DIR/<scene>-<look>.webp (and .bake.json) at 2560x1440
+                  # the engine checks' pinned Chromium (the flake's nixpkgs). In
+                  # a git worktree, where nix may not read the flake, build
+                  # chromium from the nixpkgs rev in flake.lock instead
 node scripts/gl-determinism.cjs [scene ...]
-                  # render the engine's test scenes three times and fail unless every
-                  # GL layer's pixels and every WebP are identical, and unless
-                  # each directly composited scene looks like its GL layers
-                  # embedded losslessly
+                  # render the engine's test scenes
+                  # (tests/fixtures/scenes/library/) three times and fail unless
+                  # every GL layer's pixels and every WebP are identical, and
+                  # unless each directly composited scene looks like its GL
+                  # layers embedded losslessly; --max-ms N fails a render that
+                  # runs longer, --max-mb N refuses a scene whose page buffers
+                  # would pass N MB before it draws
 NODE_PATH=<dir with playwright> node scripts/transition-strips.cjs OUT_DIR [URL] [--photos DIR]
                   # filmstrips of the wallpaper transitions (lab.transition) against
                   # a running dev server: full-size frames and a 2x2 sheet each
-node scripts/verify-bakes.cjs [name ...] [--write]
-                  # re-bake the shipped wallpapers and check them against their
-                  # manifests (see "Determinism" below)
-                  # all three bake scripts take --max-ms N (a job running longer
-                  # fails the run) and --max-mb N (a scene whose page buffers
-                  # would pass N MB is refused before it draws); a manifest's
-                  # memory records the estimate and the measured peak resident
-                  # memory of the browser's renderer and GPU processes
 NODE_PATH=<dir with playwright> node scripts/grooves-alias.cjs [N] [--seed S]
                   # draw random grooves layers at 720p to 4K and fail unless
                   # every size matches 4K on a 320x180 grid (no moire)
@@ -287,7 +271,7 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.setLock({ open?, variant?, state?, ... })` | the lock screen mock (scootlock; `gap:lock-subject-side` and `gap:lock-directions` aspirational only; see [LOOKS.md](LOOKS.md#lock-screen)): its direction, the field's state, caps lock, layout, a PAM message, the user's display name, login and whether they have a picture, the focused or another output; refused input changes nothing |
   | `lab.setPicker({ open?, query?, focus?, wallpaper? })`, `lab.pickerAction(action)`, `lab.picker()` | the look picker, the twin of `scootlaunch --looks` (see [LOOKS.md](LOOKS.md#the-look-picker)): open, filter and focus it, press a key, read its state with every column's and row's rect. `geometry.ts` and `inks.ts` are ports of `geometry.rs` and `inks.rs`, pinned by `tests/picker.test.ts`; `scripts/picker-shots.mjs` takes screenshots and measures contrast |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives and style stages (`styleChain`), the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer or a `style` chain) |
-  | `lab.listScenes()` | every scene to start from: each look's own (the lab ships no [scene library](#the-scene-library)), with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
+  | `lab.listScenes()` | each catalog look's own scene (the lab ships no [scene library](#the-scene-library)), with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
   | `lab.presetScene(name)` | a look's own scene spec, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
   | `await lab.transition({ kind?, from, to, t?, ... })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `crates/scootbg/src/transition/field.rs`): `fade`, `wipe`, `grow`, `bloom`, `dawn`/`dusk` or `curtain`; without `kind`, the incoming look's own. `t` (eased progress) freezes a frame; without it, it plays. Also in the Gaps tab |
@@ -784,14 +768,15 @@ transparent parts (a terrain's sky, a shader band's soft edges), the
 layers after them paint on top, a water mirror reflects them, and the grain
 covers them. scoot never runs them: the lab bakes them into the WebP.
 
-The bake draws a GL layer straight from its pixels onto the picture,
-between the SVG layers below and above it, so one layer's buffers are live
-at a time and no bitmap is encoded. The lab's live view embeds each bitmap
-in the SVG as a WebP instead. A scene that draws a GL layer again inside
-other markup (a water mirror after it, a duotone, pixelate or outline layer,
-a `shadowed` layer over it) bakes that way too, and so does any bake smaller
-than the 1920x1080 design on both axes (1680x1050, 1366x768), where
-Chromium samples an embedded image differently from a canvas. The two paths composite
+The lab's live view and its export embed each GL bitmap in the SVG as a
+WebP. The engine's headless harness (`scripts/bake.cjs`) can instead draw
+a GL layer straight from its pixels onto the picture, between the SVG
+layers below and above it, so one layer's buffers are live at a time and
+no bitmap is encoded; a scene that draws a GL layer again inside other
+markup (a water mirror after it, a duotone, pixelate or outline layer, a
+`shadowed` layer over it), or a render smaller than the 1920x1080 design
+on both axes (1680x1050, 1366x768), where Chromium samples an embedded
+image differently from a canvas, embeds there too. The two paths composite
 alike: `scripts/gl-determinism.cjs` holds each directly composited scene
 to the same scene with its bitmaps embedded losslessly.
 
@@ -1950,9 +1935,10 @@ Put it last (before any filter).
 
 The lab ships no scene library: the scenes it once offered were agent-made
 art, and scoot's wallpapers are human-made only. `lab.listScenes()` lists the
-looks' own scenes, `lab.presetScene(name)` returns one, and the Generate tab
-starts from one, or from the slot's own scene once you compose one. The
-engine's tests keep the old scenes as fixtures
+catalog looks' own scenes (none of the shipped looks wears one) and
+`lab.presetScene(name)` returns one; any other name is refused with "compose
+a scene into the slot first". The Generate tab starts from the slot's own
+scene once you compose one. The engine's tests keep the old scenes as fixtures
 ([`tests/fixtures/scenes/library/`](tests/fixtures/scenes/library/)).
 [LOOKS.md](LOOKS.md#the-scene-library) says more.
 
@@ -2098,21 +2084,19 @@ other, and run `critique()` on the one you compose.
 
 ### Generating a wallpaper
 
-The editor's **Generate** tab makes a new wallpaper without writing a
-scene spec:
+The editor's **Generate** tab makes variants of the slot's own scene
+without editing its spec. Compose a scene into the slot first (the Scene
+tab, or `lab.composeWallpaper`):
 
-1. **Start**: pick a scene (the slot's own or a look's; with none, the tab says so;
-   one marked WebGL cannot be picked in a browser without WebGL2) and a
-   style. **the scene's own** keeps it as drawn; `flat`, `duotone`,
+1. **Start**: the slot's own scene (with none, the tab says so; one marked
+   WebGL cannot be picked in a browser without WebGL2) and a style. **the scene's own** keeps it as drawn; `flat`, `duotone`,
    `lineart` and `pixel` follow `lab.describeCatalog().styles`' recipes
    (flat keeps the scene's subjects over two flat fills; the other three
    replace the scene's filters with a duotone of ground and glow, an ink
    outline, or a color pixelate). A scene with a `terrain3d` layer also
-   takes a **terrain shape** and **terrain hour**. A look's scene can pin
-   some roles to that look's hexes; the
-   pins stay only for the scene's own style on its own, unrepainted look,
-   so anywhere else every color comes from the palette the variant is
-   drawn with. The line under the menus
+   takes a **terrain shape** and **terrain hour**. A scene can pin some
+   roles to hexes; the Generate tab drops the pins, so every color comes
+   from the palette the variant is drawn with. The line under the menus
    shows the raster cost against the budget, or why the spec is refused
    (keep-clear, the raster budget, no WebGL2).
 2. **Palette**: the slot (A or B; choosing B turns compare on) and either
@@ -2133,8 +2117,7 @@ scene spec:
    desktop, one window open. Each variant shows its critique (`clean`, or
    its issues as sentences), its raster cost, and a note when it is a
    look's own wallpaper (the same scene and seed); a refused variant shows
-   the reason. Shuffle never deals a seed that gives a look's own
-   wallpaper back.
+   the reason. Shuffle deals distinct seeds.
 4. **Keep** composes the variant into the slot (`lab.generateFromSeeds`
    first with seeds, then `lab.composeWallpaper`). A scene that takes over
    2 s to rasterize is refused with that reason, and the seeds' repaint is
@@ -2148,11 +2131,10 @@ Every control is a ui-sdk component with a name (`Generate start scene`,
 `Download bundle (.zip) of slot A`, ...), so `agent.act` and accessibility-tree
 tools reach them. An agent building the same spec calls
 `lab.generateScene({ from, style?, shape?, hour?, seed?, slot?, pins? })`
-(`lab_generate_scene`; `pins: "keep"` or `"drop"`; by default kept only
-for style `own` from a `from` scene whose look's palette the slot still
-has, and dropped for a `spec`, a restyle or a repainted slot): it returns the validated `spec`, its `raster`
-and `elements`, `gl`, `warnings` and `twin` (the look whose own wallpaper
-it is, or null), and applies nothing. scoot gets what you keep as the
+(`lab_generate_scene`; `from` is `"current"`, the slot's own scene, or
+give `spec`; `pins: "keep"` or `"drop"`, the default): it returns the
+validated `spec`, its `raster` and `elements`, `gl` and `warnings`, and
+applies nothing. scoot gets what you keep as the
 baked WebP, exactly as the lab drew it; scoot itself does not generate
 (`LAB_APPROXIMATIONS`, `generate-in-the-lab`).
 
@@ -2187,9 +2169,11 @@ quarter of the budget. The encode runs off the main thread.
 
 ### Determinism
 
-A scene bakes to the same WebP every time. The checks below tell "our code
-changed the picture" (always a failure until you re-bake) from "the browser
-or CPU changed the bytes" (judged by eye).
+A scene draws to the same WebP every time, so a look exported from the lab
+gives the same file wherever it is exported in one browser build. No
+shipped look wears a scene (afterglow and linen wear photos), so nothing in
+the repository is a baked scene to keep current; the checks below hold the
+engine itself.
 
 - **Nothing in the generator reads a clock or an unseeded random.** Every
   random draw comes from the scene's seed (`svg.ts` `rng`).
@@ -2206,72 +2190,29 @@ or CPU changed the bytes" (judged by eye).
   scenes and the looks, and every buffer a scene3d layer builds in JS (positions, normals,
   uvs, colors, baked AO, indices). It reports changed, new and removed jobs separately. Changed means
   the geometry moved; if you meant that, or for a new or removed scene, run
-  `SCOOT_LAB_REBASELINE=1 pnpm vitest run tests/geometry-golden.test.ts`,
-  commit `tests/fixtures/geometry-golden.json`, and re-bake any shipped
-  wallpaper it moves.
-- **Each shipped wallpaper has a manifest**,
-  `looks/<name>/wallpaper.bake.json`, written by `wallpapers.cjs`
-  (`scripts/manifest.cjs` defines it). It records the source (hashes of
-  the scene, the palette, the SVG our code makes of them and the code that
-  rasterizes and draws it), the bytes (the WebP's and each GL layer's
-  hashes) and the environment (Chromium, WebGL renderer, bake flags, CPU
-  feature flags). Code is hashed as parsed, so a comment or reformatting
-  never changes it. The bake's time and memory are recorded too (`memory`:
-  the buffer estimate, the page's JS heap and the peak resident memory of
-  the renderer and GPU processes over the job, each summed over its
-  processes, so an upper bound), but nothing checks them.
-
-What each check guarantees:
-
-- **On any machine, with no browser** (`pnpm test`, and first in
-  `verify-bakes.cjs`): the manifest names the committed WebP, and its source
-  matches the tree. Any change to the generator, the palette derivation, the
-  color math or the bake's raster code that changes the SVG or the raster
-  step for a shipped scene fails here, however small its effect on the
-  pixels. An edit that leaves the SVG and the code the same (a comment,
-  reformatting, a refactor that writes the same SVG) passes; a code change to
-  `rasterize` (or, for a scene with GL layers, `compositeRaster`) or the GL
-  bundle fails even if it moves no pixel. A failure means re-bake; if the pixels did not move,
-  `verify-bakes.cjs --write` on a machine that reproduces the WebP byte for
-  byte records the new source.
-- **In the manifest's own environment** (same Chromium, WebGL, flags and CPU
-  flags): `verify-bakes.cjs` re-bakes, and the WebP and every GL layer's
-  RGBA must match byte for byte.
-- **In another environment**: the bytes may differ without anyone changing
-  the picture, so the re-bake is compared with the committed WebP by eye
-  ([`src/wallpaper/perceptual.ts`](src/wallpaper/perceptual.ts), CIEDE2000):
-  no pixel over 2 ΔE00, at most 0.1% of pixels over 1 ΔE00, and the bar
-  band's luminance mean and stdev within 0.5% (the band is the default bar's
-  height). This tier only covers browser and CPU drift: a Chromium update
-  that moves pixels by less than the gates passes here.
-- **`verify-bakes.cjs --write`** records a manifest for a committed WebP
-  without changing it. If this environment reproduces the file, the
-  manifest is a full one. Otherwise, for a file with no manifest yet, it
-  has `toolchain: null` and the perceptual comparison it passed (`adopted`),
-  and it is always checked by eye; its source is still recorded and still
-  checked. It refuses to adopt over a manifest whose source has changed.
-- **The bake refuses to run without WebGL2 on SwiftShader**, or with a
-  `CHROME` that is not an executable. The scripts check the renderer string
-  before any GL job, so a missing context fails loudly instead of baking a
-  scene without its GL layers.
+  `SCOOT_LAB_REBASELINE=1 pnpm vitest run tests/geometry-golden.test.ts`
+  and commit `tests/fixtures/geometry-golden.json`.
+- **The engine's harness refuses to run without WebGL2 on SwiftShader**
+  (`scripts/bake.cjs`), or with a `CHROME` that is not an executable. It
+  checks the renderer string before any GL job, so a missing context fails
+  loudly instead of drawing a scene without its GL layers.
 - **`scripts/gl-determinism.cjs`** renders every engine test scene under
   afterglow and linen, twice in one browser and once in a fresh one, at
   1920x1080. Each GL layer's RGBA, its encoded bitmap and the WebP must be
-  identical all three times.
+  identical all three times, and each scene whose GL layers are composited
+  directly must pass the perceptual gates
+  ([`src/wallpaper/perceptual.ts`](src/wallpaper/perceptual.ts), CIEDE2000:
+  no pixel over 2 ΔE00, at most 0.1% of pixels over 1 ΔE00, and the bar
+  band's luminance mean and stdev within 0.5%) against the same scene with
+  its GL layers embedded losslessly.
 
 The pinned toolchain is nixpkgs' Chromium at the flake's nixpkgs rev,
 driven by the lab's locked `playwright-core`; `CHROME` names the binary.
 SwiftShader compiles shaders for the CPU it runs on, so a machine with other
-CPU features can bake other bytes. That is why the CPU flags are part of the
-environment and why the perceptual check exists.
+CPU features can draw other bytes.
 
-CI's `lab-gl` job runs `gl-determinism.cjs` and `verify-bakes.cjs` with the
-pinned Chromium whenever something that decides a wallpaper's pixels
-changes.
-
-To re-bake after an intended change, run `node scripts/wallpapers.cjs
-<name>` with the pinned `CHROME` and commit the WebP and its manifest
-together.
+CI's `lab-gl` job runs `gl-determinism.cjs` with the pinned Chromium
+whenever something that decides a scene's pixels changes.
 
 ## Designing a bar
 
@@ -2467,9 +2408,9 @@ src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, col
 src/looks/     proposals not yet shipped: look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),
                palette (roles), catalog (primitives), spec (validator, schema), render,
-               grain (baked grain, file names), library (the scene library, empty), styles
+               grain (baked grain, file names), styles
                (fill, emblem, linework), emblems (the emblem shapes), filters
-               (duotone, pixelate, outline), perceptual (the re-bake's perceptual gates,
+               (duotone, pixelate, outline), perceptual (the perceptual gates,
                on tokens/delta-e's CIEDE2000);
                places/: buildings, sky effects and architecture in their own modules
                (observatory, trails; lights: the seeded lit-window helper, skyline;
@@ -2488,9 +2429,8 @@ src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), 
 src/bar/       the bar design: spec (schema, validator, cost, bar.toml), generate
                (the seeded generator and its critique), apply (the stage, export)
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
-scripts/       wallpapers.cjs (rasterize scene specs), bake.cjs (the bake's browser, its
-               fingerprint and GL drawing, shared), manifest.cjs (bake manifests),
-               verify-bakes.cjs, gl-determinism.cjs, grooves-alias.cjs, raster-fuzz.cjs and
+scripts/       bake.cjs (the engine checks' headless browser, its toolchain and GL
+               drawing, shared), gl-determinism.cjs, grooves-alias.cjs, raster-fuzz.cjs and
                raster-timing.cjs (the cost model's measurements), critique-calibrate.cjs
                (the image metrics' limits and timings), look-leaves.py (app
                files from a look's palette), check-nix-export.sh/.nix, a11y-check.cjs

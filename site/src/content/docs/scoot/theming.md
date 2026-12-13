@@ -54,21 +54,20 @@ A wallpaper you generate in the design lab names its side in the
 
 | Field | Type | Default | Applies |
 |---|---|---|---|
-| `composition` | `"left"`, `"center"` or `"right"` | `"right"` | when the WebP is baked again |
+| `composition` | `"left"`, `"center"` or `"right"` | `"right"` | when the look is exported again |
 
 ```json
 { "version": 1, "composition": "left", "layers": [{ "type": "sky" }, { "type": "sun", "x": "focus" }] }
 ```
 
 The `focus` anchor is the middle of that third. scoot loads only the WebP,
-so a changed scene takes effect once it is baked again. The [design
-lab](https://www.scoot.sh/lab/) bakes one in the browser with nothing to
-install: paste a scene into the editor's **Scene** tab, **Validate** it and
-**Apply to A**, or use the **Generate** tab to pick a scene and style,
-compare variants and download the look's bundle (or the wallpaper alone,
-2560 or 3840 pixels wide, where the scene is cheap enough to draw at that
-size). The [lab README](https://github.com/scoot-sh/scoot/tree/main/lab#scoot-design-lab)
-covers baking from a checkout.
+so a changed scene takes effect once you export the look again. The
+[design lab](https://www.scoot.sh/lab/) bakes the WebP in the browser with
+nothing to install: paste a scene into the editor's **Scene** tab,
+**Validate** it and **Apply to A**, then use the **Generate** tab to
+restyle and reseed it, compare variants and download the look's bundle
+(or the wallpaper alone, 2560 or 3840 pixels wide, where the scene is
+cheap enough to draw at that size).
 
 ### The example desktops
 
