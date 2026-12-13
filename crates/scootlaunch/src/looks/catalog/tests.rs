@@ -22,7 +22,7 @@ fn every_shipped_look_loads_with_its_wallpaper_file() {
     let (looks, notes) = load(&catalog);
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(looks.len(), catalog.entries.len());
-    assert!(looks.len() >= 8);
+    assert!(looks.len() >= 2);
     for look in &looks {
         let file = look
             .wallpaper

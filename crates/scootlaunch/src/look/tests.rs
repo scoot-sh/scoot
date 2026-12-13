@@ -186,16 +186,7 @@ mod goldens {
 
     use scootui::color::Color;
 
-    const SHIPPED: &[&str] = &[
-        "afterglow",
-        "frostline",
-        "graphite",
-        "hearth",
-        "linen",
-        "matte-ink",
-        "nocturne",
-        "sumi",
-    ];
+    const SHIPPED: &[&str] = &["afterglow", "linen"];
 
     fn looks_dir() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))

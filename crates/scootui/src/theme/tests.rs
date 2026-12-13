@@ -38,18 +38,20 @@ fn color(hex: &str) -> Color {
     Color::parse(hex).unwrap()
 }
 
-/// The shipped looks' panel roles (from `looks/*/look.toml`), plus the
-/// built-in default. `(background, accent, hover)` is all the rule reads.
-const SHIPPED: &[(&str, &str, &str, &str)] = &[
+/// The shipped looks' panel roles (from `looks/*/look.toml`), the
+/// built-in default, and more dark palettes of the same shape (an accent
+/// with a paler `hover` beside it), which looks once shipped with.
+/// `(background, accent, hover)` is all the rule reads.
+const PALETTES: &[(&str, &str, &str, &str)] = &[
     ("afterglow", "#15131a", "#f2b35c", "#f8cd8e"),
-    ("frostline", "#151b2e", "#ffb199", "#ffcab8"),
-    ("graphite", "#0f1011", "#7170ff", "#828fff"),
-    ("hearth", "#1c1b1a", "#d97a54", "#f0a37f"),
     ("linen", "#f5f1f4", "#4b4588", "#3d3875"),
-    ("matte-ink", "#121212", "#e68e0d", "#f2a43a"),
-    ("nocturne", "#16161f", "#7da6ff", "#a6c1ff"),
-    ("sumi", "#1f1f28", "#c0a36e", "#e6c384"),
     ("built-in default", "#1e1e2e", "#f9e2af", "#f9e2af"),
+    ("peach on navy", "#151b2e", "#ffb199", "#ffcab8"),
+    ("indigo on black", "#0f1011", "#7170ff", "#828fff"),
+    ("clay on charcoal", "#1c1b1a", "#d97a54", "#f0a37f"),
+    ("amber on black", "#121212", "#e68e0d", "#f2a43a"),
+    ("periwinkle on night", "#16161f", "#7da6ff", "#a6c1ff"),
+    ("gold on ink", "#1f1f28", "#c0a36e", "#e6c384"),
 ];
 
 fn theme_of(background: &str, accent: &str, hover: &str) -> Theme {
@@ -76,7 +78,7 @@ fn effective_ratio(resolved: SelectedMatch, theme: &Theme) -> f64 {
 
 #[test]
 fn match_on_selection_contrasts_in_every_shipped_look() {
-    for (name, background, accent, hover) in SHIPPED {
+    for (name, background, accent, hover) in PALETTES {
         let theme = theme_of(background, accent, hover);
         let resolved = theme.match_on_selection();
         assert!(
@@ -88,9 +90,9 @@ fn match_on_selection_contrasts_in_every_shipped_look() {
 
 #[test]
 fn match_on_selection_is_the_inverted_chip_where_hover_fails() {
-    // Every shipped look's `hover` sits on `accent` below 3:1 (1.2-1.5),
+    // Every one of these palettes' `hover` sits on `accent` below 3:1 (1.2-1.5),
     // while the row's own text ink clears 4.9:1, so all resolve inverted.
-    for (name, background, accent, hover) in SHIPPED {
+    for (name, background, accent, hover) in PALETTES {
         let theme = theme_of(background, accent, hover);
         assert_eq!(
             theme.match_on_selection(),

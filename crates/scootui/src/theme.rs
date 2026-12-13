@@ -197,7 +197,7 @@ impl Theme {
     }
 
     /// How a match highlight reads on the selected row (the `accent`
-    /// fill): `hover` ink is only legible on some looks (hearth's
+    /// fill): `hover` ink is only legible on some looks (a clay
     /// `#f0a37f` on `#d97a54` is 1.5:1), so the row resolves its own ink
     /// from the measured contrast, always at least 3:1:
     ///

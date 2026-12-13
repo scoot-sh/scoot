@@ -298,7 +298,7 @@ fn empty_scenes_short_buffers_and_far_glows_bake_without_a_panic() {
 fn shipped_looks() -> Vec<(String, Look)> {
     let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
     let sources = scoot_look::catalog::discover_with(std::slice::from_ref(&looks)).sources();
-    assert!(sources.len() >= 8, "the shipped looks: {}", sources.len());
+    assert!(sources.len() >= 2, "the shipped looks: {}", sources.len());
     sources
         .keys()
         .map(|name| {
@@ -391,28 +391,14 @@ fn worst_in(scene: &[u8], width: u32, rect: Rect, ink: Color) -> f64 {
 /// The shipped looks the per-look tests below cover, one test each so
 /// they run in parallel. A look added to `looks/` fails
 /// [`every_shipped_look_has_its_contrast_test`] until it is listed here.
-const LOOKS: [&str; 8] = [
-    "afterglow",
-    "frostline",
-    "graphite",
-    "hearth",
-    "linen",
-    "matte-ink",
-    "nocturne",
-    "sumi",
-];
+const LOOKS: [&str; 2] = ["afterglow", "linen"];
 
 #[test]
 fn the_shipped_looks_put_the_lock_text_opposite_their_subject() {
+    // afterglow and linen wear photos with the subject on the right and
+    // set `text-side = "left"` themselves.
     for (name, look) in shipped_looks() {
-        let side = match name.as_str() {
-            // Their scenes put the subject on the left. afterglow and linen
-            // wear photos with the subject on the right and set
-            // `text-side = "left"` themselves.
-            "frostline" | "sumi" => Side::Right,
-            _ => Side::Left,
-        };
-        assert_eq!(look.side, side, "{name}");
+        assert_eq!(look.side, Side::Left, "{name}");
     }
 }
 
@@ -461,8 +447,8 @@ fn reads_every_text_over_its_worst_backdrops(name: &str) {
             check("foreground", l.column, look.foreground, MIN_CONTRAST);
             // The colon is one solid ink mixed over the clock's average.
             // Over hard black and white stripes that average is mid grey,
-            // and at the ceiling (217/255) matte-ink's colon lands at 2.91
-            // to 2.96 over the white stripes. The bake never gets such a
+            // and at the ceiling (217/255) a near-black look's amber colon
+            // landed at 2.91 to 2.96 over the white stripes. The bake never gets such a
             // backdrop (scootbg's picture is blurred); the floor pins how
             // far short it falls.
             let colon = if backdrop.starts_with("stripes") {
@@ -488,13 +474,7 @@ macro_rules! reads_over_worst_backdrops {
 
 reads_over_worst_backdrops! {
     afterglow_reads_every_text_over_its_worst_backdrops: "afterglow",
-    frostline_reads_every_text_over_its_worst_backdrops: "frostline",
-    graphite_reads_every_text_over_its_worst_backdrops: "graphite",
-    hearth_reads_every_text_over_its_worst_backdrops: "hearth",
     linen_reads_every_text_over_its_worst_backdrops: "linen",
-    matte_ink_reads_every_text_over_its_worst_backdrops: "matte-ink",
-    nocturne_reads_every_text_over_its_worst_backdrops: "nocturne",
-    sumi_reads_every_text_over_its_worst_backdrops: "sumi",
 }
 
 #[test]

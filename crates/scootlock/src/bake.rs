@@ -14,8 +14,8 @@
 //! date, the name and the message) and the colon, mixed over the clock's
 //! average the way `view::Inks` mixes it.
 //!
-//! When even [`SCRIM_CAP`] does not read (matte-ink's foreground over a
-//! white picture reads 4.1:1 there), the text side takes high contrast's
+//! When even [`SCRIM_CAP`] does not read (a dim foreground over a white
+//! picture can stay near 4:1 there), the text side takes high contrast's
 //! alpha, [`SCRIM_HIGH_CONTRAST`], which every shipped look reads at over
 //! any picture (pinned in the tests): legibility wins over the gradient.
 //!

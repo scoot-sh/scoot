@@ -7,12 +7,12 @@ fn requests_parse() {
     assert_eq!(parse("focus linen"), Ok(Request::Focus("linen".into())));
     assert_eq!(parse("wallpaper own"), Ok(Request::Wallpaper("own".into())));
     assert_eq!(
-        parse("wallpaper sumi"),
-        Ok(Request::Wallpaper("sumi".into()))
+        parse("wallpaper willow"),
+        Ok(Request::Wallpaper("willow".into()))
     );
     assert_eq!(
-        parse("query matte ink"),
-        Ok(Request::Query("matte ink".into()))
+        parse("query misty pink"),
+        Ok(Request::Query("misty pink".into()))
     );
     assert_eq!(parse("query"), Ok(Request::Query(String::new())));
     assert_eq!(parse("move left"), Ok(Request::Move(-1, 0)));
