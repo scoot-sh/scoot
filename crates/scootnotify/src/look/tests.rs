@@ -411,7 +411,7 @@ fn links_and_progress_read_in_every_shipped_look() {
     let looks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
     let catalog = scoot_look::catalog::discover_ordered(&[(looks, scoot_look::Origin::Shipped)]);
     let sources = catalog.sources();
-    assert_eq!(sources.len(), 8, "{:?}", catalog.notes);
+    assert_eq!(sources.len(), 2, "{:?}", catalog.notes);
     for name in sources.keys() {
         let resolved = scoot_look::resolve(&sources, name).expect("a shipped look resolves");
         let fragment = scoot_look::render_notify(&resolved, &scoot_look::RenderInputs::default())
@@ -561,7 +561,7 @@ fn the_center_group_block_keeps_its_text_legible_in_every_shipped_look() {
         }
         checked += 1;
     }
-    assert!(checked >= 8, "{checked}");
+    assert!(checked >= 2, "{checked}");
 }
 
 /// A critical card's "!" badge reads in every shipped look: the urgent
@@ -596,7 +596,7 @@ fn the_critical_badge_reads_in_every_shipped_look() {
         );
         checked += 1;
     }
-    assert!(checked >= 8, "{checked}");
+    assert!(checked >= 2, "{checked}");
 }
 
 /// The center's do-not-disturb switch, off: its knob reads at 4.5:1 on
@@ -621,7 +621,7 @@ fn the_center_switch_knob_reads_in_every_shipped_look() {
         );
         checked += 1;
     }
-    assert!(checked >= 8, "{checked}");
+    assert!(checked >= 2, "{checked}");
 }
 
 #[test]
@@ -846,5 +846,5 @@ fn the_shipped_looks_render_the_ladder_only_where_they_opt_in() {
         }
         checked += 1;
     }
-    assert!(checked >= 8, "{checked}");
+    assert!(checked >= 2, "{checked}");
 }

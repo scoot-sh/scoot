@@ -1259,8 +1259,9 @@ fn every_shipped_look_has_a_golden() {
 /// The negative control: afterglow with a white focus ring must miss its
 /// golden by a mile, proving the comparison is not vacuous. The ring is
 /// the only change, so the failure is all ring pixels: thousands of them,
-/// off by well over 140 in blue (the golden's calmed gold ring to
-/// `#FFFFFF`; white has no chroma for `ring-chroma` to scale).
+/// off by about 128 in blue (the golden's calmed gold ring, `#e4b87f`, to
+/// `#FFFFFF`; white has no chroma for `ring-chroma` to scale), far past
+/// the 2-a-channel tolerance.
 #[test]
 fn a_broken_look_is_nothing_like_its_golden() {
     let Some(bar_bin) = bar_or_skip() else {
@@ -1301,8 +1302,8 @@ fn a_broken_look_is_nothing_like_its_golden() {
         compared.mismatched
     );
     assert!(
-        compared.worst >= 140,
-        "a white ring misses by ~150 a channel, not {}",
+        compared.worst >= 100,
+        "a white ring misses by ~128 a channel, not {}",
         compared.worst
     );
     eprintln!(
