@@ -170,12 +170,12 @@ def classify(paths):
     script = (
         "scoot=false; macos=false; scootbg=false; scootbar=false; "
         "scootlaunch=false; scootnotify=false; scootgreet=false; scootlock=false; portal=false; look=false; "
-        "release_config=false; docs_site=false; session=false; lab=false; lab_gl=false;\n"
+        "release_config=false; docs_site=false; session=false; lab=false; lab_gl=false; promo=false;\n"
     )
     for p in paths:
         # feed one path per loop iteration exactly as ci.yml does
         script += f'path={p!r}\n' + case_body + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
+    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     if out.returncode != 0:
         print(out.stderr)
@@ -199,6 +199,15 @@ for dirname, pkg in sorted(dir_to_pkg.items()):
                     f"under-trigger: {probe} ({pkg}, {label}) needs {job}=true "
                     f"(closure {sorted(JOB_CLOSURE[job])}), classifier says {job}={got.get(job)}"
                 )
+
+# Scripts outside the crate graph that have their own gated job.
+for probe, job in (
+    ("scripts/promo-shots.sh", "promo"),
+    ("scripts/test_promo_shots.py", "promo"),
+):
+    got = classify([probe])
+    if got.get(job) != "true":
+        errors.append(f"under-trigger: {probe} needs {job}=true, classifier says {job}={got.get(job)}")
 
 if errors:
     print("::error title=ci filters under-trigger::a shared crate skips a dependent job")
