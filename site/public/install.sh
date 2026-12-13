@@ -54,19 +54,27 @@ REPO=scoot-sh/scoot
 RELEASES_URL=${SCOOT_INSTALL_RELEASES_URL:-https://api.github.com/repos/$REPO/releases?per_page=100}
 DOWNLOAD_URL=${SCOOT_INSTALL_DOWNLOAD_URL:-https://github.com/$REPO/releases/download}
 RAW_URL=${SCOOT_INSTALL_RAW_URL:-https://raw.githubusercontent.com/$REPO}
-# The shipped looks. Releases before LOOKS_SINCE ship the five older
-# looks (OLD_LOOKS): a release older than that installs those. From
-# LOOKS_SINCE on, the installer places only the current two; a retired
-# name (RETIRED, each with its replacement) installs its replacement.
-# LATER_RETIRED are the six generated-wallpaper looks 0.8 shipped and
-# later releases dropped: an upgrade removes the copies an earlier run
-# placed, as it does the older five.
+# The shipped looks, by release:
+# - before LOOKS_SINCE: the five older looks (OLD_LOOKS);
+# - LOOKS_SINCE through EIGHT_LOOKS_LAST: the eight in EIGHT_LOOKS, and
+#   a retired name installs its replacement from EIGHT_RETIRED (those
+#   binaries know only that table);
+# - later: the current two (LOOKS). A retired name installs its
+#   replacement from RETIRED. LATER_RETIRED are the six generated-wallpaper
+#   looks 0.8 shipped and later releases dropped: an upgrade removes the
+#   copies an earlier run placed, as it does the older five.
 LOOKS="afterglow linen"
 LOOKS_SINCE=0.8.0
 OLD_LOOKS_LAST=0.7.24
+EIGHT_LOOKS_LAST=0.8.1
 RETIRED="ginger-night:afterglow moonrise:afterglow music-desk:linen radial-burst:afterglow vinyl-sunset:afterglow frostline:afterglow graphite:afterglow hearth:afterglow matte-ink:afterglow nocturne:afterglow sumi:afterglow"
 OLD_LOOKS="ginger-night moonrise music-desk radial-burst vinyl-sunset"
 LATER_RETIRED="frostline graphite hearth matte-ink nocturne sumi"
+EIGHT_LOOKS="afterglow hearth linen nocturne sumi frostline graphite matte-ink"
+EIGHT_RETIRED="ginger-night:hearth moonrise:sumi music-desk:linen radial-burst:afterglow vinyl-sunset:frostline"
+# The looks an upgrade prunes from an earlier run's catalog; the eight-look
+# releases keep LATER_RETIRED.
+PRUNE_LOOKS="$OLD_LOOKS $LATER_RETIRED"
 
 system=0
 uninstall=0
@@ -103,8 +111,9 @@ Usage: install.sh [options]
                       /usr/share/wayland-sessions/scoot.desktop and leaves
                       your greeter and its config alone)
   --look NAME         install the shipped looks and apply one: afterglow
-                      or linen (a retired name such as sumi installs
-                      the look that replaced it)
+                      or linen (v0.8.0 and v0.8.1 also ship frostline,
+                      graphite, hearth, matte-ink, nocturne and sumi; a
+                      retired name installs the look that replaced it)
   --version V         install scoot V (a tag vV, else scoot-vV, must exist)
   --bar-version V     install scootbar V (a tag scootbar-vV must exist;
                       retired once releases share one vV tag: use --version)
@@ -176,6 +185,13 @@ while [ $# -gt 0 ]; do
 done
 
 # The look that replaced a retired one, or nothing.
+# version_le A B: whether release A is B or older (numeric
+# major.minor.patch; anything after a '-' is ignored).
+version_le() {
+    lowest=$(printf '%s\n%s\n' "${1%%-*}" "${2%%-*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)
+    [ "$lowest" = "${1%%-*}" ]
+}
+
 replacement_of() {
     for pair in $RETIRED; do
         if [ "${pair%%:*}" = "$1" ]; then
@@ -569,9 +585,16 @@ if [ -n "$look" ]; then
         *) die "this release ($scoot_tag) predates the look '$look' (it ships: $OLD_LOOKS); install v$LOOKS_SINCE or later for it" ;;
         esac
         LOOKS=$OLD_LOOKS
-    elif new_look=$(replacement_of "$look"); then
-        note "the look '$look' is retired: installing '$new_look', which replaced it"
-        look=$new_look
+    else
+        if [ "$unified" = 1 ] && version_le "$version" "$EIGHT_LOOKS_LAST"; then
+            LOOKS=$EIGHT_LOOKS
+            RETIRED=$EIGHT_RETIRED
+            PRUNE_LOOKS=$OLD_LOOKS
+        fi
+        if new_look=$(replacement_of "$look"); then
+            note "the look '$look' is retired: installing '$new_look', which replaced it"
+            look=$new_look
+        fi
     fi
 fi
 
@@ -878,7 +901,8 @@ install_look_catalog() {
 }
 
 # On a release that ships the current looks, remove the retired looks
-# (the older five and the six 0.8 shipped) from the catalog this script
+# (PRUNE_LOOKS: the older five, and on a release after EIGHT_LOOKS_LAST the
+# six 0.8 shipped) from the catalog this script
 # installed earlier: only files the manifest records under
 # <looks_dest>/<retired>/, never anything else (a user's own look, a file
 # added by hand), then the directories they emptied. Their names then
@@ -888,7 +912,7 @@ prune_retired_looks() {
     [ -f "$manifest" ] || return 0
     : >"$tmp/pruned"
     removed=""
-    for l in $OLD_LOOKS $LATER_RETIRED; do
+    for l in $PRUNE_LOOKS; do
         if grep -F -- "$looks_dest/$l/" "$manifest" >>"$tmp/pruned"; then
             removed="$removed${removed:+ }$l"
         fi
@@ -905,7 +929,7 @@ prune_retired_looks() {
             $sudo rm -f -- "$path"
         fi
     done <"$tmp/pruned"
-    for l in $OLD_LOOKS $LATER_RETIRED; do
+    for l in $PRUNE_LOOKS; do
         rmdir_empty "$looks_dest/$l/apps"
         rmdir_empty "$looks_dest/$l"
     done

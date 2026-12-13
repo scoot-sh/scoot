@@ -351,8 +351,10 @@ If you used `--system`, log out and pick **scoot** on your login screen.
   session can mix old and new. The script warns when both exist. To remove
   the per-user copy: `install.sh --uninstall`.
 - `--look` installs the shipped [looks](../../scoot/theming/) under
-  `<prefix>/share/scoot/looks` and applies one with `scoot look apply`.
-  A retired name installs the look that replaced it (see
+  `<prefix>/share/scoot/looks` and applies one with `scoot look apply`:
+  the looks the release you install ships (v0.8.0 and v0.8.1 ship eight,
+  later releases afterglow and linen). A retired name installs the look
+  that replaced it (see
   [Theming](../../scoot/theming/#retired-looks)). Your own
   `config.toml` and `bar.toml` are left alone; `apply` names any keys in
   them that hide the look. Under `sudo` the apply runs as the invoking

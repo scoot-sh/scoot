@@ -55,7 +55,7 @@ echo "$2"
 EOF
     chmod +x "$1"
 }
-mkdir -p "$f/dl/scoot-v0.1.0" "$f/dl/scootbar-v0.2.0" "$f/dl/v0.3.0" "$f/dl/v0.2.1" "$f/dl/v0.8.0"
+mkdir -p "$f/dl/scoot-v0.1.0" "$f/dl/scootbar-v0.2.0" "$f/dl/v0.3.0" "$f/dl/v0.2.1" "$f/dl/v0.8.0" "$f/dl/v0.9.0"
 scoot_stub "$f/dl/scoot-v0.1.0/scoot-0.1.0-$arch" "scoot 0.1.0"
 stub "scootbg 0.1.0" "$f/dl/scoot-v0.1.0/scootbg-0.1.0-$arch"
 stub "scootbar 0.2.0" "$f/dl/scootbar-v0.2.0/scootbar-0.2.0-$arch"
@@ -71,11 +71,15 @@ stub "scootbar 0.3.0" "$f/dl/v0.3.0/scootbar-0.3.0-$arch"
 stub "scootlaunch 0.3.0" "$f/dl/v0.3.0/scootlaunch-0.3.0-$arch"
 stub "scootnotify 0.3.0" "$f/dl/v0.3.0/scootnotify-0.3.0-$arch"
 # v0.8.0 is the first release whose looks/ holds the eight 0.8 looks
-# (install.sh's LOOKS_SINCE): the older five are retired there, and the
-# installer places only the current two of its eight.
+# (install.sh's LOOKS_SINCE): the older five are retired there. v0.9.0
+# stands for the first release after EIGHT_LOOKS_LAST: its looks/ holds
+# only the current two.
 scoot_stub "$f/dl/v0.8.0/scoot-0.8.0-$arch" "scoot 0.8.0"
 stub "scootbg 0.8.0" "$f/dl/v0.8.0/scootbg-0.8.0-$arch"
 stub "scootbar 0.8.0" "$f/dl/v0.8.0/scootbar-0.8.0-$arch"
+scoot_stub "$f/dl/v0.9.0/scoot-0.9.0-$arch" "scoot 0.9.0"
+stub "scootbg 0.9.0" "$f/dl/v0.9.0/scootbg-0.9.0-$arch"
+stub "scootbar 0.9.0" "$f/dl/v0.9.0/scootbar-0.9.0-$arch"
 # v0.2.1 ships no looks and its scoot knows no `look apply`: plain stubs,
 # so any apply attempt would show up as a missing stub-scoot-calls file
 # check below rather than a refusal.
@@ -84,7 +88,7 @@ stub "scootbg 0.2.1" "$f/dl/v0.2.1/scootbg-0.2.1-$arch"
 stub "scootbar 0.2.1" "$f/dl/v0.2.1/scootbar-0.2.1-$arch"
 for d in "$f"/dl/*; do (cd "$d" && sha256sum -- * >SHA256SUMS); done
 
-for ref in scoot-v0.1.0 v0.3.0 v0.8.0; do
+for ref in scoot-v0.1.0 v0.3.0 v0.8.0 v0.9.0; do
     r=$f/raw/$ref
     mkdir -p "$r/resources/systemd/user" "$r/packaging/deb" "$r/docs/assets/wallpapers"
     printf '#!/bin/sh\n' >"$r/resources/scoot-session"
@@ -96,10 +100,13 @@ for ref in scoot-v0.1.0 v0.3.0 v0.8.0; do
     printf '[Unit]\nPartOf=graphical-session.target\nAfter=graphical-session.target\n[Service]\nExecStart=/usr/bin/scootbar daemon\n[Install]\nWantedBy=graphical-session.target\n' >"$r/packaging/deb/scootbar.service"
     printf '[Unit]\nPartOf=graphical-session.target\nAfter=graphical-session.target\nStartLimitIntervalSec=0\n[Service]\nType=dbus\nBusName=org.freedesktop.Notifications\nExecStart=/usr/bin/scootnotify daemon\n[Install]\nWantedBy=graphical-session.target\n' >"$r/packaging/deb/scootnotify.service"
     printf '[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=/usr/bin/scootnotify daemon\nSystemdService=scootnotify.service\n' >"$r/packaging/deb/org.freedesktop.Notifications.service"
-    if [ "$ref" = v0.8.0 ]; then
-        # The eight 0.8 shipped: a shaped look.toml with a WebP
-        # wallpaper each, and terminal leaves for afterglow.
-        for look in hearth linen nocturne afterglow sumi frostline graphite matte-ink; do
+    if [ "$ref" = v0.8.0 ] || [ "$ref" = v0.9.0 ]; then
+        # The eight 0.8 shipped (the current two from v0.9.0): a shaped
+        # look.toml with a WebP wallpaper each, and terminal leaves for
+        # hearth (0.8) and afterglow (both).
+        looks="hearth linen nocturne afterglow sumi frostline graphite matte-ink"
+        if [ "$ref" = v0.9.0 ]; then looks="afterglow linen"; fi
+        for look in $looks; do
             mkdir -p "$r/looks/$look"
             {
                 printf 'schema = 1\nname = "%s"\ntitle = "%s"\n' "$look" "$look"
@@ -111,6 +118,10 @@ for ref in scoot-v0.1.0 v0.3.0 v0.8.0; do
         done
         mkdir -p "$r/looks/afterglow/apps"
         printf 'add_newline = false\n' >"$r/looks/afterglow/apps/starship.toml"
+        if [ "$ref" = v0.8.0 ]; then
+            mkdir -p "$r/looks/hearth/apps"
+            printf 'add_newline = false\n' >"$r/looks/hearth/apps/starship.toml"
+        fi
         continue
     fi
     for look in ginger-night moonrise music-desk radial-burst vinyl-sunset; do
@@ -205,6 +216,7 @@ printf '[{"tag_name": "scoot-v0.1.1"}, {"tag_name": "scootbar-v0.2.0"}, {"tag_na
 printf '[]' >"$f/none.json"
 printf '[{"tag_name": "v0.2.1"}]' >"$f/tags-old.json"
 printf '[{"tag_name": "v0.8.0"}, {"tag_name": "v0.3.0"}]' >"$f/tags-v08.json"
+printf '[{"tag_name": "v0.9.0"}, {"tag_name": "v0.8.0"}, {"tag_name": "v0.3.0"}]' >"$f/tags-v09.json"
 
 export SCOOT_INSTALL_DOWNLOAD_URL="file://$f/dl" SCOOT_INSTALL_RAW_URL="file://$f/raw"
 unset XDG_CONFIG_HOME XDG_DATA_HOME
@@ -1044,31 +1056,27 @@ fi
 unset SCOOT_INSTALL_SYSTEM_MANIFEST SCOOT_INSTALL_SYSTEM_SESSION
 h=$work/h1
 
-# 11. A release from LOOKS_SINCE on: --look installs the current two
-#     looks (none of the retired ones, even where the release still
-#     ships them) and applies the one named.
+# 11. A release from LOOKS_SINCE on ships the current eight looks: --look
+#     installs those (none of the retired five) and applies the one named.
 h=$work/h-v08
-releases=file://$f/tags-v08.json run_in "$h" --look afterglow || { cat "$work/out"; fail "v0.8.0 install"; }
-for l in afterglow linen; do
+releases=file://$f/tags-v08.json run_in "$h" --look hearth || { cat "$work/out"; fail "v0.8.0 install"; }
+for l in hearth linen nocturne afterglow sumi frostline graphite matte-ink; do
     [ -f "$h/.local/share/scoot/looks/$l/look.toml" ] || fail "no catalog $l on v0.8.0"
     [ -f "$h/.local/share/scoot/looks/$l/wallpaper.webp" ] || fail "no $l wallpaper on v0.8.0"
 done
-for l in ginger-night moonrise music-desk radial-burst vinyl-sunset frostline graphite hearth matte-ink nocturne sumi; do
+for l in ginger-night moonrise music-desk radial-burst vinyl-sunset; do
     [ ! -e "$h/.local/share/scoot/looks/$l" ] || fail "v0.8.0 installed the retired $l"
 done
-[ -f "$h/.local/share/scoot/looks/afterglow/apps/starship.toml" ] || fail "no afterglow leaf on v0.8.0"
-grep -q "look apply afterglow" "$h/stub-scoot-calls" || fail "v0.8.0 applied nothing"
-ok "v0.8.0 installs the current two looks"
+[ -f "$h/.local/share/scoot/looks/hearth/apps/starship.toml" ] || fail "no hearth leaf on v0.8.0"
+grep -q "look apply hearth" "$h/stub-scoot-calls" || fail "v0.8.0 applied nothing"
+ok "v0.8.0 installs the eight looks"
 
-# 11a. A retired name on such a release installs its replacement, saying
-#      so: one of the older five and one of the six 0.8 shipped.
-for old in vinyl-sunset hearth; do
-    h=$work/h-v08-retired-$old
-    releases=file://$f/tags-v08.json run_in "$h" --look "$old" || { cat "$work/out"; fail "v0.8.0 retired name $old"; }
-    grep -q "the look '$old' is retired: installing 'afterglow'" "$work/out" || { cat "$work/out"; fail "no retired-name note for $old"; }
-    grep -q "look apply afterglow" "$h/stub-scoot-calls" || fail "the retired $old did not apply its replacement"
-    if grep -q "look apply $old" "$h/stub-scoot-calls"; then fail "the retired $old was applied as is"; fi
-done
+# 11a. A retired name on such a release installs its replacement, saying so.
+h=$work/h-v08-retired
+releases=file://$f/tags-v08.json run_in "$h" --look vinyl-sunset || { cat "$work/out"; fail "v0.8.0 retired name"; }
+grep -q "the look 'vinyl-sunset' is retired: installing 'frostline'" "$work/out" || { cat "$work/out"; fail "no retired-name note"; }
+grep -q "look apply frostline" "$h/stub-scoot-calls" || fail "the retired name did not apply its replacement"
+if grep -q "look apply vinyl-sunset" "$h/stub-scoot-calls"; then fail "the retired name was applied as is"; fi
 ok "a retired name installs its replacement"
 
 # 11b. An older release refuses a look it predates, before writing anything.
@@ -1085,7 +1093,7 @@ h=$work/h-v08-mig
 mkdir -p "$h/.config/scoot"
 sed "s|^image *= *\"[^\"]*\"|image = \"wallpaper.png\"|" "$f/raw/v0.7.24/docs/examples/moonrise/scoot.toml" >"$h/.config/scoot/config.toml"
 sed "s|\"cpu.sh\"|\"$h/.config/scoot/cpu.sh\"|" "$f/raw/v0.7.24/docs/examples/moonrise/bar.toml" >"$h/.config/scoot/bar.toml"
-releases=file://$f/tags-v08.json run_in "$h" --look linen || { cat "$work/out"; fail "v0.8.0 migration run"; }
+releases=file://$f/tags-v08.json run_in "$h" --look sumi || { cat "$work/out"; fail "v0.8.0 migration run"; }
 grep -Fq "migrated $h/.config/scoot/config.toml" "$work/out" || { cat "$work/out"; fail "v0.8.0 did not migrate config.toml"; }
 grep -Fq "migrated $h/.config/scoot/bar.toml" "$work/out" || { cat "$work/out"; fail "v0.8.0 did not migrate bar.toml"; }
 if grep -q '^\[appearance\]' "$h/.config/scoot/config.toml"; then fail "v0.8.0 left the look keys"; fi
@@ -1094,40 +1102,80 @@ grep -q '^\[layout\]' "$h/.config/scoot/config.toml" || fail "v0.8.0 migration d
 ok "v0.8.0 migrates a config written for a retired look"
 
 # 11d. Upgrading an older --look install to v0.8.0 removes the retired
-#      looks it placed (and only those): the older five, and the six an
-#      earlier 0.8 run placed (seeded here by hand, as that installer
-#      wrote them). A file added by hand beside them and the user's own
-#      looks stay, and the manifest drops the removed paths, so the
-#      retired names resolve to their replacements.
+#      five it placed (and only those): a file added by hand beside them
+#      and the user's own looks stay, and the manifest drops the removed
+#      paths, so the retired names resolve to their replacements.
 h=$work/h-v08-prune
 releases=file://$f/tags-unified.json run_in "$h" --look moonrise || { cat "$work/out"; fail "v0.3.0 install before the upgrade"; }
 cat_dir=$h/.local/share/scoot/looks
-manifest=$h/.local/share/scoot/install-manifest
 [ -f "$cat_dir/moonrise/look.toml" ] || fail "the old catalog was not installed"
 printf 'mine\n' >"$cat_dir/vinyl-sunset/notes.txt"
-for l in frostline graphite hearth matte-ink nocturne sumi; do
-    mkdir -p "$cat_dir/$l"
-    printf 'schema = 1\nname = "%s"\n' "$l" >"$cat_dir/$l/look.toml"
-    printf '%s\n' "$cat_dir/$l/look.toml" >>"$manifest"
-done
-printf 'mine\n' >"$cat_dir/sumi/notes.txt"
-mkdir -p "$h/.local/share/scoot/user-looks/moonrise" "$h/.local/share/scoot/user-looks/hearth"
+mkdir -p "$h/.local/share/scoot/user-looks/moonrise"
 printf 'schema = 1\nname = "moonrise"\n' >"$h/.local/share/scoot/user-looks/moonrise/look.toml"
-printf 'schema = 1\nname = "hearth"\n' >"$h/.local/share/scoot/user-looks/hearth/look.toml"
-releases=file://$f/tags-v08.json run_in "$h" --look linen || { cat "$work/out"; fail "v0.8.0 upgrade"; }
-for l in ginger-night moonrise music-desk radial-burst frostline graphite hearth matte-ink nocturne; do
+releases=file://$f/tags-v08.json run_in "$h" --look sumi || { cat "$work/out"; fail "v0.8.0 upgrade"; }
+for l in ginger-night moonrise music-desk radial-burst; do
     [ ! -e "$cat_dir/$l" ] || { ls -R "$cat_dir/$l"; fail "the upgrade left the retired $l"; }
 done
 [ -f "$cat_dir/vinyl-sunset/notes.txt" ] || fail "the upgrade removed a file it never placed"
 [ ! -e "$cat_dir/vinyl-sunset/look.toml" ] || fail "the upgrade left vinyl-sunset's look.toml"
+[ -f "$h/.local/share/scoot/user-looks/moonrise/look.toml" ] || fail "the upgrade touched a user look"
+[ -f "$cat_dir/sumi/look.toml" ] || fail "the upgrade installed no sumi"
+if grep -q "/looks/moonrise/" "$h/.local/share/scoot/install-manifest"; then fail "the manifest still lists a removed look"; fi
+grep -q "removed the retired looks (.*moonrise.*)" "$work/out" || { cat "$work/out"; fail "no removal note"; }
+for l in hearth nocturne frostline graphite matte-ink; do
+    [ -f "$cat_dir/$l/look.toml" ] || fail "the v0.8.0 upgrade dropped $l, which v0.8.0 still ships"
+done
+if grep -q "removed the retired looks (.*hearth.*)" "$work/out"; then fail "v0.8.0 pruned a look it ships"; fi
+ok "v0.8.0 removes only the retired looks it placed"
+
+# 12. A release after EIGHT_LOOKS_LAST ships the current two only:
+#     --look installs those and applies the one named.
+h=$work/h-v09
+releases=file://$f/tags-v09.json run_in "$h" --look linen || { cat "$work/out"; fail "v0.9.0 install"; }
+for l in afterglow linen; do
+    [ -f "$h/.local/share/scoot/looks/$l/look.toml" ] || fail "no catalog $l on v0.9.0"
+    [ -f "$h/.local/share/scoot/looks/$l/wallpaper.webp" ] || fail "no $l wallpaper on v0.9.0"
+done
+for l in ginger-night moonrise music-desk radial-burst vinyl-sunset frostline graphite hearth matte-ink nocturne sumi; do
+    [ ! -e "$h/.local/share/scoot/looks/$l" ] || fail "v0.9.0 installed the retired $l"
+done
+[ -f "$h/.local/share/scoot/looks/afterglow/apps/starship.toml" ] || fail "no afterglow leaf on v0.9.0"
+grep -q "look apply linen" "$h/stub-scoot-calls" || fail "v0.9.0 applied nothing"
+ok "v0.9.0 installs the current two looks"
+
+# 12a. On such a release a retired name installs afterglow, saying so:
+#      one of the older five and one of the six 0.8 shipped.
+for old in vinyl-sunset hearth; do
+    h=$work/h-v09-retired-$old
+    releases=file://$f/tags-v09.json run_in "$h" --look "$old" || { cat "$work/out"; fail "v0.9.0 retired name $old"; }
+    grep -q "the look '$old' is retired: installing 'afterglow'" "$work/out" || { cat "$work/out"; fail "no retired-name note for $old"; }
+    grep -q "look apply afterglow" "$h/stub-scoot-calls" || fail "the retired $old did not apply afterglow"
+    if grep -q "look apply $old" "$h/stub-scoot-calls"; then fail "the retired $old was applied as is"; fi
+done
+ok "a retired name installs afterglow after 0.8"
+
+# 12b. Upgrading a v0.8.0 --look install to v0.9.0 removes the six it
+#      placed (and only those): a file added by hand beside sumi and the
+#      user's own hearth stay, and the manifest drops the removed paths.
+h=$work/h-v09-prune
+releases=file://$f/tags-v08.json run_in "$h" --look hearth || { cat "$work/out"; fail "v0.8.0 install before the upgrade"; }
+cat_dir=$h/.local/share/scoot/looks
+manifest=$h/.local/share/scoot/install-manifest
+[ -f "$cat_dir/sumi/look.toml" ] || fail "v0.8.0 did not install sumi"
+printf 'mine\n' >"$cat_dir/sumi/notes.txt"
+mkdir -p "$h/.local/share/scoot/user-looks/hearth"
+printf 'schema = 1\nname = "hearth"\n' >"$h/.local/share/scoot/user-looks/hearth/look.toml"
+releases=file://$f/tags-v09.json run_in "$h" --look afterglow || { cat "$work/out"; fail "v0.9.0 upgrade"; }
+for l in frostline graphite hearth matte-ink nocturne; do
+    [ ! -e "$cat_dir/$l" ] || { ls -R "$cat_dir/$l"; fail "the upgrade left the retired $l"; }
+done
 [ -f "$cat_dir/sumi/notes.txt" ] || fail "the upgrade removed a file it never placed beside sumi"
 [ ! -e "$cat_dir/sumi/look.toml" ] || fail "the upgrade left sumi's look.toml"
-[ -f "$h/.local/share/scoot/user-looks/moonrise/look.toml" ] || fail "the upgrade touched a user look"
 [ -f "$h/.local/share/scoot/user-looks/hearth/look.toml" ] || fail "the upgrade touched the user's own hearth"
-[ -f "$cat_dir/linen/look.toml" ] || fail "the upgrade installed no linen"
-if grep -q "/looks/moonrise/\|/looks/hearth/" "$manifest"; then fail "the manifest still lists a removed look"; fi
-grep -q "removed the retired looks (.*moonrise.*hearth.*)" "$work/out" || { cat "$work/out"; fail "no removal note"; }
-ok "v0.8.0 removes only the retired looks it placed"
+[ -f "$cat_dir/afterglow/look.toml" ] && [ -f "$cat_dir/linen/look.toml" ] || fail "the upgrade lost a current look"
+if grep -q "/looks/hearth/\|/looks/sumi/" "$manifest"; then fail "the manifest still lists a removed look"; fi
+grep -q "removed the retired looks (.*hearth.*sumi.*)" "$work/out" || { cat "$work/out"; fail "no removal note"; }
+ok "v0.9.0 removes the six looks 0.8 placed, and only those"
 h=$work/h1
 
 printf 'test-install: all passed\n'

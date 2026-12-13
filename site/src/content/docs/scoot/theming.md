@@ -137,7 +137,9 @@ after 0.8; the older five were retired in 0.8.
 
 `scoot look sync` (run by every Nix activation) moves a retired live choice
 to its replacement. Re-running `install.sh --look NAME` applies that
-look and removes the retired looks it installed earlier. On a plain binary
+look and removes the retired looks it installed earlier (the six above
+only when it installs a release after 0.8.1, which no longer ships them).
+On a plain binary
 install, run `scoot look sync`. A look of your own with a retired name is
 still yours and wins; rename it in your config to stop the note.
 
