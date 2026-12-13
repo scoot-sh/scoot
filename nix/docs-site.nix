@@ -18,7 +18,11 @@
 # `check-nix` (`nix-instantiate --parse` over
 # every fenced nix block, so the flake/module snippets cannot rot at the
 # syntax level; evaluation is pinned in nix/tests.nix, which
-# `nix flake check` runs).
+# `nix flake check` runs) and `test-tour-hero` (the homepage hero is the
+# promo tour: a muted, looping, inline `<video>` with controls, a poster
+# and no `autoplay` attribute, WebM then MP4, within the size budgets,
+# its caption crediting the wallpaper and linking the commit
+# `tour/tour.json` records).
 # `$out` is the static `dist/` tree, ready for GitHub Pages, with the design
 # lab's prebuilt bundle (nix/design-lab.nix, `passthru.lab`) at `$out/lab/`.
 # The lab is copied in after `astro build`, so Pagefind never indexes it and
@@ -88,6 +92,7 @@ stdenv.mkDerivation (finalAttrs: {
     pnpm test-snippets
     pnpm test-mdx-twin
     pnpm test-nix
+    pnpm test-tour-hero
 
     runHook postBuild
   '';

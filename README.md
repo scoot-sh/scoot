@@ -9,9 +9,9 @@ trailing motion lines](docs/assets/logo.png)
 that puts windows in columns on a strip that scrolls left and right. A
 new window never squeezes the others; the strip just gets longer.
 
-![The scoot desktop in the afterglow look, the default: a translucent capsule bar, two dark terminal cards with a gold focus ring, a notification card, and a low sun over a rust-red rocky plain under a violet sky](docs/assets/afterglow-desktop.webp)
+[![A tour of the scoot desktop in the afterglow look, the default: Helix and btop in two terminal columns with a gold focus ring, a "Build finished" notification and a translucent capsule bar, over rust rock under a dusky sky. Click to watch the tour on scoot.sh.](docs/assets/tour-poster.webp)](https://www.scoot.sh/)
 
-*Wallpaper: [ESO/M. Kornmesser](https://www.eso.org/public/images/eso1629a/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (cropped, mirrored).*
+*The tour plays on [scoot.sh](https://www.scoot.sh/). Wallpaper: [ESO/M. Kornmesser](https://www.eso.org/public/images/eso1629a/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (cropped, mirrored). Recorded on scoot [`4d47b7b8`](https://github.com/scoot-sh/scoot/commit/4d47b7b855c527acb6f0f1c07fcac36c56959425) with release builds.*
 
 ## See it now
 

@@ -33,10 +33,11 @@ is Starlight-aware and adds no UI chrome. It has no per-page Markdown, so
 |---|---|
 | `pnpm check` | `llms.txt` misses a page, a `.md` twin is missing or empty, a linked bundle 404s, or an `.mdx` twin keeps JSX, an unclosed wrapper or an unterminated fence |
 | `pnpm check-md-links` | a built HTML page links a raw `.md` twin, a page link resolves to no page, or a `#fragment` names no `id`. The `.md` → page rewrite runs on `*.html` only, so twins and bundles keep `.md` links for agents |
-| `pnpm check-assets` | a CSS `url()` or an HTML `src`/`href`/`srcset` names an asset missing from `dist/` (Vite exits 0 on a missing font or image, so nothing else catches it) |
+| `pnpm check-assets` | a CSS `url()` or an HTML `src`/`href`/`srcset`/`poster` names an asset (image, video, font, CSS/JS) missing from `dist/` (Vite exits 0 on a missing font or image, so nothing else catches it) |
 | `pnpm test-snippets` | a `toml` block doesn't parse, an `sh` block fails `bash -n`, or the "color"/"compositor" wording rules break |
 | `pnpm test-mdx-twin` | the MDX-to-Markdown converter regresses against its fixtures |
 | `pnpm test-nix` | a `nix` block doesn't parse, or isn't titled with the file it goes in (`flake.nix`, `configuration.nix`, `home.nix`, or `"configuration.nix and home.nix"`) |
+| `pnpm test-tour-hero` | the homepage hero tour stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay), loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `public/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |
 | `pnpm test-install` | `public/install.sh` (served at `/install.sh`) misbehaves against a fake release tree |
 
 That the documented NixOS and Home Manager configs evaluate is tested in

@@ -435,6 +435,12 @@ jobs:
             promo=false
             while IFS= read -r path; do
               case "$path" in
+                # The homepage tour and the README poster, made by
+                # scripts/promo-site-assets.sh: the promo job checks the
+                # committed files too, and the site serves the tour.
+                site/public/tour/* | docs/assets/tour-poster.webp)
+                  docs_site=true
+                  promo=true ;;
                 # Before `*.md`: the site's own pages are Markdown, and a
                 # content-only site change must still build the site.
                 site/*)
@@ -470,9 +476,9 @@ jobs:
                   lab=true
                   docs_site=true ;;
                 *.md | docs/* | dev/*) ;;
-                # The promo script and its tests: the promo job tests and
+                # The promo scripts and their tests: the promo job tests and
                 # shellchecks them; nothing builds from them.
-                scripts/promo-shots.sh | scripts/test_promo_shots.py)
+                scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py)
                   promo=true ;;
                 # The ring-tint sweep scoot-look's app_color test and the
                 # design lab's signature test both read: a change runs both.
@@ -965,7 +971,9 @@ jobs:
 
   # The promo script (scripts/promo-shots.sh): a real run needs nix and
   # minutes, but its refusals, sets, config merge, tour stitch and
-  # process-list check are seconds of python. The stitch tests need
+  # process-list check are seconds of python. The same job tests
+  # scripts/promo-site-assets.sh (the site's hero tour and the README's
+  # poster, from a promo set) and the tour assets committed from it. The stitch tests need
   # ffmpeg, which the runner image lacks, so this job installs it and
   # PROMO_TESTS_NEED_FFMPEG makes them fail rather than skip without it.
   # shellcheck is on the image. Runs when the script or its tests change.
@@ -981,12 +989,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg
-      - name: The promo script's tests and shellcheck
+      - name: The promo scripts' tests and shellcheck
         env:
           PROMO_TESTS_NEED_FFMPEG: "1"
         run: |
           python3 scripts/test_promo_shots.py
-          shellcheck scripts/promo-shots.sh
+          python3 scripts/test_promo_site_assets.py
+          shellcheck scripts/promo-shots.sh scripts/promo-site-assets.sh
 
   # The session launcher harness (scripts/scoot-session-test.sh): the proof
   # that the greeter-started session orders the display import before
@@ -1021,8 +1030,9 @@ jobs:
   # its missing-font-plus-image fixture pinned by `test-check-assets`),
   # `test-snippets` (fenced toml/sh blocks are sound in `.md` and `.mdx`),
   # `test-mdx-twin` (the fixture `.mdx` converts to plain Markdown, broken
-  # variants trip the JSX gate) and `test-nix`
-  # (fenced nix blocks parse) — so a red gate fails this job, not the
+  # variants trip the JSX gate), `test-nix`
+  # (fenced nix blocks parse) and `test-tour-hero` (the homepage's tour
+  # video keeps its attributes, sources, budgets and credit) — so a red gate fails this job, not the
   # deploy. It also builds the design lab's bundle (nix/design-lab.nix,
   # its own derivation, with its bundle gate `check-bundle.mjs`) and serves
   # it at /lab/. Runs when `site/**` changes
@@ -1059,7 +1069,7 @@ jobs:
         run: |
           git ls-files -z '*.nix' | xargs -0 nix fmt -- --check
 
-      - name: nix build .#docs-site (builds the site, runs the llms, page-link, asset, snippet and mdx-twin gates)
+      - name: nix build .#docs-site (builds the site, runs the llms, page-link, asset, snippet, mdx-twin and tour-hero gates)
         id: build
         shell: bash
         run: |
