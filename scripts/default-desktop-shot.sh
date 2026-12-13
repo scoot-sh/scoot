@@ -61,6 +61,10 @@
 #              applied look), LOOK-picker-moved.png (two looks right and
 #              one wallpaper down, previewed live), LOOK-picker-state.json
 #              (its `state` reply), then Escape puts the look back
+#   CLIPBOARD  `1` also opens the clipboard picker over the desktop after
+#              the center, as `Super+v` runs it (`scootlaunch --dmenu` on
+#              a made-up `cliphist list`: `id<TAB>text`, newest first):
+#              LOOK-clipboard.png, the docs' clipboard-picker.png
 #   MEASURE    `1` also writes what lab/scripts/photo-contrast.mjs reads
 #              to measure text contrast on the composited pixels: each
 #              surface shot over exactly what lies under it
@@ -340,6 +344,19 @@ if [ -n "$MEASURE" ]; then
     printf ',"cards":'; cat "$geo/cards.json"; printf ',"center":'; cat "$geo/center.json"
     printf ',"resolved":'; cat "$geo/look.json"; printf '}\n'
   } >"$OUT/$LOOK-m-geometry.json"
+fi
+if [ "${CLIPBOARD:-}" = 1 ]; then
+  scootnotify msg center close >/dev/null 2>&1 || true
+  sleep 0.5
+  printf '4\tthree-third\n3\ttwo-second\n2\tone-first\n1\tpersist-one\n' |
+    scootlaunch --dmenu --prompt='clipboard: ' --no-run-if-empty --only-match \
+      >"$RT/clip-out.log" 2>"$RT/clip.log" & CLIP_PID=$!; PIDS="$PIDS $CLIP_PID"
+  sleep 2
+  scoot msg pointer move "$((W - 4))" "$((H - 4))" >/dev/null 2>&1 || true
+  sleep 0.5
+  scoot msg screenshot --out "$OUT/$LOOK-clipboard.png"
+  kill "$CLIP_PID" 2>/dev/null || true
+  ls -l "$OUT/$LOOK-clipboard.png"
 fi
 if [ "${PICKER:-}" = 1 ]; then
   scootnotify msg center close >/dev/null 2>&1 || true

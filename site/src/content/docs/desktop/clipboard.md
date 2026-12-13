@@ -22,10 +22,11 @@ Two watcher units (the clipboard and the primary selection) feed one
 history and run only in a scoot session; `wl-copy` and `wl-paste` are
 on `PATH`. The history keeps 100 entries by default, oldest dropped
 first, each at most 5 MB, byte for byte (trailing newlines and images
-survive). Press `Super+v`: the picker shows the newest first, Enter
-puts the picked entry back on the clipboard, then paste as usual.
+survive). Press `Super+v`: the picker shows the newest first, each
+entry's history number, then its text. Enter puts the picked entry back
+on the clipboard, then paste as usual.
 
-![The clipboard history picker over the session: four entries, newest first and highlighted, in the afterglow look](../../../assets/clipboard-picker.png)
+![The clipboard history picker over the session: four entries, each a history number then its text, newest first and highlighted, in the afterglow look](../../../assets/clipboard-picker.png)
 
 The history survives the app closing; the live selection does not. So
 `Ctrl+v` right after closing the source finds nothing: open the
