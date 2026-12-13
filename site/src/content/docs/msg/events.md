@@ -47,7 +47,7 @@ $ scoot msg subscribe lock
 {"type":"lock_changed","locked":true}
 $ scoot msg subscribe look
 {"type":"subscribed","events":["look"]}
-{"type":"look_changed","name":"hearth","source_hash":"9f2c"}
+{"type":"look_changed","name":"afterglow","source_hash":"9f2c"}
 $ scoot msg subscribe toast
 {"type":"subscribed","events":["toast"]}
 {"type":"toast","source":"clipboard","message":"Screenshot copied","muted":false,"position":"top_right","duration_ms":2200}

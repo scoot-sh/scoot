@@ -23,9 +23,8 @@ schedule by default (07:00 and 19:00, over 15 minutes), with no
 location lookup or network. It sleeps between transitions. For sunset
 where you are, use `gammastep` with `latitude` and `longitude`.
 
-The night temperature follows the look: hearth, sumi, frostline,
-graphite and matte-ink warm to 3400 K, afterglow and nocturne to
-3600 K, linen to 4200 K. Your `nightTemp` wins, and
+The night temperature follows the look: afterglow warms to 3600 K,
+linen to 4200 K. Your `nightTemp` wins, and
 `theme.targets.nightlight.enable = false` uses the plain 3500 K. The
 day stays 6500 K, which changes nothing.
 

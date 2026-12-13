@@ -250,7 +250,7 @@ file's directory. Default: unset, the state link.
 
 ```toml
 [look]
-layer = "/run/current-system/sw/share/scoot/rendered/hearth/bar.toml"
+layer = "/run/current-system/sw/share/scoot/rendered/afterglow/bar.toml"
 ```
 
 Reload: `scootbar msg reload` re-reads the file and the layer; `--look`

@@ -44,7 +44,7 @@ scoot msg windows
 scoot msg action focus-column left
 scoot msg reload
 scoot msg reload --wait-wallpaper
-scoot msg look-apply hearth
+scoot msg look-apply linen
 scoot msg looks
 scoot msg screenshot --out /tmp/shot.png
 scoot msg toast clipboard "Screenshot copied"
@@ -282,12 +282,12 @@ an ordinary `error`, never a plain reload.
 **`look_applied`**, the answer to `look-apply`:
 
 ```json
-{ "type": "look_applied", "name": "hearth",
+{ "type": "look_applied", "name": "afterglow",
   "applied": ["compositor"], "refused": [],
   "shadowed": ["appearance.focus_ring_active_color"] }
 ```
 
-- `name` is the look now active. A retired name (`ginger-night`) applies
+- `name` is the look now active. A retired name (`hearth`) applies
   the look that replaced it, and `name` is that look.
 - `applied` lists the apps reloaded, in order (`compositor`,
   `bar <display>`, …).
@@ -300,7 +300,7 @@ background and cursor on screen. The wallpaper follows through scootbg
 and is not waited on, so screenshot after `wait-idle` to see it. Only
 one swap runs at a time.
 
-A timed preview (`{"type":"look_apply","name":"hearth","for_ms":20000}`
+A timed preview (`{"type":"look_apply","name":"afterglow","for_ms":20000}`
 on the raw socket; `scoot msg` always sends a lasting swap) swaps back
 when the hold expires, unless a newer choice was made meanwhile. `0`
 holds nothing (a lasting swap). A restart drops a pending revert and
@@ -312,11 +312,11 @@ active look's name (`active`, or `null` with no recorded choice), and
 the session's state directory (`state_dir`).
 
 ```json
-{ "type": "looks", "active": "hearth",
+{ "type": "looks", "active": "afterglow",
   "state_dir": "/run/user/1000/scoot-look-wayland-1",
-  "looks": [{ "name": "hearth", "title": "Hearth",
+  "looks": [{ "name": "afterglow", "title": "Afterglow",
     "polarity": "dark", "origin": "shipped",
-    "source": "/prefix/share/scoot/looks/hearth" }] }
+    "source": "/prefix/share/scoot/looks/afterglow" }] }
 ```
 
 A request an older server does not know is answered with an ordinary

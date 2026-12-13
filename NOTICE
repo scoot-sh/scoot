@@ -109,11 +109,10 @@ artifacts and Nix outputs that carry looks/):
   (https://commons.wikimedia.org/wiki/File:Purple_sky_(Unsplash).jpg),
   listed in looks/linen/credits.json.
 
-The other shipped looks' wallpapers (looks/*/wallpaper.webp) are drawn by
-scoot's design lab from the scene specs beside them
-(looks/*/wallpaper.scene.json) and ship under this repository's MIT
-license, as do the screenshots of those looks (site/public/looks/,
-site/src/assets/*-preview.webp, *-desktop.webp).
+The screenshots of the shipped looks (site/public/looks/,
+site/src/assets/*-preview.webp, *-desktop.webp) show those wallpapers
+under the licences above; everything else in them is under this
+repository's MIT license.
 
 Looks retired in 0.8 used third-party images. Some screenshots in
 docs/assets/ and site/src/assets/ (the full-look, launcher, scootlaunch,

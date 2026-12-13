@@ -31,7 +31,7 @@ open picker exits 0 and prints `{"toggled":true}`.
 |---|---|
 | <kbd>←</kbd> <kbd>→</kbd>, <kbd>Ctrl</kbd>+<kbd>h</kbd> / <kbd>l</kbd> | the previous or next look |
 | <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Ctrl</kbd>+<kbd>k</kbd> / <kbd>j</kbd>, <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> | the previous or next wallpaper for the focused look |
-| letters, digits, space | filter the looks by name or title (a subsequence: `mi` finds Matte Ink) |
+| letters, digits, space | filter the looks by name or title (a subsequence: `ag` finds Afterglow) |
 | <kbd>Backspace</kbd> | delete the filter's last character |
 | <kbd>Enter</kbd> | keep the focused look and wallpaper, and close |
 | <kbd>Escape</kbd> | clear the filter; with no filter, put back what was there and close |
@@ -126,7 +126,7 @@ exiting 0 for `"ok": true` and 1 otherwise (or when no picker is open).
 scootlaunch --looks &
 scootlaunch --looks-msg state                 # where everything is
 scootlaunch --looks-msg 'focus linen'         # focus a look (it previews)
-scootlaunch --looks-msg 'wallpaper sumi'      # wear sumi's wallpaper
+scootlaunch --looks-msg 'wallpaper afterglow' # wear afterglow's wallpaper
 scootlaunch --looks-msg keep                  # keep it and close
 ```
 

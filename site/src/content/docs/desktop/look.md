@@ -22,22 +22,18 @@ catalog and no sync step.
 | Look | Compositor ring / background | Bar |
 |---|---|---|
 | `afterglow` (default) | gold ring `#f2b35c`, violet charcoal `#15131a` | violet charcoal, white and gold (80 % opaque) |
-| `hearth` | clay ring `#d97a54`, warm graphite `#1c1b1a` | graphite, warm white and clay |
 | `linen` | violet ring `#4b4588`, cloud white `#f5f1f4` | cloud white, violet ink and violet |
-| `nocturne` | periwinkle ring `#7da6ff`, indigo `#16161f` | indigo, lavender and periwinkle |
-| `sumi` | paper ring `#dcd7ba`, ink `#1f1f28` | ink, paper and gold |
-| `frostline` | rose-peach ring `#ffb199`, navy `#151b2e` | navy, white and rose-peach (55 % opaque) |
-| `graphite` | indigo ring `#7170ff`, near-black `#0f1011` | near-black, white and indigo |
-| `matte-ink` | amber ring `#e68e0d`, black `#121212`, square | black, grey and amber |
 
-Every look ships its wallpaper. An old look name (`ginger-night`,
-`moonrise`, `music-desk`, `radial-burst`, `vinyl-sunset`) still
-evaluates as the look that replaced it, with a warning (see
-[Theming](../scoot/theming.md#looks-from-before-08)).
+Every look ships its wallpaper. A retired look name (`frostline`,
+`graphite`, `hearth`, `matte-ink`, `nocturne`, `sumi`, and the older
+`ginger-night`, `moonrise`, `music-desk`, `radial-burst`,
+`vinyl-sunset`) still evaluates as the look that replaced it, with a
+warning (see
+[Theming](../scoot/theming.md#retired-looks)).
 
 `look = null` themes nothing. A look is presentation only (colors,
 fonts, opacity, shape, cursor, wallpaper); layout (gaps, column
-widths, module lists, binds) stays yours. Most shipped looks round
+widths, module lists, binds) stays yours. The shipped looks round
 window corners; to keep them square, set
 `settings.appearance.corner_radius = 0`.
 

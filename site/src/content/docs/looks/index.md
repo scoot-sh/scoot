@@ -6,9 +6,9 @@ description: "Pick a look, swap it live, and see what changes now and what chang
 List, inspect and swap the desktop's looks. A look is presentation only
 (colors, fonts, opacity, shape, cursor, the wallpaper): one choice themes
 the compositor, the bar and the wallpaper together. The format is
-[documented](../reference/look-format.md); the eight shipped looks are
-listed under [Theming](../scoot/theming.md), with the [older
-names](../scoot/theming.md#looks-from-before-08) they replace. Nothing
+[documented](../reference/look-format.md); the two shipped looks are
+listed under [Theming](../scoot/theming.md), with the [retired
+names](../scoot/theming.md#retired-looks) they replace. Nothing
 here needs Nix: a plain binary install lists, previews, applies and
 authors looks with these commands alone.
 
@@ -27,25 +27,25 @@ flag.
 
 ```sh
 scoot look list                       # the catalog, in search order
-scoot look show hearth              # tokens, wallpaper, fonts, contrast
-scoot look apply hearth             # render, validate, swap, reload
+scoot look show afterglow             # tokens, wallpaper, fonts, contrast
+scoot look apply afterglow            # render, validate, swap, reload
 scoot look next                       # step through the catalog (wraps)
 scoot look prev                       # step back through the catalog
 scoot look random                     # a look other than the active one
 scoot look pick                       # choose a look and wallpaper in the picker
-scoot look apply hearth --wallpaper sumi   # hearth, wearing sumi's wallpaper
-scoot look apply hearth --for 20    # preview 20 seconds, then revert
+scoot look apply afterglow --wallpaper linen  # afterglow, wearing linen's wallpaper
+scoot look apply afterglow --for 20   # preview 20 seconds, then revert
 scoot look current                    # the active look and shadowed keys
 scoot look wiring                     # the one-time setup still missing
 scoot look validate ./my-look         # check a directory without touching anything
 scoot look build ./my-look --out /tmp/my-look   # render without applying
 scoot look sync                       # follow the Nix declared default (below)
-scoot look new my-look --from hearth  # start a user look extending hearth
+scoot look new my-look --from afterglow   # start a user look extending afterglow
 scoot look watch ./my-look             # validate and apply on every save
 scoot look preview my-look --capture   # screenshot the look into preview.png
-scoot look auto --light linen --dark hearth --schedule 07:00/19:00   # switch by the clock
-scoot look auto --light linen --dark hearth --sun --latitude 51.5074 --longitude -0.1278   # switch at sunrise and sunset
-scoot look auto --light linen --dark hearth --follow-portal            # follow the desktop's light/dark setting
+scoot look auto --light linen --dark afterglow --schedule 07:00/19:00   # switch by the clock
+scoot look auto --light linen --dark afterglow --sun --latitude 51.5074 --longitude -0.1278   # switch at sunrise and sunset
+scoot look auto --light linen --dark afterglow --follow-portal            # follow the desktop's light/dark setting
 ```
 
 Global flags, on every command:
@@ -87,9 +87,9 @@ there is no daemon. It needs a systemd user manager. Pick one trigger:
 - `--follow-portal` swaps when the desktop's light/dark setting changes.
 
 ```sh
-scoot look auto --light linen --dark hearth --schedule 07:00/19:00
-scoot look auto --light linen --dark hearth --sun --latitude 51.5074 --longitude -0.1278
-scoot look auto --light linen --dark hearth --follow-portal
+scoot look auto --light linen --dark afterglow --schedule 07:00/19:00
+scoot look auto --light linen --dark afterglow --sun --latitude 51.5074 --longitude -0.1278
+scoot look auto --light linen --dark afterglow --follow-portal
 scoot look auto                # show what is installed
 scoot look auto --off          # remove everything it created
 ```
@@ -108,7 +108,7 @@ active, and it cancels a pending `--for` preview.
 
 `--schedule LIGHT_FROM/DARK_FROM` takes two different times as `HH:MM`
 (`00:00` to `23:59`, two digits each). `linen` applies from 07:00 to
-19:00 and `hearth` from 19:00 to 07:00; either window may cross
+19:00 and `afterglow` from 19:00 to 07:00; either window may cross
 midnight. Times are local. On a daylight-saving day, a boundary in the
 skipped hour does not fire and one in a repeated hour fires once. A
 boundary missed while the machine was off or you were logged out runs
@@ -124,7 +124,7 @@ Write a negative longitude as `--longitude=-0.1278` or as a separate
 word.
 
 ```sh
-scoot look auto --light linen --dark hearth --sun --latitude 40.7128 --longitude=-74.006
+scoot look auto --light linen --dark afterglow --sun --latitude 40.7128 --longitude=-74.006
 scoot look auto            # shows the place, the side due now and the next boundary
 ```
 
@@ -233,7 +233,7 @@ with the same arguments to repair the unit.
 > sign move the times by hours. `journalctl --user -u scoot-look-auto`
 > logs one `sun:` line per run.
 
-> **Symptom:** `` `hearth` is a dark look: --follow-portal needs a light look there``.
+> **Symptom:** `` `afterglow` is a dark look: --follow-portal needs a light look there``.
 > The names are the wrong way round (`scoot look list` shows each
 > polarity). Nothing was written.
 
@@ -285,10 +285,10 @@ compositor restart) it fails instead of applying.
 everything else:
 
 ```sh
-scoot look apply hearth --wallpaper sumi   # hearth's colors, sumi's picture
-scoot look apply hearth                    # still sumi's: kept with hearth
-scoot look apply linen                     # linen starts on its own
-scoot look apply hearth --wallpaper own    # back to hearth's own
+scoot look apply afterglow --wallpaper linen  # afterglow's colors, linen's picture
+scoot look apply afterglow                    # still linen's: kept with afterglow
+scoot look apply linen                        # linen starts on its own
+scoot look apply afterglow --wallpaper own    # back to afterglow's own
 ```
 
 | Value | Wears | Default |
@@ -303,7 +303,7 @@ catalog, or a look with no wallpaper, refuses before anything changes.
 If the lending look later leaves the catalog, `sync` falls back to the
 applied look's own wallpaper with a note.
 
-> **Symptom:** `cannot apply hearth: --wallpaper: no look named ...`.
+> **Symptom:** `cannot apply afterglow: --wallpaper: no look named ...`.
 > The name is not in the catalog: `scoot look list` shows the names.
 
 A swap reports what reloaded, what was skipped, and every shadowed key
@@ -474,7 +474,7 @@ These files must be regular files: a symlink inside the look directory
 (the directory itself may be a link) refuses, naming it:
 
 ```text
-refused: ~/.local/share/scoot/user-looks/hearth/apps/helix.toml is a symlink
+refused: ~/.local/share/scoot/user-looks/afterglow/apps/helix.toml is a symlink
 ```
 
 Copy the file into the look instead.
@@ -571,9 +571,9 @@ outputs = { self, ... }: {
 ```nix title="home.nix"
 # your configuration
 programs.scoot.looks = [
-  "hearth"
+  "afterglow"
   inputs.friend.lookPacks.default
-  ./my-looks/hearth-green        # a single look directory still works
+  ./my-looks/afterglow-green        # a single look directory still works
 ];
 ```
 
@@ -648,7 +648,7 @@ Start from a catalog look, then watch the directory while you edit it.
 Your own looks live in `~/.local/share/scoot/user-looks/<name>/`.
 
 ```sh
-scoot look new my-green --from hearth   # writes user-looks/my-green/look.toml
+scoot look new my-green --from afterglow  # writes user-looks/my-green/look.toml
 scoot look new dusk --from-image dusk.jpg # a whole look from your wallpaper
 scoot look watch ./my-green --no-toolkit  # validate and apply on every save
 scoot look preview my-green --capture     # screenshot the look into preview.png
@@ -670,7 +670,7 @@ image) and cannot be combined with `--from`.
 ```sh
 scoot look new dusk --from-image ~/Pictures/dusk.jpg          # polarity from the image
 scoot look new dusk-light --from-image ~/Pictures/dusk.jpg --light
-scoot look new dusk-glass --from-image ~/Pictures/dusk.jpg --base frostline
+scoot look new dusk-glass --from-image ~/Pictures/dusk.jpg --base afterglow
 scoot look new dusk-plain --from-image ~/Pictures/dusk.jpg --no-base
 scoot look apply dusk
 ```
@@ -737,7 +737,7 @@ Hand a look over as a tarball, or install one from a file or a git
 repository.
 
 ```sh
-scoot look export hearth --out hearth.tar   # a tarball of the source look
+scoot look export afterglow --out afterglow.tar # a tarball of the source look
 scoot look install ./handed-over                # a directory or a tarball
 scoot look install https://example.org/me/my-look   # a git repository
 scoot look target add ./pack                    # review a pack of app targets

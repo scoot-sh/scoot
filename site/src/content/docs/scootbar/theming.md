@@ -15,16 +15,16 @@ depth](./configure.md#shape-opacity-and-depth)), the workspaces pill keys
 and the per-module glyph icons; the full list is in [Look
 layer](./configure.md#look-layer). It never carries geometry, placement,
 module lists, commands or actions. `afterglow` (the default) takes a soft
-shadow and a 240 ms spring over an 80 % opaque bar; `matte-ink` takes no
-shadow and no motion. To keep the look's effects off (or on) whatever the
-look says, use [`[effects]`](./configure.md#effects-over-any-look).
+shadow and a 240 ms spring over an 80 % opaque bar; `linen` takes the
+same shadow and spring over an opaque paper bar. To keep the look's
+effects off (or on) whatever the look says, use [`[effects]`](./configure.md#effects-over-any-look).
 
 A bar without scoot has no state link. It pins a rendered fragment
 instead:
 
 ```toml
 [look]
-layer = "/run/current-system/sw/share/scoot/rendered/hearth/bar.toml"
+layer = "/run/current-system/sw/share/scoot/rendered/afterglow/bar.toml"
 ```
 
 Without Nix, render the fragment with `scoot-look build` and point
@@ -34,14 +34,8 @@ The shipped looks, and what each gives the bar:
 
 | Look | Bar colors |
 |---|---|
-| `hearth` | graphite, warm white and clay |
-| `linen` | cloud white, violet ink and violet |
-| `nocturne` | indigo, lavender and periwinkle |
 | `afterglow` (default) | violet charcoal, white and gold, 80 % opaque |
-| `sumi` | ink, paper and gold |
-| `frostline` | navy, white and rose-peach, 55 % opaque |
-| `graphite` | near-black, white and indigo |
-| `matte-ink` | black, grey and amber |
+| `linen` | cloud white, violet ink and violet |
 
 To opt out per target while the rest follows the look, use
 `programs.scoot.desktop.theme.targets.<name>.enable`, the namespace every

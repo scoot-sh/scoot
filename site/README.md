@@ -50,13 +50,13 @@ The Theming table (`src/assets/LOOK-preview.webp`, 1280x720), the home
 page's look strip (`public/looks/LOOK-480.webp`, 480x270) and the afterglow
 desktop shot (`src/assets/afterglow-desktop.webp`, 1920x1080)
 are native captures from `scripts/look-preview-shot.sh`. When a look's
-wallpaper or the desktop chrome changes, re-shoot all eight and the desktop
+wallpaper or the desktop chrome changes, re-shoot both looks and the desktop
 shot so they stay consistent. Inside the dev shell (it provides foot,
 busctl and dbus-daemon):
 
 ```sh
 devenv shell -- cargo build -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify
-for look in afterglow linen nocturne hearth sumi frostline graphite matte-ink; do
+for look in afterglow linen; do
   SYMBOLS_FONT=/path/to/SymbolsNerdFont-Regular.ttf devenv shell -- sh scripts/look-preview-shot.sh "$look" /tmp/shots
 done
 ```

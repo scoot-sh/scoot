@@ -627,8 +627,8 @@ icon = "★"
   page 1). A row past what the picker showed is refused. With no `scoot`
   on PATH the apply is refused too.
 - **`query`** reports the active look, the picker's page, and the names
-  it last showed: `{"active": "sumi", "page": 0, "pages": 1, "looks":
-  ["hearth", "sumi"]}`.
+  it last showed: `{"active": "linen", "page": 0, "pages": 1, "looks":
+  ["afterglow", "linen"]}`.
 
 > **Symptom:** the picker opens with no looks, or every `apply` is
 > refused. The catalog is empty: no `looks/` directory where the bar

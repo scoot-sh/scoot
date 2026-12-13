@@ -18,7 +18,7 @@ programs.scoot = {
 programs.scoot = {
   enable = true;
   desktop.enable = true;
-  look = "afterglow";  # or hearth, linen, nocturne, sumi, frostline, graphite, matte-ink
+  look = "afterglow";  # or linen
 };
 ```
 
