@@ -331,9 +331,11 @@ pub(crate) const LIB_EGL_SONAME: &str = "libEGL.so.1";
 ///
 /// Runs the load in [`super::loader`]'s forked helper with a deadline: a
 /// present-but-pathological library whose constructor never returns answers
-/// `Err` (naming the timeout) instead of hanging startup. See that module
-/// for why the helper is a forked process rather than a thread, and why the
-/// fork is sound at every call site.
+/// `Err` (naming the timeout) instead of hanging startup. A library already
+/// loaded in this process -- libEGL on every build after a session's first
+/// -- answers at once with no fork. See that module
+/// for why the helper is a forked process rather than a thread, and when
+/// the fork is sound.
 ///
 /// Smithay reaches libEGL through `libloading` behind a `LazyLock` whose
 /// miss handler is `.expect("Failed to load LibEGL")` (`ffi.rs:148` at the

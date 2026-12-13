@@ -14,18 +14,35 @@
 //! expiry and treats the library as unloadable, and the session falls back
 //! to the CPU renderer with a warning.
 //!
-//! ## Why `fork` is sound here
+//! ## A library already loaded here is not probed again
 //!
-//! Both callers run before the session serves anything: `tty::open_device`
-//! at startup (the event loop does not exist yet -- see the `set_var`
-//! safety note in `compositor::run`, which relies on the same fact) and on
-//! the seat-reconnect path (the event loop's own thread; the compositor
-//! spawns no worker threads -- the only `std::thread::spawn` under
-//! `compositor/` is `--nested`'s startup handshake helper and the test
-//! harnesses -- and every other child is a *process* via `State::spawn`).
-//! Forking a single-threaded process copies no lock state that another
+//! Before forking, the probe asks the loader whether the library is already
+//! mapped in this process (`dlopen` with `RTLD_NOLOAD`, which never loads
+//! anything and so runs no constructor). If it is, its constructors have
+//! already returned, so there is nothing left to hang on and the answer is
+//! `Loadable` with no helper. In a session that is every GLES build after
+//! the first (another output, a resize's fallback rebuild) and every
+//! seat-reconnect probe after startup's: libEGL was loaded by Smithay the
+//! first time.
+//!
+//! ## When `fork` is sound here
+//!
+//! So the helper is forked only for a library this process has not loaded
+//! yet, which in a session means its first probe, at startup: `tty::open_device`
+//! before the event loop exists (see the `set_var` safety note in
+//! `compositor::run`, which relies on the same fact), or the first GLES
+//! build on `--headless` and `--nested`. The compositor does start threads
+//! later -- the screenshot encoder (`scoot-shot`), the cursor theme worker
+//! (`scoot-cursor`), and `--nested`'s handshake and dma-buf feedback
+//! helpers -- and every other child is a *process* via `State::spawn`.
+//! Forking a process with no other threads copies no lock state another
 //! thread could hold, so the helper's `dlopen` cannot inherit a wedged
-//! loader lock. The one process-global `SIGCHLD` consumer,
+//! loader lock. Where a fork does happen with other threads alive (a probe
+//! of a library not yet loaded, mid-session, or any probe in the test
+//! harness), the worst the helper can inherit is a held lock: it then hangs
+//! or fails, the parent answers `TimedOut` or `Missing`, and the caller
+//! falls back as it would for a broken library. It cannot corrupt the
+//! parent. The one process-global `SIGCHLD` consumer,
 //! `child_reaper`, only ever `waitpid`s pids `State::spawn` tracked, never
 //! `-1`, so it cannot steal this helper's exit status; this module reaps
 //! the helper itself, so no zombie is ever left behind.
@@ -68,18 +85,49 @@ pub(crate) enum Probe {
 /// loader's reason when it fails fast, [`Probe::TimedOut`] when the helper
 /// had to be killed.
 ///
-/// The fork is only sound while this process is single-threaded (see the
-/// module doc). Both production callers hold that precondition. Tests run
-/// in a multithreaded harness, where forking around a `dlopen` could
-/// inherit a loader lock held by a sibling test thread -- so the
-/// hanging-library test accepts that shape (a wedged helper still answers
-/// `TimedOut`, which is the assertion) and the healthy-library assertions
-/// retry rather than failing a flake.
+/// A library already loaded in this process answers `Loadable` at once,
+/// with no helper (see the module doc).
+///
+/// The fork is only fully sound while this process has no other threads
+/// (see the module doc). Tests run in a multithreaded harness, where
+/// forking around a `dlopen` could inherit a loader lock held by a sibling
+/// test thread -- so the hanging-library test accepts that shape (a wedged
+/// helper still answers `TimedOut`, which is the assertion) and the
+/// healthy-library assertions retry rather than failing a flake.
 pub(crate) fn probe_library(soname: &str, timeout: Duration) -> Probe {
     let name = match CString::new(soname) {
         Ok(name) => name,
         Err(_) => return Probe::Missing("invalid library name".to_owned()),
     };
+    if already_loaded(&name) {
+        return Probe::Loadable;
+    }
+    probe_in_helper(&name, timeout)
+}
+
+/// Whether `name` is already mapped in this process.
+///
+/// `RTLD_NOLOAD` never loads anything, so it runs no constructor and cannot
+/// hang on a pathological library; `RTLD_LAZY` so that it does not change
+/// how an already-loaded library's symbols are bound. The reference it
+/// takes is dropped again at once.
+fn already_loaded(name: &CString) -> bool {
+    // SAFETY: the `CString` outlives the call; a non-null handle is closed
+    // exactly once; `dlerror` is cleared on the miss so the next caller's
+    // text is its own.
+    unsafe {
+        let handle = libc::dlopen(name.as_ptr(), libc::RTLD_LAZY | libc::RTLD_NOLOAD);
+        if handle.is_null() {
+            libc::dlerror();
+            return false;
+        }
+        libc::dlclose(handle);
+    }
+    true
+}
+
+/// The forked half of [`probe_library`], for a library not loaded here.
+fn probe_in_helper(name: &CString, timeout: Duration) -> Probe {
     let Some(pid) = spawn_helper() else {
         // No helper (pid/fd pressure): probe inline. A debug line rather than a
         // warning: the fallback below already says what the session is doing.
@@ -87,16 +135,17 @@ pub(crate) fn probe_library(soname: &str, timeout: Duration) -> Probe {
             error = %std::io::Error::last_os_error(),
             "loader probe could not fork; probing inline"
         );
-        return probe_inline(&name);
+        return probe_inline(name);
     };
     if pid == 0 {
         // The helper. Only `dlopen` and `_exit`, per the module doc -- and
         // no `dlclose`: the helper exits either way, so closing would only
         // run a pathological library's destructors for no reason.
         //
-        // SAFETY: the single-threaded precondition (module doc) means no
-        // other thread can hold loader state this `dlopen` needs; nothing
-        // else runs in the helper past this point.
+        // SAFETY: nothing else runs in the helper past this point. Where
+        // this process had no other threads at the fork, no lock this
+        // `dlopen` needs can be held; where it had (module doc), the worst
+        // is a helper that hangs or fails, which the parent answers.
         unsafe {
             let handle = libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
             libc::_exit(i32::from(handle.is_null()));
@@ -104,7 +153,7 @@ pub(crate) fn probe_library(soname: &str, timeout: Duration) -> Probe {
     }
     match wait_for_helper(pid, timeout) {
         Waited::Exited(0) => Probe::Loadable,
-        Waited::Exited(_) => Probe::Missing(load_failure_detail(&name)),
+        Waited::Exited(_) => Probe::Missing(load_failure_detail(name)),
         Waited::Gone => Probe::TimedOut,
     }
 }
@@ -287,6 +336,38 @@ mod tests {
         );
     }
 
+    /// A library this process has already loaded is answered by the loader,
+    /// not a helper: even a zero deadline -- which no forked helper can meet,
+    /// so it would answer `TimedOut` -- comes back `Loadable`. That is what
+    /// keeps every GLES build after a session's first, and every probe in a
+    /// test process where another test loaded libEGL, from forking a
+    /// process that has other threads.
+    #[test]
+    fn a_library_already_loaded_here_is_answered_without_a_helper() {
+        let soname = CString::new(super::super::gles::LIB_EGL_SONAME).expect("a soname");
+        // SAFETY: a plain load of the suite's libEGL (see `gles.rs`'s
+        // `libegl_loads_where_the_suite_runs`). The handle is deliberately
+        // never closed: other tests in this process may be using libEGL,
+        // and closing the last reference would unmap it under them.
+        let handle = unsafe { libc::dlopen(soname.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+        assert!(!handle.is_null(), "the suite needs a loadable libEGL");
+
+        assert!(already_loaded(&soname), "libEGL was just loaded here");
+        assert_eq!(
+            probe_library(super::super::gles::LIB_EGL_SONAME, Duration::ZERO),
+            Probe::Loadable,
+            "an already-loaded library must be answered without a helper"
+        );
+    }
+
+    /// The other side: a library this process has not loaded is not taken
+    /// for loaded, so it still goes to the helper and its deadline.
+    #[test]
+    fn a_library_not_loaded_here_is_not_taken_for_loaded() {
+        let missing = CString::new("libscoot-probe-no-such-library.so.1").expect("a soname");
+        assert!(!already_loaded(&missing));
+    }
+
     /// Builds a library whose ELF constructor never returns, then proves the
     /// probe fires its timeout and the process survives to probe again: the
     /// regression pin for a `--tty` startup hanging where it previously
@@ -339,7 +420,10 @@ mod tests {
     }
 
     /// The normal path's price, for the record CLAUDE.md asks for whenever a
-    /// change lands on a startup path: a fork plus one healthy `dlopen`.
+    /// change lands on a startup path: a fork plus one healthy `dlopen`
+    /// where libEGL is not yet loaded in the test process (nextest's
+    /// process per test), the `RTLD_NOLOAD` answer where another test has
+    /// loaded it (one-process `cargo test`). The line printed says which.
     /// Asserts nothing about time (a wall-clock threshold in CI is a flake,
     /// not a guarantee) -- run with `-- --nocapture` to read the numbers.
     #[test]
@@ -353,7 +437,14 @@ mod tests {
             assert_eq!(probe, Probe::Loadable, "the suite needs a loadable libEGL");
             best = best.min(elapsed);
         }
-        eprintln!("loader probe (fork + healthy libEGL dlopen): best of {ROUNDS} = {best:?}");
+        let path =
+            if already_loaded(&CString::new(super::super::gles::LIB_EGL_SONAME).expect("a soname"))
+            {
+                "already loaded here, no fork"
+            } else {
+                "fork + healthy libEGL dlopen"
+            };
+        eprintln!("loader probe ({path}): best of {ROUNDS} = {best:?}");
     }
 
     /// Compiles a tiny shared library whose constructor sleeps forever, in a
