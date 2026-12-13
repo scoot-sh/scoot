@@ -138,7 +138,7 @@ on-scroll-down = "next"
 
 [minimap]             # scoot only: the current workspace's columns
 max-width = 56        # the capsule's width, 16 to 512 logical pixels
-show-empty = true     # an empty capsule on an empty workspace (false hides it)
+show-empty = true     # an empty workspace keeps the room, drawn empty (false hides it)
 
 [window-title]
 show-app-id = false   # the app id after the title: "title - app"
