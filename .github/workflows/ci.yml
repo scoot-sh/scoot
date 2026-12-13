@@ -494,8 +494,8 @@ jobs:
                 lab/tests/fixtures/bound-text.json)
                   scootbar=true
                   lab=true ;;
-                # What decides a baked wallpaper's pixels: the renderer, the
-                # scene library and the lab's lockfile (three.js, the bake's
+                # What decides a scene's pixels: the renderer, the engine's
+                # test scenes and the lab's lockfile (three.js, the bake's
                 # playwright-core). The lab job and the GL determinism job
                 # (lab-gl), which renders scenes with them; the docs site too, which
                 # builds these sources into the bundle it serves at /lab/.

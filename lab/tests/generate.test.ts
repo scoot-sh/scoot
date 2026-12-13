@@ -355,12 +355,9 @@ describe("a seeded look carries none of its base look's colors", () => {
       expect(b.wallpaperFile?.name, base.name).toBe(b.wallpaper)
       const exported = JSON.parse(b.scene) as SceneSpec
       expect(Object.keys(exported.pin ?? {}), base.name).toEqual([])
-      // Named for the look once it is not the base's own picture (a pinned scene unpinned
-      // is another picture; an unpinned one is still the base's scene, under the base's name).
-      if (Object.keys(scene!.pin ?? {}).length) {
-        expect(exported.name, base.name).toBe(st.state.look.title)
-        expect(exported.description, base.name).toBeUndefined()
-      } else expect(exported.name, base.name).toBe(scene!.name)
+      // Named for the look, never the base scene's own name and description.
+      expect(exported.name, base.name).toBe(st.state.look.title)
+      expect(exported.description, base.name).toBeUndefined()
       expect(b.wallpaper, base.name).toBe(specFile(exported))
       const theirs = new Set([...hexes(base.source), ...pinsOf(scene)])
       expect([...hexes(b.toml), ...hexes(b.scene)].filter((h) => theirs.has(h)), base.name).toEqual([])
@@ -379,10 +376,14 @@ describe("a seeded look carries none of its base look's colors", () => {
     // The slot itself is untouched: only the export is named.
     expect(st.state.look.wallpaper?.image).toBe(specFile(st.state.look.lab!["wallpaper-scene"]!))
   })
-  it("a shipped look exported as it is keeps its scene's own name and description", () => {
-    const b = d.exportBundle("a") as { ok: true; scene: string; wallpaper: string }
-    expect(JSON.parse(b.scene)).toMatchObject({ name: sceneOf(SCENE_LOOK).name, description: sceneOf(SCENE_LOOK).description })
+  it("a look's own scene exported as it is is named after the look, keeps its file and still ships as wallpaper.scene.json", () => {
+    const b = d.exportBundle("a") as { ok: true; name: string; scene: string; wallpaper: string }
+    const exported = JSON.parse(b.scene) as SceneSpec
+    expect(exported.name).toBe(st.state.look.title)
+    expect(exported.description).toBeUndefined()
+    expect(exported.layers).toEqual(sceneOf(SCENE_LOOK).layers)
     expect(b.wallpaper).toBe("wallpaper.webp")
+    expect(d.bundleEntries(b as never, null).map((f) => f.name)).toContain(`scoot-looks/${b.name}/wallpaper.scene.json`)
   })
   it("an uploaded photo on a scene look is kept, says so, and is what the export ships", async () => {
     const jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRg=="

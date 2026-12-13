@@ -2115,8 +2115,7 @@ tab, or `lab.composeWallpaper`):
    numeric or enum param) with its values. **Generate** sweeps them
    (`lab.sweep`, four per call so every preview fits) on the default
    desktop, one window open. Each variant shows its critique (`clean`, or
-   its issues as sentences), its raster cost, and a note when it is a
-   look's own wallpaper (the same scene and seed); a refused variant shows
+   its issues as sentences) and its raster cost; a refused variant shows
    the reason. Shuffle deals distinct seeds.
 4. **Keep** composes the variant into the slot (`lab.generateFromSeeds`
    first with seeds, then `lab.composeWallpaper`). A scene that takes over
@@ -2143,8 +2142,7 @@ built lab (`CHROME=<chromium> node lab/scripts/generate-check.cjs lab/dist`,
 as for [the WebMCP check](#the-browser-check); CI's `lab` job runs it).
 
 An exported scene is named after the look (its title) and loses the base
-scene's description, unless it is a shipped look's own scene exported
-under that look's name. The name is part of the scene's hash, so the
+scene's description. The name is part of the scene's hash, so the
 exported `wallpaper-<hash>.webp` follows it. The slot itself keeps its
 file name.
 
