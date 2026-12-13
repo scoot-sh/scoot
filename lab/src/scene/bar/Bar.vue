@@ -14,7 +14,7 @@
 // `separators` draws the line in the ladder's hairline, at least 1 px.
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
 import { focusedWindow, state, focusWorkspace, workspace, type PopupKind } from "../../state"
-import { minimap, minimapMark } from "../layout"
+import { minimap, minimapMark, minimapOutline } from "../layout"
 import { useStrip } from "../strip"
 import { contrastRatio, rgba } from "../../tokens/color"
 import { cssEasing } from "../motion"
@@ -248,7 +248,10 @@ const mini = computed(() => {
     ...(plan.moreLeft ? [MINI.pad] : []),
     ...(plan.moreRight ? [MINI.pad + inner - dot] : []),
   ].map((dx) => ({ x: dx, y: MINI.pad + Math.floor((innerH - dot) / 2), d: dot }))
-  const outline = { x: plan.viewport.from, w: Math.min(MINI.width, plan.viewport.to - plan.viewport.from + 2 * MINI.pad) }
+  // An empty workspace keeps the capsule's width with no outline.
+  const outline = minimapOutline(columns.length)
+    ? { x: plan.viewport.from, w: Math.min(MINI.width, plan.viewport.to - plan.viewport.from + 2 * MINI.pad) }
+    : null
   return { width: MINI.width, h, radius, blockRadius, rects, dots, outline }
 })
 const agent = computed(() => {
@@ -408,7 +411,7 @@ defineExpose({ rgba })
                 :fill="r.fill"
               />
               <circle v-for="(d, di) in mini.dots" :key="`dot-${di}`" :cx="d.x + d.d / 2" :cy="d.y + d.d / 2" :r="d.d / 2" :fill="t.bar.colors.dim" />
-              <rect :x="mini.outline.x + 0.5" y="0.5" :width="mini.outline.w - 1" :height="mini.h - 1" :rx="mini.radius" fill="none" :stroke="t.bar.colors.dim" />
+              <rect v-if="mini.outline" :x="mini.outline.x + 0.5" y="0.5" :width="mini.outline.w - 1" :height="mini.h - 1" :rx="mini.radius" fill="none" :stroke="t.bar.colors.dim" />
             </svg>
           </div>
           <!-- tray -->
