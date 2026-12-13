@@ -76,3 +76,30 @@ fn the_note_names_both_looks() {
         "{note}"
     );
 }
+
+#[test]
+fn the_nix_modules_carry_the_same_retired_table() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nix/lib/look-shipped.nix");
+    let nix = std::fs::read_to_string(&path).expect("nix/lib/look-shipped.nix");
+    let start = nix.find("retired = {").expect("a `retired = {` table");
+    let body = &nix[start..];
+    let body = &body[..body.find("};").expect("the table closes")];
+    let mut pairs: Vec<(String, String)> = body
+        .lines()
+        .filter_map(|line| {
+            let (old, new) = line.trim().strip_suffix(';')?.split_once(" = ")?;
+            Some((
+                old.trim_matches('"').to_owned(),
+                new.trim_matches('"').to_owned(),
+            ))
+        })
+        .collect();
+    pairs.sort();
+    let mut rust: Vec<(String, String)> = RETIRED
+        .iter()
+        .map(|(old, new)| ((*old).to_owned(), (*new).to_owned()))
+        .collect();
+    rust.sort();
+    assert_eq!(pairs, rust, "retired.rs and look-shipped.nix disagree");
+}

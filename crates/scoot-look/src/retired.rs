@@ -8,7 +8,8 @@
 //! the catalog still holds under that name always wins (a user's own
 //! `hearth` is theirs), and only a name the catalog lacks follows its
 //! replacement, with [`note`] said once to the user. The Nix modules carry
-//! the same table (`nix/lib/look-shipped.nix`); change both together.
+//! the same table (`nix/lib/look-shipped.nix`); change both together (a
+//! test compares them).
 
 /// `(retired, replacement)`, every replacement a shipped look. The six
 /// looks built on agent-generated wallpapers (frostline to sumi) were
