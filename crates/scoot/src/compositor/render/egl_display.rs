@@ -59,10 +59,10 @@ fn registry() -> MutexGuard<'static, Vec<(GlesDevice, EGLDisplay)>> {
 /// The EGL display for `device`, opening it on the first call for that
 /// device and handing out a clone of the same display on every call after.
 ///
-/// `identity` must be `GlesDevice::of(&device)`; the caller has it already.
 /// A failure to open is returned and nothing is kept, so the next call for
 /// the device tries again.
-pub(super) fn shared_display(device: EGLDevice, identity: GlesDevice) -> Result<EGLDisplay, Error> {
+pub(super) fn shared_display(device: EGLDevice) -> Result<EGLDisplay, Error> {
+    let identity = GlesDevice::of(&device);
     let mut displays = registry();
     if let Some((_, display)) = displays.iter().find(|(known, _)| *known == identity) {
         return Ok(display.clone());

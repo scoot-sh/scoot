@@ -139,7 +139,7 @@ pub(super) struct GlesBackend {
 pub(crate) struct GlesDevice(usize);
 
 impl GlesDevice {
-    fn of(device: &EGLDevice) -> Self {
+    pub(super) fn of(device: &EGLDevice) -> Self {
         Self(device.get_device_handle() as usize)
     }
 }
@@ -380,7 +380,7 @@ fn build(
     height: i32,
     identity: GlesDevice,
 ) -> Result<GlesBackend, Box<dyn Error>> {
-    let display = super::egl_display::shared_display(device, identity)?;
+    let display = super::egl_display::shared_display(device)?;
     let context = EGLContext::new(&display)?;
     // SAFETY: the context must not be current on another thread. It was
     // created on this thread one line ago and has never been handed
