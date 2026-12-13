@@ -29,6 +29,11 @@
 #     manager nothing, a 50-re-exec storm (every `show` failing, the bus
 #     staying up, as a real `daemon-reexec` behaves) neither exits the
 #     launcher nor costs it a poll, and logout ends the wait at once;
+#   - the "asks nothing" counts (T7, T8, T13) start only once the
+#     loop's one re-ask is logged, since it races the backgrounded
+#     waiter by design; that gate still fails a launcher that polls
+#     every 0.2 s (T26) and never passes one that subscribes without
+#     re-asking (T27);
 #   - without `busctl` the wait falls back to the 1 s poll, loudly, and
 #     the session still works;
 #   - a transient resolve failure falls back for a second and re-engages
@@ -605,6 +610,49 @@ wait_blocked() {
     done
     bad "$1: launcher never entered the blocking unit wait"
 }
+# loop_rounds: "<waiters> <re-asks>" the launcher's blocking loop has
+# logged since its last unit resolve (`busctl call ... GetUnit`). The
+# resolve runs in the foreground right before the loop's first spawn, so
+# every line past it is the loop's; each round spawns one waiter, then
+# re-asks once (`show -p ActiveState`). Counted in calls.log line order,
+# each line one append, not by the shared sequence counter.
+loop_rounds() {
+    awk '
+        index($0, "GetUnit") { w = 0; s = 0; next }
+        index($0, ": busctl ") && index($0, " wait org.freedesktop.systemd1 ") { w++ }
+        index($0, "show -p ActiveState") { s++ }
+        END { printf "%d %d\n", w, s }
+    ' "$HARNESS_STATE/calls.log"
+}
+wait_settled() {
+    # wait_settled [tries]: the round wait_blocked saw has also logged its
+    # re-ask (re-asks >= waiters since the resolve), up to tries x 0.1 s
+    # (default ~10 s). wait_blocked alone is not enough before counting
+    # polls: the waiter is backgrounded and the re-ask runs beside it, so
+    # the re-ask may be logged after wait-ready -- inside a sample taken
+    # at once, where it reads as a poll. Returns 1, never bad(), so a test
+    # can prove a launcher that never re-asks cannot settle; settled_why
+    # says what was seen.
+    i=0
+    while [ "$i" -lt "${1:-100}" ]; do
+        r="$(loop_rounds)"
+        w="${r% *}"; s="${r#* }"
+        [ "$w" -ge 1 ] && [ "$s" -ge "$w" ] && return 0
+        "$REAL_SLEEP" 0.1
+        i=$((i + 1))
+    done
+    settled_why="$w waiter(s) subscribed, $s re-ask(s) after them"
+    return 1
+}
+idle_shows() {
+    # idle_shows <tag>: once the launcher is blocked and its one re-ask is
+    # logged, count its manager asks over 0.6 s into c1 -> c2. A blocked
+    # launcher asks nothing; any change is polling.
+    wait_settled || bad "$1: launcher never re-asked after subscribing ($settled_why)"
+    c1="$(show_count)"
+    "$REAL_SLEEP" 0.6
+    c2="$(show_count)"
+}
 kill_launcher() {
     kill "$1" 2>/dev/null
     i=0
@@ -746,10 +794,10 @@ ok "T7: session wait blocks in busctl wait on scoot.service's PropertiesChanged"
 # waiter runs in the background, so its log line races the foreground
 # re-ask by design. The ordering lives in the launcher -- spawn first,
 # ask after, `timeout 300` bounding the residual sliver -- and T9
-# proves the wait still ends at once.)
-c1="$(show_count)"
-"$REAL_SLEEP" 0.6
-c2="$(show_count)"
+# proves the wait still ends at once. The same race is why idle_shows
+# waits for that re-ask before it counts: T26 proves real polling still
+# fails here.)
+idle_shows "T7"
 [ "$c1" = "$c2" ] || bad "T7: idle session polled the manager $((c2 - c1)) times in 0.6 s (shows $c1 -> $c2)"
 ok "T7: idle session asks the manager nothing while blocked (shows steady at $c1)"
 RC="$(end_session)"
@@ -760,6 +808,7 @@ ok "T7: blocked session quits cleanly"
 new_test 8
 start_launcher
 wait_blocked "T8"
+wait_settled || bad "T8: launcher never re-asked after subscribing ($settled_why)"
 c1="$(show_count)"
 i=0
 while [ "$i" -lt 50 ]; do
@@ -874,9 +923,7 @@ rm -f "$HARNESS_STATE/bus-call-fail"
 wait_blocked "T13"
 wait_stderr "available after all" || bad "T13: recovered resolve did not re-engage loudly"
 ok "T13: the wait re-engages the moment the resolve succeeds"
-c1="$(show_count)"
-"$REAL_SLEEP" 0.6
-c2="$(show_count)"
+idle_shows "T13"
 [ "$c1" = "$c2" ] || bad "T13: re-engaged session polled $((c2 - c1)) times in 0.6 s (shows $c1 -> $c2)"
 ok "T13: re-engaged session asks nothing while blocked (shows steady at $c1)"
 RC="$(end_session)"
@@ -1239,6 +1286,53 @@ spawns="$(awk '
 ' "$LAUNCHER")"
 [ -z "$spawns" ] || bad "T25: background spawn under the launcher's traps (use spawn_untrapped): $spawns"
 ok "T25: every background child is forked through spawn_untrapped"
+
+# --- T26: the idle check still catches a launcher that really polls --
+# T7, T8 and T13 count asks only once the loop's one re-ask is logged
+# (wait_settled). That gate must not hide polling: the real launcher,
+# edited to reap its waiter and re-ask every 0.2 s instead of blocking,
+# must fail T7's check.
+new_test 26
+POLLER="$T/scoot-session-polling"
+# shellcheck disable=SC2016 # literal launcher text, expanded by the launcher
+sed 's|^        wait "\$_scoot_waiter"$|        reap_waiter; "$REAL_SLEEP" 0.2; continue|' "$LAUNCHER" >"$POLLER"
+chmod +x "$POLLER"
+# shellcheck disable=SC2016 # literal launcher text
+[ "$(grep -c -F '"$REAL_SLEEP" 0.2; continue' "$POLLER")" = 1 ] \
+    || bad "T26: could not turn the launcher's blocking wait into a 0.2 s poll"
+REAL_LAUNCHER="$LAUNCHER"
+LAUNCHER="$POLLER"
+start_launcher
+wait_blocked "T26"
+idle_shows "T26"
+[ "$c2" -gt "$c1" ] || bad "T26: a launcher polling every 0.2 s passed the idle check (shows steady at $c1)"
+ok "T26: a launcher polling every 0.2 s fails the idle check (shows $c1 -> $c2 in 0.6 s)"
+RC="$(end_session)"
+[ "$RC" = "0" ] || bad "T26: polling launcher exit $RC"
+LAUNCHER="$REAL_LAUNCHER"
+
+# --- T27: a launcher that never re-asks cannot settle -----------------
+# The gate waits for the re-ask that follows each subscribe; one that
+# subscribes and blocks without asking (check-free, missing a stop that
+# lands before the subscribe) must never settle, so T7 fails on it
+# instead of counting zero.
+new_test 27
+SILENT="$T/scoot-session-no-reask"
+awk '
+    /_scoot_waiter=\$_scoot_bg/ { armed = 1 }
+    armed && $0 == "    service_up \"$SERVICE\"" { print "    :"; armed = 0; edited++; next }
+    { print }
+    END { if (edited != 1) exit 1 }
+' "$LAUNCHER" >"$SILENT" || bad "T27: could not drop the launcher's re-ask after subscribing"
+chmod +x "$SILENT"
+LAUNCHER="$SILENT"
+start_launcher
+wait_blocked "T27"
+if wait_settled 20; then bad "T27: a launcher that never re-asks settled ($(loop_rounds))"; fi
+ok "T27: a launcher that subscribes without re-asking never settles ($settled_why)"
+pkill -TERM -P "$(cat "$T/pid")" 2>/dev/null
+wait_exit >/dev/null || bad "T27: no-re-ask launcher ignored TERM"
+LAUNCHER="$REAL_LAUNCHER"
 
 echo "---"
 echo "$PASS/$TOTAL asserts passed"

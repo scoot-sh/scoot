@@ -61,8 +61,10 @@ printf 'wifi-a\nwifi-b\n' | scootlaunch --dmenu --prompt='wifi: ' --no-run-if-em
 Stdin is read to EOF before the first frame (after 5 s, what arrived is
 shown). At most 1 MiB and 65,536 lines, each at most 4 KiB (longer lines
 are cut). Non-UTF-8 input is decoded lossily. There is no icon protocol:
-`foo\0icon\x1fbar` is one literal line. An empty query shows stdin
-order.
+`foo\0icon\x1fbar` is one literal line. A tab shows as spaces up to the
+next 8-column stop, as in fuzzel, so `cliphist list`'s `id<TAB>text`
+reads as two columns; the pick still prints the line as it arrived, tab
+included. An empty query shows stdin order.
 
 | Flag | Type / default | Example |
 |---|---|---|

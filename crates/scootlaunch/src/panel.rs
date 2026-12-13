@@ -2847,6 +2847,8 @@ mod bytes_tests;
 #[cfg(test)]
 mod closed_tests;
 #[cfg(test)]
+mod dmenu_pick_tests;
+#[cfg(test)]
 mod dmenu_staged_tests;
 #[cfg(test)]
 mod padding_tests;

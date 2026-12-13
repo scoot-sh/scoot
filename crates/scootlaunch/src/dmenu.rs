@@ -15,6 +15,11 @@
 //! break it with). A warmed-up keystroke allocates nothing (pinned by
 //! the test below).
 //!
+//! A row draws its line with each tab expanded to the next 8-column stop
+//! ([`tabs`]), as fuzzel does, so cliphist's `id<TAB>text` reads as two
+//! columns. Only the drawn copy changes: a pick prints the stdin line,
+//! tab included, and the matcher ranks the line itself.
+//!
 //! Keys follow fuzzel's dmenu meaning: typing filters; Up/Down,
 //! Ctrl+P/Ctrl+N and Tab/Shift+Tab move; PageUp/PageDown page;
 //! Ctrl+Home/Ctrl+End jump; Enter prints the selection (or, without
@@ -23,6 +28,7 @@
 //! exception); Escape dismisses. Plain Home/End stay in the entry.
 
 pub mod lines;
+pub mod tabs;
 
 #[cfg(test)]
 mod tests;
@@ -208,6 +214,13 @@ pub struct DmenuUi {
     span_scratch: Vec<(u32, u32)>,
     /// One highlight span buffer per visible slot, reused every rerank.
     highlight_slots: Vec<Vec<(u32, u32)>>,
+    /// One drawn copy per visible slot: the row's line with its tabs
+    /// expanded ([`tabs::expand_into`]), each sized once to
+    /// [`lines::MAX_LINE_BYTES`]. Refilled whenever the window moves.
+    drawn_slots: Vec<String>,
+    /// The window's first row when the slots were last filled: a key that
+    /// moves the selection inside the window refills nothing.
+    drawn_first: usize,
     only_match: bool,
     prompt_only: bool,
 }
@@ -256,7 +269,13 @@ impl DmenuUi {
             query_codes: Vec::new(),
             fold_scratch: String::new(),
             span_scratch: Vec::new(),
-            highlight_slots: vec![Vec::new(); slots],
+            highlight_slots: (0..slots)
+                .map(|_| Vec::with_capacity(scootui::entry::MAX_SPANS_PER_ROW))
+                .collect(),
+            drawn_slots: (0..slots)
+                .map(|_| String::with_capacity(lines::MAX_LINE_BYTES))
+                .collect(),
+            drawn_first: 0,
             only_match,
             prompt_only,
         };
@@ -316,9 +335,18 @@ impl DmenuUi {
         self.lines.get(index).map(String::as_str)
     }
 
-    /// The shown row's line: the draw reads through this, never a
-    /// `Vec`. Past the end is `""`.
+    /// The shown row's drawn text: its line with each tab expanded to
+    /// the next 8-column stop, so cliphist's `id<TAB>text` never reads
+    /// as one word. The draw reads through this, never a `Vec`. Past the
+    /// end is `""`. A visible row reads its slot's copy; a row outside
+    /// the window (never drawn) reads its raw line.
     pub fn row_text(&self, row: usize) -> &str {
+        let window = self.list.visible_range();
+        if window.contains(&row)
+            && let Some(drawn) = self.drawn_slots.get(row - window.start)
+        {
+            return drawn;
+        }
         self.displayed
             .get(row)
             .and_then(|line| self.lines.get(*line))
@@ -374,10 +402,12 @@ impl DmenuUi {
         }
         if keysym == KEY_TAB {
             self.list.select_next();
+            self.refresh_if_moved();
             return Outcome::Changed;
         }
         if keysym == KEY_SHIFT_TAB {
             self.list.select_prev();
+            self.refresh_if_moved();
             return Outcome::Changed;
         }
         // Plain Home/End are the entry's caret keys; the list takes them
@@ -386,6 +416,7 @@ impl DmenuUi {
         let for_the_entry =
             !ctrl && (keysym == scootui::entry::KEY_HOME || keysym == scootui::entry::KEY_END);
         if !for_the_entry && self.list.apply_key(keysym, ctrl) {
+            self.refresh_if_moved();
             return Outcome::Changed;
         }
         if self.entry.apply_key(keysym, ctrl, text) {
@@ -404,6 +435,7 @@ impl DmenuUi {
         } else {
             self.list.scroll_to(first.saturating_add(1));
         }
+        self.refresh_if_moved();
     }
 
     /// Clicks list row `row` (a position in the shown order, not a line
@@ -418,6 +450,7 @@ impl DmenuUi {
         if self.list.select(row).is_none() {
             return Outcome::Ignored;
         }
+        self.refresh_if_moved();
         match self.selected_line() {
             Some(line) => Outcome::Print(Print::Line(line)),
             None => Outcome::Ignored,
@@ -445,6 +478,38 @@ impl DmenuUi {
         }
         self.list.set_count(self.displayed.len());
         self.list.select(0);
+        self.refresh_window();
+    }
+
+    /// [`DmenuUi::refresh_window`] when a key, the wheel or a click
+    /// moved the window; a move inside it changes nothing drawn. The
+    /// row count only changes on a rerank, which always refills, so the
+    /// first row alone says whether the window moved.
+    fn refresh_if_moved(&mut self) {
+        if self.list.first_visible() != self.drawn_first {
+            self.refresh_window();
+        }
+    }
+
+    /// Refills what the window draws: each visible row's tab-expanded
+    /// copy and its highlights. Runs on every rerank and whenever the
+    /// window moves, so a row scrolled into view is never drawn from a
+    /// stale slot or without its highlights. At most one copy per
+    /// visible row, into buffers sized at open: no allocation.
+    fn refresh_window(&mut self) {
+        self.drawn_first = self.list.first_visible();
+        for (slot, row) in self.list.visible_range().enumerate() {
+            let Some(drawn) = self.drawn_slots.get_mut(slot) else {
+                break;
+            };
+            let line = self
+                .displayed
+                .get(row)
+                .and_then(|line| self.lines.get(*line))
+                .map(String::as_str)
+                .unwrap_or("");
+            tabs::expand_into(line, lines::MAX_LINE_BYTES, drawn);
+        }
         self.rehighlight();
     }
 
@@ -497,10 +562,22 @@ impl DmenuUi {
                 continue;
             };
             for (start, end) in self.span_scratch.iter().copied() {
-                if let Some(byte_span) =
+                // The list keeps this many per row; more would only grow
+                // the slot.
+                if spans.len() >= scootui::entry::MAX_SPANS_PER_ROW {
+                    break;
+                }
+                if let Some((lo, hi)) =
                     crate::ui::byte_span(line, &row.name_folded, &mut self.fold_scratch, start, end)
                 {
-                    spans.push(byte_span);
+                    // Onto the drawn text: a tab before the span widens
+                    // it to spaces ([`tabs::display_offset`]).
+                    let cap = lines::MAX_LINE_BYTES;
+                    let lo = tabs::display_offset(line, lo as usize, cap) as u32;
+                    let hi = tabs::display_offset(line, hi as usize, cap) as u32;
+                    if lo < hi {
+                        spans.push((lo, hi));
+                    }
                 }
             }
         }
