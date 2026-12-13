@@ -53,7 +53,7 @@ const OWN = "current"
 const scenes = computed(() => {
   const own = state.look.lab?.["wallpaper-scene"]
   const looks = listed.ok ? listed.scenes.map((s) => ({ name: s.name, title: s.title, gl: s.gl })) : []
-  return own ? [{ name: OWN, title: "A's own scene", gl: usesGl(own) }, ...looks.filter((s) => s.name !== OWN)] : looks
+  return own ? [{ name: OWN, title: "slot A's own scene", gl: usesGl(own) }, ...looks.filter((s) => s.name !== OWN)] : looks
 })
 watchEffect(() => {
   if (!scenes.value.some((s) => s.name === chosen.value)) chosen.value = scenes.value.find((s) => s.name === state.basePreset)?.name ?? scenes.value[0]?.name ?? ""
@@ -61,7 +61,7 @@ watchEffect(() => {
 
 function load() {
   const own = chosen.value === OWN ? state.look.lab?.["wallpaper-scene"] : undefined
-  const r = own ? { ok: true as const, name: "A's own", scene: JSON.parse(JSON.stringify(own)) } : lab.presetScene(chosen.value)
+  const r = own ? { ok: true as const, name: OWN, scene: JSON.parse(JSON.stringify(own)) } : lab.presetScene(chosen.value)
   if (!r.ok) {
     status.value = `Not loaded: ${r.error}`
     return
@@ -71,7 +71,7 @@ function load() {
   idMap.value = null
   // A new text starts at its top left, not where the old one was scrolled to.
   void nextTick(() => area.value?.scrollTo(0, 0))
-  status.value = `Loaded ${r.name}'s scene.`
+  status.value = r.name === OWN ? "Loaded slot A's own scene." : `Loaded ${r.name}'s scene.`
 }
 
 /** The text as JSON, or a result that says where it stopped parsing. */
@@ -170,7 +170,7 @@ const variantNames = computed(() => {
   <div class="stack">
     <Section title="Load" note="Start from slot A's own scene or a look's own. Loading replaces the text below.">
       <p v-if="!scenes.length" class="help wide">
-        Nothing to load: slot A wears no scene, no look in the catalog wears one (the shipped looks wear photographs), and the lab ships no scene library. Write a scene below, or paste one.
+        Nothing to load: slot A wears no scene, and no look in the catalog wears one (the shipped looks wear photographs). Write a scene below, or paste one.
       </p>
       <div class="l-field wide">
         <label class="l-label">scene</label>

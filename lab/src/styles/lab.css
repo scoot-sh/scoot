@@ -111,6 +111,17 @@ button {
 .l-chip.l-primary:hover {
   background: #e3876a;
 }
+/* A disabled chip reads as unavailable: no fill, dimmed, no hover. */
+.l-chip:disabled,
+.l-chip[data-disabled],
+.l-chip.l-primary:disabled,
+.l-chip.l-primary[data-disabled] {
+  background: rgb(255 255 255 / 0.04);
+  color: var(--lab-dim);
+  font-weight: 500;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 
 /* ui-sdk Select content and other popups in the chrome. */
 .l-menu {
