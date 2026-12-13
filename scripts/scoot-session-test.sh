@@ -86,7 +86,23 @@ done
 PASS=0
 TOTAL=0
 ok() { TOTAL=$((TOTAL + 1)); PASS=$((PASS + 1)); echo "ok: $1"; }
-bad() { TOTAL=$((TOTAL + 1)); echo "FAIL: $1" >&2; for p in $(jobs -p 2>/dev/null); do kill "$p" 2>/dev/null || true; done; [ -n "$KEEP" ] || rm -rf "$ROOT"; exit 1; }
+# bad: fail. The running test's launcher is TERMed first, while its
+# start_launcher subshell still parents it (killing the subshell first
+# would orphan it out of reach): T27's edited launcher never sees the
+# service stop and would loop on after the harness exits. Only a
+# launcher with no exit code yet is signalled, so a reused pid is not.
+bad() {
+    TOTAL=$((TOTAL + 1)); echo "FAIL: $1" >&2
+    if [ -n "${T:-}" ] && [ -f "$T/pid" ] && [ ! -f "$T/exit-code" ]; then
+        pkill -TERM -P "$(cat "$T/pid")" 2>/dev/null || true
+        # Its cleanup talks to the fakes: let it finish (~2 s at most)
+        # before $ROOT goes, or it retries a missing manager for 10 s.
+        i=0
+        while [ ! -f "$T/exit-code" ] && [ "$i" -lt 20 ]; do "$REAL_SLEEP" 0.1; i=$((i + 1)); done
+    fi
+    for p in $(jobs -p 2>/dev/null); do kill "$p" 2>/dev/null || true; done
+    [ -n "$KEEP" ] || rm -rf "$ROOT"; exit 1
+}
 [ -x "$LAUNCHER" ] || { echo "launcher not executable: $LAUNCHER" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "needs python3 (unix sockets)" >&2; exit 2; }
 
@@ -625,8 +641,9 @@ loop_rounds() {
     ' "$HARNESS_STATE/calls.log"
 }
 wait_settled() {
-    # wait_settled [tries]: the round wait_blocked saw has also logged its
-    # re-ask (re-asks >= waiters since the resolve), up to tries x 0.1 s
+    # wait_settled [tries]: the loop has re-asked at least once and as
+    # often as it subscribed (re-asks >= waiters since the resolve, and
+    # >= 1: a waiter killed before it logs never counts), up to tries x 0.1 s
     # (default ~10 s). wait_blocked alone is not enough before counting
     # polls: the waiter is backgrounded and the re-ask runs beside it, so
     # the re-ask may be logged after wait-ready -- inside a sample taken
@@ -637,7 +654,7 @@ wait_settled() {
     while [ "$i" -lt "${1:-100}" ]; do
         r="$(loop_rounds)"
         w="${r% *}"; s="${r#* }"
-        [ "$w" -ge 1 ] && [ "$s" -ge "$w" ] && return 0
+        [ "$s" -ge 1 ] && [ "$s" -ge "$w" ] && return 0
         "$REAL_SLEEP" 0.1
         i=$((i + 1))
     done
@@ -652,11 +669,6 @@ idle_shows() {
     c1="$(show_count)"
     "$REAL_SLEEP" 0.6
     c2="$(show_count)"
-}
-kill_launcher() {
-    kill "$1" 2>/dev/null
-    i=0
-    while kill -0 "$1" 2>/dev/null && [ "$i" -lt 50 ]; do "$REAL_SLEEP" 0.1; i=$((i + 1)); done
 }
 
 # --- T1: happy path ------------------------------------------------
@@ -1291,7 +1303,10 @@ ok "T25: every background child is forked through spawn_untrapped"
 # T7, T8 and T13 count asks only once the loop's one re-ask is logged
 # (wait_settled). That gate must not hide polling: the real launcher,
 # edited to reap its waiter and re-ask every 0.2 s instead of blocking,
-# must fail T7's check.
+# must fail T7's check. No wait_blocked here: the edit reaps each
+# waiter as soon as its re-ask returns, so on a loaded runner every
+# waiter can die before it stamps wait-ready. The gate is the poller's
+# own activity instead: its resolve, then wait_settled's re-ask.
 new_test 26
 POLLER="$T/scoot-session-polling"
 # shellcheck disable=SC2016 # literal launcher text, expanded by the launcher
@@ -1303,7 +1318,7 @@ chmod +x "$POLLER"
 REAL_LAUNCHER="$LAUNCHER"
 LAUNCHER="$POLLER"
 start_launcher
-wait_blocked "T26"
+wait_log "GetUnit" || bad "T26: polling launcher never resolved its unit wait"
 idle_shows "T26"
 [ "$c2" -gt "$c1" ] || bad "T26: a launcher polling every 0.2 s passed the idle check (shows steady at $c1)"
 ok "T26: a launcher polling every 0.2 s fails the idle check (shows $c1 -> $c2 in 0.6 s)"
