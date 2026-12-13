@@ -19,6 +19,10 @@ __pycache__/
 /site/dist/
 /site/.astro/
 
+# scripts/promo-site-assets.sh stages its output here; a run killed
+# mid-copy can leave it behind.
+/.promo-site-assets.stage/
+
 # libFuzzer drops reproducers in its working directory when a `-fork` run
 # ignores its `-artifact_prefix` (crates/scootbg/fuzz/README.md): a crash
 # worth keeping is copied to fuzz/regressions/ by hand, never committed

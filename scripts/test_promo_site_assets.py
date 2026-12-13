@@ -202,6 +202,20 @@ class PromoSiteAssets(unittest.TestCase):
         (self.set / "run.json").write_text(json.dumps({"mode": "stitch", "clips": []}))
         self.assert_refused("release binaries", "--built-from", self.commit, str(self.set))
 
+    def test_a_run_json_that_is_not_json_is_refused_as_not_json(self):
+        (self.set / "run.json").write_text('{"binaries": "release",')
+        self.assert_refused("is not JSON", "--built-from", self.commit, str(self.set))
+        result = self.run_script("--built-from", self.commit, str(self.set))
+        self.assertNotIn("release binaries", result.stderr)
+
+    def test_a_run_json_that_is_not_an_object_is_refused_as_not_an_object(self):
+        for text in ("[]", "null", '"release"', ""):
+            with self.subTest(run_json=text):
+                (self.set / "run.json").write_text(text)
+                self.assert_refused("not a JSON object", "--built-from", self.commit, str(self.set))
+                result = self.run_script("--built-from", self.commit, str(self.set))
+                self.assertNotIn("release binaries", result.stderr)
+
     def test_a_set_whose_shown_commit_was_not_pinned_is_refused(self):
         self.write_run(commit_pinned=False)
         self.assert_refused("PROMO_COMMIT", "--built-from", self.commit, str(self.set))
@@ -274,6 +288,18 @@ class CommittedTour(unittest.TestCase):
             info = probe(REPO / "site/public/tour" / name)
             self.assertEqual([s["codec_type"] for s in info["streams"]], ["video"], name)
             self.assertEqual(info["streams"][0]["width"], 1280, name)
+
+
+class StageDir(unittest.TestCase):
+    """The script stages its output in the repo root; a killed run must not
+    leave something `git add -A` would commit."""
+
+    def test_the_stage_dir_is_gitignored(self):
+        result = subprocess.run(
+            ["git", "-C", str(REPO), "check-ignore", "-q", ".promo-site-assets.stage/tour.mp4"],
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, ".promo-site-assets.stage/ must be in .gitignore")
 
 
 if __name__ == "__main__":
