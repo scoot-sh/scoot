@@ -6,15 +6,18 @@
 // It checks the built `dist/index.html`:
 //   - the page holds one `<video>`, in one tour figure
 //     (`figure.home-tour`) after the hero: muted, looping, inline, with
-//     native controls, a poster and a fixed size, and no `autoplay` attribute
-//     (the inline script turns autoplay on only when the visitor has not
-//     asked for reduced motion, so no-JS and reduced-motion visitors get
-//     the poster and a play control);
+//     native controls, a poster, a fixed size and `preload="none"`, and no
+//     `autoplay` attribute (the inline script starts it only when the
+//     visitor has not asked for reduced motion, so no-JS and
+//     reduced-motion visitors get the poster and a play control, and
+//     nobody downloads it before scrolling to it);
 //   - its sources are WebM first, then MP4, and both files exist;
 //   - the videos and the poster stay within their size budgets;
-//   - its inline script, run under node:vm against a stub video and
-//     `matchMedia`, plays at load only without reduced motion, pauses
-//     when reduced motion turns on, and plays when it turns off;
+//   - its inline script, run under node:vm against a stub video,
+//     `matchMedia` and IntersectionObserver (MOTION_CASES), plays only
+//     without reduced motion and once the tour is in view, pauses when
+//     reduced motion turns on, and when it turns off plays again only if
+//     the script paused it, never after the visitor's own pause;
 //   - the figure's caption credits the wallpaper (ESO/M. Kornmesser,
 //     CC BY 4.0) and links the commit `tour/tour.json` records.
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -32,70 +35,183 @@ export const MAX_POSTER_BYTES = 250_000;
 const failures = [];
 const fail = (message) => failures.push(message);
 
-// Runs the tour's inline script once per case: the visitor's reduced-motion
-// preference at load (`reduce`), then optionally a change to `later`.
-// Returns what went wrong, so a negated condition or an unconditional
-// `play()` both fail.
+// Runs the tour's inline script against a stub video, `matchMedia` and
+// (optionally) IntersectionObserver, then walks a list of steps. The stub
+// behaves like a browser: `play()` and `pause()` change `paused` at once
+// but fire their `play`/`pause` events later (a queued task), so the steps
+// flush events between actions, and a step can flush before or after the
+// next one to try both orders. Returns what went wrong, so a negated
+// condition, an unconditional `play()` or a replay after the visitor's
+// pause all fail.
+//
+// Steps: 'flush' (deliver queued events), 'visitorPause', 'visitorPlay'
+// (the native controls), 'reduceOn', 'reduceOff' (the OS setting changes),
+// 'intoView' (the tour scrolls into the viewport).
+export function runMotionScript(source, { reduce, observer = false, steps = [] }) {
+  const problems = [];
+  const calls = [];
+  const queue = [];
+  const handlers = { play: [], pause: [] };
+  const video = {
+    paused: true,
+    play() {
+      calls.push('play');
+      if (video.paused) {
+        video.paused = false;
+        queue.push('play');
+      }
+      return Promise.resolve();
+    },
+    pause() {
+      calls.push('pause');
+      if (!video.paused) {
+        video.paused = true;
+        queue.push('pause');
+      }
+    },
+    addEventListener(type, fn) {
+      if (handlers[type]) handlers[type].push(fn);
+    },
+  };
+  // Queued work: a media event name, or a function (an observer callback).
+  const flush = () => {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      if (typeof item === 'function') item();
+      else for (const fn of handlers[item]) fn({ type: item });
+    }
+  };
+  const listeners = [];
+  const query = {
+    matches: reduce,
+    media: '(prefers-reduced-motion: reduce)',
+    addEventListener: (type, fn) => type === 'change' && listeners.push(fn),
+    addListener: (fn) => listeners.push(fn),
+  };
+  const observers = [];
+  const context = {
+    document: { querySelector: (selector) => (selector.includes('video') ? video : null) },
+    matchMedia: (media) => {
+      if (media !== '(prefers-reduced-motion: reduce)') {
+        problems.push(`asked matchMedia for "${media}"`);
+      }
+      return query;
+    },
+  };
+  if (observer) {
+    context.IntersectionObserver = class {
+      constructor(callback) {
+        this.callback = callback;
+        this.targets = [];
+        observers.push(this);
+      }
+      // Browsers call back once, soon after observe(), with the target's
+      // current state: here out of view, as the tour is below the fold on
+      // a desktop. A script that plays on that first callback fails.
+      observe(target) {
+        this.targets.push(target);
+        queue.push(() => {
+          if (this.targets.includes(target)) {
+            this.callback([{ target, isIntersecting: false }], this);
+          }
+        });
+      }
+      disconnect() {
+        this.targets = [];
+      }
+    };
+  }
+  try {
+    vm.runInNewContext(source, context, { timeout: 1000 });
+  } catch (error) {
+    problems.push(`threw: ${error.message}`);
+    return { problems, calls, paused: video.paused };
+  }
+  flush();
+  const atLoad = calls.splice(0);
+  const setReduce = (matches) => {
+    query.matches = matches;
+    if (listeners.length === 0) problems.push('listens for no change to the preference');
+    for (const fn of listeners) fn({ matches, media: query.media });
+  };
+  for (const step of steps) {
+    if (step === 'flush') flush();
+    else if (step === 'visitorPause') {
+      video.paused = true;
+      queue.push('pause');
+    } else if (step === 'visitorPlay') {
+      video.paused = false;
+      queue.push('play');
+    } else if (step === 'reduceOn') setReduce(true);
+    else if (step === 'reduceOff') setReduce(false);
+    else if (step === 'intoView') {
+      for (const o of observers) {
+        if (o.targets.length > 0) {
+          o.callback(o.targets.map((target) => ({ target, isIntersecting: true })), o);
+        }
+      }
+    } else throw new Error(`unknown step ${step}`);
+  }
+  flush();
+  return { problems, atLoad, calls, paused: video.paused, observed: observers.length > 0 };
+}
+
+// Every case the script must get right: the start (reduced motion or not,
+// in view or not) and the full matrix of how the video came to be paused or
+// playing (the visitor, reduced motion, or playing) by each change to the
+// setting. `paused` is where the video must end; `never` is a call it must
+// not make after load.
+export const MOTION_CASES = [
+  { name: 'without reduced motion it plays at load', reduce: false, steps: [], paused: false, atLoad: 'play' },
+  { name: 'with reduced motion it does not play at load', reduce: true, steps: [], paused: true, never: 'play' },
+  // Playing on its own.
+  { name: 'playing, then reduced motion turns on: it pauses', reduce: false, steps: ['reduceOn'], paused: true, never: 'play' },
+  { name: 'playing, then reduced motion turns off: it keeps playing', reduce: false, steps: ['reduceOff'], paused: false, never: 'pause' },
+  // Playing because the visitor pressed play under reduced motion.
+  { name: "the visitor's play under reduced motion, then it turns off: it keeps playing", reduce: true, steps: ['visitorPlay', 'flush', 'reduceOff'], paused: false, never: 'pause' },
+  { name: "the visitor's play, then reduced motion turns on: it pauses", reduce: false, steps: ['visitorPause', 'flush', 'visitorPlay', 'flush', 'reduceOn'], paused: true, never: 'play' },
+  // Paused by reduced motion.
+  { name: 'paused by reduced motion at load, then it turns off: it plays', reduce: true, steps: ['reduceOff'], paused: false },
+  { name: 'paused by reduced motion mid-play, then it turns off: it plays', reduce: false, steps: ['reduceOn', 'flush', 'reduceOff'], paused: false },
+  { name: 'paused by reduced motion, before its pause event, it turns off: it plays', reduce: false, steps: ['reduceOn', 'reduceOff'], paused: false },
+  { name: 'paused by reduced motion, then it turns on again: it stays paused', reduce: true, steps: ['reduceOn'], paused: true, never: 'play' },
+  // Paused by the visitor.
+  { name: "the visitor's pause, then reduced motion turns on: it stays paused", reduce: false, steps: ['visitorPause', 'flush', 'reduceOn'], paused: true, never: 'play' },
+  { name: "the visitor's pause, then reduced motion turns on and off: it stays paused", reduce: false, steps: ['visitorPause', 'flush', 'reduceOn', 'flush', 'reduceOff'], paused: true, never: 'play' },
+  { name: "the visitor's pause, then reduced motion turns on and off before any event: it stays paused", reduce: false, steps: ['visitorPause', 'flush', 'reduceOn', 'reduceOff'], paused: true, never: 'play' },
+  { name: "the visitor's play and pause under reduced motion, then it turns off: it stays paused", reduce: true, steps: ['visitorPlay', 'flush', 'visitorPause', 'flush', 'reduceOff'], paused: true, never: 'play' },
+  { name: "paused and resumed by reduced motion, then the visitor's pause, then reduced motion turns on and off: it stays paused", reduce: false, steps: ['reduceOn', 'flush', 'reduceOff', 'flush', 'visitorPause', 'flush', 'reduceOn', 'flush', 'reduceOff'], paused: true },
+  { name: "the visitor's pause, then a spurious change with no reduced motion: it stays paused", reduce: false, steps: ['visitorPause', 'flush', 'reduceOff'], paused: true, never: 'play' },
+  // Started from an IntersectionObserver, so a visitor who never scrolls
+  // to the tour never loads it.
+  { name: 'out of view at load it does not play, after the first observer callback either', reduce: false, observer: true, steps: ['flush'], paused: true, never: 'play', atLoad: 'none' },
+  { name: 'scrolled into view it plays', reduce: false, observer: true, steps: ['intoView'], paused: false },
+  { name: 'scrolled into view under reduced motion it does not play', reduce: true, observer: true, steps: ['intoView'], paused: true, never: 'play' },
+  { name: 'reduced motion turns off before the tour is in view: it waits', reduce: true, observer: true, steps: ['reduceOff'], paused: true, never: 'play' },
+  { name: 'reduced motion turns off before the tour is in view: it plays once it is', reduce: true, observer: true, steps: ['reduceOff', 'intoView'], paused: false },
+  { name: "the visitor's pause before the tour scrolled in stays", reduce: false, observer: true, steps: ['visitorPlay', 'flush', 'visitorPause', 'flush', 'intoView'], paused: true, never: 'play' },
+];
+
 export function checkMotionScript(source) {
   const problems = [];
-  const run = (reduce, later) => {
-    const calls = [];
-    const video = {
-      play() {
-        calls.push('play');
-        return Promise.resolve();
-      },
-      pause() {
-        calls.push('pause');
-      },
-    };
-    const listeners = [];
-    const query = {
-      matches: reduce,
-      media: '(prefers-reduced-motion: reduce)',
-      addEventListener: (type, fn) => type === 'change' && listeners.push(fn),
-      addListener: (fn) => listeners.push(fn),
-    };
-    const context = {
-      document: { querySelector: (selector) => (selector.includes('video') ? video : null) },
-      matchMedia: (media) => {
-        if (media !== '(prefers-reduced-motion: reduce)') {
-          problems.push(`asked matchMedia for "${media}"`);
-        }
-        return query;
-      },
-    };
-    try {
-      vm.runInNewContext(source, context, { timeout: 1000 });
-    } catch (error) {
-      problems.push(`threw: ${error.message}`);
-      return { atLoad: calls, afterChange: [] };
+  for (const c of MOTION_CASES) {
+    const result = runMotionScript(source, c);
+    for (const problem of result.problems) problems.push(`${c.name}: ${problem}`);
+    if (result.paused !== c.paused) {
+      problems.push(`${c.name}: ended ${result.paused ? 'paused' : 'playing'} (calls after load [${result.calls}])`);
     }
-    const atLoad = calls.splice(0);
-    if (later !== undefined) {
-      query.matches = later;
-      if (listeners.length === 0) problems.push('listens for no change to the preference');
-      for (const fn of listeners) fn({ matches: later, media: query.media });
+    if (c.never && result.calls.includes(c.never)) {
+      problems.push(`${c.name}: called ${c.never}() after load [${result.calls}]`);
     }
-    return { atLoad, afterChange: calls };
-  };
-  const last = (list) => list.at(-1);
-
-  const motionOk = run(false);
-  if (last(motionOk.atLoad) !== 'play') {
-    problems.push(`without reduced motion it must play at load, did [${motionOk.atLoad}]`);
-  }
-  const reduced = run(true);
-  if (reduced.atLoad.includes('play')) {
-    problems.push(`with reduced motion it must not play at load, did [${reduced.atLoad}]`);
-  }
-  const turnsOn = run(false, true);
-  if (last(turnsOn.afterChange) !== 'pause' || turnsOn.afterChange.includes('play')) {
-    problems.push(`turning reduced motion on mid-play must pause, did [${turnsOn.afterChange}]`);
-  }
-  const turnsOff = run(true, false);
-  if (last(turnsOff.afterChange) !== 'play') {
-    problems.push(`turning reduced motion off must play, did [${turnsOff.afterChange}]`);
+    if (c.atLoad === 'play' && result.atLoad?.at(-1) !== 'play') {
+      problems.push(`${c.name}: at load did [${result.atLoad}]`);
+    }
+    if (c.atLoad === 'none' && result.atLoad?.length) {
+      problems.push(`${c.name}: at load did [${result.atLoad}]`);
+    }
+    if (c.observer && !result.observed) {
+      problems.push(`${c.name}: never made an IntersectionObserver`);
+    }
   }
   return problems;
 }
@@ -120,6 +236,10 @@ const hasAttr = (name) => new RegExp(`(?:^|\\s)${name}(?:\\s|=|$)`).test(attrs);
 for (const name of ['muted', 'loop', 'playsinline', 'controls', 'poster', 'width', 'height']) {
   if (!hasAttr(name)) fail(`tour video: missing the ${name} attribute`);
 }
+// The poster shows and nothing else loads until the visitor scrolls to
+// the tour (the inline script starts it from an IntersectionObserver).
+const preload = attrs.match(/preload="([^"]*)"/)?.[1];
+if (preload !== 'none') fail(`tour video: preload must be "none", found "${preload ?? ''}"`);
 if (hasAttr('autoplay')) {
   fail('tour video: an `autoplay` attribute plays it for reduced-motion and no-JS visitors too');
 }

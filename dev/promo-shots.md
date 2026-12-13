@@ -294,7 +294,7 @@ It also points the commit link in both captions (the tour's figcaption in
 `--built-from`. Commit the lot together.
 
 It refuses, and writes nothing, when the set has no `clips/tour.mp4` or
-`run.json`, was made with debug binaries (a `--stitch` set records none, so
+`run.json`, has a `run.json` that is not one JSON object, was made with debug binaries (a `--stitch` set records none, so
 give it the set that recorded the clips), shows an unpinned commit (set
 `PROMO_COMMIT`), came from a checkout with uncommitted changes, or is not
 afterglow (the captions credit afterglow's wallpaper, ESO/M. Kornmesser,
