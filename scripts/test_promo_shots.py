@@ -280,6 +280,7 @@ mkdir -p "$PROMO_OUT/1080p"
 printf '%s' "$FAKE_TAG" >"$PROMO_OUT/1080p/hero.png"
 printf '%s\\n' "only=$PROMO_ONLY" "commit=$PROMO_COMMIT_SHA" "look=$PROMO_LOOK" >"$PROMO_OUT/passed.txt"
 (cd "$PROMO_SCRATCH/scoot/overrides" && find . -type f | sort) >"$PROMO_OUT/overrides.txt"
+if [ -n "$FAKE_CLIPS" ]; then mkdir -p "$PROMO_OUT/clips"; cp "$FAKE_CLIPS"/*.mp4 "$PROMO_OUT/clips/"; fi
 exit "${FAKE_RC:-0}"
 """
 
@@ -445,6 +446,58 @@ class PromoShotsSets(unittest.TestCase):
         self.assertIn("runs is a symlink", result.stderr)
         self.assertTrue(victim.is_dir())
         self.assertEqual(sorted(p.name for p in elsewhere.iterdir()), ["20260101T000000Z"])
+
+    def clips_run(self, color):
+        """A `clips` run whose fake session records the five tour clips in
+        one color; returns the run's result."""
+        for tool in ("ffmpeg", "ffprobe"):
+            if not (self.path / tool).exists():
+                found = shutil.which(tool)
+                if not found:
+                    if os.environ.get("PROMO_TESTS_NEED_FFMPEG"):
+                        self.fail("no ffmpeg on PATH, and PROMO_TESTS_NEED_FFMPEG is set")
+                    self.skipTest("no ffmpeg")
+                (self.path / tool).symlink_to(found)
+        clips = self.tmp / f"recorded-{color}"
+        clips.mkdir()
+        for name in TOUR:
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                 f"color=c={color}:s=320x180:r=60:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                 str(clips / f"{name}.mp4")],
+                check=True, timeout=120, stdin=subprocess.DEVNULL,
+            )
+        env = {"PATH": str(self.path), "BIN": str(self.bin), "HOME": str(self.tmp),
+               "TMPDIR": str(self.tmp), "FAKE_TAG": color, "FAKE_CLIPS": str(clips)}
+        return subprocess.run(["bash", str(SCRIPT), "clips", "afterglow", str(self.out)],
+                              env=env, capture_output=True, text=True, timeout=300)
+
+    def tour_color(self):
+        """The mean red, green and blue of the latest tour's middle frame."""
+        tour = self.latest() / "clips" / "tour.mp4"
+        raw = subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-ss", "2.5", "-i", str(tour), "-frames:v", "1",
+             "-s", "4x4", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            check=True, capture_output=True, timeout=60, stdin=subprocess.DEVNULL,
+        ).stdout
+        return tuple(sum(raw[i::3]) // (len(raw) // 3) for i in range(3))
+
+    def test_a_first_clips_run_stitches_its_own_clips(self):
+        result = self.clips_run("red")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("goes on without it", result.stderr)
+        r, g, b = self.tour_color()
+        self.assertGreater(r, 150, (r, g, b))
+        self.assertLess(b, 80, (r, g, b))
+
+    def test_a_clips_run_prefers_its_own_clips_to_an_older_sets(self):
+        self.assertEqual(self.clips_run("blue").returncode, 0)
+        result = self.clips_run("red")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.finished_sets()), 2)
+        r, g, b = self.tour_color()
+        self.assertGreater(r, 150, (r, g, b))
+        self.assertLess(b, 80, (r, g, b))
 
     def test_an_unknown_promo_commit_is_refused_before_anything_runs(self):
         result = self.run_script(PROMO_COMMIT="no-such-ref")

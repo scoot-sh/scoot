@@ -426,7 +426,7 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   # The tour, from this set's clips and, for any it did not re-record, the
   # newest earlier ones.
   if [ "$MODE" != stills ] && { [ -z "$ONLY" ] || [[ ",$ONLY," == *,tour,* ]]; }; then
-    PATH="$PROMO_TOOLS:$PATH" stitch "$SET/clips" "$SET" "$LOOKDIR" ||
+    PATH="$PROMO_TOOLS:$PATH" stitch "$SET/clips" "$SET/clips" "$LOOKDIR" ||
       die "the tour stitch failed; latest is unchanged; logs in $SET"
   fi
   DONE=$(finish_set "$SET") || die "could not finish $SET; latest is unchanged"
