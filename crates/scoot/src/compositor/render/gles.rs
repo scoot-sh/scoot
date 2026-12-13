@@ -85,7 +85,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
+use smithay::backend::egl::{EGLContext, EGLDevice};
 use smithay::backend::renderer::gles::{GlesRenderbuffer, GlesRenderer};
 use smithay::backend::renderer::{Bind, Offscreen, Renderer};
 
@@ -139,7 +139,7 @@ pub(super) struct GlesBackend {
 pub(crate) struct GlesDevice(usize);
 
 impl GlesDevice {
-    fn of(device: &EGLDevice) -> Self {
+    pub(super) fn of(device: &EGLDevice) -> Self {
         Self(device.get_device_handle() as usize)
     }
 }
@@ -331,9 +331,11 @@ pub(crate) const LIB_EGL_SONAME: &str = "libEGL.so.1";
 ///
 /// Runs the load in [`super::loader`]'s forked helper with a deadline: a
 /// present-but-pathological library whose constructor never returns answers
-/// `Err` (naming the timeout) instead of hanging startup. See that module
-/// for why the helper is a forked process rather than a thread, and why the
-/// fork is sound at every call site.
+/// `Err` (naming the timeout) instead of hanging startup. A library already
+/// loaded in this process -- libEGL on every build after a session's first
+/// -- answers at once with no fork. See that module
+/// for why the helper is a forked process rather than a thread, and when
+/// the fork is sound.
 ///
 /// Smithay reaches libEGL through `libloading` behind a `LazyLock` whose
 /// miss handler is `.expect("Failed to load LibEGL")` (`ffi.rs:148` at the
@@ -380,12 +382,7 @@ fn build(
     height: i32,
     identity: GlesDevice,
 ) -> Result<GlesBackend, Box<dyn Error>> {
-    // SAFETY: `EGLDisplay::new`'s contract is that nothing *else* in this
-    // process calls `eglGetPlatformDisplay`/`eglTerminate` behind smithay's
-    // back, so that smithay's own refcounting of displays stays truthful.
-    // scoot only ever reaches EGL through smithay -- this function is the
-    // one place in the compositor that opens a display at all.
-    let display = unsafe { EGLDisplay::new(device) }?;
+    let display = super::egl_display::shared_display(device)?;
     let context = EGLContext::new(&display)?;
     // SAFETY: the context must not be current on another thread. It was
     // created on this thread one line ago and has never been handed

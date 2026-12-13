@@ -80,6 +80,7 @@ use pixman::PixmanBackend;
 mod capture_cursor;
 #[cfg(feature = "gpu-scanout")]
 mod cursor_plane;
+mod egl_display;
 mod elements;
 mod gles;
 pub(crate) mod loader;
@@ -219,7 +220,8 @@ fn resolve_with(
 /// Whether libEGL can be loaded right now, and what a failure was.
 ///
 /// Runs the load in [`loader`]'s forked helper with a deadline (see that
-/// module for why a bare `dlopen` is a hang path): `Loadable` means the
+/// module for why a bare `dlopen` is a hang path), or answers at once when
+/// libEGL is already loaded in this process: `Loadable` means the
 /// library is there, `Missing` that it failed fast, `TimedOut` that it is
 /// present but unresponsive. Run once per candidate DRM device at startup
 /// that the KMS driver class does not already decide (see `tty::open_device`)
