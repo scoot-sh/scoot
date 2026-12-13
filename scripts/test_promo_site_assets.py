@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for scripts/promo-site-assets.sh, which turns a promo set's tour
-into the docs site's hero video and the README's poster, and for the
+into the docs site's homepage tour and the README's poster, and for the
 assets committed from it.
 Run: python3 scripts/test_promo_site_assets.py
 

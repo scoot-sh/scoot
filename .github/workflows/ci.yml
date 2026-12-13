@@ -977,7 +977,7 @@ jobs:
   # The promo script (scripts/promo-shots.sh): a real run needs nix and
   # minutes, but its refusals, sets, config merge, tour stitch and
   # process-list check are seconds of python. The same job tests
-  # scripts/promo-site-assets.sh (the site's hero tour and the README's
+  # scripts/promo-site-assets.sh (the homepage tour and the README's
   # poster, from a promo set) and the tour assets committed from it. The stitch tests need
   # ffmpeg, which the runner image lacks, so this job installs it and
   # PROMO_TESTS_NEED_FFMPEG makes them fail rather than skip without it.

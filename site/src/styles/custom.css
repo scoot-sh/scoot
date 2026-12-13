@@ -3,9 +3,8 @@
  * Brand decision (2026-10-06, site/OUTLINE.md): true-black ground, white
  * type, one ginger accent sampled from the cat's fur in
  * `docs/assets/logo.png`, League Spartan Black display type matching the
- * wordmark. The home hero is the promo tour of a real session (it was
- * the logo until 2026-12). Plain: no gradients, glows, shadows or
- * textures anywhere.
+ * wordmark, the logo itself as the home hero. Plain: no gradients,
+ * glows, shadows or textures anywhere.
  *
  * Dark only (maintainer, 2026-10-06): the site renders the dark theme
  * regardless of the visitor's OS preference or any stored choice — there
@@ -154,8 +153,9 @@ kbd {
   font-size: 0.9em;
 }
 
-/* Home hero: a black band. The band's explicit black keeps the page's
- * anchor even if the page ground ever changes. The tour first, then the
+/* Home hero: the logo's black band. The art carries its own pure-black
+ * ground, so it melts into the page; the band's explicit black keeps that
+ * anchor even if the page ground ever changes. Art first, then the
  * punchline. The hero inherits every accent from `:root` — the page is
  * always dark, so nothing needs pinning here. Contrast mechanism: the
  * primary action is Starlight's default (accent-high `#E09A5C` with black
@@ -182,27 +182,53 @@ kbd {
   justify-content: center;
 }
 
-/* No entrance motion on the hero itself: a fade/slide-in delayed LCP by
- * ~500 ms in headless-Chrome measurement (the hero paints transparent
- * until the animation runs). The tour supplies the motion, and only when
- * the visitor allows it: the video has no `autoplay` attribute, and the
- * inline script in index.md plays it unless `prefers-reduced-motion:
- * reduce` (then, and without JS, the poster shows with a play control). */
+/* No entrance motion: a fade/slide-in on the hero delayed LCP by ~500 ms
+ * in headless-Chrome measurement (the hero paints transparent until the
+ * animation runs), against the brief's no-regression bar. The cat is the
+ * statement; it does not need an entrance. `prefers-reduced-motion` users
+ * get the same page everyone else does. */
 
-/* Hero tour: plain, like the logo: square edges, no frame, no shadow, a
- * hairline `seam` border so the dark desktop does not melt into the black
- * band. The fixed 16:9 box (the `<video>`'s width and height) keeps the
- * layout still while the poster loads. On desktop the video is capped to
- * 40vh from ~1100px up, so the video, caption, two-line headline,
- * tagline and both actions fit in the first 900px (measured: the actions
- * end at 887px in a 1440x900 window); phones get it full width. The caption carries
- * the wallpaper credit beside the video (CC BY 4.0 asks for it). */
-.hero-tour {
+/* Hero art is plain, like the logo: square edges, no frame, no shadow.
+ * The class is on the `<picture>` wrapper (see index.md). On desktop
+ * the art is capped to the viewport (42vh from ~1100px up) so the art,
+ * headline, tagline and both actions all fit in the first 900px —
+ * stacked and art-first, not side-by-side, so the short headline still
+ * reads as the punchline under the image's own giant wordmark. Phone
+ * keeps the full-bleed stacked art; it already works. */
+.hero-art {
   display: block;
   width: 100%;
-  margin: 0;
 }
-.hero-tour video {
+.hero-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@media (min-width: 1100px) {
+  .hero-art img {
+    width: auto;
+    max-width: 100%;
+    max-height: 42vh;
+    margin-inline: auto;
+  }
+}
+
+/* The tour: the promo video of a real session, right under the hero and
+ * as wide as the content column, so the terminal text stays legible
+ * (the hero itself keeps the cat). Plain like the rest: square edges, no
+ * shadow, a hairline `seam` border so the dark desktop does not melt into
+ * the black page. The fixed 16:9 box (the `<video>`'s width and height)
+ * keeps the layout still while the poster loads. No `autoplay` attribute:
+ * the inline script in index.md plays it unless `prefers-reduced-motion:
+ * reduce`; then, and without JS, the poster shows with a play control.
+ * The caption carries the wallpaper credit beside the video (CC BY 4.0
+ * asks for it). */
+.home-tour {
+  display: block;
+  width: 100%;
+  margin: 0 0 2rem;
+}
+.home-tour video {
   display: block;
   width: 100%;
   height: auto;
@@ -210,19 +236,11 @@ kbd {
   background: #000000;
   border: 1px solid var(--sl-color-gray-5);
 }
-.hero-tour figcaption {
+.home-tour figcaption {
   margin-top: 0.5rem;
   color: var(--sl-color-gray-3);
   font-size: var(--sl-text-xs);
   text-align: center;
-}
-@media (min-width: 1100px) {
-  .hero-tour video {
-    width: auto;
-    max-width: 100%;
-    max-height: 40vh;
-    margin-inline: auto;
-  }
 }
 
 /* Looks strip: plain linked figures, no cards, no shadows. A responsive

@@ -46,13 +46,13 @@ pages.
 - **Type:** League Spartan 900 (OFL 1.1, self-hosted latin subset in
   `src/assets/fonts/`) for the wordmark, hero, titles and headings; system
   stacks for body and code.
-- **Art:** the hero is the promo tour, a muted video of a real session in
-  the default look (`site/public/tour/`, made by
-  `scripts/promo-site-assets.sh`; see `dev/promo-shots.md`). It plays on
-  its own only when the visitor has not asked for reduced motion, and its
-  caption credits the wallpaper. The header logo, favicon and social card
-  are crops of the cat's face from the project logo
-  (`docs/assets/logo.png`).
+- **Art:** the hero is the project logo (`docs/assets/logo.png`) as
+  AVIF/WebP sets in `site/public/`; the header logo, favicon and social card
+  are crops of the cat's face. Right under the hero, as wide as the content,
+  the promo tour plays: a muted video of a real session in the default look
+  (`site/public/tour/`, made by `scripts/promo-site-assets.sh`; see
+  `dev/promo-shots.md`). It plays on its own only when the visitor has not
+  asked for reduced motion, and its caption credits the wallpaper.
 - **Voice:** a little cheeky in the hero, overview intros and 404;
   "compositor", never "window manager" (`test-snippets.mjs` enforces it and
   the "color" spelling).

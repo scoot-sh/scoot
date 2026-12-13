@@ -269,7 +269,7 @@ NixOS guest. It needs:
 
 ## The site and README tour
 
-The docs site's homepage plays the afterglow tour as its hero, and the
+The docs site's homepage plays the afterglow tour right under its hero, and the
 README shows its poster, linked to the site. Both come from one promo set:
 
 ```sh
@@ -289,7 +289,7 @@ set's `run.json` records only the commit the apps show). It must be on
 | `site/public/tour/tour.json` | provenance: `--built-from`, the commit the apps show, the look, the binaries |
 | `docs/assets/tour-poster.webp` | the same frame under a play badge, for the README |
 
-It also points the commit link in both captions (the hero's figcaption in
+It also points the commit link in both captions (the tour's figcaption in
 `site/src/content/docs/index.md`, the line under the README poster) at
 `--built-from`. Commit the lot together.
 

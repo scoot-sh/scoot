@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The docs site's hero video and the README's poster, from a promo set
+# The docs site's homepage tour and the README's poster, from a promo set
 # (scripts/promo-shots.sh). How and when to run it: dev/promo-shots.md.
 #
 #   scripts/promo-site-assets.sh --built-from COMMIT [--poster-at SECONDS] SET
@@ -36,7 +36,7 @@ MAX_POSTER=250000
 WIDTH=1280 HEIGHT=720
 INDEX=site/src/content/docs/index.md
 README=README.md
-# The caption's commit link, as Markdown (README) or as HTML (the hero).
+# The caption's commit link, as Markdown (README) or as HTML (the homepage).
 # shellcheck disable=SC2016 # the backticks are Markdown, not expansions
 MD_LINK='\[`[0-9a-f]{8}`\]\(https://github\.com/scoot-sh/scoot/commit/[0-9a-f]{40}\)'
 HTML_LINK='<a href="https://github\.com/scoot-sh/scoot/commit/[0-9a-f]{40}"><code>[0-9a-f]{8}</code></a>'
