@@ -18,7 +18,8 @@
 # and points the commit link in the site homepage's (HTML) and the README's
 # (Markdown) tour captions at COMMIT. It encodes into a scratch dir and moves the files
 # into place only once every one is made and within its budget, so a
-# refused or failed run writes nothing.
+# refused or failed run writes nothing. --built-from must be on origin/main
+# when the clone has that ref.
 #
 # Environment:
 #   PROMO_SITE_REPO            the repo to write into (default: this
@@ -72,6 +73,12 @@ field() { jq -r "$1 | if . == null then \"\" else tostring end" "$run" 2>/dev/nu
   || die "$set is in look '$(field .look)'; the captions credit afterglow's wallpaper, so only an afterglow set fits"
 full=$(git -C "$REPO" rev-parse --verify --quiet "$built_from^{commit}") \
   || die "--built-from '$built_from' is not a commit in $REPO"
+# The tour must come from main. Checked against origin/main when this clone
+# has it (a fetch keeps it current); a clone without it skips the check.
+if git -C "$REPO" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+  git -C "$REPO" merge-base --is-ancestor "$full" refs/remotes/origin/main \
+    || die "--built-from ${full:0:8} is not on origin/main; record the tour from main (git fetch first if it just landed)"
+fi
 for f in "$INDEX" "$README"; do
   [ -f "$REPO/$f" ] || die "no $f in $REPO"
   grep -Eq "$MD_LINK|$HTML_LINK" "$REPO/$f" || die "$f has no tour caption commit link to update"
@@ -117,16 +124,27 @@ jq --arg built_from "$full" --arg poster_at "$poster_at" '{
     clip_size: .clip_size, recorded: .started, poster_at_seconds: ($poster_at | tonumber)
   }' "$run" >"$work/tour.json"
 
-# --- Move into place, then point the captions at the commit. ---
+# --- Stage everything inside the repo, then rename into place. ---
+# The captions are edited into the stage too. Copying into the stage is the
+# step that can fail (a full disk); it touches nothing in place, and the
+# trap removes it. The renames after it are within one filesystem.
 short=${full:0:8}
-mkdir -p "$REPO/site/public/tour" "$REPO/docs/assets"
-for f in tour.webm tour.mp4 tour-poster.webp tour.json; do
-  mv -f "$work/$f" "$REPO/site/public/tour/$f"
-done
-mv -f "$work/readme-poster.webp" "$REPO/docs/assets/tour-poster.webp"
+stage=$REPO/.promo-site-assets.stage
+rm -rf "$stage"
+trap 'rm -rf "$work" "$stage"' EXIT
+mkdir -p "$stage" "$REPO/site/public/tour" "$REPO/docs/assets"
+cp "$work"/tour.webm "$work"/tour.mp4 "$work"/tour-poster.webp "$work"/tour.json "$work"/readme-poster.webp "$stage/"
 for f in "$INDEX" "$README"; do
-  sed -E -i -e "s#$MD_LINK#[\`$short\`](https://github.com/scoot-sh/scoot/commit/$full)#g" \
-    -e "s#$HTML_LINK#<a href=\"https://github.com/scoot-sh/scoot/commit/$full\"><code>$short</code></a>#g" "$REPO/$f"
+  sed -E -e "s#$MD_LINK#[\`$short\`](https://github.com/scoot-sh/scoot/commit/$full)#g" \
+    -e "s#$HTML_LINK#<a href=\"https://github.com/scoot-sh/scoot/commit/$full\"><code>$short</code></a>#g" \
+    "$REPO/$f" >"$stage/caption-${f//\//_}"
+done
+for f in tour.webm tour.mp4 tour-poster.webp tour.json; do
+  mv -f "$stage/$f" "$REPO/site/public/tour/$f"
+done
+mv -f "$stage/readme-poster.webp" "$REPO/docs/assets/tour-poster.webp"
+for f in "$INDEX" "$README"; do
+  mv -f "$stage/caption-${f//\//_}" "$REPO/$f"
 done
 echo "promo-site-assets: the tour from $short is in site/public/tour/ and docs/assets/tour-poster.webp"
 for f in "$REPO"/site/public/tour/* "$REPO/docs/assets/tour-poster.webp"; do

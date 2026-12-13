@@ -278,7 +278,8 @@ scripts/promo-site-assets.sh --built-from "$(git rev-parse HEAD)" ~/promo/afterg
 ```
 
 `--built-from` names the commit the release binaries were built from (the
-set's `run.json` records only the commit the apps show). It writes:
+set's `run.json` records only the commit the apps show). It must be on
+`origin/main` when the clone has that ref, so fetch first if it just landed. It writes:
 
 | File | What |
 | --- | --- |

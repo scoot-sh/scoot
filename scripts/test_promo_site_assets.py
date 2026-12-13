@@ -220,6 +220,18 @@ class PromoSiteAssets(unittest.TestCase):
     def test_a_built_from_that_is_no_commit_here_is_refused(self):
         self.assert_refused("not a commit", "--built-from", "deadbeefdeadbeef", str(self.set))
 
+    def test_a_built_from_off_origin_main_is_refused(self):
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.commit)
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "a side commit")
+        side = git(self.repo, "rev-parse", "HEAD")
+        self.assert_refused("not on origin/main", "--built-from", side, str(self.set))
+
+    def test_a_built_from_on_origin_main_is_accepted(self):
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.commit)
+        result = self.run_script(*self.good_args())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.repo / ".promo-site-assets.stage").exists(), "the stage is cleaned up")
+
     def test_a_caption_without_the_commit_link_is_refused(self):
         self.readme.write_text("# scoot\n\nno caption here\n")
         self.assert_refused("README.md", "--built-from", self.commit, str(self.set))

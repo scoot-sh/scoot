@@ -441,6 +441,11 @@ jobs:
                 site/public/tour/* | docs/assets/tour-poster.webp)
                   docs_site=true
                   promo=true ;;
+                # The README holds the tour poster's caption, whose commit
+                # the promo job's tests check against site/public/tour/tour.json.
+                # Before `*.md`, which runs nothing.
+                README.md)
+                  promo=true ;;
                 # Before `*.md`: the site's own pages are Markdown, and a
                 # content-only site change must still build the site.
                 site/*)
