@@ -9,18 +9,26 @@
 #   scripts/promo-shots.sh clips  afterglow /tmp/promo
 #   scripts/promo-shots.sh all    afterglow /tmp/promo
 #
-# stills writes OUT/LOOK/SIZE/NAME.png (lossless) for SIZE in 4k (3840x2160
+# Every run writes a new set, OUT/LOOK/runs/STAMP, and moves OUT/LOOK/latest
+# to it once the run succeeds; --replace then deletes the look's older sets,
+# --only NAME[,NAME...] shoots just those, and --stitch OUT/LOOK re-makes
+# the tour from the newest clips. SET below is that set.
+#
+# stills writes SET/SIZE/NAME.png (lossless) for SIZE in 4k (3840x2160
 # at scale 2), 1080p (1920x1080) and ultrawide (3440x1440), NAME in hero,
 # duo, trio, launcher, notification, switcher and lock.
-# clips writes OUT/LOOK/clips/NAME.{mp4,gif,webp} at 1920x1080, NAME in
-# columns, switcher-alt, switcher-super, launcher, lock, plus
+# clips writes SET/clips/NAME.{mp4,gif,webp} at 1920x1080, NAME in
+# opening, notification, columns, switcher-alt, switcher-super, launcher,
+# lock; clips/tour.{mp4,webm}, the opening, notification, columns,
+# switcher-super and lock clips joined into one silent video; and
 # clips/capture.txt (how many distinct frames each clip caught per second).
 # Each session's logs land in a logs/ dir beside its output.
 #
 # Environment:
 #   BIN        directory holding scoot, scoot-look, scootbg, scootbar,
-#              scootnotify, scootlaunch and scootlock (default:
-#              $CARGO_TARGET_DIR/debug, else target/debug beside this script)
+#              scootnotify, scootlaunch and scootlock (default: release/
+#              under $CARGO_TARGET_DIR, else under target/ beside this
+#              script, if all seven are there; debug/ otherwise)
 #   SIZES      which sizes `stills` shoots, space-separated (default: all
 #              three)
 #   CLIP_SIZE  the size `clips` records at (default 1080p)
@@ -28,6 +36,8 @@
 #              rev flake.nix pins, as a shallow git+https ref)
 #   SETTLE     seconds to let a new window's app draw before waiting for the
 #              screen to go quiet (default 2)
+#   PROMO_COMMIT  the commit whose last eight commits the apps show
+#              (default HEAD)
 #
 # Neutral by construction: the whole run happens inside fresh user, mount,
 # UTS, PID and network namespaces. There the user is `scoot` (uid 0 mapped
@@ -45,7 +55,10 @@
 set -euo pipefail
 
 die() { echo "promo-shots: $*" >&2; exit 1; }
-usage="usage: promo-shots.sh stills|clips|all LOOK OUT"
+usage="usage: promo-shots.sh [--replace] [--only NAME[,NAME...]] [--config FILE] [--bar FILE] stills|clips|all LOOK OUT
+  (LOOK: a shipped look's name, or a path to a look directory)"
+STILLS="hero duo trio launcher notification switcher lock"
+CLIPS="opening notification columns switcher-alt switcher-super launcher lock tour"
 
 # check_cmdlines NEEDLE...: fails, naming the process, if any command line
 # under /proc holds one of the paths. A path that is one of the neutral
@@ -67,6 +80,214 @@ check_cmdlines() {
   done
 }
 
+# --- Sets: every run writes a fresh one. ---
+# OUT/LOOK/runs/STAMP/ is one run's set (STAMP the UTC start time, with -2,
+# -3... for a second run in the same second). A run writes into
+# runs/.STAMP.partial and renames it only once everything succeeded, then
+# points OUT/LOOK/latest at it; a failed run keeps its .partial (for the
+# logs) and never moves latest. MARKER, in the look dir and in every set,
+# is how --replace knows a directory is this script's to delete.
+MARKER=.promo-shots
+mark() { echo "made by scripts/promo-shots.sh; --replace deletes only sets that hold this file" >"$1/$MARKER"; }
+# new_set LOOKDIR: makes the next set's .partial dir and prints its path.
+new_set() {
+  local look=$1 stamp id n=1
+  # A runs link would point --replace at someone else's directories.
+  [ ! -L "$look/runs" ] || { echo "promo-shots: $look/runs is a symlink; not using it" >&2; return 1; }
+  mkdir -p "$look/runs"
+  [ -f "$look/$MARKER" ] || mark "$look"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ); id=$stamp
+  while [ -e "$look/runs/$id" ] || [ -e "$look/runs/.$id.partial" ]; do n=$((n + 1)); id=$stamp-$n; done
+  mkdir "$look/runs/.$id.partial"
+  mark "$look/runs/.$id.partial"
+  echo "$look/runs/.$id.partial"
+}
+# finish_set PARTIAL: renames it to its stamp and points latest at it. The
+# link is swapped by rename, so latest is never missing or half-made.
+finish_set() {
+  local partial=$1 look id
+  look=$(dirname "$(dirname "$partial")")
+  id=${partial##*/.}; id=${id%.partial}
+  # Each step is checked: set -e does not reach into the $(...) callers
+  # run this in, and a latest pointing at nothing must never be reported.
+  [ -d "$partial" ] || { echo "promo-shots: $partial is gone (did another run --replace it?)" >&2; return 1; }
+  mv "$partial" "$look/runs/$id" || return 1
+  ln -sfn "runs/$id" "$look/.latest.new" || return 1
+  mv -T "$look/.latest.new" "$look/latest" || return 1
+  echo "$look/runs/$id"
+}
+# drop_other_sets SET: deletes every other set of its look, finished or
+# partial, that holds the marker; anything else is left and named.
+drop_other_sets() {
+  local keep=$1 look d
+  look=$(dirname "$(dirname "$keep")")
+  [ ! -L "$look/runs" ] || { echo "promo-shots: $look/runs is a symlink; deleting nothing" >&2; return 1; }
+  for d in "$look"/runs/* "$look"/runs/.*.partial; do
+    [ -e "$d" ] && [ "$d" != "$keep" ] || continue
+    if [ -f "$d/$MARKER" ]; then rm -rf "$d"
+    else echo "promo-shots: left $d: it has no $MARKER, so this script did not make it" >&2; fi
+  done
+}
+
+# The tour: the clips that tell the story, in order, joined end to end with
+# hard cuts into one silent video. A clip that was not made (no lock clip
+# without a throwaway PAM service) is left out and named.
+TOUR_CLIPS="opening notification columns switcher-super lock"
+# clip_dirs DIR: where tour clips come from, newest first. DIR is a clips
+# dir, or a look dir (OUT/LOOK), whose finished sets are read newest first.
+clip_dirs() {
+  local r
+  if [ -d "$1/runs" ]; then
+    # Finished sets only: a .STAMP.partial is a failed run, or one still
+    # writing. Byte order, so the stamps sort newest first in any locale.
+    while IFS= read -r r; do
+      case "$r" in .*) continue ;; esac
+      [ -f "$1/runs/$r/$MARKER" ] && [ -d "$1/runs/$r/clips" ] && echo "$1/runs/$r/clips"
+    done < <(find "$1/runs" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort -r)
+  else
+    echo "$1"
+  fi
+  return 0
+}
+# stitch_plan DIR...: for each tour clip, the newest copy in the DIRs (each
+# a clips dir or a look dir, the first the newest).
+stitch_plan() {
+  local name d found=0 hit dirs=()
+  for d in "$@"; do mapfile -t -O "${#dirs[@]}" dirs < <(clip_dirs "$d"); done
+  for name in $TOUR_CLIPS; do
+    hit=""
+    for d in "${dirs[@]}"; do
+      if [ -f "$d/$name.mp4" ]; then hit=$d/$name.mp4; break; fi
+    done
+    if [ -n "$hit" ]; then echo "$hit"; found=1
+    else echo "promo-shots: no $name clip; the tour goes on without it" >&2; fi
+  done
+  [ "$found" = 1 ] || { echo "promo-shots: nothing to stitch in $*" >&2; return 1; }
+}
+# provenance FILE: the look, look and override hashes from a set's run.json
+# (empty without one).
+provenance() {
+  [ -f "$1" ] || return 0
+  sed -n 's/^ *"\(look\|look_sha256\|config_sha256\|bar_sha256\)": *\(.*[^,]\),\{0,1\}$/\1=\2/p' "$1" | tr '\n' ' '
+}
+# mixed_provenance CLIP...: warns when the clips come from sets made with a
+# different look, config or bar, so the tour would not match itself.
+mixed_provenance() {
+  local f p first="" firstset="" set
+  for f in "$@"; do
+    set=$(dirname "$(dirname "$f")")
+    p=$(provenance "$set/run.json")
+    [ -n "$p" ] || continue
+    if [ -z "$first" ]; then first=$p firstset=$set
+    elif [ "$p" != "$first" ]; then
+      echo "promo-shots: the tour mixes sets made with different looks or overrides (${firstset##*/} and ${set##*/}; see their run.json)" >&2
+      return 0
+    fi
+  done
+}
+# stitch DEST DIR...: writes DEST/tour.mp4 (H.264) and DEST/tour.webm (VP9)
+# from the plan, video only. Never overwrites an earlier tour.
+stitch() {
+  local dest=$1 plan=() n=0 inputs=() chain="" f ext; shift
+  for ext in mp4 webm; do
+    [ ! -e "$dest/tour.$ext" ] || { echo "promo-shots: $dest/tour.$ext exists; not overwriting it" >&2; return 1; }
+  done
+  mapfile -t plan < <(stitch_plan "$@") || return 1
+  [ "${#plan[@]}" -gt 0 ] || return 1
+  mixed_provenance "${plan[@]}"
+  for f in "${plan[@]}"; do inputs+=(-i "$f"); chain="${chain}[$n:v]"; n=$((n + 1)); done
+  chain="${chain}concat=n=$n:v=1:a=0,fps=60,format=yuv420p[v]"
+  mkdir -p "$dest"
+  ffmpeg -loglevel error -n "${inputs[@]}" -filter_complex "$chain" -map '[v]' -an \
+    -c:v libx264 -preset slow -crf 16 -movflags +faststart "$dest/tour.mp4" || return 1
+  ffmpeg -loglevel error -n -i "$dest/tour.mp4" -an -c:v libvpx-vp9 -crf 31 -b:v 0 -row-mt 1 \
+    -deadline good -cpu-used 4 "$dest/tour.webm" || return 1
+}
+# merge_config USER SCALE EXTRA: scoot's config.toml for one session, the
+# caller's --config (USER, /dev/null without one) with the keys the shots
+# depend on set by the script: [output] scale, [layout] column_widths and
+# default_column_width, and EXTRA (the clips' [virtual_input]). USER's own
+# values for those, [[outputs]], [virtual_input] and [autostart] are
+# dropped: no key is set twice, and the script starts the bar, wallpaper
+# and notification daemon itself (an autostarted second bar would be up
+# before the opening means it to be). Everything else passes through.
+merge_config() {
+  awk -v scale="$2" -v extra="$3" '
+    function emit_output() { print "scale = " scale; out_done = 1 }
+    function emit_layout() {
+      print "column_widths = [0.3333, 0.5, 0.6667, 1.0]"
+      print "default_column_width = 1"
+      lay_done = 1
+    }
+    skip_array { if ($0 ~ /\]/) skip_array = 0; next }
+    /^[ \t]*\[\[?[ \t]*[A-Za-z0-9_."-][A-Za-z0-9_. \t"-]*\]\]?[ \t]*(#.*)?$/ {
+      h = $0; sub(/#.*/, "", h); gsub(/[ \t"]/, "", h)
+      drop = (h == "[[outputs]]" || h ~ /^\[(virtual_input|autostart)(\.|\])/)
+      table = h; gsub(/[][]/, "", table)
+      if (drop) next
+      print
+      if (h == "[output]") emit_output()
+      if (h == "[layout]") emit_layout()
+      next
+    }
+    drop { next }
+    /^[ \t]*[A-Za-z0-9_."-]+[ \t]*=/ {
+      key = $0; sub(/^[ \t]*/, "", key); sub(/[ \t]*=.*/, "", key); gsub(/"/, "", key)
+      full = (table == "" ? key : table "." key)
+      if (full == "output.scale" || full == "layout.column_widths" ||
+          full == "layout.default_column_width" || full ~ /^(virtual_input|autostart|outputs)(\.|$)/) {
+        v = $0; sub(/^[^=]*=[ \t]*/, "", v)
+        if (v ~ /^\[/ && v !~ /\]/) skip_array = 1
+        next
+      }
+    }
+    { print }
+    END {
+      if (!out_done) { print ""; print "[output]"; emit_output() }
+      if (!lay_done) { print ""; print "[layout]"; emit_layout() }
+      if (extra != "") print extra
+    }' "$1"
+}
+# tree_sha DIR: one sha256 over every file's path and content under DIR.
+tree_sha() {
+  (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) | sha256sum | cut -d' ' -f1
+}
+# look_name DIR: the `name` its look.toml gives, if it is a usable one.
+look_name() {
+  local name
+  name=$(sed -n 's/^[ \t]*name[ \t]*=[ \t]*"\([^"]*\)".*/\1/p;T;q' "$1/look.toml")
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
+  echo "$name"
+}
+
+# `promo-shots.sh --merge-config USER SCALE EXTRA` prints merge_config's
+# result, for tests.
+if [ "${1:-}" = --merge-config ]; then merge_config "${2:?}" "${3:?}" "${4:-}"; exit $?; fi
+# `promo-shots.sh --stitch-plan DIR` prints the tour's clips found in DIR.
+# `--stitch DIR` joins them: into DIR itself for a clips dir, or, for a look
+# dir (OUT/LOOK), into a new set from the newest copy of each clip.
+case "${1:-}" in
+  --stitch-plan) stitch_plan "${2:?usage: --stitch-plan DIR}"; exit $? ;;
+  --stitch)
+    dir=${2:?usage: --stitch DIR}
+    if [ -d "$dir/runs" ]; then
+      [ -f "$dir/$MARKER" ] || die "$dir has no $MARKER; promo-shots did not make it"
+      partial=$(new_set "$dir") || die "could not start a set in $dir"
+      stitch "$partial/clips" "$dir" || die "the tour stitch failed; $partial kept"
+      # Provenance: the clips it took, relative to the look dir.
+      { printf '{\n  "mode": "stitch",\n  "clips": ['
+        sep=""
+        while IFS= read -r c; do printf '%s\n    "%s"' "$sep" "${c#"$dir"/}"; sep=,; done < <(stitch_plan "$dir" 2>/dev/null)
+        printf '\n  ],\n  "made": "%s"\n}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      } >"$partial/run.json"
+      done=$(finish_set "$partial") || die "could not finish $partial; latest is unchanged"
+      echo "promo-shots: $done/clips/tour.mp4"
+    else
+      stitch "$dir" "$dir"
+    fi
+    exit $? ;;
+esac
+
 # `promo-shots.sh --check-cmdlines [PATH...]` runs that check on this
 # machine's process list (default: $HOME), for tests.
 if [ "${1:-}" = --check-cmdlines ]; then
@@ -78,33 +299,92 @@ fi
 
 if [ -z "${PROMO_STAGE:-}" ]; then
   # --- Outer stage: resolve binaries and tools, then re-enter isolated. ---
+  REPLACE="" ONLY="" CONFIG_FILE="" BAR_FILE=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --replace) REPLACE=1; shift ;;
+      --only) ONLY=${2:?$usage}; shift 2 ;;
+      --only=*) ONLY=${1#--only=}; shift ;;
+      --config) CONFIG_FILE=${2:?$usage}; shift 2 ;;
+      --config=*) CONFIG_FILE=${1#--config=}; shift ;;
+      --bar) BAR_FILE=${2:?$usage}; shift 2 ;;
+      --bar=*) BAR_FILE=${1#--bar=}; shift ;;
+      --*) die "unknown option '$1'; $usage" ;;
+      *) break ;;
+    esac
+  done
   MODE=${1:?$usage} LOOK=${2:?$usage} OUT=${3:?$usage}
   case "$MODE" in stills|clips|all) ;; *) die "$usage" ;; esac
+  case "$MODE" in stills) known=$STILLS ;; clips) known=$CLIPS ;; all) known="$STILLS $CLIPS" ;; esac
+  for n in ${ONLY//,/ }; do
+    case " $known " in *" $n "*) ;; *) die "unknown name '$n' for $MODE (one of: $known)" ;; esac
+  done
+  [ -z "$ONLY" ] || [ -n "${ONLY//,/}" ] || die "--only needs at least one name"
   REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  BINARIES="scoot scoot-look scootbg scootbar scootnotify scootlaunch scootlock"
+  have_all() { for b in $BINARIES; do [ -x "$1/$b" ] || return 1; done; }
+  # Release builds if they are all there: a debug scootlock takes about
+  # 0.4 s to draw its first frame, which the lock clip shows as black.
   if [ -z "${BIN:-}" ]; then
-    if [ -n "${CARGO_TARGET_DIR:-}" ]; then BIN=$CARGO_TARGET_DIR/debug; else BIN=$REPO/target/debug; fi
+    target=${CARGO_TARGET_DIR:-$REPO/target}
+    if have_all "$target/release"; then
+      BIN=$target/release
+      # A stale release set would win over a fresh debug build unnoticed.
+      for b in $BINARIES; do
+        if [ "$target/debug/$b" -nt "$BIN/$b" ]; then
+          echo "promo-shots: the debug $b is newer than the release one; the run uses release (rebuild with --release, or set BIN)" >&2
+          break
+        fi
+      done
+    else BIN=$target/debug; fi
   fi
-  for b in scoot scoot-look scootbg scootbar scootnotify scootlaunch scootlock; do
-    [ -x "$BIN/$b" ] || die "$BIN/$b missing (build with: cargo build -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch -p scootlock)"
+  for b in $BINARIES; do
+    [ -x "$BIN/$b" ] || die "$BIN/$b missing (build with: cargo build --release -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch -p scootlock)"
   done
   BIN=$(cd "$BIN" && pwd)
-  [ -f "$REPO/looks/$LOOK/look.toml" ] || die "no shipped look named '$LOOK' in $REPO/looks"
+  echo "promo-shots: binaries from $BIN"
+  case "$BIN" in */debug) echo "promo-shots: debug builds draw slowly (the lock clip shows black while scootlock draws); build with --release for promo use" >&2 ;; esac
+  # LOOK is a shipped look's name, or (holding a /) a look directory
+  # anywhere, copied in under its own name so it shadows a shipped one.
+  LOOK_SRC=""
+  case "$LOOK" in
+    */* | . | ..)
+      [ -f "$LOOK/look.toml" ] || die "no look.toml in $LOOK"
+      LOOK_SRC=$(cd "$LOOK" && pwd)
+      LOOK=$(look_name "$LOOK_SRC") || die "$LOOK_SRC/look.toml needs name = \"...\" (letters, digits, '.', '_', '-')" ;;
+    *) [ -f "$REPO/looks/$LOOK/look.toml" ] ||
+      die "no shipped look named '$LOOK' in $REPO/looks (give a path, such as ./$LOOK, for your own)" ;;
+  esac
+  for f in "$CONFIG_FILE" "$BAR_FILE"; do
+    [ -z "$f" ] || { [ -f "$f" ] && [ -r "$f" ]; } || die "$f is not a readable file"
+  done
+  abspath() { [ -z "$1" ] || echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
+  CONFIG_FILE=$(abspath "$CONFIG_FILE") BAR_FILE=$(abspath "$BAR_FILE")
   for s in ${SIZES:-4k 1080p ultrawide} ${CLIP_SIZE:-1080p}; do
     case "$s" in 4k|1080p|ultrawide) ;; *) die "unknown size '$s' (4k, 1080p, ultrawide)" ;; esac
   done
-  # Never overwrite: each run writes into fresh directories only.
-  dirs=""
-  case "$MODE" in stills|all) for s in ${SIZES:-4k 1080p ultrawide}; do dirs="$dirs $s"; done ;; esac
-  case "$MODE" in clips|all) dirs="$dirs clips" ;; esac
-  for d in $dirs; do
-    [ ! -e "$OUT/$LOOK/$d" ] || die "$OUT/$LOOK/$d exists; remove it or pick another OUT (shots are never overwritten)"
-  done
+  # Each run writes a new set beside the old ones (see new_set); a look dir
+  # that holds anything this script did not make is never written into.
+  LOOKDIR=$OUT/$LOOK
+  # (A glob, not ls: the check must not depend on what is on PATH.)
+  entries=()
+  if [ -d "$LOOKDIR" ]; then shopt -s nullglob dotglob; entries=("$LOOKDIR"/*); shopt -u nullglob dotglob; fi
+  if { [ -e "$LOOKDIR" ] && [ ! -d "$LOOKDIR" ]; } || { [ ! -f "$LOOKDIR/$MARKER" ] && [ ${#entries[@]} -gt 0 ]; }; then
+    die "$LOOKDIR holds files promo-shots did not make (no $MARKER)${REPLACE:+, so --replace will not delete them}; pick another OUT"
+  fi
+  # The commit the apps show: HEAD, or PROMO_COMMIT to pin it.
+  COMMIT=""
+  if [ -n "${PROMO_COMMIT:-}" ]; then
+    command -v git >/dev/null 2>&1 || die "PROMO_COMMIT needs git on PATH"
+    COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$PROMO_COMMIT^{commit}") ||
+      die "PROMO_COMMIT '$PROMO_COMMIT' is not a commit in $REPO"
+  fi
   command -v nix >/dev/null 2>&1 || die "needs nix on PATH (the apps come from the pinned nixpkgs)"
   REV=$(sed -n 's|^ *inputs\.nixpkgs\.url = "github:NixOS/nixpkgs/\([0-9a-f]*\)";|\1|p' "$REPO/flake.nix")
   [ -n "$REV" ] || die "could not read the nixpkgs rev from flake.nix"
   NIXPKGS=${NIXPKGS:-"git+https://github.com/NixOS/nixpkgs?rev=$REV&shallow=1"}
   PKGS="foot fastfetch btop helix yazi lazygit git bashInteractive file dbus systemdMinimal jq
-    iproute2 coreutils procps util-linux inter jetbrains-mono nerd-fonts.symbols-only linux-pam
+    iproute2 coreutils findutils gawk procps util-linux inter jetbrains-mono nerd-fonts.symbols-only linux-pam
     grim wtype ffmpeg"
   args=()
   for p in $PKGS; do args+=("$NIXPKGS#$p"); done
@@ -117,20 +397,41 @@ if [ -z "${PROMO_STAGE:-}" ]; then
     [ -d "$path/share/applications" ] && DATA="$DATA:$path/share"
     [ -f "$path/lib/security/pam_exec.so" ] && PAM=$path/lib/security
   done
-  mkdir -p "$OUT"
-  OUT=$(cd "$OUT" && pwd)
+  mkdir -p "$LOOKDIR"
+  LOOKDIR=$(cd "$LOOKDIR" && pwd)
+  SET=$(new_set "$LOOKDIR") || die "could not start a set in $LOOKDIR"
   SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/scoot-promo-XXXXXX")
   chmod 700 "$SCRATCH"
   trap 'rm -rf "$SCRATCH"' EXIT
-  export PROMO_STAGE=inner PROMO_MODE=$MODE PROMO_LOOK=$LOOK PROMO_OUT=$OUT PROMO_REPO=$REPO
+  # The overrides go in by copy, so inside they sit at a fixed path and
+  # nothing there names where they came from.
+  OV=$SCRATCH/scoot/overrides
+  mkdir -p "$OV"
+  if [ -n "$LOOK_SRC" ]; then
+    mkdir -p "$OV/look"; cp -RL "$LOOK_SRC" "$OV/look/$LOOK" || die "could not copy the look in $LOOK_SRC"
+  fi
+  [ -z "$CONFIG_FILE" ] || cp "$CONFIG_FILE" "$OV/config.toml" || die "could not copy $CONFIG_FILE"
+  [ -z "$BAR_FILE" ] || cp "$BAR_FILE" "$OV/bar.toml" || die "could not copy $BAR_FILE"
+  case "$BIN" in */release) BIN_KIND=release ;; */debug) BIN_KIND=debug ;; *) BIN_KIND=other ;; esac
+  export PROMO_STAGE=inner PROMO_MODE=$MODE PROMO_LOOK=$LOOK PROMO_OUT=$SET PROMO_REPO=$REPO
+  export PROMO_ONLY=${ONLY:+,$ONLY,} PROMO_COMMIT_SHA=$COMMIT PROMO_BIN_KIND=$BIN_KIND
+  export PROMO_REAL_LOOK=$LOOK_SRC PROMO_REAL_CONFIG=$CONFIG_FILE PROMO_REAL_BAR=$BAR_FILE
   export PROMO_BIN=$BIN PROMO_TOOLS=${TOOLS#:} PROMO_FONTS=${FONTS#:} PROMO_DATA=${DATA#:}
   export PROMO_PAM=$PAM PROMO_SCRATCH=$SCRATCH PROMO_SIZES=${SIZES:-4k 1080p ultrawide}
   export PROMO_CLIP_SIZE=${CLIP_SIZE:-1080p} PROMO_SETTLE=${SETTLE:-2} PROMO_CALLER_HOME=${HOME:-}
   rc=0
   PATH="$PROMO_TOOLS:$PATH" unshare --user --map-root-user --mount --uts --pid --net --fork \
     --mount-proc --kill-child bash "${BASH_SOURCE[0]}" || rc=$?
-  [ $rc -eq 0 ] || die "the isolated run failed (rc=$rc); see the logs under $OUT/$LOOK"
-  echo "promo-shots: done: $OUT/$LOOK"
+  [ $rc -eq 0 ] || die "the isolated run failed (rc=$rc); latest is unchanged; logs in $SET"
+  # The tour, from this set's clips and, for any it did not re-record, the
+  # newest earlier ones.
+  if [ "$MODE" != stills ] && { [ -z "$ONLY" ] || [[ ",$ONLY," == *,tour,* ]]; }; then
+    PATH="$PROMO_TOOLS:$PATH" stitch "$SET/clips" "$SET/clips" "$LOOKDIR" ||
+      die "the tour stitch failed; latest is unchanged; logs in $SET"
+  fi
+  DONE=$(finish_set "$SET") || die "could not finish $SET; latest is unchanged"
+  [ -z "$REPLACE" ] || drop_other_sets "$DONE" || die "--replace deleted nothing; the new set is $DONE"
+  echo "promo-shots: done: $DONE (and $LOOKDIR/latest)"
   exit 0
 fi
 
@@ -155,14 +456,18 @@ fi
 [ "$PROMO_STAGE" = session ] || die "unknown stage '$PROMO_STAGE'"
 
 # --- Inner stage, second pass: the session. ---
-LOOK=$PROMO_LOOK OUT=$PROMO_OUT/$PROMO_LOOK REPO=$PROMO_REPO S=$PROMO_SCRATCH
+LOOK=$PROMO_LOOK OUT=$PROMO_OUT REPO=$PROMO_REPO S=$PROMO_SCRATCH
+# --only: whether a still or clip is one to keep this run (all, without it).
+wanted() { [ -z "$PROMO_ONLY" ] || [[ "$PROMO_ONLY" == *",$1,"* ]]; }
+any_wanted() { local n; for n in "$@"; do wanted "$n" && return 0; done; return 1; }
 # Messages name the caller's output path, not the one in here.
 show() { printf '%s' "${1//\/tmp\/out/$PROMO_REAL_OUT}"; }
 die() { echo "promo-shots: $(show "$*")" >&2; exit 1; }
 note() { echo "promo-shots: $(show "$*")"; }
 # Refuses a shot or clip while any command line names a caller path.
 no_leaks() {
-  check_cmdlines "$PROMO_CALLER_HOME" "$PROMO_REAL_REPO" "$PROMO_REAL_SCRATCH" "$PROMO_REAL_OUT" "$PROMO_REAL_BIN" ||
+  check_cmdlines "$PROMO_CALLER_HOME" "$PROMO_REAL_REPO" "$PROMO_REAL_SCRATCH" "$PROMO_REAL_OUT" "$PROMO_REAL_BIN" \
+    "$PROMO_REAL_LOOK" "$PROMO_REAL_CONFIG" "$PROMO_REAL_BAR" ||
     die "a caller path would show in the process list; refusing to shoot"
 }
 mkdir -p "$OUT"
@@ -228,6 +533,18 @@ export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share
 export XDG_STATE_HOME=$HOME/.local/state XDG_CACHE_HOME=$HOME/.cache
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 export SCOOT_LOOKS_DIR=$REPO/looks
+# The overrides the outer stage copied in: a look directory (which shadows
+# a shipped look of the same name), --config and --bar.
+OV=$S/overrides
+if [ -d "$OV/look/$LOOK" ]; then
+  mkdir -p "$XDG_DATA_HOME/scoot/user-looks"
+  cp -R "$OV/look/$LOOK" "$XDG_DATA_HOME/scoot/user-looks/$LOOK"
+fi
+if [ -f "$OV/bar.toml" ]; then
+  mkdir -p "$XDG_CONFIG_HOME/scoot"
+  cp "$OV/bar.toml" "$XDG_CONFIG_HOME/scoot/bar.toml"
+  check=$(scootbar daemon --check 2>&1) || die "scootbar refuses the --bar file: $check"
+fi
 export COLORTERM=truecolor LANG=C.UTF-8 TZ=UTC GIT_PAGER=cat
 export XDG_DATA_DIRS=$PROMO_DATA
 unset DBUS_SYSTEM_BUS_ADDRESS SSH_AUTH_SOCK GPG_AGENT_INFO DISPLAY WAYLAND_DISPLAY \
@@ -255,7 +572,29 @@ export FONTCONFIG_FILE=$S/fonts.conf
 # left in the working tree so lazygit and git have a diff to show.
 WORK=$HOME/scoot
 git init -q "$WORK"
-git -C "$WORK" fetch -q --depth=8 "file://$REPO" HEAD
+git -C "$WORK" fetch -q --depth=8 "file://$REPO" "${PROMO_COMMIT_SHA:-HEAD}"
+source_commit=$(git -C "$WORK" rev-parse FETCH_HEAD)
+
+# Provenance: run.json records what this set was made from. Hashes stand
+# for the overrides, so it names no caller path.
+sha_or_null() { if [ -f "$1" ]; then sha256sum "$1" | cut -d' ' -f1; fi; }
+if [ -d "$OV/look/$LOOK" ]; then look_source=path look_dir=$OV/look/$LOOK
+else look_source=shipped look_dir=$REPO/looks/$LOOK; fi
+only=${PROMO_ONLY#,}; only=${only%,}
+dirty=false; [ -z "$(git -C "$REPO" status --porcelain 2>/dev/null)" ] || dirty=true
+jq -n --arg look "$LOOK" --arg look_source "$look_source" --arg look_sha256 "$(tree_sha "$look_dir")" \
+  --arg config_sha256 "$(sha_or_null "$OV/config.toml")" --arg bar_sha256 "$(sha_or_null "$OV/bar.toml")" \
+  --arg commit "$source_commit" --argjson pinned "$([ -n "$PROMO_COMMIT_SHA" ] && echo true || echo false)" \
+  --argjson uncommitted "$dirty" --arg mode "$PROMO_MODE" --arg only "$only" \
+  --arg sizes "$PROMO_SIZES" --arg clip_size "$PROMO_CLIP_SIZE" --arg binaries "$PROMO_BIN_KIND" \
+  --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
+    look: $look, look_source: $look_source, look_sha256: $look_sha256,
+    config_sha256: ($config_sha256 | if . == "" then null else . end),
+    bar_sha256: ($bar_sha256 | if . == "" then null else . end),
+    commit: $commit, commit_pinned: $pinned, checkout_had_uncommitted_changes: $uncommitted,
+    mode: $mode, only: ($only | if . == "" then [] else split(",") end),
+    sizes: ($sizes | split(" ")), clip_size: $clip_size, binaries: $binaries, started: $started
+  }' >"$OUT/run.json"
 mapfile -t commits < <(git -C "$WORK" rev-list --first-parent --reverse FETCH_HEAD)
 newest=${commits[-1]}
 parent=""
@@ -390,6 +729,7 @@ park_pointer() {
   scoot msg pointer move "$((LW - 2))" "$((LH - 2))" >/dev/null 2>&1 || true
 }
 shot() { # name
+  wanted "$1" || return 0
   park_pointer
   settle
   no_leaks
@@ -431,6 +771,12 @@ card_count() {
 # Starts one session at size $1 with extra config lines $2: a private bus,
 # the look applied, scoot, the bar and the notification daemon.
 start_session() { # size, extra config
+  start_compositor "$1" "$2"
+  start_shell
+}
+# The first half: the bus, the look and scoot itself, before the wallpaper
+# and the bar are on screen.
+start_compositor() { # size, extra config
   read -r W H SCALE <<<"$(size_spec "$1")"
   LW=$((W / SCALE)) LH=$((H / SCALE))
   mkdir -p "$DIR/logs"
@@ -441,8 +787,9 @@ start_session() { # size, extra config
   mkdir -p "$XDG_CONFIG_HOME/scoot"
   # Zero-config but for the output's scale and thirds among the column
   # widths, so three columns share one screen.
-  printf '[output]\nscale = %s\n\n[layout]\ncolumn_widths = [0.3333, 0.5, 0.6667, 1.0]\ndefault_column_width = 1\n%s\n' \
-    "$SCALE" "$2" >"$XDG_CONFIG_HOME/scoot/config.toml"
+  # With --config, the caller's file with those keys set by the script.
+  user=/dev/null; [ ! -f "$OV/config.toml" ] || user=$OV/config.toml
+  merge_config "$user" "$SCALE" "$2" >"$XDG_CONFIG_HOME/scoot/config.toml"
 
   cat >"$RT/bus.conf" <<EOF
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
@@ -462,6 +809,11 @@ EOF
   scoot --headless --width "$W" --height "$H" --socket "$SCOOT_SOCKET" >"$DIR/logs/scoot.log" 2>&1 &
   SCOOT_PID=$!
   i=0; until scoot msg outputs >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 150 ] || die "scoot did not start (see $DIR/logs/scoot.log)"; pause 0.1; done
+  # scoot runs on defaults rather than refuse a config it cannot parse; a
+  # shot on defaults would not be the one asked for.
+  if grep -q 'could not parse config file' "$DIR/logs/scoot.log"; then
+    die "scoot could not parse the config (with --config, check that file); see $DIR/logs/scoot.log"
+  fi
   WAYLAND_DISPLAY=$(grep -o 'wayland-[0-9]*' "$DIR/logs/scoot.log" | head -1)
   [ -n "$WAYLAND_DISPLAY" ] || die "no Wayland socket in the log"
   export WAYLAND_DISPLAY
@@ -473,7 +825,10 @@ EOF
     if [ -f "$src" ]; then ln -sf "$src" "$XDG_CONFIG_HOME/${leaf%%:*}"
     else echo "promo-shots: the look has no apps/${leaf#*:}; that app keeps its own colors" >&2; fi
   done
-  # The look's wallpaper on screen before anything is shot.
+}
+# The second half: the look's wallpaper on screen, then the bar and the
+# notification daemon.
+start_shell() {
   i=0; until scootbg query 2>/dev/null | grep -q '"shows":{"image"'; do
     i=$((i + 1)); [ $i -lt 300 ] || die "the wallpaper never showed (see $DIR/logs/scoot.log)"; pause 0.1
   done
@@ -574,7 +929,10 @@ stills() { # size
 # clip to the action: from just before record_start returned to just after
 # record_stop was called.
 record_start() { # name
-  CLIP=$1
+  CLIP=$1 SKIP=""
+  # Under --only the actions still run (later clips start from their end
+  # state); only the recording is skipped.
+  wanted "$CLIP" || { SKIP=1; return 0; }
   no_leaks
   ( while :; do grim -t ppm - || exit 0; done ) 2>"$DIR/logs/rec-$CLIP.grim.log" |
     ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -f image2pipe -c:v ppm -i - \
@@ -588,8 +946,12 @@ record_start() { # name
   ACT_START=$(date +%s.%N)
 }
 record_stop() {
+  [ -z "$SKIP" ] || return 0
   local act_end
   act_end=$(date +%s.%N)
+  # Again at the end: the apps a clip starts on camera (the opening's, the
+  # launcher) were not running when record_start checked.
+  no_leaks
   pause 0.6
   # The capture loop ends when ffmpeg, its reader, goes.
   pkill -INT -x ffmpeg 2>/dev/null || true
@@ -623,6 +985,18 @@ record_stop() {
   note "$DIR/$CLIP.mp4"
 }
 vkey() { wtype "$@"; }
+# Opens a terminal as term does, for the opening clip: on camera there is
+# no waiting for the screen to go quiet, only until the window is mapped,
+# then a beat for its open animation and its app's first frame.
+open_window() { # app id, command line
+  scoot msg action spawn env PROMO_RUN="$2" foot --app-id "$1" --working-directory "$WORK" \
+    bash --noprofile --rcfile "$S/bashrc" -i >/dev/null
+  i=0
+  until [ -n "$(window_id "^$1\$")" ]; do
+    i=$((i + 1)); [ $i -lt 300 ] || die "window $1 never appeared"; pause 0.05
+  done
+  pause 1.1
+}
 
 clips() {
   DIR=$OUT/clips RAW=$S/raw
@@ -631,16 +1005,26 @@ clips() {
   # The virtual keyboard holds Alt or Super across Tab taps: IPC `key`
   # presses and releases a whole combo at once, which would commit the
   # switcher at once. Everything else is IPC input.
-  start_session "$PROMO_CLIP_SIZE" '
+  start_compositor "$PROMO_CLIP_SIZE" '
 [virtual_input]
 enabled = true
 binds = true'
-  # Workspace 1: four columns, more than fit, so focus scrolls the strip.
-  term helix 'exec hx crates/scoot-core/src/layout.rs:52'
-  term btop 'exec btop'
-  term lazygit 'exec lazygit'
-  term yazi 'exec yazi crates'
-  width 2
+  park_pointer
+
+  # The opening: the session coming up on camera. It opens on the wallpaper
+  # alone, the bar arrives, then workspace 1's four columns open one at a
+  # time with scoot's open animation, more than fit, so the strip scrolls.
+  record_start opening
+  start_shell
+  pause 0.5
+  open_window helix 'exec hx crates/scoot-core/src/layout.rs:52'
+  open_window btop 'exec btop'
+  open_window lazygit 'exec lazygit'
+  open_window yazi 'exec yazi crates'
+  scoot msg action set-column-width 2 >/dev/null
+  pause 0.8
+  record_stop
+
   # Workspace 2: fastfetch.
   focus_ws 1
   term fastfetch 'clear; run fastfetch'
@@ -648,6 +1032,20 @@ binds = true'
   focus_ws 0
   scoot msg action scroll-view-to-column 0 >/dev/null
   park_pointer
+  settle
+
+  # A notification: the card slides in, is dismissed, then the notification
+  # centre opens under the bell with it in the history, and closes.
+  record_start notification
+  notify foot "Build finished" "cargo build -p scoot in 41.2 s" 0
+  pause 2.2
+  scootnotify msg dismiss --all >/dev/null 2>&1 || true
+  pause 0.8
+  scootnotify msg center open >/dev/null 2>&1 || note "the notification centre did not open"
+  pause 1.8
+  scootnotify msg center toggle >/dev/null 2>&1 || true
+  pause 0.6
+  record_stop
   settle
 
   # Columns: focus walks right to the end of the strip, so the off-screen
@@ -670,7 +1068,7 @@ binds = true'
     record_stop
   done
 
-  # The launcher opening on a search, Escape, then a notification arriving.
+  # The launcher opening on a search, then Escape.
   record_start launcher
   scootlaunch >"$DIR/logs/launch.log" 2>&1 & LAUNCH_PID=$!; PIDS="$PIDS $LAUNCH_PID"
   pause 0.6
@@ -679,10 +1077,7 @@ binds = true'
   scoot msg key Escape >/dev/null
   wait "$LAUNCH_PID" 2>/dev/null || true
   pause 0.4
-  notify lazygit "Pushed to origin/main" "3 commits, 12 files changed" 0
-  pause 2
   record_stop
-  scootnotify msg dismiss --all >/dev/null 2>&1 || true
   settle
 
   # Lock, type the password, unlock.
@@ -706,8 +1101,7 @@ binds = true'
   end_session
 }
 
-case "$PROMO_MODE" in
-  stills) for size in $PROMO_SIZES; do stills "$size"; done ;;
-  clips) clips ;;
-  all) for size in $PROMO_SIZES; do stills "$size"; done; clips ;;
-esac
+# shellcheck disable=SC2086 # the lists are words
+case "$PROMO_MODE" in stills|all) if any_wanted $STILLS; then for size in $PROMO_SIZES; do stills "$size"; done; fi ;; esac
+# shellcheck disable=SC2086
+case "$PROMO_MODE" in clips|all) if any_wanted ${CLIPS% tour}; then clips; fi ;; esac

@@ -5,9 +5,9 @@ native scoot running real apps on one shipped look. Re-run it every
 release, and after a look changes.
 
 ```sh
-cargo build -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch -p scootlock
+cargo build --release -p scoot -p scoot-look -p scootbg -p scootbar -p scootnotify -p scootlaunch -p scootlock
 scripts/promo-shots.sh stills afterglow ~/promo   # PNGs at three sizes
-scripts/promo-shots.sh clips  afterglow ~/promo   # MP4, GIF and WebP
+scripts/promo-shots.sh clips  afterglow ~/promo   # MP4, GIF and WebP, and the tour
 scripts/promo-shots.sh all    linen     ~/promo   # both
 ```
 
@@ -17,9 +17,13 @@ util-linux, Inter, JetBrains Mono, Nerd Font symbols) come from the nixpkgs rev 
 `flake.nix` pins. They are fetched on the first run and kept out of the dev
 shell. A run of `all` takes about ten minutes.
 
+Each run writes a new set and moves `OUT/LOOK/latest` to it; see
+[Re-running](#re-running).
+
 ## What it writes
 
-`stills` writes `OUT/LOOK/SIZE/NAME.png` (lossless):
+`stills` writes `SET/SIZE/NAME.png` (lossless), where `SET` is the run's
+set (`OUT/LOOK/latest` once the run is done):
 
 | Size | Output |
 | --- | --- |
@@ -37,29 +41,130 @@ shell. A run of `all` takes about ten minutes.
 | `switcher` | the window switcher held open |
 | `lock` | scootlock |
 
-`clips` records at 1920x1080 and writes `OUT/LOOK/clips/NAME.mp4`
+`clips` records at 1920x1080 and writes `SET/clips/NAME.mp4`
 (H.264, constant 60 fps), `NAME.gif` (960 px wide, 25 fps) and
 `NAME.webp` (the same size), plus `capture.txt`:
 
 | Name | Shows |
 | --- | --- |
+| `opening` | the session coming up: the wallpaper alone, then the bar arriving, then Helix, btop, lazygit and yazi opening one at a time with scoot's open animation, more than fit, so the strip scrolls as they open |
+| `notification` | a scootnotify card sliding in, dismissed, then the notification centre opening with it in the history, and closing |
 | `columns` | focus walking right to the end of a four-column strip (`Super+L`), so the off-screen columns slide in and the first ones leave on the left, back again (`Super+H`), then a workspace switch and back (`Super+Ctrl+J/K`) |
 | `switcher-alt`, `switcher-super` | Alt or Super held, Tab tapped three times, then released |
-| `launcher` | scootlaunch opening, `btop` typed, Escape, then a notification arriving |
+| `launcher` | scootlaunch opening, `btop` typed, then Escape |
 | `lock` | `Super+Escape`, the password typed, unlocked |
 
-Each session's logs go in a `logs/` directory beside its output. The
-script never overwrites: if a size directory (or `clips/`) it would write
-already exists under `OUT/LOOK`, it stops before doing anything. Remove it,
-or pick another `OUT`.
+It also writes `tour.mp4` (H.264) and `tour.webm` (VP9): the `opening`,
+`notification`, `columns`, `switcher-super` and `lock` clips joined end
+to end with hard cuts, silent, about 25 seconds. A clip that was not made
+(no `lock` without a throwaway PAM service) is left out, and the script
+says so. To re-make the tour from clips already recorded, without a new
+session, see [Re-running](#re-running).
+
+Use release builds. While a lock starts, scoot shows black until
+scootlock's first frame is up, so nothing of the desktop shows. A
+release scootlock is up within one captured frame (0.07 s at the
+capture's 20 frames per second). A debug one takes about 0.4 s, a black
+gap the lock clip and the tour show. The script picks the release
+binaries when all seven are built, warns when it falls back to debug, and
+warns when a debug binary is newer than its release one.
+
+Each session's logs go in a `logs/` directory beside its output (`SET/1080p/logs/`, `SET/clips/logs/`).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `BIN` | `$CARGO_TARGET_DIR/debug`, else `target/debug` | where the scoot binaries are |
+| `BIN` | `release/` under `$CARGO_TARGET_DIR` (else `target/`) if all seven binaries are there, else `debug/` | where the scoot binaries are |
 | `SIZES` | `4k 1080p ultrawide` | the sizes `stills` shoots |
 | `CLIP_SIZE` | `1080p` | the size `clips` records at |
 | `NIXPKGS` | the `flake.nix` rev, as a shallow `git+https` ref | where the apps come from |
+| `PROMO_COMMIT` | `HEAD` | the commit whose history the apps show (see [Neutral by construction](#neutral-by-construction)) |
 | `SETTLE` | `2` | seconds a new window gets to draw before the wait for a quiet screen |
+
+## Re-running
+
+Run it again with the same arguments and it makes a new set; it never
+writes into an old one.
+
+```
+OUT/LOOK/
+  .promo-shots                 marker: this script made the directory
+  latest -> runs/20261212T101500Z
+  runs/
+    20261211T090000Z/          an earlier set, kept
+    20261212T101500Z/          .promo-shots, 1080p/, clips/
+    .20261212T120000Z.partial/ a run that failed or is still going
+```
+
+A run writes into `runs/.STAMP.partial` and is renamed to `runs/STAMP`,
+with `latest` moved to it, only once everything succeeded. A run that
+fails leaves `latest` where it was and keeps its partial set for the
+logs. `STAMP` is the UTC start time. Run one look at a time: a
+`--replace` deletes every other set of the look, including another run's
+partial set, and that run then stops without moving `latest`.
+
+The script only writes into an `OUT/LOOK` that it made itself (it holds
+`.promo-shots`) or that is empty, and refuses a `runs` that is a symlink.
+Anything else it refuses, so pick another `OUT`.
+
+| Option | Does |
+| --- | --- |
+| `--only NAME[,NAME...]` | shoots only those stills or clips, into a new set. `tour` re-stitches the tour from that run's clips, so `--only notification,tour` re-records one clip and rebuilds the tour |
+| `--replace` | once the new set is done, deletes the look's other sets, failed partials included. It deletes only directories holding `.promo-shots` and says which others it left. A run that fails deletes nothing |
+| `--stitch DIR` | re-makes the tour without a session. Given a look directory (`~/promo/afterglow`), it takes the newest copy of each tour clip across the finished sets (never a `.partial` one) and writes a new set holding only the tour, warning when those sets' `run.json` name a different look, config or bar. Given a `clips/` directory, it writes the tour there, and refuses if one exists |
+
+```sh
+scripts/promo-shots.sh --only notification clips afterglow ~/promo
+scripts/promo-shots.sh --stitch ~/promo/afterglow
+scripts/promo-shots.sh --replace all afterglow ~/promo
+```
+
+Each set holds a `run.json` saying what it was made from: the look, where
+it came from (`shipped` or `path`) and a sha256 over its files, sha256s of
+the `--config` and `--bar` files, the commit the apps show, whether the
+checkout had uncommitted changes, the mode, `--only`, the sizes and whether
+the binaries were release or debug builds. It names no path on your
+machine. A `--stitch` set's `run.json` lists the clips it joined.
+
+### What changes from run to run
+
+With the same checkout, binaries, look and `PROMO_COMMIT`, the windows,
+layout, text and colors come out the same. These still vary:
+
+- The clock: the bar, scootlock and the notification times show the time
+  the run happened. Pinning it would need a fake clock in every client.
+- Frame timing: capture runs at whatever rate the machine reaches (see
+  `capture.txt`), so frames land at different moments, and clip lengths
+  can differ by a frame or two.
+- btop's process list: process ids and CPU figures.
+- The history the apps show follows `HEAD`. Set `PROMO_COMMIT` (any
+  commit-ish, such as a release tag) to pin it.
+
+## Your own look, config and bar
+
+Edits show on the next run with no other step. The session reads the
+looks straight from the checkout's working tree, uncommitted changes
+included, so an edit to `looks/afterglow/look.toml` (colors, opacity, the
+bar's shape) is in the next shot. Code edits are different: the apps show
+a copy of committed history (`HEAD`, or `PROMO_COMMIT`), and the binaries
+are whatever `BIN` holds, so rebuild after changing them.
+
+To try something without editing the checkout:
+
+| Argument | Does |
+| --- | --- |
+| a path as `LOOK` | uses that look directory (any argument holding a `/`, such as `./dusk` or `~/looks/dusk`). It goes in under the `name` its `look.toml` gives, shadowing a shipped look of that name, and the set is written to `OUT/NAME`. Symlinks inside it are followed and the files they point at copied in. A look named like a shipped one shares its `OUT/NAME`, so `--replace` there deletes the shipped look's sets too; give your copy its own name |
+| `--config FILE` | your scoot `config.toml`, merged into the session's. The script still sets `[output] scale`, `[layout] column_widths` and `default_column_width`, and the clips' `[virtual_input]`, and drops `[[outputs]]` and `[autostart]`, since the shots depend on them (the script starts the bar, wallpaper and notifications itself; an autostarted bar would be up before the opening shows it arriving). Everything else passes through. Clips press the default binds, so a config that rebinds them changes what a clip does |
+| `--bar FILE` | your scootbar `bar.toml`. scootbar must accept it (`scootbar daemon --check`) or the run stops |
+
+```sh
+scripts/promo-shots.sh --only hero,duo stills ~/looks/dusk ~/promo
+scripts/promo-shots.sh --config ~/scoot.toml --bar ~/bar.toml all afterglow ~/promo
+```
+
+These are copied into the scratch directory before the session starts,
+so inside they sit at fixed paths, and their real paths join the ones the
+process-list check refuses. If scoot cannot parse the merged config, the
+run stops rather than shoot on defaults.
 
 ## Clips stutter where capture is slow
 
@@ -133,8 +238,16 @@ without them. Still, look over every shot at 100% before it goes anywhere.
 - Each clip is cut to its action: from 0.3 s before the first input to
   0.5 s after the last, using the wall-clock stamp on every captured
   frame. Each lands between 3 and 8 seconds.
+- The opening is recorded from the moment scoot answers IPC. By the first
+  captured frame the wallpaper is already up, so the clip opens on the
+  wallpaper alone and the bar arrives on camera. Its windows are spawned without the
+  `SETTLE` wait: each gets the time its open animation and first frame
+  take, then the next opens.
 - No login screen: scootgreet is today a headless login for agents and VM
-  tests, with no graphical greeter to shoot. Add one when it has a screen.
+  tests (`scootgreet login`), with no Wayland client or screen to shoot.
+  scootui's login parts (avatar, user and session pickers, power menu)
+  are library code no binary draws yet. The login clip waits for the
+  graphical greeter ([YAC-527](https://linear.app/yackey-labs/issue/YAC-527)).
 - No cava: it draws nothing without audio.
 
 ## What it expects of the host
