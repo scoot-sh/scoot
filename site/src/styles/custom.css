@@ -218,9 +218,11 @@ kbd {
  * (the hero itself keeps the cat). Plain like the rest: square edges, no
  * shadow, a hairline `seam` border so the dark desktop does not melt into
  * the black page. The fixed 16:9 box (the `<video>`'s width and height)
- * keeps the layout still while the poster loads. No `autoplay` attribute:
- * the inline script in index.md plays it unless `prefers-reduced-motion:
- * reduce`; then, and without JS, the poster shows with a play control.
+ * keeps the layout still while the poster loads. No `autoplay` attribute
+ * and `preload="none"`: the inline script in index.md plays it once it
+ * scrolls into view, unless `prefers-reduced-motion: reduce`, and leaves
+ * a visitor's pause alone; with reduced motion, and without JS, the
+ * poster shows with a play control.
  * The caption carries the wallpaper credit beside the video (CC BY 4.0
  * asks for it). */
 .home-tour {
