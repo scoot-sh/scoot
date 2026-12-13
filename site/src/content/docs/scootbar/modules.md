@@ -209,6 +209,10 @@ left = ["workspaces", "minimap", "window-title"]
   pixels wide; when that does not fit, the blocks around the focused
   column are shown, with a dot at each side that has more. A column
   stacking several windows is split into up to four segments.
+- **An empty workspace draws nothing.** With no windows there is no
+  outline and no blocks, but the capsule keeps its width, so the modules
+  beside it stay put. The outline comes back with the first window.
+  Clicking the empty capsule does nothing.
 - **Colors are the apps'.** Each block takes its column's app color, the
   focused block whole and the others at half strength. A column with no
   app, and every block with `app-colors = false`, falls back to `accent`
@@ -255,7 +259,7 @@ left = ["workspaces", "minimap", "window-title"]
 | --- | --- | --- | --- |
 | `app-colors` | bool | `true` | Draw each column in its window's app color. `false` uses `accent` and the foreground. |
 | `max-width` | logical pixels, 16 to 512 | `56` | The capsule's width, fixed so the bar never re-lays out as windows come and go. |
-| `show-empty` | bool | `true` | On an empty workspace, show an empty capsule (`true`) or hide the module (`false`). |
+| `show-empty` | bool | `true` | On an empty workspace, keep the capsule's room with nothing drawn in it (`true`) or hide the module (`false`). |
 | `stack` | bool | `true` | Split a column with several windows into segments. |
 | `active-color` | color | `accent` | The focused block's fill. |
 | `pill-inset` | logical pixels, 0 to 1024 | the workspaces `pill-inset` (6) | The capsule's gap from the bar's top and bottom, cut back so it stays as tall as the text line. |

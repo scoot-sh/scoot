@@ -9,7 +9,7 @@ import { GAP, PAD, ROW_INSET, ROW_RADIUS, WASH_ALPHA, WASH_REACH_PCT } from "../
 import { BUILTIN_PATHS } from "../src/scene/icons"
 import { PRESETS } from "../src/tokens/presets"
 import { notifyLook, resolveLook } from "../src/tokens/resolve"
-import { minimap, minimapMark, tetherPlan, TETHER } from "../src/scene/layout"
+import { minimap, minimapMark, minimapOutline, tetherPlan, TETHER } from "../src/scene/layout"
 
 describe("header-first notification card", () => {
   it("resolves its roles as opaque colors over the fill, faint at 3:1 or more", () => {
@@ -86,6 +86,13 @@ describe("column minimap", () => {
   it("is empty-safe and gives tiny columns a visible width", () => {
     expect(minimap([], null, 0, 1888, M).blocks).toEqual([])
     expect(minimap(strip([1, 1888]), 0, 0, 1888, M).blocks[0]!.w).toBe(3)
+  })
+
+  it("outlines nothing on an empty workspace", () => {
+    // scootbar's custom_draw: no outline around nothing.
+    expect(minimapOutline(0)).toBe(false)
+    expect(minimapOutline(1)).toBe(true)
+    expect(minimapOutline(3)).toBe(true)
   })
 
   it("marks only a source column on this workspace", () => {

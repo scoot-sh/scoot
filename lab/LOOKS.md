@@ -90,7 +90,8 @@ logo. Each is cheap because it touches few pixels, or none per frame.
 - **Column minimap** (native: scootbar's `minimap` module, placed after
   the workspaces in each look's `bar.toml`). A slim map of the strip in the
   bar: columns at their widths, the viewport outlined, the focused column
-  in the accent.
+  in the accent. An empty workspace keeps the capsule's room and draws
+  nothing in it.
 - **Parallax strip** (`gap:wallpaper-parallax`, cheap). The wallpaper moves
   at 0.15× the column scroll.
 - **Lit ring** (native: `shape.ring-glow`, scoot's `focus_ring_glow`). A

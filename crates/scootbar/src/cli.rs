@@ -261,7 +261,8 @@ macro_rules! minimap_help {
     in a capsule (minimap.max-width wide), each as wide as its column, the
     focused one in the accent (minimap.active-color), the part on screen
     outlined, stacked windows as segments (minimap.stack); an empty
-    workspace shows an empty capsule unless minimap.show-empty = false. A
+    workspace keeps the capsule's room with nothing drawn in it unless
+    minimap.show-empty = false. A
     click focuses a column, scrolling steps through them. Needs scoot: it
     subscribes to scoot's columns event, and is unavailable elsewhere
 "

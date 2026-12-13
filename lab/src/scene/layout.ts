@@ -190,6 +190,15 @@ export function minimapMark(column: number | null | undefined, columns: number, 
 }
 
 /**
+ * Whether the minimap outlines its viewport (scootbar minimap/mod.rs
+ * custom_draw): not on an empty workspace, whose capsule keeps its width
+ * with nothing drawn in it.
+ */
+export function minimapOutline(columns: number): boolean {
+  return columns > 0
+}
+
+/**
  * scootbar's minimap plan (crates/scootbar/src/modules/minimap/layout.rs),
  * ported number for number so the lab draws what the bar draws: a fixed
  * capsule, blocks at their columns' share of it (the screen's share when
