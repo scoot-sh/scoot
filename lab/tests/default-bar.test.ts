@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { parse } from "smol-toml"
 import { builtInBar, DEFAULT_BAR_SOURCE } from "../src/tokens/default-bar"
 import { presetByName } from "../src/tokens/presets"
+import { withBarAppColors } from "./scene-look"
 import { barLook, resolveLook } from "../src/tokens/resolve"
 import { appColor } from "../src/tokens/app-color"
 import { moduleView, type Sample } from "../src/scene/bar/modules"
@@ -38,9 +39,10 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
   })
 
   it("draws its own path icons, hides an idle bluetooth and dots the title in its app's color", () => {
-    // hearth keeps the app colors in its bar; afterglow and linen leave them out (below).
-    const p = presetByName("hearth")!
-    const bar = barLook(p.look, resolveLook(p.look), { ...p.desktop, bar: builtInBar() })
+    // A look that keeps the app colors in its bar (scootbar's default); afterglow and linen leave them out (below).
+    const p = presetByName("afterglow")!
+    const look = withBarAppColors(p.look)
+    const bar = barLook(look, resolveLook(look), { ...p.desktop, bar: builtInBar() })
     const network = moduleView("network", bar, sample, false)!
     expect(network.icon).toMatch(/^M/)
     expect(moduleView("bluetooth", bar, sample, false)).toBeNull()
@@ -62,7 +64,8 @@ describe("scootbar's built-in default bar (no bar.toml)", () => {
       const mine = barLook(p.look, resolveLook(p.look), { ...p.desktop, bar: { ...builtInBar(), titleDot: true } })
       expect(mine.titleDot, name).toBe(true)
     }
-    const hearth = presetByName("hearth")!
-    expect(barLook(hearth.look, resolveLook(hearth.look), { ...hearth.desktop, bar: builtInBar() }).minimapAppColors).toBe(true)
+    const p = presetByName("afterglow")!
+    const colorful = withBarAppColors(p.look)
+    expect(barLook(colorful, resolveLook(colorful), { ...p.desktop, bar: builtInBar() }).minimapAppColors).toBe(true)
   })
 })

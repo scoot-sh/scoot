@@ -191,7 +191,7 @@ describe("scootnotify's native card (twin of crates/scootnotify view/layout.rs, 
 
   it("gives every app a readable tile in every shipped look", () => {
     const shipped = PRESETS.filter((p) => p.origin === "shipped")
-    expect(shipped.length).toBeGreaterThanOrEqual(8)
+    expect(shipped.length).toBeGreaterThanOrEqual(2)
     for (const p of shipped) {
       const n = notifyLook(p.look, resolveLook(p.look)).colors
       for (let i = 0; i < 360; i++) {

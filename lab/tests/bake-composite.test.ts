@@ -103,7 +103,7 @@ describe("the bake's direct GL composite", () => {
   it("has no plan for a scene without GL color layers (it bakes as one SVG, as before)", () => {
     expect(bake.compositePlan(placed(specOf({ version: 1, seed: 3, layers: [{ type: "sky" }, { type: "sun" }] })))).toBeNull()
     // afterglow and linen wear photos now; their old generated scenes stay as fixtures.
-    const looks = [join(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), join(__dirname, "fixtures/scenes/linen-generated.scene.json"), join(LOOKS, "nocturne", "wallpaper.scene.json")].map((f) => specOf(readFileSync(f, "utf8")))
+    const looks = [join(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), join(__dirname, "fixtures/scenes/linen-generated.scene.json")].map((f) => specOf(readFileSync(f, "utf8")))
     for (const s of looks) expect(bake.compositePlan(placed(s))).toBeNull()
   })
 
@@ -207,8 +207,8 @@ describe("the bake's source fingerprint", () => {
     return derivePalette({ background: (look as never as { palette: Json }).palette.background, foreground: (look as never as { palette: Json }).palette.foreground, accent: (look as never as { palette: Json }).palette.accent, polarity: (look as never as Json).polarity } as never)
   }
 
-  it("keeps the raster hash of a scene without GL layers (every shipped look's), and moves it for a GL scene", async () => {
-    const plain = await bake.sourceOf(ctx, specOf(readFileSync(join(LOOKS, "hearth", "wallpaper.scene.json"), "utf8")), afterglow(), { w: 2560, h: 1440 })
+  it("keeps the raster hash of a scene without GL layers (as every scene a look wore was), and moves it for a GL scene", async () => {
+    const plain = await bake.sourceOf(ctx, specOf(readFileSync(join(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), "utf8")), afterglow(), { w: 2560, h: 1440 })
     expect(plain.raster).toBe(bake.rasterHash())
     const glScene = await bake.sourceOf(ctx, library("silk"), afterglow(), { w: 2560, h: 1440 })
     expect(glScene.raster).not.toBe(bake.rasterHash())

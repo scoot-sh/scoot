@@ -256,6 +256,23 @@ describe("storage round trip", () => {
     state.fidelity = "aspirational"
   })
 
+  it("a saved state naming a removed look keeps the current preset and drops its draft", () => {
+    // hearth was deleted with the other looks built on agent-generated
+    // wallpapers; a browser that saved it before restores without it.
+    const base = state.basePreset
+    restoreState(
+      JSON.stringify({
+        look: PRESETS[0]!.look,
+        basePreset: "hearth",
+        desktop: PRESETS[0]!.desktop,
+        drafts: { hearth: { look: PRESETS[0]!.look, desktop: PRESETS[0]!.desktop } },
+      }),
+    )
+    expect(PRESETS.map((p) => p.name)).not.toContain("hearth")
+    expect(state.basePreset).toBe(base)
+    expect(state.drafts).not.toHaveProperty("hearth")
+  })
+
   it("a desktop whose module list holds numbers is refused", () => {
     expect(restoreDesktop({ ...defaultDesktop(), bar: { ...defaultDesktop().bar, left: [1] } })).toBeNull()
   })

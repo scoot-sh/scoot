@@ -246,9 +246,11 @@ describe("parity with scoot-look contrast (wallpaper pairs and floors)", () => {
 // exactly the scene JSON's variants that scootbg can select (a season is
 // lab-only), with the same conditions, and each file must be baked.
 describe("parity of a look's wallpaper variants with its scene", () => {
-  for (const name of looksIn(LOOKS)) {
+  const scened = looksIn(LOOKS).filter((name) => existsSync(join(LOOKS, name, "wallpaper.scene.json")))
+  // afterglow and linen wear photos: today no shipped look has a scene to check.
+  if (!scened.length) it.skip("no shipped look wears a scene", () => {})
+  for (const name of scened) {
     const dir = join(LOOKS, name)
-    if (!existsSync(join(dir, "wallpaper.scene.json"))) continue
     it(`${name}: look.toml's variants are its scene's`, () => {
       const look = importLook(readFileSync(join(dir, "look.toml"), "utf8")).look!
       const scene = JSON.parse(readFileSync(join(dir, "wallpaper.scene.json"), "utf8")) as { variants?: { name: string; when: { time?: string; scheme?: string; season?: string } }[] }
@@ -269,9 +271,11 @@ describe("parity of a look's wallpaper variants with its scene", () => {
 // beside the image and beside each variant scootbg can show, with its
 // manifest.
 describe("parity of a look's wallpaper aspects with its scene", () => {
-  for (const name of looksIn(LOOKS)) {
+  const scened = looksIn(LOOKS).filter((name) => existsSync(join(LOOKS, name, "wallpaper.scene.json")))
+  // afterglow and linen wear photos: today no shipped look has a scene to check.
+  if (!scened.length) it.skip("no shipped look wears a scene", () => {})
+  for (const name of scened) {
     const dir = join(LOOKS, name)
-    if (!existsSync(join(dir, "wallpaper.scene.json"))) continue
     it(`${name}: look.toml's aspects are its scene's, each baked`, () => {
       const look = importLook(readFileSync(join(dir, "look.toml"), "utf8")).look!
       const scene = JSON.parse(readFileSync(join(dir, "wallpaper.scene.json"), "utf8")) as { outputs?: { aspects: string[] }; variants?: { name: string; when: { season?: string } }[] }

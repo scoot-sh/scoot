@@ -26,7 +26,7 @@ describe("nix printer", () => {
     expect(nixValue(0.3333333333333333)).toBe("0.3333333333333333")
   })
   it("maps the bar to bar.toml's own keys", () => {
-    const b = barSettings(presetByName("hearth")!.desktop)
+    const b = barSettings(presetByName("afterglow")!.desktop)
     expect(b.bar).toMatchObject({ height: 36, margin: "gap", radius: 18 })
     expect(Object.keys(b)).toEqual(expect.arrayContaining(["left", "center", "right", "bar", "workspaces"]))
   })
@@ -50,12 +50,13 @@ describe.skipIf(!run)("nix export evaluates against nix/modules/home.nix", () =>
     const root = keep ?? mkdtempSync(join(tmpdir(), "scoot-nix-export-"))
     try {
       const looks = resolve(__dirname, "../../looks")
-      const hearth = presetByName("hearth")!
-      const seeded = generateFromSeeds({ base: "#1a1b26", accent: "#7aa2f7", contrast: 60 }, "seeded-night", hearth.look).look
+      const afterglow = presetByName("afterglow")!
+      const linen = presetByName("linen")!
+      const seeded = generateFromSeeds({ base: "#1a1b26", accent: "#7aa2f7", contrast: 60 }, "seeded-night", afterglow.look).look
       const cases = [
-        { look: presetByName("hearth")!.look, desktop: hearth.desktop, wall: join(looks, "hearth/wallpaper.webp") },
-        { look: presetByName("nocturne")!.look, desktop: presetByName("nocturne")!.desktop, wall: join(looks, "nocturne/wallpaper.webp") },
-        { look: seeded, desktop: hearth.desktop, wall: join(looks, "hearth/wallpaper.webp") },
+        { look: afterglow.look, desktop: afterglow.desktop, wall: join(looks, "afterglow/wallpaper.webp") },
+        { look: linen.look, desktop: linen.desktop, wall: join(looks, "linen/wallpaper.webp") },
+        { look: seeded, desktop: afterglow.desktop, wall: join(looks, "afterglow/wallpaper.webp") },
       ]
       const dirs = cases.map(({ look, desktop, wall }) => {
         const b = bundleOf(look, desktop)
@@ -70,7 +71,7 @@ describe.skipIf(!run)("nix export evaluates against nix/modules/home.nix", () =>
       const out = execFileSync(resolve(__dirname, "../scripts/check-nix-export.sh"), dirs, { encoding: "utf8", timeout: 600_000 })
       expect(out).toContain("eval ok: 3 bundle(s)")
       const json = JSON.parse(out.split("\n").find((l) => l.startsWith("["))!) as { name: string }[]
-      expect(json.map((j) => j.name)).toEqual(["hearth", "nocturne", "seeded-night"])
+      expect(json.map((j) => j.name)).toEqual(["afterglow", "linen", "seeded-night"])
     } finally {
       if (!keep) rmSync(root, { recursive: true, force: true })
     }

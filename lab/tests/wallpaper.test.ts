@@ -12,7 +12,11 @@ import { canonicalJson } from "../src/wallpaper/grain"
 import { COST } from "../src/wallpaper/cost"
 import { bundleOf } from "../src/design"
 import { presetByName, PRESETS } from "../src/tokens/presets"
+import { addSceneLook, SCENE_LOOK } from "./scene-look"
 import { exportLook, importLook } from "../src/tokens/toml"
+
+// The shipped looks wear photos: the scene tests use a catalog look that wears one.
+addSceneLook()
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light", terminal: ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75"] })
@@ -336,7 +340,7 @@ describe("water and the render budget", () => {
     expect(r!.svg.length).toBeLessThan(RENDER_LIMITS.chars + 100_000)
     expect(performance.now() - t0).toBeLessThan(3000)
     // A tight limit stops a normal scene too, keeping the layers that fit.
-    const small = renderSpec(validateSpec(presetByName("hearth")!.look.lab!["wallpaper-scene"]).spec!, dark, defaultGeometry(), undefined, { chars: 20_000, ms: 10_000 })
+    const small = renderSpec(validateSpec(presetByName(SCENE_LOOK)!.look.lab!["wallpaper-scene"]).spec!, dark, defaultGeometry(), undefined, { chars: 20_000, ms: 10_000 })
     expect(small.errors.join()).toContain("render limit")
     expect(small.svg.length).toBeLessThan(40_000)
   })
@@ -400,17 +404,12 @@ describe("renderer", () => {
       const r = renderSpec(spec, pal, defaultGeometry())
       expect(r.errors, p.name).toEqual([])
       expect(r.svg.startsWith("<svg")).toBe(true)
-      // Each flagship has a subject in the third its composition names
-      // (Nocturne's is its skyline's landmark tower).
-      if (!["matte-ink", "graphite"].includes(p.name)) expect(r.subjects.some((s) => s.x >= r.comp.open.x0 && s.x <= r.comp.open.x1), p.name).toBe(true)
+      // A subject sits in the third its composition names.
+      expect(r.subjects.some((s) => s.x >= r.comp.open.x0 && s.x <= r.comp.open.x1), p.name).toBe(true)
     }
   })
-  it("composes the shipped flagships on more than one side", () => {
-    const sides = new Set(PRESETS.filter((x) => x.look.lab?.["wallpaper-scene"]).map((p) => validateSpec(p.look.lab!["wallpaper-scene"]).spec!.composition ?? "right"))
-    expect(sides.size).toBeGreaterThanOrEqual(2)
-  })
   it("is resolution independent: the same SVG body at 1080p and 4K", () => {
-    const spec = validateSpec(presetByName("hearth")!.look.lab!["wallpaper-scene"]).spec!
+    const spec = validateSpec(presetByName(SCENE_LOOK)!.look.lab!["wallpaper-scene"]).spec!
     const a = renderSpec(spec, light, defaultGeometry(), { w: 1920, h: 1080 }).svg
     const b = renderSpec(spec, light, defaultGeometry(), { w: 3840, h: 2160 }).svg
     expect(a.replace(/width="\d+" height="\d+"/, "")).toBe(b.replace(/width="\d+" height="\d+"/, ""))
@@ -522,7 +521,7 @@ describe("renderer", () => {
     expect(canonicalJson({ toJSON: () => ({ z: 1, y: 2 }) })).toBe('{"y":2,"z":1}')
   })
   it("re-themes: the same spec under two palettes differs only in color", () => {
-    const spec = validateSpec(presetByName("hearth")!.look.lab!["wallpaper-scene"]).spec!
+    const spec = validateSpec(presetByName(SCENE_LOOK)!.look.lab!["wallpaper-scene"]).spec!
     const a = renderSpec(spec, dark, defaultGeometry()).svg
     const b = renderSpec(spec, light, defaultGeometry()).svg
     expect(a).not.toBe(b)
@@ -532,7 +531,7 @@ describe("renderer", () => {
 
 describe("round trip", () => {
   it("spec → render → look.toml export → import → bundle", () => {
-    const p = presetByName("nocturne")!
+    const p = addSceneLook()
     const spec = validateSpec(p.look.lab!["wallpaper-scene"]).spec!
     expect(renderSpec(spec, dark, defaultGeometry()).errors).toEqual([])
     const text = exportLook(p.look)
@@ -540,7 +539,7 @@ describe("round trip", () => {
     const back = importLook(text)
     expect(back.errors).toEqual([])
     expect(back.look!.lab!["wallpaper-scene"]).toEqual(spec)
-    // Nocturne's file names its composition explicitly (the default, "right").
+    // The fixture's file names its composition explicitly (the default, "right").
     expect(back.look!.lab!["wallpaper-scene"]!.composition).toBe("right")
     const b = bundleOf(back.look!, p.desktop)
     // composition sits after horizon, before pin and layers, as in the shipped files.
@@ -548,7 +547,7 @@ describe("round trip", () => {
     expect(keys.indexOf("composition")).toBe(keys.indexOf("horizon") + 1)
     expect(keys.indexOf("composition")).toBeLessThan(keys.indexOf("layers"))
     expect(JSON.parse(b.scene!)).toEqual(spec)
-    expect(b.nix).toContain('programs.scoot.look = lib.mkDefault "nocturne";')
+    expect(b.nix).toContain('programs.scoot.look = lib.mkDefault "dusk";')
   })
 })
 
@@ -558,7 +557,7 @@ describe("an exported look's aspects", () => {
   // `aspects`, so scootbg never looks for files the bundle lacks or takes
   // a 21:9 export for a 16:9 picture.
   it("are dropped where the bundle renders the scene's one file", () => {
-    const p = presetByName("hearth")!
+    const p = presetByName(SCENE_LOOK)!
     const look = { ...p.look, wallpaper: { ...p.look.wallpaper!, aspects: "16:9,16:10,21:9,9:16" } }
     for (const output of [{ w: 1920, h: 1080 }, { w: 2560, h: 1080 }]) {
       const b = bundleOf(look, p.desktop, output)

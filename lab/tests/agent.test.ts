@@ -1,6 +1,7 @@
 // The agent bridge's argument checks.
 import { beforeAll, describe, expect, it } from "vitest"
 import { state } from "../src/state"
+import { addSceneLook, SCENE_LOOK } from "./scene-look"
 
 // agent.ts publishes itself on `window` and registers WebMCP tools on
 // `document`; the node test environment has neither.
@@ -8,6 +9,7 @@ let lab: typeof import("../src/agent").lab
 // The WebMCP tools the bridge registers, by name.
 const tools = new Map<string, { execute: (i: Record<string, unknown>) => unknown }>()
 beforeAll(async () => {
+  addSceneLook()
   const g = globalThis as unknown as { window?: unknown; document?: Record<string, unknown> }
   g.window ??= globalThis
   g.document ??= {}
@@ -192,10 +194,10 @@ describe("agent bridge: never throws", () => {
 
   it("generateLook builds a named look from seeds and a spec; refuses bad names", () => {
     expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "Bad Name" }).ok).toBe(false)
-    expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "hearth" }).ok).toBe(false)
+    expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "afterglow" }).ok).toBe(false)
     expect(lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7" }, name: "ok-name", wallpaperSpec: { version: 1, layers: [] } }).ok).toBe(false)
-    // From hearth, a look with a scene (afterglow, the dark default, wears a photo a generated look never inherits).
-    const r = lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7", contrast: 70 }, name: "harbor", title: "Harbor", from: "hearth" })
+    // From a look with a scene (the shipped looks wear photos, which a generated look never inherits).
+    const r = lab.generateLook({ seeds: { base: "#101418", accent: "#7aa2f7", contrast: 70 }, name: "harbor", title: "Harbor", from: SCENE_LOOK })
     expect(r.ok).toBe(true)
     expect(state.look.name).toBe("harbor")
     expect(state.look.polarity).toBe("dark")
@@ -224,7 +226,7 @@ describe("agent bridge: never throws", () => {
       expect(JSON.parse(r.scene!).version).toBe(1)
       expect(r.nix).toContain('programs.scoot.look = lib.mkDefault "harbor";')
     }
-    lab.applyLook("hearth", "a", { fresh: true })
+    lab.applyLook(SCENE_LOOK, "a", { fresh: true })
   })
 
   it("setNotifications and the wallpaper catalog actions", () => {
@@ -294,10 +296,10 @@ describe("agent bridge: tokens, scenes and the wallpaper file", () => {
   })
 
   it("presetScene returns a copy of a look's scene, and refuses names without one", () => {
-    const r = lab.presetScene("hearth") as { ok: true; scene: { layers: unknown[] } }
+    const r = lab.presetScene(SCENE_LOOK) as { ok: true; scene: { layers: unknown[] } }
     expect(r.ok).toBe(true)
     r.scene.layers.length = 0
-    expect((lab.presetScene("hearth") as typeof r).scene.layers.length).toBeGreaterThan(0)
+    expect((lab.presetScene(SCENE_LOOK) as typeof r).scene.layers.length).toBeGreaterThan(0)
     for (const bad of ["toString", "nope", 3]) expect(lab.presetScene(bad as string).ok).toBe(false)
   })
   it("wallpaperFile refuses bad chunk arguments", async () => {

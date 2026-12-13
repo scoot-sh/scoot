@@ -37,9 +37,8 @@ function arcsOf(svg: string): { x0: number; y0: number; x1: number; y1: number; 
 }
 
 // afterglow and linen wear photos now; their old generated scenes stay as fixtures.
-const SHIPPED = ["afterglow", "frostline", "graphite", "hearth", "linen", "matte-ink", "nocturne", "sumi"]
-const FIXTURES = new Set(["afterglow", "linen"])
-const readLook = (n: string) => JSON.parse(readFileSync(FIXTURES.has(n) ? resolve(__dirname, "fixtures/scenes", `${n}-generated.scene.json`) : resolve(__dirname, "../../looks", n, "wallpaper.scene.json"), "utf8")) as Record<string, unknown>
+const SHIPPED = ["afterglow", "linen"]
+const readLook = (n: string) => JSON.parse(readFileSync(resolve(__dirname, "fixtures/scenes", `${n}-generated.scene.json`), "utf8")) as Record<string, unknown>
 
 describe("clipArc", () => {
   it("keeps an arc wholly inside the band as one piece, and drops one wholly outside", () => {
@@ -110,14 +109,9 @@ describe("star trails", () => {
       expect(renderSpec(b, dark, defaultGeometry()).svg, n).toBe(renderSpec(a, dark, defaultGeometry()).svg)
     }
   })
-  it("keeps origin/main's hashes for the shipped looks that have stars or a building", () => {
+  it("keeps origin/main's hash for afterglow's old scene, which has stars", () => {
     // Recorded from origin/main (286701ec, canonical hashing since #1030) without
-    // trails, pole, tints, slit, slitColor or rim. Nocturne's is its harbor
-    // city's (the hash in looks/nocturne/wallpaper.bake.json), which replaced
-    // the low-poly peaks after these were recorded.
-    expect(specHash(readLook("frostline"))).toBe("e759e2f4")
-    expect(specHash(readLook("hearth"))).toBe("cd92e50d")
-    expect(specHash(readLook("nocturne"))).toBe("06f13945")
+    // trails, pole, tints, slit, slitColor or rim.
     expect(specHash(readLook("afterglow"))).toBe("d90de9b2")
   })
   it("changes the hash once a late param leaves its default", () => {

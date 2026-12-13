@@ -30,7 +30,7 @@ const path = require("node:path")
 
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
 const OUT = process.argv[3] ?? null
-const LOOKS = ["afterglow", "frostline", "graphite", "hearth", "linen", "matte-ink", "nocturne", "sumi"]
+const LOOKS = ["afterglow", "linen"]
 
 async function main() {
   const { chromium } = require("playwright")

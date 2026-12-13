@@ -3,6 +3,7 @@
 // earlier build falls back cleanly at load.
 import { nextTick } from "vue"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { addSceneLook, SCENE_LOOK } from "./scene-look"
 import { RASTER_CEILING_MS, resetRefusals, setBitmapStore, setRasterBackend, type BitmapStore } from "../src/scene/raster"
 
 // A localStorage the store can save to (node has none).
@@ -36,10 +37,11 @@ const sky = (name?: string) => ({ version: 1, ...(name ? { name } : {}), layers:
 beforeAll(async () => {
   st = await import("../src/state")
   d = await import("../src/design")
+  addSceneLook()
 })
 beforeEach(async () => {
   st.state.drafts = {}
-  st.applyPreset("hearth", "a", { fresh: true })
+  st.applyPreset(SCENE_LOOK, "a", { fresh: true })
   st.state.compare = null
   await nextTick()
 })
@@ -201,7 +203,7 @@ describe("the hard raster ceiling", () => {
 describe("generateLook", () => {
   const seeds = { base: "#14161c", accent: "#e0a458", contrast: 65 }
   it("is atomic: a failing wallpaper leaves slot A, the base preset and drafts as they were", async () => {
-    st.state.look.title = "edited hearth" // a draft to keep
+    st.state.look.title = "edited dusk" // a draft to keep
     await nextTick()
     const before = snapshot()
     const stored = saved.get(KEY)
@@ -224,7 +226,7 @@ describe("generateLook", () => {
     expect(r.inherited.wallpaper).toBe("none")
     expect(st.state.look.wallpaper?.image).toBeUndefined()
     expect(st.state.look.wallpaper?.color).toBe(st.state.look.palette.background)
-    const scened = d.generateLook({ seeds, name: "harbor", from: "hearth" }) as typeof r
+    const scened = d.generateLook({ seeds, name: "harbor", from: SCENE_LOOK }) as typeof r
     expect(scened.inherited.wallpaper).toBe("base scene")
     expect(r.note).toContain("from: null")
     const clean = d.generateLook({ seeds, name: "harbor", base: null }) as typeof r
@@ -235,7 +237,7 @@ describe("generateLook", () => {
     expect(clean.inherited.wallpaper).toBe("none")
     expect(st.state.look.lab?.["wallpaper-scene"]).toBeUndefined()
     expect(st.state.look.name).toBe("harbor")
-    expect(d.generateLook({ seeds, name: "harbor", from: "hearth", base: "linen" }).ok).toBe(false)
+    expect(d.generateLook({ seeds, name: "harbor", from: SCENE_LOOK, base: "linen" }).ok).toBe(false)
   })
 })
 
@@ -244,7 +246,7 @@ describe("a bad spec saved by an earlier build", () => {
     const look = JSON.parse(JSON.stringify(st.state.look))
     look.title = "restored"
     look.lab = { ...(look.lab ?? {}), "wallpaper-scene": heavyWater }
-    st.restoreState(JSON.stringify({ look, basePreset: "hearth", desktop: st.state.desktop, fidelity: "aspirational", drafts: {} }))
+    st.restoreState(JSON.stringify({ look, basePreset: SCENE_LOOK, desktop: st.state.desktop, fidelity: "aspirational", drafts: {} }))
     expect(st.state.look.title).toBe("restored")
     expect(st.state.look.lab?.["wallpaper-scene"]).toBeUndefined()
   })
@@ -255,7 +257,7 @@ describe("a bad spec saved by an earlier build", () => {
     const look = JSON.parse(JSON.stringify(st.state.look))
     look.title = "restored-heavy"
     look.lab = { ...(look.lab ?? {}), "wallpaper-scene": pattern22 }
-    st.restoreState(JSON.stringify({ look, basePreset: "hearth", desktop: st.state.desktop, fidelity: "aspirational", drafts: {} }))
+    st.restoreState(JSON.stringify({ look, basePreset: SCENE_LOOK, desktop: st.state.desktop, fidelity: "aspirational", drafts: {} }))
     expect(st.state.look.title).toBe("restored-heavy")
     expect(st.state.look.lab?.["wallpaper-scene"]).toBeUndefined()
   })

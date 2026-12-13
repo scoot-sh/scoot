@@ -212,16 +212,10 @@ describe("hashes", () => {
     expect(styled([]).spec).not.toHaveProperty("style")
     expect(specHash({ ...base, style: [] })).toBe(specHash(base))
   })
-  it("keeps every shipped look's and library scene's hash (main's values, computed without the chain)", () => {
+  it("keeps the old generated looks' and every library scene's hash (main's values, computed without the chain)", () => {
     const main: Record<string, string> = {
       "lab/tests/fixtures/scenes/afterglow-generated": "d90de9b2",
-      "looks/frostline": "e759e2f4",
-      "looks/graphite": "b9569ba0",
-      "looks/hearth": "cd92e50d",
       "lab/tests/fixtures/scenes/linen-generated": "8de1f559",
-      "looks/matte-ink": "f80c93f8",
-      "looks/nocturne": "06f13945",
-      "looks/sumi": "d8bfce65",
       "lab/src/scenes/alpenglow": "a35713f1",
       "lab/src/scenes/city-alpine": "087838fd",
       "lab/src/scenes/city-desert": "122a56df",

@@ -1749,7 +1749,7 @@ the image's bytes as they were, and it repeats to the byte.
 `skyline` draws a city across the lower part of the canvas, standing on
 `base`, the shore (the horizon by default). Put a `water` layer after it at
 the same height for the reflection (the water's ripples break every lit
-window into streaks), or `dunes` for ground. Nocturne's wallpaper is one.
+window into streaks), or `dunes` for ground. The `harbor` library scene is one.
 It is a focal subject: the landmark tower stands at `x` (the focus by
 default) and the critique checks that tower.
 
@@ -1962,7 +1962,7 @@ A typical session (WebMCP tool names in brackets):
 ```js
 lab.describeTokens()                     // [lab_describe_tokens] every token path, palette roles, bundled fonts
 lab.describeCatalog()                    // [lab_describe_catalog] primitives, params, ranges, costs, examples
-lab.presetScene("hearth")                // [lab_preset_scene] a worked example to remix
+lab.presetScene("harbor")                // [lab_preset_scene] a worked example to remix
 lab.generateLook({                       // [lab_generate_look] a whole look in slot a
   seeds: { base: "#14161c", accent: "#e0a458", contrast: 65 },
   name: "harbor", title: "Harbor",
@@ -2060,7 +2060,7 @@ issue past its limit (`ADVISORY` in `src/critique/score.ts`):
 | `banding.run` | the widest flat band in a smooth gradient (stairs of 1 or 2 levels), in output px, with the scene's `grain` | over 64 px and `grain` under 0.02 |
 | `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role or mix of two roles (the point on the OKLab segment between them nearest the color, as `{ mix: [a, b], t }` mixes); `palette.clusters` lists each with its `role` or `mix`. The roles are the look's own: a spec's `pin` is judged against the role it replaces, so pinning away from the palette counts as drift | over 6 |
 
-`lab/scripts/critique-calibrate.cjs` scores every look's scene and the
+`lab/scripts/critique-calibrate.cjs` scores every shipped look's wallpaper and the
 library against these limits; run it when you change a metric or a limit.
 
 **`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot?, palette? })`**
@@ -2111,7 +2111,7 @@ scene spec:
    replace the scene's filters with a duotone of ground and glow, an ink
    outline, or a color pixelate). A scene with a `terrain3d` layer also
    takes a **terrain shape** and **terrain hour**. A look's scene can pin
-   some roles to that look's hexes (sumi pins its own); the
+   some roles to that look's hexes; the
    pins stay only for the scene's own style on its own, unrepainted look,
    so anywhere else every color comes from the palette the variant is
    drawn with. The line under the menus

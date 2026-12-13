@@ -32,7 +32,7 @@
 //   texture_shadow_water  5.39    268-309  592-894 / 929-1240     317-433 / 350-517   139 / 65
 //   aurora_stars_water2   4.19    234-324  386-616 / 673-900      233-317 / 283-417   123 / 64
 //   halftone_water2       2.7     156-196  538-552 / 668-840      233-317 / 233-250   179 / 85
-//   hearth (preset)       1.19    67-99    378-482 / 633-680      134-150 / 150       136 / 84
+//   a look's scene       1.19    67-99    378-482 / 633-680      134-150 / 150       136 / 84
 //   reload with blobs8 saved: 1498-2098 ms to the stage showing its bitmap.
 // With the WebGL layers, recorded 2026-11-30 (8 vCPU box shared with cargo
 // builds, headless Chrome 151, WebGL on SwiftShader; `raw` includes the GL
@@ -42,10 +42,12 @@
 //   warp6_ridges      8.16    430   1033 / 965          500 / 450           67 / 48
 //   terrain400_sun    7.79    418   881 / 907           433 / 417           56 / 46
 //   silk (library)    6.87    321   959 / 1084          300 / 317           60 / 53
-//   hearth (preset)   2.98    59    400 / 369           93 / 99             74 / 40
+//   a look's scene   2.98    59    400 / 369           93 / 99             74 / 40
 // Before (live SVG paint, no raster budget), the reviewer's runs: twelve
 // such blobs took 6-12 s per switch, plus two mirroring water layers 18-65 s
-// per switch and a 7.9 s reload; hearth 27-462 ms per switch.
+// per switch and a 7.9 s reload; a shipped look's scene 27-462 ms per switch.
+// (The looks whose scenes these rows measured have since been removed:
+// the harbor library scene stands in for a typical scene now.)
 
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
 
@@ -63,7 +65,7 @@ const SPECS = {
   // Refused: just over the budget, and the reviewer's repro.
   blobs9: { version: 1, layers: Array.from({ length: 9 }, (_, i) => blob(i / 9)) },
   blobs12_water2: { version: 1, layers: [...Array.from({ length: 12 }, (_, i) => blob(i / 12)), W, W] },
-  hearth: null,
+  harbor: "harbor",
   // WebGL layers (WebGL on SwiftShader on a box with no GPU): the heaviest
   // of each near the budget, and a library scene. `raw` adds the GL draws.
   warp6_ridges: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "warp", octaves: 6 }, { type: "ridges" }] },
@@ -95,8 +97,8 @@ async function main() {
         while (!ok() && performance.now() - t < ms) await frames()
         return ok()
       }
-      L.applyLook("hearth", "a", { fresh: true })
-      const scene = typeof spec === "string" ? L.presetScene(spec).scene : (spec ?? L.presetScene("hearth").scene)
+      L.applyLook("afterglow", "a", { fresh: true })
+      const scene = typeof spec === "string" ? L.presetScene(spec).scene : spec
       const v = L.validateWallpaper(scene)
       if (!v.ok) return { refused: v.errors.join("; "), raster: v.raster }
       // One raw raster of the SVG (what the budget models), after its GL

@@ -8,14 +8,14 @@
 //
 // DIST defaults to lab/dist; CHROME names a Chromium, as for
 // webmcp-check.cjs (whose server and launcher this shares). The checks:
-//   1. An image on a scene look (sumi with wallpaper.image set): Seeds
-//      keep the image, say so, and the export ships the image, never the
-//      scene rendered under the image's name.
+//   1. An image on a scene look (afterglow wearing the harbor library
+//      scene with a pinned color, then wallpaper.image set): Seeds keep the
+//      image, say so, and the export ships the image, never the scene
+//      rendered under the image's name. The shipped looks wear photos, so
+//      each check composes that scene into the slot first.
 //   2. A solid-color wallpaper on a scene look: it stays a solid color.
 //   3. Seeds applied to slots a and b at once: both redraw their scene, and
-//      neither exports sumi's wallpaper.webp or its pinned colors (sumi:
-//      a scene look whose scene pins colors; afterglow and linen are photo
-//      looks with no scene).
+//      neither exports the composed file or its pinned color.
 //   4. Untouched seed fields show the slot's look's colors, and follow it
 //      when another look is applied.
 //   5. The Generate tab's variants survive a tab switch (Look and back),
@@ -68,21 +68,29 @@ async function wallpapers(page) {
     const L = window.lab
     const SEEDS = { base: "#1b2a2f", accent: "#e8b04a", contrast: 60 }
     const out = {}
+    // A scene look in a slot: afterglow wearing a library scene that pins a color.
+    const sceneLook = async (slot) => {
+      if (slot === "a") L.applyLook("afterglow", "a", { fresh: true })
+      else L.compare("afterglow")
+      const r = await L.composeWallpaper({ ...L.presetScene("harbor").scene, pin: { "sky-top": "#4a3b6e" } }, slot)
+      if (!r.ok) throw new Error(`compose harbor into ${slot}: ${r.error}`)
+      return L.exportLook(slot).wallpaper
+    }
     // 1. an image on a scene look
-    L.applyLook("sumi", "a", { fresh: true })
+    out.composed = await sceneLook("a")
     out.setImage = L.setTokens({ "wallpaper.image": "beach.jpg" }).ok
     const g1 = await L.generateFromSeeds(SEEDS)
     const e1 = L.exportLook("a")
     out.image = { ok: g1.ok, wallpaper: g1.wallpaper, note: g1.wallpaperNote, exported: e1.wallpaper, file: e1.wallpaperFile, scene: !!L.snapshot && true }
     // 2. a solid color on a scene look
-    L.applyLook("sumi", "a", { fresh: true })
+    await sceneLook("a")
     out.setColor = L.setTokens({ "wallpaper.color": "#336699" }).ok
     const g2 = await L.generateFromSeeds(SEEDS)
     const e2 = L.exportLook("a")
     out.color = { ok: g2.ok, wallpaper: g2.wallpaper, note: g2.wallpaperNote, toml: (e2.toml.match(/\[wallpaper\][^[]*/) ?? [""])[0], file: e2.wallpaperFile }
     // 3. slots a and b at once
-    L.applyLook("sumi", "a", { fresh: true })
-    L.compare("sumi")
+    await sceneLook("a")
+    await sceneLook("b")
     const [a, b] = await Promise.all([L.generateFromSeeds(SEEDS, "a"), L.generateFromSeeds({ base: "#2a1b2f", accent: "#4ae8b0" }, "b")])
     const ea = L.exportLook("a")
     const eb = L.exportLook("b")
@@ -91,7 +99,7 @@ async function wallpapers(page) {
       b: [b.ok, b.wallpaper && b.wallpaper.ok, b.wallpaperNote ?? null, eb.wallpaper, JSON.parse(eb.scene).pin ?? {}],
     }
     L.compare(null)
-    L.applyLook("sumi", "a", { fresh: true })
+    L.applyLook("afterglow", "a", { fresh: true })
     return out
   })
   check(r.setImage && r.image.ok, "Seeds apply over an image", r.image)
@@ -102,7 +110,7 @@ async function wallpapers(page) {
   for (const s of ["a", "b"]) {
     const [ok, redrawn, note, image, pin] = r.race[s]
     check(ok && redrawn === true, `slot ${s} redraws when both slots reseed at once`, r.race)
-    check(image !== "wallpaper.webp" && Object.keys(pin).length === 0, `slot ${s} exports its redrawn scene, unpinned`, { note, image, pin })
+    check(image !== r.composed && Object.keys(pin).length === 0, `slot ${s} exports its redrawn scene, unpinned`, { note, image, pin, composed: r.composed })
   }
   return { image: r.image.note, color: r.color.note, race: { a: r.race.a[3], b: r.race.b[3] } }
 }

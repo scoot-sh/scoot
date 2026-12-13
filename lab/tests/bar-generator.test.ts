@@ -19,6 +19,7 @@ import { state } from "../src/state"
 import { barSettings, lookNix } from "../src/tokens/nix"
 import { barLook, resolveLook } from "../src/tokens/resolve"
 import { PRESETS } from "../src/tokens/presets"
+import { withBarAppColors } from "./scene-look"
 import { moduleView, type Sample } from "../src/scene/bar/modules"
 
 const GOLDEN = fileURLToPath(new URL("./fixtures/bar-generator/", import.meta.url))
@@ -216,9 +217,10 @@ describe("bar.toml path, look.nix and the title dot", () => {
     // afterglow keeps app colors out of its bar; a user's bar.toml can bring them back.
     expect(barLook(look, r, withMinimap()).minimapAppColors).toBe(false)
     expect(barLook(look, r, withMinimap(true)).minimapAppColors).toBe(true)
-    const hearth = PRESETS.find((p) => p.name === "hearth")!.look
-    expect(barLook(hearth, resolveLook(hearth), withMinimap(false)).minimapAppColors).toBe(false)
-    expect(barLook(hearth, resolveLook(hearth), withMinimap()).minimapAppColors).toBe(true)
+    // A look that leaves the app colors on (scootbar's default): a user's bar.toml can turn them off.
+    const colorful = withBarAppColors(look)
+    expect(barLook(colorful, resolveLook(colorful), withMinimap(false)).minimapAppColors).toBe(false)
+    expect(barLook(colorful, resolveLook(colorful), withMinimap()).minimapAppColors).toBe(true)
   })
 
   it("carries every module table of a generated bar into look.nix's settings", () => {
@@ -232,9 +234,9 @@ describe("bar.toml path, look.nix and the title dot", () => {
   })
 
   it("writes no cleared value back from the bar.toml's tables", () => {
-    const hearth = PRESETS.find((p) => p.name === "hearth")!
-    expect((barSettings(hearth.desktop).workspaces as Record<string, unknown>)["pill-shape"]).toBe("pill")
-    const d = structuredClone(hearth.desktop)
+    const afterglow = PRESETS.find((p) => p.name === "afterglow")!
+    expect((barSettings(afterglow.desktop).workspaces as Record<string, unknown>)["pill-shape"]).toBe("pill")
+    const d = structuredClone(afterglow.desktop)
     d.bar.ws = {}
     d.bar.titleDot = undefined
     d.bar.bluetoothConnectedOnly = false

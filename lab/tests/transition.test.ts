@@ -31,6 +31,7 @@ import { exportLook, importLook } from "../src/tokens/toml"
 import { validateLook } from "../src/tokens/validate"
 import { resolveLook } from "../src/tokens/resolve"
 import { contrastRatio } from "../src/tokens/color"
+import { addSceneLook } from "./scene-look"
 import type { Look } from "../src/tokens/schema"
 
 const W = 320
@@ -459,11 +460,14 @@ describe("each look's own transition", () => {
     }
   })
   it("the export writes a bloom's subject position when the look has none", () => {
-    const bloom = PRESETS.find((p) => p.origin === "shipped" && p.look.wallpaper?.transition === "bloom" && p.look.lab?.["wallpaper-scene"])!.look
+    // A catalog look wearing a scene and a bloom (the shipped looks wear photos).
+    const bloom = addSceneLook().look
+    expect(bloom.wallpaper?.transition).toBe("bloom")
     const bare: Look = { ...bloom, wallpaper: { ...bloom.wallpaper!, position: undefined } }
     const text = exportLook(withSubjectPosition(bare))
     const back = importLook(text).look!
-    expect(back.wallpaper!.position).toBe(bloom.wallpaper!.position)
+    const [x, y] = back.wallpaper!.position!.split(",").map(Number)
+    for (const v of [x!, y!]) expect(v >= 0 && v <= 1, back.wallpaper!.position).toBe(true)
     // A curtain has no point to open from: nothing added.
     const linen = presetByName("linen")!.look
     expect(withSubjectPosition(linen)).toBe(linen)
