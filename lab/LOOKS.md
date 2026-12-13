@@ -266,10 +266,11 @@ geometry. The
 same spec re-themes with any look, including one the three-seed generator
 made. It is original work under the repository's MIT license.
 
-The lab renders scenes live as SVG (aspirational mode, `gap:procedural-wallpaper`),
-so palette edits repaint the wallpaper. Natively a look loads the WebP that
-`scripts/wallpapers.cjs` rasterizes from the same spec; the shipped file
-is the 2560×1440 one (`--sizes` prints the sizes at 1080p, 1440p and 4K).
+No shipped look wears a scene: afterglow and linen wear credited photos.
+The generator is for your own looks. The lab renders scenes live as SVG
+(aspirational mode, `gap:procedural-wallpaper`), so palette edits repaint
+the wallpaper. Natively a look loads the WebP the lab's export rasterizes
+from the same spec, 1920 px wide (2560 or 3840 when asked).
 
 `gap:procedural-wallpaper` is a future scootbg that renders a spec itself
 at wallpaper-set time, per output, once, on its worker. The raster budget
@@ -285,47 +286,43 @@ CPU on a 4K wallpaper change.
 One scene can be a family: its `variants` patch the base by layer `id`
 (params, pins, role remaps, a `time` preset) for a time of day, a scheme or
 a season, and every merged variant must validate as a scene of its own.
-`scripts/wallpapers.cjs` bakes each variant but a season one beside the
-base (`wallpaper.<variant>.webp`), `look.toml` names it
-(`[wallpaper.variant.<variant>]`, `time` and/or `scheme`), and scootbg
-shows the one that matches now by the rule the lab's tests and scootbg's
+The Scene tab's variant choice, and `lab_compose_wallpaper`'s and
+`lab_sweep`'s `variant`, draw one. The lab's export bakes the base alone.
+A look whose `look.toml` names variant files of its own
+(`[wallpaper.variant.<variant>]`, `time` and/or `scheme`) gets the one
+that matches now from scootbg, by the rule the lab's tests and scootbg's
 share (`crates/scootbg/src/variant/cases.json`): every condition holds,
-the heaviest match wins (season 4, time 2, scheme 1), else the base. The
-Scene tab's variant choice, and `lab_compose_wallpaper`'s and
-`lab_sweep`'s `variant`, draw one. A variant is worth shipping only when
-it looks as good as the base in the full-desktop picture; a look without a
-convincing one ships none. `src/fidelity.ts` (`scene-variants`) names what
-only the lab does.
+the heaviest match wins (season 4, time 2, scheme 1), else the base.
+`src/fidelity.ts` (`scene-variants`) names what only the lab does.
 
 ### Output shapes
 
 A scene drawn for 16:9 is cover-cropped on any other shape: a 21:9
 ultrawide loses its top and bottom, a 9:16 portrait most of its width. A
 scene's `outputs.aspects` (16:9 first, then any of 16:10, 21:9, 9:16 or
-another `W:H`) has `scripts/wallpapers.cjs` bake the same scene at each
-other shape too, the base and each variant: `wallpaper.16x10.webp` at
-2560x1600, `wallpaper.21x9.webp` at 3440x1440, `wallpaper.9x16.webp` at
-1440x2560, `wallpaper.night.21x9.webp`, each with its manifest. The layers
-place in fractions of the output, so each shape is the same composition
-re-laid, not a crop; a `terrain3d` keeps its vertical field of view
-(`outputs.fit: "horizontal"` keeps the 16:9 frame's horizontal one instead).
-The validator runs its keep-clear checks at each listed shape too.
+another `W:H`) has the validator run its keep-clear checks at each listed
+shape too. The layers place in fractions of the output, so each shape is
+the same composition re-laid, not a crop; a `terrain3d` keeps its vertical
+field of view (`outputs.fit: "horizontal"` keeps the 16:9 frame's
+horizontal one instead). The lab's export bakes one file, at the lab
+output's shape.
 `look.toml` lists the same shapes (`[wallpaper] aspects = "16:9,16:10,21:9,9:16"`)
 and scootbg shows each output the file nearest its own shape, by the rule
 the lab's tests, scoot-look's and scootbg's share
 (`crates/scootbg/src/aspect/cases.json`); the lab desktop picks the same
 way for its 2560x1080 output. Afterglow and linen, the two defaults, ship
-them as crops of their photos (0.1 to 0.33 MB each); the other looks keep
-the cover-cropped 16:9 file. `src/fidelity.ts` (`wallpaper-aspects`) names what differs.
+them as crops of their photos (0.1 to 0.33 MB each); a look without them
+keeps its one file, cover-cropped. `src/fidelity.ts` (`wallpaper-aspects`) names what differs.
 
 ## The scene library
 
-The lab ships no scene library. The scenes it once offered beside the looks'
-own were agent-made art, and scoot's wallpapers are human-made only, so the
-Generate and Scene tabs start from a look's own scene, or from one you write.
-The scene engine's tests keep those scenes as fixtures
-(`tests/fixtures/scenes/library/`), until the engine itself goes
-(https://linear.app/yackey-labs/issue/YAC-1248).
+The lab ships no scene library, and no shipped look wears a scene. The
+scenes it once offered were agent-made art, and scoot's wallpapers are
+human-made only. The Scene tab starts from a scene you write or paste (or
+a catalog look's own, when one wears a scene), and the Generate tab from
+the slot's own scene once one is composed into it. The scene engine's
+tests keep the old scenes as fixtures (`tests/fixtures/scenes/library/`),
+as long as the engine stays.
 
 ## Type
 

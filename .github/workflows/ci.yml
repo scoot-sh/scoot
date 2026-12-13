@@ -277,15 +277,14 @@ jobs:
   #                                           No always-run job.
   #   lab/assets/*, lab/src/wallpaper/*, lab/tests/fixtures/scenes/library/*,
   #   lab/src/tokens/{color,delta-e}.ts,
-  #   lab/scripts/{bake,wallpapers,gl-determinism,
-  #   verify-bakes,manifest}.cjs,
-  #   lab/package.json, lab/pnpm-lock.yaml,
-  #   looks/*/wallpaper.*                    -> lab_gl=true as well (lab-gl job:
-  #                                           gl-determinism.cjs and
-  #                                           verify-bakes.cjs under the
+  #   lab/scripts/{bake,gl-determinism}.cjs,
+  #   lab/package.json, lab/pnpm-lock.yaml   -> lab_gl=true as well (lab-gl job:
+  #                                           gl-determinism.cjs under the
   #                                           flake's pinned Chromium): what
-  #                                           decides a baked wallpaper's
-  #                                           pixels. flake.lock (the
+  #                                           decides a scene's pixels. A
+  #                                           look's wallpaper is a photo,
+  #                                           never baked, so looks/* does
+  #                                           not set it. flake.lock (the
   #                                           Chromium pin) reaches the
   #                                           catch-all, which runs it too.
   #   addons/* (the add-on looks)            -> scoot, look, lab and docs_site
@@ -495,10 +494,10 @@ jobs:
                 lab/tests/fixtures/bound-text.json)
                   scootbar=true
                   lab=true ;;
-                # What decides a baked wallpaper's pixels: the renderer, the
-                # scene library and the lab's lockfile (three.js, the bake's
+                # What decides a scene's pixels: the renderer, the engine's
+                # test scenes and the lab's lockfile (three.js, the bake's
                 # playwright-core). The lab job and the GL determinism job
-                # (lab-gl), which re-bakes them; the docs site too, which
+                # (lab-gl), which renders scenes with them; the docs site too, which
                 # builds these sources into the bundle it serves at /lab/.
                 # The lab's meshes (lab/assets/) too: scene3d props are drawn
                 # from them, and the bundle imports them.
@@ -511,9 +510,10 @@ jobs:
                 lab/tests/fixtures/scenes/library/*)
                   lab=true
                   lab_gl=true ;;
-                # The bake scripts: the lab and lab-gl jobs, not the docs
-                # site (tools are not in the /lab/ bundle).
-                lab/scripts/bake.cjs | lab/scripts/wallpapers.cjs | lab/scripts/gl-determinism.cjs | lab/scripts/verify-bakes.cjs | lab/scripts/manifest.cjs)
+                # The engine's headless harness and its determinism check: the
+                # lab and lab-gl jobs, not the docs site (tools are not in the
+                # /lab/ bundle).
+                lab/scripts/bake.cjs | lab/scripts/gl-determinism.cjs)
                   lab=true
                   lab_gl=true ;;
                 # The lab's tests and tools: its own job only. They are not
@@ -868,17 +868,16 @@ jobs:
                   look=true
                   lab=true
                   docs_site=true ;;
-                # A shipped wallpaper, its scene or its bake manifest: all of
-                # the above, the GL determinism job (lab-gl), which re-bakes
-                # it against the manifest, and the docs site, whose /lab/
-                # bundle carries the wallpapers.
+                # A shipped wallpaper (a credited photo, its crops and
+                # credits): all of the above, and the docs site, whose /lab/
+                # bundle carries the wallpapers. Not the GL determinism job:
+                # it renders the engine's test scenes, never a look's file.
                 looks/*/wallpaper.*)
                   scoot=true
                   look=true
                   scootbg=true
                   scootnotify=true
                   lab=true
-                  lab_gl=true
                   docs_site=true ;;
                 # Any other looks/ file: the design lab's presets are these
                 # looks, and its bundle at /lab/ on the docs site carries
@@ -2243,19 +2242,15 @@ jobs:
           SCOOT_LOOK_BIN: ${{ github.workspace }}/target/debug/scoot-look
         run: pnpm --dir lab parity
 
-  # The GL determinism job: the baked wallpapers' pixels under the bake's
-  # pinned toolchain (nixpkgs' Chromium from flake.lock, the lab's locked
-  # playwright-core and three.js; no `playwright install`). Two checks:
-  # lab/scripts/gl-determinism.cjs renders every library scene with a GL
-  # layer under two looks twice in one browser and once in a fresh one and
-  # needs the same bytes each time; lab/scripts/verify-bakes.cjs re-bakes
-  # every shipped look's wallpaper and holds it to its manifest
-  # (looks/<name>/wallpaper.bake.json): exact bytes under the manifest's
-  # toolchain, the perceptual gates under another (a runner's CPU usually
-  # differs from the machine that baked). Its own job rather than a step in
-  # `lab`: it needs no cargo build, so it runs beside that job instead of
-  # after it, and only when something that decides a wallpaper's pixels
-  # changes (lab_gl), not on every lab edit.
+  # The GL determinism job: the scene engine's pixels under its pinned
+  # toolchain (nixpkgs' Chromium from flake.lock, the lab's locked
+  # playwright-core and three.js; no `playwright install`).
+  # lab/scripts/gl-determinism.cjs renders every engine test scene under two
+  # looks twice in one browser and once in a fresh one and needs the same
+  # bytes each time. Its own job rather than a step in `lab`: it needs no
+  # cargo build, so it runs beside that job instead of after it, and only
+  # when something that decides a scene's pixels changes (lab_gl), not on
+  # every lab edit.
   lab-gl:
     name: Design lab GL determinism (lab/)
     needs: changes
@@ -2275,9 +2270,8 @@ jobs:
           test -x "$out/bin/chromium"
           echo "chrome=$out/bin/chromium" >>"$GITHUB_OUTPUT"
 
-      # The CPU decides which code paths SwiftShader, Skia and libwebp take,
-      # so it decides whether verify-bakes.cjs can hold this runner to exact
-      # bytes: say which one this run got.
+      # The CPU decides which code paths SwiftShader, Skia and libwebp take:
+      # say which one this run got.
       - name: The runner's CPU
         run: |
           grep -m1 '^model name' /proc/cpuinfo
@@ -2293,12 +2287,6 @@ jobs:
         env:
           CHROME: ${{ steps.chromium.outputs.chrome }}
         run: node lab/scripts/gl-determinism.cjs
-
-      - name: Shipped wallpapers match their bake manifests
-        shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
-        env:
-          CHROME: ${{ steps.chromium.outputs.chrome }}
-        run: node lab/scripts/verify-bakes.cjs
 
   # scootbar, the status bar (crates/scootbar): split into four parallel jobs
   # on the same `scootbar` gate, the same pattern #745 used for the

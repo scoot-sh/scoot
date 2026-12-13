@@ -91,7 +91,7 @@ export async function renderComplete(
 // lab.composeWallpaper or generateLook) shows, wherever the real file would
 // show (native mode, or without gap:procedural-wallpaper), exactly what scoot
 // would load: the scene rasterized at the output size with its grain baked in,
-// the way lab.wallpaperFile() and scripts/wallpapers.cjs write it. Until that
+// the way lab.wallpaperFile() writes it. Until that
 // bake lands (a few frames), the scene's SVG stands in with an overlay grain.
 
 const baked = reactive(new Map<string, string>())

@@ -1,6 +1,7 @@
 // The wallpaper generator (src/generate.ts, the Generate tab and
-// lab.generateScene): styles, terrain, seeds against the shipped looks, the
-// refusals it must show as reasons, keeping a variant, and exporting slot B.
+// lab.generateScene): where a scene starts (the slot's own, or a given
+// spec), styles, terrain, seeds, the refusals it must show as reasons,
+// keeping a variant, and exporting slot B.
 import { nextTick } from "vue"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { RASTER_CEILING_MS, resetRefusals, setBitmapStore, setRasterBackend, type BitmapStore } from "../src/scene/raster"
@@ -35,8 +36,8 @@ beforeAll(async () => {
   // The shipped looks wear photos: two catalog looks that wear scenes stand in.
   addSceneLook(SCENE_LOOK)
   addSceneLook(SECOND_SCENE_LOOK)
-  // The lab ships no library scene: the scenes these tests need (a pixel
-  // filter, a flat subject, WebGL terrain) come as looks' own.
+  // The scenes these tests need (a pixel filter, a flat subject, WebGL
+  // terrain) come as looks' own, put in a slot or given as a spec.
   for (const scene of ["pixel-dusk", "flat-planet", "snowfield"]) addFixtureSceneLook(scene)
 })
 
@@ -56,25 +57,37 @@ const ok = <T extends { ok: boolean }>(r: T) => {
 }
 
 describe("start scenes", () => {
-  it("lists the slot's own scene and each look's, marking WebGL and terrain", () => {
-    const list = g.startScenes("a")
-    expect(list.some((s) => s.origin === "library")).toBe(false)
-    expect(list[0]).toMatchObject({ value: "current", origin: "current" })
-    expect(list.some((s) => s.origin === "look" && s.value === SECOND_SCENE_LOOK)).toBe(true)
-    const terrain = list.filter((s) => s.terrain)
-    expect(terrain.length).toBeGreaterThan(0)
-    expect(terrain.every((s) => s.gl)).toBe(true)
-    expect(new Set(list.map((s) => s.value)).size).toBe(list.length)
+  it("lists only the slot's own scene, marking WebGL and terrain", () => {
+    expect(g.startScenes("a")).toEqual([{ value: "current", label: "slot A's own scene", origin: "current", gl: false, terrain: false }])
+    st.applyPreset("snowfield", "a", { fresh: true })
+    expect(g.startScenes("a")).toEqual([{ value: "current", label: "slot A's own scene", origin: "current", gl: true, terrain: true }])
   })
-  it("refuses slot b's own scene while compare is off, and an unknown name", () => {
+  it("offers nothing to start from when the slot wears no scene, whatever the catalog's looks wear", () => {
+    st.applyPreset("afterglow", "a", { fresh: true })
+    expect(presets.PRESETS.some((p) => p.look.lab?.["wallpaper-scene"])).toBe(true)
+    expect(g.startScenes("a")).toEqual([])
+  })
+  it("refuses slot b's own scene while compare is off, and anything but the slot's own", () => {
     expect(g.startSpec("current", "b")).toMatchObject({ ok: false, error: "no look B: turn compare on first" })
     expect(g.startSpec("nope", "a")).toMatchObject({ ok: false })
     expect(g.startSpec(42, "a")).toMatchObject({ ok: false })
   })
-  it("hands back a copy: changing it leaves the look's scene alone", () => {
-    const s = g.startSpec(SECOND_SCENE_LOOK, "a") as SceneSpec
+  it("refuses a look's name, saying to compose a scene into the slot first", () => {
+    for (const r of [g.startSpec(SECOND_SCENE_LOOK, "a"), g.generateScene({ from: SECOND_SCENE_LOOK })]) {
+      expect(r).toMatchObject({ ok: false, error: expect.stringContaining("compose a scene into the slot first") })
+      expect((r as { error: string }).error).not.toMatch(/library/)
+    }
+  })
+  it("a slot with no scene of its own says to compose one first, and names no library", () => {
+    st.applyPreset("afterglow", "a", { fresh: true })
+    const r = g.startSpec("current", "a") as { ok: false; error: string }
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("compose a scene into the slot first") })
+    expect(r.error).not.toMatch(/library/)
+  })
+  it("hands back a copy: changing it leaves the slot's scene alone", () => {
+    const s = g.startSpec("current", "a") as SceneSpec
     s.layers.length = 0
-    expect(sceneOf(SECOND_SCENE_LOOK).layers.length).toBeGreaterThan(0)
+    expect(st.state.look.lab!["wallpaper-scene"]!.layers.length).toBeGreaterThan(0)
   })
 })
 
@@ -84,7 +97,7 @@ describe("styles", () => {
     expect(g.restyle(s, "own")).toBe(s)
   })
   it("duotone, lineart and pixel replace the scene's own filters with theirs, so styles never stack", () => {
-    const pixelDusk = g.startSpec("pixel-dusk", "a") as SceneSpec
+    const pixelDusk = sceneOf("pixel-dusk")
     expect(types(pixelDusk)).toContain("pixelate")
     for (const [style, filter] of [["duotone", "duotone"], ["lineart", "outline"], ["pixel", "pixelate"]] as const) {
       const r = g.restyle(pixelDusk, style) as SceneSpec
@@ -128,18 +141,18 @@ describe("terrain shape and hour", () => {
     expect(g.relight(terrain({}), { hour: "blue" }).layers[1]).toEqual({ type: "terrain3d", hour: "blue" })
   })
   it("generateScene refuses shape and hour for a scene without terrain", () => {
-    expect(g.generateScene({ from: SECOND_SCENE_LOOK, hour: "golden" })).toMatchObject({ ok: false, error: expect.stringContaining("no") })
+    expect(g.generateScene({ spec: sceneOf(SECOND_SCENE_LOOK), hour: "golden" })).toMatchObject({ ok: false, error: expect.stringContaining("no") })
   })
   it("every terrain scene takes every shape and hour", () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), true)
-    const terrains = g.startScenes("a").filter((x) => x.terrain && x.origin === "look")
+    const terrains = presets.PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]?.layers.some((l) => l.type === "terrain3d")).map((p) => p.name)
     expect(terrains.length).toBeGreaterThan(0)
-    for (const s of terrains)
+    for (const name of terrains)
       for (const shape of ["mountains", "dunes", "mesas", "snowfield"])
         for (const hour of ["day", "golden", "blue"]) {
-          const r = g.generateScene({ from: s.value, shape, hour })
+          const r = g.generateScene({ spec: sceneOf(name), shape, hour })
           // A combination may cost more than the budget; then the reason names it.
-          if (!r.ok) expect((r as { errors?: string[] }).errors?.join(" ") ?? "", `${s.value} ${shape} ${hour}`).toMatch(/budget|too slow|too heavy/)
+          if (!r.ok) expect((r as { errors?: string[] }).errors?.join(" ") ?? "", `${name} ${shape} ${hour}`).toMatch(/budget|too slow|too heavy/)
         }
   })
 })
@@ -150,12 +163,12 @@ describe("the generated spec and its refusals", () => {
     const r = ok(g.generateScene({ from: "current", style: "duotone", seed: 99 }))
     expect(r.spec.seed).toBe(99)
     expect(r.raster).toBeGreaterThan(0)
-    expect(r.twin).toBeNull()
+    expect("twin" in r).toBe(false)
     await nextTick()
     expect(JSON.stringify(st.state.look)).toBe(before)
   })
   it("checks its arguments", () => {
-    for (const o of [{}, { from: SECOND_SCENE_LOOK, spec: {} }, { from: SECOND_SCENE_LOOK, style: "watercolor" }, { from: SECOND_SCENE_LOOK, seed: -1 }, { from: SECOND_SCENE_LOOK, seed: 1.5 }, { from: SECOND_SCENE_LOOK, slot: "c" }, { from: SECOND_SCENE_LOOK, shape: "cliffs" }])
+    for (const o of [{}, { from: "current", spec: {} }, { from: "current", style: "watercolor" }, { from: "current", seed: -1 }, { from: "current", seed: 1.5 }, { from: "current", slot: "c" }, { from: "current", shape: "cliffs" }])
       expect(g.generateScene(o as never).ok, JSON.stringify(o)).toBe(false)
     expect(g.generateScene("x" as never).ok).toBe(false)
   })
@@ -173,38 +186,30 @@ describe("the generated spec and its refusals", () => {
   })
   it("a WebGL-only scene without WebGL2 says so", () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), false)
-    const gl = g.startScenes("a").find((s) => s.gl && s.origin === "look")!
-    expect(g.generateScene({ from: gl.value })).toEqual({ ok: false, error: NO_WEBGL })
-    expect(g.generateScene({ from: SECOND_SCENE_LOOK }).ok).toBe(true)
+    expect(g.generateScene({ spec: sceneOf("snowfield") })).toEqual({ ok: false, error: NO_WEBGL })
+    expect(g.generateScene({ spec: sceneOf(SECOND_SCENE_LOOK) }).ok).toBe(true)
   })
 })
 
-describe("seeds against the shipped looks", () => {
-  it("a variant on a shipped look's own scene and seed is that look's wallpaper", () => {
+describe("seeds", () => {
+  it("a variant on a look's own scene and seed is just a spec: no result names a twin look", () => {
     const seed = sceneOf(SCENE_LOOK).seed
-    expect(ok(g.generateScene({ from: SCENE_LOOK, seed })).twin).toBe(SCENE_LOOK)
-    expect(ok(g.generateScene({ from: SCENE_LOOK, seed: seed + 1 })).twin).toBeNull()
-    // Restyled, it is a new picture whatever the seed.
-    expect(ok(g.generateScene({ from: SCENE_LOOK, seed, style: "duotone" })).twin).toBeNull()
-    // The name is not the picture: renamed, the same scene is still the look's.
-    expect(g.shippedTwin({ ...sceneOf(SCENE_LOOK), name: "Mine" })).toBe(SCENE_LOOK)
+    const r = ok(g.generateScene({ spec: sceneOf(SCENE_LOOK), seed }))
+    expect(r.spec.seed).toBe(seed)
+    expect("twin" in r).toBe(false)
+    expect("shippedTwin" in g).toBe(false)
   })
-  it("shuffle never deals a shipped look's seed for its scene, nor a seed twice", () => {
-    const spec = sceneOf(SCENE_LOOK)
-    // A rigged source: the first draws land on the look's own seed.
-    const twin = (spec.seed - 0.5) / (g.SHUFFLE_MAX - 1)
-    const draws = [twin, twin, 0.5, 0.5, 0.25, 0.75, 0.1]
-    // Unrigged, the first draw would deal exactly that seed.
-    expect(g.shuffleSeeds({ ...spec, layers: [...spec.layers, { type: "duotone" }] }, 1, () => twin)).toEqual([spec.seed])
+  it("shuffle deals distinct seeds in range, skipping a repeat", () => {
+    const draws = [0.5, 0.5, 0.25, 0.75, 0.1]
     let i = 0
-    const seeds = g.shuffleSeeds(spec, 4, () => draws[i++ % draws.length]!)
-    expect(seeds).not.toContain(spec.seed)
+    const seeds = g.shuffleSeeds(4, () => draws[i++ % draws.length]!)
     expect(new Set(seeds).size).toBe(seeds.length)
     expect(seeds.length).toBe(4)
+    for (const x of seeds) expect(x >= 1 && x < g.SHUFFLE_MAX).toBe(true)
   })
   it("shuffle ends with fewer seeds rather than hang on a source that repeats", () => {
-    expect(g.shuffleSeeds(sceneOf(SECOND_SCENE_LOOK), 8, () => 0.3)).toHaveLength(1)
-    expect(g.shuffleSeeds(sceneOf(SECOND_SCENE_LOOK), 0)).toEqual([])
+    expect(g.shuffleSeeds(8, () => 0.3)).toHaveLength(1)
+    expect(g.shuffleSeeds(0)).toEqual([])
   })
   it("a run of seeds stays within 0 to the largest seed", () => {
     expect(g.seedRun(5, 4)).toEqual([5, 6, 7, 8])
@@ -270,7 +275,7 @@ describe("keeping a variant", () => {
     setBitmapStore(null)
     resetRefusals()
   })
-  const spec = () => ok(g.generateScene({ from: SECOND_SCENE_LOOK, style: "duotone", seed: 4242 })).spec
+  const spec = () => ok(g.generateScene({ spec: sceneOf(SECOND_SCENE_LOOK), style: "duotone", seed: 4242 })).spec
 
   it("composes the variant into the slot, repainted from the seeds first", async () => {
     const r = await g.keepVariant(spec(), "a", { base: "#1b2a2f", accent: "#e8b04a", contrast: 60 })
@@ -350,12 +355,9 @@ describe("a seeded look carries none of its base look's colors", () => {
       expect(b.wallpaperFile?.name, base.name).toBe(b.wallpaper)
       const exported = JSON.parse(b.scene) as SceneSpec
       expect(Object.keys(exported.pin ?? {}), base.name).toEqual([])
-      // Named for the look once it is not the base's own picture (a pinned scene unpinned
-      // is another picture; an unpinned one is still the base's scene, under the base's name).
-      if (Object.keys(scene!.pin ?? {}).length) {
-        expect(exported.name, base.name).toBe(st.state.look.title)
-        expect(exported.description, base.name).toBeUndefined()
-      } else expect(exported.name, base.name).toBe(scene!.name)
+      // Named for the look, never the base scene's own name and description.
+      expect(exported.name, base.name).toBe(st.state.look.title)
+      expect(exported.description, base.name).toBeUndefined()
       expect(b.wallpaper, base.name).toBe(specFile(exported))
       const theirs = new Set([...hexes(base.source), ...pinsOf(scene)])
       expect([...hexes(b.toml), ...hexes(b.scene)].filter((h) => theirs.has(h)), base.name).toEqual([])
@@ -374,10 +376,14 @@ describe("a seeded look carries none of its base look's colors", () => {
     // The slot itself is untouched: only the export is named.
     expect(st.state.look.wallpaper?.image).toBe(specFile(st.state.look.lab!["wallpaper-scene"]!))
   })
-  it("a shipped look exported as it is keeps its scene's own name and description", () => {
-    const b = d.exportBundle("a") as { ok: true; scene: string; wallpaper: string }
-    expect(JSON.parse(b.scene)).toMatchObject({ name: sceneOf(SCENE_LOOK).name, description: sceneOf(SCENE_LOOK).description })
+  it("a look's own scene exported as it is is named after the look, keeps its file and still ships as wallpaper.scene.json", () => {
+    const b = d.exportBundle("a") as { ok: true; name: string; scene: string; wallpaper: string }
+    const exported = JSON.parse(b.scene) as SceneSpec
+    expect(exported.name).toBe(st.state.look.title)
+    expect(exported.description).toBeUndefined()
+    expect(exported.layers).toEqual(sceneOf(SCENE_LOOK).layers)
     expect(b.wallpaper).toBe("wallpaper.webp")
+    expect(d.bundleEntries(b as never, null).map((f) => f.name)).toContain(`scoot-looks/${b.name}/wallpaper.scene.json`)
   })
   it("an uploaded photo on a scene look is kept, says so, and is what the export ships", async () => {
     const jpeg = "data:image/jpeg;base64,/9j/4AAQSkZJRg=="
@@ -427,8 +433,7 @@ describe("a seeded look carries none of its base look's colors", () => {
   })
   it("a redraw that is refused keeps the old picture, repaints the colors, and gives the reason", async () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), true)
-    const gl = g.startScenes("a").find((s) => s.gl && s.origin === "look")!
-    const spec = ok(g.generateScene({ from: gl.value })).spec
+    const spec = ok(g.generateScene({ spec: sceneOf("snowfield") })).spec
     expect((await d.composeWallpaper(spec, "a")).ok).toBe(true)
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), false)
     const image = st.state.look.wallpaper?.image
@@ -463,10 +468,8 @@ describe("a seeded look carries none of its base look's colors", () => {
       st.applyPreset(base.name, "a", { fresh: true })
       const theirs = new Set([...hexes(base.source), ...pinsOf(base.look.lab?.["wallpaper-scene"] as SceneSpec | undefined)])
       expect((await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a", contrast: 65 })).ok).toBe(true)
-      const from = base.look.lab?.["wallpaper-scene"] ? "current" : "flat-planet"
-      // The Generate tab's choice on a repainted look: its pins do not fit, so they drop.
-      expect(g.pinsFit(from, "a"), base.name).toBe(false)
-      const spec = ok(g.generateScene({ from, style: "own", pins: "drop", seed: 7 })).spec
+      const start = base.look.lab?.["wallpaper-scene"] ? { from: "current" } : { spec: sceneOf("flat-planet") }
+      const spec = ok(g.generateScene({ ...start, style: "own", seed: 7 })).spec
       st.state.look.lab = { ...st.state.look.lab, "wallpaper-scene": spec }
       const b = d.exportBundle("a") as { ok: true; toml: string; scene: string }
       const left = [...hexes(b.toml), ...hexes(b.scene)].filter((h) => theirs.has(h))
@@ -486,33 +489,20 @@ describe("a seeded look carries none of its base look's colors", () => {
 })
 
 describe("pinned roles", () => {
-  it("a restyled scene drops its look's pins; its own style keeps them unless asked", () => {
+  it("drop by default, from the slot's own scene or a given spec, restyled or not", () => {
     expect(Object.keys(sceneOf(SCENE_LOOK).pin).length).toBeGreaterThan(0)
-    expect(ok(g.generateScene({ from: SCENE_LOOK, style: "flat" })).spec.pin).toEqual({})
-    expect(Object.keys(ok(g.generateScene({ from: SCENE_LOOK })).spec.pin).length).toBeGreaterThan(0)
-    expect(ok(g.generateScene({ from: SCENE_LOOK, pins: "drop" })).spec.pin).toEqual({})
-    expect(g.generateScene({ from: SCENE_LOOK, pins: "maybe" }).ok).toBe(false)
+    for (const start of [{ from: "current" }, { spec: sceneOf(SCENE_LOOK) }])
+      for (const style of ["own", "flat"]) expect(ok(g.generateScene({ ...start, style })).spec.pin, `${JSON.stringify(start).slice(0, 20)} ${style}`).toEqual({})
+    expect("pinsFit" in g).toBe(false)
   })
-  it("by default pins stay only where they fit: a given spec or a repainted slot drops them", async () => {
+  it("stay when asked, and only a keep or drop is taken", async () => {
     const pinned = (o: object) => Object.keys(ok(g.generateScene(o)).spec.pin).length > 0
-    expect(pinned({ from: SCENE_LOOK })).toBe(true)
-    expect(pinned({ from: "current" })).toBe(true)
-    expect(pinned({ spec: sceneOf(SCENE_LOOK) })).toBe(false)
-    // One scene at a time: a spec with a from is refused, never drawn with from's pins decision.
-    expect(g.generateScene({ spec: sceneOf(SCENE_LOOK), from: SCENE_LOOK })).toMatchObject({ ok: false, error: "give from or spec: one scene to start from" })
-    expect(pinned({ from: SCENE_LOOK, slot: "b" }), "no slot b").toBe(false)
+    expect(pinned({ from: "current", pins: "keep" })).toBe(true)
     expect(pinned({ spec: sceneOf(SCENE_LOOK), pins: "keep" })).toBe(true)
-    await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
-    expect(pinned({ from: SCENE_LOOK })).toBe(false)
-    expect(pinned({ from: SCENE_LOOK, pins: "keep" })).toBe(true)
-  })
-  it("pins fit only the palette they were chosen for", async () => {
-    expect(g.pinsFit("current", "a")).toBe(true)
-    expect(g.pinsFit(SCENE_LOOK, "a")).toBe(true)
-    expect(g.pinsFit(SECOND_SCENE_LOOK, "a")).toBe(false)
-    expect(g.pinsFit("current", "b")).toBe(false)
-    await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
-    expect(g.pinsFit("current", "a")).toBe(false)
+    expect(pinned({ from: "current", pins: "drop" })).toBe(false)
+    expect(g.generateScene({ from: "current", pins: "maybe" }).ok).toBe(false)
+    // One scene at a time: a spec with a from is refused.
+    expect(g.generateScene({ spec: sceneOf(SCENE_LOOK), from: "current" })).toMatchObject({ ok: false, error: "give from or spec: one scene to start from" })
   })
 })
 

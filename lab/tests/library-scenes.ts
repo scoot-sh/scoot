@@ -1,11 +1,19 @@
 // The engine's test scenes: the wallpaper scenes the lab once shipped as
-// its library, kept only as fixtures for the scene engine's tests (the lab
-// ships no library scene now; the engine and these go together, see
-// https://linear.app/yackey-labs/issue/YAC-1248). Same shape as
-// src/wallpaper/library.ts's entries.
+// its library, kept only as fixtures for the scene engine's tests. The lab
+// ships no scene library; the engine stays for a person's own scenes (the
+// Scene and Generate tabs, and the export), and these go when it goes.
 
 import { usesGl, validateSpec } from "../src/wallpaper/spec"
-import type { LibraryScene } from "../src/wallpaper/library"
+import type { SceneSpec } from "../src/wallpaper/spec"
+
+export interface LibraryScene {
+  name: string
+  title: string
+  description: string
+  scene: SceneSpec
+  /** Whether it has a shader, terrain3d or scene3d layer (needs WebGL2 to draw). */
+  gl: boolean
+}
 
 const files = import.meta.glob("./fixtures/scenes/library/*.scene.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>
 

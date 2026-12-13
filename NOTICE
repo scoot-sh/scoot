@@ -115,8 +115,8 @@ under the licences above; everything else in them is under this
 repository's MIT license.
 
 Two screenshots were taken under looks retired in 0.8 and show their
-Unsplash wallpapers: the lock screen (docs/assets/ and site/src/assets/
-idle-lock-screen.png, blurred) shows "Musical instruments and audio
+Unsplash wallpapers: the lock screen (site/src/assets/idle-lock-screen.png,
+blurred) shows "Musical instruments and audio
 equipment on a white surface" by Alghozy (@artgho) (music-desk), and the
 screencast chooser (site/src/assets/screencast-chooser.png) shows
 "Silhouetted trees under moon and stars" by saatvik 5554

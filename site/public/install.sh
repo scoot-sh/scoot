@@ -184,7 +184,6 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-# The look that replaced a retired one, or nothing.
 # version_le A B: whether release A is B or older (numeric
 # major.minor.patch; anything after a '-' is ignored).
 version_le() {
@@ -192,6 +191,7 @@ version_le() {
     [ "$lowest" = "${1%%-*}" ]
 }
 
+# The look that replaced a retired one, or nothing.
 replacement_of() {
     for pair in $RETIRED; do
         if [ "${pair%%:*}" = "$1" ]; then

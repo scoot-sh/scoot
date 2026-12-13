@@ -3,11 +3,12 @@
 // them into `issues` sentences. Advisory, like the bar band's calm: the
 // heuristics are crude, and the picture is the primary artifact.
 //
-// The limits were calibrated against the scenes the shipped looks wore then
-// and the scene library under afterglow and linen, measured in headless
+// The limits were calibrated against the generated scenes afterglow and
+// linen once wore and nine of the engine's test scenes
+// (tests/fixtures/scenes/) under afterglow and linen, measured in headless
 // Chromium (lab/scripts/critique-calibrate.cjs prints the table). Every
 // look's own scene passed all of them but one halftone field's busyness
-// (66). Of the 18 library cases (nine scenes, two looks), two are
+// (66). Of the 18 test-scene cases (nine scenes, two looks), two are
 // flagged, each for something visible: pixel-dusk's dither under afterglow
 // (busy, 85) and gridline's sun under linen at thumbnail size (1.08:1: it
 // reads by hue, not lightness). Palette drift, scored against roles and
@@ -36,7 +37,7 @@ export const ADVISORY = {
   bandGrain: 0.02,
   /**
    * Share-weighted mean CIEDE2000 from the dominant colors to the nearest
-   * palette role or mix of two roles, at most (shipped looks and library:
+   * palette role or mix of two roles, at most (the calibration's scenes:
    * 0 to 2.8; past about 6 a color reads as a different color).
    */
   drift: 6,

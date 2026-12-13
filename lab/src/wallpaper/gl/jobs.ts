@@ -1,7 +1,7 @@
 // What a WebGL layer (shader, terrain3d, scene3d) asks the GL renderer to draw: a
 // plain-JSON job with every position resolved to design px and every color
 // resolved to hex, so the same job draws the same pixels wherever it runs
-// (the lab page, or the page scripts/wallpapers.cjs bakes in). The renderer
+// (the lab page, or the page scripts/bake.cjs draws in). The renderer
 // (draw.ts) turns a job into a bitmap at the output size; the scene embeds
 // that bitmap between its SVG layers (catalog.ts), in z-order.
 //

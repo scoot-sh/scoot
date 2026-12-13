@@ -2,8 +2,9 @@
 // drawing context every primitive writes into, and number formatting.
 //
 // Pure and DOM-free: the lab imports it to draw wallpapers client-side as
-// SVG, and scripts/wallpapers.cjs imports the same files under Node (which
-// strips the types) to rasterize the WebP scoot loads. Relative imports in
+// SVG, and the engine's check scripts (scripts/gl-determinism.cjs and the
+// *-check.cjs) import the same files under Node (which strips the types).
+// Relative imports in
 // src/wallpaper/ carry the `.ts` extension for that reason.
 
 /** mulberry32: a small seeded PRNG, so a wallpaper is the same every run. */

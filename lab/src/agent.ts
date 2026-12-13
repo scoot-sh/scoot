@@ -29,7 +29,6 @@ import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
 import { composeWallpaper, critique, exportBundle, generateLook, reseedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
 import { describeCatalog, sceneJsonSchema, usesGl, validateSpec, variantSpec } from "./wallpaper/spec.ts"
-import { SCENES, sceneByName } from "./wallpaper/library.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { describeTokens, fontWarning } from "./tokens/describe"
 import { CHUNK_MAX } from "./design"
@@ -456,19 +455,16 @@ export const lab = {
   presetScene(name: string) {
     const withScene = PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"])
     const p = typeof name === "string" ? withScene.find((x) => x.name === name) : undefined
-    const lib = typeof name === "string" && !p ? sceneByName(name) : undefined
-    if (lib) return { ok: true, name: lib.name, origin: "library", scene: JSON.parse(JSON.stringify(lib.scene)) }
-    if (!p) return { ok: false, error: `no scene for ${clip(name)}; looks with one: ${withScene.map((x) => x.name).join(", ")}; library scenes: ${SCENES.map((s) => s.name).join(", ")}` }
+    if (!p) return { ok: false, error: `no scene for ${clip(name)}; looks with one: ${withScene.map((x) => x.name).join(", ") || "none"}; compose a scene into the slot first` }
     return { ok: true, name: p.name, origin: "look", scene: JSON.parse(JSON.stringify(p.look.lab!["wallpaper-scene"])) }
   },
-  /** Every scene to start from: each look's own (the library is empty), with whether it needs WebGL2. */
+  /** Each look's own scene, with whether it needs WebGL2. */
   listScenes() {
-    const looks = PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => {
+    const scenes = PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => {
       const s = p.look.lab!["wallpaper-scene"]!
       return { name: p.name, origin: "look" as const, title: s.name ?? p.name, gl: usesGl(s) }
     })
-    const library = SCENES.map((s) => ({ name: s.name, origin: "library" as const, title: s.title, description: s.description, gl: s.gl }))
-    return { ok: true, scenes: [...looks, ...library], webgl: glSupport() ?? null }
+    return { ok: true, scenes, webgl: glSupport() ?? null }
   },
   /** Check a scene spec without applying it: errors, or the spec with defaults filled. A scene with a GL layer is refused in a browser without WebGL2. */
   validateWallpaper(spec: unknown) {
@@ -778,7 +774,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   {
     name: "lab_generate_scene",
     description:
-      "The spec the Generate tab sweeps, without drawing or applying it: a scene to start from (from: \"current\", the slot's own; or a look's name, lab_list_scenes; or give spec), restyled with one of lab_describe_catalog's style recipes (own keeps the scene's filters; flat keeps its subjects over two flat fills; duotone, lineart and pixel replace its filters with a duotone, an outline or a color pixelate), every terrain3d layer given a shape and hour, and a seed. Returns the validated spec, its raster cost and element count, whether it needs WebGL2, warnings, and twin: the look whose own wallpaper it is (the same picture and seed), or null. A refusal (keep-clear, the raster budget, no WebGL2) returns the reason. Pass the spec to lab_sweep, then lab_compose_wallpaper.",
+      "The spec the Generate tab sweeps, without drawing or applying it: a scene to start from (from: \"current\", the slot's own, composed into it with lab_compose_wallpaper; or give spec, for instance a look's own from lab_preset_scene), restyled with one of lab_describe_catalog's style recipes (own keeps the scene's filters; flat keeps its subjects over two flat fills; duotone, lineart and pixel replace its filters with a duotone, an outline or a color pixelate), every terrain3d layer given a shape and hour, and a seed. Returns the validated spec, its raster cost and element count, whether it needs WebGL2, and warnings. A refusal (keep-clear, the raster budget, no WebGL2) returns the reason. Pass the spec to lab_sweep, then lab_compose_wallpaper.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -790,14 +786,14 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
         hour: { enum: [...HOURS] },
         seed: { type: "integer", minimum: 0, maximum: 2147483647 },
         slot: { enum: ["a", "b"] },
-        pins: { enum: ["keep", "drop"], description: "drop the scene's pinned roles so it is drawn in the palette alone; by default kept only for style own from a scene whose look's palette the slot still has, else dropped" },
+        pins: { enum: ["keep", "drop"], description: "drop the scene's pinned roles so it is drawn in the palette alone; the default; keep leaves them as the scene has them" },
       },
     },
     readOnly: true,
     run: (i) => lab.generateScene(i as GenerateSceneOptions),
   },
   { name: "lab_preset_scene", description: "A wallpaper scene spec to read and remix before lab_compose_wallpaper (defaults filled): a look's own, by look name (lab_list_scenes lists the looks that wear one).", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] }, readOnly: true, run: (i) => lab.presetScene(String(i.name)) },
-  { name: "lab_list_scenes", description: "Every scene to start from: each look's own (the lab ships no scene library), with titles and whether it has a shader, terrain3d or scene3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },
+  { name: "lab_list_scenes", description: "Each look's own scene (lab_preset_scene reads one), with titles and whether it has a shader, terrain3d or scene3d layer (gl: needs WebGL2; webgl says whether this page has it).", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.listScenes() },
   { name: "lab_describe_tokens", description: "Every settable token path for lab_set_tokens: look leaves, apps.<app>.<key>, lab.* gap tokens and desktop.* config, each with its type, range or options and fallback; the palette roles and what each falls back to; the fonts the lab bundles.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeTokens() },
   { name: "lab_set_layout_preset", description: "Rebuild the scene's workspaces from a layout preset and show its first workspace: wallpaper-forward (the default, used for look reviews: one half-width column, a browser over a music player, and a floating terminal; about half the output left to the wallpaper) or classic (a terminal over a music player beside a browser, two thirds of the output covered). Workspaces 2 to 4 are the same in both.", inputSchema: { type: "object", properties: { preset: { enum: [...LAYOUT_PRESETS] } }, required: ["preset"] }, run: (i) => lab.setLayoutPreset(i.preset as string) },
   { name: "lab_scene", description: "Drive the scene: focus-left, focus-right, or workspace with index (0 the layout preset's hero: lab_set_layout_preset; 1 files, chat, editor; 2 calm; 3 dense).", inputSchema: { type: "object", properties: { action: { enum: ["focus-left", "focus-right", "workspace"] }, index: { type: "integer" } }, required: ["action"] }, run: (i) => lab.scene(i.action as "workspace", (i.index as number) ?? 0) },
