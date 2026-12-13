@@ -1343,15 +1343,14 @@ EOF
     local shot="$dir/shot.png"
     # A wallpaper pixel at 800x600, as scootbg draws it: the files are
     # fixed bytes and scootbg's scaling is pure Rust, so the pixel is the
-    # same on every machine. Frostline has one 16:9 image, which `fill`
-    # crops; its top-left (10,10) is checked. Afterglow lists aspects, and
-    # 800x600 (4:3) is nearest 16:10, so scootbg shows
-    # wallpaper.16x10.webp; at (120,180), a smooth stretch of its violet
-    # sky, that file gives 212131 where the 16:9 crop gives about 312c40,
-    # so this proves the aspect choice too (the dark top-left corner is
-    # nearly the same in both). Afterglow has no time-of-day variant: the
-    # same file shows day and night.
-    local FROSTLINE_SKY=0d1422 AFTERGLOW_SKY=212131
+    # same on every machine. Both looks list aspects, and 800x600 (4:3)
+    # is nearest 16:10, so scootbg shows wallpaper.16x10.webp. Afterglow
+    # at (120,180), a smooth stretch of its violet sky, gives 212131 from
+    # that file where the 16:9 crop gives about 312c40, so this proves the
+    # aspect choice too (the dark top-left corner is nearly the same in
+    # both). Linen at (240,340) is a smooth stretch of its pale wall.
+    # Neither has a time-of-day variant: the same file shows day and night.
+    local AFTERGLOW_SKY=212131 LINEN_WALL=ebdede
     wait_wallpaper_pixel() {
         local want="$1" what="$2" x="${3:-10}" y="${4:-10}"
         local wants="$want"
@@ -1383,14 +1382,7 @@ EOF
     fi
     echo "ok: an unknown look refuses and records nothing"
 
-    echo "--- frostline, then afterglow, each pixel-checked ---"
-    if ! "$SCOOT" look apply frostline --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
-        echo "BUG: applying frostline failed:"
-        cat "$dir/apply.out"
-        tail -30 "$log"
-        return 1
-    fi
-    wait_wallpaper_pixel "$FROSTLINE_SKY" "frostline's bundled wallpaper" || return 1
+    echo "--- afterglow, then linen, each pixel-checked ---"
     if ! "$SCOOT" look apply afterglow --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
         echo "BUG: applying afterglow failed:"
         cat "$dir/apply.out"
@@ -1398,51 +1390,58 @@ EOF
         return 1
     fi
     wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow's bundled wallpaper" 120 180 || return 1
-    if ! "$SCOOT" look current --state "$state" | grep -q "afterglow"; then
+    if ! "$SCOOT" look apply linen --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
+        echo "BUG: applying linen failed:"
+        cat "$dir/apply.out"
+        tail -30 "$log"
+        return 1
+    fi
+    wait_wallpaper_pixel "$LINEN_WALL" "linen's bundled wallpaper" 240 340 || return 1
+    if ! "$SCOOT" look current --state "$state" | grep -q "linen"; then
         echo "BUG: current does not name the applied look"
         return 1
     fi
     echo "ok: two looks applied, each background pixel checked"
 
     echo "--- a retired look name applies the look that replaced it ---"
-    if ! "$SCOOT" look apply vinyl-sunset --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
-        echo "BUG: applying the retired vinyl-sunset failed:"
+    if ! "$SCOOT" look apply hearth --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
+        echo "BUG: applying the retired hearth failed:"
         cat "$dir/apply.out"
         return 1
     fi
-    if ! grep -q "using \`frostline\`" "$dir/apply.out"; then
+    if ! grep -q "using \`afterglow\`" "$dir/apply.out"; then
         echo "BUG: the retired name applied without naming its replacement:"
         cat "$dir/apply.out"
         return 1
     fi
-    if ! "$SCOOT" look current --state "$state" | grep -q "^frostline"; then
-        echo "BUG: the retired name did not apply frostline"
+    if ! "$SCOOT" look current --state "$state" | grep -q "^afterglow"; then
+        echo "BUG: the retired name did not apply afterglow"
         "$SCOOT" look current --state "$state" || true
         return 1
     fi
-    wait_wallpaper_pixel "$FROSTLINE_SKY" "frostline, applied by its retired name" || return 1
-    echo "ok: vinyl-sunset applied frostline and said so"
+    wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow, applied by its retired name" 120 180 || return 1
+    echo "ok: hearth applied afterglow and said so"
 
     echo "--- msg look-apply swaps through IPC and answers when it lands ---"
-    if ! "$SCOOT" msg look-apply afterglow >"$dir/msg-apply.out" 2>&1; then
+    if ! "$SCOOT" msg look-apply linen >"$dir/msg-apply.out" 2>&1; then
         echo "BUG: msg look-apply failed:"
         cat "$dir/msg-apply.out"
         tail -30 "$log"
         return 1
     fi
-    if ! grep -q '"name": "afterglow"' "$dir/msg-apply.out"; then
+    if ! grep -q '"name": "linen"' "$dir/msg-apply.out"; then
         echo "BUG: msg look-apply answered without the applied look:"
         cat "$dir/msg-apply.out"
         return 1
     fi
-    wait_wallpaper_pixel "$AFTERGLOW_SKY" "afterglow over IPC" 120 180 || return 1
-    if ! "$SCOOT" msg looks | grep -q "afterglow"; then
+    wait_wallpaper_pixel "$LINEN_WALL" "linen over IPC" 240 340 || return 1
+    if ! "$SCOOT" msg looks | grep -q "linen"; then
         echo "BUG: msg looks does not name the applied look"
         return 1
     fi
     echo "ok: the IPC swap landed, pixel-checked, and looks names it"
     echo "--- next steps the catalog, --for previews and reverts ---"
-    # Order-independent: the IPC section above leaves afterglow
+    # Order-independent: the IPC section above leaves linen
     # active, and catalog order is not pinned here, so the step target
     # is whatever neighbor comes next -- only that it moved, and that a
     # preview of the look just left reverts to it.

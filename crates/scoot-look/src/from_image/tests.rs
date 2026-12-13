@@ -524,11 +524,10 @@ fn over_afterglow_the_launcher_and_cards_keep_afterglows_quiet_fills() {
 
 #[test]
 fn generated_text_stays_legible_on_every_translucent_surface_over_any_wallpaper() {
-    // Over afterglow (bar 0.8) and frostline (bar 0.68, popups 0.92),
-    // each generated look raises what its own colors need, and no
-    // wallpaper pair warns.
+    // Over afterglow (bar 0.8) and linen, each generated look raises what
+    // its own colors need, and no wallpaper pair warns.
     let sources = shipped();
-    for base in ["afterglow", "frostline", "linen"] {
+    for base in ["afterglow", "linen"] {
         for seed in 0..12u32 {
             let image = if seed % 3 == 0 {
                 noise(48, 27, seed)

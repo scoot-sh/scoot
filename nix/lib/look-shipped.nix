@@ -34,11 +34,17 @@ let
   # that replaced it. The runtime carries the same table
   # (`crates/scoot-look/src/retired.rs`); change both together.
   retired = {
-    "ginger-night" = "hearth";
-    "moonrise" = "sumi";
+    "frostline" = "afterglow";
+    "ginger-night" = "afterglow";
+    "graphite" = "afterglow";
+    "hearth" = "afterglow";
+    "matte-ink" = "afterglow";
+    "moonrise" = "afterglow";
     "music-desk" = "linen";
+    "nocturne" = "afterglow";
     "radial-burst" = "afterglow";
-    "vinyl-sunset" = "frostline";
+    "sumi" = "afterglow";
+    "vinyl-sunset" = "afterglow";
   };
 
   # A retired shipped name as the look that replaced it, with an
@@ -241,12 +247,12 @@ in
 
   # The app colors derived from a look's palette: the accent apps
   # carry (the bar's own accent, so a selected row or slider reads as
-  # the look's -- clay on hearth, not Adwaita's default blue) and
+  # the look's -- gold on afterglow, not Adwaita's default blue) and
   # the surfaces they sit on (the bar's background/foreground, so app
   # text contrast equals bar text contrast, already AA -- measured in
   # `nix/tests.nix`). `accentFg` is the background color: on every
-  # shipped look the background on the accent passes AA (4.96-9.77,
-  # hearth 5.62) while the foreground on the accent fails (1.37-3.61),
+  # shipped look the background on the accent passes AA while the
+  # foreground on the accent fails (under 2:1 on afterglow and linen),
   # so background-colored text sits on the accent -- and a future look that breaks either pairing fails
   # the AA content check loudly instead of shipping pale-on-pale text.
   # Read by the GTK `gtk.css` and the Qt color scheme in

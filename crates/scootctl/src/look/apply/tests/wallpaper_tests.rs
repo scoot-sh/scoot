@@ -258,27 +258,27 @@ fn the_choice_to_wear_follows_the_recorded_look_only() {
 }
 
 #[test]
-fn linen_wearing_nocturne_keeps_its_motion_and_takes_the_pictures_subject() {
+fn linen_wearing_afterglow_keeps_its_motion_and_takes_the_pictures_subject() {
     let linen = shipped_wallpaper("linen");
-    let nocturne = shipped_wallpaper("nocturne");
+    let afterglow = shipped_wallpaper("afterglow");
     // The premise: the two differ in every field the split decides.
-    assert_ne!(linen.transition, nocturne.transition);
-    assert_ne!(linen.duration_ms, nocturne.duration_ms);
-    assert_ne!(linen.glow, nocturne.glow);
-    assert!(nocturne.position.is_some() && linen.position.is_none());
-    let worn = shipped_worn("linen", "nocturne");
+    assert_ne!(linen.transition, afterglow.transition);
+    assert_ne!(linen.duration_ms, afterglow.duration_ms);
+    assert_ne!(linen.glow, afterglow.glow);
+    assert!(afterglow.position.is_some() && linen.position.is_none());
+    let worn = shipped_worn("linen", "afterglow");
     // Linen's motion: its curtain at its own 700 ms, with no glow, not
-    // nocturne's 1200 ms blue bloom.
+    // afterglow's 1100 ms gold bloom.
     assert_eq!(worn.transition, linen.transition);
     assert_eq!(worn.duration_ms, Some(700));
     assert_eq!(worn.feather, linen.feather);
     assert_eq!(worn.glow, None);
-    // Nocturne's picture, and where its subject sits.
-    assert_eq!(worn.image, nocturne.image);
-    assert_eq!(worn.fill, nocturne.fill);
-    assert_eq!(worn.mode, nocturne.mode);
-    assert_eq!(worn.sha256, nocturne.sha256);
-    assert_eq!(worn.position, nocturne.position);
+    // Afterglow's picture, and where its subject (the sun) sits.
+    assert_eq!(worn.image, afterglow.image);
+    assert_eq!(worn.fill, afterglow.fill);
+    assert_eq!(worn.mode, afterglow.mode);
+    assert_eq!(worn.sha256, afterglow.sha256);
+    assert_eq!(worn.position, afterglow.position);
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn afterglow_wearing_linen_keeps_its_bloom_and_glow_and_takes_no_position() {
 
 #[test]
 fn a_wearer_that_does_not_animate_takes_no_tunable_from_the_lender() {
-    let nocturne = shipped_wallpaper("nocturne");
+    let afterglow = shipped_wallpaper("afterglow");
     let still = |transition| {
         let mut own = shipped_wallpaper("linen");
         own.transition = transition;
@@ -312,7 +312,7 @@ fn a_wearer_that_does_not_animate_takes_no_tunable_from_the_lender() {
         Some(still(None)),
         Some(still(Some(scoot_look::schema::WallpaperTransition::None))),
     ] {
-        let mut unit = nocturne.clone();
+        let mut unit = afterglow.clone();
         wear_motion(&mut unit, own.as_ref());
         assert!(
             matches!(
@@ -326,7 +326,7 @@ fn a_wearer_that_does_not_animate_takes_no_tunable_from_the_lender() {
         assert_eq!(unit.position, None, "{own:?}");
         assert_eq!(unit.feather, None, "{own:?}");
         assert_eq!(unit.glow, None, "{own:?}");
-        assert_eq!(unit.image, nocturne.image, "{own:?}");
+        assert_eq!(unit.image, afterglow.image, "{own:?}");
     }
 }
 

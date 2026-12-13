@@ -231,18 +231,18 @@ fn a_pending_preview_is_not_the_active_look() {
 
 #[test]
 fn a_unit_naming_a_retired_look_does_not_swap_onto_its_active_replacement() {
-    // A unit installed when `moonrise` shipped, firing after it retired:
-    // the active look is `sumi` (what `apply moonrise` applied), so the
+    // A unit installed when `hearth` shipped, firing after it retired:
+    // the active look is `afterglow` (what `apply hearth` applied), so the
     // boundary is already right and nothing churns.
     let s = schedule("07:00", "19:00");
-    let migrate = |name: &str| scoot_look::retired::migrate(name, |n| n == "sumi" || n == "dawn");
+    let migrate = |name: &str| scoot_look::retired::migrate(name, |n| n == "afterglow" || n == "dawn");
     assert_eq!(
-        fire_target(&s, clock("20:00"), Some("sumi"), false, migrate),
+        fire_target(&s, clock("20:00"), Some("afterglow"), false, migrate),
         None
     );
     assert_eq!(
         fire_target(&s, clock("20:00"), Some("dawn"), false, migrate),
-        Some("sumi")
+        Some("afterglow")
     );
 }
 

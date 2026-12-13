@@ -6,17 +6,26 @@
 //! and dark looks, a user look's `extends`, `look new --from` and
 //! `--base`. Each of those resolves the name through [`migrate`]: a look
 //! the catalog still holds under that name always wins (a user's own
-//! `moonrise` is theirs), and only a name the catalog lacks follows its
+//! `hearth` is theirs), and only a name the catalog lacks follows its
 //! replacement, with [`note`] said once to the user. The Nix modules carry
 //! the same table (`nix/lib/look-shipped.nix`); change both together.
 
-/// `(retired, replacement)`, every replacement a shipped look.
+/// `(retired, replacement)`, every replacement a shipped look. The six
+/// looks built on agent-generated wallpapers (frostline to sumi) were
+/// deleted for human-made art only; all six were dark, so each goes to the
+/// default look, as do the names they had replaced.
 pub const RETIRED: &[(&str, &str)] = &[
-    ("ginger-night", "hearth"),
-    ("moonrise", "sumi"),
+    ("frostline", "afterglow"),
+    ("ginger-night", "afterglow"),
+    ("graphite", "afterglow"),
+    ("hearth", "afterglow"),
+    ("matte-ink", "afterglow"),
+    ("moonrise", "afterglow"),
     ("music-desk", "linen"),
+    ("nocturne", "afterglow"),
     ("radial-burst", "afterglow"),
-    ("vinyl-sunset", "frostline"),
+    ("sumi", "afterglow"),
+    ("vinyl-sunset", "afterglow"),
 ];
 
 /// The shipped look that replaced `name`, if `name` was retired.
@@ -47,8 +56,8 @@ pub fn note(retired: &str, replacement: &str) -> String {
 }
 
 /// The refusal for a chain that comes back to itself through a retired
-/// name: a look named like a replacement (`sumi`) that extends the look it
-/// replaced (`moonrise`), which now means itself.
+/// name: a look named like a replacement (`afterglow`) that extends a look it
+/// replaced (`hearth`), which now means itself.
 pub fn cycle_message(chain: &[String], retired: &str, replacement: &str) -> String {
     format!(
         "extends cycle: {} -> {retired} (`{retired}` is retired and now means `{replacement}`, \

@@ -198,7 +198,7 @@ pub fn usage() -> String {
         \x20   scoot msg action focus-workspace-index 2\n\
         \x20   scoot msg screenshot --out /tmp/shot.png\n\
         \x20   scoot look list\n\
-        \x20   scoot look apply hearth\n\
+        \x20   scoot look apply linen\n\
         ",
     );
     text.push_str("\nEXIT CODES:\n");

@@ -161,10 +161,10 @@ fn named(name: &str, base: Option<&str>) -> String {
 
 #[test]
 fn a_retired_base_resolves_to_its_replacement() {
-    let sumi = named("sumi", None).replacen("#2B3648", "#1f1f28", 1);
-    let child = "schema = 1\nname = \"mine\"\nextends = \"moonrise\"\n";
+    let afterglow = named("afterglow", None).replacen("#2B3648", "#1f1f28", 1);
+    let child = "schema = 1\nname = \"mine\"\nextends = \"hearth\"\n";
     let map = sources(&[
-        ("sumi", &sumi, Origin::Shipped),
+        ("afterglow", &afterglow, Origin::Shipped),
         ("mine", child, Origin::User),
     ]);
     let resolved = resolve(&map, "mine").expect("a retired base follows its replacement");
@@ -174,12 +174,12 @@ fn a_retired_base_resolves_to_its_replacement() {
 
 #[test]
 fn a_look_still_named_like_a_retired_one_stays_the_base() {
-    let own = named("moonrise", None).replacen("#2B3648", "#010203", 1);
-    let sumi = named("sumi", None);
-    let child = "schema = 1\nname = \"mine\"\nextends = \"moonrise\"\n";
+    let own = named("hearth", None).replacen("#2B3648", "#010203", 1);
+    let afterglow = named("afterglow", None);
+    let child = "schema = 1\nname = \"mine\"\nextends = \"hearth\"\n";
     let map = sources(&[
-        ("moonrise", &own, Origin::User),
-        ("sumi", &sumi, Origin::Shipped),
+        ("hearth", &own, Origin::User),
+        ("afterglow", &afterglow, Origin::Shipped),
         ("mine", child, Origin::User),
     ]);
     let resolved = resolve(&map, "mine").expect("resolves");
@@ -190,24 +190,24 @@ fn a_look_still_named_like_a_retired_one_stays_the_base() {
 fn a_retired_root_is_not_renamed_here() {
     // The root is the caller's to migrate: resolving a missing retired name
     // refuses, so the look never comes back named after the retired one.
-    let sumi = named("sumi", None);
-    let map = sources(&[("sumi", &sumi, Origin::Shipped)]);
-    let err = resolve(&map, "moonrise").expect_err("the root is never renamed");
-    assert!(err.reason.contains("unknown base look `moonrise`"), "{err}");
+    let afterglow = named("afterglow", None);
+    let map = sources(&[("afterglow", &afterglow, Origin::Shipped)]);
+    let err = resolve(&map, "hearth").expect_err("the root is never renamed");
+    assert!(err.reason.contains("unknown base look `hearth`"), "{err}");
 }
 
 #[test]
 fn a_rename_that_closes_a_loop_is_a_cycle() {
-    // A user look named `sumi` (shadowing the shipped one) that extends the
-    // retired `moonrise` would extend itself: refused as a cycle, never a
+    // A user look named `afterglow` (shadowing the shipped one) that extends the
+    // retired `hearth` would extend itself: refused as a cycle, never a
     // walk to the depth limit.
-    let own = named("sumi", Some("moonrise"));
-    let map = sources(&[("sumi", &own, Origin::User)]);
-    let err = resolve(&map, "sumi").expect_err("a self-extension through a rename");
+    let own = named("afterglow", Some("hearth"));
+    let map = sources(&[("afterglow", &own, Origin::User)]);
+    let err = resolve(&map, "afterglow").expect_err("a self-extension through a rename");
     assert!(err.reason.contains("cycle"), "{err}");
     assert!(
         err.reason
-            .contains("`moonrise` is retired and now means `sumi`"),
+            .contains("`hearth` is retired and now means `afterglow`"),
         "names the retired base and the fix: {err}"
     );
     assert!(err.reason.contains("rename this look"), "{err}");

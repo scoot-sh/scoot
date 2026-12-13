@@ -7,7 +7,7 @@
 #
 # Usage:
 #
-#   sh scripts/look-preview-shot.sh frostline /tmp/shots
+#   sh scripts/look-preview-shot.sh linen /tmp/shots
 #
 # Writes OUT/LOOK.png at W x H (default 1920x1080). The site files are
 # downscaled from it:

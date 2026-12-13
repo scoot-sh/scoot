@@ -19,16 +19,7 @@ use scoot_look::{
 };
 
 /// Every directory under `looks/` with a `look.toml`.
-const SHIPPED: &[&str] = &[
-    "afterglow",
-    "frostline",
-    "graphite",
-    "hearth",
-    "linen",
-    "matte-ink",
-    "nocturne",
-    "sumi",
-];
+const SHIPPED: &[&str] = &["afterglow", "linen"];
 
 fn looks_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -145,10 +136,7 @@ fn every_shipped_look_validates_and_renders() {
         // +10% of opaque with no extra idle wakeups.
         let corners = match *name {
             "afterglow" => 16,
-            "frostline" | "hearth" | "linen" => 14,
-            "graphite" | "nocturne" => 10,
-            "matte-ink" => 0,
-            "sumi" => 6,
+            "linen" => 14,
             _ => panic!("unexpected shipped look {name}"),
         };
         assert_eq!(
@@ -163,8 +151,7 @@ fn every_shipped_look_validates_and_renders() {
         );
         let opacity = match *name {
             "afterglow" => 0.8,
-            "frostline" => 0.68,
-            "graphite" | "hearth" | "linen" | "matte-ink" | "nocturne" | "sumi" => 1.0,
+            "linen" => 1.0,
             _ => panic!("unexpected shipped look {name}"),
         };
         assert_eq!(
@@ -340,10 +327,9 @@ fn every_shipped_look_validates_and_renders() {
 fn shipped_contrast_warnings_are_the_known_pairs() {
     // Design section 3.5: `dim`, `dim` on `surface`, `border` and `urgent`
     // report but never refuse. `border` is the card rim, lock line and
-    // separator, kept deliberately quiet (1.24 to 1.41); every shipped look
+    // separator, kept deliberately quiet (1.22 to 1.29); every shipped look
     // draws its inactive window edge from `ring-edge` instead (checked by
-    // `every_shipped_look_draws_a_faint_edge_on_unfocused_windows`), and matte-ink (3.72)
-    // and sumi (4.40) set `dim` on `surface` below the 4.5 text bar by design.
+    // `every_shipped_look_draws_a_faint_edge_on_unfocused_windows`).
     // Locked here so a retune shows up as a test change.
     let mut below: Vec<(String, String, String)> = Vec::new();
     for name in SHIPPED {
@@ -363,15 +349,7 @@ fn shipped_contrast_warnings_are_the_known_pairs() {
         below,
         vec![
             known("afterglow", "border/background", "1.29"),
-            known("frostline", "border/background", "1.41"),
-            known("graphite", "border/background", "1.24"),
-            known("hearth", "border/background", "1.27"),
             known("linen", "border/background", "1.22"),
-            known("matte-ink", "dim/surface", "3.72"),
-            known("matte-ink", "border/background", "1.30"),
-            known("nocturne", "border/background", "1.31"),
-            known("sumi", "dim/surface", "4.40"),
-            known("sumi", "border/background", "1.24"),
         ]
     );
 }
@@ -513,18 +491,18 @@ fn nvim_colorscheme_reloads_live() {
     for dir in [&render1, &render2, &state, &rtp] {
         std::fs::create_dir_all(dir).expect("a scratch dir");
     }
-    let leaf = looks_dir().join("sumi").join("apps").join("nvim.lua");
+    let leaf = looks_dir().join("afterglow").join("apps").join("nvim.lua");
     let bytes = std::fs::read(&leaf).expect("the shipped nvim leaf");
     let text = String::from_utf8(bytes).expect("the leaf is UTF-8");
     assert!(text.contains("colors_name"), "the leaf names the scheme");
-    let ink1 = text.replace("#dcd7ba", "#111111");
-    let ink2 = text.replace("#dcd7ba", "#222222");
+    let ink1 = text.replace("#f1efea", "#111111");
+    let ink2 = text.replace("#f1efea", "#222222");
     std::fs::create_dir_all(render1.join("apps")).expect("apps dir");
     std::fs::create_dir_all(render2.join("apps")).expect("apps dir");
     std::fs::write(render1.join("apps").join("nvim.lua"), &ink1).expect("render 1");
     std::fs::write(render2.join("apps").join("nvim.lua"), &ink2).expect("render 2");
     std::os::unix::fs::symlink(&render1, state.join("look")).expect("the look link");
-    std::fs::write(state.join("look.json"), "{\"name\":\"sumi\"}").expect("a record");
+    std::fs::write(state.join("look.json"), "{\"name\":\"afterglow\"}").expect("a record");
     std::os::unix::fs::symlink(
         state.join("look").join("apps").join("nvim.lua"),
         rtp.join("scoot-look.lua"),
@@ -598,7 +576,7 @@ fn nvim_colorscheme_reloads_live() {
     // rename in), the way `scoot look watch` re-renders. The file and
     // directory watches orphan without firing on every platform; the
     // render-cache watch above them announces the swap.
-    let ink3 = text.replace("#dcd7ba", "#333333");
+    let ink3 = text.replace("#f1efea", "#333333");
     let render_new = root.join("r-new");
     std::fs::create_dir_all(render_new.join("apps")).expect("apps dir");
     std::fs::write(render_new.join("apps").join("nvim.lua"), &ink3).expect("render new");
@@ -640,8 +618,7 @@ type Effects = (&'static str, Option<(&'static str, i64, f64)>);
 fn each_look_renders_exactly_its_depth_and_motion() {
     // Locked per look so a retune shows up as a test change. The notifier
     // reads the look's `[effects]`, the launcher the same plus its own
-    // `[apps.scootlaunch] shadow` (hearth, afterglow, frostline and
-    // graphite lift the panel to `deep`). Cards slide in and fade out
+    // `[apps.scootlaunch] shadow` (afterglow lifts the panel to `deep`). Cards slide in and fade out
     // where the look moves them; nothing else reaches `[card]` or
     // `[title]`, and the greeter's fragment carries only the curve and
     // its bounce, for the lock screen's field.
@@ -649,13 +626,7 @@ fn each_look_renders_exactly_its_depth_and_motion() {
     for name in SHIPPED {
         let (notify_fx, launch_shadow, slides): (Effects, &str, bool) = match *name {
             "afterglow" => (("soft", spring(240, 0.15)), "deep", true),
-            "frostline" => (("soft", spring(260, 0.2)), "deep", false),
-            "graphite" => (("soft", None), "deep", false),
-            "hearth" => (("soft", spring(240, 0.15)), "deep", true),
             "linen" => (("soft", spring(240, 0.15)), "soft", true),
-            "matte-ink" => (("none", None), "none", false),
-            "nocturne" => (("none", spring(220, 0.1)), "none", true),
-            "sumi" => (("soft", None), "soft", false),
             _ => panic!("unexpected shipped look {name}"),
         };
         let look = resolved(name);
@@ -841,11 +812,9 @@ fn every_shipped_look_draws_a_faint_edge_on_unfocused_windows() {
 fn every_shipped_focused_ring_holds_three_to_one_and_the_hue_rings_are_calmer() {
     // The focused ring stays obvious: 2 px against the 1 px edge, and at
     // least 3:1 on the background (refused below it, `ring/background`).
-    // Looks whose ring is a hue draw it at lower chroma than the accent
-    // (`ring-chroma`), at the accent's lightness, its glow carrying focus;
-    // matte-ink keeps its one amber and sumi's paper ring has no hue to
-    // calm.
-    const FULL_CHROMA: &[&str] = &["matte-ink", "sumi"];
+    // Every shipped look's ring is a hue drawn at lower chroma than the
+    // accent (`ring-chroma`), at the accent's lightness, its glow carrying
+    // focus.
     for name in SHIPPED {
         let look = resolved(name);
         let a = rendered_appearance(name);
@@ -860,25 +829,20 @@ fn every_shipped_focused_ring_holds_three_to_one_and_the_hue_rings_are_calmer() 
         let report = check_contrast(&look, Origin::Shipped);
         let (focus_l, focus_c) = oklch(&look.palette.focus);
         let (ring_l, ring_c) = oklch(ring);
-        if FULL_CHROMA.contains(name) {
-            assert_eq!(ring, look.palette.focus, "{name}: the ring is focus itself");
-            assert!(report.pairs.iter().all(|p| p.name != "ring/background"));
-        } else {
-            assert!(
-                ring_c <= focus_c * 0.75,
-                "{name}: ring chroma {ring_c:.3} against focus {focus_c:.3}"
-            );
-            assert!(
-                (ring_l - focus_l).abs() < 0.01,
-                "{name}: ring lightness {ring_l:.3} against focus {focus_l:.3}"
-            );
-            let pair = report
-                .pairs
-                .iter()
-                .find(|p| p.name == "ring/background")
-                .unwrap_or_else(|| panic!("{name}: the calmed ring is measured"));
-            assert_eq!(pair.foreground, ring);
-            assert!(pair.refuses, "{name}: a shipped ring below 3:1 refuses");
-        }
+        assert!(
+            ring_c <= focus_c * 0.75,
+            "{name}: ring chroma {ring_c:.3} against focus {focus_c:.3}"
+        );
+        assert!(
+            (ring_l - focus_l).abs() < 0.01,
+            "{name}: ring lightness {ring_l:.3} against focus {focus_l:.3}"
+        );
+        let pair = report
+            .pairs
+            .iter()
+            .find(|p| p.name == "ring/background")
+            .unwrap_or_else(|| panic!("{name}: the calmed ring is measured"));
+        assert_eq!(pair.foreground, ring);
+        assert!(pair.refuses, "{name}: a shipped ring below 3:1 refuses");
     }
 }

@@ -124,7 +124,7 @@
 #   no `cursor`/`image` those halves stay out of the synthesis (a
 #   `wallpaper.enable = false` leaves the image out while the rest
 #   stays Stylix's, so a user `color` stands alone); `extends`
-#   (default `hearth` with the profile, else null) fills what
+#   (default `afterglow` with the profile, else null) fills what
 #   the palette does not set. The `stylix` look's compositor ring and
 #   background equal today's leaves (`base0D`/`base03`/`base00`) and
 #   its bar tokens equal today's six; the cursor package is never
@@ -146,14 +146,14 @@
 #   plus the wallpaper default on the NixOS side (staying additive: no
 #   default session) and the portal config on the home-manager side, and
 #   through `programs.scootbar` (when imported -- never required) the bar
-#   with its unit; `look` (one name from `looks`, hearth with the
+#   with its unit; `look` (one name from `looks`, afterglow with the
 #   profile alone) installs the catalog beside the configs (sources and
 #   build-time renders), writes the declared default, and runs
 #   `scoot look sync` after the links and dconf land — the compositor
 #   and bar configs carry no look values themselves (a value the user
 #   sets still renders there); every shipped look with an in-repo
-#   wallpaper (all five now that frostline bundles the maintainer's
-#   image) installs its image through the look; the `[xwayland]`
+#   wallpaper (afterglow and linen) installs its image through the
+#   look; the `[xwayland]`
 #   knob defaults on; the
 #   idle policy (`desktop-idle-lock` child) runs with the profile -- dim
 #   2 min to 10%, lock at 4, screens off at 5, lock-before-sleep, audio
@@ -334,7 +334,7 @@
 #   desktop/index.md): the minimal NixOS desktop,
 #   the GPU-package plus opt-in-greeter variant, and standalone
 #   home-manager evaluate through the flake wrappers with the profile on
-#   and the sumi look rendered into the config file -- so the page's
+#   and the linen look rendered into the config file -- so the page's
 #   snippets cannot rot (nix flake check runs this; keep the page in step).
 {
   lib,
@@ -1083,7 +1083,7 @@ let
     };
   # The pure synthesis, called directly: the full input (every read
   # the stub declares) and the base variant (no image, no cursor, an
-  # explicit light resolution over the hearth shipped look),
+  # explicit light resolution over the afterglow shipped look),
   # plus the two refusals.
   # Whether a NixOS eval's greeter backdrop is `look`'s wallpaper as a
   # PNG ReGreet decodes: the build-time conversion of that look's WebP
@@ -1093,7 +1093,17 @@ let
     look: eval:
     lib.hasSuffix "-scoot-greeter-${look}.png" (toString eval.config.programs.scoot.greeter.background);
   stylixSynthLib = import ./lib/look-from-stylix.nix { inherit lib; };
-  gingerNightLook = (import ./lib/look-shipped.nix { inherit lib; }).looks."hearth";
+  defaultShippedLook = (import ./lib/look-shipped.nix { inherit lib; }).looks."afterglow";
+  # The looks built on agent-generated wallpapers, deleted from the
+  # catalog and retired to afterglow.
+  retiredGenerated = [
+    "frostline"
+    "graphite"
+    "hearth"
+    "matte-ink"
+    "nocturne"
+    "sumi"
+  ];
   stylixSynthFull = stylixSynthLib.synthesize {
     colors = stylixPaletteFull;
     fontsSans = {
@@ -1146,7 +1156,7 @@ let
     cursor = null;
     image = null;
     isDark = false;
-    baseLook = gingerNightLook;
+    baseLook = defaultShippedLook;
   };
   stylixSynthMissingSlot = stylixSynthLib.synthesize {
     colors = builtins.removeAttrs stylixPaletteFull [ "base05" ];
@@ -1211,7 +1221,7 @@ let
       }).mkCatalog
         {
           looks = [
-            "hearth"
+            "afterglow"
             "stylix"
           ];
           stylix = null;
@@ -1732,12 +1742,12 @@ let
   osRealDconf = evalRealNixos {
     enable = true;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
   };
   osRealDconfOff = evalRealNixosWith [ { programs.dconf.enable = false; } ] {
     enable = true;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
   };
   osRealNoProfile = evalRealNixos { enable = true; };
   # The system look catalog derivation from that same real evaluation
@@ -1766,7 +1776,7 @@ let
   osDocsDesktop = evalNixosWithRealLook [ flake.nixosModule ] pkgs {
     enable = true;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
   };
   # ...plus the page's commented greeter option switched on: the opt-in
   # greeter (with the login user a real configuration provides, like the
@@ -1775,7 +1785,7 @@ let
   osDocsDesktopFull = evalNixosWithRealLook [ flake.nixosModule greeterUser ] pkgs {
     enable = true;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
     package = built.scoot;
     greeter.enable = true;
   };
@@ -1788,7 +1798,7 @@ let
   hmDocsDesktop = evalHomeWith flake.homeModules.scoot pkgs {
     enable = true;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
   };
   # The same documented options through the pure module (stub packages,
   # like the sibling look pins): what the rendered-file check below reads.
@@ -1799,7 +1809,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
   };
   # The overlay, and the pure module defaulting to what it provides.
   overlaid = pkgs.appendOverlays [ flake.overlays.default ];
@@ -2229,13 +2239,6 @@ let
     desktop.enable = true;
     look = "linen";
   };
-  hmDeskLookVinyl = evalHome {
-    enable = true;
-    package = fakePkg;
-    wallpaper.package = fakeBg;
-    desktop.enable = true;
-    look = "frostline";
-  };
   hmDeskLookBurst = evalHome {
     enable = true;
     package = fakePkg;
@@ -2243,38 +2246,21 @@ let
     desktop.enable = true;
     look = "afterglow";
   };
-  hmDeskLookMoon = evalHome {
-    enable = true;
-    package = fakePkg;
-    wallpaper.package = fakeBg;
-    desktop.enable = true;
-    look = "sumi";
-  };
-  # Ginger-night, the default look: the cat-peeking palette plus its
-  # shipped wallpaper (`fit` on the look's black, so the cat at the
-  # right edge is never cropped).
-  hmDeskLookGinger = evalHome {
-    enable = true;
-    package = fakePkg;
-    wallpaper.package = fakeBg;
-    desktop.enable = true;
-    look = "hearth";
-  };
   # --- the look catalog (`programs.scoot.looks`, `programs.scoot.look`) ---
   #
   # A custom look beside shipped ones: the manifest name (not the store
   # basename) is the catalog name, and first wins — so a path entry for
-  # sumi beside the shipped `"sumi"` keeps the shipped one.
+  # linen beside the shipped `"linen"` keeps the shipped one.
   hmLookCustom = evalHome {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
     looks = [
-      "hearth"
+      "afterglow"
       ./test-looks/my-green
-      ../looks/sumi
-      "sumi"
+      ../looks/linen
+      "linen"
     ];
     look = "my-green";
   };
@@ -2285,9 +2271,9 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
   };
-  # ...and the profile alone resolves to hearth (1200 over the
+  # ...and the profile alone resolves to afterglow (1200 over the
   # option's own null at 1500).
   hmLookDefault = evalHome {
     enable = true;
@@ -2304,7 +2290,7 @@ let
     wallpaper.package = fakeBg;
     desktop.enable = true;
     lookPackage = null;
-    look = "sumi";
+    look = "linen";
   };
   # ...and no scoot binary means the activation degrades to a PATH
   # lookup (a files-only setup whose `scoot` comes from elsewhere):
@@ -2315,7 +2301,7 @@ let
     package = null;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
   };
   # ...an unknown declared default fails, naming the catalog...
   hmLookUnknown = evalHome {
@@ -2330,7 +2316,7 @@ let
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
-    look = "sumi";
+    look = "linen";
   };
   # ...with both runtime-relevant theme targets off: the opt-outs are
   # recorded for the managed sync beside the declared default (in
@@ -2340,7 +2326,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
     desktop.theme.targets.cursor.enable = false;
     desktop.theme.targets.fonts.enable = false;
   };
@@ -2428,7 +2414,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
   };
   # ...with both runtime-relevant theme targets off: the opt-outs are
   # recorded for the login-time sync beside the declared default.
@@ -2436,7 +2422,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
     desktop.theme.targets.cursor.enable = false;
     desktop.theme.targets.fonts.enable = false;
   };
@@ -2446,7 +2432,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
     desktop.theme.fonts.compatPackages = [ ];
   };
   # Explicitly unthemed: `look = null` opts out of the default look
@@ -3960,30 +3946,12 @@ let
     desktop.theme.targets.launcher.enable = false;
     desktop.launcher.daemon = "fuzzel";
   };
-  # ...one per remaining look: the themed flags pinned by content
+  # ...the other shipped look: the themed flags pinned by content
   # below (linen rides on `hmLaunchFuzzel`).
-  hmLaunchLookVinyl = evalHome {
-    enable = true;
-    desktop.enable = true;
-    look = "frostline";
-    desktop.launcher.daemon = "fuzzel";
-  };
   hmLaunchLookBurst = evalHome {
     enable = true;
     desktop.enable = true;
     look = "afterglow";
-    desktop.launcher.daemon = "fuzzel";
-  };
-  hmLaunchLookMoon = evalHome {
-    enable = true;
-    desktop.enable = true;
-    look = "sumi";
-    desktop.launcher.daemon = "fuzzel";
-  };
-  hmLaunchLookGinger = evalHome {
-    enable = true;
-    desktop.enable = true;
-    look = "hearth";
     desktop.launcher.daemon = "fuzzel";
   };
   # Refusals: the slot with no launcher to run it (pinned by message
@@ -4461,7 +4429,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
     desktop.inputMethod.enable = true;
   };
   # ...opted out of candidate theming (fcitx5's own theme stands
@@ -4471,7 +4439,7 @@ let
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "sumi";
+    look = "linen";
     desktop.inputMethod.enable = true;
     desktop.theme.targets.inputMethod.enable = false;
   };
@@ -5310,10 +5278,9 @@ let
   #
   # The profile with a light look: the whole theme on (GTK settings,
   # Qt config, fontconfig default, cursor in the compositor config,
-  # the look's app files, session variables). Dark, afterglow and
-  # sumi variants below reuse the shared look pins; what differs
-  # per look (polarity, mono face, shipped files) is pinned by
-  # content.
+  # the look's app files, session variables). Dark and afterglow
+  # variants below reuse the shared look pins; what differs per look
+  # (polarity, mono face, shipped files) is pinned by content.
   hmTheme = evalHome {
     enable = true;
     desktop.enable = true;
@@ -5323,25 +5290,13 @@ let
   hmThemeDark = evalHome {
     enable = true;
     desktop.enable = true;
-    look = "frostline";
+    look = "afterglow";
   };
-  # ...afterglow (DejaVu mono, no shell/editor/monitor files).
+  # ...afterglow by name, as the variant the content pins read.
   hmThemeBurst = evalHome {
     enable = true;
     desktop.enable = true;
     look = "afterglow";
-  };
-  # ...sumi (amber accent, dark): the accent/polarity pins read it.
-  hmThemeMoon = evalHome {
-    enable = true;
-    desktop.enable = true;
-    look = "sumi";
-  };
-  # ...hearth (ginger accent, dark): the default look's pins.
-  hmThemeGinger = evalHome {
-    enable = true;
-    desktop.enable = true;
-    look = "hearth";
   };
   # ...without a look: the slot is inert (no theme files, no theme
   # packages, no cursor keys in the compositor config).
@@ -5733,27 +5688,19 @@ let
   #
   # The greeter behind the profile with a look: backdrop pairing, the
   # dark setting, the look's CSS and font.
-  osThemeGreeterMoon = evalNixosRegreet {
+  osThemeGreeterDark = evalNixosRegreet {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "sumi";
+    look = "afterglow";
     greeter.enable = true;
   } greeterUser;
-  osThemeGreeterGinger = evalNixosRegreet {
+  # ...the light look: its own backdrop behind a light login card.
+  osThemeGreeterLight = evalNixosRegreet {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "hearth";
-    greeter.enable = true;
-  } greeterUser;
-  # ...frostline: the maintainer's image ships, so the backdrop
-  # pairs while the rest themes.
-  osThemeGreeterVinyl = evalNixosRegreet {
-    enable = true;
-    package = fakePkg;
-    desktop.enable = true;
-    look = "frostline";
+    look = "linen";
     greeter.enable = true;
   } greeterUser;
   # ...opted out of greeter theming: ReGreet stands unthemed.
@@ -5761,7 +5708,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "sumi";
+    look = "afterglow";
     desktop.theme.targets.greeter.enable = false;
     greeter.enable = true;
   } greeterUser;
@@ -5779,25 +5726,24 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "sumi";
+    look = "afterglow";
     greeter.enable = true;
-    greeter.look = "hearth";
+    greeter.look = "linen";
   } greeterUser;
   # ...a custom catalog look outside the shipped set: polarity, sans,
   # backdrop and CSS all read from its manifest down the `extends`
-  # chain (light through no local table, DejaVu Sans through
-  # hearth, no backdrop from a color wallpaper, its own CSS
-  # leaf).
+  # chain (light through no local table, Inter through afterglow, no
+  # backdrop from a color wallpaper, its own CSS leaf).
   osThemeGreeterCustom = evalNixosRegreet {
     enable = true;
     package = fakePkg;
     desktop.enable = true;
     looks = [
-      "sumi"
-      "hearth"
+      "afterglow"
+      "linen"
       ./test-looks/greeter-oak
     ];
-    look = "sumi";
+    look = "afterglow";
     greeter.enable = true;
     greeter.look = "greeter-oak";
   } greeterUser;
@@ -5809,12 +5755,12 @@ let
     package = fakePkg;
     desktop.enable = true;
     looks = [
-      "sumi"
-      "hearth"
+      "afterglow"
+      "linen"
       ./test-looks/greeter-oak
       ./test-looks/greeter-pine
     ];
-    look = "sumi";
+    look = "afterglow";
     greeter.enable = true;
     greeter.look = "greeter-pine";
   } greeterUser;
@@ -5823,7 +5769,7 @@ let
     enable = true;
     package = fakePkg;
     desktop.enable = true;
-    look = "sumi";
+    look = "afterglow";
     greeter.enable = true;
     greeter.look = "nosuchlook";
   } greeterUser;
@@ -5832,7 +5778,7 @@ let
     enable = true;
     package = fakePkg;
     greeter.enable = true;
-    greeter.look = "sumi";
+    greeter.look = "afterglow";
   } greeterUser;
 
   # --- audio system evaluations ---
@@ -6384,19 +6330,12 @@ let
     look = "linen";
     desktop.bar.enable = false;
   } { package = fakeBar; };
-  hmDeskBarMoon = evalHomeDesktop {
+  hmDeskBarDark = evalHomeDesktop {
     enable = true;
     package = fakePkg;
     wallpaper.package = fakeBg;
     desktop.enable = true;
-    look = "sumi";
-  } { package = fakeBar; };
-  hmDeskBarGinger = evalHomeDesktop {
-    enable = true;
-    package = fakePkg;
-    wallpaper.package = fakeBg;
-    desktop.enable = true;
-    look = "hearth";
+    look = "afterglow";
   } { package = fakeBar; };
   osDeskBar = evalNixosDesktop {
     enable = true;
@@ -7291,7 +7230,7 @@ let
       true
     )
     (
-      assert stylixSynthBase.themeLook.nightTemp == gingerNightLook.nightTemp;
+      assert stylixSynthBase.themeLook.nightTemp == defaultShippedLook.nightTemp;
       true
     )
     # ...a missing slot and a bad image suffix each refuse loudly...
@@ -7391,11 +7330,11 @@ let
     (
       assert
         packNames [
-          "hearth"
+          "afterglow"
           ./test-looks
           ./test-looks/my-green
         ] == [
-          "hearth"
+          "afterglow"
           "greeter-oak"
           "greeter-pine"
           "my-green"
@@ -7429,11 +7368,11 @@ let
       assert packNames [ (ctxPack + "/my-green") ] == [ "my-green" ];
       assert
         packNames [
-          "hearth"
+          "afterglow"
           ctxPack
           "${ctxPack}/my-green"
         ] == [
-          "hearth"
+          "afterglow"
           "greeter-oak"
           "greeter-pine"
           "my-green"
@@ -7469,7 +7408,7 @@ let
     )
     (
       assert packRefused [
-        "hearth"
+        "afterglow"
         ./test-look-packs/shadow
       ];
       true
@@ -7477,7 +7416,7 @@ let
     (
       assert packRefused [
         ./test-look-packs/shadow
-        "hearth"
+        "afterglow"
       ];
       true
     )
@@ -7528,9 +7467,9 @@ let
     (
       assert
         packNames [
-          "sumi"
-          ../looks/sumi
-        ] == [ "sumi" ];
+          "linen"
+          ../looks/linen
+        ] == [ "linen" ];
       true
     )
     # A look listed beside the pack that holds it is no collision.
@@ -7792,7 +7731,7 @@ let
         true
       )
       (
-        assert osRealDconf.config.environment.etc."scoot/look-default".text == "sumi";
+        assert osRealDconf.config.environment.etc."scoot/look-default".text == "linen";
         true
       )
       (
@@ -7810,7 +7749,7 @@ let
       # it breaks here first.
       (
         assert allAssertionsHold osDocsDesktop.config;
-        assert osDocsDesktop.config.programs.scoot.look == "sumi";
+        assert osDocsDesktop.config.programs.scoot.look == "linen";
         assert osDocsDesktop.config.programs.scoot.session.enable;
         true
       )
@@ -7822,7 +7761,7 @@ let
       )
       (
         assert allAssertionsHold hmDocsDesktop.config;
-        assert hmDocsDesktop.config.programs.scoot.look == "sumi";
+        assert hmDocsDesktop.config.programs.scoot.look == "linen";
         # The old `homeManagerModules` output is gone: no alias, no shim.
         # (Accessing it is an eval error on the flake itself; here the
         # wiring pins its absence — `flake.nix` no longer passes it in.)
@@ -8289,18 +8228,15 @@ let
   hmStylixToml = hmStylix.config.xdg.configFile."scoot/config.toml".source;
   hmStylixColorToml = hmStylixColor.config.xdg.configFile."scoot/config.toml".source;
   hmDeskMusicToml = hmDeskLookMusic.config.xdg.configFile."scoot/config.toml".source;
-  hmDeskVinylToml = hmDeskLookVinyl.config.xdg.configFile."scoot/config.toml".source;
-  hmDeskMoonToml = hmDeskLookMoon.config.xdg.configFile."scoot/config.toml".source;
-  hmDeskGingerToml = hmDeskLookGinger.config.xdg.configFile."scoot/config.toml".source;
-  # The documented standalone home-manager desktop renders the sumi
+  hmDeskBurstToml = hmDeskLookBurst.config.xdg.configFile."scoot/config.toml".source;
+  # The documented standalone home-manager desktop renders the linen
   # look (site/desktop/index.md's home.nix snippet, end to end).
   hmDocsDesktopToml = hmDocsDesktopPure.config.xdg.configFile."scoot/config.toml".source;
   keysToml = hmKeys.config.xdg.configFile."scoot/config.toml".source;
   keysSlotsToml = hmKeysSlots.config.xdg.configFile."scoot/config.toml".source;
   keysPowerToml = hmPower.config.xdg.configFile."scoot/config.toml".source;
   hmDeskBarToml = hmDeskBar.config.programs.scootbar.configFile;
-  hmDeskBarMoonToml = hmDeskBarMoon.config.programs.scootbar.configFile;
-  hmDeskBarGingerToml = hmDeskBarGinger.config.programs.scootbar.configFile;
+  hmDeskBarDarkToml = hmDeskBarDark.config.programs.scootbar.configFile;
   osDeskBarToml = osDeskBar.config.programs.scootbar.configFile;
   # The idle policy's generated files: the swayidle config (timeouts,
   # sleep lock, lock event) and the swaylock config (themed leaves),
@@ -8344,18 +8280,9 @@ let
   qtSchemeLight = hmTheme.config.xdg.configFile."qt6ct/colors/scoot-look.conf".source;
   qtSchemeDark = hmThemeDark.config.xdg.configFile."qt6ct/colors/scoot-look.conf".source;
   qtSchemeBurst = hmThemeBurst.config.xdg.configFile."qt6ct/colors/scoot-look.conf".source;
-  qtSchemeMoon = hmThemeMoon.config.xdg.configFile."qt6ct/colors/scoot-look.conf".source;
   gtkCssLight = hmTheme.config.xdg.configFile."gtk-4.0/gtk.css".source;
   gtkCssDark = hmThemeDark.config.xdg.configFile."gtk-4.0/gtk.css".source;
   gtkCssBurst = hmThemeBurst.config.xdg.configFile."gtk-4.0/gtk.css".source;
-  gtkCssMoon = hmThemeMoon.config.xdg.configFile."gtk-4.0/gtk.css".source;
-  gtkCssGinger = hmThemeGinger.config.xdg.configFile."gtk-4.0/gtk.css".source;
-  qtSchemeGinger = hmThemeGinger.config.xdg.configFile."qt6ct/colors/scoot-look.conf".source;
-  themeFootGinger = hmThemeGinger.config.xdg.configFile."foot/foot.ini".source;
-  themeStarshipGinger = hmThemeGinger.config.xdg.configFile."starship.toml".source;
-  themeHelixGingerConf = hmThemeGinger.config.xdg.configFile."helix/config.toml".source;
-  themeHelixGingerTheme = hmThemeGinger.config.xdg.configFile."helix/themes/scoot-hearth.toml".source;
-  themeBtopGingerConf = hmThemeGinger.config.xdg.configFile."btop/btop.conf".source;
   themeFontsConf = hmTheme.config.xdg.configFile."fontconfig/conf.d/10-scoot-look.conf".source;
   themeFootConf = hmTheme.config.xdg.configFile."foot/foot.ini".source;
   themeStarshipConf = hmTheme.config.xdg.configFile."starship.toml".source;
@@ -8392,12 +8319,11 @@ let
   clipPickerBurst = slotScriptBin hmClipLookBurst "scoot-clipboard-pick";
   # The launcher slot's generated file: the wrapper script as the
   # keymap runs it -- themed (linen) from the escape-hatch
-  # evaluation, lookless, opt-out and one per remaining look
-  # (frostline, afterglow, sumi) the content checks read.
+  # evaluation, lookless, opt-out and afterglow, the content checks
+  # read.
   launchThemed = slotScriptBin hmLaunchFuzzel "scoot-launcher";
   launchNoLook = slotScriptBin hmLaunchNoLook "scoot-launcher";
   launchTargetOff = slotScriptBin hmLaunchTargetOff "scoot-launcher";
-  launchVinyl = slotScriptBin hmLaunchLookVinyl "scoot-launcher";
   launchBurst = slotScriptBin hmLaunchLookBurst "scoot-launcher";
   # The capture slot's generated files: the per-desktop chooser file
   # xdpw reads first -- themed (linen), lookless, opt-out, the
@@ -8415,8 +8341,6 @@ let
   captureRegionNoLook = slotScriptBin hmCaptureNoLook "scoot-capture-region";
   captureClipboardScript = slotScriptBin hmCapture "scoot-capture-clipboard";
   captureToastClipboard = slotScriptBin hmCaptureToast "scoot-capture-clipboard";
-  launchMoon = slotScriptBin hmLaunchLookMoon "scoot-launcher";
-  launchGinger = slotScriptBin hmLaunchLookGinger "scoot-launcher";
   # The opt-in's generated files: the launcher wrapper, the clipboard
   # picker, both pickers and the screencast chooser as the keymap and
   # xdpw run them -- all through scootlaunch, with no color flags.
@@ -8730,7 +8654,7 @@ let
   # these pins run only where the policy can run.
   _desktopPins = lib.optionals isLinux [
     # The profile alone (no bar module): assertions hold, portals on,
-    # and the default look resolves to hearth (an empty desktop
+    # and the default look resolves to afterglow (an empty desktop
     # config themes; `look = null` below opts out)...
     (
       assert allAssertionsHold hmDesk.config;
@@ -8765,7 +8689,7 @@ let
     # and build-time render, the declared default, no Nix-owned dconf
     # keys, and the sync step after the links and dconf land...
     (
-      assert hmDesk.config.xdg.dataFile."scoot/looks/hearth".source == "${../looks/hearth}";
+      assert hmDesk.config.xdg.dataFile."scoot/looks/afterglow".source == "${../looks/afterglow}";
       true
     )
     # ...as one store path with the system half's `ln -s ${entry.src}`:
@@ -8773,7 +8697,7 @@ let
     # would be copied again as `hm_<name>` (a second path, every look
     # listed twice)...
     (
-      assert builtins.hasContext (toString hmDesk.config.xdg.dataFile."scoot/looks/hearth".source);
+      assert builtins.hasContext (toString hmDesk.config.xdg.dataFile."scoot/looks/afterglow".source);
       true
     )
     (
@@ -9197,37 +9121,15 @@ let
         ];
       true
     )
-    # frostline: no eval-time colors (they arrive as a runtime
-    # layer) — but the catalog installs its source and render, the
-    # declared default names it, and the shipped wallpaper pairs.
+    # afterglow: no eval-time colors (they arrive as a runtime
+    # layer) -- but the catalog installs its source and render, the
+    # declared default names it, and the shipped wallpaper pairs,
+    # which is what installs scootbg for it (the catalog ships images,
+    # so the binary installs even with no user table).
     (
-      assert !(hmDeskLookVinyl.config.programs.scoot.settings ? appearance);
+      assert allAssertionsHold hmDeskLookBurst.config;
       true
     )
-    (
-      assert !(hmDeskLookVinyl.config.programs.scoot.settings ? wallpaper);
-      true
-    )
-    (
-      assert hmDeskLookVinyl.config.programs.scoot.wallpaper.enable;
-      true
-    )
-    (
-      assert hmDeskLookVinyl.config.xdg.configFile."scoot/look-default".text == "frostline";
-      true
-    )
-    (
-      assert
-        hmDeskLookVinyl.config.xdg.dataFile."scoot/looks/frostline".source == "${../looks/frostline}";
-      true
-    )
-    (
-      assert
-        hmDeskLookVinyl.config.xdg.dataFile."scoot/rendered/frostline".source.name
-        == "scoot-look-frostline-rendered";
-      true
-    )
-    # afterglow: the same shape, declared sumi beside it below.
     (
       assert !(hmDeskLookBurst.config.programs.scoot.settings ? appearance);
       true
@@ -9237,52 +9139,22 @@ let
       true
     )
     (
+      assert hmDeskLookBurst.config.programs.scoot.wallpaper.enable;
+      true
+    )
+    (
       assert hmDeskLookBurst.config.xdg.configFile."scoot/look-default".text == "afterglow";
       true
     )
-    # sumi: the declared default names it; its shipped image now
-    # renders at build time (the render derivation's wallpaper), not
-    # into the user config.
     (
-      assert !(hmDeskLookMoon.config.programs.scoot.settings ? appearance);
+      assert
+        hmDeskLookBurst.config.xdg.dataFile."scoot/looks/afterglow".source == "${../looks/afterglow}";
       true
     )
     (
-      assert !(hmDeskLookMoon.config.programs.scoot.settings ? wallpaper);
-      true
-    )
-    (
-      assert hmDeskLookMoon.config.xdg.configFile."scoot/look-default".text == "sumi";
-      true
-    )
-    # ...which is what installs scootbg for it (the catalog ships
-    # images, so the binary installs even with no user table).
-    (
-      assert hmDeskLookMoon.config.programs.scoot.wallpaper.enable;
-      true
-    )
-    # hearth (the default): no eval-time values either — the
-    # cat-peeking palette, `fit` on the look's black, and the image all
-    # render at build time now...
-    (
-      assert allAssertionsHold hmDeskLookGinger.config;
-      true
-    )
-    (
-      assert !(hmDeskLookGinger.config.programs.scoot.settings ? appearance);
-      true
-    )
-    (
-      assert !(hmDeskLookGinger.config.programs.scoot.settings ? wallpaper);
-      true
-    )
-    (
-      assert hmDeskLookGinger.config.xdg.configFile."scoot/look-default".text == "hearth";
-      true
-    )
-    # ...which is what installs scootbg for it.
-    (
-      assert hmDeskLookGinger.config.programs.scoot.wallpaper.enable;
+      assert
+        hmDeskLookBurst.config.xdg.dataFile."scoot/rendered/afterglow".source.name
+        == "scoot-look-afterglow-rendered";
       true
     )
     # ...and an explicit older look still resolves to itself.
@@ -9735,15 +9607,10 @@ let
       assert (hmDeskBar.config.programs.scootbar.settings.colors or { }) == { };
       true
     )
-    # ...and the sumi look leaves it alone the same way.
+    # ...and the afterglow look leaves it alone the same way (its
+    # palette renders at build time into the catalog beside this file).
     (
-      assert (hmDeskBarMoon.config.programs.scootbar.settings.colors or { }) == { };
-      true
-    )
-    # ...and hearth themes nothing in the file either (its palette
-    # renders at build time into the catalog beside this file).
-    (
-      assert (hmDeskBarGinger.config.programs.scootbar.settings.colors or { }) == { };
+      assert (hmDeskBarDark.config.programs.scootbar.settings.colors or { }) == { };
       true
     )
     # ...a user color still renders (the runtime layer sits below it)...
@@ -13457,19 +13324,7 @@ let
       true
     )
     (
-      assert allAssertionsHold hmLaunchLookVinyl.config;
-      true
-    )
-    (
       assert allAssertionsHold hmLaunchLookBurst.config;
-      true
-    )
-    (
-      assert allAssertionsHold hmLaunchLookMoon.config;
-      true
-    )
-    (
-      assert allAssertionsHold hmLaunchLookGinger.config;
       true
     )
     # Refusals: the slot with no launcher to run it...
@@ -14603,7 +14458,7 @@ let
       assert hmTheme.config.xdg.configFile ? "qt6ct/colors/scoot-look.conf";
       true
     )
-    # ...the dark, burst and sumi looks render their own files too...
+    # ...the dark and burst looks render their own files too...
     (
       assert hmThemeDark.config.xdg.configFile ? "gtk-4.0/gtk.css";
       true
@@ -14621,23 +14476,7 @@ let
       true
     )
     (
-      assert hmThemeMoon.config.xdg.configFile ? "gtk-4.0/gtk.css";
-      true
-    )
-    (
-      assert hmThemeMoon.config.xdg.configFile ? "qt6ct/colors/scoot-look.conf";
-      true
-    )
-    (
-      assert hmThemeGinger.config.xdg.configFile ? "gtk-4.0/gtk.css";
-      true
-    )
-    (
-      assert hmThemeGinger.config.xdg.configFile ? "qt6ct/colors/scoot-look.conf";
-      true
-    )
-    (
-      assert allAssertionsHold hmThemeGinger.config;
+      assert allAssertionsHold hmThemeBurst.config;
       true
     )
     # ...the dark-mode signal libadwaita follows is no longer written
@@ -14653,12 +14492,6 @@ let
     (
       assert
         ((hmThemeDark.config.dconf.settings."org/gnome/desktop/interface" or { }).color-scheme or null)
-        == null;
-      true
-    )
-    (
-      assert
-        ((hmThemeMoon.config.dconf.settings."org/gnome/desktop/interface" or { }).color-scheme or null)
         == null;
       true
     )
@@ -14920,7 +14753,7 @@ let
       true
     )
     # ...while with no explicit look the theme reads the synthesized
-    # `stylix` look: dark, over the hearth base's static leaves.
+    # `stylix` look: dark, over the afterglow base's static leaves.
     (
       assert allAssertionsHold hmThemeStylixLook.config;
       true
@@ -15307,83 +15140,68 @@ let
     # NixOS: the greeter behind the profile with a look (backdrop
     # pairing, the dark setting, the look's CSS and font)...
     (
-      assert allAssertionsHold osThemeGreeterMoon.config;
+      assert allAssertionsHold osThemeGreeterDark.config;
       true
     )
     (
-      assert osThemeGreeterMoon.config.services.displayManager.regreet.enable;
+      assert osThemeGreeterDark.config.services.displayManager.regreet.enable;
       true
     )
     (
       assert
-        osThemeGreeterMoon.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme;
+        osThemeGreeterDark.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme;
       true
     )
     (
       assert lib.hasSuffix "regreet.css" (
-        toString osThemeGreeterMoon.config.services.displayManager.regreet.extraCss
+        toString osThemeGreeterDark.config.services.displayManager.regreet.extraCss
       );
       true
     )
     (
-      assert osThemeGreeterMoon.config.services.displayManager.regreet.font.name == "Inter";
+      assert osThemeGreeterDark.config.services.displayManager.regreet.font.name == "Inter";
       true
     )
     (
-      assert osThemeGreeterMoon.config.services.displayManager.regreet.font.size == 12;
+      assert osThemeGreeterDark.config.services.displayManager.regreet.font.size == 12;
       true
     )
     (
-      assert greeterBackdropOf "sumi" osThemeGreeterMoon;
-      true
-    )
-    # ...hearth: the desert-spires backdrop behind the same dark
-    # login card...
-    (
-      assert allAssertionsHold osThemeGreeterGinger.config;
+      assert greeterBackdropOf "afterglow" osThemeGreeterDark;
       true
     )
     (
-      assert osThemeGreeterGinger.config.services.displayManager.regreet.enable;
+      assert builtins.elem osThemeGreeterDark.config.programs.scoot.desktop.theme.fonts.sansPackage
+        osThemeGreeterDark.config.fonts.packages;
+      true
+    )
+    # ...linen: its own photo behind a light login card...
+    (
+      assert allAssertionsHold osThemeGreeterLight.config;
+      true
+    )
+    (
+      assert osThemeGreeterLight.config.services.displayManager.regreet.enable;
       true
     )
     (
       assert
-        osThemeGreeterGinger.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme;
+        osThemeGreeterLight.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme
+        == false;
       true
     )
     (
       assert lib.hasSuffix "regreet.css" (
-        toString osThemeGreeterGinger.config.services.displayManager.regreet.extraCss
+        toString osThemeGreeterLight.config.services.displayManager.regreet.extraCss
       );
       true
     )
     (
-      assert osThemeGreeterGinger.config.services.displayManager.regreet.font.name == "Inter";
+      assert osThemeGreeterLight.config.services.displayManager.regreet.font.name == "Inter";
       true
     )
     (
-      assert greeterBackdropOf "hearth" osThemeGreeterGinger;
-      true
-    )
-    (
-      assert builtins.elem osThemeGreeterMoon.config.programs.scoot.desktop.theme.fonts.sansPackage
-        osThemeGreeterMoon.config.fonts.packages;
-      true
-    )
-    # ...frostline: the maintainer's image ships, so the backdrop
-    # pairs like the other image looks...
-    (
-      assert allAssertionsHold osThemeGreeterVinyl.config;
-      true
-    )
-    (
-      assert greeterBackdropOf "frostline" osThemeGreeterVinyl;
-      true
-    )
-    (
-      assert
-        osThemeGreeterVinyl.config.services.displayManager.regreet.settings.GTK.application_prefer_dark_theme;
+      assert greeterBackdropOf "linen" osThemeGreeterLight;
       true
     )
     # ...opted out, and without a look, the greeter stands unthemed
@@ -15421,56 +15239,56 @@ let
     )
     # ...the greeter's look defaults to the declared look...
     (
-      assert osThemeGreeterMoon.config.programs.scoot.greeter.look == "sumi";
+      assert osThemeGreeterDark.config.programs.scoot.greeter.look == "afterglow";
       true
     )
     # ...an explicit greeter look pins the login screen while the
-    # session default stays elsewhere: ginger's sheet and backdrop, not
-    # sumi's (read the sheet: ginger's near-black, never sumi's
-    # slate)...
+    # session default stays elsewhere: linen's sheet and backdrop, not
+    # afterglow's (read the sheet: linen's cloud white, never
+    # afterglow's violet night)...
     (
       assert allAssertionsHold osThemeGreeterExplicit.config;
       true
     )
     (
-      assert osThemeGreeterExplicit.config.programs.scoot.greeter.look == "hearth";
+      assert osThemeGreeterExplicit.config.programs.scoot.greeter.look == "linen";
       true
     )
     (
-      assert lib.hasInfix "#1c1b1a" (
+      assert lib.hasInfix "#f5f1f4" (
         builtins.readFile osThemeGreeterExplicit.config.services.displayManager.regreet.extraCss
       );
       true
     )
     (
       assert
-        !(lib.hasInfix "#1f1f28" (
+        !(lib.hasInfix "#15131a" (
           builtins.readFile osThemeGreeterExplicit.config.services.displayManager.regreet.extraCss
         ));
       true
     )
     (
-      assert greeterBackdropOf "hearth" osThemeGreeterExplicit;
+      assert greeterBackdropOf "linen" osThemeGreeterExplicit;
       true
     )
     (
-      assert !(greeterBackdropOf "sumi" osThemeGreeterExplicit);
+      assert !(greeterBackdropOf "afterglow" osThemeGreeterExplicit);
       true
     )
     # ...and the session default never leaks into it: the explicit
-    # login screen equals the ginger-default one, file for file. A live
+    # login screen equals the linen-default one, file for file. A live
     # swap repoints only the session's own state, so this equality is
     # what keeps it from ever reaching the greeter.
     (
       assert
         osThemeGreeterExplicit.config.services.displayManager.regreet.extraCss
-        == osThemeGreeterGinger.config.services.displayManager.regreet.extraCss;
+        == osThemeGreeterLight.config.services.displayManager.regreet.extraCss;
       true
     )
     (
       assert
         osThemeGreeterExplicit.config.programs.scoot.greeter.background
-        == osThemeGreeterGinger.config.programs.scoot.greeter.background;
+        == osThemeGreeterLight.config.programs.scoot.greeter.background;
       true
     )
     # ...a custom catalog look themes from its manifest: light, its own
@@ -15512,7 +15330,7 @@ let
     # ...a custom look with no CSS leaf of its own inherits its base's
     # sheet down the `extends` chain: oak's leaf (not pine's), oak's
     # bark accent in it, the very file the oak evaluation resolves —
-    # with light through oak, DejaVu Sans through hearth, and no
+    # with light through oak, Inter through afterglow, and no
     # backdrop from a color wallpaper...
     (
       assert allAssertionsHold osThemeGreeterChainCss.config;
@@ -15602,11 +15420,11 @@ let
       true
     )
     (
-      assert hmLookExplicit.config.programs.scoot.look == "sumi";
+      assert hmLookExplicit.config.programs.scoot.look == "linen";
       true
     )
     (
-      assert hmLookExplicit.config.xdg.configFile."scoot/look-default".text == "sumi";
+      assert hmLookExplicit.config.xdg.configFile."scoot/look-default".text == "linen";
       true
     )
     # ...the profile alone resolves to afterglow...
@@ -15731,16 +15549,16 @@ let
         == "scoot-look-my-green-rendered";
       true
     )
-    # ...first wins: the path entry for sumi beside the shipped
-    # `"sumi"` keeps the shipped source (catalog order, not store
+    # ...first wins: the path entry for linen beside the shipped
+    # `"linen"` keeps the shipped source (catalog order, not store
     # basename)...
     (
-      assert hmLookCustom.config.xdg.dataFile."scoot/looks/sumi".source == "${../looks/sumi}";
+      assert hmLookCustom.config.xdg.dataFile."scoot/looks/linen".source == "${../looks/linen}";
       true
     )
     (
       assert
-        !(lib.hasInfix "test-looks" (toString hmLookCustom.config.xdg.dataFile."scoot/looks/sumi".source));
+        !(lib.hasInfix "test-looks" (toString hmLookCustom.config.xdg.dataFile."scoot/looks/linen".source));
       true
     )
     # ...no render binary means no catalog at all (still asserting
@@ -15750,11 +15568,11 @@ let
       true
     )
     (
-      assert !(hmLookNoPackage.config.xdg.dataFile ? "scoot/looks/sumi");
+      assert !(hmLookNoPackage.config.xdg.dataFile ? "scoot/looks/linen");
       true
     )
     (
-      assert !(hmLookNoPackage.config.xdg.dataFile ? "scoot/rendered/sumi");
+      assert !(hmLookNoPackage.config.xdg.dataFile ? "scoot/rendered/linen");
       true
     )
     (
@@ -15772,7 +15590,7 @@ let
       true
     )
     (
-      assert hmLookFilesOnly.config.xdg.configFile."scoot/look-default".text == "sumi";
+      assert hmLookFilesOnly.config.xdg.configFile."scoot/look-default".text == "linen";
       true
     )
     (
@@ -15805,11 +15623,11 @@ let
       true
     )
     (
-      assert osLookCatalog.config.programs.scoot.look == "sumi";
+      assert osLookCatalog.config.programs.scoot.look == "linen";
       true
     )
     (
-      assert osLookCatalog.config.environment.etc."scoot/look-default".text == "sumi";
+      assert osLookCatalog.config.environment.etc."scoot/look-default".text == "linen";
       true
     )
     (
@@ -16425,35 +16243,7 @@ let
       assert hmNight.config.programs.scoot.desktop.nightlight.nightTemp == 4200;
       true
     )
-    # ...each remaining look warming to its own (frostline, sumi and
-    # hearth at 3400, afterglow at 3600)...
-    (
-      assert
-        (evalHome {
-          enable = true;
-          desktop.enable = true;
-          look = "frostline";
-        }).config.programs.scoot.desktop.nightlight.nightTemp == 3400;
-      true
-    )
-    (
-      assert
-        (evalHome {
-          enable = true;
-          desktop.enable = true;
-          look = "sumi";
-        }).config.programs.scoot.desktop.nightlight.nightTemp == 3400;
-      true
-    )
-    (
-      assert
-        (evalHome {
-          enable = true;
-          desktop.enable = true;
-          look = "hearth";
-        }).config.programs.scoot.desktop.nightlight.nightTemp == 3400;
-      true
-    )
+    # ...and afterglow warming to its own 3600...
     (
       assert
         (evalHome {
@@ -16463,16 +16253,41 @@ let
         }).config.programs.scoot.desktop.nightlight.nightTemp == 3600;
       true
     )
-    # A look retired in 0.8 still evaluates: the declared default and a
-    # `looks` entry become the look that replaced it (with a warning), so
-    # an upgrade never fails evaluation over a name...
+    # A retired look still evaluates: the declared default and a `looks`
+    # entry become the look that replaced it (with a warning), so an
+    # upgrade never fails evaluation over a name. Every look built on an
+    # agent-generated wallpaper goes to afterglow, the default...
+    (
+      assert lib.all (
+        name:
+        (evalHome {
+          enable = true;
+          desktop.enable = true;
+          look = name;
+        }).config.programs.scoot.look == "afterglow"
+      ) retiredGenerated;
+      true
+    )
+    (
+      assert lib.all (
+        name:
+        (evalNixos {
+          enable = true;
+          package = fakePkg;
+          desktop.enable = true;
+          look = name;
+        }).config.environment.etc."scoot/look-default".text == "afterglow"
+      ) retiredGenerated;
+      true
+    )
+    # ...as do the older names that had pointed at them...
     (
       assert
         (evalHome {
           enable = true;
           desktop.enable = true;
           look = "vinyl-sunset";
-        }).config.programs.scoot.look == "frostline";
+        }).config.programs.scoot.look == "afterglow";
       true
     )
     (
@@ -16481,13 +16296,13 @@ let
           enable = true;
           desktop.enable = true;
           looks = [
-            "moonrise"
-            "hearth"
+            "sumi"
+            "linen"
           ];
-          look = "moonrise";
+          look = "sumi";
         }).config.programs.scoot.looks == [
-          "sumi"
-          "hearth"
+          "afterglow"
+          "linen"
         ];
       true
     )
@@ -16497,7 +16312,20 @@ let
           enable = true;
           desktop.enable = true;
           look = "ginger-night";
-        }).config.xdg.configFile."scoot/look-default".text == "hearth";
+        }).config.xdg.configFile."scoot/look-default".text == "afterglow";
+      true
+    )
+    # ...the greeter's look migrates the same way...
+    (
+      assert
+        (evalNixosRegreet {
+          enable = true;
+          package = fakePkg;
+          desktop.enable = true;
+          look = "afterglow";
+          greeter.enable = true;
+          greeter.look = "nocturne";
+        } greeterUser).config.programs.scoot.greeter.look == "afterglow";
       true
     )
     # ...the Stylix base migrates the same way, and keeps a declared
@@ -16507,8 +16335,8 @@ let
         (evalHome {
           enable = true;
           desktop.enable = true;
-          stylix.extends = "moonrise";
-        }).config.programs.scoot.stylix.extends == "sumi";
+          stylix.extends = "graphite";
+        }).config.programs.scoot.stylix.extends == "afterglow";
       true
     )
     (
@@ -16517,11 +16345,11 @@ let
           enable = true;
           desktop.enable = true;
           looks = [
-            ./test-look-retired/moonrise
-            "hearth"
+            ./test-look-retired/hearth
+            "afterglow"
           ];
-          stylix.extends = "moonrise";
-        }).config.programs.scoot.stylix.extends == "moonrise";
+          stylix.extends = "hearth";
+        }).config.programs.scoot.stylix.extends == "hearth";
       true
     )
     # ...and a source directory named like a retired look keeps its name.
@@ -16531,11 +16359,11 @@ let
           enable = true;
           desktop.enable = true;
           looks = [
-            ./test-look-retired/moonrise
-            "hearth"
+            ./test-look-retired/hearth
+            "afterglow"
           ];
-          look = "moonrise";
-        }).config.programs.scoot.look == "moonrise";
+          look = "hearth";
+        }).config.programs.scoot.look == "hearth";
       true
     )
     # ...a user value winning per key over the look's...
@@ -16936,8 +16764,8 @@ let
       assert hmInputMethodThemed.config.xdg.configFile ? "fcitx5/conf/classicui.conf";
       true
     )
-    # ...in the look's own roles (sumi: cream text on slate, the
-    # amber accent selecting, its ring on the border -- pinned by
+    # ...in the look's own roles (linen: violet ink on cloud white, the
+    # violet accent selecting, its ring on the border -- pinned by
     # content in the check script below, not here: reading a
     # derivation output at eval builds it, which breaks evaluating
     # this system's checks from another platform (gh #486's
@@ -19043,7 +18871,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   ' ${hmDeskBarToml}
   echo "ok: desktop look leaves the bar config alone"
 
-  # 10b. Desktop profile, frostline: no wallpaper or appearance
+  # 10b. Desktop profile, afterglow: no wallpaper or appearance
   #      table in the compositor config (the look arrives as a runtime
   #      layer, never as user values).
   python3 -c '
@@ -19051,8 +18879,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   got = tomllib.load(open(sys.argv[1],"rb"))
   assert "appearance" not in got, got
   assert "wallpaper" not in got, got
-  ' ${hmDeskVinylToml}
-  echo "ok: the frostline look stays out of the compositor config"
+  ' ${hmDeskBurstToml}
+  echo "ok: the afterglow look stays out of the compositor config"
 
   # 10c. Desktop profile, afterglow on the NixOS side: no colors in
   #      the bar file either.
@@ -19063,35 +18891,13 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   ' ${osDeskBarToml}
   echo "ok: desktop look leaves the NixOS-side bar config alone"
 
-  # 10d. Desktop profile, sumi: nothing in either file.
-  python3 -c '
-  import sys,tomllib
-  got = tomllib.load(open(sys.argv[1],"rb"))
-  assert "appearance" not in got, got
-  assert "wallpaper" not in got, got
-  ' ${hmDeskMoonToml}
-  echo "ok: desktop look leaves sumi out of the compositor config"
+  # 10d. Desktop profile, afterglow: nothing in the bar file either.
   python3 -c '
   import sys,tomllib
   got = tomllib.load(open(sys.argv[1],"rb"))
   assert "colors" not in got, got
-  ' ${hmDeskBarMoonToml}
-  echo "ok: desktop look leaves sumi out of the bar config"
-
-  # 10e. Desktop profile, hearth: nothing in either file.
-  python3 -c '
-  import sys,tomllib
-  got = tomllib.load(open(sys.argv[1],"rb"))
-  assert "appearance" not in got, got
-  assert "wallpaper" not in got, got
-  ' ${hmDeskGingerToml}
-  echo "ok: desktop look leaves hearth out of the compositor config"
-  python3 -c '
-  import sys,tomllib
-  got = tomllib.load(open(sys.argv[1],"rb"))
-  assert "colors" not in got, got
-  ' ${hmDeskBarGingerToml}
-  echo "ok: desktop look leaves hearth out of the bar config"
+  ' ${hmDeskBarDarkToml}
+  echo "ok: desktop look leaves afterglow out of the bar config"
 
   # 10f. NixOS-module-only catalog, built: the derivation carries every
   # look's sources and renders under `share/scoot/` (what `pathsToLink`
@@ -19099,23 +18905,19 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   # full render, targets on: cursor keys in the scoot fragment, the
   # bar font in the bar fragment.
   ${lib.optionalString isLinux ''
-    for look in hearth sumi linen afterglow frostline; do
+    for look in linen afterglow; do
       test -e ${osRealLookCatalog}/share/scoot/looks/"$look"/look.toml
       test -f ${osRealLookCatalog}/share/scoot/rendered/"$look"/scoot.toml
       test -f ${osRealLookCatalog}/share/scoot/rendered/"$look"/bar.toml
       test -f ${osRealLookCatalog}/share/scoot/rendered/"$look"/render.json
     done
-    grep -q '^cursor_theme = ' ${osRealLookCatalog}/share/scoot/rendered/sumi/scoot.toml
-    grep -q '^font = "' ${osRealLookCatalog}/share/scoot/rendered/sumi/bar.toml
+    grep -q '^cursor_theme = ' ${osRealLookCatalog}/share/scoot/rendered/afterglow/scoot.toml
+    grep -q '^font = "' ${osRealLookCatalog}/share/scoot/rendered/afterglow/bar.toml
     echo "ok: the system look catalog builds with sources and renders under share/scoot"
-    # The lock text sits opposite each look's subject: the render finds
-    # the `wallpaper.scene.json` beside the worn image (frostline and
-    # sumi paint theirs on the left); a look with a right-hand subject
-    # carries the left. afterglow and linen wear photos with no scene and
-    # name the side in `[apps.scootlock] text-side`: their sun and cloud
-    # sit on the right, so the text takes the left.
-    grep -qx 'text-side = "right"' ${osRealLookCatalog}/share/scoot/rendered/frostline/greet.toml
-    grep -qx 'text-side = "right"' ${osRealLookCatalog}/share/scoot/rendered/sumi/greet.toml
+    # The lock text sits opposite each look's subject: afterglow and
+    # linen wear photos and name the side in `[apps.scootlock]
+    # text-side`: their sun and cloud sit on the right, so the text
+    # takes the left.
     grep -qx 'text-side = "left"' ${osRealLookCatalog}/share/scoot/rendered/afterglow/greet.toml
     grep -qx 'text-side = "left"' ${osRealLookCatalog}/share/scoot/rendered/linen/greet.toml
     echo "ok: the catalog renders put the lock text opposite each look's subject"
@@ -19605,7 +19407,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -x "gtk-application-prefer-dark-theme=false" ${gtkLightConf}
     echo "ok: GTK settings carry the light look"
 
-    # 13i. ...frostline (dark): the dark theme and preference.
+    # 13i. ...afterglow (dark): the dark theme and preference.
     grep -F -x "gtk-theme-name=Adwaita-dark" ${gtkDarkConf}
     grep -F -x "gtk-application-prefer-dark-theme=true" ${gtkDarkConf}
     echo "ok: GTK settings carry the dark look"
@@ -19656,44 +19458,28 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     echo "ok: fontconfig defaults to the look's faces"
 
     # 13l2. The GTK named colors, one accent per look (measured in
-    #      13l4 for AA): amber on sumi instead of Adwaita's
-    #      default blue, each look's own accent everywhere else.
+    #      13l4 for AA): gold on afterglow instead of Adwaita's
+    #      default blue, violet on linen.
     grep -F -x "@define-color accent_bg_color #4b4588;" ${gtkCssLight}
     grep -F -x "@define-color accent_color #4b4588;" ${gtkCssLight}
     grep -F -x "@define-color window_bg_color #f5f1f4;" ${gtkCssLight}
     grep -F -x "@define-color window_fg_color #241f33;" ${gtkCssLight}
-    grep -F -x "@define-color accent_bg_color #ffb199;" ${gtkCssDark}
-    grep -F -x "@define-color accent_fg_color #151b2e;" ${gtkCssDark}
-    grep -F -x "@define-color window_bg_color #151b2e;" ${gtkCssDark}
     grep -F -x "@define-color accent_bg_color #f2b35c;" ${gtkCssBurst}
+    grep -F -x "@define-color accent_color #f2b35c;" ${gtkCssBurst}
+    grep -F -x "@define-color accent_fg_color #15131a;" ${gtkCssBurst}
     grep -F -x "@define-color window_bg_color #15131a;" ${gtkCssBurst}
-    grep -F -x "@define-color accent_bg_color #c0a36e;" ${gtkCssMoon}
-    grep -F -x "@define-color accent_fg_color #1f1f28;" ${gtkCssMoon}
-    grep -F -x "@define-color window_bg_color #1f1f28;" ${gtkCssMoon}
-    grep -F -x "@define-color view_bg_color #1f1f28;" ${gtkCssMoon}
-    grep -F -x "@define-color headerbar_bg_color #1f1f28;" ${gtkCssMoon}
-    grep -F -x "@define-color accent_bg_color #d97a54;" ${gtkCssGinger}
-    grep -F -x "@define-color accent_color #d97a54;" ${gtkCssGinger}
-    grep -F -x "@define-color accent_fg_color #1c1b1a;" ${gtkCssGinger}
-    grep -F -x "@define-color window_bg_color #1c1b1a;" ${gtkCssGinger}
-    grep -F -x "@define-color window_fg_color #ece8e1;" ${gtkCssGinger}
-    grep -F -x "@define-color view_bg_color #1c1b1a;" ${gtkCssGinger}
-    grep -F -x "@define-color headerbar_bg_color #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "@define-color view_bg_color #15131a;" ${gtkCssBurst}
+    grep -F -x "@define-color headerbar_bg_color #15131a;" ${gtkCssBurst}
     echo "ok: GTK named colors carry each look's accent"
 
     # 13l2b. The `:root` vars beside the names: what libadwaita
     #      widgets paint with (names alone rendered stock blue while
     #      dark applied -- the vars route the look through).
-    grep -F -x "  --accent-bg-color: #c0a36e;" ${gtkCssMoon}
-    grep -F -x "  --accent-fg-color: #1f1f28;" ${gtkCssMoon}
-    grep -F -x "  --window-bg-color: #1f1f28;" ${gtkCssMoon}
-    grep -F -x "  --view-bg-color: #1f1f28;" ${gtkCssMoon}
-    grep -F -x "  --headerbar-bg-color: #1f1f28;" ${gtkCssMoon}
-    grep -F -x "  --accent-bg-color: #d97a54;" ${gtkCssGinger}
-    grep -F -x "  --accent-fg-color: #1c1b1a;" ${gtkCssGinger}
-    grep -F -x "  --window-bg-color: #1c1b1a;" ${gtkCssGinger}
-    grep -F -x "  --view-bg-color: #1c1b1a;" ${gtkCssGinger}
-    grep -F -x "  --headerbar-bg-color: #1c1b1a;" ${gtkCssGinger}
+    grep -F -x "  --accent-bg-color: #f2b35c;" ${gtkCssBurst}
+    grep -F -x "  --accent-fg-color: #15131a;" ${gtkCssBurst}
+    grep -F -x "  --window-bg-color: #15131a;" ${gtkCssBurst}
+    grep -F -x "  --view-bg-color: #15131a;" ${gtkCssBurst}
+    grep -F -x "  --headerbar-bg-color: #15131a;" ${gtkCssBurst}
     grep -F -x "  --accent-bg-color: #4b4588;" ${gtkCssLight}
     grep -F -x "  --window-bg-color: #f5f1f4;" ${gtkCssLight}
     echo "ok: GTK root vars carry each look's accent"
@@ -19705,15 +19491,12 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      Highlight its accent. Role order is qt6ct 0.11's
     #      `QPalette::ColorRole` (ButtonText=8, Base=9, Window=10 --
     #      verified against its shipped `colors/simple.conf`).
-    grep -F -q "[ColorScheme]" ${qtSchemeMoon}
-    grep -F -q "active_colors=#ffdcd7ba, #ff1f1f28" ${qtSchemeMoon}
-    grep -F -q "#ffc0a36e, #ff1f1f28" ${qtSchemeMoon}
+    grep -F -q "[ColorScheme]" ${qtSchemeBurst}
     grep -F -q "active_colors=#ff241f33, #fff5f1f4" ${qtSchemeLight}
     grep -F -q "#ff4b4588, #fff5f1f4" ${qtSchemeLight}
     grep -F -q "active_colors=#fff1efea, #ff15131a" ${qtSchemeBurst}
-    grep -F -q "active_colors=#fff4f6fb, #ff151b2e" ${qtSchemeDark}
-    grep -F -q "active_colors=#ffece8e1, #ff1c1b1a" ${qtSchemeGinger}
-    grep -F -q "#ffd97a54, #ff1c1b1a" ${qtSchemeGinger}
+    grep -F -q "#fff2b35c, #ff15131a" ${qtSchemeBurst}
+    grep -F -q "active_colors=#fff1efea, #ff15131a" ${qtSchemeDark}
     echo "ok: Qt schemes carry each look's palette and polarity"
 
     # 13l4. Contrast, measured from the generated files (WCAG AA: text
@@ -19740,7 +19523,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
         assert on_accent >= 4.5, (path, "accent text", on_accent)
         assert accent >= 3.0, (path, "accent swatch", accent)
         print("ok: %s text=%.2f on-accent=%.2f accent=%.2f" % (path.split("/")[-1], text, on_accent, accent))
-    ' ${gtkCssLight} ${gtkCssDark} ${gtkCssBurst} ${gtkCssMoon} ${gtkCssGinger}
+    ' ${gtkCssLight} ${gtkCssDark} ${gtkCssBurst}
     echo "ok: every look's app colors pass AA"
 
     # 13l5. The Mocu cursor theme files (`nix/mocu-cursor-theme.nix`,
@@ -19783,12 +19566,6 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F -q 'theme = "scoot-linen"' ${themeHelixConf}
     grep -F -q '"ui.background" = {}' ${themeHelixTheme}
     grep -F -q "theme_background = False" ${themeBtopConf}
-    grep -F -q "background=1c1b1a" ${themeFootGinger}
-    grep -F -q "foreground=ece8e1" ${themeFootGinger}
-    grep -F -q 'style = "bold #D97A54"' ${themeStarshipGinger}
-    grep -F -q 'theme = "scoot-hearth"' ${themeHelixGingerConf}
-    grep -F -q '"ui.background" = {}' ${themeHelixGingerTheme}
-    grep -F -q 'color_theme = "hearth"' ${themeBtopGingerConf}
     echo "ok: the look's app files apply from the flake"
 
     # 14. The bar feed, against stub tools (the REAL bridge script from
@@ -20220,18 +19997,12 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     if grep -q "clipboard_unlocked" ${launchThemed}; then echo "lock probe in the launcher script" >&2; exit 1; fi
     echo "ok: the launcher runs fuzzel on overlay, themed, passing args through"
 
-    # 19b. Every look themes it (linen above; the other four
-    #      here: each background role as its opaque flag).
-    grep -F -q -- "--background-color=151b2eff" ${launchVinyl}
-    grep -F -q -- "--text-color=f4f6fbff" ${launchVinyl}
+    # 19b. Every look themes it (linen above; afterglow here: each
+    #      background role as its opaque flag).
     grep -F -q -- "--background-color=15131aff" ${launchBurst}
+    grep -F -q -- "--text-color=f1efeaff" ${launchBurst}
     grep -F -q -- "--match-color=f8cd8eff" ${launchBurst}
-    grep -F -q -- "--background-color=1f1f28ff" ${launchMoon}
-    grep -F -q -- "--text-color=dcd7baff" ${launchMoon}
-    grep -F -q -- "--background-color=1c1b1aff" ${launchGinger}
-    grep -F -q -- "--text-color=ece8e1ff" ${launchGinger}
-    grep -F -q -- "--selection-color=d97a54ff" ${launchGinger}
-    echo "ok: all five looks theme the launcher"
+    echo "ok: both shipped looks theme the launcher"
 
     # 19c. Lookless (or opted out): no themed flag at all -- the
     #      layer and the passthrough stay (behavior, not theme), and
@@ -21732,7 +21503,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     # 24. Input-method slot content: the candidate theme is a link into
     #     the live look state (the colors render at apply time through
     #     `scoot-look`'s fcitx5 renderer, pinned byte-exact by the
-    #     `shipped` Rust gate, sumi included) and the classic UI
+    #     `shipped` Rust gate) and the classic UI
     #     names it on both the light and the dark path. Build-time
     #     greps, not eval asserts: an eval-time read of these
     #     derivations builds them, which breaks evaluating this
@@ -21781,13 +21552,13 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      looks' wallpapers are WebP, which neither glycin nor the
     #      greeter's GStreamer reads): its first eight bytes are the PNG
     #      signature, and ReGreet's settings name exactly that file.
-    for bg in ${osThemeGreeterMoon.config.programs.scoot.greeter.background} ${osThemeGreeterVinyl.config.programs.scoot.greeter.background}; do
+    for bg in ${osThemeGreeterDark.config.programs.scoot.greeter.background} ${osThemeGreeterLight.config.programs.scoot.greeter.background}; do
       sig=$(head -c 8 "$bg" | od -An -tx1 | tr -d ' \n')
       if [ "$sig" != 89504e470d0a1a0a ]; then echo "greeter backdrop $bg is not a PNG (24c): $sig" >&2; exit 1; fi
     done
-    grep -F -q 'path = "${osThemeGreeterMoon.config.programs.scoot.greeter.background}"' ${
-      (pkgs.formats.toml { }).generate "regreet-moon.toml"
-        osThemeGreeterMoon.config.services.displayManager.regreet.settings
+    grep -F -q 'path = "${osThemeGreeterDark.config.programs.scoot.greeter.background}"' ${
+      (pkgs.formats.toml { }).generate "regreet-dark.toml"
+        osThemeGreeterDark.config.services.displayManager.regreet.settings
     }
     echo "ok: the greeter backdrop is a PNG, and ReGreet's settings name it"
 

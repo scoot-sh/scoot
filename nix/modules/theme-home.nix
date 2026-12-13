@@ -429,8 +429,8 @@ in
       defaultText = lib.literalMD "the package of the shipped look's `ui` family (else `pkgs.nerd-fonts.droid-sans-mono`); null off Linux";
       description = ''
         The look's bar face as a package: the shipped look's
-        `ui` family's package (Inter, or JetBrains Mono for
-        nocturne and matte-ink). Null installs nothing. Linux-only:
+        `ui` family's package (Inter on afterglow and
+        linen). Null installs nothing. Linux-only:
         null off Linux.
       '';
     };
@@ -446,8 +446,8 @@ in
       description = ''
         The look's proportional UI sans (GTK/Qt apps, the greeter,
         fontconfig sans-serif) as a package: the shipped look's
-        `sans` family's package (Inter, except matte-ink's JetBrains
-        Mono). Null installs nothing. Linux-only: null off Linux.
+        `sans` family's package (Inter on afterglow and
+        linen). Null installs nothing. Linux-only: null off Linux.
       '';
     };
 

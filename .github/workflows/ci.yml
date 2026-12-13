@@ -834,7 +834,7 @@ jobs:
                 # files and compares them to the Nix look registry; the
                 # `nix-check` job's `nix flake check` evaluates it, so a looks/
                 # change runs that job too (scoot=true) as well as the
-                # look job. scootbg's retention test decodes hearth's
+                # look job. scootbg's retention test decodes afterglow's
                 # wallpaper (crates/scootbg/tests/retention.rs).
                 # scootnotify's accent test reads every look's palette
                 # (look/style/tests.rs: each app's tile reads in every

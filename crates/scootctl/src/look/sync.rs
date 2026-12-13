@@ -498,7 +498,7 @@ pub fn sync_with(
     //
     // A declaration that only moved off a retired look is the upgrade, not
     // a new choice: the Nix modules write a retired name's replacement, so
-    // `ginger-night` recorded and `hearth` declared is no change. And when
+    // `sumi` recorded and `afterglow` declared is no change. And when
     // a retired default moved to another look (the profile's new default)
     // while the user's live choice is something else, that choice stands:
     // the user never picked the old default, and rule 3 migrates their

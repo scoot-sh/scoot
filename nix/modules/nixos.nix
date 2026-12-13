@@ -1175,7 +1175,7 @@ in
       default = lookShipped.shippedNames;
       defaultText = lib.literalExpression "every shipped look";
       example = [
-        "hearth"
+        "afterglow"
         "linen"
       ];
       # A retired shipped name becomes the look that replaced it, with an

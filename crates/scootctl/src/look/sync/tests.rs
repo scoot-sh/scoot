@@ -632,14 +632,14 @@ fn rule_three_falls_back_when_the_live_choice_left() {
 
 #[test]
 fn a_live_choice_that_retired_keeps_going_as_its_replacement() {
-    // The upgrade case: the live choice is `moonrise`, applied by hand
+    // The upgrade case: the live choice is `hearth`, applied by hand
     // while the declared default is `look-b`. The next generation retires
-    // `moonrise` and ships `sumi` in its place: sync keeps the user on
-    // `sumi`, not the declared default, and says why.
+    // `hearth` and ships `afterglow` in its place: sync keeps the user on
+    // `afterglow`, not the declared default, and says why.
     let scratch = scratch("retired-live");
     let root = scratch.path();
     let gen1 = root.join("gen1");
-    write_look(&gen1, "moonrise", "");
+    write_look(&gen1, "hearth", "");
     write_look(&gen1, "look-b", "");
     let catalog = discover_ordered(&[(gen1, Origin::Declared)]);
     let fonts = root.join("fonts");
@@ -672,7 +672,7 @@ fn a_live_choice_that_retired_keeps_going_as_its_replacement() {
     sync(&catalog).expect("first sync");
     let mut compositor = FakeCompositor::not_running();
     apply_with(
-        "moonrise",
+        "hearth",
         &apply_options(),
         &catalog,
         &cache,
@@ -685,19 +685,19 @@ fn a_live_choice_that_retired_keeps_going_as_its_replacement() {
         &ScriptedLeaves::failing(),
     )
     .expect("a manual apply");
-    assert_eq!(record_of(&state).name, "moonrise");
+    assert_eq!(record_of(&state).name, "hearth");
     let gen2 = root.join("gen2");
-    write_look(&gen2, "sumi", "");
+    write_look(&gen2, "afterglow", "");
     write_look(&gen2, "look-b", "");
     let catalog = discover_ordered(&[(gen2, Origin::Declared)]);
     let report = sync(&catalog).expect("the upgrade sync");
-    assert_eq!(report.name, "sumi");
-    assert_eq!(record_of(&state).name, "sumi");
+    assert_eq!(report.name, "afterglow");
+    assert_eq!(record_of(&state).name, "afterglow");
     assert!(
         report
             .notes
             .iter()
-            .any(|note| note.contains("`moonrise` is retired")),
+            .any(|note| note.contains("`hearth` is retired")),
         "{:?}",
         report.notes
     );
@@ -754,14 +754,15 @@ fn apply_in(root: &Path, catalog: &scoot_look::catalog::Catalog, name: &str, che
     .expect("a hand apply");
 }
 
-/// The catalog before the retirement (`ginger-night`, `moonrise`) and
-/// after it (`hearth`, `sumi`, `afterglow`), in `root/old` and `root/new`.
+/// The catalog before the retirement (`hearth`, `sumi`, and `linen`, which
+/// stays) and after it (`afterglow`, `linen`), in `root/old` and `root/new`.
 fn old_and_new(root: &Path) -> (scoot_look::catalog::Catalog, scoot_look::catalog::Catalog) {
     let old = root.join("old");
-    write_look(&old, "ginger-night", "");
-    write_look(&old, "moonrise", "");
+    for name in ["hearth", "sumi", "linen"] {
+        write_look(&old, name, "");
+    }
     let new = root.join("new");
-    for name in ["hearth", "sumi", "afterglow"] {
+    for name in ["afterglow", "linen"] {
         write_look(&new, name, "");
     }
     (
@@ -772,21 +773,21 @@ fn old_and_new(root: &Path) -> (scoot_look::catalog::Catalog, scoot_look::catalo
 
 #[test]
 fn a_new_default_after_a_retired_one_keeps_a_live_choice_the_user_made() {
-    // The old default was ginger-night, the user picked moonrise by hand, and
-    // the upgrade's default is another look. The declaration moved only
-    // because ginger-night retired: the user's choice stands, migrated to
-    // sumi, never replaced by the new default.
+    // The old default was hearth, the user picked sumi by hand, and the
+    // upgrade's default is another look. The declaration moved only
+    // because hearth retired: the user's choice stands, migrated to
+    // afterglow, never replaced by the new default.
     let scratch = scratch("retired-repro");
     let root = scratch.path();
     let fonts = root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
     let (old, new) = old_and_new(root);
-    sync_in(root, &old, Some(Some("ginger-night")), &checks);
-    apply_in(root, &old, "moonrise", &checks);
-    let report = sync_in(root, &new, Some(Some("afterglow")), &checks);
-    assert_eq!(report.name, "sumi", "{:?}", report.notes);
-    assert_eq!(record_of(&root.join("state")).name, "sumi");
+    sync_in(root, &old, Some(Some("hearth")), &checks);
+    apply_in(root, &old, "sumi", &checks);
+    let report = sync_in(root, &new, Some(Some("linen")), &checks);
+    assert_eq!(report.name, "afterglow", "{:?}", report.notes);
+    assert_eq!(record_of(&root.join("state")).name, "afterglow");
     assert!(
         !report
             .notes
@@ -796,8 +797,8 @@ fn a_new_default_after_a_retired_one_keeps_a_live_choice_the_user_made() {
         report.notes
     );
     // The next generation with the same default keeps the choice.
-    let report = sync_in(root, &new, Some(Some("afterglow")), &checks);
-    assert_eq!(report.name, "sumi", "{:?}", report.notes);
+    let report = sync_in(root, &new, Some(Some("linen")), &checks);
+    assert_eq!(report.name, "afterglow", "{:?}", report.notes);
 }
 
 #[test]
@@ -810,14 +811,14 @@ fn a_user_still_on_a_retired_default_moves_to_the_new_default() {
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
     let (old, new) = old_and_new(root);
-    sync_in(root, &old, Some(Some("ginger-night")), &checks);
-    let report = sync_in(root, &new, Some(Some("afterglow")), &checks);
-    assert_eq!(report.name, "afterglow", "{:?}", report.notes);
+    sync_in(root, &old, Some(Some("hearth")), &checks);
+    let report = sync_in(root, &new, Some(Some("linen")), &checks);
+    assert_eq!(report.name, "linen", "{:?}", report.notes);
 }
 
 #[test]
 fn a_declared_retired_look_migrated_by_nix_is_no_change() {
-    // `look = "moonrise"` declared: the modules now write `sumi`. That is
+    // `look = "sumi"` declared: the modules now write `afterglow`. That is
     // the same declaration, so a hand choice made since stays.
     let scratch = scratch("retired-declared");
     let root = scratch.path();
@@ -825,10 +826,10 @@ fn a_declared_retired_look_migrated_by_nix_is_no_change() {
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
     let (old, new) = old_and_new(root);
-    sync_in(root, &old, Some(Some("moonrise")), &checks);
-    apply_in(root, &old, "ginger-night", &checks);
-    let report = sync_in(root, &new, Some(Some("sumi")), &checks);
-    assert_eq!(report.name, "hearth", "{:?}", report.notes);
+    sync_in(root, &old, Some(Some("sumi")), &checks);
+    apply_in(root, &old, "linen", &checks);
+    let report = sync_in(root, &new, Some(Some("afterglow")), &checks);
+    assert_eq!(report.name, "linen", "{:?}", report.notes);
 }
 
 #[test]
@@ -842,20 +843,20 @@ fn an_unmanaged_retired_live_choice_follows_its_replacement() {
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
     let (old, new) = old_and_new(root);
-    apply_in(root, &old, "moonrise", &checks);
+    apply_in(root, &old, "sumi", &checks);
     let report = sync_in(root, &new, None, &checks);
-    assert_eq!(report.name, "sumi", "{:?}", report.notes);
+    assert_eq!(report.name, "afterglow", "{:?}", report.notes);
     assert!(
         report
             .notes
             .iter()
-            .any(|note| note.contains("`moonrise` is retired")),
+            .any(|note| note.contains("`sumi` is retired")),
         "{:?}",
         report.notes
     );
     // A live choice that did not retire is still left alone.
     let report = sync_in(root, &new, None, &checks);
-    assert_eq!(report.name, "sumi");
+    assert_eq!(report.name, "afterglow");
     assert!(
         report
             .notes
@@ -868,38 +869,75 @@ fn an_unmanaged_retired_live_choice_follows_its_replacement() {
 
 #[test]
 fn a_declared_default_naming_a_retired_look_follows_its_replacement() {
-    let scratch = scratch("retired-default");
+    for retired in [
+        "frostline",
+        "graphite",
+        "hearth",
+        "matte-ink",
+        "nocturne",
+        "sumi",
+        "ginger-night",
+    ] {
+        let scratch = scratch("retired-default");
+        let root = scratch.path();
+        let looks = root.join("looks");
+        write_look(&looks, "afterglow", "");
+        write_look(&looks, "linen", "");
+        let catalog = discover_ordered(&[(looks, Origin::Declared)]);
+        let fonts = root.join("fonts");
+        std::fs::create_dir_all(&fonts).expect("a fonts dir");
+        let checks = FakeChecks::with_fonts(&fonts);
+        let roots = root.join("rendered-roots");
+        std::fs::create_dir_all(&roots).expect("roots dir");
+        let mut compositor = FakeCompositor::not_running();
+        let report = sync_with(
+            Some(Some(retired.to_owned())),
+            Vec::new(),
+            TargetSkips::default(),
+            Vec::new(),
+            &options(),
+            &catalog,
+            &root.join("cache"),
+            std::slice::from_ref(&roots),
+            &root.join("state"),
+            Some(&root.join("config")),
+            &mut compositor,
+            &[],
+            &checks,
+            &FakeDconf::absent(),
+            &ScriptedLeaves::failing(),
+            &[],
+        )
+        .unwrap_or_else(|failure| panic!("{retired}: {}", failure.message));
+        assert_eq!(report.name, "afterglow", "{retired}");
+        assert_eq!(record_of(&root.join("state")).name, "afterglow");
+    }
+}
+
+#[test]
+fn a_session_recorded_on_a_retired_look_starts_on_its_replacement() {
+    // A session's `look.json` still names `hearth` from before the
+    // upgrade, with nothing declared: the session start sync moves it to
+    // afterglow and says so, rather than failing over the missing look.
+    let scratch = scratch("retired-record");
     let root = scratch.path();
-    let looks = root.join("looks");
-    write_look(&looks, "hearth", "");
-    let catalog = discover_ordered(&[(looks, Origin::Declared)]);
     let fonts = root.join("fonts");
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     let checks = FakeChecks::with_fonts(&fonts);
-    let roots = root.join("rendered-roots");
-    std::fs::create_dir_all(&roots).expect("roots dir");
-    let mut compositor = FakeCompositor::not_running();
-    let report = sync_with(
-        Some(Some("ginger-night".to_owned())),
-        Vec::new(),
-        TargetSkips::default(),
-        Vec::new(),
-        &options(),
-        &catalog,
-        &root.join("cache"),
-        std::slice::from_ref(&roots),
-        &root.join("state"),
-        Some(&root.join("config")),
-        &mut compositor,
-        &[],
-        &checks,
-        &FakeDconf::absent(),
-        &ScriptedLeaves::failing(),
-        &[],
-    )
-    .expect("a retired default syncs");
-    assert_eq!(report.name, "hearth");
+    let (old, new) = old_and_new(root);
+    apply_in(root, &old, "hearth", &checks);
     assert_eq!(record_of(&root.join("state")).name, "hearth");
+    let report = sync_in(root, &new, None, &checks);
+    assert_eq!(report.name, "afterglow", "{:?}", report.notes);
+    assert_eq!(record_of(&root.join("state")).name, "afterglow");
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("`hearth`") && note.contains("`afterglow`")),
+        "{:?}",
+        report.notes
+    );
 }
 
 #[test]

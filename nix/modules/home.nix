@@ -340,10 +340,10 @@ in
     # `[wallpaper]`), the portal config and the `[xwayland]` knob.
     desktop = desktop.options;
 
-    # The look catalog: names of shipped looks (`hearth`, `linen`,
-    # `nocturne`, `afterglow`, `sumi`, `frostline`, `graphite`,
-    # `matte-ink`) or paths to source look directories. A retired
-    # shipped name (`ginger-night`, `moonrise`, `music-desk`,
+    # The look catalog: names of shipped looks (`afterglow`, `linen`)
+    # or paths to source look directories. A retired shipped name
+    # (`frostline`, `graphite`, `hearth`, `matte-ink`, `nocturne`,
+    # `sumi`, and the older `ginger-night`, `moonrise`, `music-desk`,
     # `radial-burst`, `vinyl-sunset`) becomes the look that replaced it,
     # with an evaluation warning. Each entry renders at build time
     # through the `scoot-look` binary and links as
@@ -368,9 +368,9 @@ in
       default = lookShipped.shippedNames;
       defaultText = lib.literalExpression "every shipped look";
       example = [
-        "hearth"
+        "afterglow"
         "linen"
-        ./my-looks/hearth-green
+        ./my-looks/afterglow-green
       ];
       apply = map lookShipped.lookItem;
       description = ''
