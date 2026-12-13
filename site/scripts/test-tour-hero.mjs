@@ -11,10 +11,14 @@
 //     the poster and a play control);
 //   - its sources are WebM first, then MP4, and both files exist;
 //   - the videos and the poster stay within their size budgets;
+//   - its inline script, run under node:vm against a stub video and
+//     `matchMedia`, plays at load only without reduced motion, pauses
+//     when reduced motion turns on, and plays when it turns off;
 //   - the figure's caption credits the wallpaper (ESO/M. Kornmesser,
 //     CC BY 4.0) and links the commit `tour/tour.json` records.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import vm from 'node:vm';
 
 const root = new URL('..', import.meta.url).pathname;
 const dist = join(root, 'dist');
@@ -26,6 +30,74 @@ export const MAX_POSTER_BYTES = 250_000;
 
 const failures = [];
 const fail = (message) => failures.push(message);
+
+// Runs the hero's inline script once per case: the visitor's reduced-motion
+// preference at load (`reduce`), then optionally a change to `later`.
+// Returns what went wrong, so a negated condition or an unconditional
+// `play()` both fail.
+export function checkMotionScript(source) {
+  const problems = [];
+  const run = (reduce, later) => {
+    const calls = [];
+    const video = {
+      play() {
+        calls.push('play');
+        return Promise.resolve();
+      },
+      pause() {
+        calls.push('pause');
+      },
+    };
+    const listeners = [];
+    const query = {
+      matches: reduce,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: (type, fn) => type === 'change' && listeners.push(fn),
+      addListener: (fn) => listeners.push(fn),
+    };
+    const context = {
+      document: { querySelector: (selector) => (selector.includes('video') ? video : null) },
+      matchMedia: (media) => {
+        if (media !== '(prefers-reduced-motion: reduce)') {
+          problems.push(`asked matchMedia for "${media}"`);
+        }
+        return query;
+      },
+    };
+    try {
+      vm.runInNewContext(source, context, { timeout: 1000 });
+    } catch (error) {
+      problems.push(`threw: ${error.message}`);
+      return { atLoad: calls, afterChange: [] };
+    }
+    const atLoad = calls.splice(0);
+    if (later !== undefined) {
+      query.matches = later;
+      if (listeners.length === 0) problems.push('listens for no change to the preference');
+      for (const fn of listeners) fn({ matches: later, media: query.media });
+    }
+    return { atLoad, afterChange: calls };
+  };
+  const last = (list) => list.at(-1);
+
+  const motionOk = run(false);
+  if (last(motionOk.atLoad) !== 'play') {
+    problems.push(`without reduced motion it must play at load, did [${motionOk.atLoad}]`);
+  }
+  const reduced = run(true);
+  if (reduced.atLoad.includes('play')) {
+    problems.push(`with reduced motion it must not play at load, did [${reduced.atLoad}]`);
+  }
+  const turnsOn = run(false, true);
+  if (last(turnsOn.afterChange) !== 'pause' || turnsOn.afterChange.includes('play')) {
+    problems.push(`turning reduced motion on mid-play must pause, did [${turnsOn.afterChange}]`);
+  }
+  const turnsOff = run(true, false);
+  if (last(turnsOff.afterChange) !== 'play') {
+    problems.push(`turning reduced motion off must play, did [${turnsOff.afterChange}]`);
+  }
+  return problems;
+}
 
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 const manifest = JSON.parse(readFileSync(join(dist, 'tour', 'tour.json'), 'utf8'));
@@ -69,9 +141,13 @@ if (poster) {
   }
 }
 
+// The inline script's behaviour, not its text: run it in a VM against a
+// stub video and a stub `matchMedia`, for each starting preference and
+// each later change, and check what it did to the video.
 const script = html.match(/<script>([^<]*prefers-reduced-motion[^<]*)<\/script>/)?.[1] ?? '';
-if (!script.includes('(prefers-reduced-motion: reduce)') || !script.includes('.play()')) {
-  fail('hero video: no inline script that plays it only without reduced motion');
+if (!script) fail('hero video: no inline script reads prefers-reduced-motion');
+else {
+  for (const failure of checkMotionScript(script)) fail(`hero video script: ${failure}`);
 }
 
 const caption = hero.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/)?.[1] ?? '';
