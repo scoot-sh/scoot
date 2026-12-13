@@ -266,3 +266,43 @@ NixOS guest. It needs:
 - `/bin/sh`, for the throwaway PAM service's password check.
 - A writable `$TMPDIR` (default `/tmp`) for the scratch directory. Any
   length works: inside the namespaces it is always `/tmp/scoot`.
+
+## The site and README tour
+
+The docs site's homepage plays the afterglow tour as its hero, and the
+README shows its poster, linked to the site. Both come from one promo set:
+
+```sh
+PROMO_COMMIT=<a good-looking commit> scripts/promo-shots.sh --replace all afterglow ~/promo
+scripts/promo-site-assets.sh --built-from "$(git rev-parse HEAD)" ~/promo/afterglow/latest
+```
+
+`--built-from` names the commit the release binaries were built from (the
+set's `run.json` records only the commit the apps show). It writes:
+
+| File | What |
+| --- | --- |
+| `site/public/tour/tour.webm` | VP9, 1280x720, no audio: what browsers pick first |
+| `site/public/tour/tour.mp4` | H.264, 1280x720, no audio, faststart: the fallback |
+| `site/public/tour/tour-poster.webp` | the frame at `--poster-at` (default 9.5 s: Helix, btop and a notification) |
+| `site/public/tour/tour.json` | provenance: `--built-from`, the commit the apps show, the look, the binaries |
+| `docs/assets/tour-poster.webp` | the same frame under a play badge, for the README |
+
+It also points the commit link in both captions (the hero's figcaption in
+`site/src/content/docs/index.md`, the line under the README poster) at
+`--built-from`. Commit the lot together.
+
+It refuses, and writes nothing, when the set has no `clips/tour.mp4` or
+`run.json`, was made with debug binaries (a `--stitch` set records none, so
+give it the set that recorded the clips), shows an unpinned commit (set
+`PROMO_COMMIT`), came from a checkout with uncommitted changes, or is not
+afterglow (the captions credit afterglow's wallpaper, ESO/M. Kornmesser,
+CC BY 4.0). It also refuses when a video comes out over 3 MB or a poster
+over 250 KB, the budgets `site/scripts/test-tour-hero.mjs` holds the
+committed files to. If the tour's content changes, update the video's
+`aria-label` in `index.md` and the poster's alt text in `README.md` by
+hand.
+
+The current tour was captured at about 24 frames a second, so motion
+stutters a little. Once the capture runs at 60 ([smooth 60 fps capture](https://linear.app/yackey-labs/issue/YAC-1234/smooth-60-fps-screen-capture-for-promo-clips)), re-run the
+two commands above.
