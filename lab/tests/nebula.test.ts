@@ -12,7 +12,7 @@ import { describeCatalog, LIMITS, sceneJsonSchema, specHash, validateSpec } from
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { nebulaShare, shaderEvals } from "../src/wallpaper/gl/prims"
 import { fragmentSource, NEBULA, NEBULA_SHAPE, nebulaMoonReach, nebulaMoonTop, nebulaRadius, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { sceneByName } from "../src/wallpaper/library"
+import { sceneByName } from "./library-scenes"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const COLORS = ["black", "ground", "magenta", "blue", "white"]

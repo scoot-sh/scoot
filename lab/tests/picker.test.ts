@@ -93,7 +93,7 @@ describe("picker model", () => {
     expect(names.length).toBe(PRESETS.filter((p) => p.origin === "shipped").length)
   })
   it("matches a case-blind subsequence of the name or title", () => {
-    const l = { name: "matte-ink", title: "Matte Ink" }
+    const l = { name: "misty-ink", title: "Misty Ink" }
     for (const yes of ["", "  ", "mi", "MI", "ink", "m-i"]) expect(matches(l, yes), yes).toBe(true)
     for (const no of ["x", "inkm"]) expect(matches(l, no), no).toBe(false)
     expect(filtered("zzz")).toEqual([])

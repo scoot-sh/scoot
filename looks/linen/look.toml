@@ -11,7 +11,7 @@
 # so nothing in the chrome fights the sky. A paper capsule bar, a 1 px ink
 # edge on every unfocused window (ring-edge), terminals at 0.9 so the
 # clouds show faintly through (ink stays 12.5:1 over the darkest). Pairs with
-# Hearth for a day/night swap. The look's tokens are MIT; the photo was
+# Afterglow for a day/night swap. The look's tokens are MIT; the photo was
 # released under CC0 1.0 (Unsplash's licence until June 2017; NOTICE).
 schema = 1
 name = "linen"

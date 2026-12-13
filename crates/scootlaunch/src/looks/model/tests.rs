@@ -37,13 +37,13 @@ pub fn look(name: &str, title: &str) -> PickLook {
 pub fn eight() -> Vec<PickLook> {
     [
         ("afterglow", "Afterglow"),
-        ("frostline", "Frostline"),
-        ("graphite", "Graphite"),
-        ("hearth", "Hearth"),
+        ("birch", "Birch"),
+        ("cedar", "Cedar"),
+        ("dune", "Dune"),
         ("linen", "Linen"),
-        ("matte-ink", "Matte Ink"),
-        ("nocturne", "Nocturne"),
-        ("sumi", "Sumi"),
+        ("misty-pink", "Misty Pink"),
+        ("tide", "Tide"),
+        ("willow", "Willow"),
     ]
     .into_iter()
     .map(|(n, t)| look(n, t))
@@ -59,19 +59,19 @@ fn on(name: &str, wallpaper: Option<&str>) -> Original {
 
 #[test]
 fn it_opens_on_the_applied_look_and_wallpaper() {
-    let model = Model::new(eight(), on("linen", Some("sumi")));
+    let model = Model::new(eight(), on("linen", Some("willow")));
     assert_eq!(
         model.choice(),
         Some(Choice {
             look: "linen",
-            wallpaper: Some("sumi")
+            wallpaper: Some("willow")
         })
     );
     let fresh = Model::new(eight(), Original::default());
     assert_eq!(fresh.choice().map(|c| c.look), Some("afterglow"));
     // A recorded look that is gone, or a wallpaper that is: the first look,
     // its own wallpaper.
-    let gone = Model::new(eight(), on("retired", Some("sumi")));
+    let gone = Model::new(eight(), on("retired", Some("willow")));
     assert_eq!(gone.focus(), Some(0));
     let wall_gone = Model::new(eight(), on("linen", Some("gone")));
     assert_eq!(
@@ -85,7 +85,7 @@ fn it_opens_on_the_applied_look_and_wallpaper() {
 
 #[test]
 fn wallpapers_are_the_looks_own_then_every_other_in_order() {
-    let mut model = Model::new(eight(), on("hearth", None));
+    let mut model = Model::new(eight(), on("dune", None));
     assert_eq!(model.wallpaper_count(), 8);
     let names: Vec<&str> = (0..8)
         .map(|k| model.wallpaper_look(k).map_or("", |l| l.name.as_str()))
@@ -93,14 +93,14 @@ fn wallpapers_are_the_looks_own_then_every_other_in_order() {
     assert_eq!(
         names,
         [
-            "hearth",
+            "dune",
             "afterglow",
-            "frostline",
-            "graphite",
+            "birch",
+            "cedar",
             "linen",
-            "matte-ink",
-            "nocturne",
-            "sumi"
+            "misty-pink",
+            "tide",
+            "willow"
         ]
     );
     assert!(model.wallpaper_look(8).is_none());
@@ -122,7 +122,7 @@ fn moves_clamp_and_never_wrap() {
     assert!(!model.move_look(-1));
     assert!(!model.move_wall(-1));
     assert!(model.move_look(100));
-    assert_eq!(model.choice().map(|c| c.look), Some("sumi"));
+    assert_eq!(model.choice().map(|c| c.look), Some("willow"));
     assert!(model.move_wall(100));
     assert_eq!(model.wall(), 7);
     assert!(!model.move_wall(1));
@@ -130,15 +130,15 @@ fn moves_clamp_and_never_wrap() {
 
 #[test]
 fn the_filter_keeps_the_focus_while_it_matches() {
-    let mut model = Model::new(eight(), on("matte-ink", None));
+    let mut model = Model::new(eight(), on("misty-pink", None));
     assert!(model.type_char('i'));
-    // `i` matches matte-ink (and others): the focus stays.
-    assert_eq!(model.choice().map(|c| c.look), Some("matte-ink"));
+    // `i` matches misty-pink (and others): the focus stays.
+    assert_eq!(model.choice().map(|c| c.look), Some("misty-pink"));
     for c in "nk".chars() {
         model.type_char(c);
     }
     assert_eq!(model.shown().len(), 1);
-    assert_eq!(model.choice().map(|c| c.look), Some("matte-ink"));
+    assert_eq!(model.choice().map(|c| c.look), Some("misty-pink"));
     model.type_char('z');
     assert!(model.shown().is_empty());
     assert_eq!(model.focus(), None);
@@ -147,7 +147,7 @@ fn the_filter_keeps_the_focus_while_it_matches() {
     assert!(!model.move_wall(1));
     assert!(model.focus_wallpaper("own").is_err());
     model.backspace();
-    assert_eq!(model.choice().map(|c| c.look), Some("matte-ink"));
+    assert_eq!(model.choice().map(|c| c.look), Some("misty-pink"));
     model.set_query("");
     assert_eq!(model.shown().len(), 8);
     assert!(!Model::new(eight(), Original::default()).backspace());
@@ -155,11 +155,11 @@ fn the_filter_keeps_the_focus_while_it_matches() {
 
 #[test]
 fn matching_is_a_case_blind_subsequence_of_name_or_title() {
-    let l = look("matte-ink", "Matte Ink");
-    for yes in ["", "  ", "mi", "MI", "matte", "ink", "m-i", "Matte Ink"] {
+    let l = look("misty-pink", "Misty Pink");
+    for yes in ["", "  ", "mp", "MP", "misty", "pink", "m-p", "Misty Pink"] {
         assert!(matches(&l, yes), "{yes}");
     }
-    for no in ["x", "inkm", "matte-inkk"] {
+    for no in ["x", "pinkm", "misty-pinkk"] {
         assert!(!matches(&l, no), "{no}");
     }
 }
@@ -182,12 +182,12 @@ fn the_filter_is_bounded_and_takes_no_control_characters() {
 fn focusing_by_name_refuses_what_is_not_shown() {
     let mut model = Model::new(eight(), Original::default());
     assert!(model.focus_look("linen").is_ok());
-    assert!(model.focus_wallpaper("sumi").is_ok());
+    assert!(model.focus_wallpaper("willow").is_ok());
     assert_eq!(
         model.choice(),
         Some(Choice {
             look: "linen",
-            wallpaper: Some("sumi")
+            wallpaper: Some("willow")
         })
     );
     assert!(model.focus_wallpaper("linen").is_ok());
@@ -197,7 +197,7 @@ fn focusing_by_name_refuses_what_is_not_shown() {
         "its own name is its own"
     );
     assert!(model.focus_look("nobody").is_err());
-    model.set_query("sumi");
+    model.set_query("willow");
     assert!(model.focus_look("linen").is_err(), "filtered out");
 }
 

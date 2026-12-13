@@ -610,7 +610,7 @@ fn from_image_with_no_base_ignores_the_default_base() {
 fn from_image_takes_a_retired_base_as_its_replacement() {
     let scratch = scratch("img-retired");
     let shipped = scratch.path().join("shipped");
-    write_look(&shipped, "sumi");
+    write_look(&shipped, "afterglow");
     let catalog = discover_ordered(&[(shipped, Origin::Shipped)]);
     let image = scratch.path().join("pic.png");
     std::fs::write(&image, PNG_HEAD).expect("an image");
@@ -619,16 +619,16 @@ fn from_image_takes_a_retired_base_as_its_replacement() {
         "mine",
         &image,
         None,
-        &ImageBase::Named("moonrise".to_owned()),
+        &ImageBase::Named("hearth".to_owned()),
         &catalog,
         &parent,
         &ok_sampler,
         &validator(&catalog),
     )
     .expect("a look over the replacement");
-    assert_eq!(made.base.as_deref(), Some("sumi"));
+    assert_eq!(made.base.as_deref(), Some("afterglow"));
     assert!(
-        made.notes.iter().any(|note| note.contains("`moonrise`")),
+        made.notes.iter().any(|note| note.contains("`hearth`")),
         "{:?}",
         made.notes
     );

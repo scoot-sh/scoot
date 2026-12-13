@@ -55,7 +55,7 @@ const { glBundle, launch, paletteOf } = require("./bake.cjs")
 
 const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.ts")
 const LOOKS = path.join(__dirname, "..", "..", "looks")
-const SCENES = path.join(__dirname, "..", "src", "scenes")
+const SCENES = path.join(__dirname, "..", "tests", "fixtures", "scenes", "library")
 
 async function main() {
   const args = process.argv.slice(2)

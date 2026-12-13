@@ -21,7 +21,7 @@ const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accen
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
 const layer = (l: object) => validateSpec(minimal([{ type: "terrain3d", ...l }]))
 const jobOf = (l: object): TerrainJob => renderSpec(layer(l).spec!, dark, defaultGeometry()).gl.jobs[0] as TerrainJob
-const scene = (name: string) => readFileSync(resolve(__dirname, `../src/scenes/${name}.scene.json`), "utf8")
+const scene = (name: string) => readFileSync(resolve(__dirname, `./fixtures/scenes/library/${name}.scene.json`), "utf8")
 
 describe("terrain3d hours: validation", () => {
   it("refuses a light param without a lit hour, in one sentence naming the fix", () => {

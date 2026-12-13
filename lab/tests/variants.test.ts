@@ -109,14 +109,6 @@ describe("the hash leaves variants and layer ids out", () => {
     const plain = { ...base(), layers: base().layers.map(({ id: _, ...l }) => l) }
     expect(specHash(plain)).toBe(specHash(base()))
   })
-  it("every shipped look's scene keeps its file name", () => {
-    // afterglow and linen wear photos: no scene, no bake.
-    for (const look of ["hearth", "graphite", "nocturne", "frostline", "sumi", "matte-ink"]) {
-      const bake = JSON.parse(read(`../../looks/${look}/wallpaper.bake.json`)) as { specHash: string }
-      const scene = JSON.parse(read(`../../looks/${look}/wallpaper.scene.json`))
-      expect(specHash(scene), look).toBe(bake.specHash)
-    }
-  })
   it("a variant hashes as its own scene, apart from the base", () => {
     const v = variantSpec(withVariants([night]), "night").spec
     expect(specHash(v)).not.toBe(specHash(base()))

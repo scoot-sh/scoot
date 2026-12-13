@@ -614,7 +614,7 @@ fn new_takes_an_image_and_a_polarity() {
         command(&[
             "new",
             "mine",
-            "--base=hearth",
+            "--base=afterglow",
             "--from-image=a.png",
             "--light"
         ]),
@@ -623,7 +623,7 @@ fn new_takes_an_image_and_a_polarity() {
             source: NewSource::Image {
                 path: PathBuf::from("a.png"),
                 polarity: Some(Polarity::Light),
-                base: ImageBase::Named("hearth".to_owned()),
+                base: ImageBase::Named("afterglow".to_owned()),
             },
         })
     );
@@ -639,14 +639,14 @@ fn new_takes_an_image_and_a_polarity() {
         Err(Error::Missing("a base look after --base"))
     );
     assert_eq!(
-        command(&["new", "mine", "--from", "moonrise", "--base", "hearth"]),
+        command(&["new", "mine", "--from", "linen", "--base", "afterglow"]),
         Err(Error::Invalid {
             what: "flag (--base and --no-base go with --from-image; --from already names the base)",
             value: "--base".to_owned(),
         })
     );
     assert_eq!(
-        command(&["new", "mine", "--from", "hearth", "--no-base"]),
+        command(&["new", "mine", "--from", "afterglow", "--no-base"]),
         Err(Error::Invalid {
             what: "flag (--base and --no-base go with --from-image; --from already names the base)",
             value: "--no-base".to_owned(),
@@ -670,7 +670,7 @@ fn new_takes_an_image_and_a_polarity() {
             "--from-image",
             "a.png",
             "--base",
-            "hearth",
+            "afterglow",
             "--no-base"
         ]),
         Err(Error::Invalid {
@@ -1043,7 +1043,10 @@ fn auto_parses_as_a_verb_and_the_fire_verb_is_hidden() {
 fn apply_takes_a_wallpaper_look_or_own() {
     let parsed = |words: &[&str]| parse_look(words.iter().map(|w| (*w).to_owned()));
     for (words, want) in [
-        (&["apply", "linen", "--wallpaper", "sumi"][..], Some("sumi")),
+        (
+            &["apply", "linen", "--wallpaper", "afterglow"][..],
+            Some("afterglow"),
+        ),
         (&["apply", "--wallpaper=own", "linen"][..], Some("own")),
         (&["apply", "linen"][..], None),
     ] {
@@ -1059,7 +1062,7 @@ fn apply_takes_a_wallpaper_look_or_own() {
         &["apply", "linen", "--wallpaper"][..],
         &["apply", "linen", "--wallpaper="][..],
         &["apply", "linen", "--wallpaper", "Not A Name"][..],
-        &["apply", "--keep", "--wallpaper", "sumi"][..],
+        &["apply", "--keep", "--wallpaper", "afterglow"][..],
     ] {
         assert!(parsed(words).is_err(), "{words:?} refuses");
     }

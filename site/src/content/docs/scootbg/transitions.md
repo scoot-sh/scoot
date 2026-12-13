@@ -21,9 +21,8 @@ scootbg set ~/Pictures/grid.png --transition grow --position 0,0 --output DP-1
 
 *Three rows of four frames: fade, wipe (left to right), and grow (from the center), from red to blue.*
 
-Every shipped look sets its own: afterglow, hearth, frostline, nocturne
-and sumi bloom from their wallpaper's subject in their accent, linen
-and matte-ink drop a curtain, graphite grows with a soft edge. `scoot
+Every shipped look sets its own: afterglow blooms from its wallpaper's
+subject in its accent, and linen drops a curtain. `scoot
 look apply` hands the look's transition to scootbg, so a look change
 arrives through it.
 

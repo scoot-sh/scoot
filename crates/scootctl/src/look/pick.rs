@@ -202,10 +202,10 @@ mod tests {
     #[test]
     fn the_picker_says_what_it_kept_or_that_it_cancelled() {
         assert_eq!(
-            picker_outcome(br#"{"kept":{"look":"linen","wallpaper":"sumi"}}"#),
+            picker_outcome(br#"{"kept":{"look":"linen","wallpaper":"afterglow"}}"#),
             Some(Outcome::Kept {
                 look: "linen".to_owned(),
-                wallpaper: Some("sumi".to_owned())
+                wallpaper: Some("afterglow".to_owned())
             })
         );
         assert_eq!(

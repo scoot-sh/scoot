@@ -17,7 +17,7 @@ import { shaderEvals } from "../src/wallpaper/gl/prims"
 import { buildScene, MATERIALS } from "../src/wallpaper/gl/scene3d/build"
 import { boundLight, nodeAnchors, sceneModel } from "../src/wallpaper/gl/scene3d/view"
 import { buildProp, propLayout, PROPS } from "../src/wallpaper/gl/scene3d/props/index"
-import { SCENES } from "../src/wallpaper/library"
+import { SCENES } from "./library-scenes"
 import { tower } from "../src/wallpaper/prims"
 
 const dark = derivePalette({
@@ -134,7 +134,7 @@ describe("rain's params leave older shader scenes alone", () => {
   it("names Silk (a warp shader scene) by the file name it had before rain existed", () => {
     // Recorded from origin/main 58ce1d29, before this change, with this palette.
     const palette = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
-    const text = readFileSync(resolve(__dirname, "../src/scenes/silk.scene.json"), "utf8")
+    const text = readFileSync(resolve(__dirname, "./fixtures/scenes/library/silk.scene.json"), "utf8")
     // Pinned as the order-sensitive hashes of then (spec.ts legacySpecFile,
     // grain.ts legacySceneHash); specHash and jobKey sort keys now.
     expect(legacySpecFile(JSON.parse(text))).toBe("wallpaper-528d7842.webp")
@@ -279,7 +279,7 @@ describe("the wisp and the tower", () => {
 
 describe("the scene library's Night desk", () => {
   it("validates within the budget, names roles only, uses its 2 GL layers and lands the lamp on the focus", () => {
-    const text = readFileSync(resolve(__dirname, "../src/scenes/night-desk.scene.json"), "utf8")
+    const text = readFileSync(resolve(__dirname, "./fixtures/scenes/library/night-desk.scene.json"), "utf8")
     expect(text).not.toMatch(/#[0-9a-fA-F]{6}/)
     const lib = SCENES.find((s) => s.name === "night-desk")!
     expect(lib.gl).toBe(true)

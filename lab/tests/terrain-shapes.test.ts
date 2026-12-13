@@ -23,7 +23,7 @@ const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accen
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
 const layer = (l: object) => validateSpec(minimal([{ type: "terrain3d", ...l }]))
 const jobOf = (l: object): TerrainJob => renderSpec(layer(l).spec!, dark, defaultGeometry()).gl.jobs[0] as TerrainJob
-const scene = (name: string) => readFileSync(resolve(__dirname, `../src/scenes/${name}.scene.json`), "utf8")
+const scene = (name: string) => readFileSync(resolve(__dirname, `./fixtures/scenes/library/${name}.scene.json`), "utf8")
 const sha = (a: ArrayBufferView) => createHash("sha256").update(Buffer.from(a.buffer, a.byteOffset, a.byteLength)).digest("hex").slice(0, 16)
 const sceneJob = (name: string) => renderSpec(validateSpec(scene(name)).spec!, dark, defaultGeometry()).gl.jobs[0] as TerrainJob
 /** A valid value for each shape param, and the shape that takes it. */

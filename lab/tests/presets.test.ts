@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { scootPairs } from "../src/tokens/contrast"
 import { FLAGSHIPS, PRESETS, presetByName } from "../src/tokens/presets"
 import { followGap } from "../src/tokens/desktop"
-import { validateSpec } from "../src/wallpaper/spec"
 import { GAP_BY_ID } from "../src/fidelity"
 import { activeGaps, validateLab } from "../src/tokens/lab-ext"
 import { barLook, compositorLook, launchLook, notifyLook, resolveLook } from "../src/tokens/resolve"
@@ -10,9 +9,9 @@ import { exportLook, importLook } from "../src/tokens/toml"
 import { validateLook } from "../src/tokens/validate"
 
 describe("shipped looks as presets", () => {
-  it("loads the eight shipped looks, flagships first (afterglow, the default, leads), and no lab proposals", () => {
+  it("loads the two shipped looks, afterglow (the default) first, and no lab proposals", () => {
     const shipped = PRESETS.filter((p) => p.origin === "shipped").map((p) => p.name)
-    expect(shipped).toEqual([...FLAGSHIPS, "graphite", "matte-ink"])
+    expect(shipped).toEqual(FLAGSHIPS)
     expect(shipped[0]).toBe("afterglow")
     expect(PRESETS.filter((p) => p.origin === "lab")).toEqual([])
   })
@@ -31,17 +30,17 @@ describe("shipped looks as presets", () => {
     for (const pair of scootPairs(resolveLook(p.look), p.look).filter((x) => x.refuses)) expect(pair.passWcag, pair.name).toBe(true)
   })
 
-  it("resolves hearth like the shipped renderer and its example desktop", () => {
-    const p = presetByName("hearth")!
+  it("resolves afterglow like the shipped renderer and its example desktop", () => {
+    const p = presetByName("afterglow")!
     const r = resolveLook(p.look)
     const c = compositorLook(p.look, r)
     // The calmed ring (ring-chroma 0.7) and the edge (ring-edge 0.14), as render_scoot writes them.
-    expect(c).toMatchObject({ activeColor: "#c7856b", inactiveColor: "#ece8e124", cornerRadius: 14, ringWidth: 2, ringInactiveWidth: 1 })
+    expect(c).toMatchObject({ activeColor: "#e4b87f", inactiveColor: "#f1efea24", cornerRadius: 16, ringWidth: 2, ringInactiveWidth: 1 })
     const bar = barLook(p.look, r, p.desktop)
-    expect(bar).toMatchObject({ height: 36, margin: [12, 12, 12, 12], radius: 18, opacity: 1, padding: 14, spacing: 2, shadow: "soft" })
-    expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 4, inactiveColor: "#7d776f" })
+    expect(bar).toMatchObject({ height: 36, margin: [12, 12, 12, 12], radius: 18, opacity: 0.8, padding: 14, spacing: 4, shadow: "soft" })
+    expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 4, inactiveColor: "#948f9c" })
     expect(p.desktop.layout.gap).toBe(12)
-    expect(p.desktop.terminalAlpha).toBe(0.9)
+    expect(p.desktop.terminalAlpha).toBe(0.82)
     expect(bar.right).toEqual(["network", "volume", "battery", "clock"])
     expect(launchLook(p.look, r)).toMatchObject({ motion: "spring", motionMs: 240, shadow: "deep" })
     expect(notifyLook(p.look, r)).toMatchObject({ enter: "slide", motionMs: 240 })
@@ -57,17 +56,9 @@ describe("shipped looks as presets", () => {
 describe("the shipped looks' scenes and desktops", () => {
   const lab = PRESETS.filter((p) => p.origin === "shipped")
 
-  it("lists the six flagships first, then the two alternates", () => {
-    expect(lab.slice(0, FLAGSHIPS.length).map((p) => p.name)).toEqual(FLAGSHIPS)
-    expect(lab.map((p) => p.name).sort()).toEqual(["afterglow", "frostline", "graphite", "hearth", "linen", "matte-ink", "nocturne", "sumi"])
-  })
-
-  // afterglow and linen wear credited photos instead (tested above).
-  it.each(lab.filter((p) => !["afterglow", "linen"].includes(p.name)).map((p) => [p.name, p] as const))("%s: carries a valid wallpaper scene spec and its rendered WebP", (_, p) => {
-    expect(p.look.lab?.["wallpaper-scene"], p.name).toBeTruthy()
-    expect(validateSpec(p.look.lab!["wallpaper-scene"]).errors).toEqual([])
-    expect(p.look.wallpaper?.image).toBe("wallpaper.webp")
-    expect(p.assets["wallpaper.webp"]).toBeTruthy()
+  it("lists the flagships, afterglow then linen, and nothing else", () => {
+    expect(lab.map((p) => p.name)).toEqual(FLAGSHIPS)
+    expect([...FLAGSHIPS].sort()).toEqual(["afterglow", "linen"])
   })
 
   it.each(lab.map((p) => [p.name, p] as const))("%s: lab tokens validate and every gap they name is known", (_, p) => {
@@ -99,7 +90,7 @@ describe("the shipped looks' scenes and desktops", () => {
   })
 
   it("reads launch.toml and notify.toml into the desktop", () => {
-    const h = presetByName("hearth")!
+    const h = presetByName("afterglow")!
     expect(h.desktop.launcher).toEqual({ widthEm: 34, rows: 8 })
     expect(h.desktop.notify).toEqual({ widthPx: 400, borderPx: 1, marginPx: 12, marginGap: true })
   })

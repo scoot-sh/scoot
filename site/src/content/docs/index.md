@@ -32,18 +32,13 @@ Open `http://127.0.0.1:6080`. Click the desktop. Press `Alt+Return` for a second
 
 ## Looks
 
-Eight looks ship with the desktop. Picking one themes the compositor,
-the bar and the wallpaper together (the default is afterglow):
+Two looks ship with the desktop, one dark and one light. Picking one
+themes the compositor, the bar and the wallpaper together (the default
+is afterglow):
 
 <div class="looks">
 <a href="./scoot/theming/"><img src="./looks/afterglow-480.webp" alt="The afterglow look: dark cards and a gold ring over a low sun on rust rock under a violet sky" loading="lazy" decoding="async" /><span>afterglow (default)</span></a>
-<a href="./scoot/theming/"><img src="./looks/hearth-480.webp" alt="The hearth look: warm graphite, a clay ring and desert spires against a banded sun" loading="lazy" decoding="async" /><span>hearth</span></a>
 <a href="./scoot/theming/"><img src="./looks/linen-480.webp" alt="The linen look: cloud-white windows and violet ink over a lilac cloudy sky" loading="lazy" decoding="async" /><span>linen</span></a>
-<a href="./scoot/theming/"><img src="./looks/nocturne-480.webp" alt="The nocturne look: deep indigo and periwinkle, a lit harbor city under aurora, its landmark tower and a crescent moon in the open third" loading="lazy" decoding="async" /><span>nocturne</span></a>
-<a href="./scoot/theming/"><img src="./looks/sumi-480.webp" alt="The sumi look: ink, paper and gold, a red sun and a pagoda behind the terminals, a pine in the open third" loading="lazy" decoding="async" /><span>sumi</span></a>
-<a href="./scoot/theming/"><img src="./looks/frostline-480.webp" alt="The frostline look: navy and rose-peach, a snow peak and a lit cabin behind the terminals, a crescent moon in the open third" loading="lazy" decoding="async" /><span>frostline</span></a>
-<a href="./scoot/theming/"><img src="./looks/graphite-480.webp" alt="The graphite look: near-black and indigo, a faint bloom over a dot grid" loading="lazy" decoding="async" /><span>graphite</span></a>
-<a href="./scoot/theming/"><img src="./looks/matte-ink-480.webp" alt="The matte-ink look: black and amber, square corners, an amber halftone field" loading="lazy" decoding="async" /><span>matte-ink</span></a>
 <a href="./scoot/theming/#add-on-looks"><img src="./looks/evergreen-480.webp" alt="The evergreen add-on look's chrome: a near-black bar and terminals and a pine-green ring over a flat snow-grey fill standing in for its photo" loading="lazy" decoding="async" /><span>evergreen (add-on)</span></a>
 </div>
 

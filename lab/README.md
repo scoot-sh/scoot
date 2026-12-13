@@ -31,10 +31,11 @@ node scripts/wallpapers.cjs [name ...] [--sizes DIR]
                   # to wallpaper.21x9.webp, wallpaper.<variant>.21x9.webp
                   # (--sizes also writes 1080p and 4K and prints sizes)
 node scripts/wallpapers.cjs --scenes DIR [scene ...] [--looks afterglow,linen]
-                  # bake the scene library (src/scenes/) under each look to
+                  # bake the engine's test scenes
+                  # (tests/fixtures/scenes/library/) under each look to
                   # DIR/<scene>-<look>.webp (and .bake.json) at 2560x1440
 node scripts/gl-determinism.cjs [scene ...]
-                  # render the library scenes three times and fail unless every
+                  # render the engine's test scenes three times and fail unless every
                   # GL layer's pixels and every WebP are identical, and unless
                   # each directly composited scene looks like its GL layers
                   # embedded losslessly
@@ -286,8 +287,8 @@ in a browser with WebMCP (`document.modelContext`), as tools (see
   | `lab.setLock({ open?, variant?, state?, ... })` | the lock screen mock (scootlock; `gap:lock-subject-side` and `gap:lock-directions` aspirational only; see [LOOKS.md](LOOKS.md#lock-screen)): its direction, the field's state, caps lock, layout, a PAM message, the user's display name, login and whether they have a picture, the focused or another output; refused input changes nothing |
   | `lab.setPicker({ open?, query?, focus?, wallpaper? })`, `lab.pickerAction(action)`, `lab.picker()` | the look picker, the twin of `scootlaunch --looks` (see [LOOKS.md](LOOKS.md#the-look-picker)): open, filter and focus it, press a key, read its state with every column's and row's rect. `geometry.ts` and `inks.ts` are ports of `geometry.rs` and `inks.rs`, pinned by `tests/picker.test.ts`; `scripts/picker-shots.mjs` takes screenshots and measures contrast |
   | `lab.describeCatalog()`, `lab.wallpaperSchema()`, `lab.validateWallpaper(spec)` | the wallpaper primitives and style stages (`styleChain`), the scene spec's JSON Schema, a dry-run check: errors (keep-clear included) or the normalized spec with `warnings` (refused in a browser without WebGL2 when the scene has a shader or terrain3d layer or a `style` chain) |
-  | `lab.listScenes()` | every scene to start from: each look's own and the [scene library](#the-scene-library)'s, with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
-  | `lab.presetScene(name)` | a look's own scene spec, or a library scene's, to read and remix |
+  | `lab.listScenes()` | every scene to start from: each look's own (the lab ships no [scene library](#the-scene-library)), with `gl: true` for one that needs WebGL2, and `webgl`: whether this page has it |
+  | `lab.presetScene(name)` | a look's own scene spec, to read and remix |
   | `lab.composeWallpaper(spec, slot?)`, `lab.generateLook(opts)`, `lab.critique(slot?)`, `lab.wallpaperFile(opts?)` | see [Designing with an agent](#designing-with-an-agent) |
   | `await lab.transition({ kind?, from, to, t?, ... })`, `lab.seekTransition(t)` | play a wallpaper transition on slot A as scootbg draws it (`src/transition/field.ts`, twin `crates/scootbg/src/transition/field.rs`): `fade`, `wipe`, `grow`, `bloom`, `dawn`/`dusk` or `curtain`; without `kind`, the incoming look's own. `t` (eased progress) freezes a frame; without it, it plays. Also in the Gaps tab |
   | `await lab.wallpaperIdMap({ spec?, slot?, width?, view? })` | a scene's [G-buffer](#the-g-buffer) as a PNG (`view: "color"`, the default, or `"raw"`), with every ID, its layer, type, sub-index count, depth span and share of the canvas; WebMCP `lab_wallpaper_id_map` |
@@ -1398,8 +1399,7 @@ polarity (`invert` turns it over). `low` and `high` pick the luma range the
 ramp spans; the validator refuses a `high` less than 0.05 above `low` (the
 JSON Schema cannot say this). To make a duotone or pixel scene look the same under every
 look, draw its picture in grays (`{ "mix": ["black", "white"], "t": ... }`)
-and let only the filter's ramp name look roles: the library's Duotone
-range and Pixel dusk do. `lab.describeCatalog()` lists a recipe per style
+and let only the filter's ramp name look roles. `lab.describeCatalog()` lists a recipe per style
 (`styles`) and the filters' costs (`filters`).
 
 The three filters take only the picture below them and palette roles, the
@@ -1749,7 +1749,7 @@ the image's bytes as they were, and it repeats to the byte.
 `skyline` draws a city across the lower part of the canvas, standing on
 `base`, the shore (the horizon by default). Put a `water` layer after it at
 the same height for the reflection (the water's ripples break every lit
-window into streaks), or `dunes` for ground. Nocturne's wallpaper is one.
+window into streaks), or `dunes` for ground.
 It is a focal subject: the landmark tower stands at `x` (the focus by
 default) and the critique checks that tower.
 
@@ -1948,21 +1948,20 @@ Put it last (before any filter).
 
 ### The scene library
 
-Wallpapers that belong to no look live in
-[`src/scenes/<name>.scene.json`](src/scenes/). They name only roles, so
-each re-themes with whatever look applies it. `lab.listScenes()` lists them
-after the looks' own scenes, `lab.presetScene(name)` returns one, and the
-Generate tab's scene menu offers them. Composing one into a
-look and exporting it is how it reaches scoot, as that look's WebP;
-`node scripts/wallpapers.cjs --scenes DIR` bakes each under afterglow and
-linen. [LOOKS.md](LOOKS.md#the-scene-library) describes each one.
+The lab ships no scene library: the scenes it once offered were agent-made
+art, and scoot's wallpapers are human-made only. `lab.listScenes()` lists the
+looks' own scenes, `lab.presetScene(name)` returns one, and the Generate tab
+starts from one, or from the slot's own scene once you compose one. The
+engine's tests keep the old scenes as fixtures
+([`tests/fixtures/scenes/library/`](tests/fixtures/scenes/library/)).
+[LOOKS.md](LOOKS.md#the-scene-library) says more.
 
 A typical session (WebMCP tool names in brackets):
 
 ```js
 lab.describeTokens()                     // [lab_describe_tokens] every token path, palette roles, bundled fonts
 lab.describeCatalog()                    // [lab_describe_catalog] primitives, params, ranges, costs, examples
-lab.presetScene("hearth")                // [lab_preset_scene] a worked example to remix
+lab.presetScene(lookName)                // [lab_preset_scene] a look's own scene to remix, if it wears one
 lab.generateLook({                       // [lab_generate_look] a whole look in slot a
   seeds: { base: "#14161c", accent: "#e0a458", contrast: 65 },
   name: "harbor", title: "Harbor",
@@ -2060,8 +2059,7 @@ issue past its limit (`ADVISORY` in `src/critique/score.ts`):
 | `banding.run` | the widest flat band in a smooth gradient (stairs of 1 or 2 levels), in output px, with the scene's `grain` | over 64 px and `grain` under 0.02 |
 | `palette.drift` | share-weighted mean CIEDE2000 from the 5 dominant colors (seeded k-means in CIELAB) to the nearest palette role or mix of two roles (the point on the OKLab segment between them nearest the color, as `{ mix: [a, b], t }` mixes); `palette.clusters` lists each with its `role` or `mix`. The roles are the look's own: a spec's `pin` is judged against the role it replaces, so pinning away from the palette counts as drift | over 6 |
 
-`lab/scripts/critique-calibrate.cjs` scores every look's scene and the
-library against these limits; run it when you change a metric or a limit.
+`lab/scripts/critique-calibrate.cjs` scores every shipped look's wallpaper against these limits; run it when you change a metric or a limit.
 
 **`lab.sweep({ spec, seeds?, param?, width?, images?, layout?, slot?, palette? })`**
 renders `spec` with the slot's look in native mode once per variant and
@@ -2103,7 +2101,7 @@ other, and run `critique()` on the one you compose.
 The editor's **Generate** tab makes a new wallpaper without writing a
 scene spec:
 
-1. **Start**: pick a scene (the slot's own, a look's, or a library scene;
+1. **Start**: pick a scene (the slot's own or a look's; with none, the tab says so;
    one marked WebGL cannot be picked in a browser without WebGL2) and a
    style. **the scene's own** keeps it as drawn; `flat`, `duotone`,
    `lineart` and `pixel` follow `lab.describeCatalog().styles`' recipes
@@ -2111,7 +2109,7 @@ scene spec:
    replace the scene's filters with a duotone of ground and glow, an ink
    outline, or a color pixelate). A scene with a `terrain3d` layer also
    takes a **terrain shape** and **terrain hour**. A look's scene can pin
-   some roles to that look's hexes (sumi pins its own); the
+   some roles to that look's hexes; the
    pins stay only for the scene's own style on its own, unrepainted look,
    so anywhere else every color comes from the palette the variant is
    drawn with. The line under the menus
@@ -2196,7 +2194,7 @@ or CPU changed the bytes" (judged by eye).
 - **Nothing in the generator reads a clock or an unseeded random.** Every
   random draw comes from the scene's seed (`svg.ts` `rng`).
   [`tests/determinism-lint.test.ts`](tests/determinism-lint.test.ts) parses
-  `src/wallpaper/`, `src/scenes/` and `src/tokens/color.ts` and fails on any
+  `src/wallpaper/`, `tests/fixtures/scenes/library/` and `src/tokens/color.ts` and fails on any
   read of `Math.random`, `Date`, `performance.now`,
   `crypto.getRandomValues` or `crypto.randomUUID`, however it is spelled
   (`Math["random"]`, `performance?.now`, destructuring, an alias of `Math`).
@@ -2204,8 +2202,8 @@ or CPU changed the bytes" (judged by eye).
 - **The GL layers' geometry is pinned exactly, in `pnpm test`.**
   [`tests/geometry-golden.test.ts`](tests/geometry-golden.test.ts) hashes the
   terrain mesh (positions, indices, normals, camera pitch) as raw bytes for a
-  fixed set of jobs and for every terrain3d layer in the library and the
-  looks, and every buffer a scene3d layer builds in JS (positions, normals,
+  fixed set of jobs and for every terrain3d layer in the engine's test
+  scenes and the looks, and every buffer a scene3d layer builds in JS (positions, normals,
   uvs, colors, baked AO, indices). It reports changed, new and removed jobs separately. Changed means
   the geometry moved; if you meant that, or for a new or removed scene, run
   `SCOOT_LAB_REBASELINE=1 pnpm vitest run tests/geometry-golden.test.ts`,
@@ -2256,7 +2254,7 @@ What each check guarantees:
   `CHROME` that is not an executable. The scripts check the renderer string
   before any GL job, so a missing context fails loudly instead of baking a
   scene without its GL layers.
-- **`scripts/gl-determinism.cjs`** renders every library scene under
+- **`scripts/gl-determinism.cjs`** renders every engine test scene under
   afterglow and linen, twice in one browser and once in a fresh one, at
   1920x1080. Each GL layer's RGBA, its encoded bitmap and the WebP must be
   identical all three times.
@@ -2469,7 +2467,7 @@ src/tokens/    schema (leaves, allowlist), grammar, validate, toml, resolve, col
 src/looks/     proposals not yet shipped: look.toml, desktop config, scene, wallpaper
 src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawing),
                palette (roles), catalog (primitives), spec (validator, schema), render,
-               grain (baked grain, file names), library (the scene library), styles
+               grain (baked grain, file names), library (the scene library, empty), styles
                (fill, emblem, linework), emblems (the emblem shapes), filters
                (duotone, pixelate, outline), perceptual (the re-bake's perceptual gates,
                on tokens/delta-e's CIEDE2000);
@@ -2483,7 +2481,6 @@ src/wallpaper/ the wallpaper generator: svg (PRNG, noise, context), prims (drawi
                view: model, camera, anchors, mesh: the geometry builder, set: the room,
                props/: the prop registry, ao: the AO bake, build: the merged buffers,
                shaders and draw: the passes, prim: the catalog entry)
-src/scenes/    the scene library: <name>.scene.json
 src/design.ts  compose, generate, critique and export (look.toml, scene, look.nix)
 src/critique/  the critique loop: metrics and kmeans (the image metrics, pure), score
                (limits, issues), desktop (the preview's windows and bar), picture

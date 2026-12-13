@@ -13,7 +13,7 @@ fn every_shipped_look_reads_at_4_5_everywhere() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks");
     let catalog = discover_ordered(&[(root, Origin::Shipped)]);
     let (looks, _) = super::super::catalog::load(&catalog);
-    assert!(looks.len() >= 8);
+    assert!(looks.len() >= 2);
     for look in &looks {
         let p = look.palette;
         let inks = inks(p.surface, p.foreground, p.dim);

@@ -64,10 +64,10 @@
 //!
 //! ```sh
 //! cargo build -p scootbar
-//! SCOOT_GOLDEN_REGENERATE=1 cargo nextest run -p scoot --test look_golden_screenshots golden_hearth
+//! SCOOT_GOLDEN_REGENERATE=1 cargo nextest run -p scoot --test look_golden_screenshots golden_afterglow
 //! ```
 //!
-//! which writes `tests/goldens/look-hearth.png` and passes. Repeat
+//! which writes `tests/goldens/look-afterglow.png` and passes. Repeat
 //! for each `golden_<name>` test. Inspect the
 //! diff before committing: a regenerate that also moves pixels it should
 //! not have moved is a bug, not a baseline update. CI never regenerates;
@@ -90,7 +90,7 @@
 //! `every_shipped_look_has_a_golden` keeps the set complete: a look added
 //! to `looks/` without a golden (or a golden without a look) fails it.
 //! `a_broken_look_is_nothing_like_its_golden` is the negative control: a
-//! look with a white focus ring must mismatch hearth's golden by a
+//! look with a white focus ring must mismatch afterglow's golden by a
 //! mile, proving the comparison is not vacuous.
 
 use std::ffi::OsString;
@@ -128,16 +128,7 @@ const MAGENTA: [u8; 3] = [0xFF, 0x00, 0xFF];
 /// Every shipped look, exactly the directories under `looks/`.
 /// `every_shipped_look_has_a_golden` fails if this drifts from either the
 /// catalog or the goldens directory.
-const LOOKS: &[&str] = &[
-    "afterglow",
-    "frostline",
-    "graphite",
-    "hearth",
-    "linen",
-    "matte-ink",
-    "nocturne",
-    "sumi",
-];
+const LOOKS: &[&str] = &["afterglow", "linen"];
 
 fn goldens_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/goldens")
@@ -1208,38 +1199,8 @@ fn golden_afterglow() {
 }
 
 #[test]
-fn golden_frostline() {
-    golden_case("frostline");
-}
-
-#[test]
-fn golden_graphite() {
-    golden_case("graphite");
-}
-
-#[test]
-fn golden_hearth() {
-    golden_case("hearth");
-}
-
-#[test]
 fn golden_linen() {
     golden_case("linen");
-}
-
-#[test]
-fn golden_matte_ink() {
-    golden_case("matte-ink");
-}
-
-#[test]
-fn golden_nocturne() {
-    golden_case("nocturne");
-}
-
-#[test]
-fn golden_sumi() {
-    golden_case("sumi");
 }
 
 /// The set stays complete: a look added to `looks/` without a golden (or
@@ -1295,11 +1256,12 @@ fn every_shipped_look_has_a_golden() {
     );
 }
 
-/// The negative control: hearth with a white focus ring must miss its
+/// The negative control: afterglow with a white focus ring must miss its
 /// golden by a mile, proving the comparison is not vacuous. The ring is
 /// the only change, so the failure is all ring pixels: thousands of them,
-/// off by up to 148 in blue (the golden's calmed ring `#c7856b` to
-/// `#FFFFFF`; white has no chroma for `ring-chroma` to scale).
+/// off by about 128 in blue (the golden's calmed gold ring, `#e4b87f`, to
+/// `#FFFFFF`; white has no chroma for `ring-chroma` to scale), far past
+/// the 2-a-channel tolerance.
 #[test]
 fn a_broken_look_is_nothing_like_its_golden() {
     let Some(bar_bin) = bar_or_skip() else {
@@ -1307,13 +1269,13 @@ fn a_broken_look_is_nothing_like_its_golden() {
     };
     let scratch = Scratch::new("broken");
     let catalog = scratch.dir.join("catalog").join("broken-white");
-    let source = shipped_looks_dir().join("hearth");
+    let source = shipped_looks_dir().join("afterglow");
     copy_dir(&source, &catalog);
     let manifest = catalog.join("look.toml");
     let text = std::fs::read_to_string(&manifest).expect("a look manifest");
     let text = text
-        .replace("name = \"hearth\"", "name = \"broken-white\"")
-        .replace("focus = \"#d97a54\"", "focus = \"#FFFFFF\"");
+        .replace("name = \"afterglow\"", "name = \"broken-white\"")
+        .replace("focus = \"#f2b35c\"", "focus = \"#FFFFFF\"");
     assert!(
         text.contains("focus = \"#FFFFFF\""),
         "the broken look really changed the focus ring"
@@ -1326,7 +1288,7 @@ fn a_broken_look_is_nothing_like_its_golden() {
         &bar_bin,
     )
     .expect("a screenshot");
-    let golden = golden_path("hearth");
+    let golden = golden_path("afterglow");
     assert!(
         golden.is_file(),
         "regenerate first (see the module doc): {}",
@@ -1340,12 +1302,12 @@ fn a_broken_look_is_nothing_like_its_golden() {
         compared.mismatched
     );
     assert!(
-        compared.worst >= 140,
-        "a white ring misses by ~150 a channel, not {}",
+        compared.worst >= 100,
+        "a white ring misses by ~128 a channel, not {}",
         compared.worst
     );
     eprintln!(
-        "the broken look misses hearth by {} pixels past {}/channel, worst {} at ({}, {})",
+        "the broken look misses afterglow by {} pixels past {}/channel, worst {} at ({}, {})",
         compared.mismatched, TOLERANCE, compared.worst, compared.worst_at.0, compared.worst_at.1,
     );
 }

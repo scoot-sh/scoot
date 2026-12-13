@@ -38,24 +38,24 @@ fn only_the_newest_focus_is_previewed() {
 #[test]
 fn what_is_already_applied_is_not_applied_again() {
     let t0 = Instant::now();
-    let mut d = Debounce::new(Some(want("afterglow", Some("sumi"))));
-    d.focus("afterglow", Some("sumi"), t0);
+    let mut d = Debounce::new(Some(want("afterglow", Some("willow"))));
+    d.focus("afterglow", Some("willow"), t0);
     assert_eq!(d.due(t0 + SETTLE, false), None);
     d.focus("linen", None, t0);
-    d.focus("afterglow", Some("sumi"), t0);
+    d.focus("afterglow", Some("willow"), t0);
     assert_eq!(d.due(t0 + SETTLE, false), None);
 }
 
 #[test]
 fn a_preview_skips_the_toolkit_and_the_kept_choice_does_not() {
     assert_eq!(
-        apply_args(&want("linen", Some("sumi")), false, Some(7)),
+        apply_args(&want("linen", Some("willow")), false, Some(7)),
         [
             "look",
             "apply",
             "linen",
             "--wallpaper",
-            "sumi",
+            "willow",
             "--no-toolkit",
             "--no-helix",
             "--no-btop",
@@ -121,14 +121,14 @@ fn a_focus_move_allocates_nothing() {
     // kept across moves, never into a new `Want`.
     let t0 = Instant::now();
     let mut d = Debounce::new(Some(want("afterglow", None)));
-    d.focus("matte-ink", Some("afterglow"), t0);
+    d.focus("tide-pool", Some("afterglow"), t0);
     d.focus("a", None, t0);
     let (_, allocs) = scootbg_mem::count_allocations(|| {
         for step in 0..100u64 {
             let at = t0 + Duration::from_millis(step);
-            d.focus("linen", Some("sumi"), at);
-            d.focus("frostline", None, at);
-            d.focus("matte-ink", Some("afterglow"), at);
+            d.focus("linen", Some("willow"), at);
+            d.focus("birch", None, at);
+            d.focus("tide-pool", Some("afterglow"), at);
         }
     });
     assert_eq!(allocs, 0);

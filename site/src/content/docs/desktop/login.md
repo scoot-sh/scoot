@@ -17,13 +17,13 @@ swap does not reach it.
 
 | Option | Type | Default | Reload | Meaning |
 |---|---|---|---|---|
-| `programs.scoot.greeter.look` | null or string | `null` (follow `programs.scoot.look`) | system rebuild | the login screen's look (e.g. `"sumi"`); an explicit `null` themes nothing |
+| `programs.scoot.greeter.look` | null or string | `null` (follow `programs.scoot.look`) | system rebuild | the login screen's look (e.g. `"linen"`); an explicit `null` themes nothing |
 
 ```nix title="configuration.nix"
 programs.scoot.desktop.enable = true;
 programs.scoot.greeter.enable = true;
-programs.scoot.look = "sumi";
-programs.scoot.greeter.look = "hearth";  # or null for an unthemed login screen
+programs.scoot.look = "afterglow";
+programs.scoot.greeter.look = "linen";  # or null for an unthemed login screen
 ```
 
 The theming needs both `greeter.enable` and `desktop.enable`. An

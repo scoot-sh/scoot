@@ -174,8 +174,8 @@ once, when it locks:
    `"right"` or `"center"` (`center` stacks everything in the middle).
 2. Otherwise, the side away from the wallpaper's subject, when the look's
    wallpaper comes with a `wallpaper.scene.json` that says where its
-   subject is. Frostline and Sumi put their text on the right; the other
-   shipped looks put it on the left.
+   subject is. Both shipped looks name their side (the left), so this
+   step is for a look you generate.
 3. Otherwise, the left.
 
 An output narrower than 5:4 (a portrait screen) always stacks the text in
@@ -191,7 +191,7 @@ The password field moves with your look's `[effects] motion`: it lifts
 as you start typing, a spinner turns once a check has taken 300 ms, and
 the field shakes when a password is refused. `spring` moves it with the
 look's `motion-bounce`; `ease-out` without overshoot. A look with
-`motion = "none"`, or no `motion` at all (Graphite, Matte Ink and Sumi),
+`motion = "none"`, or no `motion` at all,
 keeps the field still: no lift, spinner or shake, and its fades take at
 most 120 ms. "Unlocking…" and the failure message show either way.
 

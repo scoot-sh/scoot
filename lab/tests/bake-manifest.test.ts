@@ -53,7 +53,7 @@ const bake = require("../scripts/bake.cjs") as {
   withDeadline: <T>(browser: { close: () => Promise<void> }, label: string, ms: number, fn: () => Promise<T>) => Promise<T>
 }
 const LOOKS = resolve(__dirname, "../../looks")
-const SCENES = resolve(__dirname, "../src/scenes")
+const SCENES = resolve(__dirname, "./fixtures/scenes/library")
 
 const toolchain = {
   chromium: "158.0.8127.88",
@@ -273,7 +273,8 @@ describe("the shipped looks' manifests", () => {
   it("are there for every look with a scene, and name the committed WebP, its scene and its palette as they are now", async () => {
     const { createHash } = await import("node:crypto")
     const { specHash } = await import("../src/wallpaper/spec")
-    expect(looks.length).toBeGreaterThan(0)
+    // afterglow and linen wear photos, so no shipped look has a scene
+    // today; a shipped scene added later needs its manifest.
     // Every problem with every look, so one run lists all the looks to re-bake.
     const problems: string[] = []
     const check = (ok: boolean, why: string) => void (ok || problems.push(why))

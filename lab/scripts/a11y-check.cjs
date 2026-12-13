@@ -160,7 +160,7 @@ async function pressAndWait(page, button, status, done) {
 /**
  * The tabs whose content shows only after a step: every Reference card
  * opened and its read-outs drawn (preview, critique, ID map), a scene
- * loaded and checked in the Scene tab, and bar variants generated, one
+ * composed into slot A, loaded and checked in the Scene tab, and bar variants generated, one
  * used and composed into slot A in the Bar tab (so its export shows), so
  * axe and the keyboard see them.
  */
@@ -171,6 +171,10 @@ async function fill(page, t) {
     await pressAndWait(page, "Run critique", "Critique result", /^(Slot|Not run)/)
     await pressAndWait(page, "Draw ID map", "ID map result", /^(Drew|Not drawn)/)
   } else if (t === "Scene") {
+    // The lab ships no scene library and the shipped looks wear photos, so
+    // slot A first gets a small scene of its own for Load to offer.
+    const r = await page.evaluate(() => window.lab.composeWallpaper({ version: 1, seed: 3, layers: [{ type: "sky" }, { type: "sun" }, { type: "ridges" }] }, "a"))
+    if (!r.ok) throw new Error(`lab.composeWallpaper: ${r.error ?? JSON.stringify(r.errors)}`)
     await pressAndWait(page, "Load scene", "Scene result", /^(Loaded|Not loaded)/)
     await pressAndWait(page, "Validate scene", "Scene result", /^(Valid|Refused|Not checked)/)
   } else if (t === "Bar") {

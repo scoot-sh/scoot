@@ -15,8 +15,7 @@ import { BAR_CLEAR, SKYLINE_PARAMS, skylineCeiling, windowBound } from "../src/w
 import { KEEP_CLEAR } from "../src/wallpaper/keepclear"
 import { ARCHETYPE, ARCHETYPES, ARCHETYPE_KEYS, withArchetype } from "../src/wallpaper/places/archetypes"
 import { buildLandmark } from "../src/wallpaper/places/landmark"
-import { sceneByName } from "../src/wallpaper/library"
-import { presetByName } from "../src/tokens/presets"
+import { sceneByName } from "./library-scenes"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light" })
@@ -324,9 +323,8 @@ describe("skyline", () => {
     expect(many.errors.join()).toMatch(/too (heavy|slow)/)
   })
 
-  it("the city library scenes and Nocturne's wallpaper validate and render a skyline", () => {
-    const nocturne = presetByName("nocturne")!.look.lab!["wallpaper-scene"]
-    for (const scene of [...["harbor", "city-rain", "city-desert", "city-riverside", "city-alpine"].map((n) => sceneByName(n)?.scene), validateSpec(nocturne).spec]) {
+  it("the city library scenes validate and render a skyline", () => {
+    for (const scene of ["harbor", "city-rain", "city-desert", "city-riverside", "city-alpine"].map((n) => sceneByName(n)?.scene)) {
       expect(scene).toBeTruthy()
       const r = renderSpec(scene!, dark, defaultGeometry())
       expect(r.errors).toEqual([])

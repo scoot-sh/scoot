@@ -1,0 +1,8 @@
+# A user look named like a look retired from the shipped catalog
+# (`nix/tests.nix`): a declared source by that name is the user's own and
+# keeps its name.
+schema = 1
+name = "hearth"
+title = "My Hearth"
+description = "A test look named like a retired one."
+extends = "afterglow"

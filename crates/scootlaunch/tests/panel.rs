@@ -434,16 +434,7 @@ fn a_missing_target_shows_its_error_and_stays_open() {
 /// `scoot look apply` would write it.
 #[test]
 fn goldens_per_shipped_look() {
-    const SHIPPED: &[&str] = &[
-        "afterglow",
-        "frostline",
-        "graphite",
-        "hearth",
-        "linen",
-        "matte-ink",
-        "nocturne",
-        "sumi",
-    ];
+    const SHIPPED: &[&str] = &["afterglow", "linen"];
     for name in SHIPPED {
         golden_one(name);
     }
@@ -579,11 +570,11 @@ fn golden_one(name: &str) {
 /// (`docs/assets/` and `site/src/assets/`), reproducible with
 /// `SCOOTLAUNCH_SHOTS=<dir> cargo nextest run -p scootlaunch icons_docs`.
 #[test]
-fn icons_docs_hearth() {
-    icons_docs_one("hearth");
+fn icons_docs_afterglow() {
+    icons_docs_one("afterglow");
 }
 
-/// See [`icons_docs_hearth`]: the light look draws the same column
+/// See [`icons_docs_afterglow`]: the light look draws the same column
 /// from the same roles.
 #[test]
 fn icons_docs_linen() {

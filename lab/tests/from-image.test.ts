@@ -226,7 +226,7 @@ describe("over a base (--base)", () => {
   })
 
   it("raises a translucent surface only as far as the text needs", () => {
-    const base = baseOf("frostline")
+    const base = baseOf("afterglow")
     const { look } = lookFromPixels(pixelsOf("afterglow.ppm"), { name: "from-test", file: "x.png", source: "x" }, base)
     for (const p of wallpaperPairs(look, resolveLook(look))) expect(p.ratio, p.name).toBeGreaterThanOrEqual(p.threshold)
   })

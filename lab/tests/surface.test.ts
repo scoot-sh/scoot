@@ -43,7 +43,7 @@ describe("the shared surface tokens (twin of crates/scootui/src/surface.rs)", ()
 describe("the launcher's app colors (twin of scootlaunch look.rs)", () => {
   it("keeps every selected-row ink legible under its wash in every shipped look", () => {
     const shipped = PRESETS.filter((p) => p.origin === "shipped")
-    expect(shipped.length).toBeGreaterThanOrEqual(8)
+    expect(shipped.length).toBeGreaterThanOrEqual(2)
     for (const p of shipped) {
       const l = launchLook(p.look, resolveLook(p.look))
       for (const app of ["foot", "Firefox", "Spotify", "Files", "x"]) {
@@ -64,8 +64,11 @@ describe("the frosted backdrop (twin of scootnotify's look and scootui::frost)",
   it("reads each shipped look's backdrop keys as scootnotify does", () => {
     const shipped = PRESETS.filter((p) => p.origin === "shipped")
     const frosted = shipped.filter((p) => p.look.effects.backdrop === "frosted")
-    expect(frosted.map((p) => p.name).sort()).toEqual(["afterglow", "frostline", "hearth", "linen", "nocturne", "sumi"])
-    for (const p of shipped) {
+    expect(frosted.map((p) => p.name).sort()).toEqual(["afterglow", "linen"])
+    // Both shipped looks are frosted: a copy with the backdrop off checks the other branch.
+    const plain = structuredClone(shipped[0]!)
+    plain.look.effects.backdrop = "none"
+    for (const p of [...shipped, plain]) {
       const n = notifyLook(p.look, resolveLook(p.look))
       if (p.look.effects.backdrop === "frosted") {
         expect(n.frost, p.name).toEqual({ tint: p.look.effects["backdrop-tint"], blur: p.look.effects["backdrop-blur"] })
@@ -76,8 +79,10 @@ describe("the frosted backdrop (twin of scootnotify's look and scootui::frost)",
   })
 
   it("defaults an unset tint and blur to FROSTED", () => {
-    const p = PRESETS.find((x) => x.name === "graphite")!
+    const p = PRESETS.find((x) => x.name === "afterglow")!
     const look = structuredClone(p.look)
+    delete look.effects["backdrop-tint"]
+    delete look.effects["backdrop-blur"]
     look.effects.backdrop = "frosted"
     const n = notifyLook(look, resolveLook(look))
     expect(n.frost).toEqual({ tint: FROSTED.tint / 255, blur: FROSTED.blur })

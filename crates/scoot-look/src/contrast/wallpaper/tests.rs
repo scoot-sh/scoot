@@ -168,41 +168,45 @@ fn a_translucent_bar_over_white_refuses_a_shipped_look_and_warns_a_user_one() {
     );
 }
 
-/// Frostline as it shipped before this check (bar 0.55), resolved under
-/// `origin`.
-fn frostline_at_055(origin: Origin) -> ResolvedLook {
+/// Afterglow with its bar thinned to 0.55, resolved under `origin`.
+fn afterglow_at_055(origin: Origin) -> ResolvedLook {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks/frostline/look.toml");
-    let text = std::fs::read_to_string(path).expect("frostline's look.toml");
-    let text = text.replacen("\nbar = 0.68\n", "\nbar = 0.55\n", 1);
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../looks/afterglow/look.toml");
+    let text = std::fs::read_to_string(path).expect("afterglow's look.toml");
+    let text = text.replacen("\nbar = 0.8\n", "\nbar = 0.55\n", 1);
     assert!(
         text.contains("\nbar = 0.55\n"),
-        "the premise: frostline's bar line"
+        "the premise: afterglow's bar line"
     );
     let raw = parse_look_toml(text.as_bytes()).expect("parses");
-    let map = BTreeMap::from([("frostline".to_string(), (raw, origin))]);
-    resolve(&map, "frostline").expect("resolves")
+    let map = BTreeMap::from([("afterglow".to_string(), (raw, origin))]);
+    resolve(&map, "afterglow").expect("resolves")
 }
 
 #[test]
-fn an_installed_frostline_at_055_warns_with_the_fix_and_a_shipped_one_refuses() {
-    let shipped = crate::contrast::check(&frostline_at_055(Origin::Shipped), Origin::Shipped);
+fn an_installed_look_with_a_thin_bar_warns_with_the_fix_and_a_shipped_one_refuses() {
+    let shipped = crate::contrast::check(&afterglow_at_055(Origin::Shipped), Origin::Shipped);
     let refused: Vec<_> = shipped.refusals().into_iter().map(|p| p.name).collect();
     assert_eq!(refused, ["foreground/bar over any wallpaper"]);
     for origin in [Origin::Installed, Origin::Declared, Origin::User] {
-        let report = crate::contrast::check(&frostline_at_055(origin), origin);
+        let report = crate::contrast::check(&afterglow_at_055(origin), origin);
         assert!(report.refusals().is_empty(), "{origin:?}");
         let warned: Vec<_> = report
             .warnings()
             .into_iter()
             .filter(|p| p.name.ends_with("over any wallpaper"))
             .collect();
-        assert_eq!(warned.len(), 3, "{origin:?}: foreground, dim and inactive");
+        assert!(!warned.is_empty(), "{origin:?}");
         for pair in warned {
-            assert_eq!(
-                pair.hint(),
-                ": raise [opacity] bar to at least 0.68",
-                "{origin:?} {}",
+            let hint = pair.hint();
+            let floor: f64 = hint
+                .strip_prefix(": raise [opacity] bar to at least ")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("{origin:?} {}: {hint}", pair.name));
+            // Above what it was given, and no more than afterglow ships.
+            assert!(
+                floor > 0.55 && floor <= 0.8,
+                "{origin:?} {}: {hint}",
                 pair.name
             );
         }

@@ -143,7 +143,7 @@ export function mergePresets(shipped: Preset[], lab: Preset[], errorsOut: Preset
 }
 
 /** The flagship looks, in the order the picker lists them. The first is scoot's default look. */
-export const FLAGSHIPS = ["afterglow", "hearth", "linen", "nocturne", "sumi", "frostline"]
+export const FLAGSHIPS = ["afterglow", "linen"]
 
 export const PRESET_ERRORS: PresetError[] = []
 export const PRESETS: Preset[] = mergePresets(

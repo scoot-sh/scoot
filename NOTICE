@@ -109,29 +109,23 @@ artifacts and Nix outputs that carry looks/):
   (https://commons.wikimedia.org/wiki/File:Purple_sky_(Unsplash).jpg),
   listed in looks/linen/credits.json.
 
-The other shipped looks' wallpapers (looks/*/wallpaper.webp) are drawn by
-scoot's design lab from the scene specs beside them
-(looks/*/wallpaper.scene.json) and ship under this repository's MIT
-license, as do the screenshots of those looks (site/public/looks/,
-site/src/assets/*-preview.webp, *-desktop.webp).
+The screenshots of the shipped looks (site/public/looks/,
+site/src/assets/*-preview.webp, *-desktop.webp) show those wallpapers
+under the licences above; everything else in them is under this
+repository's MIT license.
 
-Looks retired in 0.8 used third-party images. Some screenshots in
-docs/assets/ and site/src/assets/ (the full-look, launcher, scootlaunch,
-clipboard, lock screen, chooser and OSD images) were taken under those
-looks and may show their wallpapers:
-
-- "Colorful radial lines exploding on a dark background" by Sufyan pir
-  (radial-burst), "Musical instruments and audio equipment on a white
-  surface" by Alghozy (@artgho) (music-desk), and "Silhouetted trees under
-  moon and stars" by saatvik 5554 (@saatvik_reddy_suravaram) (moonrise),
-  each published on Unsplash and free to use under the Unsplash License
-  (https://unsplash.com/license), which allows downloading, copying,
-  modifying and distributing them, including commercially and without
-  attribution, but not compiling images to build a similar or competing
-  service. They stay under that license wherever a screenshot showing them
-  is redistributed.
-- The vinyl-sunset and ginger-night images, made by the maintainer, under
-  this repository's MIT license.
+Two screenshots were taken under looks retired in 0.8 and show their
+Unsplash wallpapers: the lock screen (docs/assets/ and site/src/assets/
+idle-lock-screen.png, blurred) shows "Musical instruments and audio
+equipment on a white surface" by Alghozy (@artgho) (music-desk), and the
+screencast chooser (site/src/assets/screencast-chooser.png) shows
+"Silhouetted trees under moon and stars" by saatvik 5554
+(@saatvik_reddy_suravaram) (moonrise). Both are published on Unsplash and
+free to use under the Unsplash License (https://unsplash.com/license),
+which allows downloading, copying, modifying and distributing them,
+including commercially and without attribution, but not compiling images
+to build a similar or competing service. They stay under that license
+wherever a screenshot showing them is redistributed.
 
 ----------------------------------------------------------------------------
 

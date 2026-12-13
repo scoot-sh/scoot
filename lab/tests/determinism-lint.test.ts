@@ -12,7 +12,7 @@ import ts from "typescript"
 import { describe, expect, it } from "vitest"
 
 const LAB = resolve(__dirname, "..")
-const ROOTS = ["src/wallpaper", "src/scenes", "src/tokens/color.ts"]
+const ROOTS = ["src/wallpaper", "tests/fixtures/scenes/library", "src/tokens/color.ts"]
 
 /** Uses that only time or stop a draw, by file and name, with the exact count and why. */
 const ALLOWED: { file: string; name: string; count: number; reason: string }[] = [

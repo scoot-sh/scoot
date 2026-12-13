@@ -385,7 +385,7 @@ yet. To turn the panel's motion off, set `motion = "none"` in the look or in
 `[apps.scootlaunch]`, then `scoot look apply`; the next open reads it.
 
 `afterglow`, the default look, sets a `deep` shadow and a 240 ms spring.
-`matte-ink` sets no shadow and no motion.
+A look with `motion = "none"` and `shadow = "none"` opens flat and still.
 
 > **Symptom:** a look sets `shadow` and the panel has none.
 > The panel warns on stderr, `shadow is not a shadow style` for a value

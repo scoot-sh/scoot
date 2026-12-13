@@ -21,16 +21,7 @@ use scoot_look::schema::Polarity;
 const WALLPAPERS: &[&str] = &["afterglow", "moonrise", "music-desk", "radial-burst"];
 
 /// The shipped looks, each a base the generated look can extend.
-const SHIPPED: &[&str] = &[
-    "afterglow",
-    "frostline",
-    "graphite",
-    "hearth",
-    "linen",
-    "matte-ink",
-    "nocturne",
-    "sumi",
-];
+const SHIPPED: &[&str] = &["afterglow", "linen"];
 
 fn pixels(name: &str) -> Image {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

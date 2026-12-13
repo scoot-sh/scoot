@@ -1,6 +1,6 @@
 ---
 title: Theming
-description: "Pick one of the eight looks, see what each file does, and make your own."
+description: "Pick one of the two looks, see what each file does, and make your own."
 ---
 
 Make the whole desktop match one look: compositor ring and
@@ -12,7 +12,7 @@ profile](../desktop/look.md#pick-a-look):
 ```nix title="configuration.nix and home.nix"
 programs.scoot = {
   desktop.enable = true;
-  look = "linen";   # "afterglow" (default) | "hearth" | "nocturne" | "sumi" | "frostline" | "graphite" | "matte-ink" | null (no theming)
+  look = "linen";   # "afterglow" (default) | "linen" | null (no theming)
 };
 ```
 
@@ -28,35 +28,29 @@ again only when you change it.
 |---|---|---|---|
 | [`afterglow`](https://github.com/scoot-sh/scoot/tree/main/looks/afterglow) (default) | gold `#f2b35c` on violet charcoal `#15131a` | dusk on Proxima b: a gold sun low over rust rock under a violet sky (ESO/M. Kornmesser, CC BY 4.0) | ![The afterglow look: a translucent capsule bar over two dark terminal cards, a gold ring, a low sun over a rust-red rocky plain under a violet sky](../../../assets/afterglow-preview.webp) |
 | [`linen`](https://github.com/scoot-sh/scoot/tree/main/looks/linen) | violet ink `#4b4588` on cloud white `#f5f1f4` | a lilac cloudy sky with a rose-white cumulus (photo by Rodion Kutsaiev, CC0) | ![The linen look: a paper capsule bar over two light terminal columns, a violet focus ring, soft lilac and rose clouds in the open third](../../../assets/linen-preview.webp) |
-| [`nocturne`](https://github.com/scoot-sh/scoot/tree/main/looks/nocturne) | periwinkle `#7da6ff` on deep indigo `#16161f` | a lit harbor city under aurora curtains | ![The nocturne look: a mono bar over two indigo terminal columns, a periwinkle ring, a lit harbor city under green and violet aurora in the open third, its landmark tower beside a crescent moon](../../../assets/nocturne-preview.webp) |
-| [`hearth`](https://github.com/scoot-sh/scoot/tree/main/looks/hearth) | clay `#d97a54` on warm graphite `#1c1b1a` | desert spires against a banded ember sun | ![The hearth look: a floating capsule bar over two terminal columns on warm graphite, a clay focus ring, desert spires and a banded sun in the open third](../../../assets/hearth-preview.webp) |
-| [`sumi`](https://github.com/scoot-sh/scoot/tree/main/looks/sumi) | paper `#dcd7ba` ring, gold `#c0a36e` accent, on ink `#1f1f28` | a hanko-red sun over misty ink ridges, a pagoda and a pine | ![The sumi look: a capsule bar over two ink-dark terminal columns, a paper-colored ring, a red sun and a pagoda behind the terminals, a gnarled pine in the open third](../../../assets/sumi-preview.webp) |
-| [`frostline`](https://github.com/scoot-sh/scoot/tree/main/looks/frostline) | rose-peach `#ffb199` on navy `#151b2e` | a rose-lit snow peak, a crescent moon and a lit cabin | ![The frostline look: a frosted capsule bar over two navy terminal columns, a rose-peach ring, a snow peak and a lit cabin behind the terminals, a crescent moon in the open third](../../../assets/frostline-preview.webp) |
-| [`graphite`](https://github.com/scoot-sh/scoot/tree/main/looks/graphite) | indigo `#7170ff` on near-black `#0f1011` | an indigo bloom over a dot grid | ![The graphite look: a flush bar over two near-black terminal columns, an indigo ring, a dark wallpaper with a faint indigo bloom](../../../assets/graphite-preview.webp) |
-| [`matte-ink`](https://github.com/scoot-sh/scoot/tree/main/looks/matte-ink) | amber `#e68e0d` on black `#121212`, square corners | an amber halftone sun | ![The matte-ink look: a flush square bar over two black terminal columns, an amber ring, an amber halftone dot field](../../../assets/matte-ink-preview.webp) |
 
-Each look's wallpaper is a WebP at 2560x1440. `fill` mode scales it to the
-output, so on a 4K output fine detail is softer than at 1440p. Afterglow and
-linen also ship 16:10, 21:9 and 9:16 crops, and scootbg picks the one
-nearest each output's shape. Their photos are not MIT: the credit and
-licence are in each look's `look.toml` and in the repository's `NOTICE`.
+Each look's wallpaper is a WebP at 2560x1440, with 16:10, 21:9 and 9:16
+crops beside it; scootbg picks the one nearest each output's shape, and
+`fill` mode scales it, so on a 4K output fine detail is softer than at
+1440p. The photos are not MIT: the credit and licence are in each look's
+`look.toml` and in the repository's `NOTICE`.
 
 ### Where the wallpaper's subject sits
 
-Each wallpaper puts its subject (a sun, a moon, a peak, spires or a
-building) in one third of the output. scoot opens new columns from the
-left edge, so the side decides when you see it:
+Each wallpaper puts its subject (afterglow's sun, linen's big cloud) in
+one third of the output. scoot opens new columns from the left edge, so
+the side decides when you see it:
 
 | Side | Empty workspace | One window open (default 1/2 column) | Looks |
 |---|---|---|---|
-| right | shows | shows | afterglow, linen, hearth, matte-ink, nocturne |
-| left | shows | covered; the right half shows the rest of the scene | frostline, sumi |
+| right | shows | shows | afterglow, linen |
+| left | shows | covered; the right half shows the rest of the picture | none of the shipped looks |
 | center | shows | covers about half of a subject at the center | none of the shipped looks |
 
-Two default columns fill the output, so no side shows then. graphite has
-no focal subject.
+Two default columns fill the output, so no side shows then.
 
-The side is the `composition` field of the look's `wallpaper.scene.json`:
+A wallpaper you generate in the design lab names its side in the
+`composition` field of the look's `wallpaper.scene.json`:
 
 | Field | Type | Default | Applies |
 |---|---|---|---|
@@ -125,30 +119,33 @@ keep their colors. More in [Terminal (foot)](../looks/index.md#terminal-foot).
 > whether the look's entry is first. For a systemd-started foot, include
 > `~/.local/state/scoot/look/foot.ini` from a `foot.ini` of your own.
 
-### Looks from before 0.8
+### Retired looks
 
-These names were retired in 0.8. Each keeps working everywhere a look is
-named (the Nix options, `scoot look` and `scoot msg look-apply`, a look's
-`extends`), as the look that replaced it, with a note:
+These names are retired. Each keeps working everywhere a look is named
+(the Nix options, `scoot look` and `scoot msg look-apply`, a look's
+`extends`, the login screen's look), as the look that replaced it, with a
+note:
 
 | Retired | Now applies |
 |---|---|
-| `ginger-night` | `hearth` |
-| `moonrise` | `sumi` |
-| `music-desk` | `linen` |
-| `radial-burst` | `afterglow` |
-| `vinyl-sunset` | `frostline` |
+| `frostline`, `graphite`, `hearth`, `matte-ink`, `nocturne`, `sumi` | `afterglow` |
+| `ginger-night`, `moonrise`, `radial-burst`, `vinyl-sunset` (before 0.8) | `afterglow` |
+| `music-desk` (before 0.8) | `linen` |
+
+The six looks in the first row wore generated wallpapers and were removed
+after 0.8; the older five were retired in 0.8.
 
 `scoot look sync` (run by every Nix activation) moves a retired live choice
-to its replacement; if you were still on the old default, `ginger-night`,
-you move to `afterglow`. Re-running `install.sh --look NAME` applies that
-look and removes the retired looks it installed earlier. On a plain binary
+to its replacement. Re-running `install.sh --look NAME` applies that
+look and removes the retired looks it installed earlier (the six above
+only when it installs a release after 0.8.1, which no longer ships them).
+On a plain binary
 install, run `scoot look sync`. A look of your own with a retired name is
 still yours and wins; rename it in your config to stop the note.
 
 ### Add-on looks
 
-An add-on look ships outside the eight, so it is never scoot's default and
+An add-on look ships outside the catalog, so it is never scoot's default and
 nothing installs it unless you ask. There is one:
 
 | Look | Ring / background | Wallpaper | |
@@ -242,9 +239,8 @@ theme), `qt.enable` with `qt6ctSettings` owns `qt6ct.conf`. The look
 leaves an owned path alone and themes the rest. A key you set under
 `org.gnome.desktop.interface` stays yours too.
 
-The shipped looks carry their shape: rounded windows (square for
-`matte-ink`), ring widths, bar padding and spacing. To keep square
-windows, set `settings.appearance.corner_radius = 0`; your file wins per
+The shipped looks carry their shape: rounded windows, ring widths, bar
+padding and spacing. To keep square windows, set `settings.appearance.corner_radius = 0`; your file wins per
 key.
 
 Two session variables carry the theme into Qt apps:
@@ -288,13 +284,12 @@ Semantic colors (destructive, success, warning, error) stay the toolkit
 defaults.
 
 The looks set Inter for the bar and UI text (GTK and Qt apps, the greeter,
-fontconfig sans-serif) and JetBrains Mono for terminals and editors;
-`nocturne` and `matte-ink` put the bar in JetBrains Mono, and `matte-ink`
-uses it everywhere. The profile installs the faces the look names.
+fontconfig sans-serif) and JetBrains Mono for terminals and editors.
+The profile installs the faces the look names.
 
 ## Dark mode, X11 and Flatpak
 
-Each look is dark or light (`linen` light, the other seven dark). That
+Each look is dark or light (`afterglow` dark, `linen` light). That
 drives `gtk-application-prefer-dark-theme`, the Adwaita variant on both
 toolkits, the toolkit keys `apply` and `sync` write, and the greeter's
 dark setting. X11 apps through XWayland read the same `settings.ini` and
@@ -328,7 +323,7 @@ left out with a warning, falling back to the base look's.
   it extends; it resolves through `looks`, so list a custom base there.
   Null extends nothing: the Stylix palette alone.
   ```nix title="home.nix"
-  programs.scoot.stylix.extends = "sumi";
+  programs.scoot.stylix.extends = "linen";
   ```
 - `programs.scoot.stylix.wallpaper.enable` — Type: bool. Default:
   `true`. Carry `stylix.image` into the look. Set to `false` for a solid
@@ -370,7 +365,7 @@ No step needs Nix. See [Authoring](../looks/index.md#authoring) for the
 full pass.
 
 ```sh
-scoot look new my-green --from sumi       # writes user-looks/my-green/look.toml
+scoot look new my-green --from linen      # writes user-looks/my-green/look.toml
 scoot look new dusk --from-image dusk.jpg # or a whole look from your own wallpaper
 scoot look watch ./my-green --no-toolkit  # validate and apply on every save
 scoot look preview my-green --capture     # screenshot the look into preview.png

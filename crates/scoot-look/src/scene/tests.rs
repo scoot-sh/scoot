@@ -57,32 +57,30 @@ fn an_image_with_no_scene_beside_it_names_no_subject() {
 }
 
 #[test]
-fn the_shipped_looks_put_the_lock_text_opposite_their_subject() {
+fn every_shipped_look_is_a_photo_that_names_its_lock_text_side() {
+    // Shipped wallpapers are human-made photographs or artwork, never a
+    // generated scene; with no scene to name the subject, each picks the
+    // lock's side itself.
     let mut seen = 0;
     for entry in std::fs::read_dir(repo_looks()).unwrap() {
         let dir = entry.unwrap().path();
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-        if !dir.join(SCENE_FILE).is_file() {
-            // A photo look has no scene to name its subject, so it picks
-            // the lock's side itself.
-            if dir.join("credits.json").is_file() {
-                let toml = std::fs::read_to_string(dir.join("look.toml")).unwrap();
-                let lock = toml.split("[apps.scootlock]").nth(1).unwrap_or("");
-                let lock = lock.split("\n[").next().unwrap_or("");
-                assert!(
-                    lock.contains("text-side = "),
-                    "{name}: a photo look sets [apps.scootlock] text-side"
-                );
-            }
-            continue;
-        }
+        assert!(
+            !dir.join(SCENE_FILE).exists() && !dir.join("wallpaper.bake.json").exists(),
+            "{name}: a shipped look carries a generated wallpaper"
+        );
+        assert!(
+            dir.join("credits.json").is_file(),
+            "{name}: a shipped wallpaper credits its maker"
+        );
+        let toml = std::fs::read_to_string(dir.join("look.toml")).unwrap();
+        let lock = toml.split("[apps.scootlock]").nth(1).unwrap_or("");
+        let lock = lock.split("\n[").next().unwrap_or("");
+        assert!(
+            lock.contains("text-side = "),
+            "{name}: a photo look sets [apps.scootlock] text-side"
+        );
         seen += 1;
-        let composition = composition_beside(&dir.join("wallpaper.webp"));
-        let expected = match name.as_str() {
-            "frostline" | "sumi" => Composition::Left,
-            _ => Composition::Right,
-        };
-        assert_eq!(composition, Some(expected), "{name}");
     }
-    assert!(seen >= 6, "found {seen} shipped scenes");
+    assert!(seen >= 2, "found {seen} shipped looks");
 }

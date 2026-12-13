@@ -486,7 +486,7 @@ describe("lock fidelity", () => {
     expect(lockSubject(undefined, { composition: "left" }, true, false)).toBe("left")
   })
 
-  it("puts frostline's and sumi's text on the right and every other shipped look's on the left", () => {
+  it("puts every shipped look's text on the left", () => {
     // A look's own text-side wins; a look without one follows its scene.
     // afterglow and linen wear photos (no scene): each names its side.
     const sides: Record<string, string> = {}
@@ -497,13 +497,7 @@ describe("lock fidelity", () => {
     }
     expect(sides).toEqual({
       afterglow: "left",
-      frostline: "right",
-      graphite: "left",
-      hearth: "left",
       linen: "left",
-      "matte-ink": "left",
-      nocturne: "left",
-      sumi: "right",
     })
   })
 })

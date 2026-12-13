@@ -249,7 +249,10 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
 <template>
   <div class="stack" :data-reduced="state.reducedMotion || undefined">
     <Section title="Start" note="A scene to start from, restyled with one of the catalog's recipes. Nothing changes until you keep a variant.">
-      <div class="l-field wide">
+      <p v-if="!scenes.length" class="help wide">
+        No scene to start from: the shipped looks wear photographs, and the lab ships no scene library. Write a scene in the Scene tab and compose it into this slot; its scene then starts here.
+      </p>
+      <div v-else class="l-field wide">
         <label class="l-label">scene</label>
         <Select v-model="from">
           <SelectTrigger aria-label="Generate start scene" class="l-input l-select">
@@ -391,8 +394,8 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
       </template>
       <div class="wide row">
         <!-- The label stays "Generate" (its name begins with it); the status line below says it is drawing. -->
-        <Button class="l-chip l-primary" aria-label="Generate variants" :disabled="busy" @click="() => generate()">Generate</Button>
-        <Button class="l-chip" aria-label="Shuffle seeds" :disabled="busy" @click="shuffle">Shuffle</Button>
+        <Button class="l-chip l-primary" aria-label="Generate variants" :disabled="busy || !scenes.length" @click="() => generate()">Generate</Button>
+        <Button class="l-chip" aria-label="Shuffle seeds" :disabled="busy || !scenes.length" @click="shuffle">Shuffle</Button>
       </div>
       <p class="dim wide l-status" role="status" aria-label="Generate progress">{{ progress }}</p>
       <p class="bad wide l-status" role="status" aria-label="Generate result">{{ note }}</p>

@@ -157,6 +157,6 @@ fn spacing_linen() {
 }
 
 #[test]
-fn spacing_hearth() {
-    spacing_one("hearth");
+fn spacing_afterglow() {
+    spacing_one("afterglow");
 }

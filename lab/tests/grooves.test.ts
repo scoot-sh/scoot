@@ -14,7 +14,7 @@ import { describeCatalog, legacySpecFile, rasterCost, sceneJsonSchema, specHash,
 import { discRect, jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { discShare, GROOVES_EXAMPLE } from "../src/wallpaper/gl/prims"
 import { fragmentSource, PROGRAM_EVALS, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { SCENES } from "../src/wallpaper/library"
+import { SCENES } from "./library-scenes"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
@@ -65,7 +65,7 @@ describe("grooves params", () => {
     for (const k of GROOVES_KEYS) expect(Object.hasOwn(warp, k), k).toBe(false)
     const grooves = spec([{ type: "shader", program: "grooves" }]).layers[0]!
     for (const k of GROOVES_KEYS) expect(grooves[k], k).toEqual(shader.params[k]!.default)
-    // Pinned: a warp layer's spec hash as on main (lab/src/scenes/silk.scene.json).
+    // Pinned: a warp layer's spec hash as on main (lab/tests/fixtures/scenes/library/silk.scene.json).
     expect(SCENES.find((s) => s.name === "silk")).toBeDefined()
     const silk = SCENES.find((s) => s.name === "silk")!.scene
     expect(specHash(silk)).toBe("cfc6caf0")

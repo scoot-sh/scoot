@@ -11,7 +11,7 @@ import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specHash, validat
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { HORIZON_MAX, shaderBand, shaderEvals, shaderRaster } from "../src/wallpaper/gl/prims"
 import { fragmentSource, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { sceneByName } from "../src/wallpaper/library"
+import { sceneByName } from "./library-scenes"
 import { fbmField } from "./gnoise-port"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })

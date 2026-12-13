@@ -108,11 +108,11 @@ CASES = {
     "packaging/deb/control": set(),
     "packaging/rpm/scoot.spec": set(),
     # read at flake evaluation by the shipped-looks agreement check
-    "docs/examples/hearth/scoot.toml": {"scoot", "lab"},
-    "docs/examples/hearth/bar.toml": {"scoot", "lab"},
-    "docs/examples/hearth/foot.ini": {"scoot", "lab"},
-    "docs/examples/hearth/launch.toml": {"lab", "docs_site"},
-    "docs/examples/hearth/notify.toml": {"lab", "docs_site"},
+    "docs/examples/afterglow/scoot.toml": {"scoot", "lab"},
+    "docs/examples/afterglow/bar.toml": {"scoot", "lab"},
+    "docs/examples/afterglow/foot.ini": {"scoot", "lab"},
+    "docs/examples/afterglow/launch.toml": {"lab", "docs_site"},
+    "docs/examples/afterglow/notify.toml": {"lab", "docs_site"},
     # the design lab, and what it reads (presets from looks/, their
     # desktops from docs/examples/*/{scoot.toml,bar.toml,foot.ini,
     # launch.toml,notify.toml})
@@ -130,12 +130,12 @@ CASES = {
     "lab/assets/manifest.json": {"lab", "lab_gl", "docs_site"},
     "lab/assets/kenney-rock-03.glb": {"lab", "lab_gl", "docs_site"},
     "crates/scootbar/default-bar.toml": {"scoot", "scootbar", "lab", "docs_site"},
-    "looks/hearth/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site"},
+    "looks/afterglow/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site"},
     # what decides a baked wallpaper's pixels: the lab job and the GL
     # determinism job (lab-gl); the sources also build the /lab/ bundle
     "lab/src/wallpaper/gl/terrain.ts": {"lab", "lab_gl", "docs_site"},
     "lab/src/wallpaper/prims.ts": {"lab", "lab_gl", "docs_site"},
-    "lab/src/scenes/silk.scene.json": {"lab", "lab_gl", "docs_site"},
+    "lab/tests/fixtures/scenes/library/silk.scene.json": {"lab", "lab_gl"},
     "lab/src/tokens/color.ts": {"lab", "lab_gl", "docs_site"},
     "lab/src/tokens/delta-e.ts": {"lab", "lab_gl", "docs_site"},
     "lab/scripts/bake.cjs": {"lab", "lab_gl"},
@@ -144,15 +144,15 @@ CASES = {
     "lab/scripts/verify-bakes.cjs": {"lab", "lab_gl"},
     "lab/scripts/manifest.cjs": {"lab", "lab_gl"},
     "lab/pnpm-lock.yaml": {"lab", "lab_gl", "docs_site"},
-    "looks/hearth/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
-    "looks/hearth/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
-    "looks/hearth/wallpaper.bake.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
+    "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
+    "looks/afterglow/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
+    "looks/afterglow/wallpaper.bake.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
     "flake.lock": {"lab", "lab_gl"},
-    "docs/examples/hearth/regreet.css": {"docs_site", "lab"},
+    "docs/examples/afterglow/regreet.css": {"docs_site", "lab"},
     # generated leaves pinned by lab/scripts/look-leaves.py --check
-    "docs/examples/hearth/helix/config.toml": {"lab"},
-    "docs/examples/hearth/btop/btop.conf": {"lab"},
-    "docs/examples/hearth/starship.toml": {"lab"},
+    "docs/examples/afterglow/helix/config.toml": {"lab"},
+    "docs/examples/afterglow/btop/btop.conf": {"lab"},
+    "docs/examples/afterglow/starship.toml": {"lab"},
     "vm/compositor-deps.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                "scootnotify", "scootgreet", "portal", "look", "lab"},
     "resources/scoot-session": {"session"},
@@ -167,9 +167,9 @@ NOT_RUN = {
     # the macOS shell is Linux-gated, so this file cannot change a Mac run
     "vm/compositor-deps.nix": {"macos"},
     # example prose and assets nothing evaluates
-    "docs/examples/hearth/README.md": {"scoot", "lab"},
-    "docs/examples/hearth/launch.toml": {"scoot"},
-    "docs/examples/hearth/helix/config.toml": {"scoot"},
+    "docs/examples/afterglow/README.md": {"scoot", "lab"},
+    "docs/examples/afterglow/launch.toml": {"scoot"},
+    "docs/examples/afterglow/helix/config.toml": {"scoot"},
     # the lab runs its own job and the docs site (which serves its bundle
     # at /lab/), never the catch-all, and the GL determinism job only for
     # what decides a wallpaper's pixels
@@ -186,8 +186,8 @@ NOT_RUN = {
     "lab/scripts/bake.cjs": {"docs_site"},
     "lab/README.md": {"lab_gl"},
     "lab/src/wallpaper/README.md": {"lab_gl"},
-    "looks/hearth/look.toml": {"lab_gl"},
-    "looks/hearth/apps/foot.ini": {"lab_gl"},
+    "looks/afterglow/look.toml": {"lab_gl"},
+    "looks/afterglow/apps/foot.ini": {"lab_gl"},
     # the lab's tests and tools are not in the bundle: lab job only
     "lab/tests/bundle.test.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
                                  "scootnotify", "scootgreet", "portal", "look",
@@ -201,7 +201,7 @@ NOT_RUN = {
     "crates/scootbar/default-bar.toml": {"macos", "scootbg", "scootlaunch", "scootnotify", "scootgreet",
                                          "portal", "look", "release_config",
                                          "session"},
-    "docs/examples/hearth/notify.toml": {"scoot", "macos", "scootbg", "scootbar",
+    "docs/examples/afterglow/notify.toml": {"scoot", "macos", "scootbg", "scootbar",
                                          "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
                                          "release_config", "session"},
 }

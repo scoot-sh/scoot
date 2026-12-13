@@ -187,7 +187,7 @@ describe("the agent's view", () => {
 describe("a scene's hash", () => {
   it("leaves the new params out at their defaults, so a scene keeps its file name", () => {
     // Hashes on main before these params existed (6e90b155; canonical, key-sorted specHash).
-    const silk = JSON.parse(readFileSync(new URL("../src/scenes/silk.scene.json", import.meta.url), "utf8"))
+    const silk = JSON.parse(readFileSync(new URL("./fixtures/scenes/library/silk.scene.json", import.meta.url), "utf8"))
     expect(specHash(silk)).toBe("cfc6caf0")
     expect(specHash({ version: 1, layers: [{ type: "shader" }] })).toBe("8ccc6992")
     const explicit = { version: 1, layers: [{ type: "shader", blend: "normal", resolution: 1, sunX: "sun", sunY: "sun" }] }

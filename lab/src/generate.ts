@@ -96,11 +96,10 @@ export function styleRecipe(style: GenStyle): string {
  * The scene in a style, following the catalog's recipes. Every style but
  * "own" first drops the scene's own filter layers, so styles never stack:
  * - flat: the scene's subjects (and a `shadowed` layer right after one) over
- *   two flat fills, a field and a ground band from the horizon (flat-planet);
- * - duotone: the scene under a duotone of ground and glow (duotone-range);
- * - lineart: the scene under an outline in ink on a flat ground (ink-range);
- * - pixel: the scene pixelated in mode color, so each cell keeps its color
- *   (pixel-planet).
+ *   two flat fills, a field and a ground band from the horizon;
+ * - duotone: the scene under a duotone of ground and glow;
+ * - lineart: the scene under an outline in ink on a flat ground;
+ * - pixel: the scene pixelated in mode color, so each cell keeps its color.
  * Pure; the spec is normalized (validated) or as given.
  */
 export function restyle(given: SceneSpec, style: GenStyle): SceneSpec | Fail {

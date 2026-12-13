@@ -1,15 +1,12 @@
-// The scene library: wallpapers that belong to no one look, in
-// lab/src/scenes/<name>.scene.json. Colored by palette roles like every
-// scene, so each re-themes with whatever look applies it. The lab offers
-// them next to the looks' own scenes (lab.listScenes, lab.presetScene, the
-// Generate tab); composing one into a look and exporting
-// it is how one reaches scoot (as that look's baked WebP), and
-// `node scripts/wallpapers.cjs --scenes DIR` bakes each under the default
-// looks. A bad file is reported on the console and skipped.
+// The scene library: wallpapers that belong to no one look. The lab ships
+// none: the scenes it once offered here were agent-made art, and scoot's
+// wallpapers are human-made only. The Generate tab, lab.listScenes and
+// lab.presetScene still read this list beside the looks' own scenes, so it
+// stays, empty, until the scene engine goes
+// (https://linear.app/yackey-labs/issue/YAC-1248). The engine's tests keep
+// their scenes as fixtures (tests/library-scenes.ts).
 
-import { usesGl, validateSpec, type SceneSpec } from "./spec.ts"
-
-const files = import.meta.glob("../scenes/*.scene.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>
+import type { SceneSpec } from "./spec.ts"
 
 export interface LibraryScene {
   name: string
@@ -20,17 +17,6 @@ export interface LibraryScene {
   gl: boolean
 }
 
-export const SCENES: LibraryScene[] = Object.entries(files)
-  .map(([path, text]): LibraryScene | null => {
-    const name = path.split("/").pop()!.replace(/\.scene\.json$/, "")
-    const v = validateSpec(text)
-    if (!v.spec) {
-      console.error(`scoot lab: scenes/${name}.scene.json: ${v.errors.join("; ")}`)
-      return null
-    }
-    return { name, title: v.spec.name ?? name, description: v.spec.description ?? "", scene: v.spec, gl: usesGl(v.spec) }
-  })
-  .filter((s): s is LibraryScene => s !== null)
-  .sort((a, b) => a.name.localeCompare(b.name))
+export const SCENES: LibraryScene[] = []
 
 export const sceneByName = (name: string) => SCENES.find((s) => s.name === name)

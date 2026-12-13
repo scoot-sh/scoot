@@ -69,7 +69,7 @@ describe("a stage's params", () => {
     expect(styled([{ type: "invert", region: { top: "sky" } }]).errors[0]).toMatch(/^style\[0\]\.region\.top: must be a number, one of/)
     expect(styled([{ type: "invert", region: [0, 1] }]).errors[0]).toMatch(/^style\[0\]\.region: must be/)
     // A scene3d anchor must be one some layer exports, as for a layer's position.
-    const sideB = JSON.parse(readFileSync(resolve(__dirname, "../src/scenes/side-b.scene.json"), "utf8"))
+    const sideB = JSON.parse(readFileSync(resolve(__dirname, "./fixtures/scenes/library/side-b.scene.json"), "utf8"))
     expect(styled([{ type: "invert", region: { top: "prop:turntable" } }], { layers: sideB.layers }).errors).toEqual([])
     expect(styled([{ type: "invert", region: { top: "prop:nope" } }], { layers: sideB.layers }).errors[0]).toMatch(/^style\[0\]\.region\.top: "prop:nope" is not an anchor any scene3d layer exports/)
     expect(styled([{ type: "invert", region: { bottom: "set:window" } }]).errors[0]).toMatch(/^style\[0\]\.region\.bottom: "set:window" is not an anchor/)
@@ -212,38 +212,32 @@ describe("hashes", () => {
     expect(styled([]).spec).not.toHaveProperty("style")
     expect(specHash({ ...base, style: [] })).toBe(specHash(base))
   })
-  it("keeps every shipped look's and library scene's hash (main's values, computed without the chain)", () => {
+  it("keeps the old generated looks' and every library scene's hash (main's values, computed without the chain)", () => {
     const main: Record<string, string> = {
       "lab/tests/fixtures/scenes/afterglow-generated": "d90de9b2",
-      "looks/frostline": "e759e2f4",
-      "looks/graphite": "b9569ba0",
-      "looks/hearth": "cd92e50d",
       "lab/tests/fixtures/scenes/linen-generated": "8de1f559",
-      "looks/matte-ink": "f80c93f8",
-      "looks/nocturne": "06f13945",
-      "looks/sumi": "d8bfce65",
-      "lab/src/scenes/alpenglow": "a35713f1",
-      "lab/src/scenes/city-alpine": "087838fd",
-      "lab/src/scenes/city-desert": "122a56df",
-      "lab/src/scenes/city-rain": "0df9994a",
-      "lab/src/scenes/city-riverside": "86263daa",
-      "lab/src/scenes/dune-sea": "4d749592",
-      "lab/src/scenes/duotone-range": "8a952522",
-      "lab/src/scenes/ember-range": "c072e4dc",
-      "lab/src/scenes/engraving": "791c6bed",
-      "lab/src/scenes/flat-planet": "8e88e30f",
-      "lab/src/scenes/gridline": "9f3d4ca7",
-      "lab/src/scenes/harbor": "fa9c28f8",
-      "lab/src/scenes/ink-range": "726eb0f1",
-      "lab/src/scenes/mesa-dusk": "6566e915",
-      "lab/src/scenes/night-desk": "b271f619",
-      "lab/src/scenes/observatory": "55e433a7",
-      "lab/src/scenes/pixel-dusk": "dc66d3ff",
-      "lab/src/scenes/pixel-planet": "0d5426bc",
-      "lab/src/scenes/side-a": "84bdcdd0",
-      "lab/src/scenes/side-b": "12c3f1c3",
-      "lab/src/scenes/silk": "cfc6caf0",
-      "lab/src/scenes/snowfield": "e7826b95",
+      "lab/tests/fixtures/scenes/library/alpenglow": "a35713f1",
+      "lab/tests/fixtures/scenes/library/city-alpine": "087838fd",
+      "lab/tests/fixtures/scenes/library/city-desert": "122a56df",
+      "lab/tests/fixtures/scenes/library/city-rain": "0df9994a",
+      "lab/tests/fixtures/scenes/library/city-riverside": "86263daa",
+      "lab/tests/fixtures/scenes/library/dune-sea": "4d749592",
+      "lab/tests/fixtures/scenes/library/duotone-range": "8a952522",
+      "lab/tests/fixtures/scenes/library/ember-range": "c072e4dc",
+      "lab/tests/fixtures/scenes/library/engraving": "791c6bed",
+      "lab/tests/fixtures/scenes/library/flat-planet": "8e88e30f",
+      "lab/tests/fixtures/scenes/library/gridline": "9f3d4ca7",
+      "lab/tests/fixtures/scenes/library/harbor": "fa9c28f8",
+      "lab/tests/fixtures/scenes/library/ink-range": "726eb0f1",
+      "lab/tests/fixtures/scenes/library/mesa-dusk": "6566e915",
+      "lab/tests/fixtures/scenes/library/night-desk": "b271f619",
+      "lab/tests/fixtures/scenes/library/observatory": "55e433a7",
+      "lab/tests/fixtures/scenes/library/pixel-dusk": "dc66d3ff",
+      "lab/tests/fixtures/scenes/library/pixel-planet": "0d5426bc",
+      "lab/tests/fixtures/scenes/library/side-a": "84bdcdd0",
+      "lab/tests/fixtures/scenes/library/side-b": "12c3f1c3",
+      "lab/tests/fixtures/scenes/library/silk": "cfc6caf0",
+      "lab/tests/fixtures/scenes/library/snowfield": "e7826b95",
     }
     for (const [at, hash] of Object.entries(main)) {
       const file = at.startsWith("looks/") ? resolve(__dirname, "../..", at, "wallpaper.scene.json") : resolve(__dirname, "../..", `${at}.scene.json`)

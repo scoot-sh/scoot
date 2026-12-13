@@ -40,7 +40,7 @@ Apply the look. The template renders into the active look under
 the reload runs:
 
 ```sh
-scoot look apply hearth
+scoot look apply linen
 ```
 
 Every target renders before anything is recorded, under the same swap

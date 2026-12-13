@@ -11,7 +11,7 @@ import { resolvePos } from "../src/wallpaper/anchors"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec, type DesktopGeometry } from "../src/wallpaper/render"
 import { describeCatalog, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
-import { sceneByName } from "../src/wallpaper/library"
+import { sceneByName } from "./library-scenes"
 import { BAR_CLEAR } from "../src/wallpaper/places/bridge"
 import { state } from "../src/state"
 

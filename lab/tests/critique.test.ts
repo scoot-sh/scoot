@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { critique, generateLook } from "../src/design"
 import { applyPreset, state } from "../src/state"
 import { PRESETS } from "../src/tokens/presets"
+import { addSceneLook, SCENE_LOOK } from "./scene-look"
 import { validateSpec } from "../src/wallpaper/spec"
 import { CATALOG } from "../src/wallpaper/catalog"
 import { drawnPairs, selectedRow } from "../src/scene/drawn"
@@ -15,7 +16,8 @@ import { rng } from "../src/wallpaper/svg"
 beforeEach(() => {
   state.drafts = {}
   state.fidelity = "aspirational"
-  applyPreset("hearth", "a", { fresh: true })
+  addSceneLook()
+  applyPreset(SCENE_LOOK, "a", { fresh: true })
 })
 
 const themeA = (mode: "native" | "aspirational") => buildTheme(state.look, state.desktop, state.basePreset, mode)

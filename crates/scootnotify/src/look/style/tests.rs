@@ -43,7 +43,7 @@ fn shipped_looks() -> Vec<(String, Color, Color)> {
             role("foreground", "foreground"),
         ));
     }
-    assert!(out.len() >= 8, "every shipped look read: {}", out.len());
+    assert!(out.len() >= 2, "every shipped look read: {}", out.len());
     out
 }
 
