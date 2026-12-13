@@ -238,7 +238,14 @@ fn secret_mode_never_filters_or_highlights_on_the_secret() {
 #[cfg(target_os = "linux")]
 #[test]
 fn keystrokes_allocate_nothing_after_warm_up() {
-    let lines: Vec<String> = (0..3000).map(|index| format!("line-{index:05}")).collect();
+    // Every other line carries cliphist's `id<TAB>` column, so the drawn
+    // rows' tab expansion is pinned too.
+    let lines: Vec<String> = (0..3000)
+        .map(|index| match index % 2 {
+            0 => format!("{index}\tline-{index:05}"),
+            _ => format!("line-{index:05}"),
+        })
+        .collect();
     let mut ui = DmenuUi::open(lines, 10, false, false);
     // Warm up every buffer: long queries, reranks, scrolls, highlights.
     for query in [
@@ -416,4 +423,140 @@ fn a_password_pick_carries_no_copy_of_the_secret() {
     ui.key(0, false, "s3cret!");
     assert_eq!(ui.key(KEY_RETURN, false, ""), Outcome::Print(Print::Secret));
     assert_eq!(ui.key(KEY_RETURN, true, ""), Outcome::Print(Print::Secret));
+}
+
+/// cliphist's `list` shape: `id<TAB>text`, newest first.
+fn clipboard_history() -> DmenuUi {
+    DmenuUi::open(
+        lines::split_input(b"4\tthree-third\n3\ttwo-second\n2\tone-first\n1\tpersist-one\n"),
+        10,
+        true,
+        false,
+    )
+}
+
+#[test]
+fn a_tab_in_a_line_draws_as_spacing_between_the_columns() {
+    let ui = clipboard_history();
+    assert_eq!(ui.row_text(0), "4       three-third");
+    assert_eq!(ui.row_text(3), "1       persist-one");
+    // A row past the end still draws nothing.
+    assert_eq!(ui.row_text(4), "");
+    // Lines without a tab draw as they arrived.
+    let plain = three();
+    assert_eq!(plain.row_text(0), "firefox");
+}
+
+#[test]
+fn a_tab_bearing_pick_prints_the_input_line_byte_for_byte() {
+    let mut ui = clipboard_history();
+    assert_eq!(
+        ui.key(KEY_RETURN, false, ""),
+        Outcome::Print(Print::Line(0))
+    );
+    assert_eq!(ui.line(0), Some("4\tthree-third"));
+    assert_eq!(ui.click(2), Outcome::Print(Print::Line(2)));
+    assert_eq!(ui.line(2), Some("2\tone-first"));
+    // Filtered, the pick is still the stdin line, tab and all.
+    let mut ui = clipboard_history();
+    ui.key(0, false, "two");
+    assert_eq!(
+        ui.key(KEY_RETURN, false, ""),
+        Outcome::Print(Print::Line(1))
+    );
+    assert_eq!(ui.line(1), Some("3\ttwo-second"));
+}
+
+#[test]
+fn highlights_sit_on_the_matched_letters_after_a_tab() {
+    let mut ui = clipboard_history();
+    for c in "three".chars() {
+        let mut piece = [0u8; 4];
+        ui.key(0, false, c.encode_utf8(&mut piece));
+    }
+    let row = (0..ui.list().count())
+        .find(|row| ui.row_text(*row).contains("three"))
+        .expect("the three row is shown");
+    let drawn = ui.row_text(row);
+    let spans = ui.list().highlights_for(row);
+    assert!(!spans.is_empty(), "the match is highlighted");
+    let lit: String = spans
+        .iter()
+        .map(|(lo, hi)| &drawn[*lo as usize..*hi as usize])
+        .collect();
+    assert_eq!(lit, "three", "spans {spans:?} on {drawn:?}");
+}
+
+#[test]
+fn rows_scrolled_into_view_draw_their_tabs_and_highlights() {
+    let input: String = (0..40)
+        .map(|index| format!("{index}\tentry-{index}\n"))
+        .collect();
+    let mut ui = DmenuUi::open(lines::split_input(input.as_bytes()), 5, false, false);
+    // Keys that move the window.
+    ui.key(scootui::entry::KEY_PAGE_DOWN, false, "");
+    ui.key(scootui::entry::KEY_PAGE_DOWN, false, "");
+    for row in ui.list().visible_range() {
+        assert!(
+            !ui.row_text(row).contains('\t') && ui.row_text(row).contains("  entry-"),
+            "row {row}: {:?}",
+            ui.row_text(row)
+        );
+    }
+    // The wheel moves it too.
+    for _ in 0..7 {
+        ui.scroll(false);
+    }
+    let first = ui.list().first_visible();
+    assert!(first > 10, "the wheel scrolled: {first}");
+    let id = first.to_string();
+    let pad = " ".repeat(8 - id.len());
+    assert_eq!(ui.row_text(first), format!("{id}{pad}entry-{id}"));
+    // Ctrl+End to the bottom.
+    ui.key(scootui::entry::KEY_END, true, "");
+    assert_eq!(ui.row_text(39), "39      entry-39");
+
+    // A filtered list moved past its first window keeps its highlights.
+    let mut ui = DmenuUi::open(lines::split_input(input.as_bytes()), 5, false, false);
+    for c in "entry".chars() {
+        let mut piece = [0u8; 4];
+        ui.key(0, false, c.encode_utf8(&mut piece));
+    }
+    for _ in 0..12 {
+        ui.key(scootui::entry::KEY_DOWN, false, "");
+    }
+    let row = ui.list().selected().expect("a selection");
+    assert!(!ui.list().visible_range().contains(&0), "the window moved");
+    let drawn = ui.row_text(row);
+    let lit: String = ui
+        .list()
+        .highlights_for(row)
+        .iter()
+        .map(|(lo, hi)| &drawn[*lo as usize..*hi as usize])
+        .collect();
+    assert_eq!(lit, "entry", "row {row}: {drawn:?}");
+}
+
+#[test]
+fn odd_tab_lines_never_panic() {
+    let long_tabs = "\t".repeat(lines::MAX_LINE_BYTES);
+    let wide = format!("\t{}", "\u{e9}".repeat(2047));
+    let input = format!("\t\n\t\t\n\u{e9}\t\u{1f600}\n{long_tabs}\n{wide}\n\tx\t\n");
+    let mut ui = DmenuUi::open(lines::split_input(input.as_bytes()), 10, false, false);
+    for query in ["", "x", "\u{e9}", " ", "\u{1f600}", "e"] {
+        while !ui.query().is_empty() {
+            ui.key(scootui::entry::KEY_BACKSPACE, false, "");
+        }
+        if !query.is_empty() {
+            ui.key(0, false, query);
+        }
+        for row in ui.list().visible_range() {
+            let drawn = ui.row_text(row);
+            assert!(drawn.len() <= lines::MAX_LINE_BYTES);
+            assert!(!drawn.contains('\t'));
+            for (lo, hi) in ui.list().highlights_for(row) {
+                assert!(drawn.get(*lo as usize..*hi as usize).is_some());
+            }
+        }
+    }
 }

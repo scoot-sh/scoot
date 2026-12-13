@@ -2865,9 +2865,9 @@ jobs:
       # a fixed seed, so a run is the same run every time, from the seed
       # corpus and every past finding (`regressions/`). Compiling them is
       # half the point: they build the parser, the expander, the matcher,
-      # the history reader and the dmenu stdin splitter by `#[path]`, so
-      # a refactor that breaks those includes fails here, not on the
-      # next person to fuzz. Stable
+      # the history reader, the dmenu stdin splitter and its tab expansion
+      # by `#[path]`, so a refactor that breaks those includes fails here,
+      # not on the next person to fuzz. Stable
       # toolchain, no sanitizer (`-s none`), as the fuzz README runs it;
       # cargo-fuzz from the pinned nixpkgs. A finding prints its input in
       # base64, since the runner's disk is gone after the job.
