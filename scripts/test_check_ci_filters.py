@@ -135,7 +135,7 @@ CASES = {
     # determinism job (lab-gl); the sources also build the /lab/ bundle
     "lab/src/wallpaper/gl/terrain.ts": {"lab", "lab_gl", "docs_site"},
     "lab/src/wallpaper/prims.ts": {"lab", "lab_gl", "docs_site"},
-    "lab/src/scenes/silk.scene.json": {"lab", "lab_gl", "docs_site"},
+    "lab/tests/fixtures/scenes/library/silk.scene.json": {"lab", "lab_gl"},
     "lab/src/tokens/color.ts": {"lab", "lab_gl", "docs_site"},
     "lab/src/tokens/delta-e.ts": {"lab", "lab_gl", "docs_site"},
     "lab/scripts/bake.cjs": {"lab", "lab_gl"},

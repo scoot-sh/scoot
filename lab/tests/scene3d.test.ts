@@ -20,7 +20,7 @@ import { SCENE3D_LIMITS } from "../src/wallpaper/gl/scene3d/layer"
 import { bytesHash, catmullRom, MeshBuilder, roundedRect, type PropMesh, type Vec3 } from "../src/wallpaper/gl/scene3d/mesh"
 import { buildProp, propCounts, propLayout, PROPS } from "../src/wallpaper/gl/scene3d/props/index"
 import { clip, keyDirection, nodeCorners, sceneModel, shadowOutside, solveView, toScreen, windowSource } from "../src/wallpaper/gl/scene3d/view"
-import { SCENES } from "../src/wallpaper/library"
+import { SCENES } from "./library-scenes"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
@@ -610,7 +610,7 @@ describe("the job and its geometry", () => {
 
 describe("the scene library's Side B", () => {
   it("validates, re-themes by roles only and lands its turntable on the focus", () => {
-    const text = readFileSync(resolve(__dirname, "../src/scenes/side-b.scene.json"), "utf8")
+    const text = readFileSync(resolve(__dirname, "./fixtures/scenes/library/side-b.scene.json"), "utf8")
     expect(text).not.toMatch(/#[0-9a-fA-F]{6}/)
     const lib = SCENES.find((s) => s.name === "side-b")!
     expect(lib.gl).toBe(true)

@@ -13,7 +13,7 @@ import { jobKey, type GlJob, type ShaderJob, type TerrainJob } from "../src/wall
 import { fragmentSource, PRELUDE, PROGRAM_EVALS, PROGRAMS } from "../src/wallpaper/gl/programs"
 import { gradientNoise, pitchFor, terrainMesh } from "../src/wallpaper/gl/terrain"
 import { bitmapError, bitmapFor, ensureBitmaps, glSupport, NO_WEBGL, onBitmaps, setGlDrawer } from "../src/wallpaper/gl/bitmaps"
-import { SCENES } from "../src/wallpaper/library"
+import { SCENES } from "./library-scenes"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })

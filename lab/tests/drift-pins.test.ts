@@ -8,7 +8,7 @@ import { applyPreset, state } from "../src/state"
 import { buildTheme } from "../src/scene/theme"
 import { renderFor, wallPaletteOf } from "../src/scene/wallpaper"
 import { mixOklab } from "../src/tokens/color"
-import { sceneByName } from "../src/wallpaper/library"
+import { sceneByName } from "./library-scenes"
 import { validateSpec } from "../src/wallpaper/spec"
 
 beforeEach(() => {

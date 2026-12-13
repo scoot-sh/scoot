@@ -36,7 +36,7 @@
 //           (default: bake.cjs MAX_MB, which every valid scene passes up to
 //           4K). Any other --max-* flag is refused with both defaults.
 //
-// --scenes DIR  instead bake every library scene (src/scenes/*.scene.json) under
+// --scenes DIR  instead bake every library scene (tests/fixtures/scenes/library/*.scene.json) under
 //           each look in --looks (default afterglow,linen) to DIR/<scene>-<look>.webp
 //           at the shipped size; nothing under ../looks changes.
 //
@@ -60,7 +60,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
-const SCENES = path.join(__dirname, "..", "src", "scenes")
+const SCENES = path.join(__dirname, "..", "tests", "fixtures", "scenes", "library")
 const { SHIP, bakeJob, bakeLimits, closeBrowser, open, paletteOf, sha256, sourceOf } = require("./bake.cjs")
 const SIZES = [SHIP, [1920, 1080], [3840, 2160]]
 const { buildManifest, writeManifest } = require("./manifest.cjs")
@@ -106,7 +106,7 @@ async function main() {
           const bakeMs = Date.now() - t0
           fs.writeFileSync(path.join(scenesDir, `${scene}-${name}.webp`), buf)
           const source = await sourceOf(ctx, v.spec, palette, { w, h })
-          const m = manifest({ buf, scene: `lab/src/scenes/${scene}.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs, memory })
+          const m = manifest({ buf, scene: `lab/tests/fixtures/scenes/library/${scene}.scene.json`, specHash: specHash(v.spec), look: name, palette: sceneHash(palette), size: [w, h], source, glLayers: r.glLayers, bakeMs, memory })
           writeManifest(path.join(scenesDir, `${scene}-${name}.bake.json`), m)
           console.log(`${scene} under ${name}: ${w}x${h} ${(buf.length / 1024).toFixed(0)} KiB (${bakeMs} ms, ${r.gl.jobs.length} GL layer(s))`)
         }

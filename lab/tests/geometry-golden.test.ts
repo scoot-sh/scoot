@@ -29,7 +29,7 @@ import { validateSpec } from "../src/wallpaper/spec"
 
 const FIXTURE = resolve(__dirname, "fixtures/geometry-golden.json")
 const LOOKS = resolve(__dirname, "../../looks")
-const SCENES = resolve(__dirname, "../src/scenes")
+const SCENES = resolve(__dirname, "./fixtures/scenes/library")
 const REBASELINE = process.env.SCOOT_LAB_REBASELINE === "1"
 
 const sha = (view: ArrayBufferView) => createHash("sha256").update(new Uint8Array(view.buffer, view.byteOffset, view.byteLength)).digest("hex")

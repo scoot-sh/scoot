@@ -53,7 +53,7 @@ const bake = require("../scripts/bake.cjs") as {
   withDeadline: <T>(browser: { close: () => Promise<void> }, label: string, ms: number, fn: () => Promise<T>) => Promise<T>
 }
 const LOOKS = resolve(__dirname, "../../looks")
-const SCENES = resolve(__dirname, "../src/scenes")
+const SCENES = resolve(__dirname, "./fixtures/scenes/library")
 
 const toolchain = {
   chromium: "158.0.8127.88",

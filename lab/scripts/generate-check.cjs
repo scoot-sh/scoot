@@ -8,8 +8,8 @@
 //
 // DIST defaults to lab/dist; CHROME names a Chromium, as for
 // webmcp-check.cjs (whose server and launcher this shares). The checks:
-//   1. An image on a scene look (afterglow wearing the harbor library
-//      scene with a pinned color, then wallpaper.image set): Seeds keep the
+//   1. An image on a scene look (afterglow wearing a small scene of its
+//      own, sky, sun and ridges, with a pinned color, then wallpaper.image set): Seeds keep the
 //      image, say so, and the export ships the image, never the scene
 //      rendered under the image's name. The shipped looks wear photos, so
 //      each check composes that scene into the slot first.
@@ -18,7 +18,8 @@
 //      neither exports the composed file or its pinned color.
 //   4. Untouched seed fields show the slot's look's colors, and follow it
 //      when another look is applied.
-//   5. The Generate tab's variants survive a tab switch (Look and back),
+//   5. With no scene to start from, the Generate tab says so and Generate
+//      is off; with one composed, its variants survive a tab switch (Look and back),
 //      and the slot control is disabled while a sweep is held in flight.
 // Prints one JSON line and exits 1 on the first failed check.
 
@@ -63,17 +64,20 @@ function check(cond, what, detail) {
   if (!cond) throw new Error(`generate-check: FAIL: ${what}${detail === undefined ? "" : `: ${JSON.stringify(detail).slice(0, 600)}`}`)
 }
 
+/** The scene the checks compose: sky, sun and ridges (no WebGL), in roles. */
+const SCENE = { version: 1, seed: 3, layers: [{ type: "sky" }, { type: "sun" }, { type: "ridges" }] }
+
 async function wallpapers(page) {
-  const r = await page.evaluate(async () => {
+  const r = await page.evaluate(async (scene) => {
     const L = window.lab
     const SEEDS = { base: "#1b2a2f", accent: "#e8b04a", contrast: 60 }
     const out = {}
-    // A scene look in a slot: afterglow wearing a library scene that pins a color.
+    // A scene look in a slot: afterglow wearing a scene that pins a color.
     const sceneLook = async (slot) => {
       if (slot === "a") L.applyLook("afterglow", "a", { fresh: true })
       else L.compare("afterglow")
-      const r = await L.composeWallpaper({ ...L.presetScene("harbor").scene, pin: { "sky-top": "#4a3b6e" } }, slot)
-      if (!r.ok) throw new Error(`compose harbor into ${slot}: ${r.error}`)
+      const r = await L.composeWallpaper({ ...scene, pin: { "sky-top": "#4a3b6e" } }, slot)
+      if (!r.ok) throw new Error(`compose the scene into ${slot}: ${r.error}`)
       return L.exportLook(slot).wallpaper
     }
     // 1. an image on a scene look
@@ -101,7 +105,7 @@ async function wallpapers(page) {
     L.compare(null)
     L.applyLook("afterglow", "a", { fresh: true })
     return out
-  })
+  }, SCENE)
   check(r.setImage && r.image.ok, "Seeds apply over an image", r.image)
   check(r.image.wallpaper === null && /beach\.jpg is an image, not a scene, so it is kept/.test(r.image.note ?? ""), "an image on a scene look is kept and the note says so", r.image)
   check(r.image.exported === "beach.jpg" && r.image.file === null, "the export ships the image, not the scene under its name", r.image)
@@ -117,7 +121,17 @@ async function wallpapers(page) {
 
 async function persistence(page) {
   const tiles = () => page.locator('[aria-label="Generated variants"] article').count()
+  await page.evaluate(() => window.lab.applyLook("afterglow", "a", { fresh: true }))
   await page.getByRole("tab", { name: "Generate" }).click()
+  // The shipped looks wear photos and the lab ships no scene library: with
+  // nothing to start from, the tab says so and Generate stays off.
+  const empty = await page.getByText("No scene to start from").count()
+  const offWhenEmpty = await page.getByRole("button", { name: "Generate variants" }).isDisabled()
+  check(empty === 1 && offWhenEmpty, "with no scene to start from, the tab says so and Generate is off", { empty, offWhenEmpty })
+  // A scene composed into the slot is then its own scene to start from.
+  const composed = await page.evaluate((scene) => window.lab.composeWallpaper(scene, "a").then((r) => r.ok), SCENE)
+  check(composed, "the scene composes into slot A")
+  await page.locator('[aria-label="Generate start scene"]').waitFor({ timeout: 10_000 })
   // Hold the sweep open: lab.sweep (the panel calls it through the same
   // object) waits for a gate, so the slot control is read while the sweep is
   // provably in flight, never after it ended.

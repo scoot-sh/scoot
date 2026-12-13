@@ -496,8 +496,8 @@ describe("renderer", () => {
       Array.isArray(v) ? v.map(reverse) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reverse(x)])) : v
     const files = [
       ...readdirSync(resolve(__dirname, "../../looks")).map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json")),
-      ...readdirSync(resolve(__dirname, "../src/scenes")).map((f) => resolve(__dirname, "../src/scenes", f)),
-      ...readdirSync(resolve(__dirname, "fixtures/scenes")).map((f) => resolve(__dirname, "fixtures/scenes", f)),
+      ...readdirSync(resolve(__dirname, "./fixtures/scenes/library")).map((f) => resolve(__dirname, "./fixtures/scenes/library", f)),
+      ...readdirSync(resolve(__dirname, "fixtures/scenes")).filter((f) => f.endsWith(".scene.json")).map((f) => resolve(__dirname, "fixtures/scenes", f)),
     ].filter((f) => existsSync(f))
     expect(files.length).toBeGreaterThan(8)
     for (const f of files) {

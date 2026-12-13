@@ -53,6 +53,14 @@ const reference = (card: string): Reveal[] => [{ tab: "Reference" }, { expand: c
 /** The editor head's slot switch: the token tabs edit slot B (the compare look). */
 const EDIT_B: More = { ui: { role: "radio", name: "Edit slot B" } }
 
+/**
+ * The Generate tab with a scene to start from: the shipped looks wear photos
+ * and the lab ships no scene library, so slot A first gets a small scene of
+ * its own (sky, sun, ridges), which the tab (and the Scene tab's Load) then
+ * offers.
+ */
+const WITH_SCENE: Reveal[] = [{ lab: "composeWallpaper", args: [{ version: 1, seed: 3, layers: [{ type: "sky" }, { type: "sun" }, { type: "ridges" }] }, "a"] }, { tab: "Generate" }]
+
 export const TOOL_UI: Record<string, ToolUi> = {
   // ui-sdk's tools: the page itself.
   snapshot: { page: "reads the page's accessibility tree" },
@@ -81,10 +89,10 @@ export const TOOL_UI: Record<string, ToolUi> = {
   lab_wallpaper_schema: { reference: "the JSON Schema of a scene spec", panel: region("Scene schema"), open: reference("Scene schema") },
   lab_validate_wallpaper: { ui: button("Validate scene"), open: [{ tab: "Scene" }], more: [{ ui: textbox("Scene JSON") }] },
   lab_compose_wallpaper: { ui: button("Apply to A"), open: [{ tab: "Scene" }], more: [{ ui: button("Apply to B") }] },
-  lab_preset_scene: { ui: button("Load scene"), open: [{ tab: "Scene" }], more: [{ ui: combobox("Scene to load") }] },
-  lab_list_scenes: { ui: combobox("Generate start scene"), open: [{ tab: "Generate" }] },
+  lab_preset_scene: { ui: button("Load scene"), open: [WITH_SCENE[0]!, { tab: "Scene" }], more: [{ ui: combobox("Scene to load") }] },
+  lab_list_scenes: { ui: combobox("Generate start scene"), open: WITH_SCENE },
   lab_generate_scene: { ui: combobox("Generate style"), open: [{ tab: "Generate" }] },
-  lab_sweep: { ui: button("Generate variants"), open: [{ tab: "Generate" }] },
+  lab_sweep: { ui: button("Generate variants"), open: WITH_SCENE },
   // Chunked reads (offset, length) are how an agent's transport carries the file; a download takes it whole.
   lab_wallpaper_file: {
     ui: button("Generate download WebP"),

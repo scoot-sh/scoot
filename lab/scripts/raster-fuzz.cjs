@@ -534,9 +534,9 @@ const FIXED = {
   terrain_mesas_flat_steep: { version: 1, layers: [{ type: "terrain3d", shape: "mesas", octaves: 8, ridged: 1, valley: 0, scale: 2, amp: 2, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, terraces: 12, ledge: 0.05, cap: 0.1, strata: 24, detail: 260 }] },
   terrain_snow_golden: { version: 1, layers: [{ type: "terrain3d", shape: "snowfield", octaves: 8, amp: 4, hour: "golden", elevation: 3, detail: 280 }] },
   terrain_snow_low: { version: 1, layers: [{ type: "terrain3d", shape: "snowfield", octaves: 8, amp: 8, scale: 8, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0, valley: 0, hour: "blue", detail: 255 }] },
-  scene_dune_sea: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/dune-sea.scene.json"), "utf8")),
-  scene_mesa_dusk: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/mesa-dusk.scene.json"), "utf8")),
-  scene_snowfield: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/snowfield.scene.json"), "utf8")),
+  scene_dune_sea: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library/dune-sea.scene.json"), "utf8")),
+  scene_mesa_dusk: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library/mesa-dusk.scene.json"), "utf8")),
+  scene_snowfield: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library/snowfield.scene.json"), "utf8")),
   // rain: over the whole canvas at its densest and largest with every streak
   // (its per-pixel work does not depend on density or size: every pixel
   // tests its 3x3 cells in both layers), at its defaults, in a band, and the
@@ -621,7 +621,7 @@ const FIXED = {
   // Observatories at the largest size, as many as the layer cap allows.
   observatory24: { version: 1, layers: rep(24, (i) => ({ type: "building", kind: "observatory", x: i / 24, on: "y", y: 0.9, size: 4, slit: 1 })) },
   // The library scene itself.
-  observatory_scene: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../src/scenes/observatory.scene.json"), "utf8")),
+  observatory_scene: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library/observatory.scene.json"), "utf8")),
   // skyline (places/skyline.ts): the most windows, the most towers, the
   // tallest land, alone, mirrored, stacked to the budget, and the harbor scene.
   skyline_max: { version: 1, layers: [{ type: "skyline", bands: 4, count: 120, height: 900, landmarkHeight: 1000, windows: 1, clusters: 0, roof: 1, mist: 1 }] },

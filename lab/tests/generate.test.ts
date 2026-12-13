@@ -7,7 +7,7 @@ import { RASTER_CEILING_MS, resetRefusals, setBitmapStore, setRasterBackend, typ
 import { NO_WEBGL, setGlDrawer } from "../src/wallpaper/gl/bitmaps"
 import { LIGHT_KEYS } from "../src/wallpaper/gl/light"
 import { specFile, type SceneSpec } from "../src/wallpaper/spec"
-import { addSceneLook, SCENE_LOOK, SECOND_SCENE_LOOK } from "./scene-look"
+import { addFixtureSceneLook, addSceneLook, SCENE_LOOK, SECOND_SCENE_LOOK } from "./scene-look"
 
 const saved = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = {
@@ -35,6 +35,9 @@ beforeAll(async () => {
   // The shipped looks wear photos: two catalog looks that wear scenes stand in.
   addSceneLook(SCENE_LOOK)
   addSceneLook(SECOND_SCENE_LOOK)
+  // The lab ships no library scene: the scenes these tests need (a pixel
+  // filter, a flat subject, WebGL terrain) come as looks' own.
+  for (const scene of ["pixel-dusk", "flat-planet", "snowfield"]) addFixtureSceneLook(scene)
 })
 
 beforeEach(async () => {
@@ -53,8 +56,9 @@ const ok = <T extends { ok: boolean }>(r: T) => {
 }
 
 describe("start scenes", () => {
-  it("lists the slot's own scene, each look's and the library's, marking WebGL and terrain", () => {
+  it("lists the slot's own scene and each look's, marking WebGL and terrain", () => {
     const list = g.startScenes("a")
+    expect(list.some((s) => s.origin === "library")).toBe(false)
     expect(list[0]).toMatchObject({ value: "current", origin: "current" })
     expect(list.some((s) => s.origin === "look" && s.value === SECOND_SCENE_LOOK)).toBe(true)
     const terrain = list.filter((s) => s.terrain)
@@ -126,9 +130,11 @@ describe("terrain shape and hour", () => {
   it("generateScene refuses shape and hour for a scene without terrain", () => {
     expect(g.generateScene({ from: SECOND_SCENE_LOOK, hour: "golden" })).toMatchObject({ ok: false, error: expect.stringContaining("no") })
   })
-  it("every library terrain scene takes every shape and hour", () => {
+  it("every terrain scene takes every shape and hour", () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), true)
-    for (const s of g.startScenes("a").filter((x) => x.terrain && x.origin === "library"))
+    const terrains = g.startScenes("a").filter((x) => x.terrain && x.origin === "look")
+    expect(terrains.length).toBeGreaterThan(0)
+    for (const s of terrains)
       for (const shape of ["mountains", "dunes", "mesas", "snowfield"])
         for (const hour of ["day", "golden", "blue"]) {
           const r = g.generateScene({ from: s.value, shape, hour })
@@ -165,9 +171,9 @@ describe("the generated spec and its refusals", () => {
     expect(r.ok).toBe(false)
     expect((r as { errors: string[] }).errors.join(" ")).toMatch(/bar/)
   })
-  it("a WebGL-only library scene without WebGL2 says so", () => {
+  it("a WebGL-only scene without WebGL2 says so", () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), false)
-    const gl = g.startScenes("a").find((s) => s.gl && s.origin === "library")!
+    const gl = g.startScenes("a").find((s) => s.gl && s.origin === "look")!
     expect(g.generateScene({ from: gl.value })).toEqual({ ok: false, error: NO_WEBGL })
     expect(g.generateScene({ from: SECOND_SCENE_LOOK }).ok).toBe(true)
   })
@@ -421,7 +427,7 @@ describe("a seeded look carries none of its base look's colors", () => {
   })
   it("a redraw that is refused keeps the old picture, repaints the colors, and gives the reason", async () => {
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), true)
-    const gl = g.startScenes("a").find((s) => s.gl && s.origin === "library")!
+    const gl = g.startScenes("a").find((s) => s.gl && s.origin === "look")!
     const spec = ok(g.generateScene({ from: gl.value })).spec
     expect((await d.composeWallpaper(spec, "a")).ok).toBe(true)
     setGlDrawer(async () => ({ url: "data:,", ms: 0 }), false)
@@ -504,7 +510,6 @@ describe("pinned roles", () => {
     expect(g.pinsFit("current", "a")).toBe(true)
     expect(g.pinsFit(SCENE_LOOK, "a")).toBe(true)
     expect(g.pinsFit(SECOND_SCENE_LOOK, "a")).toBe(false)
-    expect(g.pinsFit("pixel-dusk", "a")).toBe(false)
     expect(g.pinsFit("current", "b")).toBe(false)
     await lab.generateFromSeeds({ base: "#1b2a2f", accent: "#e8b04a" })
     expect(g.pinsFit("current", "a")).toBe(false)

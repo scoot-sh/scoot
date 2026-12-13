@@ -8,7 +8,8 @@
 // URL defaults to http://localhost:5423/. CHROME names a Chromium binary if
 // Playwright's own is not installed. It prints, as tab-separated rows:
 //
-//   - each shipped look's own scene, then each library scene composed under
+//   - each shipped look's old scene, then each of the scene engine's test
+//     scenes (tests/fixtures/scenes/) composed under
 //     afterglow and under linen (native mode): the metrics lab.critique()
 //     reports in wallpaper.image (the worst busyness of the one-window and
 //     two-columns layouts, the focal share, each subject's thumbnail
@@ -18,7 +19,7 @@
 //   - lab.critique() wall time (median of 5 after a warm-up) and the metric
 //     pass alone (measure() on the 480 px pixels, median of 20);
 //   - lab.sweep() over 8 seeds at 480 px of afterglow's scene (with and
-//     without the PNGs) and of the ember-range library scene (GL);
+//     without the PNGs) and of the ember-range test scene (GL);
 //   - each look's response sizes: its preview's two images at 480 and 640
 //     px, and how many of 8 sweep previews fit under the response cap.
 //
@@ -31,6 +32,14 @@ const path = require("node:path")
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
 const OUT = process.argv[3] ?? null
 const LOOKS = ["afterglow", "linen"]
+// The lab ships no scene library and the shipped looks wear photos: the
+// scene engine's test scenes stand in, read here and handed to the page.
+const FIXTURES = path.join(__dirname, "../tests/fixtures/scenes")
+const LIBRARY = Object.fromEntries(
+  fs.readdirSync(path.join(FIXTURES, "library")).filter((f) => f.endsWith(".scene.json")).map((f) => [f.replace(/\.scene\.json$/, ""), JSON.parse(fs.readFileSync(path.join(FIXTURES, "library", f), "utf8"))]),
+)
+/** The scene each look was drawn from before its photo. */
+const OWN = Object.fromEntries(LOOKS.map((l) => [l, JSON.parse(fs.readFileSync(path.join(FIXTURES, `${l}-generated.scene.json`), "utf8"))]))
 
 async function main() {
   const { chromium } = require("playwright")
@@ -40,16 +49,16 @@ async function main() {
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(URL_)
   await page.waitForFunction(() => !!window.lab)
-  const rows = await page.evaluate(async (LOOKS) => {
+  const rows = await page.evaluate(async ({ LOOKS, LIBRARY }) => {
     const L = window.lab
-    const scenes = L.listScenes().scenes.filter((s) => s.origin === "library").map((s) => s.name)
+    const scenes = Object.keys(LIBRARY)
     const cases = [...LOOKS.map((look) => ({ look, scene: null })), ...scenes.flatMap((scene) => ["afterglow", "linen"].map((look) => ({ look, scene })))]
     const out = []
     for (const c of cases) {
       L.applyLook(c.look, "a", { fresh: true })
       L.setFidelity("native")
       if (c.scene) {
-        const r = await L.composeWallpaper(L.presetScene(c.scene).scene)
+        const r = await L.composeWallpaper(LIBRARY[c.scene])
         if (!r.ok) {
           out.push({ ...c, error: r.error })
           continue
@@ -74,11 +83,11 @@ async function main() {
       })
     }
     return out
-  }, LOOKS)
+  }, { LOOKS, LIBRARY })
   console.log(["look", "scene", "busy", "focal", "thumb", "band", "grain", "drift", "issues"].join("\t"))
   for (const r of rows) console.log(r.error ? `${r.look}\t${r.scene ?? "(own)"}\tERROR ${r.error}` : [r.look, r.scene ?? "(own)", r.busy, r.focal, r.thumb, r.band, r.grain, r.drift, r.issues.join(" | ") || "-"].join("\t"))
 
-  const timing = await page.evaluate(async () => {
+  const timing = await page.evaluate(async (LIBRARY) => {
     const L = window.lab
     const S = await import("/src/critique/score.ts")
     const P = await import("/src/critique/picture.ts")
@@ -92,7 +101,7 @@ async function main() {
     for (const [label, look, scene] of [["afterglow", "afterglow", null], ["afterglow + silk (GL)", "afterglow", "silk"]]) {
       L.applyLook(look, "a", { fresh: true })
       L.setFidelity("native")
-      if (scene) await L.composeWallpaper(L.presetScene(scene).scene)
+      if (scene) await L.composeWallpaper(LIBRARY[scene])
       await L.critique()
       const runs = []
       for (let i = 0; i < 5; i++) runs.push(await time(() => L.critique()))
@@ -109,15 +118,15 @@ async function main() {
       res[label] = { critique: Math.round(median(runs)), critiqueRuns: runs.map(Math.round), measure: Number(median(m).toFixed(1)) }
     }
     return res
-  })
+  }, LIBRARY)
   console.log("\ncritique timing (ms): median of 5 after a warm-up; measure(): median of 20")
   for (const [k, v] of Object.entries(timing)) console.log(`${k}\tcritique ${v.critique} (${v.critiqueRuns.join(", ")})\tmeasure ${v.measure}`)
 
-  const sweep = await page.evaluate(async () => {
+  const sweep = await page.evaluate(async ({ LIBRARY, OWN }) => {
     const L = window.lab
     L.applyLook("afterglow", "a", { fresh: true })
     L.setFidelity("native")
-    const spec = L.presetScene("afterglow").scene
+    const spec = OWN.afterglow
     const seeds = [1, 2, 3, 4, 5, 6, 7, 8]
     const t0 = performance.now()
     const a = await L.sweep({ spec, seeds })
@@ -125,7 +134,7 @@ async function main() {
     const t1 = performance.now()
     const b = await L.sweep({ spec, seeds: seeds.map((s) => s + 100), images: false })
     const without = performance.now() - t1
-    const ember = L.presetScene("ember-range").scene
+    const ember = LIBRARY["ember-range"]
     const t2 = performance.now()
     const g = await L.sweep({ spec: ember, seeds })
     const gl = performance.now() - t2
@@ -145,14 +154,14 @@ async function main() {
       })(),
       okB: b.ok,
     }
-  })
+  }, { LIBRARY, OWN })
   console.log(`\nsweep, afterglow's scene, 8 seeds at 480 px: ${sweep.withImages} ms with previews, ${sweep.without} ms without; ember-range (GL) 8 seeds with previews ${sweep.gl} ms`)
   console.log(`per variant ms: ${JSON.stringify(sweep.perVariant)}; ember-range: ${JSON.stringify(sweep.glPerVariant)}; preview bytes: ${JSON.stringify(sweep.bytes)}; issues per variant: ${JSON.stringify(sweep.issues)}; previews dropped by the response cap (afterglow, ember-range): ${JSON.stringify(sweep.dropped)}`)
 
   // Response sizes: each look's preview at 480 and 640 px (both images, in
   // base64 characters), and how many of 8 sweep previews of its own scene
   // fit under the response cap.
-  const sizes = await page.evaluate(async (LOOKS) => {
+  const sizes = await page.evaluate(async ({ LOOKS, OWN }) => {
     const L = window.lab
     const out = []
     for (const look of LOOKS) {
@@ -162,13 +171,13 @@ async function main() {
       for (const width of [480, 640]) {
         const p = await L.preview({ width })
         row[`preview${width}`] = p.ok ? p.desktop.length + (p.wallpaper?.length ?? 0) + (p.wallpaper === null ? " (wallpaper dropped)" : "") : p.error
-        const s = await L.sweep({ spec: L.presetScene(look).scene, seeds: [1, 2, 3, 4, 5, 6, 7, 8], width })
+        const s = await L.sweep({ spec: OWN[look], seeds: [1, 2, 3, 4, 5, 6, 7, 8], width })
         row[`kept${width}`] = s.ok ? s.variants.filter((v) => v.preview).length : s.error
       }
       out.push(row)
     }
     return out
-  }, LOOKS)
+  }, { LOOKS, OWN })
   console.log("\nresponse sizes: preview = both images' base64 characters; kept = sweep previews of 8 kept under the cap")
   console.log(["look", "preview480", "preview640", "kept480", "kept640"].join("\t"))
   for (const r of sizes) console.log([r.look, r.preview480, r.preview640, r.kept480, r.kept640].join("\t"))

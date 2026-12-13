@@ -89,7 +89,7 @@ describe("class: material, 4", () => {
     ])
   })
   it("keeps the research's woodblock chain (its shipped stages) in order and in budget over the example scene", () => {
-    const scene = JSON.parse(readFileSync(new URL("../src/scenes/paper-hills.scene.json", import.meta.url), "utf8"))
+    const scene = JSON.parse(readFileSync(new URL("./fixtures/scenes/library/paper-hills.scene.json", import.meta.url), "utf8"))
     const chain = [
       { type: "quantize", ramp: ["ink", "ground", "paper"], steps: 3, dither: "none", layers: "solid" },
       { type: "paper", light: "focus", shadow: 0.3, depth: 12 },

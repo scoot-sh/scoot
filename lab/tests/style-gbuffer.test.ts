@@ -42,9 +42,9 @@ const render = (spec: SceneSpec, size = { w: 640, h: 360 }, gl?: Parameters<type
 const probed = (raw: Record<string, unknown>, stage: Record<string, unknown> = { type: "idprobe" }) => valid({ ...raw, grain: 0, style: [stage] })
 
 const SCENE_FILES = [
-  ...readdirSync(resolve(__dirname, "../src/scenes")).map((f) => resolve(__dirname, "../src/scenes", f)),
+  ...readdirSync(resolve(__dirname, "./fixtures/scenes/library")).map((f) => resolve(__dirname, "./fixtures/scenes/library", f)),
   ...readdirSync(resolve(__dirname, "../../looks")).map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json")).filter((f) => existsSync(f)),
-  ...readdirSync(resolve(__dirname, "fixtures/scenes")).map((f) => resolve(__dirname, "fixtures/scenes", f)),
+  ...readdirSync(resolve(__dirname, "fixtures/scenes")).filter((f) => f.endsWith(".scene.json")).map((f) => resolve(__dirname, "fixtures/scenes", f)),
 ]
 const readScene = (f: string) => JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>
 

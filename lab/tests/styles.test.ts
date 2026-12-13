@@ -17,7 +17,7 @@ import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, validateSpec } fr
 import { bmpStrip, MAX_DEVICE_CELL, pixelGrid, rampOf } from "../src/wallpaper/filters"
 import { EMBLEMS } from "../src/wallpaper/emblems"
 import { hexToOklab } from "../src/tokens/color"
-import { SCENES, sceneByName } from "../src/wallpaper/library"
+import { SCENES } from "./library-scenes"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light", terminal: ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75"] })
@@ -43,12 +43,8 @@ describe("the style layer types", () => {
       expect(d.primitives.find((p) => p.type === t)?.wraps, t).toBe(FILTERS.includes(t))
     }
     expect(Object.keys(d.styles)).toEqual(["flat", "duotone", "lineart", "pixel"])
-    // Every library scene a recipe names exists, so lab.presetScene finds it.
-    for (const [style, text] of Object.entries(d.styles)) {
-      const m = text.match(/Library: ([^.]+)\.$/)
-      expect(m, style).not.toBeNull()
-      for (const name of m![1]!.split(",").map((x) => x.trim())) expect(sceneByName(name), `${style}: ${name}`).toBeDefined()
-    }
+    // The lab ships no library scene, so no recipe points at one.
+    for (const [style, text] of Object.entries(d.styles)) expect(text, style).not.toMatch(/Library:/)
   })
   it("cost something, by their own terms", () => {
     const own = (layers: unknown[]) => rasterCost(spec(layers).layers)
@@ -300,7 +296,7 @@ describe("determinism and the library", () => {
     const b = renderSpec(spec(layers), dark, defaultGeometry(2560, 1440), { w: 2560, h: 1440 }).svg
     expect(a).toBe(b)
   })
-  it("ships at least one library scene per style, each valid, each honoring all three compositions", () => {
+  it("has at least one test scene per style, each valid, each honoring all three compositions", () => {
     const uses = (t: string) => SCENES.filter((s) => s.scene.layers.some((l) => l.type === t)).map((s) => s.name)
     expect(uses("emblem").length).toBeGreaterThanOrEqual(1)
     expect(uses("duotone").length).toBeGreaterThanOrEqual(1)

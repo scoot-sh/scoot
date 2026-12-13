@@ -36,7 +36,7 @@ const bake = require("../scripts/bake.cjs") as {
 }
 const jobsTs = (await import("../src/wallpaper/gl/jobs")) as { jobKey: (j: GlJob) => string }
 const LOOKS = resolve(__dirname, "../../looks")
-const SCENES = resolve(__dirname, "../src/scenes")
+const SCENES = resolve(__dirname, "./fixtures/scenes/library")
 const palette = derivePalette({ background: "#101418", foreground: "#e8e4dc", accent: "#d08040", polarity: "dark" } as never)
 const geo = defaultGeometry(1920, 1080)
 const size = { w: 1920, h: 1080 }

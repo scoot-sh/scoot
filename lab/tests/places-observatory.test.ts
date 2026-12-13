@@ -397,7 +397,7 @@ describe("the validator and the agent surface", () => {
     expect(r.subjects.map((s) => s.type)).toEqual(["building"])
   })
   it("ships a library scene with an observatory under star trails", () => {
-    const raw = JSON.parse(readFileSync(resolve(__dirname, "../src/scenes/observatory.scene.json"), "utf8"))
+    const raw = JSON.parse(readFileSync(resolve(__dirname, "./fixtures/scenes/library/observatory.scene.json"), "utf8"))
     const v = validateSpec(raw)
     expect(v.errors).toEqual([])
     expect(v.spec!.layers.some((l) => l.type === "building" && l.kind === "observatory")).toBe(true)
@@ -425,6 +425,5 @@ describe("the agent bridge", () => {
     const bad = lab.validateWallpaper({ version: 1, layers: [{ type: "building", kind: "cabin", slit: 1 }] }) as { ok: boolean; errors: string[] }
     expect(bad.ok).toBe(false)
     expect(bad.errors[0]).toContain("layers[0].slit: only for kind observatory")
-    expect(lab.presetScene("observatory")).toMatchObject({ ok: true, origin: "library" })
   })
 })

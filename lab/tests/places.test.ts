@@ -15,7 +15,7 @@ import { BAR_CLEAR, SKYLINE_PARAMS, skylineCeiling, windowBound } from "../src/w
 import { KEEP_CLEAR } from "../src/wallpaper/keepclear"
 import { ARCHETYPE, ARCHETYPES, ARCHETYPE_KEYS, withArchetype } from "../src/wallpaper/places/archetypes"
 import { buildLandmark } from "../src/wallpaper/places/landmark"
-import { sceneByName } from "../src/wallpaper/library"
+import { sceneByName } from "./library-scenes"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light" })

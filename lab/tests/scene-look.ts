@@ -60,3 +60,27 @@ export function withBarAppColors<L extends { apps?: Record<string, unknown> }>(l
   }
   return copy
 }
+
+/**
+ * Add a catalog look named after one of the engine's test scenes
+ * (fixtures/scenes/library/<scene>.scene.json), wearing it over `base`'s
+ * tokens, and return it. The lab ships no library scene, so a test that
+ * needs a particular scene (a WebGL one, terrain, a style) reaches it as a
+ * look's own scene.
+ */
+export function addFixtureSceneLook(scene: string, base = "afterglow"): Preset {
+  const had = presetByName(scene)
+  if (had) return had
+  const from = presetByName(base)!
+  const look = structuredClone(from.look)
+  look.name = scene
+  look.title = scene
+  look.description = "A catalog look that wears one of the engine's test scenes."
+  look.wallpaper = { ...look.wallpaper, image: "wallpaper.webp" }
+  delete look.wallpaper.aspects
+  look.lab = { ...(look.lab ?? {}), "wallpaper-scene": validateSpec(readFileSync(resolve(__dirname, `fixtures/scenes/library/${scene}.scene.json`), "utf8")).spec! }
+  // An add-on, so the tests that walk the shipped looks never meet it.
+  const p: Preset = { name: scene, origin: "addon", look, source: "", desktop: structuredClone(from.desktop), assets: { "wallpaper.webp": `/looks/${scene}/wallpaper.webp` } }
+  PRESETS.push(p)
+  return p
+}

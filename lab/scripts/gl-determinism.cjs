@@ -37,7 +37,7 @@
 //           runner itself. A scene's own chain (Stipple dusk's quantize) is
 //           checked without the flag.
 //
-// Scenes default to every library scene (src/scenes/*.scene.json); a name
+// Scenes default to every library scene (tests/fixtures/scenes/library/*.scene.json); a name
 // that is a look (../looks/<name>) checks that look's own scene. The browser
 // is the bake's (scripts/bake.cjs): WebGL on SwiftShader (refused otherwise,
 // before any GL job), the 2D canvas on the CPU. CHROME names a Chromium
@@ -101,7 +101,7 @@ const CHAIN_IDS = [
 ]
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
-const SCENES = path.join(__dirname, "..", "src", "scenes")
+const SCENES = path.join(__dirname, "..", "tests", "fixtures", "scenes", "library")
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16)
 
 async function main() {

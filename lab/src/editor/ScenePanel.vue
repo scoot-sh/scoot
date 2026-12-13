@@ -27,17 +27,17 @@ const idMap = moduleRef<IdMapShown | null>(null)
 </script>
 
 <script setup lang="ts">
-// Scene: write a wallpaper scene spec as JSON. Load a look's or the
-// library's scene (lab.presetScene), edit it, then check it
+// Scene: write a wallpaper scene spec as JSON. Load slot A's own scene or
+// a look's (lab.presetScene), when one wears a scene, edit it, then check it
 // (lab.validateWallpaper) or draw it as slot A's or B's wallpaper
 // (lab.composeWallpaper): the calls lab_preset_scene,
 // lab_validate_wallpaper and lab_compose_wallpaper make. The Reference
 // tab's Scene catalog and Scene schema list what a spec may hold.
-import { computed, nextTick, ref, useId } from "vue"
+import { computed, nextTick, ref, useId, watchEffect } from "vue"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/vue/select"
 import { lab } from "../agent"
 import { state } from "../state"
-import { LIMITS } from "../wallpaper/spec.ts"
+import { LIMITS, usesGl } from "../wallpaper/spec.ts"
 import { fmt, parseSceneJson } from "./reference/format"
 import { drawIdMap, idCount } from "./reference/idmap"
 import IdMapResult from "./reference/IdMapResult.vue"
@@ -46,12 +46,22 @@ import Section from "./Section.vue"
 const id = useId()
 const area = ref<HTMLTextAreaElement | null>(null)
 const listed = lab.listScenes()
-const scenes = listed.ok ? listed.scenes : []
 const noGl = listed.ok && listed.webgl === false
-if (!chosen.value) chosen.value = scenes.find((s) => s.name === state.basePreset)?.name ?? scenes[0]?.name ?? ""
+/** The menu's value for slot A's own scene (one composed into it). */
+const OWN = "current"
+/** Slot A's own scene first, when it wears one, then each look's own. */
+const scenes = computed(() => {
+  const own = state.look.lab?.["wallpaper-scene"]
+  const looks = listed.ok ? listed.scenes.map((s) => ({ name: s.name, title: s.title, gl: s.gl })) : []
+  return own ? [{ name: OWN, title: "A's own scene", gl: usesGl(own) }, ...looks.filter((s) => s.name !== OWN)] : looks
+})
+watchEffect(() => {
+  if (!scenes.value.some((s) => s.name === chosen.value)) chosen.value = scenes.value.find((s) => s.name === state.basePreset)?.name ?? scenes.value[0]?.name ?? ""
+})
 
 function load() {
-  const r = lab.presetScene(chosen.value)
+  const own = chosen.value === OWN ? state.look.lab?.["wallpaper-scene"] : undefined
+  const r = own ? { ok: true as const, name: "A's own", scene: JSON.parse(JSON.stringify(own)) } : lab.presetScene(chosen.value)
   if (!r.ok) {
     status.value = `Not loaded: ${r.error}`
     return
@@ -61,7 +71,7 @@ function load() {
   idMap.value = null
   // A new text starts at its top left, not where the old one was scrolled to.
   void nextTick(() => area.value?.scrollTo(0, 0))
-  status.value = `Loaded ${r.name}'s scene (${r.origin === "look" ? "a look's own" : "the library's"}).`
+  status.value = `Loaded ${r.name}'s scene.`
 }
 
 /** The text as JSON, or a result that says where it stopped parsing. */
@@ -158,23 +168,26 @@ const variantNames = computed(() => {
 
 <template>
   <div class="stack">
-    <Section title="Load" note="Start from a look's own scene or one from the library. Loading replaces the text below.">
+    <Section title="Load" note="Start from slot A's own scene or a look's own. Loading replaces the text below.">
+      <p v-if="!scenes.length" class="help wide">
+        Nothing to load: slot A wears no scene, no look in the catalog wears one (the shipped looks wear photographs), and the lab ships no scene library. Write a scene below, or paste one.
+      </p>
       <div class="l-field wide">
         <label class="l-label">scene</label>
-        <Select v-model="chosen">
+        <Select v-model="chosen" :disabled="!scenes.length">
           <SelectTrigger aria-label="Scene to load" class="l-input l-select">
             <SelectValue />
             <span class="l-chev">▾</span>
           </SelectTrigger>
           <SelectContent class="l-menu">
             <SelectItem v-for="s in scenes" :key="s.name" :value="s.name" class="l-menu-item">
-              {{ s.title }} · {{ s.origin === "look" ? "look" : "library" }}{{ s.gl ? (noGl ? " (needs WebGL2, which this browser lacks)" : " (WebGL)") : "" }}
+              {{ s.title }}{{ s.gl ? (noGl ? " (needs WebGL2, which this browser lacks)" : " (WebGL)") : "" }}
             </SelectItem>
           </SelectContent>
         </Select>
       </div>
       <div class="wide row">
-        <button type="button" class="l-chip l-primary" @click="load">Load scene</button>
+        <button type="button" class="l-chip l-primary" :disabled="!scenes.length" @click="load">Load scene</button>
       </div>
     </Section>
 

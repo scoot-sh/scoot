@@ -13,7 +13,7 @@ import { describeCatalog, sceneJsonSchema, specFile, validateSpec } from "../src
 import { defaultDesktop } from "../src/tokens/desktop"
 import { defaultLayouts } from "../src/scene/visibility"
 import { PRESETS } from "../src/tokens/presets"
-import { SCENES } from "../src/wallpaper/library"
+import { SCENES } from "./library-scenes"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const minimal = (layers: unknown[], extra: Record<string, unknown> = {}) => ({ version: 1, seed: 1, ...extra, layers })
@@ -150,7 +150,7 @@ describe("keep-clear rules", () => {
     // empty; a shipped scene added later is checked here.
     for (const d of shipped) expect(validateSpec(readFileSync(resolve(looksDir, d, "wallpaper.scene.json"), "utf8")).errors, d).toEqual([])
     // The raw files, not library.ts's list (which drops a refused scene with a console error).
-    const dir = resolve(__dirname, "../src/scenes")
+    const dir = resolve(__dirname, "./fixtures/scenes/library")
     const files = readdirSync(dir).filter((f) => f.endsWith(".scene.json"))
     expect(files.length).toBeGreaterThanOrEqual(9)
     for (const f of files) expect(validateSpec(readFileSync(resolve(dir, f), "utf8")).errors, f).toEqual([])

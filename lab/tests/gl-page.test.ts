@@ -62,12 +62,11 @@ describe("a browser without WebGL2", () => {
     expect(lab.validateWallpaper(svgScene).ok).toBe(true)
     expect((await d.composeWallpaper(svgScene)).ok).toBe(true)
   })
-  it("lists the library's scenes and says this page has no WebGL", () => {
+  it("lists no library scenes and says this page has no WebGL", () => {
     const r = lab.listScenes()
     expect(r.webgl).toBe(false)
-    expect(r.scenes.filter((s) => s.origin === "library" && s.gl).length).toBeGreaterThanOrEqual(2)
-    const first = r.scenes.find((s) => s.origin === "library")!
-    expect(lab.presetScene(first.name)).toMatchObject({ ok: true, origin: "library" })
+    expect(r.scenes.filter((s) => s.origin === "library")).toEqual([])
+    expect(lab.presetScene("harbor")).toMatchObject({ ok: false })
   })
 })
 
