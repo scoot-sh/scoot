@@ -98,17 +98,19 @@ OUT/LOOK/
 A run writes into `runs/.STAMP.partial` and is renamed to `runs/STAMP`,
 with `latest` moved to it, only once everything succeeded. A run that
 fails leaves `latest` where it was and keeps its partial set for the
-logs. `STAMP` is the UTC start time.
+logs. `STAMP` is the UTC start time. Run one look at a time: a
+`--replace` deletes every other set of the look, including another run's
+partial set, and that run then stops without moving `latest`.
 
 The script only writes into an `OUT/LOOK` that it made itself (it holds
-`.promo-shots`) or that is empty. Anything else it refuses, so pick
-another `OUT`.
+`.promo-shots`) or that is empty, and refuses a `runs` that is a symlink.
+Anything else it refuses, so pick another `OUT`.
 
 | Option | Does |
 | --- | --- |
 | `--only NAME[,NAME...]` | shoots only those stills or clips, into a new set. `tour` re-stitches the tour from that run's clips, so `--only notification,tour` re-records one clip and rebuilds the tour |
 | `--replace` | once the new set is done, deletes the look's other sets, failed partials included. It deletes only directories holding `.promo-shots` and says which others it left. A run that fails deletes nothing |
-| `--stitch DIR` | re-makes the tour without a session. Given a look directory (`~/promo/afterglow`), it takes the newest copy of each tour clip across the finished sets and writes a new set holding only the tour. Given a `clips/` directory, it writes the tour there, and refuses if one exists |
+| `--stitch DIR` | re-makes the tour without a session. Given a look directory (`~/promo/afterglow`), it takes the newest copy of each tour clip across the finished sets (never a `.partial` one) and writes a new set holding only the tour, warning when those sets' `run.json` name a different look, config or bar. Given a `clips/` directory, it writes the tour there, and refuses if one exists |
 
 ```sh
 scripts/promo-shots.sh --only notification clips afterglow ~/promo
@@ -150,8 +152,8 @@ To try something without editing the checkout:
 
 | Argument | Does |
 | --- | --- |
-| a path as `LOOK` | uses that look directory (any argument holding a `/`, such as `./dusk` or `~/looks/dusk`). It goes in under the `name` its `look.toml` gives, shadowing a shipped look of that name, and the set is written to `OUT/NAME` |
-| `--config FILE` | your scoot `config.toml`, merged into the session's. The script still sets `[output] scale`, `[layout] column_widths` and `default_column_width`, and the clips' `[virtual_input]`, and drops `[[outputs]]`, since the shots depend on them. Everything else passes through. Clips press the default binds, so a config that rebinds them changes what a clip does |
+| a path as `LOOK` | uses that look directory (any argument holding a `/`, such as `./dusk` or `~/looks/dusk`). It goes in under the `name` its `look.toml` gives, shadowing a shipped look of that name, and the set is written to `OUT/NAME`. Symlinks inside it are followed and the files they point at copied in. A look named like a shipped one shares its `OUT/NAME`, so `--replace` there deletes the shipped look's sets too; give your copy its own name |
+| `--config FILE` | your scoot `config.toml`, merged into the session's. The script still sets `[output] scale`, `[layout] column_widths` and `default_column_width`, and the clips' `[virtual_input]`, and drops `[[outputs]]` and `[autostart]`, since the shots depend on them (the script starts the bar, wallpaper and notifications itself; an autostarted bar would be up before the opening shows it arriving). Everything else passes through. Clips press the default binds, so a config that rebinds them changes what a clip does |
 | `--bar FILE` | your scootbar `bar.toml`. scootbar must accept it (`scootbar daemon --check`) or the run stops |
 
 ```sh

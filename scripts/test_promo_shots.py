@@ -234,6 +234,14 @@ class PromoShotsOverrides(unittest.TestCase):
         self.assertEqual(config["virtual_input"], {"enabled": True, "binds": True})
         self.assertEqual(config["toast"], {"enabled": True})
 
+    def test_autostart_is_dropped_so_the_script_starts_the_bar_itself(self):
+        config = self.merged(
+            '[autostart]\ncommands = [\n  "spawn scootbar daemon",\n]\n\n[toast]\nenabled = true\n')
+        self.assertNotIn("autostart", config)
+        self.assertEqual(config["toast"], {"enabled": True})
+        config = self.merged('autostart.commands = ["spawn scootbar daemon"]\n[appearance]\n')
+        self.assertNotIn("autostart", config)
+
     def test_dotted_top_level_keys_are_overridden_too(self):
         config = self.merged('output.scale = 3\nlayout.default_column_width = 0\n[appearance]\n')
         self.assertEqual(config["output"], {"scale": 2})
@@ -412,6 +420,32 @@ class PromoShotsSets(unittest.TestCase):
         self.assertEqual((latest / "overrides.txt").read_text().split(), [
             "./bar.toml", "./config.toml", "./look/dusk/apps/helix.toml", "./look/dusk/look.toml"])
 
+    def test_a_set_that_vanishes_before_it_is_finished_is_not_reported_done(self):
+        self.assertEqual(self.run_script(tag="good").returncode, 0)
+        before = self.latest()
+        # As if another run's --replace deleted this one's partial set.
+        (self.path / "unshare").write_text('#!/bin/sh\nrm -rf "$PROMO_OUT"\nexit 0\n')
+        result = self.run_script(tag="gone")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("latest is unchanged", result.stderr)
+        self.assertNotIn("done:", result.stdout)
+        self.assertEqual(self.latest(), before)
+        self.assertTrue(self.latest().is_dir())
+
+    def test_a_runs_symlink_is_refused_and_its_target_left_alone(self):
+        elsewhere = self.tmp / "elsewhere"
+        victim = elsewhere / "20260101T000000Z"
+        victim.mkdir(parents=True)
+        (victim / ".promo-shots").write_text("marker")
+        self.look.mkdir(parents=True)
+        (self.look / ".promo-shots").write_text("marker")
+        (self.look / "runs").symlink_to(elsewhere)
+        result = self.run_script("--replace", tag="new")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("runs is a symlink", result.stderr)
+        self.assertTrue(victim.is_dir())
+        self.assertEqual(sorted(p.name for p in elsewhere.iterdir()), ["20260101T000000Z"])
+
     def test_an_unknown_promo_commit_is_refused_before_anything_runs(self):
         result = self.run_script(PROMO_COMMIT="no-such-ref")
         self.assertNotEqual(result.returncode, 0)
@@ -569,6 +603,37 @@ class PromoShotsTour(unittest.TestCase):
         if os.environ.get("PROMO_TESTS_NEED_FFMPEG"):
             self.fail("no ffmpeg on PATH, and PROMO_TESTS_NEED_FFMPEG is set")
         self.skipTest("no ffmpeg")
+
+    def test_a_failed_runs_clips_never_reach_the_tour(self):
+        look = self.tmp / "afterglow"
+        (look / "runs").mkdir(parents=True)
+        (look / ".promo-shots").write_text("marker")
+        done = self.make_set(look, "20260101T000000Z", ["opening"])
+        self.make_set(look, "20260102T000000Z", ["lock"], partial=True)
+        for lang in ("C", "C.UTF-8", "en_US.UTF-8"):
+            env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp), "LC_ALL": lang}
+            result = subprocess.run(["bash", str(SCRIPT), "--stitch-plan", str(look)],
+                                    env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.stdout.split(), [str(done / "opening.mp4")], lang)
+            self.assertIn("no lock clip", result.stderr)
+
+    def test_a_tour_from_sets_made_differently_says_so(self):
+        self.need_ffmpeg()
+        look = self.tmp / "afterglow"
+        (look / "runs").mkdir(parents=True)
+        (look / ".promo-shots").write_text("marker")
+        for stamp, sha, names in (("20260101T000000Z", "aa", TOUR[:2]), ("20260102T000000Z", "bb", TOUR[2:])):
+            self.clips = self.make_set(look, stamp, [])
+            (self.clips.parent / "run.json").write_text(
+                f'{{\n  "look": "afterglow",\n  "look_sha256": "{sha}",\n  "config_sha256": null,\n'
+                f'  "bar_sha256": null,\n  "commit": "x"\n}}\n')
+            for name in names:
+                self.make_clip(name, 1, "gray")
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp)}
+        result = subprocess.run(["bash", str(SCRIPT), "--stitch", str(look)],
+                                env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("mixes sets made with different looks or overrides", result.stderr)
 
     def make_clip(self, name, seconds, color, audio=False):
         # A clip with a sound track proves the stitch drops it.

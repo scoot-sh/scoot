@@ -92,6 +92,8 @@ mark() { echo "made by scripts/promo-shots.sh; --replace deletes only sets that 
 # new_set LOOKDIR: makes the next set's .partial dir and prints its path.
 new_set() {
   local look=$1 stamp id n=1
+  # A runs link would point --replace at someone else's directories.
+  [ ! -L "$look/runs" ] || { echo "promo-shots: $look/runs is a symlink; not using it" >&2; return 1; }
   mkdir -p "$look/runs"
   [ -f "$look/$MARKER" ] || mark "$look"
   stamp=$(date -u +%Y%m%dT%H%M%SZ); id=$stamp
@@ -106,9 +108,12 @@ finish_set() {
   local partial=$1 look id
   look=$(dirname "$(dirname "$partial")")
   id=${partial##*/.}; id=${id%.partial}
-  mv "$partial" "$look/runs/$id"
-  ln -sfn "runs/$id" "$look/.latest.new"
-  mv -T "$look/.latest.new" "$look/latest"
+  # Each step is checked: set -e does not reach into the $(...) callers
+  # run this in, and a latest pointing at nothing must never be reported.
+  [ -d "$partial" ] || { echo "promo-shots: $partial is gone (did another run --replace it?)" >&2; return 1; }
+  mv "$partial" "$look/runs/$id" || return 1
+  ln -sfn "runs/$id" "$look/.latest.new" || return 1
+  mv -T "$look/.latest.new" "$look/latest" || return 1
   echo "$look/runs/$id"
 }
 # drop_other_sets SET: deletes every other set of its look, finished or
@@ -116,6 +121,7 @@ finish_set() {
 drop_other_sets() {
   local keep=$1 look d
   look=$(dirname "$(dirname "$keep")")
+  [ ! -L "$look/runs" ] || { echo "promo-shots: $look/runs is a symlink; deleting nothing" >&2; return 1; }
   for d in "$look"/runs/* "$look"/runs/.*.partial; do
     [ -e "$d" ] && [ "$d" != "$keep" ] || continue
     if [ -f "$d/$MARKER" ]; then rm -rf "$d"
@@ -132,9 +138,12 @@ TOUR_CLIPS="opening notification columns switcher-super lock"
 clip_dirs() {
   local r
   if [ -d "$1/runs" ]; then
+    # Finished sets only: a .STAMP.partial is a failed run, or one still
+    # writing. Byte order, so the stamps sort newest first in any locale.
     while IFS= read -r r; do
+      case "$r" in .*) continue ;; esac
       [ -f "$1/runs/$r/$MARKER" ] && [ -d "$1/runs/$r/clips" ] && echo "$1/runs/$r/clips"
-    done < <(find "$1/runs" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -r)
+    done < <(find "$1/runs" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort -r)
   else
     echo "$1"
   fi
@@ -155,6 +164,27 @@ stitch_plan() {
   done
   [ "$found" = 1 ] || { echo "promo-shots: nothing to stitch in $*" >&2; return 1; }
 }
+# provenance FILE: the look, look and override hashes from a set's run.json
+# (empty without one).
+provenance() {
+  [ -f "$1" ] || return 0
+  sed -n 's/^ *"\(look\|look_sha256\|config_sha256\|bar_sha256\)": *\(.*[^,]\),\{0,1\}$/\1=\2/p' "$1" | tr '\n' ' '
+}
+# mixed_provenance CLIP...: warns when the clips come from sets made with a
+# different look, config or bar, so the tour would not match itself.
+mixed_provenance() {
+  local f p first="" firstset="" set
+  for f in "$@"; do
+    set=$(dirname "$(dirname "$f")")
+    p=$(provenance "$set/run.json")
+    [ -n "$p" ] || continue
+    if [ -z "$first" ]; then first=$p firstset=$set
+    elif [ "$p" != "$first" ]; then
+      echo "promo-shots: the tour mixes sets made with different looks or overrides (${firstset##*/} and ${set##*/}; see their run.json)" >&2
+      return 0
+    fi
+  done
+}
 # stitch DEST DIR...: writes DEST/tour.mp4 (H.264) and DEST/tour.webm (VP9)
 # from the plan, video only. Never overwrites an earlier tour.
 stitch() {
@@ -164,6 +194,7 @@ stitch() {
   done
   mapfile -t plan < <(stitch_plan "$@") || return 1
   [ "${#plan[@]}" -gt 0 ] || return 1
+  mixed_provenance "${plan[@]}"
   for f in "${plan[@]}"; do inputs+=(-i "$f"); chain="${chain}[$n:v]"; n=$((n + 1)); done
   chain="${chain}concat=n=$n:v=1:a=0,fps=60,format=yuv420p[v]"
   mkdir -p "$dest"
@@ -176,8 +207,10 @@ stitch() {
 # caller's --config (USER, /dev/null without one) with the keys the shots
 # depend on set by the script: [output] scale, [layout] column_widths and
 # default_column_width, and EXTRA (the clips' [virtual_input]). USER's own
-# values for those, [[outputs]] and [virtual_input] are dropped, so no key
-# is set twice; every other table and key passes through as written.
+# values for those, [[outputs]], [virtual_input] and [autostart] are
+# dropped: no key is set twice, and the script starts the bar, wallpaper
+# and notification daemon itself (an autostarted second bar would be up
+# before the opening means it to be). Everything else passes through.
 merge_config() {
   awk -v scale="$2" -v extra="$3" '
     function emit_output() { print "scale = " scale; out_done = 1 }
@@ -189,7 +222,7 @@ merge_config() {
     skip_array { if ($0 ~ /\]/) skip_array = 0; next }
     /^[ \t]*\[\[?[ \t]*[A-Za-z0-9_."-][A-Za-z0-9_. \t"-]*\]\]?[ \t]*(#.*)?$/ {
       h = $0; sub(/#.*/, "", h); gsub(/[ \t"]/, "", h)
-      drop = (h == "[[outputs]]" || h == "[virtual_input]" || h ~ /^\[virtual_input\./)
+      drop = (h == "[[outputs]]" || h ~ /^\[(virtual_input|autostart)(\.|\])/)
       table = h; gsub(/[][]/, "", table)
       if (drop) next
       print
@@ -202,7 +235,7 @@ merge_config() {
       key = $0; sub(/^[ \t]*/, "", key); sub(/[ \t]*=.*/, "", key); gsub(/"/, "", key)
       full = (table == "" ? key : table "." key)
       if (full == "output.scale" || full == "layout.column_widths" ||
-          full == "layout.default_column_width" || full ~ /^virtual_input(\.|$)/ || full ~ /^outputs(\.|$)/) {
+          full == "layout.default_column_width" || full ~ /^(virtual_input|autostart|outputs)(\.|$)/) {
         v = $0; sub(/^[^=]*=[ \t]*/, "", v)
         if (v ~ /^\[/ && v !~ /\]/) skip_array = 1
         next
@@ -239,7 +272,7 @@ case "${1:-}" in
     dir=${2:?usage: --stitch DIR}
     if [ -d "$dir/runs" ]; then
       [ -f "$dir/$MARKER" ] || die "$dir has no $MARKER; promo-shots did not make it"
-      partial=$(new_set "$dir")
+      partial=$(new_set "$dir") || die "could not start a set in $dir"
       stitch "$partial/clips" "$dir" || die "the tour stitch failed; $partial kept"
       # Provenance: the clips it took, relative to the look dir.
       { printf '{\n  "mode": "stitch",\n  "clips": ['
@@ -247,7 +280,8 @@ case "${1:-}" in
         while IFS= read -r c; do printf '%s\n    "%s"' "$sep" "${c#"$dir"/}"; sep=,; done < <(stitch_plan "$dir" 2>/dev/null)
         printf '\n  ],\n  "made": "%s"\n}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
       } >"$partial/run.json"
-      echo "promo-shots: $(finish_set "$partial")/clips/tour.mp4"
+      done=$(finish_set "$partial") || die "could not finish $partial; latest is unchanged"
+      echo "promo-shots: $done/clips/tour.mp4"
     else
       stitch "$dir" "$dir"
     fi
@@ -365,7 +399,7 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   done
   mkdir -p "$LOOKDIR"
   LOOKDIR=$(cd "$LOOKDIR" && pwd)
-  SET=$(new_set "$LOOKDIR")
+  SET=$(new_set "$LOOKDIR") || die "could not start a set in $LOOKDIR"
   SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/scoot-promo-XXXXXX")
   chmod 700 "$SCRATCH"
   trap 'rm -rf "$SCRATCH"' EXIT
@@ -395,8 +429,8 @@ if [ -z "${PROMO_STAGE:-}" ]; then
     PATH="$PROMO_TOOLS:$PATH" stitch "$SET/clips" "$SET" "$LOOKDIR" ||
       die "the tour stitch failed; latest is unchanged; logs in $SET"
   fi
-  DONE=$(finish_set "$SET")
-  [ -z "$REPLACE" ] || drop_other_sets "$DONE"
+  DONE=$(finish_set "$SET") || die "could not finish $SET; latest is unchanged"
+  [ -z "$REPLACE" ] || drop_other_sets "$DONE" || die "--replace deleted nothing; the new set is $DONE"
   echo "promo-shots: done: $DONE (and $LOOKDIR/latest)"
   exit 0
 fi
