@@ -34,8 +34,8 @@ describe("shipped looks as presets", () => {
     const p = presetByName("afterglow")!
     const r = resolveLook(p.look)
     const c = compositorLook(p.look, r)
-    // The calmed ring (ring-chroma 0.7) and the edge (ring-edge 0.14), as render_scoot writes them.
-    expect(c).toMatchObject({ activeColor: "#e4b87f", inactiveColor: "#f1efea24", cornerRadius: 16, ringWidth: 2, ringInactiveWidth: 1 })
+    // The calmed ring (ring-chroma 0.7) and the edge (ring-edge 0.24), as render_scoot writes them.
+    expect(c).toMatchObject({ activeColor: "#e4b87f", inactiveColor: "#f1efea3d", cornerRadius: 16, ringWidth: 2, ringInactiveWidth: 1 })
     const bar = barLook(p.look, r, p.desktop)
     expect(bar).toMatchObject({ height: 36, margin: [12, 12, 12, 12], radius: 18, opacity: 0.8, padding: 14, spacing: 4, shadow: "soft" })
     expect(bar.ws).toMatchObject({ pillShape: "pill", pillInset: 8, itemGap: 4, inactiveColor: "#948f9c" })

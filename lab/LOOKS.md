@@ -101,9 +101,11 @@ logo. Each is cheap because it touches few pixels, or none per frame.
   the ring stops shouting; it still clears 3:1 on the background
   (`ring/background`, refusing). Every unfocused window
   wears a 1 px edge of the look's foreground at a low alpha
-  (`focus_ring_inactive_color = "#rrggbbaa"`): each look's alpha puts the
-  edge at about 1.45:1 on its own background (0.14 in Afterglow, 0.2 in
-  Linen), quiet as a hairline. Translucent, so over a picture it
+  (`focus_ring_inactive_color = "#rrggbbaa"`): 0.24 in Afterglow, about
+  2:1 on its background, since an unfocused terminal sits at the dusk
+  sky's own tone and the edge is what outlines it; 0.2 in Linen, about
+  1.5:1, quiet as a hairline. Subtle on purpose: the edge shows no state,
+  so it is held under the focused ring's 3:1, not to it. Translucent, so over a picture it
   takes the picture's tone: it shows where a window and the wallpaper
   share a tone, and steps back where they already differ.
 - **Window glass** (`gap:window-glass`, cheap). Translucent terminals and
