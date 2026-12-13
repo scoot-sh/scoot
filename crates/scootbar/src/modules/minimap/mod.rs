@@ -46,7 +46,10 @@
 //! step, blended over whatever the bar drew (a gradient, a translucent
 //! fill); the focused block is opaque `active-color` (which also wins over
 //! the app color when set); the viewport outline and the
-//! overflow dots are `dim`. A column stacking several windows is split
+//! overflow dots are `dim`. An empty workspace (with `show-empty`) keeps
+//! the capsule's width but draws nothing in it, so the bar does not shift
+//! as its first window opens or its last one closes. A
+//! column stacking several windows is split
 //! into that many segments (up to [`MAX_SEGMENTS`]) with `stack`.
 //!
 //! **A notification's source column is marked.** scootnotify sends a
@@ -167,8 +170,8 @@ const SUBSCRIBE: &[u8] = b"{\"type\":\"subscribe\",\"events\":[\"columns\"]}\n";
 pub struct Settings {
     /// The capsule's width, logical pixels.
     pub max_width: u32,
-    /// Whether an empty workspace shows an empty capsule (true) or hides
-    /// the module (false).
+    /// Whether an empty workspace keeps the capsule's room, drawn empty
+    /// (true), or hides the module (false).
     pub show_empty: bool,
     /// Whether a column stacking several windows is drawn in segments.
     pub stack: bool,
@@ -677,14 +680,18 @@ impl Module for Minimap {
             width: to.saturating_sub(from).saturating_add(2 * pad).min(width),
             height,
         };
-        let line_color = if ctx.hovered { theme.hover } else { theme.dim };
-        ctx.canvas.stroke_rounded(
-            outline,
-            radius,
-            device(1, ctx.scale).max(1),
-            line_color,
-            255,
-        );
+        // An empty workspace outlines nothing: its capsule keeps the room
+        // (so the bar does not shift) and draws nothing in it.
+        if !strip.columns.is_empty() {
+            let line_color = if ctx.hovered { theme.hover } else { theme.dim };
+            ctx.canvas.stroke_rounded(
+                outline,
+                radius,
+                device(1, ctx.scale).max(1),
+                line_color,
+                255,
+            );
+        }
         let segment_gap = device(1, ctx.scale).max(1);
         let palette = self
             .app_colors

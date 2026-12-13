@@ -749,7 +749,8 @@ struct MinimapFile {
     #[cfg(feature = "minimap")]
     #[serde(rename = "max-width")]
     max_width: Option<u32>,
-    /// Whether an empty workspace shows an empty capsule (on by default).
+    /// Whether an empty workspace keeps the capsule's room, drawn empty
+    /// (on by default).
     #[cfg(feature = "minimap")]
     #[serde(rename = "show-empty")]
     show_empty: Option<bool>,

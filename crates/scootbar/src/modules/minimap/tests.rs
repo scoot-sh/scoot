@@ -683,6 +683,86 @@ fn a_click_names_the_block_and_scroll_steps() {
     assert_eq!(click(&harness, 20, Trigger::RightClick), None);
 }
 
+/// Every pixel of the drawn span that is not the bar's background.
+fn inked(at: &impl Fn(u32, u32) -> [u8; 3], theme: &Theme) -> Vec<(u32, u32)> {
+    let width = PAD * 2 + super::DEFAULT_MAX_WIDTH;
+    (0..HEIGHT)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .filter(|&(x, y)| at(x, y) != rgb(theme.background))
+        .collect()
+}
+
+/// The top row of the capsule, where the outline's top edge runs.
+fn outline_row() -> u32 {
+    let text = text();
+    let m = text.metrics(EM);
+    let line = (m.ascent - m.descent).ceil() as u32;
+    super::DEFAULT_INSET.min((HEIGHT - line) / 2)
+}
+
+#[test]
+fn an_empty_workspace_draws_no_outline_and_keeps_its_width() {
+    let (mut harness, mut scoot) = started();
+    send(&mut scoot, snapshot("DP-1", &[], None));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(measure_on(&harness, DP1), super::DEFAULT_MAX_WIDTH);
+    let theme = Theme::default();
+    let at = draw(&harness, &theme, false);
+    assert_eq!(inked(&at, &theme), Vec::new(), "nothing but the bar's fill");
+}
+
+/// The bar never marks the minimap hovered today (`tints_on_hover` is
+/// false), so an empty capsule has no hover state to keep; were it ever
+/// passed `hovered`, it would still outline nothing.
+#[test]
+fn a_hovered_empty_capsule_draws_nothing_either() {
+    let (mut harness, mut scoot) = started();
+    send(&mut scoot, snapshot("DP-1", &[], None));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    let theme = Theme::default();
+    let at = draw(&harness, &theme, true);
+    assert_eq!(inked(&at, &theme), Vec::new());
+}
+
+#[test]
+fn the_outline_comes_with_the_first_window_and_goes_with_the_last() {
+    let (mut harness, mut scoot) = started();
+    let theme = Theme::default();
+    let middle = PAD + super::DEFAULT_MAX_WIDTH / 2;
+    send(&mut scoot, snapshot("DP-1", &[], None));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(
+        draw(&harness, &theme, false)(middle, outline_row()),
+        rgb(theme.background)
+    );
+    send(&mut scoot, snapshot("DP-1", &[900], Some(0)));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(measure_on(&harness, DP1), super::DEFAULT_MAX_WIDTH);
+    let one = draw(&harness, &theme, false);
+    assert_eq!(one(middle, outline_row()), rgb(theme.dim), "one column");
+    send(&mut scoot, snapshot("DP-1", &[], None));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    assert_eq!(measure_on(&harness, DP1), super::DEFAULT_MAX_WIDTH);
+    let at = draw(&harness, &theme, false);
+    assert_eq!(inked(&at, &theme), Vec::new(), "the last window closed");
+}
+
+#[test]
+fn the_empty_capsule_takes_no_click_and_refuses_scroll() {
+    let (mut harness, mut scoot) = started();
+    send(&mut scoot, snapshot("DP-1", &[], None));
+    assert_eq!(pump(&mut harness), Some(Update::Changed));
+    for x in [PAD + 3 + 2, PAD + super::DEFAULT_MAX_WIDTH / 2] {
+        assert_eq!(click(&harness, x, Trigger::Click), None);
+    }
+    for name in ["previous", "next"] {
+        assert!(matches!(
+            harness.invoke(&DP1, &ModuleAction::new(name, None), 1),
+            Err(InvokeError::Refused(_))
+        ));
+    }
+}
+
 /// A scoot that takes one request and answers `ok`, handing the request
 /// line back.
 fn fake_scoot(tag: &str) -> (PathBuf, thread::JoinHandle<String>) {

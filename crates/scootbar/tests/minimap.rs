@@ -1,6 +1,6 @@
 //! The minimap module on headless scoot with two outputs: each bar shows
-//! its own output's columns from scoot's `columns` event (an empty capsule
-//! on an empty workspace), the focused column in the accent, a click on a
+//! its own output's columns from scoot's `columns` event (an empty
+//! workspace keeps the capsule's room with nothing drawn), the focused column in the accent, a click on a
 //! block focuses that column, a closed window takes its block away, and an
 //! idle bar wakes for nothing. (Layout arithmetic, the wire, the draw and
 //! the failure paths go through the harness in
@@ -313,7 +313,8 @@ fn each_output_shows_its_columns_and_a_click_focuses_one() {
     let Some((session, mut bar)) = two_outputs("minimap-columns") else {
         return;
     };
-    // Both empty: an empty capsule (its outline, no accent) on each.
+    // Both empty: the capsule keeps its room, with no outline and no
+    // accent on either.
     let shown = session.wait_for(&mut bar.0, "both snapshots", |session| {
         let strips = strips(session);
         (strips.len() == 2
@@ -323,10 +324,13 @@ fn each_output_shows_its_columns_and_a_click_focuses_one() {
         .then_some(strips)
     });
     assert_eq!(shown.len(), 2);
-    assert!(
-        count(&session, 1, 0, DIM) > 0,
-        "the empty capsule's outline"
-    );
+    for index in 0..2 {
+        assert!(
+            span(&session, index).is_some_and(|(_, _, w, _)| w > 0),
+            "the empty capsule keeps its width"
+        );
+    }
+    assert_eq!(count(&session, 1, 0, DIM), 0, "no outline around nothing");
     assert_eq!(count(&session, 1, 0, ACCENT), 0);
 
     let first = ToyWindow::open(session.wayland_socket());
@@ -352,6 +356,10 @@ fn each_output_shows_its_columns_and_a_click_focuses_one() {
     session.wait_for(&mut bar.0, "the focused block drawn", |session| {
         (count(session, id, index, ACCENT) > 20).then_some(())
     });
+    assert!(
+        count(&session, id, index, DIM) > 0,
+        "the outline comes with the first window"
+    );
 
     // A click on the first block focuses the first column's window.
     let first_window = home.1["columns"][0]["window"].as_i64().unwrap();
