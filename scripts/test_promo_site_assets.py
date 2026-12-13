@@ -209,10 +209,12 @@ class PromoSiteAssets(unittest.TestCase):
         self.assertNotIn("release binaries", result.stderr)
 
     def test_a_run_json_that_is_not_an_object_is_refused_as_not_an_object(self):
-        for text in ("[]", "null", '"release"', ""):
+        good = json.dumps({"look": "afterglow", "commit_pinned": True,
+                           "checkout_had_uncommitted_changes": False, "binaries": "release"})
+        for text in ("[]", "null", '"release"', "", f"[] {good}", f"{good}\n{good}"):
             with self.subTest(run_json=text):
                 (self.set / "run.json").write_text(text)
-                self.assert_refused("not a JSON object", "--built-from", self.commit, str(self.set))
+                self.assert_refused("not one JSON object", "--built-from", self.commit, str(self.set))
                 result = self.run_script("--built-from", self.commit, str(self.set))
                 self.assertNotIn("release binaries", result.stderr)
 

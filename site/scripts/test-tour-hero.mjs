@@ -73,10 +73,12 @@ export function runMotionScript(source, { reduce, observer = false, steps = [] }
       if (handlers[type]) handlers[type].push(fn);
     },
   };
+  // Queued work: a media event name, or a function (an observer callback).
   const flush = () => {
     while (queue.length > 0) {
-      const type = queue.shift();
-      for (const fn of handlers[type]) fn({ type });
+      const item = queue.shift();
+      if (typeof item === 'function') item();
+      else for (const fn of handlers[item]) fn({ type: item });
     }
   };
   const listeners = [];
@@ -103,8 +105,16 @@ export function runMotionScript(source, { reduce, observer = false, steps = [] }
         this.targets = [];
         observers.push(this);
       }
+      // Browsers call back once, soon after observe(), with the target's
+      // current state: here out of view, as the tour is below the fold on
+      // a desktop. A script that plays on that first callback fails.
       observe(target) {
         this.targets.push(target);
+        queue.push(() => {
+          if (this.targets.includes(target)) {
+            this.callback([{ target, isIntersecting: false }], this);
+          }
+        });
       }
       disconnect() {
         this.targets = [];
@@ -170,10 +180,11 @@ export const MOTION_CASES = [
   { name: "the visitor's pause, then reduced motion turns on and off: it stays paused", reduce: false, steps: ['visitorPause', 'flush', 'reduceOn', 'flush', 'reduceOff'], paused: true, never: 'play' },
   { name: "the visitor's pause, then reduced motion turns on and off before any event: it stays paused", reduce: false, steps: ['visitorPause', 'flush', 'reduceOn', 'reduceOff'], paused: true, never: 'play' },
   { name: "the visitor's play and pause under reduced motion, then it turns off: it stays paused", reduce: true, steps: ['visitorPlay', 'flush', 'visitorPause', 'flush', 'reduceOff'], paused: true, never: 'play' },
+  { name: "paused and resumed by reduced motion, then the visitor's pause, then reduced motion turns on and off: it stays paused", reduce: false, steps: ['reduceOn', 'flush', 'reduceOff', 'flush', 'visitorPause', 'flush', 'reduceOn', 'flush', 'reduceOff'], paused: true },
   { name: "the visitor's pause, then a spurious change with no reduced motion: it stays paused", reduce: false, steps: ['visitorPause', 'flush', 'reduceOff'], paused: true, never: 'play' },
   // Started from an IntersectionObserver, so a visitor who never scrolls
   // to the tour never loads it.
-  { name: 'out of view at load it does not play', reduce: false, observer: true, steps: [], paused: true, never: 'play', atLoad: 'none' },
+  { name: 'out of view at load it does not play, after the first observer callback either', reduce: false, observer: true, steps: ['flush'], paused: true, never: 'play', atLoad: 'none' },
   { name: 'scrolled into view it plays', reduce: false, observer: true, steps: ['intoView'], paused: false },
   { name: 'scrolled into view under reduced motion it does not play', reduce: true, observer: true, steps: ['intoView'], paused: true, never: 'play' },
   { name: 'reduced motion turns off before the tour is in view: it waits', reduce: true, observer: true, steps: ['reduceOff'], paused: true, never: 'play' },

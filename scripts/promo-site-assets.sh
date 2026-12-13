@@ -65,7 +65,8 @@ run=$set/run.json
 # Checked once here: a die inside field()'s $(...) would only end that
 # subshell, and the refusal that follows would blame the wrong thing.
 jq empty "$run" 2>/dev/null || die "$run is not JSON"
-jq -e 'type == "object"' "$run" >/dev/null 2>&1 || die "$run is not a JSON object"
+jq -se 'length == 1 and (.[0] | type == "object")' "$run" >/dev/null 2>&1 \
+  || die "$run is not one JSON object"
 field() { jq -r "$1 | if . == null then \"\" else tostring end" "$run"; }
 [ "$(field .binaries)" = release ] \
   || die "$set was not made with release binaries (run.json binaries: '$(field .binaries)'); a --stitch set records none, so pass the set that recorded the clips"
