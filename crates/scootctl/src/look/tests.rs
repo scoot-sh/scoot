@@ -1043,7 +1043,10 @@ fn auto_parses_as_a_verb_and_the_fire_verb_is_hidden() {
 fn apply_takes_a_wallpaper_look_or_own() {
     let parsed = |words: &[&str]| parse_look(words.iter().map(|w| (*w).to_owned()));
     for (words, want) in [
-        (&["apply", "linen", "--wallpaper", "afterglow"][..], Some("afterglow")),
+        (
+            &["apply", "linen", "--wallpaper", "afterglow"][..],
+            Some("afterglow"),
+        ),
         (&["apply", "--wallpaper=own", "linen"][..], Some("own")),
         (&["apply", "linen"][..], None),
     ] {

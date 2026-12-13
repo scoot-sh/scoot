@@ -204,7 +204,11 @@ fn an_installed_look_with_a_thin_bar_warns_with_the_fix_and_a_shipped_one_refuse
                 .and_then(|n| n.parse().ok())
                 .unwrap_or_else(|| panic!("{origin:?} {}: {hint}", pair.name));
             // Above what it was given, and no more than afterglow ships.
-            assert!(floor > 0.55 && floor <= 0.8, "{origin:?} {}: {hint}", pair.name);
+            assert!(
+                floor > 0.55 && floor <= 0.8,
+                "{origin:?} {}: {hint}",
+                pair.name
+            );
         }
     }
 }

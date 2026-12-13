@@ -235,7 +235,8 @@ fn a_unit_naming_a_retired_look_does_not_swap_onto_its_active_replacement() {
     // the active look is `afterglow` (what `apply hearth` applied), so the
     // boundary is already right and nothing churns.
     let s = schedule("07:00", "19:00");
-    let migrate = |name: &str| scoot_look::retired::migrate(name, |n| n == "afterglow" || n == "dawn");
+    let migrate =
+        |name: &str| scoot_look::retired::migrate(name, |n| n == "afterglow" || n == "dawn");
     assert_eq!(
         fire_target(&s, clock("20:00"), Some("afterglow"), false, migrate),
         None
