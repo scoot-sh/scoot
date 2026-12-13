@@ -62,10 +62,10 @@ describe("a browser without WebGL2", () => {
     expect(lab.validateWallpaper(svgScene).ok).toBe(true)
     expect((await d.composeWallpaper(svgScene)).ok).toBe(true)
   })
-  it("lists no library scenes and says this page has no WebGL", () => {
+  it("lists only looks' own scenes and says this page has no WebGL", () => {
     const r = lab.listScenes()
     expect(r.webgl).toBe(false)
-    expect(r.scenes.filter((s) => s.origin === "library")).toEqual([])
+    expect(r.scenes.every((s) => s.origin === "look")).toBe(true)
     expect(lab.presetScene("harbor")).toMatchObject({ ok: false })
   })
 })

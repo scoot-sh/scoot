@@ -284,7 +284,7 @@ describe("agent bridge: tokens, scenes and the wallpaper file", () => {
     const long = "x".repeat(5000)
     const e1 = (lab.presetScene(long) as { error: string }).error
     expect(e1).toContain(`no scene for ${"x".repeat(64)}…;`)
-    // The echo is bounded; the rest lists the looks and library scenes, which grows with the library.
+    // The echo is bounded; the rest lists the looks that wear a scene.
     expect(e1.replace(/; looks with one: .*$/, "").length).toBeLessThan(100)
     expect(e1).not.toContain("x".repeat(65))
     expect((lab.applyLook(long) as { error: string }).error.length).toBeLessThan(100)
@@ -301,6 +301,14 @@ describe("agent bridge: tokens, scenes and the wallpaper file", () => {
     r.scene.layers.length = 0
     expect((lab.presetScene(SCENE_LOOK) as typeof r).scene.layers.length).toBeGreaterThan(0)
     for (const bad of ["toString", "nope", 3]) expect(lab.presetScene(bad as string).ok).toBe(false)
+  })
+  it("presetScene and listScenes know only looks' own scenes: no library, and the refusal says to compose a scene first", () => {
+    const e = (lab.presetScene("dune-sea") as { ok: false; error: string }).error
+    expect(e).not.toMatch(/library/)
+    expect(e).toContain("compose a scene into the slot first")
+    const listed = lab.listScenes() as { ok: true; scenes: { name: string; origin: string }[] }
+    expect(listed.scenes.length).toBeGreaterThan(0)
+    expect(listed.scenes.every((s) => s.origin === "look")).toBe(true)
   })
   it("wallpaperFile refuses bad chunk arguments", async () => {
     for (const o of [{ offset: -1 }, { offset: 1.5 }, { length: 0 }, { length: 2_000_000 }, { width: 4000 }, { type: "gif" }])
