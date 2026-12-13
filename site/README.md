@@ -48,8 +48,7 @@ That the documented NixOS and Home Manager configs evaluate is tested in
 
 The Theming table (`src/assets/LOOK-preview.webp`, 1280x720), the home
 page's look strip (`public/looks/LOOK-480.webp`, 480x270) and the afterglow
-desktop shot (`src/assets/afterglow-desktop.webp` and its copy
-`docs/assets/afterglow-desktop.webp`, which `README.md` shows; 1920x1080)
+desktop shot (`src/assets/afterglow-desktop.webp`, 1920x1080)
 are native captures from `scripts/look-preview-shot.sh`. When a look's
 wallpaper or the desktop chrome changes, re-shoot all eight and the desktop
 shot so they stay consistent. Inside the dev shell (it provides foot,
