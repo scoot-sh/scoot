@@ -667,6 +667,27 @@ impl LayerLive {
         self.layer.destroy();
         self.surface.destroy();
     }
+
+    /// A layer surface no compositor holds, for unit tests of an app's
+    /// state while its surface is up: every object is inert (on a
+    /// connection to nobody), so a request on it goes nowhere, and
+    /// [`LayerLive::destroy`] is safe. Test support only.
+    #[cfg(feature = "test-support")]
+    pub fn inert() -> Self {
+        use wayland_client::{Connection, Proxy};
+        let (ours, _theirs) =
+            std::os::unix::net::UnixStream::pair().expect("a socket pair for an inert connection");
+        let connection = Connection::from_socket(ours).expect("a connection over the pair");
+        let backend = connection.backend().downgrade();
+        Self {
+            surface: WlSurface::inert(backend.clone()),
+            layer: ZwlrLayerSurfaceV1::inert(backend),
+            fractional: None,
+            viewport: None,
+            buffer_scale: 1,
+            destination: None,
+        }
+    }
 }
 
 /// A full-screen `xdg_toplevel` and what drawing on it needs. Sized by
