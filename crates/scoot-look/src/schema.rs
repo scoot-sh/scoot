@@ -250,13 +250,14 @@ pub struct RawShape {
     pub ring_edge: Option<f64>,
 }
 
-/// The depth and motion tokens (`[effects]`): the shell apps' shadow, card
-/// fill and motion. All are unset by default, which renders no key at all, so a look that
+/// The depth and motion tokens (`[effects]`): the shadow under the shell
+/// apps and every window (scoot's `window_shadow`), card fill and motion. All are unset by default, which renders no key at all, so a look that
 /// does not opt in produces the fragments it always did.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Effects {
-    /// `none`, `soft`, `deep` or `glow` ([`crate::allowlist::SHADOW_STYLES`]).
+    /// `none`, `soft`, `deep` or `glow` ([`crate::allowlist::SHADOW_STYLES`]);
+    /// the numbers are [`crate::shadow::preset`].
     #[serde(default)]
     pub shadow: Option<String>,
     /// `solid` or `gradient` ([`crate::allowlist::FILL_STYLES`]).

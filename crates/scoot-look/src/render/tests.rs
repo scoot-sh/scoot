@@ -2002,3 +2002,40 @@ fn an_appearance_override_wins_over_the_derived_ring_colors() {
         Some("#445566")
     );
 }
+
+#[test]
+fn the_window_shadow_renders_the_looks_effects_shadow_only_when_it_sets_one() {
+    let mut look = moonrise();
+    look.effects.shadow = None;
+    let frag = render_scoot(&look, &inputs()).expect("renders");
+    assert!(
+        !frag.contains("window_shadow"),
+        "no shadow, no key:\n{frag}"
+    );
+    for style in ["none", "soft", "deep", "glow"] {
+        look.effects.shadow = Some(style.to_string());
+        let frag = render_scoot(&look, &inputs()).expect("renders");
+        let parsed: toml::Value = toml::from_str(&frag).expect("fragment is TOML");
+        let value = &parsed["appearance"]["window_shadow"];
+        assert_eq!(value.as_str(), Some(style), "{frag}");
+        assert!(
+            crate::check_app_value("scoot", "appearance.window_shadow", value).is_none(),
+            "the rendered key passes the allowlist it is checked against"
+        );
+    }
+}
+
+#[test]
+fn the_scoot_allowlist_refuses_a_window_shadow_outside_the_styles() {
+    for bad in ["huge", "Soft", ""] {
+        assert!(
+            crate::check_app_value(
+                "scoot",
+                "appearance.window_shadow",
+                &toml::Value::String(bad.to_string())
+            )
+            .is_some(),
+            "{bad:?} is refused"
+        );
+    }
+}
