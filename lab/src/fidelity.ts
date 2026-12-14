@@ -66,10 +66,10 @@ export const GAPS = [
     id: "continuous-corners",
     title: "Continuous (squircle) corners",
     description:
-      "Corners whose curvature eases in, as macOS and iOS draw them, instead of circular arcs. Every scootui rounded fill and the compositor's window cut use circles.",
+      "Corners whose curvature eases in, as macOS and iOS draw them, instead of circular arcs. Every scootui rounded fill uses circles. The compositor's window cut and ring can follow one ([appearance] corner_profile = \"continuous\", rounded/mask.rs), but a look cannot set it.",
     cost: "cheap",
     cheaperPath:
-      "A superellipse profile in the same per-radius coverage tables scootui already builds (and that aa-window-corners would build for windows): zero per frame, same table cost. Windows also need aa-window-corners.",
+      "A superellipse profile in the same per-radius coverage tables scootui already builds, as the compositor's window corners already do: zero per frame, same table cost.",
     tokens: ["lab.corners"],
     surfaces: ["windows", "bar", "launcher", "notifications", "popups"],
     rendered: true,
@@ -219,17 +219,6 @@ export const GAPS = [
     cheaperPath:
       "9-slice corner and edge strips built once per (radius, blur), painted on damage, never under the opaque window; floating windows only.",
     tokens: ["lab.window-shadow"],
-    surfaces: ["windows"],
-    rendered: true,
-  },
-  {
-    id: "aa-window-corners",
-    title: "Anti-aliased window corners",
-    description:
-      "The compositor clips rounded window corners as a 1 px staircase, not anti-aliased (rounded.rs:29-37). The ring arcs are pixel-accurate.",
-    cost: "moderate",
-    cheaperPath: "Mask only the 4·r² corner pixels with analytic coverage; skip for fullscreen and maximized.",
-    tokens: ["lab.aa-corners"],
     surfaces: ["windows"],
     rendered: true,
   },
@@ -512,7 +501,7 @@ export const NATIVE_EFFECTS = [
   "Calm focus ring and faint window edge: render_scoot writes the focused ring as focus at shape.ring-chroma of its OKLCH chroma (scoot-look scale_chroma, twin scaleChroma; tests/fixtures/ring-chroma-sweep.json pins the two) and the inactive ring as foreground at shape.ring-edge's alpha, #rrggbbaa, composited over the wallpaper in the gap (tests/parity.test.ts compares the lab's ring colors with scoot-look build for every shipped look)",
   "One gap (scootui surface.rs GAP, scoot [layout] gap): between windows, around them, under the bar, the bar's inset (bar.margin = \"gap\") and the notification stack's (an unset margin_px), so cards line up with the windows' top and right edges",
   "Lit focus ring (shape.ring-glow, focus_ring_glow): a soft bloom of the focused ring's color around its window, the rounded rect grown 1 px and blurred 12 px at 0.55 x the strength, under every window so it shows only in the gaps (decorations/glow.rs: nine tiles built once per corner, color, strength and scale)",
-  "Rounded window corners as a 1 px staircase",
+  "Rounded window corners, anti-aliased under a painted ring: blended toward the focused ring (rounded/fringe.rs) and toward the unfocused edge over what lies behind the window (rounded/blend.rs); a window with no ring (width 0, or a ring color with alpha 00) keeps the 1 px pixel-center staircase (rounded.rs, the lab's windowCorners)",
   "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",
   "Shadow presets soft / deep / glow per surface (no window shadows)",
   "Workspace pill / circle / square / dots / underline (workspaces.pill-shape = \"underline\": the active number in the text color over a 2 px accent bar along the pill's bottom row, as wide as the number plus a quarter of the padding each side)",
@@ -654,12 +643,16 @@ export const LAB_APPROXIMATIONS = [
     what: "Around a continuous (squircle) corner the lab's ring is the browser's box-shadow spread around corner-shape: squircle, which scales the curve: measured in headless Chromium, a 12 px ring is about 14 px thick across the corner's diagonal. scoot paints the true offset of the window's curve, one thickness all the way round (rounded/mask.rs). At the 1 to 3 px rings the looks use, the difference is about half a pixel at most.",
   },
   {
+    id: "window-corner-blend",
+    what: "Window corners are anti-aliased in both, blended differently. The lab clips the window with CSS border-radius and draws its ring as a box-shadow spread, which the browser clips out of the same rounded box, so on the corner's edge pixels a little of what lies behind shows between the two: measured in headless Chromium at scale 1, up to 64 levels of 255 under an opaque 2 px ring and about 15 under a 24 % 1 px edge, on a few pixels per corner. scoot blends the window's edge exactly toward the ring, and under a translucent ring toward the ring over what lies behind. One native case stays jagged: on pixman, a client buffer with no alpha channel (Xrgb8888: most opaque wl_shm clients, Xwayland) at full alpha under a translucent ring takes the smooth cut, its edge pixels at least half covered drawn whole and the rest left to the ring (rounded/blend.rs draws_at_alpha); the lab's windows draw as the alpha-channel case. A window with no ring gets the lab's circular staircase, where scoot's follows corner_profile.",
+  },
+  {
     id: "workspace-pill-advance",
     what: "The workspaces row is each number at 1ch (the font's 0 advance, which tabular digits share), item-gap that many spaces of the bar font, and the active pill the number's advance plus [bar] padding, as scootbar measures them (workspaces/mod.rs pill_geometry). scootbar walks each glyph's own advance, so a font without tabular digits can place a number a pixel apart from the lab.",
   },
   {
     id: "preview-desktop-model",
-    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow, its shape (one fill, a capsule per section, one centered capsule) and chrome (chips, separators). Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased where scoot cuts a 1 px staircase. The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits a bake's grain: a grain of 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px (the photo wallpapers of afterglow and linen carry none).",
+    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow, its shape (one fill, a capsule per section, one centered capsule) and chrome (chips, separators). Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased (also for a window with no ring, which scoot cuts as a 1 px staircase: under a pixel apart at the preview's size). The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits a bake's grain: a grain of 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px (the photo wallpapers of afterglow and linen carry none).",
   },
   {
     id: "generate-in-the-lab",

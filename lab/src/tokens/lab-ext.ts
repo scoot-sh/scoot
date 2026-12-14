@@ -43,8 +43,6 @@ export interface LabExt {
   "wallpaper-gradient-angle"?: number
   /** Tween hover colors (scootui swaps instantly). */
   transitions?: boolean
-  /** Anti-aliased window corners instead of the compositor's staircase. */
-  "aa-corners"?: boolean
   /** Corner profile of every rounded shape: circular arcs or continuous (squircle). */
   corners?: "circular" | "continuous"
   /** Nested radii = outer radius minus the inset. */
@@ -109,7 +107,6 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "wallpaper-gradient", gap: "procedural-wallpaper", kind: "colors", help: "2-4 stops, replaces the image" },
   { key: "wallpaper-gradient-angle", gap: "procedural-wallpaper", kind: "int", min: 0, max: 360, step: 5, help: "degrees" },
   { key: "transitions", gap: "hover-transition", kind: "bool", help: "tween hover colors" },
-  { key: "aa-corners", gap: "aa-window-corners", kind: "bool", help: "smooth window corners" },
   { key: "corners", gap: "continuous-corners", kind: "enum", options: ["circular", "continuous"], help: "continuous = squircle on every rounded shape" },
   { key: "concentric", gap: "concentric-radii", kind: "bool", help: "nested radius = outer minus inset" },
   { key: "notify-card", gap: "notify-header-card", kind: "enum", options: ["native", "header"], help: "header = the card with its gap extras (600 title, image, lit edge)" },
@@ -136,9 +133,11 @@ export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.
  * color (scoot-look app_color.rs), on by default in the launcher
  * (`app-accent`) and the notifier (`card.app-accent`); `ui-weight` is the
  * look's `fonts.ui-weight` (import moves an old value there, toml.ts);
- * `ring-glow` is `shape.ring-glow`, scoot's `focus_ring_glow`.
+ * `ring-glow` is `shape.ring-glow`, scoot's `focus_ring_glow`; `aa-corners`
+ * is the compositor's own anti-aliased window corners, under any painted
+ * ring (rounded.rs).
  */
-export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight", "ring-glow"])
+export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight", "ring-glow", "aa-corners"])
 
 /**
  * Lab tokens scoot now reads natively under a look key of its own: an old
@@ -282,7 +281,6 @@ export const GAP_SAMPLE: LabExt = {
   glass: "live",
   "glass-blur": 22,
   "window-shadow": "deep",
-  "aa-corners": true,
   scrim: 0.35,
   "launcher-hints": true,
   "tabular-nums": true,
