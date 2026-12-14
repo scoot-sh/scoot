@@ -11,7 +11,7 @@ use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::utils::Rectangle;
 
 use super::{Elements, FrameContext, Rings, ring_elements};
-use crate::compositor::decorations::{Appearance, Decorations};
+use crate::compositor::decorations::{Appearance, Decorations, WindowShadow};
 
 const OUTPUT: OutputId = OutputId(1);
 
@@ -43,12 +43,17 @@ fn arrangement(focused: u64) -> Arrangement {
 }
 
 fn rings(focused: u64, radius: i32) -> Rings<PixmanRenderer> {
+    rings_with(focused, radius, WindowShadow::None)
+}
+
+fn rings_with(focused: u64, radius: i32, shadow: WindowShadow) -> Rings<PixmanRenderer> {
     let mut renderer = PixmanRenderer::new().expect("a cpu renderer");
     let mut decorations = Decorations::default();
     let appearance = Appearance {
         focus_ring_width: 2,
         focus_ring_glow: 0.35,
         corner_radius: radius,
+        window_shadow: shadow,
         ..Appearance::default()
     };
     let frame = FrameContext {
@@ -149,5 +154,105 @@ fn a_floating_windows_glow_ends_its_own_run() {
                 }
             }
         }
+    }
+}
+
+/// What each element of a ring list is: a ring, the glow, or a shadow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Ring,
+    Glow,
+    Shadow,
+}
+
+fn kinds(elements: &[Elements<PixmanRenderer>]) -> Vec<Kind> {
+    elements
+        .iter()
+        .map(|element| match element {
+            Elements::Glow(_) => Kind::Glow,
+            Elements::Shadow(_) => Kind::Shadow,
+            _ => Kind::Ring,
+        })
+        .collect()
+}
+
+#[test]
+fn a_tiled_windows_shadow_closes_the_strips_rings_under_the_glow() {
+    for radius in [0, 12] {
+        let rings = rings_with(1, radius, WindowShadow::Soft);
+        let tiled = kinds(&rings.tiled);
+        let n = tiled.len();
+        assert!(n > 16, "radius {radius}: rings, glow and shadow: {tiled:?}");
+        assert!(
+            tiled[n - 8..].iter().all(|&kind| kind == Kind::Shadow),
+            "radius {radius}: the shadow is last, under the glow: {tiled:?}"
+        );
+        assert!(
+            tiled[n - 16..n - 8].iter().all(|&kind| kind == Kind::Glow),
+            "radius {radius}: the glow is right over it: {tiled:?}"
+        );
+        assert!(
+            tiled[..n - 16].iter().all(|&kind| kind == Kind::Ring),
+            "radius {radius}: only rings before: {tiled:?}"
+        );
+    }
+}
+
+#[test]
+fn a_floating_windows_shadow_ends_its_own_run() {
+    for radius in [0, 12] {
+        for focused in [2, 3] {
+            let rings = rings_with(focused, radius, WindowShadow::Deep);
+            let flags = kinds(&rings.floating);
+            assert_eq!(
+                rings.spans.iter().map(|(_, len)| len).sum::<usize>(),
+                flags.len(),
+                "the spans cover the floating list exactly"
+            );
+            assert_eq!(
+                kinds(&rings.tiled)
+                    .iter()
+                    .filter(|&&kind| kind == Kind::Shadow)
+                    .count(),
+                8,
+                "radius {radius}: only the tiled window's shadow is under the strip"
+            );
+            let mut at = 0;
+            for &(id, len) in &rings.spans {
+                let run = &flags[at..at + len];
+                at += len;
+                assert!(
+                    run.len() >= 8 && run[run.len() - 8..].iter().all(|&k| k == Kind::Shadow),
+                    "radius {radius}: {id:?}'s shadow ends its run, under its ring: {run:?}"
+                );
+                assert_eq!(
+                    run.iter().filter(|&&k| k == Kind::Shadow).count(),
+                    8,
+                    "radius {radius}: {id:?} carries its own shadow only"
+                );
+                if id.0 == focused {
+                    assert!(
+                        run[run.len() - 16..run.len() - 8]
+                            .iter()
+                            .all(|&k| k == Kind::Glow),
+                        "radius {radius}: the glow sits over {id:?}'s shadow: {run:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn no_window_shadow_adds_no_element() {
+    for radius in [0, 12] {
+        let rings = rings_with(1, radius, WindowShadow::None);
+        assert!(
+            kinds(&rings.tiled)
+                .iter()
+                .chain(kinds(&rings.floating).iter())
+                .all(|&kind| kind != Kind::Shadow),
+            "radius {radius}"
+        );
     }
 }

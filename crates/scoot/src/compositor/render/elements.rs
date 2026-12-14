@@ -38,7 +38,10 @@ use crate::compositor::animation::{
     Fade, Slide, ViewportSlide, fade_alpha, viewport_delta, visual_delta,
 };
 use crate::compositor::cursor::CursorElement;
-use crate::compositor::decorations::{Appearance, Decorations, GLOW_TILES, GlowTile, RingElement};
+use crate::compositor::decorations::{
+    Appearance, Decorations, GLOW_TILES, GlowTile, RingElement, SHADOW_TILES, ShadowTile,
+    WindowShadow,
+};
 use crate::compositor::drawn::{clamp_to_slot, drawn_rect};
 use crate::compositor::layer_shell;
 use crate::compositor::output_clip::to_output_local;
@@ -72,14 +75,17 @@ render_elements! {
     RoundedSurface = Rounded<ClientSurface<R>>,
     Fringe = Fringe<R>,
     Glow = GlowTile<R>,
+    Shadow = ShadowTile<R>,
 }
 
 /// A frame's focus rings, split by where they are drawn (see
 /// [`ring_elements`]).
 pub(super) struct Rings<R: Renderer> {
     /// The strip's rings: under every window, in the gap the layout leaves.
-    /// The focused window's glow (`decorations/glow.rs`) closes the list
-    /// when that window is tiled, so it is drawn under every ring too.
+    /// The focused window's glow (`decorations/glow.rs`) follows when that
+    /// window is tiled, so it is drawn under every ring too, and the tiled
+    /// windows' shadows (`decorations/shadow.rs`) close the list, under
+    /// the glow.
     tiled: Vec<Elements<R>>,
     /// The floating windows' rings, top of the floating stack first. Each
     /// is drawn directly under its own window and over everything below it
@@ -88,8 +94,9 @@ pub(super) struct Rings<R: Renderer> {
     floating: Vec<Elements<R>>,
     /// Which window each run of `floating` belongs to, and how long the run
     /// is, in the same top-first order. A focused floating window's run
-    /// ends with its glow, under its ring. Empty (and unallocated) with no
-    /// floating window on screen.
+    /// ends with its glow, under its ring, and every floating window's with
+    /// its shadow, under both. Empty (and unallocated) with no floating
+    /// window on screen.
     spans: Vec<(WindowId, usize)>,
     /// The `Decorations` ring pass these rings came from: the window pass
     /// hands it back to `Decorations::corners`, which smooths a window's
@@ -578,6 +585,18 @@ where
     // needs no exemption: the backdrop covers only the corners (see
     // `decorations::backdrop_corners`), so a translucent window's middle
     // blends with what is behind it.
+    // Whether a window decorates itself: it has a toplevel and did not
+    // negotiate server-side decorations (see the CSD backdrop rule below).
+    let self_decorated = |placement: &Placement| -> bool {
+        let Some(toplevel) = windows.get(&placement.id).and_then(Window::toplevel) else {
+            return false;
+        };
+        if !decoration_bound.contains(&placement.id) {
+            return true;
+        }
+        !appearance.prefer_no_csd
+            && toplevel.with_pending_state(|state| state.decoration_mode) != Some(Mode::ServerSide)
+    };
     let backdrop = |placement: &Placement| -> Option<Rect> {
         // Only "is there any ring": `Decorations` re-gates per window on
         // that window's own painted width (active or inactive; 0 for a
@@ -587,15 +606,8 @@ where
         }
         let window = windows.get(&placement.id)?;
         let toplevel = window.toplevel()?;
-        if decoration_bound.contains(&placement.id) {
-            if appearance.prefer_no_csd {
-                return None;
-            }
-            let server_side = toplevel.with_pending_state(|state| state.decoration_mode)
-                == Some(Mode::ServerSide);
-            if server_side {
-                return None;
-            }
+        if !self_decorated(placement) {
+            return None;
         }
         // A window-wide translucency (`wp_alpha_modifier_v1`) blends the whole
         // window with whatever is beneath it: an opaque backdrop would tint every
@@ -629,6 +641,20 @@ where
     } else {
         0
     };
+    // And for the shadows: eight tiles for every window that could cast
+    // one, in whichever list it joins (an upper bound: still one
+    // allocation per list).
+    let shadow_room = |floating: bool| match (appearance.window_shadow, arrangement) {
+        (WindowShadow::None, _) | (_, None) => 0,
+        (_, Some(arranged)) => {
+            SHADOW_TILES
+                * arranged
+                    .placements
+                    .iter()
+                    .filter(|p| p.floating == floating)
+                    .count()
+        }
+    };
     // The floating pass only when something floats: the common frame pays
     // one flag read per placement for it, not a second ring walk.
     let floats = arrangement.is_some_and(|arranged| arranged.placements.iter().any(|p| p.floating));
@@ -646,7 +672,7 @@ where
                 renderer,
                 backdrop,
             );
-            rings.tiled = frame_list(strip, map_ring, glow_room);
+            rings.tiled = frame_list(strip, map_ring, glow_room + shadow_room(false));
             rings.epoch = Some(decorations.epoch());
             if floats {
                 let floating = decorations.floating_elements_rounded(
@@ -660,7 +686,7 @@ where
                     &mut rings.spans,
                     backdrop,
                 );
-                rings.floating = frame_list(floating, map_ring, glow_room);
+                rings.floating = frame_list(floating, map_ring, glow_room + shadow_room(true));
             }
         }
         (Some(arranged), Some(output)) => {
@@ -673,7 +699,7 @@ where
                 drawn,
                 backdrop,
             );
-            rings.tiled = frame_list(strip, Elements::Decoration, glow_room);
+            rings.tiled = frame_list(strip, Elements::Decoration, glow_room + shadow_room(false));
             if floats {
                 let floating = decorations.floating_elements(
                     arranged,
@@ -685,7 +711,11 @@ where
                     &mut rings.spans,
                     backdrop,
                 );
-                rings.floating = frame_list(floating, Elements::Decoration, glow_room);
+                rings.floating = frame_list(
+                    floating,
+                    Elements::Decoration,
+                    glow_room + shadow_room(true),
+                );
             }
         }
         _ => {}
@@ -699,6 +729,20 @@ where
             output,
             frame,
             &drawn,
+            renderer,
+        );
+        push_shadows(
+            &mut rings,
+            decorations,
+            arranged,
+            appearance,
+            output,
+            frame,
+            &drawn,
+            // A self-decorated window drawn unclipped (square corners)
+            // shows its own shadow in its geometry margin; rounded, scoot
+            // clips that margin away (`rounded.rs`), so it casts this one.
+            &|placement: &Placement| appearance.corner_radius == 0 && self_decorated(placement),
             renderer,
         );
     }
@@ -765,6 +809,61 @@ fn push_glow<R>(
     };
     *span += rings.tiled.len() - start;
     rings.floating.splice(at..at, rings.tiled.drain(start..));
+}
+
+/// Every window's shadow into this frame's rings (see
+/// `decorations/shadow.rs`): a tiled window's at the end of the strip's
+/// rings, under every ring and the glow; a floating window's at the end of
+/// its own run in `floating`, under its own ring and glow. A floating
+/// window whose run is missing (it has none only when it is not ringed,
+/// which the shadow's own gate already excludes) drops its tiles rather
+/// than misplace them. Allocates nothing once the tiles are cached: the
+/// lists were sized for them (`ring_elements`).
+#[allow(clippy::too_many_arguments)]
+fn push_shadows<R>(
+    rings: &mut Rings<R>,
+    decorations: &mut Decorations,
+    arranged: &Arrangement,
+    appearance: &Appearance,
+    output: OutputId,
+    frame: &FrameContext,
+    drawn: &impl Fn(&Placement) -> Rect,
+    self_decorated: &impl Fn(&Placement) -> bool,
+    renderer: &mut R,
+) where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Texture + Send + Clone + 'static,
+{
+    if !decorations.prepare_shadows(arranged, appearance) {
+        return;
+    }
+    for placement in &arranged.placements {
+        let start = rings.tiled.len();
+        decorations.window_shadow(
+            placement,
+            appearance,
+            output,
+            frame.bounds(),
+            frame.scale,
+            drawn(placement),
+            self_decorated(placement),
+            renderer,
+            |tile| rings.tiled.push(Elements::Shadow(tile)),
+        );
+        if !placement.floating || rings.tiled.len() == start {
+            continue;
+        }
+        let mut at = 0;
+        let Some(span) = rings.spans.iter_mut().find_map(|(window, len)| {
+            at += *len;
+            (*window == placement.id).then_some(len)
+        }) else {
+            rings.tiled.truncate(start);
+            continue;
+        };
+        *span += rings.tiled.len() - start;
+        rings.floating.splice(at..at, rings.tiled.drain(start..));
+    }
 }
 
 /// The floating windows' rings on their way into [`window_elements`], which

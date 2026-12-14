@@ -288,6 +288,7 @@ mod field {
     pub const RING_INACTIVE: &str = "appearance.focus_ring_inactive_color";
     pub const RING_APP_TINT: &str = "appearance.focus_ring_app_tint";
     pub const RING_GLOW: &str = "appearance.focus_ring_glow";
+    pub const WINDOW_SHADOW: &str = "appearance.window_shadow";
     pub const BACKGROUND: &str = "appearance.background_color";
     pub const CORNER_RADIUS: &str = "appearance.corner_radius";
     pub const CORNER_PROFILE: &str = "appearance.corner_profile";
@@ -712,6 +713,7 @@ impl State {
                 || name == field::RING_INACTIVE
                 || name == field::RING_APP_TINT
                 || name == field::RING_GLOW
+                || name == field::WINDOW_SHADOW
                 || name == field::BACKGROUND
                 || name == field::CORNER_RADIUS
                 || name == field::CORNER_PROFILE
@@ -861,6 +863,13 @@ impl State {
         if appearance.focus_ring_glow != live.focus_ring_glow {
             self.appearance.focus_ring_glow = appearance.focus_ring_glow;
             report.applied.push(field::RING_GLOW.to_owned());
+            appearance_changed = true;
+        }
+        // Rebuilds only the shadow's tables: `Decorations` keys them on the
+        // style, so the next frame repaints them (or drops them at none).
+        if appearance.window_shadow != live.window_shadow {
+            self.appearance.window_shadow = appearance.window_shadow;
+            report.applied.push(field::WINDOW_SHADOW.to_owned());
             appearance_changed = true;
         }
         if appearance.background_color != live.background_color {
