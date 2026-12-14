@@ -394,3 +394,96 @@ fn it_opens_on_the_output_the_user_is_on() {
     msg(&panel, "cancel");
     panel.wait_exit();
 }
+
+/// Gives `look-a` a wallpaper file and puts a stub `scootbg` on the
+/// fixture's PATH whose `sample-image` waits for `release` to exist (at
+/// most 20 s), then writes a 2×2 pixel map, or fails when `refuse` is set.
+fn slow_sampler(f: &Fixture, refuse: bool) -> PathBuf {
+    let dir = f.looks.join("look-a");
+    fs::write(dir.join("wall.png"), b"not decoded by the stub").unwrap();
+    fs::write(
+        dir.join("look.toml"),
+        look_toml("look-a", "#112233", Some("wall.png")),
+    )
+    .unwrap();
+    let release = f.bin.join("release");
+    let tail = if refuse {
+        "exit 1".to_owned()
+    } else {
+        "printf 'P6\\n2 2\\n255\\n'; printf '\\001\\002\\003\\001\\002\\003\\001\\002\\003\\001\\002\\003'".to_owned()
+    };
+    fs::write(
+        f.bin.join("scootbg"),
+        format!(
+            "#!/bin/sh\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 200 ]; do i=$((i + 1)); sleep 0.1; done\n{tail}\n",
+            release.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(f.bin.join("scootbg"), fs::Permissions::from_mode(0o755)).unwrap();
+    release
+}
+
+fn wait_thumbs_drawn(panel: &Panel) -> serde_json::Value {
+    let mut state = serde_json::Value::Null;
+    wait_for("the thumbnails drawn", Duration::from_secs(15), || {
+        state = msg(panel, "state");
+        state["thumbs_drawn"] == true
+    });
+    state
+}
+
+#[test]
+fn shown_is_not_thumbnails_drawn_until_a_slow_decode_lands() {
+    let Some((session, data_home)) = session_with_apps("looks-thumbs-slow", &[]) else {
+        return;
+    };
+    let f = fixture(&session.scratch.0.clone(), Some(("look-a", None)), "never");
+    let release = slow_sampler(&f, false);
+    let Some(mut panel) = open(session, data_home, &f, &[]) else {
+        return;
+    };
+    let state = wait_shown(&panel);
+    assert_eq!(state["thumbs_drawn"], false, "{state}");
+    assert_eq!(state["thumbs_pending"], 1, "{state}");
+    fs::write(&release, b"").unwrap();
+    let state = wait_thumbs_drawn(&panel);
+    assert_eq!(state["thumbs_pending"], 0, "{state}");
+    msg(&panel, "cancel");
+    panel.wait_exit();
+}
+
+#[test]
+fn a_refused_wallpaper_still_counts_as_drawn() {
+    let Some((session, data_home)) = session_with_apps("looks-thumbs-refused", &[]) else {
+        return;
+    };
+    let f = fixture(&session.scratch.0.clone(), Some(("look-a", None)), "never");
+    let release = slow_sampler(&f, true);
+    fs::write(&release, b"").unwrap();
+    let Some(mut panel) = open(session, data_home, &f, &[]) else {
+        return;
+    };
+    wait_shown(&panel);
+    let state = wait_thumbs_drawn(&panel);
+    assert_eq!(state["thumbs_pending"], 0, "{state}");
+    msg(&panel, "cancel");
+    panel.wait_exit();
+}
+
+#[test]
+fn with_no_sampler_or_no_image_the_thumbnails_are_drawn_at_once() {
+    let Some((session, data_home)) = session_with_apps("looks-thumbs-none", &[]) else {
+        return;
+    };
+    // The plain fixture: no `scootbg` on PATH, and look-c's image is missing.
+    let f = fixture(&session.scratch.0.clone(), Some(("look-a", None)), "never");
+    let Some(mut panel) = open(session, data_home, &f, &[]) else {
+        return;
+    };
+    wait_shown(&panel);
+    let state = wait_thumbs_drawn(&panel);
+    assert_eq!(state["thumbs_pending"], 0, "{state}");
+    msg(&panel, "cancel");
+    panel.wait_exit();
+}

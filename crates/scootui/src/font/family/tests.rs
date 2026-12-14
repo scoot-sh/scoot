@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{Family, find_family, italic_siblings, squash, weight_siblings};
-use crate::font::{Spec, build};
+use crate::font::{Resolved, Spec, build, text_resolved_in};
 use crate::testfont;
 
 struct Scratch(PathBuf);
@@ -379,4 +379,74 @@ fn a_missing_family_with_no_default_font_names_the_family() {
     .to_string();
     assert!(message.contains("`ZZ Family`"), "{message}");
     assert!(message.contains("--font PATH"), "{message}");
+}
+
+/// A text built again from what the first build resolved (an app that
+/// drops its text at idle and builds it for the next card) walks no
+/// directory, and keeps the bold file the walk found in another folder.
+#[test]
+fn a_text_built_again_from_its_resolved_files_walks_nothing_and_keeps_its_bold() {
+    let s = Scratch::new("again");
+    let regular = s.font("regular/Brand-Regular.ttf");
+    let bold = s.file(
+        "bold/Brand-Bold.ttf",
+        &testfont::build_symbols_advance(['x'], 900),
+    );
+    let spec = Spec {
+        family: "Brand",
+        weights: &[700],
+        ..Spec::default()
+    };
+    let (text, note, resolved) = text_resolved_in(&spec, || dirs(&s, &["."])).unwrap();
+    assert_eq!(note, None);
+    assert!(text.has_bold());
+    assert_eq!(
+        resolved,
+        Resolved {
+            regular: regular.clone(),
+            bold: Some(bold.clone()),
+        }
+    );
+    let again = Spec {
+        file: Some(&resolved.regular),
+        bold_file: resolved.bold.as_deref(),
+        ..spec
+    };
+    let (text, note, resolved_again) =
+        text_resolved_in(&again, || panic!("walked the font directories")).unwrap();
+    assert_eq!(note, None);
+    assert!(text.has_bold(), "the bold found elsewhere is kept");
+    assert_eq!(
+        text.measure_face(None, "x", 50.0, crate::text::Face::BOLD),
+        45
+    );
+    assert_eq!(resolved_again, resolved);
+}
+
+/// A resolved file that has since gone away is named as what it is, not
+/// as a file the look named, and the family is looked for again.
+#[test]
+fn a_vanished_resolved_file_is_not_called_the_looks_own() {
+    let s = Scratch::new("vanished");
+    s.font("Brand-Regular.ttf");
+    let gone = s.0.join("moved/Brand-Regular.ttf");
+    let spec = Spec {
+        file: Some(&gone),
+        resolved: true,
+        family: "Brand",
+        ..Spec::default()
+    };
+    let (_, note, _) = text_resolved_in(&spec, || dirs(&s, &["."])).unwrap();
+    let note = note.unwrap();
+    assert!(
+        note.starts_with("the font file found earlier for the look "),
+        "{note}"
+    );
+    assert!(!note.contains("the look's font file"), "{note}");
+    let named = Spec {
+        resolved: false,
+        ..spec
+    };
+    let (_, note, _) = text_resolved_in(&named, || dirs(&s, &["."])).unwrap();
+    assert!(note.unwrap().starts_with("the look's font file "));
 }

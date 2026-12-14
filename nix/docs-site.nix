@@ -69,7 +69,7 @@ stdenv.mkDerivation (finalAttrs: {
     inherit (finalAttrs) pname version src;
     inherit pnpm;
     fetcherVersion = 4;
-    hash = "sha256-FIZ63ew6W8LlkE/YdhQKuaw4yByGr7YpRE1B3XhN3u0=";
+    hash = "sha256-k/ju9Gf6S2I2jWzuRUi5hbRpXQe+6hOab1mz/mGskgs=";
   };
 
   nativeBuildInputs = [
@@ -85,6 +85,7 @@ stdenv.mkDerivation (finalAttrs: {
     pnpm build
     cp -r --no-preserve=mode ${design-lab} dist/lab
     pnpm check
+    pnpm check-lockfile
     pnpm check-md-links
     pnpm test-check-md-links
     pnpm check-assets
@@ -111,7 +112,8 @@ stdenv.mkDerivation (finalAttrs: {
     description = "scoot documentation site (Astro Starlight, with llms.txt)";
     homepage = "https://github.com/scoot-sh/scoot";
     # MIT, plus the licenses of the third-party wallpapers it carries
-    # (afterglow's and linen's, NOTICE).
+    # (afterglow's and linen's, NOTICE). Not yet named: the Unsplash
+    # License of the photos four of its screenshots show (NOTICE).
     license = [ lib.licenses.mit ] ++ import ./lib/look-wallpaper-licenses.nix { inherit lib; };
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };

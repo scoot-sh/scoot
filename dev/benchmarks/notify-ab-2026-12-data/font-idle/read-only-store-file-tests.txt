@@ -1,0 +1,15 @@
+
+running 10 tests
+test file::tests::a_file_on_a_writable_mount_is_not_mapped ... ok
+test file::tests::a_failed_mapping_is_an_error_and_not_remembered ... ok
+test file::tests::another_file_or_size_is_mapped_afresh ... ok
+test file::tests::an_unwritable_file_on_a_writable_mount_is_not_mapped ... ok
+test file::tests::a_directory_is_not_mapped ... ok
+test file::tests::a_file_on_a_read_only_mount_is_mapped_whole ... ok
+test file::tests::the_same_file_is_mapped_once_and_shared_by_every_load ... ok
+test file::tests::every_premise_is_required ... ok
+test file::tests::past_the_cap_a_new_file_is_not_mapped_and_the_caller_reads_it ... ok
+test file::tests::the_read_only_flag_is_what_decides ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.01s
+

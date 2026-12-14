@@ -88,6 +88,8 @@ pub fn view(app: &App) -> View {
         }),
         previewing: app.debounce.pending() || app.runner.running.is_some(),
         error: app.error.clone(),
+        thumbs_pending: app.thumbs.pending(),
+        thumbs_drawn: app.shown && app.thumbs.drawn(),
         looks: looks_view,
         wallpapers,
         field: geometry.map_or(NONE, |g| surface_rect(g.field())),
