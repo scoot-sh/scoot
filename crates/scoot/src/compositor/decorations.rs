@@ -59,9 +59,10 @@
 //! changes nothing there; server-side windows get none at all, nor do
 //! windows with a window-wide translucency (`wp_alpha_modifier_v1` -- an
 //! opaque backdrop would tint every pixel, not just the corners; see the
-//! rule in `render/elements.rs`). The square fallback path (a strip import
-//! that failed) keeps the old separate corner squares: its square outer edge
-//! cannot wedge.
+//! rule in `render/elements.rs`), nor a window still in its open fade (the
+//! squares would show through it until the fade lands). The square fallback
+//! path (a strip import that failed) keeps the old separate corner squares:
+//! its square outer edge cannot wedge.
 //!
 //! # Persistent buffers, not fresh ones (the damage-tracking pitfall)
 //!

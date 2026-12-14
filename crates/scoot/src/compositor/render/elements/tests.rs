@@ -69,6 +69,7 @@ fn rings(focused: u64, radius: i32) -> Rings<PixmanRenderer> {
         &mut renderer,
         &[],
         &[],
+        &[],
         std::time::Instant::now(),
     )
 }

@@ -1740,6 +1740,7 @@ where
         renderer,
         &state.slides,
         &state.viewport_slides,
+        &state.fades,
         now,
     );
     let draws_cursor = state.frame_draws_cursor();
@@ -2098,6 +2099,7 @@ where
         renderer,
         &state.slides,
         &state.viewport_slides,
+        &state.fades,
         now,
     );
     match renderer.bind(target) {
