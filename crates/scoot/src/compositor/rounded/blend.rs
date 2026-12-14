@@ -17,6 +17,15 @@
 //!
 //! # Where it is approximate
 //!
+//! pixman cannot draw a texture with no alpha channel (`Xrgb8888`, what
+//! most opaque `wl_shm` clients and Xwayland send) at a partial alpha: the
+//! pinned Smithay fork composites such a source with `Src` through a solid
+//! alpha mask, which writes `window * alpha` and throws away what was
+//! below. So on pixman such a window's edge pixels are drawn whole where
+//! at least half covered and left to the ring otherwise -- the smooth cut,
+//! jagged but the right colors ([`draws_at_alpha`]). GLES, and pixman with
+//! an alpha channel, blend exactly.
+//!
 //! A subsurface that covers a corner pixel blends over its parent's own
 //! partial draw of that pixel rather than over the ring alone, so the
 //! parent shows through by up to `coverage * (1 - coverage)` (a quarter, at
@@ -34,13 +43,19 @@
 //! [`EDGE_LEVELS`] caps the steps at 64 (half a step is under 2 levels of
 //! any channel), and a 16 px corner has about 20 distinct coverages, so a
 //! window costs about 20 small draws, only where the frame's damage reaches
-//! its corners. The rects go into the wrapper's reused scratch.
+//! its corners. The rects go into a per-thread scratch that keeps its
+//! capacity across frames, so the steady state allocates nothing.
 
+use std::any::TypeId;
+
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::allocator::format::has_alpha;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
     WaylandSurfaceRenderElement, WaylandSurfaceTexture,
 };
 use smithay::backend::renderer::element::{Element, RenderElement};
+use smithay::backend::renderer::pixman::PixmanTexture;
 use smithay::backend::renderer::{Frame, ImportAll, Renderer, Texture};
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer as BufferSpace, Physical, Rectangle};
@@ -62,6 +77,19 @@ pub fn blends_edge(color: [u8; 4]) -> bool {
 /// to the nearest.
 pub fn step(coverage: u8) -> u32 {
     (u32::from(coverage) * EDGE_LEVELS + 127) / 255
+}
+
+/// Whether a texture of renderer `R` in `format` can be drawn at a partial
+/// alpha over what is below it. Every renderer can, except pixman for a
+/// source with no alpha channel: the pinned Smithay fork picks `Src` for
+/// those (`pixman/mod.rs`, `render_texture_from_to`) and masks it, which
+/// replaces what is below with `texture * alpha`. A format pixman cannot
+/// name counts as having alpha, as it does there.
+pub fn draws_at_alpha<R: Renderer>(format: Option<Fourcc>) -> bool
+where
+    R::TextureId: 'static,
+{
+    TypeId::of::<R::TextureId>() != TypeId::of::<PixmanTexture>() || format.is_none_or(has_alpha)
 }
 
 /// An element that can draw itself at a multiple of its own alpha. A
@@ -99,6 +127,9 @@ where
         // the two alphas.
         let alpha = self.alpha() * alpha;
         Some(match self.texture() {
+            WaylandSurfaceTexture::Texture(texture) if !draws_at_alpha::<R>(texture.format()) => {
+                return None;
+            }
             WaylandSurfaceTexture::Texture(texture) => frame.render_texture_from_to(
                 texture,
                 src,
@@ -131,16 +162,19 @@ impl<R: Renderer> DrawAtAlpha<R> for SolidColorRenderElement {
 }
 
 /// Draws `inner`'s partly covered corner pixels at their coverage: the
-/// pixels of `mask` in the four corners of `clip` (element-relative, like
-/// `damage`), each where `damage` reaches it, one draw per coverage step.
-/// `rects` is scratch. An element that cannot draw at an alpha draws them
-/// whole instead.
+/// pixels of `mask` in the four corners of `clip`, each where `damage`
+/// reaches it and inside `bounds` (when set), one draw per coverage step.
+/// `clip`, `damage` and `bounds` are element-relative. `rects` is scratch.
+/// An element that cannot draw at an alpha draws the pixels at least half
+/// covered whole instead, and leaves the rest to what is below: the smooth
+/// cut.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_edge<R, E>(
     inner: &E,
     frame: &mut R::Frame<'_, '_>,
     (src, dst): (Rectangle<f64, BufferSpace>, Rectangle<i32, Physical>),
     damage: &[Rectangle<i32, Physical>],
+    bounds: Option<Rectangle<i32, Physical>>,
     clip: Rectangle<i32, Physical>,
     mask: &CornerMask,
     rects: &mut Vec<Rectangle<i32, Physical>>,
@@ -150,7 +184,7 @@ where
     R: Renderer,
     E: RenderElement<R> + DrawAtAlpha<R>,
 {
-    if damage.is_empty() {
+    if !reaches_a_corner(damage, clip, mask.radius()) {
         return Ok(());
     }
     let (x0, y0, w, h) = (clip.loc.x, clip.loc.y, clip.size.w, clip.size.h);
@@ -177,7 +211,9 @@ where
                 let at = Rectangle::new((x, y).into(), (1, 1).into());
                 // Once, however many damage rects reach it: a pixel drawn
                 // twice at an alpha would blend twice.
-                if damage.iter().any(|rect| rect.overlaps(at)) {
+                if bounds.is_none_or(|bounds| bounds.overlaps(at))
+                    && damage.iter().any(|rect| rect.overlaps(at))
+                {
                     rects.push(at);
                 }
             }
@@ -188,10 +224,31 @@ where
         let alpha = level as f32 / EDGE_LEVELS as f32;
         match inner.draw_at_alpha(frame, src, dst, rects, alpha) {
             Some(result) => result?,
-            None => inner.draw(frame, src, dst, rects, &[], cache)?,
+            None if 2 * level >= EDGE_LEVELS => inner.draw(frame, src, dst, rects, &[], cache)?,
+            None => {}
         }
     }
     Ok(())
+}
+
+/// Whether any of `damage` reaches one of the four `radius` squares in the
+/// corners of `clip`, where every partly covered pixel lies.
+fn reaches_a_corner(
+    damage: &[Rectangle<i32, Physical>],
+    clip: Rectangle<i32, Physical>,
+    radius: i32,
+) -> bool {
+    if radius <= 0 {
+        return false;
+    }
+    let (x0, y0) = (clip.loc.x, clip.loc.y);
+    let (x1, y1) = (x0 + clip.size.w - radius, y0 + clip.size.h - radius);
+    let size = (radius, radius);
+    let corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+        .map(|(x, y)| Rectangle::new((x, y).into(), size.into()));
+    damage
+        .iter()
+        .any(|rect| corners.iter().any(|corner| corner.overlaps(*rect)))
 }
 
 #[cfg(test)]

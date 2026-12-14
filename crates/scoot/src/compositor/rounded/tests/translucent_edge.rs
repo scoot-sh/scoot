@@ -10,10 +10,15 @@
 //! left one wears the edge. Pinned per pixel against the corner model, at
 //! scale 1 (where a hard corner shows) and 2, with the edge and background
 //! of afterglow (light edge on dark) and linen (dark edge on light), and
-//! once more after the background changes under an unchanged edge.
+//! once more after the background changes under an unchanged edge. And for
+//! an opaque client that sends no alpha channel (`Xrgb8888`), which pixman
+//! cannot draw at a partial alpha: there the corner takes the smooth cut,
+//! jagged but never dark or see-through.
 
 use super::*;
+use crate::cli::RendererKind;
 use crate::compositor::decorations::Color;
+use crate::compositor::test_support::test_renderer;
 
 /// One shipped look's window chrome: its background, the unfocused edge
 /// (`#rrggbbaa`, foreground at `shape.ring-edge`) and its corner radius.
@@ -63,6 +68,12 @@ fn fixture(look: &Look, scale: f64) -> Fixture {
     fixture
 }
 
+/// Whether this run's renderer can draw an `Xrgb8888` window at a partial
+/// alpha: GLES can, pixman cannot (see `rounded/blend.rs`).
+fn draws_opaque_buffers_at_alpha() -> bool {
+    test_renderer() != RendererKind::Pixman
+}
+
 /// The unfocused window's rect, asserted fully on the canvas.
 fn unfocused(fixture: &mut Fixture, scale: f64) -> Rect {
     fixture.settle();
@@ -86,6 +97,18 @@ fn unfocused(fixture: &mut Fixture, scale: f64) -> Rect {
 /// squares against the model, with the background sampled from the frame.
 /// Returns the frame.
 fn assert_unfocused_corners(fixture: &mut Fixture, look: &Look, scale: f64, what: &str) -> Vec<u8> {
+    assert_unfocused_corners_blending(fixture, look, scale, true, what)
+}
+
+/// [`assert_unfocused_corners`] for a window that blends its edge at its
+/// coverage when `at_alpha` and takes the smooth cut otherwise.
+fn assert_unfocused_corners_blending(
+    fixture: &mut Fixture,
+    look: &Look,
+    scale: f64,
+    at_alpha: bool,
+    what: &str,
+) -> Vec<u8> {
     let rect = unfocused(fixture, scale);
     let pixels = fixture.render();
     let bg: [u8; 4] = pixels[0..4].try_into().expect("canvas corner");
@@ -99,13 +122,14 @@ fn assert_unfocused_corners(fixture: &mut Fixture, look: &Look, scale: f64, what
         clip_rect(rect, scale),
         scale,
     );
-    assert_corners_match_model(
+    assert_corners_match_model_blending(
         &pixels,
         rect,
         scale,
         (radius, 1),
         CornerProfile::Circular,
         (edge, bg),
+        at_alpha,
         what,
     );
     pixels
@@ -231,6 +255,43 @@ fn over_art_unlike_the_background_the_corners_blend_toward_the_art() {
                 art,
                 "{}: the wallpaper must be what the model blends toward",
                 look.name
+            );
+        }
+    }
+}
+
+/// An opaque client that sends no alpha channel (`Xrgb8888`: most `wl_shm`
+/// clients, Xwayland): its unfocused corners keep the right colors, over
+/// the background and over art unlike it. GLES blends them exactly; pixman,
+/// which would composite such a buffer with `Src` and wipe what is below
+/// (dark, see-through specks), takes the smooth cut instead.
+#[test]
+fn an_opaque_client_with_no_alpha_channel_keeps_its_corner_colors() {
+    let at_alpha = draws_opaque_buffers_at_alpha();
+    for (look, art) in [
+        (&LINEN, None),
+        (&AFTERGLOW, None),
+        (&LINEN, Some([0x10, 0x08, 0x08, 0xFF])),
+        (&AFTERGLOW, Some([0xE8, 0xF0, 0xF4, 0xFF])),
+    ] {
+        for scale in [1.0, 2.0] {
+            let mut fixture = Harness::headless_scaled(appearance(look), CANVAS, scale);
+            fixture.spawn(run_client);
+            if let Some(color) = art {
+                fixture.run(Step::Wallpaper { color });
+            }
+            fixture.run(Step::OpaqueWindow { color: WINDOW_BGRA });
+            fixture.run(Step::OpaqueWindow { color: WINDOW_BGRA });
+            assert_unfocused_corners_blending(
+                &mut fixture,
+                look,
+                scale,
+                at_alpha,
+                &format!(
+                    "{} Xrgb8888 at scale {scale}{}",
+                    look.name,
+                    if art.is_some() { " over art" } else { "" }
+                ),
             );
         }
     }

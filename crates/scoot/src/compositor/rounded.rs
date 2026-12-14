@@ -94,7 +94,7 @@
 //! # Cost model
 //!
 //! Per window element per frame, when the radius is non-zero: one damage
-//! filter over a handful of rects (amortized allocation-free through a reused
+//! filter over a handful of rects (allocation-free once warm, through a per-thread
 //! scratch buffer) plus ~4 extra pixman composite ops per radius pixel, and
 //! for a ringed window four small fringe composites (`radius` square each).
 //! The tables behind both are cached (`CornerMasks`, `FringeCache`) and
@@ -595,15 +595,18 @@ pub struct Rounded<E> {
     /// clipped to it (see [`Rounded::clipped_to`]): nothing the client drew
     /// outside this rect is painted, and none of it is claimed opaque.
     bounds: Option<Rectangle<i32, Physical>>,
-    /// The corner-filtered damage, reused across frames: `draw` takes `&self`
-    /// but must hand the inner draw a filtered `&[Rectangle]`, so the storage
-    /// has to live here. `take`n and restored per draw -- capacity persists,
-    /// so the steady state allocates nothing. Never borrowed reentrantly:
-    /// elements draw sequentially, and the inner draw never calls back in.
-    scratch: RefCell<Vec<Rectangle<i32, Physical>>>,
-    /// The bounded damage kept for the edge pass of a blending window (see
-    /// [`Rounded::blending`]), reused the same way. Untouched otherwise.
-    edge_scratch: RefCell<Vec<Rectangle<i32, Physical>>>,
+}
+
+thread_local! {
+    /// The corner-filtered damage every [`Rounded`] draw hands its inner
+    /// element, and the edge pass's rects after it. `draw` takes `&self` and
+    /// a wrapper is rebuilt every frame, so storage on the wrapper would be
+    /// allocated afresh each frame; this one keeps its capacity for the
+    /// thread's life, so the steady state allocates nothing. `take`n and
+    /// restored per draw: a reentrant draw (none does) would only start
+    /// from an empty vector.
+    static DAMAGE_SCRATCH: RefCell<Vec<Rectangle<i32, Physical>>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 impl<E> Rounded<E> {
@@ -633,8 +636,6 @@ impl<E> Rounded<E> {
             blend: false,
             shift: Point::default(),
             bounds: None,
-            scratch: RefCell::new(Vec::new()),
-            edge_scratch: RefCell::new(Vec::new()),
         }
     }
 
@@ -647,6 +648,12 @@ impl<E> Rounded<E> {
     pub fn blending(mut self, blend: bool) -> Self {
         self.blend = blend;
         self
+    }
+
+    /// Whether this wrapper blends its edge (see [`Rounded::blending`]).
+    #[cfg(test)]
+    pub fn blends(&self) -> bool {
+        self.blend
     }
 
     /// A circular staircase wrapper at `radius`, clamped to the clip (see
@@ -814,24 +821,21 @@ impl<R: Renderer, E: RenderElement<R> + DrawAtAlpha<R>> RenderElement<R> for Rou
             rect.loc -= offset;
             rect
         });
-        let mut filtered = std::mem::take(&mut *self.scratch.borrow_mut());
+        let mut filtered =
+            DAMAGE_SCRATCH.with(|scratch| std::mem::take(&mut *scratch.borrow_mut()));
         // What the last draw left behind is not this draw's damage.
         filtered.clear();
-        match self.bounds {
+        let bounds = self.bounds.map(|mut bounds| {
+            bounds.loc -= offset;
+            bounds
+        });
+        match bounds {
             // Damage outside the window geometry is dropped, not clamped to
             // an empty rect: the inner draw sees only what it may paint.
-            Some(mut bounds) => {
-                bounds.loc -= offset;
+            Some(bounds) => {
                 filtered.extend(damage.iter().filter_map(|rect| rect.intersection(bounds)));
             }
             None => filtered.extend(damage.iter().copied()),
-        }
-        // The bounded damage, kept for the edge pass before the cut takes
-        // the corner rows out of it.
-        let mut edge = std::mem::take(&mut *self.edge_scratch.borrow_mut());
-        edge.clear();
-        if self.blend {
-            edge.extend_from_slice(&filtered);
         }
         filtered = Rectangle::subtract_rects_many_in_place(filtered, rows);
         let mut result = self
@@ -840,19 +844,21 @@ impl<R: Renderer, E: RenderElement<R> + DrawAtAlpha<R>> RenderElement<R> for Rou
         if self.blend && result.is_ok() {
             let mut clip = self.clip;
             clip.loc -= offset;
+            // The edge pass tests each pixel against the damage and bounds
+            // itself, so it needs no copy of them.
             result = blend::draw_edge(
                 &self.inner,
                 frame,
                 (src, dst),
-                &edge,
+                damage,
+                bounds,
                 clip,
                 &self.mask,
                 &mut filtered,
                 cache,
             );
         }
-        *self.edge_scratch.borrow_mut() = edge;
-        *self.scratch.borrow_mut() = filtered;
+        DAMAGE_SCRATCH.with(|scratch| *scratch.borrow_mut() = filtered);
         result
     }
 

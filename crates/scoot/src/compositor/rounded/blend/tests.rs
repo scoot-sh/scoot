@@ -72,3 +72,43 @@ fn the_mask_orders_its_partly_covered_pixels_by_coverage() {
             .is_empty()
     );
 }
+
+/// The edge pass skips a draw whose damage reaches none of the four corner
+/// squares, where every partly covered pixel lies.
+#[test]
+fn damage_away_from_the_corners_skips_the_edge_pass() {
+    let clip = Rectangle::new((10, 20).into(), (100, 80).into());
+    let rect = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+    // The middle, and the edges between the corners.
+    assert!(!reaches_a_corner(&[rect(40, 40, 20, 20)], clip, 12));
+    assert!(!reaches_a_corner(&[rect(22, 20, 76, 1)], clip, 12));
+    assert!(!reaches_a_corner(&[rect(10, 32, 1, 56)], clip, 12));
+    // A pixel inside each corner square.
+    for (x, y) in [(10, 20), (109, 20), (10, 99), (109, 99), (21, 31), (98, 88)] {
+        assert!(
+            reaches_a_corner(&[rect(x, y, 1, 1)], clip, 12),
+            "({x}, {y})"
+        );
+    }
+    // One reaching rect among many.
+    assert!(reaches_a_corner(
+        &[rect(40, 40, 5, 5), rect(105, 95, 10, 10)],
+        clip,
+        12
+    ));
+    assert!(!reaches_a_corner(&[], clip, 12));
+    assert!(!reaches_a_corner(&[rect(10, 20, 100, 80)], clip, 0));
+}
+
+/// Only pixman, and only for a source with no alpha channel, cannot draw a
+/// texture at a partial alpha.
+#[test]
+fn only_pixman_without_an_alpha_channel_cannot_draw_at_an_alpha() {
+    use smithay::backend::renderer::gles::GlesRenderer;
+    use smithay::backend::renderer::pixman::PixmanRenderer;
+    assert!(!draws_at_alpha::<PixmanRenderer>(Some(Fourcc::Xrgb8888)));
+    assert!(!draws_at_alpha::<PixmanRenderer>(Some(Fourcc::Xbgr8888)));
+    assert!(draws_at_alpha::<PixmanRenderer>(Some(Fourcc::Argb8888)));
+    assert!(draws_at_alpha::<PixmanRenderer>(None));
+    assert!(draws_at_alpha::<GlesRenderer>(Some(Fourcc::Xrgb8888)));
+}
