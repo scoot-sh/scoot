@@ -8,8 +8,8 @@
 //!   plus tile), the name at 20 px in `foreground` (cut with an ellipsis
 //!   past [`NAME_MAX`]) over the login at 12 px in `foreground` (the
 //!   backdrop's scrim is solved for it; `dim` falls short) whenever the
-//!   menu row shows it (a look-alike), and a quiet chevron at 70 %, which points up
-//!   while the menu is open (at once: the lab turns it in 160 ms, and not
+//!   menu row shows it (a look-alike), and a quiet chevron at 70 %, which
+//!   points up while the menu is open (at once: the lab turns it in 160 ms, and not
 //!   at all under reduced motion). Keyboard focus rings the whole row.
 //! - The menu, open, [`MENU_GAP`] under the avatar: a
 //!   [`FIELD_WIDTH`]-wide panel of the control fill at the frosted tint
@@ -21,6 +21,10 @@
 //!   shown, it scrolls with [`LIST_FADE`] fade masks on the edges that
 //!   have more beyond them.
 //!
+//! A login line, on either row, draws whole where it fits, else as its cut
+//! line ([`PickerUser::sub_cut`]), which keeps where it differs from the
+//! other flagged logins.
+//!
 //! [`UserPickerPainter::new`] builds the avatars' and the menu's shadow
 //! tables and the fade masks' scratch once per look and scale;
 //! [`UserPickerPainter::paint`] allocates nothing once the names' glyphs
@@ -30,9 +34,10 @@ use super::avatar::AvatarPainter;
 use super::button::{WHITE, contact_shadow, control_alpha, hairline_alpha, reach, shadow_ink};
 use super::field::FieldStyle;
 use super::icon_glyph::{AuthIcon, draw_icon};
+use super::login_line::LINE_SIZE;
 use super::maths::grown;
 use super::ring::{FocusRing, clamp_scale, px};
-use super::user_picker::{OTHER_TITLE, UserPicker};
+use super::user_picker::{OTHER_TITLE, PickerUser, UserPicker};
 use crate::class::MAX_TEXT;
 use crate::color::Color;
 use crate::ellipsis::{Cut, cut_run};
@@ -76,7 +81,7 @@ const MENU_ROW_PAD: u32 = 10;
 const TITLE_SIZE: u32 = 15;
 const TITLE_WEIGHT: u16 = 500;
 const TITLE_LINE: u32 = 18;
-const SUB_SIZE: u32 = 12;
+const SUB_SIZE: u32 = LINE_SIZE;
 const SUB_WEIGHT: u16 = 400;
 const SUB_LINE: u32 = 15;
 /// The check on the chosen row: size and stroke.
@@ -166,18 +171,31 @@ impl UserPickerPainter {
         Run::new(self.px(SUB_SIZE) as f32).with_face(Face::weight(SUB_WEIGHT))
     }
 
+    /// `user`'s login line as drawn in `room` device pixels: the whole
+    /// line where it fits, else the cut line that keeps where it differs
+    /// from the other flagged logins ([`PickerUser::sub_cut`]). Empty
+    /// when the row shows none.
+    fn login_line<'u>(&self, text: &Text, user: &'u PickerUser, room: u32) -> &'u str {
+        let whole = user.sub();
+        if whole.is_empty() || text.measure_run(None, whole, self.sub_run()) <= room {
+            whole
+        } else {
+            user.sub_cut()
+        }
+    }
+
     /// The row's text as drawn: the chosen user's title, or "Other…", and
     /// the login line under it (empty when the menu row shows none).
-    fn row_text(picker: &UserPicker) -> (&str, &str) {
-        picker
-            .chosen_user()
-            .map_or((OTHER_TITLE, ""), |u| (u.title(), u.sub()))
+    fn row_text<'p>(&self, text: &Text, picker: &'p UserPicker) -> (&'p str, &'p str) {
+        picker.chosen_user().map_or((OTHER_TITLE, ""), |u| {
+            (u.title(), self.login_line(text, u, self.px(NAME_MAX)))
+        })
     }
 
     /// The row's text width: the wider of the title and its login line,
     /// at most [`NAME_MAX`].
     fn name_width(&self, text: &Text, picker: &UserPicker) -> u32 {
-        let (name, sub) = Self::row_text(picker);
+        let (name, sub) = self.row_text(text, picker);
         let mut wide = text.measure_run(None, name, self.name_run());
         if !sub.is_empty() {
             wide = wide.max(text.measure_run(None, sub, self.sub_run()));
@@ -365,7 +383,7 @@ impl UserPickerPainter {
                 self.paint_plus(canvas, d, PLUS_ROW, true, x, y);
             }
         }
-        let (name, sub) = Self::row_text(picker);
+        let (name, sub) = self.row_text(text, picker);
         let run = self.name_run();
         let left = x.saturating_add(d + self.px(ROW_GAP));
         let room = self.px(NAME_MAX);
@@ -592,7 +610,7 @@ impl UserPickerPainter {
         };
         let room = end.saturating_sub(left);
         let (title, sub) = match user {
-            Some(u) => (u.title(), u.sub()),
+            Some(u) => (u.title(), self.login_line(text, u, room)),
             None => (OTHER_TITLE, ""),
         };
         let title_run = Run::new(self.px(TITLE_SIZE) as f32).with_face(Face::weight(TITLE_WEIGHT));

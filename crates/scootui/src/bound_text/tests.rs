@@ -254,7 +254,7 @@ fn every_character_that_draws_nothing_is_revealed_never_stripped() {
             || blank(c)
             || c.is_control()
             || c.is_whitespace()
-            || matches!(c, '\u{2039}' | '\u{203a}')
+            || matches!(c, '\u{2039}' | '\u{203a}' | '\u{2026}')
     }) {
         reveal_into(&format!("a{c}b"), NAME.max_bytes, &mut out);
         assert_eq!(

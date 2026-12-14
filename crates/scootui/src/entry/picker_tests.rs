@@ -319,17 +319,30 @@ fn the_shared_user_rows_fixture_holds() {
             .iter()
             .map(pair)
             .collect();
-        let expected: Vec<(String, String)> = case["expected"]
+        // [title, login line, cut line]; a row of two cuts to its line.
+        let expected: Vec<(String, String, String)> = case["expected"]
             .as_array()
             .expect("expected")
             .iter()
-            .map(pair)
+            .map(|v| {
+                let (title, sub) = pair(v);
+                let cut = v
+                    .get(2)
+                    .map_or(sub.clone(), |c| c.as_str().expect("cut").to_owned());
+                (title, sub, cut)
+            })
             .collect();
         let p = UserPicker::listed(users.iter().map(|(l, n)| (l.as_str(), n.as_str())));
-        let rows: Vec<(String, String)> = p
+        let rows: Vec<(String, String, String)> = p
             .users()
             .iter()
-            .map(|u| (u.title().to_owned(), u.sub().to_owned()))
+            .map(|u| {
+                (
+                    u.title().to_owned(),
+                    u.sub().to_owned(),
+                    u.sub_cut().to_owned(),
+                )
+            })
             .collect();
         assert_eq!(rows, expected, "{name}");
     }
@@ -379,7 +392,8 @@ fn an_all_invisible_login_alone_is_titled_by_its_escapes() {
 #[test]
 fn a_login_equal_to_others_visible_text_is_flagged_and_never_the_sentinel() {
     let mut p = UserPicker::listed([("Other\u{2026}", ""), ("ada", "Ada")]);
-    assert_eq!(p.users()[0].sub(), "Other\u{2026}");
+    // Its own ellipsis revealed: a `…` on the line is always a cut.
+    assert_eq!(p.users()[0].sub(), "Other\u{2039}U+2026\u{203a}");
     assert_eq!(p.users()[1].sub(), "");
     p.pick(0);
     assert_eq!(p.identity(), Some("Other\u{2026}"));

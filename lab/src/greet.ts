@@ -15,6 +15,7 @@
 import { lockoutText } from "./tokens/auth"
 import { boundText, BOUNDS, GREET_MAX_MESSAGES } from "./scene/auth/text"
 import { OTHER_USER, type PowerAction } from "./scene/auth/types"
+import { userRows as pickerRows } from "./scene/auth/user-rows"
 
 /** The directions, the default first (LOOKS.md, "The greeter"). */
 export const GREET_VARIANTS = ["editorial", "hero", "card", "column"] as const
@@ -222,7 +223,7 @@ export interface GreetRow {
   name: string
   /** The name line: the full name, else the login name. */
   title: string
-  /** The login name under it, only when two users share the full name. */
+  /** The login line under it (the user picker's: the login revealed), only when the row looks like another user's name or login, or Other…. */
   sub: string | null
   initials: string
   chosen: boolean
@@ -272,17 +273,17 @@ export function initialsOf(user: GreetUser): string {
 }
 
 /**
- * The rows a list shows (brief §1.9): the full name; the login name in its
- * place when the full name is empty, and under it when another listed user
- * has the same full name.
+ * The rows a list shows (brief §1.9): the user picker's own rows
+ * (scene/auth/user-rows.ts, the twin of scootui's UserPicker::set_users),
+ * so the title is the full name, or the login where it draws nothing, and
+ * the login line shows under it when it looks like another user's name or
+ * login, or Other….
  */
 export function userRows(users: readonly GreetUser[], chosen: string | null): GreetRow[] {
-  const fulls = users.map((u) => boundName(u.full))
+  const rows = pickerRows(users.map((u) => ({ user: u.name, name: u.full })))
   return users.map((u, i) => {
-    const full = fulls[i]!
-    const name = boundName(u.name)
-    const shared = full !== "" && fulls.some((o, j) => j !== i && o === full)
-    return { login: u.name, name, title: full || name, sub: shared ? name : null, initials: initialsOf(u), chosen: u.name === chosen }
+    const { title, sub } = rows[i]!
+    return { login: u.name, name: boundName(u.name), title, sub: sub || null, initials: initialsOf(u), chosen: u.name === chosen }
   })
 }
 

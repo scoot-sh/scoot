@@ -118,6 +118,8 @@ mod focus;
 mod icon_button;
 mod icon_glyph;
 mod line;
+mod login_line;
+
 mod list;
 mod maths;
 mod message;
@@ -164,6 +166,8 @@ mod maths_tests;
 mod message_tests;
 #[cfg(test)]
 mod password_tests;
+#[cfg(test)]
+mod picker_login_line_tests;
 #[cfg(test)]
 mod picker_paint_tests;
 #[cfg(all(test, feature = "png"))]

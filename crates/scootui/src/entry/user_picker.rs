@@ -23,12 +23,15 @@
 //! or to "Other…", every row involved shows its login under the name, on
 //! the menu row and on the closed row alike. That login line is
 //! [`reveal`]ed, never stripped: an invisible, format, bidi or control
-//! character in it draws as `‹U+XXXX›`.
+//! character in it draws as `‹U+XXXX›`. Too wide for its row, the
+//! painter draws its cut line ([`login_line`]), which keeps where it
+//! differs from every other flagged login, so no two flagged rows draw
+//! the same line.
 //!
 //! Built on [`Selector`]: its [`List`](super::List) holds the menu's cursor
 //! and scroll. Setting the list allocates once per user (the bounded
-//! name, its fold, the revealed login line, the avatar); a key and a
-//! paint allocate nothing.
+//! name, its fold, the revealed login line and its cut, the avatar); a
+//! key and a paint allocate nothing.
 
 use std::collections::HashMap;
 
@@ -36,7 +39,8 @@ use super::auth_chain::{KEY_KP_SPACE, KEY_SPACE, KeyMods, Stop, StopKind};
 use super::avatar::Avatar;
 use super::line::{Entry, KEY_DOWN, KEY_ESCAPE, KEY_KP_ENTER, KEY_RETURN, KEY_UP};
 use super::list::Selector;
-use crate::bound_text::{NAME, bound_text, head, name_key, reveal};
+use super::login_line;
+use crate::bound_text::{Bound, NAME, bound_text, head, name_key, reveal};
 use crate::surface::auth::USER_ROWS_SHOWN;
 
 /// The "Other…" choice: never a login name (a login cannot hold NUL).
@@ -50,6 +54,15 @@ const OTHER_KEY: &str = "other…";
 /// reads for a name. Two logins alike that far are cut alike on screen
 /// too, so they are a clash.
 const LOGIN_KEY_BYTES: usize = NAME.max_bytes * 8 + 64;
+/// A name as its clash key reads it: the same head as a login's, cleaned
+/// but never cut, so a long name is checked in full, not as the title's
+/// cut.
+const NAME_KEY: Bound = Bound {
+    max_bytes: LOGIN_KEY_BYTES,
+    max_chars: None,
+    max_lines: 1,
+    ellipsis: false,
+};
 /// The typed name's capacity, in bytes: 32 characters of up to four.
 pub const TYPED_NAME_BYTES: usize = 128;
 
@@ -72,9 +85,13 @@ pub struct PickerUser {
     /// nothing in it.
     title: String,
     /// The login line under the title ([`reveal`]: every invisible drawn
-    /// as `‹U+XXXX›`, bounded), or empty: shown when the title or the
-    /// login looks like another row's title or login, or like "Other…".
+    /// as `‹U+XXXX›`), or empty: shown when the title or the login looks
+    /// like another row's title or login, or like "Other…". The whole
+    /// line when it is within [`NAME`]'s bytes, else the cut line.
     sub: String,
+    /// The login line cut to fit the row ([`login_line`]), keeping where
+    /// it differs from every other flagged login; empty when `sub` is.
+    sub_cut: String,
     /// The title lowercased, for type-ahead.
     fold: String,
     avatar: Avatar,
@@ -91,6 +108,11 @@ impl PickerUser {
 
     pub fn sub(&self) -> &str {
         &self.sub
+    }
+
+    /// The login line cut to fit: drawn where [`Self::sub`] is too wide.
+    pub fn sub_cut(&self) -> &str {
+        &self.sub_cut
     }
 
     pub fn avatar(&self) -> &Avatar {
@@ -184,35 +206,40 @@ impl UserPicker {
     pub fn set_users<'a>(&mut self, users: impl IntoIterator<Item = (&'a str, &'a str)>) {
         let keep = self.identity_login().map(str::to_owned);
         self.users.clear();
-        // Each row's keys: the fold of its title and of its login (a
-        // bounded head of it). Titles and logins share one namespace, so
-        // a name that reads as another user's login is caught whatever
-        // that user's own name is.
-        let mut keys: Vec<(String, String)> = Vec::new();
+        // Each row's keys: the fold of its title, of its name in full (a
+        // bounded head, never the title's cut) and of its login (the same
+        // head). Titles and logins share one namespace, so a name that
+        // reads as another user's login is caught whatever that user's
+        // own name is.
+        let mut keys: Vec<[String; 3]> = Vec::new();
         for (login, name) in users {
             let shown = bound_text(name, &NAME);
             // The login line: every invisible revealed, never stripped.
             let revealed = reveal(login, NAME.max_bytes);
+            let login_key = name_key(head(login, LOGIN_KEY_BYTES));
             // A name that draws nothing (empty, or only fillers and
             // invisibles) shows the cleaned login instead, and a login
             // that cleans to nothing shows its revealed form, so no row
             // is blank.
-            let title = if !draws_nothing(&shown) {
-                shown
+            let (title, name_full) = if !draws_nothing(&shown) {
+                let full = name_key(&bound_text(head(name, LOGIN_KEY_BYTES), &NAME_KEY));
+                (shown, full)
             } else {
                 let cleaned = bound_text(login, &NAME);
-                if draws_nothing(&cleaned) {
+                let title = if draws_nothing(&cleaned) {
                     revealed.clone()
                 } else {
                     cleaned
-                }
+                };
+                (title, login_key.clone())
             };
-            keys.push((name_key(&title), name_key(head(login, LOGIN_KEY_BYTES))));
+            keys.push([name_key(&title), name_full, login_key]);
             self.users.push(PickerUser {
                 login: login.to_owned(),
                 fold: title.to_lowercase(),
                 title,
                 sub: revealed,
+                sub_cut: String::new(),
                 avatar: Avatar::new(login, name),
             });
         }
@@ -220,20 +247,25 @@ impl UserPicker {
         // every owner: each row counts its distinct keys once, so a user
         // named as their own login is no clash. Counted once, so a long
         // list stays linear.
-        let mut counts: HashMap<&str, u32> = HashMap::with_capacity(2 * keys.len() + 1);
+        let mut counts: HashMap<&str, u32> = HashMap::with_capacity(3 * keys.len() + 1);
         *counts.entry(OTHER_KEY).or_default() += 1;
-        for (title, login) in &keys {
-            *counts.entry(title.as_str()).or_default() += 1;
-            if login != title {
-                *counts.entry(login.as_str()).or_default() += 1;
+        for row in &keys {
+            for (i, key) in row.iter().enumerate() {
+                if !row[..i].contains(key) {
+                    *counts.entry(key.as_str()).or_default() += 1;
+                }
             }
         }
         let held = |key: &String| counts.get(key.as_str()).copied().unwrap_or(0) >= 2;
-        for (user, (title, login)) in self.users.iter_mut().zip(&keys) {
-            if !held(title) && !held(login) {
+        let mut flagged: Vec<usize> = Vec::new();
+        for (i, (user, row)) in self.users.iter_mut().zip(&keys).enumerate() {
+            if row.iter().any(held) {
+                flagged.push(i);
+            } else {
                 user.sub.clear();
             }
         }
+        self.cut_login_lines(&flagged);
         self.mode = if self.users.is_empty() {
             PickerMode::Typed
         } else {
@@ -246,6 +278,33 @@ impl UserPicker {
         let entries = self.entries();
         self.menu.list_mut().set_count(entries);
         self.menu.list_mut().select(self.chosen);
+    }
+
+    /// Each flagged row's cut login line ([`login_line`]), keeping where
+    /// its login differs from every other flagged row's; and its whole
+    /// line, when that is too long for [`NAME`]'s bytes, is the cut line.
+    fn cut_login_lines(&mut self, flagged: &[usize]) {
+        let heads: Vec<&str> = flagged
+            .iter()
+            .map(|&i| head(&self.users[i].login, LOGIN_KEY_BYTES))
+            .collect();
+        let points = login_line::points(&heads);
+        let mut cuts = Vec::with_capacity(flagged.len());
+        for ((&i, login), points) in flagged.iter().zip(&heads).zip(&points) {
+            let mut cut = String::new();
+            let more = login.len() < self.users[i].login.len();
+            login_line::cut_into(login, more, points, &mut cut);
+            cuts.push(cut);
+        }
+        for (&i, cut) in flagged.iter().zip(cuts) {
+            let user = &mut self.users[i];
+            // A whole line too long for the bytes ends in the reveal's `…`:
+            // a login's own `…` is revealed, so that is always a cut.
+            if user.sub.ends_with('\u{2026}') || user.sub.is_empty() {
+                user.sub.clone_from(&cut);
+            }
+            user.sub_cut = cut;
+        }
     }
 
     pub fn mode(&self) -> PickerMode {
