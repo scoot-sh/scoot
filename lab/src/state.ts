@@ -34,10 +34,15 @@ export interface ColumnModel {
   focused: number
 }
 /**
- * A window in the workspace's floating layer, held by its centre as scoot
- * holds one (scoot-core world/floating.rs): `cx`, `cy` as fractions of the
- * usable area, `w`, `h` in logical px (kept inside the area). Floating
- * windows never change the strip, and focus stays on the strip.
+ * A window in the workspace's floating layer: `w`, `h` in logical px (kept
+ * inside the usable area), held by its centre at `cx`, `cy`, fractions of
+ * the usable area, so one scene fits every output. Native holds a floating
+ * window by an absolute point in px relative to the output's area, with
+ * which point of the window sits on it per axis (start, middle or end:
+ * scoot-core world/tree.rs `Floating::anchor`); the scene's fractions, and
+ * `beside` and `fit` below, are how the lab picks that point and size per
+ * output. Floating windows never change the strip, and focus stays on the
+ * strip.
  */
 export interface FloatingModel {
   window: WindowModel
@@ -45,6 +50,10 @@ export interface FloatingModel {
   h: number
   cx: number
   cy: number
+  /** Hold its left edge one gap past the strip's right edge instead of at `cx` (natively a start-aligned anchor there); `cx` when the strip has no columns. */
+  beside?: boolean
+  /** On a usable area narrower than this many px, `w` and `h` shrink in proportion (the scene opens a smaller window on a small output). */
+  fit?: number
 }
 export interface WorkspaceModel {
   columns: ColumnModel[]
@@ -52,6 +61,14 @@ export interface WorkspaceModel {
   view: number
   /** The floating layer, bottom first, drawn above the strip. */
   floating?: FloatingModel[]
+  /**
+   * Laid out around the wallpaper's subject: mirrored (the strip flush
+   * right, the floating layer reflected) when the subject sits in the left
+   * third (scene/strip.ts placeWindows). The judging desktop only; scoot's
+   * strip always starts at the left edge (LAB_APPROXIMATIONS
+   * judging-desktop-mirror).
+   */
+  followsSubject?: boolean
 }
 
 export const SURFACES = ["wallpaper", "windows", "bar", "popup", "launcher", "switcher", "notifications", "center", "picker", "osd", "toast", "lock", "greeter", "agent", "authkit"] as const
@@ -93,15 +110,19 @@ function heroWorkspace(preset: LayoutPreset): WorkspaceModel {
       ],
     }
   // One half-width column (column_widths' 1/2: a browser over a music
-  // player) and a floating terminal low beside it, just over its edge, so
-  // the look's terminal shows over the wallpaper and about half the output
-  // is the wallpaper's (a little less on a small output, where the
-  // terminal's fixed size is a larger share).
+  // player) and a floating terminal low beside it, one gap from its edge,
+  // so the look's terminal shows over the wallpaper and about half the
+  // output is the wallpaper's. The terminal is 560x340 from a 1600 px
+  // output up (1576 px of usable width at the default 12 px gap) and
+  // shrinks in proportion below, so on a 1280x800 output it leaves the
+  // right third's low subjects showing. Mirrored, column on the right,
+  // when the wallpaper's subject sits on the left (followsSubject).
   return {
     focused: 0,
     view: 0,
+    followsSubject: true,
     columns: [{ width: 1, focused: 0, windows: [win("browser", ARTICLE_WINDOW_TITLE, "firefox"), win("music", "Music", "music")] }],
-    floating: [{ window: win("fastfetch", "fastfetch"), w: 560, h: 340, cx: 0.59, cy: 0.84 }],
+    floating: [{ window: win("fastfetch", "fastfetch"), w: 560, h: 340, cx: 0.75, cy: 0.84, beside: true, fit: 1576 }],
   }
 }
 

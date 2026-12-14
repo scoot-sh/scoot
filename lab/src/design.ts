@@ -10,7 +10,7 @@ import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./sta
 import { drawnPairs } from "./scene/drawn"
 import { buildTheme, type Theme } from "./scene/theme"
 import { columnWidth, usableArea, type Rect } from "./scene/layout"
-import { placeWindows } from "./scene/strip"
+import { placeWindows, subjectSide } from "./scene/strip"
 import { coverOf, defaultLayouts, openShare, subjectShown, type LayoutName } from "./scene/visibility"
 import { bakedWebp, geometryOf, prerasterize, renderComplete, renderFor, wallPaletteOf } from "./scene/wallpaper"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
@@ -402,7 +402,7 @@ export function windowRects(t: Theme): Rect[] {
   const ws = state.workspaces[state.activeWorkspace]!
   const props = t.desktop.layout.columnWidths
   const widths = ws.columns.map((c) => columnWidth(area.w, gap, props[c.width % props.length] ?? 0.5))
-  return placeWindows(ws, area, widths, gap)
+  return placeWindows(ws, area, widths, gap, subjectSide(t))
     .map((p) => p.rect)
     .filter((r) => r.x + r.w > 0 && r.x < out.w)
 }

@@ -128,7 +128,7 @@ const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.base
         <div class="l-capsule">
           <SegmentedControl v-model="layoutPreset" aria-label="Layout" class="seg">
             <SegmentedControlIndicator class="seg-ind" />
-            <SegmentedControlItem value="wallpaper-forward" class="l-chip" title="One half-width column and a floating terminal: about half the output left to the wallpaper (the look-review desktop)">Wallpaper-forward</SegmentedControlItem>
+            <SegmentedControlItem value="wallpaper-forward" class="l-chip" title="One half-width column and a floating terminal beside it: about half the output left to the wallpaper, mirrored for a subject on the left (the look-review desktop)">Wallpaper-forward</SegmentedControlItem>
             <SegmentedControlItem value="classic" class="l-chip" title="A terminal over a music player beside a browser: two thirds of the output covered">Classic</SegmentedControlItem>
           </SegmentedControl>
         </div>
