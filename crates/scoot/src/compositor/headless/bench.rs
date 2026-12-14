@@ -74,6 +74,7 @@ mod keys;
 mod outputs;
 mod pointer;
 mod relative;
+mod shadow;
 mod switcher;
 mod virtual_input;
 mod workspace;
