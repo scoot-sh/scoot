@@ -75,15 +75,18 @@ use super::State;
 use elements::Elements;
 use elements::{FrameContext, Rings, ring_elements};
 use gles::{GlesBackend, GlesDevice};
+use opaque_copy::PrepareElements;
 use pixman::PixmanBackend;
 
 mod capture_cursor;
+mod client_surface;
 #[cfg(feature = "gpu-scanout")]
 mod cursor_plane;
 mod egl_display;
 mod elements;
 mod gles;
 pub(crate) mod loader;
+mod opaque_copy;
 #[cfg(feature = "gpu-scanout")]
 mod overlay_candidate;
 mod pixman;
@@ -362,6 +365,16 @@ enum Pipeline {
 }
 
 impl Backend {
+    /// How many `Argb8888` copies of no-alpha surfaces this output's pixman
+    /// renderer keeps (see `opaque_copy.rs`). Test-only.
+    #[cfg(test)]
+    pub(crate) fn opaque_copies(&self) -> usize {
+        match &self.pipeline {
+            Pipeline::Pixman(cpu) => cpu.opaque.len(),
+            _ => 0,
+        }
+    }
+
     /// Builds the render target for `output` at a given size: a renderer, a
     /// target to draw into, and the damage tracker that pairs with them.
     ///
@@ -1388,7 +1401,10 @@ pub(super) fn draw_frame(
     match pipeline {
         Pipeline::Pixman(cpu) => {
             let PixmanBackend {
-                renderer, image, ..
+                renderer,
+                image,
+                opaque,
+                ..
             } = cpu;
             // pixman has no GPU buffer to hand over: the host always gets a
             // read-back from this arm.
@@ -1396,6 +1412,7 @@ pub(super) fn draw_frame(
                 state,
                 renderer,
                 image,
+                opaque,
                 damage,
                 cursor,
                 *size,
@@ -1427,6 +1444,7 @@ pub(super) fn draw_frame(
                 state,
                 renderer,
                 buffer,
+                &mut (),
                 damage,
                 cursor,
                 *size,
@@ -2040,6 +2058,7 @@ fn draw_frame_with<R, T>(
     state: &mut State,
     renderer: &mut R,
     target: &mut T,
+    prepare: &mut impl PrepareElements<R>,
     damage: &mut OutputDamageTracker,
     cursor: &mut CursorInFrame,
     size: (i32, i32),
@@ -2084,7 +2103,7 @@ where
     match renderer.bind(target) {
         Ok(mut framebuffer) => {
             let draws_cursor = state.frame_draws_cursor();
-            let (elements, cursor_surface) = state.gather_elements(
+            let (mut elements, cursor_surface) = state.gather_elements(
                 renderer,
                 output,
                 &frame,
@@ -2096,6 +2115,7 @@ where
                 None,
                 now,
             );
+            prepare.prepare(renderer, &mut elements);
             outcome.cursor_surface = cursor_surface;
 
             // `0` (always-full-redraw) for every presenter except `--tty`, which needs
@@ -2116,6 +2136,9 @@ where
             let clear_color = frame_clear_color(state, locked);
             let result =
                 damage.render_output(renderer, &mut framebuffer, age, &elements, clear_color);
+            // Whatever the render did, what this list did not draw from is
+            // no longer needed.
+            prepare.sweep();
             match result {
                 Ok(render_result) => {
                     outcome.drew_a_frame = true;
