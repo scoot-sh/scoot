@@ -454,6 +454,27 @@ fn shown_is_not_thumbnails_drawn_until_a_slow_decode_lands() {
 }
 
 #[test]
+fn a_focus_move_is_not_thumbnails_drawn_until_its_frame_is_committed() {
+    let Some((session, data_home)) = session_with_apps("looks-thumbs-move", &[]) else {
+        return;
+    };
+    let f = fixture(&session.scratch.0.clone(), Some(("look-a", None)), "never");
+    let Some(mut panel) = open(session, data_home, &f, &[]) else {
+        return;
+    };
+    wait_shown(&panel);
+    wait_thumbs_drawn(&panel);
+    // The reply to a move is built before the frame showing it is drawn.
+    let moved = msg(&panel, "move right");
+    assert_eq!(moved["thumbs_drawn"], false, "{moved}");
+    assert_eq!(moved["thumbs_pending"], 0, "{moved}");
+    let state = wait_thumbs_drawn(&panel);
+    assert_eq!(state["focus"]["look"], "look-b", "{state}");
+    msg(&panel, "cancel");
+    panel.wait_exit();
+}
+
+#[test]
 fn a_refused_wallpaper_still_counts_as_drawn() {
     let Some((session, data_home)) = session_with_apps("looks-thumbs-refused", &[]) else {
         return;

@@ -149,7 +149,7 @@ The reply is the state, or `{"ok": false, "error": REASON}`:
 | `output`, `size`, `margin` | the output it is on, the surface's logical size, its margins (top, right, bottom, left) |
 | `pane`, `field` | the pane's and the filter field's `[x, y, width, height]` |
 | `query`, `live`, `previewing`, `error` | the filter; whether moves preview; a preview waiting or running; the last refusal |
-| `thumbs_pending`, `thumbs_drawn` | looks whose wallpaper sample is still decoding; true once none is and a frame showing every miniature is on screen (a look with no image, or one `scootbg` refuses, counts as drawn in its fill color) |
+| `thumbs_pending`, `thumbs_drawn` | looks whose wallpaper sample is still decoding; true once none is and the last frame drawn shows every miniature and the current focus, so false from a move until its frame is drawn (a look with no image, or one `scootbg` refuses, counts as drawn in its fill color) |
 | `focus`, `original`, `applied` | `{look, wallpaper}`: what Enter keeps, what Escape restores, what the desktop shows now (`wallpaper` null: the look's own) |
 | `looks[]` | `name`, `title`, `dark`, `focused`, `current`, `rect`, `visible` per shown look |
 | `wallpapers[]` | `from`, `own`, `focused`, `rect`, `visible` per wallpaper of the focused look |
