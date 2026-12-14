@@ -225,6 +225,39 @@ fn a_scoot_with_a_full_backlog_leaves_no_subscription() {
     );
 }
 
+/// A full backlog is the one refused connect worth a line, since nothing
+/// retries it: the kernel answers it with `EAGAIN`, which maps to the
+/// busy-socket warning, while no scoot at all stays silent.
+#[test]
+fn a_busy_scoot_socket_is_the_one_refused_connect_worth_a_warning() {
+    use rustix::io::Errno;
+    use rustix::net::{
+        AddressFamily, SocketAddrUnix, SocketFlags, SocketType, bind, connect, listen, socket,
+        socket_with,
+    };
+    let dir = tempfile::TempDir::with_prefix("scootnotify-events").unwrap();
+    let path = dir.path().join("scoot.sock");
+    let listener = socket(AddressFamily::UNIX, SocketType::STREAM, None).unwrap();
+    bind(&listener, &SocketAddrUnix::new(&path).unwrap()).unwrap();
+    listen(&listener, 0).unwrap();
+    let _queued = std::os::unix::net::UnixStream::connect(&path).unwrap();
+    let probe = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+        None,
+    )
+    .unwrap();
+    let busy = connect(&probe, &SocketAddrUnix::new(&path).unwrap())
+        .expect_err("a full backlog refuses the connect");
+    assert_eq!(busy, Errno::AGAIN);
+    let warning = super::connect_warning(busy).expect("a busy socket is worth a line");
+    assert!(warning.contains("socket is busy"), "{warning}");
+    for silent in [Errno::NOENT, Errno::CONNREFUSED, Errno::ACCESS] {
+        assert_eq!(super::connect_warning(silent), None, "{silent:?}");
+    }
+}
+
 #[test]
 fn a_line_longer_than_any_event_drops_the_connection() {
     let dir = tempfile::TempDir::with_prefix("scootnotify-events").unwrap();
