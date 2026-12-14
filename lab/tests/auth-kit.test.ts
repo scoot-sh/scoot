@@ -166,10 +166,11 @@ describe("the focus chain's key routing (twin of AuthChain::key)", () => {
     for (const fieldLive of [true, false]) expect(routeKey(at({ key: "Escape", onField: true, fieldLive }))).toEqual({ kind: "control" })
   })
 
-  it("typing off the field moves to it only when it is live and the screen can type", () => {
+  it("typing off the field moves to it only when it is live and the screen can type, and otherwise goes nowhere", () => {
     expect(routeKey(at({ key: "h" }))).toEqual({ kind: "type" })
-    expect(routeKey(at({ key: "h", fieldLive: false }))).toEqual({ kind: "pass" })
-    expect(routeKey(at({ key: "h", canType: false }))).toEqual({ kind: "pass" })
+    expect(routeKey(at({ key: "h", fieldLive: false }))).toEqual({ kind: "ignore" })
+    expect(routeKey(at({ key: "h", canType: false }))).toEqual({ kind: "ignore" })
+    expect(routeKey(at({ key: "h", fieldLive: false, canType: false }))).toEqual({ kind: "ignore" })
     expect(routeKey(at({ key: "h", inInput: true }))).toEqual({ kind: "control" })
     for (const over of [{ key: " " }, { key: "Enter" }, { ctrl: true }, { alt: true }, { meta: true }])
       expect(routeKey(at(over))).toEqual({ kind: "control" })
