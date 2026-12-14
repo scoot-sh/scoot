@@ -11,7 +11,6 @@ import { resolvePos } from "../src/wallpaper/anchors"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec, type DesktopGeometry } from "../src/wallpaper/render"
 import { describeCatalog, sceneJsonSchema, validateSpec } from "../src/wallpaper/spec"
-import { sceneByName } from "./library-scenes"
 import { BAR_CLEAR } from "../src/wallpaper/places/bridge"
 import { state } from "../src/state"
 
@@ -262,12 +261,10 @@ describe("rooftop: the library and the agent surface", () => {
     lab = (await import("../src/agent")).lab
   })
 
-  it("ships Rooftop dusk in the scene library, valid and rendering under both polarities", () => {
-    const s = sceneByName("rooftop-dusk")!
-    expect(s).toBeDefined()
-    expect(s.title).toBe("Rooftop dusk")
-    expect(s.scene.layers.map((l) => l.type)).toContain("rooftop")
-    for (const pal of [dark, light]) expect(renderSpec(s.scene, pal, defaultGeometry()).errors).toEqual([])
+  it("renders a dusk seen from a rooftop under both polarities", () => {
+    const v = validateSpec({ version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 90 }, { type: "ridges", count: 2 }, { type: "rooftop", edge: "left" }] })
+    expect(v.errors).toEqual([])
+    for (const pal of [dark, light]) expect(renderSpec(v.spec!, pal, defaultGeometry()).errors).toEqual([])
   })
 
   it("an agent-composed dusk with a rooftop validates and composes", async () => {

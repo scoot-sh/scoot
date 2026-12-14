@@ -18,6 +18,18 @@ import { exportLook, importLook } from "../src/tokens/toml"
 // The shipped looks wear photos: the scene tests use a catalog look that wears one.
 addSceneLook()
 
+/** A scene with composition said explicitly, for the file-name and stand-in tests. */
+const STAND_IN_SCENE: Record<string, unknown> = {
+  version: 1,
+  seed: 8,
+  composition: "right",
+  layers: [
+    { type: "sky", stops: [[0, "sky-top"], [0.6, { mix: ["sky-mid", "glow"], t: 0.4 }], [1, "horizon"]] },
+    { type: "sun", x: "focus", y: { at: "horizon", d: -0.1 }, r: 120 },
+    { type: "waves", top: 0.8, bottom: 0.96 },
+  ],
+}
+
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light", terminal: ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75"] })
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
@@ -340,7 +352,9 @@ describe("water and the render budget", () => {
     expect(r!.svg.length).toBeLessThan(RENDER_LIMITS.chars + 100_000)
     expect(performance.now() - t0).toBeLessThan(3000)
     // A tight limit stops a normal scene too, keeping the layers that fit.
-    const small = renderSpec(validateSpec(presetByName(SCENE_LOOK)!.look.lab!["wallpaper-scene"]).spec!, dark, defaultGeometry(), undefined, { chars: 20_000, ms: 10_000 })
+    const dotted = validateSpec(minimal([{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 120 }, { type: "halftone", x: "focus", y: 0.6, reach: 1400, step: 16, dot: 5 }])).spec!
+    expect(renderSpec(dotted, dark, defaultGeometry()).svg.length).toBeGreaterThan(40_000)
+    const small = renderSpec(dotted, dark, defaultGeometry(), undefined, { chars: 20_000, ms: 10_000 })
     expect(small.errors.join()).toContain("render limit")
     expect(small.svg.length).toBeLessThan(40_000)
   })
@@ -463,45 +477,47 @@ describe("renderer", () => {
     expect(specHash({ ...old, composition: "right" })).toBe(specHash(old))
     expect(specFile({ ...old, composition: "center" })).not.toBe(specFile(old))
   })
-  it("names afterglow's old generated wallpaper file the same with or without an explicit right, and still knows its name from before key order was canonical", () => {
-    // afterglow wears a photo now; its old scene stays as a fixture.
-    const shipped = JSON.parse(readFileSync(resolve(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), "utf8")) as Record<string, unknown>
+  it("names a scene's wallpaper file the same with or without an explicit right, and still knows its name from before key order was canonical", () => {
+    const shipped: Record<string, unknown> = { ...STAND_IN_SCENE }
     expect(shipped.composition).toBe("right")
     const bare = { ...shipped }
     delete bare.composition
-    expect(specFile(bare)).toBe("wallpaper-d90de9b2.webp")
-    expect(specFile(shipped)).toBe("wallpaper-d90de9b2.webp")
-    expect(specHash(validateSpec(shipped).spec)).toBe("d90de9b2")
-    // The name a look saved before the hash ignored key order (origin/main's
-    // name since before composition existed): still this scene's own file.
-    expect(legacySpecFile(bare)).toBe("wallpaper-6941e240.webp")
-    expect(legacySpecFile(shipped)).toBe("wallpaper-6941e240.webp")
+    expect(specFile(bare)).toBe("wallpaper-79fb602a.webp")
+    expect(specFile(shipped)).toBe("wallpaper-79fb602a.webp")
+    expect(specHash(validateSpec(shipped).spec)).toBe("79fb602a")
+    // The name a look saved before the hash ignored key order: still this scene's own file.
+    expect(legacySpecFile(bare)).toBe("wallpaper-2962e0f6.webp")
+    expect(legacySpecFile(shipped)).toBe("wallpaper-2962e0f6.webp")
     // The normalized spec keeps the explicit field for export.
     expect(validateSpec(shipped).spec!.composition).toBe("right")
   })
   it("takes a look naming its scene's file by today's name or the name saved before key order was canonical as that scene's stand-in, and nothing else", async () => {
     const { isStandIn } = await import("../src/scene/wallpaper")
-    const scene = validateSpec(JSON.parse(readFileSync(resolve(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), "utf8"))).spec!
+    const scene = validateSpec(STAND_IN_SCENE).spec!
     const theme = (image: string | null, color: string | null = null) => ({ r: { wallpaper: { image, color } } }) as unknown as Parameters<typeof isStandIn>[0]
-    expect(isStandIn(theme("wallpaper-d90de9b2.webp"), scene)).toBe(true)
-    expect(isStandIn(theme("wallpaper-6941e240.webp"), scene)).toBe(true)
+    expect(isStandIn(theme("wallpaper-79fb602a.webp"), scene)).toBe(true)
+    expect(isStandIn(theme("wallpaper-2962e0f6.webp"), scene)).toBe(true)
     expect(isStandIn(theme("wallpaper-00000000.webp"), scene)).toBe(false)
     expect(isStandIn(theme("wallpaper.webp"), scene)).toBe(false)
     expect(isStandIn(theme(null), scene)).toBe(false)
-    expect(isStandIn(theme("wallpaper-d90de9b2.webp", "#000000"), scene)).toBe(false)
-    expect(isStandIn(theme("wallpaper-d90de9b2.webp"), null)).toBe(false)
+    expect(isStandIn(theme("wallpaper-79fb602a.webp", "#000000"), scene)).toBe(false)
+    expect(isStandIn(theme("wallpaper-79fb602a.webp"), null)).toBe(false)
   })
   it("hashes a scene the same whatever order its keys are written in, at every depth", () => {
     const reverse = (v: unknown): unknown =>
       Array.isArray(v) ? v.map(reverse) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reverse(x)])) : v
-    const files = [
-      ...readdirSync(resolve(__dirname, "../../looks")).map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json")),
-      ...readdirSync(resolve(__dirname, "./fixtures/scenes/library")).map((f) => resolve(__dirname, "./fixtures/scenes/library", f)),
-      ...readdirSync(resolve(__dirname, "fixtures/scenes")).filter((f) => f.endsWith(".scene.json")).map((f) => resolve(__dirname, "fixtures/scenes", f)),
-    ].filter((f) => existsSync(f))
-    expect(files.length).toBeGreaterThan(8)
-    for (const f of files) {
-      const raw = JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>
+    // Nested keys at every depth: sky stops with a mix, a { at, d } position, pins, a scene3d's set and nodes, a style stage.
+    const scenes: [string, Record<string, unknown>][] = [
+      ["stand-in", STAND_IN_SCENE],
+      ["pinned", { version: 1, seed: 4, grain: 0, pin: { glow: "#ff8800", haze: "#112233" }, keepClear: { bar: true, margin: 0.02 }, layers: [{ type: "sky" }, { type: "ridges", count: 2, peakAt: { at: "focus", d: -0.05 } }], style: [{ type: "quantize", ramp: ["ink", "paper"], steps: 2, dither: "none" }] }],
+      ["room", { version: 1, layers: [{ type: "scene3d", set: { desk: { w: 2, y: 0.75 }, wall: { z: -0.5 }, window: { x: 0.1, y: 1.4, w: 1, h: 0.9 } }, nodes: [{ kind: "records", at: [0.2, 0, 0], params: { mode: "stack", count: 3 } }] }] }],
+      ...readdirSync(resolve(__dirname, "../../looks"))
+        .map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json"))
+        .filter((f) => existsSync(f))
+        .map((f): [string, Record<string, unknown>] => [f, JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>]),
+    ]
+    for (const [f, raw] of scenes) {
+      expect(validateSpec(raw).errors, f).toEqual([])
       const flipped = reverse(raw)
       expect(JSON.stringify(flipped), f).not.toBe(JSON.stringify(raw))
       expect(specHash(flipped), f).toBe(specHash(raw))

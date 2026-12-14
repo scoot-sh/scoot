@@ -7,8 +7,6 @@
 // scripts/terrain-light-check.cjs cover the pixels.
 import { describe, expect, it } from "vitest"
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
@@ -23,26 +21,35 @@ const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accen
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
 const layer = (l: object) => validateSpec(minimal([{ type: "terrain3d", ...l }]))
 const jobOf = (l: object): TerrainJob => renderSpec(layer(l).spec!, dark, defaultGeometry()).gl.jobs[0] as TerrainJob
-const scene = (name: string) => readFileSync(resolve(__dirname, `./fixtures/scenes/library/${name}.scene.json`), "utf8")
+/** Small terrain scenes: mountains at each hour, and one per other shape. */
+const SCENES: Record<string, Record<string, unknown>> = {
+  "mountains-golden": { version: 1, seed: 2, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.45, r: 90 }, { type: "terrain3d", hour: "golden", shadows: 0.8, detail: 96 }] },
+  "mountains-blue": { version: 1, seed: 3, layers: [{ type: "terrain3d", hour: "blue", ridged: 0.9, detail: 96 }] },
+  "mountains-day": { version: 1, seed: 4, layers: [{ type: "terrain3d", style: "wireframe", detail: 96 }] },
+  dunes: { version: 1, seed: 5, layers: [{ type: "sky" }, { type: "terrain3d", shape: "dunes", wind: 30, hour: "golden", detail: 96 }] },
+  mesas: { version: 1, seed: 6, layers: [{ type: "sky" }, { type: "terrain3d", shape: "mesas", strata: 4, detail: 96 }] },
+  snowfield: { version: 1, seed: 7, layers: [{ type: "sky" }, { type: "terrain3d", shape: "snowfield", hour: "blue", detail: 96 }] },
+}
+const scene = (name: string) => SCENES[name]!
 const sha = (a: ArrayBufferView) => createHash("sha256").update(Buffer.from(a.buffer, a.byteOffset, a.byteLength)).digest("hex").slice(0, 16)
 const sceneJob = (name: string) => renderSpec(validateSpec(scene(name)).spec!, dark, defaultGeometry()).gl.jobs[0] as TerrainJob
 /** A valid value for each shape param, and the shape that takes it. */
 const SAMPLE: Record<string, number> = { wind: -30, wavelength: 12, crest: 0.4, terraces: 3, ledge: 0.5, cap: 0.6, strata: 4 }
 
 describe("terrain3d shapes: mountains are untouched", () => {
-  it("draws the mesh and the shadow bake bit for bit as before shapes existed (pinned from 98e1931)", () => {
-    // [scene, spec hash, job key, positions, shadow] recorded on 98e1931, before this change.
+  it("draws a mountains scene's mesh and shadow bake bit for bit, at each hour (pinned: a shape param never reaches mountains)", () => {
+    // [scene, spec hash, job key, positions, shadow].
     const pins: [string, string, string, string, string | null][] = [
-      ["ember-range", "09d95afc", "terrain3d-1920x1080-c81960f8", "18bca51809ecfce9", "b985563ed8d4971b"],
-      ["alpenglow", "b4d0ab9b", "terrain3d-1920x1080-68a1cd43", "1e8cff54c465447c", "0f603d3d1e01ff2e"],
-      ["gridline", "53006c61", "terrain3d-1920x1080-55d768f5", "d48077a27da1f6f7", null],
+      ["mountains-golden", "f6da1e0b", "terrain3d-1920x1080-ee46ffd3", "cef55f4d4276f9bf", "fb08ad1a6bb471d5"],
+      ["mountains-blue", "7f6e0715", "terrain3d-1920x1080-ee75ea0f", "2daef500d44de5a1", "65a6a9bf0692d89c"],
+      ["mountains-day", "9360ae52", "terrain3d-1920x1080-97f63e52", "8af6a5bfd904f0e1", null],
     ]
     for (const [name, hash, key, positions, shadow] of pins) {
       const job = sceneJob(name)
       const m = terrainMesh(job)
-      // Pinned as the order-sensitive hashes of then (spec.ts legacySpecFile,
+      // Pinned as the order-sensitive hashes (spec.ts legacySpecFile,
       // grain.ts legacySceneHash); specHash and jobKey sort keys now.
-      expect(legacySpecFile(JSON.parse(scene(name))), name).toBe(`wallpaper-${hash}.webp`)
+      expect(legacySpecFile(scene(name)), name).toBe(`wallpaper-${hash}.webp`)
       expect(`${job.kind}-${job.w}x${job.h}-${legacySceneHash(job)}`, name).toBe(key)
       expect(sha(m.positions), name).toBe(positions)
       expect(m.shadow ? sha(m.shadow) : null, name).toBe(shadow)
@@ -106,7 +113,7 @@ describe("terrain3d shapes: validation", () => {
       expect(once, JSON.stringify(l)).not.toBeNull()
       expect(validateSpec(once).spec, JSON.stringify(l)).toEqual(once)
     }
-    for (const name of ["dune-sea", "mesa-dusk", "snowfield"]) {
+    for (const name of ["dunes", "mesas", "snowfield"]) {
       const once = validateSpec(scene(name)).spec!
       expect(once, name).not.toBeNull()
       expect(validateSpec(once).spec, name).toEqual(once)
@@ -243,8 +250,8 @@ describe("terrain3d shapes: the mesh", () => {
     }
     expect(keys.size).toBe(SHAPES.length)
   })
-  it("names each library shape scene by its mesh (a change to a shape's land is a deliberate re-pin)", () => {
-    const pins: Record<string, string> = { "dune-sea": "", "mesa-dusk": "", snowfield: "" }
+  it("names each shape scene by its mesh (a change to a shape's land is a deliberate re-pin)", () => {
+    const pins: Record<string, string> = { dunes: "", mesas: "", snowfield: "" }
     for (const name of Object.keys(pins)) pins[name] = sha(terrainMesh(sceneJob(name)).positions)
     expect(pins).toEqual(SCENE_PINS)
   })
@@ -306,8 +313,8 @@ describe("terrain3d shapes: cost", () => {
     expect(terrainSteepness(p({ amp: 9, scale: 14, shape: "dunes", wavelength: 3 }))).toBeCloseTo(3, 12)
     expect(terrainOverdraw(p({ amp: 9, scale: 14, shape: "dunes", wavelength: 3 }))).toBeCloseTo(1 + COST.terrainSteep * 2.3, 12)
   })
-  it("keeps the library's shape scenes inside the budget", () => {
-    for (const name of ["dune-sea", "mesa-dusk", "snowfield"]) {
+  it("keeps the shape scenes inside the budget", () => {
+    for (const name of ["dunes", "mesas", "snowfield"]) {
       const v = validateSpec(scene(name))
       expect(v.errors, name).toEqual([])
       expect(v.raster, name).toBeLessThanOrEqual(8.5)
@@ -315,5 +322,5 @@ describe("terrain3d shapes: cost", () => {
   })
 })
 
-// The library shape scenes' meshes (positions' SHA-256 prefix), as this change draws them.
-const SCENE_PINS: Record<string, string> = { "dune-sea": "320e217fac2a5f54", "mesa-dusk": "11b6319ca001bdc8", snowfield: "6de91df31f573dbf" }
+// The shape scenes' meshes (positions' SHA-256 prefix).
+const SCENE_PINS: Record<string, string> = { dunes: "5b22fc0062fa30a7", mesas: "3d115867764f0ec5", snowfield: "c7ac8988dba0647f" }

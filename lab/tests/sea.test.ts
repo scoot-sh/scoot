@@ -1,16 +1,15 @@
 // The sea program: what the validator, the cost model and the job carry for
 // it. Its pixels (the glitter path under the sun, the same bytes on every
-// bake) need a browser: scripts/gl-determinism.cjs draws the Glitter sea
-// library scene, and scripts/raster-fuzz.cjs times it (the sea6 cases).
+// bake) need a browser: scripts/gl-determinism.cjs draws a sea (its
+// shader-low scene), and scripts/raster-fuzz.cjs times it (the sea6 cases).
 import { describe, expect, it } from "vitest"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, rasterCost, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, LIMITS, rasterCost, specHash, usesGl, validateSpec } from "../src/wallpaper/spec"
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { HORIZON_MIN, shaderBand, shaderEvals } from "../src/wallpaper/gl/prims"
 import { fragmentSource, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { sceneByName } from "./library-scenes"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const COLORS = ["ground", "horizon", "sky-mid", "sun"]
@@ -152,17 +151,16 @@ describe("what a sea costs", () => {
   })
 })
 
-describe("the Glitter sea library scene", () => {
+describe("a sea under its sun", () => {
   it("validates within the budget, needs WebGL, and lights the sea from its sun", () => {
-    const s = sceneByName("glitter-sea")!
-    expect(s.gl).toBe(true)
-    const v = validateSpec(s.scene)
-    expect(v.errors).toEqual([])
-    expect(v.raster).toBeLessThanOrEqual(LIMITS.raster)
-    const r = renderSpec(s.scene, dark, geo)
+    const scene = validateSpec({ version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: { at: "horizon", d: -0.08 }, r: 90, halo: 0 }, { type: "shader", program: "sea" }] })
+    expect(scene.errors).toEqual([])
+    expect(usesGl(scene.spec!)).toBe(true)
+    expect(scene.raster).toBeLessThanOrEqual(LIMITS.raster)
+    const r = renderSpec(scene.spec!, dark, geo)
     expect(r.errors).toEqual([])
     const j = r.gl.jobs.find((x) => x.kind === "shader") as ShaderJob
-    const comp = composition(geo, s.scene.horizon, "right")
+    const comp = composition(geo, scene.spec!.horizon, "right")
     expect(j.program).toBe("sea")
     expect(j.sun[0]).toBeCloseTo(comp.focus.x, 6)
     expect(j.top).toBeCloseTo(comp.horizon, 6)

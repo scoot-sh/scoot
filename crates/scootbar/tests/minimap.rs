@@ -1,8 +1,9 @@
 //! The minimap module on headless scoot with two outputs: each bar shows
 //! its own output's columns from scoot's `columns` event (an empty
-//! workspace keeps the capsule's room with nothing drawn), the focused column in the accent, a click on a
-//! block focuses that column, a closed window takes its block away, and an
-//! idle bar wakes for nothing. (Layout arithmetic, the wire, the draw and
+//! workspace keeps the capsule's room with nothing drawn), the focused
+//! column in the accent, a click on a block focuses that column, a closed
+//! window takes its block away (and the last one the outline with it), and
+//! an idle bar wakes for nothing. (Layout arithmetic, the wire, the draw and
 //! the failure paths go through the harness in
 //! `src/modules/minimap/tests.rs`.)
 //!
@@ -266,7 +267,8 @@ fn strips(session: &Session) -> Vec<(String, Value)> {
 }
 
 /// The minimap's rectangle on output `index` (layout order), in that
-/// output's own pixels: `(x, y, width, height)`.
+/// output's own pixels: `(x, y, width, height)`. The layout reply's module
+/// rectangles are global, so the output's origin comes off.
 fn span(session: &Session, index: usize) -> Option<(i64, i64, i64, i64)> {
     let layout = json(session, &["layout"]);
     let output = layout["outputs"].as_array()?.get(index)?.clone();
@@ -276,15 +278,15 @@ fn span(session: &Session, index: usize) -> Option<(i64, i64, i64, i64)> {
         .find(|module| module["id"] == "minimap")?
         .clone();
     Some((
-        module["x"].as_i64()?,
-        module["y"].as_i64()?,
+        module["x"].as_i64()? - output["origin"]["x"].as_i64()?,
+        module["y"].as_i64()? - output["origin"]["y"].as_i64()?,
         module["width"].as_i64()?,
         module["height"].as_i64()?,
     ))
 }
 
-/// How many pixels of `color` the minimap's span holds on output `id`.
-fn count(session: &Session, id: u64, index: usize, color: &str) -> usize {
+/// How many pixels of the minimap's span on output `id` pass `keep`.
+fn count_where(session: &Session, id: u64, index: usize, keep: impl Fn([u8; 3]) -> bool) -> usize {
     let Some((x, y, w, h)) = span(session, index) else {
         return 0;
     };
@@ -292,12 +294,24 @@ fn count(session: &Session, id: u64, index: usize, color: &str) -> usize {
     let mut n = 0;
     for py in y..y + h {
         for px in x..x + w {
-            if shot.at(px as u32, py as u32) == rgb(color) {
+            if keep(shot.at(px as u32, py as u32)) {
                 n += 1;
             }
         }
     }
     n
+}
+
+/// How many pixels of `color` the minimap's span holds on output `id`.
+fn count(session: &Session, id: u64, index: usize, color: &str) -> usize {
+    count_where(session, id, index, |pixel| pixel == rgb(color))
+}
+
+/// How many pixels of the minimap's span on output `id` are not the bar's
+/// background: an outline in any color (`dim`, or `hover` under the
+/// pointer), a block or a dot.
+fn drawn(session: &Session, id: u64, index: usize) -> usize {
+    count_where(session, id, index, |pixel| pixel != rgb(BAR))
 }
 
 fn focused_window(session: &Session) -> Option<i64> {
@@ -330,8 +344,10 @@ fn each_output_shows_its_columns_and_a_click_focuses_one() {
             "the empty capsule keeps its width"
         );
     }
-    assert_eq!(count(&session, 1, 0, DIM), 0, "no outline around nothing");
-    assert_eq!(count(&session, 1, 0, ACCENT), 0);
+    for index in 0..2 {
+        let id = index as u64 + 1;
+        assert_eq!(drawn(&session, id, index), 0, "no outline around nothing");
+    }
 
     let first = ToyWindow::open(session.wayland_socket());
     let second = ToyWindow::open(session.wayland_socket());
@@ -437,7 +453,36 @@ fn each_output_shows_its_columns_and_a_click_focuses_one() {
             *output == home.0 && v["columns"].as_array().is_some_and(|c| c.len() == 1)
         })
     });
+    // The pointer leaves the bar (the clicks left it over the minimap,
+    // which strokes the outline in `hover`), and the last column still has
+    // its outline.
+    let reply = session.scoot_ipc(&format!(
+        r#"{{"type":"pointer_move","x":{},"y":{}}}"#,
+        origin + 200,
+        HEIGHT * 10
+    ));
+    assert_eq!(reply["type"], "ok", "{reply}");
+    session.wait_for(&mut bar.0, "the last column's outline", |session| {
+        (count(session, id, index, DIM) > 0).then_some(())
+    });
+
+    // The last window takes the outline with it: the capsule keeps its
+    // width with nothing drawn in it.
     first.close();
+    session.wait_for(
+        &mut bar.0,
+        "the outline gone with the last window",
+        |session| {
+            let empty = strips(session)
+                .into_iter()
+                .any(|(output, v)| *output == home.0 && v["columns"] == Value::Array(vec![]));
+            (empty && drawn(session, id, index) == 0).then_some(())
+        },
+    );
+    assert!(
+        span(&session, index).is_some_and(|(_, _, w, _)| w > 0),
+        "the emptied capsule keeps its width"
+    );
     assert!(session.bar_stderr().is_empty(), "{}", session.bar_stderr());
 }
 

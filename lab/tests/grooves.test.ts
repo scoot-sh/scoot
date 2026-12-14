@@ -10,11 +10,10 @@ import { isSubject, PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
 import { CANVAS, COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, legacySpecFile, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, legacySpecFile, rasterCost, sceneJsonSchema, specHash, usesGl, validateSpec } from "../src/wallpaper/spec"
 import { discRect, jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { discShare, GROOVES_EXAMPLE } from "../src/wallpaper/gl/prims"
 import { fragmentSource, PROGRAM_EVALS, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { SCENES } from "./library-scenes"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
@@ -65,12 +64,11 @@ describe("grooves params", () => {
     for (const k of GROOVES_KEYS) expect(Object.hasOwn(warp, k), k).toBe(false)
     const grooves = spec([{ type: "shader", program: "grooves" }]).layers[0]!
     for (const k of GROOVES_KEYS) expect(grooves[k], k).toEqual(shader.params[k]!.default)
-    // Pinned: a warp layer's spec hash as on main (lab/tests/fixtures/scenes/library/silk.scene.json).
-    expect(SCENES.find((s) => s.name === "silk")).toBeDefined()
-    const silk = SCENES.find((s) => s.name === "silk")!.scene
-    expect(specHash(silk)).toBe("cfc6caf0")
-    // And under the hash scheme before #1030, the file name it always had.
-    expect(legacySpecFile(silk)).toBe("wallpaper-528d7842.webp")
+    // Pinned: a warp scene's spec hash, so a grooves param never reaches another program's hash.
+    const warpScene = { version: 1, seed: 2, layers: [{ type: "sky" }, { type: "shader", program: "warp", colors: ["sky-top", "horizon", "glow"], scale: 2, bottom: "horizon" }, { type: "sun", x: "focus", y: 0.5, r: 90 }] }
+    expect(specHash(warpScene)).toBe("a5939aa5")
+    // And under the order-sensitive hash scheme a look's saved file name may still use.
+    expect(legacySpecFile(warpScene)).toBe("wallpaper-62451fbb.webp")
   })
   it("quote a bad program clipped, however long", () => {
     const r = validateSpec(minimal([{ type: "shader", program: "x".repeat(5000), r: 200 }]))
@@ -192,12 +190,11 @@ describe("the grooves program", () => {
   })
 })
 
-describe("the library's groove sun", () => {
-  it("Side A draws a grooves layer as its subject, in the right third", () => {
-    const s = SCENES.find((x) => x.name === "side-a")!
-    expect(s.gl).toBe(true)
-    expect(s.scene.layers.some((l) => l.type === "shader" && l.program === "grooves")).toBe(true)
-    const r = renderSpec(s.scene, dark, defaultGeometry())
+describe("a grooves record as a scene's sun", () => {
+  it("is the scene's only subject, in the right third", () => {
+    const scene = spec([{ type: "sky" }, { type: "shader", program: "grooves", x: "focus", y: 0.55, r: 160 }, { type: "waves", top: 0.8, bottom: 0.95 }])
+    expect(usesGl(scene)).toBe(true)
+    const r = renderSpec(scene, dark, defaultGeometry())
     expect(r.subjects.map((x) => x.type)).toEqual(["shader"])
     expect(r.subjects[0]!.x).toBeGreaterThan(r.comp.open.x0)
   })
@@ -236,9 +233,8 @@ describe("a grooves record under the keep-clear rules and counterweights", () =>
     // A warp layer is no subject: the same counterweight has none to mirror.
     const none = validateSpec(minimal([{ type: "shader", program: "warp" }, { type: "glow", x: { mirror: "subject" } }]))
     expect(none.errors.join(" ")).toContain("a shader with program grooves")
-    // Side A's subject is its record.
-    const sideA = SCENES.find((s) => s.name === "side-a")!.scene
-    expect(validateSpec({ ...sideA, layers: [...sideA.layers, { type: "glow", x: { mirror: "subject" }, opacity: 0.2 }] }).errors).toEqual([])
+    // A record placed at the focus is the subject a counterweight mirrors.
+    expect(validateSpec(minimal([{ type: "sky" }, disc({ x: "focus", y: 0.55, r: 160 }), { type: "glow", x: { mirror: "subject" }, opacity: 0.2 }])).errors).toEqual([])
   })
 })
 

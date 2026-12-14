@@ -9,7 +9,8 @@
 # 0, so no app's red pulls it pink) and the bar leaves the app colors out.
 # Dark cards float on it; the focused ring keeps 70 % of the accent's
 # chroma (ring-chroma), its glow carrying focus; unfocused windows wear a
-# 1 px edge of foreground at 14 % (ring-edge). The default look. The
+# 1 px edge of foreground at 24 % (ring-edge), about 2:1, since an
+# unfocused terminal sits at the dusk sky's own tone. The default look. The
 # look's tokens are MIT; the image is CC BY 4.0.
 schema = 1
 name = "afterglow"
@@ -60,7 +61,7 @@ ring-inactive-width = 1
 ring-tint = 0.0
 ring-glow = 0.35
 ring-chroma = 0.7
-ring-edge = 0.14
+ring-edge = 0.24
 
 [effects]
 shadow = "soft"
