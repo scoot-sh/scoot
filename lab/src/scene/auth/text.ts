@@ -161,15 +161,22 @@ const REVEALED = new RegExp(
     "\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}" +
     "\\u0600-\\u0605\\u06dd\\u070f\\u0890\\u0891\\u08e2\\ufff9-\\ufffb\\u{110bd}\\u{110cd}\\u{13430}-\\u{1343f}" +
     "\\u2800" +
-    // The escape's own brackets (the single guillemets, which Inter draws), so a login that spells an escape out never reads as one.
-    "\\u2039\\u203a" +
+    // The escape's own brackets (the single guillemets, which Inter draws), so a login that spells an escape out never reads as one;
+    // and the ellipsis, so a login never reads as a cut one.
+    "\\u2039\\u203a\\u2026" +
     "]",
   "u",
 )
 
+/** Whether the login line escapes code point `cp` (a lone surrogate too). */
+export const revealed = (cp: number) => (cp >= 0xd800 && cp <= 0xdfff) || REVEALED.test(String.fromCodePoint(cp))
+
+/** One code point of a login line: itself, or its "‹U+XXXX›" escape when it is revealed. */
+export const revealChar = (cp: number) => (revealed(cp) ? `‹U+${cp.toString(16).toUpperCase().padStart(4, "0")}›` : String.fromCodePoint(cp))
+
 /**
  * A login as the user picker's login line shows it: every invisible,
- * format, bidi, control, whitespace or blank character drawn as a visible
+ * format, bidi, control, whitespace or blank character, and its own "…", drawn as a visible
  * "‹U+XXXX›" (upper-case hex, at least four digits), never stripped, so
  * two logins that differ only by an invisible read differently; a lone
  * surrogate is revealed too. Then bounded to `maxBytes` of UTF-8: a cut
@@ -188,9 +195,7 @@ export function revealText(text: unknown, maxBytes: number): string {
   while (i < text.length) {
     const cp = text.codePointAt(i)!
     i += cp > 0xffff ? 2 : 1
-    const ch = String.fromCodePoint(cp)
-    const lone = cp >= 0xd800 && cp <= 0xdfff
-    const piece = lone || REVEALED.test(ch) ? `‹U+${cp.toString(16).toUpperCase().padStart(4, "0")}›` : ch
+    const piece = revealChar(cp)
     for (const p of piece) bytes += utf8Len(p.codePointAt(0)!)
     out += piece
     if (bytes > max) return room >= 0 ? mark + ELLIPSIS : ""

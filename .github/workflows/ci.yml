@@ -490,9 +490,10 @@ jobs:
                 lab/tests/fixtures/ring-tint-sweep.json)
                   look=true
                   lab=true ;;
-                # The sanitizer cases both scootui's bound_text tests and the
-                # lab's auth-text test read: a change runs both sides.
-                lab/tests/fixtures/bound-text.json)
+                # The sanitizer, name-key, reveal and user-row cases both
+                # scootui's tests and the lab's auth tests read: a change
+                # runs both sides.
+                lab/tests/fixtures/bound-text.json | lab/tests/fixtures/name-key.json | lab/tests/fixtures/reveal.json | lab/tests/fixtures/user-rows.json)
                   scootbar=true
                   lab=true ;;
                 # What decides a scene's pixels: the renderer and the lab's

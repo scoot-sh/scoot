@@ -4,7 +4,7 @@
 //! that a count that changes from key to key costs the draw no allocation
 //! a steady one did not.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use scootui::density::Scale;
 use scootui::effects::ShadowStyle;
@@ -18,6 +18,8 @@ use crate::rank::frecency::Frecency;
 
 const ROWS: u32 = 10;
 const ENTRIES: usize = 40;
+/// Past the end of any entrance a test look plays.
+const SETTLED: Duration = Duration::from_secs(1);
 
 /// A panel over `ENTRIES` entries ("Application number N"), its look and
 /// its effects, drawn into a buffer the size of the surface.
@@ -98,6 +100,11 @@ impl Rig {
     /// shrinks, else every row (the panel as it was before it followed its
     /// matches). Returns the panel's origin in the surface.
     fn frame(&mut self, shrink: bool) -> (u32, u32) {
+        self.frame_at(shrink, Instant::now())
+    }
+
+    /// [`Self::frame`] at `now` on the motion's clock.
+    fn frame_at(&mut self, shrink: bool, now: Instant) -> (u32, u32) {
         let (size, dims) = self.surface();
         let shown = if shrink { self.shown() } else { ROWS };
         let view = PanelView {
@@ -123,7 +130,7 @@ impl Rig {
                 dims,
                 size,
                 true,
-                Instant::now(),
+                now,
             )
         } else {
             paint_panel(
@@ -223,10 +230,15 @@ fn growing_back_repaints_the_rows_a_shrink_cleared() {
 #[test]
 fn a_staged_panel_keeps_its_shadow_room_and_origin_as_it_shrinks() {
     let mut rig = Rig::new(soft_moving(), Scale::Integer(1));
-    let full = rig.frame(true);
+    // The first frame starts the entrance; the shrunk one is drawn long
+    // after it has settled. On the wall clock the second frame could land
+    // in the entrance's first few milliseconds, where the panel is still
+    // scaled down and faded in, and the pixels below would read that pose.
+    let opened = Instant::now();
+    let full = rig.frame_at(true, opened);
     assert_eq!(full, (12, 16));
     rig.type_text("number 39");
-    let shrunk = rig.frame(true);
+    let shrunk = rig.frame_at(true, opened + SETTLED);
     assert_eq!(shrunk, full);
     let drawn = rig.drawn_height(rig.shown()) as usize;
     let column = rig.column();

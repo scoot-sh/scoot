@@ -198,6 +198,12 @@
    "input": "ab",
    "max_bytes": 2,
    "expected": "ab"
+  },
+  {
+   "name": "an ellipsis is revealed, so a cut never reads as part of a login",
+   "input": "a\u2026b",
+   "max_bytes": 128,
+   "expected": "a\u2039U+2026\u203ab"
   }
  ]
 }

@@ -235,10 +235,10 @@ describe("the user picker's rows (twin of UserPicker::set_users)", () => {
       { user: "bob", name: "\u3164\u200b" },
     ])
     expect(rows).toEqual([
-      { title: "Sam Okafor", sub: "sam" },
-      { title: "SAM\u200d OKAFOR", sub: "sam2" },
-      { title: "Ada Lovelace", sub: "" },
-      { title: "bob", sub: "" },
+      { user: "sam", title: "Sam Okafor", sub: "sam", cut: "sam" },
+      { user: "sam2", title: "SAM\u200d OKAFOR", sub: "sam2", cut: "sam2" },
+      { user: "ada", title: "Ada Lovelace", sub: "", cut: "" },
+      { user: "bob", title: "bob", sub: "", cut: "" },
     ])
   })
   it("catches a name that looks like another user's login, or like Other…", async () => {
@@ -257,15 +257,23 @@ describe("the user picker's rows (twin of UserPicker::set_users)", () => {
 describe("the user picker's rows: titles and logins share one clash map", () => {
   const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8")
   it("holds the shared fixture UserPicker::set_users reads", async () => {
-    const { userRows } = await import("../src/scene/auth/user-rows")
-    const cases = (JSON.parse(read("./fixtures/user-rows.json")) as { cases: { name: string; users: [string, string][]; expected: [string, string][] }[] }).cases
+    const { pickerList, userRows } = await import("../src/scene/auth/user-rows")
+    const cases = (JSON.parse(read("./fixtures/user-rows.json")) as { cases: { name: string; users: [string, string][]; expected: string[][] | null }[] }).cases
     expect(cases.length).toBeGreaterThanOrEqual(12)
     for (const k of cases) {
-      const rows = userRows(k.users.map(([user, name]) => ({ user, name })))
+      const list = k.users.map(([user, name]) => ({ user, name }))
+      // null: two rows would draw alike, so the picker is typed.
+      if (k.expected === null) {
+        expect(pickerList(list), k.name).toBeNull()
+        continue
+      }
+      expect(pickerList(list), k.name).not.toBeNull()
+      const rows = userRows(list)
+      // [title, login line, cut line]; a row of two cuts to its line.
       expect(
-        rows.map((r) => [r.title, r.sub]),
+        rows.map((r) => [r.title, r.sub, r.cut]),
         k.name,
-      ).toEqual(k.expected)
+      ).toEqual(k.expected.map(([title, sub, cut]) => [title, sub, cut ?? sub]))
     }
   })
   it("bounds a 10 kB hostile login's line, with the ellipsis", async () => {
@@ -279,10 +287,68 @@ describe("the user picker's rows: titles and logins share one clash map", () => 
     expect(new TextEncoder().encode(rows[1]!.sub).length).toBeLessThanOrEqual(128)
     expect(rows[2]!.title.startsWith("\u2039U+200B\u203a")).toBe(true)
   })
-  it("draws the chosen user's login line on the closed row, as the menu row does", () => {
-    const vue = read("../src/scene/auth/UserPicker.vue")
-    const who = /<button[^>]*class="who"[\s\S]*?<\/button>/.exec(vue)?.[0] ?? ""
-    expect(who).toMatch(/v-if="chosen\.sub"[^>]*>\{\{ chosen\.sub \}\}/)
+  it("draws the chosen user's login line on the closed row, as the menu row does", async () => {
+    const { computed, createSSRApp, defineComponent, h } = await import("vue")
+    const { renderToString } = await import("vue/server-renderer")
+    const { default: UserPicker } = await import("../src/scene/auth/UserPicker.vue")
+    const { provideTheme, themeFor } = await import("../src/scene/theme")
+    const { provideAuthTheme } = await import("../src/scene/auth/theme")
+    const users = [
+      { user: "admin", name: "Administrator" },
+      { user: "mallory", name: "admin" },
+      { user: "ada", name: "Ada" },
+    ]
+    const closedRow = async (selected: string) => {
+      // The auth theme reads the desktop's, so it is provided a level down.
+      const Kit = defineComponent({
+        setup() {
+          provideAuthTheme(() => ({}))
+          return () => h(UserPicker, { users, selected, mode: "menu" })
+        },
+      })
+      const Host = defineComponent({
+        setup() {
+          const theme = themeFor("a")
+          provideTheme(computed(() => theme.value!))
+          return () => h(Kit)
+        },
+      })
+      const html = await renderToString(createSSRApp(Host))
+      return /<button[^>]*class="who"[\s\S]*?<\/button>/.exec(html)?.[0] ?? ""
+    }
+    const flagged = await closedRow("mallory")
+    expect(flagged).toMatch(/<span class="sub"[^>]*>mallory<\/span>/)
+    expect(await closedRow("ada")).not.toMatch(/class="sub"/)
+  })
+  it("offers the typed name instead of a menu whose rows would draw alike", async () => {
+    const { computed, createSSRApp, defineComponent, h } = await import("vue")
+    const { renderToString } = await import("vue/server-renderer")
+    const { default: UserPicker } = await import("../src/scene/auth/UserPicker.vue")
+    const { provideTheme, themeFor } = await import("../src/scene/theme")
+    const { provideAuthTheme } = await import("../src/scene/auth/theme")
+    const marks = ["\u200b", "\u200c"]
+    const alike = marks.flatMap((a) => marks.map((b) => ({ user: "\u200b".repeat(8) + a + b, name: "Same" })))
+    const render = async (users: { user: string; name: string }[]) => {
+      const Kit = defineComponent({
+        setup() {
+          provideAuthTheme(() => ({}))
+          return () => h(UserPicker, { users, selected: users[0]!.user, mode: "menu" })
+        },
+      })
+      const Host = defineComponent({
+        setup() {
+          const theme = themeFor("a")
+          provideTheme(computed(() => theme.value!))
+          return () => h(Kit)
+        },
+      })
+      return renderToString(createSSRApp(Host))
+    }
+    const held = await render(alike)
+    expect(held).toMatch(/class="name-input"/)
+    expect(held).not.toMatch(/class="who"/)
+    const apart = await render(alike.slice(0, 2))
+    expect(apart).toMatch(/class="who"/)
   })
 })
 
