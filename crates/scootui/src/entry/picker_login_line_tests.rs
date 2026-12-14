@@ -7,15 +7,17 @@
 use std::time::{Duration, Instant};
 
 use super::auth_chain::KeyMods;
+use super::avatar::AvatarPainter;
 use super::field_tests::{afterglow, linen, text};
 use super::line::KEY_DOWN;
 use super::login_line::{LINE_CHARS, LINE_SIZE, end_cut};
 use super::user_picker::{PickerMode, PickerUser, UserPicker};
 use super::user_picker_paint::{MENU_GAP, MENU_ROW, UserPickerPainter, UserPickerView};
 use crate::color::Color;
+use crate::ellipsis::{Cut, cut_run};
 use crate::paint::{Canvas, Span};
 use crate::surface::ROW_INSET;
-use crate::surface::auth::{AVATAR_SMALL, USER_NAME_MAX};
+use crate::surface::auth::{AVATAR_SMALL, FIELD_WIDTH, USER_NAME_MAX};
 use crate::text::{Face, Run};
 
 const ZWSP: &str = "\u{200b}";
@@ -480,4 +482,100 @@ fn prepared_lines_fit_the_narrowest_row_in_the_font() {
     // A short login draws whole; a long one its cut.
     assert_eq!(p.users()[2].line(), "sam");
     assert_eq!(p.users()[0].line(), p.users()[0].sub_cut());
+}
+
+/// The chosen menu row's text room at `scale`, placed term by term as the
+/// paint places it: the list less the row's pads, the avatar, its gap,
+/// and the check and its gap.
+fn chosen_menu_room(scale: f32) -> u32 {
+    let px = |n: u32| (n as f32 * scale).round() as u32;
+    let avatar = AvatarPainter::new(afterglow(), 32, scale).diameter();
+    let list = px(FIELD_WIDTH) - 2 * px(ROW_INSET);
+    list - 2 * px(10) - avatar - px(12) - px(16) - px(12)
+}
+
+#[test]
+fn every_fitted_line_draws_whole_on_the_chosen_menu_row_at_fractional_scales() {
+    // At 1.25x and the like the chosen menu row, rounded term by term, is
+    // a pixel or two narrower than the closed row: a line fitted to the
+    // closed row alone is cut again there, losing where it differs.
+    let text = text();
+    // Pairs whose whole lines step through the widths near the row's,
+    // some with an escape (a revealed `…`) before where they differ, at
+    // every scale from 1x to 3x in twentieths.
+    let mut sets: Vec<[String; 2]> = Vec::new();
+    for fill in ["x", "i"] {
+        for step in ["", "\u{2026}"] {
+            for k in 15..45 {
+                for j in 0..2 {
+                    let base = format!("{}{}", fill.repeat(k), step.repeat(j));
+                    sets.push([format!("{base}1"), format!("{base}2")]);
+                }
+            }
+        }
+    }
+    let mut in_gap = 0;
+    for scale in (20..=60).map(|n| n as f32 * 0.05) {
+        let painter = UserPickerPainter::new(afterglow(), scale);
+        let run = Run::new((LINE_SIZE as f32 * scale).round()).with_face(Face::weight(400));
+        let room = chosen_menu_room(scale);
+        let closed = (USER_NAME_MAX as f32 * scale).round() as u32;
+        for logins in &sets {
+            let mut p = UserPicker::listed(logins.iter().map(|l| (l.as_str(), "Build runner")));
+            p.prepare_login_lines(&painter, &text);
+            assert_eq!(p.mode(), PickerMode::Menu, "{scale}x: {logins:?}");
+            for u in p.users() {
+                let whole = text.measure_run(None, u.sub(), run);
+                if whole > room && whole <= closed {
+                    in_gap += 1;
+                }
+                let mut buf = [0u8; crate::class::MAX_TEXT];
+                let drawn = match cut_run(&text, u.line(), run, room, &mut buf) {
+                    Cut::Fits => u.line(),
+                    Cut::Blank => "",
+                    Cut::Shown(cut) => cut,
+                };
+                assert_eq!(drawn, u.line(), "{scale}x: {logins:?}");
+            }
+        }
+    }
+    // Some lines fall in the gap between the two rooms, where a fit to
+    // the closed row alone would draw whole there but cut here.
+    assert!(in_gap > 0);
+}
+
+#[test]
+fn the_same_login_listed_twice_is_one_row_not_a_fallback() {
+    // NSS can return a user from /etc/passwd and from LDAP alike.
+    let p = UserPicker::listed([("jdoe", "Jane Doe"), ("jdoe", "Jane Doe"), ("ada", "Ada")]);
+    assert_eq!(p.mode(), PickerMode::Menu);
+    let rows: Vec<(&str, &str)> = p.users().iter().map(|u| (u.login(), u.sub())).collect();
+    assert_eq!(rows, [("jdoe", ""), ("ada", "")]);
+    // The first wins, whatever the repeat's name.
+    let p = UserPicker::listed([("jdoe", "Jane Doe"), ("jdoe", "Mallory")]);
+    assert_eq!(p.users().len(), 1);
+    assert_eq!(p.users()[0].title(), "Jane Doe");
+}
+
+#[test]
+fn a_refit_never_swaps_a_typed_name_for_a_listed_user() {
+    let mut logins = vec!["a".repeat(70)];
+    for i in 1..=5 {
+        let mut login = "a".repeat(70);
+        login.replace_range(10 * i..10 * i + 1, "b");
+        logins.push(login);
+    }
+    let mut p = listed_same(&logins);
+    assert_eq!(p.mode(), PickerMode::Typed);
+    // Held back, the picker reads as "Other…": nothing listed to count.
+    assert_eq!((p.entries(), p.chosen()), (1, 0));
+    p.key(0x61, KeyMods::default(), "a");
+    assert_eq!(p.identity(), Some("a"));
+    // A refit that could list them leaves the typed name be.
+    p.fit_login_lines(10_000, em);
+    assert_eq!(p.mode(), PickerMode::Typed);
+    assert_eq!(p.identity(), Some("a"));
+    // A new list decides afresh.
+    p.set_users([("ada", "Ada")]);
+    assert_eq!(p.mode(), PickerMode::Menu);
 }

@@ -280,9 +280,11 @@ export function initialsOf(user: GreetUser): string {
  * login, or Other….
  */
 export function userRows(users: readonly GreetUser[], chosen: string | null): GreetRow[] {
-  const rows = pickerRows(users.map((u) => ({ user: u.name, name: u.full })))
-  return users.map((u, i) => {
-    const { title, sub } = rows[i]!
+  // One row per login: a repeated login is dropped, the first wins.
+  const byLogin = new Map<string, GreetUser>()
+  for (const u of users) if (!byLogin.has(u.name)) byLogin.set(u.name, u)
+  return pickerRows(users.map((u) => ({ user: u.name, name: u.full }))).map(({ user, title, sub }) => {
+    const u = byLogin.get(user)!
     return { login: u.name, name: boundName(u.name), title, sub: sub || null, initials: initialsOf(u), chosen: u.name === chosen }
   })
 }

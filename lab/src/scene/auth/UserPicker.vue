@@ -61,10 +61,18 @@ const OTHER = OTHER_USER
 // picker's font once it is mounted; without a DOM (the SSR tests), one em
 // a character, as the native picker fits before its painter measures.
 const mounted = ref(false)
-onMounted(() => (mounted.value = true))
+// Bumped when a web font finishes loading, so the lines are measured again
+// in the face they draw in.
+const fontsLoaded = ref(0)
+onMounted(() => {
+  mounted.value = true
+  document.fonts?.ready.then(() => fontsLoaded.value++)
+  document.fonts?.addEventListener?.("loadingdone", () => fontsLoaded.value++)
+})
 let canvas: CanvasRenderingContext2D | null | undefined
 function measureLine(): (line: string) => number {
   const size = a.value.px(LINE_SIZE)
+  void fontsLoaded.value
   if (typeof document === "undefined") return (l) => emWidth(l, size)
   canvas ??= document.createElement("canvas").getContext("2d")
   const ctx = canvas
@@ -75,14 +83,22 @@ function measureLine(): (line: string) => number {
 }
 /** The rows with their drawn lines, or null when two would draw alike. */
 const fitted = computed(() => fitLines(userRows(props.users), a.value.px(USER_NAME_MAX), measureLine()))
-/** The mode drawn: typed when the list is held back. */
-const shownMode = computed(() => (props.mode !== "typed" && fitted.value === null ? "typed" : props.mode))
+/** The mode drawn: typed when the list is held back, and kept typed while a name is typed into it (a re-measure never swaps who signs in). */
+let held = false
+const shownMode = computed(() => {
+  if (props.mode === "typed") return "typed"
+  held = fitted.value === null || (held && props.typed !== "")
+  return held ? "typed" : props.mode
+})
 const entries = computed(() => {
-  const rows = (fitted.value ?? []).map((r, i) => ({
-    // The identity is the raw login; bounded text is for display only.
-    key: props.users[i]!.user,
-    user: props.users[i]! as AuthUser | null,
+  // One row per login (user-rows.ts drops a repeated login, first wins).
+  const byLogin = new Map<string, AuthUser>()
+  for (const u of props.users) if (!byLogin.has(u.user)) byLogin.set(u.user, u)
+  const rows = (fitted.value ?? []).map((r) => ({
     ...r,
+    // The identity is the raw login; bounded text is for display only.
+    key: r.user,
+    user: byLogin.get(r.user)! as AuthUser | null,
   }))
   return [...rows, { key: OTHER, user: null as AuthUser | null, title: OTHER_TITLE, sub: "", cut: "", line: "" }]
 })

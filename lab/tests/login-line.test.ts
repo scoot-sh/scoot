@@ -168,6 +168,18 @@ describe("the user picker's login line, cut", () => {
     expect(fitLines(rows, 2 * LINE_SIZE, (l) => emWidth(l))).toBeNull()
   })
 
+  it("lists the same login twice as one row, not a fallback", () => {
+    const rows = pickerList([
+      { user: "jdoe", name: "Jane Doe" },
+      { user: "jdoe", name: "Mallory" },
+      { user: "ada", name: "Ada" },
+    ])
+    expect(rows!.map((r) => [r.user, r.title, r.sub])).toEqual([
+      ["jdoe", "Jane Doe", ""],
+      ["ada", "Ada", ""],
+    ])
+  })
+
   it("never splits an escape when it cuts a line at its end", () => {
     const chars = (l: string) => [...l].length
     const line = `ab${ESC_ZWSP}cd`

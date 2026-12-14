@@ -235,10 +235,10 @@ describe("the user picker's rows (twin of UserPicker::set_users)", () => {
       { user: "bob", name: "\u3164\u200b" },
     ])
     expect(rows).toEqual([
-      { title: "Sam Okafor", sub: "sam", cut: "sam" },
-      { title: "SAM\u200d OKAFOR", sub: "sam2", cut: "sam2" },
-      { title: "Ada Lovelace", sub: "", cut: "" },
-      { title: "bob", sub: "", cut: "" },
+      { user: "sam", title: "Sam Okafor", sub: "sam", cut: "sam" },
+      { user: "sam2", title: "SAM\u200d OKAFOR", sub: "sam2", cut: "sam2" },
+      { user: "ada", title: "Ada Lovelace", sub: "", cut: "" },
+      { user: "bob", title: "bob", sub: "", cut: "" },
     ])
   })
   it("catches a name that looks like another user's login, or like Other…", async () => {

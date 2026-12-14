@@ -173,6 +173,29 @@ impl UserPickerPainter {
         Run::new(self.px(SUB_SIZE) as f32).with_face(Face::weight(SUB_WEIGHT))
     }
 
+    /// A menu row's text room, in device pixels, for a row `width` wide:
+    /// less its pads, the avatar and its gap, and on the chosen row the
+    /// check and its gap. Each term rounds to pixels on its own, as the
+    /// paint places them.
+    fn menu_text_room(&self, width: u32, chosen: bool) -> u32 {
+        let pad = self.px(MENU_ROW_PAD);
+        let fixed = 2 * pad + self.menu_avatar.diameter() + self.px(ROW_GAP);
+        let check = if chosen {
+            self.px(CHECK) + self.px(ROW_GAP)
+        } else {
+            0
+        };
+        width.saturating_sub(fixed + check)
+    }
+
+    /// The narrowest room a login line draws in, in device pixels: the
+    /// closed row's name room or the chosen menu row's, whichever is
+    /// less at this scale (rounding can make either the smaller).
+    pub(super) fn login_line_room(&self) -> u32 {
+        let list = self.px(FIELD_WIDTH).saturating_sub(2 * self.px(ROW_INSET));
+        self.px(NAME_MAX).min(self.menu_text_room(list, true))
+    }
+
     /// The row's text as drawn: the chosen user's title, or "Other…", and
     /// its fitted login line (empty when it shows none).
     fn row_text<'p>(&self, picker: &'p UserPicker) -> (&'p str, &'p str) {
@@ -592,12 +615,7 @@ impl UserPickerPainter {
             );
         }
         let left = ax + d + self.px(ROW_GAP);
-        let end = if chosen {
-            right.saturating_sub(check + self.px(ROW_GAP))
-        } else {
-            right
-        };
-        let room = end.saturating_sub(left);
+        let room = self.menu_text_room(row.width, chosen);
         let (title, sub) = match user {
             Some(u) => (u.title(), u.line()),
             None => (OTHER_TITLE, ""),
@@ -666,14 +684,15 @@ impl UserPicker {
         }
     }
 
-    /// Fits every login line to the narrowest row ([`NAME_MAX`]) as
+    /// Fits every login line to the narrowest room it draws in (the
+    /// closed row's [`NAME_MAX`] or the chosen menu row's) as
     /// `text` draws it for `painter` ([`UserPicker::fit_login_lines`]):
     /// the paint then draws each as fixed here, and a list whose rows
     /// would draw alike falls back to the typed name. Allocates; run when
     /// the list, the look or the scale changes, never per frame.
     pub fn prepare_login_lines(&mut self, painter: &UserPickerPainter, text: &Text) {
         let run = painter.sub_run();
-        self.fit_login_lines(painter.px(NAME_MAX), |line| {
+        self.fit_login_lines(painter.login_line_room(), |line| {
             text.measure_run(None, line, run)
         });
     }

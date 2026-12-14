@@ -230,7 +230,13 @@ impl UserPicker {
         // reads as another user's login is caught whatever that user's
         // own name is.
         let mut keys: Vec<[String; 3]> = Vec::new();
+        // One row per login: NSS can return a user twice (/etc/passwd and
+        // LDAP or SSSD); the first wins, so the repeat is no look-alike.
+        let mut seen: HashSet<&str> = HashSet::new();
         for (login, name) in users {
+            if !seen.insert(login) {
+                continue;
+            }
             let shown = bound_text(name, &NAME);
             // The login line: every invisible revealed, never stripped.
             let revealed = reveal(login, NAME.max_bytes);
@@ -292,6 +298,8 @@ impl UserPicker {
         let entries = self.users.len() + 1;
         self.menu.list_mut().set_count(entries);
         self.menu.list_mut().select(self.chosen);
+        // A new list decides afresh: only a refit holds a typed name.
+        self.mode = PickerMode::Menu;
         self.fit_login_lines(USER_NAME_MAX, |line| {
             login_line::LINE_SIZE.saturating_mul(line.chars().count() as u32)
         });
@@ -304,7 +312,7 @@ impl UserPicker {
     /// again at its end where even that is too wide. When two flagged
     /// rows would draw the same line, or a flagged row none, the picker
     /// lists nobody and offers the typed name; a refit that tells every
-    /// row apart lists them again. Allocates; run when the list, the look
+    /// row apart lists them again, unless a name is being typed. Allocates; run when the list, the look
     /// or the scale changes, never per frame.
     pub fn fit_login_lines(&mut self, room: u32, mut measure: impl FnMut(&str) -> u32) {
         let mut alike = false;
@@ -326,7 +334,12 @@ impl UserPicker {
             }
         }
         self.alike = alike;
-        let mode = if self.users.is_empty() || alike {
+        // A name being typed holds the typed picker: a refit never swaps
+        // who signs in under the user. (Typed to listed waits until the
+        // field is empty; listed to typed keeps the chosen row for when
+        // the list comes back, and the empty field shows nobody chosen.)
+        let typing = self.mode == PickerMode::Typed && !self.typed.text().is_empty();
+        let mode = if self.users.is_empty() || alike || typing {
             PickerMode::Typed
         } else {
             PickerMode::Menu
@@ -389,14 +402,16 @@ impl UserPicker {
         &mut self.users
     }
 
-    /// The menu's entries: every user, then "Other…".
+    /// The menu's entries: every listed user, then "Other…" (only
+    /// "Other…" while the picker is typed).
     pub fn entries(&self) -> usize {
-        self.users.len() + 1
+        self.users().len() + 1
     }
 
-    /// The chosen entry's index (`users().len()` is "Other…").
+    /// The chosen entry's index (`users().len()` is "Other…", which a
+    /// typed picker always reads as).
     pub fn chosen(&self) -> usize {
-        self.chosen
+        self.chosen.min(self.users().len())
     }
 
     /// The chosen user, or `None` for "Other…" or a typed picker.

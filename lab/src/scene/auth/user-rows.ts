@@ -17,6 +17,8 @@ const LOGIN_KEY_BYTES = BOUNDS.name.maxBytes * 8 + 64
 const NAME_KEY = { maxBytes: LOGIN_KEY_BYTES, maxLines: 1, ellipsis: false } as const
 
 export interface UserRow {
+  /** The raw login: the identity. */
+  user: string
   title: string
   /** The login line (revealText: invisibles as ‹U+XXXX›), only when the row looks like another: whole when within the name's bytes, else the cut line. */
   sub: string
@@ -43,7 +45,11 @@ const drawsNothing = (bounded: string) => !nameKey(bounded.replace(/…+$/u, "")
  * Other…'s, every row involved shows its login line. A row's own keys
  * never clash with each other. A flagged row's cut line keeps where its
  * login differs from every other flagged row's (login-line.ts). */
-export function userRows(users: readonly Pick<AuthUser, "user" | "name">[]): UserRow[] {
+export function userRows(list: readonly Pick<AuthUser, "user" | "name">[]): UserRow[] {
+  // One row per login: NSS can return a user twice (/etc/passwd and LDAP or
+  // SSSD); the first wins, so the repeat is no look-alike.
+  const seen = new Set<string>()
+  const users = list.filter((u) => !seen.has(u.user) && seen.add(u.user))
   const rows = users.map((u) => {
     const name = boundText(u.name, BOUNDS.name)
     const revealed = revealText(u.user, BOUNDS.name.maxBytes)
@@ -53,7 +59,7 @@ export function userRows(users: readonly Pick<AuthUser, "user" | "name">[]): Use
     const named = !drawsNothing(name)
     const title = named ? name : !drawsNothing(cleaned) ? cleaned : revealed
     const full = named ? nameKey(boundText(headBytes(u.name as string, LOGIN_KEY_BYTES).head, NAME_KEY)) : loginKey
-    return { title, revealed, login, keys: [...new Set([nameKey(title), full, loginKey])] }
+    return { user: u.user, title, revealed, login, keys: [...new Set([nameKey(title), full, loginKey])] }
   })
   const counts = new Map<string, number>([[nameKey(OTHER_TITLE), 1]])
   for (const r of rows) for (const k of r.keys) counts.set(k, (counts.get(k) ?? 0) + 1)
@@ -63,9 +69,9 @@ export function userRows(users: readonly Pick<AuthUser, "user" | "name">[]): Use
   const cuts = new Map(flagged.map((i, k) => [i, cutLoginLine(heads[k]!, rows[i]!.login.cut, points[k]!)]))
   return rows.map((r, i) => {
     const cut = cuts.get(i)
-    if (cut === undefined) return { title: r.title, sub: "", cut: "" }
+    if (cut === undefined) return { user: r.user, title: r.title, sub: "", cut: "" }
     // A whole line too long for the bytes ends in the reveal's "…": a login's own "…" is revealed, so that is always a cut.
-    return { title: r.title, sub: r.revealed === "" || r.revealed.endsWith("…") ? cut : r.revealed, cut }
+    return { user: r.user, title: r.title, sub: r.revealed === "" || r.revealed.endsWith("…") ? cut : r.revealed, cut }
   })
 }
 

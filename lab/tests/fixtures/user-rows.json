@@ -581,6 +581,33 @@
     ]
    ],
    "expected": null
+  },
+  {
+   "name": "the same login listed twice is one row, not a look-alike",
+   "users": [
+    [
+     "jdoe",
+     "Jane Doe"
+    ],
+    [
+     "jdoe",
+     "Jane Doe"
+    ],
+    [
+     "ada",
+     "Ada"
+    ]
+   ],
+   "expected": [
+    [
+     "Jane Doe",
+     ""
+    ],
+    [
+     "Ada",
+     ""
+    ]
+   ]
   }
  ]
 }
