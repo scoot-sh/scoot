@@ -603,7 +603,8 @@ fn a_quieter_line_leaving_fades_where_it_was() {
 /// was, two lines up from there, not one.
 #[test]
 fn a_quieter_line_leaving_a_two_line_arrival_fades_where_it_was() {
-    let arrivals: [(&str, fn(&mut MessageLine)); 2] = [
+    type Arrive = fn(&mut MessageLine);
+    let arrivals: [(&str, Arrive); 2] = [
         ("error", |line| line.set(2000, MessageKind::Error, FAILLOCK)),
         ("lockout", |line| {
             line.set_lockout(2000, 600_000, Account::Known, Some(FAILLOCK))
