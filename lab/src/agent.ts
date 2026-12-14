@@ -230,7 +230,8 @@ export const lab = {
    * "wallpaper-forward" (the default and the look-review desktop: one
    * half-width column and a floating terminal beside it, about half the
    * output left to the wallpaper, mirrored when the wallpaper's subject
-   * sits on the left) or "classic" (two columns over two thirds of it).
+   * sits on the left: the look's lock text-side is "right", or it states
+   * none and its scene is composed left) or "classic" (two columns over two thirds of it).
    */
   setLayoutPreset(preset: string) {
     if (!setLayoutPreset(preset)) return { ok: false, error: `preset must be one of ${LAYOUT_PRESETS.map((p) => `"${p}"`).join(", ")}` }
@@ -305,8 +306,8 @@ export const lab = {
    * field's state (idle, typing, checking, failed, lockout, disabled) and
    * props (chars, message, caps, layout, lockoutSeconds, checkingMs), and which output
    * shows ("focused": the one with the field; "other": backdrop, clock and
-   * date). scootlock draws in both modes; native mode keeps the text on the
-   * left and draws card and column as editorial, as scootlock does. Refused
+   * date). scootlock draws in both modes, its text opposite the wallpaper's
+   * subject; native mode draws card and column as editorial, as scootlock does. Refused
    * input changes nothing.
    */
   setLock(opts: LockOptions) {
@@ -652,7 +653,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_describe_catalog", description: "The wallpaper scene catalog: every primitive with params (type, range, default, help), CPU cost and an example; palette roles; position anchors; limits; the filter layers (duotone, pixelate, outline: they transform every layer before them) and a recipe per style (styles: flat, duotone, lineart, pixel); how terrain3d's hour (day, golden, blue) lights the land and what its shape (mountains, dunes, mesas, snowfield) builds. And `props`, the 3D prop registry a scene3d layer places (each prop's params, parts, anchors and triangles), with `scene3d`, how that layer works. And the post-process style chain (styleChain: its rules, shared params, cost and every stage with its class, params and an example). Read this before composing.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeCatalog() },
   { name: "lab_wallpaper_schema", description: "The JSON Schema (draft 2020-12) of a wallpaper scene spec.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.wallpaperSchema() },
   { name: "lab_validate_wallpaper", description: "Check a scene spec without applying it: errors (including the keep-clear rules: a crisp layer in the bar band), or the spec with defaults filled (a terrain3d light or shape param left out stays out: its hour or shape decides it) and warnings (a subject the one-window layout covers).", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateWallpaper(i.spec) },
-  { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, composition (left, center or right: the third the subject sits in, default right), layers of catalog primitives colored by palette roles) as a slot's wallpaper. Rasterizes it first, timed: a scene that takes over 2 s to draw changes nothing and is refused from then on. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] }, variant: { type: "string", description: "one of the scene's own variants (its variants, by name): draw that variant instead of the base, as scootbg shows it at its time or scheme" } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a", i.variant as string | undefined) },
+  { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, composition (left, center or right: the third the subject sits in, default right), layers of catalog primitives colored by palette roles) as a slot's wallpaper, dropping the look's [apps.scootlock] text-side (it described the old picture) unless the scene is the one the slot already wears, so the lock text and the mirrored judging desktop follow the scene's composition. Rasterizes it first, timed: a scene that takes over 2 s to draw changes nothing and is refused from then on. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] }, variant: { type: "string", description: "one of the scene's own variants (its variants, by name): draw that variant instead of the base, as scootbg shows it at its time or scheme" } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a", i.variant as string | undefined) },
   {
     name: "lab_generate_look",
     description:
