@@ -539,6 +539,26 @@ fn a_tab_out_of_an_open_menu_is_the_chains_and_the_caller_closes_it() {
     assert!(!both.users.is_open());
 }
 
+#[test]
+fn a_click_away_from_an_open_menu_is_the_chains_and_the_caller_closes_it() {
+    for (opened, to) in [(PickerKind::Users, 1), (PickerKind::Sessions, 0)] {
+        let mut both = Pickers::new(team(), sessions(2));
+        let mut chain = AuthChain::new(&[both.users.stop(), both.sessions.stop()]);
+        let at = 1 - to;
+        assert_eq!(chain.pointer_focus(at), ChainOutcome::Moved(at));
+        assert_eq!(both.toggle(opened), PickerOutcome::Opened);
+        chain.set_stop(0, both.users.stop());
+        chain.set_stop(1, both.sessions.stop());
+        match chain.pointer_focus(to) {
+            ChainOutcome::LeftOpen { closed, to: moved } if closed == at && moved == to => {
+                assert!(both.close_all());
+            }
+            other => panic!("{opened:?}: {other:?}"),
+        }
+        assert!(!both.users.is_open() && !both.sessions.is_open());
+    }
+}
+
 // Keys allocate nothing.
 
 #[test]

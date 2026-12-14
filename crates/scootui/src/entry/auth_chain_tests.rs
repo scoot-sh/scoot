@@ -116,8 +116,9 @@ fn tab_skips_stops_that_are_off() {
             Moved(SESSION)
         ]
     );
-    assert!(
-        !chain.pointer_focus(RESTART),
+    assert_eq!(
+        chain.pointer_focus(RESTART),
+        Ignored,
         "a click on a stop that is off"
     );
     assert_eq!(chain.focused(), Some(SESSION));
@@ -181,7 +182,7 @@ fn up_down_enter_and_space_go_to_a_focused_picker_or_session_chip() {
     for key in [KEY_UP, KEY_DOWN, KEY_RETURN, KEY_SPACE] {
         assert_eq!(chain.key(key, NONE, ""), Control(SESSION), "{key:#x}");
     }
-    assert!(chain.pointer_focus(PICKER));
+    assert_eq!(chain.pointer_focus(PICKER), Moved(PICKER));
     for key in [KEY_UP, KEY_DOWN, KEY_RETURN, KEY_SPACE] {
         assert_eq!(chain.key(key, NONE, ""), Control(PICKER), "{key:#x}");
     }
@@ -205,14 +206,14 @@ fn on_the_field_every_key_but_tab_is_the_fields() {
     assert_eq!(chain.focused(), Some(FIELD));
     // A visible text entry (a typed username) owns its keys the same way.
     let mut chain = AuthChain::new(&[Stop::new(StopKind::Entry), Stop::new(StopKind::Field)]);
-    assert!(chain.pointer_focus(0));
+    assert_eq!(chain.pointer_focus(0), Moved(0));
     assert_eq!(chain.key(u32::from('a'), NONE, "a"), Control(0));
     assert_eq!(chain.key(KEY_RETURN, NONE, "\r"), Control(0));
     // Escape leaves the entry for the field, as in the lab.
     assert_eq!(chain.key(KEY_ESCAPE, NONE, ""), Moved(1));
     // With no field, the entry keeps Escape.
     let mut chain = AuthChain::new(&[Stop::new(StopKind::Entry)]);
-    assert!(chain.pointer_focus(0));
+    assert_eq!(chain.pointer_focus(0), Moved(0));
     assert_eq!(chain.key(KEY_ESCAPE, NONE, ""), Control(0));
 }
 
@@ -263,13 +264,13 @@ fn an_open_popup_or_confirm_takes_escape_first() {
 #[test]
 fn typing_off_the_field_moves_to_the_field_and_types_there() {
     let mut chain = greeter();
-    chain.pointer_focus(SHUT_DOWN);
+    assert_eq!(chain.pointer_focus(SHUT_DOWN), Moved(SHUT_DOWN));
     assert_eq!(chain.key(u32::from('h'), NONE, "h"), TypeIntoField(FIELD));
     assert_eq!(chain.focused(), Some(FIELD));
     // Shifted letters and non-ASCII type too.
-    chain.pointer_focus(SESSION);
+    assert_eq!(chain.pointer_focus(SESSION), Moved(SESSION));
     assert_eq!(chain.key(u32::from('H'), SHIFT, "H"), TypeIntoField(FIELD));
-    chain.pointer_focus(SESSION);
+    assert_eq!(chain.pointer_focus(SESSION), Moved(SESSION));
     assert_eq!(chain.key(0x6e9, NONE, "é"), TypeIntoField(FIELD));
 }
 
@@ -278,12 +279,12 @@ fn typing_off_the_field_does_not_retarget_when_it_cannot_type() {
     let mut chain = greeter();
     // The greeter with no user chosen.
     chain.set_can_type(false);
-    chain.pointer_focus(SUSPEND);
+    assert_eq!(chain.pointer_focus(SUSPEND), Moved(SUSPEND));
     assert_eq!(chain.key(u32::from('h'), NONE, "h"), Ignored);
     assert_eq!(chain.focused(), Some(SUSPEND));
     // A field locked out takes no typing either.
     let mut chain = greeter();
-    chain.pointer_focus(SUSPEND);
+    assert_eq!(chain.pointer_focus(SUSPEND), Moved(SUSPEND));
     let mut lockout = Stop::new(StopKind::Field);
     lockout.enabled = false;
     chain.set_stop(FIELD, lockout);
@@ -293,7 +294,7 @@ fn typing_off_the_field_does_not_retarget_when_it_cannot_type() {
 #[test]
 fn space_shortcuts_and_control_keys_never_retarget_to_the_field() {
     let mut chain = greeter();
-    chain.pointer_focus(SESSION);
+    assert_eq!(chain.pointer_focus(SESSION), Moved(SESSION));
     for (key, mods, text) in [
         (u32::from('a'), CTRL, "\u{1}"),
         (u32::from('a'), KeyMods { alt: true, ..NONE }, "a"),
@@ -312,7 +313,7 @@ fn space_shortcuts_and_control_keys_never_retarget_to_the_field() {
 #[test]
 fn letters_on_the_user_picker_are_its_type_ahead() {
     let mut chain = greeter();
-    chain.pointer_focus(PICKER);
+    assert_eq!(chain.pointer_focus(PICKER), Moved(PICKER));
     assert_eq!(chain.key(u32::from('g'), NONE, "g"), Control(PICKER));
     assert_eq!(chain.focused(), Some(PICKER));
 }
@@ -322,17 +323,37 @@ fn pointer_focus_moves_without_a_ring_until_the_next_key_move() {
     let mut chain = greeter();
     tab(&mut chain);
     assert!(chain.ring_on(SESSION));
-    assert!(chain.pointer_focus(RESTART));
+    assert_eq!(chain.pointer_focus(RESTART), Moved(RESTART));
     assert_eq!(chain.focused(), Some(RESTART));
     assert!(!chain.ring_on(RESTART));
     assert!(!chain.focus_visible());
-    assert!(!chain.pointer_focus(99));
+    assert_eq!(chain.pointer_focus(99), Ignored);
     assert_eq!(tab(&mut chain), Moved(SHUT_DOWN));
     assert!(chain.ring_on(SHUT_DOWN));
 }
 
 #[test]
-fn a_chain_holds_at_most_max_stops() {
+fn a_chain_of_max_stops_holds_them_all() {
+    let stops = [Stop::new(StopKind::Button); MAX_STOPS];
+    let mut chain = AuthChain::new(&stops);
+    assert_eq!(chain.len(), MAX_STOPS);
+    for _ in 0..MAX_STOPS - 1 {
+        tab(&mut chain);
+    }
+    assert_eq!(tab(&mut chain), Moved(0));
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "MAX_STOPS")]
+fn more_than_max_stops_is_a_bug_a_debug_build_catches() {
+    let stops = [Stop::new(StopKind::Button); MAX_STOPS + 1];
+    let _ = AuthChain::new(&stops);
+}
+
+#[test]
+#[cfg(not(debug_assertions))]
+fn a_release_build_keeps_the_first_max_stops() {
     let stops = [Stop::new(StopKind::Button); MAX_STOPS + 5];
     let mut chain = AuthChain::new(&stops);
     assert_eq!(chain.len(), MAX_STOPS);
@@ -348,7 +369,7 @@ fn a_routed_key_leaves_no_trace_of_its_text() {
     let mut chain = greeter();
     let mut outcomes = Vec::new();
     for at in [FIELD, SUSPEND, PICKER] {
-        chain.pointer_focus(at);
+        assert_eq!(chain.pointer_focus(at), Moved(at));
         outcomes.push(chain.key(u32::from('Ω'), NONE, "Ω"));
         outcomes.push(chain.key(u32::from('7'), NONE, "7"));
     }
@@ -382,7 +403,7 @@ fn routing_keys_allocates_nothing() {
         for i in 0..200usize {
             let (key, mods, text) = keys[i % keys.len()];
             let _ = chain.key(key, mods, text);
-            chain.pointer_focus(i % 6);
+            let _ = chain.pointer_focus(i % 6);
         }
     });
     assert_eq!(allocs, 0);
@@ -395,7 +416,7 @@ fn a_field_lockout_never_activates_anything() {
     for by_pointer in [false, true] {
         let mut chain = greeter();
         if by_pointer {
-            assert!(chain.pointer_focus(FIELD));
+            assert_eq!(chain.pointer_focus(FIELD), Moved(FIELD));
         }
         assert_eq!(chain.key(KEY_SPACE, NONE, " "), Control(FIELD));
         let mut lockout = Stop::new(StopKind::Field);
@@ -425,7 +446,7 @@ fn a_field_lockout_never_activates_anything() {
 #[test]
 fn a_busy_button_ignores_enter_and_space() {
     let mut chain = greeter();
-    assert!(chain.pointer_focus(SUSPEND));
+    assert_eq!(chain.pointer_focus(SUSPEND), Moved(SUSPEND));
     let mut busy = Stop::new(StopKind::Button);
     busy.busy = true;
     assert!(chain.set_stop(SUSPEND, busy));
@@ -439,20 +460,20 @@ fn a_busy_button_ignores_enter_and_space() {
     assert_eq!(chain.key(KEY_ESCAPE, NONE, ""), Moved(FIELD));
     // Done, it activates again.
     assert!(chain.set_stop(SUSPEND, Stop::new(StopKind::Button)));
-    assert!(chain.pointer_focus(SUSPEND));
+    assert_eq!(chain.pointer_focus(SUSPEND), Moved(SUSPEND));
     assert_eq!(chain.key(KEY_RETURN, NONE, "\r"), Activate(SUSPEND));
 }
 
 #[test]
 fn the_keypad_space_is_a_space() {
     let mut chain = greeter();
-    assert!(chain.pointer_focus(SUSPEND));
+    assert_eq!(chain.pointer_focus(SUSPEND), Moved(SUSPEND));
     assert_eq!(chain.key(KEY_KP_SPACE, NONE, " "), Activate(SUSPEND));
     assert_eq!(chain.focused(), Some(SUSPEND));
-    assert!(chain.pointer_focus(SESSION));
+    assert_eq!(chain.pointer_focus(SESSION), Moved(SESSION));
     assert_eq!(chain.key(KEY_KP_SPACE, NONE, " "), Control(SESSION));
     // Off the field it is not typing: it does not retarget to the field.
-    assert!(chain.pointer_focus(PICKER));
+    assert_eq!(chain.pointer_focus(PICKER), Moved(PICKER));
     assert_eq!(chain.key(KEY_KP_SPACE, NONE, " "), Control(PICKER));
 }
 
@@ -501,7 +522,7 @@ fn a_chain_built_during_a_lockout_starts_parked_on_the_field() {
 #[test]
 fn tab_closes_a_popup_whose_stop_went_off_while_open() {
     let mut chain = greeter();
-    assert!(chain.pointer_focus(SESSION));
+    assert_eq!(chain.pointer_focus(SESSION), Moved(SESSION));
     let mut open = Stop::new(StopKind::SessionChip);
     open.open = true;
     assert!(chain.set_stop(SESSION, open));
@@ -515,4 +536,83 @@ fn tab_closes_a_popup_whose_stop_went_off_while_open() {
         }
     );
     assert!(!chain.stop(SESSION).unwrap().open);
+}
+
+// The pointer leaving a stop with its popup or confirm open: reported as
+// a Tab out of it is.
+
+/// The greeter with the session chip focused by the pointer and its popup
+/// open.
+fn session_popup_open() -> AuthChain {
+    let mut chain = greeter();
+    assert_eq!(chain.pointer_focus(SESSION), Moved(SESSION));
+    let mut open = Stop::new(StopKind::SessionChip);
+    open.open = true;
+    assert!(chain.set_stop(SESSION, open));
+    chain
+}
+
+#[test]
+fn a_click_elsewhere_reports_a_popup_left_open_and_closes_it() {
+    for to in [PICKER, FIELD, SUSPEND, SHUT_DOWN] {
+        let mut chain = session_popup_open();
+        assert_eq!(
+            chain.pointer_focus(to),
+            LeftOpen {
+                closed: SESSION,
+                to
+            },
+            "a click on stop {to}"
+        );
+        assert!(!chain.stop(SESSION).unwrap().open);
+        assert_eq!(chain.focused(), Some(to));
+        // The pointer shows no ring, as any pointer move.
+        assert!(!chain.focus_visible());
+        // Reported once: the next click is a plain move.
+        assert_eq!(chain.pointer_focus(SESSION), Moved(SESSION));
+    }
+}
+
+#[test]
+fn a_click_on_the_open_stop_itself_leaves_its_popup_to_it() {
+    let mut chain = session_popup_open();
+    assert_eq!(chain.pointer_focus(SESSION), Moved(SESSION));
+    assert!(chain.stop(SESSION).unwrap().open);
+}
+
+#[test]
+fn a_click_on_a_stop_that_is_off_leaves_the_popup_open() {
+    let mut chain = session_popup_open();
+    let mut off = Stop::new(StopKind::Button);
+    off.enabled = false;
+    assert!(chain.set_stop(RESTART, off));
+    assert_eq!(chain.pointer_focus(RESTART), Ignored);
+    assert_eq!(chain.pointer_focus(99), Ignored);
+    assert!(chain.stop(SESSION).unwrap().open);
+    assert_eq!(chain.focused(), Some(SESSION));
+}
+
+#[test]
+fn a_click_away_from_a_popup_whose_stop_went_off_still_reports_it() {
+    let mut chain = session_popup_open();
+    let mut gone = chain.stop(SESSION).unwrap();
+    gone.enabled = false;
+    assert!(chain.set_stop(SESSION, gone));
+    assert_eq!(chain.focused(), None, "parked on the chip");
+    assert_eq!(
+        chain.pointer_focus(FIELD),
+        LeftOpen {
+            closed: SESSION,
+            to: FIELD
+        }
+    );
+    assert!(!chain.stop(SESSION).unwrap().open);
+}
+
+#[test]
+fn a_click_with_nothing_open_is_a_plain_move() {
+    let mut chain = greeter();
+    for to in [PICKER, SESSION, SUSPEND, FIELD] {
+        assert_eq!(chain.pointer_focus(to), Moved(to));
+    }
 }
