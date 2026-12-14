@@ -877,6 +877,7 @@ impl App {
                 .resolved
                 .as_ref()
                 .and_then(|resolved| resolved.bold.as_deref()),
+            resolved: self.resolved.is_some(),
             ..text_spec(self.font_path.as_deref(), &self.look, &weights)
         };
         let walked = std::cell::Cell::new(false);
@@ -1776,13 +1777,21 @@ impl App {
         let rebuild = rebuilds_text(&self.look, &look, self.font_path.is_some());
         self.look = look;
         if rebuild {
-            // Another font: resolved again (one walk), and its note said.
-            self.resolved = None;
-            self.font_note = None;
-            if self.text.is_some() {
-                match self.load_text() {
-                    Ok(text) => self.text = Some(text),
-                    Err(error) => warn(format_args!("scootnotify: keeping the font: {error}")),
+            // Another font: resolved again now (one walk, its note said),
+            // even with no card showing, so the directory walk stays off
+            // the next card's `Notify` path. An idle stack keeps only the
+            // resolved files and lets the bytes go.
+            let kept = (self.resolved.take(), self.font_note.take());
+            match self.load_text() {
+                Ok(text) => {
+                    if self.text.is_some() {
+                        self.text = Some(text);
+                    }
+                }
+                Err(error) => {
+                    // Keep drawing with the running font's files.
+                    (self.resolved, self.font_note) = kept;
+                    warn(format_args!("scootnotify: keeping the font: {error}"));
                 }
             }
         }

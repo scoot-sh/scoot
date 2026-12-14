@@ -857,8 +857,8 @@ The font is checked at start, then read each time a card appears with
 none showing, and let go once the last card has left: an idle daemon
 holds no font. So a font file replaced on disk draws from the next
 card that appears with none showing. A `msg reload --look` that changes
-the family, the file or `title.weight` reads the files again for cards
-on screen. A `--font` file stays through a look reload. If no font can
+the family, the file or `title.weight` looks the new font up at once,
+cards on screen or not, and redraws the cards on screen with it. A `--font` file stays through a look reload. If no font can
 be read when a card arrives (its package was removed), the card waits
 unshown, the log says why once, and the next card tries again.
 

@@ -422,3 +422,31 @@ fn a_text_built_again_from_its_resolved_files_walks_nothing_and_keeps_its_bold()
     );
     assert_eq!(resolved_again, resolved);
 }
+
+/// A resolved file that has since gone away is named as what it is, not
+/// as a file the look named, and the family is looked for again.
+#[test]
+fn a_vanished_resolved_file_is_not_called_the_looks_own() {
+    let s = Scratch::new("vanished");
+    s.font("Brand-Regular.ttf");
+    let gone = s.0.join("moved/Brand-Regular.ttf");
+    let spec = Spec {
+        file: Some(&gone),
+        resolved: true,
+        family: "Brand",
+        ..Spec::default()
+    };
+    let (_, note, _) = text_resolved_in(&spec, || dirs(&s, &["."])).unwrap();
+    let note = note.unwrap();
+    assert!(
+        note.starts_with("the font file found earlier for the look "),
+        "{note}"
+    );
+    assert!(!note.contains("the look's font file"), "{note}");
+    let named = Spec {
+        resolved: false,
+        ..spec
+    };
+    let (_, note, _) = text_resolved_in(&named, || dirs(&s, &["."])).unwrap();
+    assert!(note.unwrap().starts_with("the look's font file "));
+}

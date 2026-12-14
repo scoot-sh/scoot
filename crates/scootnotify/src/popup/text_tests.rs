@@ -216,3 +216,33 @@ fn a_note_about_the_looks_font_is_said_once() {
     assert_eq!(app.font_lines, 1, "one note for three loads");
     assert_eq!(app.font_walks, 3);
 }
+
+#[test]
+fn a_new_font_is_looked_for_at_the_reload_even_with_no_card_showing() {
+    // The walk can take milliseconds on a large font tree: it belongs to
+    // the reload, not to the next card's `Notify`.
+    let dir = tempfile::tempdir().unwrap();
+    for (name, font) in [
+        ("Brand-Regular.ttf", scootui::testfont::build()),
+        (
+            "Other-Regular.ttf",
+            scootui::testfont::build_symbols_advance(['3'], 1200),
+        ),
+    ] {
+        std::fs::write(dir.path().join(name), font).unwrap();
+    }
+    let mut app = app_with_family(dir.path(), "Brand");
+    assert!(app.ensure_text());
+    app.hide();
+    assert_eq!(app.font_walks, 1);
+    app.retheme(Look {
+        font_family: "Other".to_owned(),
+        font_file: None,
+        ..Look::default()
+    });
+    assert_eq!(app.font_walks, 2, "looked for at the reload");
+    assert!(app.text.is_none(), "an idle stack still holds no font");
+    assert!(app.ensure_text());
+    assert_eq!(app.font_walks, 2, "the first card walks nothing");
+    assert_eq!(app.text.as_ref().unwrap().measure(None, "3", 50.0), 60);
+}

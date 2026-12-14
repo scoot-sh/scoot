@@ -267,6 +267,9 @@ pub struct Spec<'a> {
     /// used when `file` loads: what an app that builds its text again
     /// passes so that the family's directories are not walked again.
     pub bold_file: Option<&'a Path>,
+    /// `file` is one an earlier build resolved ([`Resolved::regular`]),
+    /// not the look's own `font-file`: a note about it says so.
+    pub resolved: bool,
     /// The look's family, looked for in the font directories when no file
     /// is given or the file cannot be used. Empty: none.
     pub family: &'a str,
@@ -298,6 +301,7 @@ impl Default for Spec<'_> {
             given: None,
             file: None,
             bold_file: None,
+            resolved: false,
             family: "",
             fallbacks: &[],
             body: REGULAR,
@@ -375,7 +379,12 @@ pub fn text_resolved_in(
                 bold_path = spec.bold_file.map(Path::to_path_buf);
             }
             Err(error) => notes.push(format!(
-                "the look's font file {}: {error}{}",
+                "{} {}: {error}{}",
+                if spec.resolved {
+                    "the font file found earlier for the look"
+                } else {
+                    "the look's font file"
+                },
                 file.display(),
                 if spec.family.is_empty() {
                     String::new()
