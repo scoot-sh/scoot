@@ -2198,9 +2198,10 @@ engine itself.
 - **`scripts/gl-determinism.cjs`** renders its default scenes
   ([`scripts/gl-determinism-scenes.ts`](scripts/gl-determinism-scenes.ts):
   small hand-written inputs that between them draw every layer kind, shader
-  program, terrain shape and style, scene3d prop and shipped style stage;
-  [`tests/gl-determinism-scenes.test.ts`](tests/gl-determinism-scenes.test.ts)
-  fails when a new one has no scene) under afterglow and linen, twice in one browser and once in a fresh one, at
+  program, terrain shape, style and hour, scene3d prop and shipped style
+  stage; [`tests/gl-determinism-scenes.test.ts`](tests/gl-determinism-scenes.test.ts)
+  fails when a new one has no scene, and pins each scene's specHash) under
+  afterglow and linen, twice in one browser and once in a fresh one, at
   1920x1080. Each GL layer's RGBA, its encoded bitmap and the WebP must be
   identical all three times, and each scene whose GL layers are composited
   directly must pass the perceptual gates

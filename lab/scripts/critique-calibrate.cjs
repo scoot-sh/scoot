@@ -150,9 +150,9 @@ async function main() {
     const t1 = performance.now()
     const b = await L.sweep({ spec, seeds: seeds.map((s) => s + 100), images: false })
     const without = performance.now() - t1
-    const ember = LIBRARY.terrain
+    const terrain = LIBRARY.terrain
     const t2 = performance.now()
-    const g = await L.sweep({ spec: ember, seeds })
+    const g = await L.sweep({ spec: terrain, seeds })
     const gl = performance.now() - t2
     return {
       withImages: Math.round(withImages),
@@ -165,14 +165,14 @@ async function main() {
       dropped: [a.ok ? a.previews?.dropped ?? [] : a.error, g.ok ? g.previews?.dropped ?? [] : g.error],
       // The contact sheet: two sweeps of four, so no preview is dropped by the response cap.
       previews: await (async () => {
-        const halves = [await L.sweep({ spec: ember, seeds: seeds.slice(0, 4) }), await L.sweep({ spec: ember, seeds: seeds.slice(4) })]
+        const halves = [await L.sweep({ spec: terrain, seeds: seeds.slice(0, 4) }), await L.sweep({ spec: terrain, seeds: seeds.slice(4) })]
         return halves.flatMap((h) => (h.ok ? h.variants.map((v) => v.preview) : []))
       })(),
       okB: b.ok,
     }
   }, { LIBRARY, OWN })
   console.log(`\nsweep, afterglow's scene, 8 seeds at 480 px: ${sweep.withImages} ms with previews, ${sweep.without} ms without; terrain (GL) 8 seeds with previews ${sweep.gl} ms`)
-  console.log(`per variant ms: ${JSON.stringify(sweep.perVariant)}; terrain: ${JSON.stringify(sweep.glPerVariant)}; preview bytes: ${JSON.stringify(sweep.bytes)}; issues per variant: ${JSON.stringify(sweep.issues)}; previews dropped by the response cap (afterglow, ember-range): ${JSON.stringify(sweep.dropped)}`)
+  console.log(`per variant ms: ${JSON.stringify(sweep.perVariant)}; terrain: ${JSON.stringify(sweep.glPerVariant)}; preview bytes: ${JSON.stringify(sweep.bytes)}; issues per variant: ${JSON.stringify(sweep.issues)}; previews dropped by the response cap (afterglow, terrain): ${JSON.stringify(sweep.dropped)}`)
 
   // Response sizes: each look's preview at 480 and 640 px (both images, in
   // base64 characters), and how many of 8 sweep previews of its own scene

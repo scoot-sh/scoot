@@ -496,7 +496,8 @@ jobs:
                   scootbar=true
                   lab=true ;;
                 # What decides a scene's pixels: the renderer and the lab's
-                # lockfile (three.js, the bake's playwright-core). The lab job and the GL determinism job
+                # lockfile (three.js, the bake's playwright-core). The lab
+                # job and the GL determinism job
                 # (lab-gl), which renders scenes with them; the docs site too, which
                 # builds these sources into the bundle it serves at /lab/.
                 # The lab's meshes (lab/assets/) too: scene3d props are drawn
@@ -2241,8 +2242,9 @@ jobs:
   # toolchain (nixpkgs' Chromium from flake.lock, the lab's locked
   # playwright-core and three.js; no `playwright install`).
   # lab/scripts/gl-determinism.cjs renders its default scenes
-  # (gl-determinism-scenes.ts: every layer kind) under two looks twice in one browser and once in a fresh one and needs the same
-  # bytes each time. Its own job rather than a step in `lab`: it needs no
+  # (gl-determinism-scenes.ts: every layer kind) under two looks twice
+  # in one browser and once in a fresh one and needs the same bytes each
+  # time. Its own job rather than a step in `lab`: it needs no
   # cargo build, so it runs beside that job instead of after it, and only
   # when something that decides a scene's pixels changes (lab_gl), not on
   # every lab edit.

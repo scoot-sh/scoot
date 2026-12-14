@@ -1,10 +1,11 @@
 // The scenes scripts/gl-determinism.cjs renders by default: small,
 // hand-written test inputs, not wallpapers. Together they draw every layer
 // kind the engine has (every catalog primitive, every shader program, every
-// terrain3d shape and style, scene3d) and every shipped style stage, each in
-// as few layers as it takes to exercise it. tests/gl-determinism-scenes.test.ts
-// fails when a kind, program, shape, terrain style or shipped stage has no
-// scene here, so a new one lands with its determinism check.
+// terrain3d shape, style and hour, scene3d) and every shipped style stage,
+// each in as few layers as it takes to exercise it.
+// tests/gl-determinism-scenes.test.ts fails when a kind, program, shape,
+// terrain style, hour or shipped stage has no scene here, so a new one lands
+// with its determinism check, and it pins each scene's specHash.
 //
 // Every color names a look role, so each scene re-themes under each look the
 // script renders it with.
@@ -150,16 +151,18 @@ export const GL_DETERMINISM_SCENES: Record<string, Record<string, unknown>> = {
       { type: "scene3d", set: { desk: {}, wall: {}, window: { x: 0.1, y: 1.4, w: 1, h: 0.9 } }, camera: { eye: [0, 1.4, 2.4], look: [0, 0.85, 0] }, nodes: [{ kind: "lamp", id: "lamp", at: [0.5, 0, -0.2] }, { kind: "turntable" }, { kind: "records", at: [-0.35, 0, 0] }, { kind: "tapedeck", at: [-0.3, 0, -0.3] }, { kind: "cassette", at: [0.3, 0, 0.15] }, { kind: "headphones", at: [-0.6, 0, 0.05] }, { kind: "mug", at: [0.6, 0, 0.1] }], light: { lamp: { on: "lamp" } } },
     ],
   },
-  // Each terrain3d shape once, the three styles between them.
-  "terrain-mountains-solid": {
+  // Each terrain3d shape once, the three styles and the three hours between
+  // them: a lit hour (golden, blue) compiles its own terrain shader and bakes
+  // the cast shadow.
+  "terrain-mountains-golden": {
     version: 1,
     seed: 31,
-    layers: [{ type: "sky" }, { type: "terrain3d", shape: "mountains", style: "solid", detail: 120 }],
+    layers: [{ type: "sky" }, { type: "terrain3d", shape: "mountains", style: "solid", hour: "golden", detail: 120 }],
   },
-  "terrain-dunes-contour": {
+  "terrain-dunes-blue-contour": {
     version: 1,
     seed: 33,
-    layers: [{ type: "sky" }, { type: "terrain3d", shape: "dunes", style: "contour", detail: 120 }],
+    layers: [{ type: "sky" }, { type: "terrain3d", shape: "dunes", style: "contour", hour: "blue", detail: 120 }],
   },
   "terrain-mesas-wireframe": {
     version: 1,

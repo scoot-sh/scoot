@@ -13,6 +13,7 @@ import { describeCatalog, sceneJsonSchema, specFile, validateSpec } from "../src
 import { defaultDesktop } from "../src/tokens/desktop"
 import { defaultLayouts } from "../src/scene/visibility"
 import { PRESETS } from "../src/tokens/presets"
+import { GL_DETERMINISM_SCENES } from "../scripts/gl-determinism-scenes"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const minimal = (layers: unknown[], extra: Record<string, unknown> = {}) => ({ version: 1, seed: 1, ...extra, layers })
@@ -233,7 +234,7 @@ describe("keep-clear rules", () => {
     // The normalized spec keeps it (an exported scene says what it set).
     expect(validateSpec({ ...minimal([{ type: "sun", y: 0.4 }]), keepClear: { margin: 0.05 } }).spec!.keepClear).toEqual({ bar: true, margin: 0.05 })
   })
-  it("costs little: validating every shipped scene and a busy one stays well under a millisecond each", () => {
+  it("costs little: validating every shipped scene, the GL determinism scenes and a busy one stays well under a millisecond each", () => {
     // A dozen layers that each run a keep-clear rule (boxes, a counterweight, a land line, a GL layer).
     const busy = {
       version: 1,
@@ -253,7 +254,8 @@ describe("keep-clear rules", () => {
       ],
     }
     expect(validateSpec(busy).errors).toEqual([])
-    const specs = [...PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => p.look.lab!["wallpaper-scene"]), busy]
+    // An average over scenes of every layer kind, as a user's would be, plus the busy one.
+    const specs = [...PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => p.look.lab!["wallpaper-scene"]), ...Object.values(GL_DETERMINISM_SCENES), busy]
     for (const s of specs) validateSpec(s)
     const t0 = performance.now()
     for (let i = 0; i < 50; i++) for (const s of specs) validateSpec(s)
