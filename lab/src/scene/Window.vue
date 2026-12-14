@@ -2,12 +2,12 @@
 // One tiled window as the compositor draws it: the client's buffer, a focus
 // ring outside the window rect (clamped to gap/2, active = focus color,
 // inactive = border color, snapping on focus change), and rounded corners
-// clipping window and ring together. Natively the corner clip is a 1 px
-// staircase (rounded.rs); anti-aliased corners are gap:aa-window-corners.
+// clipping window and ring together: anti-aliased under a painted ring,
+// a 1 px staircase with none (rounded.rs; windowCorners).
 import { computed } from "vue"
 import type { WindowModel } from "../state"
 import { rgba } from "../tokens/color"
-import { clampRadius, clampRing, staircaseClip, type Rect } from "./layout"
+import { clampRadius, clampRing, staircaseClip, windowCorners, type Rect } from "./layout"
 import { cornerShape, useTheme } from "./theme"
 import Terminal from "./clients/Terminal.vue"
 import Editor from "./clients/Editor.vue"
@@ -67,9 +67,11 @@ const agentColor = computed(() => {
   return props.agent && th.fx("agent-presence") ? (th.lab["agent-color"] ?? null) : null
 })
 
-// gap:continuous-corners on windows rides on gap:aa-window-corners: the
-// staircase cut has no profile to change.
-const smooth = computed(() => (t.value.fx("aa-window-corners") ? cornerShape(t.value) : {}))
+const corners = computed(() => windowCorners(ring.value.width, ring.value.color))
+
+// gap:continuous-corners on windows applies to the smooth cut only: the
+// lab's staircase is circular (scoot cuts a continuous staircase too).
+const smooth = computed(() => (corners.value === "smooth" ? cornerShape(t.value) : {}))
 
 const gradientRing = computed(() => {
   const th = t.value
@@ -86,7 +88,7 @@ const gradientRing = computed(() => {
 })
 
 const clip = computed(() => {
-  if (t.value.fx("aa-window-corners")) return { borderRadius: `${radius.value}px`, overflow: "hidden", ...smooth.value }
+  if (corners.value === "smooth") return { borderRadius: `${radius.value}px`, overflow: "hidden", ...smooth.value }
   const path = staircaseClip(props.rect.w, props.rect.h, radius.value)
   return path === "none" ? {} : { clipPath: path }
 })

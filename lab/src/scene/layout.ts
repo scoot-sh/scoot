@@ -115,10 +115,24 @@ export function clampRadius(radius: number, w: number, h: number): number {
 }
 
 /**
- * The compositor's rounded window corner as a 1 px staircase
- * (crates/scoot/src/compositor/rounded.rs: a pixel is kept when its centre
- * is inside the circle, no anti-aliasing). Returns a CSS `polygon()` that
- * clips a `w`×`h` box exactly that way.
+ * How the compositor cuts a window's rounded corners
+ * (crates/scoot/src/compositor/rounded.rs): anti-aliased when a ring is
+ * painted around the window, opaque or translucent (blended toward the
+ * ring and what lies behind it), the 1 px staircase when none is: a ring
+ * `width` of 0, or a `color` (`#rrggbb` or `#rrggbbaa`) with alpha 00, as
+ * `Appearance::painted_ring_width` decides. A color the lab cannot read
+ * counts as opaque.
+ */
+export function windowCorners(width: number, color: string): "smooth" | "staircase" {
+  if (width <= 0) return "staircase"
+  return /^#[0-9a-fA-F]{6}00$/.test(color) ? "staircase" : "smooth"
+}
+
+/**
+ * The compositor's rounded window corner as a 1 px staircase, for a window
+ * with no ring painted around it (see `windowCorners`; rounded.rs: a pixel
+ * is kept when its centre is inside the circle, no anti-aliasing). Returns
+ * a CSS `polygon()` that clips a `w`×`h` box exactly that way.
  */
 export function staircaseClip(w: number, h: number, radius: number): string {
   const r = clampRadius(radius, w, h)

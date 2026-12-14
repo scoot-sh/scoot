@@ -129,7 +129,6 @@ text-side = "left"
 # lab.state-alpha = 0.06
 # lab.corners = "continuous"
 # lab.concentric = true
-# lab.aa-corners = true
 # lab.tracking = -0.006
 # lab.tabular-nums = true
 # lab.launcher-hints = true
