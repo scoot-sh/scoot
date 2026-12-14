@@ -598,6 +598,82 @@ fn a_quieter_line_leaving_fades_where_it_was() {
     }
 }
 
+/// A two-line error or lockout arriving over a quieter line moves the
+/// quieter place down two lines; the leaving line still fades where it
+/// was, two lines up from there, not one.
+#[test]
+fn a_quieter_line_leaving_a_two_line_arrival_fades_where_it_was() {
+    type Arrive = fn(&mut MessageLine);
+    let arrivals: [(&str, Arrive); 2] = [
+        ("error", |line| line.set(2000, MessageKind::Error, FAILLOCK)),
+        ("lockout", |line| {
+            line.set_lockout(2000, 600_000, Account::Known, Some(FAILLOCK))
+        }),
+    ];
+    for (what, arrive) in arrivals {
+        for caps in [false, true] {
+            let painter = MessagePainter::new(&afterglow(), 1.0, false);
+            let field = FieldPainter::new(afterglow(), 1.0);
+            let text = text();
+            let mut v = view(PasswordFieldState::Failed);
+            v.caps_lock = caps;
+            let (w, h, x, y) = (420u32, 220u32, 20u32, 10u32);
+            let mut line = settled(LOCK_MESSAGE, MessageKind::Info, UNLOCKING);
+            v.row = painter.row_share(&text, &line);
+            let before = field.message_tops(&v, y).1;
+            arrive(&mut line);
+            line.observe(2000);
+            assert_eq!(painter.lines(&text, &line), 2, "{what}: two lines");
+            v.row = painter.row_share(&text, &line);
+            let tops = field.message_tops(&v, y);
+            assert_eq!(tops.1, before + 40, "{what}: the quieter place moved");
+            let mut pixels = vec![0u8; (w * h * 4) as usize];
+            {
+                let mut canvas = Canvas::new(&mut pixels, w, h).unwrap();
+                canvas.fill_rect(Span { x: 0, width: w }, 0, h, BACKDROP);
+                painter.paint(&mut canvas, &mut self::text(), &line, x, tops);
+            }
+            let rows = inked_rows(&pixels, w);
+            assert!(
+                !rows.is_empty(),
+                "{what}, caps {caps}: the leaving line shows"
+            );
+            assert!(
+                *rows.first().unwrap() >= before && *rows.last().unwrap() < before + 20,
+                "{what}, caps {caps}: drawn at {rows:?}, it was at {before}"
+            );
+        }
+    }
+}
+
+/// A frame stamped a little before a line was set or cleared (two clocks
+/// read out of order) is the fade's start: the new line not yet in, the
+/// leaving one still whole, and another frame asked for.
+#[test]
+fn a_frame_stamped_before_a_change_is_the_fades_start() {
+    let blank = paint(&MessageLine::new(LOCK_MESSAGE), 1.0, (400, 120), (10, 10));
+    let mut line = MessageLine::new(LOCK_MESSAGE);
+    line.set(1000, MessageKind::Info, UNLOCKING);
+    let early = line.observe(995);
+    assert_eq!(early.wake_ms, Some(0), "the fade landed early");
+    assert_eq!(
+        paint(&line, 1.0, (400, 120), (10, 10)),
+        blank,
+        "the new line showed before it was set"
+    );
+
+    let mut line = settled(LOCK_MESSAGE, MessageKind::Info, UNLOCKING);
+    let whole = paint(&line, 1.0, (400, 120), (10, 10));
+    line.clear(2000);
+    let early = line.observe(1995);
+    assert_eq!(early.wake_ms, Some(0), "the fade-out landed early");
+    assert_eq!(
+        paint(&line, 1.0, (400, 120), (10, 10)),
+        whole,
+        "the leaving line faded before it was cleared"
+    );
+}
+
 #[test]
 fn an_error_pushes_caps_lock_down_a_line() {
     let painter = FieldPainter::new(afterglow(), 1.0);
