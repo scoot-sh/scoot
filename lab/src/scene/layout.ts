@@ -120,11 +120,12 @@ export function clampRadius(radius: number, w: number, h: number): number {
  * painted around the window, opaque or translucent (blended toward the
  * ring and what lies behind it), the 1 px staircase when none is: a ring
  * `width` of 0, or a `color` (`#rrggbb` or `#rrggbbaa`) with alpha 00, as
- * `Appearance::painted_ring_width` decides. A color the lab cannot read
- * counts as opaque.
+ * `Appearance::painted_ring_width` decides (on the ring's configured color,
+ * before any app tint). A color the lab cannot read counts as opaque; a
+ * width that is not a number (NaN) as no ring.
  */
 export function windowCorners(width: number, color: string): "smooth" | "staircase" {
-  if (width <= 0) return "staircase"
+  if (!(width > 0)) return "staircase"
   return /^#[0-9a-fA-F]{6}00$/.test(color) ? "staircase" : "smooth"
 }
 

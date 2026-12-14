@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { computed, createSSRApp, defineComponent, h } from "vue"
+import { renderToString } from "vue/server-renderer"
+import Window from "../src/scene/Window.vue"
+import { buildTheme, provideTheme } from "../src/scene/theme"
+import { provideWallpaper } from "../src/scene/wallpaper"
+import type { CompositorLook } from "../src/tokens/resolve"
 import { GAP_BY_ID, LAB_APPROXIMATIONS, NATIVE_EFFECTS } from "../src/fidelity"
 import { clampRing, windowCorners } from "../src/scene/layout"
 import { defaultDesktop } from "../src/tokens/desktop"
@@ -31,6 +37,10 @@ describe("window corners follow the painted ring", () => {
   it("a window with no ring keeps the staircase", () => {
     expect(windowCorners(0, "#ffb347")).toBe("staircase")
     expect(windowCorners(0, "#ffb3473d")).toBe("staircase")
+  })
+
+  it("a width that is not a number counts as no ring", () => {
+    expect(windowCorners(Number.NaN, "#ffb347")).toBe("staircase")
   })
 
   it("a ring color with alpha 00 counts as no ring", () => {
@@ -98,5 +108,50 @@ describe("old look files that set lab.aa-corners", () => {
     for (const path of ["afterglow/look.toml", "linen/look.toml", "../addons/looks/evergreen/look.toml"]) {
       expect(readFileSync(fileURLToPath(new URL(path, looksDir)), "utf8"), path).not.toContain("lab.aa-corners")
     }
+  })
+})
+
+/** Window.vue rendered server-side in afterglow, the compositor's ring settings overridden by `comp`; the `.content` element's style. */
+async function contentStyle(focused: boolean, comp: Partial<CompositorLook> = {}): Promise<string> {
+  const { look } = importLook(shipped("afterglow"))
+  const base = buildTheme(look!, defaultDesktop(), "afterglow", "native")
+  const theme = computed(() => ({ ...base, comp: { ...base.comp, ...comp } }))
+  const Host = defineComponent({
+    setup() {
+      provideTheme(theme)
+      provideWallpaper(theme)
+      const model = { id: "w1", kind: "terminal" as const, title: "foot", app: "foot" }
+      return () => h(Window, { rect: { x: 0, y: 0, w: 640, h: 400 }, model, focused, transition: "none" })
+    },
+  })
+  const html = await renderToString(createSSRApp(Host))
+  const style = html.match(/<div class="content"[^>]*style="([^"]*)"/)?.[1]
+  if (style === undefined) throw new Error("no .content in the rendered window")
+  return style
+}
+
+describe("Window.vue cuts the corners the ring decides", () => {
+  it("an afterglow window, focused or not, is clipped smooth (border-radius, no staircase)", async () => {
+    for (const focused of [true, false]) {
+      const style = await contentStyle(focused)
+      expect(style, `focused=${focused}`).toMatch(/border-radius:\s*\d+px/)
+      expect(style, `focused=${focused}`).not.toContain("clip-path")
+    }
+  })
+
+  it("an unfocused window with no ring width is cut as the staircase", async () => {
+    const style = await contentStyle(false, { ringInactiveWidth: 0 })
+    expect(style).toMatch(/clip-path:\s*polygon\(/)
+    expect(style).not.toContain("border-radius")
+  })
+
+  it("an unfocused window whose ring color has alpha 00 is cut as the staircase", async () => {
+    const style = await contentStyle(false, { inactiveColor: "#f0e6dc00" })
+    expect(style).toMatch(/clip-path:\s*polygon\(/)
+  })
+
+  it("a focused window with no ring width is cut as the staircase", async () => {
+    const style = await contentStyle(true, { ringWidth: 0 })
+    expect(style).toMatch(/clip-path:\s*polygon\(/)
   })
 })

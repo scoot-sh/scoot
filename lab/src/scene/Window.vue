@@ -67,7 +67,11 @@ const agentColor = computed(() => {
   return props.agent && th.fx("agent-presence") ? (th.lab["agent-color"] ?? null) : null
 })
 
-const corners = computed(() => windowCorners(ring.value.width, ring.value.color))
+// On the configured ring color, before shape.ring-tint, as painted_ring_width.
+const corners = computed(() => {
+  const c = t.value.comp
+  return windowCorners(ring.value.width, props.focused ? c.activeColor : c.inactiveColor)
+})
 
 // gap:continuous-corners on windows applies to the smooth cut only: the
 // lab's staircase is circular (scoot cuts a continuous staircase too).
