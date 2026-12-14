@@ -4,7 +4,7 @@
 // fallback scoot resolves them to.
 import { computed, ref } from "vue"
 import { lab } from "../agent"
-import { uploadWallpaper } from "../design"
+import { setLookToken, uploadWallpaper } from "../design"
 import { setToken } from "../edit"
 import { PRESETS } from "../tokens/presets"
 import { resolveLook } from "../tokens/resolve"
@@ -109,7 +109,7 @@ function upload(e: Event) {
         :resolved="resolvedColor(leaf.path)"
         :help="leaf.help"
         :clearable="!leaf.required"
-        :apply="(v) => setToken(leaf.path, v, editSlot)"
+        :apply="(v) => setLookToken(leaf.path, v, editSlot)"
       />
       <template v-if="g.key === 'wallpaper'">
         <button type="button" class="upload wide" @click="uploadFile?.click()">Use an image from this computer…</button>

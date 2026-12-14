@@ -143,6 +143,9 @@ function composeInto(spec: unknown, s: Slot) {
   const lock = hasOwn(t.look.apps, LOCK_APP) ? t.look.apps[LOCK_APP] : undefined
   const side = lock && hasOwn(lock, LOCK_TEXT_SIDE) ? lock[LOCK_TEXT_SIDE] : undefined
   const old = showsScene(t.look, t.basePreset) ? t.look.lab!["wallpaper-scene"]! : null
+  // Only an image had anything to credit: a solid color (a clean start's)
+  // is no picture, and the look's own license (the seeds' MIT) stays.
+  const hadImage = t.look.wallpaper?.image !== undefined
   const keep = !!old && (old.composition ?? "right") === (v.spec.composition ?? "right")
   const drop = side !== undefined && !keep
   const err =
@@ -153,7 +156,7 @@ function composeInto(spec: unknown, s: Slot) {
   if (err) return fail(err)
   // So do the look's credits and license, by the same rule: a generated
   // scene has no photographer, and the old picture's licence is not its.
-  const credits = keep ? null : dropPictureCredits(target(s)!.look)
+  const credits = keep || !hadImage ? null : dropPictureCredits(target(s)!.look)
   state.uploads[file] = svgDataUrl(r.svg)
   return {
     ok: true as const,
@@ -196,6 +199,23 @@ function atomically<R extends { ok: boolean }>(fn: () => R): R | Fail {
     undo()
     return fail(`nothing changed: ${(e as Error)?.message ?? String(e)}`)
   }
+}
+
+/**
+ * setToken for the editor's fields, with what the picture's credits need:
+ * a `wallpaper.image` that names another file, or a `wallpaper.color` (or
+ * a cleared image) that replaces an image, drops the look's credits and
+ * license, which described the old picture (as uploadWallpaper does). A
+ * color changed under no image keeps them. Every other path is setToken's.
+ * Returns why it was refused, or null.
+ */
+export function setLookToken(path: string, raw: unknown, slot: Slot = "a"): string | null {
+  const before = target(slot)?.look.wallpaper?.image
+  const err = setToken(path, raw, slot)
+  if (err || (path !== "wallpaper.image" && path !== "wallpaper.color")) return err
+  const look = target(slot)!.look
+  if (look.wallpaper?.image !== before && (before !== undefined || look.wallpaper?.image !== undefined)) dropPictureCredits(look)
+  return null
 }
 
 /**
@@ -275,8 +295,9 @@ export function seededLook(seeds: { base: string; accent: string; contrast?: num
   look.description = current.description
   // A repaint keeps the picture, so it keeps the license that covers it
   // (afterglow's "MIT AND CC-BY-4.0", not the seeds' "MIT" alone), and the
-  // credits with it (generateFromSeeds keeps those from `current`).
-  if (current.wallpaper?.image !== undefined) {
+  // credits with it (generateFromSeeds keeps those from `current`): never
+  // a credit beside a license that is not the one it came with.
+  if (current.wallpaper?.image !== undefined || current.credits?.length) {
     if (current.license !== undefined) look.license = current.license
     else delete look.license
   }

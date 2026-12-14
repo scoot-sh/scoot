@@ -206,6 +206,96 @@ describe("a photo the user uploads as the wallpaper", () => {
   })
 })
 
+describe("the Look tab's wallpaper fields (setLookToken) and lab.setToken(s)", () => {
+  it("a wallpaper color replacing the photo drops its credits and license", () => {
+    expect(d.setLookToken("wallpaper.color", "#223344", "a")).toBeNull()
+    expect(st.state.look.wallpaper).toMatchObject({ color: "#223344" })
+    expect(st.state.look.wallpaper?.image).toBeUndefined()
+    expect(creditsOf(st.state.look)).toEqual(none)
+    exportsNoCredits(tomlOf())
+  })
+
+  it("a typed image name replacing the photo drops them", () => {
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+    exportsNoCredits(tomlOf())
+  })
+
+  it("clearing the image drops them", () => {
+    expect(d.setLookToken("wallpaper.image", undefined, "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+
+  it("the same image set again keeps them", () => {
+    expect(d.setLookToken("wallpaper.image", shipped("afterglow").wallpaper!.image, "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(creditsOf(shipped("afterglow")))
+  })
+
+  it("a color changed under no image keeps the look's own license", () => {
+    st.state.look.wallpaper = { color: "#101010" }
+    st.state.look.license = "MIT"
+    delete st.state.look.credits
+    expect(d.setLookToken("wallpaper.color", "#202020", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual({ credits: undefined, license: "MIT" })
+  })
+
+  it("a token that is not the picture keeps them", () => {
+    expect(d.setLookToken("palette.accent", "#ff8800", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.mode", "fit", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(creditsOf(shipped("afterglow")))
+  })
+
+  it("a refused value changes nothing", () => {
+    expect(d.setLookToken("wallpaper.color", "not a color", "a")).not.toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(creditsOf(shipped("afterglow")))
+  })
+
+  it("a color then a Seeds repaint never leaves the photo's credit beside another license", async () => {
+    expect(d.setLookToken("wallpaper.color", "#223344", "a")).toBeNull()
+    expect((await d.reseedLook(seeds, "a")).ok).toBe(true)
+    expect(st.state.look.credits).toBeUndefined()
+  })
+
+  it("a repaint keeps a credited look's license even under no image (never a credit beside the seeds' MIT)", () => {
+    st.state.look.wallpaper = { color: "#101010" }
+    st.state.look.credits = ["Wallpaper: someone"]
+    st.state.look.license = "CC-BY-4.0"
+    expect(d.seedLook(seeds, "a").ok).toBe(true)
+    expect(creditsOf(st.state.look)).toEqual({ credits: ["Wallpaper: someone"], license: "CC-BY-4.0" })
+  })
+
+  it("lab.setToken drops them for a new image", () => {
+    expect(lab.setToken("wallpaper.image", "mine.jpg", "a").ok).toBe(true)
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+
+  it("lab.setTokens keeps a license given with the new picture, before or after it", () => {
+    expect(lab.setTokens({ license: "CC0-1.0", "wallpaper.image": "mine.jpg" }, "a").ok).toBe(true)
+    expect(creditsOf(st.state.look)).toEqual({ credits: undefined, license: "CC0-1.0" })
+    st.applyPreset("afterglow", "a", { fresh: true })
+    expect(lab.setTokens({ "wallpaper.image": "mine.jpg", license: "CC0-1.0" }, "a").ok).toBe(true)
+    expect(creditsOf(st.state.look)).toEqual({ credits: undefined, license: "CC0-1.0" })
+  })
+})
+
+describe("a scene over no picture keeps the look's own license", () => {
+  it("a clean-start generateLook with a scene keeps the seeds' MIT and validates clean", () => {
+    const r = d.generateLook({ seeds, name: "harbor", from: null, wallpaperSpec: scene() }) as { ok: boolean; validation: unknown[] }
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect(creditsOf(st.state.look)).toEqual({ credits: undefined, license: "MIT" })
+    expect(r.validation).toEqual([])
+  })
+
+  it("a scene composed over a solid-color look keeps its license and says nothing dropped", async () => {
+    expect(d.setLookToken("wallpaper.color", "#223344", "a")).toBeNull()
+    st.state.look.license = "MIT"
+    const r = (await d.composeWallpaper(scene())) as { ok: true; credits?: unknown }
+    expect(r.ok).toBe(true)
+    expect(r.credits).toBeUndefined()
+    expect(st.state.look.license).toBe("MIT")
+  })
+})
+
 describe("what keeps the picture keeps its credits and license, whole", () => {
   for (const name of PHOTO_LOOKS)
     it(`a repaint of ${name} from seeds keeps its photo, so its credits and its whole license (not MIT alone)`, async () => {
