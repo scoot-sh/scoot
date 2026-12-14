@@ -11,7 +11,7 @@ import { rgba, splitAlpha } from "../tokens/color"
 import { tintedRing } from "../tokens/app-color"
 import { placeWindows, subjectSide, useStrip } from "./strip"
 import { cssEasing } from "./motion"
-import { useTheme } from "./theme"
+import { shadowCss, useTheme } from "./theme"
 import Window from "./Window.vue"
 
 const t = useTheme()
@@ -66,6 +66,35 @@ const glow = computed(() => {
   }
 })
 
+// The windows' shadow (effects.shadow, appearance.window_shadow; native:
+// decorations/shadow.rs): the look's shared preset under every window, drawn
+// first so it shows in the gaps and never over a neighbor, as the compositor
+// puts every tiled window's shadow under the strip. An outer box-shadow
+// paints nothing inside its own box, as the compositor cuts the shadow to
+// the window. `glow` takes the focused ring's active color at its alpha
+// (native scales the premultiplied ring pixel); `soft` and `deep` are black.
+const shadows = computed(() => {
+  const th = t.value
+  const c = th.comp
+  const style = th.r.effects.shadow
+  if (!style || style === "none") return []
+  const { hex, alpha } = splitAlpha(c.activeColor)
+  if (style === "glow" && alpha === 0) return []
+  const css = style === "glow" ? shadowCss(style, hex, alpha / 255) : shadowCss(style)
+  return windows.value.map((w) => ({
+    key: `shadow-${w.key}`,
+    style: {
+      left: `${w.rect.x}px`,
+      top: `${w.rect.y}px`,
+      width: `${w.rect.w}px`,
+      height: `${w.rect.h}px`,
+      borderRadius: `${clampRadius(c.cornerRadius, w.rect.w, w.rect.h)}px`,
+      boxShadow: css,
+      transition: anim.value,
+    },
+  }))
+})
+
 const anim = computed(() => {
   const a = t.value.desktop.animation
   if (!a.enabled || a.durationMs === 0) return "none"
@@ -76,6 +105,7 @@ const anim = computed(() => {
 
 <template>
   <div class="strip" data-surface="windows" :key="state.activeWorkspace">
+    <div v-for="s in shadows" :key="s.key" class="window-shadow" :style="s.style" />
     <div v-if="glow" :key="glow.key" class="ring-glow" :style="glow.style" />
     <Window v-for="w in windows" :key="w.key" :rect="w.rect" :model="w.model" :focused="w.focused" :agent="state.surfaces.agent && w.key === agentTarget" :transition="anim" />
   </div>
@@ -86,7 +116,8 @@ const anim = computed(() => {
   position: absolute;
   inset: 0;
 }
-.ring-glow {
+.ring-glow,
+.window-shadow {
   position: absolute;
   pointer-events: none;
 }

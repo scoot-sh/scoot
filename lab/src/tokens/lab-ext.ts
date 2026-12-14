@@ -23,7 +23,6 @@ export interface LabExt {
   /** Gradient on the active ring: two hex stops and an angle. */
   "ring-gradient"?: [string, string]
   "ring-gradient-angle"?: number
-  "window-shadow"?: "none" | "soft" | "deep"
   /** Selected rows as foreground at this alpha instead of the accent fill. */
   "state-alpha"?: number
   "bar-edge"?: "top" | "bottom" | "left" | "right"
@@ -94,7 +93,6 @@ export const LAB_LEAVES: LabLeaf[] = [
   { key: "glass-blur", gap: "backdrop-blur", kind: "int", min: 0, max: 64, step: 1, help: "blur radius, px" },
   { key: "ring-gradient", gap: "gradient-ring", kind: "color-pair", help: "two stops for the active ring" },
   { key: "ring-gradient-angle", gap: "gradient-ring", kind: "int", min: 0, max: 360, step: 5, help: "degrees" },
-  { key: "window-shadow", gap: "window-shadow", kind: "enum", options: ["none", "soft", "deep"], help: "shadow under windows" },
   { key: "state-alpha", gap: "alpha-states", kind: "alpha", min: 0, max: 0.4, step: 0.01, help: "selected row = fg at this alpha" },
   { key: "bar-edge", gap: "bar-vertical", kind: "enum", options: ["top", "bottom", "left", "right"], help: "left/right are not drawn yet" },
   { key: "grain", gap: "grain", kind: "alpha", min: 0, max: 0.2, step: 0.005, help: "noise over the wallpaper" },
@@ -135,9 +133,10 @@ export const LAB_LEAF_BY_KEY: ReadonlyMap<string, LabLeaf> = new Map(LAB_LEAVES.
  * look's `fonts.ui-weight` (import moves an old value there, toml.ts);
  * `ring-glow` is `shape.ring-glow`, scoot's `focus_ring_glow`; `aa-corners`
  * is the compositor's own anti-aliased window corners, under any painted
- * ring (rounded.rs).
+ * ring (rounded.rs); `window-shadow` is the look's own `effects.shadow`,
+ * which scoot's windows now cast (`window_shadow`, decorations/shadow.rs).
  */
-export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight", "ring-glow", "aa-corners"])
+export const RETIRED_LAB_KEYS: ReadonlySet<string> = new Set(["minimap", "app-accents", "ui-weight", "ring-glow", "aa-corners", "window-shadow"])
 
 /**
  * Lab tokens scoot now reads natively under a look key of its own: an old
@@ -169,8 +168,6 @@ export function labKeyActive(ext: LabExt, key: LabKey): boolean {
       return false // a native presentation switch, not a gap
     case "launcher-style":
       return v === "spotlight"
-    case "window-shadow":
-      return v !== "none"
     case "bar-edge":
       return v === "left" || v === "right"
     case "window-glass":
@@ -280,7 +277,6 @@ export const GAP_SAMPLE: LabExt = {
   highlight: 0.12,
   glass: "live",
   "glass-blur": 22,
-  "window-shadow": "deep",
   scrim: 0.35,
   "launcher-hints": true,
   "tabular-nums": true,

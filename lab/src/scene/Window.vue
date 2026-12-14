@@ -43,13 +43,11 @@ const frame = computed(() => {
   const shadows: string[] = []
   const gradient = props.focused && th.fx("gradient-ring") && th.lab["ring-gradient"]
   if (ring.value.width > 0 && !gradient) shadows.push(`0 0 0 ${ring.value.width}px ${ring.value.color}`)
-  // The focused ring's glow (focus_ring_glow) is drawn by Strip.vue, under
-  // every window, as the compositor draws it.
+  // The focused ring's glow (focus_ring_glow) and the window's shadow
+  // (effects.shadow, window_shadow) are drawn by Strip.vue, under every
+  // window, as the compositor draws them.
   // gap:agent-presence: the window an agent acts on wears the agent color.
   if (agentColor.value) shadows.push(`0 0 0 2px ${agentColor.value}`, `0 0 16px 2px ${rgba(agentColor.value, 0.35)}`)
-  const ws = th.fx("window-shadow") ? th.lab["window-shadow"] : undefined
-  if (ws === "soft") shadows.push(`0 4px 12px ${rgba("#000000", 0.36)}`)
-  if (ws === "deep") shadows.push(`0 10px 28px ${rgba("#000000", 0.55)}`)
   return {
     left: `${props.rect.x}px`,
     top: `${props.rect.y}px`,
