@@ -778,10 +778,18 @@ fn rendered_appearance(name: &str) -> toml::Table {
 #[test]
 fn every_shipped_look_draws_a_faint_edge_on_unfocused_windows() {
     // Every look outlines an unfocused window with a 1 px edge of its
-    // foreground at a low alpha: faint (about 1.4 to 1.6:1 over the look's
-    // own background, quieter than any text), but there, so a window
-    // never dissolves into a wallpaper of its own tone. The edge is
-    // translucent, so over a busy picture it takes the picture's tone.
+    // foreground at a low alpha: subtle on purpose, quieter than any text,
+    // but there, so a window never dissolves into a wallpaper of its own
+    // tone. The edge is translucent, so over a busy picture it takes the
+    // picture's tone. Each look's band, over its own background:
+    // afterglow about 2:1 (its dusk wallpaper sits at the tone of an
+    // unfocused terminal, so the edge is what outlines the window there),
+    // linen about 1.5:1 (its windows already stand off the sky).
+    let band = |name: &str| match name {
+        "afterglow" => 1.9..=2.1,
+        "linen" => 1.4..=1.6,
+        other => panic!("{other}: a shipped look with no edge band here"),
+    };
     for name in SHIPPED {
         let look = resolved(name);
         let a = rendered_appearance(name);
@@ -801,9 +809,33 @@ fn every_shipped_look_draws_a_faint_edge_on_unfocused_windows() {
             &over(edge, &look.palette.background),
             &look.palette.background,
         );
+        let want = band(name);
         assert!(
-            (1.4..=1.6).contains(&shown),
-            "{name}: the edge reads {shown:.2}:1 on the background, outside 1.4 to 1.6"
+            want.contains(&shown),
+            "{name}: the edge reads {shown:.2}:1 on the background, outside {want:?}"
+        );
+    }
+}
+
+#[test]
+fn every_shipped_edge_stays_below_the_focused_rings_three_to_one() {
+    // The edge marks where a window ends; it signals no state, so WCAG
+    // 1.4.11's 3:1 does not bind it, and it must stay well under the
+    // focused ring (held to 3:1 by `ring/background`) or focus stops
+    // reading at a glance.
+    for name in SHIPPED {
+        let look = resolved(name);
+        let a = rendered_appearance(name);
+        let edge = a["focus_ring_inactive_color"].as_str().expect("a color");
+        let shown = wcag(
+            &over(edge, &look.palette.background),
+            &look.palette.background,
+        );
+        let ring = a["focus_ring_active_color"].as_str().expect("a color");
+        let ring_shown = wcag(ring, &look.palette.background);
+        assert!(
+            shown < 3.0 && shown < ring_shown,
+            "{name}: the edge reads {shown:.2}:1, the focused ring {ring_shown:.2}:1"
         );
     }
 }
