@@ -138,8 +138,49 @@ class RepoRules(unittest.TestCase):
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_notice_crediting_site_screenshots_of_an_add_on_look_under_the_unsplash_license_passes(self):
-        self.repo.write("NOTICE", "Two screenshots show the evergreen add-on look (addons/looks/evergreen/):\nsite/src/assets/evergreen-preview.webp, under the Unsplash License.\n")
+        self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
+        self.repo.write("NOTICE", "Two screenshots show the evergreen add-on look (addons/looks/evergreen/):\nsite/public/looks/evergreen-480.webp and\nsite/src/assets/evergreen-preview.webp, under the Unsplash License.\n")
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+
+    def test_notice_screenshot_named_after_an_add_on_that_does_not_exist_fails(self):
+        self.repo.write("NOTICE", "site/src/assets/evergreen-preview.webp shows a photo (addons/looks/evergreen/)\nunder the Unsplash License.\n")
+        self.assert_fails("NOTICE: site/src/assets/evergreen-preview.webp")
+
+    def test_notice_paragraph_mixing_an_add_on_and_another_site_file_fails_for_the_other_file(self):
+        self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
+        self.repo.write("NOTICE", "The evergreen add-on (addons/looks/evergreen/) and the lock screen\n(site/src/assets/idle-lock-screen.png, music-desk) show photos under the Unsplash License.\n")
+        self.assert_fails("NOTICE: site/src/assets/idle-lock-screen.png")
+
+    def test_notice_lab_file_beside_an_add_on_mention_fails(self):
+        self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
+        self.repo.write("NOTICE", "Like addons/looks/evergreen/, lab/src/scene/clients/covers/record-x.webp\nis under the Unsplash License.\n")
+        self.assert_fails("NOTICE: lab/src/scene/clients/covers/record-x.webp")
+
+    def test_notice_lab_file_named_after_an_add_on_still_fails(self):
+        self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
+        self.repo.write("NOTICE", "lab/src/evergreen-wallpaper.webp is under the Unsplash License.\n")
+        self.assert_fails("NOTICE: lab/src/evergreen-wallpaper.webp")
+
+    def test_notice_negative_add_on_mention_does_not_exempt_a_site_file(self):
+        self.repo.write("addons/looks/evergreen/look.toml", 'name = "evergreen"\n')
+        self.repo.write("NOTICE", "site/src/assets/moon.png shows moonrise under the Unsplash License; it is not in addons/looks/.\n")
+        self.assert_fails("NOTICE: site/src/assets/moon.png")
+
+    def test_notice_unsplash_licence_spelled_with_a_c_fails(self):
+        self.repo.write("NOTICE", "site/src/assets/lock.png shows a photo under the Unsplash Licence.\n")
+        self.assert_fails("NOTICE: site/src/assets/lock.png")
+
+    def test_notice_unsplash_license_hyphenated_fails(self):
+        self.repo.write("NOTICE", "site/src/assets/lock.png shows an Unsplash-License photo.\n")
+        self.assert_fails("NOTICE: site/src/assets/lock.png")
+
+    def test_notice_unsplash_license_named_only_by_its_url_fails(self):
+        self.repo.write("NOTICE", "site/src/assets/lock.png shows a photo (https://unsplash.com/license).\n")
+        self.assert_fails("NOTICE: site/src/assets/lock.png")
+
+    def test_notice_site_path_written_with_a_leading_dot_slash_fails(self):
+        self.repo.write("NOTICE", "./site/src/assets/lock.png shows a photo under the Unsplash License.\n")
+        self.assert_fails("NOTICE: site/src/assets/lock.png")
 
 if __name__ == "__main__":
     unittest.main()
