@@ -111,7 +111,108 @@ fn with_no_font_a_card_waits_and_the_next_card_tries_again() {
     assert!(!app.ensure_text());
     assert!(app.text.is_none());
     assert!(!app.ensure_text(), "still none, and said once");
+    assert_eq!(app.font_lines, 1);
     font_file(dir.path());
     assert!(app.ensure_text(), "the font is back: the next card draws");
     assert_eq!(app.text.as_ref().unwrap().measure(None, "3", 50.0), 30);
+    // A load that worked ends the quiet: the font going away again is
+    // said again.
+    app.hide();
+    std::fs::remove_file(&path).unwrap();
+    assert!(!app.ensure_text());
+    assert_eq!(app.font_lines, 2);
+}
+
+#[test]
+fn a_refresh_with_no_cards_loads_no_font() {
+    // A look or config reload, a do-not-disturb toggle: refreshes with no
+    // card must not load the text, which nothing would drop again.
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_font(&font_file(dir.path()));
+    assert!(!app.text_for_refresh(false));
+    assert!(app.text.is_none());
+    assert!(app.text_for_refresh(true), "the first card loads it");
+    assert!(app.text.is_some());
+}
+
+#[test]
+fn a_stack_emptied_with_no_surface_drops_its_text() {
+    // No output, or a surface the compositor closed, and then the cards
+    // were dismissed: there is no surface to hide, and the text still goes.
+    let mut app = App::new(Config::default(), Look::default());
+    app.text = Some(make_text());
+    assert!(app.live.is_none());
+    app.emptied();
+    assert!(app.text.is_none());
+}
+
+/// A look naming a family (no `font-file`) found in `dir`.
+fn app_with_family(dir: &Path, family: &str) -> App {
+    let look = Look {
+        font_family: family.to_owned(),
+        font_file: None,
+        ..Look::default()
+    };
+    let mut app = App::new(Config::default(), look);
+    app.font_dirs = Some(vec![dir.to_owned()]);
+    app
+}
+
+#[test]
+fn the_looks_family_is_looked_for_once_across_bursts() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("Brand-Regular.ttf"),
+        scootui::testfont::build(),
+    )
+    .unwrap();
+    let mut app = app_with_family(dir.path(), "Brand");
+    for burst in 0..3 {
+        assert!(app.ensure_text(), "burst {burst}");
+        assert_eq!(app.text.as_ref().unwrap().measure(None, "3", 50.0), 30);
+        app.hide();
+    }
+    assert_eq!(app.font_walks, 1, "the directories are walked once");
+    // A new family is looked for again, once.
+    std::fs::write(
+        dir.path().join("Other-Regular.ttf"),
+        scootui::testfont::build_symbols_advance(['3'], 1200),
+    )
+    .unwrap();
+    app.retheme(Look {
+        font_family: "Other".to_owned(),
+        font_file: None,
+        ..Look::default()
+    });
+    for _ in 0..2 {
+        assert!(app.ensure_text());
+        assert_eq!(app.text.as_ref().unwrap().measure(None, "3", 50.0), 60);
+        app.hide();
+    }
+    assert_eq!(app.font_walks, 2);
+}
+
+#[test]
+fn a_note_about_the_looks_font_is_said_once() {
+    // The look's file is not a font, so the family is looked for, with a
+    // note. Built again (each burst), the same note is not said again.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("Brand-Regular.ttf"),
+        scootui::testfont::build(),
+    )
+    .unwrap();
+    let broken = dir.path().join("broken.ttf");
+    std::fs::write(&broken, b"not a font").unwrap();
+    let mut app = app_with_family(dir.path(), "Brand");
+    app.look.font_file = Some(broken);
+    for _ in 0..3 {
+        // Forget what was resolved, as a load that has to look again does,
+        // so the note comes back each time.
+        app.resolved = None;
+        assert!(app.ensure_text());
+        app.hide();
+    }
+    assert_eq!(app.font_lines, 1, "one note for three loads");
+    assert_eq!(app.font_walks, 3);
 }

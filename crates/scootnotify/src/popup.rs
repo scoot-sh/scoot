@@ -259,6 +259,20 @@ pub struct App {
     /// The last load of the text failed and was said: the next failure
     /// is quiet until one works.
     font_failed: bool,
+    /// The files the text was last built from: each burst after the first
+    /// reads these again instead of walking the font directories for the
+    /// look's family. Forgotten when a re-theme changes the font.
+    resolved: Option<scootui::font::Resolved>,
+    /// The last note about the look's font that was said: the same note
+    /// again (the next burst, a refresh) is not said twice.
+    font_note: Option<String>,
+    /// Lines said about the font (notes and failures), and directory
+    /// walks made to find the look's family: what the tests count.
+    font_lines: u32,
+    font_walks: u32,
+    /// The font directories to look for the family in; `None` is the
+    /// usual list (`scootui::font::family::font_dirs`). Tests set it.
+    font_dirs: Option<Vec<PathBuf>>,
     compositor: Option<wl_compositor::WlCompositor>,
     shm: Option<wl_shm::WlShm>,
     layer_shell: Option<ZwlrLayerShellV1>,
@@ -401,20 +415,35 @@ pub(crate) fn rebuilds_text(old: &Look, new: &Look, font_given: bool) -> bool {
 /// (italic) draw. The body stays regular. A note about the look's font
 /// goes to stderr.
 pub(crate) fn build_text(given: Option<&Path>, look: &Look) -> Result<Text, scootui::font::Error> {
-    let spec = scootui::font::Spec {
-        given,
-        file: look.font_file.as_deref(),
-        family: &look.font_family,
-        fallbacks: &[],
-        weights: &[look.title_weight, scootui::text::face::BOLD],
-        italic: true,
-        ..scootui::font::Spec::default()
-    };
-    let (text, note) = scootui::font::text_with(&spec)?;
+    let weights = card_weights(look);
+    let (text, note) = scootui::font::text_with(&text_spec(given, look, &weights))?;
     if let Some(note) = note {
         warn(format_args!("scootnotify: {note}"));
     }
     Ok(text)
+}
+
+/// The weights the cards draw beside the body's: the summary's and bold.
+fn card_weights(look: &Look) -> [u16; 2] {
+    [look.title_weight, scootui::text::face::BOLD]
+}
+
+/// What [`build_text`] asks of the font loader, `weights` from
+/// [`card_weights`].
+fn text_spec<'a>(
+    given: Option<&'a Path>,
+    look: &'a Look,
+    weights: &'a [u16],
+) -> scootui::font::Spec<'a> {
+    scootui::font::Spec {
+        given,
+        file: look.font_file.as_deref(),
+        family: &look.font_family,
+        fallbacks: &[],
+        weights,
+        italic: true,
+        ..scootui::font::Spec::default()
+    }
 }
 
 /// A click waiting for its token: resolved by the popup (which owns the
@@ -544,6 +573,11 @@ impl App {
             text: None,
             font_path: None,
             font_failed: false,
+            resolved: None,
+            font_note: None,
+            font_lines: 0,
+            font_walks: 0,
+            font_dirs: None,
             compositor: None,
             shm: None,
             layer_shell: None,
@@ -808,7 +842,7 @@ impl App {
         if self.text.is_some() {
             return true;
         }
-        match build_text(self.font_path.as_deref(), &self.look) {
+        match self.load_text() {
             Ok(text) => {
                 self.text = Some(text);
                 self.font_failed = false;
@@ -819,10 +853,71 @@ impl App {
                     warn(format_args!(
                         "scootnotify: cannot draw the cards, no font ({error}); they wait for one"
                     ));
+                    self.font_lines += 1;
                     self.font_failed = true;
                 }
                 false
             }
+        }
+    }
+
+    /// Builds the cards' text as [`build_text`] does, from the files the
+    /// last build resolved when there are some (no directory walk), and
+    /// says a note about the look's font only when it is not the one said
+    /// last.
+    fn load_text(&mut self) -> Result<Text, scootui::font::Error> {
+        let weights = card_weights(&self.look);
+        let spec = scootui::font::Spec {
+            file: self
+                .resolved
+                .as_ref()
+                .map(|resolved| resolved.regular.as_path())
+                .or(self.look.font_file.as_deref()),
+            bold_file: self
+                .resolved
+                .as_ref()
+                .and_then(|resolved| resolved.bold.as_deref()),
+            ..text_spec(self.font_path.as_deref(), &self.look, &weights)
+        };
+        let walked = std::cell::Cell::new(false);
+        let dirs = self.font_dirs.clone();
+        let built = scootui::font::text_resolved_in(&spec, || {
+            walked.set(true);
+            dirs.unwrap_or_else(scootui::font::family::font_dirs)
+        });
+        self.font_walks += u32::from(walked.get());
+        let (text, note, resolved) = built?;
+        match note {
+            Some(note) if self.font_note.as_ref() != Some(&note) => {
+                warn(format_args!("scootnotify: {note}"));
+                self.font_lines += 1;
+                self.font_note = Some(note);
+            }
+            Some(_) => {}
+            None => self.font_note = None,
+        }
+        self.resolved = Some(resolved);
+        Ok(text)
+    }
+
+    /// Whether a refresh has a text to lay out with: an idle stack (no
+    /// cards) loads none and has nothing to do, and the first card of a
+    /// burst loads it. With no font the cards wait.
+    fn text_for_refresh(&mut self, has_cards: bool) -> bool {
+        self.text.is_some() || (has_cards && self.ensure_text())
+    }
+
+    /// The stack has no cards left: the surface goes once the last leaving
+    /// card is gone (`advance` hides it then), and with no surface at all
+    /// (no output, or the compositor closed it) there is nothing to hide,
+    /// so the text goes now.
+    fn emptied(&mut self) {
+        if self.live.is_some() {
+            if !self.motion.active() {
+                self.hide();
+            }
+        } else {
+            self.text = None;
         }
     }
 
@@ -1678,13 +1773,19 @@ impl App {
         self.refresh_due = true;
         // A new family or title weight loads its own files, now and not at
         // the next draw; a text that cannot be built keeps the running one.
-        if rebuilds_text(&self.look, &look, self.font_path.is_some()) && self.text.is_some() {
-            match build_text(self.font_path.as_deref(), &look) {
-                Ok(text) => self.text = Some(text),
-                Err(error) => warn(format_args!("scootnotify: keeping the font: {error}")),
+        let rebuild = rebuilds_text(&self.look, &look, self.font_path.is_some());
+        self.look = look;
+        if rebuild {
+            // Another font: resolved again (one walk), and its note said.
+            self.resolved = None;
+            self.font_note = None;
+            if self.text.is_some() {
+                match self.load_text() {
+                    Ok(text) => self.text = Some(text),
+                    Err(error) => warn(format_args!("scootnotify: keeping the font: {error}")),
+                }
             }
         }
-        self.look = look;
         // The layout's sizes depend on the text size: force a rebuild
         // on the next refresh (the stack comparison would call equal
         // sizes equal and skip the draw).
@@ -1829,7 +1930,7 @@ impl Popup {
         app.font_path = font_path.cloned();
         // A font is checked now, so a daemon with none says so at start
         // and serves headless, but not held: the first card loads it.
-        if let Err(error) = build_text(font_path.map(|path| path.as_path()), look) {
+        if let Err(error) = app.load_text() {
             return Err(format!("no font ({error}): headless"));
         }
         app.arm_idle(&qh);
@@ -1949,7 +2050,7 @@ impl Popup {
         // The text lives while cards do (`App::hide` drops it): an idle
         // stack with nothing to lay out has nothing to do, and the first
         // card of a burst loads it. With no font the cards wait.
-        if app.text.is_none() && (live.is_empty() || !app.ensure_text()) {
+        if !app.text_for_refresh(!live.is_empty()) {
             app.refresh_due = false;
             return;
         }
@@ -2139,11 +2240,7 @@ impl Popup {
             .retain(|id| live.iter().any(|note| note.id == *id));
         let qh = self.queue.handle();
         if app.stack.cards.is_empty() {
-            // Cards still leaving keep the surface until the last one is
-            // gone (`advance` hides it then).
-            if app.live.is_some() && !app.motion.active() {
-                app.hide();
-            }
+            app.emptied();
             return;
         }
         if app.outputs.is_empty() {
