@@ -853,9 +853,14 @@ each the family's nearest face:
   bold runs as the regular face twice, 1 px apart; one with no italic
   slants the upright face.
 
-The files are read at start and when a `msg reload --look` changes the
-family, the file or `title.weight`. A `--font` file stays through a
-look reload.
+The font is checked at start, then read each time a card appears with
+none showing, and let go once the last card has left: an idle daemon
+holds no font. So a font file replaced on disk draws from the next
+card that appears with none showing. A `msg reload --look` that changes
+the family, the file or `title.weight` reads the files again for cards
+on screen. A `--font` file stays through a look reload. If no font can
+be read when a card arrives (its package was removed), the card waits
+unshown, the log says why once, and the next card tries again.
 
 > **Symptom:** the cards ignore the look's font.
 > The daemon logs `the look's font ... has no .ttf or .otf file in the

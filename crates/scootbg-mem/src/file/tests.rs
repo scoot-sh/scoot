@@ -2,7 +2,9 @@ use std::io::Write;
 
 use rustix::fs::StatVfsMountFlags;
 
-use super::{Premises, is_read_only_mount, map_if_read_only, may_map};
+use super::{
+    Identity, MAX_MAPPED, Premises, is_read_only_mount, map_if_read_only, may_map, reuse_or_map,
+};
 
 /// A scratch file under the target directory's temp, removed on drop.
 struct Scratch(std::path::PathBuf);
@@ -62,6 +64,14 @@ fn a_file_on_a_read_only_mount_is_mapped_whole() {
         .unwrap()
         .expect("a file on a read-only mount is mapped");
     assert_eq!(mapped, &expected[..]);
+    let again = std::fs::File::open(&path).unwrap();
+    let again = map_if_read_only(&again, len)
+        .unwrap()
+        .expect("mapped again");
+    assert!(
+        std::ptr::eq(again, mapped),
+        "a second load shares the first mapping"
+    );
     let file = std::fs::File::open(&path).unwrap();
     assert_eq!(map_if_read_only(&file, len - 1).unwrap(), None);
 }
@@ -143,4 +153,90 @@ fn an_unwritable_file_on_a_writable_mount_is_not_mapped() {
     std::fs::set_permissions(&scratch.0, permissions).unwrap();
     let file = std::fs::File::open(&scratch.0).unwrap();
     assert_eq!(map_if_read_only(&file, 1 << 20).unwrap(), None);
+}
+
+/// A slice that lives for the test binary's life, standing in for a
+/// mapping (`reuse_or_map` never touches the bytes).
+fn leaked(len: usize) -> &'static [u8] {
+    Box::leak(vec![7u8; len].into_boxed_slice())
+}
+
+fn identity(ino: u64, len: usize) -> Identity {
+    Identity { dev: 1, ino, len }
+}
+
+/// Loading a font again (a stack that dropped its text at idle, a
+/// re-theme) must not leave one more mapping behind each time: the same
+/// file is mapped once, and every later load gets that mapping.
+#[test]
+fn the_same_file_is_mapped_once_and_shared_by_every_load() {
+    let mut mapped = Vec::new();
+    let first = leaked(16);
+    let got = reuse_or_map(&mut mapped, identity(5, 16), || Ok(first)).unwrap();
+    assert!(std::ptr::eq(got.unwrap(), first));
+    for _ in 0..3 {
+        let again = reuse_or_map(&mut mapped, identity(5, 16), || {
+            panic!("the same file is mapped again")
+        })
+        .unwrap();
+        assert!(std::ptr::eq(again.unwrap(), first));
+    }
+    assert_eq!(mapped.len(), 1);
+}
+
+/// A file of another size (rewritten by its root owner) or another inode
+/// is another mapping: the old one never covers bytes past its end.
+#[test]
+fn another_file_or_size_is_mapped_afresh() {
+    let mut mapped = Vec::new();
+    let first = leaked(16);
+    reuse_or_map(&mut mapped, identity(5, 16), || Ok(first)).unwrap();
+    let longer = leaked(32);
+    let got = reuse_or_map(&mut mapped, identity(5, 32), || Ok(longer)).unwrap();
+    assert!(std::ptr::eq(got.unwrap(), longer));
+    let other = leaked(16);
+    let got = reuse_or_map(
+        &mut mapped,
+        Identity {
+            dev: 2,
+            ..identity(5, 16)
+        },
+        || Ok(other),
+    )
+    .unwrap();
+    assert!(std::ptr::eq(got.unwrap(), other));
+    assert_eq!(mapped.len(), 3);
+}
+
+/// The registry is bounded: past [`MAX_MAPPED`] distinct files nothing
+/// new is mapped (the caller reads the file instead), and the files
+/// already mapped are still shared.
+#[test]
+fn past_the_cap_a_new_file_is_not_mapped_and_the_caller_reads_it() {
+    let mut mapped = Vec::new();
+    let mut slices = Vec::new();
+    for ino in 0..MAX_MAPPED as u64 {
+        let slice = leaked(8);
+        slices.push(slice);
+        reuse_or_map(&mut mapped, identity(ino, 8), || Ok(slice)).unwrap();
+    }
+    let past = reuse_or_map(&mut mapped, identity(u64::MAX, 8), || {
+        panic!("mapped past the cap")
+    })
+    .unwrap();
+    assert_eq!(past, None);
+    assert_eq!(mapped.len(), MAX_MAPPED);
+    let kept = reuse_or_map(&mut mapped, identity(0, 8), || panic!("mapped again")).unwrap();
+    assert!(std::ptr::eq(kept.unwrap(), slices[0]));
+}
+
+/// A failed `mmap` is the caller's error and records nothing.
+#[test]
+fn a_failed_mapping_is_an_error_and_not_remembered() {
+    let mut mapped = Vec::new();
+    let error = reuse_or_map(&mut mapped, identity(5, 16), || {
+        Err(std::io::Error::from_raw_os_error(12))
+    });
+    assert!(error.is_err());
+    assert!(mapped.is_empty());
 }

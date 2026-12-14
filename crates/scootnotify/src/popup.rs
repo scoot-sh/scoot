@@ -212,10 +212,15 @@ pub struct App {
     /// each layout with cards (one `statx`, never at idle).
     zone: Zone,
     look: Look,
+    /// The cards' text, held only while there are cards: loaded for the
+    /// first of a burst, dropped when the emptied stack hides.
     text: Option<Text>,
     /// The `--font` file, which wins over the look's family: a look reload
     /// that changes the family rebuilds the text only without it.
     font_path: Option<PathBuf>,
+    /// The last load of the text failed and was said: the next failure
+    /// is quiet until one works.
+    font_failed: bool,
     compositor: Option<wl_compositor::WlCompositor>,
     shm: Option<wl_shm::WlShm>,
     layer_shell: Option<ZwlrLayerShellV1>,
@@ -490,6 +495,7 @@ impl App {
             look,
             text: None,
             font_path: None,
+            font_failed: false,
             compositor: None,
             shm: None,
             layer_shell: None,
@@ -745,6 +751,33 @@ impl App {
         self.prepare_shadow();
     }
 
+    /// Loads the cards' text if it is not held (the first card after
+    /// idle), as at start: `--font`, else the look's file, else its family,
+    /// else the default font. Whether there is a text to draw with: with
+    /// none, the cards wait unpresented, clocks stopped, and the next
+    /// refresh tries again; the failure is said once until a load works.
+    fn ensure_text(&mut self) -> bool {
+        if self.text.is_some() {
+            return true;
+        }
+        match build_text(self.font_path.as_deref(), &self.look) {
+            Ok(text) => {
+                self.text = Some(text);
+                self.font_failed = false;
+                true
+            }
+            Err(error) => {
+                if !self.font_failed {
+                    warn(format_args!(
+                        "scootnotify: cannot draw the cards, no font ({error}); they wait for one"
+                    ));
+                    self.font_failed = true;
+                }
+                false
+            }
+        }
+    }
+
     /// Hides an emptied stack: no surface, no buffers, no input region.
     fn hide(&mut self) {
         match self.demand.hide() {
@@ -765,6 +798,13 @@ impl App {
         // No card can be hovered on a surface that is gone, so its row
         // cannot carry into the next stack.
         self.tether = None;
+        // Idle holds no font: the files' bytes (the whole of each where it
+        // is read into the heap) and the glyph cache go, and the next card
+        // loads them again (`ensure_text`). A surface the compositor
+        // closed with cards left keeps the text for their re-show.
+        if self.stack.cards.is_empty() {
+            self.text = None;
+        }
     }
 
     /// The surface's height in logical pixels: what the layout is drawn
@@ -1739,10 +1779,11 @@ impl Popup {
             return Err(String::from("no layer surface to draw on: headless"));
         }
         app.font_path = font_path.cloned();
-        app.text = match build_text(font_path.map(|path| path.as_path()), look) {
-            Ok(text) => Some(text),
-            Err(error) => return Err(format!("no font ({error}): headless")),
-        };
+        // A font is checked now, so a daemon with none says so at start
+        // and serves headless, but not held: the first card loads it.
+        if let Err(error) = build_text(font_path.map(|path| path.as_path()), look) {
+            return Err(format!("no font ({error}): headless"));
+        }
         app.arm_idle(&qh);
         if let Err(error) = queue.flush() {
             return Err(format!("no compositor ({error:?}): headless"));
@@ -1862,6 +1903,13 @@ impl Popup {
         let scale = app.demand.scale();
         app.sync_scale(scale);
         let em = app.look.font_size_px;
+        // The text lives while cards do (`App::hide` drops it): an idle
+        // stack with nothing to lay out has nothing to do, and the first
+        // card of a burst loads it. With no font the cards wait.
+        if app.text.is_none() && (live.is_empty() || !app.ensure_text()) {
+            app.refresh_due = false;
+            return;
+        }
         // The italic face loads at the first card with an italic run (a
         // content change, never a frame); until then nothing holds it.
         if let Some(text) = app.text.as_mut()
@@ -2817,3 +2865,5 @@ pub mod view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_tests;
