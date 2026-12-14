@@ -732,7 +732,12 @@ param, as a `shader` with `program: "grooves"` is); the keep-clear rules
 and counterweights treat every subject alike.
 
 `composition` is a top-level field: `"right"` (the default), `"left"` or
-`"center"`, the third of the output the focal subject sits in. scoot opens
+`"center"`, the third of the output the focal subject sits in. Composing a
+scene over a look drops the look's `[apps.scootlock] text-side` (it
+described the picture the scene replaces; the result's `textSide.dropped`
+names it), so the lock screen's text and the mirrored judging desktop
+follow the scene's `composition`. A scene that replaces the look's own
+scene with its subject in the same third keeps the side. scoot opens
 new columns from the left edge, so a right-third subject still shows with one
 window open, a left-third subject shows on an empty workspace and is covered
 by the first window, and a centered one is half covered by it. Put the

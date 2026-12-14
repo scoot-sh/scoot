@@ -120,7 +120,7 @@ async function apply(slot: ModuleSlot) {
     const r = await lab.composeWallpaper(p.value, slot, which)
     if (r.ok) {
       result.value = { kind: "apply", ok: true, summary: `Applied ${which ? `the ${which} variant ` : ""}to ${slot.toUpperCase()}`, errors: [], warnings: [], subjects: r.subjects, stats: [...stat(r.elements, r.raster), ["Layers", String(r.layers)], ["File", r.file]] }
-      status.value = `Applied to slot ${slot.toUpperCase()} as ${r.file}: ${r.subjects.length ? `${r.subjects.length} subject${r.subjects.length > 1 ? "s" : ""} placed` : "no subject"}.`
+      status.value = `Applied to slot ${slot.toUpperCase()} as ${r.file}: ${r.subjects.length ? `${r.subjects.length} subject${r.subjects.length > 1 ? "s" : ""} placed` : "no subject"}.${r.textSide ? ` The look's lock text-side (${r.textSide.dropped}) described the old picture, so it was dropped: the scene's composition decides the side now.` : ""}`
     } else {
       const errors = r.errors?.length ? r.errors : [r.error]
       result.value = { kind: "apply", ok: false, summary: "Not applied", errors, warnings: [], subjects: [], stats: [] }

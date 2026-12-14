@@ -22,7 +22,7 @@ import { clip } from "./clip"
 import { activeGaps, type LabExt } from "./tokens/lab-ext"
 import { lookNix } from "./tokens/nix"
 import { PRESETS, presetByName } from "./tokens/presets"
-import { resolveLook } from "./tokens/resolve"
+import { LOCK_APP, LOCK_TEXT_SIDE, resolveLook } from "./tokens/resolve"
 import { generateFromSeeds, seedTemplate } from "./tokens/seeds"
 import type { Look } from "./tokens/schema"
 import { defaultDesktop, type DesktopConfig } from "./tokens/desktop"
@@ -113,10 +113,34 @@ function composeInto(spec: unknown, s: Slot) {
   const r = renderFor(themeOf(s)!, v.spec)
   if (!r) return fail("render failed")
   if (r.errors.length) return fail("the scene failed to render", r.errors)
-  const err = setToken("lab.wallpaper-scene", v.spec, s) ?? setToken("wallpaper.image", file, s) ?? setToken("wallpaper.mode", "fill", s)
+  const t = target(s)!
+  // The lock's text-side described the picture this scene replaces (as
+  // resolved.rs drops it when a child look sets [wallpaper]): it goes, and
+  // the scene's composition decides the side. A scene that replaces the
+  // slot's own scene with its subject in the same third (an edit, a reseed,
+  // a variant) is still that picture, so the side the look states stays.
+  const lock = hasOwn(t.look.apps, LOCK_APP) ? t.look.apps[LOCK_APP] : undefined
+  const side = lock && hasOwn(lock, LOCK_TEXT_SIDE) ? lock[LOCK_TEXT_SIDE] : undefined
+  const old = showsScene(t.look, t.basePreset) ? t.look.lab!["wallpaper-scene"]! : null
+  const keep = !!old && (old.composition ?? "right") === (v.spec.composition ?? "right")
+  const drop = side !== undefined && !keep
+  const err =
+    (drop ? setToken(`apps.${LOCK_APP}.${LOCK_TEXT_SIDE}`, undefined, s) : null) ??
+    setToken("lab.wallpaper-scene", v.spec, s) ??
+    setToken("wallpaper.image", file, s) ??
+    setToken("wallpaper.mode", "fill", s)
   if (err) return fail(err)
   state.uploads[file] = svgDataUrl(r.svg)
-  return { ok: true as const, file, elements: v.elements, raster: v.raster, layers: v.spec.layers.length, subjects: r.subjects.map(({ type, x, y }) => ({ type, x: Math.round(x), y: Math.round(y) })) }
+  return {
+    ok: true as const,
+    file,
+    elements: v.elements,
+    raster: v.raster,
+    layers: v.spec.layers.length,
+    subjects: r.subjects.map(({ type, x, y }) => ({ type, x: Math.round(x), y: Math.round(y) })),
+    // The look's [apps.scootlock] text-side this compose dropped, if any.
+    ...(drop ? { textSide: { dropped: String(side) } } : {}),
+  }
 }
 
 /**
