@@ -144,6 +144,8 @@ mod button_tests;
 #[cfg(test)]
 mod clock_tests;
 #[cfg(test)]
+mod elapsed_tests;
+#[cfg(test)]
 mod field_glyph_tests;
 #[cfg(test)]
 mod field_goldens;

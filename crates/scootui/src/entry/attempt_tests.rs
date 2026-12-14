@@ -148,6 +148,30 @@ fn a_stalled_attempt_stays_stalled_when_the_clock_wraps() {
     assert!(f.elapsed_ms >= BUSY_STOP_MS);
 }
 
+/// An answer after a stall lands at once, even when the clock has come
+/// round to read inside the busy minimum again: the stall has shown the
+/// busy state far longer than its minimum.
+#[test]
+fn an_answer_after_a_stall_lands_at_once_when_the_clock_wraps() {
+    for answer in [Answer::Refused, Answer::LockedOut] {
+        let since = u32::MAX - 100;
+        let mut a = Attempt::new();
+        a.submit(since);
+        assert_eq!(
+            a.observe(since.wrapping_add(BUSY_STOP_MS)).busy,
+            Some(Busy::Stalled)
+        );
+        // 2^32 ms later the clock reads just past the busy line's start,
+        // where a fresh attempt would hold a refusal.
+        let now = since.wrapping_add(BUSY_DELAY_MS + 10);
+        a.answer(now, answer);
+        let f = a.observe(now);
+        assert_eq!(f.landed, Some(answer), "held after a stall");
+        assert_ne!(f.state, Some(PasswordFieldState::Checking));
+        assert_eq!(f.elapsed_ms, 0, "the failure starts when it landed");
+    }
+}
+
 #[test]
 fn a_refusal_at_the_delay_is_held_and_one_at_the_minimum_lands() {
     // Exactly at the delay the spinner is showing: hold the refusal.

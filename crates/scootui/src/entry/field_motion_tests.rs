@@ -236,6 +236,27 @@ fn each_new_dot_scales_in_from_sixty_percent_over_its_own_ninety_ms() {
     assert!(five.motion.dot_scale(1) < 1.0);
 }
 
+/// A frame stamped a little before the key it follows (two clocks read
+/// out of order) shows the new dot at its first size, not landed.
+#[test]
+fn a_frame_stamped_before_a_key_shows_its_dot_at_the_start() {
+    let s = afterglow();
+    let typing = view(PasswordFieldState::Typing);
+    let mut clock = FieldClock::new();
+    observe(&mut clock, s, 0, &typing, 2);
+    assert_eq!(
+        observe(&mut clock, s, 1000, &typing, 3).motion.dot_scale(2),
+        0.6
+    );
+    let early = observe(&mut clock, s, 995, &typing, 3);
+    assert_eq!(early.motion.dot_scale(2), 0.6, "the dot landed early");
+    assert_eq!(early.wake_ms, Some(0));
+    // And it still scales in on time afterwards.
+    let mid = observe(&mut clock, s, 1000 + DOT_MS / 2, &typing, 3);
+    let size = mid.motion.dot_scale(2);
+    assert!(size > 0.6 && size < 1.0, "{size}");
+}
+
 #[test]
 fn caps_lock_shows_at_once_and_fades_out_over_its_time() {
     let s = linen();
@@ -289,6 +310,56 @@ fn the_layout_hint_shows_four_seconds_from_the_first_focus_and_never_again() {
     assert!(!observe(&mut clock, s, 0, &v, 0).motion.hint);
     v.layout_name = Some("Deutsch");
     assert!(observe(&mut clock, s, 7000, &v, 0).motion.hint);
+}
+
+/// A frame stamped a little before the field's first focused frame (two
+/// clocks read out of order) still shows the layout hint, with its whole
+/// time left.
+#[test]
+fn a_frame_stamped_before_the_first_focus_keeps_the_layout_hint() {
+    let s = afterglow();
+    let mut v = view(PasswordFieldState::Idle);
+    v.focused = true;
+    v.layout = Some("en");
+    v.layout_name = Some("English (US)");
+    let mut clock = FieldClock::new();
+    assert!(observe(&mut clock, s, 1000, &v, 0).motion.hint);
+    let early = observe(&mut clock, s, 990, &v, 0);
+    assert!(early.motion.hint, "the hint ended before it began");
+    assert_eq!(early.wake_ms, Some(LAYOUT_HINT_MS));
+    assert!(
+        observe(&mut clock, s, 1000 + LAYOUT_HINT_MS - 1, &v, 0)
+            .motion
+            .hint
+    );
+    assert!(
+        !observe(&mut clock, s, 1000 + LAYOUT_HINT_MS, &v, 0)
+            .motion
+            .hint
+    );
+}
+
+/// Once its four seconds are over the layout hint stays over, even when
+/// the clock comes round to read just after the focus again.
+#[test]
+fn the_layout_hint_never_returns_when_the_clock_comes_round() {
+    let s = afterglow();
+    let mut v = view(PasswordFieldState::Idle);
+    v.focused = true;
+    v.layout = Some("en");
+    v.layout_name = Some("English (US)");
+    let mut clock = FieldClock::new();
+    assert!(observe(&mut clock, s, 500, &v, 0).motion.hint);
+    assert!(
+        !observe(&mut clock, s, 500 + LAYOUT_HINT_MS, &v, 0)
+            .motion
+            .hint
+    );
+    observe(&mut clock, s, 1 << 31, &v, 0);
+    // 2^32 ms after the focus the clock reads 100 ms past it again.
+    let round = observe(&mut clock, s, 600, &v, 0);
+    assert!(!round.motion.hint, "the hint came back");
+    assert_eq!(round.wake_ms, None);
 }
 
 #[test]
