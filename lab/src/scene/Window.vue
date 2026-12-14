@@ -29,9 +29,9 @@ const ring = computed(() => {
   const c = th.comp
   const gap = th.desktop.layout.gap
   const width = clampRing(props.focused ? c.ringWidth : c.ringInactiveWidth, gap)
-  // shape.ring-tint (native: decorations.rs tinted_ring_color): the focused
+  // shape.ring-tint (native: focus_tint.rs tint_toward_app): the focused
   // ring's hue turns this far toward the window's app hue, at the active
-  // color's own OKLCH lightness and chroma.
+  // color's own OKLCH lightness and chroma; a #rrggbbaa color keeps its alpha.
   const active = props.focused ? tintedRing(c.activeColor, props.model.app, c.ringTint) : c.activeColor
   return { width, color: props.focused ? active : c.inactiveColor }
 })

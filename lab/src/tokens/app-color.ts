@@ -161,8 +161,15 @@ export function scaleChroma(hex: string, k: number): string {
   return oklchToHex({ l, c: c * Math.max(0, k), h })
 }
 
-/** The focused ring for `app` (decorations.rs tinted_ring_color): the accent turned toward the app's hue by `t`; the accent itself for an empty name or no tint. */
+/**
+ * The focused ring for `app` (focus_tint.rs tint_toward_app): the accent's
+ * RGB turned toward the app's hue by `t`, a `#rrggbbaa` accent keeping its
+ * alpha byte; the accent itself for an empty name, no tint, or a color that
+ * is neither `#rrggbb` nor `#rrggbbaa` (which scoot's config never lets through).
+ */
 export function tintedRing(accent: string, app: string, t: number): string {
   if (!(t > 0) || !app.trim()) return accent
-  return rotateTowardHue(accent, appHue(app), t)
+  const m = /^(#[0-9a-fA-F]{6})([0-9a-fA-F]{2})?$/.exec(accent)
+  if (!m) return accent
+  return rotateTowardHue(m[1]!, appHue(app), t) + (m[2] ?? "")
 }
