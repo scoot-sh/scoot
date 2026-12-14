@@ -280,7 +280,14 @@ impl App {
     /// Queues sampling for every look, the focused one and its neighbors
     /// first, at the thumbnail's device size.
     pub fn request_samples(&mut self) {
-        let (Some(sampler), Some(g)) = (&self.sampler, self.geometry) else {
+        let Some(g) = self.geometry else {
+            return;
+        };
+        let Some(sampler) = &self.sampler else {
+            // Nothing will ever arrive: every look shows its fill.
+            for i in 0..self.thumbs.requested.len() {
+                self.thumbs.settle(i);
+            }
             return;
         };
         let s = self.scale();
@@ -289,7 +296,7 @@ impl App {
             .clamp(16, super::thumbs::MAX_EDGE);
         if edge != self.sample_edge {
             self.sample_edge = edge;
-            self.thumbs.requested.iter_mut().for_each(|r| *r = false);
+            self.thumbs.restart();
         } else if self.thumbs.requested.iter().all(|r| *r) {
             return;
         }
@@ -308,8 +315,9 @@ impl App {
             if let Some(slot) = self.thumbs.requested.get_mut(i) {
                 *slot = true;
             }
-            if let Some(path) = looks.get(i).and_then(|l| l.wallpaper.clone()) {
-                sampler.request(i, path, edge);
+            match looks.get(i).and_then(|l| l.wallpaper.clone()) {
+                Some(path) => sampler.request(i, path, edge),
+                None => self.thumbs.settle(i),
             }
         }
     }

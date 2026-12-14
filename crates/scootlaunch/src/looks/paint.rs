@@ -103,6 +103,11 @@ pub struct Thumbs {
     pub sampled: Vec<Option<Sampled>>,
     /// Per look: whether its sampling was asked for.
     pub requested: Vec<bool>,
+    /// Per look: its sample came back at the current size (or it has
+    /// none to wait for: no image, no sampler, a refused file).
+    settled: Vec<bool>,
+    /// A committed frame shows every settled sample.
+    drawn: bool,
     /// Per look: its own miniature at `dims`, once composed.
     own: Vec<Option<Vec<u8>>>,
     /// Per look: its wallpaper as a row's mini at `mini_dims`.
@@ -119,6 +124,8 @@ impl Thumbs {
         Self {
             sampled: vec![None; looks],
             requested: vec![false; looks],
+            settled: vec![false; looks],
+            drawn: false,
             own: vec![None; looks],
             mini: vec![None; looks],
             worn: None,
@@ -131,7 +138,9 @@ impl Thumbs {
     pub fn arrived(&mut self, look: usize, sampled: Option<Sampled>) {
         if let Some(slot) = self.sampled.get_mut(look) {
             *slot = sampled;
+            self.drawn = false;
         }
+        self.settle(look);
         if let Some(slot) = self.own.get_mut(look) {
             *slot = None;
         }
@@ -145,6 +154,37 @@ impl Thumbs {
         {
             self.worn = None;
         }
+    }
+
+    /// `look` has nothing more to wait for (no image to sample, or no
+    /// sampler): its fill color is final.
+    pub fn settle(&mut self, look: usize) {
+        if let Some(slot) = self.settled.get_mut(look) {
+            *slot = true;
+        }
+    }
+
+    /// The sampling size changed: every look is asked for and waited on
+    /// again.
+    pub fn restart(&mut self) {
+        self.requested.iter_mut().for_each(|r| *r = false);
+        self.settled.iter_mut().for_each(|r| *r = false);
+        self.drawn = false;
+    }
+
+    /// Looks whose sample has not come back at the current size.
+    pub fn pending(&self) -> usize {
+        self.settled.iter().filter(|s| !**s).count()
+    }
+
+    /// A frame painted from the current samples was committed.
+    pub fn painted(&mut self) {
+        self.drawn = self.pending() == 0;
+    }
+
+    /// Every miniature is on screen with its final wallpaper.
+    pub fn drawn(&self) -> bool {
+        self.drawn
     }
 
     /// Sizes the miniatures; a change drops every composed one.

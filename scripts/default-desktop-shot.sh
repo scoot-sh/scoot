@@ -60,7 +60,10 @@
 #              the desktop after the center: LOOK-picker.png (open on the
 #              applied look), LOOK-picker-moved.png (two looks right and
 #              one wallpaper down, previewed live), LOOK-picker-state.json
-#              (its `state` reply), then Escape puts the look back
+#              (its `state` reply), then Escape puts the look back. Each
+#              picker shot waits for the picker's `thumbs_drawn` state
+#              (at most THUMBS_WAIT tenths of a second, default 600) and
+#              fails rather than shoot blank thumbnails
 #   CLIPBOARD  `1` also opens the clipboard picker over the desktop after
 #              the center, as `Super+v` runs it (`scootlaunch --dmenu` on
 #              a made-up `cliphist list`: `id<TAB>text`, newest first):
@@ -365,7 +368,21 @@ if [ "${PICKER:-}" = 1 ]; then
   i=0; until scootlaunch --looks-msg state 2>/dev/null | grep -q '"shown":true'; do
     i=$((i + 1)); [ $i -lt 100 ] || { cat "$RT/picker.log"; exit 1; }; sleep 0.1
   done
-  sleep 1.5
+  # Every look's wallpaper is sampled by `scootbg sample-image` on a worker
+  # thread; `thumbs_drawn` turns true once all have landed and a frame
+  # showing them is committed. A loaded box can take seconds: wait for the
+  # signal, not a sleep, and refuse to shoot a half-drawn picker.
+  thumbs_drawn() {
+    i=0; until scootlaunch --looks-msg state 2>/dev/null | grep -q '"thumbs_drawn":true'; do
+      i=$((i + 1))
+      [ $i -lt "${THUMBS_WAIT:-600}" ] || {
+        echo "default-desktop-shot: the picker's thumbnails were not drawn in time"
+        scootlaunch --looks-msg state; cat "$RT/picker.log"; exit 1
+      }
+      sleep 0.1
+    done
+  }
+  thumbs_drawn
   scoot msg pointer move "$((W - 4))" "$((H - 4))" >/dev/null 2>&1 || true
   scoot msg screenshot --out "$OUT/$LOOK-picker.png"
   scootlaunch --looks-msg state >"$OUT/$LOOK-picker-state.json"
@@ -377,6 +394,7 @@ if [ "${PICKER:-}" = 1 ]; then
     i=$((i + 1)); [ $i -lt 200 ] || break; sleep 0.1
   done
   sleep 2.5
+  thumbs_drawn
   scoot msg screenshot --out "$OUT/$LOOK-picker-moved.png"
   scootlaunch --looks-msg state >"$OUT/$LOOK-picker-moved-state.json" || true
   scootbg query >"$OUT/$LOOK-picker-moved-bg.json" 2>&1 || true
