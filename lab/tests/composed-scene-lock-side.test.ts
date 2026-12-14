@@ -2,8 +2,9 @@
 // `[apps.scootlock] text-side`, which described the old picture's subject,
 // goes with it (as resolved.rs does for a child look that sets
 // [wallpaper]): the new scene's composition then decides both the lock
-// screen's text side and whether the judging desktop mirrors. Redrawing
-// the scene the look already shows keeps the side the look states for it.
+// screen's text side and whether the judging desktop mirrors. A scene that
+// replaces the look's own scene with its subject in the same third (an
+// edit, a reseed, a variant) keeps the side the look states for it.
 import { nextTick } from "vue"
 import { beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { addSceneLook, SCENE_LOOK } from "./scene-look"
@@ -104,11 +105,25 @@ describe("a scene composed over a shipped look", () => {
       expect(judgingMirrored(st.state.look)).toBe(false)
     })
 
-  it("keeps the lock's other keys and removes a table the drop empties", async () => {
-    const lock = lockOf(st.state.look)!
-    expect(Object.keys(lock)).toEqual(["text-side"])
+  it("removes a lock table the drop empties", async () => {
+    expect(Object.keys(lockOf(st.state.look)!)).toEqual(["text-side"])
     expect((await d.composeWallpaper(scene("left"))).ok).toBe(true)
     expect(lockOf(st.state.look)).toBeUndefined()
+  })
+
+  it("keeps the lock table's other keys when it drops the text-side", async () => {
+    // No other scootlock key is themable yet; the table may still hold one (a newer schema's).
+    ;(st.state.look.apps as Record<string, Record<string, unknown>>).scootlock = { "text-side": "left", "other-key": 1 }
+    expect((await d.composeWallpaper(scene("left"))).ok).toBe(true)
+    expect(lockOf(st.state.look)).toEqual({ "other-key": 1 })
+  })
+
+  it("says which text-side it dropped, and says nothing when it dropped none", async () => {
+    const r = (await d.composeWallpaper(scene("left"))) as { ok: true; textSide?: { dropped: string } }
+    expect(r.textSide).toEqual({ dropped: "left" })
+    const again = (await d.composeWallpaper(scene("right"))) as typeof r
+    expect(again.ok).toBe(true)
+    expect(again.textSide).toBeUndefined()
   })
 
   it("a refused compose leaves the text-side as it was", async () => {
@@ -149,7 +164,7 @@ describe("generateLook over a shipped look with a scene", () => {
   })
 })
 
-describe("redrawing the scene a look already shows", () => {
+describe("editing the scene a look already shows", () => {
   it("keeps the text-side the look states for that scene (Seeds reseed)", async () => {
     st.applyPreset(SCENE_LOOK, "a", { fresh: true })
     st.state.look.apps.scootlock = { "text-side": "center" }
@@ -165,7 +180,38 @@ describe("redrawing the scene a look already shows", () => {
     expect(sideKey(st.state.look)).toBe("left")
   })
 
-  it("still drops it when a different scene replaces a scene look's own", async () => {
+  it("keeps a side the user set when the scene is edited with its subject in the same third", async () => {
+    expect((await d.composeWallpaper(scene("left"))).ok).toBe(true)
+    st.state.look.apps.scootlock = { "text-side": "center" }
+    const edited = { ...scene("left"), seed: 5, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.4, r: 120 }] }
+    const r = (await d.composeWallpaper(edited)) as { ok: true; textSide?: unknown }
+    expect(r.ok).toBe(true)
+    expect(r.textSide).toBeUndefined()
+    expect(sideKey(st.state.look)).toBe("center")
+  })
+
+  it("drops it, and says so, when the edit moves the subject to another third", async () => {
+    expect((await d.composeWallpaper(scene("left"))).ok).toBe(true)
+    st.state.look.apps.scootlock = { "text-side": "center" }
+    const r = (await d.composeWallpaper(scene("right"))) as { ok: true; textSide?: unknown }
+    expect(r.textSide).toEqual({ dropped: "center" })
+    expect(sideKey(st.state.look)).toBeUndefined()
+  })
+
+  it("keeps it when one of the scene's own variants is drawn (the same picture at another time)", async () => {
+    const g = globalThis as unknown as { window?: unknown; document?: Record<string, unknown> }
+    g.window ??= globalThis
+    g.document ??= {}
+    g.document.modelContext ??= { registerTool: async () => {} }
+    const { lab } = await import("../src/agent")
+    st.applyPreset(SCENE_LOOK, "a", { fresh: true })
+    const r = (await lab.composeWallpaper(st.state.look.lab!["wallpaper-scene"], "a", "night")) as { ok: boolean; textSide?: unknown }
+    expect(r.ok).toBe(true)
+    expect(r.textSide).toBeUndefined()
+    expect(sideKey(st.state.look)).toBe("left")
+  })
+
+  it("still drops it when a scene with its subject elsewhere replaces a scene look's own", async () => {
     st.applyPreset(SCENE_LOOK, "a", { fresh: true })
     expect(sideKey(st.state.look)).toBe("left")
     expect((await d.composeWallpaper(scene("left"))).ok).toBe(true)

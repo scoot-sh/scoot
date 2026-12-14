@@ -28,9 +28,13 @@ to the wallpaper. When the wallpaper's subject sits in the left third
 the column on the right, the terminal on its left. A `text-side` wins
 over the scene, but composing a scene over a look (`lab.composeWallpaper`,
 the Scene tab, `lab.generateLook` with a scene) drops the look's
-`text-side`, which described the picture it replaces, so a scene composed
-`left` over afterglow or linen mirrors the desktop and moves the lock
-text right. Redrawing the scene the look already wears (Seeds) keeps it. The browser shows a studio-craft article, so nothing on it
+`text-side`, which described the picture it replaces, and says so in its
+result (`textSide.dropped`) and the Scene tab's status. So a scene
+composed `left` over afterglow or linen mirrors the desktop and moves
+the lock text right. A scene that replaces the look's own scene with its
+subject in the same third (an edit, a Seeds redraw, one of its variants)
+is still that picture, and keeps the side. The browser shows a
+studio-craft article, so nothing on it
 repeats a wallpaper's motif. The apps take the look's palette (GTK-style),
 so every look dresses the same desktop. The `classic` preset (a terminal
 over a music player beside a browser, two thirds covered) is the earlier
