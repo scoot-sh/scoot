@@ -27,6 +27,7 @@
 
 use super::field::FieldStyle;
 use super::field_glyph::draw_arc;
+use super::maths::{grown, spun_turn};
 use super::ring::{FocusRing, clamp_scale, px};
 use crate::color::Color;
 use crate::paint::{Canvas, Shadow, ShadowSpec, Span};
@@ -34,7 +35,7 @@ use crate::region::Rect;
 use crate::surface::FROSTED;
 use crate::surface::auth::{
     BUSY_STOP_MS, BUTTON_HEIGHT, BUTTON_PAD, BUTTON_SPINNER, BUTTON_TEXT, CONTROL_WEIGHT,
-    DISABLED_PCT, SPINNER_ARC_DEG, SPINNER_FPS, SPINNER_REV_MS, SPINNER_STROKE,
+    DISABLED_PCT, SPINNER_ARC_DEG, SPINNER_STROKE,
 };
 use crate::text::{Face, Text};
 use crate::theme::StateColors;
@@ -150,30 +151,15 @@ pub(super) fn reach(scale: f32) -> (u32, u32, u32, u32) {
     (side, ring.max(px(6, scale)), side, ring.max(px(10, scale)))
 }
 
-/// `rect` grown by `reach` (saturating at the origin).
-pub(super) fn grown(rect: Rect, (l, t, r, b): (u32, u32, u32, u32)) -> Rect {
-    let x = rect.x.saturating_sub(l);
-    let y = rect.y.saturating_sub(t);
-    Rect {
-        x,
-        y,
-        width: rect.x.saturating_add(rect.width).saturating_add(r) - x,
-        height: rect.y.saturating_add(rect.height).saturating_add(b) - y,
-    }
-}
-
-/// The busy spinner's turn, in degrees, `elapsed_ms` into busy: stepped
-/// at [`SPINNER_FPS`] (one turn per [`SPINNER_REV_MS`]) from the start (a
-/// button has no delay: it was pressed), then 0 from [`BUSY_STOP_MS`] on
-/// and under reduced motion (the static arc).
+/// The busy spinner's turn, in degrees, `elapsed_ms` into busy: the
+/// password field's step, at the auth kit's spinner rate, from the start
+/// (a button has no delay: it was pressed), then 0 from [`BUSY_STOP_MS`]
+/// on and under reduced motion (the static arc).
 pub fn busy_turn(elapsed_ms: u32, reduced_motion: bool) -> f32 {
     if reduced_motion || elapsed_ms >= BUSY_STOP_MS {
         return 0.0;
     }
-    let frames = (SPINNER_REV_MS * SPINNER_FPS).div_ceil(1000).max(1);
-    let frame =
-        (u64::from(elapsed_ms) * u64::from(frames) / u64::from(SPINNER_REV_MS)) % u64::from(frames);
-    frame as f32 * 360.0 / frames as f32
+    spun_turn(elapsed_ms)
 }
 
 /// One frame of a button.

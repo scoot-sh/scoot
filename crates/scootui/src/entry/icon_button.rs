@@ -16,11 +16,11 @@
 //! are cached.
 
 use super::button::{
-    ControlState, WHITE, contact_shadow, control_alpha, dimmed, grown, hairline_alpha, reach,
-    shadow_ink,
+    ControlState, WHITE, contact_shadow, control_alpha, dimmed, hairline_alpha, reach, shadow_ink,
 };
 use super::field::FieldStyle;
 use super::icon_glyph::{AuthIcon, draw_icon};
+use super::maths::grown;
 use super::ring::{FocusRing, clamp_scale, px};
 use crate::paint::{Canvas, Shadow, Span};
 use crate::region::Rect;
