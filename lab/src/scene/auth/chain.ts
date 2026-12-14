@@ -20,7 +20,11 @@
 // focus; a disabled button loses it (the browser blurs it to the body,
 // where keys skip the screen and Tab can leave it), so the screen itself
 // takes focus and remembers the button, and gives focus back if the
-// button comes back first.
+// button comes back first. While it holds focus for the button the screen
+// is a group named for it ("Restart, unavailable"), so a screen reader says
+// where focus is. Focus leaving the screen for the rest of the page (a
+// click outside) unparks it and puts the screen back as it was: natively
+// the lock holds the keyboard, so a park never outlives the screen's focus.
 
 import { getCurrentScope, onScopeDispose, watch, type Ref } from "vue"
 
@@ -71,12 +75,10 @@ export type KeyRoute =
   | { kind: "field" }
   /** A printable key off the field: move to the field and type it there. */
   | { kind: "type" }
-  /** Nothing happens, and nothing else sees the key (focus parked, or Escape with the field off). */
+  /** Nothing happens, and nothing else sees the key (focus parked, Escape or typing with the field off, typing before the greeter can type). */
   | { kind: "ignore" }
   /** The focused control had it; stop it at the screen. */
   | { kind: "control" }
-  /** Not the chain's: let it go on (typing while the screen cannot type). */
-  | { kind: "pass" }
 
 /** The key and where focus is, as `routeKey` reads them. */
 export interface KeyState {
@@ -108,8 +110,17 @@ export function routeKey(k: KeyState): KeyRoute {
   const printable = [...k.key].length === 1 && k.key !== " " && !k.ctrl && !k.meta && !k.alt && !k.inInput
   if (!printable) return { kind: "control" }
   // Letters on the user list are its type-ahead; it stops them itself.
-  if (!k.canType || !k.fieldLive) return { kind: "pass" }
+  // Otherwise a key the field cannot take goes nowhere, as natively: it
+  // never reaches the lab's own shortcuts.
+  if (!k.canType || !k.fieldLive) return { kind: "ignore" }
   return { kind: "type" }
+}
+
+/** The parked screen's accessible name: the control focus is held on, said to be unavailable unless its name already says so. */
+export function parkedLabel(name: string | null | undefined): string {
+  const n = name?.trim()
+  if (!n) return "Unavailable control"
+  return /\b(not available|unavailable)\b/i.test(n) ? n : `${n}, unavailable`
 }
 
 /**
@@ -124,6 +135,8 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
   /** The control focus is parked on, while the screen holds DOM focus for it. */
   let parked: HTMLElement | null = null
   let back: MutationObserver | null = null
+  /** The screen while parked, and what parking changed on it. */
+  let held: { el: HTMLElement; tabindex: string | null; outline: string; role: string | null; label: string | null } | null = null
 
   function field(): HTMLElement | null {
     return root.value?.querySelector<HTMLElement>("[data-field]") ?? null
@@ -131,23 +144,41 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
   function fieldLive(f: HTMLElement | null): boolean {
     return !!f && f.tabIndex >= 0 && f.getAttribute("aria-disabled") !== "true"
   }
+  function restore(name: string, v: string | null, el: HTMLElement) {
+    if (v === null) el.removeAttribute(name)
+    else el.setAttribute(name, v)
+  }
   function unpark() {
     parked = null
     back?.disconnect()
     back = null
+    const h = held
+    held = null
+    if (!h) return
+    restore("role", h.role, h.el)
+    restore("aria-label", h.label, h.el)
+    h.el.style.outline = h.outline
+    // Last: a screen that was not focusable before parking stops being so.
+    restore("tabindex", h.tabindex, h.el)
   }
   function park(el: HTMLElement, on: HTMLElement) {
+    unpark()
     parked = on
+    held = { el, tabindex: el.getAttribute("tabindex"), outline: el.style.outline, role: el.getAttribute("role"), label: el.getAttribute("aria-label") }
     if (!el.hasAttribute("tabindex")) el.tabIndex = -1
     el.style.outline = "none"
+    el.setAttribute("role", "group")
+    el.setAttribute("aria-label", parkedLabel(on.getAttribute("aria-label") ?? on.textContent))
     el.focus({ preventScroll: true })
     // The control comes back before a key: focus returns to it, as natively.
     back?.disconnect()
     back = new MutationObserver(() => {
       if (parked && document.activeElement === el && chainOf(el).includes(parked)) {
+        // Focus first, then unpark: the screen's own tabindex goes last, so
+        // it is never left focused and unfocusable.
         const p = parked
-        unpark()
         p.focus({ preventScroll: true })
+        unpark()
       }
     })
     back.observe(el, { subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "tabindex", "hidden", "style", "class"] })
@@ -155,6 +186,12 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
   function onFocusout(e: FocusEvent) {
     const el = root.value
     const target = e.target as HTMLElement | null
+    // The parked screen lost focus to the rest of the page: forget the park.
+    if (parked && el && target === el) {
+      const to = e.relatedTarget as Node | null
+      if (!to || !el.contains(to)) unpark()
+      return
+    }
     if (!el || !parksOn(target, e.relatedTarget as Element | null, chainOf(el))) return
     // Focus is mid-move here; park once the browser has put it on the body.
     queueMicrotask(() => {
@@ -184,8 +221,6 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
       canType: opts.canType ? opts.canType() : true,
     })
     switch (route.kind) {
-      case "pass":
-        return
       case "step": {
         const from = parked && active === el ? parked : active
         stepFrom(chainOf(el), from, route.delta)?.focus({ focusVisible: true } as FocusOptions)
