@@ -207,12 +207,27 @@ fn watch_signals(client: &mut Conn) {
     });
 }
 
+/// Whether an fd comes and goes on its own schedule, so a before/after
+/// compare leaves it out: the bar feed's inotify watch (armed while a push
+/// is owed and no bar listens) and the expiry timer, the daemon's one
+/// `CLOCK_MONOTONIC` timerfd (open while a card owes a deadline). Quiet
+/// hours' timer is `CLOCK_REALTIME` and counts, so a leaked one shows.
+/// `link` is the fd's `/proc` link, `fdinfo` its `/proc/<pid>/fdinfo`.
+fn comes_and_goes(link: &str, fdinfo: &str) -> bool {
+    const CLOCK_MONOTONIC: &str = "1";
+    link == "anon_inode:inotify"
+        || (link == "anon_inode:[timerfd]"
+            && fdinfo.lines().any(|line| {
+                line.split_once(':')
+                    .is_some_and(|(key, value)| key == "clockid" && value.trim() == CLOCK_MONOTONIC)
+            }))
+}
+
 /// The daemon's open fds, less those that come and go on their own
-/// schedule, so a before/after compare counts the center's alone: the bar
-/// feed's inotify watch (armed while a push is owed and no bar listens),
-/// the expiry timerfd (open while a card owes a deadline), and the minimap
-/// resolver's socketpair, two fds once a focused row or hovered card has
-/// started its worker thread.
+/// schedule (see [`comes_and_goes`]), so a before/after compare counts the
+/// center's alone. The minimap resolver's socketpair, two fds once a
+/// focused row or hovered card has started its worker thread, is left out
+/// too.
 fn fds(daemon: &Child) -> usize {
     let pid = daemon.id();
     let count = std::fs::read_dir(format!("/proc/{pid}/fd"))
@@ -220,8 +235,9 @@ fn fds(daemon: &Child) -> usize {
             dir.filter_map(Result::ok)
                 .filter(|entry| {
                     std::fs::read_link(entry.path()).map_or(true, |to| {
-                        let to = to.to_string_lossy();
-                        to != "anon_inode:inotify" && to != "anon_inode:[timerfd]"
+                        let info = format!("/proc/{pid}/fdinfo/{}", entry.file_name().display());
+                        let info = std::fs::read_to_string(info).unwrap_or_default();
+                        !comes_and_goes(&to.to_string_lossy(), &info)
                     })
                 })
                 .count()
@@ -236,6 +252,29 @@ fn fds(daemon: &Child) -> usize {
         })
         .unwrap_or(false);
     if resolver { count - 2 } else { count }
+}
+
+/// The fd count leaves out the expiry timer and the inotify watch, and
+/// nothing else: a quiet-hours timer (the daemon's `CLOCK_REALTIME` one)
+/// counts, so a leaked one fails the compare. Needs no compositor.
+#[test]
+fn the_fd_count_leaves_out_only_the_expiry_timer_and_the_feed_watch() {
+    use rustix::fd::AsRawFd as _;
+    use rustix::time::{TimerfdClockId, TimerfdFlags, timerfd_create};
+    let seen = |fd: &rustix::fd::OwnedFd| {
+        let raw = fd.as_raw_fd();
+        let link = std::fs::read_link(format!("/proc/self/fd/{raw}")).unwrap();
+        let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{raw}")).unwrap();
+        comes_and_goes(&link.to_string_lossy(), &info)
+    };
+    let expiry = timerfd_create(TimerfdClockId::Monotonic, TimerfdFlags::CLOEXEC).unwrap();
+    let quiet = timerfd_create(TimerfdClockId::Realtime, TimerfdFlags::CLOEXEC).unwrap();
+    let watch = rustix::fs::inotify::init(rustix::fs::inotify::CreateFlags::CLOEXEC).unwrap();
+    let file = std::fs::File::open("/proc/self/stat").unwrap();
+    assert!(seen(&expiry), "the expiry timer comes and goes");
+    assert!(seen(&watch), "the feed's watch comes and goes");
+    assert!(!seen(&quiet), "quiet hours' timer counts");
+    assert!(!seen(&file.into()), "a plain file counts");
 }
 
 fn kill(mut child: Child) {
