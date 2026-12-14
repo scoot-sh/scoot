@@ -19,9 +19,13 @@ ships today, and it has to stand on its own. Gap effects (listed in
 
 A look is judged in one scene shared by every look, the lab's
 `wallpaper-forward` layout preset (its default): one half-width column
-holding a browser over a music player, a terminal floating low beside it,
-one notification and the bar, with about half the output left to the
-wallpaper. The browser shows a studio-craft article, so nothing on it
+holding a browser over a music player, a terminal floating low beside it
+(one gap from the column, and smaller on an output narrower than about
+1600 px), one notification and the bar, with about half the output left
+to the wallpaper. When the wallpaper's subject sits in the left third
+(the look's `[apps.scootlock] text-side` is `right`, or its scene is
+composed `left`), the desktop is mirrored: the column on the right, the
+terminal on its left. The browser shows a studio-craft article, so nothing on it
 repeats a wallpaper's motif. The apps take the look's palette (GTK-style),
 so every look dresses the same desktop. The `classic` preset (a terminal
 over a music player beside a browser, two thirds covered) is the earlier

@@ -9,7 +9,7 @@ import { state, workspace } from "../state"
 import { clampRadius, clampRing, scrollIntoView } from "./layout"
 import { rgba } from "../tokens/color"
 import { tintedRing } from "../tokens/app-color"
-import { placeWindows, useStrip } from "./strip"
+import { placeWindows, subjectSide, useStrip } from "./strip"
 import { cssEasing } from "./motion"
 import { useTheme } from "./theme"
 import Window from "./Window.vue"
@@ -29,7 +29,7 @@ watch(
   { immediate: true },
 )
 
-const windows = computed(() => placeWindows(workspace.value, area.value, widths.value, t.value.desktop.layout.gap))
+const windows = computed(() => placeWindows(workspace.value, area.value, widths.value, t.value.desktop.layout.gap, subjectSide(t.value)))
 
 // The window an agent acts on (gap:agent-presence): the first window of the
 // first column that is not focused, so focus and agent are told apart.
