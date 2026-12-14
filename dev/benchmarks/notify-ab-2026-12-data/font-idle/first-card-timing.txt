@@ -1,0 +1,10 @@
+# load: 1.99 2.34 4.03; font files under /usr/share/fonts: 108
+## fonts read (/usr/share, writable)
+load, resolved file (each burst): median 420 us, p95 557 us, min 341 us (n=200)
+layout+paint one card, cold glyph cache: median 217 us, p95 304 us, min 189 us (n=200)
+layout+paint one card, warm: median 132 us, p95 183 us, min 125 us (n=200)
+load, family walk (start and look change only): median 587 us, p95 739 us, min 490 us (n=200)
+## fonts mapped (0444 root copy on a read-only bind)
+load, resolved file (each burst): median 13 us, p95 30 us, min 11 us (n=200)
+layout+paint one card, cold glyph cache: median 159 us, p95 227 us, min 154 us (n=200)
+layout+paint one card, warm: median 126 us, p95 172 us, min 123 us (n=200)

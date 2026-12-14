@@ -35,12 +35,18 @@
 //! mapping keeps the old inode through both. A disk error reading a mapped
 //! page is a `SIGBUS` too, as it is for the executable's own pages.
 //!
-//! The mapping is never unmapped (the font is loaded once, for the
-//! process's life), which is what makes the `'static` slice sound.
+//! The mapping is never unmapped, which is what makes the `'static` slice
+//! sound. So a file is mapped once ([`reuse_or_map`]): an app that drops
+//! its fonts at idle and loads them again for the next card (scootnotify's
+//! stack), or a re-theme, gets the same mapping back instead of leaving
+//! one more behind each time, and at most [`MAX_MAPPED`] files are ever
+//! mapped. The inode a mapping holds stays allocated while it is mapped,
+//! so its number cannot be reused by another file meanwhile.
 
 use std::io;
 use std::os::fd::AsFd;
 use std::ptr;
+use std::sync::Mutex;
 
 use rustix::fs::{FileType, StatVfsMountFlags, fstat, fstatvfs};
 use rustix::mm::{MapFlags, ProtFlags, mmap};
@@ -94,6 +100,22 @@ pub fn map_if_read_only<F: AsFd>(file: F, max_len: u64) -> io::Result<Option<&'s
     if !may_map(&premises) {
         return Ok(None);
     }
+    let identity = Identity {
+        dev: stat.st_dev,
+        ino: stat.st_ino,
+        len,
+    };
+    // A poisoned lock is a panic elsewhere while it was held, and the
+    // list is only ever pushed whole entries: it is still sound to read.
+    let mut mapped = MAPPED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    reuse_or_map(&mut mapped, identity, || map_whole(file, len))
+}
+
+/// `file`'s first `len` bytes, mapped read-only for the process's life.
+/// Only for a file [`may_map`] allowed, at its `fstat` size.
+fn map_whole(file: std::os::fd::BorrowedFd<'_>, len: usize) -> io::Result<&'static [u8]> {
     // SAFETY: a fresh mapping at an address of the kernel's choosing (null
     // hint, no `MAP_FIXED`), so nothing existing is replaced. `len` is the
     // file's size, non-zero. The file is on a read-only mount, owned by
@@ -117,7 +139,7 @@ pub fn map_if_read_only<F: AsFd>(file: F, max_len: u64) -> io::Result<Option<&'s
     // so the slice is valid for `'static`, and nothing else holds a
     // mutable reference to it.
     let bytes = unsafe { std::slice::from_raw_parts(address.cast::<u8>(), len) };
-    Ok(Some(bytes))
+    Ok(bytes)
 }
 
 /// Whether `statvfs`'s mount flags say read-only. On Linux they are the
@@ -125,4 +147,50 @@ pub fn map_if_read_only<F: AsFd>(file: F, max_len: u64) -> io::Result<Option<&'s
 /// filesystem counts, as NixOS's store is.
 pub fn is_read_only_mount(flags: &StatVfsMountFlags) -> bool {
     flags.contains(StatVfsMountFlags::RDONLY)
+}
+
+/// The most distinct files mapped for the process's life. A font is
+/// mapped once per file however often it is loaded ([`reuse_or_map`]), so
+/// this bounds what loading can ever leave mapped: an app takes a regular
+/// face, a few weights, an italic and a fallback or two, and a re-theme to
+/// another family adds its few. Past it a file is read instead.
+pub const MAX_MAPPED: usize = 32;
+
+/// Which file a mapping holds: its device, inode and size when mapped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Identity {
+    pub dev: u64,
+    pub ino: u64,
+    pub len: usize,
+}
+
+/// Every mapping made so far, by the file it holds. Never shrinks: a
+/// mapping is never unmapped (the module docs), so forgetting one would
+/// only map the file a second time.
+static MAPPED: Mutex<Vec<(Identity, &'static [u8])>> = Mutex::new(Vec::new());
+
+/// The mapping already made for `identity`, else a new one from `map`,
+/// remembered; `Ok(None)` past [`MAX_MAPPED`] distinct files (the caller
+/// reads the file instead). An error from `map` is returned and nothing
+/// is remembered.
+///
+/// A file of the same device and inode at the same size is the same
+/// bytes: a private, never-written mapping reads through to the file's
+/// pages, so the old mapping shows whatever a new one would. Another
+/// size gets its own mapping, so no slice ever reaches past the file's
+/// end as it was when that slice was made.
+pub(crate) fn reuse_or_map(
+    mapped: &mut Vec<(Identity, &'static [u8])>,
+    identity: Identity,
+    map: impl FnOnce() -> io::Result<&'static [u8]>,
+) -> io::Result<Option<&'static [u8]>> {
+    if let Some((_, bytes)) = mapped.iter().find(|(held, _)| *held == identity) {
+        return Ok(Some(bytes));
+    }
+    if mapped.len() >= MAX_MAPPED {
+        return Ok(None);
+    }
+    let bytes = map()?;
+    mapped.push((identity, bytes));
+    Ok(Some(bytes))
 }

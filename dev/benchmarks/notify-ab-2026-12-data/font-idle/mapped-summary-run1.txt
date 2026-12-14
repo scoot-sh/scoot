@@ -1,0 +1,12 @@
+base bursts=0 r1 Rss: 5704 Pss: 3470 Anonymous: 360 font-mappings=2
+final bursts=0 r1 Rss: 5640 Pss: 3476 Anonymous: 356 font-mappings=2
+base bursts=1 r1 Rss: 5832 Pss: 3594 Anonymous: 404 font-mappings=2
+final bursts=1 r1 Rss: 6044 Pss: 3658 Anonymous: 440 font-mappings=2
+base bursts=5 r1 Rss: 5852 Pss: 3399 Anonymous: 420 font-mappings=2
+final bursts=5 r1 Rss: 6048 Pss: 3535 Anonymous: 472 font-mappings=2
+base bursts=0 r2 Rss: 5616 Pss: 3209 Anonymous: 360 font-mappings=2
+final bursts=0 r2 Rss: 5704 Pss: 3400 Anonymous: 364 font-mappings=2
+base bursts=1 r2 Rss: 5884 Pss: 3400 Anonymous: 408 font-mappings=2
+final bursts=1 r2 Rss: 6072 Pss: 3592 Anonymous: 440 font-mappings=2
+base bursts=5 r2 Rss: 5876 Pss: 3333 Anonymous: 420 font-mappings=2
+final bursts=5 r2 Rss: 6132 Pss: 3576 Anonymous: 468 font-mappings=2
