@@ -13,10 +13,22 @@
 // Tests pinning allocations count heap allocations through this
 // (scootbg_mem::count), forwarding everything else to the system
 // allocator. Test-only, Linux-only like the crate it comes from: the
-// shipped binary uses the default.
+// shipped binary uses the one below.
 #[cfg(all(test, target_os = "linux"))]
 #[global_allocator]
 static COUNTING_ALLOC: scootbg_mem::CountingAlloc = scootbg_mem::CountingAlloc;
+
+// The shipped binary gives every block of 128 KiB or more its own mapping,
+// returned to the kernel on free (scootbg's allocator, out of line: the
+// inlined one costs this binary about 60 KB more). The card stack drops its
+// fonts at idle, read whole into the heap off a writable font mount (DejaVu
+// Sans and Bold: 1.4 MB). Under glibc's own allocator the first such free
+// raises its mmap threshold, the next load lands in the heap, and after one
+// card the daemon kept all 1.4 MB again (1,876 kB anonymous at idle, against
+// 440 kB with this; dev/benchmarks/notify-ab-2026-12.md).
+#[cfg(not(test))]
+#[global_allocator]
+static LARGE_ALLOC: scootbg_mem::CompactLargeAlloc = scootbg_mem::CompactLargeAlloc;
 
 use std::borrow::Cow;
 use std::io::Write as _;

@@ -2,12 +2,19 @@
 # The site's look screenshots: one shipped look with its example desktop
 # (docs/examples/LOOK/, copied where each program reads its config, as the
 # Theming page tells a user to), two 1/3 foot columns (a staged fetch
-# printout and a staged code listing, the second focused), the example bar
-# and one notification card, captured with `scoot msg screenshot`.
+# printout and a staged code listing, the second focused; WINDOWS=1 keeps
+# the first alone), the example bar and one notification card, captured
+# with `scoot msg screenshot`.
 #
 # Usage:
 #
 #   sh scripts/look-preview-shot.sh linen /tmp/shots
+#
+# The evergreen add-on's shots take one column, so the fir in its photo's
+# right third stays clear:
+#
+#   LOOKS=addons/looks EX=addons/examples/evergreen WINDOWS=1 \
+#     sh scripts/look-preview-shot.sh evergreen /tmp/shots
 #
 # Writes OUT/LOOK.png at W x H (default 1920x1080). The site files are
 # downscaled from it:
@@ -32,6 +39,9 @@
 #   LOOKS  the directory the look is in (default: looks/ beside this
 #          script); EX, its example desktop (default: docs/examples/LOOK).
 #          An add-on look: LOOKS=addons/looks EX=addons/examples/evergreen
+#   WINDOWS  how many 1/3 foot columns, 2 (default: the fetch printout and
+#          the code listing) or 1 (the fetch printout alone, focused, on
+#          the left, leaving two thirds of the wallpaper bare)
 #   SYMBOLS_FONT  a Nerd Fonts symbols file (SymbolsNerdFont-Regular.ttf;
 #          NixOS: pkgs.nerd-fonts.symbols-only), added as the bar's
 #          fallback-fonts as the example bar.toml says to; without it the
@@ -45,7 +55,8 @@
 # it started and removes the scratch dir.
 set -eu
 LOOK=${1:?look name}; OUT=${2:?output dir}
-W=${W:-1920}; H=${H:-1080}; CLOCK=${CLOCK:-20:32}
+W=${W:-1920}; H=${H:-1080}; CLOCK=${CLOCK:-20:32}; WINDOWS=${WINDOWS:-2}
+case "$WINDOWS" in 1|2) ;; *) echo "look-preview-shot: WINDOWS takes 1 or 2"; exit 2 ;; esac
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${BIN:-$REPO/target/debug}
 LOOKS=${LOOKS:-$REPO/looks}
@@ -184,7 +195,7 @@ term() { # text file
   sleep 0.3
 }
 term "$RT/fetch.txt"
-term "$RT/code.txt"
+[ "$WINDOWS" = 1 ] || term "$RT/code.txt"
 
 # The body is the card's text, so its ~ stays literal.
 # shellcheck disable=SC2088

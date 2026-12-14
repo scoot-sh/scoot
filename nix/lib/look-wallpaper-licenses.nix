@@ -7,7 +7,9 @@
 # own MIT license. The lab's music covers (lab/src/scene/clients/covers/,
 # CC0 1.0) fall under the same list, and lab/scripts/check-bundle.mjs
 # refuses a cover under any licence outside it. Both are free in nixpkgs'
-# sense, so neither package needs `allowUnfree`.
+# sense. The docs site also shows two screenshots of the evergreen add-on
+# over its Unsplash License photo (NOTICE), which this list does not name,
+# so its license metadata is incomplete for those.
 { lib }:
 [
   lib.licenses.cc-by-40

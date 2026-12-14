@@ -149,13 +149,13 @@ nothing installs it unless you ask. There is one:
 
 | Look | Ring / background | Wallpaper | |
 |---|---|---|---|
-| [`evergreen`](https://github.com/scoot-sh/scoot/tree/main/addons/looks/evergreen) | pine `#2b8a55` ring, mint-pine `#5cc58a` accent, on near-black `#121212` | a lone fir on a white snowfield ("snowy pine", photo by Cristina Gottardi, [Unsplash License](https://unsplash.com/license)) | ![The evergreen look's chrome: a near-black capsule bar over two near-black terminal columns and a pine-green focus ring, over a flat snow-grey fill standing in for the photo](../../../assets/evergreen-preview.webp) |
+| [`evergreen`](https://github.com/scoot-sh/scoot/tree/main/addons/looks/evergreen) | pine `#2b8a55` ring, mint-pine `#5cc58a` accent, on near-black `#121212` | a lone fir on a white snowfield ("snowy pine", photo by Cristina Gottardi, [Unsplash License](https://unsplash.com/license)) | ![The evergreen look: a near-black capsule bar and one near-black terminal column with a pine-green focus ring on the left third, beside a lone fir on a white snowfield](../../../assets/evergreen-preview.webp) |
 
 evergreen is high contrast: near-black bar, windows, popups, launcher and
 notifications over bright snow, text at 15.7:1, and one green. Its polarity
 is `dark`, because polarity describes the chrome, not the wallpaper. The
-preview above shows the chrome over the look's fill, not the photo: this
-site carries only free images.
+preview above has one window a third of the screen wide, so the fir in the
+photo's right third stays in view.
 
 The Unsplash License lets anyone use and share the photo, but it is not a
 free licence: it forbids selling it unmodified and compiling photos into a

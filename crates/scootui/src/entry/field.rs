@@ -8,9 +8,10 @@
 //!   frosted tint) with a hairline and no ring; active (a key typed, or any
 //!   state past [`PasswordFieldState::Idle`]) the full fill, lifted
 //!   [`REVEAL_LIFT`], with the contact shadow.
-//! - Focused, the crisp ring in place of the hairline: [`RING`]'s 2 px
-//!   at a 2 px offset (the field's own fill in the gap) and its 1 px
-//!   `background` halo. `urgent` when the attempt failed, `dim` while
+//! - Focused, the crisp ring in place of the hairline: the controls'
+//!   [`FocusRing`], [`RING`](crate::surface::auth::RING)'s 2 px at a 2 px
+//!   offset (the field's own fill in the gap) and its 1 px `background`
+//!   halo, faded in and out. `urgent` when the attempt failed, `dim` while
 //!   checking.
 //! - The mask: filled circles ([`DOT`] on a [`DOT_STEP`] step),
 //!   left-aligned after the field's lead, one per character of the entry;
@@ -45,7 +46,9 @@ use super::field_glyph::{Glyph, draw_arc, draw_disc, draw_glyph, scale as scale_
 use super::field_motion::FieldMotion;
 use super::field_text;
 use super::line::Entry;
+use super::maths::{spinner_frames, spun_turn};
 use super::password::PasswordEntry;
+use super::ring::FocusRing;
 use super::secret::SecretStore;
 use crate::color::Color;
 use crate::motion::Curve;
@@ -54,8 +57,7 @@ use crate::region::Rect;
 use crate::surface::FROSTED;
 use crate::surface::auth::{
     BUSY_DELAY_MS, BUSY_STOP_MS, CARET, DOT_FADE, FIELD_LIFT, MESSAGE_LINE, REST_FILL_PCT,
-    REVEAL_LIFT, RING, RING_WIDTH_HIGH_CONTRAST, SPINNER_ARC_DEG, SPINNER_FPS, SPINNER_REV_MS,
-    SPINNER_STROKE,
+    REVEAL_LIFT, SPINNER_ARC_DEG, SPINNER_REV_MS, SPINNER_STROKE,
 };
 use crate::text::Text;
 use crate::theme::{StateColors, Theme};
@@ -342,14 +344,10 @@ pub fn shake_offset(elapsed_ms: u32, reduced_motion: bool) -> f32 {
     }
 }
 
-/// The spinner's frames per turn: [`SPINNER_FPS`] over [`SPINNER_REV_MS`].
-pub(super) fn spinner_frames() -> u32 {
-    (SPINNER_REV_MS * SPINNER_FPS).div_ceil(1000).max(1)
-}
-
 /// The spinner's turn, in degrees, `elapsed_ms` into checking: `None`
 /// before [`BUSY_DELAY_MS`] (a quick answer never flashes one), stepped
-/// at [`SPINNER_FPS`] (one turn per [`SPINNER_REV_MS`]) until
+/// at [`SPINNER_FPS`](crate::surface::auth::SPINNER_FPS) (one turn per
+/// [`SPINNER_REV_MS`], the buttons' step too) until
 /// [`BUSY_STOP_MS`], then 0 (the static arc: animation is bounded even
 /// when PAM hangs).
 pub fn spinner_turn(elapsed_ms: u32) -> Option<f32> {
@@ -359,10 +357,7 @@ pub fn spinner_turn(elapsed_ms: u32) -> Option<f32> {
     if elapsed_ms >= BUSY_STOP_MS {
         return Some(0.0);
     }
-    let frames = spinner_frames();
-    let spun = u64::from(elapsed_ms - BUSY_DELAY_MS);
-    let frame = (spun * u64::from(frames) / u64::from(SPINNER_REV_MS)) % u64::from(frames);
-    Some(frame as f32 * 360.0 / frames as f32)
+    Some(spun_turn(elapsed_ms - BUSY_DELAY_MS))
 }
 
 /// What the mask shows of an entry, for [`FieldGeometry::keystroke_damage`]
@@ -626,28 +621,12 @@ impl FieldPainter {
                 Some((from, mix)) => from.mix(target, unit(mix)),
                 None => target,
             };
-            let width = g.px(if s.high_contrast {
-                RING_WIDTH_HIGH_CONTRAST
-            } else {
-                RING.width
-            });
-            let (offset, halo) = (g.px(RING.offset), g.px(RING.halo));
-            // The gap (the field's own fill), the ring, the halo: each a
-            // stroke on the box grown by its outer reach, as the lab's
-            // box-shadow spreads.
-            let gap = grow(field, offset);
-            let gap_alpha = scale_alpha(s.fill_alpha(1.0), ring_alpha);
-            canvas.stroke_rounded(gap, radius + offset, offset, fill, gap_alpha);
-            let band = grow(field, offset + width);
-            canvas.stroke_rounded(band, radius + offset + width, width, tone, ring_alpha);
-            let outer = grow(field, offset + width + halo);
-            canvas.stroke_rounded(
-                outer,
-                radius + offset + width + halo,
-                halo,
-                s.background,
-                scale_alpha(RING.halo_alpha, ring_alpha),
-            );
+            let ring = FocusRing {
+                tone,
+                gap: fill,
+                gap_alpha: s.fill_alpha(1.0),
+            };
+            ring.paint_faded(canvas, field, radius, s, g.scale(), ring_alpha);
         }
         if ring_alpha < 255 {
             let hairline = if s.high_contrast {
@@ -897,16 +876,4 @@ pub(super) fn spinner_wake(elapsed_ms: u32) -> Option<u32> {
     let wake = (next - spun).min(u64::from(BUSY_STOP_MS - elapsed_ms));
     // At most one frame, so the narrowing cannot truncate.
     Some(wake.max(1) as u32)
-}
-
-/// `rect` grown by `by` on every side (saturating at the canvas origin).
-fn grow(rect: Rect, by: u32) -> Rect {
-    let x = rect.x.saturating_sub(by);
-    let y = rect.y.saturating_sub(by);
-    Rect {
-        x,
-        y,
-        width: rect.x.saturating_add(rect.width).saturating_add(by) - x,
-        height: rect.y.saturating_add(rect.height).saturating_add(by) - y,
-    }
 }

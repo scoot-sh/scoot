@@ -112,6 +112,10 @@ const PER_KEY = ["palette", "opacity", "shape", "effects", "cursor"] as const
 const WHOLE = ["terminal", "wallpaper", "icons", "night"] as const
 const META = ["title", "description", "polarity", "license", "preview"] as const
 
+/** The locker's app table and the key that names its text column's side (resolved.rs LOCK_APP, LOCK_TEXT_SIDE). */
+export const LOCK_APP = "scootlock"
+export const LOCK_TEXT_SIDE = "text-side"
+
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
 /**
@@ -120,6 +124,9 @@ const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
  * the leaf tables, `fonts.files`/`fonts.nix`, `apps.<app>` and
  * `targets.<name>` merge per key, `[terminal]`, `[wallpaper]`, `[icons]`
  * and `[night]` are replaced whole, and an empty `credits` keeps the base's.
+ * A child that sets `[wallpaper]` drops the base's `credits`, `license` and
+ * `[apps.scootlock] text-side` unless it states its own: they described the
+ * base's picture.
  */
 export function resolveExtends(look: Look, catalog: (name: string) => Look | undefined, chain: string[] = []): Look {
   if (!look.extends) return look
@@ -143,6 +150,13 @@ export function resolveExtends(look: Look, catalog: (name: string) => Look | und
   for (const [app, table] of Object.entries(child.apps)) merged.apps[app] = { ...(hasOwn(merged.apps, app) ? merged.apps[app] : {}), ...table }
   for (const [name, table] of Object.entries(child.targets)) merged.targets[name] = { ...(hasOwn(merged.targets, name) ? merged.targets[name] : {}), ...table }
   if (child.lab) merged.lab = { ...merged.lab, ...child.lab }
+  if (child.wallpaper !== undefined) {
+    if (!child.credits?.length) delete merged.credits
+    if (child.license === undefined) delete merged.license
+    const lock = hasOwn(merged.apps, LOCK_APP) ? merged.apps[LOCK_APP] : undefined
+    const ownSide = hasOwn(child.apps, LOCK_APP) && hasOwn(child.apps[LOCK_APP]!, LOCK_TEXT_SIDE)
+    if (lock && !ownSide) delete lock[LOCK_TEXT_SIDE]
+  }
   delete merged.extends
   return merged
 }

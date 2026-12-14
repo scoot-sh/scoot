@@ -192,16 +192,31 @@ describe("over a base (--base)", () => {
       const oldRoles = ["background", "foreground", "dim", "accent", "urgent", "surface", "border", "accent-fg"].map((k) => base.palette[k as PaletteRole].toLowerCase())
       for (const [app, table] of Object.entries(base.look.apps))
         for (const [key, value] of Object.entries(table)) {
-          const now = look.apps[app]![key]
+          const now = look.apps[app]?.[key]
           if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) {
             if (oldRoles.includes(value.toLowerCase())) expect(roles, `${app}.${key}`).toContain(now)
             else if (lchFromHex(value).c < NEUTRAL_CHROMA) expect(lchFromHex(now as string).c, `${app}.${key}`).toBeLessThanOrEqual(0.05)
             else expect(Object.values(generated.palette), `${app}.${key}`).toContain(now)
-          } else if (key !== "bar.opacity") expect(now).toEqual(value)
+          } else if (app === "scootlock" && key === "text-side") expect(now, "the base's lock side described its picture").toBeUndefined()
+          else if (key !== "bar.opacity") expect(now).toEqual(value)
         }
       expect(look.wallpaper).toEqual({ image: "from-test.png", mode: "fill" })
       // The base's scene would draw instead of the image: it is gone.
       expect(look.lab?.["wallpaper-scene"]).toBeUndefined()
+    }
+  })
+
+  it("drops the base's lock text-side, credits and licence, as from_image/tests.rs does", () => {
+    // The shipped bases set the lock text opposite their own picture's
+    // subject; a look made over another image has a subject nobody knows.
+    for (const name of ["afterglow", "linen"]) {
+      const base = baseOf(name)
+      expect(base.look.apps.scootlock?.["text-side"], `the premise: ${name} sets a lock side`).toBeDefined()
+      expect(base.look.credits?.length, `the premise: ${name} credits its art`).toBeGreaterThan(0)
+      const { look } = lookFromPixels(pixelsOf(CASES[0]!.pixels), { name: "from-test", file: "x.png", source: "x" }, base)
+      expect(look.apps.scootlock ?? {}, name).not.toHaveProperty("text-side")
+      expect(look.credits, name).toBeUndefined()
+      expect(look.license, name).toBeUndefined()
     }
   })
 

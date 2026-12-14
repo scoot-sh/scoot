@@ -137,5 +137,9 @@ class RepoRules(unittest.TestCase):
         self.repo.write("NOTICE", "addons/looks/evergreen/wallpaper.webp is under the Unsplash License.\n\nsite/src/assets/x.png is MIT.\n")
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
+    def test_notice_crediting_site_screenshots_of_an_add_on_look_under_the_unsplash_license_passes(self):
+        self.repo.write("NOTICE", "Two screenshots show the evergreen add-on look (addons/looks/evergreen/):\nsite/src/assets/evergreen-preview.webp, under the Unsplash License.\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+
 if __name__ == "__main__":
     unittest.main()

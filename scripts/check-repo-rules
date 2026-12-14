@@ -9,6 +9,8 @@
 - NOTICE credits no file under site/ or lab/ under the Unsplash License:
   the docs site's and the lab's packages declare only free licences
   (nix/lib/look-wallpaper-licenses.nix), and nixpkgs counts it unfree.
+  The one exception is a paragraph about an add-on look (it names
+  addons/looks/): the docs site shows screenshots of one on purpose.
 
 Usage: scripts/check-repo-rules [repo-root]
 """
@@ -36,6 +38,8 @@ NAMED_PATH_SCOPE = ("crates/", "scripts/", "lab/", "site/", "nix/", "packaging/"
 # A NOTICE paragraph that names the Unsplash License, and the paths it names
 # in the packages that declare only MIT and free art licences.
 UNSPLASH_LICENSE = re.compile(r"Unsplash\s+License", re.IGNORECASE)
+# An add-on look's screenshots may show its Unsplash License photo.
+ADDON_LOOK = re.compile(r"(?<![\w/.-])addons/looks/")
 FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])((?:site|lab)/[\w./*-]+)")
 
 NIXPKGS_REV = re.compile(r"NixOS/nixpkgs[/?](?:rev=)?([0-9a-f]{40})")
@@ -154,7 +158,7 @@ def check_ci_ok(root):
 def check_notice_licenses(root):
     text = read_text(root, "NOTICE") or ""
     for paragraph in re.split(r"\n\s*\n", text):
-        if not UNSPLASH_LICENSE.search(paragraph):
+        if not UNSPLASH_LICENSE.search(paragraph) or ADDON_LOOK.search(paragraph):
             continue
         for path in FREE_ONLY_PATH.findall(paragraph):
             path = path.rstrip(".,")

@@ -23,10 +23,11 @@
 
 use super::button::{
     ButtonKind, ButtonPainter, ButtonView, ControlState, WHITE, contact_shadow, control_alpha,
-    grown, hairline_alpha, reach, shadow_ink,
+    hairline_alpha, reach, shadow_ink,
 };
 use super::field::FieldStyle;
 use super::icon_button::{IconButtonPainter, IconButtonView, union};
+use super::maths::grown;
 use super::power::{ConfirmFocus, PowerAction, PowerActions};
 use super::ring::{clamp_scale, px};
 use crate::paint::{Canvas, Shadow, Span};

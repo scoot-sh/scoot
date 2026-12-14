@@ -33,20 +33,20 @@
 //! # What it assumes, and where that stops holding
 //!
 //! The blend toward the ring color is right wherever the ring really is the
-//! color outside the corner. Two places it is approximate, both
-//! sub-pixel:
+//! color outside the corner. One place it is approximate, sub-pixel:
 //!
 //! - A ring so thin at the diagonal that one pixel holds the window's edge
 //!   *and* the ring's outer edge (about 1.4 physical pixels or less): the
 //!   fringe paints that pixel's whole uncovered part ring, where part of it
 //!   is really the gap behind the ring.
-//! - A translucent ring color: the uncovered part of an edge pixel shows the
-//!   ring over the window instead of the ring over what is behind the
-//!   window.
 //!
-//! A window with no ring around it gets no fringe and keeps the staircase
-//! cut ([`CornerMask::staircase`]): the color outside its corners is
-//! unknown. See `Decorations::corners`, which decides.
+//! A translucent ring gets no fringe at all. What
+//! shows outside such a corner is the ring over whatever is behind the
+//! window, which no image painted here can know, so the window blends its
+//! own edge pixels over the ring instead (`blend.rs`). A window with no
+//! ring around it gets no fringe either and keeps the staircase cut
+//! ([`CornerMask::staircase`]): the color outside its corners is unknown.
+//! See `Decorations::corners`, which decides.
 
 use std::sync::Arc;
 

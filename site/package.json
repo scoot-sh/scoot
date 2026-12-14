@@ -9,6 +9,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "node ./scripts/check-llms.mjs",
+    "check-lockfile": "node ./scripts/check-lockfile.mjs",
     "check-md-links": "node ./scripts/check-md-links.mjs",
     "test-check-md-links": "node ./scripts/test-check-md-links.mjs",
     "check-assets": "node ./scripts/check-assets.mjs",
@@ -17,12 +18,12 @@
     "test-mdx-twin": "node ./scripts/test-mdx-twin.mjs",
     "test-nix": "node ./scripts/check-nix.mjs",
     "test-tour-hero": "node ./scripts/test-tour-hero.mjs",
-    "verify": "astro build && node ./scripts/check-llms.mjs && node ./scripts/check-md-links.mjs && node ./scripts/test-check-md-links.mjs && node ./scripts/check-assets.mjs && node ./scripts/test-check-assets.mjs && node ./scripts/test-snippets.mjs && node ./scripts/test-mdx-twin.mjs && node ./scripts/check-nix.mjs && node ./scripts/test-tour-hero.mjs && sh ./scripts/test-install.sh",
+    "verify": "astro build && node ./scripts/check-llms.mjs && node ./scripts/check-lockfile.mjs && node ./scripts/check-md-links.mjs && node ./scripts/test-check-md-links.mjs && node ./scripts/check-assets.mjs && node ./scripts/test-check-assets.mjs && node ./scripts/test-snippets.mjs && node ./scripts/test-mdx-twin.mjs && node ./scripts/check-nix.mjs && node ./scripts/test-tour-hero.mjs && sh ./scripts/test-install.sh",
     "test-install": "sh ./scripts/test-install.sh"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.42.5",
-    "astro": "7.4.7",
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.4.14",
     "sharp": "^0.35.5",
     "starlight-llms-txt": "0.12.0"
   },

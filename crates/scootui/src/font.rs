@@ -263,6 +263,13 @@ pub struct Spec<'a> {
     /// `font-file`), tried before any directory is read. Ignored when
     /// `given` is set.
     pub file: Option<&'a Path>,
+    /// A bold file found with `file`'s family away from it ([`Resolved::bold`]),
+    /// used when `file` loads: what an app that builds its text again
+    /// passes so that the family's directories are not walked again.
+    pub bold_file: Option<&'a Path>,
+    /// `file` is one an earlier build resolved ([`Resolved::regular`]),
+    /// not the look's own `font-file`: a note about it says so.
+    pub resolved: bool,
     /// The look's family, looked for in the font directories when no file
     /// is given or the file cannot be used. Empty: none.
     pub family: &'a str,
@@ -293,6 +300,8 @@ impl Default for Spec<'_> {
         Self {
             given: None,
             file: None,
+            bold_file: None,
+            resolved: false,
             family: "",
             fallbacks: &[],
             body: REGULAR,
@@ -316,12 +325,33 @@ pub fn text_with(spec: &Spec<'_>) -> Result<(Text, Option<String>), Error> {
     build(spec, family::font_dirs)
 }
 
+/// The files a text was built from: the regular face's, and a bold file
+/// the family search found away from it. An app that builds the same text
+/// again later (scootnotify's stack, for each burst of cards) passes them
+/// back as [`Spec::file`] and [`Spec::bold_file`], so the font directories
+/// are walked once, not on every build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    pub regular: PathBuf,
+    pub bold: Option<PathBuf>,
+}
+
 /// [`text_with`] looking for the family in the directories `dirs` lists,
 /// asked only if the walk is needed.
 fn build(
     spec: &Spec<'_>,
     dirs: impl FnOnce() -> Vec<PathBuf>,
 ) -> Result<(Text, Option<String>), Error> {
+    text_resolved_in(spec, dirs).map(|(text, note, _)| (text, note))
+}
+
+/// [`text_with`] looking for the family in the directories `dirs` lists
+/// (asked only if the walk is needed; [`family::font_dirs`] is the usual
+/// list), also saying which files it used ([`Resolved`]).
+pub fn text_resolved_in(
+    spec: &Spec<'_>,
+    dirs: impl FnOnce() -> Vec<PathBuf>,
+) -> Result<(Text, Option<String>, Resolved), Error> {
     let looked_up = spec.given.is_none();
     let mut dirs = Dirs {
         list: Some(dirs),
@@ -344,9 +374,17 @@ fn build(
     let mut bold_path = None;
     if looked_up && let Some(file) = spec.file {
         match load(file) {
-            Ok(font) => primary = Some(font),
+            Ok(font) => {
+                primary = Some(font);
+                bold_path = spec.bold_file.map(Path::to_path_buf);
+            }
             Err(error) => notes.push(format!(
-                "the look's font file {}: {error}{}",
+                "{} {}: {error}{}",
+                if spec.resolved {
+                    "the font file found earlier for the look"
+                } else {
+                    "the look's font file"
+                },
                 file.display(),
                 if spec.family.is_empty() {
                     String::new()
@@ -388,6 +426,10 @@ fn build(
             other => other,
         })?,
     };
+    let resolved = Resolved {
+        regular: primary.path.clone(),
+        bold: bold_path.clone(),
+    };
     let regular = primary.regular_weight();
     let mut loaded = faces::load(&primary, regular, bold_path.as_deref(), &wanted);
     let display = match display_family(spec, looked_up, &mut dirs, &mut notes) {
@@ -424,7 +466,7 @@ fn build(
         };
         format!("{}{tail}", notes.join("; "))
     });
-    Ok((text, note))
+    Ok((text, note, resolved))
 }
 
 /// The font directories, listed at most once and only when asked.

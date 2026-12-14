@@ -119,6 +119,7 @@ mod icon_button;
 mod icon_glyph;
 mod line;
 mod list;
+mod maths;
 mod message;
 mod paint;
 mod password;
@@ -158,6 +159,8 @@ mod field_text_tests;
 #[cfg(test)]
 mod goldens;
 #[cfg(test)]
+mod maths_tests;
+#[cfg(test)]
 mod message_tests;
 #[cfg(test)]
 mod password_tests;
@@ -171,6 +174,8 @@ mod picker_tests;
 mod power_paint_tests;
 #[cfg(test)]
 mod power_tests;
+#[cfg(test)]
+mod ring_spinner_goldens;
 #[cfg(test)]
 mod round_tests;
 #[cfg(test)]

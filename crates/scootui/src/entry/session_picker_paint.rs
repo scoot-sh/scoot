@@ -21,10 +21,11 @@
 //! names' glyphs are cached.
 
 use super::button::{
-    BLACK, WHITE, contact_shadow, control_alpha, grown, hairline_alpha, reach, shadow_ink,
+    BLACK, WHITE, contact_shadow, control_alpha, hairline_alpha, reach, shadow_ink,
 };
 use super::field::FieldStyle;
 use super::icon_glyph::{AuthIcon, draw_icon};
+use super::maths::grown;
 use super::ring::{FocusRing, clamp_scale, px};
 use super::session_picker::{NO_SESSIONS, SessionPicker};
 use crate::class::MAX_TEXT;

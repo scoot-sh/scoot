@@ -39,10 +39,10 @@ is afterglow):
 <div class="looks">
 <a href="./scoot/theming/"><img src="./looks/afterglow-480.webp" alt="The afterglow look: dark cards and a gold ring over a low sun on rust rock under a violet sky" loading="lazy" decoding="async" /><span>afterglow (default)</span></a>
 <a href="./scoot/theming/"><img src="./looks/linen-480.webp" alt="The linen look: cloud-white windows and violet ink over a lilac cloudy sky" loading="lazy" decoding="async" /><span>linen</span></a>
-<a href="./scoot/theming/#add-on-looks"><img src="./looks/evergreen-480.webp" alt="The evergreen add-on look's chrome: a near-black bar and terminals and a pine-green ring over a flat snow-grey fill standing in for its photo" loading="lazy" decoding="async" /><span>evergreen (add-on)</span></a>
+<a href="./scoot/theming/#add-on-looks"><img src="./looks/evergreen-480.webp" alt="The evergreen add-on look: a near-black bar and one near-black terminal with a pine-green ring on the left third, beside a lone fir on a white snowfield" loading="lazy" decoding="async" /><span>evergreen (add-on)</span></a>
 </div>
 
-*Wallpapers: afterglow, [ESO/M. Kornmesser](https://www.eso.org/public/images/eso1629a/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); linen, photo by [Rodion Kutsaiev](https://unsplash.com/photos/8P-uQaTd8rw), [CC0](https://creativecommons.org/publicdomain/zero/1.0/); both cropped and mirrored. evergreen is an [add-on](./scoot/theming.md#add-on-looks) that wears "snowy pine", a photo by [Cristina Gottardi](https://unsplash.com/photos/4L-AyDJM-yM) under the [Unsplash License](https://unsplash.com/license), which is not free, so it is shown here over its fill.*
+*Wallpapers: afterglow, [ESO/M. Kornmesser](https://www.eso.org/public/images/eso1629a/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); linen, photo by [Rodion Kutsaiev](https://unsplash.com/photos/8P-uQaTd8rw), [CC0](https://creativecommons.org/publicdomain/zero/1.0/); both cropped and mirrored. evergreen is an [add-on](./scoot/theming.md#add-on-looks) that wears "snowy pine", a photo by [Cristina Gottardi](https://unsplash.com/photos/4L-AyDJM-yM) under the [Unsplash License](https://unsplash.com/license), which is not free.*
 
 To make your own, open the [design lab](https://www.scoot.sh/lab/) in a browser: pick colors and fonts, generate a wallpaper, and export the look ([how to use it](./scoot/theming.md#make-a-look)).
 

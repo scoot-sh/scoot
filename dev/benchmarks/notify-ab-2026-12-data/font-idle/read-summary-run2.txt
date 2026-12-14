@@ -1,0 +1,12 @@
+base c0 r1 Rss: 6508 Pss: 4848 Anonymous: 1804 
+final c0 r1 Rss: 5076 Pss: 3556 Anonymous: 344 
+base c1 r1 Rss: 6768 Pss: 5076 Anonymous: 1848 
+final c1 r1 Rss: 5588 Pss: 3897 Anonymous: 444 
+base c0 r2 Rss: 6572 Pss: 4912 Anonymous: 1800 
+final c0 r2 Rss: 5124 Pss: 3542 Anonymous: 348 
+base c1 r2 Rss: 6744 Pss: 5076 Anonymous: 1844 
+final c1 r2 Rss: 5504 Pss: 3822 Anonymous: 440 
+base c0 r3 Rss: 6648 Pss: 5008 Anonymous: 1808 
+final c0 r3 Rss: 5100 Pss: 3525 Anonymous: 352 
+base c1 r3 Rss: 6772 Pss: 5093 Anonymous: 1844 
+final c1 r3 Rss: 5492 Pss: 3794 Anonymous: 436 

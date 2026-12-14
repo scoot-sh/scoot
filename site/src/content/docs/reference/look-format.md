@@ -268,7 +268,10 @@ the next popup or tooltip it draws.
 ## extends
 
 `extends` names a source look. Every token inherits; `[apps.*]` and the
-font carriers merge per key; `[wallpaper]` swaps as one unit. Resolution
+font carriers merge per key; `[wallpaper]` swaps as one unit. A child
+that sets `[wallpaper]` drops the base's `credits`, `license` and
+`[apps.scootlock] text-side` unless it sets its own, since they describe
+the base's picture. Resolution
 refuses unknown names, cycles, chains deeper than 8, and an installed
 base. A rendered look has no `extends`.
 

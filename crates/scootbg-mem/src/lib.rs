@@ -5,7 +5,8 @@
 //! to end:
 //!
 //! - [`alloc`]: the global allocator that gives every block of 128 KiB or
-//!   more its own mapping, so freed heap goes back to the kernel;
+//!   more its own mapping, so freed heap goes back to the kernel, and the
+//!   same out of line for a binary whose size counts (scootnotify);
 //! - [`shm`]: the sealed-memfd buffer behind a `wl_shm` pool, with the
 //!   fd closed once the compositor has its own copy;
 //! - [`zeroed`]: a zeroed byte buffer that is both fallible and committed
@@ -54,7 +55,7 @@ pub mod shm;
 pub mod wipe;
 pub mod zeroed;
 
-pub use alloc::LargeAlloc;
+pub use alloc::{CompactLargeAlloc, LargeAlloc};
 pub use count::{CountingAlloc, count_allocations, refuse_from};
 #[cfg(feature = "locked")]
 pub use locked::{LockedRegion, Protection};

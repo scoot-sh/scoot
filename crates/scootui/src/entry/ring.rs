@@ -8,9 +8,12 @@
 //!
 //! Buttons and icon buttons draw it only after keyboard navigation
 //! ([`AuthChain::ring_on`](super::AuthChain::ring_on)); the password field
-//! draws its own whenever it is active.
+//! draws it, faded in and out ([`FocusRing::paint_faded`]), whenever it is
+//! active.
 
 use super::field::FieldStyle;
+use super::field_glyph::scale as scale_alpha;
+use super::maths::grow;
 use crate::color::Color;
 use crate::paint::Canvas;
 use crate::region::Rect;
@@ -56,7 +59,7 @@ impl FocusRing {
 
     /// Draws the ring around `control` (rounded by `radius`), in `style`'s
     /// `background` halo and its high-contrast width, at `scale`. Clipped
-    /// to the canvas; allocates nothing.
+    /// to the canvas; allocates nothing. [`Self::paint_faded`] at 255.
     ///
     /// Place `control` at least [`Self::reach`] from the canvas's top and
     /// left edges, as every auth layout does: nearer, each layer's box
@@ -70,6 +73,24 @@ impl FocusRing {
         style: &FieldStyle,
         scale: f32,
     ) {
+        self.paint_faded(canvas, control, radius, style, scale, 255);
+    }
+
+    /// [`Self::paint`] with every layer's alpha scaled by `fade` (0 to
+    /// 255): the password field's ring as it fades in and out. 0 draws
+    /// nothing.
+    pub fn paint_faded(
+        &self,
+        canvas: &mut Canvas<'_>,
+        control: Rect,
+        radius: u32,
+        style: &FieldStyle,
+        scale: f32,
+        fade: u8,
+    ) {
+        if fade == 0 {
+            return;
+        }
         let scale = clamp_scale(scale);
         let width = px(
             if style.high_contrast {
@@ -81,28 +102,17 @@ impl FocusRing {
         );
         let (offset, halo) = (px(RING.offset, scale), px(RING.halo, scale));
         let gap = grow(control, offset);
-        canvas.stroke_rounded(gap, radius + offset, offset, self.gap, self.gap_alpha);
+        let gap_alpha = scale_alpha(self.gap_alpha, fade);
+        canvas.stroke_rounded(gap, radius + offset, offset, self.gap, gap_alpha);
         let ring = grow(control, offset + width);
-        canvas.stroke_rounded(ring, radius + offset + width, width, self.tone, 255);
+        canvas.stroke_rounded(ring, radius + offset + width, width, self.tone, fade);
         let outer = grow(control, offset + width + halo);
         canvas.stroke_rounded(
             outer,
             radius + offset + width + halo,
             halo,
             style.background,
-            RING.halo_alpha,
+            scale_alpha(RING.halo_alpha, fade),
         );
-    }
-}
-
-/// `rect` grown by `by` on every side (saturating at the canvas origin).
-pub(super) fn grow(rect: Rect, by: u32) -> Rect {
-    let x = rect.x.saturating_sub(by);
-    let y = rect.y.saturating_sub(by);
-    Rect {
-        x,
-        y,
-        width: rect.x.saturating_add(rect.width).saturating_add(by) - x,
-        height: rect.y.saturating_add(rect.height).saturating_add(by) - y,
     }
 }

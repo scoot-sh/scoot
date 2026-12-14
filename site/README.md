@@ -32,6 +32,7 @@ is Starlight-aware and adds no UI chrome. It has no per-page Markdown, so
 | Command | Fails when |
 |---|---|
 | `pnpm check` | `llms.txt` misses a page, a `.md` twin is missing or empty, a linked bundle 404s, or an `.mdx` twin keeps JSX, an unclosed wrapper or an unterminated fence |
+| `pnpm check-lockfile` | `pnpm-lock.yaml` resolves more than one `@astrojs/markdown-satteri` or `@astrojs/internal-helpers`, so `.mdx` pages would render through a different markdown pipeline from `.md` pages (the `@astrojs/mdx` override in `pnpm-workspace.yaml` says why it is pinned) |
 | `pnpm check-md-links` | a built HTML page links a raw `.md` twin, a page link resolves to no page, or a `#fragment` names no `id`. The `.md` → page rewrite runs on `*.html` only, so twins and bundles keep `.md` links for agents |
 | `pnpm check-assets` | a CSS `url()` or an HTML `src`/`href`/`srcset`/`poster` names an asset (image, video, font, CSS/JS) missing from `dist/` (Vite exits 0 on a missing font or image, so nothing else catches it) |
 | `pnpm test-snippets` | a `toml` block doesn't parse, an `sh` block fails `bash -n`, or the "color"/"compositor" wording rules break |

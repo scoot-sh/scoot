@@ -18,7 +18,9 @@
 //!   covered pixels are drawn, and the fringe above them blends the ring
 //!   color back in at `255 - coverage` (see `fringe.rs`). The ring's inner
 //!   edge is this same cut, so window and ring tile the corner with no gap
-//!   and no overlap.
+//!   and no overlap. (Under a translucent ring the window is cut at
+//!   [`CornerMask::full`] instead and draws these pixels at their coverage,
+//!   over the ring: see `blend.rs`.)
 //! - [`CornerMask::full`]: the full-coverage cut (the first pixel wholly
 //!   inside). Past it, coverage is 255: the ring paint and the fringe build
 //!   stop evaluating the curve there.
@@ -153,6 +155,21 @@ pub struct CornerMask {
     /// pixels `smooth(r)..full(r)` start at `partial_start[r]`.
     partial: Box<[u8]>,
     partial_start: Box<[u32]>,
+    /// The same partly covered pixels as corner-local `(x, y, coverage)`,
+    /// ordered by coverage: what a window drawn at its coverage walks, one
+    /// draw per run of equal steps (see `rounded/blend.rs`). Empty for an
+    /// offset mask, which no window is cut by.
+    by_coverage: Box<[EdgePixel]>,
+}
+
+/// One partly covered corner pixel, in corner-local coordinates (row `y`
+/// counted from the outer edge, `x` in from the side edge, as every cut
+/// here), with its coverage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EdgePixel {
+    pub x: i32,
+    pub y: i32,
+    pub coverage: u8,
 }
 
 impl CornerMask {
@@ -191,6 +208,7 @@ impl CornerMask {
             full: Box::default(),
             partial: Box::default(),
             partial_start: Box::default(),
+            by_coverage: Box::default(),
         };
         if offset > 0 {
             mask.build_offset_tables();
@@ -220,9 +238,27 @@ impl CornerMask {
             partial_start.push(u32::try_from(partial.len()).unwrap_or(u32::MAX));
             partial.extend((mask.smooth(row)..mask.full(row)).map(|x| mask.raw_coverage(x, row)));
         }
+        let mut by_coverage: Vec<EdgePixel> = (0..radius)
+            .flat_map(|y| {
+                let mask = &mask;
+                (mask.smooth(y)..mask.full(y)).map(move |x| EdgePixel {
+                    x,
+                    y,
+                    coverage: mask.raw_coverage(x, y),
+                })
+            })
+            .collect();
+        by_coverage.sort_unstable_by_key(|pixel| (pixel.coverage, pixel.y, pixel.x));
+        mask.by_coverage = by_coverage.into_boxed_slice();
         mask.partial = partial.into_boxed_slice();
         mask.partial_start = partial_start.into_boxed_slice();
         mask
+    }
+
+    /// Every partly covered pixel of the corner, ordered by coverage (see
+    /// [`EdgePixel`]). Empty for an offset mask.
+    pub fn by_coverage(&self) -> &[EdgePixel] {
+        &self.by_coverage
     }
 
     /// The corner's extent in physical pixels (what it was built for).

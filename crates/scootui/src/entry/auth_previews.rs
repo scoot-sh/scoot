@@ -4,12 +4,10 @@
 //! checking fields with their rows), for a side-by-side at the same scale.
 //! Not a check: run by hand with `SCOOTUI_PREVIEW_DIR` set (and
 //! `SCOOTUI_PREVIEW_FONT` to a font file, else the first well-known one;
-//! the family's 300, 500 and 600 faces load beside it, from the static
-//! files named for them when it is one, and the faces found are printed).
+//! the family's 300, 500 and 600 faces load beside it, as an app's do,
+//! and the faces found are printed).
 
 use std::path::{Path, PathBuf};
-
-use ab_glyph::{FontArc, FontVec};
 
 use super::clock::{ClockAlign, ClockLayout, ClockPainter, ClockTime, ClockView, HourCycle};
 use super::field::{FieldPainter, FieldStyle, FieldView, PasswordFieldState};
@@ -113,21 +111,7 @@ pub(super) fn preview_text() -> Option<(PathBuf, Text)> {
         weights: &[300, 500, 600],
         ..Spec::default()
     };
-    let (mut text, note) = text_with(&spec).unwrap();
-    // The loader reads at most two static faces into the heap; a family
-    // of static files named for their weights ("Inter-Regular.otf") gets
-    // all three here, as a mapped or variable one does at run time.
-    if let Some(regular) = font.as_deref().and_then(Path::to_str)
-        && regular.contains("Regular")
-    {
-        for (weight, name) in [(300, "Light"), (500, "Medium"), (600, "SemiBold")] {
-            let Ok(bytes) = std::fs::read(regular.replace("Regular", name)) else {
-                continue;
-            };
-            let face = FontArc::new(FontVec::try_from_vec(bytes).unwrap());
-            text = text.with_face(weight, false, face);
-        }
-    }
+    let (text, note) = text_with(&spec).unwrap();
     let faces: Vec<_> = text.faces().collect();
     eprintln!(
         "font {font:?}: faces {faces:?}; weight 600 draws {}{}",

@@ -116,6 +116,20 @@ site/src/assets/screencast-chooser.webp under afterglow) show those
 wallpapers under the licences above; everything else in them is under
 this repository's MIT license.
 
+Two screenshots show the evergreen add-on look (addons/looks/evergreen/)
+and its wallpaper: site/public/looks/evergreen-480.webp and
+site/src/assets/evergreen-preview.webp. The wallpaper is "snowy pine" by
+Cristina Gottardi (https://unsplash.com/photos/4L-AyDJM-yM), published on
+Unsplash on 18 February 2018 and free to use under the Unsplash License
+(https://unsplash.com/license), which allows downloading, copying,
+modifying and distributing it, including commercially and without
+attribution, but not selling it without significant modification or
+compiling images to build a similar or competing service. The photo stays
+under that license wherever a screenshot showing it is redistributed;
+everything else in those two screenshots is under this repository's MIT
+license. The photo files themselves are not part of any default scoot
+output (addons/looks/evergreen/credits.json).
+
 ----------------------------------------------------------------------------
 
 The built-in cursors are Mocu, "a modest xcursor theme" by Severin Meyer:

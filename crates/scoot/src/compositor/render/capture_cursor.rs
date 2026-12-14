@@ -334,7 +334,7 @@ impl CursorPatch {
 render_elements! {
     pub(super) PatchElement<R> where R: ImportAll + ImportMem;
     Moved = RelocateRenderElement<Elements<R>>,
-    Rounded = Rounded<RelocateRenderElement<WaylandSurfaceRenderElement<R>>>,
+    Rounded = Rounded<WaylandSurfaceRenderElement<R>>,
 }
 
 fn relocate<R>(element: Elements<R>, by: Point<i32, Physical>) -> PatchElement<R>
