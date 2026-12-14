@@ -7,7 +7,7 @@
 import { computed, watch } from "vue"
 import { state, workspace } from "../state"
 import { clampRadius, clampRing, scrollIntoView } from "./layout"
-import { rgba } from "../tokens/color"
+import { rgba, splitAlpha } from "../tokens/color"
 import { tintedRing } from "../tokens/app-color"
 import { placeWindows, subjectSide, useStrip } from "./strip"
 import { cssEasing } from "./motion"
@@ -42,12 +42,16 @@ const agentTarget = computed(() => windows.value.find((w) => !w.focused)?.key ??
 // neighbor. An outer box-shadow paints nothing inside its own box, as the
 // compositor cuts the glow to the window. Keyed by window, so it snaps to
 // the newly focused window as the ring does rather than sliding there.
+// Native scales the premultiplied ring pixel, so a `#rrggbbaa` ring glows
+// in its tinted RGB at its alpha times that, and one with alpha 0 not at all.
 const glow = computed(() => {
   const th = t.value
   const c = th.comp
   const f = windows.value.find((w) => w.focused)
   if (!f || c.ringGlow <= 0 || clampRing(c.ringWidth, th.desktop.layout.gap) <= 0) return null
-  const color = tintedRing(c.activeColor, f.model.app, c.ringTint)
+  const { hex, alpha } = splitAlpha(c.activeColor)
+  if (alpha === 0) return null
+  const color = tintedRing(hex, f.model.app, c.ringTint)
   return {
     key: `glow-${f.key}`,
     style: {
@@ -56,7 +60,7 @@ const glow = computed(() => {
       width: `${f.rect.w}px`,
       height: `${f.rect.h}px`,
       borderRadius: `${clampRadius(c.cornerRadius, f.rect.w, f.rect.h)}px`,
-      boxShadow: `0 0 12px 1px ${rgba(color, c.ringGlow * 0.55)}`,
+      boxShadow: `0 0 12px 1px ${rgba(color, (alpha / 255) * c.ringGlow * 0.55)}`,
       transition: anim.value,
     },
   }
