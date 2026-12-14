@@ -40,6 +40,26 @@ fn lookalikes() -> UserPicker {
     ])
 }
 
+/// Long look-alike logins (`KitSheet.vue`'s `longLookalikes`): three
+/// service accounts under one name, two differing only in their last
+/// digit and one only by a zero width space, all too wide for the row.
+fn long_lookalikes() -> UserPicker {
+    UserPicker::listed([
+        (
+            "build-runner.integration-pipeline.worker-0001",
+            "Build runner",
+        ),
+        (
+            "build-runner.integration-pipeline.worker-0002",
+            "Build runner",
+        ),
+        (
+            "build-runner.integration-pipeline.worker-0001\u{200b}",
+            "Build runner",
+        ),
+    ])
+}
+
 /// A soft radial picture, standing in for an AccountsService icon.
 fn picture() -> AvatarPicture {
     let side = 96u32;
@@ -121,17 +141,24 @@ fn write_picker_previews() {
         }
 
         // The look-alikes: the closed row on the revealed login, and the
-        // open menu.
-        for (name, chosen, downs) in [
-            ("users-row-lookalike", 2, 0),
-            ("users-menu-lookalike", 2, 1),
+        // open menu; then long ones, whose lines are cut.
+        for (name, chosen, downs, long) in [
+            ("users-row-lookalike", 2, 0, false),
+            ("users-menu-lookalike", 2, 1, false),
+            ("users-row-long-lookalike", 2, 0, true),
+            ("users-menu-long-lookalike", 2, 1, true),
         ] {
-            let mut picker = lookalikes();
+            let mut picker = if long {
+                long_lookalikes()
+            } else {
+                lookalikes()
+            };
             picker.pick(chosen);
             for _ in 0..downs {
                 picker.key(KEY_DOWN, none, "");
             }
             let mut painter = UserPickerPainter::new(look.style, SCALE);
+            picker.prepare_login_lines(&painter, &text);
             image(&dir, name, &look, wh, |canvas| {
                 painter.paint(canvas, &mut text, &picker, &UserPickerView::default(), m, m);
             });

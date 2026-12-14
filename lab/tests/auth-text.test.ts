@@ -146,7 +146,7 @@ describe("revealText (the login line: twin of scootui::bound_text::reveal_into)"
   it("reveals every control, format, whitespace and default-ignorable character and nothing visible", async () => {
     const { revealText } = await import("../src/scene/auth/text")
     // The runtime's own Unicode tables: the twins' explicit lists must cover them.
-    const hidden = /[\p{Cc}\p{Cf}\p{White_Space}\p{Default_Ignorable_Code_Point}\u3164\u115f\u1160\uffa0\u2800\u2039\u203a]/u
+    const hidden = /[\p{Cc}\p{Cf}\p{White_Space}\p{Default_Ignorable_Code_Point}\u3164\u115f\u1160\uffa0\u2800\u2039\u203a\u2026]/u
     for (let cp = 0; cp <= 0x10ffff; cp++) {
       if (cp >= 0xd800 && cp <= 0xdfff) continue
       const ch = String.fromCodePoint(cp)

@@ -443,7 +443,17 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   fillers folded), every row involved shows its login under the name, on
   the closed row as well as in the menu. That login line never strips a
   character: an invisible, format, bidi, control or whitespace character
-  draws as `‹U+200B›` (`revealText`, the twin of scootui's `reveal_into`).
+  draws as `‹U+200B›` (`revealText`, the twin of scootui's `reveal_into`),
+  and so does a login's own `…`, so a `…` there is always a cut. Too wide
+  for its row, the line is cut around what tells it apart: its first six
+  characters, then each place it first differs from another flagged login
+  and its first escape, two characters before each, as many as fit in 21
+  characters, each skipped run one `…` (`login-line.ts`, the twin of
+  scootui's `login_line`). The lines are checked as they will draw: if
+  two flagged rows would still draw the same line (many look-alikes, or
+  logins made of invisibles), the picker lists nobody and shows the typed
+  `Username` field instead (`fitLines`). A login listed twice (NSS can
+  return one user from two sources) is one row, the first.
   "Other…" is last and asks for a typed name. The
   chosen user is its raw login (`lab.setGreeter({ user: "sam" })`), Other…
   is `"\u0000other"`. A name counts as typed when it was typed (no list, or

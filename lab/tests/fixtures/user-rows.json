@@ -1,5 +1,5 @@
 {
- "comment": "userRows (lab/src/scene/auth/user-rows.ts) and scootui's UserPicker::set_users read these cases: each user is [login, full name], each row [title, login line].",
+ "comment": "userRows (lab/src/scene/auth/user-rows.ts) and scootui's UserPicker::set_users read these cases: each user is [login, full name], each row [title, login line, cut login line]; a row of two has a cut line equal to its login line. An expected null means two rows would draw the same login line, so the picker lists nobody and offers the typed name.",
  "cases": [
   {
    "name": "a name equal to another user's login is caught when that user has a name of their own",
@@ -177,7 +177,7 @@
    "expected": [
     [
      "Olive",
-     "other\u2026"
+     "other\u2039U+2026\u203a"
     ],
     [
      "Ada",
@@ -196,7 +196,7 @@
    "expected": [
     [
      "Other\u2026",
-     "Other\u2026"
+     "Other\u2039U+2026\u203a"
     ]
    ]
   },
@@ -265,7 +265,8 @@
     ],
     [
      "Admin",
-     "ad\u2039U+2039\u203aU+200B\u2039U+203A\u203amin"
+     "ad\u2039U+2039\u203aU+200B\u2039U+203A\u203amin",
+     "ad\u2039U+2039\u203aU+200B\u2026"
     ]
    ]
   },
@@ -364,6 +365,246 @@
    "expected": [
     [
      "ada",
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "two long logins that differ only past the cut keep where they differ",
+   "users": [
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1",
+     "Same"
+    ],
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2",
+     "Same"
+    ]
+   ],
+   "expected": [
+    [
+     "Same",
+     "xxxxxx\u2026xx1"
+    ],
+    [
+     "Same",
+     "xxxxxx\u2026xx2"
+    ]
+   ]
+  },
+  {
+   "name": "a long login and the same with a zero width space keep the escape when cut",
+   "users": [
+    [
+     "abcdefghijklmnopqrstuvwxyz0123456789ABCD",
+     "Same"
+    ],
+    [
+     "abcdefghijklmnopqrstuvwxyz0123456789ABCD\u200b",
+     "Same"
+    ]
+   ],
+   "expected": [
+    [
+     "Same",
+     "abcdefghijklmnopqrstuvwxyz0123456789ABCD",
+     "abcdef\u2026CD"
+    ],
+    [
+     "Same",
+     "abcdefghijklmnopqrstuvwxyz0123456789ABCD\u2039U+200B\u203a",
+     "abcdef\u2026CD\u2039U+200B\u203a"
+    ]
+   ]
+  },
+  {
+   "name": "a difference in the middle of four long logins stays when cut",
+   "users": [
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1",
+     "Same"
+    ],
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1",
+     "Same"
+    ],
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2",
+     "Same"
+    ],
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2",
+     "Same"
+    ]
+   ],
+   "expected": [
+    [
+     "Same",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1",
+     "xxxxxx\u2026xxa\u2026xx1"
+    ],
+    [
+     "Same",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1",
+     "xxxxxx\u2026xxb\u2026xx1"
+    ],
+    [
+     "Same",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2",
+     "xxxxxx\u2026xxa\u2026xx2"
+    ],
+    [
+     "Same",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2",
+     "xxxxxx\u2026xxb\u2026xx2"
+    ]
+   ]
+  },
+  {
+   "name": "a lone flagged long login keeps its first escape when cut",
+   "users": [
+    [
+     "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u200bzzzzzzzzzz",
+     "Other\u2026"
+    ],
+    [
+     "ada",
+     "Ada"
+    ]
+   ],
+   "expected": [
+    [
+     "Other\u2026",
+     "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2039U+200B\u203azzzzzzzzzz",
+     "yyyyyy\u2026yy\u2039U+200B\u203azzz\u2026"
+    ],
+    [
+     "Ada",
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "a login's own ellipsis is revealed, so no cut reads as it",
+   "users": [
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1",
+     "Same"
+    ],
+    [
+     "xxxxxx\u2026xx1",
+     "Same"
+    ]
+   ],
+   "expected": [
+    [
+     "Same",
+     "xxxxxxxxxxxxxxxxxxxx\u2026"
+    ],
+    [
+     "Same",
+     "xxxxxx\u2039U+2026\u203axx1"
+    ]
+   ]
+  },
+  {
+   "name": "a long name is checked against logins in full, not as its title's cut",
+   "users": [
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Root"
+    ],
+    [
+     "mallory",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ],
+   "expected": [
+    [
+     "Root",
+     "aaaaaaaaaaaaaaaaaaaa\u2026"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2026",
+     "mallory"
+    ]
+   ]
+  },
+  {
+   "name": "rows that run out of room before they differ fall back to typed",
+   "users": [
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ]
+   ],
+   "expected": null
+  },
+  {
+   "name": "escape-heavy rows whose lines overflow fall back to typed",
+   "users": [
+    [
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b",
+     "Same"
+    ],
+    [
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200c",
+     "Same"
+    ],
+    [
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200c\u200b",
+     "Same"
+    ],
+    [
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200c\u200c",
+     "Same"
+    ]
+   ],
+   "expected": null
+  },
+  {
+   "name": "the same login listed twice is one row, not a look-alike",
+   "users": [
+    [
+     "jdoe",
+     "Jane Doe"
+    ],
+    [
+     "jdoe",
+     "Jane Doe"
+    ],
+    [
+     "ada",
+     "Ada"
+    ]
+   ],
+   "expected": [
+    [
+     "Jane Doe",
+     ""
+    ],
+    [
+     "Ada",
      ""
     ]
    ]

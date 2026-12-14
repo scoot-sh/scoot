@@ -16,7 +16,13 @@
 //   ringed; Left/Right (or Up/Down) move, letters jump, Enter goes on.
 //
 // "Other…" is always last: a "+" tile.
-import { computed, nextTick, ref, watch } from "vue"
+//
+// A flagged row's login line draws as fitted to the narrowest row
+// (user-rows.ts fitLines, with the browser's text metrics): whole where it
+// fits, else its cut line. When two rows would still draw the same line,
+// the picker lists nobody and shows the typed name instead, whatever
+// `mode` asks for.
+import { computed, nextTick, onMounted, ref, watch } from "vue"
 import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_NAME_MAX, USER_ROWS_SHOWN } from "../../tokens/auth"
 import { contrastRatio, mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
@@ -25,7 +31,8 @@ import AuthGlyph from "./AuthGlyph.vue"
 import Avatar from "./Avatar.vue"
 import FocusRing from "./FocusRing.vue"
 import { useAuthTheme } from "./theme"
-import { OTHER_TITLE, userRows } from "./user-rows"
+import { LINE_SIZE } from "./login-line"
+import { emWidth, fitLines, OTHER_TITLE, userRows } from "./user-rows"
 import { OTHER_USER, type AuthUser } from "./types"
 
 const props = withDefaults(
@@ -50,14 +57,50 @@ const root = ref<HTMLElement | null>(null)
 defineExpose({ focus: () => root.value?.querySelector<HTMLElement>("[data-chain]")?.focus({ focusVisible: true } as FocusOptions) })
 
 const OTHER = OTHER_USER
+// The login line's width as drawn: the browser's text metrics, in the
+// picker's font once it is mounted; without a DOM (the SSR tests), one em
+// a character, as the native picker fits before its painter measures.
+const mounted = ref(false)
+// Bumped when a web font finishes loading, so the lines are measured again
+// in the face they draw in.
+const fontsLoaded = ref(0)
+onMounted(() => {
+  mounted.value = true
+  document.fonts?.ready.then(() => fontsLoaded.value++)
+  document.fonts?.addEventListener?.("loadingdone", () => fontsLoaded.value++)
+})
+let canvas: CanvasRenderingContext2D | null | undefined
+function measureLine(): (line: string) => number {
+  const size = a.value.px(LINE_SIZE)
+  void fontsLoaded.value
+  if (typeof document === "undefined") return (l) => emWidth(l, size)
+  canvas ??= document.createElement("canvas").getContext("2d")
+  const ctx = canvas
+  if (!ctx) return (l) => emWidth(l, size)
+  const family = mounted.value && root.value ? getComputedStyle(root.value).fontFamily : "sans-serif"
+  ctx.font = `400 ${size}px ${family}`
+  return (l) => ctx.measureText(l).width
+}
+/** The rows with their drawn lines, or null when two would draw alike. */
+const fitted = computed(() => fitLines(userRows(props.users), a.value.px(USER_NAME_MAX), measureLine()))
+/** The mode drawn: typed when the list is held back, and kept typed while a name is typed into it (a re-measure never swaps who signs in). */
+let held = false
+const shownMode = computed(() => {
+  if (props.mode === "typed") return "typed"
+  held = fitted.value === null || (held && props.typed !== "")
+  return held ? "typed" : props.mode
+})
 const entries = computed(() => {
-  const rows = userRows(props.users).map((r, i) => ({
-    // The identity is the raw login; bounded text is for display only.
-    key: props.users[i]!.user,
-    user: props.users[i]! as AuthUser | null,
+  // One row per login (user-rows.ts drops a repeated login, first wins).
+  const byLogin = new Map<string, AuthUser>()
+  for (const u of props.users) if (!byLogin.has(u.user)) byLogin.set(u.user, u)
+  const rows = (fitted.value ?? []).map((r) => ({
     ...r,
+    // The identity is the raw login; bounded text is for display only.
+    key: r.user,
+    user: byLogin.get(r.user)! as AuthUser | null,
   }))
-  return [...rows, { key: OTHER, user: null as AuthUser | null, title: OTHER_TITLE, sub: "" }]
+  return [...rows, { key: OTHER, user: null as AuthUser | null, title: OTHER_TITLE, sub: "", cut: "", line: "" }]
 })
 const index = computed(() => Math.max(0, entries.value.findIndex((e) => e.key === props.selected)))
 const chosen = computed(() => entries.value[index.value]!)
@@ -199,8 +242,8 @@ const inputStyle = computed(() => {
 </script>
 
 <template>
-  <div ref="root" class="picker" :class="[`picker-${mode}`, { reduced: a.reduced }]">
-    <template v-if="mode === 'typed'">
+  <div ref="root" class="picker" :class="[`picker-${shownMode}`, { reduced: a.reduced }]">
+    <template v-if="shownMode === 'typed'">
       <input
         class="name-input"
         :style="inputStyle"
@@ -220,7 +263,7 @@ const inputStyle = computed(() => {
       <FocusRing :visible="forceFocus || inputFocus" :gap="a.fieldFill" :radius="`${a.px(FIELD_HEIGHT) / 2}px`" />
     </template>
 
-    <template v-else-if="mode === 'menu'">
+    <template v-else-if="shownMode === 'menu'">
       <button
         type="button"
         class="who"
@@ -243,7 +286,7 @@ const inputStyle = computed(() => {
              In the foreground ink: the backdrop's scrim is solved for it, and dim falls under 4.5:1 there. -->
         <span class="who-text" :style="{ maxWidth: `${a.px(USER_NAME_MAX)}px` }">
           <span class="name" :style="{ fontSize: `${a.px(20)}px`, lineHeight: chosen.sub ? `${a.px(24)}px` : undefined, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
-          <span v-if="chosen.sub" class="sub" :style="{ fontSize: `${a.px(12)}px`, lineHeight: `${a.px(15)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.sub }}</span>
+          <span v-if="chosen.sub" class="sub" :style="{ fontSize: `${a.px(LINE_SIZE)}px`, lineHeight: `${a.px(15)}px`, color: a.fg }" data-ink :data-ink-color="a.fg">{{ chosen.line }}</span>
         </span>
         <span class="chev" :style="{ color: a.fg, transform: open && !a.reduced ? 'rotate(180deg)' : 'none' }"><AuthGlyph name="chevron" :size="a.px(16)" :stroke="1.7" /></span>
         <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(AVATAR_SMALL + 8) / 2}px`" />
@@ -256,7 +299,7 @@ const inputStyle = computed(() => {
               <span v-else class="plus" :style="{ width: `${a.px(32)}px`, height: `${a.px(32)}px`, color: a.fg, boxShadow: `inset 0 0 0 1px ${a.hairline}` }"><AuthGlyph name="plus" :size="a.px(16)" /></span>
               <span class="names">
                 <span class="title" :style="{ fontSize: `${a.px(15)}px`, color: a.fg }">{{ e.title }}</span>
-                <span v-if="e.sub" class="sub" :style="{ fontSize: `${a.px(12)}px`, color: subInk(i) }">{{ e.sub }}</span>
+                <span v-if="e.sub" class="sub" :style="{ fontSize: `${a.px(LINE_SIZE)}px`, color: subInk(i) }">{{ e.line }}</span>
               </span>
               <AuthGlyph v-if="i === index" name="check" :size="a.px(16)" :stroke="1.8" :style="{ color: a.accent }" />
             </div>
@@ -299,7 +342,7 @@ const inputStyle = computed(() => {
         <FocusRing :visible="forceFocus || focusVisible" gap="transparent" :radius="`${a.px(BIG + 12) / 2}px`" class="row-ring" :style="{ inset: `-${a.px(6)}px` }" />
       </div>
       <span class="name chosen-name" :style="{ fontSize: `${a.px(20)}px`, color: a.fg, marginTop: `${a.px(14)}px` }" data-ink :data-ink-color="a.fg">{{ chosen.title }}</span>
-      <span v-if="chosen.sub" class="sub" :style="{ fontSize: `${a.px(12)}px`, color: a.fg, marginTop: `${a.px(2)}px` }" data-ink :data-ink-color="a.fg">{{ chosen.sub }}</span>
+      <span v-if="chosen.sub" class="sub" :style="{ fontSize: `${a.px(LINE_SIZE)}px`, color: a.fg, marginTop: `${a.px(2)}px` }" data-ink :data-ink-color="a.fg">{{ chosen.line }}</span>
     </template>
   </div>
 </template>

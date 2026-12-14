@@ -57,6 +57,16 @@ const lookalikes = [
   { user: "ad\u200bmin", name: "Admin" },
 ]
 const lookalikesOpen = ref(false)
+// Long look-alikes (picker_previews.rs's long_lookalikes): three service
+// accounts under one name, two differing only in their last digit and one
+// only by a zero width space, all too wide for the row: each line is cut
+// around where it differs.
+const longLookalikes = [
+  { user: "build-runner.integration-pipeline.worker-0001", name: "Build runner" },
+  { user: "build-runner.integration-pipeline.worker-0002", name: "Build runner" },
+  { user: "build-runner.integration-pipeline.worker-0001\u200b", name: "Build runner" },
+]
+const longLookalikesOpen = ref(false)
 
 // The live focus chain: its own little screen state and stand-in PAM.
 const chainKit = reactive<AuthKitState>({
@@ -221,6 +231,8 @@ const failing = computed(() => authReport.inks.filter((i) => i.ratio < i.need).l
         <div class="menu-demo"><UserPicker :users="many" selected="sam2" mode="menu" :open="true" :rows="4" /></div>
         <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">look-alikes · the login shows, on the closed row too, invisibles revealed</span>
         <UserPicker v-model:open="lookalikesOpen" :users="lookalikes" :selected="lookalikes[2]!.user" mode="menu" />
+        <span class="lbl" :style="label" data-ink :data-ink-color="a.fg" :data-ink-alpha="label.opacity">long look-alikes · a line too wide keeps where it differs</span>
+        <UserPicker v-model:open="longLookalikesOpen" :users="longLookalikes" :selected="longLookalikes[2]!.user" mode="menu" />
       </section>
 
       <section class="c c5">

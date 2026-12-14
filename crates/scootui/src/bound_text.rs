@@ -24,7 +24,8 @@
 //!
 //! One text strips nothing: the user picker's login line, which tells two
 //! users apart. [`reveal_into`] draws each invisible, format, bidi,
-//! control or whitespace character in it as a visible `‹U+XXXX›`.
+//! control or whitespace character in it, and its own `…`, as a visible
+//! `‹U+XXXX›`, so a `…` on that line is always a cut.
 
 #[cfg(test)]
 mod tests;
@@ -308,15 +309,27 @@ fn format(c: char) -> bool {
 /// characters (Cf: the bidi controls, ZWSP, ZWJ, the soft hyphen, the tag
 /// block...), White_Space (the ASCII space too), the rest of
 /// Default_Ignorable_Code_Point (variation selectors, CGJ, the Hangul
-/// fillers) and the Braille blank; and the escape's own brackets, so a
-/// login that spells an escape out never reads as one.
-fn revealed(c: char) -> bool {
+/// fillers) and the Braille blank; the escape's own brackets, so a login
+/// that spells an escape out never reads as one; and the ellipsis, so a
+/// login never reads as a cut one.
+pub(crate) fn revealed(c: char) -> bool {
     c.is_control()
         || c.is_whitespace()
         || default_ignorable(c)
         || blank(c)
         || format(c)
-        || matches!(c, OPEN | CLOSE)
+        || matches!(c, OPEN | CLOSE | ELLIPSIS)
+}
+
+/// One character of a login line onto the end of `out`: itself, or its
+/// `‹U+XXXX›` escape when it is [`revealed`].
+pub(crate) fn reveal_char(c: char, out: &mut String) {
+    use std::fmt::Write;
+    if revealed(c) {
+        let _ = write!(out, "{OPEN}U+{:04X}{CLOSE}", c as u32);
+    } else {
+        out.push(c);
+    }
 }
 
 /// An escape's brackets: the single guillemets, which Inter, DejaVu and
@@ -338,17 +351,12 @@ const CLOSE: char = '\u{203a}';
 /// `lab/tests/fixtures/reveal.json`. Run when the list arrives, never per
 /// frame.
 pub fn reveal_into(text: &str, max_bytes: usize, out: &mut String) {
-    use std::fmt::Write;
     out.clear();
     let room = max_bytes.checked_sub(ELLIPSIS.len_utf8());
     // The longest prefix so far that leaves room for the ellipsis.
     let mut mark = 0;
     for c in text.chars() {
-        if revealed(c) {
-            let _ = write!(out, "{OPEN}U+{:04X}{CLOSE}", c as u32);
-        } else {
-            out.push(c);
-        }
+        reveal_char(c, out);
         if out.len() > max_bytes {
             out.truncate(mark);
             match room {

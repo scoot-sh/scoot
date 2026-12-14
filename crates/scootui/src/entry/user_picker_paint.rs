@@ -8,9 +8,10 @@
 //!   plus tile), the name at 20 px in `foreground` (cut with an ellipsis
 //!   past [`NAME_MAX`]) over the login at 12 px in `foreground` (the
 //!   backdrop's scrim is solved for it; `dim` falls short) whenever the
-//!   menu row shows it (a look-alike), and a quiet chevron at 70 %, which points up
-//!   while the menu is open (at once: the lab turns it in 160 ms, and not
-//!   at all under reduced motion). Keyboard focus rings the whole row.
+//!   menu row shows it (a look-alike), and a quiet chevron at 70 %, which
+//!   points up while the menu is open (at once: the lab turns it in
+//!   160 ms, and not at all under reduced motion). Keyboard focus rings
+//!   the whole row.
 //! - The menu, open, [`MENU_GAP`] under the avatar: a
 //!   [`FIELD_WIDTH`]-wide panel of the control fill at the frosted tint
 //!   with a hairline, the lit top edge on a dark look and a deep shadow
@@ -21,6 +22,11 @@
 //!   shown, it scrolls with [`LIST_FADE`] fade masks on the edges that
 //!   have more beyond them.
 //!
+//! A login line, on either row, draws as fitted to the narrowest row
+//! ([`UserPicker::prepare_login_lines`]): whole where it fits, else its cut
+//! line, which keeps where it differs from the other flagged logins.
+//! When two would draw alike the picker is typed, and this draws nothing.
+//!
 //! [`UserPickerPainter::new`] builds the avatars' and the menu's shadow
 //! tables and the fade masks' scratch once per look and scale;
 //! [`UserPickerPainter::paint`] allocates nothing once the names' glyphs
@@ -30,6 +36,7 @@ use super::avatar::AvatarPainter;
 use super::button::{WHITE, contact_shadow, control_alpha, hairline_alpha, reach, shadow_ink};
 use super::field::FieldStyle;
 use super::icon_glyph::{AuthIcon, draw_icon};
+use super::login_line::LINE_SIZE;
 use super::maths::grown;
 use super::ring::{FocusRing, clamp_scale, px};
 use super::user_picker::{OTHER_TITLE, UserPicker};
@@ -76,7 +83,7 @@ const MENU_ROW_PAD: u32 = 10;
 const TITLE_SIZE: u32 = 15;
 const TITLE_WEIGHT: u16 = 500;
 const TITLE_LINE: u32 = 18;
-const SUB_SIZE: u32 = 12;
+const SUB_SIZE: u32 = LINE_SIZE;
 const SUB_WEIGHT: u16 = 400;
 const SUB_LINE: u32 = 15;
 /// The check on the chosen row: size and stroke.
@@ -166,18 +173,41 @@ impl UserPickerPainter {
         Run::new(self.px(SUB_SIZE) as f32).with_face(Face::weight(SUB_WEIGHT))
     }
 
+    /// A menu row's text room, in device pixels, for a row `width` wide:
+    /// less its pads, the avatar and its gap, and on the chosen row the
+    /// check and its gap. Each term rounds to pixels on its own, as the
+    /// paint places them.
+    fn menu_text_room(&self, width: u32, chosen: bool) -> u32 {
+        let pad = self.px(MENU_ROW_PAD);
+        let fixed = 2 * pad + self.menu_avatar.diameter() + self.px(ROW_GAP);
+        let check = if chosen {
+            self.px(CHECK) + self.px(ROW_GAP)
+        } else {
+            0
+        };
+        width.saturating_sub(fixed + check)
+    }
+
+    /// The narrowest room a login line draws in, in device pixels: the
+    /// closed row's name room or the chosen menu row's, whichever is
+    /// less at this scale (rounding can make either the smaller).
+    pub(super) fn login_line_room(&self) -> u32 {
+        let list = self.px(FIELD_WIDTH).saturating_sub(2 * self.px(ROW_INSET));
+        self.px(NAME_MAX).min(self.menu_text_room(list, true))
+    }
+
     /// The row's text as drawn: the chosen user's title, or "Other…", and
-    /// the login line under it (empty when the menu row shows none).
-    fn row_text(picker: &UserPicker) -> (&str, &str) {
+    /// its fitted login line (empty when it shows none).
+    fn row_text<'p>(&self, picker: &'p UserPicker) -> (&'p str, &'p str) {
         picker
             .chosen_user()
-            .map_or((OTHER_TITLE, ""), |u| (u.title(), u.sub()))
+            .map_or((OTHER_TITLE, ""), |u| (u.title(), u.line()))
     }
 
     /// The row's text width: the wider of the title and its login line,
     /// at most [`NAME_MAX`].
     fn name_width(&self, text: &Text, picker: &UserPicker) -> u32 {
-        let (name, sub) = Self::row_text(picker);
+        let (name, sub) = self.row_text(picker);
         let mut wide = text.measure_run(None, name, self.name_run());
         if !sub.is_empty() {
             wide = wide.max(text.measure_run(None, sub, self.sub_run()));
@@ -365,7 +395,7 @@ impl UserPickerPainter {
                 self.paint_plus(canvas, d, PLUS_ROW, true, x, y);
             }
         }
-        let (name, sub) = Self::row_text(picker);
+        let (name, sub) = self.row_text(picker);
         let run = self.name_run();
         let left = x.saturating_add(d + self.px(ROW_GAP));
         let room = self.px(NAME_MAX);
@@ -585,14 +615,9 @@ impl UserPickerPainter {
             );
         }
         let left = ax + d + self.px(ROW_GAP);
-        let end = if chosen {
-            right.saturating_sub(check + self.px(ROW_GAP))
-        } else {
-            right
-        };
-        let room = end.saturating_sub(left);
+        let room = self.menu_text_room(row.width, chosen);
         let (title, sub) = match user {
-            Some(u) => (u.title(), u.sub()),
+            Some(u) => (u.title(), u.line()),
             None => (OTHER_TITLE, ""),
         };
         let title_run = Run::new(self.px(TITLE_SIZE) as f32).with_face(Face::weight(TITLE_WEIGHT));
@@ -657,5 +682,18 @@ impl UserPicker {
                 user.avatar_mut().prepare(d);
             }
         }
+    }
+
+    /// Fits every login line to the narrowest room it draws in (the
+    /// closed row's [`NAME_MAX`] or the chosen menu row's) as
+    /// `text` draws it for `painter` ([`UserPicker::fit_login_lines`]):
+    /// the paint then draws each as fixed here, and a list whose rows
+    /// would draw alike falls back to the typed name. Allocates; run when
+    /// the list, the look or the scale changes, never per frame.
+    pub fn prepare_login_lines(&mut self, painter: &UserPickerPainter, text: &Text) {
+        let run = painter.sub_run();
+        self.fit_login_lines(painter.login_line_room(), |line| {
+            text.measure_run(None, line, run)
+        });
     }
 }
