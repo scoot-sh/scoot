@@ -141,7 +141,9 @@ pub struct View {
     pub error: Option<String>,
     /// Looks whose wallpaper sample is still decoding.
     pub thumbs_pending: usize,
-    /// No sample is pending and a frame showing them all is on screen.
+    /// No sample is pending and the last frame committed shows them all
+    /// with the current focus: false from a focus move until its frame is
+    /// drawn.
     pub thumbs_drawn: bool,
     pub looks: Vec<LookView>,
     /// The focused look's wallpapers, its own first.

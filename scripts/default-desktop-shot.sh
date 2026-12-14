@@ -377,7 +377,7 @@ if [ "${PICKER:-}" = 1 ]; then
       i=$((i + 1))
       [ $i -lt "${THUMBS_WAIT:-600}" ] || {
         echo "default-desktop-shot: the picker's thumbnails were not drawn in time"
-        scootlaunch --looks-msg state; cat "$RT/picker.log"; exit 1
+        scootlaunch --looks-msg state || true; cat "$RT/picker.log"; exit 1
       }
       sleep 0.1
     done
