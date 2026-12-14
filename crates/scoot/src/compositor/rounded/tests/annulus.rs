@@ -96,6 +96,7 @@ fn assert_annulus_on_fixture(
         ring,
         bg,
         fringe,
+        at_alpha: true,
     };
     // Every pixel of the eight corner squares, plus a 5px margin around the
     // outer ones (a wedge would sit there), against the model: the band is
@@ -629,6 +630,7 @@ fn overlapping_strips_do_not_double_blend_a_translucent_ring() {
                 bg,
                 // CSD (undecorated) carries the backdrop, so no fringe.
                 fringe: decorate,
+                at_alpha: true,
             };
             let squares: Vec<Rectangle<i32, Physical>> =
                 corner_squares_of(outer, outer_mask.radius())

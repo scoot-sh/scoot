@@ -174,7 +174,9 @@ pub(super) fn gather(
             }
         }
         out.push(Frame::Window(
-            Rounded::with_mask(surface, clip, corners.mask, corners.smooth).clipped_to(clip),
+            Rounded::with_mask(surface, clip, corners.mask, corners.smooth)
+                .blending(corners.blend)
+                .clipped_to(clip),
         ));
     }
     out.extend(rings);

@@ -124,6 +124,9 @@ mod glow_fade;
 mod recolor_tests;
 #[cfg(test)]
 mod ring_damage;
+#[cfg(test)]
+mod translucent_damage;
+use super::rounded::blend::blends_edge;
 use super::rounded::fringe::{FringeCache, FringeIds, FringeImages, FringeKey, OwnFringe};
 use super::rounded::mask::{CornerMask, CornerMasks, CornerProfile};
 use super::rounded::{
@@ -776,9 +779,10 @@ struct PaintedRing {
     /// same corner and color. `None` past `MAX_FRINGE_RADIUS`, and while
     /// `fringe_suppressed`.
     images: Option<FringeImages>,
-    /// Whether this window's fringe is withheld: a translucent ring over its
-    /// CSD backdrop (see `push_painted`). Part of the images' freshness check
-    /// alongside `fringe.key`.
+    /// Whether this window's fringe is withheld: a translucent ring, whose
+    /// window blends its own edge instead (see `push_painted` and
+    /// `rounded/blend.rs`). Part of the images' freshness check alongside
+    /// `fringe.key`.
     fringe_suppressed: bool,
     /// The window's own fringe images, recolored in place while the chrome
     /// cross-fades ([`Decorations::chrome_fading`]); `images` points at them
@@ -800,8 +804,13 @@ pub struct WindowCorners {
     pub mask: Arc<CornerMask>,
     /// The smooth (zero-coverage) cut when `true`, the staircase otherwise.
     pub smooth: bool,
+    /// Whether the window blends its own edge pixels (under a translucent
+    /// ring, see `rounded/blend.rs`): cut at the full cut, the partly
+    /// covered pixels drawn at their coverage. Only ever with `smooth`.
+    pub blend: bool,
     /// The fringe images and this window's identity for them; `None` on the
-    /// staircase, and on a smooth corner too large to fringe.
+    /// staircase, on a blended corner, and on a smooth corner too large to
+    /// fringe.
     pub fringe: Option<WindowFringe>,
 }
 
@@ -933,7 +942,9 @@ impl Decorations {
     /// `epoch` (`None`: no rounded ring pass ran) painted this window's ring
     /// for that same corner -- the ring
     /// is then the color outside the corner, and its inner edge is the
-    /// smooth cut the window gets. Otherwise the pixel-center staircase.
+    /// smooth cut the window gets. Under a translucent ring the window
+    /// blends its own edge instead of carrying a fringe (`blend`).
+    /// Otherwise the pixel-center staircase.
     ///
     /// Two cache lookups (an `Arc` bump each) per rounded window per frame;
     /// a miss builds the mask once.
@@ -957,6 +968,7 @@ impl Decorations {
             Some(entry) => WindowCorners {
                 mask,
                 smooth: true,
+                blend: entry.fringe_suppressed,
                 fringe: entry.images.as_ref().map(|images| WindowFringe {
                     images: Arc::clone(images),
                     ids: entry.fringe.ids.clone(),
@@ -966,6 +978,7 @@ impl Decorations {
             None => WindowCorners {
                 mask,
                 smooth: false,
+                blend: false,
                 fringe: None,
             },
         }
@@ -1481,13 +1494,12 @@ impl Decorations {
                     profile: appearance.corner_profile,
                     color: key.color,
                 };
-                // A translucent ring over a CSD backdrop gets no fringe: the
-                // backdrop already puts the ring under the window's edge
-                // pixels, and where the client leaves them transparent (its
-                // own wider curve) a fringe would blend the ring in a second
-                // time -- a darker seam along the clip's curve. The smooth
-                // cut stays, so ring and window still tile the corner.
-                let suppressed = backdrop && key.color[3] < u8::MAX;
+                // A translucent ring gets no fringe: what shows outside the
+                // corner is the ring over whatever is behind the window,
+                // which no image painted here can know. The window blends
+                // its own edge pixels over the ring instead, which the strip
+                // paints under them (see `rounded/blend.rs`).
+                let suppressed = blends_edge(key.color);
                 // A fade steps the color every frame: the window repaints its
                 // own images in place then, and the first pass after it
                 // (whose color may round to the last step's, so the key alone
