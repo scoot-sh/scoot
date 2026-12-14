@@ -1578,3 +1578,35 @@ fn a_zone_changed_while_no_card_was_up_reaches_the_next_card() {
     sync_zone(&mut app.zone, &mut app.wall, true);
     assert_eq!(app.wall.label(ZONE_T, ZONE_T), "07:36");
 }
+
+/// The layout gate reads the popup's own state: whether a surface is up,
+/// whether cards move, whether a refresh is owed, and the minute the
+/// stack's next label turns.
+#[test]
+fn the_layout_gate_reads_the_stacks_label_minute_and_the_popups_state() {
+    let mut app = App::new(Config::default(), moving_look(Curve::EaseOut));
+    app.refresh_due = false;
+    app.stack.relabel_ms = Some(60_000);
+    assert_eq!(
+        app.stack_state(),
+        StackState {
+            live: false,
+            animating: false,
+            refresh_due: false,
+            relabel_ms: Some(60_000),
+        }
+    );
+    let stack = stack_of(&app, &[1]);
+    app.motion.retarget(&Stack::empty(), &stack, Instant::now());
+    app.refresh_due = true;
+    app.stack.relabel_ms = None;
+    assert_eq!(
+        app.stack_state(),
+        StackState {
+            live: false,
+            animating: true,
+            refresh_due: true,
+            relabel_ms: None,
+        }
+    );
+}
