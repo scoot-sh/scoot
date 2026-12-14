@@ -13,7 +13,6 @@ import { jobKey, type GlJob, type ShaderJob, type TerrainJob } from "../src/wall
 import { fragmentSource, PRELUDE, PROGRAM_EVALS, PROGRAMS } from "../src/wallpaper/gl/programs"
 import { gradientNoise, pitchFor, terrainMesh } from "../src/wallpaper/gl/terrain"
 import { bitmapError, bitmapFor, ensureBitmaps, glSupport, NO_WEBGL, onBitmaps, setGlDrawer } from "../src/wallpaper/gl/bitmaps"
-import { SCENES } from "./library-scenes"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
@@ -345,19 +344,22 @@ describe("the page's bitmaps", () => {
   })
 })
 
-describe("the scene library", () => {
-  it("holds GL scenes that validate, fit the budget and render with a subject in the right third (their default composition)", () => {
-    expect(SCENES.length).toBeGreaterThanOrEqual(2)
-    for (const s of SCENES) {
-      const v = validateSpec(s.scene)
-      expect(v.errors, s.name).toEqual([])
-      expect(v.raster, s.name).toBeLessThanOrEqual(LIMITS.raster)
-      const r = renderSpec(v.spec!, dark, defaultGeometry(), undefined, undefined, fakeUrl)
-      expect(r.errors, s.name).toEqual([])
-      expect(r.gl.pending, s.name).toEqual([])
-      expect(r.subjects.some((x) => x.x > r.comp.open.x0), s.name).toBe(true)
-      expect(s.title.length, s.name).toBeGreaterThan(3)
+describe("a scene with GL layers", () => {
+  it("validates, fits the budget and renders with every bitmap in hand and its subject in the right third (the default composition)", () => {
+    const scenes = {
+      shader: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "warp", bottom: 0.5 }, { type: "sun", x: "focus", y: 0.6, r: 80 }] },
+      terrain: { version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 80 }, { type: "terrain3d", detail: 64 }] },
     }
-    expect(SCENES.some((s) => s.gl)).toBe(true)
+    for (const [name, raw] of Object.entries(scenes)) {
+      const v = validateSpec(raw)
+      expect(v.errors, name).toEqual([])
+      expect(usesGl(v.spec!), name).toBe(true)
+      expect(v.raster, name).toBeLessThanOrEqual(LIMITS.raster)
+      const r = renderSpec(v.spec!, dark, defaultGeometry(), undefined, undefined, fakeUrl)
+      expect(r.errors, name).toEqual([])
+      expect(r.gl.jobs.length, name).toBeGreaterThan(0)
+      expect(r.gl.pending, name).toEqual([])
+      expect(r.subjects.some((x) => x.x > r.comp.open.x0), name).toBe(true)
+    }
   })
 })

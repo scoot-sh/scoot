@@ -8,7 +8,7 @@ import { RASTER_CEILING_MS, resetRefusals, setBitmapStore, setRasterBackend, typ
 import { NO_WEBGL, setGlDrawer } from "../src/wallpaper/gl/bitmaps"
 import { LIGHT_KEYS } from "../src/wallpaper/gl/light"
 import { specFile, type SceneSpec } from "../src/wallpaper/spec"
-import { addFixtureSceneLook, addSceneLook, SCENE_LOOK, SECOND_SCENE_LOOK } from "./scene-look"
+import { addSceneLook, addTestSceneLook, SCENE_LOOK, SECOND_SCENE_LOOK } from "./scene-look"
 
 const saved = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage = {
@@ -38,7 +38,9 @@ beforeAll(async () => {
   addSceneLook(SECOND_SCENE_LOOK)
   // The scenes these tests need (a pixel filter, a flat subject, WebGL
   // terrain) come as looks' own, put in a slot or given as a spec.
-  for (const scene of ["pixel-dusk", "flat-planet", "snowfield"]) addFixtureSceneLook(scene)
+  addTestSceneLook("pixel-dusk", { version: 1, seed: 3, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 100 }, { type: "ridges", count: 2 }, { type: "pixelate", cell: 10 }] })
+  addTestSceneLook("flat-planet", { version: 1, seed: 7, layers: [{ type: "fill", color: "blue" }, { type: "fill", color: "ground", top: "horizon" }, { type: "emblem", kind: "planet", x: "focus", y: 0.45, size: 110 }] })
+  addTestSceneLook("snowfield", { version: 1, seed: 9, layers: [{ type: "sky" }, { type: "terrain3d", shape: "snowfield", detail: 96 }] })
 })
 
 beforeEach(async () => {

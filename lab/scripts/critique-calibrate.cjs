@@ -8,23 +8,23 @@
 // URL defaults to http://localhost:5423/. CHROME names a Chromium binary if
 // Playwright's own is not installed. It prints, as tab-separated rows:
 //
-//   - each shipped look's old scene, then each of the scene engine's test
-//     scenes (tests/fixtures/scenes/) composed under
+//   - each shipped look as it is (its photo), then each of the small
+//     calibration scenes below composed under
 //     afterglow and under linen (native mode): the metrics lab.critique()
 //     reports in wallpaper.image (the worst busyness of the one-window and
 //     two-columns layouts, the focal share, each subject's thumbnail
 //     ratio, the banding run and grain, the palette drift) and the advisory
-//     issues they raise. src/critique/score.ts's ADVISORY limits are set so
-//     these pass;
+//     issues they raise, to check src/critique/score.ts's ADVISORY limits
+//     against;
 //   - lab.critique() wall time (median of 5 after a warm-up) and the metric
 //     pass alone (measure() on the 480 px pixels, median of 20);
-//   - lab.sweep() over 8 seeds at 480 px of afterglow's scene (with and
-//     without the PNGs) and of the ember-range test scene (GL);
+//   - lab.sweep() over 8 seeds at 480 px of OWN.afterglow (with and
+//     without the PNGs) and of the terrain calibration scene (GL);
 //   - each look's response sizes: its preview's two images at 480 and 640
 //     px, and how many of 8 sweep previews fit under the response cap.
 //
 // With OUTDIR it also writes lab.preview() for afterglow and linen and a
-// contact sheet of the ember-range sweep's previews there.
+// contact sheet of the terrain sweep's previews there.
 
 const fs = require("node:fs")
 const path = require("node:path")
@@ -32,14 +32,29 @@ const path = require("node:path")
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
 const OUT = process.argv[3] ?? null
 const LOOKS = ["afterglow", "linen"]
-// The lab ships no scene library and the shipped looks wear photos: the
-// scene engine's test scenes stand in, read here and handed to the page.
-const FIXTURES = path.join(__dirname, "../tests/fixtures/scenes")
-const LIBRARY = Object.fromEntries(
-  fs.readdirSync(path.join(FIXTURES, "library")).filter((f) => f.endsWith(".scene.json")).map((f) => [f.replace(/\.scene\.json$/, ""), JSON.parse(fs.readFileSync(path.join(FIXTURES, "library", f), "utf8"))]),
-)
-/** The scene each look was drawn from before its photo. */
-const OWN = Object.fromEntries(LOOKS.map((l) => [l, JSON.parse(fs.readFileSync(path.join(FIXTURES, `${l}-generated.scene.json`), "utf8"))]))
+// The lab ships no scene library and the shipped looks wear photos: small
+// hand-written scenes, one per thing the metrics judge, are handed to the
+// page. Not art: inputs for the metrics.
+const LIBRARY = {
+  // A subject on a calm field (focal share, thumbnail read).
+  flat: { version: 1, layers: [{ type: "fill", color: "blue" }, { type: "fill", color: "ground", top: "horizon" }, { type: "emblem", kind: "planet", x: "focus", y: 0.45, size: 110 }] },
+  // A sun over ranges in a smooth sky (banding).
+  ridges: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 120 }, { type: "ridges", count: 3 }] },
+  // A dithered pixel field (busyness).
+  pixel: { version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 100 }, { type: "ridges", count: 2 }, { type: "pixelate", cell: 8, dither: 1 }] },
+  // A lit skyline on water (busyness under the windows, thumbnail).
+  skyline: { version: 1, layers: [{ type: "sky" }, { type: "stars", top: "bar", bottom: 0.5 }, { type: "skyline", x: "focus", base: "horizon" }, { type: "water", y: "horizon" }] },
+  // Colors pinned away from the look (palette drift).
+  pinned: { version: 1, pin: { "sky-top": "#00ff00", horizon: "#004400" }, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 120 }] },
+  // WebGL: a shader field, and a terrain at a lit hour.
+  warp: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "warp", bottom: "horizon", feather: 160 }, { type: "sun", x: "focus", y: 0.5, r: 120 }] },
+  terrain: { version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 90 }, { type: "terrain3d", hour: "golden" }] },
+}
+/** A scene of each look's own, for the sweep and the response sizes. */
+const OWN = {
+  afterglow: { version: 1, layers: [{ type: "sky" }, { type: "rings", x: "focus", y: 0.47, r: 220, count: 5 }, { type: "sun", x: "focus", y: 0.47, r: 180, bands: 5 }, { type: "waves", top: 0.7, bottom: 0.95 }] },
+  linen: { version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.4, r: 150 }, { type: "ridges", count: 3 }, { type: "building", kind: "house", x: "focus", on: "land", line: 1 }] },
+}
 
 async function main() {
   const { chromium } = require("playwright")
@@ -87,7 +102,7 @@ async function main() {
   console.log(["look", "scene", "busy", "focal", "thumb", "band", "grain", "drift", "issues"].join("\t"))
   for (const r of rows) console.log(r.error ? `${r.look}\t${r.scene ?? "(own)"}\tERROR ${r.error}` : [r.look, r.scene ?? "(own)", r.busy, r.focal, r.thumb, r.band, r.grain, r.drift, r.issues.join(" | ") || "-"].join("\t"))
 
-  const timing = await page.evaluate(async (LIBRARY) => {
+  const timing = await page.evaluate(async ({ LIBRARY, OWN }) => {
     const L = window.lab
     const S = await import("/src/critique/score.ts")
     const P = await import("/src/critique/picture.ts")
@@ -98,10 +113,11 @@ async function main() {
       return performance.now() - t
     }
     const res = {}
-    for (const [label, look, scene] of [["afterglow", "afterglow", null], ["afterglow + silk (GL)", "afterglow", "silk"]]) {
+    for (const [label, look, scene] of [["afterglow", "afterglow", null], ["afterglow + warp (GL)", "afterglow", "warp"]]) {
       L.applyLook(look, "a", { fresh: true })
       L.setFidelity("native")
-      if (scene) await L.composeWallpaper(LIBRARY[scene])
+      // The look wears a photo: give it its own scene (the metric pass below reads the slot's scene).
+      await L.composeWallpaper(scene ? LIBRARY[scene] : OWN[look])
       await L.critique()
       const runs = []
       for (let i = 0; i < 5; i++) runs.push(await time(() => L.critique()))
@@ -118,7 +134,7 @@ async function main() {
       res[label] = { critique: Math.round(median(runs)), critiqueRuns: runs.map(Math.round), measure: Number(median(m).toFixed(1)) }
     }
     return res
-  }, LIBRARY)
+  }, { LIBRARY, OWN })
   console.log("\ncritique timing (ms): median of 5 after a warm-up; measure(): median of 20")
   for (const [k, v] of Object.entries(timing)) console.log(`${k}\tcritique ${v.critique} (${v.critiqueRuns.join(", ")})\tmeasure ${v.measure}`)
 
@@ -134,9 +150,9 @@ async function main() {
     const t1 = performance.now()
     const b = await L.sweep({ spec, seeds: seeds.map((s) => s + 100), images: false })
     const without = performance.now() - t1
-    const ember = LIBRARY["ember-range"]
+    const terrain = LIBRARY.terrain
     const t2 = performance.now()
-    const g = await L.sweep({ spec: ember, seeds })
+    const g = await L.sweep({ spec: terrain, seeds })
     const gl = performance.now() - t2
     return {
       withImages: Math.round(withImages),
@@ -149,14 +165,14 @@ async function main() {
       dropped: [a.ok ? a.previews?.dropped ?? [] : a.error, g.ok ? g.previews?.dropped ?? [] : g.error],
       // The contact sheet: two sweeps of four, so no preview is dropped by the response cap.
       previews: await (async () => {
-        const halves = [await L.sweep({ spec: ember, seeds: seeds.slice(0, 4) }), await L.sweep({ spec: ember, seeds: seeds.slice(4) })]
+        const halves = [await L.sweep({ spec: terrain, seeds: seeds.slice(0, 4) }), await L.sweep({ spec: terrain, seeds: seeds.slice(4) })]
         return halves.flatMap((h) => (h.ok ? h.variants.map((v) => v.preview) : []))
       })(),
       okB: b.ok,
     }
   }, { LIBRARY, OWN })
-  console.log(`\nsweep, afterglow's scene, 8 seeds at 480 px: ${sweep.withImages} ms with previews, ${sweep.without} ms without; ember-range (GL) 8 seeds with previews ${sweep.gl} ms`)
-  console.log(`per variant ms: ${JSON.stringify(sweep.perVariant)}; ember-range: ${JSON.stringify(sweep.glPerVariant)}; preview bytes: ${JSON.stringify(sweep.bytes)}; issues per variant: ${JSON.stringify(sweep.issues)}; previews dropped by the response cap (afterglow, ember-range): ${JSON.stringify(sweep.dropped)}`)
+  console.log(`\nsweep, afterglow's scene, 8 seeds at 480 px: ${sweep.withImages} ms with previews, ${sweep.without} ms without; terrain (GL) 8 seeds with previews ${sweep.gl} ms`)
+  console.log(`per variant ms: ${JSON.stringify(sweep.perVariant)}; terrain: ${JSON.stringify(sweep.glPerVariant)}; preview bytes: ${JSON.stringify(sweep.bytes)}; issues per variant: ${JSON.stringify(sweep.issues)}; previews dropped by the response cap (afterglow, terrain): ${JSON.stringify(sweep.dropped)}`)
 
   // Response sizes: each look's preview at 480 and 640 px (both images, in
   // base64 characters), and how many of 8 sweep previews of its own scene
@@ -228,7 +244,7 @@ async function main() {
       })
       return c.toDataURL("image/png").split(",")[1]
     }, sweep.previews)
-    fs.writeFileSync(path.join(OUT, "sweep-afterglow-ember-range-seeds-1-8.png"), Buffer.from(sheet, "base64"))
+    fs.writeFileSync(path.join(OUT, "sweep-afterglow-terrain-seeds-1-8.png"), Buffer.from(sheet, "base64"))
     console.log(`wrote ${OUT}`)
   }
   if (errors.length) console.log(`page errors: ${errors.join(" | ")}`)

@@ -3,8 +3,6 @@
 // order with errors that name the fix, one print stage, the noise rule, the
 // stage and pass limits, the raster cost, and an absent or empty chain that
 // leaves every spec's hash alone.
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { COST, LIMITS, rasterCost, specHash, usesGl, validateSpec } from "../src/wallpaper/spec"
 import { registerStage } from "../src/wallpaper/chain/registry"
@@ -69,9 +67,9 @@ describe("a stage's params", () => {
     expect(styled([{ type: "invert", region: { top: "sky" } }]).errors[0]).toMatch(/^style\[0\]\.region\.top: must be a number, one of/)
     expect(styled([{ type: "invert", region: [0, 1] }]).errors[0]).toMatch(/^style\[0\]\.region: must be/)
     // A scene3d anchor must be one some layer exports, as for a layer's position.
-    const sideB = JSON.parse(readFileSync(resolve(__dirname, "./fixtures/scenes/library/side-b.scene.json"), "utf8"))
-    expect(styled([{ type: "invert", region: { top: "prop:turntable" } }], { layers: sideB.layers }).errors).toEqual([])
-    expect(styled([{ type: "invert", region: { top: "prop:nope" } }], { layers: sideB.layers }).errors[0]).toMatch(/^style\[0\]\.region\.top: "prop:nope" is not an anchor any scene3d layer exports/)
+    const room = [{ type: "sky" }, { type: "scene3d", set: { desk: {}, wall: {}, window: { x: 0.1, y: 1.4, w: 1, h: 0.9 } }, nodes: [{ kind: "turntable", id: "turntable" }] }]
+    expect(styled([{ type: "invert", region: { top: "prop:turntable" } }], { layers: room }).errors).toEqual([])
+    expect(styled([{ type: "invert", region: { top: "prop:nope" } }], { layers: room }).errors[0]).toMatch(/^style\[0\]\.region\.top: "prop:nope" is not an anchor any scene3d layer exports/)
     expect(styled([{ type: "invert", region: { bottom: "set:window" } }]).errors[0]).toMatch(/^style\[0\]\.region\.bottom: "set:window" is not an anchor/)
   })
   it("refuses a style that is not an array, and too many stages", () => {
@@ -212,38 +210,17 @@ describe("hashes", () => {
     expect(styled([]).spec).not.toHaveProperty("style")
     expect(specHash({ ...base, style: [] })).toBe(specHash(base))
   })
-  it("keeps the old generated looks' and every library scene's hash (main's values, computed without the chain)", () => {
-    const main: Record<string, string> = {
-      "lab/tests/fixtures/scenes/afterglow-generated": "d90de9b2",
-      "lab/tests/fixtures/scenes/linen-generated": "8de1f559",
-      "lab/tests/fixtures/scenes/library/alpenglow": "a35713f1",
-      "lab/tests/fixtures/scenes/library/city-alpine": "087838fd",
-      "lab/tests/fixtures/scenes/library/city-desert": "122a56df",
-      "lab/tests/fixtures/scenes/library/city-rain": "0df9994a",
-      "lab/tests/fixtures/scenes/library/city-riverside": "86263daa",
-      "lab/tests/fixtures/scenes/library/dune-sea": "4d749592",
-      "lab/tests/fixtures/scenes/library/duotone-range": "8a952522",
-      "lab/tests/fixtures/scenes/library/ember-range": "c072e4dc",
-      "lab/tests/fixtures/scenes/library/engraving": "791c6bed",
-      "lab/tests/fixtures/scenes/library/flat-planet": "8e88e30f",
-      "lab/tests/fixtures/scenes/library/gridline": "9f3d4ca7",
-      "lab/tests/fixtures/scenes/library/harbor": "fa9c28f8",
-      "lab/tests/fixtures/scenes/library/ink-range": "726eb0f1",
-      "lab/tests/fixtures/scenes/library/mesa-dusk": "6566e915",
-      "lab/tests/fixtures/scenes/library/night-desk": "b271f619",
-      "lab/tests/fixtures/scenes/library/observatory": "55e433a7",
-      "lab/tests/fixtures/scenes/library/pixel-dusk": "dc66d3ff",
-      "lab/tests/fixtures/scenes/library/pixel-planet": "0d5426bc",
-      "lab/tests/fixtures/scenes/library/side-a": "84bdcdd0",
-      "lab/tests/fixtures/scenes/library/side-b": "12c3f1c3",
-      "lab/tests/fixtures/scenes/library/silk": "cfc6caf0",
-      "lab/tests/fixtures/scenes/library/snowfield": "e7826b95",
-    }
-    for (const [at, hash] of Object.entries(main)) {
-      const file = at.startsWith("looks/") ? resolve(__dirname, "../..", at, "wallpaper.scene.json") : resolve(__dirname, "../..", `${at}.scene.json`)
-      const spec = JSON.parse(readFileSync(file, "utf8"))
-      expect(spec, at).not.toHaveProperty("style")
-      expect(specHash(spec), at).toBe(hash)
+  it("keeps a pinned hash for specs without a style, of every sort (CPU layers, a shader, terrain, filters)", () => {
+    const pinned: [string, unknown, string][] = [
+      ["cpu", { version: 1, seed: 3, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 90 }, { type: "ridges", count: 3 }, { type: "birds", x: 0.4, y: 0.3 }] }, "481dd29a"],
+      ["shader", { version: 1, seed: 5, layers: [{ type: "sky" }, { type: "shader", program: "aurora", colors: ["green", "green", "blue"], blend: "add", top: "bar", feather: 120, bottom: "horizon" }] }, "4fdb1dc3"],
+      ["terrain", { version: 1, seed: 7, layers: [{ type: "sky" }, { type: "terrain3d", shape: "dunes", hour: "golden" }] }, "d396d261"],
+      ["filters", { version: 1, seed: 9, layers: [{ type: "fill", color: "accent" }, { type: "emblem", x: "focus", y: "focus" }, { type: "pixelate", cell: 12 }] }, "38d31a55"],
+    ]
+    for (const [name, spec, hash] of pinned) {
+      expect(specHash(spec), name).toBe(hash)
+      // An empty chain is no chain.
+      expect(specHash({ ...(spec as object), style: [] }), name).toBe(hash)
     }
   })
   it("gives a styled spec another hash, per stage and param", () => {

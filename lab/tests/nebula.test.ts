@@ -8,11 +8,10 @@ import { describe, expect, it } from "vitest"
 import { CANVAS, COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, LIMITS, sceneJsonSchema, specHash, usesGl, validateSpec } from "../src/wallpaper/spec"
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { nebulaShare, shaderEvals } from "../src/wallpaper/gl/prims"
 import { fragmentSource, NEBULA, NEBULA_SHAPE, nebulaMoonReach, nebulaMoonTop, nebulaRadius, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { sceneByName } from "./library-scenes"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const COLORS = ["black", "ground", "magenta", "blue", "white"]
@@ -240,17 +239,22 @@ describe("what nebula costs", () => {
   })
 })
 
-describe("the Deep sky library scene", () => {
-  it("validates within the budget, needs WebGL, has a subject in the right third and keeps the moon and its halo clear of the bar", () => {
-    const s = sceneByName("deep-sky")!
-    expect(s.gl).toBe(true)
-    const v = validateSpec(s.scene)
-    expect(v.errors).toEqual([])
-    expect(v.raster).toBeLessThanOrEqual(LIMITS.raster)
-    const r = renderSpec(s.scene, dark, geo, { w: 1920, h: 1080 })
+describe("a nebula with a moon", () => {
+  it("validates within the budget, needs WebGL, and keeps the moon and its halo clear of the bar", () => {
+    const scene = validateSpec({
+      version: 1,
+      layers: [
+        { type: "shader", program: "nebula", colors: ["sky-top", "ground", "magenta", "blue", "paper"], top: "bar", feather: 90, bottom: "horizon", x: 0.3, y: 0.4, reach: 150, moon: 40 },
+        { type: "ridges", count: 2 },
+      ],
+    })
+    expect(scene.errors).toEqual([])
+    expect(usesGl(scene.spec!)).toBe(true)
+    expect(scene.raster).toBeLessThanOrEqual(LIMITS.raster)
+    const r = renderSpec(scene.spec!, dark, geo, { w: 1920, h: 1080 })
     expect(r.errors).toEqual([])
     const j = r.gl.jobs.find((x) => x.kind === "shader" && x.program === "nebula") as ShaderJob
-    const c = composition(geo, s.scene.horizon, "right")
+    const c = composition(geo, scene.spec!.horizon, "right")
     expect(j.moon).toBeGreaterThan(0)
     expect(nebulaMoonReach(j.moonAt![1], j.moon!, c.H)).toBeGreaterThanOrEqual(c.barBottom + 0.03 * c.H)
     expect(j.reach).toBeGreaterThan(0)

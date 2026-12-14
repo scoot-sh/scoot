@@ -15,7 +15,6 @@ import { BAR_CLEAR, SKYLINE_PARAMS, skylineCeiling, windowBound } from "../src/w
 import { KEEP_CLEAR } from "../src/wallpaper/keepclear"
 import { ARCHETYPE, ARCHETYPES, ARCHETYPE_KEYS, withArchetype } from "../src/wallpaper/places/archetypes"
 import { buildLandmark } from "../src/wallpaper/places/landmark"
-import { sceneByName } from "./library-scenes"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light" })
@@ -323,12 +322,13 @@ describe("skyline", () => {
     expect(many.errors.join()).toMatch(/too (heavy|slow)/)
   })
 
-  it("the city library scenes validate and render a skyline", () => {
-    for (const scene of ["harbor", "city-rain", "city-desert", "city-riverside", "city-alpine"].map((n) => sceneByName(n)?.scene)) {
-      expect(scene).toBeTruthy()
-      const r = renderSpec(scene!, dark, defaultGeometry())
-      expect(r.errors).toEqual([])
-      expect(r.subjects.map((x) => x.type)).toContain("skyline")
+  it("each archetype's skyline is a scene's subject, over water and under stars", () => {
+    for (const archetype of ARCHETYPES) {
+      const v = validateSpec({ version: 1, layers: [{ type: "sky" }, { type: "stars", top: "bar", bottom: 0.4 }, { type: "skyline", archetype, x: "focus", base: "horizon" }, { type: "water", y: "horizon" }] })
+      expect(v.errors, archetype).toEqual([])
+      const r = renderSpec(v.spec!, dark, defaultGeometry())
+      expect(r.errors, archetype).toEqual([])
+      expect(r.subjects.map((x) => x.type), archetype).toContain("skyline")
     }
   })
 })

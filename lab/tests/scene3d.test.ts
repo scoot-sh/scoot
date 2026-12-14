@@ -3,7 +3,7 @@
 // form factors against a Monte Carlo reference, validation (refusals with
 // a path, never a throw; the caps; the bar band; anchors), the camera's
 // anchor for every composition and both cameras, the projection the
-// renderer shares, and the Side B scene. Drawing needs a browser:
+// renderer shares, and a room with a sun in its window. Drawing needs a browser:
 // scripts/gl-determinism.cjs and scripts/raster-fuzz.cjs cover it.
 import { describe, expect, it } from "vitest"
 import { PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
@@ -20,15 +20,19 @@ import { SCENE3D_LIMITS } from "../src/wallpaper/gl/scene3d/layer"
 import { bytesHash, catmullRom, MeshBuilder, roundedRect, type PropMesh, type Vec3 } from "../src/wallpaper/gl/scene3d/mesh"
 import { buildProp, propCounts, propLayout, PROPS } from "../src/wallpaper/gl/scene3d/props/index"
 import { clip, keyDirection, nodeCorners, sceneModel, shadowOutside, solveView, toScreen, windowSource } from "../src/wallpaper/gl/scene3d/view"
-import { SCENES } from "./library-scenes"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 
 const dark = derivePalette({ background: "#14161c", foreground: "#e6e1d6", accent: "#e0a458", polarity: "dark" })
 const minimal = (layers: unknown[], extra: object = {}) => ({ version: 1, seed: 3, ...extra, layers })
 const example = () => structuredClone(PRIMITIVE_BY_TYPE.get("scene3d")!.example) as Record<string, unknown>
 const defaults = (def: (typeof PROPS)[number]) => Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.default]))
 const errorsOf = (spec: unknown) => validateSpec(spec).errors.join("\n")
+/** A desk under a window, a turntable on it (the subject), framed so every prop stays on the canvas. */
+const room = () => ({
+  type: "scene3d",
+  camera: { eye: [0.4, 1.4, 2.2], look: [-0.2, 0.9, -0.3] },
+  set: { desk: { w: 2.4, d: 1.2, y: 0.75 }, wall: { z: -0.8 }, window: { x: -0.5, y: 1.25, w: 1.4, h: 0.8 } },
+  nodes: [{ kind: "turntable", id: "turntable", subject: true }, { kind: "records", at: [-0.4, 0, 0.05] }],
+})
 
 /** Every triangle's winding against its first vertex's normal: how many agree. */
 function winding(m: PropMesh) {
@@ -512,14 +516,15 @@ describe("review fixes", () => {
     const v = validateSpec(minimal([{ ...example(), nodes: [{ kind: "turntable" }, { kind: "records", id: "far", at: [3, 0, 0] }] }]))
     expect(v.errors).toEqual([])
     expect(v.warnings.join("\n")).toContain("layers[0].nodes[1] (far): runs off the right edge")
-    const side = SCENES.find((s) => s.name === "side-b")!
-    expect(validateSpec(side.scene).warnings).toEqual([])
+    // A room framed to keep its props on the canvas: no warning.
+    expect(validateSpec(minimal([room()])).warnings).toEqual([])
   })
 })
 
 describe("keep-clear at exported anchors", () => {
-  const side = () => structuredClone(SCENES.find((s) => s.name === "side-b")!.scene) as unknown as { layers: Record<string, unknown>[] }
-  it("boxes a layer at set:window where it renders: Side B's sun pushed into the bar band is refused", () => {
+  // A sun seen through the room's window, as its second layer.
+  const side = () => minimal([{ type: "sky" }, { type: "sun", x: "set:window", y: { at: "set:window", d: 0.04 }, r: 120, halo: 0 }, room()]) as { layers: Record<string, unknown>[] }
+  it("boxes a layer at set:window where it renders: a window's sun pushed into the bar band is refused", () => {
     const s = side()
     s.layers[1] = { ...s.layers[1], y: { at: "set:window", d: -0.22 } }
     const v = validateSpec(s)
@@ -608,17 +613,16 @@ describe("the job and its geometry", () => {
   })
 })
 
-describe("the scene library's Side B", () => {
-  it("validates, re-themes by roles only and lands its turntable on the focus", () => {
-    const text = readFileSync(resolve(__dirname, "./fixtures/scenes/library/side-b.scene.json"), "utf8")
-    expect(text).not.toMatch(/#[0-9a-fA-F]{6}/)
-    const lib = SCENES.find((s) => s.name === "side-b")!
-    expect(lib.gl).toBe(true)
-    const r = renderSpec(lib.scene, dark, defaultGeometry(1920, 1080))
+describe("a room with a sun in its window", () => {
+  it("validates within the budget and lands its turntable, the subject, on the focus", () => {
+    const spec = minimal([{ type: "sky" }, { type: "sun", x: "set:window", y: { at: "set:window", d: 0.04 }, r: 120, halo: 0 }, room()])
+    const v = validateSpec(spec)
+    expect(v.errors).toEqual([])
+    expect(v.raster).toBeLessThan(8.5)
+    const r = renderSpec(v.spec!, dark, defaultGeometry(1920, 1080))
     expect(r.errors).toEqual([])
     const s = r.subjects.find((x) => x.type === "scene3d")!
     expect(s.x).toBeCloseTo(r.comp.focus.x, 6)
-    expect(validateSpec(lib.scene).raster).toBeLessThan(8.5)
   })
 })
 
@@ -680,7 +684,7 @@ describe("sealing the ID raster's cracks", () => {
     const { px, w, h } = raster(["555", "4.6", "555"])
     expect(sealCracks(px, w, h)).toBe(1)
     expect(covered(px)).toBe("555466555")
-    // Two pixels long, up and down (the measured crack in Side B's window frame): each takes its left or right.
+    // Two pixels long, up and down (a crack once measured in a window frame): each takes its left or right.
     const long = raster(["535", "3.5", "3.5", "535"])
     expect(sealCracks(long.px, long.w, long.h)).toBe(2)
     expect(covered(long.px)).toBe("535355355535")

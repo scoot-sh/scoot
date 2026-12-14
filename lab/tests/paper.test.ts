@@ -4,7 +4,6 @@
 // it does to pixels (the shadow away from the light, the lit edge, the fiber
 // per sheet, quiet, the same picture at two sizes, determinism) is checked
 // in the bake's browser by scripts/paper-check.cjs.
-import { readFileSync } from "node:fs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { describeCatalog, validateSpec } from "../src/wallpaper/spec"
 import { COST } from "../src/wallpaper/cost"
@@ -88,8 +87,8 @@ describe("class: material, 4", () => {
       "style[1]: `paper` (material) comes after style[0] `film` (lens through grain): the order is paint, tone, line, material, lens, print, grain; move `paper` before `film`",
     ])
   })
-  it("keeps the research's woodblock chain (its shipped stages) in order and in budget over the example scene", () => {
-    const scene = JSON.parse(readFileSync(new URL("./fixtures/scenes/library/paper-hills.scene.json", import.meta.url), "utf8"))
+  it("keeps the research's woodblock chain (its shipped stages) in order and in budget over a sun and its hills", () => {
+    const scene = { version: 1, seed: 4, grain: 0, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.45, r: 120 }, { type: "ridges", count: 3 }, { type: "dunes", base: 0.9 }] }
     const chain = [
       { type: "quantize", ramp: ["ink", "ground", "paper"], steps: 3, dither: "none", layers: "solid" },
       { type: "paper", light: "focus", shadow: 0.3, depth: 12 },

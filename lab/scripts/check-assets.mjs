@@ -9,8 +9,8 @@
 //   exists;
 // - each file's size and sha256 match its entry, and it is an intake-shaped
 //   glb (no materials or textures, triangles only, `tris` matches);
-// - every `asset:<id>` a scene names (lab/tests/fixtures/scenes/library/*.scene.json,
-//   looks/*/wallpaper.scene.json) is in the manifest.
+// - every `asset:<id>` a look's scene names (looks/*/wallpaper.scene.json)
+//   is in the manifest.
 //
 // Prints every problem and exits 1 on any; never stops at the first.
 // No dependencies beyond node:.
@@ -28,8 +28,6 @@ export const REPO = resolve(LAB, "..")
 /** The scene files whose `asset:` ids must resolve. */
 export function sceneFiles(repo = REPO) {
   const out = []
-  const scenes = join(repo, "lab/tests/fixtures/scenes/library")
-  for (const f of safeList(scenes).sort()) if (f.endsWith(".scene.json")) out.push(join(scenes, f))
   const looks = join(repo, "looks")
   for (const d of safeList(looks).sort()) {
     const f = join(looks, d, "wallpaper.scene.json")

@@ -23,6 +23,7 @@ import type { IdEntry } from "../src/wallpaper/chain/types"
 import type { Scene3dJob } from "../src/wallpaper/gl/jobs"
 import type { Params } from "../src/wallpaper/catalog"
 import { registerFixtureStages } from "./chain/fixture-stages"
+import { GL_DETERMINISM_SCENES } from "../scripts/gl-determinism-scenes"
 import { scene3dCost } from "../src/wallpaper/gl/scene3d/prim"
 import { sceneCounts } from "../src/wallpaper/gl/scene3d/build"
 import { sceneModel } from "../src/wallpaper/gl/scene3d/view"
@@ -41,12 +42,18 @@ const render = (spec: SceneSpec, size = { w: 640, h: 360 }, gl?: Parameters<type
 /** A spec read from a file, with a G-buffer probe appended (grain 0: the probe adds none, but keep the chain valid anyway). */
 const probed = (raw: Record<string, unknown>, stage: Record<string, unknown> = { type: "idprobe" }) => valid({ ...raw, grain: 0, style: [stage] })
 
-const SCENE_FILES = [
-  ...readdirSync(resolve(__dirname, "./fixtures/scenes/library")).map((f) => resolve(__dirname, "./fixtures/scenes/library", f)),
-  ...readdirSync(resolve(__dirname, "../../looks")).map((l) => resolve(__dirname, "../../looks", l, "wallpaper.scene.json")).filter((f) => existsSync(f)),
-  ...readdirSync(resolve(__dirname, "fixtures/scenes")).filter((f) => f.endsWith(".scene.json")).map((f) => resolve(__dirname, "fixtures/scenes", f)),
+/**
+ * Scenes to draw in ID mode: every scene gl-determinism.cjs renders (between
+ * them every layer kind the engine has; tests/gl-determinism-scenes.test.ts
+ * keeps that true) and any shipped look's own scene.
+ */
+const SCENES: [string, Record<string, unknown>][] = [
+  ...Object.entries(GL_DETERMINISM_SCENES),
+  ...readdirSync(resolve(__dirname, "../../looks"))
+    .map((l) => [`look ${l}`, resolve(__dirname, "../../looks", l, "wallpaper.scene.json")] as const)
+    .filter(([, f]) => existsSync(f))
+    .map(([name, f]): [string, Record<string, unknown>] => [name, JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>]),
 ]
-const readScene = (f: string) => JSON.parse(readFileSync(f, "utf8")) as Record<string, unknown>
 
 /** Every hex fill and stroke in a document's body (after its defs). */
 const bodyPaints = (svg: string) => {
@@ -119,10 +126,8 @@ describe("one layer's markup in ID mode", () => {
 })
 
 describe("the scene in ID mode", () => {
-  for (const file of SCENE_FILES) {
-    const name = file.split("/").slice(-2).join("/")
+  for (const [name, raw] of SCENES) {
     it(`draws only its solid layers, in ID colors, with no light, for ${name}`, () => {
-      const raw = readScene(file)
       const v = validateSpec({ ...raw, grain: 0, style: [{ type: "idprobe" }] })
       // A scene near the raster budget (a terrain3d scene) has no room for the G-buffer: refused for that, and for nothing else.
       if (!v.spec) {
@@ -334,8 +339,9 @@ describe("the scene in ID mode", () => {
     expect(tight.errors.some((e) => e.startsWith("ID map: ") && e.includes("render limit"))).toBe(true)
   })
   it("is deterministic, and a chain that does not read the G-buffer gets no ID map and the same scene", () => {
-    // The first library scene with room for the G-buffer (a terrain3d scene near the budget has none).
-    const raw = SCENE_FILES.map(readScene).find((r) => validateSpec({ ...r, grain: 0, style: [{ type: "idprobe" }] }).spec)!
+    // A small terrain under a sun: room for the G-buffer, and a terrain3d ID job when the chain reads it.
+    const raw = { version: 1, seed: 5, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.45, r: 90 }, { type: "terrain3d", detail: 32 }] }
+    expect(render(probed(raw)).gl.jobs.some((j) => j.kind === "terrain3d" && j.id)).toBe(true)
     const a = render(probed(raw)).style!.gbuffer!.svg
     const b = render(probed(raw)).style!.gbuffer!.svg
     expect(a).toBe(b)

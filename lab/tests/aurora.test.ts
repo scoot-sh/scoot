@@ -8,11 +8,10 @@ import { describe, expect, it } from "vitest"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specHash, usesGl, validateSpec } from "../src/wallpaper/spec"
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { shaderEvals, shaderRaster } from "../src/wallpaper/gl/prims"
 import { AURORA, AURORA_SHAPE, auroraHighestHem, fragmentSource, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { sceneByName } from "./library-scenes"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
 const COLORS = ["green", "cyan", "magenta"]
@@ -213,17 +212,23 @@ describe("what aurora costs", () => {
   })
 })
 
-describe("the Northern lights library scene", () => {
+describe("an aurora over a dark range", () => {
   it("validates within the budget, needs WebGL, adds its curtains' light, and keeps the hem clear of the bar", () => {
-    const s = sceneByName("northern-lights")!
-    expect(s.gl).toBe(true)
-    const v = validateSpec(s.scene)
-    expect(v.errors).toEqual([])
-    expect(v.raster).toBeLessThanOrEqual(LIMITS.raster)
-    const r = renderSpec(s.scene, dark, geo, { w: 1920, h: 1080 })
+    const scene = validateSpec({
+      version: 1,
+      layers: [
+        { type: "sky" },
+        { type: "shader", program: "aurora", colors: ["green", "green", "blue"], blend: "add", top: "bar", feather: 120, bottom: "horizon", hem: { at: "horizon", d: -0.15 }, curtains: 2, fold: 0.6 },
+        { type: "ridges", count: 2 },
+      ],
+    })
+    expect(scene.errors).toEqual([])
+    expect(usesGl(scene.spec!)).toBe(true)
+    expect(scene.raster).toBeLessThanOrEqual(LIMITS.raster)
+    const r = renderSpec(scene.spec!, dark, geo, { w: 1920, h: 1080 })
     expect(r.errors).toEqual([])
     const j = r.gl.jobs.find((x) => x.kind === "shader" && x.program === "aurora") as ShaderJob
-    const c = composition(geo, s.scene.horizon, "right")
+    const c = composition(geo, scene.spec!.horizon, "right")
     expect(j.blend).toBe("add")
     expect(j.top).toBeGreaterThanOrEqual(c.barBottom)
     expect(auroraHighestHem(j.hem!, j.curtains!, j.fold!, c.H)).toBeGreaterThanOrEqual(c.barBottom + 0.03 * c.H)
