@@ -126,22 +126,65 @@ fn a_family_with_no_other_weights_is_regular_and_no_error() {
 }
 
 #[test]
-fn heap_read_faces_are_capped_at_a_middle_weight_and_a_bold() {
+fn heap_read_faces_are_capped_at_three_weights_most_wanted_first() {
     let s = Scratch::new("cap");
     let regular = family(&s);
+    s.face("Face-Light.ttf", 500);
     // Every file here is read into the heap (a scratch directory is not a
-    // read-only mount): two weighted faces at most, the most wanted first.
-    // No weight draws regular, so the body's Medium is the primary.
+    // read-only mount): three weighted faces at most, the most wanted
+    // first. No weight draws regular, so the body's Medium is the primary.
     let loaded = text(&regular, 500, &[600, 700], false);
-    assert_eq!(faces(&loaded), (500, vec![(600, false)]));
-    // The bold that was not loaded draws the nearest that was.
-    assert_eq!(loaded.drawn_weight(Face::BOLD), 600);
-    // Asked in another order, the bold wins its place; regular is drawn.
-    let loaded = text(&regular, 400, &[700, 500, 600], false);
-    assert_eq!(faces(&loaded), (400, vec![(700, false), (500, false)]));
+    assert_eq!(faces(&loaded), (500, vec![(600, false), (700, false)]));
+    // Past the cap, the weight not loaded draws the nearest that was.
+    let loaded = text(&regular, 400, &[700, 500, 600, 300], false);
+    assert_eq!(
+        faces(&loaded),
+        (400, vec![(700, false), (500, false), (600, false)])
+    );
+    assert_eq!(loaded.drawn_weight(Face::weight(300)), 400);
     // Weights that land on one file load it once.
     let loaded = text(&regular, 550, &[600, 650], false);
     assert_eq!(faces(&loaded), (600, vec![(700, false)]));
+}
+
+/// The lock screen's weights beside its regular body: the info line's,
+/// the message's and the clock kicker's semibold (`scootlock::view::WEIGHTS`).
+const LOCK_WEIGHTS: [u16; 3] = [450, 500, 600];
+
+#[test]
+fn a_static_family_read_into_the_heap_draws_the_auth_kits_semibold() {
+    let s = Scratch::new("auth-static");
+    let regular = family(&s);
+    s.face("Face-Light.ttf", 500);
+    // The lock screen: 450 lands on the Medium, so two files.
+    let loaded = text(&regular, 400, &LOCK_WEIGHTS, false);
+    assert_eq!(faces(&loaded), (400, vec![(500, false), (600, false)]));
+    assert_eq!(loaded.drawn_weight(Face::weight(600)), 600);
+    assert_eq!(loaded.measure_face(None, "3", 50.0, Face::weight(600)), 40);
+    // The auth kit's light, medium and semibold: three files, all kept.
+    let loaded = text(&regular, 400, &[300, 500, 600], false);
+    assert_eq!(
+        faces(&loaded),
+        (400, vec![(300, false), (500, false), (600, false)])
+    );
+    assert_eq!(loaded.drawn_weight(Face::weight(600)), 600);
+    assert_eq!(loaded.drawn_weight(Face::weight(300)), 300);
+}
+
+#[test]
+fn a_variable_font_read_into_the_heap_draws_the_auth_kits_semibold() {
+    let s = Scratch::new("auth-variable");
+    let regular = s.write(
+        "FaceVariable.ttf",
+        &testfont::build_variable(['3'], 600, (100, 900)),
+    );
+    // Each weight is its own instance, so the lock screen needs three.
+    let loaded = text(&regular, 400, &LOCK_WEIGHTS, false);
+    assert_eq!(
+        faces(&loaded),
+        (400, vec![(450, false), (500, false), (600, false)])
+    );
+    assert_eq!(loaded.drawn_weight(Face::weight(600)), 600);
 }
 
 #[test]
@@ -159,8 +202,9 @@ fn a_variable_font_is_instanced_at_each_weight_within_its_axis() {
     let loaded = text(&regular, 200, &[], false);
     assert_eq!(faces(&loaded), (300, vec![]));
     // The read cap holds for instances too: each copies the file.
-    let loaded = text(&regular, 400, &[500, 600, 650], false);
-    assert_eq!(faces(&loaded).1.len(), 2);
+    let loaded = text(&regular, 400, &[350, 500, 600, 650], false);
+    assert_eq!(faces(&loaded).1.len(), super::MAX_READ_WEIGHTS);
+    assert_eq!(loaded.drawn_weight(Face::weight(650)), 600);
 }
 
 #[test]

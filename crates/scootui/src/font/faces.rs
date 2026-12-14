@@ -38,11 +38,13 @@
 //! instances are parsed from the same mapping. A face read into the heap
 //! costs its whole file (a variable font's instance, the whole file
 //! again; a collection's face, the whole collection, 13 MB for Inter's, so
-//! a collection read into the heap gives no faces at all). So at most [`MAX_WEIGHTS`] weighted faces are loaded, of which at
-//! most [`MAX_READ_WEIGHTS`] are read into the heap (one middle weight and
-//! a bold beside the regular), plus one italic. A weight past the caps loads
-//! nothing and draws the nearest face that was loaded. Fallback fonts are
-//! never instanced.
+//! a collection read into the heap gives no faces at all). So at most
+//! [`MAX_WEIGHTS`] weighted faces are loaded, all of which may be read into
+//! the heap ([`MAX_READ_WEIGHTS`]: the lock screen's 450, 500 and 600, each
+//! its own instance of a variable font, or the auth kit's 300, 500 and 600
+//! static files), plus one italic. A weight past the caps loads nothing and
+//! draws the nearest face that was loaded. Fallback fonts are never
+//! instanced.
 
 use std::path::Path;
 
@@ -53,8 +55,10 @@ use crate::text::face::{BOLD, nearest};
 
 /// Weighted (upright, not regular) faces loaded at most.
 pub const MAX_WEIGHTS: usize = 3;
-/// Of [`MAX_WEIGHTS`], read into the heap at most.
-pub const MAX_READ_WEIGHTS: usize = 2;
+/// Of [`MAX_WEIGHTS`], read into the heap at most: all of them, so an app
+/// on a writable font directory draws every weight it asks for, as one on
+/// the Nix store does. At most one more font file in memory per weight.
+pub const MAX_READ_WEIGHTS: usize = MAX_WEIGHTS;
 /// The most faces of a collection looked at: a real one has a few dozen
 /// (Inter's 36); past this a file is not a family's collection.
 pub const MAX_COLLECTION: u32 = 256;
