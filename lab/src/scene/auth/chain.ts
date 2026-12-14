@@ -12,8 +12,17 @@
 //
 // Keys are stopped at the screen, so the lab's own shortcuts (Escape
 // closes the lock mock) do not fire while an auth screen has focus.
+//
+// When the focused control goes off (a button disabled, the field in a
+// lockout), focus parks on it as natively: every key but Tab is ignored
+// until it comes back, a Tab walks on from it, or the pointer picks
+// another control. The field goes off by aria-disabled and keeps DOM
+// focus; a disabled button loses it (the browser blurs it to the body,
+// where keys skip the screen and Tab can leave it), so the screen itself
+// takes focus and remembers the button, and gives focus back if the
+// button comes back first.
 
-import type { Ref } from "vue"
+import { getCurrentScope, onScopeDispose, watch, type Ref } from "vue"
 
 export interface ChainOptions {
   /** A printable key arrived while focus was off the field: type it there. */
@@ -54,34 +63,169 @@ export function stepFrom(list: readonly HTMLElement[], from: Element | null, del
   return list[delta < 0 ? list.length - 1 : 0]!
 }
 
+/** What the screen does with a key (`routeKey`). */
+export type KeyRoute =
+  /** Tab or Shift+Tab: walk the chain by `delta`. */
+  | { kind: "step"; delta: 1 | -1 }
+  /** Escape off the field: back out to it. */
+  | { kind: "field" }
+  /** A printable key off the field: move to the field and type it there. */
+  | { kind: "type" }
+  /** Nothing happens, and nothing else sees the key (focus parked, or Escape with the field off). */
+  | { kind: "ignore" }
+  /** The focused control had it; stop it at the screen. */
+  | { kind: "control" }
+  /** Not the chain's: let it go on (typing while the screen cannot type). */
+  | { kind: "pass" }
+
+/** The key and where focus is, as `routeKey` reads them. */
+export interface KeyState {
+  key: string
+  shift: boolean
+  ctrl: boolean
+  alt: boolean
+  meta: boolean
+  /** Focus is on (or in) the password field. */
+  onField: boolean
+  /** Focus is in a text input (a typed username), which takes its own letters. */
+  inInput: boolean
+  /** Focus is parked on a control that went off. */
+  parked: boolean
+  /** The field takes focus and typing (not off, not in a lockout). */
+  fieldLive: boolean
+  /** Typing off the field may move to it (the greeter: once a user is chosen). */
+  canType: boolean
+}
+
+/** Where a key goes: the twin of scootui's AuthChain::key for what the DOM does not already do. */
+export function routeKey(k: KeyState): KeyRoute {
+  if (k.key === "Tab" && !k.alt && !k.ctrl && !k.meta) return { kind: "step", delta: k.shift ? -1 : 1 }
+  if (k.parked) return { kind: "ignore" }
+  if (k.onField) return { kind: "control" }
+  // A field that is off (a lockout) takes nothing: the key goes nowhere,
+  // as natively.
+  if (k.key === "Escape") return k.fieldLive ? { kind: "field" } : { kind: "ignore" }
+  const printable = [...k.key].length === 1 && k.key !== " " && !k.ctrl && !k.meta && !k.alt && !k.inInput
+  if (!printable) return { kind: "control" }
+  // Letters on the user list are its type-ahead; it stops them itself.
+  if (!k.canType || !k.fieldLive) return { kind: "pass" }
+  return { kind: "type" }
+}
+
+/**
+ * Whether focus leaving `target` for `related` parks it: a chain control
+ * that went off (it is no longer a member) lost focus to nothing.
+ */
+export function parksOn(target: Element | null, related: Element | null, members: readonly Element[]): boolean {
+  return !!target && related === null && !!target.hasAttribute?.("data-chain") && !members.includes(target as HTMLElement)
+}
+
 export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions = {}) {
+  /** The control focus is parked on, while the screen holds DOM focus for it. */
+  let parked: HTMLElement | null = null
+  let back: MutationObserver | null = null
+
   function field(): HTMLElement | null {
     return root.value?.querySelector<HTMLElement>("[data-field]") ?? null
   }
+  function fieldLive(f: HTMLElement | null): boolean {
+    return !!f && f.tabIndex >= 0 && f.getAttribute("aria-disabled") !== "true"
+  }
+  function unpark() {
+    parked = null
+    back?.disconnect()
+    back = null
+  }
+  function park(el: HTMLElement, on: HTMLElement) {
+    parked = on
+    if (!el.hasAttribute("tabindex")) el.tabIndex = -1
+    el.style.outline = "none"
+    el.focus({ preventScroll: true })
+    // The control comes back before a key: focus returns to it, as natively.
+    back?.disconnect()
+    back = new MutationObserver(() => {
+      if (parked && document.activeElement === el && chainOf(el).includes(parked)) {
+        const p = parked
+        unpark()
+        p.focus({ preventScroll: true })
+      }
+    })
+    back.observe(el, { subtree: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "tabindex", "hidden", "style", "class"] })
+  }
+  function onFocusout(e: FocusEvent) {
+    const el = root.value
+    const target = e.target as HTMLElement | null
+    if (!el || !parksOn(target, e.relatedTarget as Element | null, chainOf(el))) return
+    // Focus is mid-move here; park once the browser has put it on the body.
+    queueMicrotask(() => {
+      const active = document.activeElement
+      if (target && (!active || active === document.body)) park(el, target)
+    })
+  }
+  function onFocusin(e: FocusEvent) {
+    if (parked && e.target !== root.value) unpark()
+  }
+
   function onKeydown(e: KeyboardEvent) {
     const el = root.value
     if (!el) return
     const active = document.activeElement
-    const onField = !!active && !!field()?.contains(active)
-    if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      const next = stepFrom(chainOf(el), active, e.shiftKey ? -1 : 1)
-      next?.focus({ focusVisible: true } as FocusOptions)
-      e.preventDefault()
-    } else if (e.key === "Escape" && !onField) {
-      field()?.focus()
-      e.preventDefault()
-    } else if (!onField && [...e.key].length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && active?.tagName !== "INPUT") {
-      // Letters on the user list are its type-ahead; it stops them itself.
-      if (opts.canType && !opts.canType()) return
-      // A field that is off (a lockout) takes nothing: the key goes
-      // nowhere, as natively.
-      const f = field()
-      if (!f || f.tabIndex < 0 || f.getAttribute("aria-disabled") === "true") return
-      f.focus()
-      opts.typeIntoField?.(1)
-      e.preventDefault()
+    const f = field()
+    const route = routeKey({
+      key: e.key,
+      shift: e.shiftKey,
+      ctrl: e.ctrlKey,
+      alt: e.altKey,
+      meta: e.metaKey,
+      onField: !!active && !!f?.contains(active),
+      inInput: active?.tagName === "INPUT",
+      parked: !!parked && active === el,
+      fieldLive: fieldLive(f),
+      canType: opts.canType ? opts.canType() : true,
+    })
+    switch (route.kind) {
+      case "pass":
+        return
+      case "step": {
+        const from = parked && active === el ? parked : active
+        stepFrom(chainOf(el), from, route.delta)?.focus({ focusVisible: true } as FocusOptions)
+        e.preventDefault()
+        break
+      }
+      case "field":
+        f?.focus()
+        e.preventDefault()
+        break
+      case "type":
+        f?.focus()
+        opts.typeIntoField?.(1)
+        e.preventDefault()
+        break
+      case "ignore":
+        e.preventDefault()
+        break
+      case "control":
+        break
     }
     e.stopPropagation()
   }
+
+  watch(
+    root,
+    (el, old) => {
+      old?.removeEventListener("focusout", onFocusout)
+      old?.removeEventListener("focusin", onFocusin)
+      el?.addEventListener("focusout", onFocusout)
+      el?.addEventListener("focusin", onFocusin)
+    },
+    { immediate: true, flush: "post" },
+  )
+  if (getCurrentScope())
+    onScopeDispose(() => {
+      root.value?.removeEventListener("focusout", onFocusout)
+      root.value?.removeEventListener("focusin", onFocusin)
+      unpark()
+    })
+
   return { onKeydown, focusField: () => field()?.focus() }
 }
