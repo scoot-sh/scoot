@@ -27,11 +27,10 @@
 //! are cached.
 
 use super::avatar::AvatarPainter;
-use super::button::{
-    WHITE, contact_shadow, control_alpha, grown, hairline_alpha, reach, shadow_ink,
-};
+use super::button::{WHITE, contact_shadow, control_alpha, hairline_alpha, reach, shadow_ink};
 use super::field::FieldStyle;
 use super::icon_glyph::{AuthIcon, draw_icon};
+use super::maths::grown;
 use super::ring::{FocusRing, clamp_scale, px};
 use super::user_picker::{OTHER_TITLE, UserPicker};
 use crate::class::MAX_TEXT;
