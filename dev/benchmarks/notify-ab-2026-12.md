@@ -665,8 +665,13 @@ forwards to it from out-of-line methods instead:
 
 That puts the binary 8.5 KB over the 2.7 MB x86_64 budget. The trade is
 about +29 KB of executable (file pages, mostly resident) for -1.3 MB of
-heap on every distro whose fonts are writable. The budget is re-set in
-the design doc.
+heap on every distro whose fonts are writable. The design doc's Budgets
+table now reads: stripped binary at most 2.75 MB x86_64 (aarch64 stays at
+2.4 MB until a release is measured), and idle Pss at most 3.7 MB, the
+worst case measured here (mapped fonts, after cards), read with its
+breakdown like the Rss row. About 2.4 to 2.6 MB of that Pss is the
+executable, which no other process maps, so the old 1.6 MB target would
+need a binary half the size.
 
 **Fonts mapped** (a root-owned `0444` copy on a read-only bind mount, as
 in the Nix store; `run-mapped.sh` in a private mount namespace, two
