@@ -62,7 +62,12 @@ done
 [ -f "$set/clips/tour.mp4" ] || die "$set has no clips/tour.mp4 (make it with promo-shots.sh clips or --stitch)"
 [ -f "$set/run.json" ] || die "$set has no run.json, so where it came from is unknown"
 run=$set/run.json
-field() { jq -r "$1 | if . == null then \"\" else tostring end" "$run" 2>/dev/null || die "$run is not JSON"; }
+# Checked once here: a die inside field()'s $(...) would only end that
+# subshell, and the refusal that follows would blame the wrong thing.
+jq empty "$run" 2>/dev/null || die "$run is not JSON"
+jq -se 'length == 1 and (.[0] | type == "object")' "$run" >/dev/null 2>&1 \
+  || die "$run is not one JSON object"
+field() { jq -r "$1 | if . == null then \"\" else tostring end" "$run"; }
 [ "$(field .binaries)" = release ] \
   || die "$set was not made with release binaries (run.json binaries: '$(field .binaries)'); a --stitch set records none, so pass the set that recorded the clips"
 [ "$(field .commit_pinned)" = true ] \

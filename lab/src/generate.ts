@@ -1,24 +1,22 @@
 // The wallpaper generator: the Generate tab's logic, also `lab.generateScene`
-// for an agent, so a person and an agent build the same spec. A scene to
-// start from (the slot's own, a look's, a library scene) is restyled with one
-// of the catalog's recipes (flat, duotone, lineart, pixel), its terrain given
-// a shape and an hour, and reseeded; lab.sweep then draws and scores the
-// variants and the one you keep goes through lab.generateFromSeeds and
-// lab.composeWallpaper. Nothing here draws; only keepVariant changes a look.
+// for an agent, so a person and an agent build the same spec. The slot's own
+// scene (one composed into it in the Scene tab), or a spec given outright, is
+// restyled with one of the catalog's recipes (flat, duotone, lineart, pixel),
+// its terrain given a shape and an hour, and reseeded; lab.sweep then draws
+// and scores the variants and the one you keep goes through
+// lab.generateFromSeeds and lab.composeWallpaper. Nothing here draws; only
+// keepVariant changes a look.
 
 import type { Slot } from "./edit"
 import { composeWallpaper, seedLook, slotOf, target, unpin } from "./design"
 
 export { unpin }
 import { state } from "./state"
-import { clip } from "./clip"
-import { PRESETS } from "./tokens/presets"
-import { SCENES, sceneByName } from "./wallpaper/library.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { HOURS, LIGHT_KEYS, type Hour } from "./wallpaper/gl/light.ts"
 import { SHAPES, SHAPE_PARAMS, type Shape } from "./wallpaper/gl/shapes.ts"
 import { isSubject, PRIMITIVE_BY_TYPE } from "./wallpaper/catalog.ts"
-import { describeCatalog, specHash, usesGl, validateSpec, type Layer, type SceneSpec } from "./wallpaper/spec.ts"
+import { describeCatalog, usesGl, validateSpec, type Layer, type SceneSpec } from "./wallpaper/spec.ts"
 import { SWEEP_MAX } from "./critique/loop"
 
 type Fail = { ok: false; error: string; errors?: string[] }
@@ -40,10 +38,10 @@ const FILTERS = new Set(["duotone", "pixelate", "outline"])
 // --- where a scene starts ------------------------------------------------------------
 
 export interface StartScene {
-  /** What `from` takes: "current", a look's name, or a library scene's name. */
-  value: string
+  /** What `from` takes: "current", the slot's own scene. */
+  value: "current"
   label: string
-  origin: "current" | "look" | "library"
+  origin: "current"
   /** Whether it needs WebGL2 to draw (a shader, terrain3d or scene3d layer, or a style chain). */
   gl: boolean
   /** Whether it has a terrain3d layer (shape and hour apply). */
@@ -51,35 +49,22 @@ export interface StartScene {
 }
 
 const hasTerrain = (s: SceneSpec) => s.layers.some((l) => l.type === "terrain3d")
-const withScene = () => PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"])
 
-/** Every scene to start from: the slot's own (when it has one), each look's, then the library's. */
+/** Why there is no scene to start from, and what to do about it. */
+const COMPOSE_FIRST = "compose a scene into the slot first (the Scene tab, or lab.composeWallpaper), or give spec"
+
+/** The scene to start from: the slot's own, when it has one; otherwise none. */
 export function startScenes(slot: Slot = "a"): StartScene[] {
-  const out: StartScene[] = []
   const own = target(slot)?.look.lab?.["wallpaper-scene"]
-  if (own) out.push({ value: "current", label: `${slot === "a" ? "A" : "B"}'s own scene`, origin: "current", gl: usesGl(own), terrain: hasTerrain(own) })
-  for (const p of withScene()) {
-    const s = p.look.lab!["wallpaper-scene"]!
-    out.push({ value: p.name, label: `${p.look.title ?? p.name}'s scene`, origin: "look", gl: usesGl(s), terrain: hasTerrain(s) })
-  }
-  // A library scene named like a look is reached by the look's name first (as lab.presetScene does), so it is left out.
-  for (const s of SCENES) if (!out.some((o) => o.value === s.name)) out.push({ value: s.name, label: s.title, origin: "library", gl: s.gl, terrain: hasTerrain(s.scene) })
-  return out
+  return own ? [{ value: "current", label: `slot ${slot === "a" ? "A" : "B"}'s own scene`, origin: "current", gl: usesGl(own), terrain: hasTerrain(own) }] : []
 }
 
-/** The spec `from` names, as a copy: "current" (the slot's own), a look's name, or a library scene's. */
+/** The spec `from` names, as a copy: only "current", the slot's own scene. */
 export function startSpec(from: unknown, slot: Slot = "a"): SceneSpec | Fail {
-  if (typeof from !== "string" || !from) return fail('from must be "current", a look\'s name or a library scene\'s name')
-  if (from === "current") {
-    if (!target(slot)) return fail("no look B: turn compare on first")
-    const own = target(slot)!.look.lab?.["wallpaper-scene"]
-    return own ? copy(own) : fail(`slot ${slot}'s look has no scene of its own (its wallpaper is an image or a color): start from a look's or a library scene`)
-  }
-  const look = withScene().find((p) => p.name === from)
-  if (look) return copy(look.look.lab!["wallpaper-scene"]!)
-  const lib = sceneByName(from)
-  if (lib) return copy(lib.scene)
-  return fail(`no scene named ${clip(from)}; looks with one: ${withScene().map((p) => p.name).join(", ")}; library scenes: ${SCENES.map((s) => s.name).join(", ")}`)
+  if (from !== "current") return fail(`from must be "current", the slot's own scene: ${COMPOSE_FIRST}`)
+  if (!target(slot)) return fail("no look B: turn compare on first")
+  const own = target(slot)!.look.lab?.["wallpaper-scene"]
+  return own ? copy(own) : fail(`slot ${slot}'s look has no scene of its own (its wallpaper is an image or a color): ${COMPOSE_FIRST}`)
 }
 
 // --- style ------------------------------------------------------------------------------
@@ -166,44 +151,19 @@ export function relight(spec: SceneSpec, o: { shape?: Shape; hour?: Hour }): Sce
   }
 }
 
-// --- seeds and shipped looks --------------------------------------------------------------
-
-/** A scene's hash without its name and description: the picture, whatever it is called. */
-const pictureHash = (spec: unknown) => {
-  if (!isPlain(spec)) return null
-  const { name: _n, description: _d, ...rest } = spec
-  return specHash(rest)
-}
-let shippedHashes: Map<string, string> | null = null
+// --- seeds ------------------------------------------------------------------------------------
 
 /**
- * The look whose own wallpaper this scene is (the same picture: every layer,
- * param and seed), or null. A generated variant that lands on one is that
- * look's wallpaper, not a new one.
+ * `n` different seeds (1 to SHUFFLE_MAX - 1). `random` returns [0, 1);
+ * bounded, so a random source that keeps repeating ends with fewer seeds,
+ * never a hang.
  */
-export function shippedTwin(spec: unknown): string | null {
-  if (!shippedHashes) {
-    shippedHashes = new Map()
-    for (const p of withScene()) {
-      const h = pictureHash(p.look.lab!["wallpaper-scene"])
-      if (h && !shippedHashes.has(h)) shippedHashes.set(h, p.name)
-    }
-  }
-  const h = pictureHash(spec)
-  return (h && shippedHashes.get(h)) ?? null
-}
-
-/**
- * `n` different seeds for `spec` (1 to SHUFFLE_MAX - 1), none giving a
- * look's own wallpaper back. `random` returns [0, 1); bounded, so a random
- * source that keeps repeating ends with fewer seeds, never a hang.
- */
-export function shuffleSeeds(spec: SceneSpec, n: number, random: () => number = Math.random): number[] {
+export function shuffleSeeds(n: number, random: () => number = Math.random): number[] {
   const want = Math.max(0, Math.min(SWEEP_MAX, Math.floor(n)))
   const out: number[] = []
   for (let tries = 0; out.length < want && tries < want * 50; tries++) {
     const seed = 1 + Math.floor(Math.min(0.999999, Math.max(0, random())) * (SHUFFLE_MAX - 1))
-    if (out.includes(seed) || shippedTwin({ ...spec, seed })) continue
+    if (out.includes(seed)) continue
     out.push(seed)
   }
   return out
@@ -219,24 +179,8 @@ export function seedRun(seed: number, n: number): number[] {
 
 // --- the spec -----------------------------------------------------------------------------
 
-/**
- * Whether the scene `from` names keeps its pinned roles on slot `slot`:
- * only while the slot's palette is still the one those pins were chosen
- * for (the look the scene belongs to, unrepainted). A repainted afterglow
- * drawing afterglow's pinned sky would carry afterglow's colors.
- */
-export function pinsFit(from: string, slot: Slot): boolean {
-  const t = target(slot)
-  if (!t) return false
-  const owner = from === "current" ? t.basePreset : from
-  const p = withScene().find((x) => x.name === owner)?.look.palette
-  if (!p) return false
-  const key = (q: { background?: string; foreground?: string; accent?: string }) => `${q.background}|${q.foreground}|${q.accent}`.toLowerCase()
-  return key(p) === key(t.look.palette)
-}
-
 export interface GenerateSceneOptions {
-  /** "current" (the slot's own scene), a look's name or a library scene's name; or give `spec`. */
+  /** "current" (the slot's own scene); or give `spec`. */
   from?: unknown
   spec?: unknown
   style?: unknown
@@ -245,11 +189,8 @@ export interface GenerateSceneOptions {
   seed?: unknown
   slot?: unknown
   /**
-   * "drop": the scene's pinned roles are dropped, so it is drawn in the
-   * palette alone; "keep": they stay. The default keeps them only for the
-   * "own" style of a scene given by `from` whose look's palette the slot
-   * still has (pinsFit), and drops them otherwise: a `spec`, a restyle, or a
-   * repainted slot.
+   * "drop" (the default): the scene's pinned roles are dropped, so it is
+   * drawn in the palette alone; "keep": they stay.
    */
   pins?: unknown
 }
@@ -262,8 +203,6 @@ export interface GeneratedScene {
   gl: boolean
   terrain: boolean
   warnings: string[]
-  /** The look whose own wallpaper this is (same picture and seed), or null. */
-  twin: string | null
 }
 
 /**
@@ -296,17 +235,14 @@ export function generateScene(o: GenerateSceneOptions = {}): GeneratedScene | Fa
   const style = (o.style as GenStyle | undefined) ?? "own"
   const restyled = restyle(base, style)
   if ("ok" in restyled) return restyled
-  // By default pins stay only where they fit: the scene's own style, from a named scene whose look's palette the slot still has.
-  // A given spec is drawn, not `from`: only a scene named by `from` can fit the slot's palette.
-  const keep = o.pins === undefined ? o.spec === undefined && style === "own" && typeof o.from === "string" && pinsFit(o.from, slot) : o.pins === "keep"
-  const styled = keep ? restyled : unpin(restyled)
+  const styled = o.pins === "keep" ? restyled : unpin(restyled)
   const lit = relight(styled, { shape: o.shape as Shape | undefined, hour: o.hour as Hour | undefined })
   const seeded = o.seed === undefined ? lit : { ...lit, seed: o.seed as number }
   const v = validateSpec(seeded)
   if (!v.spec) return fail("the scene spec was refused", v.errors)
   const gl = usesGl(v.spec)
   if (gl && glSupport() === false) return fail(NO_WEBGL)
-  return { ok: true, spec: v.spec, raster: v.raster, elements: v.elements, gl, terrain: hasTerrain(v.spec), warnings: v.warnings, twin: shippedTwin(v.spec) }
+  return { ok: true, spec: v.spec, raster: v.raster, elements: v.elements, gl, terrain: hasTerrain(v.spec), warnings: v.warnings }
 }
 
 // --- one parameter --------------------------------------------------------------------------

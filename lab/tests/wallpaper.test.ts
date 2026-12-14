@@ -546,7 +546,9 @@ describe("round trip", () => {
     const keys = Object.keys(JSON.parse(b.scene!) as object)
     expect(keys.indexOf("composition")).toBe(keys.indexOf("horizon") + 1)
     expect(keys.indexOf("composition")).toBeLessThan(keys.indexOf("layers"))
-    expect(JSON.parse(b.scene!)).toEqual(spec)
+    // Named after the look it exports with, its old description dropped; the picture is the same.
+    const { description: _d, ...picture } = spec
+    expect(JSON.parse(b.scene!)).toEqual({ ...picture, name: back.look!.title })
     expect(b.nix).toContain('programs.scoot.look = lib.mkDefault "dusk";')
   })
 })

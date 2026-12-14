@@ -53,7 +53,7 @@ export interface Case {
 
 export const CASES: Case[] = [
   // Real images, sampled by `scootbg sample-image`: the wallpapers of three
-  // looks retired in 0.8 and afterglow's, rendered by scripts/wallpapers.cjs.
+  // looks retired in 0.8 and afterglow's former generated wallpaper.
   { name: "moonrise", pixels: "moonrise.ppm" },
   { name: "music-desk", pixels: "music-desk.ppm" },
   { name: "music-desk-dark", pixels: "music-desk.ppm", polarity: "dark" },

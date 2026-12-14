@@ -747,17 +747,15 @@ function withoutAspects(look: Look): Look {
  * The look as it exports, its scene named for it: a scene's name and
  * description were written for the look it came from ("Afterglow: a poster
  * sun ..."), and a seeded, restyled or renamed look's scene is not that
- * picture any more. So unless the look is a shipped look exporting its own
- * scene, the scene is named after the look (its title, else its name) and
- * its description dropped. The name is part of the scene's hash, so an
+ * picture any more. So the scene is named after the look (its title, else
+ * its name) and its description dropped. (No shipped look wears a scene, so
+ * none exports one under its own name.) The name is part of the scene's hash, so an
  * image that was the scene's own file (wallpaper-<hash>.webp) is renamed to
  * match, and the export stays the scene's own file. Pure.
  */
 export function withSceneNamed(look: Look): Look {
   const spec = look.lab?.["wallpaper-scene"] as SceneSpec | undefined
   if (!spec) return look
-  const shipped = PRESETS.find((p) => p.name === look.name && p.origin === "shipped")?.look.lab?.["wallpaper-scene"]
-  if (shipped && specHash(shipped) === specHash(spec)) return look
   const { description: _d, ...rest } = spec
   const named: SceneSpec = { ...rest, name: (look.title || look.name).slice(0, 200) }
   if (specHash(named) === specHash(spec)) return look

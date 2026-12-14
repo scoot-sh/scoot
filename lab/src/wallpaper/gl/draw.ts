@@ -3,7 +3,7 @@
 // and the camera; every pixel's math is ours, in programs.ts and below).
 // One renderer and one canvas serve every job, so a scene never holds more
 // than one WebGL context. Browser only: the lab imports this lazily
-// (bitmaps.ts), and scripts/wallpapers.cjs bundles it into its page.
+// (bitmaps.ts), and scripts/bake.cjs bundles it into its page.
 //
 // Deterministic: no clock, no Math.random; the drawing buffer is preserved
 // for the readback; MSAA is fixed at the context's default; colors go in as

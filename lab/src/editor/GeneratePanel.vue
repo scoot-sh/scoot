@@ -20,7 +20,6 @@ interface Tile {
   raster: number | null
   calm: boolean | null
   hidden: string[]
-  twin: string | null
   error: string
 }
 
@@ -52,8 +51,8 @@ const exportWidth = moduleRef<"1920" | "2560" | "3840">("1920")
 </script>
 
 <script setup lang="ts">
-// Generate: make a new wallpaper without writing a scene spec. Pick a scene
-// to start from, a style, the terrain's shape and hour, the palette and the
+// Generate: variants of the slot's own scene (one composed into it in the
+// Scene tab) without editing its spec. Pick a style, the terrain's shape and hour, the palette and the
 // seeds (or one parameter); lab.sweep draws and scores the variants on the
 // default desktop; keep one into slot A or B and export it as the look
 // ships it. Every step is the lab call an agent makes (lab.generateScene,
@@ -74,7 +73,7 @@ import { LIMITS } from "../wallpaper/spec.ts"
 import { glSupport } from "../wallpaper/gl/bitmaps.ts"
 import { HOURS } from "../wallpaper/gl/light.ts"
 import { SHAPES } from "../wallpaper/gl/shapes.ts"
-import { keepVariant, paramChoices, pinsFit, parseValues, SEED_MAX, seedRun, shuffleSeeds, shippedTwin, spreadValues, startScenes, STYLES, styleRecipe, type Seeds } from "../generate"
+import { keepVariant, paramChoices, parseValues, SEED_MAX, seedRun, shuffleSeeds, spreadValues, startScenes, STYLES, styleRecipe, type Seeds } from "../generate"
 import { downloadBundle, downloadWallpaper, EXPORT_WIDTHS, type ExportWidth } from "./download"
 import Section from "./Section.vue"
 
@@ -128,9 +127,6 @@ const generated = computed(() =>
         from: from.value,
         slot: slot.value,
         style: style.value,
-        // The scene's pinned roles stay only where they were chosen for this
-        // palette: its own style, the slot's look, and that look unrepainted.
-        pins: style.value === "own" && paletteFrom.value === "look" && pinsFit(from.value, slot.value) ? "keep" : "drop",
         ...(start.value?.terrain && shape.value !== OWN ? { shape: shape.value } : {}),
         ...(start.value?.terrain && hour.value !== OWN ? { hour: hour.value } : {}),
       })
@@ -153,7 +149,7 @@ watch(
 
 function tileOf(v: SweepVariant, i: number, spec: unknown, what: string, dropped: string | null): Tile {
   const label = "seed" in v ? `seed ${v.seed}` : `${what} ${JSON.stringify(v.value)}`
-  if (!v.ok) return { index: i, label, ok: false, spec, preview: null, dropped: null, issues: [], raster: null, calm: null, hidden: [], twin: null, error: v.errors?.length ? `${v.error}: ${v.errors.join("; ")}` : v.error }
+  if (!v.ok) return { index: i, label, ok: false, spec, preview: null, dropped: null, issues: [], raster: null, calm: null, hidden: [], error: v.errors?.length ? `${v.error}: ${v.errors.join("; ")}` : v.error }
   const hidden = [...new Set(v.subjects.flatMap((s) => s.hidden_in))]
   return {
     index: i,
@@ -166,7 +162,6 @@ function tileOf(v: SweepVariant, i: number, spec: unknown, what: string, dropped
     raster: v.raster,
     calm: v.bar ? v.bar.calm : null,
     hidden,
-    twin: shippedTwin(spec),
     error: "",
   }
 }
@@ -219,7 +214,7 @@ async function generate(seeds?: number[]) {
 function shuffle() {
   const g = generated.value
   if (!g?.ok) return generate()
-  const seeds = shuffleSeeds(g.spec, Number(count.value))
+  const seeds = shuffleSeeds(Number(count.value))
   if (seeds.length) seed.value = seeds[0]!
   axis.value = "seeds"
   return generate(seeds)
@@ -248,9 +243,9 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
 
 <template>
   <div class="stack" :data-reduced="state.reducedMotion || undefined">
-    <Section title="Start" note="A scene to start from, restyled with one of the catalog's recipes. Nothing changes until you keep a variant.">
+    <Section title="Start" note="The slot's own scene, restyled with one of the catalog's recipes. Nothing changes until you keep a variant.">
       <p v-if="!scenes.length" class="help wide">
-        No scene to start from: the shipped looks wear photographs, and the lab ships no scene library. Write a scene in the Scene tab and compose it into this slot; its scene then starts here.
+        No scene to start from: this slot wears none. Write a scene in the Scene tab and compose it into this slot; its scene then starts here.
       </p>
       <div v-else class="l-field wide">
         <label class="l-label">scene</label>
@@ -309,7 +304,7 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
       </template>
       <p class="bad wide l-status" role="status" aria-label="Generate scene refusal">{{ refusal }}</p>
       <p v-if="generated?.ok" class="dim wide">
-        Raster cost {{ fmt(generated.raster) }} of {{ LIMITS.raster }} passes{{ generated.gl ? "; drawn with WebGL2, baked into the WebP" : "" }}{{ generated.twin ? `; as it stands this is ${generated.twin}'s own wallpaper` : "" }}.
+        Raster cost {{ fmt(generated.raster) }} of {{ LIMITS.raster }} passes{{ generated.gl ? "; drawn with WebGL2, baked into the WebP" : "" }}.
       </p>
     </Section>
 
@@ -416,7 +411,6 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
         <ul v-if="t.ok && t.issues.length" class="issues">
           <li v-for="(i, k) in t.issues" :key="k">{{ i }}</li>
         </ul>
-        <p v-if="t.twin" class="dim">{{ t.twin }}'s own wallpaper (the same scene and seed)</p>
         <p v-if="!t.ok" class="bad reason">{{ t.error }}</p>
         <Button v-if="t.ok" class="l-chip keep" @click="() => keep(t)">Keep variant {{ t.index + 1 }}</Button>
       </article>

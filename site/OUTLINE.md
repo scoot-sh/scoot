@@ -51,8 +51,9 @@ pages.
   are crops of the cat's face. Right under the hero, as wide as the content,
   the promo tour plays: a muted video of a real session in the default look
   (`site/public/tour/`, made by `scripts/promo-site-assets.sh`; see
-  `dev/promo-shots.md`). It plays on its own only when the visitor has not
-  asked for reduced motion, and its caption credits the wallpaper.
+  `dev/promo-shots.md`). It loads and plays on its own only once it scrolls
+  into view and when the visitor has not asked for reduced motion, a
+  visitor's pause sticks, and its caption credits the wallpaper.
 - **Voice:** a little cheeky in the hero, overview intros and 404;
   "compositor", never "window manager" (`test-snippets.mjs` enforces it and
   the "color" spelling).

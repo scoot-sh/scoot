@@ -1,7 +1,7 @@
 // Film grain as scootbg gets it: baked into the WebP at rasterize time as
 // triangular noise from a fixed-seed LCG (also the dither that stops soft
 // gradients banding), so the same scene always gives the same file.
-// scripts/wallpapers.cjs runs the same loop inside the browser page it
+// scripts/bake.cjs (rasterize) runs the same loop inside the browser page it
 // rasterizes in; keep the two identical.
 
 /** The grain generator's first state. */

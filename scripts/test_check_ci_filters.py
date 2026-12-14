@@ -139,14 +139,10 @@ CASES = {
     "lab/src/tokens/color.ts": {"lab", "lab_gl", "docs_site"},
     "lab/src/tokens/delta-e.ts": {"lab", "lab_gl", "docs_site"},
     "lab/scripts/bake.cjs": {"lab", "lab_gl"},
-    "lab/scripts/wallpapers.cjs": {"lab", "lab_gl"},
     "lab/scripts/gl-determinism.cjs": {"lab", "lab_gl"},
-    "lab/scripts/verify-bakes.cjs": {"lab", "lab_gl"},
-    "lab/scripts/manifest.cjs": {"lab", "lab_gl"},
     "lab/pnpm-lock.yaml": {"lab", "lab_gl", "docs_site"},
-    "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
-    "looks/afterglow/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
-    "looks/afterglow/wallpaper.bake.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "lab_gl", "docs_site"},
+    "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
+    "looks/afterglow/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "flake.lock": {"lab", "lab_gl"},
     "docs/examples/afterglow/regreet.css": {"docs_site", "lab"},
     # generated leaves pinned by lab/scripts/look-leaves.py --check
@@ -187,6 +183,9 @@ NOT_RUN = {
     "lab/README.md": {"lab_gl"},
     "lab/src/wallpaper/README.md": {"lab_gl"},
     "looks/afterglow/look.toml": {"lab_gl"},
+    # a look's wallpaper is a credited photo that nothing bakes: the GL
+    # determinism job renders the engine's test scenes, never a look's file
+    "looks/afterglow/wallpaper.webp": {"lab_gl"},
     "looks/afterglow/apps/foot.ini": {"lab_gl"},
     # the lab's tests and tools are not in the bundle: lab job only
     "lab/tests/bundle.test.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
