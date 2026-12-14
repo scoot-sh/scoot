@@ -24,8 +24,8 @@ chromium=$(nix build --inputs-from .. nixpkgs#chromium --no-link --print-out-pat
                   # a git worktree, where nix may not read the flake, build
                   # chromium from the nixpkgs rev in flake.lock instead
 node scripts/gl-determinism.cjs [scene ...]
-                  # render the engine's test scenes
-                  # (tests/fixtures/scenes/library/) three times and fail unless
+                  # render its small test scenes, one or more per layer kind
+                  # (scripts/gl-determinism-scenes.ts) three times and fail unless
                   # every GL layer's pixels and every WebP are identical, and
                   # unless each directly composited scene looks like its GL
                   # layers embedded losslessly; --max-ms N fails a render that
@@ -807,7 +807,7 @@ to the same scene with its bitmaps embedded losslessly.
   and `right`. A scene3d window exports its glass's screen box as
   `set:window.tl` and `set:window.br`, but an anchored edge is priced as
   the whole axis, so give fractions read from those anchors when the
-  budget is tight (Night desk does). Draw it before the scene3d layer: the
+  budget is tight. Draw it before the scene3d layer: the
   wall around the opening then hides everything outside the glass. Its cost
   grows with its rectangle, `density` and `streaks`: a full-canvas rain at
   its maximum costs 7.9, nearly the whole budget.
@@ -1112,7 +1112,7 @@ layer, a bright hem still clips toward white, so it is for night scenes.
 `curtains`, `hem`, `fold`, `height` and `rays` belong to `aurora` alone:
 another program refuses them.
 
-#### Deep sky: `program: "nebula"`
+#### Night sky: `program: "nebula"`
 
 `nebula` paints a whole night sky over its band, opaque: a faint nebula of
 two colors threaded by dark dust lanes, a star field from faint specks to a
@@ -1206,7 +1206,7 @@ for a design:
   about 5.4 for three curtains from the bar to a horizon at 0.74.
   `nebula` costs, over its band, 0.5 evaluations, its stars 7.5 plus 4.5
   times `starSize` and its moon 1.5, and over its glow's box 4 plus 3.4
-  per octave: about 7.7 for Deep sky's. Each part fits a scene alone at its
+  per octave: about 7.7 at the catalog example's values. Each part fits a scene alone at its
   most; all three at their most do not.
 - A terrain's cost grows with `detail` (vertices), octaves, the lit hours
   (`golden`, `blue`) and its shadow bake, and with steep land (`amp` large
@@ -1338,7 +1338,7 @@ smoke rising from `x`, `y`: `strands` (1 to 4) tapered ribbons that sway
 softly (`blur`, 0 for crisp). It costs a gradient over its box plus a blur
 over that box. **`building`** with `kind: "tower"` is a flat-roofed block
 with a rooftop box or mast and a seeded few lit windows (`detail`); a row
-of them makes a skyline, as in Night desk's window. A tower costs two
+of them makes a skyline, say in a scene3d window. A tower costs two
 solid fills over its box.
 
 ### Flat, duotone, line-art and pixel-art layers
@@ -1938,8 +1938,8 @@ art, and scoot's wallpapers are human-made only. `lab.listScenes()` lists the
 catalog looks' own scenes (none of the shipped looks wears one) and
 `lab.presetScene(name)` returns one; any other name is refused with "compose
 a scene into the slot first". The Generate tab starts from the slot's own
-scene once you compose one. The engine's tests keep the old scenes as fixtures
-([`tests/fixtures/scenes/library/`](tests/fixtures/scenes/library/)).
+scene once you compose one. The engine's tests use small hand-written
+scenes, each written for the test that uses it.
 [LOOKS.md](LOOKS.md#the-scene-library) says more.
 
 A typical session (WebMCP tool names in brackets):
@@ -2176,7 +2176,7 @@ engine itself.
 - **Nothing in the generator reads a clock or an unseeded random.** Every
   random draw comes from the scene's seed (`svg.ts` `rng`).
   [`tests/determinism-lint.test.ts`](tests/determinism-lint.test.ts) parses
-  `src/wallpaper/`, `tests/fixtures/scenes/library/` and `src/tokens/color.ts` and fails on any
+  `src/wallpaper/`, `scripts/gl-determinism-scenes.ts` and `src/tokens/color.ts` and fails on any
   read of `Math.random`, `Date`, `performance.now`,
   `crypto.getRandomValues` or `crypto.randomUUID`, however it is spelled
   (`Math["random"]`, `performance?.now`, destructuring, an alias of `Math`).
@@ -2184,8 +2184,9 @@ engine itself.
 - **The GL layers' geometry is pinned exactly, in `pnpm test`.**
   [`tests/geometry-golden.test.ts`](tests/geometry-golden.test.ts) hashes the
   terrain mesh (positions, indices, normals, camera pitch) as raw bytes for a
-  fixed set of jobs and for every terrain3d layer in the engine's test
-  scenes and the looks, and every buffer a scene3d layer builds in JS (positions, normals,
+  fixed set of jobs and for a few small terrain scenes (every shape, a lit
+  hour) and the looks, and every buffer a scene3d layer builds in JS for a
+  room holding every prop (positions, normals,
   uvs, colors, baked AO, indices). It reports changed, new and removed jobs separately. Changed means
   the geometry moved; if you meant that, or for a new or removed scene, run
   `SCOOT_LAB_REBASELINE=1 pnpm vitest run tests/geometry-golden.test.ts`
@@ -2194,8 +2195,12 @@ engine itself.
   (`scripts/bake.cjs`), or with a `CHROME` that is not an executable. It
   checks the renderer string before any GL job, so a missing context fails
   loudly instead of drawing a scene without its GL layers.
-- **`scripts/gl-determinism.cjs`** renders every engine test scene under
-  afterglow and linen, twice in one browser and once in a fresh one, at
+- **`scripts/gl-determinism.cjs`** renders its default scenes
+  ([`scripts/gl-determinism-scenes.ts`](scripts/gl-determinism-scenes.ts):
+  small hand-written inputs that between them draw every layer kind, shader
+  program, terrain shape and style, scene3d prop and shipped style stage;
+  [`tests/gl-determinism-scenes.test.ts`](tests/gl-determinism-scenes.test.ts)
+  fails when a new one has no scene) under afterglow and linen, twice in one browser and once in a fresh one, at
   1920x1080. Each GL layer's RGBA, its encoded bitmap and the WebP must be
   identical all three times, and each scene whose GL layers are composited
   directly must pass the perceptual gates
@@ -2428,7 +2433,8 @@ src/bar/       the bar design: spec (schema, validator, cost, bar.toml), generat
                (the seeded generator and its critique), apply (the stage, export)
 src/look-from-image.ts  lab.lookFromImage: decode, sample, build the look (tokens/from-image.ts: the generator)
 scripts/       bake.cjs (the engine checks' headless browser, its toolchain and GL
-               drawing, shared), gl-determinism.cjs, grooves-alias.cjs, raster-fuzz.cjs and
+               drawing, shared), gl-determinism.cjs (+ gl-determinism-scenes.ts, its
+               default scenes), grooves-alias.cjs, raster-fuzz.cjs and
                raster-timing.cjs (the cost model's measurements), critique-calibrate.cjs
                (the image metrics' limits and timings), look-leaves.py (app
                files from a look's palette), check-nix-export.sh/.nix, a11y-check.cjs

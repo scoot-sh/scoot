@@ -321,8 +321,8 @@ scenes it once offered were agent-made art, and scoot's wallpapers are
 human-made only. The Scene tab starts from a scene you write or paste (or
 a catalog look's own, when one wears a scene), and the Generate tab from
 the slot's own scene once one is composed into it. The scene engine's
-tests keep the old scenes as fixtures (`tests/fixtures/scenes/library/`),
-as long as the engine stays.
+tests draw small hand-written scenes, built only to exercise what each
+test checks.
 
 ## Type
 
