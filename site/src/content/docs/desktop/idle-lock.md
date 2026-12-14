@@ -117,7 +117,7 @@ a message saying what to do. Values in `lock.settings` win per key;
 `"swaylock"` runs stock swaylock the same way, with its indicator shown
 only while you type and no message.
 
-![The swaylock-effects lock screen in a light look: the blurred wallpaper behind the always-visible indicator ring and an unlock message](../../../assets/idle-lock-screen.png)
+![The swaylock-effects lock screen in linen: the blurred wallpaper behind the always-visible indicator ring and an unlock message](../../../assets/idle-lock-screen.png)
 
 Per output, swaylock falls back in this order, and it always locks:
 

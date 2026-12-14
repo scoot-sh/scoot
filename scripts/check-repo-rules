@@ -6,6 +6,12 @@
 - One nixpkgs revision in devenv.yaml, flake.nix, flake.lock and vm/flake.lock.
 - devenv.nix leaves `claude.code.enable` off (it would overwrite .claude/settings.json).
 - Every job in ci.yml is in `ci-ok`'s `needs`.
+- NOTICE credits no file under site/ or lab/ under the Unsplash License:
+  the docs site's and the lab's packages declare only free licences
+  (nix/lib/look-wallpaper-licenses.nix), and nixpkgs counts it unfree.
+  The one exception is a site/ screenshot of an add-on look, whose file
+  name starts with the name of a look under addons/looks/ (the docs site
+  shows evergreen's on purpose). A lab/ file is never exempt.
 
 Usage: scripts/check-repo-rules [repo-root]
 """
@@ -29,6 +35,13 @@ ISSUE_NAMED_PATH = re.compile(rf"(?:^|[/_.-]){ISSUE_NUMBER}(?:[/_.-]|$)", re.IGN
 RUST_FN = re.compile(r"\bfn\s+(\w+)\s*[(<]")
 ISSUE_NAMED_IDENT = re.compile(rf"(?:^|_){ISSUE_NUMBER}(?:_|$)", re.IGNORECASE)
 NAMED_PATH_SCOPE = ("crates/", "scripts/", "lab/", "site/", "nix/", "packaging/", "dev/")
+
+# A NOTICE paragraph that names the Unsplash License, and the paths it names
+# in the packages that declare only MIT and free art licences.
+UNSPLASH_LICENSE = re.compile(
+    r"Unsplash[\s-]+Licen[cs]e|unsplash\.com/licen[cs]e", re.IGNORECASE
+)
+FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
 
 NIXPKGS_REV = re.compile(r"NixOS/nixpkgs[/?](?:rev=)?([0-9a-f]{40})")
 
@@ -143,6 +156,36 @@ def check_ci_ok(root):
             yield f".github/workflows/ci.yml: add `{job}` to ci-ok's needs"
 
 
+def addon_look_names(paths):
+    return {p.split("/")[2] for p in paths if p.startswith("addons/looks/") and p.count("/") >= 3}
+
+
+def is_addon_screenshot(path, addons):
+    # A site/ screenshot of an add-on look: its file name starts with the
+    # look's name. Never a lab/ file: the lab's bundle carries no add-on art.
+    if not path.startswith("site/"):
+        return False
+    name = path.rsplit("/", 1)[-1]
+    return any(name.startswith((f"{look}-", f"{look}.")) for look in addons)
+
+
+def check_notice_licenses(root, paths):
+    text = read_text(root, "NOTICE") or ""
+    addons = addon_look_names(paths)
+    for paragraph in re.split(r"\n\s*\n", text):
+        if not UNSPLASH_LICENSE.search(paragraph):
+            continue
+        for path in FREE_ONLY_PATH.findall(paragraph):
+            path = path.rstrip(".,")
+            if is_addon_screenshot(path, addons):
+                continue
+            yield (
+                f"NOTICE: {path} is credited under the Unsplash License, but the "
+                "docs site and the lab declare only free licences; replace it with "
+                "CC0 or CC BY art, or keep it out of site/ and lab/"
+            )
+
+
 def problems(root):
     paths = tracked(root)
     yield from check_color_spelling(root, paths)
@@ -150,6 +193,7 @@ def problems(root):
     yield from check_nixpkgs_pin(root)
     yield from check_devenv_claude(root)
     yield from check_ci_ok(root)
+    yield from check_notice_licenses(root, paths)
 
 
 def main():
