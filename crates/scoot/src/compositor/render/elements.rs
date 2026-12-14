@@ -1070,7 +1070,8 @@ where
                         clip,
                         Arc::clone(&corners.mask),
                         corners.smooth,
-                    );
+                    )
+                    .blending(corners.blend);
                     Elements::RoundedSurface(match bounds {
                         Some(bounds) => rounded.clipped_to(bounds),
                         None => rounded,

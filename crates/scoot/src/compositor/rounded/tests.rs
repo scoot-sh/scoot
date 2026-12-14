@@ -51,6 +51,7 @@ mod damage;
 mod glow;
 mod inactive_width;
 mod margin;
+mod translucent_edge;
 
 /// The framebuffer these tests render into.
 const CANVAS: i32 = 400;
@@ -1489,8 +1490,13 @@ fn corner_squares_of(rect: Rectangle<i32, Physical>, side: i32) -> [Rectangle<i3
 /// rounded corner, given the window's clip and corner mask, the ring's outer
 /// rect and mask, and the three opaque colors involved.
 ///
-/// - The window draws every pixel its smooth cut keeps; the fringe (when
-///   there is one) composites the ring at `255 - coverage` over it.
+/// - Under an opaque ring, the window draws every pixel its smooth cut
+///   keeps; the fringe (when there is one) composites the ring at `255 -
+///   coverage` over it.
+/// - Under a translucent ring, the ring paints under the window's partly
+///   covered pixels too, and the window draws each of them at its coverage
+///   (in [`EDGE_LEVELS`] steps) over that: `window * coverage + (ring over
+///   background) * (1 - coverage)`, whatever the background is.
 /// - Everywhere else the ring paints at its outer coverage over the
 ///   background.
 struct CornerModel<'a> {
@@ -1502,8 +1508,9 @@ struct CornerModel<'a> {
     /// The ring color as premultiplied bytes (translucent rings included).
     ring: [u8; 4],
     bg: [u8; 4],
-    /// Whether the window carries a fringe (it does unless a translucent
-    /// ring sits over a CSD backdrop).
+    /// Whether a window under an opaque ring carries a fringe (it always
+    /// does in production; tests of the bare cut turn it off). A
+    /// translucent ring never fringes: its window blends instead.
     fringe: bool,
 }
 
@@ -1511,7 +1518,12 @@ impl CornerModel<'_> {
     fn expected(&self, px: i32, py: i32) -> [u8; 4] {
         match corner_local(self.clip, self.inner.radius(), px, py) {
             Some(Some((cx, cy))) if cx >= self.inner.smooth(cy) => {
-                if self.fringe {
+                let coverage = self.inner.coverage(cx, cy);
+                if self.ring[3] < u8::MAX && coverage < u8::MAX {
+                    let level = (f64::from(coverage) * f64::from(EDGE_LEVELS) / 255.0).round()
+                        / f64::from(EDGE_LEVELS);
+                    mix(self.window, over(self.ring, self.bg), level)
+                } else if self.fringe {
                     over(
                         scaled_bytes(self.ring, 255 - self.inner.coverage(cx, cy)),
                         self.window,
@@ -1562,6 +1574,21 @@ fn corner_local(
         None
     };
     Some(cx.zip(cy))
+}
+
+/// How many coverage steps a window under a translucent ring is drawn in
+/// across its partly covered corner pixels: the design's 64, so a step is
+/// at most 2 levels of any channel.
+const EDGE_LEVELS: u8 = 64;
+
+/// `a * share + b * (1 - share)`, per channel, rounded: `a` drawn at
+/// `share` alpha over opaque `b`.
+fn mix(a: [u8; 4], b: [u8; 4], share: f64) -> [u8; 4] {
+    let mut out = [0; 4];
+    for (i, channel) in out.iter_mut().enumerate() {
+        *channel = (f64::from(a[i]) * share + f64::from(b[i]) * (1.0 - share)).round() as u8;
+    }
+    out
 }
 
 /// Premultiplied bytes scaled by `alpha` / 255, rounded.

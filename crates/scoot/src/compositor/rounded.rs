@@ -31,13 +31,21 @@
 //! are the only clip). So the window is cut by rect lists only, row by row
 //! ([`mask::CornerMask`]), and the smoothing happens around it:
 //!
-//! - **A ringed window** is cut where a pixel has no coverage at all, so its
-//!   partly covered edge pixels draw whole, and a small fringe image above
-//!   each corner blends the ring color back in at `255 - coverage` (see
-//!   `fringe.rs`). The ring is the color just outside the corner -- it is
-//!   drawn under the window -- so the edge comes out anti-aliased, on pixman
-//!   and GLES alike. The ring's own outer edge is painted with coverage
-//!   alpha into its strip buffers, which already carry alpha.
+//! - **A window under an opaque ring** is cut where a pixel has no coverage
+//!   at all, so its partly covered edge pixels draw whole, and a small
+//!   fringe image above each corner blends the ring color back in at `255 -
+//!   coverage` (see `fringe.rs`). The ring is the color just outside the
+//!   corner -- it is drawn under the window -- so the edge comes out
+//!   anti-aliased, on pixman and GLES alike. The ring's own outer edge is
+//!   painted with coverage alpha into its strip buffers, which already carry
+//!   alpha.
+//! - **A window under a translucent ring** (the faint edge the shipped looks
+//!   draw around unfocused windows) cannot be blended over like that: what
+//!   shows outside its corner is the ring over whatever is behind the
+//!   window. So the ring is painted under its partly covered pixels too, the
+//!   window is cut where coverage is full, and each partly covered pixel is
+//!   drawn again on its own at its coverage as alpha (see `blend.rs`): one
+//!   draw per coverage step, exact over any wallpaper.
 //! - **A window with no ring** (`focus_ring_width = 0`, an unfocused
 //!   window under `focus_ring_inactive_width = 0`, or a ring color whose
 //!   alpha is 0: see `Appearance::painted_ring_width`) keeps the pixel-center
@@ -107,7 +115,6 @@ use std::sync::Arc;
 
 use scoot_core::Rect;
 use smithay::backend::renderer::Renderer;
-use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
 use smithay::backend::renderer::utils::{CommitCounter, DamageSet, OpaqueRegions};
 use smithay::utils::user_data::UserDataMap;
@@ -115,9 +122,11 @@ use smithay::utils::{
     Buffer as BufferSpace, Logical, Physical, Point, Rectangle, Scale, Size, Transform,
 };
 
+pub mod blend;
 pub mod fringe;
 pub mod mask;
 
+use blend::DrawAtAlpha;
 use fringe::scaled;
 use mask::{CornerMask, CornerProfile};
 
@@ -274,7 +283,9 @@ pub fn element_canvas(
 /// inner edge is the window's smooth cut ([`CornerMask::smooth`]): the ring
 /// paints exactly the pixels the window leaves undrawn, and the fringe above
 /// the window blends the ring into the ones it draws partly (see
-/// `fringe.rs`). Row spans, not a per-pixel test, except across the outer
+/// `fringe.rs`). A translucent `color` reaches in to the window's full cut
+/// instead: the window draws its partly covered pixels at their coverage
+/// over the ring (see `blend.rs`). Row spans, not a per-pixel test, except across the outer
 /// arc's partly covered pixels: runs only on repaints (resize, radius,
 /// width, color or profile change), never per frame.
 ///
@@ -302,7 +313,7 @@ pub fn paint_ring(pixels: &mut [u8], paint: &RingPaint<'_>, color: [u8; 4]) {
         };
         let (outer_left, outer_right) = outer.span(true);
         let spans: [(i32, i32); 2] = match RoundedRow::of(paint.inner_mask, y, paint.inner)
-            .map(|inner| inner.span(true))
+            .map(|inner| inner.inner_span(blend::blends_edge(color)))
             .filter(|(left, right)| left < right)
         {
             Some((inner_left, inner_right)) => {
@@ -431,6 +442,19 @@ impl<'a> RoundedRow<'a> {
         (self.left + cut, self.right - cut)
     }
 
+    /// The window side of a ring's band on this row: the window's smooth cut
+    /// (the ring stops where the window starts to cover), or under a
+    /// window that blends its edge (`under_edge`, a translucent ring: see
+    /// `rounded/blend.rs`) its full cut, so the ring also lies under the
+    /// partly covered pixels the window draws at its coverage.
+    fn inner_span(&self, under_edge: bool) -> (i32, i32) {
+        if !under_edge {
+            return self.span(true);
+        }
+        let cut = self.corner_row.map_or(0, |row| self.mask.full(row));
+        (self.left + cut, self.right - cut)
+    }
+
     /// The coverage of canvas column `x` on this row: the mask's, mirrored
     /// for the right-hand corner, and full on straight rows and between the
     /// corners.
@@ -501,17 +525,24 @@ pub fn row_cut(radius: i32, y: i32, h: i32) -> i32 {
 
 /// The corner cut as damage rects in output coordinates: one 1px-tall rect
 /// per corner row with a non-zero cut, read from `mask` under the chosen
-/// rule (smooth or staircase -- see [`CornerMask::cut`]). Lazy -- no
-/// allocation for the row list -- since this runs per element per frame.
+/// rule (smooth or staircase -- see [`CornerMask::cut`] -- or, for a window
+/// that `blend`s its edge, the full cut: its partly covered pixels are
+/// drawn separately, at their coverage). Lazy -- no allocation for the row
+/// list -- since this runs per element per frame.
 fn corner_rows(
     clip: Rectangle<i32, Physical>,
     mask: &CornerMask,
     smooth: bool,
+    blend: bool,
 ) -> impl Iterator<Item = Rectangle<i32, Physical>> + '_ {
     let (x, y, w, h) = (clip.loc.x, clip.loc.y, clip.size.w, clip.size.h);
     (0..mask.radius())
         .flat_map(move |row| {
-            let cut = mask.cut(row, smooth);
+            let cut = if blend {
+                mask.full(row)
+            } else {
+                mask.cut(row, smooth)
+            };
             if cut <= 0 {
                 return None;
             }
@@ -537,7 +568,8 @@ fn corner_rows(
 /// corner shape at the window's effective radius in the same units (see
 /// [`physical_radius`]), and `smooth` which of its cuts applies: the
 /// zero-coverage cut for a ringed window whose fringe blends the edge, the
-/// pixel-center staircase otherwise (see the module doc).
+/// pixel-center staircase otherwise (see the module doc). A window under a
+/// translucent ring blends its own edge instead ([`Rounded::blending`]).
 /// Subsurface elements smaller than, or offset inside, the clip work
 /// unchanged: the corner rects simply miss them (or intersect partially),
 /// because every cut is computed in output coordinates and converted to the
@@ -551,6 +583,14 @@ pub struct Rounded<E> {
     /// The shared corner tables (an `Arc` bump per element, no allocation).
     mask: Arc<CornerMask>,
     smooth: bool,
+    /// Whether the partly covered corner pixels are drawn at their coverage
+    /// rather than whole (see [`Rounded::blending`] and `rounded/blend.rs`):
+    /// a window under a translucent ring.
+    blend: bool,
+    /// How far this wrapper was moved after it was built (see
+    /// [`Rounded::relocate`]): added to the inner element's geometry. The
+    /// clip and bounds already include it.
+    shift: Point<i32, Physical>,
     /// The window geometry in output-physical pixels, when the draw is also
     /// clipped to it (see [`Rounded::clipped_to`]): nothing the client drew
     /// outside this rect is painted, and none of it is claimed opaque.
@@ -561,6 +601,9 @@ pub struct Rounded<E> {
     /// so the steady state allocates nothing. Never borrowed reentrantly:
     /// elements draw sequentially, and the inner draw never calls back in.
     scratch: RefCell<Vec<Rectangle<i32, Physical>>>,
+    /// The bounded damage kept for the edge pass of a blending window (see
+    /// [`Rounded::blending`]), reused the same way. Untouched otherwise.
+    edge_scratch: RefCell<Vec<Rectangle<i32, Physical>>>,
 }
 
 impl<E> Rounded<E> {
@@ -587,9 +630,23 @@ impl<E> Rounded<E> {
             radius: mask.radius(),
             mask,
             smooth,
+            blend: false,
+            shift: Point::default(),
             bounds: None,
             scratch: RefCell::new(Vec::new()),
+            edge_scratch: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Draws the partly covered corner pixels at their coverage over what is
+    /// below instead of whole (when `blend`): the window is cut at the full
+    /// cut and each edge pixel is drawn again at its coverage as alpha (see
+    /// `rounded/blend.rs`). For a window under a translucent ring, whose
+    /// fringe cannot be right (the module doc says why). Smooth or not, the
+    /// staircase and smooth cuts no longer apply once this is set.
+    pub fn blending(mut self, blend: bool) -> Self {
+        self.blend = blend;
+        self
     }
 
     /// A circular staircase wrapper at `radius`, clamped to the clip (see
@@ -617,8 +674,8 @@ impl<E> Rounded<E> {
         self
     }
 
-    /// This wrapper moved by `by` physical pixels: the inner element wrapped
-    /// in a relative [`RelocateRenderElement`], and the clip moved with it.
+    /// This wrapper moved by `by` physical pixels: the inner element's
+    /// geometry and the clip moved together.
     ///
     /// Why `Rounded` has to do this itself rather than be wrapped in a
     /// relocation from outside: [`RenderElement::draw`] finds the corner
@@ -630,32 +687,17 @@ impl<E> Rounded<E> {
     /// it re-renders a cursor-sized region of the output into a target of
     /// that size (`render::capture_cursor`), which is a relocation of
     /// everything in the frame by the region's origin.
-    pub fn relocate(self, by: Point<i32, Physical>) -> Rounded<RelocateRenderElement<E>>
-    where
-        E: Element,
-    {
-        let Self {
-            inner,
-            mut clip,
-            radius,
-            mask,
-            smooth,
-            mut bounds,
-            scratch,
-        } = self;
-        clip.loc += by;
-        if let Some(bounds) = &mut bounds {
+    ///
+    /// The move is kept here (`shift`) rather than in a relocation wrapper
+    /// around the inner element, so the edge blend can still reach the
+    /// surface it draws at an alpha (see `rounded/blend.rs`).
+    pub fn relocate(mut self, by: Point<i32, Physical>) -> Self {
+        self.clip.loc += by;
+        if let Some(bounds) = &mut self.bounds {
             bounds.loc += by;
         }
-        Rounded {
-            inner: RelocateRenderElement::from_element(inner, by, Relocate::Relative),
-            clip,
-            radius,
-            mask,
-            smooth,
-            bounds,
-            scratch,
-        }
+        self.shift += by;
+        self
     }
 
     /// The clamped radius this wrapper actually cuts. Test-only: production
@@ -680,11 +722,13 @@ impl<E: Element> Element for Rounded<E> {
     }
 
     fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        // The bounding box, unchanged: damage stays the bounding box (correct
-        // by construction -- the corners repaint through to whatever is
-        // below, since the draw clip below applies on every draw no matter
-        // whose damage it is).
-        self.inner.geometry(scale)
+        // The bounding box, unchanged but for a relocation: damage stays the
+        // bounding box (correct by construction -- the corners repaint
+        // through to whatever is below, since the draw clip below applies on
+        // every draw no matter whose damage it is).
+        let mut geometry = self.inner.geometry(scale);
+        geometry.loc += self.shift;
+        geometry
     }
 
     fn transform(&self) -> Transform {
@@ -709,7 +753,7 @@ impl<E: Element> Element for Rounded<E> {
         }
         // Element-relative corner squares: the opaque regions are relative
         // to the element, the clip is in output coordinates.
-        let offset = self.inner.geometry(scale).loc;
+        let offset = self.geometry(scale).loc;
         // The draw never paints outside the bounds, so neither may the
         // opaque claim: a region reaching past them would let the damage
         // tracker skip what is below pixels this element leaves untouched.
@@ -744,7 +788,7 @@ impl<E: Element> Element for Rounded<E> {
     }
 }
 
-impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for Rounded<E> {
+impl<R: Renderer, E: RenderElement<R> + DrawAtAlpha<R>> RenderElement<R> for Rounded<E> {
     fn draw(
         &self,
         frame: &mut R::Frame<'_, '_>,
@@ -766,11 +810,13 @@ impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for Rounded<E> {
         // same rect it positioned the element at -- so no second
         // `geometry()` call is needed.
         let offset = dst.loc;
-        let rows = corner_rows(self.clip, &self.mask, self.smooth).map(|mut rect| {
+        let rows = corner_rows(self.clip, &self.mask, self.smooth, self.blend).map(|mut rect| {
             rect.loc -= offset;
             rect
         });
         let mut filtered = std::mem::take(&mut *self.scratch.borrow_mut());
+        // What the last draw left behind is not this draw's damage.
+        filtered.clear();
         match self.bounds {
             // Damage outside the window geometry is dropped, not clamped to
             // an empty rect: the inner draw sees only what it may paint.
@@ -780,10 +826,32 @@ impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for Rounded<E> {
             }
             None => filtered.extend(damage.iter().copied()),
         }
+        // The bounded damage, kept for the edge pass before the cut takes
+        // the corner rows out of it.
+        let mut edge = std::mem::take(&mut *self.edge_scratch.borrow_mut());
+        edge.clear();
+        if self.blend {
+            edge.extend_from_slice(&filtered);
+        }
         filtered = Rectangle::subtract_rects_many_in_place(filtered, rows);
-        let result = self
+        let mut result = self
             .inner
             .draw(frame, src, dst, &filtered, opaque_regions, cache);
+        if self.blend && result.is_ok() {
+            let mut clip = self.clip;
+            clip.loc -= offset;
+            result = blend::draw_edge(
+                &self.inner,
+                frame,
+                (src, dst),
+                &edge,
+                clip,
+                &self.mask,
+                &mut filtered,
+                cache,
+            );
+        }
+        *self.edge_scratch.borrow_mut() = edge;
         *self.scratch.borrow_mut() = filtered;
         result
     }
