@@ -121,5 +121,21 @@ class RepoRules(unittest.TestCase):
         self.assert_fails("add `lint` to ci-ok's needs")
 
 
+    def test_notice_crediting_a_docs_site_image_under_the_unsplash_license_fails(self):
+        self.repo.write("NOTICE", "Intro.\n\nThe lock screen (site/src/assets/lock.png) shows a photo\nunder the Unsplash License (https://unsplash.com/license).\n")
+        self.assert_fails("NOTICE: site/src/assets/lock.png")
+
+    def test_notice_crediting_a_lab_image_under_the_unsplash_license_fails(self):
+        self.repo.write("NOTICE", "lab/src/scene/clients/covers/record-x.webp: a photo\nfree to use under the Unsplash License.\n")
+        self.assert_fails("NOTICE: lab/src/scene/clients/covers/record-x.webp")
+
+    def test_notice_crediting_a_cc0_photo_from_unsplash_passes(self):
+        self.repo.write("NOTICE", "- looks/linen/wallpaper*.webp and site/src/assets/linen-preview.webp:\n  published on Unsplash in 2016 under CC0 1.0.\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+
+    def test_notice_crediting_an_add_on_under_the_unsplash_license_passes(self):
+        self.repo.write("NOTICE", "addons/looks/evergreen/wallpaper.webp is under the Unsplash License.\n\nsite/src/assets/x.png is MIT.\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+
 if __name__ == "__main__":
     unittest.main()

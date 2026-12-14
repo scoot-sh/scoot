@@ -42,7 +42,7 @@ and `chooser = "none"` casts `outputName` (a connector name such as
 `"eDP-1"`, or any output when null) with no picker. Casts are capped
 at 30 frames per second (`maxFps`; `0` lifts the cap).
 
-![The output chooser over the session: a dmenu list naming each output, in navy and cream](../../../assets/screencast-chooser.png)
+![The output chooser over the session in afterglow: the launcher's dmenu list naming each output, on a dark panel with an amber field](../../../assets/screencast-chooser.webp)
 
 scoot shares **whole outputs only**: there is no per-window source, so
 a call's window picker falls back to screens. Share a screen.

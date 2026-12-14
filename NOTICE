@@ -110,22 +110,11 @@ artifacts and Nix outputs that carry looks/):
   listed in looks/linen/credits.json.
 
 The screenshots of the shipped looks (site/public/looks/,
-site/src/assets/*-preview.webp, *-desktop.webp) show those wallpapers
-under the licences above; everything else in them is under this
-repository's MIT license.
-
-Two screenshots were taken under looks retired in 0.8 and show their
-Unsplash wallpapers: the lock screen (site/src/assets/idle-lock-screen.png,
-blurred) shows "Musical instruments and audio
-equipment on a white surface" by Alghozy (@artgho) (music-desk), and the
-screencast chooser (site/src/assets/screencast-chooser.png) shows
-"Silhouetted trees under moon and stars" by saatvik 5554
-(@saatvik_reddy_suravaram) (moonrise). Both are published on Unsplash and
-free to use under the Unsplash License (https://unsplash.com/license),
-which allows downloading, copying, modifying and distributing them,
-including commercially and without attribution, but not compiling images
-to build a similar or competing service. They stay under that license
-wherever a screenshot showing them is redistributed.
+site/src/assets/*-preview.webp, *-desktop.webp, and the lock screen and
+screencast chooser, site/src/assets/idle-lock-screen.png under linen and
+site/src/assets/screencast-chooser.webp under afterglow) show those
+wallpapers under the licences above; everything else in them is under
+this repository's MIT license.
 
 ----------------------------------------------------------------------------
 
