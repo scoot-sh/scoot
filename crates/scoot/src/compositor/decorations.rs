@@ -124,6 +124,8 @@ mod glow_fade;
 mod recolor_tests;
 #[cfg(test)]
 mod ring_damage;
+#[cfg(test)]
+mod translucent_damage;
 use super::rounded::blend::blends_edge;
 use super::rounded::fringe::{FringeCache, FringeIds, FringeImages, FringeKey, OwnFringe};
 use super::rounded::mask::{CornerMask, CornerMasks, CornerProfile};
