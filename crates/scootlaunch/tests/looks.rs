@@ -203,6 +203,9 @@ fn enter_keeps_the_focus_with_the_full_apply() {
     );
 }
 
+/// Past the preview's settle time (150 ms), with room for a loaded box.
+const SETTLED: Duration = Duration::from_millis(400);
+
 #[test]
 fn typing_filters_and_escape_clears_before_it_cancels() {
     let Some((session, data_home)) = session_with_apps("looks-filter", &[]) else {
@@ -225,21 +228,39 @@ fn typing_filters_and_escape_clears_before_it_cancels() {
     wait_for("the filter cleared", Duration::from_secs(5), || {
         msg(&panel, "state")["query"] == ""
     });
+    let state = msg(&panel, "state");
+    assert_eq!(
+        state["open"], true,
+        "the first Escape only cleared: {state}"
+    );
+    // The cleared filter lands on look-a, the look the desktop shows: once
+    // that focus has settled, nothing was applied.
+    assert_eq!(state["focus"]["look"], "look-a", "{state}");
+    std::thread::sleep(SETTLED);
+    assert!(applies(&f).is_empty(), "{:?}", applies(&f));
+    // A filtered focus on another look is previewed once it settles. Wait
+    // for that preview before Escape: racing it against the settle time is
+    // what made this test flaky.
     panel.type_text("c");
     wait_for("one match", Duration::from_secs(5), || {
         msg(&panel, "state")["looks"].as_array().map(Vec::len) == Some(1)
     });
+    wait_for("the look-c preview", Duration::from_secs(10), || {
+        !applies(&f).is_empty()
+    });
     panel.key("Escape");
+    wait_for("the filter cleared", Duration::from_secs(5), || {
+        msg(&panel, "state")["query"] == ""
+    });
     panel.key("Escape");
     assert_eq!(panel.wait_exit().code(), Some(1));
-    // Nothing previewed (the filter alone moved nothing that settled into
-    // another look than the one applied), so nothing to put back.
-    assert!(
-        applies(&f)
-            .iter()
-            .all(|line| !line.contains("--wallpaper own --no-toolkit") || line.contains("look-c")),
-        "{:?}",
-        applies(&f)
+    // Cancel puts back exactly what the picker opened on, once.
+    assert_eq!(
+        applies(&f),
+        [
+            "look apply look-c --wallpaper own --no-toolkit --no-helix --no-btop --no-leaves --only-if-generation 1",
+            "look apply look-a --wallpaper own --no-toolkit --no-helix --no-btop --no-leaves --only-if-generation 1",
+        ]
     );
 }
 
