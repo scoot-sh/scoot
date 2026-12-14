@@ -12,7 +12,7 @@
 
 import { applyLook, applyPreset, state } from "./state"
 import { PRESETS, presetByName } from "./tokens/presets"
-import { lookBarOpacity, resolveLook } from "./tokens/resolve"
+import { LOCK_APP, LOCK_TEXT_SIDE, lookBarOpacity, resolveLook } from "./tokens/resolve"
 import { deltaE, generate, lchFromHex, MAX_SIDE, targetSize, boxDownsample, walk, type Generated, type Lch, type Pixels } from "./tokens/from-image"
 import { contrastRatio } from "./tokens/color"
 import { floors } from "./tokens/wallpaper-contrast"
@@ -186,6 +186,13 @@ export function lookFromPixels(p: Pixels, o: FromPixelsOptions, base?: { look: L
     for (const table of Object.values(look.apps))
       for (const [key, value] of Object.entries(table))
         if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) table[key] = carry(key.startsWith("colors.") ? key.slice(7) : key, value, base.palette, g.palette)
+    // The base's lock side sat opposite its own picture's subject; this
+    // image's subject is unknown (resolved.rs drops it on a wallpaper swap).
+    const lock = look.apps[LOCK_APP]
+    if (lock) {
+      delete lock[LOCK_TEXT_SIDE]
+      if (Object.keys(lock).length === 0) delete look.apps[LOCK_APP]
+    }
     // The base's scene is its wallpaper (it would draw instead of the image),
     // and its lab-only surface steps were its colors: both go.
     if (look.lab) {
