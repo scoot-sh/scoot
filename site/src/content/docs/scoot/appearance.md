@@ -52,7 +52,10 @@ the rest.
 ### Smooth corners
 
 scoot smooths a rounded corner by blending the window's edge toward the
-ring color around it, on both renderers. A window with no ring around it
+ring color around it, on both renderers. Under a translucent ring (the
+faint edge the shipped looks draw around unfocused windows) the edge blends
+toward the ring over whatever lies behind the window, wallpaper included.
+A window with no ring around it
 has nothing to blend toward, so its corners keep 1px steps. That is every window when `focus_ring_width = 0`,
 and every unfocused window when `focus_ring_inactive_width = 0`. A ring
 color with alpha `00` counts as no ring too.
