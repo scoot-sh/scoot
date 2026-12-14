@@ -152,9 +152,9 @@ pub(super) fn reach(scale: f32) -> (u32, u32, u32, u32) {
 }
 
 /// The busy spinner's turn, in degrees, `elapsed_ms` into busy: the
-/// password field's step, stepped at the auth kit's spinner rate, from the start (a
-/// button has no delay: it was pressed), then 0 from [`BUSY_STOP_MS`] on
-/// and under reduced motion (the static arc).
+/// password field's step, at the auth kit's spinner rate, from the start
+/// (a button has no delay: it was pressed), then 0 from [`BUSY_STOP_MS`]
+/// on and under reduced motion (the static arc).
 pub fn busy_turn(elapsed_ms: u32, reduced_motion: bool) -> f32 {
     if reduced_motion || elapsed_ms >= BUSY_STOP_MS {
         return 0.0;

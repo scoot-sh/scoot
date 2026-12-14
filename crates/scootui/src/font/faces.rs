@@ -39,10 +39,10 @@
 //! costs its whole file (a variable font's instance, the whole file
 //! again; a collection's face, the whole collection, 13 MB for Inter's, so
 //! a collection read into the heap gives no faces at all). So at most
-//! [`MAX_WEIGHTS`] weighted faces are loaded, all of which may be read into
-//! the heap ([`MAX_READ_WEIGHTS`]: the lock screen's 450, 500 and 600, each
-//! its own instance of a variable font, or the auth kit's 300, 500 and 600
-//! static files), plus one italic. A weight past the caps loads nothing and
+//! [`MAX_WEIGHTS`] weighted faces are loaded, mapped or read into the heap
+//! alike (the lock screen's 450, 500 and 600, each its own instance of a
+//! variable font, or the auth kit's 300, 500 and 600 static files): at most
+//! three font files in memory beside the regular one, plus one italic. A weight past the caps loads nothing and
 //! draws the nearest face that was loaded. Fallback fonts are never
 //! instanced.
 
@@ -55,10 +55,6 @@ use crate::text::face::{BOLD, nearest};
 
 /// Weighted (upright, not regular) faces loaded at most.
 pub const MAX_WEIGHTS: usize = 3;
-/// Of [`MAX_WEIGHTS`], read into the heap at most: all of them, so an app
-/// on a writable font directory draws every weight it asks for, as one on
-/// the Nix store does. At most one more font file in memory per weight.
-pub const MAX_READ_WEIGHTS: usize = MAX_WEIGHTS;
 /// The most faces of a collection looked at: a real one has a few dozen
 /// (Inter's 36); past this a file is not a family's collection.
 pub const MAX_COLLECTION: u32 = 256;
@@ -81,8 +77,6 @@ pub fn load(primary: &Font, regular: u16, bold: Option<&Path>, wanted: &[u16]) -
     if wanted.iter().all(|&want| want == regular) {
         return faces;
     }
-    // Faces read into the heap so far.
-    let mut read = 0usize;
     if let Some(axis) = primary.wght {
         for &want in wanted {
             let at = axis.clamp(want);
@@ -92,8 +86,8 @@ pub fn load(primary: &Font, regular: u16, bold: Option<&Path>, wanted: &[u16]) -
             if faces.len() >= MAX_WEIGHTS {
                 break;
             }
-            if let Some(font) = instance(primary, at, read < MAX_READ_WEIGHTS) {
-                keep(&mut faces, &mut read, at, font);
+            if let Some(font) = instance(primary, at, true) {
+                keep(&mut faces, at, font);
             }
         }
         return faces;
@@ -116,7 +110,7 @@ pub fn load(primary: &Font, regular: u16, bold: Option<&Path>, wanted: &[u16]) -
                 break;
             }
             if let Some(font) = member_font(primary.mapped, member.index) {
-                keep(&mut faces, &mut read, member.weight, font);
+                keep(&mut faces, member.weight, font);
             }
         }
         return faces;
@@ -142,8 +136,8 @@ pub fn load(primary: &Font, regular: u16, bold: Option<&Path>, wanted: &[u16]) -
         if faces.len() >= MAX_WEIGHTS {
             break;
         }
-        if let Ok(Some(font)) = load_at(path, read < MAX_READ_WEIGHTS, None) {
-            keep(&mut faces, &mut read, *weight, font);
+        if let Ok(Some(font)) = load_at(path, true, None) {
+            keep(&mut faces, *weight, font);
         }
     }
     faces
@@ -403,10 +397,8 @@ fn collection_italic(
     })
 }
 
-/// Keeps `font` as the upright face at `weight`, counting it if it was
-/// read into the heap.
-fn keep(faces: &mut Vec<Loaded>, read: &mut usize, weight: u16, font: Font) {
-    *read += usize::from(font.held == Held::Read);
+/// Keeps `font` as the upright face at `weight`.
+fn keep(faces: &mut Vec<Loaded>, weight: u16, font: Font) {
     faces.push(Loaded {
         weight,
         italic: false,

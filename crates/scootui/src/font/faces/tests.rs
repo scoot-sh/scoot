@@ -203,7 +203,7 @@ fn a_variable_font_is_instanced_at_each_weight_within_its_axis() {
     assert_eq!(faces(&loaded), (300, vec![]));
     // The read cap holds for instances too: each copies the file.
     let loaded = text(&regular, 400, &[350, 500, 600, 650], false);
-    assert_eq!(faces(&loaded).1.len(), super::MAX_READ_WEIGHTS);
+    assert_eq!(faces(&loaded).1.len(), super::MAX_WEIGHTS);
     assert_eq!(loaded.drawn_weight(Face::weight(650)), 600);
 }
 

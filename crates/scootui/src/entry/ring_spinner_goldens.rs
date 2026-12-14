@@ -15,21 +15,24 @@ use super::password::PasswordEntry;
 use super::ring::FocusRing;
 use crate::paint::{Canvas, Span};
 use crate::region::Rect;
-use crate::surface::auth::{BUSY_DELAY_MS, BUSY_STOP_MS, SPINNER_REV_MS};
+use crate::surface::auth::{BUSY_DELAY_MS, BUSY_STOP_MS, FIELD_WIDTH, SPINNER_REV_MS};
 use crate::text::Text;
 
-const W: u32 = 300;
+/// Wide enough for the field ([`FIELD_WIDTH`]) at `X` with its ring's
+/// reach, so its spinner slot at the right end is in every frame.
+const W: u32 = 460;
 const H: u32 = 120;
+const _: () = assert!(X + FIELD_WIDTH + 12 <= W, "the field and its ring fit");
 const X: u32 = 40;
 const Y: u32 = 30;
 const SCALES: [f32; 3] = [1.0, 1.25, 2.0];
 
-const GOLDEN_FIELD_SPINNER_SWEEP: u64 = 14349032280483292949;
-const GOLDEN_FIELD_RING_FADE_SWEEP: u64 = 12065021402951670779;
-const GOLDEN_FIELD_RING_TONE_SWEEP: u64 = 10841345865242502290;
-const GOLDEN_BUTTON_SPINNER_SWEEP: u64 = 4733172998645978840;
-const GOLDEN_BUTTON_RING_SWEEP: u64 = 10416343102589708295;
-const GOLDEN_BARE_RING_SWEEP: u64 = 6388521793676500905;
+const GOLDEN_FIELD_SPINNER_SWEEP: u64 = 18245316264500394149;
+const GOLDEN_FIELD_RING_FADE_SWEEP: u64 = 5310877536225727556;
+const GOLDEN_FIELD_RING_TONE_SWEEP: u64 = 12560425108533243941;
+const GOLDEN_BUTTON_SPINNER_SWEEP: u64 = 17761369863661267480;
+const GOLDEN_BUTTON_RING_SWEEP: u64 = 8148192061790522631;
+const GOLDEN_BARE_RING_SWEEP: u64 = 9189374614432695337;
 
 /// FNV-1a over `pixels`, continuing from `hash`.
 fn fold(mut hash: u64, pixels: &[u8]) -> u64 {
@@ -123,6 +126,27 @@ fn spin_times() -> impl Iterator<Item = u32> {
     (0..BUSY_DELAY_MS + 2 * SPINNER_REV_MS)
         .step_by(13)
         .chain((BUSY_STOP_MS - 60..BUSY_STOP_MS + 60).step_by(20))
+}
+
+/// The canvas holds the field whole: its spinner frames differ from each
+/// other and from the field without one, at every scale, so the spinner
+/// sweep hashes the spinner's own pixels.
+#[test]
+fn the_sweep_canvas_holds_the_field_spinner() {
+    let mut text = text();
+    for scale in SCALES {
+        let painter = FieldPainter::new(afterglow(), scale);
+        let at = |text: &mut Text, ms| {
+            let mut v = view(PasswordFieldState::Checking);
+            v.elapsed_ms = ms;
+            field_frame(FNV_START, text, &painter, scale, 4, &v)
+        };
+        let none = at(&mut text, BUSY_DELAY_MS - 1);
+        let first = at(&mut text, BUSY_DELAY_MS);
+        let later = at(&mut text, BUSY_DELAY_MS + SPINNER_REV_MS / 3);
+        assert_ne!(none, first, "the spinner appears at {scale}x");
+        assert_ne!(first, later, "the spinner turns at {scale}x");
+    }
 }
 
 fn assert_sweep(name: &str, actual: u64, golden: u64) {
