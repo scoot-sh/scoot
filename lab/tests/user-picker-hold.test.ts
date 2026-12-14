@@ -16,9 +16,9 @@ const apart: User[] = [
 ]
 
 /** A picker's inputs as its props and its measure give them: the list, the room a line fits in, the typed name. */
-function picker(users: User[], typed = "") {
+function picker(users: User[], typed = "", width = USER_NAME_MAX) {
   const list = ref(users) as Ref<User[]>
-  const room = ref(USER_NAME_MAX)
+  const room = ref(width)
   const name = ref(typed)
   const scope = effectScope()
   const held = scope.run(() =>
@@ -96,6 +96,35 @@ describe("the user picker's typed-name hold", () => {
     expect(p.held.value).toBe(true)
     p.refit(1e6)
     expect(p.held.value).toBe(false)
+    p.stop()
+  })
+
+  it("holds a typed name for a new list that draws alike at one em a character, though the font tells it apart", () => {
+    // Natively set_users fits at one em first (typed, as the rows draw alike), then the font's refit keeps the typed name.
+    const p = picker(alike, "alice", 1e6)
+    expect(p.held.value).toBe(true)
+    p.list.value = [...alike]
+    expect(p.held.value).toBe(true)
+    p.stop()
+  })
+
+  it("lists a new list that draws alike only at one em when no name is typed", () => {
+    const p = picker(alike, "", 1e6)
+    expect(p.held.value).toBe(false)
+    p.list.value = [...alike]
+    expect(p.held.value).toBe(false)
+    p.stop()
+  })
+
+  it("shows the typed name for an empty list, at first, as a new list, and through a re-measure", () => {
+    const p = picker([])
+    expect(p.held.value).toBe(true)
+    p.list.value = apart
+    expect(p.held.value).toBe(false)
+    p.list.value = []
+    expect(p.held.value).toBe(true)
+    p.refit()
+    expect(p.held.value).toBe(true)
     p.stop()
   })
 

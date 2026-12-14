@@ -105,18 +105,28 @@ export const pickerList = (users: readonly Pick<AuthUser, "user" | "name">[]) =>
 
 /**
  * Whether the picker holds its list back and shows the typed name, the twin
- * of UserPicker's mode: a new list (a new `users` array, set_users) decides
- * afresh, held only when two rows draw alike; a re-measure of the same list
- * (new `fitted` rows, fit_login_lines) also holds while a name is typed, so
- * it never swaps who signs in under the user. Typing or clearing the field
- * alone changes nothing: a cleared field lists the users at the next
- * re-measure that tells them apart.
+ * of UserPicker's mode. An empty list is always held (nobody to list). A new
+ * list (a new `users` array: set_users, then the painter's refit) decides
+ * afresh: held when two rows draw alike as `fitted` measures them, or when
+ * they draw alike at one em a character (set_users' own fit) while a name is
+ * typed, since the refit in the font then keeps the typed name. A re-measure
+ * of the same list (new `fitted` rows: fit_login_lines) also holds while a
+ * name is typed, so it never swaps who signs in under the user. Typing or
+ * clearing the field alone changes nothing: a cleared field lists the users
+ * at the next re-measure that tells them apart.
  */
-export function useListHold(users: () => unknown, fitted: () => FittedRow[] | null, typed: () => string): Readonly<Ref<boolean>> {
-  const held = ref(fitted() === null)
+export function useListHold(
+  users: () => readonly Pick<AuthUser, "user" | "name">[],
+  fitted: () => FittedRow[] | null,
+  typed: () => string,
+): Readonly<Ref<boolean>> {
+  const typing = () => typed() !== ""
+  const fresh = (list: readonly Pick<AuthUser, "user" | "name">[], rows: FittedRow[] | null) =>
+    list.length === 0 || rows === null || (typing() && pickerList(list) === null)
+  const held = ref(fresh(users(), fitted()))
   watch(
     [users, fitted],
-    ([list, rows], [was]) => (held.value = rows === null || (list === was && held.value && typed() !== "")),
+    ([list, rows], [was]) => (held.value = list === was ? list.length === 0 || rows === null || (held.value && typing()) : fresh(list, rows)),
     { flush: "sync" },
   )
   return held

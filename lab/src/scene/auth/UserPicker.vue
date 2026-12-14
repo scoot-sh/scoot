@@ -22,7 +22,8 @@
 // fits, else its cut line. When two rows would still draw the same line,
 // the picker lists nobody and shows the typed name instead, whatever
 // `mode` asks for, as scootui's UserPicker does (user-rows.ts useListHold):
-// a new list decides afresh, a re-measure keeps a typed name.
+// a new list decides afresh, a re-measure keeps a typed name, and an empty
+// list always shows the typed name.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_NAME_MAX, USER_ROWS_SHOWN } from "../../tokens/auth"
 import { contrastRatio, mix, rgba } from "../../tokens/color"
@@ -38,6 +39,7 @@ import { OTHER_USER, type AuthUser } from "./types"
 
 const props = withDefaults(
   defineProps<{
+    /** The listed users. A new array is a new list: the picker decides afresh whether a typed name holds it back, so pass a stable array (a computed or a const), never one built in a template. */
     users: AuthUser[]
     /** The chosen login name (raw: the identity, never the bounded display text); OTHER_USER is "Other…". */
     selected: string | null
