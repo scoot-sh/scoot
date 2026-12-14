@@ -1610,3 +1610,33 @@ fn the_layout_gate_reads_the_stacks_label_minute_and_the_popups_state() {
         }
     );
 }
+
+/// A stack shown on a surface rewrites its labels on time: once the
+/// minute its next label turns at has come, the turn asks for a layout,
+/// and not a moment before. Without a surface the same minute asks for
+/// nothing, so a hidden stack never wakes to relabel.
+#[test]
+fn a_shown_stack_asks_for_a_relabel_once_its_label_minute_comes() {
+    let mut app = App::new(Config::default(), moving_look(Curve::EaseOut));
+    app.refresh_due = false;
+    app.stack.relabel_ms = Some(60_000);
+    app.live = Some(LayerLive::inert());
+    let shown = app.stack_state();
+    assert!(
+        !shown.asks(true, 59_999).relabel_due,
+        "a shown stack relabelled before its minute"
+    );
+    assert!(
+        shown.asks(true, 60_000).relabel_due,
+        "a shown stack kept its old label at the minute"
+    );
+    assert!(
+        shown.asks(false, 90_000).relabel_due,
+        "a shown stack kept its old label past the minute"
+    );
+    app.destroy_live();
+    assert!(
+        !app.stack_state().asks(true, 90_000).relabel_due,
+        "a stack with no surface asked to relabel"
+    );
+}
