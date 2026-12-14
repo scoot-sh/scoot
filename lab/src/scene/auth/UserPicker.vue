@@ -21,8 +21,10 @@
 // (user-rows.ts fitLines, with the browser's text metrics): whole where it
 // fits, else its cut line. When two rows would still draw the same line,
 // the picker lists nobody and shows the typed name instead, whatever
-// `mode` asks for.
-import { computed, nextTick, onMounted, ref, watch } from "vue"
+// `mode` asks for, as scootui's UserPicker does (user-rows.ts useListHold):
+// a new list decides afresh, a re-measure keeps a typed name, and an empty
+// list always shows the typed name.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { AVATAR_SMALL, FIELD_HEIGHT, FIELD_WIDTH, LIST_FADE, USER_NAME_MAX, USER_ROWS_SHOWN } from "../../tokens/auth"
 import { contrastRatio, mix, rgba } from "../../tokens/color"
 import { LADDER } from "../../tokens/notify"
@@ -32,11 +34,12 @@ import Avatar from "./Avatar.vue"
 import FocusRing from "./FocusRing.vue"
 import { useAuthTheme } from "./theme"
 import { LINE_SIZE } from "./login-line"
-import { emWidth, fitLines, OTHER_TITLE, userRows } from "./user-rows"
+import { emWidth, fitLines, OTHER_TITLE, useListHold, userRows, watchFontLoads } from "./user-rows"
 import { OTHER_USER, type AuthUser } from "./types"
 
 const props = withDefaults(
   defineProps<{
+    /** The listed users. A new array is a new list: the picker decides afresh whether a typed name holds it back, so pass a stable array (a computed or a const), never one built in a template. */
     users: AuthUser[]
     /** The chosen login name (raw: the identity, never the bounded display text); OTHER_USER is "Other…". */
     selected: string | null
@@ -64,11 +67,12 @@ const mounted = ref(false)
 // Bumped when a web font finishes loading, so the lines are measured again
 // in the face they draw in.
 const fontsLoaded = ref(0)
+let stopFonts = () => {}
 onMounted(() => {
   mounted.value = true
-  document.fonts?.ready.then(() => fontsLoaded.value++)
-  document.fonts?.addEventListener?.("loadingdone", () => fontsLoaded.value++)
+  stopFonts = watchFontLoads(document.fonts, () => fontsLoaded.value++)
 })
+onBeforeUnmount(() => stopFonts())
 let canvas: CanvasRenderingContext2D | null | undefined
 function measureLine(): (line: string) => number {
   const size = a.value.px(LINE_SIZE)
@@ -83,13 +87,14 @@ function measureLine(): (line: string) => number {
 }
 /** The rows with their drawn lines, or null when two would draw alike. */
 const fitted = computed(() => fitLines(userRows(props.users), a.value.px(USER_NAME_MAX), measureLine()))
-/** The mode drawn: typed when the list is held back, and kept typed while a name is typed into it (a re-measure never swaps who signs in). */
-let held = false
-const shownMode = computed(() => {
-  if (props.mode === "typed") return "typed"
-  held = fitted.value === null || (held && props.typed !== "")
-  return held ? "typed" : props.mode
-})
+/** The list held back: two rows draw alike, or a re-measure came while a name was typed into the held-back list. */
+const held = useListHold(
+  () => props.users,
+  () => fitted.value,
+  () => props.typed,
+)
+/** The mode drawn: typed while the list is held back. */
+const shownMode = computed(() => (props.mode === "typed" || held.value ? "typed" : props.mode))
 const entries = computed(() => {
   // One row per login (user-rows.ts drops a repeated login, first wins).
   const byLogin = new Map<string, AuthUser>()

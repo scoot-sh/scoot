@@ -3,6 +3,7 @@
 // The identity is always the raw login; the title and the login line under
 // it are for display only.
 
+import { ref, watch, type Ref } from "vue"
 import { USER_NAME_MAX } from "../../tokens/auth"
 import { codePoints, cutLoginLine, endCut, LINE_SIZE, loginPoints } from "./login-line"
 import { boundText, BOUNDS, headBytes, nameKey, revealText } from "./text"
@@ -101,3 +102,52 @@ export function fitLines(rows: readonly UserRow[], room: number, measure: (line:
 
 /** The rows the picker lists, fitted with every character one em (as UserPicker::set_users does), or null when two would draw alike. */
 export const pickerList = (users: readonly Pick<AuthUser, "user" | "name">[]) => fitLines(userRows(users), USER_NAME_MAX, (l) => emWidth(l))
+
+/**
+ * Whether the picker holds its list back and shows the typed name, the twin
+ * of UserPicker's mode. An empty list is always held (nobody to list). A new
+ * list (a new `users` array: set_users, then the painter's refit) decides
+ * afresh: held when two rows draw alike as `fitted` measures them, or when
+ * they draw alike at one em a character (set_users' own fit) while a name is
+ * typed, since the refit in the font then keeps the typed name. A re-measure
+ * of the same list (new `fitted` rows: fit_login_lines) also holds while a
+ * name is typed, so it never swaps who signs in under the user. Typing or
+ * clearing the field alone changes nothing: a cleared field lists the users
+ * at the next re-measure that tells them apart.
+ */
+export function useListHold(
+  users: () => readonly Pick<AuthUser, "user" | "name">[],
+  fitted: () => FittedRow[] | null,
+  typed: () => string,
+): Readonly<Ref<boolean>> {
+  const typing = () => typed() !== ""
+  const fresh = (list: readonly Pick<AuthUser, "user" | "name">[], rows: FittedRow[] | null) =>
+    list.length === 0 || rows === null || (typing() && pickerList(list) === null)
+  const held = ref(fresh(users(), fitted()))
+  watch(
+    [users, fitted],
+    ([list, rows], [was]) => (held.value = list === was ? list.length === 0 || rows === null || (held.value && typing()) : fresh(list, rows)),
+    { flush: "sync" },
+  )
+  return held
+}
+
+/** The part of a FontFaceSet the picker listens to. */
+export interface FontLoads {
+  ready: Promise<unknown>
+  addEventListener?(type: "loadingdone", fn: () => void): void
+  removeEventListener?(type: "loadingdone", fn: () => void): void
+}
+
+/** Calls `onLoad` when the page's fonts are ready and after each web font loads, until the returned stop runs (on unmount). */
+export function watchFontLoads(fonts: FontLoads | undefined, onLoad: () => void): () => void {
+  if (!fonts) return () => {}
+  let live = true
+  const loaded = () => live && onLoad()
+  fonts.ready.then(loaded)
+  fonts.addEventListener?.("loadingdone", loaded)
+  return () => {
+    live = false
+    fonts.removeEventListener?.("loadingdone", loaded)
+  }
+}
