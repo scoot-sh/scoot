@@ -2236,6 +2236,15 @@ jobs:
           CHROME: ${{ steps.chromium.outputs.chrome }}
         run: node lab/scripts/a11y-check.cjs lab/dist
 
+      # The auth kit's password field measured in Chromium: the
+      # placeholder's fade sampled frame by frame, and the ⇪ glyph's and
+      # the spinner's strokes growing with the text scale.
+      - name: Auth field (lab/scripts/auth-field-check.cjs)
+        shell: nix shell --inputs-from . nixpkgs#nodejs_22 --command bash -euo pipefail {0}
+        env:
+          CHROME: ${{ steps.chromium.outputs.chrome }}
+        run: node lab/scripts/auth-field-check.cjs lab/dist
+
       - name: Parity with scoot-look validate
         shell: nix shell --inputs-from . nixpkgs#nodejs_22 nixpkgs#pnpm --command bash -euo pipefail {0}
         env:

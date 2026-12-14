@@ -2,8 +2,8 @@
 // scootui's FieldClock fades it. Vue's ph-* classes set its opacity, so
 // an inline `opacity` on the element would beat them and the fade would
 // pop at the transition's end instead. The lab's tests run without a
-// DOM, so these read the component's source; the fade itself was
-// measured in Chromium.
+// DOM, so these read the component's source; scripts/auth-field-check.cjs
+// samples the fade itself in Chromium.
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"

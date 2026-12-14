@@ -446,6 +446,27 @@ CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)
 `--report` runs all three checks instead of stopping at the first failure.
 CI's `lab` job runs it.
 
+### The auth field check
+
+`scripts/auth-field-check.cjs` measures two things in the auth kit's
+password field that only a browser shows:
+
+- The placeholder's fade. It samples the placeholder's opacity every
+  frame: the first key fades it out over the reveal, and the last erase
+  fades it back in. A CSS rule or inline style that stops the fade fails.
+- The strokes under text scale. At text scales 1.5 and 2, the ⇪ glyph's
+  and the spinner's ink must grow by about the scale squared, since both
+  their size and their stroke scale. A stroke that stays at its scale-1
+  width grows the ink by only about the scale, and fails.
+
+```sh
+pnpm --dir lab build
+CHROME=$(nix build --inputs-from . nixpkgs#chromium --no-link --print-out-paths)/bin/chromium \
+  node lab/scripts/auth-field-check.cjs lab/dist
+```
+
+CI's `lab` job runs it.
+
 ## Looks from an image
 
 The Look tab's **Make a look from an image…** button, `lab.lookFromImage`
