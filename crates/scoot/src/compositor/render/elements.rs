@@ -522,6 +522,7 @@ pub(super) fn ring_elements<R>(
     renderer: &mut R,
     slides: &[Slide],
     viewport: &[ViewportSlide],
+    fades: &[Fade],
     now: std::time::Instant,
 ) -> Rings<R>
 where
@@ -572,9 +573,13 @@ where
     // lookup per placement with no state lock; otherwise the mode last sent
     // is read back. X windows have no toplevel and keep the plain ring and
     // clip, as do windows with nothing committed yet (a backdrop under no
-    // content would be a solid fill, not corner crescents) and windows with a
+    // content would be a solid fill, not corner crescents), windows with a
     // window-wide `wp_alpha_modifier_v1` translucency (an opaque backdrop
-    // would tint every pixel, not just the corners). Per-pixel-alpha content
+    // would tint every pixel, not just the corners) and windows still in
+    // their open fade (the fade shows what is under the window, so the
+    // backdrop would show as a ring-colored square at each corner until it
+    // lands; the strip key holds the backdrop flag, so the fade costs one
+    // repaint as it starts and one as it lands). Per-pixel-alpha content
     // needs no exemption: the backdrop covers only the corners (see
     // `decorations::backdrop_corners`), so a translucent window's middle
     // blends with what is behind it.
@@ -583,6 +588,10 @@ where
         // that window's own painted width (active or inactive; 0 for a
         // fully transparent ring color).
         if appearance.max_painted_ring_width() <= 0 {
+            return None;
+        }
+        // `1.0` at once when no fade runs (animation off, or idle).
+        if fade_alpha(fades, placement.id, now) < 1.0 {
             return None;
         }
         let window = windows.get(&placement.id)?;

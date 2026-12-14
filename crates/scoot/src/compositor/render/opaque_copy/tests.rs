@@ -227,10 +227,7 @@ fn a_window_with_no_alpha_channel_blends_halfway_through_its_open_fade() {
         &fixture.render(),
         RED_BGRX,
         0.5,
-        // A focused window's glow lies under part of it while it fades in,
-        // and that part blends over the glow instead: a quarter of the
-        // window is still far more than the broken draw's none.
-        (SURFACE * SURFACE / 4) as usize,
+        HALF_WINDOW,
         "an Xrgb8888 window halfway through its open fade",
     );
 }
