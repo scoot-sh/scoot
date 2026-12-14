@@ -500,7 +500,7 @@ export const NATIVE_EFFECTS = [
   "Focus ring outside the window, solid, snaps on focus change; the focused ring's OKLCH hue turns shape.ring-tint of the way toward its window's app hue at the accent's lightness and chroma (decorations.rs tinted_ring_color, scoot-look rotate_toward_hue; tests/fixtures/ring-tint-sweep.json pins the two byte for byte)",
   "Calm focus ring and faint window edge: render_scoot writes the focused ring as focus at shape.ring-chroma of its OKLCH chroma (scoot-look scale_chroma, twin scaleChroma; tests/fixtures/ring-chroma-sweep.json pins the two) and the inactive ring as foreground at shape.ring-edge's alpha, #rrggbbaa, composited over the wallpaper in the gap (tests/parity.test.ts compares the lab's ring colors with scoot-look build for every shipped look)",
   "One gap (scootui surface.rs GAP, scoot [layout] gap): between windows, around them, under the bar, the bar's inset (bar.margin = \"gap\") and the notification stack's (an unset margin_px), so cards line up with the windows' top and right edges",
-  "Lit focus ring (shape.ring-glow, focus_ring_glow): a soft bloom of the focused ring's color around its window, the rounded rect grown 1 px and blurred 12 px at 0.55 x the strength, under every window so it shows only in the gaps (decorations/glow.rs: nine tiles built once per corner, color, strength and scale)",
+  "Lit focus ring (shape.ring-glow, focus_ring_glow): a soft bloom of the focused ring's color around its window, the rounded rect grown 1 px and blurred 12 px at 0.55 x the strength (a #rrggbbaa ring at its alpha's share of that, none at alpha 00: the premultiplied ring pixel scaled), under every window so it shows only in the gaps (decorations/glow.rs: nine tiles built once per corner, color, strength and scale)",
   "Rounded window corners, anti-aliased under a painted ring: blended toward the focused ring (rounded/fringe.rs) and toward the unfocused edge over what lies behind the window (rounded/blend.rs); a window with no ring (width 0, or a ring color with alpha 00) keeps the 1 px pixel-center staircase (rounded.rs, the lab's windowCorners)",
   "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",
   "Shadow presets soft / deep / glow per surface (no window shadows)",
@@ -744,7 +744,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "ring-glow-falloff",
-    what: "The focused ring's glow is a CSS box-shadow blur (a Gaussian, sigma 6 px); scoot draws the smoothstep fit scootui's shadows use for the same blur, and measures a corner's distance to a circular arc. The two differ by at most 0.03 of the bloom's coverage, so at the shipped strength (0.35) by at most 2 levels of 255, largest at its faint outer end, where the CSS blur also runs a few pixels past scoot's 13 px.",
+    what: "The focused ring's glow is a CSS box-shadow blur (a Gaussian, sigma 6 px); scoot draws the smoothstep fit scootui's shadows use for the same blur, and measures a corner's distance to a circular arc. The two differ by at most 0.03 of the bloom's coverage, so at the shipped strength (0.35) by at most 2 levels of 255, largest at its faint outer end, where the CSS blur also runs a few pixels past scoot's 13 px. A #rrggbbaa ring's glow is its straight RGB at a float alpha here; scoot rounds the premultiplied ring and each shaded pixel to whole bytes, about one level more.",
   },
   {
     id: "wash-gradient",
