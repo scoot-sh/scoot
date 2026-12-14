@@ -240,3 +240,71 @@ fn columns_scrolled_out_on_either_side_paint_without_wrapping() {
         }
     }
 }
+
+fn sample() -> Option<Sampled> {
+    Some(Sampled {
+        width: 1,
+        height: 1,
+        rgb: vec![1, 2, 3],
+    })
+}
+
+#[test]
+fn thumbnails_are_drawn_only_after_every_sample_lands_and_a_frame_shows_them() {
+    let mut thumbs = Thumbs::new(3);
+    assert_eq!(thumbs.pending(), 3, "nothing has come back yet");
+    thumbs.painted();
+    assert!(
+        !thumbs.drawn(),
+        "a frame before the samples is not the thumbnails"
+    );
+    thumbs.arrived(0, sample());
+    thumbs.arrived(1, sample());
+    thumbs.painted();
+    assert_eq!(thumbs.pending(), 1);
+    assert!(!thumbs.drawn(), "one look still decoding");
+    thumbs.arrived(2, sample());
+    assert_eq!(thumbs.pending(), 0);
+    assert!(!thumbs.drawn(), "landed but not yet on screen");
+    thumbs.painted();
+    assert!(thumbs.drawn());
+}
+
+#[test]
+fn a_refused_sample_or_a_look_with_no_image_still_settles() {
+    let mut thumbs = Thumbs::new(2);
+    thumbs.arrived(0, None);
+    thumbs.settle(1);
+    assert_eq!(thumbs.pending(), 0);
+    thumbs.painted();
+    assert!(thumbs.drawn(), "the fill color is final");
+}
+
+#[test]
+fn a_late_arrival_or_a_new_size_takes_drawn_back_until_the_next_frame() {
+    let mut thumbs = Thumbs::new(2);
+    thumbs.arrived(0, sample());
+    thumbs.arrived(1, sample());
+    thumbs.painted();
+    assert!(thumbs.drawn());
+    thumbs.arrived(1, sample());
+    assert!(!thumbs.drawn(), "a new sample is not on screen yet");
+    thumbs.painted();
+    assert!(thumbs.drawn());
+    thumbs.restart();
+    assert_eq!(thumbs.pending(), 2, "a new size samples every look again");
+    assert!(thumbs.requested.iter().all(|r| !r));
+    thumbs.painted();
+    assert!(!thumbs.drawn());
+}
+
+#[test]
+fn an_out_of_range_look_changes_nothing() {
+    let mut thumbs = Thumbs::new(1);
+    thumbs.arrived(5, sample());
+    thumbs.settle(5);
+    assert_eq!(thumbs.pending(), 1);
+    let mut none = Thumbs::new(0);
+    none.painted();
+    assert!(none.drawn(), "no looks: nothing to wait for");
+}

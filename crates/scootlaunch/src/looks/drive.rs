@@ -297,6 +297,7 @@ fn draw(app: &mut App, qh: &QueueHandle<App>, text: &mut Text) {
     live.surface().commit();
     slot.mark_committed();
     app.demand.drew(frame);
+    app.thumbs.painted();
     app.dirty = false;
     app.shown = true;
     app.watch_dirty = true;
