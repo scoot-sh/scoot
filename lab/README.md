@@ -130,8 +130,8 @@ pin in `nix/design-lab.nix`.
   windows over them (which never move a column), focus rings
   (outside the window, clamped to gap/2) with the focused ring's glow
   (`shape.ring-glow`), its calmer chroma (`shape.ring-chroma`), the
-  unfocused windows' translucent edge (`shape.ring-edge`) and staircase
-  corners, scootbar with every module
+  unfocused windows' translucent edge (`shape.ring-edge`), window corners
+  anti-aliased under a ring and stepped with none, scootbar with every module
   kind and its popups, scootlaunch, the Alt+Tab window switcher, a
   scootnotify stack and its notification center, the wob OSD and
   scootlock's lock screen (both modes, its text opposite the wallpaper's

@@ -134,7 +134,6 @@ radius = 20
 # lab.state-alpha = 0.08
 # lab.corners = "continuous"
 # lab.concentric = true
-# lab.aa-corners = true
 # lab.tracking = -0.008
 # lab.tabular-nums = true
 # lab.launcher-hints = true
