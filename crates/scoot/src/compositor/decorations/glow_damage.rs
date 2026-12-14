@@ -115,7 +115,9 @@ pub(super) fn gather(
         );
         let corners = decorations.corners(placement.id, epoch, radius, appearance.corner_profile);
         out.push(Frame::Window(
-            Rounded::with_mask(surface, clip, corners.mask, corners.smooth).clipped_to(clip),
+            Rounded::with_mask(surface, clip, corners.mask, corners.smooth)
+                .blending(corners.blend)
+                .clipped_to(clip),
         ));
     }
     out.extend(rings);

@@ -51,6 +51,7 @@ mod damage;
 mod glow;
 mod inactive_width;
 mod margin;
+mod translucent_edge;
 
 /// The framebuffer these tests render into.
 const CANVAS: i32 = 400;
@@ -77,6 +78,9 @@ enum Step {
     /// compositor configures (like a real toolkit). Negotiates
     /// server-side decorations first, the way foot and mpv do.
     Window { color: [u8; 4] },
+    /// [`Step::Window`] with an `Xrgb8888` buffer: an opaque client that
+    /// sends no alpha channel, as most `wl_shm` clients and Xwayland do.
+    OpaqueWindow { color: [u8; 4] },
     /// Map a toplevel that draws `shrink` logical pixels short of what it
     /// was configured to, per axis -- a terminal rounding down to whole
     /// character cells (`foot`'s default `resize-by-cells`), a fixed-size
@@ -362,13 +366,13 @@ wayland_client::delegate_noop!(TestClient: ignore xdg_popup::XdgPopup);
 wayland_client::delegate_noop!(TestClient: ignore xdg_positioner::XdgPositioner);
 wayland_client::delegate_noop!(TestClient: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
 
-/// A `w` x `h` solid-`color` `wl_buffer` over a real memfd.
+/// A `w` x `h` solid-`color` `wl_buffer` in `format` over a real memfd.
 fn solid_buffer(
     shm: &wl_shm::WlShm,
     qh: &QueueHandle<TestClient>,
-    w: i32,
-    h: i32,
+    (w, h): (i32, i32),
     color: [u8; 4],
+    format: wl_shm::Format,
 ) -> wl_buffer::WlBuffer {
     let stride = w * 4;
     let len = (stride * h) as usize;
@@ -378,7 +382,7 @@ fn solid_buffer(
     let bytes: Vec<u8> = color.iter().copied().cycle().take(len).collect();
     file.write_all(&bytes).expect("a filled pool file");
     let pool = shm.create_pool(file.as_fd(), len as i32, qh, ());
-    let buffer = pool.create_buffer(0, w, h, stride, wl_shm::Format::Argb8888, qh, ());
+    let buffer = pool.create_buffer(0, w, h, stride, format, qh, ());
     pool.destroy();
     buffer
 }
@@ -396,7 +400,7 @@ fn draw_short(
     preferred: f64,
     size: (i32, i32),
     shrink: (i32, i32),
-    color: [u8; 4],
+    (color, format): ([u8; 4], wl_shm::Format),
 ) {
     let (w, h) = (size.0 - shrink.0, size.1 - shrink.1);
     viewport.set_destination(w, h);
@@ -404,7 +408,7 @@ fn draw_short(
         (f64::from(w) * preferred).round() as i32,
         (f64::from(h) * preferred).round() as i32,
     );
-    let buffer = solid_buffer(shm, qh, bw, bh, color);
+    let buffer = solid_buffer(shm, qh, (bw, bh), color, format);
     surface.attach(Some(&buffer), 0, 0);
     surface.damage_buffer(0, 0, bw, bh);
     surface.commit();
@@ -554,8 +558,13 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     let mut surfaces: Vec<wl_surface::WlSurface> = Vec::new();
     // Per toplevel, by creation order: what `Step::Redraw` needs to commit
     // a new frame -- the surface, its viewport and the size it acked.
-    let mut toplevels: Vec<(wl_surface::WlSurface, wp_viewport::WpViewport, (i32, i32))> =
-        Vec::new();
+    #[allow(clippy::type_complexity)]
+    let mut toplevels: Vec<(
+        wl_surface::WlSurface,
+        wp_viewport::WpViewport,
+        (i32, i32),
+        wl_shm::Format,
+    )> = Vec::new();
     let mut roles: Vec<xdg_surface::XdgSurface> = Vec::new();
     // The fractional-scale objects and viewports: dropping either could
     // release surface state the compositor still reads, so they live as
@@ -567,6 +576,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     while let Ok(step) = steps.recv() {
         match step {
             Step::Window { color }
+            | Step::OpaqueWindow { color }
             | Step::ShortWindow { color, .. }
             | Step::Framed { color, .. }
             | Step::SelfRounded { color, .. }
@@ -574,6 +584,10 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 let shrink = match step {
                     Step::ShortWindow { shrink, .. } => shrink,
                     _ => (0, 0),
+                };
+                let format = match step {
+                    Step::OpaqueWindow { .. } => wl_shm::Format::Xrgb8888,
+                    _ => wl_shm::Format::Argb8888,
                 };
                 // Every mapped toplevel negotiates decorations except the
                 // GTK-shaped one: plain windows are foot-shaped (bound), and
@@ -677,11 +691,11 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                         preferred,
                         (w, h),
                         shrink,
-                        color,
+                        (color, format),
                     );
                 }
                 queue.roundtrip(&mut client).map_err(|e| e.to_string())?;
-                toplevels.push((surface.clone(), viewport.clone(), (w, h)));
+                toplevels.push((surface.clone(), viewport.clone(), (w, h), format));
                 parent = Some(xdg.clone());
                 roles.push(xdg);
                 surfaces.push(surface);
@@ -690,7 +704,8 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 acks.send(Ack::Done).map_err(|e| e.to_string())?;
             }
             Step::Redraw { window, shrink } => {
-                let (surface, viewport, size) = toplevels.get(window).ok_or("no such toplevel")?;
+                let (surface, viewport, size, format) =
+                    toplevels.get(window).ok_or("no such toplevel")?;
                 let preferred = client.preferred_scale.ok_or("no preferred scale")?;
                 draw_short(
                     &shm,
@@ -700,7 +715,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                     preferred,
                     *size,
                     shrink,
-                    WINDOW_BGRA,
+                    (WINDOW_BGRA, *format),
                 );
                 queue.roundtrip(&mut client).map_err(|e| e.to_string())?;
                 acks.send(Ack::Done).map_err(|e| e.to_string())?;
@@ -750,7 +765,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                     client.popup_serial
                 })?;
                 xdg.ack_configure(serial);
-                let buffer = solid_buffer(&shm, &qh, size, size, color);
+                let buffer = solid_buffer(&shm, &qh, (size, size), color, wl_shm::Format::Argb8888);
                 surface.attach(Some(&buffer), 0, 0);
                 surface.damage_buffer(0, 0, size, size);
                 surface.commit();
@@ -776,7 +791,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                     client.popup_serial
                 })?;
                 xdg.ack_configure(serial);
-                let buffer = solid_buffer(&shm, &qh, w, h, color);
+                let buffer = solid_buffer(&shm, &qh, (w, h), color, wl_shm::Format::Argb8888);
                 surface.attach(Some(&buffer), 0, 0);
                 surface.damage_buffer(0, 0, w, h);
                 surface.commit();
@@ -808,7 +823,13 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 let (w, h) = wait_for(&mut queue, &mut client, "a layer configure", |client| {
                     client.layer_size
                 })?;
-                let buffer = solid_buffer(&shm, &qh, w as i32, h as i32, color);
+                let buffer = solid_buffer(
+                    &shm,
+                    &qh,
+                    (w as i32, h as i32),
+                    color,
+                    wl_shm::Format::Argb8888,
+                );
                 surface.attach(Some(&buffer), 0, 0);
                 surface.damage_buffer(0, 0, w as i32, h as i32);
                 surface.commit();
@@ -1437,6 +1458,32 @@ fn assert_corners_match_model(
     (ring, bg): ([u8; 4], [u8; 4]),
     what: &str,
 ) {
+    assert_corners_match_model_blending(
+        pixels,
+        drawn,
+        scale,
+        (radius, thickness),
+        profile,
+        (ring, bg),
+        true,
+        what,
+    );
+}
+
+/// [`assert_corners_match_model`] for a window that, under a translucent
+/// ring, blends its edge at its coverage when `at_alpha` and takes the
+/// smooth cut otherwise (see [`CornerModel::at_alpha`]).
+#[allow(clippy::too_many_arguments)]
+fn assert_corners_match_model_blending(
+    pixels: &[u8],
+    drawn: Rect,
+    scale: f64,
+    (radius, thickness): (i32, i32),
+    profile: CornerProfile,
+    (ring, bg): ([u8; 4], [u8; 4]),
+    at_alpha: bool,
+    what: &str,
+) {
     let clip = clip_rect(drawn, scale);
     let thickness_phys = (f64::from(thickness) * scale).round() as i32;
     let inner = CornerMask::new(radius, profile);
@@ -1459,6 +1506,7 @@ fn assert_corners_match_model(
         ring,
         bg,
         fringe: true,
+        at_alpha,
     };
     for square in corner_squares_of(outer_rect, outer.radius())
         .into_iter()
@@ -1489,8 +1537,13 @@ fn corner_squares_of(rect: Rectangle<i32, Physical>, side: i32) -> [Rectangle<i3
 /// rounded corner, given the window's clip and corner mask, the ring's outer
 /// rect and mask, and the three opaque colors involved.
 ///
-/// - The window draws every pixel its smooth cut keeps; the fringe (when
-///   there is one) composites the ring at `255 - coverage` over it.
+/// - Under an opaque ring, the window draws every pixel its smooth cut
+///   keeps; the fringe (when there is one) composites the ring at `255 -
+///   coverage` over it.
+/// - Under a translucent ring, the ring paints under the window's partly
+///   covered pixels too, and the window draws each of them at its coverage
+///   (in [`EDGE_LEVELS`] steps) over that: `window * coverage + (ring over
+///   background) * (1 - coverage)`, whatever the background is.
 /// - Everywhere else the ring paints at its outer coverage over the
 ///   background.
 struct CornerModel<'a> {
@@ -1502,16 +1555,32 @@ struct CornerModel<'a> {
     /// The ring color as premultiplied bytes (translucent rings included).
     ring: [u8; 4],
     bg: [u8; 4],
-    /// Whether the window carries a fringe (it does unless a translucent
-    /// ring sits over a CSD backdrop).
+    /// Whether a window under an opaque ring carries a fringe (it always
+    /// does in production; tests of the bare cut turn it off). A
+    /// translucent ring never fringes: its window blends instead.
     fringe: bool,
+    /// Whether the window can be drawn at a partial alpha. pixman cannot
+    /// for a buffer with no alpha channel; under a translucent ring such a
+    /// window takes the smooth cut instead: its edge pixels at least half
+    /// covered whole, the rest left to the ring over the background.
+    at_alpha: bool,
 }
 
 impl CornerModel<'_> {
     fn expected(&self, px: i32, py: i32) -> [u8; 4] {
         match corner_local(self.clip, self.inner.radius(), px, py) {
             Some(Some((cx, cy))) if cx >= self.inner.smooth(cy) => {
-                if self.fringe {
+                let coverage = self.inner.coverage(cx, cy);
+                if self.ring[3] < u8::MAX && coverage < u8::MAX {
+                    let level = (f64::from(coverage) * f64::from(EDGE_LEVELS) / 255.0).round()
+                        / f64::from(EDGE_LEVELS);
+                    let level = match self.at_alpha {
+                        true => level,
+                        false if level >= 0.5 => 1.0,
+                        false => 0.0,
+                    };
+                    mix(self.window, over(self.ring, self.bg), level)
+                } else if self.fringe {
                     over(
                         scaled_bytes(self.ring, 255 - self.inner.coverage(cx, cy)),
                         self.window,
@@ -1562,6 +1631,21 @@ fn corner_local(
         None
     };
     Some(cx.zip(cy))
+}
+
+/// How many coverage steps a window under a translucent ring is drawn in
+/// across its partly covered corner pixels: the design's 64, so a step is
+/// at most 2 levels of any channel.
+const EDGE_LEVELS: u8 = 64;
+
+/// `a * share + b * (1 - share)`, per channel, rounded: `a` drawn at
+/// `share` alpha over opaque `b`.
+fn mix(a: [u8; 4], b: [u8; 4], share: f64) -> [u8; 4] {
+    let mut out = [0; 4];
+    for (i, channel) in out.iter_mut().enumerate() {
+        *channel = (f64::from(a[i]) * share + f64::from(b[i]) * (1.0 - share)).round() as u8;
+    }
+    out
 }
 
 /// Premultiplied bytes scaled by `alpha` / 255, rounded.
