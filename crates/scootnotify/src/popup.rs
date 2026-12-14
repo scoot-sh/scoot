@@ -138,6 +138,44 @@ pub(crate) fn relabel_due(live: bool, relabel_ms: Option<u64>, now_ms: u64) -> b
     live && relabel_ms.is_some_and(|at| now_ms >= at)
 }
 
+/// What the stack asks of a turn the bus alone or a frame tick started
+/// (the daemon's layout gate lays such a turn out only if something does).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LayoutAsks {
+    /// Cards move and nothing but Wayland woke the turn: a frame tick.
+    pub frame_tick: bool,
+    /// The compositor, the look, the config, the bell spots or the tether
+    /// changed under the stack.
+    pub refresh_due: bool,
+    /// A label on screen reached its boundary ([`relabel_due`]).
+    pub relabel_due: bool,
+}
+
+/// The popup's state the layout gate reads each turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct StackState {
+    /// The surface is up.
+    pub(crate) live: bool,
+    /// Cards are moving.
+    pub(crate) animating: bool,
+    /// A layout is owed (see [`LayoutAsks::refresh_due`]).
+    pub(crate) refresh_due: bool,
+    /// When the stack's next label turns (CLOCK_REALTIME ms).
+    pub(crate) relabel_ms: Option<u64>,
+}
+
+impl StackState {
+    /// What this state asks of a turn: `quiet` when nothing but Wayland
+    /// woke it, at `now_ms` (CLOCK_REALTIME ms).
+    pub(crate) fn asks(self, quiet: bool, now_ms: u64) -> LayoutAsks {
+        LayoutAsks {
+            frame_tick: quiet && self.animating,
+            refresh_due: self.refresh_due,
+            relabel_due: relabel_due(self.live, self.relabel_ms, now_ms),
+        }
+    }
+}
+
 /// The shortest wait for a relabel ([`Popup::relabel_at`]).
 const RELABEL_FLOOR: Duration = Duration::from_millis(250);
 /// How far past a label's boundary the relabel wakes, in milliseconds.
@@ -472,6 +510,16 @@ impl Press {
 }
 
 impl App {
+    /// The state the layout gate reads (see [`StackState`]).
+    fn stack_state(&self) -> StackState {
+        StackState {
+            live: self.live.is_some(),
+            animating: self.motion.active(),
+            refresh_due: self.refresh_due,
+            relabel_ms: self.stack.relabel_ms,
+        }
+    }
+
     fn new(config: Config, look: Look) -> Self {
         let config_anchor = config.anchor;
         let (zone, tz, problem) = Zone::from_env();
@@ -1867,17 +1915,12 @@ impl Popup {
         self.app.live.is_some()
     }
 
-    /// Whether cards are moving: the stack is drawing frames paced by the
-    /// compositor's frame callbacks, and only those.
-    pub fn animating(&self) -> bool {
-        self.app.motion.active()
-    }
-
-    /// Whether the next turn must lay out even without a bus or control
-    /// event: the compositor changed something under the stack, or the
-    /// look or the config did.
-    pub fn refresh_due(&self) -> bool {
-        self.app.refresh_due
+    /// What the stack asks of this turn's layout gate: a frame tick while
+    /// cards move (`quiet`: nothing but Wayland woke the turn), a layout
+    /// the compositor, look or config owes, or a label at its boundary
+    /// (a relative "now" due to read "1m"), at `now_ms` (CLOCK_REALTIME).
+    pub fn layout_asks(&self, quiet: bool, now_ms: u64) -> LayoutAsks {
+        self.app.stack_state().asks(quiet, now_ms)
     }
 
     /// Sets the source column map drawn under the hovered card, or clears
@@ -2154,12 +2197,6 @@ impl Popup {
                 crate::view::motion::exit_for(closure.reason, look),
             ));
         }
-    }
-
-    /// Whether a label on screen has reached its boundary (a relative
-    /// "now" due to read "1m"): such a turn lays out whatever woke it.
-    pub fn relabel_due(&self, now_ms: u64) -> bool {
-        relabel_due(self.app.live.is_some(), self.app.stack.relabel_ms, now_ms)
     }
 
     /// When the stack on screen next needs its time labels written again

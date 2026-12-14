@@ -48,9 +48,9 @@
 //! the app color when set); the viewport outline and the
 //! overflow dots are `dim`. An empty workspace (with `show-empty`) keeps
 //! the capsule's width but draws nothing in it, so the bar does not shift
-//! as its first window opens or its last one closes. A
-//! column stacking several windows is split
-//! into that many segments (up to [`MAX_SEGMENTS`]) with `stack`.
+//! as its first window opens or its last one closes. A column stacking
+//! several windows is split into that many segments (up to
+//! [`MAX_SEGMENTS`]) with `stack`.
 //!
 //! **A notification's source column is marked.** scootnotify sends a
 //! `highlight-window` control request while a card is hovered, or a row in

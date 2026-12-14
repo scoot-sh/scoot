@@ -13,7 +13,7 @@ use crate::bus::notify::Incoming;
 use crate::bus::server::Server;
 use crate::config::{Config, TimeStyle};
 use crate::model::store::{Arrival, IdFile, Notification, Store};
-use crate::popup::{relabel_due, relabel_wait};
+use crate::popup::{LayoutAsks, StackState, relabel_due, relabel_wait};
 use crate::view::layout;
 
 fn text() -> scootui::text::Text {
@@ -464,38 +464,125 @@ fn a_bus_turn_with_a_label_at_its_boundary_lays_out() {
     assert!(stack_layout_due(inputs(true, false, true)));
 }
 
+/// What the popup asks of a turn: a frame tick, a refresh, a relabel.
+fn asks(frame_tick: bool, refresh_due: bool, relabel_due: bool) -> LayoutAsks {
+    LayoutAsks {
+        frame_tick,
+        refresh_due,
+        relabel_due,
+    }
+}
+
+/// A gate whose stack was laid out from `revision`, on a turn the bus
+/// alone started: the turn a stream of no-op bus calls keeps serving.
+fn idle_bus_turn(revision: u64) -> LayoutGate {
+    let mut gate = LayoutGate::default();
+    gate.begin_turn();
+    gate.laid_out(revision);
+    gate.polled(true);
+    gate.begin_turn();
+    gate
+}
+
+/// A shown stack with one label that turns at `relabel_ms`, still, and
+/// asking for nothing else.
+fn labelled_stack(relabel_ms: u64) -> StackState {
+    StackState {
+        live: true,
+        animating: false,
+        refresh_due: false,
+        relabel_ms: Some(relabel_ms),
+    }
+}
+
+/// The loop hands the gate what the popup asks: a label at its minute
+/// lays out a bus turn that changed nothing, and one short of it does not.
+#[test]
+fn an_idle_bus_turn_lays_out_once_a_label_reaches_its_minute() {
+    let gate = idle_bus_turn(3);
+    let stack = labelled_stack(60_000);
+    assert!(
+        !gate.due(3, stack.asks(false, 59_999)),
+        "a minute not yet up: the bus turn skips"
+    );
+    assert!(
+        gate.due(3, stack.asks(false, 60_000)),
+        "the label turns now: the bus turn lays out"
+    );
+    assert!(
+        gate.due(3, stack.asks(true, 90_000)),
+        "past it, a frame turn lays out too"
+    );
+}
+
+#[test]
+fn a_label_past_its_minute_asks_nothing_without_a_surface() {
+    let gate = idle_bus_turn(3);
+    let headless = StackState {
+        live: false,
+        ..labelled_stack(60_000)
+    };
+    assert_eq!(headless.asks(false, 90_000), LayoutAsks::default());
+    assert!(!gate.due(3, headless.asks(false, 90_000)));
+}
+
+/// Every cell of what the popup asks, from its state and the turn: a frame
+/// tick only while cards move on a turn nothing else woke, a refresh
+/// whenever the popup owes one, a relabel only for a shown stack whose
+/// label is due.
+#[test]
+fn the_popup_asks_for_a_frame_a_refresh_or_a_relabel_from_its_state() {
+    for bits in 0u8..64 {
+        let bit = |n: u8| bits & (1 << n) != 0;
+        let (live, animating, refresh_due, labelled, due, quiet) =
+            (bit(0), bit(1), bit(2), bit(3), bit(4), bit(5));
+        let stack = StackState {
+            live,
+            animating,
+            refresh_due,
+            relabel_ms: labelled.then_some(60_000),
+        };
+        let now_ms = if due { 60_000 } else { 59_999 };
+        assert_eq!(
+            stack.asks(quiet, now_ms),
+            asks(quiet && animating, refresh_due, live && labelled && due),
+            "cell {bits:06b}"
+        );
+    }
+}
+
 /// The gate across turns, as the loop drives it.
 #[test]
 fn the_first_turn_lays_out_even_when_only_the_bus_spoke() {
     let mut gate = LayoutGate::default();
     gate.polled(true);
     gate.begin_turn();
-    assert!(gate.due(0, false, false, false), "never laid out yet");
+    assert!(gate.due(0, asks(false, false, false)), "never laid out yet");
 }
 
 #[test]
 fn after_a_layout_a_bus_only_poll_skips_and_any_other_wake_lays_out() {
     let mut gate = LayoutGate::default();
     gate.begin_turn();
-    assert!(gate.due(7, false, false, false));
+    assert!(gate.due(7, asks(false, false, false)));
     gate.laid_out(7);
     // Only the bus spoke: nothing to lay out.
     gate.polled(true);
     gate.begin_turn();
-    assert!(!gate.due(7, false, false, false));
+    assert!(!gate.due(7, asks(false, false, false)));
     // The poll skipped for the bus's staged work: still the bus's turn.
     gate.skipped_poll();
     gate.begin_turn();
-    assert!(!gate.due(7, false, false, false));
+    assert!(!gate.due(7, asks(false, false, false)));
     // The timer, Wayland, the control socket, a timeout: lays out.
     gate.polled(false);
     gate.begin_turn();
-    assert!(gate.due(7, false, false, false));
+    assert!(gate.due(7, asks(false, false, false)));
     // And the turn after it is the bus's again only if its poll says so.
     gate.laid_out(7);
     gate.polled(true);
     gate.begin_turn();
-    assert!(!gate.due(7, false, false, false));
+    assert!(!gate.due(7, asks(false, false, false)));
 }
 
 #[test]
@@ -506,12 +593,12 @@ fn a_bus_turn_where_another_source_did_work_lays_out() {
     gate.polled(true);
     gate.begin_turn();
     gate.stir();
-    assert!(gate.due(3, false, false, false));
+    assert!(gate.due(3, asks(false, false, false)));
     // The stir lasts one turn.
     gate.laid_out(3);
     gate.polled(true);
     gate.begin_turn();
-    assert!(!gate.due(3, false, false, false));
+    assert!(!gate.due(3, asks(false, false, false)));
 }
 
 #[test]
@@ -521,14 +608,14 @@ fn a_moved_revision_or_a_due_label_lays_out_a_bus_turn() {
     gate.laid_out(3);
     gate.polled(true);
     gate.begin_turn();
-    assert!(gate.due(4, false, false, false), "the live set moved");
-    assert!(gate.due(3, false, true, false), "the popup asked");
+    assert!(gate.due(4, asks(false, false, false)), "the live set moved");
+    assert!(gate.due(3, asks(false, true, false)), "the popup asked");
     assert!(
-        gate.due(3, false, false, true),
+        gate.due(3, asks(false, false, true)),
         "a label reached its boundary"
     );
     assert!(
-        !gate.due(3, true, false, false),
+        !gate.due(3, asks(true, false, false)),
         "a frame tick that changed nothing"
     );
 }

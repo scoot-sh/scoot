@@ -145,6 +145,15 @@ impl Events {
     }
 }
 
+/// The line a refused connect to scoot's socket is worth, if any. Only a
+/// full backlog (`EAGAIN`: scoot is there but busy) says one, since nothing
+/// retries it; a missing or refusing socket is no scoot, which is quiet.
+fn connect_warning(error: rustix::io::Errno) -> Option<&'static str> {
+    (error == rustix::io::Errno::AGAIN).then_some(
+        "scootnotify: scoot's socket is busy; toasts and reduced transparency are off until a restart",
+    )
+}
+
 impl Link {
     /// Connects without blocking and subscribes: `None` without a scoot
     /// listening.
@@ -157,17 +166,11 @@ impl Link {
             None,
         )
         .ok()?;
-        match connect(&fd, &address) {
-            Ok(()) => {}
-            // scoot is there but its backlog is full: unlike a missing
-            // socket this is worth a line, since nothing retries it.
-            Err(rustix::io::Errno::AGAIN) => {
-                scoot_rt::print::warn(format_args!(
-                    "scootnotify: scoot's socket is busy; toasts and reduced transparency are off until a restart"
-                ));
-                return None;
+        if let Err(error) = connect(&fd, &address) {
+            if let Some(line) = connect_warning(error) {
+                scoot_rt::print::warn(format_args!("{line}"));
             }
-            Err(_) => return None,
+            return None;
         }
         let stream = UnixStream::from(fd);
         let line = if toasts {

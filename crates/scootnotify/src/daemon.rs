@@ -778,12 +778,7 @@ fn run_loop(
         // zone file and the whole stack) only when the live set moved.
         if let Some(popup) = popup.as_mut() {
             let revision = server.store().live_revision();
-            if gate.due(
-                revision,
-                quiet && popup.animating(),
-                popup.refresh_due(),
-                popup.relabel_due(now_ms),
-            ) {
+            if gate.due(revision, popup.layout_asks(quiet, now_ms)) {
                 popup.refresh(&server.store().ordered(), now_ms);
                 gate.laid_out(revision);
             }
@@ -1697,14 +1692,15 @@ impl LayoutGate {
         self.next_bus_only = true;
     }
 
-    /// Whether this turn lays the stack out (see [`stack_layout_due`]).
-    fn due(&self, revision: u64, frame_tick: bool, refresh_due: bool, relabel_due: bool) -> bool {
+    /// Whether this turn lays the stack out (see [`stack_layout_due`]),
+    /// given the live `revision` and what the popup asks of the turn.
+    fn due(&self, revision: u64, asks: crate::popup::LayoutAsks) -> bool {
         stack_layout_due(LayoutInputs {
             bus_only: self.bus_turn && !self.stirred,
-            frame_tick,
+            frame_tick: asks.frame_tick,
             live_moved: self.laid_out != Some(revision),
-            refresh_due,
-            relabel_due,
+            refresh_due: asks.refresh_due,
+            relabel_due: asks.relabel_due,
         })
     }
 
