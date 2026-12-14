@@ -24,7 +24,9 @@
 //! below. So on pixman such a window's edge pixels are drawn whole where
 //! at least half covered and left to the ring otherwise -- the smooth cut,
 //! jagged but the right colors ([`draws_at_alpha`]). GLES, and pixman with
-//! an alpha channel, blend exactly.
+//! an alpha channel, blend exactly. So does such a window while it fades or
+//! carries an alpha multiplier: it is then drawn from an `Argb8888` copy
+//! (`render/opaque_copy.rs`), and its edge with it.
 //!
 //! A subsurface that covers a corner pixel blends over its parent's own
 //! partial draw of that pixel rather than over the ring alone, so the

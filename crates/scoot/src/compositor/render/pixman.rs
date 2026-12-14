@@ -19,6 +19,7 @@ use smithay::backend::renderer::Offscreen;
 use smithay::backend::renderer::pixman::PixmanRenderer;
 
 use super::capture_cursor::PatchPool;
+use super::opaque_copy::OpaqueCopies;
 use super::{CaptureError, CaptureStage};
 
 /// pixman, and the offscreen image it composites into.
@@ -34,6 +35,9 @@ pub(super) struct PixmanBackend {
     /// What the capture path reuses between captures (see
     /// `capture_cursor::PatchPool`).
     pub(super) patch: PatchPool<PixmanRenderer, Image<'static, 'static>>,
+    /// The copies of surfaces with no alpha channel that this output draws
+    /// at a partial alpha (see `opaque_copy.rs`).
+    pub(super) opaque: OpaqueCopies,
 }
 
 impl PixmanBackend {
@@ -51,6 +55,7 @@ impl PixmanBackend {
             renderer,
             image,
             patch: PatchPool::default(),
+            opaque: OpaqueCopies::default(),
         })
     }
 }
