@@ -172,6 +172,8 @@ mod power_paint_tests;
 #[cfg(test)]
 mod power_tests;
 #[cfg(test)]
+mod ring_spinner_goldens;
+#[cfg(test)]
 mod round_tests;
 #[cfg(test)]
 mod tests;
