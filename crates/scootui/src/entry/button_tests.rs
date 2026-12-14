@@ -468,6 +468,26 @@ fn pressing_an_icon_button_shrinks_its_glyph_except_under_reduced_motion() {
     );
 }
 
+#[test]
+fn a_pressed_glyph_thins_its_line_with_it_as_the_labs_scale_does() {
+    // The lab's scale(0.96) shrinks the line with the glyph, so its ink
+    // falls to about 0.96² of the still glyph's; a line kept at full width
+    // would leave it near 0.96.
+    let s = linen();
+    for icon_kind in [AuthIcon::ShutDown, AuthIcon::SwitchUser, AuthIcon::Back] {
+        let mut view = icon(ControlState::Pressed);
+        view.icon = icon_kind;
+        let pressed = ink(&paint_icon(s, 1.0, &view, W, H), &s) as f32;
+        view.reduced_motion = true;
+        let still = ink(&paint_icon(s, 1.0, &view, W, H), &s) as f32;
+        let ratio = pressed / still;
+        assert!(
+            (0.90..0.94).contains(&ratio),
+            "{icon_kind:?}: pressed ink is {ratio:.3} of the still glyph's"
+        );
+    }
+}
+
 /// The glyph box's ink-weighted centre, relative to the button's centre.
 fn ink_centre(pixels: &[u8], s: &FieldStyle) -> (f32, f32) {
     let fill = rgb(over(

@@ -196,14 +196,15 @@ impl IconButtonPainter {
         let full = px(ICON_GLYPH, self.scale).min(side) as f32;
         // Pressed, the glyph scales to 96 % about the button's centre, as
         // the lab's transform does: a fractional box, not a rounded one.
-        let glyph = if view.state == ControlState::Pressed && !view.reduced_motion {
-            full * PRESSED_GLYPH_PCT as f32 / 100.0
+        // The line scales with it, as the transform's does (1.68 px, not
+        // 1.75 px, at 1x).
+        let pct = if view.state == ControlState::Pressed && !view.reduced_motion {
+            PRESSED_GLYPH_PCT as f32 / 100.0
         } else {
-            full
+            1.0
         };
-        // The line keeps its width as the glyph scales. The lab's 96 %
-        // transform thins it with the glyph (fidelity: auth-button-tweens).
-        let stroke = ICON_STROKE * self.scale;
+        let glyph = full * pct;
+        let stroke = ICON_STROKE * self.scale * pct;
         let at = |o: u32| o as f32 + (side as f32 - glyph) / 2.0;
         draw_icon(
             canvas,
