@@ -239,11 +239,8 @@ fn the_compact_allocator_routes_as_large_alloc_does() {
     let ptr = unsafe { C.alloc_zeroed(zeroed) };
     assert!(!ptr.is_null());
     // SAFETY: `ptr` holds `zeroed.size()` bytes.
-    assert!(
-        unsafe { std::slice::from_raw_parts(ptr, zeroed.size()) }
-            .iter()
-            .all(|&b| b == 0)
-    );
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, zeroed.size()) };
+    assert!(bytes.iter().all(|&b| b == 0));
     // SAFETY: allocated above with `zeroed`.
     unsafe { C.dealloc(ptr, zeroed) };
 
