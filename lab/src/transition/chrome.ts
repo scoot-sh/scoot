@@ -127,7 +127,7 @@ export function mixRingColor(a: string, b: string, t: number): string {
 export function mixRing(from: RingMix, to: RingMix, k: number): RingMix {
   const t = Math.min(1, Math.max(0, k))
   return {
-    activeColor: mixOklab(from.activeColor, to.activeColor, t),
+    activeColor: mixRingColor(from.activeColor, to.activeColor, t),
     inactiveColor: mixRingColor(from.inactiveColor, to.inactiveColor, t),
     ringTint: from.ringTint + (to.ringTint - from.ringTint) * t,
     ringGlow: from.ringGlow + (to.ringGlow - from.ringGlow) * t,

@@ -94,8 +94,9 @@ logo. Each is cheap because it touches few pixels, or none per frame.
 - **Lit ring** (native: `shape.ring-glow`, scoot's `focus_ring_glow`). A
   soft bloom of the focused ring's color around its window: the window's
   rounded rect grown 1 px and blurred 12 px, at 0.55 × the strength, drawn
-  under every window so it lights the gaps and never a neighbor. Both
-  shipped looks set it to 0.35. No inner line: it would
+  under every window so it lights the gaps and never a neighbor. A
+  translucent `#rrggbbaa` ring glows fainter by its alpha, and one at
+  alpha `00` not at all. Both shipped looks set it to 0.35. No inner line: it would
   paint over the client's own edge pixels.
 - **Calm ring, faint edge** (native: `shape.ring-chroma`,
   `shape.ring-edge`). The focused ring keeps 2 px but only 70 % of the
