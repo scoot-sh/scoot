@@ -135,11 +135,13 @@ CASES = {
     # determinism job (lab-gl); the sources also build the /lab/ bundle
     "lab/src/wallpaper/gl/terrain.ts": {"lab", "lab_gl", "docs_site"},
     "lab/src/wallpaper/prims.ts": {"lab", "lab_gl", "docs_site"},
-    "lab/tests/fixtures/scenes/library/silk.scene.json": {"lab", "lab_gl"},
     "lab/src/tokens/color.ts": {"lab", "lab_gl", "docs_site"},
     "lab/src/tokens/delta-e.ts": {"lab", "lab_gl", "docs_site"},
     "lab/scripts/bake.cjs": {"lab", "lab_gl"},
     "lab/scripts/gl-determinism.cjs": {"lab", "lab_gl"},
+    "lab/scripts/gl-determinism-scenes.ts": {"lab", "lab_gl"},
+    # the engine's tests and their scenes: the lab job only
+    "lab/tests/gl-determinism-scenes.test.ts": {"lab"},
     "lab/pnpm-lock.yaml": {"lab", "lab_gl", "docs_site"},
     "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "looks/afterglow/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},

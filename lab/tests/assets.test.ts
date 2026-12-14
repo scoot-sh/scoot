@@ -207,7 +207,8 @@ describe("check-assets", () => {
   it("passes the repository's own assets and scenes", () => {
     const r = checkAssets()
     expect(r.errors).toEqual([])
-    expect(sceneFiles().length).toBeGreaterThan(10)
+    // Only looks' own scenes: afterglow and linen wear photos, so today none.
+    for (const f of sceneFiles()) expect(f).toMatch(/\/looks\/[^/]+\/wallpaper\.scene\.json$/)
   })
 
   it("catches a hash mismatch", () => {
