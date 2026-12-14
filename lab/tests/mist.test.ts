@@ -8,11 +8,10 @@ import { describe, expect, it } from "vitest"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specHash, usesGl, validateSpec } from "../src/wallpaper/spec"
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { shaderBand, shaderEvals, shaderRaster } from "../src/wallpaper/gl/prims"
 import { fragmentSource, MIST, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { sceneByName } from "./library-scenes"
 import { fbmField } from "./gnoise-port"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
@@ -239,21 +238,24 @@ describe("what mist costs", () => {
   })
 })
 
-describe("the Valley mist library scene", () => {
-  it("validates within the budget, needs WebGL, and lays a half-size bank between two ranges, clear of the bar", () => {
-    const s = sceneByName("valley-mist")!
-    expect(s.gl).toBe(true)
-    const v = validateSpec(s.scene)
-    expect(v.errors).toEqual([])
-    expect(v.raster).toBeLessThanOrEqual(LIMITS.raster)
-    const layers = s.scene.layers as { type: string; program?: string }[]
-    const at = layers.findIndex((l) => l.type === "shader" && l.program === "mist")
-    expect(layers.slice(0, at).some((l) => l.type === "ridges"), "a far range behind the bank").toBe(true)
-    expect(layers.slice(at + 1).some((l) => l.type === "ridges"), "a near range in front of it").toBe(true)
-    const r = renderSpec(s.scene, dark, geo, { w: 1920, h: 1080 })
+describe("a mist bank between two ranges", () => {
+  it("validates within the budget, needs WebGL, and lays a half-size bank between the ranges, clear of the bar", () => {
+    const scene = validateSpec({
+      version: 1,
+      layers: [
+        { type: "sky" },
+        { type: "ridges", count: 1, top: { at: "horizon", d: -0.12 }, bottom: "horizon" },
+        { type: "shader", program: "mist", colors: ["far", "haze", "glow"], top: { at: "horizon", d: -0.25 }, feather: 80, floor: { at: "horizon", d: 0.03 }, resolution: 0.5 },
+        { type: "ridges", count: 1, top: { at: "horizon", d: 0.04 } },
+      ],
+    })
+    expect(scene.errors).toEqual([])
+    expect(usesGl(scene.spec!)).toBe(true)
+    expect(scene.raster).toBeLessThanOrEqual(LIMITS.raster)
+    const r = renderSpec(scene.spec!, dark, geo, { w: 1920, h: 1080 })
     expect(r.errors).toEqual([])
     const j = r.gl.jobs.find((x) => x.kind === "shader" && x.program === "mist") as ShaderJob
-    const c = composition(geo, s.scene.horizon, "right")
+    const c = composition(geo, scene.spec!.horizon, "right")
     expect(j.w).toBe(960)
     expect(j.top).toBeGreaterThanOrEqual(c.barBottom)
   })

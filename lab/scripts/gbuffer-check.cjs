@@ -8,7 +8,8 @@
 //
 //   NODE_PATH=/path/to/node_modules node scripts/gbuffer-check.cjs [--no-bench] [--views DIR]
 //
-// For every library scene and every look's own scene (under afterglow, at
+// For every scene gl-determinism.cjs renders by default
+// (gl-determinism-scenes.ts) and every look's own scene (under afterglow, at
 // 960x540), with the test-only fixture stages (tests/chain/fixture-stages.ts)
 // bundled into the page, it checks:
 //
@@ -29,8 +30,8 @@
 // - scene3d: its ID wherever its color bitmap is opaque and none where it is
 //   clear (the window's glass keeps the sky and sun), an invert scoped to the
 //   sky that never touches the room, one scoped to the room that inverts
-//   exactly its pixels, and its view depth spread over its step; for the
-//   library's scene3d scenes (over the budget for a chain), the ID map alone
+//   exactly its pixels, and its view depth spread over its step; for each
+//   scene3d scene (one over the budget for a chain too), the ID map alone
 //   at four sizes: no crack in the room's mesh shows another ID;
 // - thin layers (sub-pixel ridge bands, tiny trees and buildings at 320x180):
 //   no covered pixel without a valid ID, raw or resolved;
@@ -55,7 +56,6 @@ const { glBundle, launch, paletteOf } = require("./bake.cjs")
 
 const FIXTURE_PAGE = path.join(__dirname, "..", "tests", "chain", "fixture-page.ts")
 const LOOKS = path.join(__dirname, "..", "..", "looks")
-const SCENES = path.join(__dirname, "..", "tests", "fixtures", "scenes", "library")
 
 async function main() {
   const args = process.argv.slice(2)
@@ -71,20 +71,18 @@ async function main() {
   const lookPalette = (look) => paletteOf(derivePalette, parse(fs.readFileSync(path.join(LOOKS, look, "look.toml"), "utf8")))
   const afterglow = lookPalette("afterglow")
 
+  const { GL_DETERMINISM_SCENES } = await import("./gl-determinism-scenes.ts")
   const scenes = [
-    ...fs
-      .readdirSync(SCENES)
-      .filter((f) => f.endsWith(".scene.json"))
-      .map((f) => ({ name: f.replace(/\.scene\.json$/, ""), raw: JSON.parse(fs.readFileSync(path.join(SCENES, f), "utf8")) })),
+    ...Object.entries(GL_DETERMINISM_SCENES).map(([name, raw]) => ({ name, raw })),
     ...fs
       .readdirSync(LOOKS)
       .filter((l) => fs.existsSync(path.join(LOOKS, l, "wallpaper.scene.json")))
       .map((l) => ({ name: `look:${l}`, raw: JSON.parse(fs.readFileSync(path.join(LOOKS, l, "wallpaper.scene.json"), "utf8")) })),
-    // The library's terrain3d scenes leave no room for the G-buffer in the budget: a lighter one, and one behind a ridge.
+    // A terrain3d scene near the budget leaves no room for the G-buffer: a lighter one, and one behind a ridge.
     { name: "terrain", raw: { version: 1, seed: 9, layers: [{ type: "sky" }, { type: "sun" }, { type: "terrain3d", detail: 160, amp: 10, ridged: 0.7 }] } },
     { name: "terrain+ridges", raw: { version: 1, seed: 3, layers: [{ type: "sky" }, { type: "terrain3d", detail: 120, style: "wireframe" }, { type: "ridges", count: 2, top: 0.85, bottom: 0.95 }, { type: "tree", x: 0.1 }] } },
-    // The library's scene3d scenes (side-b, night-desk) leave no room for the G-buffer in the budget either: a
-    // room with a window (the sun seen through its glass) and one prop, framed as Side B is.
+    // A scene3d scene near the budget (gl-determinism's room) leaves no room for the G-buffer either: a
+    // room with a window (the sun seen through its glass) and one prop.
     {
       name: "room",
       raw: {
@@ -411,7 +409,7 @@ async function main() {
     }
   }
 
-  // The library's scene3d scenes are over the budget for a chain, but the ID map (lab.wallpaperIdMap) draws
+  // A scene3d scene over the budget for a chain still gets the ID map (lab.wallpaperIdMap), which draws
   // for any scene: at several sizes, their room's ID covers exactly its opaque pixels (no crack in the
   // mesh shows the sky's ID through the room) and none of its clear ones (the window's glass).
   for (const { name, raw } of scenes) {

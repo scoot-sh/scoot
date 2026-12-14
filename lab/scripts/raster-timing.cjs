@@ -41,17 +41,15 @@
 //   blobs8            8.32    605   1063 / 979          599 / 699           67 / 46
 //   warp6_ridges      8.16    430   1033 / 965          500 / 450           67 / 48
 //   terrain400_sun    7.79    418   881 / 907           433 / 417           56 / 46
-//   silk (test)       6.87    321   959 / 1084          300 / 317           60 / 53
+//   silk (removed)    6.87    321   959 / 1084          300 / 317           60 / 53
 //   a look's scene   2.98    59    400 / 369           93 / 99             74 / 40
 // Before (live SVG paint, no raster budget), the reviewer's runs: twelve
 // such blobs took 6-12 s per switch, plus two mirroring water layers 18-65 s
 // per switch and a 7.9 s reload; a shipped look's scene 27-462 ms per switch.
-// (The looks whose scenes these rows measured have since been removed:
-// the harbor test scene stands in for a typical scene now.)
+// (The looks and test scenes these rows measured have since been removed:
+// skyline_scene stands in for a typical scene now, warp_scene for silk.)
 
 const URL_ = process.argv[2] ?? "http://localhost:5423/"
-/** One of the scene engine's test scenes (the lab ships no scene library). */
-const fixture = (name) => JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library", `${name}.scene.json`), "utf8"))
 
 const blob = (x) => ({ type: "blob", x, y: 0.5, rx: 2400, ry: 2400, blur: 300 })
 const W = { type: "water", y: 0.3, mirror: 1, ripple: 2 }
@@ -67,12 +65,13 @@ const SPECS = {
   // Refused: just over the budget, and the reviewer's repro.
   blobs9: { version: 1, layers: Array.from({ length: 9 }, (_, i) => blob(i / 9)) },
   blobs12_water2: { version: 1, layers: [...Array.from({ length: 12 }, (_, i) => blob(i / 12)), W, W] },
-  harbor: fixture("harbor"),
+  // A typical CPU scene: a skyline on the water under stars and a glow.
+  skyline_scene: { version: 1, layers: [{ type: "sky" }, { type: "stars", top: "bar", bottom: 0.5 }, { type: "glow", x: "focus", y: "horizon" }, { type: "skyline", x: "focus", base: "horizon" }, { type: "water", y: "horizon" }] },
   // WebGL layers (WebGL on SwiftShader on a box with no GPU): the heaviest
-  // of each near the budget, and a test scene. `raw` adds the GL draws.
+  // of each near the budget, and a typical shader scene. `raw` adds the GL draws.
   warp6_ridges: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "warp", octaves: 6 }, { type: "ridges" }] },
   terrain400_sun: { version: 1, layers: [{ type: "sky" }, { type: "sun" }, { type: "terrain3d", detail: 400, octaves: 8, ridged: 1 }] },
-  silk: fixture("silk"),
+  warp_scene: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "warp", bottom: "horizon", feather: 160 }, { type: "sun", x: "focus", y: 0.5, r: 120 }, { type: "ridges", count: 3 }] },
 }
 
 async function main() {

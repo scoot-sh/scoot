@@ -5,8 +5,6 @@
 // data-URL path, and repeats byte for byte) are checked in the browser by
 // scripts/gl-determinism.cjs.
 import { createRequire } from "node:module"
-import { readFileSync } from "node:fs"
-import { join, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec, type Rendered } from "../src/wallpaper/render"
@@ -28,7 +26,6 @@ const bake = require("../scripts/bake.cjs") as {
   upscaled: (jobs: { W: number; H: number }[], size: { w: number; h: number }) => boolean
 }
 const jobsTs = (await import("../src/wallpaper/gl/jobs")) as { jobKey: (j: GlJob) => string }
-const SCENES = resolve(__dirname, "./fixtures/scenes/library")
 const palette = derivePalette({ background: "#101418", foreground: "#e8e4dc", accent: "#d08040", polarity: "dark" } as never)
 const geo = defaultGeometry(1920, 1080)
 const size = { w: 1920, h: 1080 }
@@ -38,7 +35,6 @@ const specOf = (raw: unknown) => {
   expect(v.errors).toEqual([])
   return v.spec!
 }
-const library = (name: string) => specOf(readFileSync(join(SCENES, `${name}.scene.json`), "utf8"))
 /** A render as the bake makes it before anything draws: a placeholder for each GL color job. */
 const placed = (spec: ReturnType<typeof specOf>, s = size) => renderSpec(spec, palette, geo, s, undefined, bake.placeholders())
 const shader = (extra: Json = {}) => ({ type: "shader", program: "warp", colors: ["sky-top", "glow"], top: 0.1, bottom: 0.4, octaves: 1, ...extra })
@@ -46,11 +42,17 @@ const body = (steps: Step[], head: string) => steps.map((s) => ("svg" in s ? s.s
 
 describe("the bake's direct GL composite", () => {
   it("splits a scene into SVG segments and its GL layers, in z-order, with no layer lost", () => {
-    const r = placed(library("night-desk"))
+    // Sky and stars, the rain shader, then a scene3d room, then a wisp that paints over it.
+    const room = {
+      type: "scene3d",
+      camera: { eye: [0, 1.35, 2.4], look: [0, 0.95, 0] },
+      set: { desk: {}, wall: { z: -0.5 }, window: { x: 0.2, y: 1.25, w: 1, h: 0.6 } },
+      nodes: [{ kind: "mug" }],
+    }
+    const r = placed(specOf({ version: 1, seed: 3, layers: [{ type: "sky" }, { type: "stars", top: "bar", bottom: 0.4 }, shader({ program: "rain", resolution: 0.5 }), room, { type: "wisp", x: 0.3, y: 0.8 }] }))
     expect(r.errors).toEqual([])
     const steps = bake.compositePlan(r)!
     expect(steps).not.toBeNull()
-    // Night desk: sky, stars, glow and the city, the rain shader, then the scene3d room, then what paints over it.
     expect(steps.map((s) => ("svg" in s ? "svg" : s.job.kind))).toEqual(["svg", "shader", "scene3d", "svg"])
     const jobs = steps.filter((s): s is Extract<Step, { job: GlJob }> => "job" in s).map((s) => s.job)
     expect(jobs).toEqual(r.gl.jobs.filter((j) => !("id" in j && j.id)))
@@ -94,9 +96,13 @@ describe("the bake's direct GL composite", () => {
 
   it("has no plan for a scene without GL color layers (it bakes as one SVG, as before)", () => {
     expect(bake.compositePlan(placed(specOf({ version: 1, seed: 3, layers: [{ type: "sky" }, { type: "sun" }] })))).toBeNull()
-    // afterglow and linen wear photos now; their old generated scenes stay as fixtures.
-    const looks = [join(__dirname, "fixtures/scenes/afterglow-generated.scene.json"), join(__dirname, "fixtures/scenes/linen-generated.scene.json")].map((f) => specOf(readFileSync(f, "utf8")))
-    for (const s of looks) expect(bake.compositePlan(placed(s))).toBeNull()
+    // However many CPU layers: blurred blobs, rings, a halftone, a pattern, a texture, a building on a range.
+    const busy = specOf({
+      version: 1,
+      seed: 3,
+      layers: [{ type: "sky" }, { type: "blob", x: 0.2, y: 0.9, rx: 600, ry: 240, blur: 120 }, { type: "rings", x: "focus", y: 0.5, r: 200, count: 4 }, { type: "halftone", x: "focus", y: 0.75, reach: 900 }, { type: "ridges", count: 2 }, { type: "building", x: "focus", on: "land", line: 0 }, { type: "pattern" }, { type: "texture", below: 0.6 }],
+    })
+    expect(bake.compositePlan(placed(busy))).toBeNull()
   })
 
   it("keeps the G-buffer's ID bitmaps out of the composite: they stay lossless images in the ID map", () => {
@@ -147,7 +153,7 @@ describe("where the bake draws a GL layer", () => {
   })
 
   it("is where the render's own GL image lands (its viewBox and the job's design size agree)", () => {
-    const r = placed(library("silk"), { w: 2560, h: 1600 })
+    const r = placed(specOf({ version: 1, seed: 3, layers: [{ type: "sky" }, shader({ top: 0, bottom: 0.6 }), { type: "sun" }] }), { w: 2560, h: 1600 })
     const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)" preserveAspectRatio="xMidYMid slice"/.exec(r.svg)!
     const job = r.gl.jobs[0]!
     expect([job.W, job.H]).toEqual([Number(vb[1]), Number(vb[2])])

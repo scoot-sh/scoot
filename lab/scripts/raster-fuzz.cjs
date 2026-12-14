@@ -209,6 +209,8 @@
 // 0.44-0.48, scene_snowfield 0.32-0.34, against mountains'
 // terrain_steep3_212 0.39-0.40 and terrain_golden_270 0.45-0.47 in the
 // same runs.
+// (The scene_* rows measured test scenes since removed; the smaller
+// scene_dunes, scene_mesas and scene_snowfield stand in.)
 // scene3d, recorded 2026-12-01 (4 vCPU box, load 1.4-2.7, headless Chrome
 // 158, WebGL on SwiftShader; blobs8 1165-1446 ms raw). GL=scene3d N=60
 // SEED=3 with tri 1e-5 and aoPair 5.5e-6: median 0.59, p90 0.78, max 1.17
@@ -439,7 +441,7 @@ const GL_CAP = process.env.GL === "cap"
 
 const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 // scene3d rooms the fixed cases share: a desk under a window, a near
-// camera (Side B's), and a wide one that frames a long desk.
+// camera, and a wide one that frames a long desk.
 const S3D_ROOM = {
   camera: { kind: "perspective", fov: 32, eye: [0.6, 1.3, 1.6], look: [-0.3, 1, -0.7] },
   set: { desk: { x: -0.3, z: -0.5, w: 3, d: 1 }, wall: { z: -1 }, floor: {}, window: { x: -0.45, y: 1.18, w: 1.05, h: 0.72, mullions: [2, 0] } },
@@ -525,7 +527,7 @@ const FIXED = {
   // terrain3d shapes at the highest detail the budget allows: dunes'
   // sharpest, shortest crests (steepness by wavelength), mesas' sheer
   // cliffs and capped plateaus under a low camera, a snowfield under a
-  // long sun; and the three library shape scenes' terrains.
+  // long sun; and each shape in a small whole scene (a sky and a sun over it).
   terrain_dunes_sharp: { version: 1, layers: [{ type: "terrain3d", shape: "dunes", octaves: 8, wavelength: 2, crest: 1, amp: 3, detail: 285 }] },
   terrain_dunes_low: { version: 1, layers: [{ type: "terrain3d", shape: "dunes", octaves: 8, wavelength: 4, crest: 1, amp: 4, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0, valley: 0, detail: 330 }] },
   terrain_dunes_golden: { version: 1, layers: [{ type: "terrain3d", shape: "dunes", octaves: 8, wavelength: 6, amp: 3, hour: "golden", elevation: 3, azimuth: 90, detail: 280 }] },
@@ -534,13 +536,13 @@ const FIXED = {
   terrain_mesas_flat_steep: { version: 1, layers: [{ type: "terrain3d", shape: "mesas", octaves: 8, ridged: 1, valley: 0, scale: 2, amp: 2, height: 0.1, depth: 25, fov: 20, horizon: 1.5, plains: 1, terraces: 12, ledge: 0.05, cap: 0.1, strata: 24, detail: 260 }] },
   terrain_snow_golden: { version: 1, layers: [{ type: "terrain3d", shape: "snowfield", octaves: 8, amp: 4, hour: "golden", elevation: 3, detail: 280 }] },
   terrain_snow_low: { version: 1, layers: [{ type: "terrain3d", shape: "snowfield", octaves: 8, amp: 8, scale: 8, height: 0.1, fov: 20, depth: 200, horizon: 0.5, plains: 0, valley: 0, hour: "blue", detail: 255 }] },
-  scene_dune_sea: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library/dune-sea.scene.json"), "utf8")),
-  scene_mesa_dusk: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library/mesa-dusk.scene.json"), "utf8")),
-  scene_snowfield: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library/snowfield.scene.json"), "utf8")),
+  scene_dunes: { version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 90 }, { type: "terrain3d", shape: "dunes", hour: "golden" }] },
+  scene_mesas: { version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 90 }, { type: "terrain3d", shape: "mesas", strata: 6, hour: "golden" }] },
+  scene_snowfield: { version: 1, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 90 }, { type: "terrain3d", shape: "snowfield", hour: "blue" }] },
   // rain: over the whole canvas at its densest and largest with every streak
   // (its per-pixel work does not depend on density or size: every pixel
-  // tests its 3x3 cells in both layers), at its defaults, in a band, and the
-  // library's Night desk (rain clipped to the window, under a scene3d layer).
+  // tests its 3x3 cells in both layers), at its defaults, in a band, and over
+  // a terrain.
   rain_max: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain", density: 1, size: 2.5, streaks: 48 }] },
   rain_small48: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain", density: 1, size: 0.4, streaks: 48 }] },
   rain_default: { version: 1, layers: [{ type: "sky" }, { type: "shader", program: "rain" }] },
@@ -599,7 +601,7 @@ const FIXED = {
   gbuf_peaks12: { version: 1, grain: 0, layers: [{ type: "sky" }, ...rep(12, (i) => ({ type: "peak", x: i / 12, width: 2400 }))], style: [{ type: "invert", exceptLayers: "solid" }] },
   gbuf_terrain: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "terrain3d" }], style: [{ type: "idedge" }] },
   gbuf_terrain_steep: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "terrain3d", detail: 300, amp: 20, scale: 10 }], style: [{ type: "idprobe" }] },
-  // scene3d: the library's Side B, and the registry at its heaviest (most
+  // scene3d: a turntable room under a sun, and the registry at its heaviest (most
   // triangles, the densest AO clusters a valid spec allows), alone and
   // under the rest of the budget.
   scene3d_side_b: { version: 1, layers: [{ type: "sky" }, { type: "sun" }, { type: "scene3d", ...S3D_ROOM, nodes: [{ kind: "turntable", params: { labelArt: "strip" } }, { kind: "records", at: [-0.3, 0, 0.05], yaw: -110, params: { mode: "lean", count: 1 } }, { kind: "records", at: [-0.7, 0, -0.1], params: { mode: "stack", count: 4 } }], light: { bands: 4 } }] },
@@ -620,8 +622,8 @@ const FIXED = {
   trails_thin: { version: 1, layers: rep(3, () => ({ type: "stars", count: 600, trails: 0.3, size: 0.4, top: 0, bottom: 1, calm: false })) },
   // Observatories at the largest size, as many as the layer cap allows.
   observatory24: { version: 1, layers: rep(24, (i) => ({ type: "building", kind: "observatory", x: i / 24, on: "y", y: 0.9, size: 4, slit: 1 })) },
-  // The library scene itself.
-  observatory_scene: JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "../tests/fixtures/scenes/library/observatory.scene.json"), "utf8")),
+  // An observatory under star trails on a range, as a whole scene.
+  observatory_scene: { version: 1, layers: [{ type: "sky" }, { type: "stars", top: "bar", bottom: 0.6, trails: 0.6 }, { type: "glow", x: "focus", y: "horizon" }, { type: "ridges", count: 2 }, { type: "building", kind: "observatory", x: "focus", on: "land", line: 0, slit: 0.8 }] },
   // skyline (places/skyline.ts): the most windows, the most towers, the
   // tallest land, alone, mirrored, stacked to the budget, and the harbor scene.
   skyline_max: { version: 1, layers: [{ type: "skyline", bands: 4, count: 120, height: 900, landmarkHeight: 1000, windows: 1, clusters: 0, roof: 1, mist: 1 }] },
