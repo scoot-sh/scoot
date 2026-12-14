@@ -250,3 +250,26 @@ fn a_line_longer_than_any_event_drops_the_connection() {
     drop(writer.join().unwrap());
     assert!(out.is_empty());
 }
+
+#[test]
+fn an_unknown_message_is_skipped_and_the_next_toast_still_arrives() {
+    let dir = tempfile::TempDir::with_prefix("scootnotify-events").unwrap();
+    let path = dir.path().join("scoot.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let mut events = Events::connect_at(&path).expect("scoot listens");
+    let (mut scoot, _) = accept(&listener);
+    // A kind a newer scoot might send that this build does not know, then
+    // a toast, in one write: the toast must be read past the unknown line.
+    let toast_line = scoot_ipc::encode(&Response::Toast(toast("Copied"))).unwrap();
+    scoot
+        .write_all(
+            format!("{{\"type\":\"a_kind_from_a_newer_scoot\",\"value\":1}}\n{toast_line}")
+                .as_bytes(),
+        )
+        .unwrap();
+    let mut out = Vec::new();
+    service_until(&mut events, &mut out, |_, toasts| !toasts.is_empty());
+    assert_eq!(out, vec![toast("Copied")]);
+    assert!(events.fd().is_some(), "the subscription is kept");
+    assert!(events.toasts_on());
+}
