@@ -81,7 +81,6 @@
 
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
-use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
 use smithay::backend::renderer::element::{Element, Id, Kind, render_elements};
 use smithay::backend::renderer::gles::{GlesRenderbuffer, GlesRenderer};
@@ -94,8 +93,10 @@ use smithay::utils::{Buffer, Physical, Point, Rectangle, Scale, Transform};
 
 use scoot_core::OutputId;
 
+use super::client_surface::ClientSurface;
 use super::elements::{Elements, FrameContext, ring_elements};
 use super::gles::GlesBackend;
+use super::opaque_copy::PrepareElements;
 use super::{Backend, Pipeline, frame_clear_color, read_back};
 use crate::compositor::State;
 use crate::compositor::cursor::CursorElement;
@@ -334,7 +335,7 @@ impl CursorPatch {
 render_elements! {
     pub(super) PatchElement<R> where R: ImportAll + ImportMem;
     Moved = RelocateRenderElement<Elements<R>>,
-    Rounded = Rounded<WaylandSurfaceRenderElement<R>>,
+    Rounded = Rounded<ClientSurface<R>>,
 }
 
 fn relocate<R>(element: Elements<R>, by: Point<i32, Physical>) -> PatchElement<R>
@@ -617,6 +618,7 @@ impl State {
                 self,
                 &mut cpu.renderer,
                 &mut cpu.patch,
+                &mut cpu.opaque,
                 size,
                 &output,
                 recorded,
@@ -631,6 +633,7 @@ impl State {
                     self,
                     renderer,
                     patch,
+                    &mut (),
                     size,
                     &output,
                     recorded,
@@ -647,6 +650,7 @@ impl State {
                     self,
                     renderer,
                     patch,
+                    &mut (),
                     size,
                     &output,
                     recorded,
@@ -777,6 +781,7 @@ fn render_patch<R, T>(
     state: &mut State,
     renderer: &mut R,
     pool: &mut PatchPool<R, T>,
+    prepare: &mut impl PrepareElements<R>,
     size: (i32, i32),
     output: &Output,
     recorded: CursorInFrame,
@@ -841,6 +846,8 @@ where
         &mut pool.gathered,
         now,
     );
+    // Drawn as the frame draws them: the same copies, made or reused.
+    prepare.prepare(renderer, &mut pool.gathered);
     let by = Point::from((-region.loc.x, -region.loc.y));
     // Front to back, as the frame lists it: the cursor first (it is drawn
     // over everything, the lock screen included), then the scene.

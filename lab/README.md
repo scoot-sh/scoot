@@ -87,8 +87,9 @@ as small WebPs (at most twice the size they are drawn at), with
 `credits.json` beside them: each file's title, photographer, date taken,
 source page, original, licence and the pages that show it (`evidence`),
 sha256, size and the crop that made it, which the notices repeat. A
-cover's licence must be CC0, the Public Domain Mark, CC BY or the Unsplash
-License, never share-alike, non-commercial or no-derivatives. The bundle
+cover ships in the public bundle, so its licence must be free, as for a
+shipped look's wallpaper: CC0, the Public Domain Mark or CC BY, never the
+Unsplash License, share-alike, non-commercial or no-derivatives. The bundle
 gate lets a `record-*` image through only when its bytes match an entry
 that checks out, and `tests/music-covers.test.ts` checks every entry
 against its file. To add or swap one: crop it to a square, save it as

@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { COVER_LICENSES, coverCredits, coverNotice } from "../scripts/check-bundle.mjs"
+import { COVER_LICENSES, coverCredits, coverNotice, FREE_WALLPAPER_LICENSES } from "../scripts/check-bundle.mjs"
 
 const CLIENTS = fileURLToPath(new URL("../src/scene/clients/", import.meta.url))
 const COVERS = join(CLIENTS, "covers")
@@ -121,6 +121,25 @@ describe("the music player's album art", () => {
     expect(errors[2]).toContain(credits.photos[2]!.file)
     // Only the intact copy is trusted by the bundle gate.
     expect(hashes).toEqual(new Set([credits.photos[2]!.sha256]))
+  })
+
+  it("a cover may carry only a licence nixpkgs calls free, the ones the lab's and the docs site's packages declare", () => {
+    // nix/lib/look-wallpaper-licenses.nix: CC BY 4.0 and CC0 beside MIT. The
+    // Unsplash License is unfree (redistributable), so it never qualifies.
+    expect([...COVER_LICENSES].sort()).toEqual([...FREE_WALLPAPER_LICENSES].sort())
+    expect(COVER_LICENSES).not.toContain("Unsplash")
+    for (const p of credits.photos) expect(FREE_WALLPAPER_LICENSES, p.file).toContain(p.license)
+  })
+
+  it("a cover credited under the Unsplash License is refused, so its bytes never reach the bundle", () => {
+    const tmp = { photos: credits.photos.map((p) => ({ ...p })) }
+    tmp.photos[0]!.license = "Unsplash"
+    tmp.photos[0]!.licenseUrl = "https://unsplash.com/license"
+    const { errors, hashes } = coverCredits(COVERS, tmp)
+    expect(errors).toEqual([expect.stringContaining('licence "Unsplash" is not one of')])
+    expect(errors[0]).toContain(credits.photos[0]!.file)
+    expect(hashes.has(credits.photos[0]!.sha256)).toBe(false)
+    expect(hashes.size).toBe(credits.photos.length - 1)
   })
 
   it("the bundle's notices credit each photo: title, photographer, source and licence", () => {

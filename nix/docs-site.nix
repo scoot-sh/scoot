@@ -113,7 +113,7 @@ stdenv.mkDerivation (finalAttrs: {
     homepage = "https://github.com/scoot-sh/scoot";
     # MIT, plus the licenses of the third-party wallpapers it carries
     # (afterglow's and linen's, NOTICE). Not yet named: the Unsplash
-    # License of the photos four of its screenshots show (NOTICE).
+    # License of the photo two of its screenshots show (evergreen, NOTICE).
     license = [ lib.licenses.mit ] ++ import ./lib/look-wallpaper-licenses.nix { inherit lib; };
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };

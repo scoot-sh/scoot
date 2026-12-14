@@ -32,6 +32,7 @@ use smithay::wayland::compositor::with_states;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::wlr_layer::Layer;
 
+use super::client_surface::ClientSurface;
 use crate::compositor::State;
 use crate::compositor::animation::{
     Fade, Slide, ViewportSlide, fade_alpha, viewport_delta, visual_delta,
@@ -65,10 +66,10 @@ use crate::compositor::rounded::{Rounded, clip_rect, physical_radius};
 render_elements! {
     pub(super) Elements<R> where R: ImportAll + ImportMem;
     Cursor = CursorElement<R>,
-    Surface = WaylandSurfaceRenderElement<R>,
+    Surface = ClientSurface<R>,
     Decoration = SolidColorRenderElement,
     PaintedRing = MemoryRenderBufferRenderElement<R>,
-    RoundedSurface = Rounded<WaylandSurfaceRenderElement<R>>,
+    RoundedSurface = Rounded<ClientSurface<R>>,
     Fringe = Fringe<R>,
     Glow = GlowTile<R>,
 }
@@ -398,7 +399,13 @@ impl State {
                 self.lock_elements(renderer, output, scale, (width, height));
             out.reserve(cursor_elements.len() + lock_surfaces.len() + 1);
             out.extend(cursor_elements.into_iter().map(Elements::Cursor));
-            out.extend(lock_surfaces.into_iter().map(Elements::Surface));
+            out.extend(
+                lock_surfaces
+                    .into_iter()
+                    .map(|surface: WaylandSurfaceRenderElement<R>| {
+                        Elements::Surface(surface.into())
+                    }),
+            );
             out.push(Elements::Decoration(backdrop));
         } else {
             let Rings {
@@ -936,7 +943,9 @@ where
                         1.0,
                     )
                     .into_iter()
-                    .map(Elements::Surface),
+                    .map(|surface: WaylandSurfaceRenderElement<R>| {
+                        Elements::Surface(surface.into())
+                    }),
                 );
                 break 'draw;
             }
@@ -973,7 +982,9 @@ where
                         kind,
                     )
                     .into_iter()
-                    .map(Elements::Surface),
+                    .map(|surface: WaylandSurfaceRenderElement<R>| {
+                        Elements::Surface(surface.into())
+                    }),
                 );
             }
             // An X window's `_NET_WM_WINDOW_OPACITY`, as Smithay's own
@@ -1066,7 +1077,7 @@ where
                         });
                 out.extend(main.into_iter().map(|element| {
                     let rounded = Rounded::with_mask(
-                        element,
+                        ClientSurface::from(element),
                         clip,
                         Arc::clone(&corners.mask),
                         corners.smooth,
@@ -1078,7 +1089,12 @@ where
                     })
                 }));
             } else {
-                out.extend(main.into_iter().map(Elements::Surface));
+                out.extend(
+                    main.into_iter()
+                        .map(|surface: WaylandSurfaceRenderElement<R>| {
+                            Elements::Surface(surface.into())
+                        }),
+                );
             }
         }
         if placement.floating
@@ -1122,7 +1138,7 @@ fn x11_unmanaged_elements<R>(
                 1.0,
             )
             .into_iter()
-            .map(Elements::Surface),
+            .map(|surface: WaylandSurfaceRenderElement<R>| Elements::Surface(surface.into())),
         );
     }
 }
@@ -1167,7 +1183,7 @@ fn layer_elements<R>(
                     1.0,
                 )
                 .into_iter()
-                .map(Elements::Surface),
+                .map(|surface: WaylandSurfaceRenderElement<R>| Elements::Surface(surface.into())),
             );
         }
     }

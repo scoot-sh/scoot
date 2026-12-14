@@ -681,6 +681,12 @@ impl<E> Rounded<E> {
         self
     }
 
+    /// The wrapped element, to change how it draws (see
+    /// `render/opaque_copy.rs`).
+    pub fn inner_mut(&mut self) -> &mut E {
+        &mut self.inner
+    }
+
     /// This wrapper moved by `by` physical pixels: the inner element's
     /// geometry and the clip moved together.
     ///
