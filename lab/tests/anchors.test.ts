@@ -13,7 +13,6 @@ import { describeCatalog, sceneJsonSchema, specFile, validateSpec } from "../src
 import { defaultDesktop } from "../src/tokens/desktop"
 import { defaultLayouts } from "../src/scene/visibility"
 import { PRESETS } from "../src/tokens/presets"
-import { SCENES } from "./library-scenes"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const minimal = (layers: unknown[], extra: Record<string, unknown> = {}) => ({ version: 1, seed: 1, ...extra, layers })
@@ -142,19 +141,13 @@ describe("counterweight (mirror)", () => {
 })
 
 describe("keep-clear rules", () => {
-  it("never refuses a shipped look's scene or a library scene", () => {
+  it("never refuses a shipped look's scene", () => {
     // The shipped files themselves: the preset loader reports a refused scene elsewhere and loads the look without it.
     const looksDir = resolve(__dirname, "../../looks")
     const shipped = readdirSync(looksDir).filter((d) => existsSync(resolve(looksDir, d, "wallpaper.scene.json")))
     // afterglow and linen wear photos, not scenes, so today this list is
     // empty; a shipped scene added later is checked here.
     for (const d of shipped) expect(validateSpec(readFileSync(resolve(looksDir, d, "wallpaper.scene.json"), "utf8")).errors, d).toEqual([])
-    // The raw files, not library.ts's list (which drops a refused scene with a console error).
-    const dir = resolve(__dirname, "./fixtures/scenes/library")
-    const files = readdirSync(dir).filter((f) => f.endsWith(".scene.json"))
-    expect(files.length).toBeGreaterThanOrEqual(9)
-    for (const f of files) expect(validateSpec(readFileSync(resolve(dir, f), "utf8")).errors, f).toEqual([])
-    expect(SCENES.length).toBe(files.length)
   })
   it("refuses a sun in the bar band, and allows it with keepClear.bar false", () => {
     const bad = minimal([{ type: "sun", x: "focus", y: 0.08, r: 120 }])
@@ -240,8 +233,27 @@ describe("keep-clear rules", () => {
     // The normalized spec keeps it (an exported scene says what it set).
     expect(validateSpec({ ...minimal([{ type: "sun", y: 0.4 }]), keepClear: { margin: 0.05 } }).spec!.keepClear).toEqual({ bar: true, margin: 0.05 })
   })
-  it("costs little: validating every shipped and library scene stays well under a millisecond each", () => {
-    const specs = [...PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => p.look.lab!["wallpaper-scene"]), ...SCENES.map((s) => s.scene)]
+  it("costs little: validating every shipped scene and a busy one stays well under a millisecond each", () => {
+    // A dozen layers that each run a keep-clear rule (boxes, a counterweight, a land line, a GL layer).
+    const busy = {
+      version: 1,
+      layers: [
+        { type: "sky" },
+        { type: "stars", top: "bar", bottom: 0.5 },
+        { type: "sun", x: "focus", y: 0.5, r: 90 },
+        { type: "crescent", x: { mirror: "subject" }, y: 0.3, r: 30 },
+        { type: "glow", x: "focus", y: "horizon" },
+        { type: "birds", x: "focus", y: 0.35 },
+        { type: "ridges", count: 2 },
+        { type: "building", x: "focus", on: "land", line: 0 },
+        { type: "cypresses", x: 0.8, on: "land", line: 1 },
+        { type: "water", y: 0.9 },
+        { type: "shader", program: "grooves", x: 0.85, y: 0.8, r: 60 },
+        { type: "terrain3d", horizon: 0.85 },
+      ],
+    }
+    expect(validateSpec(busy).errors).toEqual([])
+    const specs = [...PRESETS.filter((p) => p.look.lab?.["wallpaper-scene"]).map((p) => p.look.lab!["wallpaper-scene"]), busy]
     for (const s of specs) validateSpec(s)
     const t0 = performance.now()
     for (let i = 0; i < 50; i++) for (const s of specs) validateSpec(s)

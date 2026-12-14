@@ -8,7 +8,6 @@ import { applyPreset, state } from "../src/state"
 import { buildTheme } from "../src/scene/theme"
 import { renderFor, wallPaletteOf } from "../src/scene/wallpaper"
 import { mixOklab } from "../src/tokens/color"
-import { sceneByName } from "./library-scenes"
 import { validateSpec } from "../src/wallpaper/spec"
 
 beforeEach(() => {
@@ -33,9 +32,19 @@ function field(top: string, rest: string, share: number) {
   return { data, w, h }
 }
 
+/** A flat field of { mix: ["blue", "sky-mid"], t: 0.3 } with an emblem on it. */
+const flatField = {
+  version: 1,
+  layers: [
+    { type: "fill", color: { mix: ["blue", "sky-mid"], t: 0.3 } },
+    { type: "fill", color: "ground", top: "horizon" },
+    { type: "emblem", kind: "planet", x: "focus", y: 0.45, size: 110 },
+  ],
+}
+
 describe("palette drift and pins", () => {
-  it("flat-planet with blue and sky-mid pinned to greens under afterglow: a 72% green field drifts", () => {
-    const base = sceneByName("flat-planet")!.scene
+  it("a flat field with blue and sky-mid pinned to greens under afterglow: a 72% green field drifts", () => {
+    const base = flatField
     const spec = validateSpec({ ...base, pin: { blue: "#00ff00", "sky-mid": "#004400" } }).spec!
     const t = buildTheme(state.look, state.desktop, state.basePreset, "native")
     const rendered = renderFor(t, spec)!
@@ -52,7 +61,7 @@ describe("palette drift and pins", () => {
     expect(metricIssues(m, frame).some((i) => i.startsWith("wallpaper: drifts from the look's palette"))).toBe(true)
   })
   it("the same field from the unpinned roles is the palette", () => {
-    const spec = validateSpec(sceneByName("flat-planet")!.scene).spec!
+    const spec = validateSpec(flatField).spec!
     const t = buildTheme(state.look, state.desktop, state.basePreset, "native")
     const frame = frameOf(t, renderFor(t, spec)!, spec, stageOf(t))
     const own = wallPaletteOf(t)

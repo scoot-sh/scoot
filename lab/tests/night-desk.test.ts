@@ -1,11 +1,9 @@
-// The Night desk work: the rain program (its params, rectangle, cost and
+// The rain program (its params, rectangle, cost and
 // source), the window's exported corners, the lamp binding (light.lamp.on)
-// and its cone, emissive parts, the wisp and tower primitives, and the
-// Night desk library scene. Drawing needs a browser:
+// and its cone, emissive parts, the wisp and tower primitives, and a room
+// with rain on its glass and a lamp on. Drawing needs a browser:
 // scripts/gl-determinism.cjs and scripts/raster-fuzz.cjs cover it.
 import { describe, expect, it } from "vitest"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
@@ -17,7 +15,6 @@ import { shaderEvals } from "../src/wallpaper/gl/prims"
 import { buildScene, MATERIALS } from "../src/wallpaper/gl/scene3d/build"
 import { boundLight, nodeAnchors, sceneModel } from "../src/wallpaper/gl/scene3d/view"
 import { buildProp, propLayout, PROPS } from "../src/wallpaper/gl/scene3d/props/index"
-import { SCENES } from "./library-scenes"
 import { tower } from "../src/wallpaper/prims"
 
 const dark = derivePalette({
@@ -131,18 +128,17 @@ describe("the rain program", () => {
 })
 
 describe("rain's params leave older shader scenes alone", () => {
-  it("names Silk (a warp shader scene) by the file name it had before rain existed", () => {
-    // Recorded from origin/main 58ce1d29, before this change, with this palette.
+  it("names a warp shader scene by the file name and job key it had before rain existed", () => {
     const palette = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
-    const text = readFileSync(resolve(__dirname, "./fixtures/scenes/library/silk.scene.json"), "utf8")
-    // Pinned as the order-sensitive hashes of then (spec.ts legacySpecFile,
+    const warpScene = { version: 1, seed: 2, layers: [{ type: "sky" }, { type: "shader", program: "warp", colors: ["sky-top", "horizon", "glow"], scale: 2, bottom: "horizon" }, { type: "sun", x: "focus", y: 0.5, r: 90 }] }
+    // Pinned as the order-sensitive hashes (spec.ts legacySpecFile,
     // grain.ts legacySceneHash); specHash and jobKey sort keys now.
-    expect(legacySpecFile(JSON.parse(text))).toBe("wallpaper-528d7842.webp")
+    expect(legacySpecFile(warpScene)).toBe("wallpaper-62451fbb.webp")
     // The job (an in-memory bitmap key, scoped by the gl/ source hash across
-    // reloads) carries every shader's blend, sun and horizon since the shader
-    // enablers: pinned again there, at "shader-1920x1080-df9f3331" before.
-    const job = renderSpec(validateSpec(text).spec!, palette, defaultGeometry()).gl.jobs[0]!
-    expect(`${job.kind}-${job.w}x${job.h}-${legacySceneHash(job)}`).toBe("shader-1920x1080-bcd93f2b")
+    // reloads) carries every shader's blend, sun and horizon: rain's params
+    // stay out of it.
+    const job = renderSpec(validateSpec(warpScene).spec!, palette, defaultGeometry()).gl.jobs[0]!
+    expect(`${job.kind}-${job.w}x${job.h}-${legacySceneHash(job)}`).toBe("shader-1920x1080-ee7735d9")
   })
   it("leaves left, right and rain's params out of a shader layer and job that never named them", () => {
     const l = validateSpec(minimal([{ type: "shader", program: "warp" }])).spec!.layers[0]!
@@ -277,16 +273,17 @@ describe("the wisp and the tower", () => {
   })
 })
 
-describe("the scene library's Night desk", () => {
-  it("validates within the budget, names roles only, uses its 2 GL layers and lands the lamp on the focus", () => {
-    const text = readFileSync(resolve(__dirname, "./fixtures/scenes/library/night-desk.scene.json"), "utf8")
-    expect(text).not.toMatch(/#[0-9a-fA-F]{6}/)
-    const lib = SCENES.find((s) => s.name === "night-desk")!
-    expect(lib.gl).toBe(true)
-    const v = validateSpec(lib.scene)
+describe("a room with rain on its glass and a lamp on", () => {
+  // Rain bound to the window's exported corners, the lamp the subject and the light.
+  const scene = minimal([
+    { type: "shader", program: "rain", left: "set:window.tl", top: "set:window.tl", right: "set:window.br", bottom: "set:window.br", resolution: 0.5 },
+    { ...room, nodes: [{ ...lampNode, subject: true }], light: { lamp: { on: "lamp", cone: 60 } } },
+  ])
+  it("validates within the budget, uses its 2 GL layers and lands the lamp on the focus with its cone lit", () => {
+    const v = validateSpec(scene)
     expect(v.errors).toEqual([])
     expect(v.raster).toBeLessThanOrEqual(8.5)
-    const r = renderSpec(lib.scene, dark, geo)
+    const r = renderSpec(v.spec!, dark, geo)
     expect(r.errors).toEqual([])
     expect(r.gl.jobs.map((j) => j.kind)).toEqual(["shader", "scene3d"])
     const s = r.subjects.find((x) => x.type === "scene3d")!
@@ -294,26 +291,28 @@ describe("the scene library's Night desk", () => {
     const job = r.gl.jobs[1] as Scene3dJob
     expect(job.light.lamp!.cone).toBeGreaterThan(0)
   })
-  for (const [w, h] of [
-    [1920, 1080],
-    [1920, 1200],
-    [1280, 800],
-    [2560, 1080],
-  ] as const)
+  // The glass's box in design px at each size, pinned: a change to how the
+  // window's corners project moves the rain off the glass.
+  const GLASS = [
+    [1920, 1080, [1124, 60, 1842, 483]],
+    [1920, 1200, [1078, 66, 1874, 537]],
+    [1280, 800, [1078, 66, 1874, 537]],
+    [2560, 1080, [1227, 45, 1771, 363]],
+  ] as const
+  for (const [w, h, glass] of GLASS)
     it(`keeps its rain on the window's glass at the default composition, ${w}x${h}`, () => {
-      const lib = SCENES.find((s) => s.name === "night-desk")!
-      const i = lib.scene.layers.findIndex((l) => l.type === "scene3d")
-      const r = renderSpec(lib.scene, dark, defaultGeometry(w, h))
-      const a = PRIMITIVE_BY_TYPE.get("scene3d")!.anchors!(lib.scene.layers[i]!, {
+      const spec = validateSpec(scene).spec!
+      const i = spec.layers.findIndex((l) => l.type === "scene3d")
+      const r = renderSpec(spec, dark, defaultGeometry(w, h))
+      const a = PRIMITIVE_BY_TYPE.get("scene3d")!.anchors!(spec.layers[i]!, {
         comp: r.comp,
-        seed: lib.scene.seed + i * 7919,
+        seed: spec.seed + i * 7919,
         x: () => r.comp.focus.x,
       })
       const rain = r.gl.jobs[0] as ShaderJob
-      // The rain's rectangle covers the glass's box (the wall hides the margin).
-      expect(rain.left).toBeLessThanOrEqual(a["set:window.tl"]![0])
-      expect(rain.top).toBeLessThanOrEqual(a["set:window.tl"]![1])
-      expect(rain.right).toBeGreaterThanOrEqual(a["set:window.br"]![0])
-      expect(rain.bottom).toBeGreaterThanOrEqual(a["set:window.br"]![1])
+      // The rain's rectangle is the glass's box, and the box is where it was.
+      const box = [...a["set:window.tl"]!, ...a["set:window.br"]!]
+      expect([rain.left, rain.top, rain.right, rain.bottom]).toEqual(box)
+      box.forEach((v, k) => expect(Math.abs(v - glass[k]!)).toBeLessThanOrEqual(2))
     })
 })

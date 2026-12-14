@@ -2,7 +2,7 @@
 // gl-determinism.cjs and the engine's check scripts draw scenes with) that
 // need no browser: the CPU flags that count, the WebGL2-on-SwiftShader
 // guard, and each render's bounds (--max-ms and --max-mb).
-import { readdirSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join, resolve } from "node:path"
 import { parse } from "smol-toml"
@@ -11,6 +11,7 @@ import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
 import { LIMITS, validateSpec } from "../src/wallpaper/spec"
 import { SHIPPED_STAGES } from "../src/wallpaper/chain/stages/index"
+import { GL_DETERMINISM_SCENES } from "../scripts/gl-determinism-scenes"
 
 const require = createRequire(import.meta.url)
 // A plain CommonJS script (Node runs it as it is): typed here as far as the tests use it.
@@ -30,7 +31,6 @@ const bake = require("../scripts/bake.cjs") as {
   withDeadline: <T>(browser: { close: () => Promise<void> }, label: string, ms: number, fn: () => Promise<T>) => Promise<T>
 }
 const LOOKS = resolve(__dirname, "../../looks")
-const SCENES = resolve(__dirname, "./fixtures/scenes/library")
 const RENDERER = "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
 
 describe("the bake's checks", () => {
@@ -106,13 +106,12 @@ describe("the bake's bounds", () => {
     expect(most).toEqual({ targetPixels: 2 * 3840 * 2160 + 2 * 1920 * 1080 + 2 * 960 * 540, gbuffer: true })
     expect(bake.estimateBytes(3840, 2160, gl(3840, 2160), bake.MSAA_SAMPLES, most) / 1e6).toBeLessThan(bake.MAX_MB)
     expect(bake.estimateBytes(7680, 4320, gl(7680, 4320)) / 1e6).toBeGreaterThan(bake.MAX_MB)
-    // And the engine's test scenes, as they are.
-    const files = readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f) => join(SCENES, f))
+    // And every scene gl-determinism.cjs bakes by default (each layer kind, the shipped chain, a G-buffer read).
     const palette = bake.paletteOf(derivePalette, parse(readFileSync(join(LOOKS, "afterglow", "look.toml"), "utf8")))
-    for (const f of files)
+    for (const [name, raw] of Object.entries(GL_DETERMINISM_SCENES))
       for (const [w, h] of [bake.SHIP, [3840, 2160]] as const) {
-        const r = renderSpec(validateSpec(readFileSync(f, "utf8")).spec!, palette, defaultGeometry(1920, 1080), { w, h })
-        expect(bake.estimateBytes(w, h, r.gl.jobs, bake.MSAA_SAMPLES, await bake.chainBuffers(r.style, w, h)) / 1e6, `${f} at ${w}x${h}`).toBeLessThan(bake.MAX_MB)
+        const r = renderSpec(validateSpec(raw).spec!, palette, defaultGeometry(1920, 1080), { w, h })
+        expect(bake.estimateBytes(w, h, r.gl.jobs, bake.MSAA_SAMPLES, await bake.chainBuffers(r.style, w, h)) / 1e6, `${name} at ${w}x${h}`).toBeLessThan(bake.MAX_MB)
       }
   })
   it("kill the browser and name the job when one passes its wall clock", async () => {

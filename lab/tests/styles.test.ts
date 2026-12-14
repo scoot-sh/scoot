@@ -17,7 +17,6 @@ import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, validateSpec } fr
 import { bmpStrip, MAX_DEVICE_CELL, pixelGrid, rampOf } from "../src/wallpaper/filters"
 import { EMBLEMS } from "../src/wallpaper/emblems"
 import { hexToOklab } from "../src/tokens/color"
-import { SCENES } from "./library-scenes"
 
 const dark = derivePalette({ background: "#1c1b1a", foreground: "#ece8e1", accent: "#d97a54", polarity: "dark" })
 const light = derivePalette({ background: "#f7f2ea", foreground: "#1d2433", accent: "#2f5596", polarity: "light", terminal: ["#3b3833", "#c4462f", "#4f7a3a", "#a26f17", "#2f62a8", "#8e4d93", "#2b7a75"] })
@@ -289,28 +288,31 @@ describe("linework", () => {
   })
 })
 
-describe("determinism and the library", () => {
+describe("determinism and composition", () => {
   it("renders the same markup for the same spec and seed", () => {
     const layers = [{ type: "sky" }, { type: "ridges" }, { type: "emblem" }, { type: "linework" }, { type: "duotone" }, { type: "pixelate", smooth: 0 }, { type: "outline", ground: "none", weight: 2 }]
     const a = renderSpec(spec(layers), dark, defaultGeometry(2560, 1440), { w: 2560, h: 1440 }).svg
     const b = renderSpec(spec(layers), dark, defaultGeometry(2560, 1440), { w: 2560, h: 1440 }).svg
     expect(a).toBe(b)
   })
-  it("has at least one test scene per style, each valid, each honoring all three compositions", () => {
-    const uses = (t: string) => SCENES.filter((s) => s.scene.layers.some((l) => l.type === t)).map((s) => s.name)
-    expect(uses("emblem").length).toBeGreaterThanOrEqual(1)
-    expect(uses("duotone").length).toBeGreaterThanOrEqual(1)
-    expect(uses("pixelate").length).toBeGreaterThanOrEqual(1)
-    expect([...uses("linework"), ...uses("outline")].length).toBeGreaterThanOrEqual(1)
-    for (const s of SCENES.filter((x) => x.scene.layers.some((l) => NEW.includes(l.type))))
+  it("keeps each style's subject in the focus third under all three compositions, dark and light", () => {
+    // One small scene per style: flat (fill and emblem), duotone, pixelate, line art.
+    const scenes: Record<string, unknown[]> = {
+      flat: [{ type: "fill", color: "accent" }, { type: "fill", color: "ground", top: 0.8 }, { type: "emblem", x: "focus", y: "focus" }],
+      duotone: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 100 }, { type: "ridges", count: 2 }, { type: "duotone", colors: ["ground", "sun"] }],
+      pixelate: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.5, r: 100 }, { type: "pixelate", cell: 10 }],
+      lineart: [{ type: "ridges", count: 3 }, { type: "linework", ground: "bg" }, { type: "emblem", kind: "planet", x: "focus", y: 0.4, size: 120 }, { type: "outline", ground: "none" }],
+    }
+    for (const [name, layers] of Object.entries(scenes))
       for (const side of ["left", "center", "right"] as const)
         for (const pal of [dark, light]) {
-          const r = renderSpec({ ...s.scene, composition: side }, pal, defaultGeometry())
-          expect(r.errors, `${s.name} ${side}`).toEqual([])
+          const r = renderSpec(spec(layers, { composition: side }), pal, defaultGeometry())
+          expect(r.errors, `${name} ${side}`).toEqual([])
+          expect(r.subjects.length, `${name} ${side}`).toBeGreaterThan(0)
           const span = focusSpan(1920, side)
           for (const sub of r.subjects) {
-            expect(sub.x, `${s.name} ${side} ${sub.type}`).toBeGreaterThan(span.x0 - 1)
-            expect(sub.x, `${s.name} ${side} ${sub.type}`).toBeLessThan(span.x1 + 1)
+            expect(sub.x, `${name} ${side} ${sub.type}`).toBeGreaterThan(span.x0 - 1)
+            expect(sub.x, `${name} ${side} ${sub.type}`).toBeLessThan(span.x1 + 1)
           }
         }
   })

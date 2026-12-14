@@ -4,8 +4,6 @@
 // (deterministic, bounded, its early exits exact). Drawing needs a browser:
 // scripts/gl-determinism.cjs covers the pixels.
 import { describe, expect, it } from "vitest"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { defaultGeometry, renderSpec } from "../src/wallpaper/render"
@@ -21,7 +19,6 @@ const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accen
 const minimal = (layers: unknown[]) => ({ version: 1, seed: 1, layers })
 const layer = (l: object) => validateSpec(minimal([{ type: "terrain3d", ...l }]))
 const jobOf = (l: object): TerrainJob => renderSpec(layer(l).spec!, dark, defaultGeometry()).gl.jobs[0] as TerrainJob
-const scene = (name: string) => readFileSync(resolve(__dirname, `./fixtures/scenes/library/${name}.scene.json`), "utf8")
 
 describe("terrain3d hours: validation", () => {
   it("refuses a light param without a lit hour, in one sentence naming the fix", () => {
@@ -42,8 +39,15 @@ describe("terrain3d hours: validation", () => {
       expect(twice.errors, JSON.stringify(l)).toEqual([])
       expect(twice.spec, JSON.stringify(l)).toEqual(once)
     }
-    for (const name of ["ember-range", "alpenglow", "gridline"]) {
-      const once = validateSpec(scene(name)).spec!
+    // Whole scenes too: a lit hour under a sun with a style chain, a blue hour, a day wireframe.
+    const scenes = {
+      golden: { version: 1, grain: 0, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.45, r: 90 }, { type: "terrain3d", hour: "golden", shadows: 0.8, detail: 96 }], style: [{ type: "film", bloom: 0.4, grain: 0 }] },
+      blue: { version: 1, layers: [{ type: "sky" }, { type: "terrain3d", shape: "snowfield", hour: "blue", keyLine: 0.3, detail: 96 }] },
+      day: { version: 1, layers: [{ type: "terrain3d", style: "wireframe", detail: 96 }] },
+    }
+    for (const [name, raw] of Object.entries(scenes)) {
+      const once = validateSpec(raw).spec!
+      expect(once, name).not.toBeNull()
       expect(validateSpec(once).spec, name).toEqual(once)
     }
   })
@@ -83,16 +87,15 @@ describe("terrain3d hours: day is untouched", () => {
     expect(Object.hasOwn(job, "light")).toBe(false)
     expect(terrainMesh(job).shadow).toBeNull()
   })
-  it("names Gridline (a day scene) by the hash and job key it had before hours existed", () => {
-    // Recorded from origin/main 6e17540, before this change, as the
-    // order-sensitive hash of then (legacySpecFile, legacySceneHash); the
-    // canonical (key-sorted) hash of today is pinned beside it.
-    const text = scene("gridline")
-    const job = renderSpec(validateSpec(text).spec!, dark, defaultGeometry()).gl.jobs[0]!
-    expect(legacySpecFile(JSON.parse(text))).toBe("wallpaper-53006c61.webp")
-    expect(legacySceneHash(job)).toBe("55d768f5")
-    expect(specHash(JSON.parse(text))).toBe("9f3d4ca7")
-    expect(jobKey(job)).toBe("terrain3d-1920x1080-ae46534d")
+  it("names a day scene by a pinned hash and job key, so an hour's params never reach it", () => {
+    // The order-sensitive hashes (legacySpecFile, legacySceneHash) and the
+    // canonical (key-sorted) ones of today, pinned side by side.
+    const day = { version: 1, seed: 4, layers: [{ type: "sky" }, { type: "sun", x: "focus", y: 0.45, r: 90 }, { type: "terrain3d", style: "wireframe", amp: 8, detail: 120 }] }
+    const job = renderSpec(validateSpec(day).spec!, dark, defaultGeometry()).gl.jobs[0]!
+    expect(legacySpecFile(day)).toBe("wallpaper-e16aecfd.webp")
+    expect(legacySceneHash(job)).toBe("a044c89b")
+    expect(specHash(day)).toBe("66d785c3")
+    expect(jobKey(job)).toBe("terrain3d-1920x1080-faa76ac9")
   })
 })
 

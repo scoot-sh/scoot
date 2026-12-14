@@ -3,7 +3,6 @@
 // sun and horizon a program is lit from. The GLSL itself (gnoiseD and fbmD
 // against finite differences, valid premultiplied pixels, the bake's
 // plus-lighter composite) needs a browser: scripts/gl-determinism.cjs.
-import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
@@ -186,9 +185,9 @@ describe("the agent's view", () => {
 
 describe("a scene's hash", () => {
   it("leaves the new params out at their defaults, so a scene keeps its file name", () => {
-    // Hashes on main before these params existed (6e90b155; canonical, key-sorted specHash).
-    const silk = JSON.parse(readFileSync(new URL("./fixtures/scenes/library/silk.scene.json", import.meta.url), "utf8"))
-    expect(specHash(silk)).toBe("cfc6caf0")
+    // Canonical, key-sorted specHash pins: a warp scene that never names them, and a bare shader.
+    const warpScene = { version: 1, seed: 2, layers: [{ type: "sky" }, { type: "shader", program: "warp", colors: ["sky-top", "horizon", "glow"], scale: 2, bottom: "horizon" }, { type: "sun", x: "focus", y: 0.5, r: 90 }] }
+    expect(specHash(warpScene)).toBe("a5939aa5")
     expect(specHash({ version: 1, layers: [{ type: "shader" }] })).toBe("8ccc6992")
     const explicit = { version: 1, layers: [{ type: "shader", blend: "normal", resolution: 1, sunX: "sun", sunY: "sun" }] }
     expect(specHash(explicit)).toBe("8ccc6992")

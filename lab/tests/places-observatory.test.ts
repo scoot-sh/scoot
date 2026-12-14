@@ -2,8 +2,6 @@
 // places, item 6): geometry (arcs clipped to the band, the same sweep for
 // every star), the byte-identical fallback at trails 0, the late params'
 // hash rule, the validator's refusals, and the agent surface.
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
 import { CATALOG, PRIMITIVE_BY_TYPE } from "../src/wallpaper/catalog"
 import { derivePalette } from "../src/wallpaper/palette"
@@ -36,9 +34,11 @@ function arcsOf(svg: string): { x0: number; y0: number; x1: number; y1: number; 
   return out
 }
 
-// afterglow and linen wear photos now; their old generated scenes stay as fixtures.
-const SHIPPED = ["afterglow", "linen"]
-const readLook = (n: string) => JSON.parse(readFileSync(resolve(__dirname, "fixtures/scenes", `${n}-generated.scene.json`), "utf8")) as Record<string, unknown>
+/** Scenes written before the late params existed: stars over a sun, and an observatory under stars on a range. */
+const BEFORE: Record<string, Record<string, unknown>> = {
+  stars: { version: 1, seed: 6, layers: [{ type: "sky" }, { type: "stars", count: 120, top: "bar", bottom: 0.5 }, { type: "sun", x: "focus", y: 0.5, r: 90 }] },
+  observatory: { version: 1, seed: 8, layers: [{ type: "sky" }, { type: "stars", top: "bar", bottom: 0.5 }, { type: "ridges", count: 2 }, { type: "building", kind: "observatory", x: "focus", on: "land", line: 0 }] },
+}
 
 describe("clipArc", () => {
   it("keeps an arc wholly inside the band as one piece, and drops one wholly outside", () => {
@@ -97,9 +97,8 @@ describe("star trails", () => {
     expect(bare).toContain("<circle")
     expect(bare).not.toContain('stroke="url(#t')
   })
-  it("keeps every shipped look's and library scene's render and hash when the late params are written at their defaults", () => {
-    for (const n of SHIPPED) {
-      const raw = readLook(n)
+  it("keeps a scene's render and hash when the late params are written at their defaults", () => {
+    for (const [n, raw] of Object.entries(BEFORE)) {
       const layers = (raw.layers as Record<string, unknown>[]).map((l) =>
         l.type === "stars" ? { ...l, trails: 0, pole: [{ at: "focus", d: 0 }, { at: "bar", d: 0.2 }], tints: ["star", "glow", "accent"] } : l.type === "building" && l.kind === "observatory" ? { ...l, slit: 0.7, slitColor: "ground", rim: "horizon" } : l,
       )
@@ -109,10 +108,9 @@ describe("star trails", () => {
       expect(renderSpec(b, dark, defaultGeometry()).svg, n).toBe(renderSpec(a, dark, defaultGeometry()).svg)
     }
   })
-  it("keeps origin/main's hash for afterglow's old scene, which has stars", () => {
-    // Recorded from origin/main (286701ec, canonical hashing since #1030) without
-    // trails, pole, tints, slit, slitColor or rim.
-    expect(specHash(readLook("afterglow"))).toBe("d90de9b2")
+  it("keeps a pinned hash for a scene with stars that names no late param", () => {
+    // Canonical hashing, without trails, pole, tints, slit, slitColor or rim.
+    expect(specHash(BEFORE.stars)).toBe("5a189f14")
   })
   it("changes the hash once a late param leaves its default", () => {
     const base = minimal([{ type: "stars" }])
@@ -396,8 +394,8 @@ describe("the validator and the agent surface", () => {
     expect(r.errors).toEqual([])
     expect(r.subjects.map((s) => s.type)).toEqual(["building"])
   })
-  it("ships a library scene with an observatory under star trails", () => {
-    const raw = JSON.parse(readFileSync(resolve(__dirname, "./fixtures/scenes/library/observatory.scene.json"), "utf8"))
+  it("validates an observatory under star trails as one scene", () => {
+    const raw = { version: 1, layers: [{ type: "sky" }, { type: "stars", top: "bar", bottom: 0.6, trails: 0.6 }, { type: "ridges", count: 2 }, { type: "building", kind: "observatory", x: "focus", on: "land", line: 0, slit: 0.8 }] }
     const v = validateSpec(raw)
     expect(v.errors).toEqual([])
     expect(v.spec!.layers.some((l) => l.type === "building" && l.kind === "observatory")).toBe(true)

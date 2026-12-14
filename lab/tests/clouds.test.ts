@@ -1,17 +1,16 @@
 // The clouds program: what the validator (its colors, its own params, the
 // bar band it must leave clear), the cost model and the job carry for it.
 // Its pixels (a lit deck, clear between clouds, the same bytes on every
-// bake) need a browser: scripts/gl-determinism.cjs draws the Cloud deck
-// library scene, and scripts/raster-fuzz.cjs times it (the clouds6 cases).
+// bake) need a browser: scripts/gl-determinism.cjs draws a cloud deck
+// (its shader-mesh-clouds scene), and scripts/raster-fuzz.cjs times it (the clouds6 cases).
 import { describe, expect, it } from "vitest"
 import { COST } from "../src/wallpaper/cost"
 import { derivePalette } from "../src/wallpaper/palette"
 import { composition, defaultGeometry, renderSpec } from "../src/wallpaper/render"
-import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specHash, validateSpec } from "../src/wallpaper/spec"
+import { describeCatalog, LIMITS, rasterCost, sceneJsonSchema, specHash, usesGl, validateSpec } from "../src/wallpaper/spec"
 import { jobKey, type ShaderJob } from "../src/wallpaper/gl/jobs"
 import { HORIZON_MAX, shaderBand, shaderEvals, shaderRaster } from "../src/wallpaper/gl/prims"
 import { fragmentSource, PROGRAM_DEFS, PROGRAM_EVALS, PROGRAM_HELP, PROGRAM_PARAMS, PROGRAMS } from "../src/wallpaper/gl/programs"
-import { sceneByName } from "./library-scenes"
 import { fbmField } from "./gnoise-port"
 
 const dark = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
@@ -246,17 +245,23 @@ describe("what clouds cost", () => {
   })
 })
 
-describe("the Cloud deck library scene", () => {
+describe("a cloud deck under a low sun", () => {
   it("validates within the budget, needs WebGL, and lights a half-size deck from its sun, clear of the bar", () => {
-    const s = sceneByName("cloud-deck")!
-    expect(s.gl).toBe(true)
-    const v = validateSpec(s.scene)
-    expect(v.errors).toEqual([])
-    expect(v.raster).toBeLessThanOrEqual(LIMITS.raster)
-    const r = renderSpec(s.scene, dark, geo, { w: 1920, h: 1080 })
+    const scene = validateSpec({
+      version: 1,
+      layers: [
+        { type: "sky" },
+        { type: "sun", x: "focus", y: { at: "horizon", d: -0.06 }, r: 70, halo: 0 },
+        { type: "shader", program: "clouds", colors: ["sky-mid", "haze", "glow", "sun"], top: "bar", feather: 120, bottom: "horizon", resolution: 0.5 },
+      ],
+    })
+    expect(scene.errors).toEqual([])
+    expect(usesGl(scene.spec!)).toBe(true)
+    expect(scene.raster).toBeLessThanOrEqual(LIMITS.raster)
+    const r = renderSpec(scene.spec!, dark, geo, { w: 1920, h: 1080 })
     expect(r.errors).toEqual([])
     const j = r.gl.jobs.find((x) => x.kind === "shader" && x.program === "clouds") as ShaderJob
-    const c = composition(geo, s.scene.horizon, "right")
+    const c = composition(geo, scene.spec!.horizon, "right")
     expect(j.w).toBe(960)
     expect(j.sun[0]).toBeCloseTo(c.focus.x, 6)
     expect(j.top).toBeGreaterThanOrEqual(c.barBottom)

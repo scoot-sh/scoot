@@ -3,8 +3,9 @@
 // shadow), the vertex normals three.js
 // computes from it in the page (draw.ts), and the camera pitch, as raw
 // little-endian Float32/Uint32/Float64 bytes, for a fixed set of jobs and for
-// every terrain3d layer in the scene library and the shipped looks; and every
-// buffer a scene3d layer's job builds (scene3d/build.ts, AO included).
+// the terrain3d layers of a few small scenes (every shape, a lit hour) and the
+// shipped looks; and every buffer a scene3d layer's job builds
+// (scene3d/build.ts, AO included), for a room holding every prop.
 //
 // A mismatch means the geometry changed: a different picture for every scene
 // with that layer. If that is the intent, re-baseline and commit the fixture
@@ -29,7 +30,34 @@ import { validateSpec } from "../src/wallpaper/spec"
 
 const FIXTURE = resolve(__dirname, "fixtures/geometry-golden.json")
 const LOOKS = resolve(__dirname, "../../looks")
-const SCENES = resolve(__dirname, "./fixtures/scenes/library")
+/** Small scenes whose GL layers' geometry is pinned: every terrain shape, a lit hour's shadow, a room with every prop. */
+const SCENES: Record<string, unknown> = {
+  "terrain mountains, golden hour": { version: 1, seed: 3, layers: [{ type: "terrain3d", hour: "golden", detail: 96 }] },
+  "terrain dunes": { version: 1, seed: 5, layers: [{ type: "terrain3d", shape: "dunes", wind: 30, detail: 96 }] },
+  "terrain mesas with strata, wireframe": { version: 1, seed: 7, layers: [{ type: "terrain3d", shape: "mesas", strata: 4, style: "wireframe", detail: 96 }] },
+  "terrain snowfield, contour": { version: 1, seed: 9, layers: [{ type: "terrain3d", shape: "snowfield", style: "contour", detail: 96 }] },
+  "room with every prop": {
+    version: 1,
+    seed: 11,
+    layers: [
+      {
+        type: "scene3d",
+        camera: { eye: [0, 1.4, 2.4], look: [0, 0.85, 0] },
+        set: { desk: {}, wall: {}, window: { x: 0.1, y: 1.4, w: 1, h: 0.9 } },
+        nodes: [
+          { kind: "lamp", id: "lamp", at: [0.5, 0, -0.2] },
+          { kind: "turntable" },
+          { kind: "records", at: [-0.35, 0, 0] },
+          { kind: "tapedeck", at: [-0.3, 0, -0.3] },
+          { kind: "cassette", at: [0.3, 0, 0.15] },
+          { kind: "headphones", at: [-0.6, 0, 0.05] },
+          { kind: "mug", at: [0.6, 0, 0.1] },
+        ],
+        light: { lamp: { on: "lamp" } },
+      },
+    ],
+  },
+}
 const REBASELINE = process.env.SCOOT_LAB_REBASELINE === "1"
 
 const sha = (view: ArrayBufferView) => createHash("sha256").update(new Uint8Array(view.buffer, view.byteOffset, view.byteLength)).digest("hex")
@@ -94,20 +122,23 @@ function sceneGeometryOf(job: Scene3dJob) {
 }
 
 /**
- * Every terrain3d job a library or look scene draws, at the bake sizes,
+ * Every terrain3d and scene3d job those scenes or a look's scene draw, at the bake sizes,
  * under one fixed dark palette (the one the fixture was recorded under,
  * afterglow's before it wore a photo). A scene3d still's vertex colors do
  * read the palette, so a look's retune must not move the fixture.
  */
 function sceneJobs(): Map<string, TerrainJob | Scene3dJob> {
   const palette = derivePalette({ background: "#141615", foreground: "#f1efea", accent: "#fd8c60", polarity: "dark" })
-  const files: [string, string][] = [
-    ...readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f): [string, string] => [`scene ${f.replace(/\.scene\.json$/, "")}`, resolve(SCENES, f)]),
-    ...readdirSync(LOOKS).map((l): [string, string] => [`look ${l}`, resolve(LOOKS, l, "wallpaper.scene.json")]).filter(([, f]) => existsSync(f)),
+  const scenes: [string, unknown][] = [
+    ...Object.entries(SCENES).map(([name, raw]): [string, unknown] => [`scene ${name}`, raw]),
+    ...readdirSync(LOOKS)
+      .map((l) => [`look ${l}`, resolve(LOOKS, l, "wallpaper.scene.json")] as const)
+      .filter(([, f]) => existsSync(f))
+      .map(([name, f]): [string, unknown] => [name, readFileSync(f, "utf8")]),
   ]
   const out = new Map<string, TerrainJob | Scene3dJob>()
-  for (const [name, file] of files) {
-    const v = validateSpec(readFileSync(file, "utf8"))
+  for (const [name, raw] of scenes) {
+    const v = validateSpec(raw)
     if (!v.spec) throw new Error(`${name}: ${v.errors.join("; ")}`)
     for (const [w, h] of [[1920, 1080], [2560, 1440]] as const) {
       const r = renderSpec(v.spec, palette, defaultGeometry(1920, 1080), { w, h })
@@ -130,8 +161,9 @@ describe("GL geometry golden hashes", () => {
     return memo
   }
 
-  it("cover the library's terrain scenes", () => {
-    expect(Object.keys(hashes()).some((k) => k.startsWith("scene "))).toBe(true)
+  it("cover every terrain shape and a scene3d room", () => {
+    const keys = Object.keys(hashes())
+    for (const name of Object.keys(SCENES)) expect(keys.some((k) => k.startsWith(`scene ${name} layer-job`)), name).toBe(true)
   })
 
   it("match the committed fixture byte for byte", () => {

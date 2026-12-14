@@ -1,5 +1,5 @@
 // The wallpaper generator draws the same pixels for the same scene: nothing
-// under src/wallpaper/ (or the scene library, or the color math the
+// under src/wallpaper/ (or the GL determinism scenes, or the color math the
 // generator mixes through, src/tokens/color.ts) may read a clock or an
 // unseeded random source, except the timing guards listed here, which only
 // measure or stop a draw and never feed a pixel. Checked on the syntax tree
@@ -12,7 +12,7 @@ import ts from "typescript"
 import { describe, expect, it } from "vitest"
 
 const LAB = resolve(__dirname, "..")
-const ROOTS = ["src/wallpaper", "tests/fixtures/scenes/library", "src/tokens/color.ts"]
+const ROOTS = ["src/wallpaper", "scripts/gl-determinism-scenes.ts", "src/tokens/color.ts"]
 
 /** Uses that only time or stop a draw, by file and name, with the exact count and why. */
 const ALLOWED: { file: string; name: string; count: number; reason: string }[] = [
