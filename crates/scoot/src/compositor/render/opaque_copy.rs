@@ -23,9 +23,14 @@
 //! and nothing on GLES. A faded surface costs one copy per commit -- the
 //! copy is kept per surface and redone only when its buffer or commit
 //! changes -- so a fade over a client that does not redraw is one copy, then
-//! one `Over` composite per frame. The image is allocated when a surface
-//! first needs one (or changes size) and reused after, so a frame allocates
-//! nothing. A copy is dropped at the end of the first frame that did not
+//! one `Over` composite per frame. A faded client that commits every frame
+//! -- a video or a busy terminal under a lasting `wp_alpha_modifier_v1`
+//! multiplier or `_NET_WM_WINDOW_OPACITY` below 1 -- pays a whole-surface
+//! copy every frame on top of that composite, and keeps one surface-sized
+//! buffer per output for as long as it stays below full alpha
+//! (`xrgb_frame_cost` measures both cases). The image is allocated when a
+//! surface first needs one (or changes size) and reused after, so a frame
+//! allocates nothing. A copy is dropped at the end of the first frame that did not
 //! draw from it ([`PrepareElements::sweep`]): the memory lasts as long as
 //! the fade.
 //!

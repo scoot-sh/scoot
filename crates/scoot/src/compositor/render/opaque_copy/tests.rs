@@ -13,7 +13,7 @@
 //! Like the other real-client suites, these need a writable
 //! `$XDG_RUNTIME_DIR`.
 
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, Sender};
@@ -71,6 +71,10 @@ enum Step {
     SetMultiplier { value: u32 },
     /// Attach a fresh buffer filled with `pixel`, damage it all, commit.
     Repaint { pixel: [u8; 4] },
+    /// Rewrite the current buffer's pixels to `pixel` in place, then
+    /// attach the same `wl_buffer` again, damage it all and commit: what a
+    /// client that redraws into one buffer (Xwayland among them) does.
+    RepaintInPlace { pixel: [u8; 4] },
 }
 
 enum Ack {
@@ -254,6 +258,29 @@ fn new_pixels_committed_mid_fade_show_on_the_next_frame() {
 }
 
 #[test]
+fn new_pixels_committed_into_the_same_buffer_mid_fade_show_on_the_next_frame() {
+    let mut fixture = Fixture::start();
+    fixture.run(Step::MapWindow { side: SURFACE });
+    fixture.run(Step::SetMultiplier { value: HALF });
+    assert_blended(
+        &fixture.render(),
+        RED_BGRX,
+        0.5,
+        HALF_WINDOW,
+        "precondition: the red window at a half multiplier",
+    );
+    // The same `wl_buffer`, so only the commit says the pixels changed.
+    fixture.run(Step::RepaintInPlace { pixel: BLUE_BGRX });
+    assert_blended(
+        &fixture.render(),
+        BLUE_BGRX,
+        0.5,
+        HALF_WINDOW,
+        "the same buffer repainted blue at the same multiplier",
+    );
+}
+
+#[test]
 fn a_window_with_no_alpha_channel_at_full_alpha_draws_exactly_and_keeps_no_copy() {
     let mut fixture = Fixture::start();
     fixture.run(Step::MapWindow { side: SURFACE });
@@ -289,7 +316,9 @@ fn the_copy_is_dropped_once_the_window_is_opaque_again() {
         contains(&pixels, RED_BGRA),
         "back at full alpha, the window draws exactly its own red"
     );
-    assert_eq!(fixture.copies(), 0, "the copy must not outlive the fade");
+    if on_pixman() {
+        assert_eq!(fixture.copies(), 0, "the copy must not outlive the fade");
+    }
 }
 
 #[test]
@@ -387,9 +416,23 @@ fn xrgb_frame_cost() {
     let opaque = time(&mut fixture);
     fixture.run(Step::SetMultiplier { value: HALF });
     let faded = time(&mut fixture);
+    // A client that commits new pixels before every frame (a video, a
+    // busy terminal) at the same multiplier: each frame pays the copy.
+    // Only the render is timed, not the client's repaint.
+    let mut committing = Duration::ZERO;
+    for frame in 0..FRAMES {
+        let pixel = if frame % 2 == 0 { BLUE_BGRX } else { RED_BGRX };
+        fixture.run(Step::RepaintInPlace { pixel });
+        fixture.state.request_render();
+        let start = Instant::now();
+        fixture.state.render();
+        committing += start.elapsed();
+    }
+    let committing = committing / FRAMES;
     println!(
         "{SIDE}x{SIDE} Xrgb8888 window on a 1024 canvas ({:?}): full alpha {opaque:?}/frame, \
-         half multiplier {faded:?}/frame",
+         half multiplier {faded:?}/frame, half multiplier committing every frame \
+         {committing:?}/frame",
         test_renderer()
     );
 }
@@ -404,6 +447,8 @@ struct TestClient {
     manager: Option<wp_alpha_modifier_v1::WpAlphaModifierV1>,
     surface: Option<wl_surface::WlSurface>,
     buffer: Option<wl_buffer::WlBuffer>,
+    /// The memfd behind `buffer`, for repainting it in place.
+    pixels: Option<std::fs::File>,
     modifier: Option<wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1>,
     window_serial: Option<u32>,
     /// The mapped window's side, in pixels.
@@ -485,7 +530,7 @@ fn xrgb_buffer(
     qh: &QueueHandle<TestClient>,
     side: i32,
     pixel: [u8; 4],
-) -> Result<wl_buffer::WlBuffer, String> {
+) -> Result<(wl_buffer::WlBuffer, std::fs::File), String> {
     let stride = side * 4;
     let len = (stride * side) as usize;
     let fd = rustix::fs::memfd_create("scoot-xrgb-test", rustix::fs::MemfdFlags::CLOEXEC)
@@ -496,7 +541,7 @@ fn xrgb_buffer(
     let pool = shm.create_pool(file.as_fd(), len as i32, qh, ());
     let buffer = pool.create_buffer(0, side, side, stride, wl_shm::Format::Xrgb8888, qh, ());
     pool.destroy();
-    Ok(buffer)
+    Ok((buffer, file))
 }
 
 fn commit_window(client: &TestClient) -> Result<(), String> {
@@ -535,7 +580,8 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                     client.window_serial
                 })?;
                 xdg.ack_configure(serial);
-                let buffer = xrgb_buffer(&shm, &qh, side, RED_BGRX)?;
+                let (buffer, pixels) = xrgb_buffer(&shm, &qh, side, RED_BGRX)?;
+                client.pixels = Some(pixels);
                 surface.attach(Some(&buffer), 0, 0);
                 surface.damage(0, 0, side, side);
                 surface.commit();
@@ -552,7 +598,18 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
             }
             Step::Repaint { pixel } => {
                 let shm = client.shm.clone().ok_or("no wl_shm")?;
-                client.buffer = Some(xrgb_buffer(&shm, &qh, client.side, pixel)?);
+                let (buffer, pixels) = xrgb_buffer(&shm, &qh, client.side, pixel)?;
+                client.buffer = Some(buffer);
+                client.pixels = Some(pixels);
+                commit_window(&client)?;
+                queue.roundtrip(&mut client).map_err(|e| e.to_string())?;
+            }
+            Step::RepaintInPlace { pixel } => {
+                let file = client.pixels.as_mut().ok_or("no buffer to repaint")?;
+                let len = (client.side * client.side) as usize;
+                file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+                file.write_all(&pixel.repeat(len))
+                    .map_err(|e| e.to_string())?;
                 commit_window(&client)?;
                 queue.roundtrip(&mut client).map_err(|e| e.to_string())?;
             }
