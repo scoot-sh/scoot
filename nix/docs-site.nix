@@ -85,6 +85,7 @@ stdenv.mkDerivation (finalAttrs: {
     pnpm build
     cp -r --no-preserve=mode ${design-lab} dist/lab
     pnpm check
+    pnpm check-lockfile
     pnpm check-md-links
     pnpm test-check-md-links
     pnpm check-assets
