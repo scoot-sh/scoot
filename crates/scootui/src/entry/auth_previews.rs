@@ -15,7 +15,7 @@ use super::field_tests::{afterglow, color, linen, view};
 use super::message::{Account, FAILED, MessageKind, MessageLine, MessagePainter, UNLOCKING};
 use super::password::PasswordEntry;
 use super::power::{PowerAction, PowerActions, PowerCan};
-use super::power_paint::{PowerPainter, PowerView};
+use super::power_paint::{PowerHit, PowerPainter, PowerView};
 use crate::bound_text::LOCK_MESSAGE;
 use crate::color::Color;
 use crate::font::{Spec, text_with};
@@ -254,8 +254,8 @@ fn write_message_previews() {
 }
 
 /// The power row as the greeter's corner draws it: at rest, with the
-/// keyboard ring on Restart, with Shut down not offered, and the two
-/// confirms (Cancel focused; Tab on to the action).
+/// keyboard ring on Restart, Shut down pressed, with Shut down not
+/// offered, and the two confirms (Cancel focused; Tab on to the action).
 #[test]
 #[ignore = "writes preview PNGs; run by hand"]
 fn write_power_previews() {
@@ -277,21 +277,23 @@ fn write_power_previews() {
         super::auth_chain::KeyMods::default(),
         0,
     );
+    let shut_down_pressed = Some(PowerHit::Row(PowerAction::ShutDown));
     let states = [
-        ("power-row", rest, None),
-        ("power-row-focus", rest, Some(PowerAction::Restart)),
-        ("power-row-unavailable", withdrawn, None),
-        ("power-confirm-restart", restart, None),
-        ("power-confirm-shut-down-action-focused", action, None),
+        ("power-row", rest, None, None),
+        ("power-row-focus", rest, Some(PowerAction::Restart), None),
+        ("power-row-pressed", rest, None, shut_down_pressed),
+        ("power-row-unavailable", withdrawn, None, None),
+        ("power-confirm-restart", restart, None, None),
+        ("power-confirm-shut-down-action-focused", action, None, None),
     ];
     for look in looks() {
         let painter = PowerPainter::new(look.style, SCALE);
-        for (name, power, ring) in states {
+        for (name, power, ring, pressed) in states {
             let v = PowerView {
                 power: &power,
                 ring,
-                hover: None,
-                pressed: None,
+                hover: pressed,
+                pressed,
                 reduced_motion: false,
             };
             // The widget's corner 24 px in, as the greeter's POWER_INSET,

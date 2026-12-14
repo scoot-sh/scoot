@@ -11,8 +11,8 @@
 //!   (wrapping), a letter jumps to the next user whose name starts with it,
 //!   Enter or Space picks, Escape closes. While it is closed a letter
 //!   chooses the next matching user without opening it. Tab is the focus
-//!   chain's ([`AuthChain`](super::AuthChain) reports a Tab out of an open
-//!   menu; the caller then calls [`UserPicker::close`]).
+//!   chain's ([`AuthChain`](super::AuthChain) reports a Tab or a click out
+//!   of an open menu; the caller then calls [`UserPicker::close`]).
 //!
 //! The identity is the raw login, never the shown name: [`UserPicker::identity`]
 //! returns the login, or [`OTHER_USER`] for "Other…", which no login can
@@ -480,8 +480,8 @@ impl UserPicker {
         true
     }
 
-    /// Closes the menu without a pick (Escape, a Tab out of it, another
-    /// popup opening). Whether it was open.
+    /// Closes the menu without a pick (Escape, a Tab or click out of it,
+    /// another popup opening). Whether it was open.
     pub fn close(&mut self) -> bool {
         let was = self.is_open();
         self.menu.collapse();

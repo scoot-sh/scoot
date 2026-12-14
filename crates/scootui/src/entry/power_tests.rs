@@ -361,7 +361,7 @@ fn the_confirm_closes_in_place_with_focus_back_on_the_button_that_opened_it() {
 fn a_tab_out_of_the_confirm_leaves_through_the_chain_and_closes_it() {
     let mut p = row();
     let mut c = chain(&p);
-    c.pointer_focus(3);
+    assert_eq!(c.pointer_focus(3), ChainOutcome::Moved(3));
     p.press(PowerAction::ShutDown, T0);
     c.set_stop(3, p.stop(PowerAction::ShutDown));
     assert_eq!(p.key(KEY_TAB, NONE, T0), PowerOutcome::Moved);
@@ -374,6 +374,24 @@ fn a_tab_out_of_the_confirm_leaves_through_the_chain_and_closes_it() {
         other => panic!("expected LeftOpen from the Shut down stop, got {other:?}"),
     }
     assert!(!p.stop(PowerAction::ShutDown).open);
+}
+
+#[test]
+fn a_click_away_from_the_confirm_leaves_through_the_chain_and_closes_it() {
+    let mut p = row();
+    let mut c = chain(&p);
+    assert_eq!(c.pointer_focus(3), ChainOutcome::Moved(3));
+    p.press(PowerAction::ShutDown, T0);
+    c.set_stop(3, p.stop(PowerAction::ShutDown));
+    // The pointer picks the password field (stop 0) with the confirm armed.
+    match c.pointer_focus(0) {
+        ChainOutcome::LeftOpen { closed: 3, to: 0 } => {
+            assert_eq!(p.cancel(), PowerOutcome::Disarmed(PowerAction::ShutDown));
+        }
+        other => panic!("expected LeftOpen from the Shut down stop, got {other:?}"),
+    }
+    assert!(!p.stop(PowerAction::ShutDown).open);
+    assert!(!c.stop(3).unwrap().open);
 }
 
 // Outcome 7: an action not offered.

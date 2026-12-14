@@ -9,7 +9,7 @@ import { GAPS } from "../src/fidelity"
 import { lockoutText, SCRIM_CAP, SCRIM_HIGH_CONTRAST } from "../src/tokens/auth"
 import { contrastRatio } from "../src/tokens/color"
 import { backdropAt, defaultScrim, scrimAt, scrimCss, solveScrim, worstIn, type Pixels } from "../src/scene/auth/backdrop"
-import { stepFrom } from "../src/scene/auth/chain"
+import { parksOn, routeKey, stepFrom, type KeyState } from "../src/scene/auth/chain"
 import { DEMO_LENGTH, useAuthDemo } from "../src/scene/auth/demo"
 import { authKit, setAuthKit, type AuthKitState } from "../src/scene/auth/kit"
 import { backgroundUrl } from "../src/scene/auth/sample"
@@ -134,6 +134,73 @@ describe("the focus chain", () => {
     // Parked after the last member: wraps to the first (or from before the first, the last).
     expect(stepFrom([picker!], field!, 1)).toBe(picker)
     expect(stepFrom([chip!], field!, -1)).toBe(chip)
+  })
+})
+
+describe("the focus chain's key routing (twin of AuthChain::key)", () => {
+  const at = (over: Partial<KeyState>): KeyState => ({
+    key: "a",
+    shift: false,
+    ctrl: false,
+    alt: false,
+    meta: false,
+    onField: false,
+    inInput: false,
+    parked: false,
+    fieldLive: true,
+    canType: true,
+    ...over,
+  })
+
+  it("Escape off the field backs out to it while it is live", () => {
+    expect(routeKey(at({ key: "Escape" }))).toEqual({ kind: "field" })
+    expect(routeKey(at({ key: "Escape", inInput: true }))).toEqual({ kind: "field" })
+  })
+
+  it("Escape off the field during a lockout leaves focus where it is", () => {
+    expect(routeKey(at({ key: "Escape", fieldLive: false }))).toEqual({ kind: "ignore" })
+    expect(routeKey(at({ key: "Escape", fieldLive: false, inInput: true }))).toEqual({ kind: "ignore" })
+  })
+
+  it("Escape on the field is the field's, live or not", () => {
+    for (const fieldLive of [true, false]) expect(routeKey(at({ key: "Escape", onField: true, fieldLive }))).toEqual({ kind: "control" })
+  })
+
+  it("typing off the field moves to it only when it is live and the screen can type", () => {
+    expect(routeKey(at({ key: "h" }))).toEqual({ kind: "type" })
+    expect(routeKey(at({ key: "h", fieldLive: false }))).toEqual({ kind: "pass" })
+    expect(routeKey(at({ key: "h", canType: false }))).toEqual({ kind: "pass" })
+    expect(routeKey(at({ key: "h", inInput: true }))).toEqual({ kind: "control" })
+    for (const over of [{ key: " " }, { key: "Enter" }, { ctrl: true }, { alt: true }, { meta: true }])
+      expect(routeKey(at(over))).toEqual({ kind: "control" })
+  })
+
+  it("focus parked on a control that went off ignores every key but Tab", () => {
+    for (const fieldLive of [true, false])
+      for (const key of ["h", " ", "Enter", "Escape", "ArrowUp", "ArrowDown", "Backspace"])
+        expect(routeKey(at({ key, parked: true, fieldLive })), `${key}, field live: ${fieldLive}`).toEqual({ kind: "ignore" })
+    expect(routeKey(at({ key: "Tab", parked: true }))).toEqual({ kind: "step", delta: 1 })
+    expect(routeKey(at({ key: "Tab", shift: true, parked: true }))).toEqual({ kind: "step", delta: -1 })
+  })
+
+  it("Tab walks from anywhere, and Ctrl, Alt or Meta with it is not a walk", () => {
+    for (const where of [{}, { onField: true }, { inInput: true }, { fieldLive: false }])
+      expect(routeKey(at({ key: "Tab", ...where }))).toEqual({ kind: "step", delta: 1 })
+    for (const mod of [{ ctrl: true }, { alt: true }, { meta: true }]) expect(routeKey(at({ key: "Tab", ...mod }))).toEqual({ kind: "control" })
+  })
+
+  it("a chain control that loses focus to nothing because it went off parks; anything else does not", () => {
+    const control = (chain = true) => ({ hasAttribute: (n: string) => chain && n === "data-chain" }) as unknown as HTMLElement
+    const off = control()
+    const live = control()
+    expect(parksOn(off, null, [live])).toBe(true)
+    // Still a member (focus left by a click on nothing): not parked.
+    expect(parksOn(live, null, [live])).toBe(false)
+    // Focus went somewhere: not parked.
+    expect(parksOn(off, live, [live])).toBe(false)
+    // Not a chain control (the field's inner input, a menu row).
+    expect(parksOn(control(false), null, [live])).toBe(false)
+    expect(parksOn(null, null, [live])).toBe(false)
   })
 })
 
