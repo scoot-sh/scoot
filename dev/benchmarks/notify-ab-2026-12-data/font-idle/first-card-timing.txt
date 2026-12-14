@@ -1,0 +1,9 @@
+# load: 4.30 4.46 6.73
+## fonts read (/usr/share, writable)
+load text: median 190 us, p95 272 us, min 154 us (n=200)
+layout+paint, cold glyph cache: median 147 us, p95 235 us, min 136 us (n=200)
+layout+paint, warm: median 95 us, p95 153 us, min 93 us (n=200)
+## fonts mapped (0444 root copy on a read-only bind)
+load text: median 18 us, p95 88 us, min 10 us (n=200)
+layout+paint, cold glyph cache: median 153 us, p95 371 us, min 124 us (n=200)
+layout+paint, warm: median 117 us, p95 282 us, min 92 us (n=200)

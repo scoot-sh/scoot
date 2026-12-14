@@ -1,0 +1,5 @@
+# stripped x86_64 release scootnotify, bytes (same toolchain, same box)
+2679848 base: origin/main f22f438c
+2683976 lazy stack text, glibc allocator
+2769992 lazy stack text, LargeAlloc installed (inlined at every site)
+2708552 lazy stack text, CompactLargeAlloc (this branch)

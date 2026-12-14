@@ -615,3 +615,96 @@ run on the same harness, also gives 1 in window 1 for both states
 ORDER=scootnotify IDLE_N=5 FLOOD=0 BIN_DIR=<base or fix> OUT=<dir> scripts/notify-ab-bench/bench.sh
 # FUSE rows: the same, with TZ=<bindfs mount of the zone directory>/UTC
 ```
+
+## Follow-up, 2026-12-14: no font at idle ([YAC-1185](https://linear.app/yackey-labs/issue/YAC-1185))
+
+Re-run on the same kind of sandbox box as the 2026-12-11 follow-ups
+(x86_64, 4 vCPU, ext4 root, shared with other builds; 1-minute load 4 to
+12 during the runs). Base is `origin/main` at `f22f438c`; the change is
+this branch. Both scootnotify binaries are stripped release builds and
+both run under the same release `scoot`. Raw data, the scripts and the
+smaps dumps are in `notify-ab-2026-12-data/font-idle/`.
+
+**What changed.** The card stack now loads its text for the first card
+of a burst and drops it when the emptied stack hides, as the center
+already does when it closes. Start-up still loads the font once, to check
+it, then drops it. The binary installs `scootbg_mem::CompactLargeAlloc`,
+so the dropped font blocks go back to the kernel. `scootbg_mem::file`
+maps each font file once, so loading again does not leave another
+mapping behind.
+
+**Fonts read** (a writable `/usr/share`, as on Fedora, Arch and Debian;
+`probe.sh`, DejaVu Sans with Bold beside it, three interleaved rounds,
+kB):
+
+| row | base | change |
+|---|---|---|
+| idle at start: Rss / Pss / Anonymous | 6,572-6,668 / 4,207-4,366 / 1,800-1,808 | 5,176-5,212 / 2,929-3,055 / 360-364 |
+| idle after one card shown and closed: Rss / Pss / Anonymous | 6,780-6,808 / 4,266-4,492 / 1,844-1,848 | 5,508-5,560 / 3,054-3,264 / 440-444 |
+
+Idle Rss drops by 1.2 to 1.5 MB and idle Pss by 1.0 to 1.4 MB, at start
+and after cards. That is the two font files (748 + 696 kB) and their
+glyph cache.
+
+**The allocator is needed.** The same change built with glibc's allocator
+holds 360 kB of anonymous memory at start, but **1,876 kB** after one
+card, slightly worse than base (`allocator-ab-read-summary.txt`). Freeing
+the first font raises glibc's mmap threshold, so the next font read lands
+in the heap, and freeing it later does not trim the heap. `LargeAlloc`
+gives each block of 128 KiB or more its own mapping, so it fixes this.
+Installed as is, though, it is inlined at every allocation and drop site
+under fat LTO and grows the stripped binary by 86 KB. `CompactLargeAlloc`
+forwards to it from out-of-line methods instead:
+
+| stripped x86_64 binary | bytes |
+|---|---|
+| base | 2,679,848 |
+| change, glibc allocator | 2,683,976 |
+| change, `LargeAlloc` | 2,769,992 |
+| change, `CompactLargeAlloc` (shipped) | 2,708,552 |
+
+That puts the binary 8.5 KB over the 2.7 MB x86_64 budget. The trade is
+about +29 KB of executable (file pages, mostly resident) for -1.3 MB of
+heap on every distro whose fonts are writable. The budget is re-set in
+the design doc.
+
+**Fonts mapped** (a root-owned `0444` copy on a read-only bind mount, as
+in the Nix store; `run-mapped.sh` in a private mount namespace, two
+rounds, kB):
+
+| row | base | change |
+|---|---|---|
+| idle at start: Rss / Pss | 5,616-5,704 / 3,209-3,470 | 5,640-5,704 / 3,400-3,476 |
+| after 1 burst: Rss / Pss | 5,832-5,884 / 3,400-3,594 | 6,044-6,072 / 3,592-3,658 |
+| after 5 bursts: Rss / Pss | 5,852-5,876 / 3,333-3,399 | 6,048-6,132 / 3,535-3,576 |
+| font file mappings after 5 bursts | 2 | 2 |
+
+With mapped fonts the change has nothing to save: mapped glyph pages are
+page cache in both. At start the two are level. After cards the change
+reads 0.16 to 0.28 MB higher. In the recorded pair (`smaps/mapped-*-c5-r1.txt`)
+that is the executable's resident pages (2,364 against 2,504 kB), the
+stack and heap (+52 kB together), and the font pages (-16 kB). The
+executable's count moves with which code pages and readahead windows a
+run touches, and it is clean and reclaimable. The mapping count stays at
+2 through five bursts, so loading again reuses the mappings.
+
+**The first card after idle** (`fontload_timing.rs`, in-process, release,
+200 rounds, load 4.3, microseconds, median and p95):
+
+| step | fonts read | fonts mapped |
+|---|---|---|
+| load the text (`text_with`, as `build_text` asks) | 190, 272 | 18, 88 |
+| layout and paint one card, cold glyph cache | 147, 235 | 153, 371 |
+| the same, warm | 95, 153 | 117, 282 |
+
+So a card that appears when none is showing costs about 0.25 ms more with
+read fonts, and about 0.06 ms more with mapped ones. A card that joins a
+showing stack costs what it did. Both are well inside the 3 ms
+`Notify`-to-commit budget. Text renders the same: the unit test
+`the_first_card_after_idle_loads_the_text_and_draws_the_same_pixels`
+compares the layout and every pixel of a card drawn with a reloaded text
+against the original.
+
+Not measured here: the end-to-end `bench.sh` latency rows. Their
+resolution is the harness floor (13 to 21 ms on this box), far coarser
+than the 0.25 ms above.
