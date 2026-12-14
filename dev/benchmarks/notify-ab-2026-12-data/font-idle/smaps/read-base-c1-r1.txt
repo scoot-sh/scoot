@@ -1,17 +1,17 @@
 ## smaps_rollup
-55f35cf37000-7ffe3624f000 ---p 00000000 00:00 0                          [rollup]
-Rss:                6800 kB
-Pss:                4266 kB
-Pss_Dirty:          1844 kB
-Pss_Anon:           1844 kB
-Pss_File:           2422 kB
+5642530c7000-7ffe8cb8e000 ---p 00000000 00:00 0                          [rollup]
+Rss:                6768 kB
+Pss:                5076 kB
+Pss_Dirty:          1848 kB
+Pss_Anon:           1848 kB
+Pss_File:           3228 kB
 Pss_Shmem:             0 kB
-Shared_Clean:       2636 kB
+Shared_Clean:       2592 kB
 Shared_Dirty:          0 kB
-Private_Clean:      2320 kB
-Private_Dirty:      1844 kB
-Referenced:         6800 kB
-Anonymous:          1844 kB
+Private_Clean:      2328 kB
+Private_Dirty:      1848 kB
+Referenced:         6768 kB
+Anonymous:          1848 kB
 KSM:                   0 kB
 LazyFree:              0 kB
 AnonHugePages:         0 kB
@@ -23,7 +23,7 @@ Swap:                  0 kB
 SwapPss:               0 kB
 Locked:                0 kB
 ## smaps
-55f35cf37000-55f35cf4d000 r--p 00000000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
+5642530c7000-5642530dd000 r--p 00000000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
 Size:                 88 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -49,7 +49,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-55f35cf4d000-55f35d15f000 r-xp 00016000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
+5642530dd000-5642532ef000 r-xp 00016000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
 Size:               2120 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -75,7 +75,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd ex mr mw me 
-55f35d15f000-55f35d1b7000 r--p 00228000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
+5642532ef000-564253347000 r--p 00228000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
 Size:                352 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -101,7 +101,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-55f35d1b7000-55f35d1c5000 r--p 0027f000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
+564253347000-564253355000 r--p 0027f000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
 Size:                 56 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -127,7 +127,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me ac 
-55f35d1c5000-55f35d1c6000 rw-p 0028d000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
+564253355000-564253356000 rw-p 0028d000 fe:00 1402741                    /tmp/b1185/bin-base/scootnotify
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -153,7 +153,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-55f377edc000-55f377efd000 rw-p 00000000 00:00 0                          [heap]
+56426a8bf000-56426a8e0000 rw-p 00000000 00:00 0                          [heap]
 Size:                132 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -179,19 +179,19 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee68552000-7fee68600000 rw-p 00000000 00:00 0 
-Size:                696 kB
+7f5113546000-7f5113600000 rw-p 00000000 00:00 0 
+Size:                744 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
-Rss:                 696 kB
-Pss:                 696 kB
-Pss_Dirty:           696 kB
+Rss:                 744 kB
+Pss:                 744 kB
+Pss_Dirty:           744 kB
 Shared_Clean:          0 kB
 Shared_Dirty:          0 kB
 Private_Clean:         0 kB
-Private_Dirty:       696 kB
-Referenced:          696 kB
-Anonymous:           696 kB
+Private_Dirty:       744 kB
+Referenced:          744 kB
+Anonymous:           744 kB
 KSM:                   0 kB
 LazyFree:              0 kB
 AnonHugePages:         0 kB
@@ -205,12 +205,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee68600000-7fee68628000 r--p 00000000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
+7f5113600000-7f5113628000 r--p 00000000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
 Size:                160 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                 160 kB
-Pss:                   4 kB
+Pss:                  53 kB
 Pss_Dirty:             0 kB
 Shared_Clean:        160 kB
 Shared_Dirty:          0 kB
@@ -231,12 +231,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-7fee68628000-7fee687b2000 r-xp 00028000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
+7f5113628000-7f51137b2000 r-xp 00028000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
 Size:               1576 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                1248 kB
-Pss:                  36 kB
+Pss:                 415 kB
 Pss_Dirty:             0 kB
 Shared_Clean:       1248 kB
 Shared_Dirty:          0 kB
@@ -257,12 +257,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd ex mr mw me 
-7fee687b2000-7fee68806000 r--p 001b2000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
+7f51137b2000-7f5113806000 r--p 001b2000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
 Size:                336 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                 208 kB
-Pss:                   6 kB
+Pss:                  69 kB
 Pss_Dirty:             0 kB
 Shared_Clean:        208 kB
 Shared_Dirty:          0 kB
@@ -283,7 +283,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-7fee68806000-7fee6880a000 r--p 00205000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
+7f5113806000-7f511380a000 r--p 00205000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
 Size:                 16 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -309,7 +309,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me ac 
-7fee6880a000-7fee6880c000 rw-p 00209000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
+7f511380a000-7f511380c000 rw-p 00209000 fe:00 5105108                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libc.so.6
 Size:                  8 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -335,7 +335,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee6880c000-7fee68819000 rw-p 00000000 00:00 0 
+7f511380c000-7f5113819000 rw-p 00000000 00:00 0 
 Size:                 52 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -361,19 +361,19 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee68884000-7fee6893f000 rw-p 00000000 00:00 0 
-Size:                748 kB
+7f5113821000-7f51138d0000 rw-p 00000000 00:00 0 
+Size:                700 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
-Rss:                 748 kB
-Pss:                 748 kB
-Pss_Dirty:           748 kB
+Rss:                 700 kB
+Pss:                 700 kB
+Pss_Dirty:           700 kB
 Shared_Clean:          0 kB
 Shared_Dirty:          0 kB
 Private_Clean:         0 kB
-Private_Dirty:       748 kB
-Referenced:          748 kB
-Anonymous:           748 kB
+Private_Dirty:       700 kB
+Referenced:          700 kB
+Anonymous:           700 kB
 KSM:                   0 kB
 LazyFree:              0 kB
 AnonHugePages:         0 kB
@@ -387,7 +387,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee6893f000-7fee68940000 rw-p 00000000 00:00 0 
+7f51138d0000-7f51138d1000 rw-p 00000000 00:00 0 
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -413,7 +413,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me nr wf dd dp 
-7fee68940000-7fee68941000 ---p 00000000 00:00 0 
+7f51138d1000-7f51138d2000 ---p 00000000 00:00 0 
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -439,7 +439,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: mr mw me nh 
-7fee68941000-7fee68944000 rw-p 00000000 00:00 0 
+7f51138d2000-7f51138d5000 rw-p 00000000 00:00 0 
 Size:                 12 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -465,7 +465,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac nh 
-7fee68944000-7fee68946000 rw-p 00000000 00:00 0 
+7f51138d5000-7f51138d7000 rw-p 00000000 00:00 0 
 Size:                  8 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -491,12 +491,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee68946000-7fee68958000 r--p 00000000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
+7f51138d7000-7f51138e9000 r--p 00000000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
 Size:                 72 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                  68 kB
-Pss:                   2 kB
+Pss:                  22 kB
 Pss_Dirty:             0 kB
 Shared_Clean:         68 kB
 Shared_Dirty:          0 kB
@@ -517,18 +517,18 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-7fee68958000-7fee689ef000 r-xp 00012000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
+7f51138e9000-7f5113980000 r-xp 00012000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
 Size:                604 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
-Rss:                 412 kB
-Pss:                  22 kB
+Rss:                 416 kB
+Pss:                 148 kB
 Pss_Dirty:             0 kB
-Shared_Clean:        412 kB
+Shared_Clean:        416 kB
 Shared_Dirty:          0 kB
 Private_Clean:         0 kB
 Private_Dirty:         0 kB
-Referenced:          412 kB
+Referenced:          416 kB
 Anonymous:             0 kB
 KSM:                   0 kB
 LazyFree:              0 kB
@@ -543,18 +543,18 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd ex mr mw me 
-7fee689ef000-7fee68a65000 r--p 000a9000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
+7f5113980000-7f51139f6000 r--p 000a9000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
 Size:                472 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
-Rss:                 200 kB
-Pss:                  17 kB
+Rss:                 208 kB
+Pss:                 101 kB
 Pss_Dirty:             0 kB
 Shared_Clean:        200 kB
 Shared_Dirty:          0 kB
-Private_Clean:         0 kB
+Private_Clean:         8 kB
 Private_Dirty:         0 kB
-Referenced:          200 kB
+Referenced:          208 kB
 Anonymous:             0 kB
 KSM:                   0 kB
 LazyFree:              0 kB
@@ -569,7 +569,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-7fee68a65000-7fee68a66000 r--p 0011e000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
+7f51139f6000-7f51139f7000 r--p 0011e000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -595,7 +595,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me ac 
-7fee68a66000-7fee68a67000 rw-p 0011f000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
+7f51139f7000-7f51139f8000 rw-p 0011f000 fe:00 5105115                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/libm.so.6
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -621,12 +621,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee68a67000-7fee68a6b000 r--p 00000000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
+7f51139f8000-7f51139fc000 r--p 00000000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
 Size:                 16 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                  16 kB
-Pss:                   0 kB
+Pss:                   5 kB
 Pss_Dirty:             0 kB
 Shared_Clean:         16 kB
 Shared_Dirty:          0 kB
@@ -647,18 +647,18 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-7fee68a6b000-7fee68a8f000 r-xp 00004000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
+7f51139fc000-7f5113a20000 r-xp 00004000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
 Size:                144 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
-Rss:                  64 kB
-Pss:                   2 kB
+Rss:                  16 kB
+Pss:                   5 kB
 Pss_Dirty:             0 kB
-Shared_Clean:         64 kB
+Shared_Clean:         16 kB
 Shared_Dirty:          0 kB
 Private_Clean:         0 kB
 Private_Dirty:         0 kB
-Referenced:           64 kB
+Referenced:           16 kB
 Anonymous:             0 kB
 KSM:                   0 kB
 LazyFree:              0 kB
@@ -673,12 +673,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd ex mr mw me 
-7fee68a8f000-7fee68a93000 r--p 00028000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
+7f5113a20000-7f5113a24000 r--p 00028000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
 Size:                 16 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                  16 kB
-Pss:                   0 kB
+Pss:                   5 kB
 Pss_Dirty:             0 kB
 Shared_Clean:         16 kB
 Shared_Dirty:          0 kB
@@ -699,7 +699,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-7fee68a93000-7fee68a94000 r--p 0002c000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
+7f5113a24000-7f5113a25000 r--p 0002c000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -725,7 +725,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me ac 
-7fee68a94000-7fee68a95000 rw-p 0002d000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
+7f5113a25000-7f5113a26000 rw-p 0002d000 fe:00 5015292                    /nix/store/clq9dqh863jnyl7rl9m1zk5vaq7ijlsy-gcc-16.2.0-libgcc/lib/libgcc_s.so.1
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -751,7 +751,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee68a95000-7fee68a97000 rw-p 00000000 00:00 0 
+7f5113a26000-7f5113a28000 rw-p 00000000 00:00 0 
 Size:                  8 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -777,7 +777,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee68a97000-7fee68a9b000 r--p 00000000 00:00 0                          [vvar]
+7f5113a28000-7f5113a2c000 r--p 00000000 00:00 0                          [vvar]
 Size:                 16 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -803,7 +803,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr pf io de dd 
-7fee68a9b000-7fee68a9d000 r--p 00000000 00:00 0                          [vvar_vclock]
+7f5113a2c000-7f5113a2e000 r--p 00000000 00:00 0                          [vvar_vclock]
 Size:                  8 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -829,7 +829,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr pf io de dd 
-7fee68a9d000-7fee68a9f000 r-xp 00000000 00:00 0                          [vdso]
+7f5113a2e000-7f5113a30000 r-xp 00000000 00:00 0                          [vdso]
 Size:                  8 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -855,12 +855,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd ex mr mw me de 
-7fee68a9f000-7fee68aa0000 r--p 00000000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+7f5113a30000-7f5113a31000 r--p 00000000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                   4 kB
-Pss:                   0 kB
+Pss:                   1 kB
 Pss_Dirty:             0 kB
 Shared_Clean:          4 kB
 Shared_Dirty:          0 kB
@@ -881,12 +881,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-7fee68aa0000-7fee68ace000 r-xp 00001000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+7f5113a31000-7f5113a5f000 r-xp 00001000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
 Size:                184 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                 184 kB
-Pss:                   5 kB
+Pss:                  61 kB
 Pss_Dirty:             0 kB
 Shared_Clean:        184 kB
 Shared_Dirty:          0 kB
@@ -907,12 +907,12 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd ex mr mw me 
-7fee68ace000-7fee68ada000 r--p 0002f000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+7f5113a5f000-7f5113a6b000 r--p 0002f000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
 Size:                 48 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
 Rss:                  48 kB
-Pss:                   1 kB
+Pss:                  15 kB
 Pss_Dirty:             0 kB
 Shared_Clean:         48 kB
 Shared_Dirty:          0 kB
@@ -933,7 +933,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me 
-7fee68ada000-7fee68adc000 r--p 0003a000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+7f5113a6b000-7f5113a6d000 r--p 0003a000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
 Size:                  8 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -959,7 +959,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd mr mw me ac 
-7fee68adc000-7fee68add000 rw-p 0003c000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
+7f5113a6d000-7f5113a6e000 rw-p 0003c000 fe:00 5105102                    /nix/store/754mnxiiif3q5jm5qvczm0a0d50bp9zf-glibc-2.44-57/lib/ld-linux-x86-64.so.2
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -985,7 +985,7 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7fee68add000-7fee68ade000 rw-p 00000000 00:00 0 
+7f5113a6e000-7f5113a6f000 rw-p 00000000 00:00 0 
 Size:                  4 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
@@ -1011,19 +1011,19 @@ Locked:                0 kB
 THPeligible:           0
 ProtectionKey:         0
 VmFlags: rd wr mr mw me ac 
-7ffe3622a000-7ffe3624f000 rw-p 00000000 00:00 0                          [stack]
-Size:                148 kB
+7ffe8cb68000-7ffe8cb8e000 rw-p 00000000 00:00 0                          [stack]
+Size:                152 kB
 KernelPageSize:        4 kB
 MMUPageSize:           4 kB
-Rss:                 148 kB
-Pss:                 148 kB
-Pss_Dirty:           148 kB
+Rss:                 152 kB
+Pss:                 152 kB
+Pss_Dirty:           152 kB
 Shared_Clean:          0 kB
 Shared_Dirty:          0 kB
 Private_Clean:         0 kB
-Private_Dirty:       148 kB
-Referenced:          148 kB
-Anonymous:           148 kB
+Private_Dirty:       152 kB
+Referenced:          152 kB
+Anonymous:           152 kB
 KSM:                   0 kB
 LazyFree:              0 kB
 AnonHugePages:         0 kB
@@ -1064,18 +1064,18 @@ THPeligible:           0
 ProtectionKey:         0
 VmFlags: ex 
 ## status
-VmPeak:	    8308 kB
-VmSize:	    8152 kB
+VmPeak:	    8312 kB
+VmSize:	    8156 kB
 VmLck:	       0 kB
 VmPin:	       0 kB
-VmHWM:	    6800 kB
-VmRSS:	    6800 kB
-RssAnon:	    1844 kB
-RssFile:	    4956 kB
+VmHWM:	    6832 kB
+VmRSS:	    6768 kB
+RssAnon:	    1848 kB
+RssFile:	    4920 kB
 RssShmem:	       0 kB
 VmData:	    1688 kB
-VmStk:	     148 kB
+VmStk:	     152 kB
 VmExe:	    2120 kB
 VmLib:	    2516 kB
-VmPTE:	      52 kB
+VmPTE:	      56 kB
 VmSwap:	       0 kB
