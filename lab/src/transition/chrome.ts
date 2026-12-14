@@ -97,7 +97,6 @@ function withFullPalette(look: Look): Look {
   return { ...look, palette, shape: { ...look.shape, "ring-glow": look.shape["ring-glow"] ?? 0 } }
 }
 
-/** Where each chrome surface sits in its cross-fade at eased progress t. */
 /** The ring fields the strip draws while a transition runs: the two ring
  * colors, the app tint and the glow, each mixed from the outgoing look's
  * at the ring's own progress, as scoot fades focus_ring_* and
@@ -107,6 +106,11 @@ export interface RingMix {
   inactiveColor: string
   ringTint: number
   ringGlow: number
+}
+
+/** A look's ring and the background it sits over (appearance.background_color, the paper scoot's ink rule measures against). */
+export interface RingFade extends RingMix {
+  background: string
 }
 
 /**
@@ -124,11 +128,36 @@ export function mixRingColor(a: string, b: string, t: number): string {
   return alpha >= 255 ? hex : hex + alpha.toString(16).padStart(2, "0")
 }
 
-export function mixRing(from: RingMix, to: RingMix, k: number): RingMix {
+/**
+ * A ring color on a background that fades too, as scoot-look's mix_on:
+ * an ink (judged on the RGB, the alpha set aside) is whichever whole end,
+ * alpha included, reads better on the background mixed so far (a tie goes
+ * to `b`); anything else is [mixRingColor]. Both ends exact.
+ */
+function mixRingOn(a: string, b: string, t: number, paper: Paper): string {
+  if (t <= 0) return a
+  if (t >= 1) return b
+  const x = splitAlpha(a).hex
+  const y = splitAlpha(b).hex
+  if (isInk(x, y, paper)) return contrastRatio(y, paper.now) >= contrastRatio(x, paper.now) ? b : a
+  return mixRingColor(a, b, t)
+}
+
+/**
+ * The ring at progress k from `from` to `to`: its colors mixed over the
+ * two looks' background mixed to the same progress, with scoot's ink rule
+ * (chrome_fade.rs), the tint and glow lerped. The background itself is not
+ * faded or returned: scoot lands background_color at once.
+ */
+export function mixRing(from: RingFade, to: RingFade, k: number): RingMix {
   const t = Math.min(1, Math.max(0, k))
+  const paper = {
+    now: t <= 0 ? from.background : t >= 1 ? to.background : mixOklab(from.background, to.background, t),
+    dL: hexToOklab(to.background).L - hexToOklab(from.background).L,
+  }
   return {
-    activeColor: mixRingColor(from.activeColor, to.activeColor, t),
-    inactiveColor: mixRingColor(from.inactiveColor, to.inactiveColor, t),
+    activeColor: mixRingOn(from.activeColor, to.activeColor, t, paper),
+    inactiveColor: mixRingOn(from.inactiveColor, to.inactiveColor, t, paper),
     ringTint: from.ringTint + (to.ringTint - from.ringTint) * t,
     ringGlow: from.ringGlow + (to.ringGlow - from.ringGlow) * t,
   }

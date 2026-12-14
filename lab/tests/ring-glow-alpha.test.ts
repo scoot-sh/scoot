@@ -104,7 +104,7 @@ describe("the focused ring's glow on a color with an alpha byte", () => {
 })
 
 describe("a look cross-fade with an 8-digit active ring color", () => {
-  const ring = (activeColor: string) => ({ activeColor, inactiveColor: "#000000", ringTint: 0, ringGlow: 0.35 })
+  const ring = (activeColor: string) => ({ activeColor, inactiveColor: "#000000", background: "#808080", ringTint: 0, ringGlow: 0.35 })
 
   it("mixes without throwing, its alpha lerped as scoot's chrome fade does", () => {
     const mid = mixRing(ring("#ff000080"), ring("#0000ff"), 0.5).activeColor
