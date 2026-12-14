@@ -669,32 +669,67 @@ In round 2 of review (the font resolved once, `origin/main` merged,
 round 1 was 2,704,456 B. That is over the 2.7 MB x86_64 row and about
 29 KB under the proposed 2.75 MB. Against base that is +29 KB in round 1
 and +41 KB in round 2, which also carries what `origin/main` gained since
-`f22f438c`, so it is not all this change. The trade is that executable
+`f22f438c`, so it is not all this change. The trade is that much executable
 (file pages, mostly resident) for -1.3 MB of heap on every distro whose
 fonts are writable.
 
-**The budget rows are proposed, not settled.** The design doc's Budgets
-table carries a stripped binary of at most 2.75 MB x86_64 and idle Pss of
-at most 3.7 MB, both marked re-set 2026-12-14. Steve has not yet decided
-on either. About 2.4 to 2.6 MB of the Pss is the executable, which no
-other process maps, so the old 1.6 MB target would need a binary half the
-size. What the measurements below say about each row:
+**The budget rows keep their ratified targets.** The design doc's
+Budgets table marks idle Pss (≤ 1.6 MB), the x86_64 binary (≤ 2.7 MB)
+and own pages (≤ 3.0 MB) as missed by this change, with the measured
+values, and carries 3.7 MB Pss and 2.75 MB x86_64 as proposals awaiting
+Steve's decision. About 2.1 to 2.6 MB of the Pss is the executable,
+which no other process maps, so the 1.6 MB target would need a binary
+half the size. What the measurements below say about each row:
 
-- **Binary ≤ 2.75 MB:** met, with about 29 KB of headroom.
-- **Idle Pss ≤ 3.7 MB:** met in run 1 with little margin (3.4 to
-  3.7 MB mapped; the reviewer measured 3,674 and 3,685 kB). **Not met in
-  run 2** with mapped fonts after cards (4,290 to 4,424 kB). Pss moves with
+- **Binary:** over 2.7 MB; under the proposed 2.75 MB with about 29 KB
+  of headroom.
+- **Idle Pss:** over 1.6 MB everywhere. The proposed 3.7 MB is met in
+  run 1 with little margin (3.4 to 3.7 MB mapped) and in the reviewer's
+  interleaved runs (at most 3,688 kB). **Not met in run 2** with mapped fonts after cards (4,290 to 4,424 kB). Pss moves with
   how many other processes share libc and the loader at that moment: base
   moved up by the same 0.5 to 0.7 MB between the runs. So the row only
   means something compared on one box, side by side with base.
-- **Own pages (executable + anonymous, fonts mapped) ≤ 3.0 MB:** at or
-  over the line. The change reads 2,852 to 3,064 kB (the reviewer:
-  2,976 and 3,056), base 2,672 to 2,852. Most of the gap is executable
-  pages resident at start (+150 to 250 kB even before any card); the
-  glibc-allocator build shows it too, so it is code layout rather than
-  the allocator's own code, but the cause is not isolated. With fonts
-  read the change is well under it (2,792 to 3,032 kB, base 4,048 to
-  4,228).
+- **Own pages (executable + anonymous, fonts mapped) ≤ 3.0 MB:** crossed
+  after cards, level or better at start. In the reviewer's interleaved
+  runs (below) the change reads 2,772 to 2,868 kB at start against base's
+  2,908 to 2,916, and 2,980 to 3,064 after five bursts against 2,928 to
+  2,980. Runs 1 and 2 (2,852 to 3,064 against 2,672 to 2,852) were not
+  interleaved per sample and are superseded on the cause. With fonts read
+  the change is well under it (2,924 to 3,060 kB, base 4,340 to 4,416
+  after cards).
+
+**Where the after-cards gap comes from** (the reviewer's interleaved A/B:
+base `1e00f4ce` against the round-2 head, both under one release `scoot`,
+3 rounds of {0, 1, 5 bursts} x {mapped, read}, each base sample next to
+its head sample; `review-interleaved/`, with `mem-ab.sh`, `mem-ab.log`,
+`smapsum.py` and its output for every dump in `smapsum-all.txt`, kB):
+
+| fonts mapped | executable text (r-xp) | stack | heap | own pages | Pss |
+|---|---|---|---|---|---|
+| base, at start | 2,108-2,120 | 148-156 | 48 | 2,908-2,916 | 3,419-3,500 |
+| change, at start | 2,088 | 132-136 | 48 | 2,772-2,868 | 3,256-3,426 |
+| base, after 1 burst | 2,056-2,120 | 152-156 | 96 | 2,900-2,968 | 3,553-3,567 |
+| change, after 1 burst | 2,148-2,152 | 180-188 | 96 | 3,016-3,028 | 3,564-3,649 |
+| base, after 5 bursts | 2,116-2,120 | 148-152 | 112 | 2,928-2,980 | 3,472-3,588 |
+| change, after 5 bursts | 2,152 | 180-188 | 124-128 | 2,980-3,064 | 3,617-3,688 |
+
+At start the change is lower: less executable text and stack resident.
+After cards it is higher, in three roughly equal parts: executable text
+(+32 to 36 kB: the per-burst load and drop path touches code that base
+runs only at start), stack (+32 to 40 kB: the font now loads from deep
+inside `refresh`, so the stack's high-water mark is deeper) and heap (+12
+to 16 kB). It is not the allocator's own anonymous blocks (48 kB in
+both), not the font mappings (2 in both, same resident pages) and not
+the resolved-path cache (two short paths). Net with mapped fonts, each
+head sample against its base neighbour: at start Pss -3 to -175 kB and
+own pages -40 to -144 kB; after cards Pss +11 to +216 kB (median +68)
+and own pages +4 to +136 kB.
+
+With fonts read the change saves what it was for: Pss at start 4,410 to
+4,442 against 2,956 to 2,985, after cards 4,390 to 4,508 against 2,996
+to 3,176, and anonymous memory 1,800 to 1,864 against 340 to 472. One
+base sample (`read base c0 r2`: Pss 2,457, anonymous 296) was taken
+before that daemon had loaded its font and is left out of these ranges.
 
 **Fonts mapped** (a root-owned `0444` copy on a read-only bind mount, as
 in the Nix store; `run-mapped.sh` in a private mount namespace, kB). Run 1
@@ -710,12 +745,9 @@ round-2 head (`mapped-summary-run2.txt`):
 
 With mapped fonts the change has nothing to save: mapped glyph pages are
 page cache in both. At start the two are level within noise. After cards
-the change reads 0.1 to 0.3 MB higher. In the recorded run-2 pair
-(`smaps/mapped-*-c5-r1.txt`) that is the executable's resident pages
-(2,364 against 2,592 kB) and anonymous memory (424 against 472 kB); the
-font pages are level. The executable's pages are clean and reclaimable.
-The mapping count stays at 2 through five bursts, so loading again reuses
-the mappings.
+the change reads 0.1 to 0.3 MB higher; see "Where the after-cards gap
+comes from" above for its parts. The mapping count stays at 2 through
+five bursts, so loading again reuses the mappings.
 
 **Fonts read, run 2** (`read-summary-run2.txt`, three rounds on the
 round-2 head, kB; `smaps/read-*` are from this run):
@@ -757,7 +789,13 @@ burst, as `build_text` does: 636 to 650 µs on the reviewer's box and 3.5
 to 3.9 ms on a tree of 10,000 font files. The stack now keeps the files
 it resolved (`scootui::font::Resolved`) and walks again only at start and
 when the look's font changes; the test
-`the_looks_family_is_looked_for_once_across_bursts` pins that. The
+`the_looks_family_is_looked_for_once_across_bursts` pins that. A look
+change walks at the reload itself, even with no card showing, and keeps
+only the resolved paths: in round 2 an idle stack left the walk to the
+next card's `Notify`, which the reviewer measured at 4.0 ms median and
+8.1 ms p95 on a 10,000-file tree, over the 3 ms budget. Base also paid
+it at the reload. Pinned by
+`a_new_font_is_looked_for_at_the_reload_even_with_no_card_showing`. The
 toast surface and the center still build their text through
 `build_text` each time they open, as before this change.
 
