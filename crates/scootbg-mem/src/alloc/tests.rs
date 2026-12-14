@@ -3,7 +3,7 @@
 
 use std::alloc::{GlobalAlloc, Layout};
 
-use super::{LargeAlloc, MAP_ALIGN, THRESHOLD, is_mapped};
+use super::{CompactLargeAlloc, LargeAlloc, MAP_ALIGN, THRESHOLD, is_mapped};
 
 const A: LargeAlloc = LargeAlloc;
 
@@ -210,4 +210,63 @@ fn an_impossible_size_is_null_not_a_panic() {
     unsafe { A.dealloc(ptr, small) };
     // SAFETY: as above.
     unsafe { A.dealloc(p2, tiny) };
+}
+
+/// The out-of-line allocator hands out `LargeAlloc`'s blocks: a large one
+/// is its own mapping (so freeing it returns the pages), a small one is
+/// `System`'s, zeroing holds, and a block keeps its contents through
+/// every realloc route and back to free.
+#[test]
+fn the_compact_allocator_routes_as_large_alloc_does() {
+    const C: CompactLargeAlloc = CompactLargeAlloc;
+    let large = layout(THRESHOLD, 16);
+    // SAFETY: non-zero size.
+    let ptr = unsafe { C.alloc(large) };
+    assert!(!ptr.is_null());
+    assert!(is_mapped_block(ptr, THRESHOLD), "not a mapping of its own");
+    // SAFETY: allocated above with `large`.
+    unsafe { C.dealloc(ptr, large) };
+
+    let small = layout(THRESHOLD - 1, 8);
+    // SAFETY: non-zero size.
+    let ptr = unsafe { C.alloc(small) };
+    assert!(!ptr.is_null() && !starts_a_mapping(ptr));
+    // SAFETY: allocated above with `small`.
+    unsafe { C.dealloc(ptr, small) };
+
+    let zeroed = layout(2 * THRESHOLD, 8);
+    // SAFETY: non-zero size.
+    let ptr = unsafe { C.alloc_zeroed(zeroed) };
+    assert!(!ptr.is_null());
+    // SAFETY: `ptr` holds `zeroed.size()` bytes.
+    assert!(
+        unsafe { std::slice::from_raw_parts(ptr, zeroed.size()) }
+            .iter()
+            .all(|&b| b == 0)
+    );
+    // SAFETY: allocated above with `zeroed`.
+    unsafe { C.dealloc(ptr, zeroed) };
+
+    let mut l = layout(100, 8);
+    // SAFETY: non-zero size.
+    let mut ptr = unsafe { C.alloc(l) };
+    // SAFETY: `ptr` holds `l.size()` bytes.
+    unsafe { fill(ptr, l.size()) };
+    for new_size in [THRESHOLD, 4 * THRESHOLD, 10] {
+        let kept = l.size().min(new_size);
+        // SAFETY: `ptr` was allocated with `l`, and `new_size` is non-zero.
+        let new = unsafe { C.realloc(ptr, l, new_size) };
+        assert!(!new.is_null());
+        // SAFETY: the new block holds at least `kept` bytes.
+        assert!(unsafe { holds_pattern(new, kept) }, "-> {new_size}");
+        l = layout(new_size, 8);
+        if is_mapped(l) {
+            assert!(is_mapped_block(new, new_size));
+        }
+        ptr = new;
+        // SAFETY: `ptr` holds `l.size()` bytes.
+        unsafe { fill(ptr, l.size()) };
+    }
+    // SAFETY: allocated (last) with `l`.
+    unsafe { C.dealloc(ptr, l) };
 }

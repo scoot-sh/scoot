@@ -46,7 +46,7 @@ serde_json.workspace = true
 scoot-look.workspace = true
 # The notification center's kept chrome buffer: a memfd mapping, so closing
 # the panel unmaps its pages instead of leaving a freed heap block resident;
-# and the binary's allocator (`LargeAlloc`), so the fonts the card stack
+# and the binary's allocator (`CompactLargeAlloc`), so the fonts the card stack
 # drops at idle go back to the kernel. Already in the tree under scootui
 # (same version), so no new package enters it.
 scootbg-mem.workspace = true

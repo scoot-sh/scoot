@@ -182,3 +182,47 @@ unsafe impl GlobalAlloc for LargeAlloc {
         }
     }
 }
+
+/// [`LargeAlloc`] with every method out of line, for a binary that counts
+/// its size more than one call per allocation:
+/// `#[global_allocator] static A: CompactLargeAlloc = CompactLargeAlloc;`
+///
+/// Under fat LTO an installed allocator is inlined at every allocation and
+/// drop site, with its routing and both paths. In scootnotify that grew the
+/// stripped binary by about 86 KB, 63 KB of it in drop glue; out of line,
+/// each site is one call, as a call to `malloc` or `free` is under
+/// `System`, and the binary grows by about 25 KB. The blocks and their
+/// routing are [`LargeAlloc`]'s exactly: each method only calls it.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CompactLargeAlloc;
+
+// SAFETY: each method forwards its arguments unchanged to the same method
+// of `LargeAlloc`, which upholds `GlobalAlloc`'s contract (above), and
+// returns its result: a block from one of these methods is a `LargeAlloc`
+// block, and every block handed back here came from one.
+unsafe impl GlobalAlloc for CompactLargeAlloc {
+    #[inline(never)]
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller's contract, passed through.
+        unsafe { LargeAlloc.alloc(layout) }
+    }
+
+    #[inline(never)]
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller's contract, passed through.
+        unsafe { LargeAlloc.alloc_zeroed(layout) }
+    }
+
+    #[inline(never)]
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: the caller's contract, passed through: `ptr` came from
+        // this allocator, so from `LargeAlloc`, with `layout`.
+        unsafe { LargeAlloc.dealloc(ptr, layout) }
+    }
+
+    #[inline(never)]
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // SAFETY: the caller's contract, passed through, as in `dealloc`.
+        unsafe { LargeAlloc.realloc(ptr, layout, new_size) }
+    }
+}
