@@ -3,3 +3,13 @@ allowBuilds:
 overrides:
   # GHSA-rj75-hqrm-r3gf: quadratic selector parsing; postcss-nested asks for ^6.1.1.
   postcss-selector-parser: ">=7.1.6"
+  # Hold astro 7.4's markdown pipeline together until a Starlight release
+  # takes @astrojs/markdown-satteri 0.5 (every 0.43.x takes ^0.4.3):
+  # - Starlight's @astrojs/mdx ^8.0.3 would resolve to 8.2.0, which wants
+  #   astro ^7.5 and markdown-satteri 0.5; 8.1.6 matches astro 7.4.
+  # - astro 7.4.14's @astrojs/vite-plugin-astro ^0.1.4 would resolve to 0.1.6,
+  #   which takes @astrojs/internal-helpers 0.14; 0.1.4 shipped with 7.4.14.
+  # One copy of each keeps .mdx and .md pages on one pipeline
+  # (scripts/check-lockfile.mjs). Drop both, and move astro to 7.5, then.
+  "@astrojs/mdx": 8.1.6
+  "@astrojs/vite-plugin-astro": 0.1.4
