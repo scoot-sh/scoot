@@ -28,7 +28,7 @@
 //                                          album art, and only if its bytes
 //                                          equal a file that
 //                                          src/scene/clients/covers/credits.json
-//                                          credits under an allowed licence
+//                                          credits under a free licence
 //                                          (COVER_LICENSES) with a matching
 //                                          sha256 and size
 //
@@ -88,13 +88,6 @@ const COVER_FILE = /^record-[a-z0-9]+(-[a-z0-9]+)*\.(webp|jpe?g)$/
 export const COVERS_DIR = fileURLToPath(new URL("../src/scene/clients/covers/", import.meta.url))
 
 /**
- * The licences a bundled cover photo may carry: public-domain dedications
- * and attribution-only licences (credited in THIRD-PARTY-LICENSES.txt), and
- * the Unsplash License. Never share-alike, non-commercial or no-derivatives.
- */
-export const COVER_LICENSES = ["CC0-1.0", "PDM-1.0", "CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0", "Unsplash"]
-
-/**
  * The licences a look's wallpaper may carry into the public bundle: the
  * free ones (public-domain dedications and attribution-only licences), the
  * ones nix/lib/look-wallpaper-licenses.nix lists beside the lab's and the
@@ -103,6 +96,20 @@ export const COVER_LICENSES = ["CC0-1.0", "PDM-1.0", "CC-BY-2.0", "CC-BY-3.0", "
  * (../addons/looks/) whose wallpaper never enters the bundle.
  */
 export const FREE_WALLPAPER_LICENSES = ["CC0-1.0", "PDM-1.0", "CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0"]
+
+/**
+ * The licences a bundled cover photo may carry: the free ones, as for a
+ * shipped look's wallpaper (credited in THIRD-PARTY-LICENSES.txt). Every
+ * cover enters the public bundle, so the Unsplash License never qualifies.
+ */
+export const COVER_LICENSES = FREE_WALLPAPER_LICENSES
+
+/**
+ * The licences a look's credits.json may name: the free ones, and the
+ * Unsplash License for an add-on look (evergreen), whose wallpaper
+ * shippedWallpapersChecked keeps out of the bundle.
+ */
+export const CREDIT_LICENSES = [...FREE_WALLPAPER_LICENSES, "Unsplash"]
 
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex")
 
@@ -205,7 +212,7 @@ export function lookCredits(dir, credits) {
   for (const k of ["page", "original", "licenseUrl"]) if (!https(credits?.[k])) bad.push(`${k} must be an https URL`)
   if (!Array.isArray(credits?.evidence) || !credits.evidence.length || !credits.evidence.every(https)) bad.push("evidence must list the https pages that show the licence")
   if (!Array.isArray(credits?.transforms) || !credits.transforms.length || !credits.transforms.every(text)) bad.push("transforms must say what was done to the original")
-  if (!COVER_LICENSES.includes(credits?.license)) bad.push(`licence ${JSON.stringify(credits?.license)} is not one of ${COVER_LICENSES.join(", ")}`)
+  if (!CREDIT_LICENSES.includes(credits?.license)) bad.push(`licence ${JSON.stringify(credits?.license)} is not one of ${CREDIT_LICENSES.join(", ")}`)
   const files = Array.isArray(credits?.files) ? credits.files : null
   if (!files || !files.length) bad.push("files must list each wallpaper file")
   if (bad.length) return { hashes, errors: [`${at}: ${bad.join("; ")}`], license }
