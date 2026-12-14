@@ -17,8 +17,8 @@
 // toolchain they are the same pixels): premultiplied alpha, the add blend
 // and a part-resolution layer's stretch composite as the SVG does.
 // CI's GL determinism job (lab-gl) runs it with the pinned Chromium
-// (nixpkgs', from the flake) whenever the wallpaper renderer, the test
-// scenes or this harness change; run it yourself after touching
+// (nixpkgs', from the flake) whenever the wallpaper renderer, its scenes
+// (gl-determinism-scenes.ts) or this harness change; run it yourself after touching
 // src/wallpaper/gl/, src/wallpaper/chain/, src/wallpaper/filters.ts or the
 // scenes.
 //
@@ -34,11 +34,14 @@
 //           seeded noise) appended, as `<scene> +chain`, and with a chain
 //           that reads the G-buffer (an outline from it and a layer scope),
 //           as `<scene> +ids`, whose resolved ID raster is hashed too: the
-//           runner itself. A scene's own chain (Stipple dusk's quantize) is
-//           checked without the flag.
+//           runner itself. A scene's own chain (chain-shipped's and
+//           terrain-snowfield-ids') is checked without the flag.
 //
-// Scenes default to every library scene (tests/fixtures/scenes/library/*.scene.json); a name
-// that is a look (../looks/<name>) checks that look's own scene. The browser
+// Scenes default to every scene in scripts/gl-determinism-scenes.ts: small
+// hand-written inputs that between them draw every layer kind, shader
+// program, terrain shape and style, and shipped style stage (a vitest test
+// keeps that true); a name that is a look (../looks/<name>) checks that
+// look's own scene. The browser
 // is the bake's (scripts/bake.cjs): WebGL on SwiftShader (refused otherwise,
 // before any GL job), the 2D canvas on the CPU. CHROME names a Chromium
 // binary if Playwright's own is not installed. Exits 1 on any difference.
@@ -101,7 +104,6 @@ const CHAIN_IDS = [
 ]
 
 const LOOKS = path.join(__dirname, "..", "..", "looks")
-const SCENES = path.join(__dirname, "..", "tests", "fixtures", "scenes", "library")
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16)
 
 async function main() {
@@ -115,7 +117,8 @@ async function main() {
   const styles = args.includes("--styles")
   const flagValues = new Set(["--looks", "--size"].map(valueOf).filter(Boolean))
   const names = args.filter((a) => !a.startsWith("--") && !flagValues.has(a))
-  const library = fs.readdirSync(SCENES).filter((f) => f.endsWith(".scene.json")).map((f) => f.replace(/\.scene\.json$/, ""))
+  const { GL_DETERMINISM_SCENES } = await import("./gl-determinism-scenes.ts")
+  const library = Object.keys(GL_DETERMINISM_SCENES)
   const scenes = names.length ? names : library
   const { parse } = require("smol-toml")
   const { validateSpec } = await import("../src/wallpaper/spec.ts")
@@ -130,8 +133,7 @@ async function main() {
   const specOf = (name) => {
     const suffix = name.endsWith(SUFFIX) ? SUFFIX : name.endsWith(IDS) ? IDS : ""
     const base = name.slice(0, name.length - suffix.length)
-    const file = library.includes(base) ? path.join(SCENES, `${base}.scene.json`) : path.join(LOOKS, base, "wallpaper.scene.json")
-    const raw = JSON.parse(fs.readFileSync(file, "utf8"))
+    const raw = library.includes(base) ? GL_DETERMINISM_SCENES[base] : JSON.parse(fs.readFileSync(path.join(LOOKS, base, "wallpaper.scene.json"), "utf8"))
     let v = validateSpec(raw)
     if (v.spec && suffix === SUFFIX) {
       v = validateSpec({ ...raw, grain: 0, style: CHAIN })
@@ -873,7 +875,7 @@ async function sharedChecks(bundle, { renderSpec, defaultGeometry, validateSpec,
       console.log(`${okPool ? "ok  " : "FAIL"}  ID targets pooled: the first draw made ${pool.made}, the second ${pool.again} (${pool.kept} kept), pixels ${pool.first === pool.second ? "the same" : `${pool.first} then ${pool.second}`}`)
     }
 
-    // 5. The direct composite of what no library scene has, against the lossless data-URL embed: an added layer at
+    // 5. The direct composite of what no default scene has, against the lossless data-URL embed: an added layer at
     // half resolution and a quarter-resolution one over it (the SVG stretches a blended image in a layer of its own);
     // and a terrain whose style chain reads the G-buffer (its ID bitmap drawn first, the color layer composited).
     {
