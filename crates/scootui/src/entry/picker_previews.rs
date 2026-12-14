@@ -158,6 +158,7 @@ fn write_picker_previews() {
                 picker.key(KEY_DOWN, none, "");
             }
             let mut painter = UserPickerPainter::new(look.style, SCALE);
+            picker.prepare_login_lines(&painter, &text);
             image(&dir, name, &look, wh, |canvas| {
                 painter.paint(canvas, &mut text, &picker, &UserPickerView::default(), m, m);
             });

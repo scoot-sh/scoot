@@ -1,5 +1,5 @@
 {
- "comment": "userRows (lab/src/scene/auth/user-rows.ts) and scootui's UserPicker::set_users read these cases: each user is [login, full name], each row [title, login line, cut login line]; a row of two has a cut line equal to its login line.",
+ "comment": "userRows (lab/src/scene/auth/user-rows.ts) and scootui's UserPicker::set_users read these cases: each user is [login, full name], each row [title, login line, cut login line]; a row of two has a cut line equal to its login line. An expected null means two rows would draw the same login line, so the picker lists nobody and offers the typed name.",
  "cases": [
   {
    "name": "a name equal to another user's login is caught when that user has a name of their own",
@@ -384,12 +384,10 @@
    "expected": [
     [
      "Same",
-     "xxxxxx\u2026xx1",
      "xxxxxx\u2026xx1"
     ],
     [
      "Same",
-     "xxxxxx\u2026xx2",
      "xxxxxx\u2026xx2"
     ]
    ]
@@ -443,22 +441,22 @@
     [
      "Same",
      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1",
-     "xxxxxx\u2026xxax\u2026xx1"
+     "xxxxxx\u2026xxa\u2026xx1"
     ],
     [
      "Same",
      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1",
-     "xxxxxx\u2026xxbx\u2026xx1"
+     "xxxxxx\u2026xxb\u2026xx1"
     ],
     [
      "Same",
      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2",
-     "xxxxxx\u2026xxax\u2026xx2"
+     "xxxxxx\u2026xxa\u2026xx2"
     ],
     [
      "Same",
      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2",
-     "xxxxxx\u2026xxbx\u2026xx2"
+     "xxxxxx\u2026xxb\u2026xx2"
     ]
    ]
   },
@@ -482,7 +480,6 @@
     ],
     [
      "Ada",
-     "",
      ""
     ]
    ]
@@ -502,12 +499,10 @@
    "expected": [
     [
      "Same",
-     "xxxxxxxxxxxxxxxxxxxx\u2026",
      "xxxxxxxxxxxxxxxxxxxx\u2026"
     ],
     [
      "Same",
-     "xxxxxx\u2039U+2026\u203axx1",
      "xxxxxx\u2039U+2026\u203axx1"
     ]
    ]
@@ -527,15 +522,65 @@
    "expected": [
     [
      "Root",
-     "aaaaaaaaaaaaaaaaaaaa\u2026",
      "aaaaaaaaaaaaaaaaaaaa\u2026"
     ],
     [
      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2026",
-     "mallory",
      "mallory"
     ]
    ]
+  },
+  {
+   "name": "rows that run out of room before they differ fall back to typed",
+   "users": [
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaa",
+     "Same"
+    ]
+   ],
+   "expected": null
+  },
+  {
+   "name": "escape-heavy rows whose lines overflow fall back to typed",
+   "users": [
+    [
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b",
+     "Same"
+    ],
+    [
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200c",
+     "Same"
+    ],
+    [
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200c\u200b",
+     "Same"
+    ],
+    [
+     "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200c\u200c",
+     "Same"
+    ]
+   ],
+   "expected": null
   }
  ]
 }

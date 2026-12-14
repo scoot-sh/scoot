@@ -319,6 +319,13 @@ fn the_shared_user_rows_fixture_holds() {
             .iter()
             .map(pair)
             .collect();
+        let p = UserPicker::listed(users.iter().map(|(l, n)| (l.as_str(), n.as_str())));
+        // `null`: two rows would draw alike, so the picker is typed.
+        if case["expected"].is_null() {
+            assert_eq!(p.mode(), PickerMode::Typed, "{name}");
+            assert!(p.lines_alike(), "{name}");
+            continue;
+        }
         // [title, login line, cut line]; a row of two cuts to its line.
         let expected: Vec<(String, String, String)> = case["expected"]
             .as_array()
@@ -332,7 +339,6 @@ fn the_shared_user_rows_fixture_holds() {
                 (title, sub, cut)
             })
             .collect();
-        let p = UserPicker::listed(users.iter().map(|(l, n)| (l.as_str(), n.as_str())));
         let rows: Vec<(String, String, String)> = p
             .users()
             .iter()

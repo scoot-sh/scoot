@@ -3,7 +3,8 @@
 // The identity is always the raw login; the title and the login line under
 // it are for display only.
 
-import { codePoints, cutLoginLine, loginPoints } from "./login-line"
+import { USER_NAME_MAX } from "../../tokens/auth"
+import { codePoints, cutLoginLine, endCut, LINE_SIZE, loginPoints } from "./login-line"
 import { boundText, BOUNDS, headBytes, nameKey, revealText } from "./text"
 import type { AuthUser } from "./types"
 
@@ -22,6 +23,14 @@ export interface UserRow {
   /** The login line cut to fit the row (login-line.ts), keeping where it differs from every other flagged login; drawn where `sub` is too wide. */
   cut: string
 }
+
+export interface FittedRow extends UserRow {
+  /** The login line as drawn: `sub` where it fits the row, else `cut`, cut again at its end if even that is too wide; "" when `sub` is. */
+  line: string
+}
+
+/** A line's width with every character one em of the line's size: what the picker fits with before it can measure text. */
+export const emWidth = (line: string, size = LINE_SIZE) => size * [...line].length
 
 /** Bounded text that draws nothing but, at most, a cut's ellipsis. */
 const drawsNothing = (bounded: string) => !nameKey(bounded.replace(/…+$/u, ""))
@@ -59,3 +68,30 @@ export function userRows(users: readonly Pick<AuthUser, "user" | "name">[]): Use
     return { title: r.title, sub: r.revealed === "" || r.revealed.endsWith("…") ? cut : r.revealed, cut }
   })
 }
+
+/**
+ * The lines `rows` draw in a row `room` wide as `measure` measures a line
+ * (the twin of UserPicker::fit_login_lines): the whole line where it fits,
+ * else its cut line, cut again at its end where even that is too wide. Null
+ * when two flagged rows would draw the same line, or one draws none: the
+ * picker then lists nobody and offers the typed name.
+ */
+export function fitLines(rows: readonly UserRow[], room: number, measure: (line: string) => number): FittedRow[] | null {
+  const seen = new Set<string>()
+  const out: FittedRow[] = []
+  for (const r of rows) {
+    if (!r.sub) {
+      out.push({ ...r, line: "" })
+      continue
+    }
+    const line = measure(r.sub) <= room ? r.sub : endCut(r.cut, room, measure)
+    // A line that is only the cut's "…" tells nobody apart.
+    if (!line.replace(/…+$/u, "") || seen.has(line)) return null
+    seen.add(line)
+    out.push({ ...r, line })
+  }
+  return out
+}
+
+/** The rows the picker lists, fitted with every character one em (as UserPicker::set_users does), or null when two would draw alike. */
+export const pickerList = (users: readonly Pick<AuthUser, "user" | "name">[]) => fitLines(userRows(users), USER_NAME_MAX, (l) => emWidth(l))
