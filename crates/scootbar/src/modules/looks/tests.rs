@@ -259,13 +259,10 @@ fn an_apply_with_no_scoot_is_refused() {
 
 #[test]
 fn resolve_on_path_finds_the_first_executable() {
-    use std::os::unix::fs::PermissionsExt as _;
     let first = scratch("path-first");
     let second = scratch("path-second");
     let stub = second.path().join("scoot");
-    std::fs::write(&stub, "#!/bin/sh\n").expect("a stub scoot");
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-        .expect("an executable stub");
+    scoot_rt::test_support::write_executable(&stub, "#!/bin/sh\n").expect("a stub scoot");
     // A non-executable namesake earlier on PATH is skipped.
     std::fs::write(first.path().join("scoot"), "#!/bin/sh\n").expect("a dull scoot");
     let mut path = first.path().as_os_str().to_owned();

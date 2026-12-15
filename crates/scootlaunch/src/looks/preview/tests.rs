@@ -84,15 +84,12 @@ fn without_scoot_an_apply_is_a_refusal_not_a_panic() {
 fn a_failing_apply_reports_its_error_line() {
     let dir = tempfile::tempdir().expect("tmp");
     let fake = dir.path().join("scoot");
-    std::fs::write(&fake, "#!/bin/sh\necho 'note: something' >&2\necho \"error: cannot apply \\`$3\\`: nope\" >&2\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    scoot_rt::test_support::write_executable(&fake, "#!/bin/sh\necho 'note: something' >&2\necho \"error: cannot apply \\`$3\\`: nope\" >&2\nexit 1\n").unwrap();
     let mut runner = Runner::new(Some(fake), None);
     let error = runner.run(want("linen", None), false).expect_err("fails");
     assert!(error.contains("cannot apply `linen`"), "{error}");
     let ok = dir.path().join("ok");
-    std::fs::write(&ok, "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(&ok, std::fs::Permissions::from_mode(0o755)).unwrap();
+    scoot_rt::test_support::write_executable(&ok, "#!/bin/sh\nexit 0\n").unwrap();
     let mut runner = Runner::new(Some(ok), None);
     runner.start(want("linen", None), false).expect("starts");
     assert!(runner.fd().is_some() || runner.needs_ticks());

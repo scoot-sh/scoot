@@ -1178,7 +1178,7 @@ fn curl_argv_pins_without_redirects() {
     std::fs::write(&body, PNG).expect("canned bytes");
     // The fake curl records "$@" one per line, then copies the canned
     // bytes to whatever `--output` named.
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         bin.join("curl"),
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"--output\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\ncp \"{}\" \"$out\"\n",
@@ -1187,15 +1187,6 @@ fn curl_argv_pins_without_redirects() {
         ),
     )
     .expect("a fake curl");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut perms = std::fs::metadata(bin.join("curl"))
-            .expect("fake metadata")
-            .permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(bin.join("curl"), perms).expect("an executable fake");
-    }
     let curl = CurlFetcher::explicit(bin.join("curl"));
     let out = root.path().join("out.png");
     curl.fetch(

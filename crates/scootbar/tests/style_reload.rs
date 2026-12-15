@@ -252,7 +252,7 @@ fn a_reload_retries_a_module_left_out_as_unavailable() {
     let fifo = session.runtime_dir().join("netns-trigger");
     let ack = session.runtime_dir().join("netns-ack");
     let inner = session.runtime_dir().join("netns-inner.sh");
-    fs::write(
+    scoot_rt::test_support::write_executable(
         &inner,
         format!(
             "#!/bin/sh\n( read _ < \"{fifo}\" && ip link add dummy0 type dummy && ip link set dummy0 up && echo up > \"{ack}\" ) &\nexec {bin} \"$@\"\n",
@@ -263,7 +263,7 @@ fn a_reload_retries_a_module_left_out_as_unavailable() {
     )
     .unwrap();
     let wrapper = session.runtime_dir().join("netns-bar.sh");
-    fs::write(
+    scoot_rt::test_support::write_executable(
         &wrapper,
         format!(
             "#!/bin/sh\nexec unshare -Urn sh {} \"$@\"\n",
@@ -271,10 +271,6 @@ fn a_reload_retries_a_module_left_out_as_unavailable() {
         ),
     )
     .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    for script in [&inner, &wrapper] {
-        fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let out = Command::new("mkfifo").arg(&fifo).output().unwrap();
     assert!(
         out.status.success(),

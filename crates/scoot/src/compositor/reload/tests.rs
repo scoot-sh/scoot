@@ -1981,14 +1981,11 @@ fn a_failed_spawn_runs_once_its_program_appears() {
         "missing program: refused, not applied: {first:?}"
     );
 
-    fs::write(&program, format!("#!/bin/sh\ntouch {}\n", marker.display()))
-        .expect("a probe program");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755))
-            .expect("an executable probe program");
-    }
+    scoot_rt::test_support::write_executable(
+        &program,
+        format!("#!/bin/sh\ntouch {}\n", marker.display()),
+    )
+    .expect("a probe program");
 
     let second = fixture.reload();
     assert!(

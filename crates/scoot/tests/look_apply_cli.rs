@@ -37,7 +37,7 @@ fn stub_fc_match_dir(scratch: &Scratch) -> PathBuf {
     let dir = scratch.dir.join("bin");
     std::fs::create_dir_all(&dir).expect("a stub bin dir");
     let stub = dir.join("fc-match");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &stub,
         format!(
             r#"#!/bin/sh
@@ -67,12 +67,6 @@ esac
         ),
     )
     .expect("a stub fc-match");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("an executable stub");
-    }
     dir
 }
 
@@ -84,7 +78,7 @@ esac
 /// instead of applying.
 fn stub_fuzzel_menu(bin: &std::path::Path) {
     let stub = bin.join("fuzzel");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &stub,
         r#"#!/bin/sh
 mode="${STUB_FUZZEL:-unset}"
@@ -111,12 +105,6 @@ esac
 "#,
     )
     .expect("a stub fuzzel");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("an executable stub");
-    }
 }
 /// A real, loadable font file for the stub to answer, found without
 /// fontconfig: first the host `fc-match` (the normal case), then a direct

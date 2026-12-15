@@ -133,7 +133,7 @@ impl Rig {
         let font_file = session.font();
         let stub_dir = session.scratch.0.join("stub-bin");
         fs::create_dir_all(&stub_dir).unwrap();
-        fs::write(
+        scoot_rt::test_support::write_executable(
             stub_dir.join("fc-match"),
             format!(
                 "#!/bin/sh\n\
@@ -150,12 +150,6 @@ impl Rig {
             ),
         )
         .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            fs::set_permissions(stub_dir.join("fc-match"), fs::Permissions::from_mode(0o755))
-                .unwrap();
-        }
         let file = session.scratch.0.join("bar.toml");
         fs::write(&file, bar_toml()).unwrap();
         let mut path = stub_dir.into_os_string();

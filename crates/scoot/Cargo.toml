@@ -155,6 +155,11 @@ xcursor = "0.3"
 # it), so this adds a direct dependency, not a crate.
 libc = "0.2"
 
+[dev-dependencies]
+# `write_executable` for the tests' stand-in scripts: written outside this
+# process, so a fork in another test thread cannot make them "Text file busy".
+scoot-rt = { workspace = true, features = ["test-support"] }
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The counting allocator behind the window switcher's zero-allocation pins
 # (compositor/switcher/tests): the workspace's own crate, already a

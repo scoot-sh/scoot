@@ -49,9 +49,7 @@ exit "$(cat "$d/status" 2>/dev/null || echo 0)"
             dir = dir.path().display()
         );
         let path = dir.path().join("scootbg");
-        fs::write(&path, script).expect("the stub");
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+        scoot_rt::test_support::write_executable(&path, script).expect("the stub");
         Self { dir }
     }
 

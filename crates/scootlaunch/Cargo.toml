@@ -73,6 +73,9 @@ svg = ["dep:resvg"]
 # Scratch dirs as `TempDir` guards in the index tests: the same version
 # scootbar's tests carry (same lock entry, MIT OR Apache-2.0).
 [dev-dependencies]
+# `write_executable` for the tests' stand-in scripts: written outside this
+# process, so a fork in another test thread cannot make them "Text file busy".
+scoot-rt = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 # PNG fixtures in the icon tests: the same version scootui decodes
 # with (same lock entry), test-only, never in the shipped binary.

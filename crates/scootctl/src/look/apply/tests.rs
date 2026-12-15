@@ -2443,16 +2443,11 @@ fn a_missing_font_family_refuses_despite_a_fallback_file() {
         .expect("a stub dir");
     let dir = _stub_dir.path();
     let stub = dir.join("fc-match");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &stub,
         "#!/bin/sh\nif [ \"$1\" = \"--format=%{file}\\n\" ]; then echo \"/fonts/fallback.otf\"; else echo \"Fallback Family\"; fi\n",
     )
     .expect("a stub");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
     let checks = ProdChecks::with_fc_match(stub);
     let _ = checks;
     let refusal = checks
@@ -5540,10 +5535,8 @@ fn lurking_grandchild_is_killed_with_its_group() {
     let fixture = fixture("targets-group-kill");
     let marker = format!("scoot-reload-probe-{}-group.sh", std::process::id());
     let script = fixture._root.join(&marker);
-    std::fs::write(&script, "#!/bin/sh\nsleep 8\n").expect("a probe script");
-    #[cfg(unix)]
-    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("a runnable probe script");
+    scoot_rt::test_support::write_executable(&script, "#!/bin/sh\nsleep 8\n")
+        .expect("a probe script");
     write_target(
         &fixture.config,
         "kitty-colors",

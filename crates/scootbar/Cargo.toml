@@ -147,6 +147,9 @@ png = { version = "0.18", optional = true }
 # over its IPC, sway's through a small wlr-screencopy client into a memfd.
 # Dev-only: none of it reaches the binary's dependency tree.
 [dev-dependencies]
+# `write_executable` for the tests' stand-in scripts: written outside this
+# process, so a fork in another test thread cannot make them "Text file busy".
+scoot-rt = { workspace = true, features = ["test-support"] }
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs", "pipe", "time"] }
 base64.workspace = true
 png = "0.18"

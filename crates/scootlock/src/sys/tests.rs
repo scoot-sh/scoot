@@ -1,5 +1,4 @@
 use std::ffi::{CStr, CString};
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use super::pam::{self, NoteKind, PAM_MAX_NUM_MSG, converse_for_test};
@@ -319,7 +318,7 @@ pub(crate) fn exec_service(
     let m = modules.display();
     let (dir, confdir) = service("exec", "");
     let script = dir.join("check.sh");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &script,
         format!(
             "#!{}\nIFS= read -r -d '' pw\n[ \"$pw\" = '{password}' ]\n",
@@ -327,7 +326,6 @@ pub(crate) fn exec_service(
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
         dir.join("test"),
         format!(
