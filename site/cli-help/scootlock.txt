@@ -1,0 +1,28 @@
+scootlock: lock the session until the user's password is accepted.
+
+Usage: scootlock [--font PATH] [--ready-fd FD] [--output NAME]
+       scootlock --help | --version
+
+Locks every output through ext-session-lock-v1 at once and checks the
+password through PAM (service `scootlock`: /etc/pam.d/scootlock, or
+security.pam.services.scootlock on NixOS). If scootlock dies while
+locked, the session stays locked; run it again to unlock.
+
+Options:
+  --font PATH     The font file for the text (default: the look's font)
+  --ready-fd FD   Once the session is locked and the lock screen is shown
+                  on every output (or 2 s after the lock, if an output
+                  shows nothing), write a newline to FD (3 or more) and
+                  close it. Nothing is written if it never locks.
+  --output NAME   Show the password field on the output named NAME
+                  (as `scoot msg outputs` names it), whichever output
+                  has the keyboard. Without it, or when no output has
+                  that name (or it is unplugged or its screen is off),
+                  the field is on the output with the keyboard, else
+                  the first lit output.
+  --help          Print this help
+  --version       Print the version
+
+Exit status: 0 unlocked; 1 did not lock (stopped before asking for the
+lock); 2 bad command line; 3 another locker holds the lock;
+4 stopped after asking for the lock (the session stays locked).

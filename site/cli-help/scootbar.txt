@@ -1,0 +1,351 @@
+scootbar -- status bar for Wayland
+
+A bar on every output, reserving its space, with workspaces and a clock.
+
+USAGE:
+    scootbar daemon [OPTIONS]
+    scootbar daemon --check [OPTIONS]
+    scootbar daemon --help
+    scootbar msg COMMAND
+    scootbar msg --help
+    scootbar --version
+    scootbar --help [--json]
+    scootbar help [daemon|msg|--json]
+
+COMMANDS:
+    daemon     run the bar on this Wayland display's outputs (every one, by default)
+    msg        ask the running daemon: query, reload, hide, show, toggle, version, kill, set
+
+EXAMPLES:
+    scootbar daemon --left workspaces --center clock --right window-title
+scootbar daemon --check
+    scootbar msg query
+    scootbar msg set build-state '{"text": "ok"}'
+EXIT CODES:
+    0  success: the reply is on stdout (help and --version count)
+    1  the run failed: a bad file, no daemon, a refused value
+    2  usage error: an unknown command, flag or value (the error names it)
+
+ENVIRONMENT:
+    WAYLAND_DISPLAY  the compositor to show the bar on
+    XDG_RUNTIME_DIR  where the control socket lives (scootbar-DISPLAY.sock)
+    XDG_CONFIG_HOME  where bar.toml lives (~/.config/scoot/bar.toml by default)
+
+SEE ALSO:
+    `scootbar help daemon`, `scootbar help msg`, `scootbar --help --json`
+    docs: https://www.scoot.sh/scootbar/cli.md
+    agents start at https://www.scoot.sh/llms.txt
+scootbar daemon -- run the bar
+
+USAGE:
+    scootbar daemon [OPTIONS]
+    scootbar daemon --check [OPTIONS]
+
+Connects to the compositor named by $WAYLAND_DISPLAY, which must support
+wlr-layer-shell, and gives every output (or the ones --outputs names) a bar:
+a layer surface (top, by default) along one edge (namespace "scootbar") that
+reserves its height, so windows are arranged beside it, unless told to float
+over them. Outputs plugged in later get one too, and an output unplugged
+takes its bar with it; with no outputs at all it waits for one.
+It draws at each output's real device pixels, fractional scales included,
+and only when something changed. Idle, it wakes twice a minute: the
+clock's tick, and the compositor's release of the frame the tick replaced
+(one per frame, for any wl_shm client); with no module placed, never.
+A workspace change redraws the workspaces module once.
+
+Outputs:
+    --outputs LIST       all (the default) or comma-separated connector names,
+                         like DP-1,eDP-1: only those outputs get a bar. One
+                         plugged in later gets one if it is listed; one that
+                         leaves loses its bar. The config file also sets a
+                         bar's edge, layer, exclusive, height, margin and
+                         module lists per output, in [output."NAME"] tables
+                         (see site/src/content/docs/scootbar/cli.md); those win over the
+                         flags below for that output
+
+The bar:
+    --edge EDGE          top (the default) or bottom
+    --layer LAYER        bottom (behind windows), top (the default: in front of
+                         windows, hidden by a fullscreen one) or overlay (in
+                         front of everything, fullscreen windows included)
+    --exclusive BOOL     true (the default: reserve the bar's height, so
+                         windows are arranged beside it) or false (float over
+                         the windows, reserving nothing)
+    --height N           the bar's height in logical pixels, 1 to 1024
+                         (default 28)
+    --margin M           space between the bar and the output's edges, in
+                         logical pixels, as in CSS: ALL, VERTICAL,HORIZONTAL,
+                         TOP,HORIZONTAL,BOTTOM or TOP,RIGHT,BOTTOM,LEFT, each
+                         0 to 1024 (default 0). Windows keep clear of the bar
+                         and of the margin on its edge; the margin on the
+                         opposite edge does nothing
+    --background COLOR   the bar's color, '#rrggbb' (default '#1e1e2e');
+                         quote it, since the shell reads '#' as a comment
+    --foreground COLOR   the text's color (default '#cdd6f4')
+
+Text:
+    --font PATH          a .ttf or .otf file. Without it, the first of a few
+                         well-known files (DejaVu Sans, Noto Sans) found; with
+                         none, it refuses to start (a bar with no module
+                         placed needs none)
+    --font-size N        the text's size (the em) in logical pixels, 1 to 256
+                         (default 14)
+    Fallback fonts (`bar.fallback-fonts`) and a clock icon (`clock.icon`, a
+    glyph; `clock.icon-path`, SVG path data; `clock.icon-image`, a PNG, in a
+    build with the icon-image feature) are config-file only; see
+    site/src/content/docs/scootbar/cli.md.
+
+Modules:
+    --left IDS           the modules along the left, center and right,
+     --center IDS         comma-separated, in order (default: the clock in
+     --right IDS          the center). Giving any of the three sets the whole
+                           layout: a section not given is empty. A `|` entry
+                           marks where a separator goes: that section then
+                           draws only there, and a list with none draws every
+                           gap, as before.
+                           Modules: battery, bluetooth, brightness, clock, looks, media,
+            microphone, minimap, network, power, tray, volume, window-title, workspaces
+     --padding N          logical pixels either side of each module, 0 to 1024
+                           (default 8)
+     --spacing N          logical pixels between neighbouring modules, 0 to
+                           1024 (default 0)
+     --clock-format FMT   the clock, as strftime (default '%-I:%M %P', which
+                           shows 3:07 pm; '%H:%M' for 15:07). Specifiers:
+                           %H %I %k %l %M %S %p %P %a %A %b %h %B %d %e %m %j
+                           %y %Y %u %w %Z %z %R %T %F %D %%, and the flags -
+                           (no padding), _ (spaces) and 0 (zeros). With %S or
+                           %T it ticks every second, else once a minute. The
+                           zone is $TZ's, else /etc/localtime's
+Battery (the battery module):
+    the batteries' charge in percent (`combine` by default, the mean, or
+    the first with batteries = "first"), warn at or below
+    battery.warn-below (default 20) and urgent at or below
+    battery.urgent-below (default 10), with battery.on-low run once per
+    downward crossing of the urgent one, with an icon per level when
+    configured (battery.icon takes one glyph or 5 for the charge levels;
+    battery.icon-charging and battery.icon-full for those states;
+    battery.show-text = false draws only the icon). Woken by the kernel's
+    uevents, and re-read once a minute while discharging for drivers whose
+    capacity steps are silent. Nothing is shown where there is no battery
+Workspaces (the workspaces module):
+    one number per workspace of the output the bar is on, the active one
+    marked; a click on a number shows that workspace. Nothing is shown
+    where the compositor has no ext-workspace-v1, and clicks do nothing
+    where it has no wl_seat
+Window title (the window-title module):
+    the focused window's title on the output the bar is on (its app id
+    after it, with window-title.show-app-id), cut with an ellipsis past
+    window-title.max-width, with a static icon before it when configured
+    (window-title.icon; window-title.show-text = false draws only the
+    icon); a click focuses it, a middle click closes it
+    with window-title.allow-close. Nothing is shown where the compositor
+    has no wlr-foreign-toplevel-management-v1, and clicks do nothing where
+    it has no wl_seat
+Column minimap (the minimap module):
+    the current workspace's columns on the output the bar is on, as blocks
+    in a capsule (minimap.max-width wide), each as wide as its column, the
+    focused one in the accent (minimap.active-color), the part on screen
+    outlined, stacked windows as segments (minimap.stack); an empty
+    workspace keeps the capsule's room with nothing drawn in it unless
+    minimap.show-empty = false. A
+    click focuses a column, scrolling steps through them. Needs scoot: it
+    subscribes to scoot's columns event, and is unavailable elsewhere
+Volume (the volume module):
+    the default sink's level in percent, dimmed while muted, with an icon
+    for the level (muted, low, medium, high); a scroll changes it by
+    volume.step percent (default 5) up to volume.max-volume (default 100,
+    full scale), a click toggles mute, a right click runs the mixer
+    command the config binds; bind a click to "popup" (on-click =
+    "popup") for a slider under the module instead. Nothing is shown
+    where no sound server runs
+Microphone (the microphone module):
+    the default source's level and mute, sharing the volume module's
+    options under [microphone]: a scroll changes it, a click toggles mute.
+    Nothing is shown where no sound server runs
+Network (the network module):
+    the default route's interface (or network.interface), by name when it
+    is ethernet, the SSID when it is WiFi, VPN when it is
+    a tunnel, and offline when it has no address, with an icon per state
+    when configured (network.icon-ethernet, network.icon-wifi,
+    network.icon-vpn and network.icon-offline, falling back to
+    network.icon; network.icon-wifi takes one glyph or 4 for the signal
+    levels; network.show-text = false draws only the icon); a click
+    opens the picker
+    (network.menu-command with the scan's SSIDs on stdin), or the native
+    list with on-click = "popup" (network.connect-command with the SSID
+    as its last argument). Nothing is
+    shown where the machine has no network interface
+Brightness (the brightness module):
+    the panel backlight's level in percent (brightness.device names it
+    where the machine has several); a scroll changes it by brightness.step
+    percent (default 5), and `set` takes the absolute percent, never below
+    the raw floor that keeps the panel lit, with an icon per level when
+    configured (brightness.icon takes one glyph or 4 for the levels;
+    brightness.show-text = false draws only the icon). Writes need permission (a udev
+    rule for the backlight class or the video group grants it), and are refused naming that
+    without it. Nothing is shown where the machine has no backlight
+Tray (the tray module):
+    the StatusNotifierItem watcher and host: applications' icons at exact
+    device pixels, a click activates, a middle click secondarily, a scroll
+    scrolls; its actions (`activate N`, `secondary N`, `wheel-up N`,
+    `wheel-down N`) take the item index. The bar owns the
+    watcher name when free and hosts against whoever does otherwise.
+    A right click (or `menu N`) opens an item's menu in a popup: the bar reads
+    it over DBusMenu, a row click selects, a submenu row opens a level. Menu
+    icons are not drawn, and menus need the `popup` feature. Nothing is shown
+    where no item is registered.
+Media (the media module):
+    what the players on the session bus (MPRIS) are playing: artist - title
+    with a play or pause icon (dimmed while paused), cut to media.max-width
+    (default 320 logical pixels), with an icon per state when configured
+    (media.icon-playing and media.icon-paused, falling back to media.icon;
+    media.show-text = false draws only the icon). A click plays or pauses, a right click or
+    a scroll down skips to the next track, a middle click or a scroll up to
+    the previous one; its actions are `play-pause`, `next` and `previous`.
+    Of several players the one named by media.player is shown if it is
+    playing or paused, else the one that started playing last; a stopped
+    player shows nothing. Nothing is shown with no player, and nothing is
+    polled
+Bluetooth (the bluetooth module):
+    the adapter's power and the connected devices over BlueZ (the system
+    bus): the first connected device's name with its charge when BlueZ
+    reports one, `on` while an adapter is powered with nothing connected,
+    and `off` while every adapter is off, with an icon per state when
+    configured (bluetooth.icon-off, bluetooth.icon-on and
+    bluetooth.icon-connected, falling back to bluetooth.icon;
+    bluetooth.show-text = false draws only the icon). A click toggles the
+    first adapter's power; its actions are `toggle` and `menu`, the picker
+    (bluetooth.menu-command with the device list on stdin). Nothing is
+    shown with no adapter or no BlueZ, and nothing is polled
+Power (the power module):
+    lock, log out, suspend, reboot and shut down from a popup menu with
+    a confirm step (bind a click to "popup" with on-click = "popup"):
+    the first click on a row arms it, the second performs it. Lock runs
+    power.lock-command (hidden without one); log out quits scoot (or
+    power.logout-command); the rest call logind over the system bus (or
+    their power.*-command), hidden where logind refuses. Its actions are
+    `lock`, `logout`, `suspend`, `reboot` and `poweroff`, each taking no
+    number; an agent's invoke follows the same two steps. Nothing is
+    shown without an icon (power.icon), and nothing is polled
+Looks (the looks module):
+    the active look's name, with a click opening the picker (bind a click
+    to "popup" with on-click = "popup", or click with no binding): one
+    row per look in catalog order, the active one marked, a long catalog
+    paged with `prev` and `next` rows. A row click runs `scoot look apply`
+    for that look and closes the picker. Its actions are `apply N` (the
+    picker's Nth row) and `page N`, each taking a number. Nothing is
+    polled
+
+The config file ($XDG_CONFIG_HOME/scoot/bar.toml, ~/.config/scoot/bar.toml
+without it) holds every option above; `--config PATH` reads another file
+instead. A flag given replaces the file's value for its own option; a
+missing file is the defaults. Runs until the compositor goes away (exit
+status 1, saying why) or it is killed; SIGTERM and SIGINT end it at once:
+it keeps no state, and the compositor removes the bars with the connection.
+An `exec` module's command ends with it.
+
+--check validates instead of running: it reads the config file, applies the
+flags over it, starts the placed modules and loads the font, exactly as a
+start does, then exits 0 (printing `ok`) or 1 with the error a start would
+give. It never connects to a compositor or claims a control socket, so it
+runs anywhere: in a build, in CI, over a file about to be installed.
+
+EXIT CODES:
+    0  success (`--check` prints `ok`; help and `--version` count)
+    1  a bad config file, a failed `--check`, or the compositor going away
+    2  usage error: an unknown flag or value (the error names it)
+
+SEE ALSO:
+    docs: https://www.scoot.sh/scootbar/cli.md
+    agents start at https://www.scoot.sh/llms.txt
+scootbar msg -- ask the running daemon
+
+USAGE:
+    scootbar msg query [ID]
+    scootbar msg layout
+    scootbar msg invoke ID ACTION [NUMBER] [--output NAME]
+    scootbar msg toast SOURCE VALUE [--max N] [--muted]
+    scootbar msg subscribe [module] [output]
+    scootbar msg reload [--look]
+    scootbar msg hide
+    scootbar msg show
+    scootbar msg toggle
+    scootbar msg version
+    scootbar msg kill
+    scootbar msg set ID JSON
+    scootbar msg --help
+
+Asks the daemon for this Wayland display over its control socket
+($XDG_RUNTIME_DIR/scootbar-DISPLAY.sock), which the daemon claims at
+start-up and removes when it stops:
+
+    query      each placed module's state as JSON, once per output that
+               shows it (or only module ID's): its id, section, output,
+               text and class, plus its icon, tooltip and value where it has
+               them (output is null where the compositor never named it)
+    layout     each output's bar and each module's rectangle on it, in the
+               compositor's global logical pixels as last drawn, so a click
+               can be aimed with `scoot msg pointer click X Y`
+    invoke     run module ID's ACTION as a click would (a module's own
+               action, with its NUMBER, or one of click, right-click,
+               middle-click, scroll-up, scroll-down, which runs the
+               configured binding; NUMBER is a scroll's steps), on the
+               output NAME shows it on (default: the first)
+    toast      show VALUE of --max (default 100) for module SOURCE as a
+               short popup emerging from that module on the bar (the bar's
+               usual corner when SOURCE is not placed), with --muted added
+               to the line; the OSD scripts use it, and a burst keeps one
+               popup
+    subscribe  stay connected and print one JSON line per event of the kinds
+               named (both by default): `module` (a module's view changed,
+               at most once a frame) and `output` (one was added or removed);
+               there is no snapshot: subscribe first, then query. It ends
+               with status 1 on a `{"type":"dropped"}` line (the daemon
+               dropped it) or when the stream is cut mid-line (that line is
+               discarded), and with status 0 when the stream just ends,
+               which does NOT mean the daemon exited: a subscriber that was
+               too slow or stopped (its socket full) is closed with no line.
+               After any end, subscribe again and then query
+    reload     re-read the config file and live-apply it; a bad file is
+               refused and the running bar stands. With `--look` only the
+               look layer is re-read, under a snapshot of the file, so a
+               look swap never applies pending edits
+    hide       take the bars away: every layer surface and buffer is
+               destroyed and the exclusive zone released, so windows
+               reclaim the space and the bar holds no memory but the process
+    show       make the bars again
+    toggle     hide if shown, show if hidden
+    version    the daemon's version and protocol, as JSON
+    kill       stop the daemon, once its reply is sent
+    set        a JSON value for the `push` (or `bell`) module ID, which the
+                config defines (`[push.ID]`): a string (the text), an object
+                `{"text": ..., "class": ..., "tooltip": ..., "icon": ...}` or null
+                (clears it). The module needs a table and a place in a list:
+                left = ["status"]
+                [push.status]
+                placeholder = ""
+Any other module, an id that is not placed and a
+                value the module refuses are loud errors, never a silent ok
+
+`query`, `layout`, `version`, `reload`, `hide`, `show` and `toggle` print the
+reply (the last three say `{"type":"bar","visible":false}`, what is now the
+case); `kill`, `set` and `invoke` print nothing on success. Without a daemon,
+every command fails saying so.
+
+EXAMPLES:
+    scootbar msg query
+    scootbar msg layout
+    scootbar msg invoke volume scroll-up --output DP-1
+    scootbar msg set build-state '{"text": "ok"}'
+scootbar msg subscribe module
+
+EXIT CODES:
+    0  success: the reply is on stdout (help counts)
+    1  the run failed: no daemon, a refused id or value
+    2  usage error: an unknown command or value (the error names it)
+
+SEE ALSO:
+    `scootbar help msg` prints this page; `scootbar --help --json` is the
+    machine-readable form
+    docs: https://www.scoot.sh/scootbar/cli.md
+    agents start at https://www.scoot.sh/llms.txt

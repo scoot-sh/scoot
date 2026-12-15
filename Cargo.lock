@@ -1090,6 +1090,7 @@ dependencies = [
  "png",
  "rustix 1.1.6",
  "scoot-ipc",
+ "scoot-look",
  "scoot-rt",
  "scoot-version",
  "scootbg-mem",
@@ -1132,6 +1133,7 @@ name = "scootgreet"
 version = "0.8.1"
 dependencies = [
  "rustix 1.1.6",
+ "scoot-look",
  "scoot-rt",
  "serde",
  "serde_json",

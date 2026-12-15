@@ -1,0 +1,6 @@
+usage:
+  scoot-look validate <dir> [--origin shipped|declared|user|installed] [--name NAME] [--trust]
+  scoot-look build <dir> --out <dir> [--wallpaper-abs PATH] [--ui-font-file PATH] [--no-popup] [--origin shipped|declared|user|installed] [--name NAME] [--catalog DIR] [--trust]
+  scoot-look import-base16 <file> [--name NAME] [--extends LOOK] [--out <dir>] [--origin shipped|declared|user|installed]
+  scoot-look from-pixels <file.ppm> [--dark|--light] [--name NAME] [--toml]
+  scoot-look contrast <dir> [--origin shipped|declared|user|installed] [--name NAME]

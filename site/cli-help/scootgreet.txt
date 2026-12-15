@@ -1,0 +1,34 @@
+scootgreet: a greeter for greetd
+
+Usage:
+  scootgreet login --user USER [--session NAME] [--answers-fd N]
+                   [--max-attempts N]
+  scootgreet --help | --version
+
+login   Log USER in through greetd ($GREETD_SOCK), headless. Every PAM
+        prompt is answered with the next line of stdin, or of file
+        descriptor N with --answers-fd. Answers are never accepted on
+        the command line. After a refusal it waits (1 s, doubling to
+        16 s) and tries again with the next lines, until an attempt
+        succeeds, the answers run out, PAM refuses without asking
+        anything, or N attempts were made.
+
+Options:
+  --user USER        the account to log in (required)
+  --session NAME     the session to start: wayland-sessions/NAME.desktop
+                     under $XDG_DATA_DIRS (default: scoot)
+  --answers-fd N     read answers from inherited file descriptor N
+                     (a pipe, a socket or a file), not stdin
+  --max-attempts N   at most N login attempts, 1 to 100 (default: 3)
+  -h, --help         this text
+  -V, --version      the version
+
+Exit status:
+  0  greetd accepted the session; it starts when scootgreet exits
+  1  the login failed; nothing was started
+  2  a usage or setup error, no answer on input, or an unusable
+     answer (too long, not UTF-8, a NUL byte)
+  3  the connection broke after the session was requested; greetd may
+     or may not start it
+
+Docs: https://www.scoot.sh/scootgreet/login/

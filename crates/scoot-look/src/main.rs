@@ -50,21 +50,19 @@ use scoot_look::{
     validate_for_origin,
 };
 
+/// What a misuse prints: every command and flag this binary takes (the
+/// docs site checks its `scoot-look` examples against it).
+const USAGE: &str = "\
+usage:
+  scoot-look validate <dir> [--origin shipped|declared|user|installed] [--name NAME] [--trust]
+  scoot-look build <dir> --out <dir> [--wallpaper-abs PATH] [--ui-font-file PATH] [--no-popup] [--origin shipped|declared|user|installed] [--name NAME] [--catalog DIR] [--trust]
+  scoot-look import-base16 <file> [--name NAME] [--extends LOOK] [--out <dir>] [--origin shipped|declared|user|installed]
+  scoot-look from-pixels <file.ppm> [--dark|--light] [--name NAME] [--toml]
+  scoot-look contrast <dir> [--origin shipped|declared|user|installed] [--name NAME]
+";
+
 fn usage() -> ! {
-    eprintln!("usage:");
-    eprintln!(
-        "  scoot-look validate <dir> [--origin shipped|declared|user|installed] [--name NAME] [--trust]"
-    );
-    eprintln!(
-        "  scoot-look build <dir> --out <dir> [--wallpaper-abs PATH] [--ui-font-file PATH] [--no-popup] [--origin shipped|declared|user|installed] [--name NAME] [--catalog DIR] [--trust]"
-    );
-    eprintln!(
-        "  scoot-look import-base16 <file> [--name NAME] [--extends LOOK] [--out <dir>] [--origin shipped|declared|user|installed]"
-    );
-    eprintln!("  scoot-look from-pixels <file.ppm> [--dark|--light] [--name NAME] [--toml]");
-    eprintln!(
-        "  scoot-look contrast <dir> [--origin shipped|declared|user|installed] [--name NAME]"
-    );
+    eprint!("{USAGE}");
     std::process::exit(2);
 }
 
@@ -1054,6 +1052,25 @@ fn import_scheme(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn usage_matches_its_site_copy() {
+        scoot_look::site_export::pin(
+            env!("CARGO_MANIFEST_DIR"),
+            "site/cli-help/scoot-look.txt",
+            USAGE,
+        );
+    }
+
+    #[test]
+    fn look_toml_keys_match_their_site_copy() {
+        let paths = scoot_look::site_export::key_paths::<scoot_look::schema::RawLook>();
+        scoot_look::site_export::pin(
+            env!("CARGO_MANIFEST_DIR"),
+            "site/config-keys/look.toml.txt",
+            &scoot_look::site_export::render_key_paths(&paths),
+        );
+    }
 
     /// A scratch directory removed when the guard drops (also on a
     /// failed assertion), so a run leaves nothing in `$TMPDIR`.

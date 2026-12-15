@@ -1,0 +1,53 @@
+scootnotify: the notification daemon
+
+Usage:
+	scootnotify daemon [--check] [--config PATH] [--font PATH]
+	scootnotify msg list [--json]
+	scootnotify msg history [--json]
+	scootnotify msg dnd [on|off|toggle|status]
+	scootnotify msg restore [ENTRY]
+	scootnotify msg clear (ENTRY | --app APP | --all)
+	scootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json]
+	scootnotify msg stack [--json]
+	scootnotify msg dismiss [ID | --all]
+	scootnotify msg go [ID]
+	scootnotify msg invoke ID [ACTION]
+	scootnotify msg invoke --entry ENTRY [ACTION]
+	scootnotify msg reload [--look]
+	scootnotify msg subscribe [notify] [close] [invoke] [dnd] [center]
+	scootnotify msg wait [--app APP] [--summary-contains TEXT] [--timeout SECS]
+	scootnotify msg version
+	scootnotify --help
+	scootnotify --version
+
+Commands:
+	daemon		own org.freedesktop.Notifications and serve it
+	msg		ask the running daemon: list, history, dnd, restore, clear,
+			center, stack, dismiss, go, invoke, reload, subscribe, wait, version
+
+Flags:
+	--check		validate the config file and exit (0 valid, 1 refused)
+	--config PATH	read this config file instead of the default
+	--font PATH	draw with this font file instead of the first well-known one
+	--help		print this help and exit
+	--version	print the version and exit
+
+`msg wait` blocks until a live or arriving notification matches every
+filter given (`--app` names its app exactly, `--summary-contains` a
+substring of its summary), prints its JSON, and exits 0; on `--timeout`
+(30 s when absent, at most 31536000) it exits 1. `msg subscribe` prints the `subscribed`
+reply and then one JSON event per line until the daemon closes the
+connection. `msg dnd` with no argument reads the mode; `msg history`
+lists the ring with each entry's key, unseen entries marked with a `*`
+and still-open ones (held, their actions invokable) with `open`.
+`msg center` with no argument (or `status`) prints the panel's state and
+the rectangle of every row and button as JSON, output-global under scoot.
+`msg center open` and `toggle` open under the bell at `--bell CENTER,WIDTH`
+(logical pixels: the bell's center from the output's left, the output's
+width), else at $SCOOTNOTIFY_BELL (the same, set by the bar's bell), else
+where the bar says its bell is.
+`msg stack` prints the card stack's placement and the rectangle of every
+card, its close box and its buttons as JSON, output-global under scoot.
+
+Exit statuses: 0 done, 1 failed, 2 misused, 3 the name is already owned.
+The full reference is in the scootnotify section of the docs site.
