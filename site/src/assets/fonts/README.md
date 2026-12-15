@@ -1,8 +1,27 @@
-# Display face: League Spartan 900
+# Fonts
+
+Self-hosted so the site makes no third-party request. Both are under the
+SIL Open Font License 1.1 (https://openfontlicense.org).
+
+## Body and headings: Inter
+
+`inter-latin-wght-normal.woff2` (48,256 bytes) is the looks' UI face
+(`[fonts] ui = "Inter"` in afterglow and linen), so the site sets its text
+the way the lab and the native apps do.
+
+- Face: **Inter**, variable weight (100-900), by The Inter Project Authors
+  (https://github.com/rsms/inter).
+- Source: the `@fontsource-variable/inter` 5.3.1 npm package, file
+  `files/inter-latin-wght-normal.woff2`, unchanged (the lab depends on the
+  same package version).
+- Subset: latin, the same unicode-range `custom.css` declares. Do not
+  vendor the full character set.
+
+## Display face: League Spartan 900
 
 `league-spartan-latin-900.woff2` (12,648 bytes) is the display face for
-the docs site's wordmark, hero and headings (see `site/OUTLINE.md`,
-brand decision).
+the docs site's wordmark and home hero title, the logo's lettering (see
+`site/OUTLINE.md`, Brand).
 
 - Face: **League Spartan** Black (weight 900), by Micah Rich and
   Tyler Finck (The League Spartan Project Authors).
