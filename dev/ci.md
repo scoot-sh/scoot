@@ -33,8 +33,9 @@ side so a run costs the longest job, not the sum:
     their workspace dependencies (`cargo metadata`). Dev-dependencies
     count only for crates whose tests the job compiles. A change to any
     file of those crates must set an output the job's `if` names.
-  - A cargo command with no `-p` (`--workspace`, `-p $PKG`) fails unless
-    the script's `UNATTRIBUTED` list names it with a reason.
+  - Every cargo command in every job names its crate with `-p`. One that
+    does not (`--workspace`, `-p "$PKG"`) fails, in any job, unless the
+    script's `UNATTRIBUTED` list names it with a reason.
   - A binary a job only builds counts too: the client jobs run their live
     tests on the built `scoot`, so a compositor change runs them. A
     deliberate exception goes in the script's `FIXTURE_EXEMPTIONS` with
@@ -45,8 +46,10 @@ side so a run costs the longest job, not the sum:
     existing path from the crate or the repo root) must run the jobs that
     test the crate, or, for a read outside test code, every job that
     builds it. A read directory means every file under it. Files read
-    only at runtime or by Nix go in `HAND_PROBES`.
-  - A job that runs cargo has an `if` of exactly
+    only at runtime or by Nix go in `HAND_PROBES`. A read whose test CI
+    never runs (it needs an environment variable no workflow, script or
+    Nix file sets) goes in `READ_EXEMPTIONS`, and fails once that changes.
+  - A job that runs any cargo command has an `if` of exactly
     `${{ !cancelled() && <changes outputs != 'false', joined by ||> }}`.
 
 PRs run nextest only. The one-process `cargo test` pass

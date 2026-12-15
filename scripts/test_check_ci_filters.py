@@ -424,6 +424,67 @@ class UnattributedCommandTest(unittest.TestCase):
         self.assertTrue(any("job planted" in e and "crates/scootlaunch/" in e for e in errors), errors)
 
 
+class NoCrateJobTest(unittest.TestCase):
+    """A job whose cargo commands name no crate is still checked."""
+
+    def test_a_workspace_only_job_run_always_fails_twice(self):
+        ci = plant_job(CI_YML, "wsonly", "cargo nextest run --workspace", if_="${{ always() }}")
+        errors = new_errors(ci)
+        self.assertTrue(any("bad gate" in e and "wsonly" in e for e in errors), errors)
+        self.assertTrue(any("unattributed" in e and "wsonly" in e for e in errors), errors)
+
+    def test_a_gated_workspace_only_job_is_unattributed(self):
+        for run in ("cargo nextest run --workspace", "cargo test --workspace",
+                    "cargo doc --workspace", 'cargo test -p "$PKG"'):
+            with self.subTest(run=run):
+                errors = new_errors(plant_job(CI_YML, "wsonly", run, gate="look"))
+                self.assertTrue(any("unattributed" in e and "wsonly" in e for e in errors), errors)
+
+    def test_a_quoted_crate_is_attributed(self):
+        errors = new_errors(plant_job(CI_YML, "quoted", 'cargo nextest run -p "scootlaunch"', gate="look"))
+        self.assertFalse(any("unattributed" in e for e in errors), errors)
+        self.assertTrue(any("job quoted" in e and "crates/scootlaunch/" in e for e in errors), errors)
+
+    def test_an_allowed_command_alone_still_needs_the_strict_gate(self):
+        ci = plant_job(CI_YML, "fuzzonly", "cargo fuzz run frame", if_="${{ always() }}")
+        errors = new_errors(ci)
+        self.assertTrue(any("bad gate" in e and "fuzzonly" in e for e in errors), errors)
+        self.assertFalse(any("unattributed" in e for e in errors), errors)
+
+
+class ReadExemptionTest(unittest.TestCase):
+    SHOTS = ("crates/scootlock/tests/shots.rs", "addons/looks")
+
+    def test_the_exemption_hides_a_real_read(self):
+        errors = cf.check(ROOT, read_exemptions={})
+        self.assertTrue(any("job scootlock" in e and "addons/looks" in e for e in errors), errors)
+
+    def test_an_exemption_for_a_read_that_is_gone_is_stale(self):
+        exemptions = dict(cf.READ_EXEMPTIONS)
+        exemptions[("crates/scootlock/tests/shots.rs", "looks/nope")] = ("SCOOTLOCK_SHOTS", "x")
+        errors = cf.check(ROOT, read_exemptions=exemptions)
+        self.assertTrue(any("stale exemption" in e and "looks/nope" in e for e in errors), errors)
+
+    def test_an_exemption_is_stale_once_a_workflow_sets_its_variable(self):
+        job = ("  shots:\n    runs-on: ubuntu-latest\n    env:\n"
+               "      SCOOTLOCK_SHOTS: /tmp/shots\n    steps:\n      - run: true\n\n")
+        ci = CI_YML.replace("\n  ci-ok:\n", "\n" + job + "  ci-ok:\n", 1)
+        errors = new_errors(ci)
+        self.assertTrue(any("stale exemption" in e and "sets it" in e and "ci.yml" in e
+                            for e in errors), errors)
+
+    def test_a_comment_or_a_longer_name_does_not_set_the_variable(self):
+        job = ("  shots:\n    runs-on: ubuntu-latest\n    env:\n"
+               "      SCOOTLOCK_SHOTS_PICTURE: /tmp/me.png\n    steps:\n"
+               "      # SCOOTLOCK_SHOTS=dir would write the shots\n      - run: true\n\n")
+        ci = CI_YML.replace("\n  ci-ok:\n", "\n" + job + "  ci-ok:\n", 1)
+        self.assertEqual(new_errors(ci), [])
+
+    def test_the_addons_arm_does_not_run_scootlock(self):
+        self.assertIn(self.SHOTS, cf.READ_EXEMPTIONS)
+        self.assertEqual(classify(["addons/looks/evergreen/look.toml"])["scootlock"], "false")
+
+
 class JobKeyTest(unittest.TestCase):
     def test_a_job_key_with_a_trailing_comment_is_its_own_job(self):
         ci = plant_job(CI_YML, "planted", "cargo nextest run -p scootlaunch", gate="look")

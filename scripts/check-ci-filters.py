@@ -48,6 +48,17 @@ FIXTURE_EXEMPTIONS = {
     ("linux-minimal", "scootbg"): "as linux: the smoke run's wallpaper daemon",
 }
 
+# (reading source, read path) pairs whose test CI never runs, with the
+# environment variable the test needs and why. An entry fails as stale
+# once the source no longer reads the path, or once a workflow, script or
+# Nix file sets the variable.
+READ_EXEMPTIONS = {
+    ("crates/scootlock/tests/shots.rs", "addons/looks"): (
+        "SCOOTLOCK_SHOTS",
+        "the add-on look shots return early unless SCOOTLOCK_SHOTS names an "
+        "output dir, and CI never sets it"),
+}
+
 # Inputs no Rust scan sees: files read at runtime or by non-crate tooling.
 # (path, the classify variable that must be true for it)
 HAND_PROBES = (
@@ -176,12 +187,12 @@ GATED_IF = re.compile(
 _CARGO = re.compile(r"\bcargo\b|ci-cargo-test")
 # commands that compile a crate's tests: its test files' reads matter there
 _TESTS = re.compile(r"\bcargo\s+(?:nextest|test|clippy)\b|ci-cargo-test")
-_PKG_ARG = re.compile(r"(?:^|\s)(?:-p|--package)(?:\s+|=)([\w-]+)")
+_PKG_ARG = re.compile(r"""(?:^|\s)(?:-p|--package)(?:\s+|=)["']?([\w-]+)(?![\w$-])""")
 
 
 # a command that builds, checks, lints or tests (not a step name or a path)
 _COMMAND = re.compile(
-    r"\bcargo\s+(?:build|check|clippy|test|nextest|fmt|fuzz|run|bench)\b|ci-cargo-test")
+    r"\bcargo\s+(?:build|check|clippy|test|nextest|fmt|fuzz|run|bench|doc)\b|ci-cargo-test")
 
 
 def _lines(job_text):
@@ -209,6 +220,35 @@ def job_packages(job_text, packages, tested_only=False):
             continue
         found |= {p for p in _PKG_ARG.findall(line) if p in packages}
     return found
+
+
+def runs_cargo(job_text):
+    """Whether any command in the job builds, checks, lints or tests."""
+    return any(_COMMAND.search(line) and not line.strip().startswith("- name:")
+               for line in _lines(job_text))
+
+
+def _sets_variable(root, variable):
+    """Files under .github/workflows, scripts and nix (and flake.nix) that
+    set variable (`VAR=`, `VAR:`), comments aside. This check and its tests
+    are left out: the tests plant such settings on purpose."""
+    pattern = re.compile(rf"(?<![\w$]){re.escape(variable)}\s*[:=]")
+    tops = [root / ".github/workflows", root / "scripts", root / "nix"]
+    files = [p for top in tops if top.is_dir() for p in _walk(top)]
+    files += [p for p in (root / "flake.nix",) if p.exists()]
+    hits = []
+    for path in files:
+        if path.name in ("check-ci-filters.py", "test_check_ci_filters.py"):
+            continue
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if not line.lstrip().startswith("#") and pattern.search(line.split(" #", 1)[0]):
+                hits.append(path.relative_to(root).as_posix())
+                break
+    return hits
 
 
 def unattributed(job_text, packages):
@@ -353,10 +393,11 @@ def run_classify(ci_yml, paths):
 
 
 # --- the check -------------------------------------------------------------
-def check(root, exemptions=None):
+def check(root, exemptions=None, read_exemptions=None):
     """Every under-trigger and malformed gate, as messages; [] when clean."""
     root = Path(root)
     exemptions = FIXTURE_EXEMPTIONS if exemptions is None else exemptions
+    read_exemptions = READ_EXEMPTIONS if read_exemptions is None else read_exemptions
     ci_yml = (root / ".github/workflows/ci.yml").read_text()
     outputs = classify_outputs(ci_yml)
     dir_to_pkg, graph, dev = workspace(root)
@@ -369,13 +410,19 @@ def check(root, exemptions=None):
     table = {}
     for name, text in all_jobs.items():
         pkgs = job_packages(text, packages)
-        if not pkgs:
+        for command in unattributed(text, packages):
+            errors.append(f"unattributed: job {name} runs {command!r}, which names no workspace "
+                          "crate; add -p, or a pattern and its reason to UNATTRIBUTED")
+        if not pkgs and not runs_cargo(text):
             continue
         cond = job_if(text)
         if cond is None or not GATED_IF.fullmatch(cond):
             errors.append(
-                f"bad gate: job {name} runs cargo on {sorted(pkgs)} but its if is {cond!r}, "
-                "not `${{ !cancelled() && <changes outputs != 'false', ||-joined> }}`")
+                f"bad gate: job {name} runs cargo ({sorted(pkgs) or 'no named crate'}) but its "
+                f"if is {cond!r}, not `${{{{ !cancelled() && <changes outputs != 'false', "
+                "||-joined> }}`")
+            continue
+        if not pkgs:
             continue
         gates = set()
         for out in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond):
@@ -384,9 +431,6 @@ def check(root, exemptions=None):
             else:
                 errors.append(f"unknown output: job {name} is gated on changes output {out!r}, "
                               f"which the changes job does not export")
-        for command in unattributed(text, packages):
-            errors.append(f"unattributed: job {name} runs {command!r}, which names no workspace "
-                          "crate; add -p, or a pattern and its reason to UNATTRIBUTED")
         primary = {p for p in pkgs if (name, p) not in exemptions}
         tested = job_packages(text, packages, tested_only=True) & primary
         table[name] = (gates, tested, closure(primary, graph, tested, dev))
@@ -397,6 +441,16 @@ def check(root, exemptions=None):
 
     # (probe path, job that must run, why)
     probes = []
+    all_reads = {d: crate_reads(root, root / "crates" / d) for d in dir_to_pkg}
+    seen_reads = {(src.as_posix(), rel.as_posix()) for reads in all_reads.values()
+                  for src, rel, _t in reads}
+    for (src, rel), (variable, _why) in sorted(read_exemptions.items()):
+        if (src, rel) not in seen_reads:
+            errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS but {src} "
+                          f"no longer reads {rel}")
+        for where in _sets_variable(root, variable):
+            errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because CI "
+                          f"never sets {variable}, but {where} sets it")
     for dirname, pkg in sorted(dir_to_pkg.items()):
         # Every file of the crate, so a narrower arm for one file (the
         # switcher, sample.rs) is held to the same fan-out as the crate's.
@@ -405,7 +459,9 @@ def check(root, exemptions=None):
             if pkg in crates:
                 why = f"{pkg} is one of its crates or their dependencies"
                 probes += [(probe, name, why) for probe in files]
-        for src, rel, is_test in crate_reads(root, root / "crates" / dirname):
+        for src, rel, is_test in all_reads[dirname]:
+            if (src.as_posix(), rel.as_posix()) in read_exemptions:
+                continue
             for name, (_g, tested, crates) in table.items():
                 if pkg in (tested if is_test else crates):
                     why = f"{src.as_posix()} ({pkg}{' test' if is_test else ''}) reads {rel.as_posix()}"

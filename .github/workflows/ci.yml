@@ -180,10 +180,10 @@ jobs:
   #                                           scootnotify=true (the server,
   #                                           below), scootlaunch=true
   #                                           (the scope move and the
-  #                                           application activation) and
-  #                                           portal=true (the portal
-  #                                           backend, below);
-  #                                           no always-run job)
+  #                                           application activation)
+  #                                           and portal=true (the
+  #                                           portal backend, below).
+  #                                           No always-run job.
   #   crates/scootlaunch/                -> scootlaunch=true (scootlaunch
   #                                           job: fmt, clippy, both test
   #                                           runners, the fuzz targets for
@@ -914,13 +914,11 @@ jobs:
                 # (crates/scoot-look/tests/addon_looks.rs, look); the lab
                 # loads their tokens and desktops and its bundle gate and
                 # leaves check read them (lab), the docs site's /lab/
-                # bundle carries their look.toml (docs_site), scootlock's
-                # shots test renders each (scootlock), and the
+                # bundle carries their look.toml (docs_site), and the
                 # overlay's add-on package and its module pins are in
                 # `nix flake check` (nix/tests.nix, scoot=true).
                 addons/*)
                   scoot=true
-                  scootlock=true
                   look=true
                   lab=true
                   docs_site=true ;;
