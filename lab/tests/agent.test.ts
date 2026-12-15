@@ -72,7 +72,8 @@ describe("agent bridge", () => {
     expect(authDrawn()).toContain("auth-password-field")
     // Reopened over the kit, the greeter hides it: only the auth-* gaps the greeter draws itself claim to be drawn.
     lab.setGreeter({ open: true })
-    const greeters = AUTH_GAPS.filter((id) => GAP_BY_ID.get(id)?.surfaces.includes("greeter"))
+    // The avatar only with a user list, which the default typed name is not.
+    const greeters = AUTH_GAPS.filter((id) => id !== "auth-avatar" && GAP_BY_ID.get(id)?.surfaces.includes("greeter"))
     expect(greeters.length).toBeGreaterThan(0)
     expect(authDrawn()).toEqual(greeters)
     lab.setGreeter({ open: false })

@@ -14,7 +14,8 @@ import Desktop from "../src/scene/Desktop.vue"
 import Greeter from "../src/scene/greet/Greeter.vue"
 import { greetDrawn } from "../src/scene/greet/direction"
 import { provideTheme, themeFor } from "../src/scene/theme"
-import { GREET_VARIANTS, type GreetVariant } from "../src/greet"
+import { GREET_SAMPLE, GREET_USER_MODES, GREET_VARIANTS, type GreetVariant } from "../src/greet"
+import { OTHER_USER } from "../src/scene/auth/types"
 import { editorialSide } from "../src/tokens/greet"
 import type { SceneComposition } from "../src/wallpaper/spec"
 
@@ -102,20 +103,20 @@ describe("continuous-corners on the greeter", () => {
     })
   })
 
-  it("names the greeter's own gaps on its badge while it shows, and no lock-only auth gap", async () => {
-    const own = ["greeter", ...GAPS.filter((g) => g.id.startsWith("auth-") && g.rendered && (g.surfaces as readonly string[]).includes("greeter")).map((g) => g.id)]
-    const lockOnly = GAPS.filter((g) => g.id.startsWith("auth-") && !(g.surfaces as readonly string[]).includes("greeter")).map((g) => g.id)
+  it("names exactly the greeter's own auth gaps on its badge while it shows, none the kit draws beside it", async () => {
+    // With the default typed name: the avatar draws only with a user list ("the greeter's avatar" below), so the kit's auth-avatar is the one it must not borrow.
+    const own = GAPS.filter((g) => g.id.startsWith("auth-") && g.id !== "auth-avatar" && g.rendered && (g.surfaces as readonly string[]).includes("greeter")).map((g) => g.id)
+    const auth = (ids: readonly string[]) => ids.filter((id) => id.startsWith("auth-")).sort()
     expect(own.length).toBeGreaterThan(2)
-    expect(lockOnly.length).toBeGreaterThan(0)
     await onGreeter({ authkit: true }, async () => {
+      state.greet.users = "typed"
       for (const variant of GREET_VARIANTS) {
         const s = await scene({ variant })
         expect(s.surfaces, variant).toEqual(["greeter"])
-        expect(s.badge("greeter"), variant).toEqual(expect.arrayContaining(own))
-        for (const id of lockOnly) expect(s.badge("greeter"), `${variant} ${id}`).not.toContain(id)
+        expect(s.badge("greeter"), variant).toContain("greeter")
+        expect(auth(s.badge("greeter")), variant).toEqual([...own].sort())
       }
-      expect(drawnGaps(state.look, "aspirational")).toEqual(expect.arrayContaining(own))
-      for (const id of lockOnly) expect(drawnGaps(state.look, "aspirational"), id).not.toContain(id)
+      expect(auth(drawnGaps(state.look, "aspirational"))).toEqual([...own].sort())
       expect(drawnGaps(state.look, "native")).toEqual([])
     })
   })
@@ -160,6 +161,75 @@ describe("continuous-corners on the greeter", () => {
   })
 })
 
+describe("the greeter's avatar", () => {
+  const gap = GAP_BY_ID.get("auth-avatar")!
+  const CHOSEN = [GREET_SAMPLE.users[0]!.name, OTHER_USER] as const
+
+  it("lists the greeter among the surfaces that draw the avatar, and says where", () => {
+    expect(gap.surfaces).toEqual(expect.arrayContaining(["lock", "greeter"]))
+    expect(gap.description).toMatch(/greeter/)
+  })
+
+  it("badges the avatar on the greeter in every direction while it lists users", async () => {
+    const seen = new Set<string>()
+    await onGreeter({}, async () => {
+      state.greet.users = "list"
+      for (const user of CHOSEN)
+        for (const variant of GREET_VARIANTS)
+          for (const composition of COMPOSITIONS) {
+            state.greet.user = user
+            const s = await scene({ variant, composition })
+            const label = `${variant} drawn ${s.drawn} over ${composition ?? "plain"}, ${user === OTHER_USER ? "Other…" : user} chosen`
+            seen.add(s.drawn!)
+            expect(s.badge("greeter"), label).toContain("auth-avatar")
+            // The list's avatars are on screen, or one key away under Other… in the menu directions.
+            if (user !== OTHER_USER) expect(s.avatars, label).toBeGreaterThan(0)
+          }
+      expect(drawnGaps(state.look, "aspirational")).toContain("auth-avatar")
+    })
+    expect([...seen].sort()).toEqual([...GREET_VARIANTS].sort())
+  })
+
+  it("leaves the avatar off the greeter's badge with a typed name, where no direction draws one", async () => {
+    await onGreeter({}, async () => {
+      state.greet.users = "typed"
+      for (const variant of GREET_VARIANTS)
+        for (const composition of COMPOSITIONS) {
+          const s = await scene({ variant, composition })
+          const label = `${variant} drawn ${s.drawn} over ${composition ?? "plain"}`
+          expect(s.avatars, label).toBe(0)
+          expect(s.badge("greeter"), label).not.toContain("auth-avatar")
+          expect(s.badge("greeter"), label).toContain("greeter")
+        }
+      expect(drawnGaps(state.look, "aspirational")).not.toContain("auth-avatar")
+    })
+  })
+
+  it("badges the avatar wherever the rendered greeter draws one", async () => {
+    let drawnSome = 0
+    await onGreeter({}, async () => {
+      for (const users of GREET_USER_MODES)
+        for (const user of CHOSEN)
+          for (const variant of GREET_VARIANTS) {
+            Object.assign(state.greet, { users, user })
+            const s = await scene({ variant })
+            if (s.avatars > 0) drawnSome++
+            if (s.avatars > 0) expect(s.badge("greeter"), `${users} ${variant} ${user}`).toContain("auth-avatar")
+          }
+    })
+    expect(drawnSome).toBeGreaterThan(0)
+  })
+
+  it("badges nothing on the greeter in native mode, its list shown or not", async () => {
+    await onGreeter({}, async () => {
+      state.greet.users = "list"
+      state.fidelity = "native"
+      expect(drawnGaps(state.look)).toEqual([])
+      expect((await scene({ variant: "hero" })).surfaces).toEqual([])
+    })
+  })
+})
+
 describe("the greeter's drawn direction", () => {
   it("falls back from editorial to hero where the composition leaves no side, and keeps every other direction", () => {
     for (const variant of GREET_VARIANTS)
@@ -188,7 +258,7 @@ async function onGreeter(surfaces: Partial<Record<SurfaceKey, boolean>>, fn: () 
   const saved = {
     look: structuredClone(toRaw(state.look)),
     surfaces: { ...state.surfaces },
-    variant: state.greet.variant,
+    greet: structuredClone(toRaw(state.greet)),
     fidelity: state.fidelity,
     badges: state.badges,
     photo: state.photo,
@@ -202,7 +272,7 @@ async function onGreeter(surfaces: Partial<Record<SurfaceKey, boolean>>, fn: () 
   } finally {
     state.look = saved.look
     Object.assign(state.surfaces, saved.surfaces)
-    state.greet.variant = saved.variant
+    Object.assign(state.greet, saved.greet)
     state.fidelity = saved.fidelity
     state.badges = saved.badges
     state.photo = saved.photo
@@ -227,6 +297,7 @@ async function scene(o: { variant: GreetVariant; composition?: SceneComposition 
   return {
     drawn: /data-greet-drawn="([a-z]+)"/.exec(html)?.[1],
     panels: (html.match(/class="panel[ "]/g) ?? []).length,
+    avatars: (html.match(/<span class="avatar"/g) ?? []).length,
     cornerShape: /--g-corner-shape:([^;"]+)/.exec(html)?.[1],
     surfaces: badges.map((m) => m[3]),
     badge: (surface: string) => (of(surface)?.[2] ?? "").split(" ").filter(Boolean).map((t) => t.replace(/^gap:/, "")),
