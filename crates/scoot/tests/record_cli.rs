@@ -242,7 +242,14 @@ fn a_stop_ends_the_recording_even_when_its_reader_has_stalled() {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    drop(stdout);
+    // Everything the recorder wrote is still in the pipe: the summary counts
+    // the whole frames among it, not the slots that were due.
+    let mut rest = Vec::new();
+    stdout
+        .read_to_end(&mut rest)
+        .expect("the rest of the stream");
+    let frame_len = header().len() + WIDTH * HEIGHT * 3;
+    let whole = (first.len() + rest.len()) / frame_len;
     let mut stderr = String::new();
     recorder
         .stderr
@@ -254,7 +261,11 @@ fn a_stop_ends_the_recording_even_when_its_reader_has_stalled() {
         status.success(),
         "a stop is a clean stop: {status:?}, {stderr}"
     );
-    assert!(stderr.contains("scoot record: wrote"), "stderr: {stderr}");
+    assert!(
+        stderr.contains(&format!("scoot record: wrote {whole} frames of")),
+        "want {whole} whole frames ({} bytes reached the reader); stderr: {stderr}",
+        first.len() + rest.len()
+    );
 }
 
 #[test]

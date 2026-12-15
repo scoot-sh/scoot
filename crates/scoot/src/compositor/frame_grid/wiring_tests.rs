@@ -78,23 +78,37 @@ fn an_idle_timer_with_no_grid_first_fires_after_the_fixed_delay() {
 #[test]
 fn a_frame_asked_for_from_idle_on_the_grid_waits_for_the_boundary_not_the_fixed_delay() {
     // The live timer from `ensure_ticking`: with the grid's first boundary
-    // half a second off, a frame asked for now must not be drawn 16 ms
-    // later, and must be drawn once the boundary passes.
-    let mut harness: Harness<(), ()> = Harness::headless(Appearance::default(), 64);
-    harness.tick(Duration::from_millis(100));
-    assert!(
-        !harness.state.timer_armed,
-        "the timer idles before the request"
-    );
-    let epoch = Instant::now() + Duration::from_millis(500);
-    harness.state.frame_grid = Some(FrameGrid::new(epoch, Duration::from_secs(1)));
-    harness.state.request_render();
-    harness.tick(Duration::from_millis(100));
-    assert!(
-        harness.state.needs_render,
-        "the frame was drawn before the grid's boundary"
-    );
-    while Instant::now() < epoch + Duration::from_millis(100) {
+    // well off, a frame asked for now must not be drawn 16 ms later, and
+    // must be drawn once the boundary passes.
+    //
+    // Only a tick that finished before the boundary can show an early
+    // draw, so a run whose tick overran it (a stalled box) proves nothing
+    // and is tried again with twice the lead.
+    let mut lead = Duration::from_millis(500);
+    let (mut harness, epoch) = loop {
+        let mut harness: Harness<(), ()> = Harness::headless(Appearance::default(), 64);
+        harness.tick(Duration::from_millis(100));
+        assert!(
+            !harness.state.timer_armed,
+            "the timer idles before the request"
+        );
+        let epoch = Instant::now() + lead;
+        harness.state.frame_grid = Some(FrameGrid::new(epoch, Duration::from_secs(1)));
+        harness.state.request_render();
+        harness.tick(Duration::from_millis(100));
+        let drawn = !harness.state.needs_render;
+        if Instant::now() < epoch {
+            assert!(!drawn, "the frame was drawn before the grid's boundary");
+            break (harness, epoch);
+        }
+        assert!(
+            lead < Duration::from_secs(30),
+            "no 100 ms tick finished within {lead:?} of wall time"
+        );
+        lead *= 2;
+    };
+    let patience = epoch + Duration::from_secs(10);
+    while harness.state.needs_render && Instant::now() < patience {
         harness.tick(Duration::from_millis(10));
     }
     assert!(
