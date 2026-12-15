@@ -324,9 +324,12 @@ export function drawnGaps(look: Look, mode: FidelityMode = state.fidelity): GapI
   const ids = activeGaps(look.lab)
   // scootlock is native; what it does not draw yet is drawn while the lock is open.
   if (state.surfaces.lock) ids.push(...LOCK_GAPS)
-  // The auth kit is lab-only as a whole: every auth-* gap draws while it
-  // shows. The greeter replaces the whole desktop, so while it is open the kit is hidden.
-  if (state.surfaces.authkit && !state.surfaces.greeter) ids.push(...AUTH_GAPS)
+  // The greeter replaces the whole desktop, so while it is open the kit is
+  // hidden; the greeter draws the kit's components itself, so its own gaps
+  // draw instead. Otherwise the kit is lab-only as a whole: every auth-* gap
+  // draws while it shows.
+  if (state.surfaces.greeter) ids.push(...GREETER_GAPS)
+  else if (state.surfaces.authkit) ids.push(...AUTH_GAPS)
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }
 
@@ -335,6 +338,9 @@ export const LOCK_GAPS: GapId[] = ["lock-subject-side", "lock-directions"]
 
 /** The auth kit's gaps (src/scene/auth/): drawn whenever its surface shows, never by a look token. */
 export const AUTH_GAPS = GAPS.map((g) => g.id).filter((id): id is GapId => id.startsWith("auth-"))
+
+/** The greeter's gaps (gap:greeter and the auth kit's that list the greeter): drawn whenever it shows. */
+export const GREETER_GAPS: GapId[] = ["greeter", ...AUTH_GAPS.filter((id) => (GAP_BY_ID.get(id)?.surfaces as readonly string[] | undefined)?.includes("greeter"))]
 
 /** Whether slot A differs from the preset it started from. */
 export function isModified(): boolean {

@@ -1,7 +1,8 @@
 //! The look picker against a live headless scoot: it opens on the
 //! recorded look and wallpaper, previews a settled focus through `scoot
 //! look apply` (a stub here, recording its arguments), keeps with the full
-//! apply, puts back exactly what it opened on, answers its socket, stays
+//! apply, puts back exactly what it opened on (after a preview still
+//! running at Escape has ended), answers its socket, stays
 //! quiet at idle, and toggles closed on a second `--looks`.
 
 #[path = "harness.rs"]
@@ -528,4 +529,84 @@ fn with_no_sampler_or_no_image_the_thumbnails_are_drawn_at_once() {
     assert_eq!(state["thumbs_pending"], 0, "{state}");
     msg(&panel, "cancel");
     panel.wait_exit();
+}
+
+/// Replaces the fixture's stub `scoot` with one that holds any apply of
+/// `look`: it logs the apply, creates `held`, waits for `release` to
+/// exist (at most 20 s), then logs `done LOOK`. Other applies log and
+/// return at once. Answers `(held, release)`.
+fn holding_apply(f: &Fixture, look: &str) -> (PathBuf, PathBuf) {
+    let held = f.bin.join("held");
+    let release = f.bin.join("release");
+    fs::write(
+        f.bin.join("scoot"),
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \" $* \" in *\" {look} \"*)\n: > '{held}'\ni=0\nwhile [ ! -e '{release}' ] && [ $i -lt 200 ]; do i=$((i + 1)); sleep 0.1; done\necho \"done $3\" >> '{log}' ;;\nesac\nexit 0\n",
+            log = f.log.display(),
+            held = held.display(),
+            release = release.display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(f.bin.join("scoot"), fs::Permissions::from_mode(0o755)).unwrap();
+    (held, release)
+}
+
+/// The picker's own layer surface destroys in its wire log: `finish`
+/// sends one as it closes, before it waits on a running preview.
+fn layer_destroys(panel: &Panel) -> usize {
+    panel
+        .stderr()
+        .lines()
+        .filter(|l| l.contains("-> zwlr_layer_surface_v1@") && l.contains(".destroy("))
+        .count()
+}
+
+#[test]
+fn escape_during_a_running_preview_waits_for_it_then_puts_back_the_original_once() {
+    let Some((session, data_home)) = session_with_apps("looks-escape-mid", &[]) else {
+        return;
+    };
+    let f = fixture(&session.scratch.0.clone(), Some(("look-a", None)), "never");
+    let (held, release) = holding_apply(&f, "look-c");
+    let Some(mut panel) = open(session, data_home, &f, &[("WAYLAND_DEBUG", "1")]) else {
+        return;
+    };
+    wait_shown(&panel);
+    msg(&panel, "focus look-c");
+    // The look-c preview has started and is blocked in the stub.
+    wait_for("the look-c preview held", Duration::from_secs(10), || {
+        held.exists()
+    });
+    let preview = "look apply look-c --wallpaper own --no-toolkit --no-helix --no-btop --no-leaves --only-if-generation 1";
+    assert_eq!(applies(&f), [preview]);
+    let before = layer_destroys(&panel);
+    panel.key("Escape");
+    // Escape landed: the picker closed its surface while the preview
+    // still runs.
+    wait_for("the picker surface closed", Duration::from_secs(10), || {
+        layer_destroys(&panel) > before
+    });
+    assert!(!release.exists());
+    assert!(
+        panel.child.try_wait().unwrap().is_none(),
+        "the picker waits for the running preview instead of exiting"
+    );
+    assert_eq!(
+        applies(&f),
+        [preview],
+        "nothing is put back while the preview still runs"
+    );
+    fs::write(&release, b"").unwrap();
+    assert_eq!(panel.wait_exit().code(), Some(1));
+    assert_eq!(panel.stdout().trim(), r#"{"cancelled":true}"#);
+    // The restore ran after the preview ended, exactly once.
+    assert_eq!(
+        applies(&f),
+        [
+            preview,
+            "done look-c",
+            "look apply look-a --wallpaper own --no-toolkit --no-helix --no-btop --no-leaves --only-if-generation 1",
+        ]
+    );
 }

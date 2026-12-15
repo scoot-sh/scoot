@@ -74,6 +74,7 @@ fn rings_with(focused: u64, radius: i32, shadow: WindowShadow) -> Rings<PixmanRe
         &mut renderer,
         &[],
         &[],
+        &[],
         std::time::Instant::now(),
     )
 }

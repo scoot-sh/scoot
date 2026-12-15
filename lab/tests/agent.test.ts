@@ -1,6 +1,7 @@
 // The agent bridge's argument checks.
 import { beforeAll, describe, expect, it } from "vitest"
 import { state } from "../src/state"
+import { GAP_BY_ID } from "../src/fidelity"
 import { addSceneLook, SCENE_LOOK } from "./scene-look"
 
 // agent.ts publishes itself on `window` and registers WebMCP tools on
@@ -69,9 +70,11 @@ describe("agent bridge", () => {
     expect(state.surfaces.greeter).toBe(false)
     expect(state.surfaces.authkit).toBe(true)
     expect(authDrawn()).toContain("auth-password-field")
-    // Reopened over the kit, the greeter hides it: no auth-* gap claims to be drawn.
+    // Reopened over the kit, the greeter hides it: only the auth-* gaps the greeter draws itself claim to be drawn.
     lab.setGreeter({ open: true })
-    expect(authDrawn()).toEqual([])
+    const greeters = AUTH_GAPS.filter((id) => GAP_BY_ID.get(id)?.surfaces.includes("greeter"))
+    expect(greeters.length).toBeGreaterThan(0)
+    expect(authDrawn()).toEqual(greeters)
     lab.setGreeter({ open: false })
     lab.toggleSurface("authkit", false)
     state.fidelity = fidelity

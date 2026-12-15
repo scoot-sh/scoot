@@ -831,6 +831,7 @@ where
         renderer,
         &state.slides,
         &state.viewport_slides,
+        &state.fades,
         now,
     );
     state.gather_elements_into(

@@ -27,7 +27,7 @@ import { resolveLook } from "./tokens/resolve"
 import { hasOwn } from "./tokens/grammar"
 import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
-import { composeWallpaper, critique, exportBundle, generateLook, reseedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
+import { composeWallpaper, critique, setLookToken, exportBundle, generateLook, reseedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
 import { describeCatalog, sceneJsonSchema, usesGl, validateSpec, variantSpec } from "./wallpaper/spec.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { describeTokens, fontWarning } from "./tokens/describe"
@@ -103,7 +103,7 @@ export const lab = {
   },
   /** Set one token (palette.accent, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap). Warns about fonts the lab does not bundle. */
   setToken(path: string, value: unknown, slot: Slot = "a") {
-    const error = setToken(path, value, slot)
+    const error = setLookToken(path, value, slot)
     if (error) return { ok: false, error }
     const warning = fontWarning(path, value)
     return warning ? { ok: true, value: getToken(path, slot), warnings: [warning] } : { ok: true, value: getToken(path, slot) }
@@ -113,11 +113,14 @@ export const lab = {
     if (!tokens || typeof tokens !== "object" || Array.isArray(tokens)) return { ok: false, error: "tokens must be an object of path → value" }
     const warnings: string[] = []
     for (const [path, value] of Object.entries(tokens)) {
-      const error = setToken(path, value, slot)
+      const error = setLookToken(path, value, slot)
       if (error) return { ok: false, error, ...(warnings.length ? { warnings } : {}) }
       const w = fontWarning(path, value)
       if (w) warnings.push(w)
     }
+    // A license given beside a new picture is that picture's, wherever it
+    // came in the batch: a wallpaper change after it dropped the old one's.
+    if (Object.prototype.hasOwnProperty.call(tokens, "license")) setToken("license", tokens.license, slot)
     return warnings.length ? { ok: true, warnings } : { ok: true }
   },
   /** Every settable token path with its type, range, options and fallback; palette roles; bundled fonts. */
@@ -230,7 +233,9 @@ export const lab = {
    * "wallpaper-forward" (the default and the look-review desktop: one
    * half-width column and a floating terminal beside it, about half the
    * output left to the wallpaper, mirrored when the wallpaper's subject
-   * sits on the left) or "classic" (two columns over two thirds of it).
+   * sits on the left: the look's lock text-side is "right", or it states
+   * none and its scene is composed left) or "classic" (two columns over
+   * two thirds of it).
    */
   setLayoutPreset(preset: string) {
     if (!setLayoutPreset(preset)) return { ok: false, error: `preset must be one of ${LAYOUT_PRESETS.map((p) => `"${p}"`).join(", ")}` }
@@ -305,8 +310,9 @@ export const lab = {
    * field's state (idle, typing, checking, failed, lockout, disabled) and
    * props (chars, message, caps, layout, lockoutSeconds, checkingMs), and which output
    * shows ("focused": the one with the field; "other": backdrop, clock and
-   * date). scootlock draws in both modes; native mode keeps the text on the
-   * left and draws card and column as editorial, as scootlock does. Refused
+   * date). scootlock draws in both modes, its text opposite the wallpaper's
+   * subject; native mode draws card and column as editorial, as scootlock
+   * does. Refused
    * input changes nothing.
    */
   setLock(opts: LockOptions) {
@@ -652,7 +658,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_describe_catalog", description: "The wallpaper scene catalog: every primitive with params (type, range, default, help), CPU cost and an example; palette roles; position anchors; limits; the filter layers (duotone, pixelate, outline: they transform every layer before them) and a recipe per style (styles: flat, duotone, lineart, pixel); how terrain3d's hour (day, golden, blue) lights the land and what its shape (mountains, dunes, mesas, snowfield) builds. And `props`, the 3D prop registry a scene3d layer places (each prop's params, parts, anchors and triangles), with `scene3d`, how that layer works. And the post-process style chain (styleChain: its rules, shared params, cost and every stage with its class, params and an example). Read this before composing.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.describeCatalog() },
   { name: "lab_wallpaper_schema", description: "The JSON Schema (draft 2020-12) of a wallpaper scene spec.", inputSchema: { type: "object", properties: {} }, readOnly: true, run: () => lab.wallpaperSchema() },
   { name: "lab_validate_wallpaper", description: "Check a scene spec without applying it: errors (including the keep-clear rules: a crisp layer in the bar band), or the spec with defaults filled (a terrain3d light or shape param left out stays out: its hour or shape decides it) and warnings (a subject the one-window layout covers).", inputSchema: { type: "object", properties: { spec: { type: "object" } }, required: ["spec"] }, readOnly: true, run: (i) => lab.validateWallpaper(i.spec) },
-  { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, composition (left, center or right: the third the subject sits in, default right), layers of catalog primitives colored by palette roles) as a slot's wallpaper. Rasterizes it first, timed: a scene that takes over 2 s to draw changes nothing and is refused from then on. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] }, variant: { type: "string", description: "one of the scene's own variants (its variants, by name): draw that variant instead of the base, as scootbg shows it at its time or scheme" } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a", i.variant as string | undefined) },
+  { name: "lab_compose_wallpaper", description: "Validate, render and apply a scene spec (JSON: version 1, seed, composition (left, center or right: the third the subject sits in, default right), layers of catalog primitives colored by palette roles) as a slot's wallpaper, dropping the look's [apps.scootlock] text-side (it described the old picture; the result's textSide.dropped names it) unless the scene replaces the slot's own scene with its subject in the same third, so the lock text and the mirrored judging desktop follow the scene's composition. By the same rule it drops the look's credits and license, which described the old picture (the result's credits names them): a generated scene has no photographer. Rasterizes it first, timed: a scene that takes over 2 s to draw changes nothing and is refused from then on. Returns errors or where the subjects landed.", inputSchema: { type: "object", properties: { spec: { type: "object" }, slot: { enum: ["a", "b"] }, variant: { type: "string", description: "one of the scene's own variants (its variants, by name): draw that variant instead of the base, as scootbg shows it at its time or scheme" } }, required: ["spec"] }, run: (i) => lab.composeWallpaper(i.spec, (i.slot as Slot) ?? "a", i.variant as string | undefined) },
   {
     name: "lab_generate_look",
     description:
@@ -857,7 +863,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_set_reduced_motion", description: "The lab's reduced-motion switch.", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setReducedMotion(i.on as boolean) },
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },
   { name: "lab_import_look", description: "Load look.toml text into a slot.", inputSchema: { type: "object", properties: { toml: { type: "string" }, slot: { enum: ["a", "b"] } }, required: ["toml"] }, run: (i) => lab.importLook(String(i.toml), (i.slot as Slot) ?? "a") },
-  { name: "lab_set_tokens", description: "Set tokens by dotted path (lab_describe_tokens lists them): palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets. Stops at the first refusal; warns about fonts the lab does not bundle.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },
+  { name: "lab_set_tokens", description: "Set tokens by dotted path (lab_describe_tokens lists them): palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets. Stops at the first refusal; warns about fonts the lab does not bundle. A wallpaper.image naming another file, or a wallpaper.color replacing an image, drops the look's credits and license (they described the old picture); a license in the same call is kept as the new picture's.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },
   {
     name: "lab_look_from_image",
     description:

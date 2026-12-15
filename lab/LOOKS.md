@@ -23,9 +23,25 @@ holding a browser over a music player, a terminal floating low beside it
 (one gap from the column, and smaller on an output narrower than about
 1600 px), one notification and the bar, with about half the output left
 to the wallpaper. When the wallpaper's subject sits in the left third
-(the look's `[apps.scootlock] text-side` is `right`, or its scene is
-composed `left`), the desktop is mirrored: the column on the right, the
-terminal on its left. The browser shows a studio-craft article, so nothing on it
+(the look's `[apps.scootlock] text-side` is `right`, or it states no
+`text-side` and its scene is composed `left`), the desktop is mirrored:
+the column on the right, the terminal on its left. A `text-side` wins
+over the scene, but composing a scene over a look (`lab.composeWallpaper`,
+the Scene tab, `lab.generateLook` with a scene) drops the look's
+`text-side`, which described the picture it replaces, and says so in its
+result (`textSide.dropped`) and the Scene tab's status. So a scene
+composed `left` over afterglow or linen mirrors the desktop and moves
+the lock text right. A scene that replaces the look's own scene with its
+subject in the same third (an edit, a Seeds redraw, one of its variants)
+is still that picture, and keeps the side. The same rule keeps or drops
+the look's `credits` and `license`: an exported look credits only the
+picture it holds. The rule judges "the same picture" by the subject's
+third alone, so a wholly different scene composed in the same third
+keeps a scene's credit: remove it by hand if the new scene is not that
+artist's work. Composing over a solid color drops nothing (no picture had
+a credit), and a wallpaper color or image set in the Look tab drops them
+when it replaces an image. The browser shows a
+studio-craft article, so nothing on it
 repeats a wallpaper's motif. The apps take the look's palette (GTK-style),
 so every look dresses the same desktop. The `classic` preset (a terminal
 over a music player beside a browser, two thirds covered) is the earlier
@@ -537,7 +553,11 @@ Every look draws scootlock's editorial lock (spec `https://linear.app/yackey-lab
 mock `src/scene/lock/`), the Nix desktop profile's default locker, in both
 modes. The text column takes the side the look's `[apps.scootlock]
 text-side` names, else the third opposite the scene's `composition`, the
-same side table as above: left for Afterglow and Linen; a centred subject
+same side table as above: left for Afterglow and Linen. A scene composed
+over the look drops that `text-side` (see "Judging a look"), so the lock
+takes the new scene's side, as native does for the exported look, whose
+look.toml then states none and whose `wallpaper.scene.json` sits beside
+the image. A centred subject
 (no shipped look has one) falls back to a centred hero clock. Natively
 `scoot look apply` resolves the side into `greet.toml`'s `text-side`. In
 aspirational mode a photo over the look leaves the text on the left (its

@@ -280,6 +280,7 @@ const inputStyle = computed(() => {
         :aria-activedescendant="open ? `${listId}-${cursor}` : undefined"
         :aria-label="chosen.sub ? `User ${chosen.title} (${chosen.sub})` : `User ${chosen.title}`"
         data-chain
+        data-user-picker
         @click="emit('update:open', !open)"
         @keydown="onMenuKey"
         @focus="onFocus"
@@ -322,6 +323,7 @@ const inputStyle = computed(() => {
         :aria-activedescendant="`${listId}-${index}`"
         tabindex="0"
         data-chain
+        data-user-picker
         :style="{ gap: `${a.px(14)}px`, height: `${a.px(BIG)}px` }"
         @keydown="onAvatarsKey"
         @focus="onFocus"

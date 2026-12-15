@@ -394,8 +394,8 @@ describe("chrome cross-fade", () => {
     expect(mixLook(glowing, wide, 0.5).shape["ring-width"]).toBe(9)
   })
   it("the strip's ring mixes its colors, app tint and glow at the ring's progress", () => {
-    const a = { activeColor: "#ff0000", inactiveColor: "#000000", ringTint: 0, ringGlow: 0.35 }
-    const b = { activeColor: "#0000ff", inactiveColor: "#ffffff", ringTint: 0.5, ringGlow: 0 }
+    const a = { activeColor: "#ff0000", inactiveColor: "#000000", background: "#808080", ringTint: 0, ringGlow: 0.35 }
+    const b = { activeColor: "#0000ff", inactiveColor: "#ffffff", background: "#808080", ringTint: 0.5, ringGlow: 0 }
     expect(mixRing(a, b, 0).ringTint).toBe(0)
     expect(mixRing(a, b, 0).ringGlow).toBeCloseTo(0.35, 9)
     expect(mixRing(a, b, 0.5).ringGlow).toBeCloseTo(0.175, 9)
@@ -412,8 +412,8 @@ describe("chrome cross-fade", () => {
     // (255 + 36) / 2 = 145.5, rounded to 146 = 0x92.
     expect(mid.slice(7)).toBe("92")
     expect(mixRingColor("#000000", "#ffffff", 0.5)).toMatch(/^#[0-9a-f]{6}$/)
-    const a = { activeColor: "#ff0000", inactiveColor: "#1d243333", ringTint: 0, ringGlow: 0 }
-    const b = { activeColor: "#0000ff", inactiveColor: "#f1efea24", ringTint: 0, ringGlow: 0 }
+    const a = { activeColor: "#ff0000", inactiveColor: "#1d243333", background: "#808080", ringTint: 0, ringGlow: 0 }
+    const b = { activeColor: "#0000ff", inactiveColor: "#f1efea24", background: "#808080", ringTint: 0, ringGlow: 0 }
     expect(mixRing(a, b, 0.5).inactiveColor.slice(7)).toBe("2c")
   })
   it("the bar leads a curtain, the clients flip once at the midpoint", () => {

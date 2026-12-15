@@ -265,3 +265,121 @@ fn a_translucent_self_rounded_window_blends_its_middle_with_the_background() {
         );
     }
 }
+
+/// Maps a self-rounded (unbound, GTK-shaped) window with the open fade on
+/// and holds that fade at exactly halfway, linear, long enough that it
+/// cannot land while the test runs. Returns the fixture for the caller to
+/// render.
+fn fading_self_rounded(radius: i32) -> Fixture {
+    let mut fixture = Fixture::with_radius_at_scale(radius, 4, 1.0);
+    fixture.state.animation.enabled = true;
+    fixture.run(Step::SelfRounded {
+        color: WINDOW_BGRA,
+        decorate: false,
+    });
+    assert_eq!(
+        fixture.state.fades.len(),
+        1,
+        "precondition: mapping the window must start its open fade"
+    );
+    let long = std::time::Duration::from_secs(1000);
+    let fade = &mut fixture.state.fades[0];
+    fade.duration = long;
+    fade.easing = crate::compositor::animation::Easing::Linear;
+    fade.start = std::time::Instant::now() - long / 2;
+    fixture
+}
+
+/// Asserts a frame of a window halfway through its open fade shows no
+/// backdrop: its transparent corner pixels are background, and an opaque
+/// pixel inside the backdrop square blends with the background exactly as
+/// the window's middle does, not with the ring.
+fn assert_no_backdrop_mid_fade(pixels: &[u8], drawn: Rect, what: &str) {
+    let (bg, ring) = samples(pixels, drawn);
+    for (px, py) in crescent(drawn) {
+        assert_near(
+            pixels,
+            px,
+            py,
+            bg,
+            &format!(
+                "{what}: a corner pixel the client leaves transparent shows what is behind it"
+            ),
+        );
+    }
+    let middle = pixel(pixels, CANVAS, drawn.x + drawn.w / 2, drawn.y + drawn.h / 2);
+    let over_bg = mix(WINDOW_BGRA, bg, 0.5);
+    let over_ring = mix(WINDOW_BGRA, ring, 0.5);
+    assert!(
+        over_bg
+            .iter()
+            .zip(over_ring)
+            .any(|(a, b)| a.abs_diff(b) > 10),
+        "the test needs a ring the blend cannot hide: {bg:?} vs {ring:?}"
+    );
+    assert_near(
+        pixels,
+        drawn.x + drawn.w / 2,
+        drawn.y + drawn.h / 2,
+        over_bg,
+        &format!(
+            "{what}: precondition: the middle is half the window over the background ({middle:?})"
+        ),
+    );
+    // Past the client's own curve (12) on the top row band, inside the
+    // backdrop square (24): an opaque window pixel over whatever is below.
+    assert_near(
+        pixels,
+        drawn.x + 20,
+        drawn.y + 3,
+        over_bg,
+        &format!("{what}: an opaque corner pixel blends over the background, not the ring"),
+    );
+}
+
+/// The open fade reveals what is under a window, so a self-decorated
+/// window fading in must have no ring-colored backdrop under its corners:
+/// they show the background through the window, as its middle does.
+#[test]
+fn a_self_rounded_window_fading_in_shows_no_backdrop_at_its_corners() {
+    let mut fixture = fading_self_rounded(10);
+    let pixels = fixture.render();
+    let drawn = fixture.placement();
+    assert_no_backdrop_mid_fade(&pixels, drawn, "rounded corners, halfway through the fade");
+}
+
+/// The same with `corner_radius = 0`: the square ring path paints its own
+/// backdrop squares, and they must sit out the fade too.
+#[test]
+fn a_self_rounded_window_fading_in_with_square_corners_shows_no_backdrop() {
+    let mut fixture = fading_self_rounded(0);
+    let pixels = fixture.render();
+    let drawn = fixture.placement();
+    assert_no_backdrop_mid_fade(&pixels, drawn, "square corners, halfway through the fade");
+}
+
+/// Once the fade lands the window is opaque again and the backdrop is
+/// back: the client's transparent corners read as the ring, as they do
+/// with animation off.
+#[test]
+fn the_backdrop_returns_when_the_open_fade_lands() {
+    for radius in [10, 0] {
+        let mut fixture = fading_self_rounded(radius);
+        fixture.render();
+        let fade = &mut fixture.state.fades[0];
+        fade.start = std::time::Instant::now() - fade.duration * 2;
+        let pixels = fixture.render();
+        let drawn = fixture.placement();
+        let (_, ring) = samples(&pixels, drawn);
+        for (px, py) in crescent(drawn) {
+            assert_pixel(
+                &pixels,
+                CANVAS,
+                px,
+                py,
+                ring,
+                &format!("radius {radius}: the landed window's corners read as the ring again"),
+            );
+        }
+    }
+}

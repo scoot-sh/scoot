@@ -36,8 +36,10 @@
 //! [`PowerActions::cancel`]. The chain's focus stays on the stop that
 //! armed the confirm while it is open, so when the confirm closes in place
 //! (Cancel, Escape, the revert, the action), focus is back on the button
-//! that opened it with no move. A pointer focus elsewhere in the chain
-//! should [`cancel`](PowerActions::cancel) as well: one popup at a time.
+//! that opened it with no move. A click on another stop
+//! ([`AuthChain::pointer_focus`](super::AuthChain::pointer_focus)) reports
+//! the same `LeftOpen`: [`cancel`](PowerActions::cancel) then too, one
+//! popup at a time.
 //!
 //! Times are milliseconds on any clock the caller keeps, as a `u32` that
 //! wraps (as [`Attempt`](super::Attempt)'s). Nothing here reads a clock

@@ -12,7 +12,8 @@
 //!   ([`ChainOutcome::Control`]): it owns Enter (submit) and Escape
 //!   (cancel). A visible text entry owns every key but Escape.
 //! - A stop with a popup or confirm open takes every other key, so its
-//!   Escape closes it; a Tab out of it reports it
+//!   Escape closes it; a Tab out of it, or the pointer picking another
+//!   stop ([`AuthChain::pointer_focus`]), reports it
 //!   ([`ChainOutcome::LeftOpen`]) so the caller closes it.
 //! - Escape anywhere else backs out to the password field.
 //! - Enter and Space (or the keypad's) activate a button, unless it is
@@ -40,7 +41,8 @@
 use super::focus::FocusChain;
 use super::line::{KEY_DOWN, KEY_ESCAPE, KEY_KP_ENTER, KEY_RETURN, KEY_TAB, KEY_UP};
 
-/// The most stops a chain holds; more are dropped at construction.
+/// The most stops a chain holds. More is a caller's bug: a debug build
+/// panics on it, a release build keeps the first ones.
 pub const MAX_STOPS: usize = 16;
 /// Shift+Tab as XKB sends it with Shift held.
 pub const KEY_ISO_LEFT_TAB: u32 = 0xfe20;
@@ -74,8 +76,8 @@ pub struct Stop {
     /// never focused.
     pub enabled: bool,
     /// A popup or confirm is open on it: it takes every key but Tab, and
-    /// a Tab out of it reports it ([`ChainOutcome::LeftOpen`]) so the
-    /// caller closes it.
+    /// a Tab or a pointer focus out of it reports it
+    /// ([`ChainOutcome::LeftOpen`]) so the caller closes it.
     pub open: bool,
     /// Waiting on what it started (a busy button): Enter and Space on it
     /// do nothing, so a second press never fires its action again.
@@ -110,7 +112,8 @@ pub struct KeyMods {
 pub enum ChainOutcome {
     /// Nothing to do with it.
     Ignored,
-    /// Focus moved to this stop by the keyboard: its ring shows.
+    /// Focus moved to this stop: by a key, with its ring; by
+    /// [`AuthChain::pointer_focus`], without.
     Moved(usize),
     /// The focused stop handles the key itself (the field's edit or
     /// submit, a picker's Up and Down, an open popup's Escape).
@@ -120,9 +123,9 @@ pub enum ChainOutcome {
     /// Focus moved to the password field at this stop; type the key
     /// there.
     TypeIntoField(usize),
-    /// Tab (or Shift+Tab) left stop `closed` with its popup or confirm
-    /// open: the chain marks it closed; the caller closes what it shows.
-    /// Focus moved to `to` by the keyboard, as with [`Self::Moved`].
+    /// Tab (or Shift+Tab), or the pointer, left stop `closed` with its
+    /// popup or confirm open: the chain marks it closed; the caller closes
+    /// what it shows. Focus moved to `to`, as with [`Self::Moved`].
     LeftOpen { closed: usize, to: usize },
 }
 
@@ -147,6 +150,11 @@ impl AuthChain {
     /// [`Self::set_stop`]: the password the user goes on typing reaches no
     /// other control.
     pub fn new(stops: &[Stop]) -> Self {
+        debug_assert!(
+            stops.len() <= MAX_STOPS,
+            "an AuthChain holds at most MAX_STOPS ({MAX_STOPS}) stops, given {}",
+            stops.len()
+        );
         let mut chain = Self {
             stops: [Stop::new(StopKind::Button); MAX_STOPS],
             len: 0,
@@ -227,14 +235,22 @@ impl AuthChain {
     }
 
     /// The pointer focused stop `index` (a click): focus moves with no
-    /// ring. False (and no move) for a stop that is off or not there.
-    pub fn pointer_focus(&mut self, index: usize) -> bool {
+    /// ring ([`ChainOutcome::Moved`]). When it leaves a stop with its popup
+    /// or confirm open (even one that went off while open), the chain marks
+    /// that stop closed and reports it as a Tab does
+    /// ([`ChainOutcome::LeftOpen`]): the caller closes what it shows. A
+    /// click on the open stop itself leaves its popup to it.
+    /// [`ChainOutcome::Ignored`] (and no move) for a stop that is off or
+    /// not there.
+    #[must_use = "a LeftOpen names a popup the caller must close"]
+    pub fn pointer_focus(&mut self, index: usize) -> ChainOutcome {
         if !self.enabled(index) {
-            return false;
+            return ChainOutcome::Ignored;
         }
+        let from = self.chain.focused().filter(|&at| at != index);
         self.chain.set(index);
         self.focus_visible = false;
-        true
+        self.leave(from, index)
     }
 
     /// Routes the key `keysym` with `mods`; `text` is what it types (empty
@@ -303,11 +319,20 @@ impl AuthChain {
         let Some(to) = self.next_enabled(at, if back { -1 } else { 1 }, false) else {
             return ChainOutcome::Ignored;
         };
-        // A popup left open is reported even when its stop went off while
-        // it was open, so the caller always closes it.
-        let left_open = self.stop(at).is_some_and(|s| s.open);
         self.move_to(to);
-        if left_open && let Some(slot) = self.stops.get_mut(at) {
+        self.leave(Some(at), to)
+    }
+
+    /// Focus went from `from` to `to` (Tab may wrap back to the stop it
+    /// left, the only one on): [`ChainOutcome::LeftOpen`] when
+    /// `from` had its popup open (marked closed here), else
+    /// [`ChainOutcome::Moved`]. A popup left open is reported even when its
+    /// stop went off while it was open, so the caller always closes it.
+    fn leave(&mut self, from: Option<usize>, to: usize) -> ChainOutcome {
+        if let Some(at) = from
+            && let Some(slot) = self.stops.get_mut(..self.len).and_then(|s| s.get_mut(at))
+            && slot.open
+        {
             slot.open = false;
             return ChainOutcome::LeftOpen { closed: at, to };
         }

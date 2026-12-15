@@ -133,7 +133,9 @@ ring around what such a window actually draws, and reports that area as its
 `rect` over IPC ([what the replies carry](../msg/requests.md#what-the-replies-carry)).
 A window that never negotiated server-side decorations (GTK never does) gets
 a ring-colored backdrop under it, so its own rounded corners read as the
-ring hugging its curve.
+ring hugging its curve. A window drawn translucent as a whole, by
+`wp_alpha_modifier_v1` or while it fades in, gets none, so its corners show
+what is behind it.
 
 ## Floating windows
 
