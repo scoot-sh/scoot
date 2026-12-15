@@ -1330,6 +1330,9 @@ pub struct State {
     /// running. It drops itself when there's nothing to do rather than
     /// polling forever, so this is how callers know whether to re-arm it.
     pub timer_armed: bool,
+    /// The 60 Hz grid frames start on, under `--headless` only (see
+    /// `frame_grid.rs`); `None` keeps the fixed 16 ms re-arm.
+    pub frame_grid: Option<super::frame_grid::FrameGrid>,
     /// When a client last committed, which is what `wait-idle` waits on.
     pub last_commit: Instant,
     pub pending_idle: Vec<PendingIdle>,
@@ -1686,6 +1689,7 @@ impl State {
             #[cfg(test)]
             xwayland_tokens_for_test: Vec::new(),
             timer_armed: false,
+            frame_grid: None,
             last_commit: Instant::now(),
             pending_idle: Vec::new(),
             pending_look: None,

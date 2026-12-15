@@ -28,6 +28,7 @@ mod fd_pressure;
 mod floating;
 mod foreign_toplevel;
 mod foreign_toplevel_management;
+mod frame_grid;
 mod fullscreen;
 mod gamma_control;
 mod gesture;
@@ -364,6 +365,14 @@ pub fn run(options: CompositorOptions) -> Result<(), Box<dyn Error>> {
         return Err("no output to create".into());
     };
     let output_name = first.name.clone();
+    // `--headless` draws on an exact 60 Hz grid (see `frame_grid.rs`); the
+    // two clocks are read back to back so captures can be stamped with it.
+    state.frame_grid = frame_grid::FrameGrid::for_backend(
+        options.tty,
+        options.nested,
+        std::time::Instant::now(),
+        std::time::Duration::from(smithay::utils::Clock::<smithay::utils::Monotonic>::new().now()),
+    );
     let primary = headless::init_named(
         &mut state,
         &first.name,
