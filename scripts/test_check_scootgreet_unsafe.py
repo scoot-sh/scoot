@@ -173,6 +173,30 @@ def include_str_outside(crate):
     append("src/cli.rs", f"\npub const DATA: &str = include_str!({path});\n")(crate)
 
 
+def bin_from_text_file(crate):
+    (crate / "src/extra.txt").write_text(
+        f"#![allow(unsafe_code)]\nfn main() {{\n    {RELEASE}    let _ = {OP};\n}}\n")
+    append("Cargo.toml", '\n[[bin]]\nname = "extra"\npath = "src/extra.txt"\n')(crate)
+
+
+def build_script_from_text_file(crate):
+    (crate / "build.txt").write_text(f"#[allow(unsafe_code)]\nfn main() {{\n    {RELEASE}    let _ = {OP};\n}}\n")
+    replace("Cargo.toml", "publish = false\n", 'publish = false\nbuild = "build.txt"\n')(crate)
+
+
+def edition_2021_bin(crate):
+    # Edition 2021 takes `#[no_mangle]` with no `unsafe` keyword.
+    (crate / "src/bin").mkdir()
+    (crate / "src/bin/x.rs").write_text(f'fn main() {{}}\n{RELEASE}#[no_mangle]\npub extern "C" fn keep() {{}}\n')
+    append("Cargo.toml", '\n[[bin]]\nname = "x"\npath = "src/bin/x.rs"\nedition = "2021"\n')(crate)
+
+
+def build_script_module_in_fuzz(crate):
+    # Harmless itself: only the build script's dep-info shows it.
+    (crate / "build.rs").write_text("mod fuzz;\nfn main() {}\n")
+    (crate / "fuzz/mod.rs").write_text("pub fn f() {}\n")
+
+
 def build_script(crate):
     (crate / "build.rs").write_text(f"#[allow(unsafe_code)]\nfn main() {{ let _ = {OP}; }}\n")
 
@@ -255,6 +279,12 @@ OTHERS = [
     ("a build script outside the crate", build_script_outside),
     ("a module in the fuzz directory, from the build script", fuzz_dir_module),
     ("a file outside the crate read by include_str!", include_str_outside),
+    ("a [[bin]] built from a .txt file", bin_from_text_file, "not a .rs file"),
+    ("a build script built from a .txt file", build_script_from_text_file, "not a .rs file"),
+    ("global_asm! in release-only code", append(
+        "src/cli.rs", f'\n{RELEASE}std::arch::global_asm!(".globl scoot_x", "scoot_x: ret");\n'), "`global_asm!`"),
+    ("#[no_mangle] in a release-only edition-2021 target", edition_2021_bin, "not 2024"),
+    ("a build script module from the fuzz directory", build_script_module_in_fuzz, "reads fuzz/mod.rs"),
     ("a crate that does not build", append("src/cli.rs", "\nfn broken( {\n")),
     ("the manifest's deny", replace("Cargo.toml", 'unsafe_code = "deny"', 'unsafe_code = "warn"')),
     ("main.rs's deny", replace("src/main.rs", "#![deny(unsafe_code)]", "")),
@@ -293,15 +323,17 @@ class Gate(unittest.TestCase):
     def test_a_known_text_from_a_macro_is_refused_as_an_expansion(self):
         # Only the compiler count's macro-expansion guard tells this from
         # the real block, whatever the source scan also says.
-        run = gate(self.mutant(dict(OTHERS)["a known block's exact text from a macro, expanded twice"]))
+        run = gate(self.mutant({o[0]: o[1] for o in OTHERS}["a known block's exact text from a macro, expanded twice"]))
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("(from a macro expansion): `unsafe { OwnedFd::from_raw_fd(raw) }`", run.stdout)
 
     def test_every_other_way_in_is_refused(self):
-        for name, edit in OTHERS:
+        for name, edit, *expect in OTHERS:
             with self.subTest(name):
                 run = gate(self.mutant(edit))
                 self.assertNotEqual(run.returncode, 0, f"{name}: passed the gate\n{run.stdout}")
+                for text in expect:
+                    self.assertIn(text, run.stdout, f"{name}: the error should say {text!r}")
 
 
 if __name__ == "__main__":

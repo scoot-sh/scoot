@@ -31,22 +31,28 @@ blanked by a small lexer:
     `cfg_attr`), no identifier `include` (so neither `include!` nor an
     alias of it, nor a macro handed the name), no macro definitions
     (`macro_rules!`, `macro`), which could assemble any of these from
-    fragments, and no symlinks. The fuzz targets' own `#[path]` to a file
+    fragments, and no symlinks;
+  - no unsafe that needs no `unsafe` keyword: `global_asm!`, and the
+    `no_mangle`, `export_name` and `link_section` attributes (bare before
+    edition 2024). The fuzz targets' own `#[path]` to a file
     under src/ is the one exception; the fuzz workspace never ships.
 
 And the build's, to back the scan where the build does reach: every
-target in the manifest (bins, tests, a build script, a `[lib]`) has its
-source among the scanned files outside fuzz/, and so does every file a
-compilation read (rustc's dep-info: modules, `include_str!` data; cargo
-keeps none for a build script, whose own source is scanned).
+target in the manifest (bins, tests, a build script, a `[lib]`) is
+edition 2024 and builds from a scanned `.rs` file outside fuzz/, and
+every file each compilation read (rustc's dep-info, which must be found
+for each, the build script's included: modules, `include_str!` data) is
+a scanned file outside fuzz/.
 
 It also fails on a crate that does not build (never a pass on nothing
 counted) and on the manifest's `unsafe_code = "deny"` going missing.
 
 Not seen: what a macro or a build script from another crate does (rustc
 reports no unsafe in a foreign macro's expansion, as with the deny; a
-proc macro could read a file), and the crate's dependencies, which are
-their own crates.
+proc macro could read a file); files the build script reads when it runs;
+the crate's dependencies, which are their own crates; and a known block
+whose names are rebound (`use std::fs::File as OwnedFd;` keeps the text),
+which review sees in src/fd.rs.
 
 A new `unsafe` is a reviewed change to this script, never a quiet addition.
 
@@ -204,7 +210,11 @@ def scan_source(rels):
                 if not fuzz_own:
                     errors.append(f"{rel}:{line(start)}: a `path` attribute: {' '.join(attr.split())}")
         for word, why in (("include", "the identifier `include`"),
-                          ("macro_rules", "a macro definition"), ("macro", "a macro definition")):
+                          ("macro_rules", "a macro definition"), ("macro", "a macro definition"),
+                          # Unsafe with no `unsafe` keyword: global_asm!
+                          # always, these attributes before edition 2024.
+                          ("global_asm", "`global_asm!`"), ("no_mangle", "`no_mangle`"),
+                          ("export_name", "`export_name`"), ("link_section", "`link_section`")):
             for m in re.finditer(rf"\b{word}\b", code):
                 errors.append(f"{rel}:{line(m.start())}: {why}")
     if [r for r, _ in unsafes] != ["src/fd.rs", "src/fd.rs"]:
@@ -308,8 +318,12 @@ errors += scan_source(rels)
 scanned = {r for r in rels if not r.startswith("fuzz/")}
 
 
+def rel_of(path):
+    return where({"file_name": path})
+
+
 def unscanned(path):
-    rel = where({"file_name": path})
+    rel = rel_of(path)
     return None if rel in scanned else rel
 
 
@@ -317,24 +331,32 @@ for target in package["targets"]:
     rel = unscanned(target["src_path"])
     if rel:
         errors.append(f"target `{target['name']}` builds from {rel}, outside the scanned crate files")
+    elif not rel_of(target["src_path"]).endswith(".rs"):
+        errors.append(f"target `{target['name']}` builds from {rel_of(target['src_path'])}, "
+                      "which is not a .rs file, so not scanned")
+    if target["edition"] != "2024":
+        errors.append(f"target `{target['name']}` is edition {target['edition']}, not 2024, "
+                      "where unsafe attributes need the `unsafe` keyword")
 if build.returncode == 0:
-    units = 0
     for msg in messages:
         if msg.get("reason") != "compiler-artifact" or msg["package_id"] != package["id"]:
             continue
+        candidates = []
         for name in msg["filenames"]:
             f = Path(name)
-            for d in (f.with_suffix(".d"), f.with_name(f.name.removeprefix("lib")).with_suffix(".d")):
-                if d.is_file():
-                    units += 1
-                    for read in dep_info_files(d):
-                        rel = unscanned(read)
-                        if rel:
-                            errors.append(f"target `{msg['target']['name']}` reads {rel}, "
-                                          "outside the scanned crate files")
-                    break
-    if not units:
-        errors.append("found no dep-info for the crate's compilations")
+            candidates += [f.with_suffix(".d"), f.with_name(f.name.removeprefix("lib")).with_suffix(".d")]
+            # A build script: build/<pkg>-<hash>/build_script_build-<hash>.d
+            if f.parent.name.startswith(package["name"] + "-"):
+                h = f.parent.name.removeprefix(package["name"] + "-")
+                candidates.append(f.parent / f"build_script_build-{h}.d")
+        dep_info = next((d for d in candidates if d.is_file()), None)
+        if dep_info is None:
+            errors.append(f"target `{msg['target']['name']}`: no dep-info found, so what it read is unchecked")
+            continue
+        for read in dep_info_files(dep_info):
+            rel = unscanned(read)
+            if rel:
+                errors.append(f"target `{msg['target']['name']}` reads {rel}, outside the scanned crate files")
 
 if errors:
     fail(errors)
