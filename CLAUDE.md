@@ -169,8 +169,8 @@ issue to Done when its PR merges. The `backlog` skill has the queries.
 - Conventional Commits, `type(scope): summary`. Types: `feat`, `fix`,
   `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`. The scope is
   the package name (`scoot`, `scootbar`, `scoot-ipc`, ...), several
-  comma-separated, or `nix`, `ci`, `docs`, `deps`, `claude`. PR titles take
-  the same form, since a squash makes the title the commit.
+  comma-separated, or `nix`, `ci`, `docs`, `deps`, `claude`, `lab`. PR
+  titles take the same form, since a squash makes the title the commit.
 - release-plz builds the changelog from these, grouped by scope, so scopes
   must be accurate and `!` / `BREAKING CHANGE:` honest. Breaking means any
   binary's CLI, a config schema or an IPC protocol

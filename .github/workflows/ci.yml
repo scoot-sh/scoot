@@ -106,11 +106,12 @@ env:
 # cancelling it would leave the branch without a full check. The nightly
 # run gets its own group: in main's, a queued schedule run would replace
 # a push run still waiting for its turn (a group holds one pending run),
-# and that commit would never get its own check. A PR edit never cancels:
-# it waits for the running full run, then carries its results.
+# and that commit would never get its own check. A PR title or body edit
+# never cancels: it waits for the running full run, then carries its
+# results. A base change is a full run and cancels like a push.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event.action != 'edited' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !(github.event.action == 'edited' && !github.event.changes.base) }}
 
 jobs:
   # Which parts of the repository a pull request changes, so a PR that
@@ -980,14 +981,17 @@ jobs:
       - name: The check's own tests
         run: python3 scripts/test_check_pr_title.py
       - name: Check the title against the changed paths
+        # bash runs with pipefail: a failed git diff must fail the step.
+        shell: bash
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: git diff --name-only --no-renames HEAD^1 HEAD | scripts/check-pr-title
 
   # A title or body edit runs nothing but pr-title, and its ci-ok is the
   # newest, so it must not pass over a red run: this job passes only if the
-  # newest earlier run for the same head commit passed apart from the title
-  # check. The concurrency group makes an edit wait for a running full run.
+  # newest earlier full run of this PR's head commit passed apart from the
+  # title check. The concurrency group makes an edit wait for a running
+  # full run.
   pr-edit-carry:
     name: Earlier run of this commit, for a title or body edit
     if: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base }}
@@ -1002,6 +1006,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: scripts/check-pr-title --carry
 
   # The promo script (scripts/promo-shots.sh): a real run needs nix and

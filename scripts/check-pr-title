@@ -14,7 +14,7 @@ changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
 - Warn, never fail, when an area that is not a crate is missing from the
   scope (nix/ and flake.* -> nix, .github/ -> ci, site/ and docs/ -> docs,
   .claude/ -> claude), and on a scope that is neither a package nor one of
-  nix, ci, docs, deps and claude.
+  nix, ci, docs, deps, claude and lab.
 
 The title comes from the TITLE environment variable, never the command
 line, because it is untrusted input; the changed paths come one per line on
@@ -23,10 +23,11 @@ stdin. Run from the repository root.
     git diff --name-only --no-renames HEAD^1 HEAD | TITLE="fix(scoot): x" scripts/check-pr-title
 
 `--carry` is for a run started by a title or body edit, which runs this
-check and nothing else. It passes only if the newest earlier run of the
-workflow for the same head commit (cancelled runs passed over) finished
-with every job other than this check and ci-ok passed or skipped. It reads
-GITHUB_REPOSITORY, GITHUB_RUN_ID and HEAD_SHA, and calls the API with `gh`.
+check and nothing else. It passes only if the newest earlier full run of
+the workflow for this PR's head commit finished with every job other than
+this check and ci-ok passed or skipped (see carry_verdict). It reads
+GITHUB_REPOSITORY, GITHUB_RUN_ID, HEAD_SHA, HEAD_REF and HEAD_REPO, and
+calls the API with `gh`.
 """
 import json
 import os
@@ -37,7 +38,7 @@ import tomllib
 from pathlib import Path
 
 TYPES = ("feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore")
-EXTRA_SCOPES = ("nix", "ci", "docs", "deps", "claude")
+EXTRA_SCOPES = ("nix", "ci", "docs", "deps", "claude", "lab")
 TITLE_RE = re.compile(r"(?P<type>[A-Za-z]+)(?:\((?P<scope>[^()]*)\))?!?: \S.*")
 
 # Areas that are not crates: (prefix or exact path, scope). Only warned on.
@@ -129,38 +130,55 @@ def check(title, paths, root):
     unknown = [s for s in scopes if s not in known]
     if unknown:
         listed = ", ".join(f"`{s}`" for s in unknown)
+        verb = "is" if len(unknown) == 1 else "are"
         warnings.append(
-            f"{listed} is neither a package under crates/ nor one of {', '.join(EXTRA_SCOPES)}"
+            f"{listed} {verb} neither a package under crates/ nor one of {', '.join(EXTRA_SCOPES)}"
         )
     return errors, warnings
 
 
-def carry_verdict(runs, current_id, jobs_of):
-    """None if the newest earlier run passed apart from the title check, else why not."""
+def carry_verdict(runs, current_id, jobs_of, head_ref, head_repo):
+    """None if the newest earlier full run of this PR's commit passed apart from the title check, else why not.
+
+    A full run is one whose pr-edit-carry job was skipped (or that predates
+    it); edit-only runs are passed over, so edits never carry each other's
+    result. A run cancelled before any job started is passed over too; a
+    full run cancelled after starting decides, and fails.
+    """
     earlier = sorted(
-        (r for r in runs if r["id"] != current_id and r.get("conclusion") != "cancelled"),
-        key=lambda r: r["created_at"],
+        (
+            r
+            for r in runs
+            if r["id"] != current_id
+            and r.get("head_branch") == head_ref
+            and (r.get("head_repository") or {}).get("full_name") == head_repo
+        ),
+        # A re-run moves run_started_at, not created_at.
+        key=lambda r: r.get("run_started_at") or r["created_at"],
         reverse=True,
     )
-    if not earlier:
-        return "no earlier run of this workflow for this commit finished; push again or re-run it"
-    newest = earlier[0]
-    if newest["status"] != "completed":
-        return f"run {newest['id']} for this commit is still going; its ci-ok will decide"
-    if newest.get("conclusion") not in ("success", "failure"):
-        return f"run {newest['id']} for this commit ended {newest.get('conclusion')}; re-run it"
-    jobs = jobs_of(newest["id"])
-    if not jobs:
-        return f"run {newest['id']} for this commit ran no jobs; re-run it"
-    bad = [
-        f"{j['name']} ({j.get('conclusion') or j.get('status')})"
-        for j in jobs
-        if j["name"] not in (TITLE_JOB, CI_OK_JOB)
-        and (j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"))
-    ]
-    if bad:
-        return f"run {newest['id']} for this commit did not pass: {', '.join(bad)}"
-    return None
+    for newest in earlier:
+        if newest["status"] != "completed":
+            return f"run {newest['id']} for this commit is still going; its ci-ok will decide"
+        jobs = jobs_of(newest["id"])
+        if not jobs and newest.get("conclusion") == "cancelled":
+            continue  # cancelled while it waited: it never ran
+        if any(j["name"] == CARRY_JOB and j.get("conclusion") != "skipped" for j in jobs):
+            continue  # an edit-only run
+        if newest.get("conclusion") not in ("success", "failure"):
+            return f"run {newest['id']} for this commit ended {newest.get('conclusion')}; re-run it"
+        if not jobs:
+            return f"run {newest['id']} for this commit ran no jobs; re-run it"
+        bad = [
+            f"{j['name']} ({j.get('conclusion') or j.get('status')})"
+            for j in jobs
+            if j["name"] not in (TITLE_JOB, CI_OK_JOB)
+            and (j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"))
+        ]
+        if bad:
+            return f"run {newest['id']} for this commit did not pass: {', '.join(bad)}"
+        return None
+    return "no earlier full run of this workflow for this commit finished; push again or re-run it"
 
 
 def gh_json(path):
@@ -187,7 +205,7 @@ def carry():
         pages = gh_json(f"repos/{repo}/actions/runs/{other}/jobs?per_page=100")
         return [j for page in pages for j in page["jobs"]]
 
-    reason = carry_verdict(runs, run_id, jobs_of)
+    reason = carry_verdict(runs, run_id, jobs_of, os.environ["HEAD_REF"], os.environ["HEAD_REPO"])
     if reason:
         print(f"::error title=PR edit::{escape(reason)}")
         return 1

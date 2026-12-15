@@ -149,14 +149,16 @@ class Check(unittest.TestCase):
         self.assertEqual((errors, warnings), ([], []))
 
     def test_the_extra_scopes_are_known(self):
-        errors, warnings = self.check("chore(nix,ci,docs,deps,claude): x", ["Cargo.lock"])
+        errors, warnings = self.check("chore(nix,ci,docs,deps,claude,lab): x", ["Cargo.lock"])
         self.assertEqual((errors, warnings), ([], []))
 
     def test_an_unknown_scope_only_warns(self):
-        errors, warnings = self.check("fix(scoot,lab): x", ["crates/scoot/src/main.rs"])
+        errors, warnings = self.check("fix(scoot,looks): x", ["crates/scoot/src/main.rs"])
         self.assertEqual(errors, [])
         self.assertEqual(len(warnings), 1)
-        self.assertIn("`lab`", warnings[0])
+        self.assertIn("`looks` is neither", warnings[0])
+        _, warnings = self.check("fix(scoot,looks,site): x", ["crates/scoot/src/main.rs"])
+        self.assertIn("`looks`, `site` are neither", warnings[0])
 
     def test_no_changed_paths_checks_only_the_title(self):
         self.assertEqual(self.check("docs: x", []), ([], []))
@@ -220,66 +222,116 @@ def job(name, conclusion, status="completed"):
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
-def run(run_id, conclusion, status="completed", created="2026-12-15T10:00:00Z"):
-    return {"id": run_id, "status": status, "conclusion": conclusion, "created_at": created}
+BRANCH, REPO = "fix-bar", "scoot-sh/scoot"
+
+
+def run(run_id, conclusion, status="completed", started="2026-12-15T10:00:00Z", branch=BRANCH, repo=REPO):
+    return {
+        "id": run_id,
+        "status": status,
+        "conclusion": conclusion,
+        "created_at": "2026-12-15T00:00:00Z",
+        "run_started_at": started,
+        "head_branch": branch,
+        "head_repository": {"full_name": repo},
+    }
+
+
+def full(*extra):
+    """The jobs of a full run: pr-edit-carry skipped."""
+    return [job(mod.CARRY_JOB, "skipped"), *extra]
+
+
+def edit(carried, *extra):
+    """The jobs of a title or body edit run: pr-edit-carry ran."""
+    return [job(mod.CARRY_JOB, carried), job("linux", "skipped"), *extra]
 
 
 class Carry(unittest.TestCase):
-    """A title or body edit reruns only the title check and carries the earlier run's other results."""
+    """A title or body edit reruns only the title check and carries the newest full run's other results."""
 
     def verdict(self, runs, jobs, current=99):
-        return mod.carry_verdict(runs, current, lambda run_id: jobs[run_id])
+        return mod.carry_verdict(runs, current, lambda run_id: jobs[run_id], BRANCH, REPO)
 
-    def test_an_earlier_run_that_failed_only_on_the_title_carries_as_passed(self):
+    def test_a_full_run_that_failed_only_on_the_title_carries_as_passed(self):
         runs = [run(1, "failure")]
-        jobs = {1: [job("changes", "success"), job(mod.TITLE_JOB, "failure"), job("ci-ok", "failure"), job("linux", "skipped")]}
+        jobs = {1: full(job("changes", "success"), job(mod.TITLE_JOB, "failure"), job("ci-ok", "failure"), job("linux", "skipped"))}
         self.assertIsNone(self.verdict(runs, jobs))
 
-    def test_an_earlier_run_with_another_failed_job_fails(self):
+    def test_a_run_from_before_the_carry_job_counts_as_full(self):
+        self.assertIsNone(self.verdict([run(1, "success")], {1: [job("linux", "success")]}))
+
+    def test_a_full_run_with_another_failed_job_fails(self):
         runs = [run(1, "failure")]
-        jobs = {1: [job(mod.TITLE_JOB, "success"), job("linux", "failure"), job("ci-ok", "failure")]}
+        jobs = {1: full(job(mod.TITLE_JOB, "success"), job("linux", "failure"), job("ci-ok", "failure"))}
         self.assertIn("linux", self.verdict(runs, jobs))
-        jobs = {1: [job(mod.TITLE_JOB, "success"), job("linux", "timed_out"), job("ci-ok", "failure")]}
+        jobs = {1: full(job(mod.TITLE_JOB, "success"), job("linux", "timed_out"), job("ci-ok", "failure"))}
         self.assertIn("linux", self.verdict(runs, jobs))
 
-    def test_an_earlier_edit_whose_carry_failed_still_fails(self):
-        runs = [run(2, "failure", created="2026-12-15T11:00:00Z"), run(1, "success")]
-        jobs = {
-            2: [job(mod.TITLE_JOB, "success"), job(mod.CARRY_JOB, "failure"), job("linux", "skipped"), job("ci-ok", "failure")],
-            1: [job("linux", "success")],
-        }
-        self.assertIn(mod.CARRY_JOB, self.verdict(runs, jobs))
+    def test_edit_runs_are_passed_over_for_the_newest_full_run(self):
+        runs = [run(2, "success", started="2026-12-15T11:00:00Z"), run(1, "failure")]
+        jobs = {2: edit("success"), 1: full(job("linux", "failure"))}
+        self.assertIn("linux", self.verdict(runs, jobs))
+        jobs = {2: edit("failure"), 1: full(job("linux", "success"))}
+        self.assertIsNone(self.verdict(runs, jobs))
 
-    def test_the_newest_earlier_run_decides_and_cancelled_runs_are_passed_over(self):
+    def test_a_flake_re_run_to_green_unsticks_later_edits(self):
+        # A fails on a flake, edit E1 carries the red, A is re-run green
+        # (run_started_at moves), then edit E2 runs. E2 and a re-run of E1
+        # must both carry A's green, never each other's red.
+        a = run(1, "success", started="2026-12-15T12:00:00Z")
+        e1 = run(2, "failure", started="2026-12-15T11:00:00Z")
+        e2 = run(3, "success", started="2026-12-15T13:00:00Z")
+        jobs = {1: full(job("linux", "success")), 2: edit("failure"), 3: edit("success")}
+        self.assertIsNone(self.verdict([a, e1], jobs, current=3))
+        e2_red = run(3, "failure", started="2026-12-15T13:00:00Z")
+        jobs[3] = edit("failure")
+        self.assertIsNone(self.verdict([a, e2_red], jobs, current=2))
+        self.assertIsNone(self.verdict([a, e1, e2_red], jobs, current=4))
+
+    def test_the_newest_run_is_judged_by_its_latest_start(self):
+        runs = [run(1, "success", started="2026-12-15T12:00:00Z"), run(2, "failure", started="2026-12-15T11:00:00Z")]
+        jobs = {1: full(job("linux", "success")), 2: full(job("linux", "failure"))}
+        self.assertIsNone(self.verdict(runs, jobs))
+
+    def test_a_cancelled_full_run_never_yields_to_an_older_pass(self):
+        runs = [run(2, "cancelled", started="2026-12-15T11:00:00Z"), run(1, "success")]
+        jobs = {2: full(job("linux", "cancelled")), 1: full(job("linux", "success"))}
+        self.assertIn("cancelled", self.verdict(runs, jobs))
+
+    def test_a_run_cancelled_before_any_job_is_passed_over(self):
+        runs = [run(2, "cancelled", started="2026-12-15T11:00:00Z"), run(1, "success")]
+        jobs = {2: [], 1: full(job("linux", "success"))}
+        self.assertIsNone(self.verdict(runs, jobs))
+
+    def test_runs_of_another_branch_or_fork_with_the_same_commit_are_ignored(self):
         runs = [
-            run(1, "failure", created="2026-12-15T09:00:00Z"),
-            run(3, "cancelled", created="2026-12-15T12:00:00Z"),
-            run(2, "success", created="2026-12-15T11:00:00Z"),
-            run(99, None, status="in_progress", created="2026-12-15T13:00:00Z"),
+            run(3, "success", started="2026-12-15T12:00:00Z", branch="other"),
+            run(2, "success", started="2026-12-15T12:00:00Z", repo="someone/scoot"),
+            run(1, "failure"),
         ]
-        jobs = {2: [job("linux", "success"), job("ci-ok", "success")], 1: [job("linux", "failure")]}
-        self.assertIsNone(self.verdict(runs, jobs))
+        jobs = {3: full(), 2: full(), 1: full(job("linux", "failure"))}
+        self.assertIn("linux", self.verdict(runs, jobs))
+        self.assertIn("no earlier", self.verdict(runs[:2], jobs))
 
     def test_an_earlier_run_still_going_fails(self):
-        runs = [run(1, None, status="in_progress")]
-        self.assertIn("still", self.verdict(runs, {}))
-        runs = [run(1, None, status="queued")]
-        self.assertIn("still", self.verdict(runs, {}))
+        for status in ("in_progress", "queued"):
+            self.assertIn("still", self.verdict([run(1, None, status=status)], {1: full()}))
 
     def test_a_job_still_going_in_a_finished_run_fails(self):
         runs = [run(1, "failure")]
-        jobs = {1: [job("linux", None, status="in_progress")]}
+        jobs = {1: full(job("linux", None, status="in_progress"))}
         self.assertIn("linux", self.verdict(runs, jobs))
 
-    def test_an_earlier_run_that_never_ran_fails(self):
+    def test_a_full_run_that_never_ran_fails(self):
         for conclusion in ("action_required", "startup_failure", "timed_out", "stale", "neutral", "skipped"):
-            runs = [run(1, conclusion)]
-            self.assertIn(conclusion, self.verdict(runs, {1: []}), conclusion)
+            self.assertIn(conclusion, self.verdict([run(1, conclusion)], {1: []}), conclusion)
         self.assertIn("no jobs", self.verdict([run(1, "success")], {1: []}))
 
-    def test_no_earlier_run_fails(self):
+    def test_no_earlier_full_run_fails(self):
         self.assertIn("no earlier", self.verdict([], {}))
-        self.assertIn("no earlier", self.verdict([run(99, None, status="in_progress"), run(1, "cancelled")], {}))
+        runs = [run(99, None, status="in_progress"), run(1, "cancelled"), run(2, "success")]
+        self.assertIn("no earlier", self.verdict(runs, {1: [], 2: edit("success")}))
 
 
 class Workflow(unittest.TestCase):
@@ -319,8 +371,22 @@ class Workflow(unittest.TestCase):
         self.assertIn(f"name: {mod.TITLE_JOB}\n", self.job_block("pr-title"))
         self.assertIn(f"name: {mod.CARRY_JOB}\n", self.job_block("pr-edit-carry"))
 
-    def test_an_edit_never_cancels_a_full_run(self):
-        self.assertRegex(self.text, r"cancel-in-progress: \$\{\{[^}]*github\.event\.action != 'edited'")
+    def test_only_an_edit_only_run_skips_cancelling(self):
+        line = re.search(r"cancel-in-progress: \$\{\{(.*)\}\}", self.text).group(1)
+        self.assertIn("!(github.event.action == 'edited' && !github.event.changes.base)", line)
+        # The same edit-only condition everywhere it is used.
+        self.assertIn("github.event.action == 'edited' && !github.event.changes.base }}", self.job_block("pr-edit-carry"))
+        self.assertIn("EDIT_ONLY: ${{ github.event.action == 'edited' && !github.event.changes.base }}", self.text)
+
+    def test_the_title_step_fails_when_git_diff_fails(self):
+        block = self.job_block("pr-title")
+        step = block[block.index("- name: Check the title"):]
+        self.assertIn("shell: bash", step)
+
+    def test_the_carry_knows_this_pull_request(self):
+        block = self.job_block("pr-edit-carry")
+        self.assertIn("HEAD_REF: ${{ github.event.pull_request.head.ref }}", block)
+        self.assertIn("HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}", block)
 
 
 if __name__ == "__main__":
