@@ -1668,3 +1668,32 @@ fn every_preview_file_gets_its_own_id() {
     assert_ne!(first, second);
     assert_eq!(super::pending_preview_id(&fixture.state, 2), None);
 }
+
+#[test]
+fn a_revert_that_rolls_back_never_advises_keep() {
+    // The compositor refuses the restored look: the swap rolls back to
+    // the preview, writing a newer generation, so `--keep` would refuse.
+    let fixture = fixture("cycle-report-rollback");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    let posted = Posted::default();
+    let busy = FakeCompositor::with_script(vec![Err(ReloadError::Refused("busy".to_owned()))]);
+    assert!(
+        !revert_reporting_with(&fixture, 2, 3, &posted, busy),
+        "the revert fails"
+    );
+    assert_eq!(record_name(&fixture.state), Some("look-b".to_owned()));
+    assert_ne!(record_generation(&fixture.state), Some(2), "rolled back");
+    let posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    let body = &posted[0].1;
+    assert!(!body.contains("--keep"), "no advice that refuses: {body}");
+    assert!(
+        body.contains("look-b stays until another look is applied"),
+        "the body says what stays: {body}"
+    );
+    assert!(keep_preview(&fixture.state, Duration::from_millis(500)).is_err());
+    // The advice it does give works.
+    apply(&fixture, "look-a", false);
+    assert_eq!(record_name(&fixture.state), Some("look-a".to_owned()));
+}

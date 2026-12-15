@@ -585,12 +585,18 @@ pub fn revert_or_report(
         let still_pending =
             preview_id.is_some() && pending_preview_id(state_dir, from_generation) == preview_id;
         let next = match state::read_record(state_dir) {
-            state::RecordRead::Present(record) if still_pending => format!(
-                "{} stays: `scoot look apply --keep` keeps it, or apply another look",
-                record.name
-            ),
-            // The preview file is gone (dropped as corrupt): nothing is
-            // left to keep.
+            // `--keep` keeps only a preview whose generation is still
+            // live: a refused revert that rolled back wrote a newer one.
+            state::RecordRead::Present(record)
+                if still_pending && record.generation == from_generation =>
+            {
+                format!(
+                    "{} stays: `scoot look apply --keep` keeps it, or apply another look",
+                    record.name
+                )
+            }
+            // The preview file is gone (dropped as corrupt), or the
+            // revert rolled back past it: nothing is left to keep.
             state::RecordRead::Present(record) => {
                 format!("{} stays until another look is applied", record.name)
             }
