@@ -26,10 +26,24 @@ side so a run costs the longest job, not the sum:
   shared dependencies change; the `-integration` jobs restore the `linux`
   cache read-only and add the live-compositor runs.
 - The `changes` job runs its own filter tests
-  (`scripts/test_check_ci_filters.py` and `scripts/check-ci-filters.py`,
-  derived from `cargo metadata`): a shared-crate change that skips a
-  dependent fails the run, so the filters cannot rot. An unknown path runs
-  everything.
+  (`scripts/test_check_ci_filters.py` and `scripts/check-ci-filters.py`),
+  so the filters cannot rot. An unknown path runs everything. The check
+  keeps no job list of its own; it reads it from `ci.yml`:
+  - A job's crates are the `-p` arguments of its cargo commands, plus
+    their workspace dependencies (`cargo metadata`). A change to any file
+    of those crates must set an output the job's `if` names.
+  - A binary a job only builds counts too: the client jobs run their live
+    tests on the built `scoot`, so a compositor change runs them. A
+    deliberate exception goes in the script's `FIXTURE_EXEMPTIONS` with
+    its reason (today: `scootbg` in the `linux` jobs' smoke runs).
+  - A file a crate reads from outside its directory (`include_str!`,
+    `include_bytes!`, `#[path]`, or a literal path built on
+    `CARGO_MANIFEST_DIR`) must run the jobs that test the crate, or, for
+    a read outside test code, every job that builds it. A read directory
+    means every file under it. Files read only at runtime or by Nix go in
+    `HAND_PROBES`.
+  - A job that runs cargo has an `if` of exactly
+    `${{ !cancelled() && <changes outputs != 'false', joined by ||> }}`.
 
 PRs run nextest only. The one-process `cargo test` pass
 (`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs on

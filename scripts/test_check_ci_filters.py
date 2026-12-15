@@ -10,14 +10,13 @@ nothing.
 
 Run: python3 scripts/test_check_ci_filters.py [repo-root]
 """
+import importlib.util
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
-
-ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve() \
-    if __name__ != "__main__" or len(sys.argv) <= 2 else Path(sys.argv[1]).resolve()
 
 
 def repo_root():
@@ -31,29 +30,31 @@ def repo_root():
 
 ROOT = repo_root()
 
-CI_YML = (ROOT / ".github/workflows/ci.yml").read_text()
-M = re.search(r"while IFS= read -r path; do\n(.*?)\n\s*done <<<", CI_YML, re.DOTALL)
-assert M, "classify case block not found"
-CASE_BODY = M.group(1)
 
-JOBS = ["scoot", "scootbg", "scootbar", "scootlaunch",
-        "scootnotify", "scootgreet", "scootlock", "portal", "look", "release_config",
-        "docs_site", "session", "lab", "lab_gl"]
+def _load_checker():
+    spec = importlib.util.spec_from_file_location(
+        "check_ci_filters", Path(__file__).resolve().parent / "check-ci-filters.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cf = _load_checker()
+CI_YML = (ROOT / ".github/workflows/ci.yml").read_text()
+
+# Every classify variable, from the changes job's outputs: a new output is
+# in every "runs nothing" assertion below without an edit here.
+JOBS = list(dict.fromkeys(cf.classify_outputs(CI_YML).values()))
 
 
 def classify(paths):
-    script = (
-        "scoot=false; scootbg=false; scootbar=false; "
-        "scootlaunch=false; scootnotify=false; scootgreet=false; portal=false; look=false; "
-        "release_config=false; docs_site=false; session=false; lab=false; lab_gl=false;\n"
-    )
-    for p in paths:
-        script += f'path={p!r}\n' + CASE_BODY + "\n"
-    script += 'echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
-    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
-    assert out.returncode == 0, out.stderr
-    last = [l for l in out.stdout.splitlines() if "=" in l][-1]
-    return dict(kv.split("=", 1) for kv in last.split())
+    """The variables after the real case block sees `paths` in one change."""
+    got = {v: "false" for v in JOBS}
+    for flags in cf.run_classify(CI_YML, paths).values():
+        for v, value in flags.items():
+            if value == "true":
+                got[v] = "true"
+    return got
 
 
 # Path -> the jobs that must be true (subset assertion: extra true is
@@ -100,7 +101,8 @@ CASES = {
     ".github/workflows/ci.yml": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                  "scootnotify", "scootgreet", "portal", "look"},
     # owned elsewhere: nothing here
-    "README.md": set(),
+    # the tour poster's caption, which the promo job checks
+    "README.md": {"promo"},
     "docs/scootbar/README.md": set(),
     "dev/ci.md": set(),
     "site/src/content/docs/scoot/index.mdx": {"docs_site"},
@@ -197,7 +199,7 @@ NOT_RUN = {
     "lab/scripts/check-bundle.mjs": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                      "scootnotify", "scootgreet", "portal", "look",
                                      "release_config", "session", "lab_gl"},
-    "crates/scootbar/default-bar.toml": {"scootbg", "scootlaunch", "scootnotify", "scootgreet",
+    "crates/scootbar/default-bar.toml": {"scootbg", "scootlaunch", "scootgreet",
                                          "portal", "look", "release_config",
                                          "session"},
     "docs/examples/afterglow/notify.toml": {"scoot", "scootbg", "scootbar",
@@ -245,6 +247,252 @@ class NoMacJobTest(unittest.TestCase):
         needs = re.findall(r"- (\S+)", m.group(1))
         self.assertIn("linux", needs)
         self.assertNotIn("macos", needs)
+
+
+
+# --- the derivation itself: plant drift in a scratch tree, it must fail ------
+def scratch_tree(tmp, ci_yml=CI_YML, crates=None):
+    """A tree that is ROOT through symlinks, with its own ci.yml and extra
+    crates ({dir: {relative path: text}})."""
+    tmp = Path(tmp)
+    for entry in ROOT.iterdir():
+        if entry.name not in (".github", "crates", ".git", "target"):
+            (tmp / entry.name).symlink_to(entry)
+    (tmp / ".github/workflows").mkdir(parents=True)
+    (tmp / ".github/workflows/ci.yml").write_text(ci_yml)
+    (tmp / "crates").mkdir()
+    for crate in (ROOT / "crates").iterdir():
+        if crate.is_dir():
+            (tmp / "crates" / crate.name).symlink_to(crate)
+    for dirname, files in (crates or {}).items():
+        for rel, text in files.items():
+            path = tmp / "crates" / dirname / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+    return tmp
+
+
+def plant_job(ci_yml, name, run, gate=None, if_=None):
+    """ci.yml with one more job, gated on `gate` (a changes output) or `if_`."""
+    if if_ is None:
+        if_ = f"${{{{ !cancelled() && needs.changes.outputs.{gate} != 'false' }}}}"
+    job = (f"  {name}:\n    needs: changes\n    if: {if_}\n    runs-on: ubuntu-latest\n"
+           f"    steps:\n      - run: {run}\n\n")
+    assert "\n  ci-ok:\n" in ci_yml
+    return ci_yml.replace("\n  ci-ok:\n", "\n" + job + "  ci-ok:\n", 1)
+
+
+def crate(name, lib="", tests=None, deps=()):
+    manifest = f'[package]\nname = "{name}"\nversion = "0.0.0"\nedition = "2021"\n'
+    if deps:
+        manifest += "\n[dependencies]\n" + "".join(f'{d} = {{ path = "../{d}" }}\n' for d in deps)
+    files = {"Cargo.toml": manifest, "src/lib.rs": lib}
+    if tests is not None:
+        files["src/tests.rs"] = tests
+    return files
+
+
+BASELINE = None
+
+
+def new_errors(ci_yml=CI_YML, crates=None, **kw):
+    """check()'s messages on a scratch tree, minus the real repo's own."""
+    global BASELINE
+    if BASELINE is None:
+        BASELINE = set(cf.check(ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        return [e for e in cf.check(scratch_tree(tmp, ci_yml, crates), **kw) if e not in BASELINE]
+
+
+class RepoPassesTest(unittest.TestCase):
+    def test_the_repo_has_no_under_trigger_or_malformed_gate(self):
+        self.assertEqual(cf.check(ROOT), [])
+
+
+class JobsFromCiYmlTest(unittest.TestCase):
+    def test_a_narrower_arm_for_one_crate_file_is_held_to_the_crates_fan_out(self):
+        arm = "crates/scoot/src/compositor/test_hotplug.rs)\n"
+        start = CI_YML.index(arm) + len(arm)
+        end = CI_YML.index(";;", start) + 2
+        ci = CI_YML[:start] + "                  scoot=true ;;" + CI_YML[end:]
+        errors = new_errors(ci)
+        self.assertTrue(any("test_hotplug.rs must run job scootlock" in e for e in errors), errors)
+
+    def test_each_probe_is_classified_on_its_own(self):
+        got = cf.run_classify(CI_YML, ["Cargo.toml", "dev/ci.md"])
+        self.assertEqual(got["Cargo.toml"]["scoot"], "true")
+        self.assertEqual(set(got["dev/ci.md"].values()), {"false"})
+
+    def test_a_planted_job_the_filters_do_not_cover_fails(self):
+        # scootlaunch changes run the scootlaunch job, never `look`.
+        ci = plant_job(CI_YML, "planted", "cargo nextest run -p scootlaunch", gate="look")
+        errors = new_errors(ci)
+        self.assertTrue(any("job planted" in e and "crates/scootlaunch/" in e for e in errors), errors)
+        # its dependencies too: scoot-rt is in scootlaunch's closure
+        self.assertTrue(any("job planted" in e and "crates/scoot-rt/" in e for e in errors), errors)
+
+    def test_a_planted_job_the_filters_cover_passes(self):
+        ci = plant_job(CI_YML, "planted", "cargo nextest run -p scoot-look", gate="look")
+        self.assertEqual(new_errors(ci), [])
+
+    def test_a_job_gated_on_either_of_two_outputs_passes_when_one_is_set(self):
+        if_ = ("${{ !cancelled() && (needs.changes.outputs.promo != 'false' || "
+               "needs.changes.outputs.look != 'false') }}")
+        ci = plant_job(CI_YML, "planted", "cargo nextest run -p scoot-look", if_=if_)
+        self.assertEqual(new_errors(ci), [])
+
+    def test_a_new_classify_output_is_simulated_without_an_edit(self):
+        ci = CI_YML.replace(
+            "      promo: ${{ steps.classify.outputs.promo }}\n",
+            "      promo: ${{ steps.classify.outputs.promo }}\n"
+            "      widget: ${{ steps.classify.outputs.widget }}\n", 1)
+        self.assertIn("widget", cf.classify_outputs(ci).values())
+        # nothing sets widget, so a cargo job gated on it is an under-trigger
+        ci = plant_job(ci, "planted", "cargo test -p scootgreet", gate="widget")
+        errors = new_errors(ci)
+        self.assertTrue(any("job planted" in e and "['widget']" in e for e in errors), errors)
+
+    def test_a_job_gated_on_an_output_the_changes_job_lacks_fails(self):
+        ci = plant_job(CI_YML, "planted", "cargo test -p scootgreet", gate="nosuch")
+        errors = new_errors(ci)
+        self.assertTrue(any("unknown output" in e and "planted" in e for e in errors), errors)
+
+    def test_the_derived_variables_include_every_output(self):
+        self.assertIn("promo", JOBS)
+        self.assertIn("scootlock", JOBS)
+        self.assertIn("release_config", JOBS)
+
+    def test_only_cargo_commands_name_a_jobs_crates(self):
+        packages = {"scoot", "scootbg", "scoot-look"}
+        text = ('        run: mkdir -p scoot\n'
+                '      # cargo build -p scootbg\n'
+                '          cargo nextest run -p scoot-look --package=scoot\n'
+                '          scripts/ci-cargo-test -p scootbg\n')
+        self.assertEqual(cf.job_packages(text, packages), {"scoot-look", "scoot", "scootbg"})
+        self.assertEqual(cf.job_packages("run: mkdir -p scoot\n# cargo build -p scootbg\n", packages),
+                         set())
+
+
+class StrictGateTest(unittest.TestCase):
+    """A job that runs cargo is switched on by the classify outputs alone."""
+
+    def test_an_event_clause_beside_the_outputs_fails(self):
+        if_ = ("${{ !cancelled() && (needs.changes.outputs.look != 'false' || "
+               "github.event_name == 'push') }}")
+        ci = plant_job(CI_YML, "planted", "cargo test -p scoot-look", if_=if_)
+        errors = new_errors(ci)
+        self.assertTrue(any("bad gate" in e and "planted" in e for e in errors), errors)
+
+    def test_a_bare_cargo_test_job_run_always_fails(self):
+        ci = plant_job(CI_YML, "planted", "cargo test -p scootgreet", if_="always()")
+        errors = new_errors(ci)
+        self.assertTrue(any("bad gate" in e and "planted" in e for e in errors), errors)
+
+    def test_the_jobs_that_call_cargo_test_directly_are_checked(self):
+        bare = [name for name, text in cf.jobs(CI_YML).items()
+                if re.search(r"(?m)^[^#]*\bcargo test\b", text)]
+        self.assertIn("scootgreet", bare)
+        self.assertIn("scootlock", bare)
+        for name in bare:
+            with self.subTest(job=name):
+                self.assertIsNotNone(cf.GATED_IF.fullmatch(cf.job_if(cf.jobs(CI_YML)[name]) or ""))
+
+
+class FixtureExemptionTest(unittest.TestCase):
+    def test_a_stale_exemption_fails(self):
+        exemptions = dict(cf.FIXTURE_EXEMPTIONS)
+        exemptions[("look", "scootgreet")] = "look never builds the greeter"
+        errors = [e for e in cf.check(ROOT, exemptions=exemptions)]
+        self.assertTrue(any("stale exemption" in e and "(look, scootgreet)" in e for e in errors), errors)
+
+    def test_each_exemption_hides_a_real_fixture_build(self):
+        for pair in cf.FIXTURE_EXEMPTIONS:
+            with self.subTest(pair=pair):
+                rest = {k: v for k, v in cf.FIXTURE_EXEMPTIONS.items() if k != pair}
+                errors = cf.check(ROOT, exemptions=rest)
+                self.assertTrue(any(f"job {pair[0]} " in e and f"crates/{pair[1]}/" in e
+                                    for e in errors), errors)
+
+
+# A crate that reads two files outside itself, and a crate built on it.
+PLANT = crate(
+    "scootplant",
+    lib='pub const SWEEP: &str = include_str!("../../../lab/tests/fixtures/ring-tint-sweep.json");\n',
+    tests='const SHOTS: &str = include_str!("../../../scripts/promo-shots.sh");\n')
+PLANT_USER = crate("scootplant-user", deps=["scootplant"])
+PLANT_JOBS = plant_job(
+    plant_job(CI_YML, "plant-primary", "cargo nextest run -p scootplant", gate="look"),
+    "plant-dependent", "cargo nextest run -p scootplant-user", gate="promo")
+
+
+class OutsideReadsTest(unittest.TestCase):
+    def test_a_crate_reading_a_file_outside_itself_without_a_filter_fails(self):
+        errors = new_errors(PLANT_JOBS, {"scootplant": PLANT, "scootplant-user": PLANT_USER})
+        # The library's read compiles into every dependent: ring-tint-sweep
+        # runs look and lab, not promo, which the dependent's job needs.
+        self.assertTrue(any("job plant-dependent" in e and "ring-tint-sweep.json" in e
+                            for e in errors), errors)
+        # The test's read must reach the job that tests the crate...
+        self.assertTrue(any("job plant-primary" in e and "promo-shots.sh" in e for e in errors), errors)
+        # ...and not a dependent's job, which never runs those tests.
+        self.assertFalse(any("job plant-dependent" in e and "promo-shots.sh" in e for e in errors), errors)
+        # The library's read does run the crate's own job (look).
+        self.assertFalse(any("job plant-primary" in e and "ring-tint-sweep" in e for e in errors), errors)
+
+    def test_a_crate_whose_reads_are_routed_passes(self):
+        plant = crate("scootplant", lib='const L: &str = include_str!("../../../looks/afterglow/look.toml");\n')
+        ci = plant_job(CI_YML, "plant-primary", "cargo nextest run -p scootplant", gate="look")
+        self.assertEqual(new_errors(ci, {"scootplant": plant}), [])
+
+    def test_each_read_form_is_found(self):
+        lib = """
+const A: &[u8] = include_bytes!(
+    "../../../looks/afterglow/look.toml"
+);
+#[path = "../../scoot-version/build_label.rs"]
+mod label;
+const B: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons");
+fn c() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("lab/tests/fixtures/bound-text.json")
+}
+fn d(name: &str) -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples").join(name) }
+fn root() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..") }
+const OWN: &str = include_str!("../Cargo.toml");
+fn gone() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../looks/afterglow/no-such.toml") }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = scratch_tree(tmp, crates={"scootplant": crate("scootplant", lib=lib)})
+            reads = cf.crate_reads(tree, tree / "crates/scootplant")
+        got = sorted({r.as_posix() for _src, r, _t in reads})
+        self.assertEqual(got, sorted({
+            "looks/afterglow/look.toml",
+            "crates/scoot-version/build_label.rs",
+            "addons",
+            "lab/tests/fixtures/bound-text.json",
+            "docs/examples",
+            "looks/afterglow",  # the missing file, cut back to what exists
+        }))
+
+    def test_test_files_are_told_from_library_files(self):
+        for rel, is_test in (("src/lib.rs", False), ("src/tests.rs", True), ("tests/shots.rs", True),
+                             ("src/foo/tests/mod.rs", True), ("src/picker_tests.rs", True),
+                             ("benches/draw.rs", True), ("src/testsuite.rs", False)):
+            with self.subTest(rel=rel):
+                self.assertEqual(cf._is_test_file(Path(rel)), is_test)
+
+    def test_a_read_directory_probes_every_file_under_it(self):
+        probes = cf.expand(ROOT, Path("looks"))
+        self.assertIn("looks/afterglow/look.toml", probes)
+        self.assertTrue(any(p.startswith("looks/afterglow/wallpaper.") for p in probes), probes)
+        self.assertEqual(cf.expand(ROOT, Path("looks/afterglow/look.toml")), ["looks/afterglow/look.toml"])
+
+    def test_the_hand_probes_stay(self):
+        probes = dict(cf.HAND_PROBES)
+        self.assertEqual(probes.get("scripts/promo-shots.sh"), "promo")
+        self.assertEqual(probes.get("addons/looks/evergreen/credits.json"), "docs_site")
 
 
 if __name__ == "__main__":
