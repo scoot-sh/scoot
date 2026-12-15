@@ -8,9 +8,15 @@
  * This file holds no color of its own (`scripts/test-look-tokens.py`
  * enforces it); the only exceptions are marked "not a look color".
  *
- * Shape: surfaces (code frames, asides, cards, the hero, the tour, look
- * tiles) round at the look's window radius (`--scoot-radius-window`);
- * rows, buttons and keys at scootui's row and control radii.
+ * Shape: code frames, asides, cards, look tiles, the 404 terminal and the
+ * phone table cards round at scootui's surface radius
+ * (`--scoot-radius-surface`); the hero card and the tour, which frame a
+ * desktop, at the look's window radius (`--scoot-radius-window`); rows,
+ * buttons and keys at scootui's row and control radii.
+ *
+ * Spacing: scootui's surface spacing. Surfaces pad at `--scoot-pad`, the
+ * 404 title bar at `--scoot-pad-compact`; grids of surfaces sit
+ * `--scoot-gap` apart, and a surface's title and body `--scoot-step`.
  *
  * Type: Inter, the looks' UI face (OFL 1.1, self-hosted latin subset
  * `src/assets/fonts/inter-latin-wght-normal.woff2`, variable weight),
@@ -99,15 +105,28 @@
   outline-offset: 2px;
 }
 
-/* Surfaces and rows, in scootui's shapes: asides and cards round at the
- * surface radius, the sidebar's current page is a row (a filled pill at
- * the row radius, as the launcher and the notification center select a
- * row), and the search field is a control. Code frames take the surface
- * radius through Expressive Code's own setting (astro.config.mjs). */
+/* Surfaces and rows, in scootui's shapes and spacing: asides and cards
+ * round at the surface radius and pad as a native surface does, the
+ * sidebar's current page is a row (a filled pill at the row radius, as the
+ * launcher and the notification center select a row), and the search
+ * field is a control. Code frames take the surface radius through
+ * Expressive Code's own setting (astro.config.mjs). */
 .starlight-aside,
 .card,
 .sl-link-card {
   border-radius: var(--scoot-radius-surface);
+  padding: var(--scoot-pad);
+}
+.card,
+.sl-link-card,
+.sl-link-card .stack {
+  gap: var(--scoot-step);
+}
+.starlight-aside__title + .starlight-aside__content {
+  margin-top: var(--scoot-step);
+}
+.card-grid {
+  gap: var(--scoot-gap);
 }
 .sidebar-content a {
   border-radius: var(--scoot-radius-row);
@@ -254,7 +273,7 @@ kbd {
 .looks {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1.5rem;
+  gap: var(--scoot-gap);
   margin-block: 1rem 2rem;
 }
 .looks a {
@@ -292,7 +311,7 @@ kbd {
   border: 1px solid var(--sl-color-gray-5);
   border-bottom: 0;
   border-radius: var(--scoot-radius-surface) var(--scoot-radius-surface) 0 0;
-  padding: 0.6rem 0.9rem;
+  padding: var(--scoot-pad-compact) var(--scoot-gap);
 }
 .term-bar i {
   width: 0.75rem;
@@ -312,7 +331,7 @@ kbd {
   background: var(--sl-color-black);
   border: 1px solid var(--sl-color-gray-5);
   border-radius: 0 0 var(--scoot-radius-surface) var(--scoot-radius-surface);
-  padding: 0.9rem;
+  padding: var(--scoot-pad);
   font-family: var(--scoot-font-mono);
   font-size: 0.9rem;
   color: var(--sl-color-white);
@@ -469,8 +488,8 @@ kbd {
     display: block;
     border: 1px solid var(--sl-color-gray-5);
     border-radius: var(--scoot-radius-surface);
-    padding: 0.75rem 0.9rem;
-    margin: 0 0 0.75rem;
+    padding: var(--scoot-gap) var(--scoot-pad);
+    margin: 0 0 var(--scoot-gap);
   }
   .sl-markdown-content table.mtable-card tr > :first-child {
     position: static;

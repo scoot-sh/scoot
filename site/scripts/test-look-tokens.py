@@ -125,12 +125,22 @@ class TheTokenFileIsTheLooks(unittest.TestCase):
             with self.subTest(var=var):
                 self.assertEqual(root[var], f"{consts[const]}px")
 
-    def test_the_fonts_are_the_looks_fonts(self):
+    def test_each_theme_takes_its_own_looks_fonts(self):
         css = (REPO / TOKENS).read_text()
-        root = next(v for s, v in blocks(css).items() if s == ":root")
-        fonts = tomllib.loads((REPO / "looks/afterglow/look.toml").read_text())["fonts"]
-        self.assertTrue(root["--scoot-font-ui"].startswith(f"'{fonts['ui']}'"), root["--scoot-font-ui"])
-        self.assertTrue(root["--scoot-font-mono"].startswith(f"'{fonts['mono']}'"), root["--scoot-font-mono"])
+        for name, look in (("dark", "afterglow"), ("light", "linen")):
+            fonts = tomllib.loads((REPO / f"looks/{look}/look.toml").read_text())["fonts"]
+            vars_ = theme(css, name)
+            with self.subTest(theme=name):
+                self.assertTrue(vars_["--scoot-font-ui"].startswith(f"'{fonts['ui']}'"), vars_["--scoot-font-ui"])
+                self.assertTrue(vars_["--scoot-font-mono"].startswith(f"'{fonts['mono']}'"), vars_["--scoot-font-mono"])
+
+    def test_a_light_look_font_change_reaches_only_the_light_theme(self):
+        with Scratch() as s:
+            s.edit("looks/linen/look.toml", 'ui = "Inter"', 'ui = "Atkinson Hyperlegible"')
+            self.assertEqual(run(root=s.root).returncode, 0)
+            css = s.tokens()
+            self.assertTrue(theme(css, "light")["--scoot-font-ui"].startswith("'Atkinson Hyperlegible'"))
+            self.assertTrue(theme(css, "dark")["--scoot-font-ui"].startswith("'Inter'"))
 
 
 class StaleIsLoud(unittest.TestCase):
@@ -188,6 +198,33 @@ class BadInputIsRefused(unittest.TestCase):
             s.edit("looks/linen/look.toml", 'dim = "#6c6577"', 'dim = "#c8c2cc"')
             self.assert_refused(s, "contrast")
 
+    def test_secondary_text_under_aa_on_an_aside_ground_is_refused(self):
+        # A near-black blue hue darkens linen's note aside ground under dim.
+        with Scratch() as s:
+            text = (s.root / "looks/linen/look.toml").read_text()
+            hues = tomllib.loads(text)["terminal"]["colors"]
+            s.edit("looks/linen/look.toml", f'"{hues[4]}"', '"#000000"')
+            self.assert_refused(s, "--sl-color-blue-low")
+
+    def test_secondary_text_under_aa_on_the_accent_ground_is_refused(self):
+        # A black accent still reads as a link on paper, but its low tint
+        # is too dark for dim text.
+        with Scratch() as s:
+            s.edit("looks/linen/look.toml", 'accent = "#4b4588"', 'accent = "#000000"')
+            self.assert_refused(s, "--sl-color-accent-low")
+
+    def test_root_without_a_directory_is_refused_cleanly(self):
+        r = subprocess.run([sys.executable, str(SCRIPT), "--root"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("--root", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_an_unknown_argument_is_refused_cleanly(self):
+        r = subprocess.run([sys.executable, str(SCRIPT), "--chek"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("--chek", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
     def test_link_text_under_aa_contrast_is_refused(self):
         with Scratch() as s:
             s.edit("looks/afterglow/look.toml", 'accent = "#f2b35c"', 'accent = "#3a3440"')
@@ -204,6 +241,10 @@ class TextIsReadable(unittest.TestCase):
                      for g in ("--sl-color-black", "--sl-color-gray-6", "--sl-color-bg-nav")]
             pairs += [(t, "--sl-color-bg-inline-code") for t in ("--sl-color-white", "--sl-color-gray-2", "--sl-color-text-accent")]
             pairs += [(f"--sl-color-{h}-high", f"--sl-color-{h}-low") for h in ("orange", "green", "blue", "purple", "red")]
+            # Body, secondary and link text inside an aside, a badge or a
+            # card, and on the accent's low tint.
+            pairs += [(t, g) for t in ("--sl-color-white", "--sl-color-gray-2", "--sl-color-gray-3", "--sl-color-text-accent")
+                      for g in ("--sl-color-accent-low", *(f"--sl-color-{h}-low" for h in ("orange", "green", "blue", "purple", "red")))]
             for text, ground in pairs:
                 with self.subTest(theme=name, text=text, ground=ground):
                     self.assertGreaterEqual(contrast(v[text], v[ground]), 4.5)
@@ -211,17 +252,112 @@ class TextIsReadable(unittest.TestCase):
                 self.assertGreaterEqual(contrast(v["--sl-color-text-invert"], v["--sl-color-bg-accent"]), 4.5)
 
 
-class TheSiteUsesOnlyTheTokens(unittest.TestCase):
-    COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch)\(")
+# CSS Color 4's named colors. transparent, currentColor and inherit are
+# allowed (they carry no hue of their own), so they are not listed.
+NAMED_COLORS = frozenset("""
+aliceblue antiquewhite aqua aquamarine azure beige bisque black
+blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
+chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
+darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta
+darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
+darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink
+deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen
+fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey
+honeydew hotpink indianred indigo ivory khaki lavender lavenderblush
+lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow
+lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime
+limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid
+mediumpurple mediumseagreen mediumslateblue mediumspringgreen
+mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin
+navajowhite navy oldlace olive olivedrab orange orangered orchid
+palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff
+peru pink plum powderblue purple rebeccapurple red rosybrown royalblue
+saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue
+slateblue slategray slategrey snow springgreen steelblue tan teal thistle
+tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+""".split())
+COLOR_FUNCTION = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(", re.I)
+# A declaration's value: after a `:`, up to the `;` or `}` that ends it.
+# A selector's `:` (`a:hover {`) runs into its `{` first, so never matches.
+DECL_VALUE = re.compile(r":([^;{}]*)(?=[;}])")
+# A bare word in a value: not part of a longer name (`white-space`,
+# `--sl-color-white`) and not a function name.
+WORD = re.compile(r"(?<![\w-])([a-zA-Z]+)(?![\w(-])")
 
+
+def hand_written_colors(css):
+    """[(line, text)] of each line in `css` that writes a color by hand
+    (hex, a color function, or a CSS named color) without the marker
+    "not a look color" on that line. Comments are ignored."""
+    raw = css.splitlines()
+    text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), css, flags=re.S)
+    lines = set()
+    for n, line in enumerate(text.splitlines(), 1):
+        if COLOR_FUNCTION.search(line):
+            lines.add(n)
+    for m in DECL_VALUE.finditer(text):
+        for w in WORD.finditer(m.group(1)):
+            if w.group(1).lower() in NAMED_COLORS:
+                lines.add(text.count("\n", 0, m.start(1) + w.start(1)) + 1)
+    return [(n, raw[n - 1].strip()) for n in sorted(lines) if "not a look color" not in raw[n - 1]]
+
+
+class TheSiteUsesOnlyTheTokens(unittest.TestCase):
     def test_custom_css_has_no_hand_written_color_but_the_named_exceptions(self):
+        found = hand_written_colors((REPO / "site/src/styles/custom.css").read_text())
+        self.assertEqual(found, [], "custom.css writes a color by hand: " + "; ".join(f"{n}: {t}" for n, t in found))
+
+    def test_a_named_color_fails_the_gate(self):
+        for planted in ("a { color: white; }", "a {\n  border: 1px solid RebeccaPurple;\n}", "a { background: linen }",
+                        "a { outline: 2px solid red; }"):
+            with self.subTest(css=planted):
+                self.assertNotEqual(hand_written_colors(planted), [])
+
+    def test_hex_and_color_functions_fail_the_gate(self):
+        for planted in ("a { color: #fff; }", "a { color: rgb(0 0 0); }", "a { color: oklch(70% 0.1 30); }"):
+            with self.subTest(css=planted):
+                self.assertNotEqual(hand_written_colors(planted), [])
+
+    def test_keywords_tokens_and_names_that_contain_a_color_pass_the_gate(self):
+        css = """
+a:hover span, .looks a { color: transparent; }
+b { color: currentColor; background: inherit; white-space: nowrap; }
+i { color: var(--sl-color-white); border-color: var(--sl-color-red-low); }
+s { background-image: linear-gradient(to right, var(--sl-color-bg) 30%, transparent); }
+u { background: color-mix(in srgb, var(--sl-color-white) 22%, transparent); }
+/* a comment may say white or #fff */
+"""
+        self.assertEqual(hand_written_colors(css), [])
+
+    def test_a_marked_exception_passes_the_gate(self):
+        self.assertEqual(hand_written_colors("a { background: black; /* not a look color: the logo */ }"), [])
+
+    def test_custom_css_uses_every_spacing_token(self):
         text = (REPO / "site/src/styles/custom.css").read_text()
-        text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
-        raw = (REPO / "site/src/styles/custom.css").read_text().splitlines()
-        for n, line in enumerate(text.splitlines(), 1):
-            if self.COLOR.search(line):
-                with self.subTest(line=n):
-                    self.assertIn("not a look color", raw[n - 1], f"custom.css:{n}: {raw[n - 1].strip()}")
+        for var in ("--scoot-gap", "--scoot-step", "--scoot-pad", "--scoot-pad-compact"):
+            with self.subTest(var=var):
+                self.assertRegex(text, r"var\(" + re.escape(var) + r"\)")
+
+    def test_asides_and_cards_pad_at_scootuis_surface_pad(self):
+        text = re.sub(r"/\*.*?\*/", "", (REPO / "site/src/styles/custom.css").read_text(), flags=re.S)
+        rules = re.findall(r"([^{}]+)\{([^{}]*)\}", text)
+        for sel in (".starlight-aside", ".card", ".sl-link-card"):
+            with self.subTest(selector=sel):
+                self.assertTrue(
+                    any(re.search(re.escape(sel) + r"(?![\w-])", s) and "padding: var(--scoot-pad);" in b for s, b in rules),
+                    f"no rule gives {sel} padding: var(--scoot-pad)",
+                )
+
+    def test_the_header_names_the_radius_each_surface_takes(self):
+        text = (REPO / "site/src/styles/custom.css").read_text()
+        header = text[: text.index("*/")]
+        shape = " ".join(header[header.index("Shape:"):header.index("Type:")].split())
+        window = shape[: shape.index("--scoot-radius-window")]
+        window = window[window.rfind(";") + 1:]
+        self.assertNotIn("asides", window)
+        self.assertNotIn("cards", window)
+        self.assertRegex(shape, r"asides[^;]*--scoot-radius-surface")
 
     def test_custom_css_loads_the_token_file(self):
         config = (REPO / "site/astro.config.mjs").read_text()
@@ -239,11 +375,18 @@ class TheSiteUsesOnlyTheTokens(unittest.TestCase):
         self.assertRegex(config, r"themes:\s*\[\s*'starlight-dark',\s*'starlight-light'\s*\]")
 
 
-class TheBrowserChromeIsTheDefaultLook(unittest.TestCase):
-    def test_theme_color_is_afterglows_background(self):
+class TheBrowserChromeFollowsTheTheme(unittest.TestCase):
+    def test_theme_color_is_afterglow_on_dark_and_linen_on_light(self):
         config = (REPO / "site/astro.config.mjs").read_text()
-        bg = tomllib.loads((REPO / "looks/afterglow/look.toml").read_text())["palette"]["background"]
-        self.assertRegex(config, r"name: 'theme-color', content: '" + re.escape(bg.lower()) + "'")
+        self.assertEqual(config.count("name: 'theme-color'"), 2, "one theme-color per scheme")
+        for scheme, look in (("dark", "afterglow"), ("light", "linen")):
+            bg = tomllib.loads((REPO / f"looks/{look}/look.toml").read_text())["palette"]["background"]
+            with self.subTest(scheme=scheme):
+                self.assertRegex(
+                    config,
+                    r"name: 'theme-color',\s*content: '" + re.escape(bg.lower())
+                    + r"',\s*media: '\(prefers-color-scheme: " + scheme + r"\)'",
+                )
 
 
 class CiRunsTheCheck(unittest.TestCase):

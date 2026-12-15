@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Fail when a fuzz crate's Cargo.lock no longer matches its manifests.
+
+    scripts/check-fuzz-locks [--fix] [--root DIR]
+
+Each `crates/*/fuzz` crate is its own workspace with its own `Cargo.lock`,
+so a dependency added to or removed from a crate it uses by path (or from
+its own `Cargo.toml`) leaves that lock stale. CI's fuzz step finds that
+late, at `cargo fetch --locked`. This runs the same `--locked` check,
+`cargo metadata --locked`, on every fuzz crate in seconds: offline first,
+then online when offline cannot answer (a cold registry cache).
+
+`--fix` re-resolves each stale lock with `cargo update --workspace`, which
+adds and drops what the manifests changed and upgrades nothing else.
+
+Exit 0 when every lock is current, 1 when one is stale (the last line is
+the fix command), 2 when cargo fails for another reason. Stdlib only;
+tests in `scripts/test_check_fuzz_locks.py`.
+"""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FIX = "fix: scripts/check-fuzz-locks --fix"
+# cargo's refusal to rewrite a lock under `--locked` ("cannot update the
+# lock file ... because --locked was passed"). Any other failure, offline,
+# may be only a cold cache.
+STALE = "because --locked was passed"
+
+
+def metadata(manifest, offline):
+    cmd = ["cargo", "metadata", "--locked", "--format-version", "1",
+           "--manifest-path", str(manifest)]
+    if offline:
+        cmd.insert(2, "--offline")
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, text=True)
+
+
+def check(manifest):
+    """'ok', 'stale', or cargo's error text."""
+    for offline in (True, False):
+        run = metadata(manifest, offline)
+        if run.returncode == 0:
+            return "ok"
+        if STALE in run.stderr:
+            return "stale"
+    return run.stderr.strip() or f"cargo metadata exited {run.returncode}"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--fix", action="store_true",
+                    help="re-resolve stale lockfiles with `cargo update --workspace`")
+    ap.add_argument("--root", default=str(ROOT))
+    args = ap.parse_args(argv)
+    root = Path(args.root).resolve()
+
+    manifests = sorted((root / "crates").glob("*/fuzz/Cargo.toml"))
+    stale, failed = [], []
+    for manifest in manifests:
+        lock = (manifest.parent / "Cargo.lock").relative_to(root)
+        verdict = check(manifest)
+        if verdict == "stale" and args.fix:
+            update = subprocess.run(
+                ["cargo", "update", "--workspace", "--manifest-path", str(manifest)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE, text=True)
+            verdict = check(manifest) if update.returncode == 0 else update.stderr.strip()
+            if verdict == "ok":
+                print(f"{lock}: re-resolved")
+        if verdict == "stale":
+            stale.append(lock)
+            print(f"{lock}: stale, it no longer matches its Cargo.toml or a path dependency's")
+        elif verdict != "ok":
+            failed.append(lock)
+            print(f"{lock}: cargo failed:\n{verdict}", file=sys.stderr)
+
+    if stale:
+        print(FIX)
+    if failed:
+        return 2
+    if stale:
+        return 1
+    print(f"{len(manifests)} fuzz lockfile(s) current")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
