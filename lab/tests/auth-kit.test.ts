@@ -146,6 +146,7 @@ describe("the focus chain's key routing (twin of AuthChain::key)", () => {
     meta: false,
     onField: false,
     inInput: false,
+    onPicker: false,
     parked: false,
     fieldLive: true,
     canType: true,
@@ -174,6 +175,19 @@ describe("the focus chain's key routing (twin of AuthChain::key)", () => {
     expect(routeKey(at({ key: "h", inInput: true }))).toEqual({ kind: "control" })
     for (const over of [{ key: " " }, { key: "Enter" }, { ctrl: true }, { alt: true }, { meta: true }])
       expect(routeKey(at(over))).toEqual({ kind: "control" })
+  })
+
+  it("every printable key on the user picker is the picker's, as natively: a digit or punctuation never moves to the field", () => {
+    for (const fieldLive of [true, false])
+      for (const canType of [true, false])
+        for (const key of ["h", "7", "0", ".", "-", "é"])
+          expect(routeKey(at({ key, onPicker: true, fieldLive, canType })), `${key}, field live: ${fieldLive}, can type: ${canType}`).toEqual({ kind: "control" })
+    // Off the picker a digit still moves to the field and types (a power button, the session chip).
+    expect(routeKey(at({ key: "7" }))).toEqual({ kind: "type" })
+    // On the picker, Tab still walks, Escape still backs out, and a parked screen still ignores.
+    expect(routeKey(at({ key: "Tab", onPicker: true }))).toEqual({ kind: "step", delta: 1 })
+    expect(routeKey(at({ key: "Escape", onPicker: true }))).toEqual({ kind: "field" })
+    expect(routeKey(at({ key: "7", onPicker: true, parked: true }))).toEqual({ kind: "ignore" })
   })
 
   it("focus parked on a control that went off ignores every key but Tab", () => {
