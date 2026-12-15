@@ -25,7 +25,17 @@ is Starlight-aware and adds no UI chrome. It has no per-page Markdown, so
 3. Lead with the task. Give options as tables (type, default, live reload,
    example), keep snippets copy-paste correct, write symptoms as
    `> **Symptom:** …`, and link concepts and options both ways.
-4. Run `pnpm verify` (build plus the gates) before pushing.
+4. Title every `toml` block with its file: ` ```toml title="config.toml"`
+   (or `bar.toml`, `notify.toml`, `launch.toml`, `look.toml`, or another
+   program's real path). A block that shows something wrong on purpose
+   takes ` ```toml unchecked` or ` ```sh unchecked`.
+5. Run `pnpm verify` (build plus the gates) before pushing.
+
+The name checks read `cli-help/` (each binary's help pages) and
+`config-keys/` (each file's keys). Rust tests write and pin both, so after
+changing a binary's help or a config struct, refresh them with
+`SCOOT_UPDATE_SITE=1 cargo nextest run --workspace site_copy` and commit
+the result.
 
 ## Gates
 
@@ -35,7 +45,8 @@ is Starlight-aware and adds no UI chrome. It has no per-page Markdown, so
 | `pnpm check-lockfile` | `pnpm-lock.yaml` resolves more than one `@astrojs/markdown-satteri` or `@astrojs/internal-helpers`, so `.mdx` pages would render through a different markdown pipeline from `.md` pages (the `@astrojs/mdx` override in `pnpm-workspace.yaml` says why it is pinned) |
 | `pnpm check-md-links` | a built HTML page links a raw `.md` twin, a page link resolves to no page, or a `#fragment` names no `id`. The `.md` → page rewrite runs on `*.html` only, so twins and bundles keep `.md` links for agents |
 | `pnpm check-assets` | a CSS `url()` or an HTML `src`/`href`/`srcset`/`poster` names an asset (image, video, font, CSS/JS) missing from `dist/` (Vite exits 0 on a missing font or image, so nothing else catches it) |
-| `pnpm test-snippets` | a `toml` block doesn't parse, an `sh` block fails `bash -n`, or the "color"/"compositor" wording rules break |
+| `pnpm test-snippets` | a `toml` block doesn't parse, an `sh` block fails `bash -n`, a scoot command in an `sh` block uses a command or long flag its help doesn't list (`cli-help/`), a `toml` block names no file, a `config.toml`, `bar.toml`, `notify.toml`, `launch.toml` or `look.toml` block uses a key that file doesn't take (`config-keys/`), or the "color"/"compositor" wording rules break |
+| `pnpm test-snippet-names` | the command, flag and key checks regress against their fixtures |
 | `pnpm test-mdx-twin` | the MDX-to-Markdown converter regresses against its fixtures |
 | `pnpm test-nix` | a `nix` block doesn't parse, or isn't titled with the file it goes in (`flake.nix`, `configuration.nix`, `home.nix`, or `"configuration.nix and home.nix"`) |
 | `pnpm test-tour-hero` | the homepage tour (under the hero) stops being a muted, looping, inline video with controls and a poster, gains an `autoplay` attribute (reduced-motion visitors must not get autoplay) or loses `preload="none"`, its inline script plays under reduced motion, before the tour is in view, or after the visitor paused it, loses its WebM-then-MP4 sources, outgrows its size budget (3 MB per video, 250 KB for the poster), or its caption drops the wallpaper credit or the commit in `public/tour/tour.json`. Refresh the tour with `scripts/promo-site-assets.sh` ([how](../dev/promo-shots.md#the-site-and-readme-tour)) |

@@ -26,7 +26,7 @@ Everything here re-applies live with `scoot msg reload`.
 | `cursor_hide_after_ms` | integer (milliseconds) | `0` (never hides) | How long the pointer sits still over a covering fullscreen window before scoot hides it. Hiding it also lets a fullscreen window be shown directly where the pointer would otherwise force compositing (see [Backends](./backends.md#which-renderer-draws-the-frames)). Next motion, button or scroll shows it again. Never hides behind the session lock. |
 | `prefer_no_csd` | boolean | `true` | Answer decoration requests with `ServerSide`, so a well-behaved client stops drawing its own titlebar (which would double up with the ring). |
 
-```toml
+```toml title="config.toml"
 [appearance]
 focus_ring_width = 4
 focus_ring_inactive_width = 2

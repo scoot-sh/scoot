@@ -72,7 +72,7 @@ the switcher closes without switching.
 | `[switcher] scope` | string | `"all"` | live, from the next switcher | Which windows the switcher lists: `"all"` (every workspace and output), `"output"` (every workspace of the focused output) or `"workspace"` (the focused workspace only). Any other value warns at startup and uses `"all"`; a reload refuses it and keeps the current scope. |
 | `[switcher] command` | array of strings | `["scootlaunch", "--switcher"]` | live, for the next start | The program that draws the switcher. scoot starts it on the first <kbd>Alt</kbd>+<kbd>Tab</kbd> and it stays running, idle, after that. `[]` draws nothing; the keys still switch windows. |
 
-```toml
+```toml title="config.toml"
 [switcher]
 scope = "workspace"
 ```
@@ -116,7 +116,7 @@ character. An unusable rule (no matcher, a non-positive size) is
 skipped with a warning; a reload refuses it by name on every reload
 that finds it.
 
-```toml
+```toml title="config.toml"
 [[window_rule]]
 match_app_id = "org.gnome.Calculator"
 float = true

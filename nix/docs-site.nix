@@ -95,6 +95,7 @@ stdenv.mkDerivation (finalAttrs: {
     pnpm check-assets
     pnpm test-check-assets
     pnpm test-snippets
+    pnpm test-snippet-names
     pnpm test-mdx-twin
     pnpm test-nix
     pnpm test-tour-hero

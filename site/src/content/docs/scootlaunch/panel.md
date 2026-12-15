@@ -132,7 +132,7 @@ scootlaunch --windows
 There is no default key. Bind it in your compositor like any other
 command; on scoot, in `config.toml` (then `scoot msg reload`):
 
-```toml
+```toml title="config.toml"
 [binds]
 "super+slash" = "spawn scootlaunch --windows"
 ```
@@ -257,7 +257,7 @@ lightness and the wash are adjusted per look so text stays readable.
 Type: boolean. Default: `true`. Set it in the look's `[apps.scootlaunch]`
 table; it takes effect at the next open.
 
-```toml
+```toml title="look.toml"
 [apps.scootlaunch]
 app-accent = false   # tiles in accent, plain selected row
 ```
@@ -274,7 +274,7 @@ app-accent = false   # tiles in accent, plain selected row
 A look can give the panel a shadow, a gradient fill and motion. All are
 off by default. Set them in `look.toml`:
 
-```toml
+```toml title="look.toml"
 [effects]
 shadow = "soft"           # none | soft | deep | glow
 fill = "gradient"         # solid | gradient
@@ -302,7 +302,7 @@ To turn a shadow or a spring on for every look, set it in `launch.toml`
 instead of copying a look. The `[effects]` table wins per key over the
 active look:
 
-```toml
+```toml title="launch.toml"
 [effects]
 shadow = "soft"
 motion = "spring"

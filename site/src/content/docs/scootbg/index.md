@@ -24,7 +24,7 @@ starts scootbg itself and re-applies the section on every reload. Leave
 `scootbg daemon` out of `[autostart]` when you use this section (a second
 start flashes the wrong profile's wallpaper for a moment).
 
-```toml
+```toml title="config.toml"
 [wallpaper]
 image = "~/Pictures/hills.jpg"   # or: color = "#1e1e2e"
 mode = "fill"                    # fill | fit | stretch | center | tile
@@ -82,7 +82,7 @@ keeps showing until the section itself changes.
 A section can name variants of its image: a night picture, a light one.
 Afterglow ships one; your own section can too.
 
-```toml
+```toml title="config.toml"
 [wallpaper]
 image = "~/Pictures/hills.jpg"
 transition = "fade"
@@ -134,7 +134,7 @@ output. `aspects` names more files, one per shape, and each output shows
 the one nearest its own shape. Afterglow ships four; your own section can
 too.
 
-```toml
+```toml title="config.toml"
 [wallpaper]
 image = "~/Pictures/hills.jpg"   # 16:9, the first shape listed
 aspects = "16:9,21:9,9:16"       # hills.21x9.jpg, hills.9x16.jpg beside it
