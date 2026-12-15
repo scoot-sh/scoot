@@ -7,8 +7,8 @@ in pixelflux's Smithay compositor via `/defaults/startwm.sh`). Later it
 should also drive macOS window layout through the Accessibility API.
 
 `scripts/check-repo-rules`, `scripts/check-ci-filters.py`,
-`scripts/check-release-plz-crates` and the CI jobs enforce the mechanical
-rules; this file holds what no check can catch.
+`scripts/check-release-plz-crates`, `scripts/check-pr-title` and the CI
+jobs enforce the mechanical rules; this file holds what no check can catch.
 
 ## Fixed decisions
 
@@ -169,12 +169,14 @@ issue to Done when its PR merges. The `backlog` skill has the queries.
 - Conventional Commits, `type(scope): summary`. Types: `feat`, `fix`,
   `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`. The scope is
   the package name (`scoot`, `scootbar`, `scoot-ipc`, ...), several
-  comma-separated, or `nix`, `ci`, `docs`, `deps`, `claude`. PR titles take
-  the same form, since a squash makes the title the commit.
+  comma-separated, or `nix`, `ci`, `docs`, `deps`, `claude`, `lab`. PR
+  titles take the same form, since a squash makes the title the commit.
 - release-plz builds the changelog from these, grouped by scope, so scopes
   must be accurate and `!` / `BREAKING CHANGE:` honest. Breaking means any
   binary's CLI, a config schema or an IPC protocol
-  ([versioning](docs/versioning.md)).
+  ([versioning](docs/versioning.md)). CI fails a PR title that leaves out
+  a crate whose non-test files change, and only warns for other areas. The
+  merge queue checks again, on the squash commit that lands.
 - A new package adds its path filter to ci.yml's classify job, and a new
   crate its `release-plz.toml` entry, in the same PR. No package gets an
   always-run job.

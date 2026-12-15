@@ -170,8 +170,9 @@ pub enum PreviewRead {
 }
 
 /// The preview file's JSON shape: `{"revert-to": NAME|null,
-/// "from-generation": N}`, plus `"revert-wallpaper": NAME` when the look
-/// to restore wore another look's wallpaper.
+/// "from-generation": N, "id": HEX}`, plus `"revert-wallpaper": NAME` when
+/// the look to restore wore another look's wallpaper. The id is fresh per
+/// write (see [`preview_nonce`]).
 fn preview_json(preview: &Preview) -> String {
     let revert_to = match &preview.revert_to {
         Some(name) => format!("\"{name}\""),
@@ -182,9 +183,48 @@ fn preview_json(preview: &Preview) -> String {
         None => String::new(),
     };
     format!(
-        "{{\"revert-to\":{revert_to}{wallpaper},\"from-generation\":{}}}",
-        preview.from_generation
+        "{{\"revert-to\":{revert_to}{wallpaper},\"from-generation\":{},\"id\":\"{}\"}}",
+        preview.from_generation,
+        preview_nonce()
     )
+}
+
+/// A fresh id for one preview file: sixteen hex digits from the OS (a
+/// time-and-pid mix when it gives nothing). Every preview file gets its
+/// own, so a failed-revert report names exactly the preview it failed,
+/// never a later one at the same generation (generations restart at 1
+/// once the record is gone).
+fn preview_nonce() -> String {
+    let word = match capped_random(8) {
+        Ok(bytes) if bytes.len() == 8 => {
+            let mut word = [0u8; 8];
+            word.copy_from_slice(&bytes);
+            u64::from_ne_bytes(word)
+        }
+        _ => {
+            let age = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            (age.as_nanos() as u64) ^ (std::process::id() as u64).wrapping_mul(0x9e3779b97f4a7c15)
+        }
+    };
+    format!("{word:016x}")
+}
+
+/// The id of the pending preview file, when it is well formed, carries
+/// `from_generation` and has an id (files written before ids existed have
+/// none). Read without the lock: a report keyed on it can only name the
+/// preview this reverter was armed for, or none.
+fn pending_preview_id(dir: &Path, from_generation: u64) -> Option<String> {
+    let text = state::read_capped(&dir.join(PREVIEW_FILE)).ok()?;
+    let preview = parse_preview(&text).ok()?;
+    if preview.from_generation != from_generation {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let id = value.get("id")?.as_str()?;
+    (!id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .then(|| id.to_owned())
 }
 
 /// Records a pending preview, atomically (temp file, sync, rename) under
@@ -399,7 +439,7 @@ pub fn revert_if_current(
                     return Ok(RevertOutcome::Superseded);
                 }
                 Err(failure) => {
-                    return Err(format!("the preview could not revert: {failure}"));
+                    return Err(format!("{REVERT_FAILED_PREFIX}{failure}"));
                 }
             }
         }
@@ -471,6 +511,151 @@ pub fn revert_with_retry(
             outcome => return outcome,
         }
     }
+}
+
+/// The failed-revert report inside a state dir: the id of the preview file
+/// a detached reverter could not revert, and why. Written only by a
+/// reverter that failed (its stdio is null, so this and a notification are
+/// the only ways the failure reaches the user); `scoot look current`
+/// reports it while that same preview file is still pending, and `--keep`
+/// removes it.
+pub const REVERT_FAILED_FILE: &str = "look-preview-failed.json";
+
+/// The longest failure message the report keeps, like a notification body.
+const REVERT_FAILED_MAX: usize = 400;
+
+/// How [`revert_if_current`] opens a failed swap's message; stripped from
+/// the report, whose own wording already says so.
+const REVERT_FAILED_PREFIX: &str = "the preview could not revert: ";
+
+/// The detached reverter's whole job: [`revert_with_retry`], then, when it
+/// fails for any reason (a refusal, a corrupt record, a lock that never
+/// freed), a report the user can see. The failure is written to
+/// [`REVERT_FAILED_FILE`] for `scoot look current` and posted once through
+/// `notify` (the same best-effort desktop notification a look swap with no
+/// terminal posts). Both are best-effort: neither can turn the failure
+/// into something else, and the error is still returned. A revert that
+/// lands or stands down reports nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn revert_or_report(
+    from_generation: u64,
+    catalog: &Catalog,
+    cache: &Path,
+    state_dir: &Path,
+    config: Option<&Path>,
+    compositor: &mut dyn CompositorReload,
+    bars: &[&dyn BarReload],
+    checks: &dyn super::apply::Checks,
+    dconf: &dyn super::toolkit::Dconf,
+    leaves: &dyn super::leaves::Leaves,
+    lock_wait: Duration,
+    retries: u32,
+    retry_delay: Duration,
+    notify: &dyn Fn(&str, &str),
+) -> Result<RevertOutcome, String> {
+    // The preview this reverter was armed for, named before the revert
+    // can drop or replace its file.
+    let preview_id = pending_preview_id(state_dir, from_generation);
+    let outcome = revert_with_retry(
+        from_generation,
+        catalog,
+        cache,
+        state_dir,
+        config,
+        compositor,
+        bars,
+        checks,
+        dconf,
+        leaves,
+        lock_wait,
+        retries,
+        retry_delay,
+    );
+    if let Err(message) = &outcome {
+        let message = super::truncate(failure_reason(message), REVERT_FAILED_MAX);
+        // Only a report that names its preview can be shown, so without
+        // an id (a corrupt or old-format file) the notification is all.
+        if let Some(id) = &preview_id {
+            let report = serde_json::json!({
+                "preview-id": id,
+                "message": message,
+            });
+            state::write_atomic(state_dir, REVERT_FAILED_FILE, report.to_string().as_bytes()).ok();
+        }
+        let still_pending =
+            preview_id.is_some() && pending_preview_id(state_dir, from_generation) == preview_id;
+        let next = match state::read_record(state_dir) {
+            // `--keep` keeps only a preview whose generation is still
+            // live: a refused revert that rolled back wrote a newer one.
+            state::RecordRead::Present(record)
+                if still_pending && record.generation == from_generation =>
+            {
+                format!(
+                    "{} stays: `scoot look apply --keep` keeps it, or apply another look",
+                    record.name
+                )
+            }
+            // The preview file is gone (dropped as corrupt), or the
+            // revert rolled back past it: nothing is left to keep.
+            state::RecordRead::Present(record) => {
+                format!("{} stays until another look is applied", record.name)
+            }
+            // A preview made over no look reverts by clearing the record:
+            // the clear itself landed, only some apps kept the old layer.
+            state::RecordRead::Missing => {
+                "no look is recorded now: apply one to set it everywhere".to_owned()
+            }
+            state::RecordRead::Corrupt(_) => "apply a look to replace it".to_owned(),
+        };
+        notify(
+            "look: the preview did not revert",
+            &format!("{message}. {next}"),
+        );
+    }
+    outcome
+}
+
+/// A revert failure without the wording that says it was a revert: the
+/// notification's summary and `current`'s note already say so.
+fn failure_reason(message: &str) -> &str {
+    [REVERT_FAILED_PREFIX, "cannot revert the preview: "]
+        .iter()
+        .find_map(|prefix| message.strip_prefix(prefix))
+        .unwrap_or(message)
+}
+
+/// Forgets a failed-revert report. Missing is fine.
+pub fn clear_revert_failure(dir: &Path) {
+    std::fs::remove_file(dir.join(REVERT_FAILED_FILE)).ok();
+}
+
+/// The note `scoot look current` shows for a failed revert: only while
+/// the very preview that failed is still pending. The report names its
+/// preview file by that file's id, and every preview file gets a fresh
+/// one; `--keep` and every plain apply remove the file. So nothing that
+/// settles or replaces the preview (a later apply, a newer preview at a
+/// generation restarted from 1, a `--keep` racing the report's write) can
+/// show an old failure. `live_generation` must match the preview's too.
+/// A missing, unreadable or malformed report is no note (never an error:
+/// the report only ever adds information). Control characters are dropped
+/// so the note prints as one plain line.
+pub fn revert_failure_note(dir: &Path, live_generation: u64) -> Option<String> {
+    let text = state::read_capped(&dir.join(REVERT_FAILED_FILE)).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let id = value.get("preview-id")?.as_str()?;
+    if pending_preview_id(dir, live_generation).as_deref() != Some(id) {
+        return None;
+    }
+    let message: String = value
+        .get("message")?
+        .as_str()?
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    Some(format!(
+        "the timed preview did not revert: {}",
+        super::truncate(&message, REVERT_FAILED_MAX)
+    ))
 }
 
 /// Forgets the preview file, but only when it still carries this preview:
@@ -602,6 +787,9 @@ pub fn keep_preview(state_dir: &Path, lock_wait: Duration) -> Result<String, Str
         ));
     }
     clear_preview(state_dir);
+    // Keeping the preview answers a failed revert: the look stays on
+    // purpose now, so `current` stops reporting the failure.
+    clear_revert_failure(state_dir);
     Ok(record.name)
 }
 

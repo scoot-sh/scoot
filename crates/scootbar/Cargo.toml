@@ -160,6 +160,7 @@ serde_json.workspace = true
 # each test binary passes its own `CARGO_BIN_EXE_scootbar` when it builds
 # a session (see `tests/common.rs`).
 scootui = { path = "../scootui", features = ["test-support"] }
-# Scratch dirs as `TempDir` guards in the looks module's tests: the same
+# Scratch dirs as `TempDir` guards in the looks module's tests and in the
+# battery and brightness fixtures (`modules::harness::Scratch`): the same
 # version the look crates carry (same lock entry, MIT OR Apache-2.0).
 tempfile = "3"

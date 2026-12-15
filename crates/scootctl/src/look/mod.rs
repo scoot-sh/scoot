@@ -1594,34 +1594,8 @@ fn run_current(look: &Look) -> Result<(), String> {
     let link_target = std::fs::read_link(&link)
         .ok()
         .map(|target| target.display().to_string());
-    let consistent = match (&record, &link_target) {
-        (Some(record), Some(target)) => target.as_str() == record.rendered,
-        (None, None) => true,
-        _ => false,
-    };
-    let mut shadowed = Vec::new();
-    let mut notes = Vec::new();
-    if let Some(record) = &record {
-        let target = PathBuf::from(&record.rendered);
-        let (keys, mut file_notes) = apply::shadowed_from_files(&target);
-        shadowed = keys;
-        notes.append(&mut file_notes);
-        if !consistent {
-            notes.push(format!(
-                "the link points at {} but look.json records {}: the next apply repairs it",
-                link_target.as_deref().unwrap_or("(nothing)"),
-                record.rendered
-            ));
-        }
-    } else if link_target.is_some() {
-        notes.push(
-            "the link points somewhere with no recorded choice: the next apply repairs it"
-                .to_owned(),
-        );
-    }
-    shadowed.sort();
-    shadowed.dedup();
-    let notes = dedup_notes(notes);
+    let (consistent, shadowed, notes) =
+        current_findings(&state_dir, record.as_ref(), link_target.as_deref());
     if look.json {
         output::print_line(
             &serde_json::to_string_pretty(&serde_json::json!({
@@ -1669,6 +1643,48 @@ fn run_current(look: &Look) -> Result<(), String> {
         warn_all(&notes);
     }
     Ok(())
+}
+
+/// What `scoot look current` reports beside the record: whether the link
+/// matches it, the shadowed keys, and the notes (a failed preview revert
+/// among them).
+pub(crate) fn current_findings(
+    state_dir: &Path,
+    record: Option<&Record>,
+    link_target: Option<&str>,
+) -> (bool, Vec<String>, Vec<String>) {
+    let consistent = match (record, link_target) {
+        (Some(record), Some(target)) => target == record.rendered,
+        (None, None) => true,
+        _ => false,
+    };
+    let mut shadowed = Vec::new();
+    let mut notes = Vec::new();
+    if let Some(record) = record {
+        let target = PathBuf::from(&record.rendered);
+        let (keys, mut file_notes) = apply::shadowed_from_files(&target);
+        shadowed = keys;
+        notes.append(&mut file_notes);
+        if let Some(note) = cycle::revert_failure_note(state_dir, record.generation) {
+            notes.push(note);
+        }
+        if !consistent {
+            notes.push(format!(
+                "the link points at {} but look.json records {}: the next apply repairs it",
+                link_target.unwrap_or("(nothing)"),
+                record.rendered
+            ));
+        }
+    } else if link_target.is_some() {
+        notes.push(
+            "the link points somewhere with no recorded choice: the next apply repairs it"
+                .to_owned(),
+        );
+    }
+    shadowed.sort();
+    shadowed.dedup();
+    let notes = dedup_notes(notes);
+    (consistent, shadowed, notes)
 }
 
 fn run_show(look: &Look, name: &str) -> Result<(), String> {
@@ -2408,8 +2424,14 @@ fn run_preview_revert(look: &Look, from: u64, after: u64) -> Result<(), String> 
         std::thread::sleep(std::time::Duration::from_secs(after));
     }
     let catalog = discover();
-    let cache = apply::render_cache_dir()?;
-    let state_dir = resolve_state_dir(look.state.as_deref())?;
+    // Its stdio is null: a failure before the revert even starts reaches
+    // the user only as a notification.
+    let unreported = |message: String| {
+        notify::notify("look: the preview did not revert", &truncate(&message, 400));
+        message
+    };
+    let cache = apply::render_cache_dir().map_err(unreported)?;
+    let state_dir = resolve_state_dir(look.state.as_deref()).map_err(unreported)?;
     let mut compositor: Box<dyn CompositorReload> = match &look.socket {
         Some(path) => Box::new(IpcCompositor::explicit(path.clone())),
         None => Box::new(IpcCompositor::default_socket()),
@@ -2422,7 +2444,9 @@ fn run_preview_revert(look: &Look, from: u64, after: u64) -> Result<(), String> 
     let checks = apply::ProdChecks::new();
     let dconf = CliDconf::new();
     let leaves = CliLeaves::new();
-    match cycle::revert_with_retry(
+    // Its stdio is null: a failure reaches the user only through the
+    // report `revert_or_report` leaves (`current`, a notification).
+    match cycle::revert_or_report(
         from,
         &catalog,
         &cache,
@@ -2436,6 +2460,7 @@ fn run_preview_revert(look: &Look, from: u64, after: u64) -> Result<(), String> 
         apply::LOCK_WAIT,
         cycle::REVERT_RETRIES,
         cycle::REVERT_RETRY_DELAY,
+        &notify::notify,
     ) {
         Ok(cycle::RevertOutcome::Reverted { name }) => {
             let line = match &name {

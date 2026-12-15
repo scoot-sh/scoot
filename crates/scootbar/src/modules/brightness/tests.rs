@@ -8,7 +8,7 @@
 
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixDatagram;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use rustix::event::PollFlags;
@@ -17,7 +17,7 @@ use super::{
     Settings, has_backlight, parse_raw, percent_to_raw, raw_to_percent, read_level, start_with,
 };
 use crate::action::Action;
-use crate::modules::harness::Harness;
+use crate::modules::harness::{Harness, Scratch};
 use crate::modules::{Class, InvokeError, OutputView, Update};
 
 /// One fixture backlight's `brightness` file: `None` leaves the file out.
@@ -28,17 +28,9 @@ pub(super) struct Fixture {
     pub(super) raw: Option<&'static str>,
 }
 
-fn unique(slug: &str) -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    // Unique per test thread: `cargo test` shares a process across threads
-    // and nextest does not. Left behind on purpose: the stand-in cannot
-    // hand a guard back through its signature.
-    std::env::temp_dir().join(format!(
-        "scootbar-brightness-{slug}-{}-{:?}-{id}",
-        std::process::id(),
-        std::thread::current().id()
-    ))
+/// A fresh, empty fixture root, removed when the test ends.
+fn unique(slug: &str) -> Scratch {
+    Scratch::new(&format!("scootbar-brightness-{slug}-"))
 }
 
 /// Writes (or rewrites) one fixture backlight with `max_brightness` `max`.
@@ -68,7 +60,7 @@ pub(super) fn socketpair() -> (UnixDatagram, OwnedFd) {
 fn started_with(
     settings: &Settings,
     devices: &[(&'static str, Fixture, u32)],
-) -> (PathBuf, UnixDatagram, Harness) {
+) -> (Scratch, UnixDatagram, Harness) {
     let root = unique("test");
     std::fs::create_dir_all(&root).unwrap();
     for &(name, fixture, max) in devices {
@@ -136,7 +128,8 @@ fn no_backlight_is_an_unavailable_with_a_reason() {
 
 #[test]
 fn a_missing_directory_is_unavailable_too() {
-    let root = unique("absent");
+    let scratch = unique("absent");
+    let root = scratch.join("missing");
     let (_peer, ours) = socketpair();
     assert!(start_with(&Settings::default(), &root, Some(ours)).is_err());
 }

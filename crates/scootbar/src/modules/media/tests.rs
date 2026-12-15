@@ -66,6 +66,35 @@ fn settle_for(harness: &mut Harness, fake: &mut Fake, ms: u64) -> bool {
     changed
 }
 
+/// Turns of the module and the bus until `done` holds, then [`settle`]:
+/// for what a timer delivers, judged by what happened, not by a stretch of
+/// wall time a loaded machine may spend with the test descheduled. Fails
+/// the test after five seconds. Whether the module reported a change
+/// meanwhile.
+fn settle_until(
+    harness: &mut Harness,
+    fake: &mut Fake,
+    what: &str,
+    mut done: impl FnMut(&Harness, &Fake) -> bool,
+) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut changed = false;
+    while !done(harness, fake) {
+        assert!(Instant::now() < deadline, "never {what}");
+        fake.pump();
+        if harness.wait(Duration::from_millis(5)) == Some(Update::Changed) {
+            changed = true;
+        }
+    }
+    settle(harness, fake) || changed
+}
+
+/// Whether no change is held for the draw timer: the module's one source
+/// is its bus connection, and a held change adds the timer.
+fn nothing_held(harness: &Harness) -> bool {
+    harness.source_count() == 1
+}
+
 fn playing(title: &str, artist: &str) -> Vec<u8> {
     build::get_all("Playing", Some(title), &[artist])
 }
@@ -150,17 +179,31 @@ fn a_paused_player_is_dimmed_with_its_own_icon_and_a_stopped_one_is_not_shown() 
     settle(&mut harness, &mut fake);
     let play_icon = harness.view().art().cloned();
     fake.properties_changed(":1.20", &build::status_changed("Paused"));
-    assert!(settle_for(&mut harness, &mut fake, 150));
+    // Held for the draw timer when it comes inside the gap since the
+    // player appeared.
+    assert!(settle_until(
+        &mut harness,
+        &mut fake,
+        "drew the pause",
+        |h, _| { h.view().class() == Class::Muted && nothing_held(h) }
+    ));
     let view = harness.view();
     assert_eq!(view.class(), Class::Muted);
     assert_eq!(view.text(), "Ada - Song");
     assert_ne!(view.art().cloned(), play_icon, "pause is not play");
     fake.properties_changed(":1.20", &build::status_changed("Stopped"));
-    assert!(settle_for(&mut harness, &mut fake, 150));
+    assert!(settle_until(&mut harness, &mut fake, "emptied", |h, _| {
+        h.view().is_empty() && nothing_held(h)
+    }));
     assert!(harness.view().is_empty(), "a stopped player shows nothing");
     assert_eq!(harness.value_on(None), None);
     fake.properties_changed(":1.20", &build::status_changed("Playing"));
-    assert!(settle_for(&mut harness, &mut fake, 150));
+    assert!(settle_until(
+        &mut harness,
+        &mut fake,
+        "drew it again",
+        |h, _| { shown(h) == "Ada - Song" && nothing_held(h) }
+    ));
     assert_eq!(shown(&harness), "Ada - Song");
 }
 
@@ -239,15 +282,22 @@ fn a_state_change_inside_the_gap_is_held_and_not_lost() {
     let (mut harness, mut fake) = up();
     fake.add_player(MPV, ":1.20", playing("Song", "Ada"));
     settle_for(&mut harness, &mut fake, 200);
+    // Timed from before the first change is sent, so before it is drawn: a
+    // stall between that draw and the second change shows here as time
+    // past, never as time saved.
+    let first = Instant::now();
     fake.properties_changed(":1.20", &titled(1));
     settle(&mut harness, &mut fake);
-    let first = Instant::now();
     fake.properties_changed(":1.20", &build::status_changed("Paused"));
-    settle(&mut harness, &mut fake);
+    // Drawn here only when a stall pushed it past the gap.
+    let mut told = settle(&mut harness, &mut fake);
     if first.elapsed() < super::DRAW_GAP / 2 {
         assert_eq!(harness.source_count(), 2, "held for the draw timer");
     }
-    assert!(settle_for(&mut harness, &mut fake, 250));
+    told |= settle_until(&mut harness, &mut fake, "drew the held change", |h, _| {
+        h.view().class() == Class::Muted && nothing_held(h)
+    });
+    assert!(told);
     let view = harness.view();
     assert_eq!(view.text(), "Ada - T1");
     assert_eq!(view.class(), Class::Muted);
@@ -386,14 +436,22 @@ fn an_invalidated_property_is_asked_for_and_its_flood_is_rate_floored() {
     fake.set_answer(":1.20", Answer::Props(playing("Changed", "Zed")));
     let invalidate = build::changed(PLAYER, |_| {}, &["Metadata"]);
     fake.properties_changed(":1.20", &invalidate);
+    // Asked once the gap since the last read has passed (a timer).
+    settle_until(&mut harness, &mut fake, "read again", |harness, fake| {
+        fake.getalls(":1.20") > before && shown(harness) == "Zed - Changed"
+    });
+    // And only once: a second read would come a gap later. A stall can
+    // only cut this window short, never add a read.
     settle_for(&mut harness, &mut fake, 120);
     assert_eq!(fake.getalls(":1.20"), before + 1);
-    assert_eq!(shown(&harness), "Zed - Changed");
     // A storm of invalidations: one read each 50 ms, not one each.
     let start = Instant::now();
     for _ in 0..2000 {
         fake.properties_changed(":1.20", &invalidate);
     }
+    settle_until(&mut harness, &mut fake, "read in the storm", |_, fake| {
+        fake.getalls(":1.20") > before + 1
+    });
     settle_for(&mut harness, &mut fake, 300);
     let asked = fake.getalls(":1.20") - before - 1;
     let ceiling = (start.elapsed().as_millis() / 50 + 3) as usize;
@@ -430,7 +488,10 @@ fn a_name_that_changes_hands_does_not_keep_the_old_players_track() {
         Answer::Props(build::get_all("Paused", Some("New"), &[])),
     );
     fake.name_owner_changed(MPV, ":1.20", ":1.55");
-    settle_for(&mut harness, &mut fake, 120);
+    // Nothing held either, so no late draw lands in the quiet check below.
+    settle_until(&mut harness, &mut fake, "showed the new owner", |h, _| {
+        h.view().text() == "New" && nothing_held(h)
+    });
     let view = harness.view();
     assert_eq!(view.text(), "New");
     assert_eq!(view.class(), Class::Muted);

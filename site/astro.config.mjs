@@ -57,11 +57,24 @@ export default defineConfig({
       },
       favicon: '/cat-favicon-32.png',
       head: [
-        // The browser chrome wears the default look's ground: afterglow's
-        // background (looks/afterglow/look.toml; test-look-tokens.py pins it).
+        // The browser chrome wears the theme's ground: afterglow's
+        // background on a dark OS, linen's on a light one
+        // (looks/<name>/look.toml; test-look-tokens.py pins both).
         {
           tag: 'meta',
-          attrs: { name: 'theme-color', content: '#15131a' },
+          attrs: {
+            name: 'theme-color',
+            content: '#15131a',
+            media: '(prefers-color-scheme: dark)',
+          },
+        },
+        {
+          tag: 'meta',
+          attrs: {
+            name: 'theme-color',
+            content: '#f5f1f4',
+            media: '(prefers-color-scheme: light)',
+          },
         },
         {
           tag: 'link',

@@ -1317,3 +1317,383 @@ fn guard_child_reverts_inside_a_sandboxed_home() {
         );
     }
 }
+
+/// Every notification a reverter posted, in order: `(summary, body)`.
+type Posted = RefCell<Vec<(String, String)>>;
+
+/// Runs the detached reverter's whole path (revert, then report a
+/// failure) through the fakes, with `retries` lock waits of 1 ms.
+fn revert_reporting(fixture: &Fixture, from: u64, retries: u32, posted: &Posted) -> bool {
+    revert_reporting_with(fixture, from, retries, posted, FakeCompositor::ok())
+}
+
+/// [`revert_reporting`] against a scripted compositor.
+fn revert_reporting_with(
+    fixture: &Fixture,
+    from: u64,
+    retries: u32,
+    posted: &Posted,
+    mut compositor: FakeCompositor,
+) -> bool {
+    let bars: Vec<&dyn BarReload> = Vec::new();
+    super::revert_or_report(
+        from,
+        &fixture.catalog,
+        &fixture.cache,
+        &fixture.state,
+        Some(&fixture.config),
+        &mut compositor,
+        &bars,
+        &FakeChecks,
+        &FakeDconf,
+        &ScriptedLeaves::ok(),
+        Duration::from_millis(1),
+        retries,
+        Duration::from_millis(1),
+        &|summary: &str, body: &str| {
+            posted
+                .borrow_mut()
+                .push((summary.to_owned(), body.to_owned()))
+        },
+    )
+    .is_ok()
+}
+
+/// A preview whose revert target left the catalog: `look-b` previewed
+/// over a `look-gone` that no longer exists, so the revert refuses (a
+/// failure that is not lock contention).
+fn preview_over_a_vanished_look(fixture: &Fixture) {
+    apply(fixture, "look-a", false);
+    apply(fixture, "look-b", true);
+    write_preview(
+        &fixture.state,
+        &Preview {
+            revert_to: Some("look-gone".to_owned()),
+            revert_wallpaper: None,
+            from_generation: 2,
+        },
+    )
+    .expect("a preview over a vanished look");
+}
+
+#[test]
+fn a_refused_revert_posts_one_notification_saying_why() {
+    let fixture = fixture("cycle-report-notify");
+    preview_over_a_vanished_look(&fixture);
+    let posted = Posted::default();
+    assert!(
+        !revert_reporting(&fixture, 2, 3, &posted),
+        "the revert fails"
+    );
+    let posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    let (summary, body) = &posted[0];
+    assert_eq!(summary, "look: the preview did not revert");
+    assert!(body.contains("look-gone"), "the body says why: {body}");
+    assert!(
+        body.contains("look-b stays"),
+        "the body says the preview look stays: {body}"
+    );
+    // Still on the preview: nothing moved.
+    assert_eq!(record_name(&fixture.state), Some("look-b".to_owned()));
+}
+
+#[test]
+fn current_reports_a_failed_revert_while_its_generation_is_live() {
+    let fixture = fixture("cycle-report-current");
+    preview_over_a_vanished_look(&fixture);
+    assert_eq!(super::revert_failure_note(&fixture.state, 2), None);
+    revert_reporting(&fixture, 2, 3, &Posted::default());
+    let note = super::revert_failure_note(&fixture.state, 2).expect("a note while live");
+    assert!(
+        note.starts_with("the timed preview did not revert: "),
+        "the note names the failure: {note}"
+    );
+    assert!(note.contains("look-gone"), "the note says why: {note}");
+    assert!(
+        !note.contains("could not revert"),
+        "the note says it once: {note}"
+    );
+    // `scoot look current` carries it among its notes.
+    assert_eq!(current_notes(&fixture.state), vec![note]);
+}
+
+/// The notes `scoot look current` prints for the live record.
+fn current_notes(state: &Path) -> Vec<String> {
+    let record = match scoot_look::state::read_record(state) {
+        scoot_look::state::RecordRead::Present(record) => Some(record),
+        scoot_look::state::RecordRead::Missing => None,
+        scoot_look::state::RecordRead::Corrupt(reason) => panic!("a corrupt record: {reason}"),
+    };
+    let link = std::fs::read_link(state.join(scoot_look::state::LINK_NAME))
+        .ok()
+        .map(|target| target.display().to_string());
+    let (_, _, notes) = super::super::current_findings(state, record.as_ref(), link.as_deref());
+    notes
+}
+
+#[test]
+fn a_failed_revert_from_no_look_never_haunts_the_next_choice() {
+    // A preview made over no look reverts by clearing the record; here
+    // the clear lands but the compositor refuses the reload, so the
+    // revert fails with the record already gone.
+    let fixture = fixture("cycle-report-no-look");
+    apply(&fixture, "look-b", true);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    let posted = Posted::default();
+    let busy = FakeCompositor::with_script(vec![Err(ReloadError::Refused("busy".to_owned()))]);
+    assert!(
+        !revert_reporting_with(&fixture, 1, 3, &posted, busy),
+        "the revert fails"
+    );
+    assert_eq!(record_name(&fixture.state), None, "the clear itself landed");
+    let posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    assert!(
+        posted[0].1.contains("no look is recorded now"),
+        "the body says the choice is gone, not that the preview stays: {}",
+        posted[0].1
+    );
+    // The next plain apply starts again at generation 1: the old report
+    // must not read as this choice's failure.
+    apply(&fixture, "look-a", false);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    assert_eq!(super::revert_failure_note(&fixture.state, 1), None);
+    assert!(current_notes(&fixture.state).is_empty());
+    assert_eq!(
+        keep_preview(&fixture.state, Duration::from_millis(500)),
+        Err("no timed preview is pending".to_owned())
+    );
+    assert_eq!(super::revert_failure_note(&fixture.state, 1), None);
+}
+
+#[test]
+fn a_report_written_after_keep_stays_retired() {
+    // The reverter writes its report without the lock (the lock may be
+    // what failed): a `--keep` that slipped in between the failure and
+    // the write has already settled the preview.
+    let fixture = fixture("cycle-report-keep-race");
+    preview_over_a_vanished_look(&fixture);
+    let id = super::pending_preview_id(&fixture.state, 2).expect("the preview has an id");
+    assert_eq!(
+        keep_preview(&fixture.state, Duration::from_millis(500)),
+        Ok("look-b".to_owned())
+    );
+    std::fs::write(
+        fixture.state.join(super::REVERT_FAILED_FILE),
+        format!(r#"{{"preview-id":"{id}","message":"unknown look `look-gone`"}}"#),
+    )
+    .expect("a late report");
+    assert_eq!(super::revert_failure_note(&fixture.state, 2), None);
+    assert!(current_notes(&fixture.state).is_empty());
+}
+
+#[test]
+fn a_revert_that_never_gets_the_lock_is_reported_too() {
+    let fixture = fixture("cycle-report-lock");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    let posted = Posted::default();
+    {
+        let _lock = scoot_look::state::acquire_lock(&fixture.state, Duration::from_secs(5))
+            .expect("the test holds the lock");
+        assert!(
+            !revert_reporting(&fixture, 2, 2, &posted),
+            "the revert fails"
+        );
+    }
+    assert_eq!(posted.borrow().len(), 1, "one notification: {posted:?}");
+    assert!(super::revert_failure_note(&fixture.state, 2).is_some());
+}
+
+#[test]
+fn a_revert_that_lands_or_stands_down_reports_nothing() {
+    // Reverted.
+    let fixture = fixture("cycle-report-quiet");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    let posted = Posted::default();
+    assert!(revert_reporting(&fixture, 2, 3, &posted));
+    assert_eq!(record_name(&fixture.state), Some("look-a".to_owned()));
+    // Stood down: a newer apply moved past the next preview.
+    apply(&fixture, "look-b", true);
+    apply(&fixture, "look-a", false);
+    assert_eq!(record_generation(&fixture.state), Some(5));
+    assert!(revert_reporting(&fixture, 4, 3, &posted));
+    // A stale reverter from long ago.
+    assert!(revert_reporting(&fixture, 1, 3, &posted));
+    assert!(posted.borrow().is_empty(), "no notification: {posted:?}");
+    assert!(!fixture.state.join(super::REVERT_FAILED_FILE).exists());
+    for generation in 1..=5 {
+        assert_eq!(super::revert_failure_note(&fixture.state, generation), None);
+    }
+}
+
+#[test]
+fn a_later_apply_or_keep_retires_the_failure_report() {
+    // A later apply moves the generation: the old failure is not news.
+    let moved = fixture("cycle-report-moved");
+    preview_over_a_vanished_look(&moved);
+    revert_reporting(&moved, 2, 3, &Posted::default());
+    assert!(super::revert_failure_note(&moved.state, 2).is_some());
+    apply(&moved, "look-a", false);
+    assert_eq!(record_generation(&moved.state), Some(3));
+    assert_eq!(super::revert_failure_note(&moved.state, 3), None);
+    // `--keep` keeps the preview on purpose: the failure is answered.
+    let kept = fixture("cycle-report-keep");
+    preview_over_a_vanished_look(&kept);
+    revert_reporting(&kept, 2, 3, &Posted::default());
+    assert!(super::revert_failure_note(&kept.state, 2).is_some());
+    assert_eq!(
+        keep_preview(&kept.state, Duration::from_millis(500)),
+        Ok("look-b".to_owned())
+    );
+    assert_eq!(super::revert_failure_note(&kept.state, 2), None);
+    assert!(current_notes(&kept.state).is_empty());
+    assert!(
+        !kept.state.join(super::REVERT_FAILED_FILE).exists(),
+        "keeping removes the report"
+    );
+}
+
+#[test]
+fn a_corrupt_failure_report_reads_as_none() {
+    let fixture = fixture("cycle-report-corrupt");
+    preview_over_a_vanished_look(&fixture);
+    let id = super::pending_preview_id(&fixture.state, 2).expect("the preview has an id");
+    for bytes in [
+        b"not json".to_vec(),
+        br#"{"message":"no preview id"}"#.to_vec(),
+        format!(r#"{{"preview-id":"{id}"}}"#).into_bytes(),
+        br#"{"preview-id":7,"message":"m"}"#.to_vec(),
+        br#"{"preview-id":"someone-else","message":"m"}"#.to_vec(),
+    ] {
+        std::fs::write(fixture.state.join(super::REVERT_FAILED_FILE), bytes)
+            .expect("a corrupt report");
+        assert_eq!(super::revert_failure_note(&fixture.state, 2), None);
+    }
+}
+
+/// A preview over no look (generation 1) whose revert fails with the
+/// record gone: `prepare` breaks it, then the record is cleared.
+fn failed_revert_from_no_look(fixture: &Fixture, prepare: impl FnOnce(&Fixture)) -> String {
+    apply(fixture, "look-b", true);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    prepare(fixture);
+    let posted = Posted::default();
+    let busy = FakeCompositor::with_script(vec![Err(ReloadError::Refused("busy".to_owned()))]);
+    assert!(
+        !revert_reporting_with(fixture, 1, 3, &posted, busy),
+        "the revert fails"
+    );
+    std::fs::remove_file(fixture.state.join(scoot_look::state::RECORD_FILE)).ok();
+    let mut posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    posted.remove(0).1
+}
+
+#[test]
+fn a_new_preview_after_a_failed_revert_from_no_look_shows_no_old_failure() {
+    // The clear lands but the compositor refuses: the record is gone and
+    // the generation-1 preview file stays behind.
+    let fixture = fixture("cycle-report-no-look-preview");
+    failed_revert_from_no_look(&fixture, |_| {});
+    // A fresh preview starts again at generation 1, over no look.
+    apply(&fixture, "look-a", true);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    assert_eq!(super::revert_failure_note(&fixture.state, 1), None);
+    assert!(current_notes(&fixture.state).is_empty());
+}
+
+#[test]
+fn a_new_preview_after_a_corrupt_record_shows_no_old_failure() {
+    // The reviewer's live repro: the record is corrupt when the revert
+    // runs, the user deletes it, then previews again at generation 1.
+    let fixture = fixture("cycle-report-corrupt-record");
+    let body = failed_revert_from_no_look(&fixture, |fixture| {
+        std::fs::write(
+            fixture.state.join(scoot_look::state::RECORD_FILE),
+            b"not json",
+        )
+        .expect("a corrupt record");
+    });
+    assert_eq!(
+        body.matches("corrupt").count(),
+        1,
+        "the body says it once: {body}"
+    );
+    assert!(!body.contains("cannot revert"), "no revert wording: {body}");
+    apply(&fixture, "look-a", true);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    assert_eq!(super::revert_failure_note(&fixture.state, 1), None);
+    assert!(current_notes(&fixture.state).is_empty());
+}
+
+#[test]
+fn a_dropped_corrupt_preview_never_advises_keep() {
+    let fixture = fixture("cycle-report-corrupt-preview");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    std::fs::write(fixture.state.join("look-preview.json"), b"not json")
+        .expect("a corrupt preview");
+    let posted = Posted::default();
+    assert!(
+        !revert_reporting(&fixture, 2, 3, &posted),
+        "the revert fails"
+    );
+    let posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    assert!(
+        !posted[0].1.contains("--keep"),
+        "nothing is left to keep: {}",
+        posted[0].1
+    );
+    assert!(
+        posted[0].1.contains("look-b stays"),
+        "the body says what stays: {}",
+        posted[0].1
+    );
+    // No id to name: the notification is the whole report.
+    assert!(!fixture.state.join(super::REVERT_FAILED_FILE).exists());
+}
+
+#[test]
+fn every_preview_file_gets_its_own_id() {
+    let fixture = fixture("cycle-preview-ids");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    let first = super::pending_preview_id(&fixture.state, 2).expect("an id");
+    apply(&fixture, "look-a", true);
+    let second = super::pending_preview_id(&fixture.state, 3).expect("an id");
+    assert_ne!(first, second);
+    assert_eq!(super::pending_preview_id(&fixture.state, 2), None);
+}
+
+#[test]
+fn a_revert_that_rolls_back_never_advises_keep() {
+    // The compositor refuses the restored look: the swap rolls back to
+    // the preview, writing a newer generation, so `--keep` would refuse.
+    let fixture = fixture("cycle-report-rollback");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    let posted = Posted::default();
+    let busy = FakeCompositor::with_script(vec![Err(ReloadError::Refused("busy".to_owned()))]);
+    assert!(
+        !revert_reporting_with(&fixture, 2, 3, &posted, busy),
+        "the revert fails"
+    );
+    assert_eq!(record_name(&fixture.state), Some("look-b".to_owned()));
+    assert_ne!(record_generation(&fixture.state), Some(2), "rolled back");
+    let posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    let body = &posted[0].1;
+    assert!(!body.contains("--keep"), "no advice that refuses: {body}");
+    assert!(
+        body.contains("look-b stays until another look is applied"),
+        "the body says what stays: {body}"
+    );
+    assert!(keep_preview(&fixture.state, Duration::from_millis(500)).is_err());
+    // The advice it does give works.
+    apply(&fixture, "look-a", false);
+    assert_eq!(record_name(&fixture.state), Some("look-a".to_owned()));
+}
