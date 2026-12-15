@@ -1474,13 +1474,14 @@ fn a_report_written_after_keep_stays_retired() {
     // the write has already settled the preview.
     let fixture = fixture("cycle-report-keep-race");
     preview_over_a_vanished_look(&fixture);
+    let id = super::pending_preview_id(&fixture.state, 2).expect("the preview has an id");
     assert_eq!(
         keep_preview(&fixture.state, Duration::from_millis(500)),
         Ok("look-b".to_owned())
     );
     std::fs::write(
         fixture.state.join(super::REVERT_FAILED_FILE),
-        br#"{"from-generation":2,"message":"unknown look `look-gone`"}"#,
+        format!(r#"{{"preview-id":"{id}","message":"unknown look `look-gone`"}}"#),
     )
     .expect("a late report");
     assert_eq!(super::revert_failure_note(&fixture.state, 2), None);
@@ -1549,19 +1550,121 @@ fn a_later_apply_or_keep_retires_the_failure_report() {
     );
     assert_eq!(super::revert_failure_note(&kept.state, 2), None);
     assert!(current_notes(&kept.state).is_empty());
+    assert!(
+        !kept.state.join(super::REVERT_FAILED_FILE).exists(),
+        "keeping removes the report"
+    );
 }
 
 #[test]
 fn a_corrupt_failure_report_reads_as_none() {
     let fixture = fixture("cycle-report-corrupt");
-    std::fs::create_dir_all(&fixture.state).expect("a state dir");
+    preview_over_a_vanished_look(&fixture);
+    let id = super::pending_preview_id(&fixture.state, 2).expect("the preview has an id");
     for bytes in [
-        &b"not json"[..],
-        br#"{"message":"no generation"}"#,
-        br#"{"from-generation":2}"#,
+        b"not json".to_vec(),
+        br#"{"message":"no preview id"}"#.to_vec(),
+        format!(r#"{{"preview-id":"{id}"}}"#).into_bytes(),
+        br#"{"preview-id":7,"message":"m"}"#.to_vec(),
+        br#"{"preview-id":"someone-else","message":"m"}"#.to_vec(),
     ] {
         std::fs::write(fixture.state.join(super::REVERT_FAILED_FILE), bytes)
             .expect("a corrupt report");
         assert_eq!(super::revert_failure_note(&fixture.state, 2), None);
     }
+}
+
+/// A preview over no look (generation 1) whose revert fails with the
+/// record gone: `prepare` breaks it, then the record is cleared.
+fn failed_revert_from_no_look(fixture: &Fixture, prepare: impl FnOnce(&Fixture)) -> String {
+    apply(fixture, "look-b", true);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    prepare(fixture);
+    let posted = Posted::default();
+    let busy = FakeCompositor::with_script(vec![Err(ReloadError::Refused("busy".to_owned()))]);
+    assert!(
+        !revert_reporting_with(fixture, 1, 3, &posted, busy),
+        "the revert fails"
+    );
+    std::fs::remove_file(fixture.state.join(scoot_look::state::RECORD_FILE)).ok();
+    let mut posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    posted.remove(0).1
+}
+
+#[test]
+fn a_new_preview_after_a_failed_revert_from_no_look_shows_no_old_failure() {
+    // The clear lands but the compositor refuses: the record is gone and
+    // the generation-1 preview file stays behind.
+    let fixture = fixture("cycle-report-no-look-preview");
+    failed_revert_from_no_look(&fixture, |_| {});
+    // A fresh preview starts again at generation 1, over no look.
+    apply(&fixture, "look-a", true);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    assert_eq!(super::revert_failure_note(&fixture.state, 1), None);
+    assert!(current_notes(&fixture.state).is_empty());
+}
+
+#[test]
+fn a_new_preview_after_a_corrupt_record_shows_no_old_failure() {
+    // The reviewer's live repro: the record is corrupt when the revert
+    // runs, the user deletes it, then previews again at generation 1.
+    let fixture = fixture("cycle-report-corrupt-record");
+    let body = failed_revert_from_no_look(&fixture, |fixture| {
+        std::fs::write(
+            fixture.state.join(scoot_look::state::RECORD_FILE),
+            b"not json",
+        )
+        .expect("a corrupt record");
+    });
+    assert_eq!(
+        body.matches("corrupt").count(),
+        1,
+        "the body says it once: {body}"
+    );
+    assert!(!body.contains("cannot revert"), "no revert wording: {body}");
+    apply(&fixture, "look-a", true);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    assert_eq!(super::revert_failure_note(&fixture.state, 1), None);
+    assert!(current_notes(&fixture.state).is_empty());
+}
+
+#[test]
+fn a_dropped_corrupt_preview_never_advises_keep() {
+    let fixture = fixture("cycle-report-corrupt-preview");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    std::fs::write(fixture.state.join("look-preview.json"), b"not json")
+        .expect("a corrupt preview");
+    let posted = Posted::default();
+    assert!(
+        !revert_reporting(&fixture, 2, 3, &posted),
+        "the revert fails"
+    );
+    let posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    assert!(
+        !posted[0].1.contains("--keep"),
+        "nothing is left to keep: {}",
+        posted[0].1
+    );
+    assert!(
+        posted[0].1.contains("look-b stays"),
+        "the body says what stays: {}",
+        posted[0].1
+    );
+    // No id to name: the notification is the whole report.
+    assert!(!fixture.state.join(super::REVERT_FAILED_FILE).exists());
+}
+
+#[test]
+fn every_preview_file_gets_its_own_id() {
+    let fixture = fixture("cycle-preview-ids");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    let first = super::pending_preview_id(&fixture.state, 2).expect("an id");
+    apply(&fixture, "look-a", true);
+    let second = super::pending_preview_id(&fixture.state, 3).expect("an id");
+    assert_ne!(first, second);
+    assert_eq!(super::pending_preview_id(&fixture.state, 2), None);
 }
