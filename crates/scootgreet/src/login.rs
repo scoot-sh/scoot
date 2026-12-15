@@ -504,11 +504,15 @@ fn cleanup(sock: &Path) {
 
 /// greetd and PAM text for a terminal: control characters (C0, DEL, C1),
 /// the bidirectional controls (U+202A–U+202E, U+2066–U+2069, LRM, RLM,
-/// ALM), the line and paragraph separators (U+2028, U+2029) and the
-/// zero-width characters (U+200B–U+200D, U+2060, U+FEFF) dropped, so no
-/// escape sequence reaches the terminal, no text reorders or hides what
-/// follows it, and nothing breaks the one-line output; cut at
-/// [`MAX_MESSAGE`] bytes on a character boundary.
+/// ALM), the line and paragraph separators (U+2028, U+2029), the
+/// zero-width characters (U+200B–U+200D, U+2060, U+FEFF) and the other
+/// invisible ones (soft hyphen, U+034F, U+180B–U+180F, U+2061–U+2064,
+/// U+206A–U+206F, variation selectors, tag characters, Hangul fillers,
+/// U+FFF9–U+FFFB, U+1D173–U+1D17A) dropped, so no escape sequence reaches
+/// the terminal, no text reorders or hides what follows it, nothing
+/// invisible rides along, and nothing breaks the one-line output; trimmed
+/// of whitespace past dropped characters; cut at [`MAX_MESSAGE`] bytes on
+/// a character boundary.
 pub fn clean(text: &str) -> Clean<'_> {
     Clean(text)
 }
@@ -526,15 +530,30 @@ fn dropped(c: char) -> bool {
             | '\u{200e}' | '\u{200f}' | '\u{061c}'
             // Line and paragraph separators.
             | '\u{2028}' | '\u{2029}'
-            // Zero-width space, non-joiner, joiner; word joiner; BOM.
-            | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+            // Zero-width space, non-joiner, joiner; word joiner and the
+            // invisible math operators; BOM.
+            | '\u{200b}'..='\u{200d}' | '\u{2060}'..='\u{2064}' | '\u{feff}'
+            // Soft hyphen, combining grapheme joiner, Mongolian free
+            // variation selectors and vowel separator.
+            | '\u{ad}' | '\u{34f}' | '\u{180b}'..='\u{180f}'
+            // Variation selectors and tag characters.
+            | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}' | '\u{e0000}'..='\u{e007f}'
+            // Hangul fillers.
+            | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}'
+            // Deprecated format characters, interlinear annotation marks,
+            // musical beam, tie, slur and phrase marks.
+            | '\u{206a}'..='\u{206f}' | '\u{fff9}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}'
         )
 }
 
 impl fmt::Display for Clean<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut used = 0;
-        for c in self.0.trim().chars().filter(|&c| !dropped(c)) {
+        // Trimmed past dropped characters too, so one cannot keep a space.
+        let text = self
+            .0
+            .trim_matches(|c: char| c.is_whitespace() || dropped(c));
+        for c in text.chars().filter(|&c| !dropped(c)) {
             used += c.len_utf8();
             if used > MAX_MESSAGE {
                 return f.write_str("…");

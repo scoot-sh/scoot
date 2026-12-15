@@ -527,3 +527,35 @@ fn clean_drops_bidi_controls() {
     // Ordinary right-to-left text is kept.
     assert_eq!(clean("שלום").to_string(), "שלום");
 }
+
+#[test]
+fn clean_drops_the_remaining_invisible_characters() {
+    // Soft hyphen, combining grapheme joiner, the Mongolian free variation
+    // selectors and vowel separator, the invisible math operators, the
+    // variation selectors, the tag characters and the Hangul fillers.
+    let text = "a\u{ad}\u{34f}\u{180b}\u{180e}\u{180f}b\u{2061}\u{2062}\u{2063}\u{2064}c\u{fe00}\u{fe0f}\u{e0100}\u{e01ef}d\
+                \u{e0000}\u{e0001}\u{e0041}\u{e007f}e\u{115f}\u{1160}\u{3164}\u{ffa0}f";
+    assert_eq!(clean(text).to_string(), "abcdef");
+}
+
+#[test]
+fn clean_keeps_ordinary_text_beside_the_invisible_characters() {
+    // Hangul syllables and jamo, a symbol that would take a variation
+    // selector, and characters next to the dropped ranges.
+    let text = "안녕 가 ✔ \u{ae}\u{34e}\u{180a}\u{fe10}\u{3165}\u{ffa1}";
+    assert_eq!(clean(text).to_string(), text);
+}
+
+#[test]
+fn clean_drops_the_deprecated_format_and_annotation_characters() {
+    // Inhibit/activate swapping, shaping and digit shapes; the interlinear
+    // annotation marks; the musical begin/end beam, tie, slur and phrase.
+    let text = "a\u{206a}\u{206f}b\u{fff9}\u{fffa}\u{fffb}c\u{1d173}\u{1d17a}d";
+    assert_eq!(clean(text).to_string(), "abcd");
+}
+
+#[test]
+fn clean_trims_space_that_a_dropped_character_hid() {
+    assert_eq!(clean("\u{ad} Password: \u{200b}").to_string(), "Password:");
+    assert_eq!(clean("\u{feff}\u{202e}").to_string(), "");
+}
