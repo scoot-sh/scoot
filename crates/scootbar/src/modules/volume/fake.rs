@@ -191,7 +191,7 @@ impl Conn {
 
     pub fn reply_server_info(&mut self, tag: u32, sink: &str, source: &str) {
         let mut payload = Vec::new();
-        for text in ["PipeAudio", "17.0", "steve", "nixos"] {
+        for text in ["PipeAudio", "17.0", "guest", "nixos"] {
             payload.push(b't');
             payload.extend_from_slice(text.as_bytes());
             payload.push(0);

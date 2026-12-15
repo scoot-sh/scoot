@@ -15,6 +15,8 @@ BRITISH = (
 )
 REV = "78cc855faf4382e44b781c23bf9f456b924ef0e2"
 OTHER = "0" * 40
+# A made-up first name: never a real person's.
+MADE_UP = "zor" + "bak"
 
 CI = """name: CI
 jobs:
@@ -181,6 +183,51 @@ class RepoRules(unittest.TestCase):
     def test_notice_site_path_written_with_a_leading_dot_slash_fails(self):
         self.repo.write("NOTICE", "./site/src/assets/lock.png shows a photo under the Unsplash License.\n")
         self.assert_fails("NOTICE: site/src/assets/lock.png")
+
+    # The made-up name is split so this file holds no home path itself.
+    def test_a_home_path_with_a_real_looking_name_fails(self):
+        self.repo.write("dev/benches/run/meta.json", '{"path": "/home/' + MADE_UP + '/code/scoot"}\n')
+        self.assert_fails("dev/benches/run/meta.json:1: a home directory")
+
+    def test_a_macos_home_path_with_a_real_looking_name_fails(self):
+        self.repo.write("dev/notes.md", "built in /Users/" + MADE_UP.capitalize() + "/src\n")
+        self.assert_fails("dev/notes.md:1: a home directory")
+
+    def test_a_bare_home_directory_with_a_real_looking_name_fails(self):
+        self.repo.write("dev/run.log", "warning: $HOME ('/home/" + MADE_UP + "') is not owned by you\n")
+        self.assert_fails("dev/run.log:1: a home directory")
+
+    def test_a_file_url_with_a_real_looking_name_fails(self):
+        self.repo.write("crates/scootbg/src/tests.rs", 'image = "file:///home/' + MADE_UP + '/a.png"\n')
+        self.assert_fails("crates/scootbg/src/tests.rs:1: a home directory")
+
+    def test_a_var_home_path_with_a_real_looking_name_fails(self):
+        self.repo.write("dev/notes.md", "built in /var/home/" + MADE_UP + "/src\n")
+        self.assert_fails("dev/notes.md:1: a home directory")
+
+    def test_the_failure_does_not_repeat_the_name(self):
+        self.repo.write("dev/run.log", "/home/" + MADE_UP + "/x\n")
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertNotIn(MADE_UP, result.stdout.lower())
+
+    def test_generic_home_paths_pass(self):
+        lines = [f"/home/{name}/.config/scoot" for name in ("user", "dev", "runner", "you", "me", "u", "alice", "testuser", "scoot-test")]
+        lines += ["file:///home/me/a.png", "/var/home/user/x", "~/home/" + MADE_UP + "/x", "/Users/user/Library", "/home/user", "/home/.local/share", "/home/$USER/x", "/home/<name>/x", "in /home/user."]
+        self.repo.write("crates/scoot/src/paths.rs", "\n".join(lines) + "\n")
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_a_home_directory_under_a_variable_passes(self):
+        self.repo.write("scripts/run.sh", "HOME=$RT/home/" + MADE_UP + "\ncp x ${DIR}/home/" + MADE_UP + "/y\n")
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_a_home_path_in_an_allowlisted_file_passes(self):
+        self.repo.write("vm/authorized_keys", "ssh-ed25519 AAAA /home/" + MADE_UP + "/.ssh\n")
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

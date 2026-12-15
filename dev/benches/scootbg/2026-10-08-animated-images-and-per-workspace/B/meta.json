@@ -18,14 +18,14 @@
  "compositor": "scoot",
  "compositor_version": "scoot 0.1.0 (ipc protocol 10)",
  "scoot_binary": {
-  "path": "/home/steve/fx/bgbench-1842315746/bins-B/scoot",
-  "realpath": "/home/steve/fx/bgbench-1842315746/bins-B/scoot",
+  "path": "/home/user/fx/bgbench-1842315746/bins-B/scoot",
+  "realpath": "/home/user/fx/bgbench-1842315746/bins-B/scoot",
   "sha256": "4d4890e4274617ebd78b4baea7cce509f5a4ae71de51f2f327be1e0fa289ef59"
  },
  "compositor_binaries": {
   "scoot": {
-   "path": "/home/steve/fx/bgbench-1842315746/bins-B/scoot",
-   "realpath": "/home/steve/fx/bgbench-1842315746/bins-B/scoot",
+   "path": "/home/user/fx/bgbench-1842315746/bins-B/scoot",
+   "realpath": "/home/user/fx/bgbench-1842315746/bins-B/scoot",
    "sha256": "4d4890e4274617ebd78b4baea7cce509f5a4ae71de51f2f327be1e0fa289ef59"
   }
  },
@@ -57,7 +57,7 @@
  "daemons": {
   "scootbg": {
    "version": "scootbg 0.1.0 (protocol 1)",
-   "binary": "/home/steve/fx/bgbench-1842315746/bins-B/scootbg",
+   "binary": "/home/user/fx/bgbench-1842315746/bins-B/scootbg",
    "sha256": "8a7e7b2ef927530a593786d970677e54178b72caf1cb489bea7d9d55a8be08eb",
    "store": "/nix/store/q060ygf73i5cm5lhg7wa87750vizi6x3-scootbg-0.1.0",
    "store_binary": {
@@ -69,8 +69,8 @@
    "informational": false,
    "ran": true,
    "exe": {
-    "path": "/home/steve/fx/bgbench-1842315746/bins-B/scootbg",
-    "realpath": "/home/steve/fx/bgbench-1842315746/bins-B/scootbg",
+    "path": "/home/user/fx/bgbench-1842315746/bins-B/scootbg",
+    "realpath": "/home/user/fx/bgbench-1842315746/bins-B/scootbg",
     "sha256": "8a7e7b2ef927530a593786d970677e54178b72caf1cb489bea7d9d55a8be08eb"
    },
    "static": {
@@ -80,7 +80,7 @@
     "runtime_only_bytes": 0,
     "files": [
      [
-      "/home/steve/fx/bgbench-1842315746/bins-B/scootbg",
+      "/home/user/fx/bgbench-1842315746/bins-B/scootbg",
       1774368,
       "binary"
      ],
@@ -180,7 +180,7 @@
   },
   "scootbg-bilinear": {
    "version": "scootbg 0.1.0 (protocol 1)",
-   "binary": "/home/steve/fx/bgbench-1842315746/bins-B/scootbg",
+   "binary": "/home/user/fx/bgbench-1842315746/bins-B/scootbg",
    "sha256": "8a7e7b2ef927530a593786d970677e54178b72caf1cb489bea7d9d55a8be08eb",
    "store": "/nix/store/q060ygf73i5cm5lhg7wa87750vizi6x3-scootbg-0.1.0",
    "store_binary": {
@@ -192,8 +192,8 @@
    "informational": true,
    "ran": true,
    "exe": {
-    "path": "/home/steve/fx/bgbench-1842315746/bins-B/scootbg",
-    "realpath": "/home/steve/fx/bgbench-1842315746/bins-B/scootbg",
+    "path": "/home/user/fx/bgbench-1842315746/bins-B/scootbg",
+    "realpath": "/home/user/fx/bgbench-1842315746/bins-B/scootbg",
     "sha256": "8a7e7b2ef927530a593786d970677e54178b72caf1cb489bea7d9d55a8be08eb"
    }
   },
@@ -2167,20 +2167,20 @@
  },
  "images": {
   "jpeg": {
-   "path": "/home/steve/fx/bgbench-1842315746/images/big.jpg",
+   "path": "/home/user/fx/bgbench-1842315746/images/big.jpg",
    "bytes": 8851735,
    "sha256": "301279ffb3d4c8e39aecac039e596eb4795829293e47670468247bc747f027a0",
    "recipe": "magick -seed 1 -size 6000x4000 plasma:fractal -attenuate 0.5 +noise Gaussian -quality 92 -sampling-factor 4:2:0",
    "expected_sha256": "301279ffb3d4c8e39aecac039e596eb4795829293e47670468247bc747f027a0"
   },
   "first": {
-   "path": "/home/steve/fx/bgbench-1842315746/images/first.png",
+   "path": "/home/user/fx/bgbench-1842315746/images/first.png",
    "what": "64x64 solid #c83232 PNG, the wallpaper a live change replaces"
   }
  },
  "compositor_exe": {
-  "path": "/home/steve/fx/bgbench-1842315746/bins-B/scoot",
-  "realpath": "/home/steve/fx/bgbench-1842315746/bins-B/scoot",
+  "path": "/home/user/fx/bgbench-1842315746/bins-B/scoot",
+  "realpath": "/home/user/fx/bgbench-1842315746/bins-B/scoot",
   "sha256": "4d4890e4274617ebd78b4baea7cce509f5a4ae71de51f2f327be1e0fa289ef59"
  }
 }

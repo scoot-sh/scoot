@@ -18,14 +18,14 @@
  "compositor": "scoot",
  "compositor_version": "scoot 0.1.0 (ipc protocol 10)",
  "scoot_binary": {
-  "path": "/home/steve/fx/bgrestore-d88213b6/bins-base/scoot",
-  "realpath": "/home/steve/fx/bgrestore-d88213b6/bins-base/scoot",
+  "path": "/home/user/fx/bgrestore-d88213b6/bins-base/scoot",
+  "realpath": "/home/user/fx/bgrestore-d88213b6/bins-base/scoot",
   "sha256": "36c03f646266336f8aad5ecaf18b439710b4010722de2eca326c5e3d22547daa"
  },
  "compositor_binaries": {
   "scoot": {
-   "path": "/home/steve/fx/bgrestore-d88213b6/bins-base/scoot",
-   "realpath": "/home/steve/fx/bgrestore-d88213b6/bins-base/scoot",
+   "path": "/home/user/fx/bgrestore-d88213b6/bins-base/scoot",
+   "realpath": "/home/user/fx/bgrestore-d88213b6/bins-base/scoot",
    "sha256": "36c03f646266336f8aad5ecaf18b439710b4010722de2eca326c5e3d22547daa"
   }
  },
@@ -57,15 +57,15 @@
  "daemons": {
   "scootbg": {
    "version": "scootbg 0.1.0 (protocol 1)",
-   "binary": "/home/steve/fx/bgrestore-d88213b6/bins-base/scootbg",
+   "binary": "/home/user/fx/bgrestore-d88213b6/bins-base/scootbg",
    "sha256": "6c920f5c61f77f09b8d0ba33c20a1ef2ae5276a5f322ab320f0fa46b812d0639",
    "store": null,
    "needs_egl": false,
    "informational": false,
    "ran": true,
    "exe": {
-    "path": "/home/steve/fx/bgrestore-d88213b6/bins-base/scootbg",
-    "realpath": "/home/steve/fx/bgrestore-d88213b6/bins-base/scootbg",
+    "path": "/home/user/fx/bgrestore-d88213b6/bins-base/scootbg",
+    "realpath": "/home/user/fx/bgrestore-d88213b6/bins-base/scootbg",
     "sha256": "6c920f5c61f77f09b8d0ba33c20a1ef2ae5276a5f322ab320f0fa46b812d0639"
    },
    "static": {
@@ -75,7 +75,7 @@
     "runtime_only_bytes": 0,
     "files": [
      [
-      "/home/steve/fx/bgrestore-d88213b6/bins-base/scootbg",
+      "/home/user/fx/bgrestore-d88213b6/bins-base/scootbg",
       1708832,
       "binary"
      ],
@@ -214,20 +214,20 @@
  },
  "images": {
   "jpeg": {
-   "path": "/home/steve/fx/bgrestore-d88213b6/images/big.jpg",
+   "path": "/home/user/fx/bgrestore-d88213b6/images/big.jpg",
    "bytes": 8851735,
    "sha256": "301279ffb3d4c8e39aecac039e596eb4795829293e47670468247bc747f027a0",
    "recipe": "magick -seed 1 -size 6000x4000 plasma:fractal -attenuate 0.5 +noise Gaussian -quality 92 -sampling-factor 4:2:0",
    "expected_sha256": "301279ffb3d4c8e39aecac039e596eb4795829293e47670468247bc747f027a0"
   },
   "first": {
-   "path": "/home/steve/fx/bgrestore-d88213b6/images/first.png",
+   "path": "/home/user/fx/bgrestore-d88213b6/images/first.png",
    "what": "64x64 solid #c83232 PNG, the wallpaper a live change replaces"
   }
  },
  "compositor_exe": {
-  "path": "/home/steve/fx/bgrestore-d88213b6/bins-base/scoot",
-  "realpath": "/home/steve/fx/bgrestore-d88213b6/bins-base/scoot",
+  "path": "/home/user/fx/bgrestore-d88213b6/bins-base/scoot",
+  "realpath": "/home/user/fx/bgrestore-d88213b6/bins-base/scoot",
   "sha256": "36c03f646266336f8aad5ecaf18b439710b4010722de2eca326c5e3d22547daa"
  },
  "note": "20x `bench.py run --rounds 1 --only restore --daemons scootbg,awww`, interleaved base/A/B round-robin in p1 (order base,A,B) and p2 (order B,A,base); 1-min load <0.30 before every round; merged runs.jsonl",
