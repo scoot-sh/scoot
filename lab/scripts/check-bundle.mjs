@@ -90,10 +90,11 @@ export const COVERS_DIR = fileURLToPath(new URL("../src/scene/clients/covers/", 
 /**
  * The licences a look's wallpaper may carry into the public bundle: the
  * free ones (public-domain dedications and attribution-only licences), the
- * ones nix/lib/look-wallpaper-licenses.nix lists beside the lab's and the
- * docs site's MIT. The Unsplash License is not among them: nixpkgs counts it
- * unfree (redistributable), so a look wearing such a photo is an add-on
- * (../addons/looks/) whose wallpaper never enters the bundle.
+ * ones nix/lib/look-wallpaper-licenses.nix lists beside the lab's MIT. The
+ * Unsplash License is not among them: nixpkgs counts it unfree
+ * (redistributable), so a look wearing such a photo is an add-on
+ * (../addons/looks/) whose wallpaper never enters the bundle. (The docs
+ * site declares it for its screenshots of add-on looks; the lab never.)
  */
 export const FREE_WALLPAPER_LICENSES = ["CC0-1.0", "PDM-1.0", "CC-BY-2.0", "CC-BY-3.0", "CC-BY-4.0"]
 

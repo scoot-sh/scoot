@@ -128,7 +128,9 @@ compiling images to build a similar or competing service. The photo stays
 under that license wherever a screenshot showing it is redistributed;
 everything else in those two screenshots is under this repository's MIT
 license. The photo files themselves are not part of any default scoot
-output (addons/looks/evergreen/credits.json).
+output (addons/looks/evergreen/credits.json). The docs site's Nix package
+(.#docs-site) declares the Unsplash License beside MIT and the licences
+above, so nixpkgs counts that package unfree (redistributable).
 
 ----------------------------------------------------------------------------
 
