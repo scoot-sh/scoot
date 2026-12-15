@@ -7,7 +7,9 @@
 //! the local time zone the bar's clock and the notification cards read
 //! ([`tz`]), with `std` and `rustix` only. Extracted from `scootbar` (`src/print.rs`, `src/control/paths.rs`'s
 //! `runtime_dir`) so the drawing crate and the D-Bus crate share one copy
-//! instead of each carrying its own.
+//! instead of each carrying its own. For other crates' tests only (the
+//! `test-support` feature), `test_support` writes a stand-in script
+//! that can be run at once.
 //!
 //! No `unsafe` here.
 
@@ -18,6 +20,8 @@ use std::path::PathBuf;
 pub mod easing;
 pub mod fade;
 pub mod print;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod tz;
 
 /// The runtime directory: `$XDG_RUNTIME_DIR`, or its conventional

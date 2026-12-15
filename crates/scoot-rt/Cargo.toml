@@ -1,11 +1,21 @@
 [package]
 name = "scoot-rt"
-description = "The leaf scootui, scoot-dbus, scootbg and the compositor depend on: panic-free printing, the runtime directory, the shared easing curves (window slides and a look change's fade) and the local time zone"
+description = "The leaf scootui, scoot-dbus, scootbg and the compositor depend on: panic-free printing, the runtime directory, the shared easing curves (window slides and a look change's fade) the local time zone, and (for tests only) a stand-in script writer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# `test_support::write_executable`, for other crates' tests: enabled only
+# as a dev-dependency, never in a shipped binary.
+test-support = []
+
 [dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+
+[dev-dependencies]
+# Scratch directories for the test-support tests: the version the other
+# crates' tests already resolve.
+tempfile = "3"
