@@ -36,19 +36,22 @@ impl ShadowStyle {
     }
 
     /// The geometry and strength of the style's shadow, in logical
-    /// pixels; `None` for [`ShadowStyle::None`].
+    /// pixels; `None` for [`ShadowStyle::None`]. The numbers are
+    /// `scoot_look::shadow`'s, which the compositor's window shadows read
+    /// too.
     pub fn spec(self) -> Option<ShadowSpec> {
-        let (offset_y, blur, alpha) = match self {
+        let name = match self {
             Self::None => return None,
-            Self::Soft => (4, 12, 92),
-            Self::Deep => (10, 28, 140),
-            Self::Glow => (0, 16, 130),
+            Self::Soft => "soft",
+            Self::Deep => "deep",
+            Self::Glow => "glow",
         };
+        let preset = scoot_look::shadow::preset(name)?;
         Some(ShadowSpec {
-            offset_x: 0,
-            offset_y,
-            blur,
-            alpha,
+            offset_x: preset.offset_x,
+            offset_y: preset.offset_y,
+            blur: preset.blur,
+            alpha: preset.alpha,
         })
     }
 }

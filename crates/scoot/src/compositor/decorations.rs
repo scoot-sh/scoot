@@ -10,8 +10,10 @@
 //! server-drawn ring floating next to a client-drawn one.
 //!
 //! Explicitly out of scope, matching niri's own take on the same tradeoff:
-//! real titlebar text or buttons, per-window/per-app-id overrides, drop
-//! shadows, and any animation on focus change. A client told `ServerSide`
+//! real titlebar text or buttons, per-window/per-app-id overrides, and any
+//! animation on focus change. (Drop shadows used to be on this list;
+//! `[appearance] window_shadow` casts the look's shared preset under every
+//! window -- see `shadow.rs`.) A client told `ServerSide`
 //! that expects the compositor to draw a close button or a drag area gets
 //! neither -- just the ring. That's an accepted rough edge, not a bug to fix
 //! here. (Rounded corners used to be on this list; `[appearance]
@@ -125,6 +127,9 @@ mod glow_fade;
 mod recolor_tests;
 #[cfg(test)]
 mod ring_damage;
+mod shadow;
+#[cfg(test)]
+mod shadow_damage;
 #[cfg(test)]
 mod translucent_damage;
 use super::rounded::blend::blends_edge;
@@ -138,6 +143,8 @@ use focus_tint::{FocusTint, FocusTintKey, clamp_tint};
 pub(crate) use focus_tint::{tint_toward_app, tinted_ring_color};
 pub use glow::{GLOW_TILES, GlowTile};
 use glow::{Glow, clamp_glow};
+use shadow::Shadows;
+pub use shadow::{SHADOW_TILES, ShadowTile, WindowShadow};
 
 /// A straight (non-premultiplied) RGBA color in `0.0..=1.0`, the form a
 /// `"#rrggbb"`/`"#rrggbbaa"` config string parses into. Kept distinct from
@@ -280,6 +287,10 @@ pub struct Appearance {
     /// that has a ring (see `glow.rs`). Always finite and in range once
     /// [`Appearance::clamped`] has run.
     pub focus_ring_glow: f32,
+    /// `[appearance] window_shadow`: which of the look's shadow presets
+    /// every window casts (see `shadow.rs`); [`WindowShadow::None`], the
+    /// default, draws nothing and builds no table.
+    pub window_shadow: WindowShadow,
     pub background_color: Color,
     /// Window corner radius in logical pixels (`[appearance] corner_radius`,
     /// default 0 = square). Rounds the window content (see `rounded.rs`) and
@@ -349,6 +360,8 @@ impl Default for Appearance {
             focus_ring_app_tint: 0.0,
             // No glow: like the tint, a look's (or the user's) choice.
             focus_ring_glow: 0.0,
+            // No shadow: a look's (or the user's) choice, as the glow.
+            window_shadow: WindowShadow::None,
             background_color: Color::new(0.08, 0.08, 0.1, 1.0),
             // Square until configured: any non-zero radius opts the session
             // into the rounded window + ring path (see `rounded.rs`); the
@@ -888,6 +901,9 @@ pub struct Decorations {
     /// The focused ring's glow: its shared tiles and their element
     /// identity (see `glow.rs`).
     glow: Glow,
+    /// The windows' shadows: their shared tiles and each window's element
+    /// identity (see `shadow.rs`).
+    shadows: Shadows,
 }
 
 impl Decorations {
@@ -896,6 +912,7 @@ impl Decorations {
     pub fn set_chrome_fading(&mut self, fading: bool) {
         self.chrome_fading = fading;
         self.glow.fading = fading;
+        self.shadows.fading = fading;
     }
 
     /// Settles the focused window's active ring color for this frame:
@@ -1030,6 +1047,65 @@ impl Decorations {
     #[cfg(test)]
     pub fn glow_cached(&self) -> usize {
         self.glow.cached()
+    }
+
+    /// Readies this frame's window shadows (see `shadow.rs`): drops every
+    /// table when `window_shadow` is off, else forgets the windows no
+    /// longer placed. True when shadows are on. Call once per frame before
+    /// [`Decorations::window_shadow`].
+    pub fn prepare_shadows(&mut self, arrangement: &Arrangement, appearance: &Appearance) -> bool {
+        if appearance.window_shadow == WindowShadow::None {
+            self.shadows.clear();
+            return false;
+        }
+        self.shadows.retain(&arrangement.placements);
+        true
+    }
+
+    /// One window's shadow on `output`'s frame, each tile handed to `push`:
+    /// nothing unless the window gets a ring there ([`ringed`]: visible,
+    /// not fullscreen, on that output) and `self_decorated` is false for
+    /// it, or when `window_shadow` is off. `drawn` is the rect the ring
+    /// surrounds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn window_shadow<R>(
+        &mut self,
+        placement: &Placement,
+        appearance: &Appearance,
+        output: OutputId,
+        bounds: Rect,
+        scale: f64,
+        drawn: Rect,
+        self_decorated: bool,
+        renderer: &mut R,
+        push: impl FnMut(ShadowTile<R>),
+    ) where
+        R: Renderer + ImportMem,
+        R::TextureId: Send + Clone + 'static,
+    {
+        if appearance.window_shadow == WindowShadow::None
+            || !ringed(placement, output)
+            || self_decorated
+        {
+            return;
+        }
+        self.shadows.window(
+            placement.id,
+            drawn,
+            appearance,
+            bounds,
+            scale,
+            &mut self.masks,
+            renderer,
+            push,
+        );
+    }
+
+    /// How many shadow tile sets are cached, and how many windows hold
+    /// shadow element ids. Test-only.
+    #[cfg(test)]
+    pub fn shadow_state(&self) -> (usize, usize) {
+        (self.shadows.cached(), self.shadows.tracked())
     }
 
     /// Builds this frame's focus-ring render elements from the current

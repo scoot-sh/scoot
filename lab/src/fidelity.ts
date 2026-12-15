@@ -212,17 +212,6 @@ export const GAPS = [
     rendered: true,
   },
   {
-    id: "window-shadow",
-    title: "Window shadows",
-    description: "Drop shadows under tiled or floating windows, the look's shadow preset as the bar, launcher and cards cast it. The compositor draws none (https://linear.app/yackey-labs/issue/YAC-464: the one part of design-push 2w left out, for its per-frame cost on the pixman path).",
-    cost: "moderate",
-    cheaperPath:
-      "9-slice corner and edge strips built once per (radius, blur), painted on damage, never under the opaque window; floating windows only.",
-    tokens: ["lab.window-shadow"],
-    surfaces: ["windows"],
-    rendered: true,
-  },
-  {
     id: "letter-spacing",
     title: "Tracking",
     description:
@@ -503,7 +492,7 @@ export const NATIVE_EFFECTS = [
   "Lit focus ring (shape.ring-glow, focus_ring_glow): a soft bloom of the focused ring's color around its window, the rounded rect grown 1 px and blurred 12 px at 0.55 x the strength (a #rrggbbaa ring at its alpha's share of that, none at alpha 00: the premultiplied ring pixel scaled), under every window so it shows only in the gaps (decorations/glow.rs: nine tiles built once per corner, color, strength and scale)",
   "Rounded window corners, anti-aliased under a painted ring: blended toward the focused ring (rounded/fringe.rs) and toward the unfocused edge over what lies behind the window (rounded/blend.rs); a window with no ring (width 0, or a ring color with alpha 00) keeps the 1 px pixel-center staircase (rounded.rs, the lab's windowCorners)",
   "Vertical 2-stop gradient fill (effects.fill = gradient, ±26/20 shift)",
-  "Shadow presets soft / deep / glow per surface (no window shadows)",
+  "Shadow presets soft / deep / glow per surface, windows included (effects.shadow, scoot's window_shadow, decorations/shadow.rs): every window casts the look's preset, a tiled window's under the strip and a floating window's directly under it (over the strip), never over a tiled neighbor and never through its own body, glow in the focused ring's active color; none for a fullscreen window or a self-decorated one drawn with square corners",
   "Workspace pill / circle / square / dots / underline (workspaces.pill-shape = \"underline\": the active number in the text color over a 2 px accent bar along the pill's bottom row, as wide as the number plus a quarter of the padding each side)",
   "Bar shapes (bar.shape, scootbar render/shape.rs): span (one fill), islands (a capsule per section that shows something, transparent between them, each with the bar's fill, radius, shadow and, with a look's [state], hairline and lit top edge; clicks between them fall through) and island (one capsule as wide as the content, centered; sections in order, 12 px apart)",
   "Module chrome (bar.chrome): chips (a capsule under each module in the state ladder's hover step, selected under the pointer, 4 px in from the bar's top and bottom, corners concentric with the bar's, at least 4 px apart) and separators (the separator line in the ladder's hairline, 1 px unless bar.separator is wider; in one island also between sections)",
@@ -573,6 +562,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "chrome-fade-clients",
     what: "The lab flips client app colors (terminal, editor) once at the transition's midpoint; natively `scoot look apply` signals them at apply time, so they change at the start.",
+  },
+  {
+    id: "chrome-fade-window-shadow",
+    what: "The lab's window shadows take the incoming look's [effects] shadow with the clients, at the transition's midpoint; natively scoot swaps the window shadow when it reloads the look, at the start, and does not fade it.",
   },
   {
     id: "center-leaving-row",
@@ -652,7 +645,7 @@ export const LAB_APPROXIMATIONS = [
   },
   {
     id: "preview-desktop-model",
-    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused), and the bar's fill, radius, margins and shadow, its shape (one fill, a capsule per section, one centered capsule) and chrome (chips, separators). Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased (also for a window with no ring, which scoot cuts as a 1 px staircase: under a pixel apart at the preview's size). The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits a bake's grain: a grain of 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px (the photo wallpapers of afterglow and linen carry none).",
+    what: "lab.preview and lab.sweep draw the desktop over the wallpaper from the rects and colors the lab models, not by capturing the stage: one of scoot's default layouts (terminal windows with their focus ring, corner radius and translucent background, the last opened one focused, and no window shadow: the preview leaves the look's effects.shadow off the windows, which scoot and the stage draw), and the bar's fill, radius, margins and shadow, its shape (one fill, a capsule per section, one centered capsule) and chrome (chips, separators). Text is drawn as bars of its color, the bar's modules as a few marks (four workspace pills, a centered title, three status items), and window corners anti-aliased (also for a window with no ring, which scoot cuts as a 1 px staircase: under a pixel apart at the preview's size). The picture is the stage's in native mode, its SVG drawn at the preview's size (320 to 640 px wide), and it omits a bake's grain: a grain of 0.1, triangular noise of ±10 levels at full size, would still be about 1 level of spread averaged down to 480 px (the photo wallpapers of afterglow and linen carry none).",
   },
   {
     id: "judging-desktop-mirror",
@@ -749,6 +742,10 @@ export const LAB_APPROXIMATIONS = [
   {
     id: "auth-chain-page-focus",
     what: "The auth kit's focus chain (scene/auth/chain.ts) is scootui's AuthChain over the DOM, and parks alike: when the focused button goes off, focus is held for it, every key but Tab goes nowhere, and it comes back to the button if the button does. The lab's screens sit in a page, so focus can leave them (a click outside); that forgets the park and puts the screen back as it was, so focus comes back only where the user clicks or tabs. The browser window losing focus (another app, DevTools) is not focus leaving the screen, and the park stays. Natively the lock and greeter hold the keyboard and a park lasts until the button comes back, a Tab or the pointer. While parked, the lab's screen is a group named for the button (\"Restart, unavailable\") for screen readers; scootui has no accessibility tree. A printable key the field cannot take (the field off, or the greeter before a user is chosen) goes nowhere on both sides; in the lab it never reaches the lab's own shortcuts.",
+  },
+  {
+    id: "window-shadow-falloff",
+    what: "The windows' shadow is a CSS box-shadow blur (a Gaussian, sigma half the blur); scoot draws the smoothstep fit scootui's shadows use for the same blur (decorations/shadow.rs), measuring the shadow's own corner from a circular arc. The two differ by at most 0.029 of the preset's strength, so by at most 3 levels of 255 for soft and 4 for deep and glow, largest in the faint outer falloff, where the CSS blur also runs a few pixels past scoot's reach (about 3 levels at deep's edge, none past 1.4 times the blur). Natively a window smaller than its two corner tiles plus the offset (twice the corner radius, plus 4 px tall at soft) casts none; the lab's strip never makes one that small.",
   },
   {
     id: "ring-glow-falloff",
