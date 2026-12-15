@@ -48,7 +48,6 @@
 use std::error::Error;
 use std::fmt;
 
-#[cfg(feature = "gpu-scanout")]
 use std::time::Instant;
 
 use scoot_core::Arrangement;
