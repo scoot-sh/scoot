@@ -105,6 +105,7 @@ describe("continuous-corners on the greeter", () => {
     const own = ["greeter", ...GAPS.filter((g) => g.id.startsWith("auth-") && g.rendered && g.surfaces.includes("greeter")).map((g) => g.id)]
     const lockOnly = GAPS.filter((g) => g.id.startsWith("auth-") && !g.surfaces.includes("greeter")).map((g) => g.id)
     expect(own.length).toBeGreaterThan(2)
+    expect(lockOnly.length).toBeGreaterThan(0)
     await onGreeter({ authkit: true }, async () => {
       for (const variant of GREET_VARIANTS) {
         const s = await scene({ variant })
@@ -113,6 +114,7 @@ describe("continuous-corners on the greeter", () => {
         for (const id of lockOnly) expect(s.badge("greeter"), `${variant} ${id}`).not.toContain(id)
       }
       expect(drawnGaps(state.look, "aspirational")).toEqual(expect.arrayContaining(own))
+      for (const id of lockOnly) expect(drawnGaps(state.look, "aspirational"), id).not.toContain(id)
       expect(drawnGaps(state.look, "native")).toEqual([])
     })
   })
