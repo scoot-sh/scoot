@@ -32,10 +32,29 @@ side so a run costs the longest job, not the sum:
   everything.
 
 PRs run nextest only. The one-process `cargo test` pass
-(`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs on
-pushes to main, nightly (04:23 UTC) and on dispatch, because it was several
-minutes of each Linux job on the PR critical path. The cost: a test that
-only breaks when it shares a process fails on main after the merge.
+(`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs in
+the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch.
+PRs skip it because it was several minutes of each Linux job on the PR
+critical path. In the queue it runs only in the jobs the `changes` job
+marked changed, so a docs-only group runs no cargo test, and a test that
+only breaks when it shares a process blocks the merge instead of turning
+main red.
+
+Queue cost, from job timings of the 15 green merge-group runs and 10 green
+main pushes up to 2026-12-15 (medians; a whole run is first job start to
+last job end):
+
+| | queue, without the pass | main, with the pass |
+|---|---|---|
+| `linux` (one-process step alone: 6.5 min) | 15.5 min | 24.2 min |
+| `linux-xwayland` | 15.0 min | 24.5 min |
+| `linux-minimal` | 15.2 min | 19.5 min |
+| `scootbar-test` | 10.9 min | 14.7 min |
+| whole run, compositor change | 22.6 min | 27.9 min |
+
+A compositor group should therefore take about 28 min in the queue
+instead of 23. Groups that touch only a client crate grow by that crate's
+one-process step (`scootbar-test` about 4 min, the others 1-3).
 
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
 the nightly has its own group so it cannot displace a push run. Caches save
