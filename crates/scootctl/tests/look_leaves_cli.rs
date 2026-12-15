@@ -30,6 +30,9 @@ impl FakeBin {
         ));
         let dir = root.join("bin");
         let out = root.join("out");
+        // A run whose pid this process reuses may have left its argv
+        // files here: start empty, or a fake's argv reads twice.
+        let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&dir).expect("a bin dir");
         std::fs::create_dir_all(&out).expect("an out dir");
         for name in names {
