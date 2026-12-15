@@ -2,79 +2,130 @@
 """Hold scootgreet to its one unsafe function (crates/scootgreet/src/fd.rs).
 
 The crate is `deny(unsafe_code)`; `fd::adopt_raw` is the single allowed
-function, with exactly two `unsafe { … }` blocks (the borrow for
-`fcntl(F_GETFD)` and `OwnedFd::from_raw_fd`). This fails on:
+function, with exactly two `unsafe { … }` blocks, the borrow for
+`fcntl(F_GETFD)` and `OwnedFd::from_raw_fd`. This counts what the compiler
+sees, not text: it runs `cargo check --all-targets` on the crate with
+`--force-warn unsafe_code`, which reports every unsafe use (block, fn,
+impl, trait, extern, `no_mangle`, ...) whatever `allow`, `expect`,
+`cfg_attr` or inner attribute sits over it, in every file the build reads:
+a macro expansion, a `#[path]` module or an `include!` from outside the
+crate, the unit and integration tests, a build script. It fails on:
 
-  - any `allow`, `expect` or `warn` naming `unsafe_code`, other than the
-    one `#[allow(unsafe_code)]` in src/fd.rs (so
-    `#[allow(unsafe_code, dead_code)]`, `#[expect(unsafe_code)]` or
-    `#[cfg_attr(test, allow(unsafe_code))]` cannot slip a second one in);
-  - any inner attribute naming `unsafe_code` other than main.rs's
-    `#![deny(unsafe_code)]` (an inner `#![allow(unsafe_code)]` would lift
-    the deny for a whole module);
-  - a count of `unsafe` blocks, functions, impls or traits other than two
-    blocks, both in src/fd.rs;
-  - the manifest's `unsafe_code = "deny"` or main.rs's deny going missing.
+  - any reported use other than the two known blocks, matched by their
+    source text in src/fd.rs (so a block whose contents change, or that
+    comes from a macro expansion, is a new one);
+  - either known block missing;
+  - a crate that does not build (never a pass on what was not compiled);
+  - the manifest's `unsafe_code = "deny"` or main.rs's
+    `#![deny(unsafe_code)]` going missing: the deny makes a new unsafe a
+    local build error, before CI.
 
-A new `unsafe` is a reviewed change to this script, never a quiet addition.
+Not seen: an unsafe block that a macro from another crate expands to (rustc
+reports none, as with the deny), code under a `cfg` this build leaves out
+(the crate is Linux-only and has no features), and the fuzz workspace
+(crates/scootgreet/fuzz), which never ships.
+
+A new `unsafe` is a reviewed change to KNOWN below, never a quiet addition.
+
+It builds in `<target dir>/unsafe-gate`, so the flag (which also reaches
+dependencies, whose reports are dropped) does not rebuild the main one.
 
 Usage: scripts/check-scootgreet-unsafe [crate-dir]   (default crates/scootgreet)
 """
+import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
-crate = Path(sys.argv[1] if len(sys.argv) > 1 else "crates/scootgreet")
-# Matched over whole files, not lines, so an attribute or a block split
-# across lines (`#[allow(\n unsafe_code\n)]`, `unsafe\n{` under
-# `#[rustfmt::skip]`) is caught. `[^)]` and `[^\]]` span newlines.
-# Anywhere, so `#[cfg_attr(test, allow(unsafe_code))]` counts too.
-LEVER = re.compile(r"\b(allow|expect|warn)\s*\([^)]*\bunsafe_code\b")
-THE_ONE = re.compile(r"#\s*\[\s*allow\s*\(\s*unsafe_code\s*\)\s*\]")
-INNER = re.compile(r"#\s*!\s*\[[^\]]*\bunsafe_code\b[^\]]*\]")
-DENY = re.compile(r"#\s*!\s*\[\s*deny\s*\(\s*unsafe_code\s*\)\s*\]")
-UNSAFE = re.compile(r"\bunsafe\s*(\{|fn\b|impl\b|trait\b|extern\b)")
-# Line comments and block comments, so prose that names the lint is not
-# counted (string literals naming it are, which errs on the strict side).
-COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+# The two allowed uses: (file in the crate, the reported span's text).
+KNOWN = [
+    ("src/fd.rs", "unsafe { BorrowedFd::borrow_raw(raw) }"),
+    ("src/fd.rs", "unsafe { OwnedFd::from_raw_fd(raw) }"),
+]
+
+crate = Path(sys.argv[1] if len(sys.argv) > 1 else "crates/scootgreet").resolve()
+manifest_path = crate / "Cargo.toml"
+
+
+def fail(messages):
+    for m in messages:
+        print(f"::error title=scootgreet unsafe::{' '.join(m.split())}")
+    sys.exit(1)
+
+
+meta = subprocess.run(
+    ["cargo", "metadata", "--no-deps", "--format-version", "1", "--offline",
+     "--manifest-path", str(manifest_path)],
+    capture_output=True, text=True)
+if meta.returncode != 0:
+    fail([f"cargo metadata failed: {meta.stderr.strip()}"])
+meta = json.loads(meta.stdout)
+workspace_root = Path(meta["workspace_root"])
+package = next(p for p in meta["packages"] if Path(p["manifest_path"]).resolve() == manifest_path)
+
+env = dict(os.environ)
+if env.get("CARGO_ENCODED_RUSTFLAGS"):
+    env["CARGO_ENCODED_RUSTFLAGS"] += "\x1f--force-warn\x1funsafe_code"
+else:
+    env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --force-warn unsafe_code").strip()
+build = subprocess.run(
+    ["cargo", "check", "--offline", "--all-targets", "--all-features",
+     "--message-format=json", "--manifest-path", str(manifest_path),
+     "-p", f"{package['name']}@{package['version']}",
+     "--target-dir", str(Path(meta["target_directory"]) / "unsafe-gate")],
+    capture_output=True, text=True, env=env)
+messages = [json.loads(line) for line in build.stdout.splitlines() if line.startswith("{")]
+
+
+def where(span):
+    path = (workspace_root / span["file_name"]).resolve()
+    try:
+        return path.relative_to(crate).as_posix()
+    except ValueError:
+        return str(path)
+
+
+# Each use once: the binary and its unit-test build report the same span.
+found = {}
+for msg in messages:
+    if msg.get("reason") != "compiler-message" or msg["package_id"] != package["id"]:
+        continue
+    diag = msg["message"]
+    if (diag.get("code") or {}).get("code") != "unsafe_code":
+        continue
+    for span in diag["spans"]:
+        if span["is_primary"]:
+            rel = where(span)
+            text = " ".join(
+                t["text"][t["highlight_start"] - 1:t["highlight_end"] - 1] for t in span["text"])
+            found[(rel, span["line_start"], span["column_start"])] = (
+                " ".join(text.split()), span["expansion"] is not None, diag["message"])
 
 errors = []
-levers, inners, unsafes = [], [], []
-for path in sorted(crate.rglob("*.rs")):
-    if "target" in path.parts:
-        continue
-    rel = path.relative_to(crate).as_posix()
-    # Comments blanked to spaces of the same shape, so line numbers hold.
-    text = COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), path.read_text())
-    line = lambda pos: text.count("\n", 0, pos) + 1
-    ones = [m.span() for m in THE_ONE.finditer(text)]
-    for m in LEVER.finditer(text):
-        # The allowed form is exactly `#[allow(unsafe_code)]`: the lever
-        # must lie inside one of those, not in a wider attribute.
-        exact = any(start <= m.start() and m.end() <= end for start, end in ones)
-        levers.append((rel, exact, f"{rel}:{line(m.start())}"))
-    for m in INNER.finditer(text):
-        inners.append((rel, bool(DENY.fullmatch(m.group(0))), f"{rel}:{line(m.start())}: {' '.join(m.group(0).split())}"))
-    for m in UNSAFE.finditer(text):
-        unsafes.append((rel, f"{rel}:{line(m.start())}"))
+if build.returncode != 0:
+    first = next((m["message"]["rendered"] for m in messages
+                  if m.get("reason") == "compiler-message" and m["message"]["level"] == "error"),
+                 build.stderr.strip()[-500:])
+    errors.append(f"the crate does not build, so nothing was counted: {first}")
+else:
+    matched = []
+    for (rel, line, col), (text, expanded, message) in sorted(found.items()):
+        if (rel, text) in KNOWN and not expanded and (rel, text) not in matched:
+            matched.append((rel, text))
+            continue
+        how = " (from a macro expansion)" if expanded else ""
+        errors.append(f"{rel}:{line}:{col}: {message}{how}: `{text}`")
+    for rel, text in KNOWN:
+        if (rel, text) not in matched:
+            errors.append(f"{rel}: the known `{text}` is gone; if that is intended, update KNOWN")
 
-if [(r, e) for r, e, _ in levers] != [("src/fd.rs", True)]:
-    errors.append("expected exactly one `#[allow(unsafe_code)]`, in src/fd.rs; found: "
-                  + (", ".join(w for _, _, w in levers) or "none"))
-bad_inner = [w for r, ok, w in inners if not (r == "src/main.rs" and ok)]
-if bad_inner:
-    errors.append("inner attributes naming unsafe_code: " + ", ".join(bad_inner))
-if not any(r == "src/main.rs" and ok for r, ok, _ in inners):
-    errors.append("src/main.rs lost `#![deny(unsafe_code)]`")
-if [r for r, _ in unsafes] != ["src/fd.rs", "src/fd.rs"]:
-    errors.append("expected two `unsafe` blocks, both in src/fd.rs; found: "
-                  + (", ".join(w for _, w in unsafes) or "none"))
-manifest = (crate / "Cargo.toml").read_text()
-if not re.search(r'(?m)^unsafe_code\s*=\s*"deny"\s*$', manifest):
+if not re.search(r'(?m)^unsafe_code\s*=\s*"deny"\s*$', manifest_path.read_text()):
     errors.append('Cargo.toml lost `unsafe_code = "deny"`')
+if not re.search(r"(?m)^#!\[deny\(unsafe_code\)\]\s*$", (crate / "src/main.rs").read_text()):
+    errors.append("src/main.rs lost `#![deny(unsafe_code)]`")
 
 if errors:
-    for e in errors:
-        print(f"::error title=scootgreet unsafe::{e}")
-    sys.exit(1)
-print("ok: one unsafe function (two blocks), in src/fd.rs")
+    fail(errors)
+print("ok: one unsafe function (two blocks), in src/fd.rs, by the compiler's count")

@@ -1,9 +1,23 @@
 #!/usr/bin/env python3
-"""Mutation tests for scripts/check-scootgreet-unsafe: each way of slipping
-in a second unsafe allowance must be refused, and the real tree passes.
+"""Mutation tests for scripts/check-scootgreet-unsafe: every way of slipping
+a second unsafe use into scootgreet must be refused, and the real tree
+passes.
+
+Each mutant is a copy of the crate (with scoot-rt and the root manifest
+and lock, so it builds offline) with one edit, checked by the gate, which
+builds it. The bypasses a text scan missed are also built without the
+gate, to show they compile under the crate's `deny(unsafe_code)`: the deny
+alone does not stop them.
+
+Needs cargo (run it in `nix develop` or `devenv shell`). The mutants build
+in `<target dir>/unsafe-gate-mutants`. `SCOOTGREET_UNSAFE_GATE=<script>` runs
+the same mutants against another gate, e.g. an older one.
 
 Run: python3 scripts/test_check_scootgreet_unsafe.py
 """
+import json
+import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -11,65 +25,191 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "check-scootgreet-unsafe"
+GATE = Path(os.environ.get("SCOOTGREET_UNSAFE_GATE", ROOT / "scripts" / "check-scootgreet-unsafe"))
 CRATE = ROOT / "crates" / "scootgreet"
 
+# One real unsafe operation, for the mutants to hide.
+OP = "unsafe { std::ptr::read(&0u8) }"
+SNEAK = f"#[allow(unsafe_code)]\npub fn sneak() -> u8 {{ {OP} }}\n"
 
-def check(crate):
-    return subprocess.run([str(SCRIPT), str(crate)], capture_output=True, text=True).returncode
+
+def target_dir():
+    """A directory under the repository's target directory, for the mutants
+    alone: they share build units with the real crate (same paths relative
+    to their workspace), so building them in the gate's own directory could
+    leave it holding a mutant's results for the real tree."""
+    out = subprocess.run(
+        ["cargo", "metadata", "--no-deps", "--format-version", "1", "--offline"],
+        cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return str(Path(json.loads(out)["target_directory"]) / "unsafe-gate-mutants")
+
+
+ENV = dict(os.environ, CARGO_TARGET_DIR=target_dir())
+
+
+def gate(crate, env=ENV):
+    return subprocess.run([str(GATE), str(crate)], capture_output=True, text=True, env=env)
+
+
+def workspace(tmp):
+    """A workspace holding copies of scootgreet and scoot-rt; returns the
+    scootgreet copy. The root manifest's `[patch]` (a git fork the two
+    crates never reach) is dropped, so the build needs no fetch."""
+    (tmp / "crates").mkdir()
+    # Fresh mtimes (`shutil.copy`, not `copy2`): every copy has the same
+    # paths relative to its workspace, so cargo gives them the same build
+    # units, and a copied file older than the last mutant's build would
+    # count as unchanged and replay that mutant's diagnostics.
+    ignore = shutil.ignore_patterns("fuzz", "target")
+    for name in ("scootgreet", "scoot-rt"):
+        shutil.copytree(ROOT / "crates" / name, tmp / "crates" / name, ignore=ignore, copy_function=shutil.copy)
+    shutil.copy(ROOT / "Cargo.lock", tmp / "Cargo.lock")
+    manifest = (ROOT / "Cargo.toml").read_text()
+    manifest = re.sub(r"(?ms)^\[patch\.[^\]]*\].*?(?=^\[|\Z)", "", manifest)
+    (tmp / "Cargo.toml").write_text(manifest)
+    return tmp / "crates/scootgreet"
+
+
+def append(rel, text):
+    def edit(crate):
+        p = crate / rel
+        p.write_text(p.read_text() + text)
+    return edit
+
+
+def add_mod(crate, decl):
+    replace("src/main.rs", "\nmod answers;\n", f"\nmod answers;\n{decl}")(crate)
+
+
+def replace(rel, old, new):
+    def edit(crate):
+        p = crate / rel
+        text = p.read_text()
+        assert old in text, f"{rel} lost {old!r}; update this mutant"
+        p.write_text(text.replace(old, new))
+    return edit
+
+
+def outside_mod(crate):
+    # A file outside the crate, pulled in by an absolute `#[path]`.
+    outside = crate.parents[1] / "outside.rs"
+    outside.write_text(SNEAK)
+    add_mod(crate, f"#[path = {json.dumps(str(outside))}]\nmod outside;\n")
+
+
+def outside_include(crate):
+    outside = crate.parents[1] / "included.rs"
+    outside.write_text(SNEAK)
+    append("src/cli.rs", f"\ninclude!({json.dumps(str(outside))});\n")(crate)
+
+
+def under_target(crate):
+    # The text scan skipped any path with a `target` component.
+    (crate / "src/target").mkdir()
+    (crate / "src/target/mod.rs").write_text(SNEAK)
+    add_mod(crate, "mod target;\n")
+
+
+def build_script(crate):
+    (crate / "build.rs").write_text(f"#[allow(unsafe_code)]\nfn main() {{ let _ = {OP}; }}\n")
+
+
+# The bypasses a text scan missed, each compiling under the crate's deny,
+# with the file the gate's error must name.
+BYPASSES = [
+    ("string literals that look like a block comment", "src/cli.rs", append(
+        "src/cli.rs", f'\npub const OPEN: &str = "/*";\n{SNEAK}pub const CLOSE: &str = "*/";\n')),
+    ("a string that looks like a line comment, then the unsafe", "src/cli.rs", append(
+        "src/cli.rs",
+        '\npub fn sneak() -> u8 { let _ = "//"; #[allow(unsafe_code)] unsafe { std::ptr::read(&0u8); } 0 }\n')),
+    ("a macro that spells out the allow and the keyword", "src/cli.rs", append(
+        "src/cli.rs",
+        "\nmacro_rules! hide { ($l:ident, $k:ident) => { #[allow($l)] "
+        "pub fn sneak() -> u8 { $k { std::ptr::read(&0u8) } } } }\nhide!(unsafe_code, unsafe);\n")),
+    ("a #[path] module outside the crate", "outside.rs", outside_mod),
+    ("include! of a file outside the crate", "included.rs", outside_include),
+    ("a module under src/target/", "src/target/mod.rs", under_target),
+]
+
+# Every other way in, including the ones the text scan did catch.
+OTHERS = [
+    ("allow with another lint", append(
+        "src/cli.rs", f"\n#[allow(unsafe_code, dead_code)]\nfn x() -> u8 {{ {OP} }}\n")),
+    ("expect", append("src/cli.rs", f"\n#[expect(unsafe_code)]\nfn x() -> u8 {{ {OP} }}\n")),
+    ("warn", append("src/cli.rs", f"\n#[warn(unsafe_code)]\nfn x() -> u8 {{ {OP} }}\n")),
+    ("cfg_attr allow", append(
+        "src/cli.rs", f"\n#[cfg_attr(all(), allow(unsafe_code))]\nfn x() -> u8 {{ {OP} }}\n")),
+    ("cfg_attr inner allow", append(
+        "src/answers.rs",
+        f"\nmod m {{\n#![cfg_attr(all(), allow(unsafe_code))]\npub fn x() -> u8 {{ {OP} }}\n}}\n")),
+    ("an allow split across lines", append(
+        "src/cli.rs", f"\n#[rustfmt::skip]\n#[allow(\n    unsafe_code\n)]\nfn x() -> u8 {{ {OP} }}\n")),
+    ("an unsafe block split across lines", append(
+        "src/session.rs",
+        "\n#[allow(unsafe_code)]\n#[rustfmt::skip]\nfn y() -> u8 { unsafe\n{ std::ptr::read(&0u8) } }\n")),
+    ("an inner allow", append(
+        "src/answers.rs", f"\nmod m {{\n#![allow(\n unsafe_code)]\npub fn x() -> u8 {{ {OP} }}\n}}\n")),
+    ("a third unsafe block in src/fd.rs", append(
+        "src/fd.rs", f"\n#[allow(unsafe_code)]\nfn y() -> u8 {{ {OP} }}\n")),
+    ("an unsafe fn", append("src/session.rs", "\n#[allow(unsafe_code)]\nunsafe fn z() {}\n")),
+    ("an unsafe impl", append(
+        "src/session.rs", "\nstruct S;\n#[allow(unsafe_code)]\nunsafe impl Send for S {}\n")),
+    ("no_mangle", append(
+        "src/session.rs", "\n#[allow(unsafe_code)]\n#[unsafe(no_mangle)]\nfn exported() {}\n")),
+    ("unit-test-only code", append(
+        "src/cli.rs", f"\n#[cfg(test)]\n#[allow(unsafe_code)]\nfn x() -> u8 {{ {OP} }}\n")),
+    ("an integration test", append(
+        "tests/login.rs", f"\n#[allow(unsafe_code)]\nfn x() -> u8 {{ {OP} }}\n")),
+    ("a build script", build_script),
+    ("a known block's contents changed", replace(
+        "src/fd.rs", "unsafe { OwnedFd::from_raw_fd(raw) }",
+        "unsafe { OwnedFd::from_raw_fd(raw.saturating_add(0)) }")),
+    ("a known block gone", replace(
+        "src/fd.rs", "let borrowed = unsafe { BorrowedFd::borrow_raw(raw) };",
+        "let borrowed = std::io::stdin();")),
+    ("a known block moved into a macro in src/fd.rs", replace(
+        "src/fd.rs", "Ok(unsafe { OwnedFd::from_raw_fd(raw) })",
+        "macro_rules! adopt { ($e:expr) => { unsafe { $e } } }\n    Ok(adopt!(OwnedFd::from_raw_fd(raw)))")),
+    ("a crate that does not build", append("src/cli.rs", "\nfn broken( {\n")),
+    ("the manifest's deny", replace("Cargo.toml", 'unsafe_code = "deny"', 'unsafe_code = "warn"')),
+    ("main.rs's deny", replace("src/main.rs", "#![deny(unsafe_code)]", "")),
+]
 
 
 class Gate(unittest.TestCase):
-    def mutated(self, edit):
-        tmp = Path(tempfile.mkdtemp())
+    def mutant(self, edit):
+        tmp = Path(tempfile.mkdtemp(prefix="scootgreet-unsafe-"))
         self.addCleanup(shutil.rmtree, tmp)
-        shutil.copytree(CRATE / "src", tmp / "src")
-        shutil.copy(CRATE / "Cargo.toml", tmp / "Cargo.toml")
-        edit(tmp)
-        return check(tmp)
+        crate = workspace(tmp)
+        edit(crate)
+        return crate
 
     def test_the_tree_passes(self):
-        self.assertEqual(check(CRATE), 0)
+        run = gate(CRATE, env=os.environ)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def append(self, rel, text):
-        return lambda d: (d / rel).write_text((d / rel).read_text() + text)
+    def test_an_unchanged_copy_passes(self):
+        run = gate(self.mutant(lambda crate: None))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def test_mutations_are_refused(self):
-        def combined(d):
-            p = d / "src/fd.rs"
-            p.write_text(p.read_text().replace("#[allow(unsafe_code)]", "#[allow(unsafe_code, dead_code)]"))
-
-        def inner(d):
-            p = d / "src/session.rs"
-            p.write_text("#![allow(unsafe_code)]\n" + p.read_text())
-
-        def inner_cfg(d):
-            p = d / "src/answers.rs"
-            p.write_text("#![cfg_attr(all(), allow(unsafe_code))]\n" + p.read_text())
-
-        def manifest(d):
-            p = d / "Cargo.toml"
-            p.write_text(p.read_text().replace('unsafe_code = "deny"', 'unsafe_code = "warn"'))
-
-        for name, edit in [
-            ("allow with another lint", combined),
-            ("expect", self.append("src/cli.rs", "\n#[expect(unsafe_code)]\nfn x() {}\n")),
-            ("warn", self.append("src/cli.rs", "\n#[warn(unsafe_code)]\nfn x() {}\n")),
-            ("cfg_attr allow", self.append("src/cli.rs", "\n#[cfg_attr(test, allow(unsafe_code))]\nfn x() {}\n")),
-            ("cfg_attr inner allow", inner_cfg),
-            ("an allow split across lines", self.append(
-                "src/cli.rs", "\n#[rustfmt::skip]\n#[allow(\n    unsafe_code\n)]\nfn x() {}\n")),
-            ("an unsafe block split across lines", self.append(
-                "src/session.rs", "\n#[rustfmt::skip]\nfn y() { unsafe\n{ } }\n")),
-            ("an inner allow split across lines", self.append(
-                "src/answers.rs", "\nmod m {\n#![allow(\n unsafe_code)]\n}\n")),
-            ("inner allow", inner),
-            ("a third unsafe block", self.append("src/fd.rs", "\nfn y() { unsafe {} }\n")),
-            ("an unsafe fn", self.append("src/session.rs", "\nunsafe fn z() {}\n")),
-            ("the manifest's deny", manifest),
-        ]:
+    def test_the_bypasses_compile_under_the_deny_and_are_refused(self):
+        for name, where, edit in BYPASSES:
             with self.subTest(name):
-                self.assertNotEqual(self.mutated(edit), 0, name)
+                crate = self.mutant(edit)
+                built = subprocess.run(
+                    ["cargo", "check", "--offline", "--quiet", "--all-targets",
+                     "--manifest-path", str(crate / "Cargo.toml")],
+                    capture_output=True, text=True, env=ENV)
+                self.assertEqual(built.returncode, 0, f"{name}: should compile under the deny\n{built.stderr}")
+                run = gate(crate)
+                self.assertNotEqual(run.returncode, 0, f"{name}: passed the gate\n{run.stdout}")
+                self.assertIn(where, run.stdout, f"{name}: the error should name {where}")
+
+    def test_every_other_way_in_is_refused(self):
+        for name, edit in OTHERS:
+            with self.subTest(name):
+                run = gate(self.mutant(edit))
+                self.assertNotEqual(run.returncode, 0, f"{name}: passed the gate\n{run.stdout}")
 
 
 if __name__ == "__main__":

@@ -2957,12 +2957,15 @@ jobs:
         run: cargo clippy -p scootgreet --all-targets -- -D warnings
 
       # scootgreet is `deny(unsafe_code)` with one allowed function, the
-      # adoption of `--answers-fd`'s descriptor in src/fd.rs (rustc enforces
-      # the deny). scripts/check-scootgreet-unsafe holds it at one (any
-      # allow/expect/warn of the lint, any inner attribute, the count of
-      # unsafe blocks); its mutation tests run first. A second `unsafe` is a
-      # reviewed change to the script, never a quiet addition.
+      # adoption of `--answers-fd`'s descriptor in src/fd.rs.
+      # scripts/check-scootgreet-unsafe holds it at its two unsafe blocks by
+      # the compiler's count (`cargo check --all-targets` with
+      # `--force-warn unsafe_code`, in target/unsafe-gate), whatever
+      # `allow` sits over a new one; its mutation tests, which build each
+      # mutant, run first. A second `unsafe` is a reviewed change to the
+      # script, never a quiet addition.
       - name: One unsafe function, in src/fd.rs
+        shell: nix develop --command bash -euo pipefail {0}
         run: |
           python3 scripts/test_check_scootgreet_unsafe.py
           scripts/check-scootgreet-unsafe
