@@ -16,27 +16,22 @@ changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
   .claude/ -> claude), and on a scope that is neither a package nor one of
   nix, ci, docs, deps, claude and lab.
 
-The title comes from the environment, never the command line, because it
-is untrusted input: with PR_NUMBER and GITHUB_REPOSITORY set, the PR's
-current title from the API (a re-run replays its event's old title), else
-TITLE. The changed paths come one per line on stdin. Run from the
-repository root.
+The title is untrusted input, so it never comes from the command line:
+
+- On a PR, the PR's current title from the API when PR_NUMBER and
+  GITHUB_REPOSITORY are set (a re-run replays its event's old title),
+  else the TITLE environment variable.
+- With --head-commit (the merge queue), the subject of HEAD, the squash
+  commit that will land, without its trailing ` (#N)`.
+
+The changed paths come one per line on stdin. Run from the repository root.
 
     git diff --name-only --no-renames HEAD^1 HEAD | TITLE="fix(scoot): x" scripts/check-pr-title
-
-`--carry` is for a run started by a title or body edit, which runs this
-check and nothing else. It waits for the newest earlier full run of the
-workflow for this PR's head commit, then passes only if that run finished with every job other than
-this check and ci-ok passed or skipped (see carry_verdict). It reads
-GITHUB_REPOSITORY, GITHUB_RUN_ID, HEAD_SHA, HEAD_REF and HEAD_REPO, and
-calls the API with `gh`.
 """
-import json
 import os
 import re
 import subprocess
 import sys
-import time
 import tomllib
 from pathlib import Path
 
@@ -54,15 +49,8 @@ AREAS = (
     (".claude/", "claude"),
 )
 
-# The ci.yml job names (`name:`) the carry reads in an earlier run's jobs.
-TITLE_JOB = "PR title names what it changes"
-CARRY_JOB = "Earlier run of this commit, for a title or body edit"
-CI_OK_JOB = "ci-ok"
-STILL_GOING = "still going"
-# How long a carry waits for a full run of the same commit to finish, and
-# how often it looks. The pr-edit-carry job's timeout-minutes is above this.
-CARRY_WAIT_SECONDS = 150 * 60
-CARRY_POLL_SECONDS = 60
+# GitHub appends the PR number to a squash commit's subject.
+PR_SUFFIX = re.compile(r" \(#\d+\)$")
 
 
 def package_names(root):
@@ -145,94 +133,6 @@ def check(title, paths, root):
     return errors, warnings
 
 
-def carry_verdict(runs, current_id, jobs_of, head_ref, head_repo):
-    """None if the newest earlier full run of this PR's commit passed apart from the title check, else why not.
-
-    A full run is one whose pr-edit-carry job was skipped (or that predates
-    it); edit-only runs are passed over, so edits never carry each other's
-    result. A run cancelled before any job started is passed over too; a
-    full run cancelled after starting decides, and fails.
-    """
-    earlier = sorted(
-        (
-            r
-            for r in runs
-            if r["id"] != current_id
-            and r.get("head_branch") == head_ref
-            and (r.get("head_repository") or {}).get("full_name") == head_repo
-        ),
-        # A re-run moves run_started_at, not created_at.
-        key=lambda r: r.get("run_started_at") or r["created_at"],
-        reverse=True,
-    )
-    for newest in earlier:
-        if newest["status"] != "completed":
-            return f"run {newest['id']} for this commit is {STILL_GOING}"
-        jobs = jobs_of(newest["id"])
-        if not jobs and newest.get("conclusion") == "cancelled":
-            continue  # cancelled while it waited: it never ran
-        if any(j["name"] == CARRY_JOB and j.get("conclusion") != "skipped" for j in jobs):
-            continue  # an edit-only run
-        if newest.get("conclusion") not in ("success", "failure"):
-            return f"run {newest['id']} for this commit ended {newest.get('conclusion')}; re-run it"
-        if not jobs:
-            return f"run {newest['id']} for this commit ran no jobs; re-run it"
-        bad = [
-            f"{j['name']} ({j.get('conclusion') or j.get('status')})"
-            for j in jobs
-            if j["name"] not in (TITLE_JOB, CI_OK_JOB)
-            and (j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"))
-        ]
-        if bad:
-            return f"run {newest['id']} for this commit did not pass: {', '.join(bad)}"
-        return None
-    return "no earlier full run of this workflow for this commit finished; push again or re-run it"
-
-
-def gh_json(path):
-    out = subprocess.run(
-        ["gh", "api", "--paginate", "--slurp", path], check=True, capture_output=True, text=True
-    ).stdout
-    return json.loads(out)
-
-
-def carry():
-    repo = os.environ["GITHUB_REPOSITORY"]
-    run_id = int(os.environ["GITHUB_RUN_ID"])
-    sha = os.environ["HEAD_SHA"]
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
-        print(f"::error title=PR edit::HEAD_SHA is not a commit: {escape(sha)}")
-        return 1
-    workflow = gh_json(f"repos/{repo}/actions/runs/{run_id}")[0]["workflow_id"]
-
-    def list_runs():
-        pages = gh_json(
-            f"repos/{repo}/actions/workflows/{workflow}/runs?head_sha={sha}&event=pull_request&per_page=100"
-        )
-        return [r for page in pages for r in page["workflow_runs"]]
-
-    runs = list_runs()
-
-    def jobs_of(other):
-        pages = gh_json(f"repos/{repo}/actions/runs/{other}/jobs?per_page=100")
-        return [j for page in pages for j in page["jobs"]]
-
-    head_ref, head_repo = os.environ["HEAD_REF"], os.environ["HEAD_REPO"]
-    deadline = time.monotonic() + CARRY_WAIT_SECONDS
-    while True:
-        reason = carry_verdict(runs, run_id, jobs_of, head_ref, head_repo)
-        if not (reason and reason.endswith(STILL_GOING)) or time.monotonic() > deadline:
-            break
-        print(f"{reason}; waiting for it", flush=True)
-        time.sleep(CARRY_POLL_SECONDS)
-        runs = list_runs()
-    if reason:
-        print(f"::error title=PR edit::{escape(reason)}")
-        return 1
-    print("the earlier run for this commit passed apart from the title check")
-    return 0
-
-
 def fetch_title(repo, number):
     return subprocess.run(
         ["gh", "api", f"repos/{repo}/pulls/{number}", "--jq", ".title"],
@@ -252,7 +152,8 @@ def current_title(env, fetch):
             return fetch(repo, number)
         except (subprocess.CalledProcessError, OSError) as err:
             detail = getattr(err, "stderr", None) or err
-            print(f"::notice title=PR title::using the event's title, the API failed: {escape(str(detail))}")
+            reason = escape(str(detail))
+            print(f"::notice title=PR title::using the event's title, the API failed: {reason}")
     return env.get("TITLE")
 
 
@@ -261,18 +162,26 @@ def escape(text):
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
+def squash_title(subject):
+    """A squash commit's subject without the ` (#N)` GitHub appends."""
+    return PR_SUFFIX.sub("", subject.rstrip("\n"))
+
+
+def head_subject():
+    return subprocess.run(
+        ["git", "log", "-1", "--format=%s", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout
+
+
 def main(argv):
-    if argv[1:] == ["--carry"]:
-        try:
-            return carry()
-        except (subprocess.CalledProcessError, OSError, ValueError, KeyError, IndexError) as err:
-            detail = getattr(err, "stderr", None) or err
-            print(f"::error title=PR edit::cannot read the earlier runs: {escape(str(detail))}")
-            return 1
-    if argv[1:]:
+    args = argv[1:]
+    if args == ["--head-commit"]:
+        title = squash_title(head_subject())
+    elif not args:
+        title = current_title(os.environ, fetch_title)
+    else:
         print(__doc__, file=sys.stderr)
         return 2
-    title = current_title(os.environ, fetch_title)
     if title is None:
         print("::error title=PR title::TITLE is not set")
         return 2
@@ -283,6 +192,11 @@ def main(argv):
         print(f"::warning title=PR title::{escape(warning)}")
     for error in errors:
         print(f"::error title=PR title::{escape(error)}")
+    if errors and args:
+        print(
+            "::error title=PR title::this is the queued squash commit's subject: retitle the PR "
+            "(a one-commit PR takes its commit's subject instead) and queue it again"
+        )
     return 1 if errors else 0
 
 

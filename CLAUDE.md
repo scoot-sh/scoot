@@ -175,7 +175,8 @@ issue to Done when its PR merges. The `backlog` skill has the queries.
   must be accurate and `!` / `BREAKING CHANGE:` honest. Breaking means any
   binary's CLI, a config schema or an IPC protocol
   ([versioning](docs/versioning.md)). CI fails a PR title that leaves out
-  a crate whose non-test files change, and only warns for other areas.
+  a crate whose non-test files change, and only warns for other areas. The
+  merge queue checks again, on the squash commit that lands.
 - A new package adds its path filter to ci.yml's classify job, and a new
   crate its `release-plz.toml` entry, in the same PR. No package gets an
   always-run job.

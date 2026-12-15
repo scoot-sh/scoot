@@ -38,9 +38,11 @@ minutes of each Linux job on the PR critical path. The cost: a test that
 only breaks when it shares a process fails on main after the merge.
 
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
-the nightly has its own group so it cannot displace a push run. A PR title
-or body edit has its own group too, so it never cancels or replaces a full
-run: it runs only the title check, and `pr-edit-carry` waits for the newest
-full run of the same commit and makes the edit's ci-ok follow it. Caches save
+the nightly has its own group so it cannot displace a push run.
+
+The `pr-title` job (`scripts/check-pr-title`) runs on every PR run and in
+the merge queue, ungated like repo-rules because it is seconds of Python.
+A PR edit starts no run, so a retitle after the last push is caught in the
+queue, where the job checks the queued squash commit's own subject. Caches save
 only on pushes to main and dispatches on main. `nix-build.yml` owns the
 release package builds, not per-PR CI.

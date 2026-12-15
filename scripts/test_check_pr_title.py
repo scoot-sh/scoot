@@ -218,122 +218,6 @@ class Command(unittest.TestCase):
         self.assertNotIn("::warning", out.stdout)
 
 
-def job(name, conclusion, status="completed"):
-    return {"name": name, "status": status, "conclusion": conclusion}
-
-
-BRANCH, REPO = "fix-bar", "scoot-sh/scoot"
-
-
-def run(run_id, conclusion, status="completed", started="2026-12-15T10:00:00Z", branch=BRANCH, repo=REPO):
-    return {
-        "id": run_id,
-        "status": status,
-        "conclusion": conclusion,
-        "created_at": "2026-12-15T00:00:00Z",
-        "run_started_at": started,
-        "head_branch": branch,
-        "head_repository": {"full_name": repo},
-    }
-
-
-def full(*extra):
-    """The jobs of a full run: pr-edit-carry skipped."""
-    return [job(mod.CARRY_JOB, "skipped"), *extra]
-
-
-def edit(carried, *extra):
-    """The jobs of a title or body edit run: pr-edit-carry ran."""
-    return [job(mod.CARRY_JOB, carried), job("linux", "skipped"), *extra]
-
-
-class Carry(unittest.TestCase):
-    """A title or body edit reruns only the title check and carries the newest full run's other results."""
-
-    def verdict(self, runs, jobs, current=99):
-        return mod.carry_verdict(runs, current, lambda run_id: jobs[run_id], BRANCH, REPO)
-
-    def test_a_full_run_that_failed_only_on_the_title_carries_as_passed(self):
-        runs = [run(1, "failure")]
-        jobs = {1: full(job("changes", "success"), job(mod.TITLE_JOB, "failure"), job("ci-ok", "failure"), job("linux", "skipped"))}
-        self.assertIsNone(self.verdict(runs, jobs))
-
-    def test_a_run_from_before_the_carry_job_counts_as_full(self):
-        self.assertIsNone(self.verdict([run(1, "success")], {1: [job("linux", "success")]}))
-
-    def test_a_full_run_with_another_failed_job_fails(self):
-        runs = [run(1, "failure")]
-        jobs = {1: full(job(mod.TITLE_JOB, "success"), job("linux", "failure"), job("ci-ok", "failure"))}
-        self.assertIn("linux", self.verdict(runs, jobs))
-        jobs = {1: full(job(mod.TITLE_JOB, "success"), job("linux", "timed_out"), job("ci-ok", "failure"))}
-        self.assertIn("linux", self.verdict(runs, jobs))
-
-    def test_edit_runs_are_passed_over_for_the_newest_full_run(self):
-        runs = [run(2, "success", started="2026-12-15T11:00:00Z"), run(1, "failure")]
-        jobs = {2: edit("success"), 1: full(job("linux", "failure"))}
-        self.assertIn("linux", self.verdict(runs, jobs))
-        jobs = {2: edit("failure"), 1: full(job("linux", "success"))}
-        self.assertIsNone(self.verdict(runs, jobs))
-
-    def test_a_flake_re_run_to_green_unsticks_later_edits(self):
-        # A fails on a flake, edit E1 carries the red, A is re-run green
-        # (run_started_at moves), then edit E2 runs. E2 and a re-run of E1
-        # must both carry A's green, never each other's red.
-        a = run(1, "success", started="2026-12-15T12:00:00Z")
-        e1 = run(2, "failure", started="2026-12-15T11:00:00Z")
-        e2 = run(3, "success", started="2026-12-15T13:00:00Z")
-        jobs = {1: full(job("linux", "success")), 2: edit("failure"), 3: edit("success")}
-        self.assertIsNone(self.verdict([a, e1], jobs, current=3))
-        e2_red = run(3, "failure", started="2026-12-15T13:00:00Z")
-        jobs[3] = edit("failure")
-        self.assertIsNone(self.verdict([a, e2_red], jobs, current=2))
-        self.assertIsNone(self.verdict([a, e1, e2_red], jobs, current=4))
-
-    def test_the_newest_run_is_judged_by_its_latest_start(self):
-        runs = [run(1, "success", started="2026-12-15T12:00:00Z"), run(2, "failure", started="2026-12-15T11:00:00Z")]
-        jobs = {1: full(job("linux", "success")), 2: full(job("linux", "failure"))}
-        self.assertIsNone(self.verdict(runs, jobs))
-
-    def test_a_cancelled_full_run_never_yields_to_an_older_pass(self):
-        runs = [run(2, "cancelled", started="2026-12-15T11:00:00Z"), run(1, "success")]
-        jobs = {2: full(job("linux", "cancelled")), 1: full(job("linux", "success"))}
-        self.assertIn("cancelled", self.verdict(runs, jobs))
-
-    def test_a_run_cancelled_before_any_job_is_passed_over(self):
-        runs = [run(2, "cancelled", started="2026-12-15T11:00:00Z"), run(1, "success")]
-        jobs = {2: [], 1: full(job("linux", "success"))}
-        self.assertIsNone(self.verdict(runs, jobs))
-
-    def test_runs_of_another_branch_or_fork_with_the_same_commit_are_ignored(self):
-        runs = [
-            run(3, "success", started="2026-12-15T12:00:00Z", branch="other"),
-            run(2, "success", started="2026-12-15T12:00:00Z", repo="someone/scoot"),
-            run(1, "failure"),
-        ]
-        jobs = {3: full(), 2: full(), 1: full(job("linux", "failure"))}
-        self.assertIn("linux", self.verdict(runs, jobs))
-        self.assertIn("no earlier", self.verdict(runs[:2], jobs))
-
-    def test_an_earlier_run_still_going_fails(self):
-        for status in ("in_progress", "queued"):
-            self.assertIn("still", self.verdict([run(1, None, status=status)], {1: full()}))
-
-    def test_a_job_still_going_in_a_finished_run_fails(self):
-        runs = [run(1, "failure")]
-        jobs = {1: full(job("linux", None, status="in_progress"))}
-        self.assertIn("linux", self.verdict(runs, jobs))
-
-    def test_a_full_run_that_never_ran_fails(self):
-        for conclusion in ("action_required", "startup_failure", "timed_out", "stale", "neutral", "skipped"):
-            self.assertIn(conclusion, self.verdict([run(1, conclusion)], {1: []}), conclusion)
-        self.assertIn("no jobs", self.verdict([run(1, "success")], {1: []}))
-
-    def test_no_earlier_full_run_fails(self):
-        self.assertIn("no earlier", self.verdict([], {}))
-        runs = [run(99, None, status="in_progress"), run(1, "cancelled"), run(2, "success")]
-        self.assertIn("no earlier", self.verdict(runs, {1: [], 2: edit("success")}))
-
-
 class CurrentTitle(unittest.TestCase):
     """A re-run replays its event's title, so the check asks the API for the current one."""
 
@@ -353,38 +237,61 @@ class CurrentTitle(unittest.TestCase):
         self.assertEqual(mod.current_title({"PR_NUMBER": "7; rm", "TITLE": "x"}, broken), "x")
 
 
-class CarryWaits(unittest.TestCase):
-    """An edit run waits for a full run still going, so its ci-ok lands after that run's."""
+class HeadCommit(unittest.TestCase):
+    """In the merge queue the check reads the queued squash commit's own subject."""
 
-    def test_the_carry_waits_for_the_full_run_then_judges_it(self):
-        states = iter(["in_progress", "in_progress", "completed"])
-        sleeps = []
+    def test_the_pr_number_suffix_is_dropped(self):
+        self.assertEqual(mod.squash_title("fix(scoot): x (#1276)\n"), "fix(scoot): x")
+        self.assertEqual(mod.squash_title("fix(scoot): keep (#12) here"), "fix(scoot): keep (#12) here")
+        self.assertEqual(mod.squash_title("fix(scoot): x"), "fix(scoot): x")
 
-        def gh_json(path):
-            if path.endswith("/runs/99"):
-                return [{"workflow_id": 5}]
-            if "/workflows/5/runs" in path:
-                state = next(states)
-                return [{"workflow_runs": [run(1, "success" if state == "completed" else None, status=state)]}]
-            if path.startswith("repos/scoot-sh/scoot/actions/runs/1/jobs"):
-                return [{"jobs": full(job("linux", "success"))}]
-            raise AssertionError(path)
+    def commit(self, subject, path):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = workspace(tmp.name, {"scoot": "scoot", "scootbar": "scootbar"})
+        git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run([*git, "init", "-q"], check=True)
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text("x\n")
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", subject, "-m", "* a squashed commit"], check=True)
+        return root
 
-        env = {"GITHUB_REPOSITORY": REPO, "GITHUB_RUN_ID": "99", "HEAD_SHA": "a" * 40, "HEAD_REF": BRANCH, "HEAD_REPO": REPO}
-        saved = (mod.gh_json, mod.time.sleep, dict(os.environ))
-        try:
-            mod.gh_json, mod.time.sleep = gh_json, sleeps.append
-            os.environ.update(env)
-            self.assertEqual(mod.carry(), 0)
-        finally:
-            mod.gh_json, mod.time.sleep = saved[0], saved[1]
-            os.environ.clear()
-            os.environ.update(saved[2])
-        self.assertEqual(sleeps, [mod.CARRY_POLL_SECONDS] * 2)
+    def run_head(self, root, paths, title_env="fix(scootbar): the PR title, never read"):
+        env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER",)}
+        env["TITLE"] = title_env
+        return subprocess.run(
+            [str(SCRIPT), "--head-commit"], input="".join(p + "\n" for p in paths),
+            capture_output=True, text=True, env=env, cwd=root,
+        )
+
+    def test_a_good_squash_subject_passes(self):
+        root = self.commit("fix(scootbar): x (#7)", "crates/scootbar/src/a.rs")
+        out = self.run_head(root, ["crates/scootbar/src/a.rs"])
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertIn("title: fix(scootbar): x\n", out.stdout)
+
+    def test_a_bad_squash_subject_fails_and_says_how_to_fix_it(self):
+        # The PR's title (TITLE) would pass; the commit that lands is what counts.
+        root = self.commit("fix(scoot): x (#7)", "crates/scootbar/src/a.rs")
+        out = self.run_head(root, ["crates/scootbar/src/a.rs"])
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("`scootbar`", out.stdout)
+        self.assertIn("retitle the PR", out.stdout)
+        self.assertIn("queue it again", out.stdout)
+
+    def test_the_hint_is_only_for_the_queue(self):
+        env = {k: v for k, v in os.environ.items() if k != "PR_NUMBER"}
+        env["TITLE"] = "fix(scoot): x"
+        out = subprocess.run(
+            [str(SCRIPT)], input="crates/scootbar/src/a.rs\n", capture_output=True, text=True, env=env, cwd=ROOT
+        )
+        self.assertEqual(out.returncode, 1)
+        self.assertNotIn("queue it again", out.stdout)
 
 
 class Workflow(unittest.TestCase):
-    """How ci.yml wires the check: the title stays out of `run:`, and ci-ok waits on both jobs."""
+    """How ci.yml wires the check: the title stays out of `run:`, and ci-ok needs the job."""
 
     def setUp(self):
         self.text = (ROOT / ".github/workflows/ci.yml").read_text()
@@ -394,43 +301,32 @@ class Workflow(unittest.TestCase):
         self.assertIsNotNone(match, key)
         return match.group(1)
 
-    def test_an_edited_pull_request_starts_the_workflow(self):
-        trigger = re.search(r"^  pull_request:\n((?:    .*\n|\s*#.*\n)*)", self.text, re.MULTILINE).group(1)
-        types = re.search(r"types:\s*\[([^\]]*)\]", trigger).group(1)
-        self.assertEqual(
-            {t.strip() for t in types.split(",")}, {"opened", "edited", "synchronize", "reopened"}
-        )
-
     def test_the_title_reaches_the_script_through_env_only(self):
-        for key in ("pr-title", "pr-edit-carry"):
-            block = self.job_block(key)
-            for run_line in re.findall(r"run: (.*)", block):
-                self.assertNotIn("${{", run_line, key)
-            self.assertNotRegex(block, r"run: \|[\s\S]*\$\{\{", key)
-        self.assertIn("TITLE: ${{ github.event.pull_request.title }}", self.job_block("pr-title"))
+        block = self.job_block("pr-title")
+        for run_line in re.findall(r"run: (.*)", block):
+            self.assertNotIn("${{", run_line)
+        self.assertNotRegex(block, r"run: \|[\s\S]*\$\{\{")
+        self.assertIn("TITLE: ${{ github.event.pull_request.title }}", block)
 
-    def test_both_jobs_run_on_pull_requests_only_and_ci_ok_needs_them(self):
-        self.assertIn("github.event_name == 'pull_request'", self.job_block("pr-title"))
-        self.assertIn("github.event.action == 'edited'", self.job_block("pr-edit-carry"))
-        needs = self.job_block("ci-ok")
-        self.assertIn("- pr-title\n", needs)
-        self.assertIn("- pr-edit-carry\n", needs)
+    def test_it_runs_on_pull_requests_and_in_the_queue_and_ci_ok_needs_it(self):
+        block = self.job_block("pr-title")
+        self.assertIn("if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n", block)
+        self.assertIn("- pr-title\n", self.job_block("ci-ok"))
 
-    def test_the_job_names_match_the_script(self):
-        self.assertIn(f"name: {mod.TITLE_JOB}\n", self.job_block("pr-title"))
-        self.assertIn(f"name: {mod.CARRY_JOB}\n", self.job_block("pr-edit-carry"))
+    def test_it_is_not_gated_on_the_changed_paths(self):
+        # Like repo-rules: a docs-only queue entry still checks its title.
+        self.assertNotIn("needs:", self.job_block("pr-title"))
 
-    def test_an_edit_has_its_own_concurrency_group(self):
-        group = re.search(r"^  group: (.*)$", self.text, re.MULTILINE).group(1)
-        self.assertIn("${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}", group)
-        self.assertRegex(self.text, r"(?m)^  cancel-in-progress: \$\{\{ github\.ref != 'refs/heads/main' \}\}$")
-        # The same edit-only condition everywhere it is used.
-        self.assertIn("github.event.action == 'edited' && !github.event.changes.base }}", self.job_block("pr-edit-carry"))
-        self.assertIn("EDIT_ONLY: ${{ github.event.action == 'edited' && !github.event.changes.base }}", self.text)
+    def test_the_queue_checks_the_squash_commit(self):
+        block = self.job_block("pr-title")
+        self.assertIn('if [ "$GITHUB_EVENT_NAME" = merge_group ]; then', block)
+        self.assertIn("scripts/check-pr-title --head-commit", block)
+        self.assertIn("fetch-depth: 2", block)
 
-    def test_the_carry_job_outlasts_its_wait(self):
-        minutes = int(re.search(r"timeout-minutes: (\d+)", self.job_block("pr-edit-carry")).group(1))
-        self.assertGreater(minutes * 60, mod.CARRY_WAIT_SECONDS + 5 * 60)
+    def test_no_edit_runs(self):
+        # Retitles are caught in the queue; an edit run would hold a runner.
+        self.assertNotRegex(self.text, r"\bedited\b")
+        self.assertRegex(self.text, r"(?m)^  pull_request:\n(?!    types:)")
 
     def test_the_title_job_can_read_the_current_title(self):
         block = self.job_block("pr-title")
@@ -441,11 +337,6 @@ class Workflow(unittest.TestCase):
         block = self.job_block("pr-title")
         step = block[block.index("- name: Check the title"):]
         self.assertIn("shell: bash", step)
-
-    def test_the_carry_knows_this_pull_request(self):
-        block = self.job_block("pr-edit-carry")
-        self.assertIn("HEAD_REF: ${{ github.event.pull_request.head.ref }}", block)
-        self.assertIn("HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}", block)
 
 
 if __name__ == "__main__":
