@@ -7553,7 +7553,8 @@ let
       # A home-manager user who adds evergreen beside a shipped look and
       # picks it: every assertion holds and the declared look is evergreen.
       # Linux only, like the desktop pins: it turns the desktop on, whose
-      # assertions fail on Darwin (CI's aarch64-darwin run).
+      # assertions fail on Darwin (the local-only aarch64-darwin
+      # `nix flake check` run).
       (
         assert allAssertionsHold hmAddon.config;
         assert hmAddon.config.programs.scoot.look == "evergreen";
