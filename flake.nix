@@ -721,9 +721,25 @@
           # site, not a compositor binary, so no Linux-only gating applies.
           # It serves the design lab (lab/, nix/design-lab.nix, its own
           # derivation) at /lab/; `.#docs-site.lab` builds the lab alone.
-          docs-site = pkgs.callPackage ./nix/docs-site.nix {
-            design-lab = pkgs.callPackage ./nix/design-lab.nix { };
-          };
+          # It declares the Unsplash License of the evergreen screenshots
+          # it shows (NOTICE), which nixpkgs counts unfree, so it is built
+          # from a package set that allows that one licence and nothing
+          # else (nix/lib/allow-unsplash-only.nix): `nix build .#docs-site`
+          # and `nix flake check` need no `allowUnfree`. Every other output
+          # stays on `pkgs`, nixpkgs' default config.
+          docs-site =
+            let
+              docsPkgs = import nixpkgs {
+                localSystem = pkgs.stdenv.hostPlatform.system;
+                overlays = [ ];
+                config.allowUnfreePredicate = import ./nix/lib/allow-unsplash-only.nix {
+                  inherit (pkgs) lib;
+                };
+              };
+            in
+            docsPkgs.callPackage ./nix/docs-site.nix {
+              design-lab = docsPkgs.callPackage ./nix/design-lab.nix { };
+            };
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           inherit

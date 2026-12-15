@@ -8,8 +8,9 @@
 # CC0 1.0) fall under the same list, and lab/scripts/check-bundle.mjs
 # refuses a cover under any licence outside it. Both are free in nixpkgs'
 # sense. The docs site also shows two screenshots of the evergreen add-on
-# over its Unsplash License photo (NOTICE), which this list does not name,
-# so its license metadata is incomplete for those.
+# over its Unsplash License photo (NOTICE), so it adds that licence
+# (nix/lib/look-addon-licenses.nix) to this list, and the flake allows
+# that one unfree licence for it (nix/lib/allow-unsplash-only.nix).
 { lib }:
 [
   lib.licenses.cc-by-40
