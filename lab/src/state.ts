@@ -13,7 +13,7 @@ import { checkKind } from "./tokens/validate"
 import { hasOwn } from "./tokens/grammar"
 import type { Look } from "./tokens/schema"
 import { exportLook, importLook } from "./tokens/toml"
-import { defaultGreet } from "./greet"
+import { defaultGreet, greetView } from "./greet"
 import { ARTICLE_WINDOW_TITLE } from "./scene/clients/article"
 import type { LockOutput, LockState, LockVariant } from "./scene/lock/layout"
 
@@ -328,7 +328,8 @@ export function drawnGaps(look: Look, mode: FidelityMode = state.fidelity): GapI
   // hidden; the greeter draws the kit's components itself, so its own gaps
   // draw instead. Otherwise the kit is lab-only as a whole: every auth-* gap
   // draws while it shows.
-  if (state.surfaces.greeter) ids.push(...GREETER_GAPS)
+  // The avatar only while its picker lists users (GreetForm draws the list picker for a chosen login): every direction draws it then, a typed name none.
+  if (state.surfaces.greeter) ids.push(...GREETER_GAPS.filter((id) => id !== "auth-avatar" || greetView(state.greet).chosen !== null))
   else if (state.surfaces.authkit) ids.push(...AUTH_GAPS)
   return ids.filter((id) => GAP_BY_ID.get(id)?.rendered)
 }
@@ -339,7 +340,7 @@ export const LOCK_GAPS: GapId[] = ["lock-subject-side", "lock-directions"]
 /** The auth kit's gaps (src/scene/auth/): drawn whenever its surface shows, never by a look token. */
 export const AUTH_GAPS = GAPS.map((g) => g.id).filter((id): id is GapId => id.startsWith("auth-"))
 
-/** The greeter's gaps (gap:greeter and the auth kit's that list the greeter): drawn whenever it shows. */
+/** The greeter's gaps (gap:greeter and the auth kit's that list the greeter): drawn while it shows, gap:auth-avatar only with a user list. */
 export const GREETER_GAPS: GapId[] = ["greeter", ...AUTH_GAPS.filter((id) => (GAP_BY_ID.get(id)?.surfaces as readonly string[] | undefined)?.includes("greeter"))]
 
 /** Whether slot A differs from the preset it started from. */
