@@ -269,18 +269,22 @@ fn a_held_cycle_steps_shows_after_the_delay_and_commits_on_release() {
     let mut events = subscribe(&mut fixture);
     fixture.state.flush_switcher_baseline();
     drain(&mut events);
-    let opened_at = Instant::now();
+    // The cycle opens somewhere inside the key presses, so its show deadline
+    // is at least `pressed + SHOW_DELAY` and at most `tapped + SHOW_DELAY`,
+    // however long the presses took.
+    let pressed = Instant::now();
     press(&mut fixture, "Alt_L");
     tap(&mut fixture, "Tab");
     tap(&mut fixture, "Tab");
+    let tapped = Instant::now();
     assert_eq!(selected(&fixture), Some(2));
     assert_eq!(focused(&fixture), Some(4));
     // Before the deadline the timer shows nothing.
-    fixture.state.note_switcher_timeout(opened_at);
-    assert!(!fixture.state.switcher.cycle.is_visible());
     fixture
         .state
-        .note_switcher_timeout(opened_at + SHOW_DELAY + Duration::from_millis(5));
+        .note_switcher_timeout(pressed + SHOW_DELAY - Duration::from_millis(1));
+    assert!(!fixture.state.switcher.cycle.is_visible());
+    fixture.state.note_switcher_timeout(tapped + SHOW_DELAY);
     assert!(fixture.state.switcher.cycle.is_visible());
     let seen = drain(&mut events);
     // opened, step, visible
@@ -610,13 +614,15 @@ fn an_ipc_cycle_commits_only_when_told_and_idles_out() {
     assert_eq!(focused(&fixture), Some(2));
 
     // Idling out cancels, and only once the deadline passes.
-    let started = Instant::now();
+    // The step stamps the deadline somewhere between `before` and `stepped`.
+    let before = Instant::now();
     switcher(&mut fixture, SwitcherStep::Prev, None);
-    fixture.state.note_switcher_timeout(started);
-    assert!(fixture.state.switcher.cycle.is_open());
+    let stepped = Instant::now();
     fixture
         .state
-        .note_switcher_timeout(started + IPC_IDLE + Duration::from_secs(1));
+        .note_switcher_timeout(before + IPC_IDLE - Duration::from_millis(1));
+    assert!(fixture.state.switcher.cycle.is_open());
+    fixture.state.note_switcher_timeout(stepped + IPC_IDLE);
     assert!(!fixture.state.switcher.cycle.is_open());
     assert_eq!(focused(&fixture), Some(2));
     assert!(fixture.state.switcher.timer.is_none());
@@ -863,12 +869,12 @@ fn an_ipc_step_on_a_shown_keyboard_cycle_idles_out() {
     for id in 1..=3 {
         open(&mut fixture, id);
     }
-    let opened_at = Instant::now();
     press(&mut fixture, "Alt_L");
     tap(&mut fixture, "Tab");
-    fixture
-        .state
-        .note_switcher_timeout(opened_at + SHOW_DELAY + Duration::from_millis(5));
+    // The cycle opened inside the tap, so it is due by now + SHOW_DELAY
+    // however long the keys took.
+    let tapped = Instant::now();
+    fixture.state.note_switcher_timeout(tapped + SHOW_DELAY);
     assert!(fixture.state.switcher.cycle.is_visible());
     assert!(
         fixture.state.switcher.timer.is_none(),
