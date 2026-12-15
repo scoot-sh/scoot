@@ -102,6 +102,11 @@ cp Cargo.lock crates/scootbg/fuzz/Cargo.lock
 devenv shell -- bash -c 'cd crates/scootbg/fuzz && cargo update --workspace'
 ```
 
+`scripts/check-fuzz-locks` checks something narrower, on every fuzz
+crate: that `Cargo.lock` still matches the manifests, so `cargo fetch
+--locked` accepts it. A lock can pass that and still drift from the
+workspace's versions, which only the test above catches.
+
 The same test does not see a new module the image path starts to use
 outside `crate::image` and `crate::color`: the fuzz build does, and fails
 to compile, which is the signal to add it to `fuzz_targets/whole.rs`.

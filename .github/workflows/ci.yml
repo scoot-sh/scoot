@@ -530,6 +530,10 @@ jobs:
                 # site or lab lockfile change (dev/pnpm-deps-hash.md). Nothing in CI
                 # executes it; the docs-site job checks the pin it writes.
                 scripts/update-pnpm-deps-hash) ;;
+                # The fuzz lockfile check: the repo-rules job runs it and its
+                # tests on every change, so a change to it alone runs nothing
+                # more.
+                scripts/check-fuzz-locks | scripts/test_check_fuzz_locks.py) ;;
                 # The Arch PKGBUILDs and their README: the Arch container
                 # workflow (arch.yml) owns them, so a change there alone
                 # runs nothing here.
@@ -955,7 +959,10 @@ jobs:
 
   # The repository's mechanical rules (scripts/check-repo-rules): spelling,
   # no names after issue numbers, one nixpkgs pin, ci-ok's needs. A few
-  # seconds of python with no build, so it runs on every change.
+  # seconds of python with no build, so it runs on every change. The fuzz
+  # lockfile check is here too: a stale `crates/*/fuzz/Cargo.lock` fails
+  # in seconds instead of at the fuzz step's `cargo fetch --locked`. It
+  # resolves with the runner image's cargo and builds nothing.
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
@@ -966,6 +973,10 @@ jobs:
         run: scripts/check-repo-rules
       - name: The check's own tests
         run: python3 scripts/test_check_repo_rules.py
+      - name: The fuzz crates' lockfiles are current
+        run: scripts/check-fuzz-locks
+      - name: The fuzz lockfile check's own tests
+        run: python3 scripts/test_check_fuzz_locks.py
 
   # The promo script (scripts/promo-shots.sh): a real run needs nix and
   # minutes, but its refusals, sets, config merge, tour stitch and
