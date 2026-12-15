@@ -42,7 +42,11 @@
 name: CI
 
 on:
+  # `edited` so a retitled PR re-runs the PR title check. A title or body
+  # edit runs only that check and carries the earlier run's results (the
+  # `pr-title` and `pr-edit-carry` jobs); a base change runs everything.
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   # GitHub's merge queue: each queued group (one or more PRs on top of main)
   # runs this workflow, classified like a PR against the group's base, and
   # the `ci-ok` job at the bottom is the one required check.
@@ -102,10 +106,11 @@ env:
 # cancelling it would leave the branch without a full check. The nightly
 # run gets its own group: in main's, a queued schedule run would replace
 # a push run still waiting for its turn (a group holds one pending run),
-# and that commit would never get its own check.
+# and that commit would never get its own check. A PR edit never cancels:
+# it waits for the running full run, then carries its results.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event.action != 'edited' }}
 
 jobs:
   # Which parts of the repository a pull request changes, so a PR that
@@ -344,7 +349,8 @@ jobs:
   # Job-level `if`s rather than a workflow-level `paths:` filter, because a
   # skipped job reports success to a required status check, while a
   # workflow that never starts leaves the check waiting forever. Every
-  # output starts `true` and is only lowered by a successful diff, and the
+  # output starts `true` and is only lowered by a successful diff (or by a
+  # PR title or body edit, which pr-edit-carry covers), and the
   # jobs skip only on an explicit `false`, so a failed classification runs
   # everything. Pushes to main, the nightly schedule and dispatches always
   # run everything.
@@ -381,6 +387,9 @@ jobs:
           # A merge-queue group can hold several PRs, so its head's first
           # parent is not the base: diff against the group's base instead.
           MQ_BASE: ${{ github.event.merge_group.base_sha }}
+          # A title or body edit changes no file: pr-edit-carry vouches for
+          # the earlier run instead, so everything here is skipped.
+          EDIT_ONLY: ${{ github.event.action == 'edited' && !github.event.changes.base }}
         run: |
           # An empty base skips the diff, so everything runs: a failed fetch in
           # the queue must never fall back to HEAD^1, which there is only the
@@ -891,6 +900,10 @@ jobs:
               esac
             done <<<"$changed"
           fi
+          if [ "$EDIT_ONLY" = true ]; then
+            echo "A title or body edit: pr-edit-carry vouches for the earlier run, so nothing here runs"
+            scoot=false scootbg=false scootbar=false scootlaunch=false scootnotify=false scootgreet=false scootlock=false portal=false look=false release_config=false docs_site=false session=false lab=false lab_gl=false promo=false
+          fi
           echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"
           {
             echo "scoot=$scoot"
@@ -948,6 +961,48 @@ jobs:
         run: scripts/check-repo-rules
       - name: The check's own tests
         run: python3 scripts/test_check_repo_rules.py
+
+  # The squash merge makes the PR title the commit, and release-plz files it
+  # in the changelog by scope: the title must use a commit type from
+  # CLAUDE.md and name every crate whose non-test code changes
+  # (scripts/check-pr-title). Seconds of python, no build, and only on a
+  # PR: every other event skips it, which ci-ok counts as passing. The
+  # title stays in `env:`: it is untrusted input.
+  pr-title:
+    name: PR title names what it changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: The check's own tests
+        run: python3 scripts/test_check_pr_title.py
+      - name: Check the title against the changed paths
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: git diff --name-only --no-renames HEAD^1 HEAD | scripts/check-pr-title
+
+  # A title or body edit runs nothing but pr-title, and its ci-ok is the
+  # newest, so it must not pass over a red run: this job passes only if the
+  # newest earlier run for the same head commit passed apart from the title
+  # check. The concurrency group makes an edit wait for a running full run.
+  pr-edit-carry:
+    name: Earlier run of this commit, for a title or body edit
+    if: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Carry the earlier run's result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-pr-title --carry
 
   # The promo script (scripts/promo-shots.sh): a real run needs nix and
   # minutes, but its refusals, sets, config merge, tour stitch and
@@ -3312,6 +3367,8 @@ jobs:
       - changes
       - release-plz-crates
       - repo-rules
+      - pr-title
+      - pr-edit-carry
       - promo
       - session-harness
       - docs-site

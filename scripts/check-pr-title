@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Check a pull request's title against the paths it changes.
+
+A squash merge makes the title the commit, and release-plz builds the
+changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
+
+- Fail when the title is not `type(scope, ...)!: summary` with a type from
+  CLAUDE.md's list.
+- Fail when a crate whose non-test files changed is missing from the scope.
+  The scope names the package (`name` in crates/<dir>/Cargo.toml), not the
+  directory. A crate touched only by its tests may be left out: files under
+  a `tests` directory, `tests.rs`, `*_tests.rs`, and the crate's top-level
+  `benches/` and `fuzz/`.
+- Warn, never fail, when an area that is not a crate is missing from the
+  scope (nix/ and flake.* -> nix, .github/ -> ci, site/ and docs/ -> docs,
+  .claude/ -> claude), and on a scope that is neither a package nor one of
+  nix, ci, docs, deps and claude.
+
+The title comes from the TITLE environment variable, never the command
+line, because it is untrusted input; the changed paths come one per line on
+stdin. Run from the repository root.
+
+    git diff --name-only --no-renames HEAD^1 HEAD | TITLE="fix(scoot): x" scripts/check-pr-title
+
+`--carry` is for a run started by a title or body edit, which runs this
+check and nothing else. It passes only if the newest earlier run of the
+workflow for the same head commit (cancelled runs passed over) finished
+with every job other than this check and ci-ok passed or skipped. It reads
+GITHUB_REPOSITORY, GITHUB_RUN_ID and HEAD_SHA, and calls the API with `gh`.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+TYPES = ("feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore")
+EXTRA_SCOPES = ("nix", "ci", "docs", "deps", "claude")
+TITLE_RE = re.compile(r"(?P<type>[A-Za-z]+)(?:\((?P<scope>[^()]*)\))?!?: \S.*")
+
+# Areas that are not crates: (prefix or exact path, scope). Only warned on.
+AREAS = (
+    ("nix/", "nix"),
+    ("flake.", "nix"),
+    (".github/", "ci"),
+    ("site/", "docs"),
+    ("docs/", "docs"),
+    (".claude/", "claude"),
+)
+
+# The ci.yml job names (`name:`) the carry reads in an earlier run's jobs.
+TITLE_JOB = "PR title names what it changes"
+CARRY_JOB = "Earlier run of this commit, for a title or body edit"
+CI_OK_JOB = "ci-ok"
+
+
+def package_names(root):
+    """Map each crates/<dir> holding a Cargo.toml to its package name."""
+    names = {}
+    for manifest in sorted((Path(root) / "crates").glob("*/Cargo.toml")):
+        try:
+            name = tomllib.loads(manifest.read_text())["package"]["name"]
+        except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
+            name = manifest.parent.name
+        names[manifest.parent.name] = name
+    return names
+
+
+def is_test_path(inside):
+    """Whether a path inside a crate (relative to the crate) is test code."""
+    parts = inside.split("/")
+    if parts[0] in ("benches", "fuzz"):
+        return True
+    if "tests" in parts[:-1]:
+        return True
+    leaf = parts[-1]
+    return leaf == "tests.rs" or leaf.endswith("_tests.rs")
+
+
+def check(title, paths, root):
+    """Return (errors, warnings) for a title and its changed paths."""
+    errors, warnings = [], []
+    match = TITLE_RE.fullmatch(title)
+    if not match:
+        errors.append(
+            "the title is not a Conventional Commit, `type(scope): summary` "
+            f"with one space after the colon: {title!r}"
+        )
+        return errors, warnings
+    kind = match.group("type")
+    if kind not in TYPES:
+        errors.append(f"`{kind}` is not a commit type; use one of {', '.join(TYPES)}")
+    scope = match.group("scope")
+    scopes = [] if scope is None else [s.strip() for s in scope.split(",")]
+    if "" in scopes:
+        errors.append(f"the scope has an empty entry: ({scope})")
+        return errors, warnings
+
+    names = package_names(root)
+    missing_crates, missing_areas = set(), set()
+    for path in paths:
+        if path.startswith("crates/"):
+            rest = path[len("crates/"):]
+            if "/" not in rest:
+                continue  # a file directly under crates/, not a crate
+            directory, inside = rest.split("/", 1)
+            if is_test_path(inside):
+                continue
+            package = names.get(directory, directory)
+            if package not in scopes:
+                missing_crates.add(package)
+            continue
+        for prefix, area in AREAS:
+            if path.startswith(prefix) and area not in scopes:
+                missing_areas.add(area)
+
+    if missing_crates:
+        listed = ", ".join(f"`{c}`" for c in sorted(missing_crates))
+        errors.append(
+            f"the scope leaves out {listed}, whose non-test files this PR changes; "
+            "the changelog files the change under its scope"
+        )
+    if missing_areas:
+        listed = ", ".join(f"`{a}`" for a in sorted(missing_areas))
+        warnings.append(f"the scope could name {listed} too, for the other areas this PR changes")
+    known = set(names.values()) | set(EXTRA_SCOPES)
+    unknown = [s for s in scopes if s not in known]
+    if unknown:
+        listed = ", ".join(f"`{s}`" for s in unknown)
+        warnings.append(
+            f"{listed} is neither a package under crates/ nor one of {', '.join(EXTRA_SCOPES)}"
+        )
+    return errors, warnings
+
+
+def carry_verdict(runs, current_id, jobs_of):
+    """None if the newest earlier run passed apart from the title check, else why not."""
+    earlier = sorted(
+        (r for r in runs if r["id"] != current_id and r.get("conclusion") != "cancelled"),
+        key=lambda r: r["created_at"],
+        reverse=True,
+    )
+    if not earlier:
+        return "no earlier run of this workflow for this commit finished; push again or re-run it"
+    newest = earlier[0]
+    if newest["status"] != "completed":
+        return f"run {newest['id']} for this commit is still going; its ci-ok will decide"
+    if newest.get("conclusion") not in ("success", "failure"):
+        return f"run {newest['id']} for this commit ended {newest.get('conclusion')}; re-run it"
+    jobs = jobs_of(newest["id"])
+    if not jobs:
+        return f"run {newest['id']} for this commit ran no jobs; re-run it"
+    bad = [
+        f"{j['name']} ({j.get('conclusion') or j.get('status')})"
+        for j in jobs
+        if j["name"] not in (TITLE_JOB, CI_OK_JOB)
+        and (j.get("status") != "completed" or j.get("conclusion") not in ("success", "skipped"))
+    ]
+    if bad:
+        return f"run {newest['id']} for this commit did not pass: {', '.join(bad)}"
+    return None
+
+
+def gh_json(path):
+    out = subprocess.run(
+        ["gh", "api", "--paginate", "--slurp", path], check=True, capture_output=True, text=True
+    ).stdout
+    return json.loads(out)
+
+
+def carry():
+    repo = os.environ["GITHUB_REPOSITORY"]
+    run_id = int(os.environ["GITHUB_RUN_ID"])
+    sha = os.environ["HEAD_SHA"]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        print(f"::error title=PR edit::HEAD_SHA is not a commit: {escape(sha)}")
+        return 1
+    workflow = gh_json(f"repos/{repo}/actions/runs/{run_id}")[0]["workflow_id"]
+    pages = gh_json(
+        f"repos/{repo}/actions/workflows/{workflow}/runs?head_sha={sha}&event=pull_request&per_page=100"
+    )
+    runs = [r for page in pages for r in page["workflow_runs"]]
+
+    def jobs_of(other):
+        pages = gh_json(f"repos/{repo}/actions/runs/{other}/jobs?per_page=100")
+        return [j for page in pages for j in page["jobs"]]
+
+    reason = carry_verdict(runs, run_id, jobs_of)
+    if reason:
+        print(f"::error title=PR edit::{escape(reason)}")
+        return 1
+    print("the earlier run for this commit passed apart from the title check")
+    return 0
+
+
+def escape(text):
+    """Keep untrusted text from ending a workflow command or starting another."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def main(argv):
+    if argv[1:] == ["--carry"]:
+        try:
+            return carry()
+        except (subprocess.CalledProcessError, OSError, ValueError, KeyError, IndexError) as err:
+            detail = getattr(err, "stderr", None) or err
+            print(f"::error title=PR edit::cannot read the earlier runs: {escape(str(detail))}")
+            return 1
+    if argv[1:]:
+        print(__doc__, file=sys.stderr)
+        return 2
+    title = os.environ.get("TITLE")
+    if title is None:
+        print("::error title=PR title::TITLE is not set")
+        return 2
+    paths = [line for line in sys.stdin.read().splitlines() if line]
+    errors, warnings = check(title, paths, Path.cwd())
+    print(f"title: {escape(title)}")
+    for warning in warnings:
+        print(f"::warning title=PR title::{escape(warning)}")
+    for error in errors:
+        print(f"::error title=PR title::{escape(error)}")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
