@@ -840,7 +840,10 @@ targets](../reference/look-targets.md#add-a-pack).
 
 `save NAME` saves your own appearance and color settings (the
 compositor's `[appearance]` and `[wallpaper]`, the bar's `[colors]`) as
-a user look extending the active look (apply one first).
+a user look extending the active look (apply one first). Ring colors
+you set (`focus_ring_active_color`, `focus_ring_inactive_color`) save
+exactly, so the active look's calmer ring and faint window edge don't
+replace them.
 
 ## Exit codes and JSON
 

@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use scoot_look::Origin;
 use scoot_look::catalog::{Catalog, discover_ordered};
 
+mod save_ring;
 mod wallpaper_files;
 
 use super::apply::{Availability, Checks, ProdChecks};

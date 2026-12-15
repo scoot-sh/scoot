@@ -3,11 +3,12 @@
 //!
 //! Each look gets its own test: a `scoot --headless` session with a private
 //! `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` (so a swap can never repoint a
-//! real desktop), two fixed clients, `scoot msg look-apply NAME`, then
-//! `scoot msg screenshot --no-cursor`, compared pixel by pixel against the
-//! committed golden in `tests/goldens/`. The scene is the same for every
-//! look, so what differs between goldens is the look itself: the background
-//! color, the focused window's ring, and the bar's pill and digits.
+//! real desktop), the bar and two fixed windows, `scoot msg look-apply
+//! NAME`, then `scoot msg screenshot --no-cursor`, compared pixel by pixel
+//! against the committed golden in `tests/goldens/`. The scene is the same
+//! for every look, so what differs between goldens is the look itself: the
+//! background color, the focused window's ring, the unfocused window's
+//! ring, and the bar's pill and digits.
 //!
 //! The scene, fixed for every look:
 //!
@@ -17,8 +18,10 @@
 //!   goldens pin look colors, not renderer tiers; the tiers have their own
 //!   tests (`compositor/render/tests.rs`). `tier=cpu` is in the session
 //!   log, like the minimal smoke run's.
-//! - A solid-color test client: a real `xdg_toplevel` over the session's
-//!   Wayland socket, filled flat magenta (`#FF00FF`, a color no shipped
+//! - Two solid-color test windows, side by side in their own columns (two
+//!   half-width columns fit the output), the second focused, so the first
+//!   wears the look's inactive ring. Each is a real `xdg_toplevel` over
+//!   the session's Wayland socket, filled flat magenta (`#FF00FF`, a color no shipped
 //!   look uses, so no assertion can pass by accident). It acks its
 //!   configure and commits a buffer at exactly the configured size, the
 //!   way a real toolkit does, so no scaling filter touches its pixels.
@@ -91,7 +94,9 @@
 //! to `looks/` without a golden (or a golden without a look) fails it.
 //! `a_broken_look_is_nothing_like_its_golden` is the negative control: a
 //! look with a white focus ring must mismatch afterglow's golden by a
-//! mile, proving the comparison is not vacuous.
+//! mile, proving the comparison is not vacuous;
+//! `a_changed_inactive_ring_moves_its_golden` does the same for the
+//! unfocused window's edge.
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -699,21 +704,27 @@ impl Session {
         }
     }
 
-    /// Polls `scoot msg windows` until a window with `app_id` is listed.
-    fn wait_for_window(&self, app_id: &str) {
+    /// Polls `scoot msg windows` until `count` windows with `app_id` are
+    /// listed.
+    fn wait_for_windows(&self, app_id: &str, count: usize) {
         let deadline = Instant::now() + PATIENCE;
         loop {
             let reply = self.check_msg(&["windows"]);
             let found = reply["windows"]
                 .as_array()
-                .map(|windows| windows.iter().any(|w| w["app_id"].as_str() == Some(app_id)))
-                .unwrap_or(false);
-            if found {
+                .map(|windows| {
+                    windows
+                        .iter()
+                        .filter(|w| w["app_id"].as_str() == Some(app_id))
+                        .count()
+                })
+                .unwrap_or(0);
+            if found >= count {
                 return;
             }
             assert!(
                 Instant::now() < deadline,
-                "no window with app_id {app_id} appeared; log:\n{}",
+                "{found} of {count} windows with app_id {app_id} appeared; log:\n{}",
                 self.log_tail()
             );
             std::thread::sleep(Duration::from_millis(50));
@@ -1160,22 +1171,36 @@ fn settled_png(session: &Session, tag: &str) -> Image {
 }
 
 /// The full scene for one look out of `catalog`: a headless session, the
-/// bar, the magenta window, `look-apply`, then a settled screenshot.
-/// Returns `None` without running anything when there is no bar binary
-/// (see [`bar_or_skip`]).
-fn render_look(tag: &str, name: &str, catalog: &Path, bar_bin: &Path) -> Option<Image> {
+/// bar, `windows` magenta windows mapped one after another (each opens its
+/// own column, and the newest takes focus), `look-apply`, then a settled
+/// screenshot. Returns `None` without running anything when there is no
+/// bar binary (see [`bar_or_skip`]).
+fn render_look(
+    tag: &str,
+    name: &str,
+    catalog: &Path,
+    bar_bin: &Path,
+    windows: usize,
+) -> Option<Image> {
     let scratch = Scratch::new(tag);
     let mut session = Session::start(scratch, catalog);
     session.start_bar(bar_bin);
     session.wait_for_bar_zone();
     let socket = session.runtime.join(&session.wayland_display);
-    let held = map_solid_window(&socket);
-    session.wait_for_window("scoot-golden");
+    let mut held = Vec::with_capacity(windows);
+    for count in 1..=windows {
+        held.push(map_solid_window(&socket));
+        session.wait_for_windows("scoot-golden", count);
+    }
     session.look_apply(name);
     let image = settled_png(&session, name);
     drop(held);
     Some(image)
 }
+
+/// The golden scene's windows: two, so the first (unfocused once the
+/// second maps) shows the look's inactive ring beside the focused one.
+const GOLDEN_WINDOWS: usize = 2;
 
 /// One shipped look, end to end.
 fn golden_case(name: &str) {
@@ -1183,7 +1208,7 @@ fn golden_case(name: &str) {
         return;
     };
     let catalog = shipped_looks_dir();
-    let actual = render_look(name, name, &catalog, &bar_bin).expect("a screenshot");
+    let actual = render_look(name, name, &catalog, &bar_bin, GOLDEN_WINDOWS).expect("a screenshot");
     check_golden(name, &actual);
 }
 
@@ -1280,6 +1305,7 @@ fn a_broken_look_is_nothing_like_its_golden() {
         "broken-white",
         scratch.dir.join("catalog").as_path(),
         &bar_bin,
+        GOLDEN_WINDOWS,
     )
     .expect("a screenshot");
     let golden = golden_path("afterglow");
@@ -1303,6 +1329,52 @@ fn a_broken_look_is_nothing_like_its_golden() {
     eprintln!(
         "the broken look misses afterglow by {} pixels past {}/channel, worst {} at ({}, {})",
         compared.mismatched, TOLERANCE, compared.worst, compared.worst_at.0, compared.worst_at.1,
+    );
+}
+
+/// The goldens pin the unfocused window's ring too: a copy of afterglow
+/// whose only change is its window edge (`shape.ring-edge` 0.24 to 1.0,
+/// foreground at full alpha) misses afterglow's golden along the first
+/// window's 1 px edge (about 1,800 pixels around its perimeter), its
+/// worst miss on that window. A scene with no unfocused ring in frame
+/// would match.
+#[test]
+fn a_changed_inactive_ring_moves_its_golden() {
+    let Some(bar_bin) = bar_or_skip() else {
+        return;
+    };
+    let scratch = Scratch::new("edge");
+    let catalog = scratch.dir.join("catalog").join("edge-opaque");
+    copy_dir(&shipped_looks_dir().join("afterglow"), &catalog);
+    let manifest = catalog.join("look.toml");
+    let text = std::fs::read_to_string(&manifest).expect("a look manifest");
+    let text = text
+        .replace("name = \"afterglow\"", "name = \"edge-opaque\"")
+        .replace("ring-edge = 0.24", "ring-edge = 1.0");
+    assert!(
+        text.contains("ring-edge = 1.0"),
+        "the copy really changed the window edge"
+    );
+    std::fs::write(&manifest, text).expect("an edge look manifest");
+    let actual = render_look(
+        "edge",
+        "edge-opaque",
+        scratch.dir.join("catalog").as_path(),
+        &bar_bin,
+        GOLDEN_WINDOWS,
+    )
+    .expect("a screenshot");
+    let expected = read_png(&golden_path("afterglow"));
+    let compared = diff(&expected, &actual);
+    assert!(
+        compared.mismatched >= 1000,
+        "an opaque edge moves the unfocused ring's pixels, not {}",
+        compared.mismatched
+    );
+    assert!(
+        compared.worst_at.0 < WIDTH / 2,
+        "the worst miss is on the unfocused (left) window, not at {:?}",
+        compared.worst_at
     );
 }
 
@@ -1354,6 +1426,7 @@ fn a_look_with_a_ring_tint_tints_the_focused_ring_with_its_app_color() {
         "tinted",
         scratch.dir.join("catalog").as_path(),
         &bar_bin,
+        1,
     )
     .expect("a screenshot");
     let y = image.height / 2;
@@ -1434,7 +1507,7 @@ fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
     };
 
     let image =
-        render_look("glow", "afterglow", &shipped_looks_dir(), &bar_bin).expect("a screenshot");
+        render_look("glow", "afterglow", &shipped_looks_dir(), &bar_bin, 1).expect("a screenshot");
     let y = image.height / 2;
     let at = |x: u32| {
         let i = ((y * image.width + x) * 4) as usize;

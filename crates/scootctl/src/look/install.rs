@@ -876,7 +876,9 @@ pub struct SaveReport {
 /// the live look (`state_dir`'s record, which must exist and still be in
 /// the catalog: the base supplies the fonts, opacity and every other token
 /// the user's files cannot give, so applying the save reproduces the
-/// desktop exactly). Fonts, opacity, the terminal hues, night, icons and
+/// desktop exactly). The user's ring colors also save as `[apps.scoot]`
+/// overrides, so the base's `ring-chroma` and `ring-edge` never repaint
+/// them. Fonts, opacity, the terminal hues, night, icons and
 /// polarity are not the user's files' to give in v1. Non-token
 /// customizations (per-app overrides, binds, module lists) stay in the
 /// user's files, where they keep shadowing — the save snapshots
@@ -922,6 +924,11 @@ pub fn save_into(
     let mut shape: Vec<(String, String)> = Vec::new();
     let mut cursor: Vec<(String, String)> = Vec::new();
     let mut wallpaper: Vec<(String, String)> = Vec::new();
+    // The user's ring colors, kept exactly as `[apps.scoot]` overrides:
+    // the base's `shape.ring-chroma` would calm `focus` and its
+    // `shape.ring-edge` would draw foreground instead of `border`, and an
+    // extending look can unset neither.
+    let mut ring: Vec<(&str, String)> = Vec::new();
     let mut tokens = Vec::new();
     let mut notes = Vec::new();
     // The bar's colors first; the compositor's appearance wins on conflict
@@ -965,6 +972,9 @@ pub fn save_into(
                         "skipping appearance.{key} `{color}`: not a #rrggbb color"
                     ));
                     continue;
+                }
+                if key.starts_with("focus_ring_") {
+                    ring.push((key, color.to_owned()));
                 }
                 if let Some(same) = palette.iter_mut().find(|(r, _)| r == role) {
                     if same.1 != color {
@@ -1059,7 +1069,15 @@ pub fn save_into(
     };
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
-    let manifest = save_manifest(name, Some(&extends), &palette, &shape, &cursor, &wallpaper)?;
+    let manifest = save_manifest(
+        name,
+        Some(&extends),
+        &palette,
+        &shape,
+        &cursor,
+        &wallpaper,
+        &ring,
+    )?;
     // The dir is ours alone (just created): a failure removes it, like `new`.
     if let Err(error) = std::fs::write(dir.join("look.toml"), manifest) {
         std::fs::remove_dir_all(&dir).ok();
@@ -1240,7 +1258,8 @@ fn image_sniff(bytes: &[u8]) -> bool {
 }
 
 /// Renders the saved `look.toml`: the name, a title to rename, the base
-/// when one is live, and only the captured groups. Every string is quoted
+/// when one is live, only the captured groups, and the user's ring colors
+/// as `[apps.scoot]` overrides. Every string is quoted
 /// ([`toml_string`]); the saved directory validates right after, so a value
 /// the user's file smuggled in refuses loudly instead of landing.
 fn save_manifest(
@@ -1250,6 +1269,7 @@ fn save_manifest(
     shape: &[(String, String)],
     cursor: &[(String, String)],
     wallpaper: &[(String, String)],
+    ring: &[(&str, String)],
 ) -> Result<String, String> {
     let mut out = format!(
         "schema = 1\nname = {}\ntitle = {}\n",
@@ -1283,6 +1303,12 @@ fn save_manifest(
         out.push_str("\n[wallpaper]\n");
         for (token, value) in wallpaper {
             out.push_str(&format!("{token} = {}\n", toml_string(value)?));
+        }
+    }
+    if !ring.is_empty() {
+        out.push_str("\n[apps.scoot]\n");
+        for (key, color) in ring {
+            out.push_str(&format!("\"appearance.{key}\" = {}\n", toml_string(color)?));
         }
     }
     Ok(out)
