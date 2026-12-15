@@ -110,6 +110,21 @@ def under_target(crate):
     add_mod(crate, "mod target;\n")
 
 
+def symlinked_fd(crate):
+    # fd.rs mounted a second time through a symlink, as `cli::fd`.
+    (crate / "src/cli").mkdir(exist_ok=True)
+    (crate / "src/cli/fd.rs").symlink_to("../fd.rs")
+    append("src/cli.rs", "\n#[cfg(not(test))]\n#[allow(dead_code)]\nmod fd;\n")(crate)
+
+
+def cfg_hidden(cfg):
+    # Built only where `cfg` holds, which the gate's dev check is not:
+    # release (`debug_assertions` off, `panic = "abort"`) or aarch64.
+    return lambda crate: (
+        append("src/cli.rs", f"\n#[cfg({cfg})]\n{SNEAK}")(crate),
+        replace("src/main.rs", "fn main() {\n", f"fn main() {{\n    #[cfg({cfg})]\n    let _ = cli::sneak();\n")(crate))
+
+
 def build_script(crate):
     (crate / "build.rs").write_text(f"#[allow(unsafe_code)]\nfn main() {{ let _ = {OP}; }}\n")
 
@@ -170,6 +185,21 @@ OTHERS = [
     ("a known block moved into a macro in src/fd.rs", replace(
         "src/fd.rs", "Ok(unsafe { OwnedFd::from_raw_fd(raw) })",
         "macro_rules! adopt { ($e:expr) => { unsafe { $e } } }\n    Ok(adopt!(OwnedFd::from_raw_fd(raw)))")),
+    ("unsafe only in release builds", cfg_hidden("not(debug_assertions)")),
+    ("unsafe only with panic = abort", cfg_hidden('panic = "abort"')),
+    ("unsafe only on aarch64", cfg_hidden('target_arch = "aarch64"')),
+    ("a release-only block inside the allowed function", replace(
+        "src/fd.rs", "    rustix::io::fcntl_getfd(borrowed)?;\n",
+        f"    rustix::io::fcntl_getfd(borrowed)?;\n    #[cfg(not(debug_assertions))]\n    let _ = {OP};\n")),
+    ("fd.rs mounted twice by #[path]", lambda crate: add_mod(
+        crate, '#[cfg(not(test))]\n#[path = "fd.rs"]\n#[allow(dead_code)]\nmod fd2;\n')),
+    ("fd.rs mounted twice by a cfg_attr path", lambda crate: add_mod(
+        crate, '#[cfg(not(test))]\n#[cfg_attr(all(), path = "fd.rs")]\n#[allow(dead_code)]\nmod fd2;\n')),
+    ("fd.rs mounted twice by a symlink", symlinked_fd),
+    ("a known block's exact text from a macro, expanded twice", replace(
+        "src/fd.rs", "    Ok(unsafe { OwnedFd::from_raw_fd(raw) })\n",
+        "    macro_rules! adopt { () => { unsafe { OwnedFd::from_raw_fd(raw) } } }\n"
+        "    let _twice = adopt!();\n    Ok(adopt!())\n")),
     ("a crate that does not build", append("src/cli.rs", "\nfn broken( {\n")),
     ("the manifest's deny", replace("Cargo.toml", 'unsafe_code = "deny"', 'unsafe_code = "warn"')),
     ("main.rs's deny", replace("src/main.rs", "#![deny(unsafe_code)]", "")),
