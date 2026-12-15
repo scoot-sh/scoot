@@ -103,8 +103,8 @@ describe("continuous-corners on the greeter", () => {
   })
 
   it("names the greeter's own gaps on its badge while it shows, and no lock-only auth gap", async () => {
-    const own = ["greeter", ...GAPS.filter((g) => g.id.startsWith("auth-") && g.rendered && g.surfaces.includes("greeter")).map((g) => g.id)]
-    const lockOnly = GAPS.filter((g) => g.id.startsWith("auth-") && !g.surfaces.includes("greeter")).map((g) => g.id)
+    const own = ["greeter", ...GAPS.filter((g) => g.id.startsWith("auth-") && g.rendered && (g.surfaces as readonly string[]).includes("greeter")).map((g) => g.id)]
+    const lockOnly = GAPS.filter((g) => g.id.startsWith("auth-") && !(g.surfaces as readonly string[]).includes("greeter")).map((g) => g.id)
     expect(own.length).toBeGreaterThan(2)
     expect(lockOnly.length).toBeGreaterThan(0)
     await onGreeter({ authkit: true }, async () => {
