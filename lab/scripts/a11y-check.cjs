@@ -30,8 +30,8 @@
 //      the bar and the surfaces with controls (KEYBOARD_SURFACES; the launcher, which
 //      holds the keys as scootlaunch does, by launcherKeys): every control Tab
 //      reaches shows a focus indicator (its pixels change when it takes
-//      focus, with text selection drawn transparent and a field's help
-//      tooltip hidden, so neither passes for one), and every focusable
+//      focus, with text selection drawn transparent so it does not pass
+//      for one), and every focusable
 //      control there is reached. Each Select in the top bar, a surface's
 //      options and the editor opens with Enter, has an item highlighted from
 //      the keyboard (at once or after ArrowDown), and closes with Escape
@@ -809,9 +809,8 @@ async function keyboardPass(page, url) {
   await open(page, url)
   // Tabbing into a text field selects its text: the highlight must not
   // pass for a focus ring. Transitions off, so both shots are of a
-  // settled state. A field's help tooltip opens on focus-within and can
-  // lie over the next control: hidden, since it is no focus ring either.
-  await page.addStyleTag({ content: "::selection { background: transparent !important; color: inherit !important; } *, *::before, *::after { transition: none !important; } .l-help { display: none !important; }" })
+  // settled state.
+  await page.addStyleTag({ content: "::selection { background: transparent !important; color: inherit !important; } *, *::before, *::after { transition: none !important; }" })
   // A region walked from the last control before it in document order.
   const before = (root) =>
     page.evaluate((root) => {
