@@ -75,6 +75,10 @@ timer survives closing the terminal and restarting the compositor.
 `scoot look apply --keep` keeps the preview; `apply NAME --keep` applies
 for good and cancels any pending preview; bare `--keep` with nothing
 pending refuses.
+If the revert itself fails (say the previous look was removed), the
+preview stays and scoot posts a desktop notification saying why;
+`scoot look current` reports it too until you apply another look or keep
+the preview.
 
 ## Switch automatically
 

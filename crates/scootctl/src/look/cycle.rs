@@ -473,6 +473,104 @@ pub fn revert_with_retry(
     }
 }
 
+/// The failed-revert report inside a state dir: the generation a detached
+/// reverter could not revert from, and why. Written only by a reverter
+/// that failed (its stdio is null, so this and a notification are the
+/// only ways the failure reaches the user); `scoot look current` reports
+/// it while that generation is still the live one, and `--keep` clears it.
+pub const REVERT_FAILED_FILE: &str = "look-preview-failed.json";
+
+/// The longest failure message the report keeps, like a notification body.
+const REVERT_FAILED_MAX: usize = 400;
+
+/// The detached reverter's whole job: [`revert_with_retry`], then, when it
+/// fails for any reason (a refusal, a corrupt record, a lock that never
+/// freed), a report the user can see. The failure is written to
+/// [`REVERT_FAILED_FILE`] for `scoot look current` and posted once through
+/// `notify` (the same best-effort desktop notification a look swap with no
+/// terminal posts). Both are best-effort: neither can turn the failure
+/// into something else, and the error is still returned. A revert that
+/// lands or stands down reports nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn revert_or_report(
+    from_generation: u64,
+    catalog: &Catalog,
+    cache: &Path,
+    state_dir: &Path,
+    config: Option<&Path>,
+    compositor: &mut dyn CompositorReload,
+    bars: &[&dyn BarReload],
+    checks: &dyn super::apply::Checks,
+    dconf: &dyn super::toolkit::Dconf,
+    leaves: &dyn super::leaves::Leaves,
+    lock_wait: Duration,
+    retries: u32,
+    retry_delay: Duration,
+    notify: &dyn Fn(&str, &str),
+) -> Result<RevertOutcome, String> {
+    let outcome = revert_with_retry(
+        from_generation,
+        catalog,
+        cache,
+        state_dir,
+        config,
+        compositor,
+        bars,
+        checks,
+        dconf,
+        leaves,
+        lock_wait,
+        retries,
+        retry_delay,
+    );
+    if let Err(message) = &outcome {
+        let message = super::truncate(message, REVERT_FAILED_MAX);
+        let report = serde_json::json!({
+            "from-generation": from_generation,
+            "message": message,
+        });
+        state::write_atomic(state_dir, REVERT_FAILED_FILE, report.to_string().as_bytes()).ok();
+        let stays = match state::read_record(state_dir) {
+            state::RecordRead::Present(record) => format!(
+                "{} stays: `scoot look apply --keep` keeps it, or apply another look",
+                record.name
+            ),
+            _ => "the preview look stays until another look is applied".to_owned(),
+        };
+        notify("look: the preview did not revert", &format!("{message}. {stays}"));
+    }
+    outcome
+}
+
+/// Forgets a failed-revert report. Missing is fine.
+pub fn clear_revert_failure(dir: &Path) {
+    std::fs::remove_file(dir.join(REVERT_FAILED_FILE)).ok();
+}
+
+/// The note `scoot look current` shows for a failed revert, while the
+/// generation it failed to revert from is still `live_generation`: once a
+/// later apply moves it, the failure is no longer the user's state. A
+/// missing, unreadable or malformed report is no note (never an error:
+/// the report only ever adds information). Control characters are dropped
+/// so the note prints as one plain line.
+pub fn revert_failure_note(dir: &Path, live_generation: u64) -> Option<String> {
+    let text = state::read_capped(&dir.join(REVERT_FAILED_FILE)).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if value.get("from-generation")?.as_u64()? != live_generation {
+        return None;
+    }
+    let message: String = value
+        .get("message")?
+        .as_str()?
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    Some(format!(
+        "the timed preview could not revert: {}",
+        super::truncate(&message, REVERT_FAILED_MAX)
+    ))
+}
+
 /// Forgets the preview file, but only when it still carries this preview:
 /// a newer preview armed during the revert owns its own file.
 fn forget_if_same(state_dir: &Path, preview: &Preview, lock_wait: Duration) {
@@ -602,6 +700,9 @@ pub fn keep_preview(state_dir: &Path, lock_wait: Duration) -> Result<String, Str
         ));
     }
     clear_preview(state_dir);
+    // Keeping the preview answers a failed revert: the look stays on
+    // purpose now, so `current` stops reporting the failure.
+    clear_revert_failure(state_dir);
     Ok(record.name)
 }
 

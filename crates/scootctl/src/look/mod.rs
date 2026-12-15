@@ -1606,6 +1606,9 @@ fn run_current(look: &Look) -> Result<(), String> {
         let (keys, mut file_notes) = apply::shadowed_from_files(&target);
         shadowed = keys;
         notes.append(&mut file_notes);
+        if let Some(note) = cycle::revert_failure_note(&state_dir, record.generation) {
+            notes.push(note);
+        }
         if !consistent {
             notes.push(format!(
                 "the link points at {} but look.json records {}: the next apply repairs it",
@@ -2422,7 +2425,9 @@ fn run_preview_revert(look: &Look, from: u64, after: u64) -> Result<(), String> 
     let checks = apply::ProdChecks::new();
     let dconf = CliDconf::new();
     let leaves = CliLeaves::new();
-    match cycle::revert_with_retry(
+    // Its stdio is null: a failure reaches the user only through the
+    // report `revert_or_report` leaves (`current`, a notification).
+    match cycle::revert_or_report(
         from,
         &catalog,
         &cache,
@@ -2436,6 +2441,7 @@ fn run_preview_revert(look: &Look, from: u64, after: u64) -> Result<(), String> 
         apply::LOCK_WAIT,
         cycle::REVERT_RETRIES,
         cycle::REVERT_RETRY_DELAY,
+        &notify::notify,
     ) {
         Ok(cycle::RevertOutcome::Reverted { name }) => {
             let line = match &name {
