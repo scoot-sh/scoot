@@ -25,6 +25,9 @@
 
 mod ppm;
 mod slots;
+#[cfg(test)]
+mod tests;
+mod writer;
 
 use std::io::Write;
 use std::os::fd::{AsFd, AsRawFd};
@@ -44,16 +47,39 @@ use wayland_protocols::ext::image_copy_capture::v1::client::{
 };
 
 use slots::{Slots, Stats};
+use writer::Writer;
 
 /// How long one wait for events may last with no frame held yet, so a
 /// signal is noticed even on a screen that never sends a frame.
 const IDLE_POLL: Duration = Duration::from_millis(100);
+
+const RESIZED: &str = "the output changed size; recording stopped";
 
 /// Set by the SIGINT/SIGTERM handler; read by the loop between waits.
 static STOP: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn request_stop(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
+}
+
+/// SIGALRM's handler: nothing, but installed without `SA_RESTART`, so the
+/// timer [`wake_blocked_writes`] arms interrupts a blocked write.
+extern "C" fn interrupt_only(_: libc::c_int) {}
+
+/// Once stopping: a SIGALRM every 100 ms from now on, so a write blocked on
+/// a stalled reader returns and the writer can see its grace run out.
+fn wake_blocked_writes() {
+    let every = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 100_000,
+    };
+    let timer = libc::itimerval {
+        it_interval: every,
+        it_value: every,
+    };
+    // Safety: a valid itimerval read for the length of the call. If it
+    // fails, a stalled reader holds the recorder, as before this timer.
+    unsafe { libc::setitimer(libc::ITIMER_REAL, &timer, std::ptr::null_mut()) };
 }
 
 /// Records `output` (by its `wl_output` name; the first output when
@@ -114,12 +140,12 @@ pub fn run(output: Option<&str>) -> Result<(), String> {
         slots: Slots::default(),
         held: Vec::with_capacity(ppm::encoded_len(constraints.width, constraints.height)),
         scratch: vec![0; buffers.frame_len],
-        closed: false,
+        writer: Writer::new(writer::GRACE, wake_blocked_writes),
     };
     let mut current = 0;
     let mut pending = Some(capture(&session, &qh, &buffers, current, constraints));
     let result = loop {
-        if STOP.load(Ordering::Relaxed) || stream.closed {
+        if STOP.load(Ordering::Relaxed) || stream.writer.closed() {
             break Ok(());
         }
         if let Err(error) = wait(
@@ -129,6 +155,9 @@ pub fn run(output: Option<&str>) -> Result<(), String> {
             stream.slots.next_deadline(),
         ) {
             break Err(error);
+        }
+        if recorder.resized {
+            break Err(RESIZED.into());
         }
         if recorder.stopped {
             break Err("the compositor stopped the capture session".into());
@@ -155,7 +184,7 @@ pub fn run(output: Option<&str>) -> Result<(), String> {
                     pending = Some(capture(&session, &qh, &buffers, current, constraints));
                 }
                 FrameEnd::Failed(frame::FailureReason::BufferConstraints) => {
-                    break Err("the output changed size; recording stopped".into());
+                    break Err(RESIZED.into());
                 }
                 FrameEnd::Failed(_) => {
                     break Err("the compositor stopped the capture session".into());
@@ -173,7 +202,9 @@ pub fn run(output: Option<&str>) -> Result<(), String> {
     }
     session.destroy();
     buffers.destroy();
-    let _ = conn.flush();
+    if !recorder.lost {
+        let _ = conn.flush();
+    }
     report(stream.slots.stats(), constraints);
     result
 }
@@ -264,12 +295,30 @@ fn wait(
     let millis = timeout.as_micros().div_ceil(1000).min(i32::MAX as u128) as libc::c_int;
     // Safety: one valid pollfd, owned by this frame, for the length given.
     let ready = unsafe { libc::poll(&mut fd, 1, millis) };
+    if ready > 0 && fd.revents & libc::POLLERR != 0 {
+        // The compositor reset the connection. Reading would only fail the
+        // same way, and the backend prints every I/O error on stderr itself,
+        // ahead of the one this returns.
+        drop(guard);
+        recorder.lost = true;
+        return Err("the compositor went away: the connection was reset".into());
+    }
+    if ready > 0 && fd.revents & libc::POLLHUP != 0 && drained(fd.fd) {
+        // The compositor closed the connection, and what it sent before
+        // closing has been read.
+        drop(guard);
+        recorder.lost = true;
+        return Err("the compositor went away: it closed the connection".into());
+    }
     if ready > 0 {
         match guard.read() {
             Ok(_) => {}
             Err(wayland_client::backend::WaylandError::Io(error))
                 if error.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(error) => return Err(gone(&error)),
+            Err(error) => {
+                recorder.lost = true;
+                return Err(gone(&error));
+            }
         }
     } else {
         // A timeout or a signal: nothing to read.
@@ -281,6 +330,23 @@ fn wait(
         .map_err(|e| gone(&e))
 }
 
+/// Whether a hung-up connection has nothing left to read. Reading the end
+/// through the backend would fail and print that failure on stderr.
+fn drained(fd: libc::c_int) -> bool {
+    let mut byte = 0u8;
+    // Safety: a one-byte peek into a local, on a socket fd the guard holds
+    // open for the length of the call.
+    let peeked = unsafe {
+        libc::recv(
+            fd,
+            (&raw mut byte).cast(),
+            1,
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        )
+    };
+    peeked == 0
+}
+
 /// The output stream and the frame it would repeat.
 struct Stream {
     slots: Slots,
@@ -288,23 +354,15 @@ struct Stream {
     held: Vec<u8>,
     /// Where a captured buffer is read into before encoding.
     scratch: Vec<u8>,
-    /// Whether the reader has gone: nothing more is written.
-    closed: bool,
+    writer: Writer,
 }
 
 impl Stream {
-    /// Writes the held frame `count` times.
+    /// Writes the held frame `count` times, unless the stream is over (see
+    /// [`writer`]).
     fn write_held(&mut self, out: &mut std::fs::File, count: u64) {
-        for _ in 0..count {
-            if self.closed || self.held.is_empty() {
-                return;
-            }
-            if out.write_all(&self.held).is_err() {
-                // EPIPE (the reader is done) or EINTR from the stop signal
-                // mid-frame: either way the stream is over.
-                self.closed = true;
-            }
-        }
+        let stop = || STOP.load(Ordering::Relaxed);
+        self.writer.write(out, &self.held, count, &stop);
     }
 
     /// Reads buffer `index` and holds it as the frame to write next.
@@ -321,7 +379,7 @@ impl Stream {
 }
 
 /// The size and format the compositor asked for.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Constraints {
     width: u32,
     height: u32,
@@ -397,12 +455,18 @@ fn monotonic_now() -> Duration {
 /// the last frame is written and the reader sees a whole stream. No
 /// `SA_RESTART`: a wait in `poll` returns at once.
 fn install_stop_handlers() -> Result<(), String> {
-    for signal in [libc::SIGINT, libc::SIGTERM] {
-        // Safety: a zeroed sigaction is a valid starting point; the handler
-        // only stores to an atomic, which is async-signal-safe.
+    let stop = request_stop as *const () as usize;
+    let wake = interrupt_only as *const () as usize;
+    for (signal, handler) in [
+        (libc::SIGINT, stop),
+        (libc::SIGTERM, stop),
+        (libc::SIGALRM, wake),
+    ] {
+        // Safety: a zeroed sigaction is a valid starting point; the handlers
+        // only store to an atomic or do nothing, which is async-signal-safe.
         let result = unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
-            action.sa_sigaction = request_stop as *const () as usize;
+            action.sa_sigaction = handler;
             libc::sigemptyset(&mut action.sa_mask);
             libc::sigaction(signal, &action, std::ptr::null_mut())
         };
@@ -414,6 +478,49 @@ fn install_stop_handlers() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// What a whole batch of session constraints means for the recording.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Batch {
+    /// The first usable batch: record at this size and format.
+    First(Constraints),
+    /// A later batch at the size being recorded.
+    Unchanged,
+    /// A later batch at another size. A larger output fails the next frame
+    /// on its own, but a smaller one still accepts the old buffers and fills
+    /// their top-left corner, so this has to stop the recording itself.
+    Resized,
+    /// A first batch with no size or no format this can convert.
+    Unusable,
+}
+
+fn settle_batch(
+    size: Option<(u32, u32)>,
+    formats: &[wl_shm::Format],
+    recording: Option<Constraints>,
+) -> Batch {
+    if let Some(recording) = recording {
+        return match size {
+            Some(size) if size != (recording.width, recording.height) => Batch::Resized,
+            _ => Batch::Unchanged,
+        };
+    }
+    // Xrgb8888 first: it is always opaque, which is what a video wants.
+    // Argb8888 carries the same bytes in the same order.
+    let format = [wl_shm::Format::Xrgb8888, wl_shm::Format::Argb8888]
+        .into_iter()
+        .find(|format| formats.contains(format));
+    match (size, format) {
+        (Some((width, height)), Some(format)) if width > 0 && height > 0 => {
+            Batch::First(Constraints {
+                width,
+                height,
+                format,
+            })
+        }
+        _ => Batch::Unusable,
+    }
 }
 
 /// How a frame ended.
@@ -433,6 +540,10 @@ struct Recorder {
     size: Option<(u32, u32)>,
     formats: Vec<wl_shm::Format>,
     stopped: bool,
+    /// A later batch named another size: the recording stops.
+    resized: bool,
+    /// The connection to the compositor failed, so nothing more is sent.
+    lost: bool,
     /// The outstanding frame's stamp and outcome.
     stamp: Option<Duration>,
     frame_end: Option<FrameEnd>,
@@ -484,21 +595,11 @@ impl Dispatch<session::ExtImageCopyCaptureSessionV1, ()> for Recorder {
             session::Event::Done => {
                 // Xrgb8888 first: it is always opaque, which is what a video
                 // wants. Argb8888 carries the same bytes in the same order.
-                let format = [wl_shm::Format::Xrgb8888, wl_shm::Format::Argb8888]
-                    .into_iter()
-                    .find(|format| recorder.formats.contains(format));
-                match (recorder.size, format, recorder.constraints) {
-                    (Some((width, height)), Some(format), None) if width > 0 && height > 0 => {
-                        recorder.constraints = Some(Constraints {
-                            width,
-                            height,
-                            format,
-                        });
-                    }
-                    // A later batch (the output resized) is answered by the
-                    // failed frame that follows it.
-                    (_, _, Some(_)) => {}
-                    _ => recorder.stopped = true,
+                match settle_batch(recorder.size, &recorder.formats, recorder.constraints) {
+                    Batch::First(constraints) => recorder.constraints = Some(constraints),
+                    Batch::Unchanged => {}
+                    Batch::Resized => recorder.resized = true,
+                    Batch::Unusable => recorder.stopped = true,
                 }
                 recorder.formats.clear();
             }

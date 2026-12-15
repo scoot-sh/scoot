@@ -212,6 +212,99 @@ fn the_recorder_stops_cleanly_when_its_reader_goes() {
 }
 
 #[test]
+fn a_stop_ends_the_recording_even_when_its_reader_has_stalled() {
+    // A reader that stops draining (a wedged encoder) leaves the recorder
+    // blocked in a write: a frame is three times the pipe's buffer. SIGINT
+    // must still end it, after at most the grace for the frame in flight.
+    let session = Session::start("reader-stalled");
+    let mut recorder = session
+        .record(&[])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("scoot record runs");
+    let mut stdout = recorder.stdout.take().expect("piped stdout");
+    let mut first = vec![0; header().len()];
+    stdout.read_exact(&mut first).expect("a first frame");
+    assert_eq!(first, header());
+    // Stop reading; the pipe fills and the recorder blocks.
+    std::thread::sleep(Duration::from_millis(500));
+    interrupt(&recorder);
+    let stopped = Instant::now();
+    let status = loop {
+        if let Some(status) = recorder.try_wait().expect("waitable") {
+            break status;
+        }
+        if stopped.elapsed() > Duration::from_secs(5) {
+            recorder.kill().ok();
+            recorder.wait().ok();
+            panic!("the recorder ignored SIGINT with its reader stalled");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    drop(stdout);
+    let mut stderr = String::new();
+    recorder
+        .stderr
+        .take()
+        .expect("piped stderr")
+        .read_to_string(&mut stderr)
+        .expect("readable stderr");
+    assert!(
+        status.success(),
+        "a stop is a clean stop: {status:?}, {stderr}"
+    );
+    assert!(stderr.contains("scoot record: wrote"), "stderr: {stderr}");
+}
+
+#[test]
+fn a_compositor_that_goes_away_is_reported_once_after_the_summary() {
+    let mut session = Session::start("compositor-gone");
+    let mut recorder = session
+        .record(&[])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("scoot record runs");
+    let mut stdout = recorder.stdout.take().expect("piped stdout");
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout.read_to_end(&mut bytes).ok();
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    session.child.kill().expect("the compositor killed");
+    session.child.wait().ok();
+    let deadline = Instant::now() + PATIENCE;
+    let status = loop {
+        if let Some(status) = recorder.try_wait().expect("waitable") {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the recorder outlived its compositor"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    reader.join().expect("the reader thread");
+    let mut stderr = String::new();
+    recorder
+        .stderr
+        .take()
+        .expect("piped stderr")
+        .read_to_string(&mut stderr)
+        .expect("readable stderr");
+    assert_eq!(status.code(), Some(1), "stderr: {stderr}");
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(
+        lines.len(),
+        2,
+        "the summary, then the error, once: {stderr}"
+    );
+    assert!(lines[0].starts_with("scoot record: wrote"), "{stderr}");
+    assert!(lines[1].contains("the compositor went away"), "{stderr}");
+}
+
+#[test]
 fn an_unknown_output_is_refused_naming_the_ones_there_are() {
     let session = Session::start("unknown-output");
     let output = session

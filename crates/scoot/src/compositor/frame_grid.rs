@@ -35,6 +35,8 @@ use super::headless::FRAME_INTERVAL;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wiring_tests;
 
 /// Frames per second on the grid.
 const RATE: u128 = 60;
@@ -124,6 +126,15 @@ pub fn rearm(grid: Option<&FrameGrid>, now: Instant) -> TimeoutAction {
     match grid {
         Some(grid) => TimeoutAction::ToInstant(grid.next_after(now)),
         None => TimeoutAction::ToDuration(FRAME_INTERVAL),
+    }
+}
+
+/// When an idle frame timer's first tick is due once something asks for a
+/// frame at `now`: the grid's next boundary, else the fixed delay.
+pub fn first_deadline(grid: Option<&FrameGrid>, now: Instant) -> Instant {
+    match grid {
+        Some(grid) => grid.next_after(now),
+        None => now + FRAME_INTERVAL,
     }
 }
 

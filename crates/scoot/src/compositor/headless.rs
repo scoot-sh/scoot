@@ -1496,11 +1496,11 @@ impl State {
         self.timer_armed = true;
         // On the grid the first frame waits for the next boundary, not a
         // fixed 16 ms, so every frame of a burst stays on the grid.
-        let timer = match &self.frame_grid {
-            Some(grid) => Timer::from_deadline(grid.next_after(Instant::now())),
-            None => Timer::from_duration(FRAME_INTERVAL),
-        };
-        if let Err(error) = self.loop_handle.insert_source(timer, frame_tick) {
+        let first = super::frame_grid::first_deadline(self.frame_grid.as_ref(), Instant::now());
+        if let Err(error) = self
+            .loop_handle
+            .insert_source(Timer::from_deadline(first), frame_tick)
+        {
             // Rendering and wait-idle both depend on this timer, so a failure is logged
             // loudly even with no Result to return.
             tracing::error!(%error, "could not arm the frame timer");
@@ -1509,7 +1509,11 @@ impl State {
     }
 }
 
-fn frame_tick(_now: std::time::Instant, _metadata: &mut (), state: &mut State) -> TimeoutAction {
+pub(super) fn frame_tick(
+    _now: std::time::Instant,
+    _metadata: &mut (),
+    state: &mut State,
+) -> TimeoutAction {
     if let Some(grid) = &mut state.frame_grid {
         grid.begin_tick(Instant::now());
     }

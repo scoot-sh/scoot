@@ -47,6 +47,11 @@ closing the pipe; it exits 0 and prints one line on stderr:
 scoot record: wrote 612 frames of 1920x1080 at 60 fps: 401 fresh, 211 repeated, 0 hitches
 ```
 
+A stop lets the frame being written finish, so the recording ends on a
+whole frame, but waits at most a second for a reader that has stopped
+reading. If the output changes size, or the compositor exits, recording
+stops: it prints the same line, then the reason, and exits 1.
+
 A *hitch* is a frame that came one to three frames late on a moving
 screen: a visible stutter. Hitches mean the machine was too busy to keep
 up, so record again with less running. Under `--tty` and `--nested`,
