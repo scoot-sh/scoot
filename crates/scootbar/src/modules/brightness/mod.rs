@@ -189,18 +189,9 @@ pub fn init(settings: &super::Settings) -> Init {
 /// contract test drives it on a machine without one.
 #[cfg(test)]
 pub(super) fn stand_in(settings: &super::Settings) -> Box<dyn Module> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    // Unique per test thread: `cargo test` shares a process across threads
-    // and nextest does not. Left behind on purpose: the stand-in cannot
-    // hand a guard back through its signature.
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "scootbar-brightness-standin-{}-{:?}-{id}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    let _ = std::fs::create_dir_all(&root);
+    // Left behind on purpose: the stand-in cannot hand a guard back
+    // through its signature.
+    let root = crate::modules::harness::Scratch::kept("scootbar-brightness-standin-");
     tests::write_fixture(
         &root,
         "apple-panel-bl",
