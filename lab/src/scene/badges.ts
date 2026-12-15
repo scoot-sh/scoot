@@ -27,15 +27,19 @@ export const BADGE_POSITIONS: Partial<Record<Surface, BadgePosition>> = {
 export const GREETER_PANEL_VARIANTS: readonly GreetVariant[] = ["card", "column"]
 
 /** Whether `surface` draws gap `id` at all as shown (only the greeter's directions differ today). */
-function draws(id: string, surface: Surface, greetVariant: GreetVariant): boolean {
-  return !(surface === "greeter" && id === "continuous-corners" && !GREETER_PANEL_VARIANTS.includes(greetVariant))
+function draws(id: string, surface: Surface, greetDrawn: GreetVariant): boolean {
+  return !(surface === "greeter" && id === "continuous-corners" && !GREETER_PANEL_VARIANTS.includes(greetDrawn))
 }
 
-/** The badge for each shown surface that draws one of `gaps`, its gap ids deduplicated. */
+/**
+ * The badge for each shown surface that draws one of `gaps`, its gap ids
+ * deduplicated. `greetDrawn` is the direction the greeter draws
+ * (greet/direction.ts), not the one asked for.
+ */
 export function badgeGroups(
   gaps: readonly string[],
   shown: Readonly<Record<SurfaceKey, boolean>>,
-  greetVariant: GreetVariant = "editorial",
+  greetDrawn: GreetVariant = "editorial",
 ): { surface: Surface; ids: string[] }[] {
   // The greeter and the lock each cover the desktop: only their own gaps are badged under them.
   const cover: Surface | null = shown.greeter ? "greeter" : shown.lock ? "lock" : null
@@ -58,7 +62,7 @@ export function badgeGroups(
   for (const id of gaps) {
     const g = GAP_BY_ID.get(id)
     if (!g) continue
-    for (const s of g.surfaces) if (visible(s) && draws(id, s, greetVariant)) by.set(s, [...(by.get(s) ?? []), id])
+    for (const s of g.surfaces) if (visible(s) && draws(id, s, greetDrawn)) by.set(s, [...(by.get(s) ?? []), id])
   }
   return [...by].map(([surface, ids]) => ({ surface, ids: [...new Set(ids)] }))
 }

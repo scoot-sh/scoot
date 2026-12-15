@@ -4,10 +4,16 @@
 import { computed } from "vue"
 import { OUTPUTS, state } from "../state"
 import { BADGE_POSITIONS, badgeGroups } from "./badges"
+import { greetDirection } from "./greet/direction"
 import { useTheme } from "./theme"
 
 const t = useTheme()
-const groups = computed(() => badgeGroups(t.value.gaps, state.surfaces, state.greet.variant))
+// The greeter's direction as Greeter.vue draws it, fallback included.
+const greetDrawn = computed(() => {
+  const out = OUTPUTS[state.output]
+  return greetDirection(state.greet.variant, t.value.look, !!state.photo, out.w, out.h).drawn
+})
+const groups = computed(() => badgeGroups(t.value.gaps, state.surfaces, greetDrawn.value))
 function pos(surface: string) {
   const p = { ...BADGE_POSITIONS[surface as keyof typeof BADGE_POSITIONS] }
   return Object.fromEntries(Object.entries(p).map(([k, v]) => [k, `${v}px`]))

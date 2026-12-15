@@ -86,8 +86,8 @@ const stacked = computed(() => {
   const stack = Math.min(w / o.w, (h - 76) / 2 / o.h)
   return stack > side
 })
-// The greeter is lab-only in either mode, so it always counts as a gap while it shows.
-const drawn = computed(() => [...drawnGaps(state.look), ...(state.surfaces.greeter ? ["greeter"] : [])])
+// The greeter is lab-only in either mode, so it always counts as a gap while it shows (drawnGaps lists it in aspirational mode).
+const drawn = computed(() => [...new Set([...drawnGaps(state.look), ...(state.surfaces.greeter ? ["greeter"] : [])])])
 const modified = computed(() => PRESETS.some((x) => x.name === state.basePreset) && isModified())
 const renamed = computed(() => state.look.name !== state.basePreset)
 const basePresetTitle = computed(() => PRESETS.find((x) => x.name === state.basePreset)?.look.title ?? state.basePreset)

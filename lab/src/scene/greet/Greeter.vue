@@ -29,10 +29,11 @@
 import { computed, ref } from "vue"
 import { OUTPUTS, state } from "../../state"
 import { armedOf, confirmOf, greetNow, greetView } from "../../greet"
-import { clockPx, editorialSide, editorialX, GREET, greetColors, greetGlow, SCRIM, sizeClass } from "../../tokens/greet"
+import { clockPx, editorialX, GREET, greetColors, greetGlow, SCRIM, sizeClass } from "../../tokens/greet"
 import { columnWidth } from "../layout"
 import { rgba } from "../../tokens/color"
 import { cornerShape, shadowCss, useTheme } from "../theme"
+import { greetDirection } from "./direction"
 import Clock from "../auth/Clock.vue"
 import PowerActions from "../auth/PowerActions.vue"
 import { provideAuthTheme } from "../auth/theme"
@@ -51,11 +52,10 @@ const out = computed(() => OUTPUTS[state.output])
 const sz = computed(() => sizeClass(out.value.h))
 const gap = computed(() => t.value.desktop.layout.gap)
 
-// The scene's composition decides the editorial side; a photo has none, so it centers.
-const composition = computed(() => (state.photo ? undefined : t.value.look.lab?.["wallpaper-scene"]?.composition))
-const side = computed(() => editorialSide(composition.value, out.value.w, out.value.h))
-// The direction actually drawn: editorial falls back to hero where it has no side.
-const drawn = computed(() => (g.value.variant === "editorial" && side.value === "center" ? "hero" : g.value.variant))
+// The editorial side and the direction actually drawn (editorial falls back to hero where it has no side); the badges read the same.
+const direction = computed(() => greetDirection(g.value.variant, t.value.look, !!state.photo, out.value.w, out.value.h))
+const side = computed(() => direction.value.side)
+const drawn = computed(() => direction.value.drawn)
 
 // The clock: the kit's, at the lab's fixed sample time on Tuesday,
 // December 1 (12 h, no am/pm in the hero: brief §1.2), so captures are
