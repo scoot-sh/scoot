@@ -1,7 +1,7 @@
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
-use super::locate_leaf;
+use super::{aspect_file, locate_leaf};
 
 fn look() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("a scratch dir");
@@ -101,4 +101,28 @@ fn an_unreadable_directory_is_a_stat_error_not_absence() {
     }
     let error = result.expect_err("a permission failure is loud");
     assert!(error.contains("cannot stat"), "{error}");
+}
+
+/// An aspect's file is named as scootbg names it: the `files` cases of
+/// scootbg's `aspect/cases.json`, which its `file_for` and the lab's
+/// `aspectFile` are tested against too.
+#[test]
+fn an_aspect_file_is_named_as_scootbg_names_it() {
+    #[derive(serde::Deserialize)]
+    struct Cases {
+        files: Vec<File>,
+    }
+    #[derive(serde::Deserialize)]
+    struct File {
+        image: String,
+        aspect: (u32, u32),
+        file: String,
+    }
+    let cases: Cases =
+        serde_json::from_str(include_str!("../../../scootbg/src/aspect/cases.json")).unwrap();
+    assert!(!cases.files.is_empty());
+    for case in cases.files {
+        let (w, h) = case.aspect;
+        assert_eq!(aspect_file(&case.image, w, h), case.file, "{}", case.image);
+    }
 }
