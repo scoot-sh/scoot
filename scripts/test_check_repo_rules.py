@@ -197,6 +197,14 @@ class RepoRules(unittest.TestCase):
         self.repo.write("dev/run.log", "warning: $HOME ('/home/" + MADE_UP + "') is not owned by you\n")
         self.assert_fails("dev/run.log:1: a home directory")
 
+    def test_a_file_url_with_a_real_looking_name_fails(self):
+        self.repo.write("crates/scootbg/src/tests.rs", 'image = "file:///home/' + MADE_UP + '/a.png"\n')
+        self.assert_fails("crates/scootbg/src/tests.rs:1: a home directory")
+
+    def test_a_var_home_path_with_a_real_looking_name_fails(self):
+        self.repo.write("dev/notes.md", "built in /var/home/" + MADE_UP + "/src\n")
+        self.assert_fails("dev/notes.md:1: a home directory")
+
     def test_the_failure_does_not_repeat_the_name(self):
         self.repo.write("dev/run.log", "/home/" + MADE_UP + "/x\n")
         result = self.repo.check()
@@ -205,7 +213,7 @@ class RepoRules(unittest.TestCase):
 
     def test_generic_home_paths_pass(self):
         lines = [f"/home/{name}/.config/scoot" for name in ("user", "dev", "runner", "you", "me", "u", "alice", "testuser", "scoot-test")]
-        lines += ["/Users/user/Library", "/home/user", "/home/.local/share", "/home/$USER/x", "/home/<name>/x", "in /home/user."]
+        lines += ["file:///home/me/a.png", "/var/home/user/x", "~/home/" + MADE_UP + "/x", "/Users/user/Library", "/home/user", "/home/.local/share", "/home/$USER/x", "/home/<name>/x", "in /home/user."]
         self.repo.write("crates/scoot/src/paths.rs", "\n".join(lines) + "\n")
         result = self.repo.check()
         self.assertEqual(result.returncode, 0, result.stdout)

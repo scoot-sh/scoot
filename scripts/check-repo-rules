@@ -46,9 +46,12 @@ UNSPLASH_LICENSE = re.compile(
 )
 FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
 
-# An absolute home directory, not one under a variable ($RT/home/...), and
+# An absolute home directory, bare, in a file:// URL or under /var/home
+# (Fedora Atomic), but not one under a variable ($RT/home/...) or ~/; and
 # the names that stand for nobody in particular.
-HOME_PATH = re.compile(r"(?<![\w$.}/-])/(?:home|Users)/([A-Za-z][\w.-]*)")
+HOME_PATH = re.compile(
+    r"(?:(?<![\w.}/~-])|(?<=file://))(?:/var)?/(?:home|Users)/([A-Za-z][\w.-]*)"
+)
 GENERIC_HOME_NAMES = frozenset(
     "user users dev runner you me u a o alice bob guest testuser test demo "
     "example admin name username nixos ubuntu vagrant shared linuxbrew".split()
