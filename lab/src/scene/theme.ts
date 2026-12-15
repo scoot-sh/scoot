@@ -44,15 +44,18 @@ export interface Theme {
 
 const KEY: InjectionKey<ComputedRef<Theme>> = Symbol("theme")
 
-/** CSS shadow for a scootui preset (effects.rs:40-97); glow takes a tint. */
-export function shadowCss(shadow: Shadow, tint = "#000000"): string {
+/**
+ * CSS shadow for a scootui preset (scoot-look shadow.rs); glow takes a tint,
+ * at `strength` of its alpha (a translucent tint's own alpha).
+ */
+export function shadowCss(shadow: Shadow, tint = "#000000", strength = 1): string {
   switch (shadow) {
     case "soft":
       return `0 4px 12px ${rgba("#000000", 92 / 255)}`
     case "deep":
       return `0 10px 28px ${rgba("#000000", 140 / 255)}`
     case "glow":
-      return `0 0 16px ${rgba(tint, 130 / 255)}`
+      return `0 0 16px ${rgba(tint, (130 / 255) * strength)}`
     default:
       return "none"
   }

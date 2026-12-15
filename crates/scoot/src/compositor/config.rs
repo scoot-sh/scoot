@@ -69,7 +69,7 @@ use smithay::input::keyboard::{Keysym, xkb};
 
 use crate::cli::{RendererRequest, renamed_renderer};
 
-use super::decorations::{Appearance, Color};
+use super::decorations::{Appearance, Color, WindowShadow};
 use super::global_shortcuts::{GlobalShortcuts, parse_global_key};
 use super::input::keysym_named;
 use super::keybindings::{BindFlags, Bound, Keybindings, Modifiers, ScrollDir, Trigger};
@@ -177,6 +177,10 @@ struct AppearanceConfig {
     focus_ring_app_tint: Option<f32>,
     /// `0.0` to `1.0`; clamped (with a warning) in `Appearance::clamped`.
     focus_ring_glow: Option<f32>,
+    /// `none`, `soft`, `deep` or `glow`: a raw string, parsed in
+    /// `into_appearance` like `corner_profile`, so a typo degrades this one
+    /// key to its default instead of the whole table.
+    window_shadow: Option<String>,
     background_color: Option<String>,
     corner_radius: Option<i32>,
     /// A raw string, parsed in `into_appearance` like the colors, so a typo
@@ -250,6 +254,17 @@ impl AppearanceConfig {
                 .focus_ring_app_tint
                 .unwrap_or(defaults.focus_ring_app_tint),
             focus_ring_glow: self.focus_ring_glow.unwrap_or(defaults.focus_ring_glow),
+            window_shadow: match self.window_shadow {
+                None => defaults.window_shadow,
+                Some(raw) => WindowShadow::parse(&raw).unwrap_or_else(|| {
+                    tracing::warn!(
+                        field = "window_shadow",
+                        value = %raw,
+                        "unknown window_shadow in config file (expected \"none\", \"soft\", \"deep\" or \"glow\"); using the default for this field only"
+                    );
+                    defaults.window_shadow
+                }),
+            },
             background_color: color(
                 self.background_color,
                 "background_color",
@@ -1499,6 +1514,10 @@ fn validate_layer(layer: &LayerFile) -> Result<(), String> {
         }
         check_layer_int("appearance.cursor_size", appearance.cursor_size)?;
         check_layer_str(
+            "appearance.window_shadow",
+            appearance.window_shadow.as_deref(),
+        )?;
+        check_layer_str(
             "appearance.focus_ring_active_color",
             appearance.focus_ring_active_color.as_deref(),
         )?;
@@ -1773,6 +1792,12 @@ fn merge_layer(mut user: FileConfig, layer: &LayerFile) -> (FileConfig, Vec<Stri
             &mut user_appearance.focus_ring_glow,
             layer_appearance.focus_ring_glow,
             "appearance.focus_ring_glow",
+            &mut shadowed,
+        );
+        merge_appearance_key(
+            &mut user_appearance.window_shadow,
+            layer_appearance.window_shadow.clone(),
+            "appearance.window_shadow",
             &mut shadowed,
         );
         merge_appearance_key(
@@ -2134,6 +2159,15 @@ pub fn default_config_toml() -> String {
     out.push_str(&format!(
         "# focus_ring_glow = {:?}\n",
         appearance.focus_ring_glow
+    ));
+    out.push_str(
+        "# The shadow every window casts, the look's [effects] shadow preset the\n\
+         # bar and the notification cards cast: \"none\", \"soft\", \"deep\" or\n\
+         # \"glow\" (the focused ring's color).\n",
+    );
+    out.push_str(&format!(
+        "# window_shadow = \"{}\"\n",
+        appearance.window_shadow.name()
     ));
     out.push_str(&format!(
         "# background_color = \"{}\"\n",
@@ -3431,6 +3465,7 @@ mod tests {
     mod toast;
     mod wallpaper_variants;
     mod window_edge;
+    mod window_shadow;
 
     use std::io::Write;
 
@@ -5896,6 +5931,7 @@ mod tests {
             "focus_ring_inactive_color",
             "focus_ring_app_tint",
             "focus_ring_glow",
+            "window_shadow",
             "background_color",
             "corner_radius",
             "corner_profile",

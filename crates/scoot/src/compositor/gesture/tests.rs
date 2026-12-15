@@ -3,7 +3,7 @@
 //! windows (no client surfaces: the ring is what draws, which is enough to
 //! watch the arrangement and the reveal).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use scoot_core::{
     Action, Event as CoreEvent, Horizontal, OutputId, Placement, WindowId, WindowInfo,
@@ -765,11 +765,14 @@ fn with_animation_the_offset_eases_out_and_the_swipe_lands() {
         "the settle starts from where the fingers left off"
     );
     assert!(
-        fixture.state.gesture_tick(),
+        fixture.state.gesture_tick(Instant::now()),
         "frames are needed while it eases"
     );
     age_settle(&mut fixture);
-    assert!(!fixture.state.gesture_tick(), "and not once it landed");
+    assert!(
+        !fixture.state.gesture_tick(Instant::now()),
+        "and not once it landed"
+    );
     assert_eq!(fixture.state.gestures.output, None);
     assert!(fixture.state.gestures.reveal.is_empty());
     assert_eq!(fixture.state.gesture_shift(Some(OutputId(1))), 0);
@@ -800,6 +803,45 @@ fn the_settle_starts_where_the_fingers_left_off() {
 }
 
 #[test]
+fn a_settle_that_ends_between_draw_and_upkeep_still_gets_its_landed_frame() {
+    // The frame draws the strip halfway through its settle while, by the
+    // wall clock, the settle ended a second ago: the upkeep after the draw
+    // must judge the settle at the moment the frame drew it.
+    let mut fixture = fixture(4);
+    animate(&mut fixture, 200);
+    fixture.state.gesture_swipe_begin(3, 1000);
+    fixture.state.gesture_swipe_update(-150.0, 0.0, 1010);
+    fixture.state.gesture_swipe_end(true, 1020);
+    let settle = fixture
+        .state
+        .gestures
+        .settle
+        .as_mut()
+        .expect("a settle in flight");
+    settle.start = Instant::now()
+        .checked_sub(settle.duration + Duration::from_secs(1))
+        .expect("an instant that far back");
+    let (start, duration) = (settle.start, settle.duration);
+    fixture.state.request_render();
+    fixture.state.render_at(start + duration / 2);
+    assert_eq!(
+        fixture.state.gestures.output,
+        Some(OutputId(1)),
+        "a settle the frame drew mid-way must not land on a later clock"
+    );
+    assert!(
+        fixture.state.needs_render,
+        "a settle drawn mid-way must owe the frame that lands it"
+    );
+    fixture.state.render_at(start + duration);
+    assert_eq!(
+        fixture.state.gestures.output, None,
+        "the landed frame lands it"
+    );
+    assert_eq!(fixture.state.gesture_shift(Some(OutputId(1))), 0);
+}
+
+#[test]
 fn a_cancelled_swipe_eases_back_without_acting() {
     let mut fixture = fixture(4);
     animate(&mut fixture, 600_000);
@@ -809,7 +851,7 @@ fn a_cancelled_swipe_eases_back_without_acting() {
     assert_eq!(focused(&fixture), Some(WindowId(1)));
     assert_eq!(settle_offset_at_start(&fixture), -150.0);
     age_settle(&mut fixture);
-    assert!(!fixture.state.gesture_tick());
+    assert!(!fixture.state.gesture_tick(Instant::now()));
     assert_eq!(fixture.state.gesture_shift(Some(OutputId(1))), 0);
 }
 
@@ -910,9 +952,9 @@ fn focus_moving_to_another_output_mid_swipe_takes_no_action_on_either() {
 #[test]
 fn idle_costs_no_frames() {
     let mut fixture = fixture(4);
-    assert!(!fixture.state.gesture_tick());
+    assert!(!fixture.state.gesture_tick(Instant::now()));
     fixture.state.needs_render = false;
-    assert!(!fixture.state.gesture_tick());
+    assert!(!fixture.state.gesture_tick(Instant::now()));
     assert!(!fixture.state.needs_render);
     assert_eq!(fixture.state.gesture_shift(Some(OutputId(1))), 0);
 }

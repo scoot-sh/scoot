@@ -48,7 +48,6 @@
 use std::error::Error;
 use std::fmt;
 
-#[cfg(feature = "gpu-scanout")]
 use std::time::Instant;
 
 use scoot_core::Arrangement;
@@ -1380,12 +1379,18 @@ fn frame_clear_color(state: &State, locked: bool) -> Color32F {
 /// gathering -- `None` while locked, when no window and no ring is drawn.
 /// Passed in rather than derived here so a multi-output tick arranges once,
 /// not once per output (see `arrange-per-output-per-frame.md`).
+///
+/// `now` is the frame clock, sampled once by `State::render_at` for every
+/// output of the frame and for the upkeep after it: every slide, fade and
+/// swipe offset is drawn at it, so the upkeep never drops an animation at a
+/// later moment than the one the frame showed.
 pub(super) fn draw_frame(
     state: &mut State,
     backend: &mut Backend,
     output: &Output,
     locked: bool,
     arrangement: Option<&Arrangement>,
+    now: Instant,
 ) -> FrameOutcome {
     #[cfg(test)]
     if std::mem::take(&mut state.fail_next_draw_for_test) {
@@ -1420,6 +1425,7 @@ pub(super) fn draw_frame(
                 locked,
                 arrangement,
                 false,
+                now,
             )
             .0
         }
@@ -1452,6 +1458,7 @@ pub(super) fn draw_frame(
                 locked,
                 arrangement,
                 by_dmabuf,
+                now,
             );
             // The frame the host is owed, as a dma-buf rather than bytes:
             // copied on the GPU into a free host buffer and committed (see
@@ -1478,7 +1485,7 @@ pub(super) fn draw_frame(
         // applies.
         #[cfg(feature = "gpu-scanout")]
         Pipeline::Scanout(gpu) => {
-            draw_frame_scanout(state, gpu, *size, output, locked, arrangement)
+            draw_frame_scanout(state, gpu, *size, output, locked, arrangement, now)
         }
     }
 }
@@ -1506,6 +1513,7 @@ fn draw_frame_scanout(
     output: &Output,
     locked: bool,
     arrangement: Option<&Arrangement>,
+    now: Instant,
 ) -> FrameOutcome {
     let mut outcome = FrameOutcome::default();
     let scanout::ScanoutBackend {
@@ -1551,6 +1559,7 @@ fn draw_frame_scanout(
         clear_color,
         candidate,
         judge_scratch,
+        now,
     );
     outcome.cursor_surface = cursor_surface;
     if direct != *last_eligibility {
@@ -1711,6 +1720,7 @@ fn scanout_frame_elements<R>(
     clear_color: Color32F,
     candidate: Option<WindowId>,
     judge_scratch: &mut primary_direct::JudgeScratch,
+    now: Instant,
 ) -> (
     Vec<Elements<R>>,
     Option<WlSurface>,
@@ -1726,9 +1736,8 @@ where
         geometry: state.space.output_geometry(output),
         output: state.outputs.id_of(output),
         locked,
-        gesture_dx: state.gesture_shift(state.outputs.id_of(output)),
+        gesture_dx: state.gesture_shift_at(state.outputs.id_of(output), now),
     };
-    let now = std::time::Instant::now();
     settle_focus_tint(state, arrangement);
     let ring_elements: Rings<R> = ring_elements(
         &mut state.decorations,
@@ -1799,6 +1808,7 @@ impl State {
                     clear_color,
                     None,
                     &mut scratch,
+                    Instant::now(),
                 )
                 .2
             }
@@ -1813,6 +1823,7 @@ impl State {
                     clear_color,
                     None,
                     &mut scratch,
+                    Instant::now(),
                 )
                 .2
             }
@@ -1856,6 +1867,7 @@ impl State {
             clear_color,
             None,
             &mut scratch,
+            Instant::now(),
         );
         let tried_with = primary_direct::TriedWith {
             size,
@@ -1915,6 +1927,7 @@ impl State {
                     clear_color,
                     None,
                     &mut scratch,
+                    Instant::now(),
                 );
                 self.overlay_pick_refreshed(locked, covered, &elements, &arrangement, output_id)
             }
@@ -1929,6 +1942,7 @@ impl State {
                     clear_color,
                     None,
                     &mut scratch,
+                    Instant::now(),
                 );
                 self.overlay_pick_refreshed(locked, covered, &elements, &arrangement, output_id)
             }
@@ -2011,6 +2025,7 @@ impl State {
             clear_color,
             None,
             &mut scratch,
+            Instant::now(),
         );
         let started = std::time::Instant::now();
         let mut pick = None;
@@ -2067,6 +2082,7 @@ fn draw_frame_with<R, T>(
     locked: bool,
     arrangement: Option<&Arrangement>,
     host_by_dmabuf: bool,
+    now: Instant,
 ) -> (FrameOutcome, Option<Rectangle<i32, Physical>>)
 where
     R: Renderer + ImportAll + ImportMem + Bind<T> + ExportMem,
@@ -2081,13 +2097,12 @@ where
         geometry: state.space.output_geometry(output),
         output: state.outputs.id_of(output),
         locked,
-        gesture_dx: state.gesture_shift(state.outputs.id_of(output)),
+        gesture_dx: state.gesture_shift_at(state.outputs.id_of(output), now),
     };
-    // The frame clock for the slide: sampled once per output frame, never a
-    // separate timer. A late frame jumps forward (frames are skipped, never
-    // queued); a frame past its deadline snaps. See `decorations.rs`'s module
-    // doc for why the background isn't part of the ring list.
-    let now = std::time::Instant::now();
+    // `now` is the frame clock (see `draw_frame`), never a separate timer. A
+    // late frame jumps forward (frames are skipped, never queued); a frame
+    // past its deadline snaps. See `decorations.rs`'s module doc for why the
+    // background isn't part of the ring list.
     settle_focus_tint(state, arrangement);
     let ring_elements: Rings<_> = ring_elements(
         &mut state.decorations,

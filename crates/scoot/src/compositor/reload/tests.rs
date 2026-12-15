@@ -4018,5 +4018,76 @@ fn a_reload_applies_the_ring_glow_around_the_focused_ring() {
     assert_eq!(gap(&mut fixture), background);
 }
 
+/// The window shadow applies on a plain reload (and so on a look swap):
+/// reported under its own name, the gap under the window darkens on the
+/// next frame, and a reload back to none restores the background.
+#[test]
+fn a_reload_applies_the_window_shadow_under_every_window() {
+    const BASE: &str = "[layout]\ngap = 20\n[appearance]\nfocus_ring_width = 0\n\
+        background_color = \"#f7f2ea\"\n";
+    let mut fixture = Fixture::with_config(BASE);
+    let first = fixture.reload();
+    assert!(refused(&first).is_empty(), "{first:?}");
+    assert_eq!(
+        fixture.state.appearance.window_shadow,
+        crate::compositor::decorations::WindowShadow::None
+    );
+    fixture.state.world.handle_event(Event::WindowOpened {
+        id: WindowId(1),
+        info: WindowInfo::default(),
+        output: None,
+        focus: true,
+    });
+    fixture.state.apply();
+    let rect = fixture
+        .state
+        .world
+        .arrange()
+        .get(WindowId(1))
+        .expect("the opened window is placed")
+        .rect;
+    // Two pixels left of the window, halfway down: in the gap.
+    let (x, y) = (rect.x - 2, rect.y + rect.h / 2);
+    let gap = |fixture: &mut Fixture| {
+        fixture.state.request_render();
+        fixture.state.render();
+        let id = fixture.state.outputs.primary_id().expect("an output");
+        let pixels = fixture
+            .state
+            .backends
+            .get_mut(&id)
+            .expect("a backend")
+            .capture(<[u8]>::to_vec)
+            .expect("a framebuffer readback");
+        crate::compositor::test_support::pixel(&pixels, CANVAS, x, y)
+    };
+    let background = gap(&mut fixture);
+
+    fixture.rewrite(&format!("{BASE}window_shadow = \"deep\"\n"));
+    fixture.state.needs_render = false;
+    let response = fixture.reload();
+    assert_eq!(
+        applied(&response),
+        [field::WINDOW_SHADOW.to_owned()],
+        "the shadow applies under its own name: {response:?}"
+    );
+    assert!(
+        fixture.state.needs_render,
+        "a shadow change requests a render"
+    );
+    let shaded = gap(&mut fixture);
+    assert!(
+        (0..3).all(|channel| shaded[channel] < background[channel]),
+        "the gap beside the window is darker: {shaded:?} over {background:?}"
+    );
+
+    let silent = fixture.reload();
+    assert!(applied(&silent).is_empty(), "{silent:?}");
+    fixture.rewrite(BASE);
+    let back = fixture.reload();
+    assert_eq!(applied(&back), [field::WINDOW_SHADOW.to_owned()]);
+    assert_eq!(gap(&mut fixture), background);
+}
+
 mod accessibility;
 mod chrome_fade;

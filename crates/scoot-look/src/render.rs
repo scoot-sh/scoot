@@ -274,6 +274,11 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
     if let Some(glow) = look.shape.ring_glow {
         appearance.insert("focus_ring_glow".to_string(), format!("{glow:?}"));
     }
+    // The windows cast the look's shared shadow preset, as the bar, the
+    // launcher and the cards do; a look without one renders no key.
+    if let Some(shadow) = &look.effects.shadow {
+        appearance.insert("window_shadow".to_string(), toml_str(shadow));
+    }
     // An opted-out cursor (`RenderInputs::omit_cursor`) leaves no cursor
     // keys at all: the layer then carries no cursor and whatever the
     // compositor already has (its own config, its built-in fallback)

@@ -10,7 +10,7 @@ import { PRESETS } from "../tokens/presets"
 import { resolveLook } from "../tokens/resolve"
 import { LEAVES, getLeaf } from "../tokens/schema"
 import { fieldKind } from "./fields"
-import { focusLicenseField } from "./license-field"
+import { editLicense } from "./license-field"
 import Section from "./Section.vue"
 import TokenField from "./TokenField.vue"
 import { editLook, editSlot, editSlotName } from "./slot"
@@ -119,7 +119,7 @@ function upload(e: Event) {
         <button type="button" class="upload wide" @click="uploadFile?.click()">Use an image from this computer…</button>
         <input ref="uploadFile" type="file" class="l-file" tabindex="-1" aria-hidden="true" accept="image/png,image/jpeg,image/webp,image/gif" @change="upload" />
         <p class="note wide l-status" role="status" aria-label="License kept">{{ licenseNote }}</p>
-        <button v-if="licenseNote" type="button" class="link wide" @click="focusLicenseField(panel)">Edit license</button>
+        <button v-if="licenseNote" type="button" class="link wide" @click="editLicense(panel, $event)">Edit license</button>
       </template>
       <template v-if="g.key === 'derived'">
         <div class="wide ansi-head">

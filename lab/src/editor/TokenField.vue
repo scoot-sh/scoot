@@ -12,7 +12,8 @@
 // still applies each keystroke it can, but holds a refusal back until the
 // edit is committed (Enter or leaving the field), so a half-typed value
 // neither announces nor moves the layout. The token's help is the
-// control's description too, shown while the field has focus.
+// control's description too: a quiet line under the control, always shown,
+// so it never covers the row below and showing it never moves one.
 import { computed, ref, useId, watch } from "vue"
 import { Input } from "@ui-sdk/vue/input"
 import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/vue/number-input"

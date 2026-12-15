@@ -51,6 +51,7 @@ mod damage;
 mod glow;
 mod inactive_width;
 mod margin;
+mod shadow;
 mod translucent_edge;
 
 /// The framebuffer these tests render into.

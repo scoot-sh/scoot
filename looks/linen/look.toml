@@ -132,7 +132,6 @@ text-side = "left"
 # lab.tracking = -0.006
 # lab.tabular-nums = true
 # lab.launcher-hints = true
-# lab.window-shadow = "soft"
 # lab.transitions = true
 # lab.parallax = 0.15
 # lab.notify-card = "header"

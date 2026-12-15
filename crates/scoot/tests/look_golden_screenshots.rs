@@ -1389,8 +1389,11 @@ fn a_look_with_a_ring_tint_tints_the_focused_ring_with_its_app_color() {
 /// blended toward the focused ring's color by the glow's falloff (the
 /// window's rect grown 1 px and blurred 12 px, at 0.55 x the strength;
 /// `decorations/glow.rs`), and past its 13 px reach it is the background
-/// again. Font-independent (no glyph near it), so it pins the glow on any
-/// box, where the golden pins the whole scene.
+/// again. The look's `effects.shadow` (`appearance.window_shadow`) lies
+/// under the glow, so each pixel's background is first darkened by the
+/// shadow's falloff (`decorations/shadow.rs`). Font-independent (no glyph
+/// near it), so it pins the glow on any box, where the golden pins the
+/// whole scene.
 #[test]
 fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
     let Some(bar_bin) = bar_or_skip() else {
@@ -1413,6 +1416,24 @@ fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
         .as_float()
         .expect("afterglow sets a ring glow");
     assert!(glow > 0.0, "afterglow ships a visible glow");
+    // The window shadow under the glow: its strength at a distance past
+    // the window's right edge (no horizontal offset in any preset but its
+    // own), black over the background.
+    let shadow = look
+        .get("effects")
+        .and_then(|e| e.get("shadow"))
+        .and_then(toml::Value::as_str)
+        .and_then(scoot_look::shadow::preset);
+    let shadow_share = |distance: f64| -> f64 {
+        let Some(preset) = shadow else { return 0.0 };
+        if preset.blur == 0 || preset.alpha == 0 {
+            return 0.0;
+        }
+        let blur = f64::from(preset.blur);
+        let d = distance + f64::from(preset.offset_x);
+        let x = ((d + blur) / (2.0 * blur)).clamp(0.0, 1.0);
+        f64::from(preset.alpha) / 255.0 * (1.0 - x * x * (3.0 - 2.0 * x))
+    };
     let ring_width = u32::try_from(shape["ring-width"].as_integer().expect("a ring width"))
         .expect("a small ring width");
     // render_scoot calms the focused ring by `ring-chroma` before the
@@ -1453,13 +1474,15 @@ fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
         let distance = f64::from(step) + 0.5;
         let x = ((distance - 1.0 + 12.0) / 24.0).clamp(0.0, 1.0);
         let alpha = 0.55 * glow * (1.0 - x * x * (3.0 - 2.0 * x));
+        let under = 1.0 - shadow_share(distance);
         let want: [u8; 3] = std::array::from_fn(|c| {
-            (f64::from(ring[c]) * alpha + f64::from(background[c]) * (1.0 - alpha)).round() as u8
+            (f64::from(ring[c]) * alpha + f64::from(background[c]) * under * (1.0 - alpha)).round()
+                as u8
         });
         let got = at(right + step);
         assert!(
             near(got, want),
-            "{step} px right of the window: {got:?}, want the glow {want:?} (ring {ring:?} over {background:?})"
+            "{step} px right of the window: {got:?}, want the glow {want:?} (ring {ring:?} over {background:?} under the {shadow:?} shadow)"
         );
     }
     assert!(
