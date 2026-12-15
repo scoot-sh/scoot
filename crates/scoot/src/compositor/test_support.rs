@@ -61,6 +61,8 @@ use crate::compositor::headless;
 use crate::compositor::keybindings::Keybindings;
 use crate::compositor::state::ClientState;
 
+mod tests;
+
 /// How long the compositor side will dispatch before deciding the client it
 /// is waiting on is never going to answer. Generous: a debug build under a
 /// VM. It exists so a regression fails in seconds rather than hanging the
@@ -424,13 +426,49 @@ impl<S, A> Harness<S, A> {
     /// [`Harness::run_expecting_disconnect`] would fail the test on the
     /// surviving client first, and never get as far as the crash.
     pub(crate) fn run_or_disconnect(&mut self, step: S) -> Result<A, String> {
+        self.answer_or_disconnect(step, None, PATIENCE)
+    }
+
+    /// The same, for a step whose client does a long stretch of work of its
+    /// own before it waits on the compositor -- queueing a chain of
+    /// requests thousands long, say -- and sends on `progress` as it goes.
+    ///
+    /// [`PATIENCE`] then runs from the client's latest tick rather than from
+    /// the step: time the client spends on its own work is not time the
+    /// compositor failed to answer in, and on a loaded machine that work
+    /// alone can outlast a wall-clock patience. A client that stops ticking
+    /// -- because it is now waiting on the compositor -- still fails the
+    /// wait one patience later, so a compositor that stopped serving is
+    /// caught as before. The client must tick only for its own work, never
+    /// while it waits for an answer, or a stall would never time out.
+    pub(crate) fn run_or_disconnect_with_progress(
+        &mut self,
+        step: S,
+        progress: &Receiver<()>,
+    ) -> Result<A, String> {
+        self.answer_or_disconnect(step, Some(progress), PATIENCE)
+    }
+
+    /// [`Harness::run_or_disconnect`] and
+    /// [`Harness::run_or_disconnect_with_progress`], with the patience a
+    /// parameter so the wait itself can be tested without waiting out
+    /// [`PATIENCE`].
+    fn answer_or_disconnect(
+        &mut self,
+        step: S,
+        progress: Option<&Receiver<()>>,
+        patience: Duration,
+    ) -> Result<A, String> {
         self.send_step(0, step);
-        let deadline = Instant::now() + PATIENCE;
+        let mut deadline = Instant::now() + patience;
         loop {
             match self.clients[0].acks.try_recv() {
                 Ok(ack) => return Ok(ack),
                 Err(TryRecvError::Disconnected) => break,
                 Err(TryRecvError::Empty) => {}
+            }
+            if progress.is_some_and(|ticks| ticks.try_iter().count() > 0) {
+                deadline = Instant::now() + patience;
             }
             assert!(
                 Instant::now() < deadline,
