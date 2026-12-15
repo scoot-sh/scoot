@@ -124,6 +124,13 @@ fn pid_in(file: &Path) -> u32 {
         .expect("a pid")
 }
 
+/// The pid in `file` once it holds a whole one, for a wait that polls it
+/// while a new child writes it: `echo $$ > file` truncates the file before
+/// it writes, so a read between the two finds it empty.
+fn written_pid(file: &Path) -> Option<u32> {
+    fs::read_to_string(file).ok()?.trim().parse().ok()
+}
+
 /// Whether process `pid` is gone from the process table: a zombie is not.
 fn gone(pid: u32) -> bool {
     !Path::new(&format!("/proc/{pid}")).exists()
@@ -363,7 +370,7 @@ fn a_changed_command_format_placeholder_or_restart_key_replaces_it() {
         // the pidfile as the identity check only: the child writes the pidfile
         // before its first line.
         drive_placed(&mut new[0], "respawned", |p| {
-            pid_in(&pidfile) != pid && text(p) == later
+            written_pid(&pidfile).is_some_and(|now| now != pid) && text(p) == later
         });
         let pid2 = pid_in(&pidfile);
         assert_ne!(pid2, pid, "{tag}: a new child wrote the pidfile");
@@ -406,7 +413,7 @@ fn a_respawn_wait_on_text_survives_a_slow_first_line() {
     // check only: the child writes the pidfile before its first line, so
     // a pidfile-only wait returns with the placeholder still shown.
     drive_placed(&mut new[0], "respawned", |p| {
-        pid_in(&pidfile) != pid && text(p) == "moved"
+        written_pid(&pidfile).is_some_and(|now| now != pid) && text(p) == "moved"
     });
     let pid2 = pid_in(&pidfile);
     assert_ne!(pid2, pid, "a new child wrote the pidfile");
