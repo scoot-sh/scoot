@@ -18,7 +18,7 @@
 import { createAgent } from "@ui-sdk/vue/agent"
 import { registerWebMcp, webmcpStatus, type ModelContext, type WebMcpTool } from "./webmcp"
 import { GAPS } from "./fidelity"
-import { getToken, setToken, type Slot } from "./edit"
+import { getToken, type Slot } from "./edit"
 import { applyLook, applyPreset, drawnGaps, revertLook, focusColumn, focusWorkspace, LAYOUT_PRESETS, OUTPUTS, setLayoutPreset, state, SURFACES, type OutputKey, type PopupKind, type SurfaceKey } from "./state"
 import { allPairs } from "./tokens/contrast"
 import { activeGaps } from "./tokens/lab-ext"
@@ -27,7 +27,7 @@ import { resolveLook } from "./tokens/resolve"
 import { hasOwn } from "./tokens/grammar"
 import { importLook } from "./tokens/toml"
 import { validateLook } from "./tokens/validate"
-import { composeWallpaper, critique, setLookToken, exportBundle, generateLook, reseedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
+import { composeWallpaper, critique, setLookToken, settleLicense, exportBundle, generateLook, reseedLook, wallpaperFile, wallpaperIdMap, type IdMapOptions } from "./design"
 import { describeCatalog, sceneJsonSchema, usesGl, validateSpec, variantSpec } from "./wallpaper/spec.ts"
 import { glSupport, NO_WEBGL } from "./wallpaper/gl/bitmaps.ts"
 import { describeTokens, fontWarning } from "./tokens/describe"
@@ -112,15 +112,16 @@ export const lab = {
   setTokens(tokens: Record<string, unknown>, slot: Slot = "a") {
     if (!tokens || typeof tokens !== "object" || Array.isArray(tokens)) return { ok: false, error: "tokens must be an object of path → value" }
     const warnings: string[] = []
+    const picture = getToken("wallpaper.image", slot)
     for (const [path, value] of Object.entries(tokens)) {
       const error = setLookToken(path, value, slot)
       if (error) return { ok: false, error, ...(warnings.length ? { warnings } : {}) }
       const w = fontWarning(path, value)
       if (w) warnings.push(w)
     }
-    // A license given beside a new picture is that picture's, wherever it
-    // came in the batch: a wallpaper change after it dropped the old one's.
-    if (Object.prototype.hasOwnProperty.call(tokens, "license")) setToken("license", tokens.license, slot)
+    // A license given with a new picture is that picture's, wherever it
+    // came in the batch: the next picture change drops it.
+    if (hasOwn(tokens, "license") && getToken("wallpaper.image", slot) !== picture) settleLicense(slot)
     return warnings.length ? { ok: true, warnings } : { ok: true }
   },
   /** Every settable token path with its type, range, options and fallback; palette roles; bundled fonts. */
@@ -863,7 +864,7 @@ const LAB_TOOLS: { name: string; description: string; inputSchema: object; readO
   { name: "lab_set_reduced_motion", description: "The lab's reduced-motion switch.", inputSchema: { type: "object", properties: { on: { type: "boolean" } }, required: ["on"] }, run: (i) => lab.setReducedMotion(i.on as boolean) },
   { name: "lab_set_notifications", description: "How many notification cards show, 1 to 4.", inputSchema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] }, run: (i) => lab.setNotifications(i.count as number) },
   { name: "lab_import_look", description: "Load look.toml text into a slot.", inputSchema: { type: "object", properties: { toml: { type: "string" }, slot: { enum: ["a", "b"] } }, required: ["toml"] }, run: (i) => lab.importLook(String(i.toml), (i.slot as Slot) ?? "a") },
-  { name: "lab_set_tokens", description: "Set tokens by dotted path (lab_describe_tokens lists them): palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets. Stops at the first refusal; warns about fonts the lab does not bundle. A wallpaper.image naming another file, or a wallpaper.color replacing an image, drops the look's credits and license (they described the old picture); a license in the same call is kept as the new picture's.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },
+  { name: "lab_set_tokens", description: "Set tokens by dotted path (lab_describe_tokens lists them): palette.accent, fonts.size, shape.radius, apps.scootbar.bar.padding, lab.hairline, desktop.layout.gap. A null value unsets. Stops at the first refusal; warns about fonts the lab does not bundle. A wallpaper.image naming another file, or a wallpaper.color replacing an image, drops the look's credits and license (they described the old picture); a license set since the last picture change (in the same call, before or after it, or in an earlier call) is kept as the new picture's.", inputSchema: { type: "object", properties: { tokens: { type: "object" }, slot: { enum: ["a", "b"] } }, required: ["tokens"] }, run: (i) => lab.setTokens(i.tokens as Record<string, unknown>, (i.slot as Slot) ?? "a") },
   {
     name: "lab_look_from_image",
     description:
