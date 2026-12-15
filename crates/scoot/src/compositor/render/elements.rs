@@ -847,7 +847,31 @@ fn push_shadows<R>(
         return;
     }
     for placement in &arranged.placements {
-        let start = rings.tiled.len();
+        if !placement.floating {
+            decorations.window_shadow(
+                placement,
+                appearance,
+                output,
+                frame.bounds(),
+                frame.scale,
+                drawn(placement),
+                self_decorated(placement),
+                renderer,
+                |tile| rings.tiled.push(Elements::Shadow(tile)),
+            );
+            continue;
+        }
+        // A floating window's tiles end its own run in `rings.floating`:
+        // pushed at the list's end (its reserved room), then rotated into
+        // place, so neither list grows past what `shadow_room` reserved.
+        let mut at = 0;
+        let Some(index) = rings.spans.iter().position(|(window, len)| {
+            at += *len;
+            *window == placement.id
+        }) else {
+            continue;
+        };
+        let start = rings.floating.len();
         decorations.window_shadow(
             placement,
             appearance,
@@ -857,21 +881,11 @@ fn push_shadows<R>(
             drawn(placement),
             self_decorated(placement),
             renderer,
-            |tile| rings.tiled.push(Elements::Shadow(tile)),
+            |tile| rings.floating.push(Elements::Shadow(tile)),
         );
-        if !placement.floating || rings.tiled.len() == start {
-            continue;
-        }
-        let mut at = 0;
-        let Some(span) = rings.spans.iter_mut().find_map(|(window, len)| {
-            at += *len;
-            (*window == placement.id).then_some(len)
-        }) else {
-            rings.tiled.truncate(start);
-            continue;
-        };
-        *span += rings.tiled.len() - start;
-        rings.floating.splice(at..at, rings.tiled.drain(start..));
+        let added = rings.floating.len() - start;
+        rings.floating[at..].rotate_right(added);
+        rings.spans[index].1 += added;
     }
 }
 

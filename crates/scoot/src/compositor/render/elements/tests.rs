@@ -11,7 +11,9 @@ use smithay::backend::renderer::pixman::PixmanRenderer;
 use smithay::utils::Rectangle;
 
 use super::{Elements, FrameContext, Rings, ring_elements};
-use crate::compositor::decorations::{Appearance, Decorations, WindowShadow};
+use crate::compositor::decorations::{
+    Appearance, Decorations, GLOW_TILES, SHADOW_TILES, WindowShadow,
+};
 
 const OUTPUT: OutputId = OutputId(1);
 
@@ -255,5 +257,38 @@ fn no_window_shadow_adds_no_element() {
                 .all(|&kind| kind != Kind::Shadow),
             "radius {radius}"
         );
+    }
+}
+
+/// Neither ring list grows past the room `ring_elements` reserves for it:
+/// with a tiled window focused (its glow in the strip's list) and two
+/// floating windows casting shadows, every list keeps the capacity it was
+/// built with, so the frame allocates each list once and never again.
+#[test]
+fn shadows_and_the_glow_fit_the_room_reserved_for_them() {
+    let rings_only = |elements: &[Elements<PixmanRenderer>]| {
+        kinds(elements)
+            .iter()
+            .filter(|&&kind| kind == Kind::Ring)
+            .count()
+    };
+    for radius in [0, 12] {
+        for focused in [1, 2, 3] {
+            for shadow in [WindowShadow::Soft, WindowShadow::Deep, WindowShadow::Glow] {
+                let rings = rings_with(focused, radius, shadow);
+                let tiled_room = rings_only(&rings.tiled) + GLOW_TILES + SHADOW_TILES;
+                assert!(
+                    rings.tiled.capacity() <= tiled_room,
+                    "radius {radius}, focus {focused}, {shadow:?}: the strip's list grew to {} past its room {tiled_room}",
+                    rings.tiled.capacity()
+                );
+                let floating_room = rings_only(&rings.floating) + GLOW_TILES + 2 * SHADOW_TILES;
+                assert!(
+                    rings.floating.capacity() <= floating_room,
+                    "radius {radius}, focus {focused}, {shadow:?}: the floating list grew to {} past its room {floating_room}",
+                    rings.floating.capacity()
+                );
+            }
+        }
     }
 }
