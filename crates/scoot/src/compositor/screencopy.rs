@@ -1027,7 +1027,12 @@ impl State {
         // this tick started with.
         #[cfg(feature = "gpu-scanout")]
         let serials = self.capture_serials();
-        let presented = Duration::from(self.screencopy.clock.now());
+        // Under `--headless`, the grid boundary this tick drew for (see
+        // `frame_grid.rs`), so consecutive frames are exactly 1/60 s apart.
+        let presented = super::frame_grid::capture_stamp(
+            self.frame_grid.as_ref(),
+            Duration::from(self.screencopy.clock.now()),
+        );
         // Read here, on the tick the captures are served on, rather than
         // cached: see `xrgb_needs_forcing`. No TOCTOU between this and the
         // writes below -- this whole tick is synchronous on the one event-loop

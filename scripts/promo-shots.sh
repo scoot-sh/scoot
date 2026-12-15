@@ -21,7 +21,7 @@
 # opening, notification, columns, switcher-alt, switcher-super, launcher,
 # lock; clips/tour.{mp4,webm}, the opening, notification, columns,
 # switcher-super and lock clips joined into one silent video; and
-# clips/capture.txt (how many distinct frames each clip caught per second).
+# clips/capture.txt (how many fresh frames and hitches each clip caught).
 # Each session's logs land in a logs/ dir beside its output.
 #
 # Environment:
@@ -385,7 +385,7 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   NIXPKGS=${NIXPKGS:-"git+https://github.com/NixOS/nixpkgs?rev=$REV&shallow=1"}
   PKGS="foot fastfetch btop helix yazi lazygit git bashInteractive file dbus systemdMinimal jq
     iproute2 coreutils findutils gawk procps util-linux inter jetbrains-mono nerd-fonts.symbols-only linux-pam
-    grim wtype ffmpeg"
+    wtype ffmpeg"
   args=()
   for p in $PKGS; do args+=("$NIXPKGS#$p"); done
   echo "promo-shots: fetching apps, fonts and tools from $NIXPKGS"
@@ -921,12 +921,14 @@ stills() { # size
 }
 
 # --- clips ---
-# Records the output from now until record_stop: grim pulls frames over
-# ext-image-copy-capture back to back (uncompressed PPM, no cursor), and
-# ffmpeg stamps each with the wall clock as it arrives, so the clip keeps
-# real time however many frames the capture manages per second. The raw
-# file keeps those wall-clock stamps (-copyts), so record_stop can cut the
-# clip to the action: from just before record_start returned to just after
+# Records the output from now until record_stop. `scoot record` holds one
+# ext-image-copy-capture session for the whole clip and writes a constant
+# 60 fps PPM stream timed by the compositor's own frame stamps, so the clip
+# plays at the speed it happened whatever the capture costs; a frame it
+# could not get in time repeats the one before and counts as a hitch.
+# ffmpeg encodes the stream losslessly enough to cut later. The raw file
+# starts when the recorder did (REC_T0), so record_stop can cut the clip
+# to the action: from just before record_start returned to just after
 # record_stop was called.
 record_start() { # name
   CLIP=$1 SKIP=""
@@ -934,10 +936,12 @@ record_start() { # name
   # state); only the recording is skipped.
   wanted "$CLIP" || { SKIP=1; return 0; }
   no_leaks
-  ( while :; do grim -t ppm - || exit 0; done ) 2>"$DIR/logs/rec-$CLIP.grim.log" |
-    ffmpeg -loglevel error -y -use_wallclock_as_timestamps 1 -f image2pipe -c:v ppm -i - \
-      -c:v libx264 -preset ultrafast -crf 8 -fps_mode passthrough -copyts "$RAW/$CLIP.mkv" \
-      >"$DIR/logs/rec-$CLIP.log" 2>&1 &
+  rm -f "$RAW/$CLIP.ppm" && mkfifo "$RAW/$CLIP.ppm"
+  ffmpeg -loglevel error -y -f image2pipe -framerate 60 -c:v ppm -i "$RAW/$CLIP.ppm" \
+    -c:v libx264 -preset ultrafast -crf 8 "$RAW/$CLIP.mkv" >"$DIR/logs/rec-$CLIP.log" 2>&1 &
+  ENC_PID=$!
+  REC_T0=$(date +%s.%N)
+  scoot record >"$RAW/$CLIP.ppm" 2>"$DIR/logs/rec-$CLIP.stats" &
   REC_PID=$!
   i=0; until [ -s "$RAW/$CLIP.mkv" ]; do
     i=$((i + 1)); [ $i -lt 100 ] || die "the recorder never started (see $DIR/logs/rec-$CLIP.log)"; pause 0.1
@@ -953,28 +957,34 @@ record_stop() {
   # launcher) were not running when record_start checked.
   no_leaks
   pause 0.6
-  # The capture loop ends when ffmpeg, its reader, goes.
-  pkill -INT -x ffmpeg 2>/dev/null || true
+  # SIGINT ends the recorder cleanly; ffmpeg then reads to the end and stops.
+  kill -INT "$REC_PID" 2>/dev/null || true
   wait "$REC_PID" 2>/dev/null || true
-  local raw=$RAW/$CLIP.mkv frames secs rate t0 from to
-  frames=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$raw")
-  # With -copyts the stamps are wall-clock: duration is the last frame's
-  # stamp, so the length is that less the first frame's.
-  t0=$(ffprobe -v error -show_entries format=start_time -of csv=p=0 "$raw")
-  secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$raw" | awk -v t="$t0" '{ printf "%.3f", $1 - t }')
-  rate=$(echo "$frames $secs" | awk '{ printf "%.1f", $1 / $2 }')
-  printf '%-15s %5s frames in %6.2f s: %5.1f captured frames/s\n' "$CLIP" "$frames" "$secs" "$rate" \
-    >>"$DIR/capture.txt"
-  if awk -v r="$rate" 'BEGIN { exit !(r < 50) }'; then
-    echo "promo-shots: $CLIP caught only $rate frames/s; its slides will stutter (not promo quality)" |
+  wait "$ENC_PID" 2>/dev/null || true
+  rm -f "$RAW/$CLIP.ppm"
+  local raw=$RAW/$CLIP.mkv stats frames fresh hitches secs rate from to
+  # "scoot record: wrote N frames of WxH at 60 fps: F fresh, R repeated, H hitches"
+  stats=$(grep '^scoot record: wrote' "$DIR/logs/rec-$CLIP.stats" | tail -n 1)
+  [ -n "$stats" ] || die "the recorder wrote no summary (see $DIR/logs/rec-$CLIP.stats)"
+  frames=$(echo "$stats" | sed -n 's/.*wrote \([0-9]*\) frames.*/\1/p')
+  fresh=$(echo "$stats" | sed -n 's/.*: \([0-9]*\) fresh.*/\1/p')
+  hitches=$(echo "$stats" | sed -n 's/.* \([0-9]*\) hitches.*/\1/p')
+  secs=$(awk -v f="$frames" 'BEGIN { printf "%.2f", f / 60 }')
+  rate=$(awk -v f="$fresh" -v s="$secs" 'BEGIN { printf "%.1f", (s > 0 ? f / s : 0) }')
+  printf '%-15s %5s frames in %6.2f s: %5s fresh (%4.1f/s), %3s hitches\n' \
+    "$CLIP" "$frames" "$secs" "$fresh" "$rate" "$hitches" >>"$DIR/capture.txt"
+  # A hitch is a frame one to three slots late on a moving screen: past
+  # a few, the motion visibly stutters.
+  if [ "$hitches" -gt 3 ]; then
+    echo "promo-shots: $CLIP had $hitches hitches; its motion stutters (not promo quality)" |
       tee -a "$DIR/capture.txt" >&2
   fi
-  # The action, 0.3 s before it and 0.5 s after: offsets from the first
-  # frame's wall-clock stamp.
-  from=$(awk -v a="$ACT_START" -v t="$t0" 'BEGIN { f = a - 0.3 - t; printf "%.3f", f < 0 ? 0 : f }')
-  to=$(awk -v e="$act_end" -v t="$t0" 'BEGIN { printf "%.3f", e + 0.5 - t }')
-  # Constant 60 fps H.264 (a frame repeats where nothing changed), then a
-  # looping GIF and WebP for places that take no video.
+  # The action, 0.3 s before it and 0.5 s after: offsets from when the
+  # recorder started.
+  from=$(awk -v a="$ACT_START" -v t="$REC_T0" 'BEGIN { f = a - 0.3 - t; printf "%.3f", f < 0 ? 0 : f }')
+  to=$(awk -v e="$act_end" -v t="$REC_T0" 'BEGIN { printf "%.3f", e + 0.5 - t }')
+  # Constant 60 fps H.264, then a looping GIF and WebP for places that
+  # take no video.
   ffmpeg -loglevel error -y -ss "$from" -to "$to" -i "$raw" -vf "fps=60,format=yuv420p" -c:v libx264 -preset slow \
     -crf 16 -movflags +faststart "$DIR/$CLIP.mp4"
   ffmpeg -loglevel error -y -i "$DIR/$CLIP.mp4" -vf \

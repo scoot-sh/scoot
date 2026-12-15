@@ -1518,9 +1518,12 @@ impl State {
             return;
         }
         self.timer_armed = true;
+        // On the grid the first frame waits for the next boundary, not a
+        // fixed 16 ms, so every frame of a burst stays on the grid.
+        let first = super::frame_grid::first_deadline(self.frame_grid.as_ref(), Instant::now());
         if let Err(error) = self
             .loop_handle
-            .insert_source(Timer::from_duration(FRAME_INTERVAL), frame_tick)
+            .insert_source(Timer::from_deadline(first), frame_tick)
         {
             // Rendering and wait-idle both depend on this timer, so a failure is logged
             // loudly even with no Result to return.
@@ -1530,7 +1533,14 @@ impl State {
     }
 }
 
-fn frame_tick(_now: std::time::Instant, _metadata: &mut (), state: &mut State) -> TimeoutAction {
+pub(super) fn frame_tick(
+    _now: std::time::Instant,
+    _metadata: &mut (),
+    state: &mut State,
+) -> TimeoutAction {
+    if let Some(grid) = &mut state.frame_grid {
+        grid.begin_tick(Instant::now());
+    }
     state.render();
     // Right after the render, so a capture gets the frame just drawn. Not part of
     // the re-arm decision: keeping the timer alive for a waiting capture would
@@ -1561,7 +1571,7 @@ fn frame_tick(_now: std::time::Instant, _metadata: &mut (), state: &mut State) -
         || look_settling
         || reload_wait_settling
     {
-        TimeoutAction::ToDuration(FRAME_INTERVAL)
+        super::frame_grid::rearm(state.frame_grid.as_ref(), Instant::now())
     } else {
         state.timer_armed = false;
         TimeoutAction::Drop

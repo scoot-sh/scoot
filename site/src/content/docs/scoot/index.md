@@ -76,6 +76,9 @@ session is up ([Starting a session](#starting-a-session)). `scoot
 
 `scoot msg REQUEST` is the remote-control client. Everything under
 `REQUEST` is documented in [scoot msg](../msg/index.md), not duplicated here.
+`scoot record [--output NAME]` records an output of the running session
+as 60 fps video on stdout ([Recording a headless
+session](./backends.md#recording-a-headless-session)).
 
 ### Starting a session
 

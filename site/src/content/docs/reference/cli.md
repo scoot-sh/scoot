@@ -32,7 +32,7 @@ For one client verb, use `scoot msg help <verb>`, not `scoot msg
 | Binary | `help` topics | JSON carries |
 |---|---|---|
 | `scoot msg` | `requests`, `actions`, `exit-codes`, `environment`; `help <verb>` prints one verb's row | requests (syntax, description, example, reply shape), actions (name, args, description), exit codes, environment |
-| `scoot` | `config` plus the client's topics via `scoot msg help ...` | backends (flags with what each takes and its default), the client document embedded, config sections |
+| `scoot` | `config` plus the client's topics via `scoot msg help ...` | backends (flags with what each takes and its default), `record` (its usage and flag), the client document embedded, config sections |
 | `scootbar` | `daemon`, `msg` | commands, daemon flags (types and defaults), msg commands, the modules in this build with their actions, exit codes, environment |
 | `scootbg` | one per command (`daemon`, `set`, `clear`, `query`, `version`, `kill`, `apply-config`) | commands, `set`'s modes and filters, exit codes, environment |
 
@@ -45,7 +45,7 @@ compositor going away), `2` for a usage error.
 | Binary | Reads |
 |---|---|
 | `scoot`, `scoot msg` | `SCOOT_SOCKET` (else `$XDG_RUNTIME_DIR/scoot.sock`); `XDG_RUNTIME_DIR` must exist |
-| `scoot` | also `XDG_CONFIG_HOME`, the caller's `WAYLAND_DISPLAY` for `--nested`, and `SCOOT_RENDERER` (`cpu`, `gpu` or `auto`: used when `--renderer` is absent, over the config file's `[renderer] backend`) |
+| `scoot` | also `XDG_CONFIG_HOME`, the caller's `WAYLAND_DISPLAY` for `--nested` and `scoot record`, and `SCOOT_RENDERER` (`cpu`, `gpu` or `auto`: used when `--renderer` is absent, over the config file's `[renderer] backend`) |
 | `scootbar` | `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME` (for `bar.toml`) |
 | `scootbg` | `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XDG_STATE_HOME` (for its profiles) |
 

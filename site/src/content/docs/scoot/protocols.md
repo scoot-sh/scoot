@@ -618,6 +618,8 @@ grim -t ppm - | ...           # or to stdout
 ```
 
 `scoot msg screenshot` is the separate, owner-only IPC path an agent uses.
+To record video, use [`scoot record`](./backends.md#recording-a-headless-session),
+which keeps one capture session open and writes 60 fps.
 
 - **Outputs only.** Each output is captured from its own framebuffer. A
   single window cannot be captured on its own, so DMS's window thumbnails
@@ -630,6 +632,9 @@ grim -t ppm - | ...           # or to stdout
   `buffer_constraints` so the client reallocates.
 - **The first capture is served on the next frame; later ones wait for the
   screen to change**, so a live preview of a still desktop costs nothing.
+- **`presentation_time` under `--headless` is the frame's 60 Hz grid
+  time**, so consecutive frames are exactly 1/60 s apart. Elsewhere it is
+  the time of the copy.
 - **Captures show rounded corners** when `[appearance] corner_radius` is set.
 - **Per client: one outstanding capture per session, 16 frame objects, 32
   sessions.** A 33rd session is created stopped (destroy one and the next is

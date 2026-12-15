@@ -16,6 +16,7 @@ pub const BACKEND_USAGE: &str = "\
     scoot --print-default-config [--write]
     scoot --version
     scoot look COMMAND [--json]
+    scoot record [--output NAME]
     scoot msg REQUEST
     scoot msg --help [--json]
     scoot msg help [TOPIC|VERB|--json]
@@ -199,6 +200,7 @@ pub fn usage() -> String {
         \x20   scoot msg screenshot --out /tmp/shot.png\n\
         \x20   scoot look list\n\
         \x20   scoot look apply linen\n\
+        \x20   scoot record | ffmpeg -f image2pipe -c:v ppm -framerate 60 -i - clip.mp4\n\
         ",
     );
     text.push_str("\nEXIT CODES:\n");
@@ -451,6 +453,7 @@ fn json_value() -> serde_json::Value {
                 .collect::<Vec<_>>(),
         ),
     );
+    root.insert("record".into(), record_json());
     root.insert(
         "config_sections".into(),
         serde_json::Value::from(
@@ -696,6 +699,14 @@ pub enum Command {
         write: bool,
     },
     Compositor(CompositorOptions),
+    /// `scoot record [--output NAME]`: record one output of the running
+    /// session to stdout as a constant 60 fps PPM stream (see `record.rs`).
+    /// A Wayland client of the session, not an IPC request: it speaks
+    /// `ext-image-copy-capture-v1` like any recorder would.
+    Record {
+        /// The `wl_output` name to record; the first output when `None`.
+        output: Option<String>,
+    },
     /// `scoot look ...`: list, inspect and atomically swap looks. Parsed
     /// through the `scootctl` library crate's `look` module, never
     /// reimplemented here, so there is exactly one grammar -- like `msg`.
@@ -849,6 +860,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, Error> 
         Some("--tty") => compositor(args, false, true).map(Command::Compositor),
         Some("msg") => msg_alias(args.collect()),
         Some("look") => look_alias(args.collect()),
+        Some("record") => record(args),
         Some(other) => Err(hinted(
             "argument",
             other.to_owned(),
@@ -860,12 +872,54 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, Error> 
                 "--print-default-config",
                 "msg",
                 "look",
+                "record",
                 "--help",
                 "help",
             ],
             "scoot --help",
         )),
     }
+}
+
+/// `scoot record` in the `--help --json` document: its usage and its one
+/// flag, in the same shape as a backend's flags.
+fn record_json() -> serde_json::Value {
+    serde_json::json!({
+        "usage": "scoot record [--output NAME]",
+        "about": "record one output of the running session as a 60 fps PPM stream on stdout",
+        "flags": [{
+            "flag": "--output",
+            "takes": "NAME",
+            "default": "the first output",
+        }],
+    })
+}
+
+/// `scoot record [--output NAME]`. `--help` shows the main help, where
+/// `record` has its usage line and an example.
+fn record(mut args: impl Iterator<Item = String>) -> Result<Command, Error> {
+    let mut output = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Ok(Command::Help(HelpPage::Main)),
+            "--output" => match args.next() {
+                Some(name) => output = Some(name),
+                None => return Err(Error::Missing("an output name after --output")),
+            },
+            other if other.starts_with("--output=") => {
+                output = Some(other["--output=".len()..].to_owned());
+            }
+            other => {
+                return Err(hinted(
+                    "flag",
+                    other.to_owned(),
+                    &["--output", "--help"],
+                    "scoot --help",
+                ));
+            }
+        }
+    }
+    Ok(Command::Record { output })
 }
 
 /// `scoot help` / `scoot --help`, optionally followed by one topic, client
@@ -1171,6 +1225,63 @@ mod tests {
     #[test]
     fn no_arguments_prints_help() {
         assert_eq!(parse_args(&[]), Ok(Command::Help(HelpPage::Main)));
+    }
+
+    #[test]
+    fn record_with_no_flags_records_the_first_output() {
+        assert_eq!(
+            parse_args(&["record"]),
+            Ok(Command::Record { output: None })
+        );
+    }
+
+    #[test]
+    fn record_output_names_the_output_to_record() {
+        assert_eq!(
+            parse_args(&["record", "--output", "headless-2"]),
+            Ok(Command::Record {
+                output: Some("headless-2".into())
+            })
+        );
+        assert_eq!(
+            parse_args(&["record", "--output=headless-2"]),
+            Ok(Command::Record {
+                output: Some("headless-2".into())
+            })
+        );
+    }
+
+    #[test]
+    fn record_refuses_a_missing_output_name_or_an_unknown_flag() {
+        assert_eq!(
+            parse_args(&["record", "--output"]),
+            Err(Error::Missing("an output name after --output"))
+        );
+        assert!(matches!(
+            parse_args(&["record", "--outptu", "x"]),
+            Err(Error::Hinted { .. } | Error::Unknown(_))
+        ));
+        assert!(parse_args(&["record", "--output", "a", "extra"]).is_err());
+    }
+
+    #[test]
+    fn record_help_shows_the_main_help() {
+        assert_eq!(
+            parse_args(&["record", "--help"]),
+            Ok(Command::Help(HelpPage::Main))
+        );
+    }
+
+    #[test]
+    fn the_help_json_describes_record_and_its_flag() {
+        let document = json_value();
+        assert_eq!(document["record"]["usage"], "scoot record [--output NAME]");
+        assert_eq!(document["record"]["flags"][0]["flag"], "--output");
+    }
+
+    #[test]
+    fn the_main_help_names_record() {
+        assert!(usage().contains("scoot record [--output NAME]"));
     }
 
     #[test]
