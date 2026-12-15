@@ -108,9 +108,9 @@ devenv shell -- scripts/smoke-test.sh   # MODE=--nested under a host compositor
 scootbar and scootbg: `crates/scootbar/TESTING.md`,
 `crates/scootbg/TESTING.md`.
 
-- **nextest is the runner** (user, 2026-09-19). CI runs one-process
-  `cargo test` in the merge queue (for the changed packages), on main,
-  nightly and dispatch, never on PRs. A queue group, main or nightly that
+- **nextest is the runner** (user, 2026-09-19). CI's gated one-process
+  `cargo test` pass runs in the merge queue (for the changed packages), on
+  main, nightly and dispatch, not on PRs. A queue group, main or nightly that
   fails it on a commit whose PR was green has a shared-process bug, not a
   flake; `cargo test` on the branch reproduces it.
 - A test that writes a script or binary and then runs it writes it with

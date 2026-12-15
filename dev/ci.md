@@ -31,11 +31,12 @@ side so a run costs the longest job, not the sum:
   dependent fails the run, so the filters cannot rot. An unknown path runs
   everything.
 
-PRs run nextest only. The one-process `cargo test` pass
+The one-process `cargo test` pass
 (`scripts/ci-cargo-test`, gated by `SCOOT_CI_ONE_PROCESS_TESTS`) runs in
 the merge queue, on pushes to main, nightly (04:23 UTC) and on dispatch.
-PRs skip it because it was several minutes of each Linux job on the PR
-critical path. In the queue it runs only in the jobs the `changes` job
+PRs skip it, because it was several minutes of each Linux job on the PR
+critical path. (`scootgreet` and `scootlock` call `cargo test` directly,
+outside the gate, so they run it on every event, PRs included.) In the queue it runs only in the jobs the `changes` job
 marked changed, so a docs-only group runs no cargo test, and a test that
 only breaks when it shares a process blocks the merge instead of turning
 main red.
@@ -50,11 +51,15 @@ last job end):
 | `linux-xwayland` | 15.0 min | 24.5 min |
 | `linux-minimal` | 15.2 min | 19.5 min |
 | `scootbar-test` | 10.9 min | 14.7 min |
+| `scootlaunch` | 6.5 min | 9.6 min |
+| `scootnotify` | 8.2 min | 9.8 min |
 | whole run, compositor change | 22.6 min | 27.9 min |
 
 A compositor group should therefore take about 28 min in the queue
-instead of 23. Groups that touch only a client crate grow by that crate's
-one-process step (`scootbar-test` about 4 min, the others 1-3).
+instead of 23. A `scootbar` change also runs the compositor jobs (the
+classify job sets `scoot` for it), so it costs the same. A group that
+touches only an isolated client, such as `scootlaunch` or `scootnotify`,
+grows by that job's one-process step, about 2-3 min.
 
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
 the nightly has its own group so it cannot displace a push run. Caches save
