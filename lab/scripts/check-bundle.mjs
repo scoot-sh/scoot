@@ -119,8 +119,10 @@ const https = (v) => typeof v === "string" && /^https:\/\/[^\s]+$/.test(v)
 /**
  * The covers' credits checked against their files in `dir`: the sha256 of
  * every entry that checks out (the only cover bytes the bundle may carry),
- * and one error per entry that does not. `credits` defaults to
- * `dir`/credits.json; a missing or unreadable file is an error, not a throw.
+ * one error per entry that does not, and the credits it checked (null when
+ * unreadable), so the notices are built from the same read. `credits`
+ * defaults to `dir`/credits.json; a missing or unreadable file is an error,
+ * not a throw.
  */
 export function coverCredits(dir = COVERS_DIR, credits) {
   const hashes = new Set()
@@ -129,11 +131,11 @@ export function coverCredits(dir = COVERS_DIR, credits) {
     try {
       credits = JSON.parse(readFileSync(join(dir, "credits.json"), "utf8"))
     } catch (err) {
-      return { hashes, errors: [`${join(dir, "credits.json")}: cannot read (${err instanceof Error ? err.message : String(err)})`] }
+      return { hashes, credits: null, errors: [`${join(dir, "credits.json")}: cannot read (${err instanceof Error ? err.message : String(err)})`] }
     }
   }
   const photos = Array.isArray(credits?.photos) ? credits.photos : null
-  if (!photos) return { hashes, errors: ["credits.json: no photos list"] }
+  if (!photos) return { hashes, credits, errors: ["credits.json: no photos list"] }
   for (const [i, p] of photos.entries()) {
     const at = `credits.json photos[${i}] ${typeof p?.file === "string" ? p.file : "?"}`
     const bad = []
@@ -163,7 +165,7 @@ export function coverCredits(dir = COVERS_DIR, credits) {
     }
     hashes.add(sum)
   }
-  return { hashes, errors }
+  return { hashes, credits, errors }
 }
 
 /**
