@@ -171,6 +171,9 @@ button {
 .l-field {
   position: relative;
   display: grid;
+  /* Packed at the top: beside a field whose help makes the row taller,
+     the label and control still line up with their neighbor's. */
+  align-content: start;
   gap: 6px;
   min-width: 0;
 }
@@ -183,8 +186,7 @@ button {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.l-error:empty,
-.l-help {
+.l-error:empty {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -192,30 +194,15 @@ button {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* The token's help (the control's description): a card under the field
-   while it has focus or the pointer is on its label. */
-.l-field:focus-within > .l-help,
-.l-label-row:hover ~ .l-help {
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 10;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip-path: none;
-  white-space: normal;
-  margin: 6px 0 0;
-  padding: 9px 12px;
-  border-radius: 12px;
-  background: var(--lab-glass-strong);
-  backdrop-filter: blur(28px) saturate(1.5);
-  -webkit-backdrop-filter: blur(28px) saturate(1.5);
-  box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.75);
-  color: var(--lab-text);
-  font-size: 12.5px;
-  line-height: 1.45;
-  pointer-events: none;
+/* The token's help (the control's description): a quiet line under the
+   control, always there, so it covers no other row and showing it moves
+   none. */
+.l-help {
+  margin: -2px 0 0;
+  color: var(--lab-faint);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .l-label-row {
   display: flex;
