@@ -8,8 +8,7 @@ license.workspace = true
 publish = false
 
 # Linux only, like scootbar, scootnotify and scootui: the panel speaks
-# layer-shell and exclusive keyboard, and never runs on a Mac (the macOS
-# CI job leaves it out with the other Linux-only crates).
+# layer-shell and exclusive keyboard, and never runs on a Mac.
 [dependencies]
 # Panic-free printing behind the binary's own name, shared with the
 # other shell apps instead of a third copy.
