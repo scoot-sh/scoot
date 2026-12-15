@@ -827,21 +827,26 @@ impl State {
     /// How far `output`'s tiled windows are drawn from their targets at `now`.
     /// Zero (one `Option` test) while no swipe or settle is on it.
     pub(super) fn gesture_shift(&self, output: Option<OutputId>) -> i32 {
+        self.gesture_shift_at(output, Instant::now())
+    }
+
+    /// [`State::gesture_shift`] at `now`: the frame clock, when a frame draws.
+    pub(super) fn gesture_shift_at(&self, output: Option<OutputId>, now: Instant) -> i32 {
         match (self.gestures.output, output) {
             (Some(owner), Some(asked)) if owner == asked => {
-                self.gestures.offset(Instant::now()).round() as i32
+                self.gestures.offset(now).round() as i32
             }
             _ => 0,
         }
     }
 
-    /// Per-frame upkeep: lands a finished settle, drops a swipe whose output
-    /// or session went away. Returns whether the next frame is needed.
-    pub(super) fn gesture_tick(&mut self) -> bool {
+    /// Per-frame upkeep at the frame clock `now`, the moment the frame drew
+    /// the strip at: lands a finished settle, drops a swipe whose output or
+    /// session went away. Returns whether the next frame is needed.
+    pub(super) fn gesture_tick(&mut self, now: Instant) -> bool {
         let Some(output) = self.gestures.output else {
             return false;
         };
-        let now = Instant::now();
         if self.session_lock.is_locked() || self.world.usable_area(output).is_none() {
             self.gesture_abort();
             return false;
