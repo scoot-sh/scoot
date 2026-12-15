@@ -1447,11 +1447,16 @@ EOF
     # preview of the look just left reverts to it.
     before="$("$SCOOT" look current --state "$state" --socket "$socket" | head -1)"
     before_name="${before%% *}"
+    # Each apply below is timed: the preview's revert is one more apply,
+    # so the wait for it is bounded by what applies cost on this box.
+    local t0 next_ms preview_ms
+    t0=$(date +%s%N)
     if ! "$SCOOT" look next --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
         echo "BUG: look next failed:"
         cat "$dir/apply.out"
         return 1
     fi
+    next_ms=$((($(date +%s%N) - t0) / 1000000))
     stepped="$("$SCOOT" look current --state "$state" --socket "$socket" | head -1)"
     stepped_name="${stepped%% *}"
     if [ "$stepped_name" = "$before_name" ]; then
@@ -1463,22 +1468,46 @@ EOF
         return 1
     fi
     echo "ok: next stepped from $before_name to $stepped_name"
-    if ! "$SCOOT" look apply "$before_name" --for 2 --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
+    local preview_secs=2
+    t0=$(date +%s%N)
+    if ! "$SCOOT" look apply "$before_name" --for "$preview_secs" --state "$state" --socket "$socket" >"$dir/apply.out" 2>&1; then
         echo "BUG: preview apply failed:"
         cat "$dir/apply.out"
         return 1
     fi
+    preview_ms=$((($(date +%s%N) - t0) / 1000000))
+    # The detached reverter's clock starts before the preview's apply
+    # returns; it sleeps the delay, then runs one full apply back. So the
+    # revert lands within the delay plus one apply. The bound doubles the
+    # slowest apply seen here (a loaded box varies run to run) and adds
+    # 5 s for the reverter's start and `look current` itself. Polling,
+    # not a fixed sleep: a fast box moves on as soon as it lands.
+    t0=$(date +%s%N)
     if ! "$SCOOT" look current --state "$state" | grep -q "$before_name"; then
         echo "BUG: current does not name the preview"
         return 1
     fi
-    sleep 5
-    if ! "$SCOOT" look current --state "$state" | grep -q "^$stepped_name"; then
-        echo "BUG: the preview did not revert to $stepped_name:"
+    local slowest_ms=$((next_ms > preview_ms ? next_ms : preview_ms))
+    local bound_ms=$((preview_secs * 1000 + 2 * slowest_ms + 5000))
+    local waited_ms reverted=0
+    while :; do
+        if "$SCOOT" look current --state "$state" | grep -q "^$stepped_name"; then
+            reverted=1
+        fi
+        waited_ms=$((($(date +%s%N) - t0) / 1000000))
+        if [ "$reverted" = 1 ] || [ "$waited_ms" -ge "$bound_ms" ]; then
+            break
+        fi
+        sleep 0.2
+    done
+    local timing
+    timing="after $((waited_ms / 1000)).$((waited_ms % 1000 / 100))s (bound $((bound_ms / 1000)).$((bound_ms % 1000 / 100))s: ${preview_secs}s delay, applies took ${next_ms}ms and ${preview_ms}ms)"
+    if [ "$reverted" != 1 ]; then
+        echo "BUG: the preview did not revert to $stepped_name $timing:"
         "$SCOOT" look current --state "$state" || true
         return 1
     fi
-    echo "ok: the preview reverted after its delay"
+    echo "ok: the preview reverted to $stepped_name $timing"
 }
 if [ "${SMOKE_SKIP_LOOKS:-}" = 1 ]; then
     # Packaging proof containers install to /usr/bin, where the system's
