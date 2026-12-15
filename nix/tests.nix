@@ -1835,6 +1835,14 @@ let
     look = "evergreen";
   };
   isUnfree = drv: lib.any (l: !(l.free or true)) (lib.toList (drv.meta.license or [ ]));
+  # The docs site's licences and the one unfree licence the flake allows
+  # for it (nix/lib/allow-unsplash-only.nix).
+  unsplashLicense = import ./lib/look-addon-licenses.nix { inherit lib; } "Unsplash";
+  allowUnsplashOnly = import ./lib/allow-unsplash-only.nix { inherit lib; };
+  withLicense = license: {
+    pname = "x";
+    meta.license = license;
+  };
   lookItem = (import ./lib/look-shipped.nix { inherit lib; }).lookItem;
   osOverlaid = evalNixosWithRealLook [ ./modules/nixos.nix ] overlaid { enable = true; };
   # The opt-in through the overlay: the daemon switch with the flake's
@@ -7522,11 +7530,66 @@ let
         assert (builtins.tryEval unfreeOverlaid.scoot-look-evergreen.drvPath).success;
         true
       )
-      # ...never a `packages` output, and no `packages` output is unfree:
-      # the default package set (and the ISO built from it) stays free.
+      # ...never a `packages` output, and the only unfree `packages`
+      # output is the docs site (below): the default package set (and the
+      # ISO built from it) stays free.
       (
         assert !(built ? scoot-look-evergreen);
-        assert !(lib.any isUnfree (lib.attrValues built));
+        assert lib.attrNames (lib.filterAttrs (_: isUnfree) built) == [ "docs-site" ];
+        true
+      )
+      # The docs site declares every licence it carries: MIT, the shipped
+      # looks' wallpaper licences and the Unsplash License of the evergreen
+      # screenshots (NOTICE), so nixpkgs counts it unfree, redistributable.
+      (
+        assert
+          lib.sort lib.lessThan (map (l: l.shortName) (lib.toList built.docs-site.meta.license))
+          == lib.sort lib.lessThan [
+            lib.licenses.mit.shortName
+            lib.licenses.cc-by-40.shortName
+            lib.licenses.cc0.shortName
+            unsplashLicense.shortName
+          ];
+        assert builtins.elem unsplashLicense (lib.toList built.docs-site.meta.license);
+        assert isUnfree built.docs-site;
+        assert lib.all (l: l.redistributable or true) (lib.toList built.docs-site.meta.license);
+        true
+      )
+      # ...and still evaluates from the flake with no `allowUnfree`: the
+      # flake allows exactly that licence for it, so CI's Docs site job, the
+      # deploy and `nix flake check` build it as before. The lab it serves
+      # stays free.
+      (
+        assert (builtins.tryEval built.docs-site.drvPath).success;
+        assert (builtins.tryEval built.docs-site.lab.drvPath).success;
+        assert !(isUnfree built.docs-site.lab);
+        true
+      )
+      # The allowance is the Unsplash License alone: any other unfree
+      # licence, alone or beside it, is refused.
+      (
+        assert allowUnsplashOnly (withLicense unsplashLicense);
+        assert allowUnsplashOnly (withLicense [
+          lib.licenses.mit
+          unsplashLicense
+        ]);
+        assert !(allowUnsplashOnly (withLicense lib.licenses.unfreeRedistributable));
+        assert !(allowUnsplashOnly (withLicense lib.licenses.unfree));
+        assert
+          !(allowUnsplashOnly (withLicense [
+            unsplashLicense
+            lib.licenses.unfreeRedistributable
+          ]));
+        # A look-alike with Unsplash's name but other terms is not it.
+        assert !(allowUnsplashOnly (withLicense (unsplashLicense // { redistributable = false; })));
+        true
+      )
+      # Built from a package set without the allowance (nixpkgs' default
+      # config), the docs site is refused like any unfree package.
+      (
+        assert
+          !(builtins.tryEval (pkgs.callPackage ./docs-site.nix { design-lab = built.docs-site.lab; }).drvPath)
+          .success;
         true
       )
       # ...never a shipped look: the module default (every shipped look)
@@ -7553,7 +7616,8 @@ let
       # A home-manager user who adds evergreen beside a shipped look and
       # picks it: every assertion holds and the declared look is evergreen.
       # Linux only, like the desktop pins: it turns the desktop on, whose
-      # assertions fail on Darwin (CI's aarch64-darwin run).
+      # assertions fail on Darwin (the local-only aarch64-darwin
+      # `nix flake check` run).
       (
         assert allAssertionsHold hmAddon.config;
         assert hmAddon.config.programs.scoot.look == "evergreen";

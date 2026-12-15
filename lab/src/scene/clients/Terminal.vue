@@ -64,7 +64,7 @@ const commits = [
           </div>
         </div>
         <div class="ff-info">
-          <div><b style="color: var(--c4)">steve</b>@<b style="color: var(--c4)">nixos</b></div>
+          <div><b style="color: var(--c4)">you</b>@<b style="color: var(--c4)">nixos</b></div>
           <div class="muted">-----------</div>
           <div v-for="[k, v] in info" :key="k" class="ff-line">
             <b style="color: var(--c4)">{{ k }}</b>: {{ v }}

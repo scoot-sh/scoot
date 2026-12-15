@@ -45,6 +45,10 @@
   design-lab,
 }:
 
+let
+  # The add-on look whose screenshots the site shows (NOTICE).
+  evergreenCredits = builtins.fromJSON (builtins.readFile ../addons/looks/evergreen/credits.json);
+in
 stdenv.mkDerivation (finalAttrs: {
   pname = "scoot-docs-site";
   # Keep in step with site/package.json.
@@ -114,9 +118,19 @@ stdenv.mkDerivation (finalAttrs: {
     description = "scoot documentation site (Astro Starlight, with llms.txt)";
     homepage = "https://github.com/scoot-sh/scoot";
     # MIT, plus the licenses of the third-party wallpapers it carries
-    # (afterglow's and linen's, NOTICE). Not yet named: the Unsplash
-    # License of the photo two of its screenshots show (evergreen, NOTICE).
-    license = [ lib.licenses.mit ] ++ import ./lib/look-wallpaper-licenses.nix { inherit lib; };
+    # (afterglow's and linen's, NOTICE), plus the licence of the photo two
+    # of its screenshots show (evergreen's, read from its credits.json:
+    # the Unsplash License, which nixpkgs counts unfree but
+    # redistributable). The flake builds this package from a package set
+    # that allows that one licence (nix/lib/allow-unsplash-only.nix);
+    # from any other package set, nixpkgs refuses it unless allowed.
+    license = [
+      lib.licenses.mit
+    ]
+    ++ import ./lib/look-wallpaper-licenses.nix { inherit lib; }
+    ++ [
+      (import ./lib/look-addon-licenses.nix { inherit lib; } evergreenCredits.license)
+    ];
     platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };
 })

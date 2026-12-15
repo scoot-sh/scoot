@@ -236,6 +236,10 @@ jobs:
   #                                           a look-only change runs it;
   #                                           every other `docs/*` path
   #                                           still runs nothing here).
+  #   crates/scootui/src/surface.rs, looks/*  -> docs-site=true as well (the
+  #                                           look-tokens check in that job
+  #                                           reads the surface constants
+  #                                           and the flagship looks).
   #   lab/* (the design lab, except *.md)    -> lab=true (lab job: typecheck,
   #                                           vitest, build, the browser
   #                                           checks (WebMCP, Generate,
@@ -735,10 +739,24 @@ jobs:
                   scootlaunch=true
                   scootnotify=true
                   scootlock=true ;;
+                # The docs site's token file reads scootui's surface
+                # constants (site/scripts/look-tokens.py --check, in the
+                # docs-site job): a change runs that job too, besides the
+                # lab's twins and every scootui consumer below. Before the
+                # next arm, which it would otherwise fall to.
+                crates/scootui/src/surface.rs)
+                  scootbg=true
+                  scoot=true
+                  scootbar=true
+                  scootlaunch=true
+                  scootnotify=true
+                  scootlock=true
+                  lab=true
+                  docs_site=true ;;
                 # The files the design lab's twins read (lab/tests/
                 # surface.test.ts, auth.test.ts, auth-text.test.ts): a
                 # change runs the lab too, besides every scootui consumer.
-                crates/scootui/src/surface.rs | crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs)
+                crates/scootui/src/surface/* | crates/scootui/src/bound_text.rs)
                   scootbg=true
                   scoot=true
                   scootbar=true
@@ -1042,6 +1060,16 @@ jobs:
       # build.
       - name: regreet.css card-scope gate (no bare `frame` rules)
         run: sh scripts/check-regreet-css-scope.sh
+
+      # The site's colors, radii and spacing are generated from the
+      # flagship looks and scootui's surface constants: fail when
+      # site/src/styles/look-tokens.css is stale or a derived text color
+      # misses AA, and pin the generator and custom.css's token-only rule.
+      # Plain Python 3.11+, before nix, so it fails fast.
+      - name: Site look tokens (fresh, AA, custom.css uses only tokens)
+        run: |
+          python3 site/scripts/look-tokens.py --check
+          python3 site/scripts/test-look-tokens.py
 
       - uses: DeterminateSystems/nix-installer-action@v23
 

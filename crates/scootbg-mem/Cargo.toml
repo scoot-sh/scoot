@@ -7,8 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
-# Linux only, like the daemons it serves (`src/lib.rs` says so on any
-# other target; the macOS CI job leaves it out).
+# Linux only, like the daemons it serves: `src/lib.rs` stops a build for
+# any other target with a `compile_error!` that says so.
 #
 # `rustix` with its `linux_raw` backend (the default on Linux): raw syscalls,
 # no `libc` crate and no C. `mm` for the allocator's and the shm buffer's
