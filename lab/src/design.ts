@@ -55,6 +55,27 @@ function themeOf(slot: Slot): Theme | null {
 
 export { sceneHash }
 
+/** What a picture change dropped from a look: the credits and license that described the old picture. */
+export interface DroppedCredits {
+  dropped: string[]
+  license?: string
+}
+
+/**
+ * Drop a look's `credits` and `license` in place: they described the
+ * picture a change just replaced (a photographer's credit, the photo's
+ * licence), as resolved.rs drops them when a child look sets [wallpaper]
+ * without stating its own. Returns what went, or null when there was none.
+ */
+function dropPictureCredits(look: Look): DroppedCredits | null {
+  const credits = look.credits
+  const license = look.license
+  if (!credits?.length && license === undefined) return null
+  delete look.credits
+  delete look.license
+  return { dropped: credits ? [...credits] : [], ...(license !== undefined ? { license } : {}) }
+}
+
 // --- compose ---------------------------------------------------------------------
 
 /**
@@ -122,6 +143,9 @@ function composeInto(spec: unknown, s: Slot) {
   const lock = hasOwn(t.look.apps, LOCK_APP) ? t.look.apps[LOCK_APP] : undefined
   const side = lock && hasOwn(lock, LOCK_TEXT_SIDE) ? lock[LOCK_TEXT_SIDE] : undefined
   const old = showsScene(t.look, t.basePreset) ? t.look.lab!["wallpaper-scene"]! : null
+  // Only an image had anything to credit: a solid color (a clean start's)
+  // is no picture, and the look's own license (the seeds' MIT) stays.
+  const hadImage = t.look.wallpaper?.image !== undefined
   const keep = !!old && (old.composition ?? "right") === (v.spec.composition ?? "right")
   const drop = side !== undefined && !keep
   const err =
@@ -130,6 +154,9 @@ function composeInto(spec: unknown, s: Slot) {
     setToken("wallpaper.image", file, s) ??
     setToken("wallpaper.mode", "fill", s)
   if (err) return fail(err)
+  // So do the look's credits and license, by the same rule: a generated
+  // scene has no photographer, and the old picture's licence is not its.
+  const credits = keep || !hadImage ? null : dropPictureCredits(target(s)!.look)
   state.uploads[file] = svgDataUrl(r.svg)
   return {
     ok: true as const,
@@ -140,6 +167,8 @@ function composeInto(spec: unknown, s: Slot) {
     subjects: r.subjects.map(({ type, x, y }) => ({ type, x: Math.round(x), y: Math.round(y) })),
     // The look's [apps.scootlock] text-side this compose dropped, if any.
     ...(drop ? { textSide: { dropped: String(side) } } : {}),
+    // The look's credits and license this compose dropped, if any.
+    ...(credits ? { credits } : {}),
   }
 }
 
@@ -170,6 +199,43 @@ function atomically<R extends { ok: boolean }>(fn: () => R): R | Fail {
     undo()
     return fail(`nothing changed: ${(e as Error)?.message ?? String(e)}`)
   }
+}
+
+/**
+ * setToken for the editor's fields, with what the picture's credits need:
+ * a `wallpaper.image` that names another file, or a `wallpaper.color` (or
+ * a cleared image) that replaces an image, drops the look's credits and
+ * license, which described the old picture (as uploadWallpaper does). A
+ * color changed under no image keeps them. Every other path is setToken's.
+ * Returns why it was refused, or null.
+ */
+export function setLookToken(path: string, raw: unknown, slot: Slot = "a"): string | null {
+  const before = target(slot)?.look.wallpaper?.image
+  const err = setToken(path, raw, slot)
+  if (err || (path !== "wallpaper.image" && path !== "wallpaper.color")) return err
+  const look = target(slot)!.look
+  if (look.wallpaper?.image !== before && (before !== undefined || look.wallpaper?.image !== undefined)) dropPictureCredits(look)
+  return null
+}
+
+/**
+ * Make an image the user picked (its page URL, an object or data: URL) the
+ * slot's wallpaper, under its file name made safe. It replaces the picture,
+ * so the look's credits and license, which described the old one, go: the
+ * user states their own photo's, if they want them in the look.
+ */
+export function uploadWallpaper(name: string, url: string, slot: unknown = "a") {
+  const s = slotOf(slot)
+  if (!s) return fail('slot must be "a" or "b"')
+  if (!target(s)) return fail("no look B: turn compare on first")
+  const file = name.replace(/[^A-Za-z0-9._-]/g, "-")
+  return atomically(() => {
+    const err = setToken("wallpaper.image", file, s)
+    if (err) return fail(err)
+    state.uploads[file] = url
+    dropPictureCredits(target(s)!.look)
+    return { ok: true as const, file }
+  })
 }
 
 // --- generate ----------------------------------------------------------------------
@@ -227,6 +293,14 @@ export function seededLook(seeds: { base: string; accent: string; contrast?: num
   const { look, surfaces } = generateFromSeeds({ base: seeds.base, accent: seeds.accent, contrast: seeds.contrast ?? 60 }, current.name, current)
   look.title = current.title
   look.description = current.description
+  // A repaint keeps the picture, so it keeps the license that covers it
+  // (afterglow's "MIT AND CC-BY-4.0", not the seeds' "MIT" alone), and the
+  // credits with it (generateFromSeeds keeps those from `current`): never
+  // a credit beside a license that is not the one it came with.
+  if (current.wallpaper?.image !== undefined || current.credits?.length) {
+    if (current.license !== undefined) look.license = current.license
+    else delete look.license
+  }
   // Drop app color overrides that would fight the new palette.
   for (const table of Object.values(look.apps)) for (const k of Object.keys(table)) if (/color|^colors\./.test(k)) delete table[k]
   // generateFromSeeds sets every palette role, so background, accent and hover are there.
@@ -384,7 +458,9 @@ export function generateLook(opts: unknown) {
     if (look.wallpaper) look.wallpaper.fill = look.palette.background
     if (!v?.spec && look.wallpaper?.image) {
       // The base's wallpaper file is the base's; a clean start has none.
+      // The solid color replaces the picture, so its credits and license go.
       setToken("wallpaper.color", look.palette.background, "a")
+      dropPictureCredits(state.look)
     }
     const composed = v?.spec ? composeInto(v.spec, "a") : null
     if (composed && !composed.ok) return composed

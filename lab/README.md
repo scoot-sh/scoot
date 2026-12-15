@@ -736,8 +736,21 @@ and counterweights treat every subject alike.
 scene over a look drops the look's `[apps.scootlock] text-side` (it
 described the picture the scene replaces; the result's `textSide.dropped`
 names it), so the lock screen's text and the mirrored judging desktop
-follow the scene's `composition`. A scene that replaces the look's own
-scene with its subject in the same third keeps the side. scoot opens
+follow the scene's `composition`. It drops the look's `credits` and
+`license` too, as `extends` does for a child look that sets
+`[wallpaper]`: they described the old picture (afterglow's credit ESO's
+photo under CC BY 4.0), and a generated scene has no photographer, so the
+exported look.toml carries neither (the result's `credits` names what
+went). A scene that replaces the look's own scene with its subject in the
+same third keeps the side, the credits and the license. Whatever else
+replaces the picture drops them the same way: a Generate-tab variant you
+keep, `lab.generateLook` (with a scene, or the solid color it uses when
+there is none), a photo uploaded in the Look tab, a wallpaper color or
+image set there or with `lab.setTokens` (a `license` in the same call is
+kept as the new picture's), a look made from an image. A scene composed
+over a solid color drops nothing: no picture had a credit, so a clean
+start keeps its seeded `MIT`. A Seeds repaint keeps the picture, so it
+keeps both. scoot opens
 new columns from the left edge, so a right-third subject still shows with one
 window open, a left-third subject shows on an empty workspace and is covered
 by the first window, and a centered one is half covered by it. Put the
