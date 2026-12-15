@@ -3,7 +3,7 @@
 // config files take. Small in-memory help texts and key lists stand in for
 // `cli-help/` and `config-keys/`, so each case says exactly what it pins;
 // the last cases plant a wrong flag and a wrong key against the real files.
-import { checkFences, checkShell, checkToml, fenceInfo, loadHelp, loadKeys } from './snippet-names.mjs';
+import { checkFences, checkShell, checkToml, fenceInfo, loadHelp, loadKeys, parseHelp } from './snippet-names.mjs';
 
 const failures = [];
 const expect = (name, got, want) => {
@@ -79,6 +79,71 @@ expect('a word outside the alternatives fails', checkShell('scootnotify msg dnd 
   '`scootnotify msg dnd`: no command `flip`',
 ]);
 
+// Pages: a command word is looked up on its parent's page only, and only
+// as a usage or table row, never in prose.
+const paged = new Map([
+  [
+    'scoot',
+    parseHelp(
+      'scoot',
+      `@@ page: scoot
+USAGE:
+    scoot look COMMAND
+    scoot msg REQUEST
+@@ page: scoot msg
+REQUESTS:
+    windows     every window
+    look-apply NAME
+    action NAME
+ACTIONS:
+    focus-column left|right
+    spawn CMD
+the daemon answers; apply it again
+@@ page: scoot look
+COMMANDS:
+    apply       render and swap a look
+    validate    check a directory
+    target add  add a pack of targets
+                the catalog, in search order
+`,
+    ),
+  ],
+]);
+for (const [line, parent, word] of [
+  ['scoot msg validate x', 'scoot msg', 'validate'],
+  ['scoot look windows', 'scoot look', 'windows'],
+  ['scoot msg apply afterglow', 'scoot msg', 'apply'],
+  ['scoot look focus-column', 'scoot look', 'focus-column'],
+  ['scoot msg the', 'scoot msg', 'the'],
+  ['scoot look the', 'scoot look', 'the'],
+  ['scoot look target remove ./pack', 'scoot look target', 'remove'],
+]) {
+  expect(`a word from another page or from prose fails: ${line}`, checkShell(`${line}\n`, paged), [
+    `\`${parent}\`: no command \`${word}\``,
+  ]);
+}
+expect(
+  'each command passes on its own page',
+  checkShell('scoot msg windows\nscoot look apply linen\nscoot look validate ./x\nscoot look target add ./pack\nscoot msg action focus-column left\n', paged),
+  [],
+);
+
+// Transcripts, quoted values and spawned programs.
+expect('a prompted line is checked', checkShell('$ scoot msg windos\n{"windows": []}\n', help), [
+  '`scoot msg`: no command `windos`',
+]);
+expect(
+  'a transcript\'s output lines are not commands',
+  checkShell('$ scoot msg windows\nscoot --bogus is what it printed\n', help),
+  [],
+);
+expect('a quoted value is not a flag', checkShell('scoot msg screenshot --out "--weird"\n', help), []);
+expect(
+  'what follows spawn is another program\'s',
+  checkShell('scoot msg action spawn foot --server\n', paged),
+  [],
+);
+
 // Config keys.
 const keys = new Map([
   [
@@ -145,6 +210,16 @@ expect('real: a planted wrong flag fails', checkShell('scootbar daemon --hieght 
   '`scootbar`: no flag `--hieght`',
 ]);
 expect('real: the right flag passes', checkShell('scootbar daemon --height 32\n', realHelp), []);
+expect('real: a request is not a look command', checkShell('scoot look windows\n', realHelp), [
+  '`scoot look`: no command `windows`',
+]);
+expect('real: a look command is not a request', checkShell('scoot msg validate ./x\n', realHelp), [
+  '`scoot msg`: no command `validate`',
+]);
+expect('real: prose is not a command', checkShell('scoot msg the\nscootbar msg daemon\n', realHelp), [
+  '`scoot msg`: no command `the`',
+  '`scootbar msg`: no command `daemon`',
+]);
 expect('real: the ticket\'s wrong binary fails', checkShell('scoot look contrast ./dusk\n', realHelp), [
   '`scoot look`: no command `contrast`',
 ]);

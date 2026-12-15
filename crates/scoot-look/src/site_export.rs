@@ -402,6 +402,29 @@ pub fn render_key_paths(paths: &[String]) -> String {
     text
 }
 
+/// The line that opens each help page in a `site/cli-help/` copy: the
+/// command the page belongs to follows it (`@@ page: scoot msg`). The site
+/// looks a command word up on its parent's page only.
+pub const PAGE_MARK: &str = "@@ page: ";
+
+/// Joins help pages into one `site/cli-help/` copy, each under a
+/// [`PAGE_MARK`] line naming its command (several pages may share one).
+pub fn render_pages<'a>(
+    pages: impl IntoIterator<Item = (&'a str, std::borrow::Cow<'a, str>)>,
+) -> String {
+    let mut text = String::new();
+    for (command, page) in pages {
+        text.push_str(PAGE_MARK);
+        text.push_str(command);
+        text.push('\n');
+        text.push_str(&page);
+        if !page.ends_with('\n') {
+            text.push('\n');
+        }
+    }
+    text
+}
+
 /// The variable that makes [`pin`] rewrite its file instead of comparing.
 pub const UPDATE_VAR: &str = "SCOOT_UPDATE_SITE";
 

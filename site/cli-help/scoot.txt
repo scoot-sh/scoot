@@ -1,3 +1,4 @@
+@@ page: scoot
 scoot -- a scrolling-tiling Wayland compositor
 
 USAGE:
@@ -134,6 +135,7 @@ SEE ALSO:
     `scoot help config`, `scoot look --help`, `scoot msg help requests`, `scoot msg help actions`
     docs: https://www.scoot.sh/scoot/configure.md and https://www.scoot.sh/msg/
     agents start at https://www.scoot.sh/llms.txt
+@@ page: scoot help
 CONFIG:
     The config file ($XDG_CONFIG_HOME/scoot/config.toml) holds every option;
     a flag given replaces the file's value for its own option. Sections:
@@ -152,6 +154,7 @@ CONFIG:
     `scoot msg reload`: re-read the config file and re-apply it live (--look: look layer only).
     docs: https://www.scoot.sh/scoot/configure.md
     agents start at https://www.scoot.sh/llms.txt
+@@ page: scoot msg
 scoot msg -- remote-control client for the scoot Wayland compositor
 
 USAGE:
@@ -268,6 +271,7 @@ SEE ALSO:
     `help requests`, `help actions`, `help exit-codes`, `help environment`
     docs: https://www.scoot.sh/msg/
     agents start at https://www.scoot.sh/llms.txt
+@@ page: scoot look
 scoot look -- list, inspect and atomically swap looks
 
 USAGE:
@@ -465,6 +469,7 @@ EXIT CODES:
     0  success: the reply is on stdout (help counts)
     1  the run failed: an unknown look, a refused value, a refused reload
     2  usage error: an unknown command, flag or value (the error names it)
+@@ page: scoot msg
 REQUESTS:
     version
         the running compositor's version and IPC protocol
@@ -541,6 +546,7 @@ REQUESTS:
     shortcut-bind APP_ID SHORTCUT_ID COMBO|reset
         bind a registered shortcut to a user chord (or reset it to unbound)
         e.g. `scoot msg shortcut-bind org.obs-studio toggle-record super+ctrl+r`
+@@ page: scoot msg
 ACTIONS:
     focus-column left|right
         focus the neighbouring column
@@ -616,10 +622,12 @@ ACTIONS:
         lock the session (the [lock] command); a no-op while locked
     quit (none)
         quit the compositor
+@@ page: scoot msg
 EXIT CODES:
     0  success: the reply is on stdout (help and --version count)
     1  the request failed: no daemon, a refused request, a failed write
     2  usage error: an unknown verb, flag or value (the error names it)
+@@ page: scoot msg
 ENVIRONMENT:
     SCOOT_SOCKET  the IPC socket's path; the default is $XDG_RUNTIME_DIR/scoot.sock
     XDG_RUNTIME_DIR  where the default socket lives; missing is a one-line startup error

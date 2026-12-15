@@ -26,10 +26,11 @@ use super::Topic;
 
 #[test]
 fn help_text_matches_its_site_copy() {
-    let text: String = [Topic::Main, Topic::Daemon, Topic::Msg]
-        .into_iter()
-        .map(Topic::text)
-        .collect();
+    let text = scoot_look::site_export::render_pages([
+        ("scootbar", Topic::Main.text()),
+        ("scootbar daemon", Topic::Daemon.text()),
+        ("scootbar msg", Topic::Msg.text()),
+    ]);
     scoot_look::site_export::pin(
         env!("CARGO_MANIFEST_DIR"),
         "site/cli-help/scootbar.txt",

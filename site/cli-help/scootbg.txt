@@ -1,3 +1,4 @@
+@@ page: scootbg
 scootbg -- wallpaper daemon for Wayland
 
 Early days: colors and images (PNG, JPEG, GIF, WebP; an animated GIF,
@@ -53,6 +54,7 @@ SEE ALSO:
     `scootbg help set`, `scootbg set --help`, `scootbg --help --json`
     docs: https://www.scoot.sh/scootbg/cli.md
     agents start at https://www.scoot.sh/llms.txt
+@@ page: scootbg daemon
 scootbg daemon -- run the wallpaper daemon
 
 USAGE:
@@ -106,6 +108,7 @@ SEE ALSO:
     machine-readable form
     docs: https://www.scoot.sh/scootbg/cli.md
     agents start at https://www.scoot.sh/llms.txt
+@@ page: scootbg set
 scootbg set -- show a color, an image or a rotating directory, on every output, or on one
 
 USAGE:
@@ -293,6 +296,7 @@ EXAMPLES:
 SEE ALSO:
     `scootbg help set` prints this page; `scootbg --help --json` is the
     machine-readable form
+@@ page: scootbg clear
 scootbg clear -- back to the compositor's own background
 
 USAGE:
@@ -317,6 +321,7 @@ cleared. Exit status as for `set`.
 SEE ALSO:
     `scootbg help clear` prints this page; `scootbg --help --json` is the
     machine-readable form
+@@ page: scootbg query
 scootbg query -- print what each output shows
 
 USAGE:
@@ -344,6 +349,7 @@ daemon's --profile, or the last one an `apply-config` made it adopt.
 SEE ALSO:
     `scootbg help query` prints this page; `scootbg --help --json` is the
     machine-readable form
+@@ page: scootbg version
 scootbg version -- ask the running daemon for its version
 
 USAGE:
@@ -356,6 +362,7 @@ Prints the daemon's reply, one line of JSON:
 SEE ALSO:
     `scootbg help version` prints this page; `scootbg --help --json` is the
     machine-readable form
+@@ page: scootbg kill
 scootbg kill -- stop the running daemon
 
 USAGE:
@@ -371,6 +378,7 @@ file behind); 1 for any other error.
 SEE ALSO:
     `scootbg help kill` prints this page; `scootbg --help --json` is the
     machine-readable form
+@@ page: scootbg apply-config
 scootbg apply-config -- apply scoot's [wallpaper] section
 
 USAGE:
@@ -432,6 +440,7 @@ refused above included.
 SEE ALSO:
     `scootbg help apply-config` prints this page; `scootbg --help --json`
     is the machine-readable form
+@@ page: scootbg check-image
 scootbg check-image -- validate an image file without showing it
 
 USAGE:
@@ -452,6 +461,7 @@ Exit status: 0 the image validates; 1 it does not; 2 for a usage error.
 SEE ALSO:
     `scootbg help check-image` prints this page; `scootbg --help --json`
     is the machine-readable form
+@@ page: scootbg sample-image
 scootbg sample-image -- print an image's pixels at a bounded size
 
 USAGE:

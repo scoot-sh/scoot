@@ -158,3 +158,16 @@ fn a_current_site_copy_passes_and_a_stale_or_missing_one_fails() {
     assert!(scratch_pin(Some("old\n"), "new\n").is_err());
     assert!(scratch_pin(None, "new\n").is_err());
 }
+
+#[test]
+fn rendered_pages_each_open_with_their_command_and_end_a_line() {
+    use std::borrow::Cow;
+    let text = super::render_pages([
+        ("app", Cow::Borrowed("USAGE: app msg\n")),
+        ("app msg", Cow::Borrowed("    windows")),
+    ]);
+    assert_eq!(
+        text,
+        "@@ page: app\nUSAGE: app msg\n@@ page: app msg\n    windows\n"
+    );
+}
