@@ -1133,7 +1133,6 @@ name = "scootgreet"
 version = "0.8.1"
 dependencies = [
  "rustix 1.1.6",
- "scoot-look",
  "scoot-rt",
  "serde",
  "serde_json",

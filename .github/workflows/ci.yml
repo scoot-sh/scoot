@@ -852,9 +852,7 @@ jobs:
                 # layer (and renders its fragment), so they fan out to
                 # the scootlaunch job as well; scootnotify reads the same
                 # for the stack's look layer (and renders its fragment),
-                # so they fan out to the scootnotify job as well; every
-                # app's tests pin their docs-site copies through it
-                # (site_export), scootgreet's included; the
+                # so they fan out to the scootnotify job as well; the
                 # workspace manifests catch it through the catch-all,
                 # which also sets look=true.
                 crates/scoot-look/*)
@@ -865,8 +863,7 @@ jobs:
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
-                  scootlock=true
-                  scootgreet=true ;;
+                  scootlock=true ;;
                 # The shipped looks (looks/): the scoot-look test over the
                 # directory validates and renders every look there, which
                 # is the gate behind the theming page's "a check renders
