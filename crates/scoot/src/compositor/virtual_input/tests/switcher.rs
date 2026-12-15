@@ -2,8 +2,10 @@
 //! binds` on: the virtual keys reach the cycle the way physical ones do
 //! (`input::key`) -- Escape cancels, Return commits, the arrows step, and
 //! any other key cancels it and goes where it would have. A virtual
-//! keyboard that goes away while it holds the cycle's modifier cancels it;
-//! a cycle another keyboard still holds stays open.
+//! keyboard that goes away while it alone holds the cycle's modifier
+//! cancels it; a cycle another keyboard still holds stays open. With binds
+//! off, a virtual key never picks a window: a virtual release that leaves
+//! the modifier unheld closes the cycle without switching.
 
 use scoot_core::WindowId;
 
@@ -288,4 +290,169 @@ fn destroying_a_virtual_keyboard_leaves_an_ipc_cycle_alone() {
         "an IPC cycle waits on no modifier, so a vanished keyboard leaves it be"
     );
     assert_eq!(fixture.state.focus, focused);
+}
+
+/// Three mapped windows and an uploaded `us` virtual keyboard on client 0,
+/// with a cycle opened by a physical Alt+Tab whose Alt is still down.
+/// Returns the windows in cycle order (the focused one first).
+fn open_physical_cycle(fixture: &mut Fixture) -> Vec<WindowId> {
+    fixture.state.switcher.settings.command.clear();
+    fixture.run(Step::Bind);
+    for _ in 0..3 {
+        fixture.run(Step::MapWindow);
+    }
+    fixture.run(Step::CreateKeyboard);
+    fixture.run(Step::UploadKeymap {
+        layout: "us".to_owned(),
+    });
+    physical(fixture, "Alt_L", true);
+    physical(fixture, "Tab", true);
+    physical(fixture, "Tab", false);
+    assert!(fixture.state.switcher.cycle.is_open());
+    let windows = fixture.state.switcher.cycle.windows().to_vec();
+    assert_eq!(fixture.state.focus, Some(windows[0]));
+    assert_eq!(fixture.state.switcher.cycle.selected_id(), Some(windows[1]));
+    windows
+}
+
+/// The virtual Alt takes over a physical cycle's hold: it goes down, then
+/// the physical Alt comes up, and the seat still has Alt held.
+fn hand_the_hold_to_the_virtual_alt(fixture: &mut Fixture) {
+    press_chord(fixture, "us", &[("Alt_L", true)]);
+    physical(fixture, "Alt_L", false);
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "the virtual Alt still holds the cycle"
+    );
+}
+
+#[test]
+fn with_binds_off_a_virtual_alt_release_closes_a_physical_cycle_without_switching() {
+    let mut fixture = Fixture::enabled();
+    let windows = open_physical_cycle(&mut fixture);
+    hand_the_hold_to_the_virtual_alt(&mut fixture);
+    press_chord(&mut fixture, "us", &[("Alt_L", false)]);
+    assert!(
+        !fixture.state.switcher.cycle.is_open(),
+        "a cycle with no modifier left held must not stay open"
+    );
+    assert_eq!(
+        fixture.state.focus,
+        Some(windows[0]),
+        "with binds off, a virtual key picked the user's window"
+    );
+}
+
+#[test]
+fn with_binds_off_a_virtual_alt_tap_under_the_physical_alt_leaves_the_cycle_alone() {
+    let mut fixture = Fixture::enabled();
+    let windows = open_physical_cycle(&mut fixture);
+    press_chord(&mut fixture, "us", &[("Alt_L", true), ("Alt_L", false)]);
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "the physical Alt still holds the cycle"
+    );
+    assert_eq!(fixture.state.focus, Some(windows[0]));
+    assert_eq!(fixture.state.switcher.cycle.selected_id(), Some(windows[1]));
+    physical(&mut fixture, "Alt_L", false);
+    assert!(!fixture.state.switcher.cycle.is_open());
+    assert_eq!(
+        fixture.state.focus,
+        Some(windows[1]),
+        "letting go of the physical Alt switches as usual"
+    );
+}
+
+#[test]
+fn with_binds_on_a_virtual_alt_release_commits_a_physical_cycle() {
+    let mut fixture = Fixture::with_binds();
+    let windows = open_physical_cycle(&mut fixture);
+    hand_the_hold_to_the_virtual_alt(&mut fixture);
+    press_chord(&mut fixture, "us", &[("Alt_L", false)]);
+    assert!(!fixture.state.switcher.cycle.is_open());
+    assert_eq!(
+        fixture.state.focus,
+        Some(windows[1]),
+        "with binds on, the virtual Alt coming up confirms the choice"
+    );
+}
+
+/// Sends one virtual chord from client `index`'s keyboard, as
+/// [`press_chord`] does for client 0.
+fn press_chord_on(fixture: &mut Fixture, index: usize, chord: &[(&str, bool)]) {
+    for (name, pressed) in chord {
+        let code = evdev_for("us", name);
+        fixture.run_on(
+            index,
+            Step::Key {
+                code,
+                pressed: *pressed,
+            },
+        );
+    }
+}
+
+/// A second client with its own bound, `us`-keymapped virtual keyboard.
+fn second_keyboard_client(fixture: &mut Fixture) -> usize {
+    let index = fixture.spawn(run_client);
+    fixture.run_on(index, Step::Bind);
+    fixture.run_on(index, Step::CreateKeyboard);
+    fixture.run_on(
+        index,
+        Step::UploadKeymap {
+            layout: "us".to_owned(),
+        },
+    );
+    index
+}
+
+#[test]
+fn a_disconnecting_client_whose_virtual_alt_alone_holds_the_cycle_closes_it_without_switching() {
+    let mut fixture = Fixture::with_binds();
+    fixture.state.switcher.settings.command.clear();
+    fixture.run(Step::Bind);
+    for _ in 0..3 {
+        fixture.run(Step::MapWindow);
+    }
+    let remote = second_keyboard_client(&mut fixture);
+    press_chord_on(
+        &mut fixture,
+        remote,
+        &[("Alt_L", true), ("Tab", true), ("Tab", false)],
+    );
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "the second client's virtual Alt+Tab opens the switcher"
+    );
+    let focused = fixture.state.focus;
+    fixture.disconnect(remote);
+    assert!(
+        !fixture.state.switcher.cycle.is_open(),
+        "a keyboard lost with its client closes the switcher"
+    );
+    assert_eq!(
+        fixture.state.focus, focused,
+        "a client that went away switched windows nobody confirmed"
+    );
+}
+
+#[test]
+fn destroying_the_alt_l_keyboard_keeps_a_cycle_another_keyboard_holds_with_alt_r() {
+    let mut fixture = Fixture::with_binds();
+    let windows = open_cycle(&mut fixture);
+    let other = second_keyboard_client(&mut fixture);
+    press_chord_on(&mut fixture, other, &[("Alt_R", true)]);
+    fixture.run(Step::DestroyKeyboard);
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "the other keyboard's Alt_R still holds the cycle"
+    );
+    assert_eq!(fixture.state.focus, Some(windows[0]));
+    press_chord_on(&mut fixture, other, &[("Alt_R", false)]);
+    assert!(!fixture.state.switcher.cycle.is_open());
+    assert_eq!(
+        fixture.state.focus,
+        Some(windows[1]),
+        "letting go of the last Alt switches as usual"
+    );
 }

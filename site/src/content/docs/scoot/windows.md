@@ -51,14 +51,15 @@ While the switcher is open:
 Focus does not move until you let go, so the window you are in keeps the
 keyboard. Locking the screen, switching VT, unplugging the switcher's
 monitor, moving keyboard focus out of a `--nested` scoot window, or a
-virtual keyboard going away while it holds the switcher's modifier closes it
-without switching. A window that closes while the switcher is open leaves
+virtual keyboard going away while it alone holds the switcher's modifier
+closes it without switching. A window that closes while the switcher is open leaves
 the list.
 
 A virtual keyboard (a VNC server, `wtype`) uses these keys too when
 `[virtual_input] binds = true` (see [Remote desktop](./remote-desktop.md)).
-With it off, virtual keys go to the focused window and leave the switcher
-alone.
+With it off, virtual keys go to the focused window and never pick a
+window: if a virtual key coming up leaves the switcher's modifier unheld,
+the switcher closes without switching.
 
 > **Symptom:** <kbd>Alt</kbd>+<kbd>Tab</kbd> does nothing under `--nested`.
 > The host desktop usually takes <kbd>Alt</kbd>+<kbd>Tab</kbd> first. Use
