@@ -6,23 +6,32 @@ bundle served at `/lab/`). Each must match its lockfile:
 `site/pnpm-lock.yaml` and `lab/pnpm-lock.yaml`. The hash is
 Linux-specific: a Mac computes a different value, so Linux is canonical.
 
+The line above each pin, `# pnpm-lock sha256: <sha>`, records the
+lockfile it was computed from. `scripts/check-repo-rules` compares it with
+the lockfile's sha256, so a lockfile changed without a re-pin fails the
+`repo rules` job in seconds instead of the Docs site Nix build.
+
 ## When to run the helper
 
 After any change to `site/pnpm-lock.yaml` or `lab/pnpm-lock.yaml`: a
-dependabot PR, a manual `pnpm update`, an added or removed dependency. The
-CI `docs-site` job fails with `hash mismatch` until the pin is updated, and
-its log ends with an annotation naming this command.
+dependabot PR, a manual `pnpm update`, an added or removed dependency.
+The `repo rules` job fails at once, naming this command, until the record
+matches; the Docs site job fails with `hash mismatch` until the pin does.
 
 ```sh
 scripts/update-pnpm-deps-hash     # on Linux, e.g. the dev VM
-git diff nix/                     # one line per changed pin
+git diff nix/                     # the changed pins and records
 ```
 
-Commit the changed lines to the PR branch. The script checks both pins,
-building only `.#docs-site.pnpmDeps` and `.#docs-site.lab.pnpmDeps`, not
-the site. It restores a file if its build fails or is interrupted, so a pin
-is never left blank, and a pin that is already right is left untouched. It
-refuses to run off Linux.
+Commit the changed lines to the PR branch. The script re-pins both and
+rewrites each lockfile record, building only `.#docs-site.pnpmDeps` and
+`.#docs-site.lab.pnpmDeps`, not the site. It restores a file if its build
+fails or is interrupted, so a pin is never left blank, and a pin and record
+that are already right are left untouched. It refuses to run off Linux.
 
-Nothing pushes the fix for you: CI checks the pin (the `docs-site` job), it
-does not edit the branch.
+Where the pnpm fetch can't run (a cloud session behind a proxy), push the
+lockfile change, copy the `got: sha256-...` value from CI's Docs site log
+into the pin, and set the record to `sha256sum <site or lab>/pnpm-lock.yaml`.
+
+Nothing pushes the fix for you: CI checks the record (`repo rules`) and
+the pin (Docs site), it does not edit the branch.

@@ -11,10 +11,13 @@
 #
 # For each pin it blanks the hash, builds only the vendored dependencies
 # (`.#docs-site.pnpmDeps`, `.#docs-site.lab.pnpmDeps`, not the site), reads
-# the `got: sha256-...` value Nix prints, and writes it back. A pin is a
-# fixed-output hash at every moment this script is not running; an
-# interrupt, a build failure or a missing `got:` line restores the file being
-# updated. A pin that is already correct is left byte-for-byte as it was.
+# the `got: sha256-...` value Nix prints, and writes it back. On the line
+# above it, it writes `# pnpm-lock sha256: <sha256 of the lockfile>`, the
+# record scripts/check-repo-rules compares with the lockfile so a stale pin
+# fails there in seconds. A pin is a fixed-output hash at every moment this
+# script is not running; an interrupt, a build failure or a missing `got:`
+# line restores the file being updated. A pin and record that are already
+# correct are left byte-for-byte as they were.
 #
 # The hash is Linux-specific (a Mac computes a different value), so this
 # refuses to run elsewhere. On a Mac, run it on the dev VM or any Linux box.
@@ -28,6 +31,7 @@ die() {
 [ "$(uname -s)" = Linux ] ||
     die "the canonical pnpmDeps hash must be computed on Linux ($(uname -s) computes a different one); run this on the dev VM or another Linux box"
 command -v nix >/dev/null 2>&1 || die "nix not found on PATH"
+command -v sha256sum >/dev/null 2>&1 || die "sha256sum not found on PATH"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -44,11 +48,14 @@ cleanup() { rm -f "$orig" "$log"; }
 trap 'cleanup' EXIT
 trap 'restore; cleanup; exit 130' INT TERM HUP
 
-# update FILE ATTR: re-pin FILE's hash from `nix build .#ATTR`.
+# update FILE ATTR LOCKFILE: re-pin FILE's hash from `nix build .#ATTR`
+# and record LOCKFILE's sha256 above it.
 update() {
     file=$1
     attr=$2
+    lockfile=$3
     [ -f "$root/$file" ] || die "$root/$file not found"
+    [ -f "$root/$lockfile" ] || die "$root/$lockfile not found"
     [ "$(grep -c "$pattern" "$root/$file")" -eq 1 ] ||
         die "expected exactly one 'hash = \"...\";' line in $file"
 
@@ -77,18 +84,38 @@ update() {
         die "no 'got: sha256-...' line building $attr (offline? lockfile unparsable?); $file left as it was"
     fi
 
+    sha=$(sha256sum <"$root/$lockfile" | cut -d ' ' -f 1)
+
+    # Write the new hash, and its lockfile record on the line directly
+    # above it: replace a record already there, or insert one at the pin's
+    # indentation.
     tmp=$(mktemp)
-    sed "s|^\\([[:space:]]*hash = \\)\"[^\"]*\";\$|\\1\"$new\";|" "$orig" >"$tmp"
+    awk -v hash="$new" -v sha="$sha" '
+        function flush() { if (held) print prev; held = 0 }
+        /^[[:space:]]*hash = "[^"]*";$/ {
+            if (held && prev ~ /^[[:space:]]*# pnpm-lock sha256: /) held = 0
+            flush()
+            match($0, /^[[:space:]]*/)
+            indent = substr($0, 1, RLENGTH)
+            print indent "# pnpm-lock sha256: " sha
+            print indent "hash = \"" hash "\";"
+            next
+        }
+        { flush(); prev = $0; held = 1 }
+        END { flush() }
+    ' "$orig" >"$tmp"
     cat "$tmp" >"$pin"
     rm -f "$tmp"
     pin=
 
-    if [ "$new" = "$old" ]; then
+    if cmp -s "$orig" "$root/$file"; then
         printf '%s: pnpmDeps hash already correct: %s\n' "$file" "$new"
+    elif [ "$new" = "$old" ]; then
+        printf '%s: pnpmDeps hash unchanged; %s record updated\ncommit %s\n' "$file" "$lockfile" "$file"
     else
         printf '%s: pnpmDeps hash updated:\n  old %s\n  new %s\ncommit %s\n' "$file" "$old" "$new" "$file"
     fi
 }
 
-update nix/docs-site.nix docs-site.pnpmDeps
-update nix/design-lab.nix docs-site.lab.pnpmDeps
+update nix/docs-site.nix docs-site.pnpmDeps site/pnpm-lock.yaml
+update nix/design-lab.nix docs-site.lab.pnpmDeps lab/pnpm-lock.yaml
