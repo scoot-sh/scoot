@@ -418,6 +418,12 @@ fn validate_dir(dir: &Path, origin: Origin, explicit_name: Option<&str>, trust: 
         eprintln!("error: {e}");
         failed = true;
     }
+    // The look's own image must be a regular file in this directory:
+    // `build` takes its absolute path from the caller and never stats it.
+    if let Some(e) = scoot_look::wallpaper_file_error(dir, &raw) {
+        eprintln!("error: {e}");
+        failed = true;
+    }
     // Contrast needs a resolved look; without a catalog only single-file
     // (extends-free) looks resolve here. Warnings go to stderr: stdout
     // stays machine-readable (import without `--out` prints `look.toml`

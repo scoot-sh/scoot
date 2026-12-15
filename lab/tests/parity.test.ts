@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse } from "smol-toml"
 import { afterAll, describe, expect, it } from "vitest"
@@ -47,15 +47,28 @@ let n = 0
 function scootVerdict(text: string, origin: Origin): { verdict: Verdict; out: string } {
   if (!root) root = mkdtempSync(join(tmpdir(), "lab-parity-"))
   let name = "x"
+  let image: string | undefined
   try {
-    const raw = parse(text) as { name?: unknown }
+    const raw = parse(text) as { name?: unknown; wallpaper?: { image?: unknown } }
     if (typeof raw.name === "string") name = raw.name
+    if (typeof raw.wallpaper?.image === "string") image = raw.wallpaper.image
   } catch {
     /* scoot-look refuses it too */
   }
   const dir = join(root, String(n++), "look")
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, "look.toml"), text)
+  // The lab judges the text alone; scoot-look also needs the look's own
+  // image file in the directory. Lay one down where the text names a
+  // relative path the grammar allows, so only the text decides the verdict.
+  if (image && !image.includes("://") && !image.startsWith("/") && !image.split("/").some((c) => c === ".." || c === "." || c === "")) {
+    try {
+      mkdirSync(dirname(join(dir, image)), { recursive: true })
+      writeFileSync(join(dir, image), "")
+    } catch {
+      /* a name the filesystem refuses (a NUL, say) the grammar refuses too */
+    }
+  }
   return runBin([dir, "--origin", origin, "--name", name])
 }
 
