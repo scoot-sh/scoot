@@ -60,7 +60,7 @@ export function thirdPartyLicenses(): Plugin {
       // The credits must check out before they are written into the notices.
       const credited = coverCredits(COVERS_DIR)
       if (credited.errors.length) this.error(`cover credits do not check out:\n${credited.errors.join("\n")}`)
-      const covers = coverNotice(JSON.parse(readFileSync(join(COVERS_DIR, "credits.json"), "utf8")))
+      const covers = coverNotice(credited.credits!)
       const walls = shippedWallpapersChecked(LOOKS_DIRS)
       if (walls.errors.length) this.error(`look wallpaper credits do not check out:\n${walls.errors.join("\n")}`)
       const wallpapers = wallpaperNotice(creditedLooks(...LOOKS_DIRS))
