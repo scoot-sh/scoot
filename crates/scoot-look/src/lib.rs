@@ -110,7 +110,7 @@ pub use allowlist::{
 pub use contrast::{ContrastPair, ContrastReport, check as check_contrast, format_ratio};
 pub use grammar::GrammarError;
 pub use import::{ImportOptions, import_base16};
-pub use leaf_path::locate_leaf;
+pub use leaf_path::{locate_leaf, wallpaper_file_error};
 pub use leaves::{
     render_fcitx5_theme, render_leaf_files, render_mako, render_nightlight, render_wob,
 };

@@ -57,7 +57,9 @@ validate in scoot too. `pnpm parity` checks that: it runs both over the
 shipped looks, any proposals in `src/looks/`, seed-generated looks and a list
 of edge cases ([`tests/fixtures.ts`](tests/fixtures.ts)) and fails when their verdicts
 differ. A look unlike any of those can still disagree; `scoot-look validate`
-is the authority.
+is the authority. The lab judges the text alone, so it cannot see what
+`scoot-look validate` also checks on disk: that a relative `[wallpaper]
+image` is a regular file in the look's directory, and the static leaves.
 
 ## Hosted at /lab/
 

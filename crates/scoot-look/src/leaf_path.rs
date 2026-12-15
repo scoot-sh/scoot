@@ -50,5 +50,38 @@ pub fn locate_leaf(base: &Path, rel: &str) -> Result<Option<PathBuf>, String> {
     Ok(Some(path))
 }
 
+/// Why the look's own file `[wallpaper] image` is not a regular file
+/// inside `dir`, found with [`locate_leaf`]'s no-follow walk: missing, a
+/// directory or other non-file, or a symlink at any component. `None` when
+/// it is one, and when there is nothing local to check: no `[wallpaper]`
+/// table (an `extends` child inherits its base's image, which lives in the
+/// base's directory), a color, an `https://` URL, or a path the grammar
+/// refuses (that error is the grammar's, and such a path is never probed).
+pub fn wallpaper_file_error(dir: &Path, raw: &crate::RawLook) -> Option<String> {
+    let image = raw.wallpaper.as_ref()?.image.as_deref()?;
+    if image.contains("://")
+        || crate::grammar::check_relative_path("wallpaper.image", image).is_some()
+    {
+        return None;
+    }
+    let path = match locate_leaf(dir, image) {
+        Ok(Some(path)) => path,
+        Ok(None) => {
+            return Some(format!(
+                "wallpaper.image: `{image}` is missing from the look directory"
+            ));
+        }
+        Err(error) => return Some(format!("wallpaper.image: `{image}`: {error}")),
+    };
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => None,
+        Ok(_) => Some(format!("wallpaper.image: `{image}` is not a regular file")),
+        Err(error) => Some(format!(
+            "wallpaper.image: cannot stat {}: {error}",
+            path.display()
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests;
