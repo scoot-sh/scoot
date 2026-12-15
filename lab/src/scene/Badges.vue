@@ -2,46 +2,14 @@
 // In aspirational mode, mark each surface that draws a gap effect with the
 // gap ids it uses, so nothing that would not ship goes unnoticed.
 import { computed } from "vue"
-import { GAP_BY_ID } from "../fidelity"
 import { OUTPUTS, state } from "../state"
+import { BADGE_POSITIONS, badgeGroups } from "./badges"
 import { useTheme } from "./theme"
 
 const t = useTheme()
-const POS: Record<string, { left?: number; right?: number; top?: number; bottom?: number }> = {
-  wallpaper: { left: 16, bottom: 16 },
-  windows: { left: 16, bottom: 52 },
-  bar: { left: 16, bottom: 88 },
-  launcher: { right: 16, bottom: 16 },
-  popups: { right: 16, bottom: 88 },
-  notifications: { right: 16, bottom: 52 },
-  lock: { left: 16, bottom: 16 },
-}
-const groups = computed(() => {
-  const out: { surface: string; ids: string[] }[] = []
-  const by = new Map<string, string[]>()
-  for (const id of t.value.gaps) {
-    const g = GAP_BY_ID.get(id)
-    if (!g) continue
-    for (const s of g.surfaces) {
-      // The lock covers the desktop: only its own gaps are badged under it.
-      if (state.surfaces.lock !== (s === "lock")) continue
-      const visible =
-        s === "lock" ||
-        (s === "launcher" && state.surfaces.launcher) ||
-        (s === "popups" && state.surfaces.popup) ||
-        (s === "notifications" && state.surfaces.notifications) ||
-        (s === "bar" && state.surfaces.bar) ||
-        (s === "windows" && state.surfaces.windows) ||
-        (s === "wallpaper" && state.surfaces.wallpaper)
-      if (!visible) continue
-      by.set(s, [...(by.get(s) ?? []), id])
-    }
-  }
-  for (const [surface, ids] of by) out.push({ surface, ids: [...new Set(ids)] })
-  return out
-})
+const groups = computed(() => badgeGroups(t.value.gaps, state.surfaces, state.greet.variant))
 function pos(surface: string) {
-  const p = { ...POS[surface] }
+  const p = { ...BADGE_POSITIONS[surface as keyof typeof BADGE_POSITIONS] }
   return Object.fromEntries(Object.entries(p).map(([k, v]) => [k, `${v}px`]))
 }
 defineExpose({ OUTPUTS })
