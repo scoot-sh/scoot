@@ -91,5 +91,9 @@ export default defineConfig({
   // inlines, as a base64 data: URL; that gate fails any
   // `data:image/<type>;base64,` with a real payload in the page, JS or CSS.
   build: { target: "es2022", chunkSizeWarningLimit: 900, assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? undefined : false) },
-  test: { include: ["tests/**/*.test.ts"], environment: "node" },
+  test: {
+    include: ["tests/**/*.test.ts"],
+    environment: "node",
+    alias: { "vitest-environment-vue-client": fileURLToPath(new URL("./tests/vue-client-env.ts", import.meta.url)) },
+  },
 })
