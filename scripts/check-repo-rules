@@ -6,12 +6,14 @@
 - One nixpkgs revision in devenv.yaml, flake.nix, flake.lock and vm/flake.lock.
 - devenv.nix leaves `claude.code.enable` off (it would overwrite .claude/settings.json).
 - Every job in ci.yml is in `ci-ok`'s `needs`.
-- NOTICE credits no file under site/ or lab/ under the Unsplash License:
-  the docs site's and the lab's packages declare only free licences
-  (nix/lib/look-wallpaper-licenses.nix), and nixpkgs counts it unfree.
-  The one exception is a site/ screenshot of an add-on look, whose file
-  name starts with the name of a look under addons/looks/ (the docs site
-  shows evergreen's on purpose). A lab/ file is never exempt.
+- NOTICE credits no file under site/ or lab/ under the Unsplash License,
+  which nixpkgs counts unfree. The lab's package declares only free
+  licences (nix/lib/look-wallpaper-licenses.nix), so a lab/ file is never
+  exempt. The docs site's package declares the Unsplash License for its
+  screenshots of add-on looks (nix/docs-site.nix) and nothing else, so the
+  one exception is a site/ screenshot of an add-on look, whose file name
+  starts with the name of a look under addons/looks/ (the docs site shows
+  evergreen's on purpose).
 
 Usage: scripts/check-repo-rules [repo-root]
 """
@@ -181,7 +183,8 @@ def check_notice_licenses(root, paths):
                 continue
             yield (
                 f"NOTICE: {path} is credited under the Unsplash License, but the "
-                "docs site and the lab declare only free licences; replace it with "
+                "lab declares only free licences and the docs site the Unsplash "
+                "License only for its screenshots of add-on looks; replace it with "
                 "CC0 or CC BY art, or keep it out of site/ and lab/"
             )
 
