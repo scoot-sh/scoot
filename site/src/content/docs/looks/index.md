@@ -728,8 +728,13 @@ To write a look by hand, create a directory with a `look.toml` (see the
 [format](../reference/look-format.md)), then run `scoot look validate
 DIR` and `scoot look build DIR --out OUT`. `validate` checks contrast,
 fonts (a missing family falls back with a note), the wallpaper, and the
-bar fragment against the installed bar. Both take
-`--origin shipped|declared|user|installed`.
+bar fragment against the installed bar. It refuses a wallpaper file the
+look names (its image, each variant's image, each `aspects` file, the
+`[apps.scoot]` image) that is missing, not a regular file, or a symlink.
+`validate NAME` checks a catalog look the same way, and `build DIR`
+refuses what `validate DIR` refuses. `apply` does not:
+a look already in your catalog keeps applying, and scootbg falls back
+to the base image. Both take `--origin shipped|declared|user|installed`.
 
 ## Sharing
 
@@ -755,6 +760,8 @@ kinds a look uses (`look.toml`, `preview.png`, image wallpapers,
 `README.md`) are accepted, the file count and size are capped, and
 `license` is required. An installed look cannot take the name of a
 shipped, declared or user look, and can be applied but not extended.
+It refuses a look whose wallpaper files `validate` refuses, and leaves
+nothing behind.
 Its `apps/` files drop unless `--trust` keeps them. A wallpaper given
 by URL is fetched and checked against its `sha256` now, so a later
 swap needs no network.

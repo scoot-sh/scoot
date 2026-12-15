@@ -42,6 +42,13 @@ pub struct RenderInputs {
     /// Absolute path of the wallpaper image. Required when the look names an
     /// image wallpaper; unused for a color wallpaper.
     pub wallpaper_abs: Option<String>,
+    /// Absolute path of the look's `[apps.scoot] "wallpaper.image"`
+    /// override: the file inside the directory of the look that declares
+    /// it, the one `validate` checks. A relative value in the rendered
+    /// fragment would resolve against the fragment's own directory, so the
+    /// override renders only through this; `None` leaves the key out and
+    /// the look's own `[wallpaper] image` stands.
+    pub scoot_image_abs: Option<String>,
     /// Where the worn wallpaper's subject sits: the composition of the
     /// scene beside its image ([`crate::scene::composition_beside`]),
     /// which the tool reads. `None`: no scene (a color, a URL wallpaper,
@@ -376,7 +383,18 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
             }
         }
     }
-    for (section, keys) in override_sections("scoot", &look.apps)? {
+    for (section, mut keys) in override_sections("scoot", &look.apps)? {
+        // The `wallpaper.image` override names a file in the look that
+        // declares it; scoot would resolve the relative value against this
+        // fragment's directory instead. It renders only as the absolute
+        // path the tool resolved, and with none the look's own image
+        // stands.
+        if section == "wallpaper"
+            && keys.remove("image").is_some()
+            && let Some(abs) = &inputs.scoot_image_abs
+        {
+            keys.insert("image".to_string(), toml_str(abs));
+        }
         sections.entry(section).or_default().extend(keys);
     }
     for (section, keys) in &sections {
@@ -1592,6 +1610,8 @@ pub fn render_json(name: &str, hash: &str, inputs: &RenderInputs) -> String {
     )
 }
 
+#[cfg(test)]
+mod app_image_tests;
 #[cfg(test)]
 mod lock_motion_tests;
 #[cfg(test)]

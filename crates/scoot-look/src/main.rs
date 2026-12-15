@@ -481,6 +481,39 @@ fn validate_dir(dir: &Path, origin: Origin, explicit_name: Option<&str>, trust: 
 /// with the look named. Sorted, so the map is deterministic whatever the
 /// filesystem returns. Pure over the directory (I/O, no exit), so the
 /// refusal paths stay testable; the caller exits on `Err`.
+/// The `[apps.scoot] "wallpaper.image"` override of `look` as the
+/// absolute path of that file in `dir`, the look being built: the file
+/// `validate` checks. An override the build cannot place (missing, not a
+/// regular file, or inherited from a catalog base, whose directory the
+/// build does not know) is left out with a warning, so the look's own
+/// image renders; it never fails the build.
+fn app_image_abs(
+    dir: &Path,
+    raw: &scoot_look::RawLook,
+    look: &scoot_look::ResolvedLook,
+) -> Option<String> {
+    let toml::Value::String(image) = look.apps.get("scoot")?.get("wallpaper.image")? else {
+        return None;
+    };
+    let own = raw
+        .apps
+        .get("scoot")
+        .is_some_and(|table| table.contains_key("wallpaper.image"));
+    let found = own
+        .then(|| scoot_look::locate_leaf(dir, image).ok().flatten())
+        .flatten()
+        .filter(|path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .and_then(|path| path.into_os_string().into_string().ok());
+    if found.is_none() {
+        eprintln!(
+            "warning: [apps.scoot] \"wallpaper.image\" `{image}` is not a regular file in {}: left out, the look's own wallpaper renders",
+            dir.display()
+        );
+    }
+    found
+}
+
 fn read_catalog_sources(
     dir: &Path,
     origin: Origin,
@@ -739,6 +772,9 @@ fn build_dir(
         }
         std::process::exit(1);
     }
+    let mut inputs = inputs.clone();
+    inputs.scoot_image_abs = app_image_abs(dir, &raw, &look);
+    let inputs = &inputs;
     let scoot = render_scoot(&look, inputs).unwrap_or_else(|e| {
         eprintln!("error: {e}");
         std::process::exit(1);

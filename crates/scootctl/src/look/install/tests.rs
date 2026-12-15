@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use scoot_look::Origin;
 use scoot_look::catalog::{Catalog, discover_ordered};
 
+mod wallpaper_files;
+
 use super::apply::{Availability, Checks, ProdChecks};
 use super::{
     APPS_LEAVES, CurlFetcher, Dns, Fetcher, MAX_INSTALL_FILES, cached_url_wallpaper_in,

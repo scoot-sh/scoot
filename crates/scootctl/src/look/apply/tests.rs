@@ -6328,6 +6328,7 @@ fn a_washed_out_translucent_bar_refuses_a_shipped_look_and_warns_every_other() {
     }
 }
 
+mod wallpaper_files_tests;
 mod wallpaper_tests;
 
 /// Applies `look-a` of a fixture whose wallpaper is `wallpaper.png` with

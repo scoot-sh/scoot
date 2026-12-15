@@ -115,7 +115,9 @@ night = "20:00"
   reply; the wallpaper shows with the default in its place.
 - **A variant file that is missing** shows the top-level `image` instead,
   with a warning in scootbg's log. A look that names one fails
-  `scoot-look validate`.
+  `scoot look validate` and `scoot-look validate`, and `scoot look
+  install` refuses it. `scoot look apply` still applies a look already
+  in your catalog, with this fallback.
 - **Under a look,** `[wallpaper.times]` alone in your config keeps the
   look's wallpaper and its variants, with your times. Any other
   `[wallpaper]` key makes the whole section yours, as before. A key that
@@ -152,7 +154,10 @@ time = "night"
   again.
 - **A missing or broken file** shows the image itself on that output,
   with a warning in scootbg's log. It is never an error here, but a look
-  missing one of its shape files fails `scoot-look validate`.
+  missing one of its shape files fails `scoot look validate` and
+  `scoot-look validate`, and `scoot look install` refuses it. `scoot look
+  apply` still applies a look already in your catalog, with this
+  fallback.
 - **They go with the image's path.** While the section is applied, an
   `output` or `workspace` table, or a `scootbg set`, that names the image
   or a variant's image shows its shape files too. Those tables cannot set
