@@ -1251,18 +1251,26 @@ ok "T24: a refused login leaves its reason in the journal (tag scoot-session)"
 # to leave a mark), with the traps armed as in the session, spawns a
 # child and TERMs it at once, 50 times. Every child must die of that
 # TERM (status 143) and none may run the launcher's trap. A trapped
-# spawn, or one that re-arms before the fork, fails here. Runs under
+# spawn, or one that re-arms before the fork, fails here. It first
+# checks that `arm_traps` armed a TERM trap at all (with none, every
+# child dies of TERM and the check would pass for nothing). Runs under
 # this harness's `sh` (dash on CI); bash resets traps before a child
-# can take a signal, so there it passes either way.
+# can take a signal, so there it passes either way, and the harness
+# says so in a `warn:` line.
 fns="$(awk '/^arm_traps\(\) \{/,/^}/; /^spawn_untrapped\(\) \{/,/^}/' "$LAUNCHER")"
 printf '%s\n' "$fns" | grep -q '^spawn_untrapped() {' || bad "T25: launcher has no spawn_untrapped"
 printf '%s\n' "$fns" | grep -q '^arm_traps() {' || bad "T25: launcher has no arm_traps"
 T="$ROOT/t25"
 mkdir -p "$T"
 : >"$T/child-ran-trap"
+[ -z "$(sh -c 'printf %s "${BASH_VERSION:-}"')" ] \
+    || echo "warn: T25: sh is bash here, which resets traps before a child can take a signal: the 50/50 below cannot fail on the trap race (it can on dash)"
+# `trap` goes to a file: dash prints nothing for `$(trap)`.
 verdict="$(sh -c "$fns"'
 cleanup() { printf "x\n" >>"$2"; }
 arm_traps
+trap >"$3"
+grep -q "[[:space:]]\(SIG\)\{0,1\}TERM$" "$3" || { echo "arm_traps armed no TERM trap"; exit 0; }
 i=0
 while [ "$i" -lt 50 ]; do
     i=$((i + 1))
@@ -1280,8 +1288,14 @@ while [ "$i" -lt 50 ]; do
     if [ "$rc" -ne 143 ]; then echo "child $i survived its TERM (status $rc)"; exit 0; fi
 done
 echo clean
-' t25 "$REAL_SLEEP" "$T/child-ran-trap" 2>/dev/null)"
-[ "$verdict" = "clean" ] || bad "T25: a TERM straight after spawn_untrapped did not kill the child: $verdict"
+' t25 "$REAL_SLEEP" "$T/child-ran-trap" "$T/traps" 2>"$T/inner.err")"
+inner_rc=$?
+[ -n "$verdict" ] || verdict="inner shell failed (status $inner_rc): $(cat "$T/inner.err")"
+case "$verdict" in
+    clean) ;;
+    child*) bad "T25: a TERM straight after spawn_untrapped did not kill the child: $verdict" ;;
+    *) bad "T25: $verdict" ;;
+esac
 [ ! -s "$T/child-ran-trap" ] \
     || bad "T25: a child ran the launcher's signal trap ($(grep -c . "$T/child-ran-trap") times)"
 ok "T25: a TERM straight after spawn_untrapped kills the child, which never runs the launcher's trap (50/50)"
