@@ -101,11 +101,14 @@ next answer was unusable).
 `pam_faillock` like a wrong password. scootgreet checks the next answer
 before opening an attempt whenever it can do so without waiting (a file, or
 a pipe that already holds data), and exits 2 without an attempt when there
-is none or it is unusable. An attempt is still abandoned when a pipe stays
-open empty and then closes, when a later answer in the same attempt (an
-OTP) is unusable, or when the input fails mid-attempt. Write all answers
-before scootgreet starts, or use a file. A late answer is fine: scootgreet
-waits at the prompt for the next line.
+is none or it is unusable. A pipe or socket that is empty with its writer
+still open cannot be checked without waiting, so the attempt opens and
+waits at the prompt; if the writer then closes with nothing written, the
+attempt is abandoned and costs a PAM failure. An attempt is also abandoned
+when a later answer in the same attempt (an OTP) is unusable, or when the
+input fails mid-attempt. Write all answers before scootgreet starts, or use
+a file. A late answer is fine: scootgreet waits at the prompt for the next
+line.
 
 The message and the wait are the same for every refusal: a wrong password,
 an unknown user, or a locked account. scootgreet does not print greetd's
@@ -168,9 +171,10 @@ as `%f` is refused.
 
 Everything goes to stderr, one line per write, prefixed `scootgreet:`:
 each prompt's text (never the answer), PAM's `info` and `error` messages,
-each refusal, and the reason for a failure. Control, bidirectional and
-zero-width characters are dropped from PAM's text, and long messages are
-cut at 512 bytes.
+each refusal, and the reason for a failure. Control, bidirectional,
+zero-width and other invisible characters (soft hyphens, variation
+selectors, tag characters, Hangul fillers) are dropped from PAM's text, and
+long messages are cut at 512 bytes.
 
 ## What it guarantees
 
