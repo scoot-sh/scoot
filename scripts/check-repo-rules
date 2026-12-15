@@ -14,6 +14,11 @@
   one exception is a site/ screenshot of an add-on look, whose file name
   starts with the name of a look under addons/looks/ (the docs site shows
   evergreen's on purpose).
+- scripts/smoke-test.sh pipes nothing into an early-exit grep (`-q`,
+  `--quiet`, `-m`). The script runs under pipefail, so a producer still
+  writing when grep stops dies of SIGPIPE and the pipeline reads as "no
+  match" although grep matched. The script's `text_has` helper searches
+  captured output instead.
 
 Usage: scripts/check-repo-rules [repo-root]
 """
@@ -44,6 +49,13 @@ UNSPLASH_LICENSE = re.compile(
     r"Unsplash[\s-]+Licen[cs]e|unsplash\.com/licen[cs]e", re.IGNORECASE
 )
 FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
+
+# A pipe into grep with an option that stops it early: -q, --quiet, --silent,
+# -m N or --max-count. Option clusters count too (-qxF, -ai -m1).
+PIPE_INTO_EARLY_GREP = re.compile(
+    r"\|\s*grep\b(?:\s+-\S+)*?\s+(?:-[a-zA-Z]*[qm]|--quiet\b|--silent\b|--max-count\b)"
+)
+PIPEFAIL_SCRIPTS = ("scripts/smoke-test.sh",)
 
 NIXPKGS_REV = re.compile(r"NixOS/nixpkgs[/?](?:rev=)?([0-9a-f]{40})")
 
@@ -189,6 +201,19 @@ def check_notice_licenses(root, paths):
             )
 
 
+def check_early_grep_pipes(root):
+    for path in PIPEFAIL_SCRIPTS:
+        for number, line in enumerate((read_text(root, path) or "").splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            if PIPE_INTO_EARLY_GREP.search(line):
+                yield (
+                    f"{path}:{number}: a pipe into an early-exit grep; under "
+                    "pipefail the producer's SIGPIPE reads as no match. Capture "
+                    "the output and search it with text_has"
+                )
+
+
 def problems(root):
     paths = tracked(root)
     yield from check_color_spelling(root, paths)
@@ -197,6 +222,7 @@ def problems(root):
     yield from check_devenv_claude(root)
     yield from check_ci_ok(root)
     yield from check_notice_licenses(root, paths)
+    yield from check_early_grep_pipes(root)
 
 
 def main():
