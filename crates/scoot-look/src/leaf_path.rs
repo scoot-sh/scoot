@@ -58,28 +58,112 @@ pub fn locate_leaf(base: &Path, rel: &str) -> Result<Option<PathBuf>, String> {
 /// base's directory), a color, an `https://` URL, or a path the grammar
 /// refuses (that error is the grammar's, and such a path is never probed).
 pub fn wallpaper_file_error(dir: &Path, raw: &crate::RawLook) -> Option<String> {
-    let image = raw.wallpaper.as_ref()?.image.as_deref()?;
-    if image.contains("://")
-        || crate::grammar::check_relative_path("wallpaper.image", image).is_some()
-    {
-        return None;
+    let image = base_image(raw)?;
+    image_file_error(dir, "wallpaper.image", image)
+}
+
+/// Every wallpaper file the look itself names that is not a regular file
+/// inside `dir`, one line each, by [`wallpaper_file_error`]'s rule: the
+/// base image, each `[wallpaper.variant.<name>]` image beside it, each
+/// `aspects` shape after the first (the image's own) beside the base and
+/// beside each variant (`<stem>.<W>x<H>.<ext>`, scootbg's `file_for`), and
+/// `[apps.scoot] "wallpaper.image"`. Only a path its grammar accepts is
+/// probed: nothing beside a refused base, no variant image that is not a
+/// bare image file name, no `aspects` that does not parse, no value the
+/// allowlist refuses. Those errors are the grammar's.
+pub fn wallpaper_files_errors(dir: &Path, raw: &crate::RawLook) -> Vec<String> {
+    let mut errors = Vec::new();
+    if let Some(base) = base_image(raw) {
+        errors.extend(image_file_error(dir, "wallpaper.image", base));
+        let wallpaper = raw.wallpaper.as_ref().filter(|w| w.color.is_none());
+        let beside = base.rfind('/').map_or("", |slash| &base[..=slash]);
+        let mut images = vec![base.to_owned()];
+        for (name, variant) in wallpaper
+            .and_then(|w| w.variant.as_ref())
+            .into_iter()
+            .flatten()
+        {
+            let file = variant.image.as_str();
+            if file.contains('/') || !crate::grammar::is_image_file_name(file) {
+                continue;
+            }
+            let rel = format!("{beside}{file}");
+            errors.extend(image_file_error(
+                dir,
+                &format!("wallpaper.variant.{name}.image"),
+                &rel,
+            ));
+            images.push(rel);
+        }
+        let aspects = wallpaper
+            .and_then(|w| w.aspects.as_deref())
+            .filter(|text| crate::schema::aspects_problem(text).is_none());
+        for (w, h) in aspects.into_iter().flat_map(parsed_aspects).skip(1) {
+            for image in &images {
+                let rel = aspect_file(image, w, h);
+                errors.extend(image_file_error(dir, "wallpaper.aspects", &rel));
+            }
+        }
     }
-    let path = match locate_leaf(dir, image) {
+    if let Some(value) = raw.apps.get("scoot").and_then(|t| t.get("wallpaper.image"))
+        && let toml::Value::String(image) = value
+        && crate::allowlist::check_app_value("scoot", "wallpaper.image", value).is_none()
+    {
+        errors.extend(image_file_error(dir, "apps.scoot[wallpaper.image]", image));
+    }
+    errors
+}
+
+/// The look's own `[wallpaper] image` when it is a relative path the
+/// grammar accepts: no table (inherited), a color, a URL or a refused
+/// path give `None`.
+fn base_image(raw: &crate::RawLook) -> Option<&str> {
+    let image = raw.wallpaper.as_ref()?.image.as_deref()?;
+    (!image.contains("://")
+        && crate::grammar::check_relative_path("wallpaper.image", image).is_none())
+    .then_some(image)
+}
+
+/// Each `W:H` of an `aspects` list [`crate::schema::aspects_problem`]
+/// accepted, as numbers (`"016:9"` is `16x9`, as scootbg reads it).
+fn parsed_aspects(text: &str) -> impl Iterator<Item = (u32, u32)> + '_ {
+    text.split(',').filter_map(|entry| {
+        let (w, h) = entry.trim_matches(' ').split_once(':')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    })
+}
+
+/// The file beside `image` for the aspect `w:h`: `.<W>x<H>` before the
+/// file name's extension (the last `.` of the name, unless it leads it),
+/// or at the end without one. scootbg's `aspect::file_for`.
+pub(crate) fn aspect_file(image: &str, w: u32, h: u32) -> String {
+    let name_at = image.rfind('/').map_or(0, |slash| slash + 1);
+    let tag = format!(".{w}x{h}");
+    match image[name_at..].rfind('.').filter(|&dot| dot > 0) {
+        Some(dot) => {
+            let at = name_at + dot;
+            format!("{}{tag}{}", &image[..at], &image[at..])
+        }
+        None => format!("{image}{tag}"),
+    }
+}
+
+/// Why `rel`, a relative path the grammar accepted, is not a regular file
+/// inside `dir` ([`locate_leaf`]'s walk), as an error line under `field`.
+fn image_file_error(dir: &Path, field: &str, rel: &str) -> Option<String> {
+    let path = match locate_leaf(dir, rel) {
         Ok(Some(path)) => path,
         Ok(None) => {
             return Some(format!(
-                "wallpaper.image: `{image}` is missing from the look directory"
+                "{field}: `{rel}` is missing from the look directory"
             ));
         }
-        Err(error) => return Some(format!("wallpaper.image: `{image}`: {error}")),
+        Err(error) => return Some(format!("{field}: `{rel}`: {error}")),
     };
     match std::fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_file() => None,
-        Ok(_) => Some(format!("wallpaper.image: `{image}` is not a regular file")),
-        Err(error) => Some(format!(
-            "wallpaper.image: cannot stat {}: {error}",
-            path.display()
-        )),
+        Ok(_) => Some(format!("{field}: `{rel}` is not a regular file")),
+        Err(error) => Some(format!("{field}: cannot stat {}: {error}", path.display())),
     }
 }
 

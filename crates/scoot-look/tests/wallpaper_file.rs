@@ -229,3 +229,250 @@ fn a_path_the_grammar_refuses_is_never_probed() {
         );
     }
 }
+
+// The other files a look's wallpaper names: each variant's image beside
+// the base image, each `aspects` shape after the first beside the base and
+// beside each variant (`<stem>.<W>x<H>.<ext>`), and `[apps.scoot]
+// "wallpaper.image"`. Each follows the base image's rule.
+
+/// Refused with an `error:` line starting with `field` and naming `path`,
+/// and no `valid:` line, for both origins.
+fn assert_refused_at(look: &Path, field: &str, path: &str, label: &str) {
+    for origin in ["user", "shipped"] {
+        let out = validate(look, origin);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{label} [{origin}]: {out:?}");
+        assert!(
+            stderr
+                .lines()
+                .any(|l| l.starts_with(&format!("error: {field}")) && l.contains(path)),
+            "{label} [{origin}]: {stderr}"
+        );
+        assert!(
+            !String::from_utf8_lossy(&out.stdout).contains("valid:"),
+            "{label} [{origin}]: {out:?}"
+        );
+    }
+}
+
+/// The ways a named file can fail to be a regular file in the look: each
+/// leaves `rel` (inside `dir`) as something other than a regular file.
+const NOT_A_FILE: [&str; 4] = [
+    "missing",
+    "a directory",
+    "a symlink to a file",
+    "dangling symlink",
+];
+
+fn break_file(dir: &Path, rel: &str, how: &str) {
+    let path = dir.join(rel);
+    let _ = std::fs::remove_file(&path);
+    match how {
+        "missing" => {}
+        "a directory" => std::fs::create_dir(&path).expect("dir"),
+        "a symlink to a file" => {
+            let real = dir.join("real-target.webp");
+            std::fs::write(&real, "x").expect("target");
+            symlink(&real, &path).expect("link");
+        }
+        _ => symlink(dir.join("nowhere.webp"), &path).expect("link"),
+    }
+}
+
+fn touch(dir: &Path, rels: &[&str]) {
+    for rel in rels {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("parent dir");
+        std::fs::write(path, "x").expect("file");
+    }
+}
+
+const NIGHT: &str = "[wallpaper]\nimage = \"wallpaper.webp\"\n\n\
+                     [wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n";
+
+#[test]
+fn a_wallpaper_variant_that_is_not_a_regular_file_is_refused() {
+    for how in NOT_A_FILE {
+        let root = tempfile::tempdir().expect("scratch");
+        let dir = look(root.path(), NIGHT);
+        touch(&dir, &["wallpaper.webp"]);
+        break_file(&dir, "wallpaper.night.webp", how);
+        assert_refused_at(
+            &dir,
+            "wallpaper.variant.night.image",
+            "wallpaper.night.webp",
+            how,
+        );
+    }
+}
+
+#[test]
+fn a_wallpaper_variant_is_looked_for_beside_the_base_image() {
+    let root = tempfile::tempdir().expect("scratch");
+    let dir = look(
+        root.path(),
+        "[wallpaper]\nimage = \"img/wallpaper.webp\"\n\n\
+         [wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n",
+    );
+    // At the look's top level, not beside the base in img/.
+    touch(&dir, &["img/wallpaper.webp", "wallpaper.night.webp"]);
+    assert_refused_at(
+        &dir,
+        "wallpaper.variant.night.image",
+        "img/wallpaper.night.webp",
+        "variant outside the base's directory",
+    );
+    touch(&dir, &["img/wallpaper.night.webp"]);
+    assert_valid(&dir, "variant beside the base in img/");
+}
+
+#[test]
+fn a_regular_wallpaper_variant_validates() {
+    let root = tempfile::tempdir().expect("scratch");
+    let dir = look(root.path(), NIGHT);
+    touch(&dir, &["wallpaper.webp", "wallpaper.night.webp"]);
+    assert_valid(&dir, "variant present");
+}
+
+const ASPECTS: &str = "[wallpaper]\nimage = \"wallpaper.webp\"\naspects = \"16:9, 21:9 ,9:16\"\n\n\
+                       [wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n";
+
+const ASPECT_FILES: [&str; 6] = [
+    "wallpaper.webp",
+    "wallpaper.21x9.webp",
+    "wallpaper.9x16.webp",
+    "wallpaper.night.webp",
+    "wallpaper.night.21x9.webp",
+    "wallpaper.night.9x16.webp",
+];
+
+#[test]
+fn an_aspect_file_that_is_not_a_regular_file_is_refused() {
+    for broken in &ASPECT_FILES[1..] {
+        if broken == &"wallpaper.night.webp" {
+            continue;
+        }
+        for how in NOT_A_FILE {
+            let root = tempfile::tempdir().expect("scratch");
+            let dir = look(root.path(), ASPECTS);
+            touch(&dir, &ASPECT_FILES);
+            break_file(&dir, broken, how);
+            assert_refused_at(
+                &dir,
+                "wallpaper.aspects",
+                broken,
+                &format!("{broken} {how}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn every_aspect_file_present_validates_and_the_first_aspect_is_the_image_itself() {
+    let root = tempfile::tempdir().expect("scratch");
+    let dir = look(root.path(), ASPECTS);
+    // No `wallpaper.16x9.webp` nor `wallpaper.night.16x9.webp`: the first
+    // aspect is the image's own.
+    touch(&dir, &ASPECT_FILES);
+    assert_valid(&dir, "every aspect file present");
+}
+
+const APP_IMAGE: &str = "[wallpaper]\ncolor = \"#2B3648\"\n\n\
+                         [apps.scoot]\n\"wallpaper.image\" = \"img/nope.webp\"\n";
+
+#[test]
+fn an_app_wallpaper_image_that_is_not_a_regular_file_is_refused() {
+    for how in NOT_A_FILE {
+        let root = tempfile::tempdir().expect("scratch");
+        let dir = look(root.path(), APP_IMAGE);
+        std::fs::create_dir(dir.join("img")).expect("img");
+        break_file(&dir, "img/nope.webp", how);
+        assert_refused_at(&dir, "apps.scoot[wallpaper.image]", "img/nope.webp", how);
+    }
+}
+
+#[test]
+fn a_regular_app_wallpaper_image_validates() {
+    let root = tempfile::tempdir().expect("scratch");
+    let dir = look(root.path(), APP_IMAGE);
+    touch(&dir, &["img/nope.webp"]);
+    assert_valid(&dir, "app image present");
+}
+
+/// Error lines of `validate --origin user` that start with `field`.
+fn errors_at(look: &Path, field: &str) -> Vec<String> {
+    let out = validate(look, "user");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .filter(|l| l.starts_with(&format!("error: {field}")))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn assert_only_grammar(look: &Path, field: &str, label: &str) {
+    let errors = errors_at(look, field);
+    assert!(!errors.is_empty(), "{label}: no {field} error");
+    for line in &errors {
+        assert!(
+            ["missing from", "not a regular file", "symlink"]
+                .iter()
+                .all(|w| !line.contains(w)),
+            "{label}: probed on disk: {errors:?}"
+        );
+    }
+}
+
+/// Today `validate` stops at the grammar errors before any file is
+/// probed, so this pins the outcome end to end rather than the guard in
+/// `wallpaper_files_errors` itself: it fails if a refused path ever gets a
+/// file error, whichever layer lets it through.
+#[test]
+fn a_side_file_path_the_grammar_refuses_is_never_probed() {
+    // A variant name the grammar refuses, with the file where it points.
+    let root = tempfile::tempdir().expect("scratch");
+    let dir = look(
+        root.path(),
+        "[wallpaper]\nimage = \"wallpaper.webp\"\n\n\
+         [wallpaper.variant.night]\nimage = \"../outside.webp\"\ntime = \"night\"\n",
+    );
+    touch(&dir, &["wallpaper.webp"]);
+    assert_only_grammar(&dir, "wallpaper.variant.night", "escaping variant");
+
+    // Variants and aspects beside a base the grammar refuses: nothing
+    // beside it is looked for.
+    let root = tempfile::tempdir().expect("scratch");
+    let dir = look(
+        root.path(),
+        "[wallpaper]\nimage = \"../wallpaper.webp\"\naspects = \"16:9,21:9\"\n\n\
+         [wallpaper.variant.night]\nimage = \"wallpaper.night.webp\"\ntime = \"night\"\n",
+    );
+    let errors = errors_at(&dir, "wallpaper.");
+    assert!(
+        errors.iter().all(|l| !l.contains("missing from")),
+        "beside a refused base: {errors:?}"
+    );
+
+    // An `aspects` list that does not parse, and one beside a color.
+    for wallpaper in [
+        "[wallpaper]\nimage = \"wallpaper.webp\"\naspects = \"16:9,abc\"\n",
+        "[wallpaper]\ncolor = \"#2B3648\"\naspects = \"16:9,21:9\"\n",
+    ] {
+        let root = tempfile::tempdir().expect("scratch");
+        let dir = look(root.path(), wallpaper);
+        touch(&dir, &["wallpaper.webp"]);
+        assert_only_grammar(&dir, "wallpaper.aspects", wallpaper);
+    }
+
+    // `[apps.scoot]` values the allowlist refuses.
+    for value in ["https://example.com/x.webp", "../outside.webp", "look.toml"] {
+        let root = tempfile::tempdir().expect("scratch");
+        let dir = look(
+            root.path(),
+            &format!(
+                "[wallpaper]\ncolor = \"#2B3648\"\n\n[apps.scoot]\n\"wallpaper.image\" = \"{value}\"\n"
+            ),
+        );
+        assert_only_grammar(&dir, "apps.scoot[wallpaper.image]", value);
+    }
+}

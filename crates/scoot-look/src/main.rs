@@ -418,9 +418,11 @@ fn validate_dir(dir: &Path, origin: Origin, explicit_name: Option<&str>, trust: 
         eprintln!("error: {e}");
         failed = true;
     }
-    // The look's own image must be a regular file in this directory:
-    // `build` takes its absolute path from the caller and never stats it.
-    if let Some(e) = scoot_look::wallpaper_file_error(dir, &raw) {
+    // The look's own wallpaper files (image, variants, aspects, the
+    // `[apps.scoot]` image) must be regular files in this directory:
+    // `build` takes the image's absolute path from the caller and never
+    // stats any of them.
+    for e in scoot_look::wallpaper_files_errors(dir, &raw) {
         eprintln!("error: {e}");
         failed = true;
     }
