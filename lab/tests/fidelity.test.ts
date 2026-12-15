@@ -1,5 +1,6 @@
 // The fidelity entries that make a claim about native scoot, checked against
-// the Rust they describe.
+// the Rust they describe, and the gap badges they put on the greeter, read
+// from the rendered components.
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
