@@ -98,6 +98,7 @@ pub mod retired;
 pub mod scene;
 pub mod schema;
 pub mod shadow;
+pub mod site_export;
 pub mod state;
 pub mod static_leaves;
 pub mod sun;
