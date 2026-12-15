@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Tests for scripts/check-repo-rules: each rule passes a clean tree and fails a real break."""
+import hashlib
 import importlib.machinery
 import json
+import os
+import platform
+import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -31,6 +36,32 @@ jobs:
 """
 
 
+SITE_LOCK = "lockfileVersion: '9.0'\npackages:\n  astro@7.4.14: {}\n"
+LAB_LOCK = "lockfileVersion: '9.0'\npackages:\n  vite@8.0.0: {}\n"
+OLD_HASH = "sha256-k/ju9Gf6S2I2jWzuRUi5hbRpXQe+6hOab1mz/mGskgs="
+NEW_HASH = "sha256-iV3rC7sRag7tZWJKGCUH5NDAleVH2ww/46uyoEaHA44="
+# The pnpmDeps pins and the lockfiles they vendor.
+PINS = (("nix/docs-site.nix", "site/pnpm-lock.yaml"), ("nix/design-lab.nix", "lab/pnpm-lock.yaml"))
+
+
+def sha256(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def pin_file(record, pin_hash=OLD_HASH):
+    record_line = f"    # pnpm-lock sha256: {record}\n" if record is not None else ""
+    return (
+        "{ fetchPnpmDeps }:\n"
+        "{\n"
+        "  pnpmDeps = fetchPnpmDeps {\n"
+        "    fetcherVersion = 4;\n"
+        f"{record_line}"
+        f'    hash = "{pin_hash}";\n'
+        "  };\n"
+        "}\n"
+    )
+
+
 def lock(rev):
     return json.dumps({"nodes": {"nixpkgs": {"locked": {"rev": rev}}}})
 
@@ -46,6 +77,10 @@ class Repo:
         self.write("devenv.nix", "{ ... }: {\n  # claude.code.enable = true would overwrite settings\n}\n")
         self.write(".github/workflows/ci.yml", CI)
         self.write("crates/scoot/src/lib.rs", "/// Paint the color.\nfn paint_color() {}\n")
+        self.write("site/pnpm-lock.yaml", SITE_LOCK)
+        self.write("lab/pnpm-lock.yaml", LAB_LOCK)
+        self.write("nix/docs-site.nix", pin_file(sha256(SITE_LOCK)))
+        self.write("nix/design-lab.nix", pin_file(sha256(LAB_LOCK)))
 
     def write(self, path, text):
         target = self.root / path
@@ -53,10 +88,29 @@ class Repo:
         target.write_text(text)
         subprocess.run(["git", "add", path], cwd=self.root, check=True)
 
+    def read(self, path):
+        return (self.root / path).read_text()
+
     def check(self):
         return subprocess.run(
             [str(SCRIPT), str(self.root)], capture_output=True, text=True
         )
+
+    def re_pin(self, got):
+        """Run the repo's scripts/update-pnpm-deps-hash here, with a fake
+        `nix` whose build of a blanked pin prints `got: <got>` (or nothing,
+        when got is None) and fails, as a real hash mismatch does."""
+        script = self.root / "scripts/update-pnpm-deps-hash"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(SCRIPT.with_name("update-pnpm-deps-hash"), script)
+        bin_dir = self.root / ".fake-bin"
+        bin_dir.mkdir(exist_ok=True)
+        nix = bin_dir / "nix"
+        said = f"  specified: sha256-AAAA=\n     got:    {got}" if got else "error: cannot fetch"
+        nix.write_text(f"#!/bin/sh\nprintf '%s\\n' 'error: hash mismatch' '{said}' >&2\nexit 1\n")
+        nix.chmod(nix.stat().st_mode | stat.S_IXUSR)
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+        return subprocess.run([str(script)], capture_output=True, text=True, env=env)
 
 
 class RepoRules(unittest.TestCase):
@@ -85,7 +139,9 @@ class RepoRules(unittest.TestCase):
         self.assert_fails("crates/scoot/src/paint/tests.rs:1")
 
     def test_british_spelling_in_a_lockfile_is_allowed(self):
-        self.repo.write("site/pnpm-lock.yaml", f"  '@img/{BRITISH}@1.1.0': {{}}\n")
+        locked = f"  '@img/{BRITISH}@1.1.0': {{}}\n"
+        self.repo.write("site/pnpm-lock.yaml", locked)
+        self.repo.write("nix/docs-site.nix", pin_file(sha256(locked)))
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
     def test_a_file_named_after_a_pr_fails(self):
@@ -181,6 +237,53 @@ class RepoRules(unittest.TestCase):
     def test_notice_site_path_written_with_a_leading_dot_slash_fails(self):
         self.repo.write("NOTICE", "./site/src/assets/lock.png shows a photo under the Unsplash License.\n")
         self.assert_fails("NOTICE: site/src/assets/lock.png")
+
+
+@unittest.skipUnless(platform.system() == "Linux", "update-pnpm-deps-hash runs only on Linux")
+class RePin(unittest.TestCase):
+    """scripts/update-pnpm-deps-hash writes the lockfile record beside each pin."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def pins(self):
+        return {pin: self.repo.read(pin) for pin, _ in PINS}
+
+    def test_re_pinning_after_both_lockfiles_change_records_them_and_the_rules_pass(self):
+        site, lab = SITE_LOCK + "  astro@7.4.15: {}\n", LAB_LOCK + "  vite@8.0.1: {}\n"
+        self.repo.write("site/pnpm-lock.yaml", site)
+        self.repo.write("lab/pnpm-lock.yaml", lab)
+        result = self.repo.re_pin(NEW_HASH)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.repo.read("nix/docs-site.nix"), pin_file(sha256(site), NEW_HASH))
+        self.assertEqual(self.repo.read("nix/design-lab.nix"), pin_file(sha256(lab), NEW_HASH))
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_re_pinning_a_pin_with_no_record_adds_exactly_one(self):
+        self.repo.write("nix/docs-site.nix", pin_file(None))
+        result = self.repo.re_pin(OLD_HASH)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.repo.read("nix/docs-site.nix"), pin_file(sha256(SITE_LOCK)))
+
+    def test_re_pinning_up_to_date_pins_changes_no_byte(self):
+        before = self.pins()
+        result = self.repo.re_pin(OLD_HASH)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.pins(), before)
+
+    def test_a_failed_build_leaves_the_pin_and_its_record_as_they_were(self):
+        self.repo.write("site/pnpm-lock.yaml", SITE_LOCK + "  astro@7.4.15: {}\n")
+        before = self.pins()
+        result = self.repo.re_pin(None)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("left as it was", result.stderr)
+        self.assertEqual(self.pins(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

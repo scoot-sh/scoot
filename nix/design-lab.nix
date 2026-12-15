@@ -21,7 +21,8 @@
 # Updating the `pnpmDeps.hash` below after `lab/pnpm-lock.yaml` changes: run
 # `scripts/update-pnpm-deps-hash` on Linux (dev/pnpm-deps-hash.md). By hand:
 # set it to `""`, run `nix build .#docs-site.lab.pnpmDeps`, copy the `got:
-# sha256-…` value back here.
+# sha256-…` value back here, and set the `# pnpm-lock sha256:` line above
+# it to `sha256sum lab/pnpm-lock.yaml` (scripts/check-repo-rules checks it).
 {
   lib,
   stdenv,
@@ -110,6 +111,7 @@ stdenv.mkDerivation (finalAttrs: {
       ];
     };
     fetcherVersion = 4;
+    # pnpm-lock sha256: e4a59a88527ace8239b9fc685fff0c59da00f70166993025515847ce0d24cbdb
     hash = "sha256-iV3rC7sRag7tZWJKGCUH5NDAleVH2ww/46uyoEaHA44=";
   };
 
