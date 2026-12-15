@@ -234,3 +234,44 @@ pub fn drive_placed(placed: &mut Placed, what: &str, mut done: impl FnMut(&Place
         }
     }
 }
+
+/// A scratch directory made fresh and empty for one test, removed on drop.
+/// Made under a random name, never one built from the pid: pids are
+/// reused, and a directory an earlier test process left under the same
+/// name hands this one its files (a second battery, say).
+#[cfg(any(feature = "battery", feature = "brightness"))]
+pub struct Scratch(tempfile::TempDir);
+
+#[cfg(any(feature = "battery", feature = "brightness"))]
+impl Scratch {
+    pub fn new(prefix: &str) -> Self {
+        Self(
+            tempfile::Builder::new()
+                .prefix(prefix)
+                .tempdir()
+                .expect("a scratch dir"),
+        )
+    }
+
+    /// A fresh directory that outlives the test: for a stand-in, which
+    /// cannot hand a guard back through its signature.
+    pub fn kept(prefix: &str) -> std::path::PathBuf {
+        Self::new(prefix).0.keep()
+    }
+}
+
+#[cfg(any(feature = "battery", feature = "brightness"))]
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &std::path::Path {
+        self.0.path()
+    }
+}
+
+#[cfg(any(feature = "battery", feature = "brightness"))]
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        self.0.path()
+    }
+}
