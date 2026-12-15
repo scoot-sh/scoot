@@ -447,7 +447,9 @@ impl<S, A> Harness<S, A> {
     /// read. The compositor runs on this thread: the client's last tick,
     /// sent just before it flushes, sits unread through the dispatch that
     /// handles what it flushed, and a deadline restarted on reading it
-    /// would give that dispatch as long as it liked.
+    /// would give that dispatch as long as it liked. For the same reason a
+    /// dispatch that runs past the deadline set before it fails the wait
+    /// there and then, before any tick sent after it is read.
     pub(crate) fn run_or_disconnect_with_progress(
         &mut self,
         step: S,
@@ -484,6 +486,15 @@ impl<S, A> Harness<S, A> {
                 "timed out waiting for client 0 to answer or be disconnected"
             );
             self.dispatch_once();
+            // Judged against the deadline set before the dispatch, ahead of
+            // any tick sent during it or just after: a stalled dispatch that
+            // ends by answering a round trip lets the client tick again
+            // before this thread looks, and that tick must not excuse the
+            // stall. Only with progress, so the plain wait is unchanged.
+            assert!(
+                progress.is_none() || Instant::now() < deadline,
+                "timed out waiting for client 0 to answer or be disconnected"
+            );
         }
         Err(self.join_disconnected())
     }

@@ -2,8 +2,8 @@
 //! client spends on its own work, ticking as it goes, is not held against
 //! the compositor; a client that stops ticking without an answer still
 //! fails the wait one patience after its last tick; and a tick counts from
-//! when it was sent, so a compositor dispatch that stalls while a tick sits
-//! unread is not forgiven by reading it afterwards.
+//! when it was sent, so a compositor dispatch that stalls is not forgiven
+//! by a tick read afterwards -- one sent during the stall, or right after.
 //!
 //! The patience is shortened so each case takes about a second instead of
 //! several `PATIENCE`s. The clients here never speak Wayland: what is under
@@ -160,6 +160,54 @@ fn a_tick_read_after_a_stalled_dispatch_does_not_excuse_the_stall() {
     }));
 
     let panic = outcome.expect_err("a dispatch stalled for three patiences was forgiven");
+    assert!(
+        panic_message(&*panic).contains(TIMED_OUT),
+        "{}",
+        panic_message(&*panic)
+    );
+}
+
+/// The same stall, with the client back at its own work the moment the
+/// stall ends -- as one whose mid-batch round trip the stalled dispatch
+/// finally answered would be -- and its fresh tick already waiting when the
+/// harness looks at its clock. A dispatch that ran past the deadline set
+/// before it is a stall, whatever the client sends afterwards.
+#[test]
+fn a_tick_sent_right_after_a_stalled_dispatch_does_not_excuse_the_stall() {
+    let mut harness: Fixture = Harness::bare(Appearance::default());
+    let (stalling, stall_started) = channel();
+    let (stalled, stall_over) = channel();
+    let (resumed, client_resumed) = channel();
+    harness.spawn(move |_stream, steps, acks| {
+        let progress = steps.recv().map_err(|e| e.to_string())?;
+        stall_started.recv().map_err(|e| e.to_string())?;
+        stall_over.recv().map_err(|e| e.to_string())?;
+        progress.send(Instant::now()).map_err(|e| e.to_string())?;
+        resumed.send(()).map_err(|e| e.to_string())?;
+        thread::sleep(TICK * 4);
+        acks.send(()).map_err(|e| e.to_string())
+    });
+    harness
+        .event_loop
+        .handle()
+        .insert_source(Timer::immediate(), move |_, _, _| {
+            let _ = stalling.send(());
+            thread::sleep(SHORT * 3);
+            let _ = stalled.send(());
+            // Return only once the client's fresh tick is in the channel,
+            // so the harness finds it on its first look: no race decides
+            // this case.
+            let _ = client_resumed.recv();
+            TimeoutAction::Drop
+        })
+        .expect("a stalling timer");
+    let (progress, ticks) = channel();
+
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        harness.answer_or_disconnect(progress, Some(&ticks), SHORT)
+    }));
+
+    let panic = outcome.expect_err("a stall was forgiven by the tick the client sent after it");
     assert!(
         panic_message(&*panic).contains(TIMED_OUT),
         "{}",
