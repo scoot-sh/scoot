@@ -472,6 +472,70 @@ fn validate_dir(dir: &Path, origin: Origin, explicit_name: Option<&str>, trust: 
     println!("valid: {}", dir.display());
 }
 
+/// The `[apps.scoot] "wallpaper.image"` override of `look` as the
+/// absolute path of that file in the directory of the look that declares
+/// it: the last in the `extends` chain to set it (`[apps]` merge per key),
+/// as `scoot look apply` resolves it. That is `dir` for the look being
+/// built, and `<catalog>/<name>` for a base (the catalog holds one
+/// directory per look, named for it). An override that is not a regular
+/// file there, or a base's with no `--catalog`, is left out with a
+/// warning, so the look's own image renders; it never fails the build.
+fn app_image_abs(
+    dir: &Path,
+    catalog: Option<&Path>,
+    sources: &BTreeMap<String, (scoot_look::RawLook, Origin)>,
+    name: &str,
+    look: &scoot_look::ResolvedLook,
+) -> Option<String> {
+    const KEY: &str = "wallpaper.image";
+    let toml::Value::String(image) = look.apps.get("scoot")?.get(KEY)? else {
+        return None;
+    };
+    // `resolve` already walked this chain (no cycle, bounded depth); the
+    // bound here only keeps a hand-built map from looping.
+    let mut current = name.to_owned();
+    let mut declaring = None;
+    for _ in 0..=scoot_look::schema::MAX_EXTENDS_DEPTH {
+        let Some((raw, _)) = sources.get(&current) else {
+            break;
+        };
+        if raw.apps.get("scoot").is_some_and(|t| t.contains_key(KEY)) {
+            declaring = Some(current);
+            break;
+        }
+        let Some(base) = raw.extends.as_deref() else {
+            break;
+        };
+        current = scoot_look::retired::migrate(base, |n| sources.contains_key(n))
+            .unwrap_or(base)
+            .to_owned();
+    }
+    let at = match declaring.as_deref() {
+        Some(declaring) if declaring == name => Some(dir.to_owned()),
+        Some(declaring) => catalog.map(|catalog| catalog.join(declaring)),
+        None => None,
+    };
+    let found = at
+        .as_deref()
+        .and_then(|at| scoot_look::locate_leaf(at, image).ok().flatten())
+        .filter(|path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .and_then(|path| path.into_os_string().into_string().ok());
+    if found.is_none() {
+        let place = match (&at, declaring.as_deref()) {
+            (Some(at), _) => format!("is not a regular file in {}", at.display()),
+            (None, Some(base)) => {
+                format!("comes from base look `{base}`, whose directory needs --catalog")
+            }
+            (None, None) => "names no look that declares it".to_owned(),
+        };
+        eprintln!(
+            "warning: [apps.scoot] \"wallpaper.image\" `{image}` {place}: left out, the look's own wallpaper renders"
+        );
+    }
+    found
+}
+
 /// Reads every source look in a catalog directory: one child directory
 /// per look, each with a `look.toml` whose `name` matches the directory.
 /// A child that is not a directory, or a directory without a readable
@@ -481,39 +545,6 @@ fn validate_dir(dir: &Path, origin: Origin, explicit_name: Option<&str>, trust: 
 /// with the look named. Sorted, so the map is deterministic whatever the
 /// filesystem returns. Pure over the directory (I/O, no exit), so the
 /// refusal paths stay testable; the caller exits on `Err`.
-/// The `[apps.scoot] "wallpaper.image"` override of `look` as the
-/// absolute path of that file in `dir`, the look being built: the file
-/// `validate` checks. An override the build cannot place (missing, not a
-/// regular file, or inherited from a catalog base, whose directory the
-/// build does not know) is left out with a warning, so the look's own
-/// image renders; it never fails the build.
-fn app_image_abs(
-    dir: &Path,
-    raw: &scoot_look::RawLook,
-    look: &scoot_look::ResolvedLook,
-) -> Option<String> {
-    let toml::Value::String(image) = look.apps.get("scoot")?.get("wallpaper.image")? else {
-        return None;
-    };
-    let own = raw
-        .apps
-        .get("scoot")
-        .is_some_and(|table| table.contains_key("wallpaper.image"));
-    let found = own
-        .then(|| scoot_look::locate_leaf(dir, image).ok().flatten())
-        .flatten()
-        .filter(|path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
-        .and_then(|path| std::fs::canonicalize(path).ok())
-        .and_then(|path| path.into_os_string().into_string().ok());
-    if found.is_none() {
-        eprintln!(
-            "warning: [apps.scoot] \"wallpaper.image\" `{image}` is not a regular file in {}: left out, the look's own wallpaper renders",
-            dir.display()
-        );
-    }
-    found
-}
-
 fn read_catalog_sources(
     dir: &Path,
     origin: Origin,
@@ -773,7 +804,7 @@ fn build_dir(
         std::process::exit(1);
     }
     let mut inputs = inputs.clone();
-    inputs.scoot_image_abs = app_image_abs(dir, &raw, &look);
+    inputs.scoot_image_abs = app_image_abs(dir, catalog, &map, &name, &look);
     let inputs = &inputs;
     let scoot = render_scoot(&look, inputs).unwrap_or_else(|e| {
         eprintln!("error: {e}");

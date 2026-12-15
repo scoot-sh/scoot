@@ -732,9 +732,11 @@ bar fragment against the installed bar. It refuses a wallpaper file the
 look names (its image, each variant's image, each `aspects` file, the
 `[apps.scoot]` image) that is missing, not a regular file, or a symlink.
 `validate NAME` checks a catalog look the same way, and `build DIR`
-refuses what `validate DIR` refuses. `apply` does not:
-a look already in your catalog keeps applying, and scootbg falls back
-to the base image. Both take `--origin shipped|declared|user|installed`.
+refuses what `validate DIR` refuses. `apply` does not: a look already
+in your catalog keeps applying, and scootbg falls back to the base
+image. Both take `--origin shipped|declared|user|installed`. The Nix
+modules' build (`scoot-look build`) does not refuse either: it leaves a
+missing `[apps.scoot]` image out with a warning.
 
 ## Sharing
 

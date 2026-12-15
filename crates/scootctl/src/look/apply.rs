@@ -2189,8 +2189,12 @@ pub fn render_cache_dir() -> Result<PathBuf, String> {
 /// `display-font` (from `fonts.display`) to `greet.toml`, so an unchanged
 /// look re-renders with them; 19 adds the lock screen's field motion
 /// (`motion` and `motion-bounce`, from `[effects]`) to `greet.toml`, so
-/// an unchanged look re-renders with it.
-pub const RENDER_VERSION: u32 = 19;
+/// an unchanged look re-renders with it; 20 renders `[apps.scoot]
+/// "wallpaper.image"` as its absolute path in the declaring look, or
+/// leaves it out when it does not resolve or another look's wallpaper is
+/// worn (it used to render the relative value verbatim), so a look
+/// carrying it re-renders.
+pub const RENDER_VERSION: u32 = 20;
 
 /// foot's session default, under the render dir (see
 /// [`scoot_look::state::XDG_DIR`]).
@@ -2209,8 +2213,28 @@ fn cache_key(
     static_files: &[(String, Vec<u8>)],
     target_files: &[TargetFile],
 ) -> String {
+    cache_key_at(
+        RENDER_VERSION,
+        chain,
+        inputs,
+        trust,
+        static_files,
+        target_files,
+    )
+}
+
+/// [`cache_key`] as render version `version` computed it: the tests pin
+/// that an older release's key for the same sources is never reused.
+fn cache_key_at(
+    version: u32,
+    chain: &[ChainEntry],
+    inputs: &RenderInputs,
+    trust: bool,
+    static_files: &[(String, Vec<u8>)],
+    target_files: &[TargetFile],
+) -> String {
     let mut buffer = Vec::new();
-    buffer.extend_from_slice(&RENDER_VERSION.to_le_bytes());
+    buffer.extend_from_slice(&version.to_le_bytes());
     buffer.push(0);
     for link in chain {
         buffer.extend_from_slice(link.entry.name.as_bytes());

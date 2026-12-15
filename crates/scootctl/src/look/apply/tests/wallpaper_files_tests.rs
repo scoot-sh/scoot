@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::super::{WallpaperChoice, cache_key};
+use super::super::{WallpaperChoice, cache_key, cache_key_at, collect_chain};
 use super::{
     FakeChecks, FakeCompositor, FakeDconf, ScriptedLeaves, options, record_of, scratch,
     validate_dir, validate_entry, write_look,
@@ -64,8 +64,16 @@ fn image_look(parent: &Path, name: &str, manifest_tail: &str, files: &[&str]) ->
     dir
 }
 
+/// The fake checks over `root/fonts`, the font files written once: their
+/// mtimes ride the render's cache key, so a rewrite would move it.
 fn checks(root: &Path) -> FakeChecks {
     let fonts = root.join("fonts");
+    if fonts.is_dir() {
+        return FakeChecks {
+            font_dir: Some(fonts),
+            ..FakeChecks::default()
+        };
+    }
     std::fs::create_dir_all(&fonts).expect("a fonts dir");
     FakeChecks::with_fonts(&fonts)
 }
@@ -330,4 +338,60 @@ fn an_app_wallpaper_image_keys_its_render_apart() {
     let key = |inputs: &RenderInputs| cache_key(&[], inputs, false, &[], &[]);
     assert_ne!(key(&plain), key(&with));
     assert_ne!(key(&with), key(&other));
+}
+
+/// The render version that rendered `[apps.scoot] "wallpaper.image"`
+/// verbatim. Its renders sit in users' caches under keys from the same
+/// sources and inputs.
+const VERBATIM_RENDER_VERSION: u32 = 19;
+
+#[test]
+fn a_render_cached_before_the_override_was_resolved_is_never_reused() {
+    let root = scratch("files-app-image-prebump");
+    image_look(
+        &root.path().join("looks"),
+        "look-a",
+        APP_IMAGE,
+        &["wallpaper.png"],
+    );
+    let desk = Desk::new(root, Origin::User);
+    let chain = collect_chain(&desk.catalog, "look-a").expect("a chain");
+    // The two renders that keep main's inputs: an override that does not
+    // resolve, and one dropped under a worn wallpaper (both `None`).
+    let inputs = RenderInputs {
+        wallpaper_abs: Some("/looks/look-a/wallpaper.png".to_owned()),
+        ..RenderInputs::default()
+    };
+    assert_ne!(
+        cache_key(&chain, &inputs, false, &[], &[]),
+        cache_key_at(VERBATIM_RENDER_VERSION, &chain, &inputs, false, &[], &[]),
+        "a render holding the relative image would be reused"
+    );
+}
+
+#[test]
+fn a_look_whose_override_does_not_resolve_reuses_its_own_render() {
+    let root = scratch("files-app-image-stable");
+    let files: Vec<&str> = ALL_FILES
+        .iter()
+        .copied()
+        .filter(|f| *f != "alt.png")
+        .collect();
+    image_look(&root.path().join("looks"), "look-a", APP_IMAGE, &files);
+    let desk = Desk::new(root, Origin::User);
+    let first = desk
+        .apply("look-a", WallpaperChoice::Keep)
+        .expect("applies");
+    let again = desk
+        .apply("look-a", WallpaperChoice::Keep)
+        .expect("applies again");
+    assert_eq!(first.rendered, again.rendered, "one key for one look");
+    assert!(
+        again
+            .notes
+            .iter()
+            .any(|n| n.starts_with("reusing cached render")),
+        "{:?}",
+        again.notes
+    );
 }
