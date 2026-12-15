@@ -677,7 +677,7 @@ fonts are writable.
 Budgets table marks idle Pss (≤ 1.6 MB), the x86_64 binary (≤ 2.7 MB)
 and own pages (≤ 3.0 MB) as missed by this change, with the measured
 values, and carries 3.7 MB Pss and 2.75 MB x86_64 as proposals awaiting
-Steve's decision. About 2.1 to 2.6 MB of the Pss is the executable,
+the user's decision. About 2.1 to 2.6 MB of the Pss is the executable,
 which no other process maps, so the 1.6 MB target would need a binary
 half the size. What the measurements below say about each row:
 

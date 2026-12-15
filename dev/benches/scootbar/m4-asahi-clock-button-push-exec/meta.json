@@ -213,11 +213,11 @@
  },
  "compositor_binaries": {
   "scoot": {
-   "path": "/home/steve/code/m4/target-main/release/scoot",
+   "path": "/home/user/code/m4/target-main/release/scoot",
    "sha256": "4e105065f5b28266d539f4bc57da1f3d86efaf3a61c34618aca9de0e58993126"
   },
   "scootctl": {
-   "path": "/home/steve/code/m4/target-main/release/scootctl",
+   "path": "/home/user/code/m4/target-main/release/scootctl",
    "sha256": "d1ffa1b02104752a2262ec2eeb585679cb6aa92711f972352354dc92d0bf68f4"
   }
  },
@@ -242,7 +242,7 @@
    },
    "binaries": [
     {
-     "path": "/home/steve/code/m4/target-366/release/scootbar",
+     "path": "/home/user/code/m4/target-366/release/scootbar",
      "sha256": "c84ebe314557b1808427b1c15ee577825fde90296614f7251de18c454c4eae18"
     }
    ],
@@ -270,7 +270,7 @@
     ]
    },
    "source": {
-    "tree": "/home/steve/code/m4/t366",
+    "tree": "/home/user/code/m4/t366",
     "commit": "cdb9936bdc43fc2cbfa37729021ba3fba45953f0"
    }
   }
