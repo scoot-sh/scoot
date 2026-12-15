@@ -111,15 +111,21 @@ jobs:
   # Which parts of the repository a pull request changes, so a PR that
   # touches only one side does not rebuild and test the other: a docs-only
   # PR (every changed path a `*.md` file or under `docs/` or `dev/`) runs nothing,
-  # since nothing in the build or the tests reads those files (if a crate
-  # ever does, say an `include_str!` of a README, narrow the pattern
-  # below). The split, from https://linear.app/yackey-labs/issue/YAC-1094:
+  # since nothing in the build or the tests reads those files (where a
+  # crate does, say an `include_str!` of a README, that file has its own
+  # arm below). scripts/check-ci-filters.py derives what each job builds
+  # and tests from its `-p` arguments, and what each crate reads from
+  # outside itself from its source, and fails on a job this block skips.
+  # The split, from https://linear.app/yackey-labs/issue/YAC-1094:
   #
   #   crates/scoot/, crates/scoot-ipc/,
   #   crates/scootctl/, scripts/smoke-test.sh
   #                        -> scoot=true  (Linux, Linux-xwayland,
-  #                           Linux-minimal, Nix-check)
-  #   crates/scoot-version/ -> scoot, scootbg and scootbar: the label
+  #                           Linux-minimal, Nix-check); crates/scoot/ and
+  #                           crates/scootctl/ also run scootlaunch,
+  #                           scootnotify and scootlock, whose live tests
+  #                           run the built compositor
+  #   crates/scoot-version/ -> scoot, scootbg, scootbar and the clients: the label
   #                           those three binaries print
   #   crates/scoot-core/   -> scoot, scootbg, scootbar, scootlaunch, scootnotify and portal too:
   #                           the leaf every parser depends on (checked by
@@ -159,7 +165,9 @@ jobs:
   #                           moves golden pixels without any scoot file
   #                           changing. The bench and hw-test scripts do
   #                           not affect bar pixels, so they stay
-  #                           scootbar-only.
+  #                           scootbar-only. crates/scootbar/ runs
+  #                           scootnotify too: its barfeed tests drive
+  #                           the built bar.
   #   crates/scoot-dbus/                 -> scoot=true as well (the compositor's
   #                                           scootctl dev-deps on Linux),
   #                                           scootbar=true (the
@@ -169,7 +177,9 @@ jobs:
   #                                           (the scope move and the
   #                                           application activation) and
   #                                           portal=true (the portal
-  #                                           backend, below);
+  #                                           backend, below), and
+  #                                           scootlock=true (it builds
+  #                                           scoot, which builds on it;
   #                                           no always-run job)
   #   crates/scootlaunch/                -> scootlaunch=true (scootlaunch
   #                                           job: fmt, clippy, both test
@@ -440,6 +450,11 @@ jobs:
                 # Before `*.md`, which runs nothing.
                 README.md)
                   promo=true ;;
+                # scootctl's look_help_docs test (the linux job) checks this
+                # page against `scoot look --help`. Before `site/*`.
+                site/src/content/docs/looks/index.md)
+                  docs_site=true
+                  scoot=true ;;
                 # Before `*.md`: the site's own pages are Markdown, and a
                 # content-only site change must still build the site.
                 site/*)
@@ -474,14 +489,24 @@ jobs:
                 docs/examples/*/launch.toml | docs/examples/*/notify.toml)
                   lab=true
                   docs_site=true ;;
+                # The cursor shapes' licence notes, which a scoot test reads
+                # (cursor/shapes/tests_mocu.rs): the crates/scoot/* jobs.
+                # Before `*.md`, which runs nothing.
+                crates/scoot/src/compositor/cursor/shapes/mocu/README.md)
+                  scoot=true
+                  scootlaunch=true
+                  scootnotify=true
+                  scootlock=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The promo scripts and their tests: the promo job tests and
                 # shellchecks them; nothing builds from them.
                 scripts/promo-shots.sh | scripts/test_promo_shots.py | scripts/promo-site-assets.sh | scripts/test_promo_site_assets.py)
                   promo=true ;;
-                # The ring-tint sweep scoot-look's app_color test and the
-                # design lab's signature test both read: a change runs both.
-                lab/tests/fixtures/ring-tint-sweep.json)
+                # The ring sweeps scoot-look's app_color tests and the
+                # design lab's tests read, and the from-image cases
+                # scoot-look's tests/from_image.rs and the lab's twin read:
+                # a change runs both.
+                lab/tests/fixtures/ring-tint-sweep.json | lab/tests/fixtures/ring-chroma-sweep.json | lab/tests/fixtures/from-image/*)
                   look=true
                   lab=true ;;
                 # The sanitizer, name-key, reveal and user-row cases both
@@ -566,17 +591,30 @@ jobs:
                 # runs its own job and the lab's.
                 crates/scoot/src/compositor/switcher.rs)
                   scoot=true
+                  scootlaunch=true
+                  scootnotify=true
+                  scootlock=true
                   lab=true ;;
                 # The debug-only hotplug control (`SCOOT_TEST_HOTPLUG`): its
                 # one consumer is scootlock's live hotplug tests, which run
                 # the scoot binary.
                 crates/scoot/src/compositor/test_hotplug.rs)
                   scoot=true
+                  scootlaunch=true
+                  scootnotify=true
                   scootlock=true ;;
                 crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs)
                   scootlaunch=true
                   lab=true ;;
-                crates/scoot/* | crates/scootctl/* | scripts/smoke-test.sh)
+                # The compositor and its CLI. scootlaunch, scootnotify and
+                # scootlock build the scoot binary and run their live tests
+                # on it (REQUIRE_SCOOT), so a compositor change runs them.
+                crates/scoot/* | crates/scootctl/*)
+                  scoot=true
+                  scootlaunch=true
+                  scootnotify=true
+                  scootlock=true ;;
+                scripts/smoke-test.sh)
                   scoot=true ;;
                 # vm/compositor-deps.nix feeds every Linux dev shell
                 # (nix/dev-shell.nix imports it on Linux), so a change there
@@ -629,6 +667,8 @@ jobs:
                   scoot=true
                   scootbg=true
                   scootbar=true
+                  scootlaunch=true
+                  scootnotify=true
                   scootlock=true ;;
                 # flake.nix takes the package description from this
                 # manifest, which the `nix-check` job's `nix flake check` reads.
@@ -669,10 +709,12 @@ jobs:
                 crates/scootbar/src/modules/minimap/layout/plan-fixture.json)
                   scoot=true
                   scootbar=true
+                  scootnotify=true
                   lab=true ;;
                 crates/scootbar/Cargo.toml)
                   scoot=true
-                  scootbar=true ;;
+                  scootbar=true
+                  scootnotify=true ;;
                 # The built-in bar the binary embeds: the design lab reads
                 # it for presets without a bar.toml
                 # (lab/src/tokens/default-bar.ts, pinned by its
@@ -680,11 +722,14 @@ jobs:
                 crates/scootbar/default-bar.toml)
                   scoot=true
                   scootbar=true
+                  scootnotify=true
                   lab=true
                   docs_site=true ;;
+                # scootnotify's barfeed tests drive the real scootbar too.
                 crates/scootbar/*)
                   scoot=true
-                  scootbar=true ;;
+                  scootbar=true
+                  scootnotify=true ;;
                 # The launcher index (crates/scootlaunch): its own job
                 # below, gated on this output. It depends on scoot-rt
                 # (above) for panic-free printing; the workspace
@@ -810,12 +855,14 @@ jobs:
                   scootbar=true
                   scootnotify=true
                   scootlaunch=true
+                  scootlock=true
                   portal=true ;;
                 crates/scoot-dbus/*)
                   scoot=true
                   scootbar=true
                   scootnotify=true
                   scootlaunch=true
+                  scootlock=true
                   portal=true ;;
                 # The look format crate (crates/scoot-look): its own job
                 # below. scootbar reads its allowlists and the compositor
@@ -847,6 +894,8 @@ jobs:
                 # change runs that job too (scoot=true) as well as the
                 # look job. scootbg's retention test decodes afterglow's
                 # wallpaper (crates/scootbg/tests/retention.rs).
+                # scootlaunch's look tests and scootlock's bake tests read
+                # every shipped look too.
                 # scootnotify's accent test reads every look's palette
                 # (look/style/tests.rs: each app's tile reads in every
                 # shipped look).
@@ -871,7 +920,9 @@ jobs:
                   scoot=true
                   look=true
                   scootbg=true
+                  scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   lab=true
                   docs_site=true ;;
                 # Any other looks/ file: the design lab's presets are these
@@ -881,7 +932,9 @@ jobs:
                   scoot=true
                   look=true
                   scootbg=true
+                  scootlaunch=true
                   scootnotify=true
+                  scootlock=true
                   lab=true
                   docs_site=true ;;
                 # scootbar's benchmark harness; its unit tests run in the
