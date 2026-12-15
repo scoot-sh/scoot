@@ -125,8 +125,13 @@ jobs:
   #                           crates/scootctl/ also run scootlaunch,
   #                           scootnotify and scootlock, whose live tests
   #                           run the built compositor
-  #   crates/scoot-version/ -> scoot, scootbg, scootbar and the clients: the label
-  #                           those three binaries print
+  #   crates/scoot-version/ -> scoot, scootbg, scootbar, scootlaunch,
+  #                           scootnotify and scootlock: the label the
+  #                           binaries print, and scoot's for the clients
+  #   docs/examples/look-targets/ -> scoot: scootctl's tests read the
+  #                           example target packs
+  #   packaging/*/scoot.desktop -> scootgreet: its tests parse each
+  #                           package's session entry
   #   crates/scoot-core/   -> scoot, scootbg, scootbar, scootlaunch, scootnotify and portal too:
   #                           the leaf every parser depends on (checked by
   #                           scripts/check-ci-filters.py from cargo metadata)
@@ -177,9 +182,7 @@ jobs:
   #                                           (the scope move and the
   #                                           application activation) and
   #                                           portal=true (the portal
-  #                                           backend, below), and
-  #                                           scootlock=true (it builds
-  #                                           scoot, which builds on it;
+  #                                           backend, below);
   #                                           no always-run job)
   #   crates/scootlaunch/                -> scootlaunch=true (scootlaunch
   #                                           job: fmt, clippy, both test
@@ -497,6 +500,11 @@ jobs:
                   scootlaunch=true
                   scootnotify=true
                   scootlock=true ;;
+                # The example target packs scootctl's tests read and render
+                # (look/apply/tests.rs, look/target_add/tests.rs: the linux
+                # job). Before `*.md | docs/*`.
+                docs/examples/look-targets/*)
+                  scoot=true ;;
                 *.md | docs/* | dev/*) ;;
                 # The promo scripts and their tests: the promo job tests and
                 # shellchecks them; nothing builds from them.
@@ -559,6 +567,10 @@ jobs:
                 # tests on every change, so a change to it alone runs nothing
                 # more.
                 scripts/check-fuzz-locks | scripts/test_check_fuzz_locks.py) ;;
+                # The session entry each package installs: scootgreet's
+                # session tests parse all three. Before the packaging arms.
+                packaging/arch/scoot/scoot.desktop | packaging/deb/scoot.desktop | packaging/rpm/scoot.desktop)
+                  scootgreet=true ;;
                 # The Arch PKGBUILDs and their README: the Arch container
                 # workflow (arch.yml) owns them, so a change there alone
                 # runs nothing here.
@@ -855,14 +867,12 @@ jobs:
                   scootbar=true
                   scootnotify=true
                   scootlaunch=true
-                  scootlock=true
                   portal=true ;;
                 crates/scoot-dbus/*)
                   scoot=true
                   scootbar=true
                   scootnotify=true
                   scootlaunch=true
-                  scootlock=true
                   portal=true ;;
                 # The look format crate (crates/scoot-look): its own job
                 # below. scootbar reads its allowlists and the compositor
@@ -904,11 +914,13 @@ jobs:
                 # (crates/scoot-look/tests/addon_looks.rs, look); the lab
                 # loads their tokens and desktops and its bundle gate and
                 # leaves check read them (lab), the docs site's /lab/
-                # bundle carries their look.toml (docs_site), and the
+                # bundle carries their look.toml (docs_site), scootlock's
+                # shots test renders each (scootlock), and the
                 # overlay's add-on package and its module pins are in
                 # `nix flake check` (nix/tests.nix, scoot=true).
                 addons/*)
                   scoot=true
+                  scootlock=true
                   look=true
                   lab=true
                   docs_site=true ;;

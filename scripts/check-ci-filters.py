@@ -7,13 +7,18 @@ Nothing here is a hand-kept job list:
   of its cargo commands; its gate is the `changes` outputs its job-level
   `if:` names. A crate change must run every job whose crates are that
   crate or depend on it (`cargo metadata --no-deps`, or the manifests when
-  cargo is absent, as in the classify job).
+  cargo is absent). Dev-dependencies count only for crates whose tests the
+  job compiles, as cargo builds them. A cargo command that names no crate
+  fails unless UNATTRIBUTED gives the reason.
 - The classify variables come from the `changes` job's `outputs:` block.
 - A crate's reads from outside its own directory come from its Rust
   source: `include_str!`, `include_bytes!` and `#[path]` with a relative
-  path, and `env!("CARGO_MANIFEST_DIR")` followed by literal `concat!` or
-  `.join("...")` segments. A read in a test file must run the jobs that
-  test the crate; any other read must run every job that builds it.
+  path, `env!("CARGO_MANIFEST_DIR")` followed by literal `concat!` or
+  `.join("...")` segments, and, in a file that names CARGO_MANIFEST_DIR,
+  any string literal with a `/` that names an existing path from the crate
+  dir or the repo root (a root joined later, a `format!`, a list of paths).
+  A read in a test file must run the jobs that test the crate; any other
+  read must run every job that builds it.
 
 The real `case` block from ci.yml decides each probe path. Fail open
 (unknown path => everything) stays; this script only checks that required
@@ -52,56 +57,75 @@ HAND_PROBES = (
     ("addons/looks/evergreen/credits.json", "docs_site"),
 )
 
+# Cargo commands that name no crate, each with why that is safe.
+UNATTRIBUTED = (
+    (r"cargo fmt --all\b",
+     "formatting only; every crate's own job runs `cargo fmt -p` on it"),
+    (r"cargo clippy --workspace\b",
+     "the linux job's extra lint; every crate's own job lints it with -p"),
+    (r"--manifest-path\s+\S*fuzz/Cargo\.toml|\bcargo fuzz\b",
+     "a fuzz crate lives inside its crate's directory and runs with its job"),
+)
+
 SKIP_DIRS = {"target", "node_modules", ".git"}
 
 
 # --- workspace -------------------------------------------------------------
 def workspace(root):
-    """({crate dir name: package}, {package: its workspace dependencies})."""
+    """({crate dir name: package}, {package: normal and build deps},
+    {package: dev deps}), workspace crates only."""
     dir_to_pkg = {}
     for manifest in sorted(root.glob("crates/*/Cargo.toml")):
         m = re.search(r'(?m)^name\s*=\s*"([^"]+)"', manifest.read_text())
         if m:
             dir_to_pkg[manifest.parent.name] = m.group(1)
-    return dir_to_pkg, _dependency_graph(root, set(dir_to_pkg.values()))
+    return (dir_to_pkg, *_dependency_graph(root, set(dir_to_pkg.values())))
 
 
 def _dependency_graph(root, packages):
-    # Normal, dev and build deps (jobs run --all-targets, so tests count).
     # Every job runs on Linux, so cfg(linux) edges count too.
     try:
         meta = json.loads(subprocess.run(
             ["cargo", "metadata", "--no-deps", "--format-version", "1"],
             cwd=str(root), check=True, capture_output=True, text=True).stdout)
-        graph = {p["name"]: {d["name"] for d in p["dependencies"] if d["name"] in packages}
-                 for p in meta["packages"] if p["name"] in packages}
-        if set(graph) == packages:
-            return graph
+        normal, dev = {}, {}
+        for p in meta["packages"]:
+            if p["name"] in packages:
+                deps = [d for d in p["dependencies"] if d["name"] in packages]
+                normal[p["name"]] = {d["name"] for d in deps if d.get("kind") != "dev"}
+                dev[p["name"]] = {d["name"] for d in deps if d.get("kind") == "dev"}
+        if set(normal) == packages:
+            return normal, dev
     except Exception:
         pass
-    # No cargo (the classify job has none), or a tree cargo cannot read:
-    # parse the manifests. Target tables ignore cfg, which only adds runs.
+    # No cargo, or a tree cargo cannot read: parse the manifests. Target
+    # tables ignore cfg, which only adds runs.
     try:
         import tomllib
     except ImportError:
         import tomli as tomllib  # type: ignore
-    graph = {}
+    normal, dev = {}, {}
     for manifest in sorted(root.glob("crates/*/Cargo.toml")):
         data = tomllib.loads(manifest.read_text())
         name = data.get("package", {}).get("name")
         if name not in packages:
             continue
         tables = [data] + [t for t in (data.get("target") or {}).values() if isinstance(t, dict)]
-        deps = set()
+        normal[name], dev[name] = set(), set()
         for table in tables:
-            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-                deps |= {d for d in (table.get(section) or {}) if d in packages}
-        graph[name] = deps
-    return graph
+            for section in ("dependencies", "build-dependencies"):
+                normal[name] |= {d for d in (table.get(section) or {}) if d in packages}
+            dev[name] |= {d for d in (table.get("dev-dependencies") or {}) if d in packages}
+    return normal, dev
 
 
-def closure(primary, graph):
+def closure(primary, graph, tested=(), dev=None):
+    """primary and everything it builds: the dev-deps of the crates in
+    tested (cargo builds those only for a crate whose tests it compiles),
+    then normal and build deps, transitively."""
     seen = set(primary)
+    for crate in tested:
+        seen |= (dev or {}).get(crate, set())
     todo = list(seen)
     while todo:
         for dep in graph.get(todo.pop(), ()):
@@ -115,7 +139,7 @@ def closure(primary, graph):
 def jobs(ci_yml):
     """{job id: its text}, in file order."""
     body = ci_yml.split("\njobs:\n", 1)[1]
-    parts = re.split(r"(?m)^  ([\w-]+):\n", body)
+    parts = re.split(r"(?m)^  ([\w-]+):[ \t]*(?:#.*)?\n", body)
     return dict(zip(parts[1::2], parts[2::2]))
 
 
@@ -155,17 +179,52 @@ _TESTS = re.compile(r"\bcargo\s+(?:nextest|test|clippy)\b|ci-cargo-test")
 _PKG_ARG = re.compile(r"(?:^|\s)(?:-p|--package)(?:\s+|=)([\w-]+)")
 
 
+# a command that builds, checks, lints or tests (not a step name or a path)
+_COMMAND = re.compile(
+    r"\bcargo\s+(?:build|check|clippy|test|nextest|fmt|fuzz|run|bench)\b|ci-cargo-test")
+
+
+def _lines(job_text):
+    """The job's non-comment lines, backslash-continued lines joined."""
+    out, held = [], ""
+    for line in job_text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        if line.rstrip().endswith("\\"):
+            held += line.rstrip()[:-1] + " "
+            continue
+        out.append(held + line)
+        held = ""
+    return out + ([held] if held else [])
+
+
 def job_packages(job_text, packages, tested_only=False):
     """Workspace crates a job's cargo commands name with -p/--package; with
     tested_only, just those it compiles tests for (not `cargo build`)."""
     found = set()
-    for line in job_text.splitlines():
-        if line.lstrip().startswith("#") or not _CARGO.search(line):
+    for line in _lines(job_text):
+        if not _CARGO.search(line):
             continue
         if tested_only and not _TESTS.search(line):
             continue
         found |= {p for p in _PKG_ARG.findall(line) if p in packages}
     return found
+
+
+def unattributed(job_text, packages):
+    """Cargo commands that name no workspace crate and UNATTRIBUTED does
+    not explain (`-p $PKG`, a new `--workspace`)."""
+    bad = []
+    for line in _lines(job_text):
+        if line.strip().startswith("- name:"):
+            continue
+        for code in re.split(r"&&|\|\||;|\|", line):
+            code = code.strip()
+            if not _COMMAND.search(code) or any(p in packages for p in _PKG_ARG.findall(code)):
+                continue
+            if not any(re.search(pattern, code) for pattern, _why in UNATTRIBUTED):
+                bad.append(code)
+    return bad
 
 
 # --- crate reads from outside the crate -------------------------------------
@@ -174,6 +233,27 @@ _REL_TO_FILE = re.compile(
 _MANIFEST_DIR = re.compile(r'env!\(\s*"CARGO_MANIFEST_DIR"\s*\)')
 # after env!(...): `, "lit"` (concat!), a closing paren, or `.join("lit")`
 _SEGMENT = re.compile(r'\s*(?:,\s*"([^"]*)"|\)|\.join\(\s*"([^"]*)"\s*\))')
+_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def _literal_paths(text, root, crate_dir):
+    """In a file that builds paths on CARGO_MANIFEST_DIR, every string
+    literal with a `/` naming an existing path from the crate dir or the
+    repo root: a root joined later, a `format!("{}/../..")`, a list."""
+    found = []
+    for m in _LITERAL.finditer(text):
+        lit = m.group(1)
+        if lit.startswith("{}"):
+            lit = lit[2:]
+        lit = lit.split("{", 1)[0]
+        if "/" not in lit.strip("/") or not re.fullmatch(r"[\w./-]+", lit):
+            continue
+        rel = lit.lstrip("/")
+        for base in (crate_dir, root):
+            path = Path(os.path.normpath(base / rel))
+            if root in path.parents and os.path.lexists(path):
+                found.append(path)
+    return found
 
 
 def _is_test_file(rel):
@@ -210,6 +290,8 @@ def _reads(root, crate_dir):
                 pos = s.end()
             if segments:
                 found.append(crate_dir.joinpath(*segments))
+        if _MANIFEST_DIR.search(text):
+            found += _literal_paths(text, root, crate_dir)
         for target in found:
             path = Path(os.path.normpath(target))
             while not os.path.lexists(path) and root in path.parents:
@@ -277,7 +359,7 @@ def check(root, exemptions=None):
     exemptions = FIXTURE_EXEMPTIONS if exemptions is None else exemptions
     ci_yml = (root / ".github/workflows/ci.yml").read_text()
     outputs = classify_outputs(ci_yml)
-    dir_to_pkg, graph = workspace(root)
+    dir_to_pkg, graph, dev = workspace(root)
     packages = set(dir_to_pkg.values())
     all_jobs = jobs(ci_yml)
     errors = []
@@ -302,9 +384,12 @@ def check(root, exemptions=None):
             else:
                 errors.append(f"unknown output: job {name} is gated on changes output {out!r}, "
                               f"which the changes job does not export")
+        for command in unattributed(text, packages):
+            errors.append(f"unattributed: job {name} runs {command!r}, which names no workspace "
+                          "crate; add -p, or a pattern and its reason to UNATTRIBUTED")
         primary = {p for p in pkgs if (name, p) not in exemptions}
         tested = job_packages(text, packages, tested_only=True) & primary
-        table[name] = (gates, tested, closure(primary, graph))
+        table[name] = (gates, tested, closure(primary, graph, tested, dev))
     for name, pkg in sorted(exemptions):
         if pkg not in job_packages(all_jobs.get(name, ""), packages):
             errors.append(f"stale exemption: ({name}, {pkg}) is in FIXTURE_EXEMPTIONS but "

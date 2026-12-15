@@ -373,6 +373,78 @@ class JobsFromCiYmlTest(unittest.TestCase):
                          set())
 
 
+class DevDependencyTest(unittest.TestCase):
+    """Cargo builds dev-dependencies only for a crate whose tests it compiles."""
+
+    NORMAL = {"a": {"b"}, "b": set(), "c": set(), "d": set()}
+    DEV = {"a": {"c"}, "b": {"d"}, "c": set(), "d": set()}
+
+    def test_a_tested_crates_dev_deps_count_but_not_its_deps_dev_deps(self):
+        self.assertEqual(cf.closure({"a"}, self.NORMAL, {"a"}, self.DEV), {"a", "b", "c"})
+
+    def test_a_crate_only_built_brings_no_dev_deps(self):
+        self.assertEqual(cf.closure({"a"}, self.NORMAL, set(), self.DEV), {"a", "b"})
+
+    def test_scootlock_does_not_build_scootctls_dev_dep_scoot_dbus(self):
+        _dirs, normal, dev = cf.workspace(ROOT)
+        self.assertIn("scoot-dbus", dev["scootctl"])
+        text = cf.jobs(CI_YML)["scootlock"]
+        packages = set(normal)
+        tested = cf.job_packages(text, packages, tested_only=True)
+        self.assertNotIn("scoot", tested)
+        crates = cf.closure(cf.job_packages(text, packages), normal, tested, dev)
+        self.assertIn("scootctl", crates)
+        self.assertNotIn("scoot-dbus", crates)
+
+
+class UnattributedCommandTest(unittest.TestCase):
+    def test_a_cargo_command_naming_no_crate_fails(self):
+        for run in ("cargo nextest run -p $PKG", "cargo test --workspace"):
+            with self.subTest(run=run):
+                ci = plant_job(CI_YML, "planted", f"{run} && cargo build -p scoot-look", gate="look")
+                errors = new_errors(ci)
+                self.assertTrue(any("unattributed" in e and "planted" in e for e in errors), errors)
+
+    def test_the_allowed_commands_say_why(self):
+        for pattern, why in cf.UNATTRIBUTED:
+            with self.subTest(pattern=pattern):
+                self.assertTrue(why)
+        lines = [l for t in cf.jobs(CI_YML).values() for l in cf._lines(t)]
+        for pattern, _why in cf.UNATTRIBUTED:
+            with self.subTest(pattern=pattern):
+                self.assertTrue(any(re.search(pattern, l) for l in lines), f"{pattern} matches nothing")
+
+    def test_a_continued_line_is_one_command(self):
+        job = ("  planted:\n    needs: changes\n"
+               "    if: ${{ !cancelled() && needs.changes.outputs.look != 'false' }}\n"
+               "    runs-on: ubuntu-latest\n    steps:\n      - run: |\n"
+               "          cargo nextest run \\\n            -p scootlaunch\n\n")
+        ci = CI_YML.replace("\n  ci-ok:\n", "\n" + job + "  ci-ok:\n", 1)
+        errors = new_errors(ci)
+        self.assertTrue(any("job planted" in e and "crates/scootlaunch/" in e for e in errors), errors)
+
+
+class JobKeyTest(unittest.TestCase):
+    def test_a_job_key_with_a_trailing_comment_is_its_own_job(self):
+        ci = plant_job(CI_YML, "planted", "cargo nextest run -p scootlaunch", gate="look")
+        ci = ci.replace("\n  planted:\n", "\n  planted: # a note\n", 1)
+        self.assertIn("planted", cf.jobs(ci))
+        errors = new_errors(ci)
+        self.assertTrue(errors)
+        self.assertTrue(all("planted" in e for e in errors), errors[:3])
+
+
+class HandProbeTest(unittest.TestCase):
+    def test_an_unrouted_hand_probe_fails(self):
+        arm = "                addons/*)\n"
+        start = CI_YML.index(arm) + len(arm)
+        end = CI_YML.index(";;", start) + 2
+        body = CI_YML[start:end].replace("docs_site=true", "promo=true")
+        ci = CI_YML[:start] + body + CI_YML[end:]
+        errors = new_errors(ci)
+        self.assertTrue(any("hand probe" in e and "credits.json" in e for e in errors), errors)
+
+
 class StrictGateTest(unittest.TestCase):
     """A job that runs cargo is switched on by the classify outputs alone."""
 
@@ -462,6 +534,10 @@ fn d(name: &str) -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..
 fn root() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..") }
 const OWN: &str = include_str!("../Cargo.toml");
 fn gone() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../looks/afterglow/no-such.toml") }
+fn later() { let root = root(); let src = root.join("docs/examples/look-targets"); }
+fn fmt(name: &str) -> String { format!("{}/../../looks/{name}/look.toml", env!("CARGO_MANIFEST_DIR")) }
+fn list() { for p in ["../../packaging/deb/scoot.desktop", "../../packaging/rpm/scoot.desktop"] {} }
+fn noise() { let _ = ("kitty/colors.conf", "/tmp/out", "look", "{}/x"); }
 """
         with tempfile.TemporaryDirectory() as tmp:
             tree = scratch_tree(tmp, crates={"scootplant": crate("scootplant", lib=lib)})
@@ -474,7 +550,22 @@ fn gone() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../loo
             "lab/tests/fixtures/bound-text.json",
             "docs/examples",
             "looks/afterglow",  # the missing file, cut back to what exists
+            "docs/examples/look-targets",  # a root joined later
+            "looks",  # format!("{}/../../looks/{name}/...")
+            "packaging/deb/scoot.desktop",  # a list of paths
+            "packaging/rpm/scoot.desktop",
         }))
+
+    def test_reads_built_from_a_repo_root_or_a_format_fail_when_unrouted(self):
+        tests = """
+fn root() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..") }
+fn a() { let sweep = root().join("lab/tests/fixtures/ring-tint-sweep.json"); }
+fn b() -> String { format!("{}/../../scripts/promo-shots.sh", env!("CARGO_MANIFEST_DIR")) }
+"""
+        ci = plant_job(CI_YML, "plant-primary", "cargo nextest run -p scootplant", gate="session")
+        errors = new_errors(ci, {"scootplant": crate("scootplant", tests=tests)})
+        self.assertTrue(any("job plant-primary" in e and "ring-tint-sweep.json" in e for e in errors), errors)
+        self.assertTrue(any("job plant-primary" in e and "promo-shots.sh" in e for e in errors), errors)
 
     def test_test_files_are_told_from_library_files(self):
         for rel, is_test in (("src/lib.rs", False), ("src/tests.rs", True), ("tests/shots.rs", True),
