@@ -16,25 +16,37 @@ macro expansion, and both must be.
 
 The source's, for code this build leaves out (`cfg(not(debug_assertions))`,
 `panic = "abort"`, another target arch), which the compiler never sees but
-a release or aarch64 build ships. Over the crate's Rust files, with
-comments and string and character literals blanked by a small lexer:
+a release or aarch64 build ships. Over every Rust file in the crate
+directory (the files git tracks or would add, so build output is left
+out; every file when the crate is not in a git work tree), the fuzz
+workspace included, with comments and string and character literals
+blanked by a small lexer:
 
   - the keyword `unsafe` appears exactly twice, both in src/fd.rs;
   - `unsafe_code` appears only in src/fd.rs's one `#[allow(unsafe_code)]`
     and src/main.rs's `#![deny(unsafe_code)]`;
-  - no `path` attribute (`#[path = …]`, or inside a `cfg_attr`) and no
-    `include!`, which could mount src/fd.rs twice (rustc reports a span
-    once however often its file is mounted) or read a file this scan
-    does not; and no symlinks, for the same reasons.
+  - nothing can pull in a file this scan does not read, or mount
+    src/fd.rs a second time (rustc reports a span once however often its
+    file is mounted): no `path` attribute (`#[path = …]`, or inside a
+    `cfg_attr`), no identifier `include` (so neither `include!` nor an
+    alias of it, nor a macro handed the name), no macro definitions
+    (`macro_rules!`, `macro`), which could assemble any of these from
+    fragments, and no symlinks. The fuzz targets' own `#[path]` to a file
+    under src/ is the one exception; the fuzz workspace never ships.
+
+And the build's, to back the scan where the build does reach: every
+target in the manifest (bins, tests, a build script, a `[lib]`) has its
+source among the scanned files outside fuzz/, and so does every file a
+compilation read (rustc's dep-info: modules, `include_str!` data; cargo
+keeps none for a build script, whose own source is scanned).
 
 It also fails on a crate that does not build (never a pass on nothing
 counted) and on the manifest's `unsafe_code = "deny"` going missing.
 
-Not seen: an unsafe block that a macro from another crate expands to
-(rustc reports none, as with the deny), a `path` attribute a macro
-assembles from fragments under a `cfg` this build leaves out, and the fuzz
-workspace (crates/scootgreet/fuzz), which never ships and mounts crate
-files by `#[path]`.
+Not seen: what a macro or a build script from another crate does (rustc
+reports no unsafe in a foreign macro's expansion, as with the deny; a
+proc macro could read a file), and the crate's dependencies, which are
+their own crates.
 
 A new `unsafe` is a reviewed change to this script, never a quiet addition.
 
@@ -58,8 +70,8 @@ KNOWN = [
 
 crate = Path(sys.argv[1] if len(sys.argv) > 1 else "crates/scootgreet").resolve()
 manifest_path = crate / "Cargo.toml"
-# Not the crate's: its own build output and the fuzz workspace.
-SKIP = {crate / "target", crate / "fuzz"}
+# The fuzz targets' `#[path]` to a crate file, the one allowed form.
+FUZZ_PATH = re.compile(r'#\[path = "\.\./\.\./src/[A-Za-z0-9_/]+\.rs"\]')
 
 
 def blank_literals_and_comments(src):
@@ -147,19 +159,31 @@ def attributes(code):
         yield m.start(), code[m.start():j]
 
 
-def scan_source():
+def crate_files():
+    """Every file in the crate directory, as paths relative to it: those git
+    tracks or would add (so ignored build output is left out), or every
+    file when the crate is not in a git work tree."""
+    listed = subprocess.run(
+        ["git", "-C", str(crate), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
+        capture_output=True, text=True)
+    if listed.returncode == 0:
+        rels = {r for r in listed.stdout.split("\0") if r and os.path.lexists(crate / r)}
+    else:
+        rels = {p.relative_to(crate).as_posix() for p in crate.rglob("*") if p.is_file() or p.is_symlink()}
+    return sorted(rels)
+
+
+def scan_source(rels):
     errors, unsafes, ones, denies = [], [], [], []
-    files = []
-    for path in sorted(crate.rglob("*")):
-        if any(path == s or s in path.parents for s in SKIP):
-            continue
-        rel = path.relative_to(crate).as_posix()
-        if path.is_symlink():
+    for rel in rels:
+        path = crate / rel
+        if any(p.is_symlink() for p in [path, *path.parents] if crate in p.parents or p == path):
             errors.append(f"{rel}: a symlink in the crate")
-        elif path.suffix == ".rs" and path.is_file():
-            files.append((rel, path))
-    for rel, path in files:
-        code = blank_literals_and_comments(path.read_text())
+            continue
+        if path.suffix != ".rs":
+            continue
+        raw = path.read_text()
+        code = blank_literals_and_comments(raw)
         line = lambda pos: code.count("\n", 0, pos) + 1
         for m in re.finditer(r"\bunsafe\b", code):
             unsafes.append((rel, f"{rel}:{line(m.start())}"))
@@ -175,10 +199,14 @@ def scan_source():
                 errors.append(f"{rel}:{line(m.start())}: `unsafe_code` named outside "
                               "src/fd.rs's `#[allow(unsafe_code)]` and src/main.rs's deny")
         for start, attr in attributes(code):
-            if re.search(r"\bpath\s*=", attr):
-                errors.append(f"{rel}:{line(start)}: a `path` attribute: {' '.join(attr.split())}")
-        for m in re.finditer(r"\binclude\s*!", code):
-            errors.append(f"{rel}:{line(m.start())}: `include!`")
+            if re.search(r"\bpath\b", attr):
+                fuzz_own = rel.startswith("fuzz/fuzz_targets/") and FUZZ_PATH.fullmatch(raw[start:start + len(attr)])
+                if not fuzz_own:
+                    errors.append(f"{rel}:{line(start)}: a `path` attribute: {' '.join(attr.split())}")
+        for word, why in (("include", "the identifier `include`"),
+                          ("macro_rules", "a macro definition"), ("macro", "a macro definition")):
+            for m in re.finditer(rf"\b{word}\b", code):
+                errors.append(f"{rel}:{line(m.start())}: {why}")
     if [r for r, _ in unsafes] != ["src/fd.rs", "src/fd.rs"]:
         errors.append("expected the keyword `unsafe` twice in the source, both in src/fd.rs; found: "
                       + (", ".join(w for _, w in unsafes) or "none"))
@@ -188,6 +216,14 @@ def scan_source():
         errors.append("src/main.rs lost `#![deny(unsafe_code)]`")
     return errors
 
+
+def dep_info_files(d):
+    """The files a rustc dep-info file lists (its `path:` lines)."""
+    files = []
+    for line in d.read_text().splitlines():
+        if line.endswith(":") and not line.startswith("#"):
+            files.append(line[:-1].replace("\\ ", " "))
+    return files
 
 
 def fail(messages):
@@ -265,7 +301,40 @@ else:
 
 if not re.search(r'(?m)^unsafe_code\s*=\s*"deny"\s*$', manifest_path.read_text()):
     errors.append('Cargo.toml lost `unsafe_code = "deny"`')
-errors += scan_source()
+rels = crate_files()
+errors += scan_source(rels)
+
+# What the build reads must be what the scan read, outside fuzz/.
+scanned = {r for r in rels if not r.startswith("fuzz/")}
+
+
+def unscanned(path):
+    rel = where({"file_name": path})
+    return None if rel in scanned else rel
+
+
+for target in package["targets"]:
+    rel = unscanned(target["src_path"])
+    if rel:
+        errors.append(f"target `{target['name']}` builds from {rel}, outside the scanned crate files")
+if build.returncode == 0:
+    units = 0
+    for msg in messages:
+        if msg.get("reason") != "compiler-artifact" or msg["package_id"] != package["id"]:
+            continue
+        for name in msg["filenames"]:
+            f = Path(name)
+            for d in (f.with_suffix(".d"), f.with_name(f.name.removeprefix("lib")).with_suffix(".d")):
+                if d.is_file():
+                    units += 1
+                    for read in dep_info_files(d):
+                        rel = unscanned(read)
+                        if rel:
+                            errors.append(f"target `{msg['target']['name']}` reads {rel}, "
+                                          "outside the scanned crate files")
+                    break
+    if not units:
+        errors.append("found no dep-info for the crate's compilations")
 
 if errors:
     fail(errors)

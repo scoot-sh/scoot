@@ -60,7 +60,7 @@ def workspace(tmp):
     # paths relative to its workspace, so cargo gives them the same build
     # units, and a copied file older than the last mutant's build would
     # count as unchanged and replay that mutant's diagnostics.
-    ignore = shutil.ignore_patterns("fuzz", "target")
+    ignore = shutil.ignore_patterns("target", "corpus", "regressions")
     for name in ("scootgreet", "scoot-rt"):
         shutil.copytree(ROOT / "crates" / name, tmp / "crates" / name, ignore=ignore, copy_function=shutil.copy)
     shutil.copy(ROOT / "Cargo.lock", tmp / "Cargo.lock")
@@ -123,6 +123,54 @@ def cfg_hidden(cfg):
     return lambda crate: (
         append("src/cli.rs", f"\n#[cfg({cfg})]\n{SNEAK}")(crate),
         replace("src/main.rs", "fn main() {\n", f"fn main() {{\n    #[cfg({cfg})]\n    let _ = cli::sneak();\n")(crate))
+
+
+RELEASE = "#[cfg(not(debug_assertions))]\n"
+
+
+def outside(crate, name, text=SNEAK):
+    """A file outside the crate, beside the workspace's crates/."""
+    path = crate.parents[1] / name
+    path.write_text(text)
+    return json.dumps(str(path))
+
+
+def include_by_alias(crate):
+    path = outside(crate, "aliased.rs")
+    append("src/cli.rs", f"\n{RELEASE}use std::include as inc;\n{RELEASE}inc!({path});\n")(crate)
+
+
+def include_by_macro_ident(crate):
+    path = outside(crate, "called.rs")
+    append("src/cli.rs", "\nmacro_rules! call { ($m:ident, $f:literal) => { $m!($f); } }\n"
+           f"{RELEASE}call!(include, {path});\n")(crate)
+
+
+def path_by_macro_fragment(crate):
+    add_mod(crate, '#[allow(unused_macros)]\nmacro_rules! mnt { ($a:meta) => { #[$a] #[allow(dead_code)] mod fd2; } }\n'
+                   '#[cfg(not(test))]\nmnt!(path = "fd.rs");\n')
+
+
+def bin_outside(crate):
+    path = outside(crate, "extra.rs", f"#![allow(unsafe_code)]\nfn main() {{\n    {RELEASE}    let _ = {OP};\n}}\n")
+    append("Cargo.toml", f'\n[[bin]]\nname = "extra"\npath = {path}\n')(crate)
+
+
+def build_script_outside(crate):
+    path = outside(crate, "build.rs", f"#[allow(unsafe_code)]\nfn main() {{\n    {RELEASE}    let _ = {OP};\n}}\n")
+    replace("Cargo.toml", "publish = false\n", f"publish = false\nbuild = {path}\n")(crate)
+
+
+def fuzz_dir_module(crate):
+    # The fuzz workspace was skipped; a build script can mount a module
+    # from it.
+    (crate / "build.rs").write_text(f"fn main() {{}}\n{RELEASE}mod fuzz;\n")
+    (crate / "fuzz/mod.rs").write_text(SNEAK)
+
+
+def include_str_outside(crate):
+    path = outside(crate, "data.txt", "data")
+    append("src/cli.rs", f"\npub const DATA: &str = include_str!({path});\n")(crate)
 
 
 def build_script(crate):
@@ -200,6 +248,13 @@ OTHERS = [
         "src/fd.rs", "    Ok(unsafe { OwnedFd::from_raw_fd(raw) })\n",
         "    macro_rules! adopt { () => { unsafe { OwnedFd::from_raw_fd(raw) } } }\n"
         "    let _twice = adopt!();\n    Ok(adopt!())\n")),
+    ("include! through a use alias, release only", include_by_alias),
+    ("include named by a macro argument, release only", include_by_macro_ident),
+    ("fd.rs mounted twice by a path attribute from a macro fragment", path_by_macro_fragment),
+    ("a [[bin]] target outside the crate", bin_outside),
+    ("a build script outside the crate", build_script_outside),
+    ("a module in the fuzz directory, from the build script", fuzz_dir_module),
+    ("a file outside the crate read by include_str!", include_str_outside),
     ("a crate that does not build", append("src/cli.rs", "\nfn broken( {\n")),
     ("the manifest's deny", replace("Cargo.toml", 'unsafe_code = "deny"', 'unsafe_code = "warn"')),
     ("main.rs's deny", replace("src/main.rs", "#![deny(unsafe_code)]", "")),
@@ -234,6 +289,13 @@ class Gate(unittest.TestCase):
                 run = gate(crate)
                 self.assertNotEqual(run.returncode, 0, f"{name}: passed the gate\n{run.stdout}")
                 self.assertIn(where, run.stdout, f"{name}: the error should name {where}")
+
+    def test_a_known_text_from_a_macro_is_refused_as_an_expansion(self):
+        # Only the compiler count's macro-expansion guard tells this from
+        # the real block, whatever the source scan also says.
+        run = gate(self.mutant(dict(OTHERS)["a known block's exact text from a macro, expanded twice"]))
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("(from a macro expansion): `unsafe { OwnedFd::from_raw_fd(raw) }`", run.stdout)
 
     def test_every_other_way_in_is_refused(self):
         for name, edit in OTHERS:
