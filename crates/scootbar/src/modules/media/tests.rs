@@ -409,6 +409,9 @@ fn an_invalidated_property_is_asked_for_and_its_flood_is_rate_floored() {
     settle_until(&mut harness, &mut fake, "read again", |harness, fake| {
         fake.getalls(":1.20") > before && shown(harness) == "Zed - Changed"
     });
+    // And only once: a second read would come a gap later. A stall can
+    // only cut this window short, never add a read.
+    settle_for(&mut harness, &mut fake, 120);
     assert_eq!(fake.getalls(":1.20"), before + 1);
     // A storm of invalidations: one read each 50 ms, not one each.
     let start = Instant::now();
