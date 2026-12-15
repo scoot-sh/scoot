@@ -561,7 +561,8 @@ jobs:
                 scripts/scootbar-unit-test.sh | scripts/scootbar-stylix-test.sh) ;;
                 # The pnpm hash helper: run by hand on a Linux box after a
                 # site or lab lockfile change (dev/pnpm-deps-hash.md). Nothing in CI
-                # executes it; the docs-site job checks the pin it writes.
+                # executes it; repo-rules (always run) tests it and checks the
+                # lockfile record it writes, and the docs-site job the pin.
                 scripts/update-pnpm-deps-hash) ;;
                 # The fuzz lockfile check: the repo-rules job runs it and its
                 # tests on every change, so a change to it alone runs nothing
@@ -1021,11 +1022,12 @@ jobs:
         run: python3 scripts/test_check_release_plz_crates.py
 
   # The repository's mechanical rules (scripts/check-repo-rules): spelling,
-  # no names after issue numbers, one nixpkgs pin, ci-ok's needs. A few
-  # seconds of python with no build, so it runs on every change. The fuzz
-  # lockfile check is here too: a stale `crates/*/fuzz/Cargo.lock` fails
-  # in seconds instead of at the fuzz step's `cargo fetch --locked`. It
-  # resolves with the runner image's cargo and builds nothing.
+  # no names after issue numbers, one nixpkgs pin, ci-ok's needs, the pnpm
+  # deps pins' lockfile records. A few seconds of python with no build, so it
+  # runs on every change. The fuzz lockfile check is here too: a stale
+  # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
+  # `cargo fetch --locked`. It resolves with the runner image's cargo and
+  # builds nothing.
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
