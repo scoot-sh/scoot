@@ -23,16 +23,16 @@ cargo test --workspace          # Linux only: a Mac needs the excludes below
 cargo nextest run --workspace   # Linux only; one process per test -- the required runner
 ```
 
-On a Mac, leave out the crates that only run on Linux (the list is the
-macOS job's in `ci.yml`):
+On a Mac, leave out the crates that only run on Linux:
 
 ```sh
 cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlaunch --exclude scootgreet --exclude scootlock --exclude scoot-globalshortcuts-portal --all-targets
 ```
 
-That is what the macOS CI job runs: the compositor crate with its Linux
-halves cfg'd out, the `scootctl` client library, `scoot-ipc` and
-`scoot-core`. The same applies to anything else that walks the whole
+That checks the compositor crate with its Linux halves cfg'd out, the
+`scootctl` client library, `scoot-ipc` and `scoot-core`. CI does not run
+it (no CI job runs on a Mac), so the Mac client build can break unnoticed
+between releases. The same applies to anything else that walks the whole
 workspace on a Mac: rust-analyzer's `check.overrideCommand` (or its
 `cargo.extraArgs`) takes the same `--exclude` flags, and so does
 `cargo doc --workspace`; `cargo metadata` is unaffected.

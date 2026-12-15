@@ -21,8 +21,8 @@ from pathlib import Path
 root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 
 # --- workspace dependency graph -------------------------------------------
-# Normal + dev deps (every job runs --all-targets, so tests count), split
-# by platform: Linux jobs see cfg(linux) edges, the macos job does not.
+# Normal + dev deps (every job runs --all-targets, so tests count). Every
+# job runs on Linux, so cfg(linux) edges count too.
 def _load_fwd():
     try:
         import json as _json
@@ -33,24 +33,19 @@ def _load_fwd():
                 cwd=str(root), check=True, capture_output=True, text=True,
             ).stdout
         )
-        linux, mac = {}, {}
+        linux = {}
         for pkg in meta["packages"]:
             name = pkg["name"]
             if not name.startswith("scoot"):
                 continue
-            lset, mset = set(), set()
+            lset = set()
             for dep in pkg["dependencies"]:
                 d = dep["name"]
                 if not d.startswith("scoot"):
                     continue
-                t = dep.get("target")
-                linux_only = isinstance(t, str) and "linux" in t
                 lset.add(d)
-                if not linux_only:
-                    mset.add(d)
             linux[name] = lset
-            mac[name] = mset
-        return linux, mac
+        return linux
     except Exception:
         pass
     # No cargo on this box (the classify job has none): parse the manifests
@@ -78,12 +73,10 @@ def _load_fwd():
                         if d.startswith("scoot"):
                             deps.add(d)
         linux[name] = deps
-    return linux, dict(linux)
+    return linux
 
 
-fwd_linux, fwd_mac = _load_fwd()
-# Default graph (Linux) used for dependents_of and Linux job closures.
-fwd = fwd_linux
+fwd = _load_fwd()
 
 # dir name -> package name (usually identical; portal differs in dashes only
 # by coincidence it matches too, but read it for real).
@@ -113,12 +106,9 @@ def dependents_of(target):
 
 # --- job closures: a job must run when the changed crate is in its closure --
 # Primary crates per job (the ones the job builds/tests); the closure adds
-# every crate the primary depends on. macos is client-only: it checks scoot,
-# core, ipc, scootctl, look and rt (ci.yml's --exclude list), never dbus,
-# bg-mem, ui, bar, bg, launch, notify, greet or portal.
+# every crate the primary depends on.
 JOB_PRIMARY = {
     "scoot": {"scoot", "scootctl", "scoot-core", "scoot-version"},
-    "macos": {"scoot", "scootctl", "scoot-core", "scoot-ipc", "scoot-look", "scoot-rt"},
     "scootbg": {"scootbg"},
     "scootbar": {"scootbar"},
     "scootlaunch": {"scootlaunch"},
@@ -143,9 +133,7 @@ def closure(primary, graph):
     return seen
 
 
-JOB_CLOSURE = {job: closure(p, fwd_linux) for job, p in JOB_PRIMARY.items()}
-# macos sees the mac graph (no cfg(linux) edges): recompute just that one.
-JOB_CLOSURE["macos"] = closure(JOB_PRIMARY["macos"], fwd_mac)
+JOB_CLOSURE = {job: closure(p, fwd) for job, p in JOB_PRIMARY.items()}
 
 
 def required_jobs(changed_pkg):
@@ -168,14 +156,14 @@ case_body = m.group(1)
 def classify(paths):
     """Run the actual case block from ci.yml over sample paths (bash)."""
     script = (
-        "scoot=false; macos=false; scootbg=false; scootbar=false; "
+        "scoot=false; scootbg=false; scootbar=false; "
         "scootlaunch=false; scootnotify=false; scootgreet=false; scootlock=false; portal=false; look=false; "
         "release_config=false; docs_site=false; session=false; lab=false; lab_gl=false; promo=false;\n"
     )
     for p in paths:
         # feed one path per loop iteration exactly as ci.yml does
         script += f'path={p!r}\n' + case_body + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"\n'
+    script += 'echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     if out.returncode != 0:
         print(out.stderr)

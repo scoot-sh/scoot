@@ -118,15 +118,14 @@ jobs:
   #   crates/scoot/, crates/scoot-ipc/,
   #   crates/scootctl/, scripts/smoke-test.sh
   #                        -> scoot=true  (Linux, Linux-xwayland,
-  #                           Linux-minimal, Nix-check) and
-  #                           macos=true  (macOS)
-  #   crates/scoot-version/ -> scoot, macos, scootbg and scootbar: the label
+  #                           Linux-minimal, Nix-check)
+  #   crates/scoot-version/ -> scoot, scootbg and scootbar: the label
   #                           those three binaries print
-  #   crates/scoot-core/   -> scoot, macos, scootbg, scootbar, scootlaunch, scootnotify and portal too:
+  #   crates/scoot-core/   -> scoot, scootbg, scootbar, scootlaunch, scootnotify and portal too:
   #                           the leaf every parser depends on (checked by
   #                           scripts/check-ci-filters.py from cargo metadata)
   #   vm/compositor-deps.nix -> every Linux cargo job (it feeds nix/dev-shell.nix
-  #                           on Linux); not macos (that shell is Linux-gated)
+  #                           on Linux)
   #   docs/examples/*/{scoot.toml,bar.toml,foot.ini} -> scoot=true: the
   #                           shipped-looks agreement check in `nix flake check`
   #                           (nix/looks-examples-check.nix) reads them at eval
@@ -136,11 +135,6 @@ jobs:
   #     crates/scootbg/*                    -> look too: scoot-look pins
   #     scootbg's MAX_SIDE against its source; sample.rs, sample/ and cli.rs
   #     also run scoot, where scootctl samples through the built scootbg
-  #
-  # scootbg, scootbg-mem, scootbar, scootnotify and scootgreet never run on a Mac:
-  # the macOS job leaves them out of its `cargo check`, and the Darwin
-  # outputs of the flake have none of them, so no change to them alone
-  # sets `macos`.
   #   anything else that is not docs (Cargo.toml, Cargo.lock, flake.*,
   #   nix/, .github/, .config/, resources/ outside the session paths
   #   above, devenv.*, other scripts/ and
@@ -185,7 +179,7 @@ jobs:
   #                                           crates/scoot-rt/* fans out to
   #                                           it too, as it does to scootbar and
   #                                           scootbg (the transition curves), and both
-  #                                           also fan out to scoot and macos
+  #                                           also fan out to scoot
   #                                           (the compositor and client build on rt).
   #   crates/scootgreet/                 -> scootgreet=true (scootgreet
   #                                           job: fmt, clippy, both test
@@ -201,8 +195,7 @@ jobs:
   #                                           plus release-links gates).
   #                                           crates/scoot-dbus/* and
   #                                           crates/scoot-rt/* fan out to
-  #                                           it too, and both also fan out to scoot
-  #                                           (macos stays out: it excludes dbus).
+  #                                           it too, and both also fan out to scoot.
   #                                           No always-run job.
   #   crates/scoot-globalshortcuts-portal/ -> portal=true (portal job:
   #                                           fmt, clippy, both test
@@ -361,7 +354,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       scoot: ${{ steps.classify.outputs.scoot }}
-      macos: ${{ steps.classify.outputs.macos }}
       scootbg: ${{ steps.classify.outputs.scootbg }}
       scootbar: ${{ steps.classify.outputs.scootbar }}
       scootlaunch: ${{ steps.classify.outputs.scootlaunch }}
@@ -400,7 +392,6 @@ jobs:
             base=$MQ_BASE
           fi
           scoot=true
-          macos=true
           scootbg=true
           scootbar=true
           scootlaunch=true
@@ -418,7 +409,6 @@ jobs:
           if [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
             scoot=false
-            macos=false
             scootbg=false
             scootbar=false
             scootlaunch=false
@@ -568,26 +558,21 @@ jobs:
                 # runs its own job and the lab's.
                 crates/scoot/src/compositor/switcher.rs)
                   scoot=true
-                  macos=true
                   lab=true ;;
                 # The debug-only hotplug control (`SCOOT_TEST_HOTPLUG`): its
                 # one consumer is scootlock's live hotplug tests, which run
                 # the scoot binary.
                 crates/scoot/src/compositor/test_hotplug.rs)
                   scoot=true
-                  macos=true
                   scootlock=true ;;
                 crates/scootlaunch/src/switcher/model.rs | crates/scootlaunch/src/switcher/paint.rs)
                   scootlaunch=true
                   lab=true ;;
                 crates/scoot/* | crates/scootctl/* | scripts/smoke-test.sh)
-                  scoot=true
-                  macos=true ;;
+                  scoot=true ;;
                 # vm/compositor-deps.nix feeds every Linux dev shell
                 # (nix/dev-shell.nix imports it on Linux), so a change there
                 # can affect every cargo job, not just the compositor.
-                # macos is not set: its shell is Linux-gated, so the file
-                # cannot change what a Mac run does.
                 vm/compositor-deps.nix)
                   scoot=true
                   scootbg=true
@@ -607,7 +592,6 @@ jobs:
                 # Checked by scripts/check-ci-filters.py from cargo metadata.
                 crates/scoot-core/*)
                   scoot=true
-                  macos=true
                   scootbg=true
                   scootbar=true
                   scootlaunch=true
@@ -624,7 +608,6 @@ jobs:
                 crates/scoot-ipc/*)
                   scootlaunch=true
                   scoot=true
-                  macos=true
                   scootbg=true
                   scootbar=true
                   scootlaunch=true
@@ -632,11 +615,10 @@ jobs:
                   scootlock=true
                   portal=true ;;
                 # The version label scoot, scootbg and scootbar print (and
-                # their tests pin): those three jobs, and macos, where
-                # scoot builds it too. Its own tests run in the scoot job.
+                # their tests pin): those three jobs. Its own tests run in
+                # the scoot job.
                 crates/scoot-version/*)
                   scoot=true
-                  macos=true
                   scootbg=true
                   scootbar=true
                   scootlock=true ;;
@@ -660,7 +642,6 @@ jobs:
                   scootbg=true
                   look=true ;;
                 crates/scootbg-mem/*)
-                  macos=true
                   scoot=true
                   scootbg=true
                   scootbar=true
@@ -779,7 +760,6 @@ jobs:
                 crates/scoot-rt/Cargo.toml)
                   scootbg=true
                   scoot=true
-                  macos=true
                   scootbar=true
                   scootbg=true
                   scootlaunch=true
@@ -790,7 +770,6 @@ jobs:
                 crates/scoot-rt/*)
                   scootbg=true
                   scoot=true
-                  macos=true
                   scootbar=true
                   scootbg=true
                   scootlaunch=true
@@ -805,14 +784,12 @@ jobs:
                 # https://linear.app/yackey-labs/document/the-rest-of-the-shell-scootnotify-scootlaunch-and-scootgreet-4c6255b32aff). Its manifest also runs the
                 # Linux job, as scootbar's does.
                 crates/scoot-dbus/Cargo.toml)
-                  macos=true
                   scoot=true
                   scootbar=true
                   scootnotify=true
                   scootlaunch=true
                   portal=true ;;
                 crates/scoot-dbus/*)
-                  macos=true
                   scoot=true
                   scootbar=true
                   scootnotify=true
@@ -834,7 +811,6 @@ jobs:
                   look=true
                   lab=true
                   scoot=true
-                  macos=true
                   scootbar=true
                   scootlaunch=true
                   scootnotify=true
@@ -898,7 +874,6 @@ jobs:
                   scootbar=true ;;
                 *)
                   scoot=true
-                  macos=true
                   scootbg=true
                   scootbar=true
                   scootlaunch=true
@@ -916,10 +891,9 @@ jobs:
               esac
             done <<<"$changed"
           fi
-          echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"
+          echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"
           {
             echo "scoot=$scoot"
-            echo "macos=$macos"
             echo "scootbg=$scootbg"
             echo "scootbar=$scootbar"
             echo "scootlaunch=$scootlaunch"
@@ -1102,9 +1076,9 @@ jobs:
   # to run `nix fmt`, `nix flake check` and `nix flake show --all-systems`
   # serially before its Smithay build (5-9 min measured, the second-longest
   # step in that job). This job runs them once, in parallel with the cargo
-  # jobs, on the same `scoot` gate. The Linux half only: `macos` keeps
-  # its own `nix flake check -L`, because a Linux run omits the Darwin
-  # systems.
+  # jobs, on the same `scoot` gate. It checks the Linux systems only: a
+  # Linux `nix flake check` omits the Darwin ones, and no CI job runs on
+  # a Mac (scoot is a Linux compositor).
   nix-check:
     name: Nix (flake check)
     needs: changes
@@ -1778,91 +1752,6 @@ jobs:
   # *is* the pair build -- its clippy, both test runners and smoke run cover
   # the unification the old `gpu-xwayland` job existed for. The single `scoot`
   # package's own full release build stays covered by `nix-build.yml`.)
-
-  macos:
-    # The compositor is Linux-only; on macOS the same `scoot` package is
-    # client-only (`scoot msg` drives a compositor running elsewhere).
-    # Nobody builds that half on a Mac between releases, and it has broken
-    # before without anyone noticing -- this job is the cheap insurance
-    # against that.
-    # `macos-latest` is arm64, which is the only Darwin system `flake.nix`
-    # provides (it drops x86_64-darwin; see the comment there).
-    name: macOS (scoot client)
-    needs: changes
-    # Fail open: only an explicit `false` skips, so a failed `changes` job
-    # (empty output) still runs this one instead of skipping it green.
-    if: ${{ !cancelled() && needs.changes.outputs.macos != 'false' }}
-    runs-on: macos-latest
-    timeout-minutes: 30
-    env:
-      CARGO_TERM_COLOR: always
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: DeterminateSystems/nix-installer-action@v23
-
-      # No Nix store cache -- see the Linux job's note on why.
-      - name: Restore the cargo cache
-        id: cargo-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: macos-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            macos-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
-            macos-cargo-
-
-      # `--all-targets` so the tests and the CLI's own test targets are
-      # type-checked too, not just the library and binary. The wallpaper
-      # daemon, the bar, the notification daemon, the launcher and the
-      # shared drawing and D-Bus crates never run on a Mac (nor does the
-      # greetd greeter, whose `compile_error!` says so), and do not
-      # build there (scootbg-mem's, scootui's and scoot-dbus's
-      # `compile_error!` say so; scootlaunch speaks layer-shell through
-      # scootui, so it is Linux-only the same way), so they are left
-      # out, with scootbg-mem: this checks scoot
-      # (its Linux halves cfg'd out: a Mac `scoot` is the `scoot msg`
-      # client), the client library, scoot-ipc, scoot-core and scoot-rt
-      # (which builds anywhere). The same command on a Mac is in
-      # dev/README.md.
-      - name: cargo check
-        shell: nix develop --command bash -euo pipefail {0}
-        run: cargo check --workspace --exclude scootbar --exclude scootbg --exclude scootbg-mem --exclude scootui --exclude scoot-dbus --exclude scootnotify --exclude scootlaunch --exclude scootgreet --exclude scootlock --exclude scoot-globalshortcuts-portal --all-targets
-
-      # The client half has to run, not just compile, on a Mac: `scoot msg
-      # --help` needs no display and no compositor.
-      - name: scoot msg --help runs on macOS
-        shell: nix develop --command bash -euo pipefail {0}
-        run: cargo run -q -p scoot -- msg --help
-
-      # The Darwin half of gh #173: `nix flake check` on Linux omits the
-      # Darwin systems (and vice versa), so the `nix-check` job never
-      # evaluates `packages.aarch64-darwin.*`, the Darwin `apps`, or the
-      # Darwin module checks. Same command, seconds on a warm store, and
-      # it runs beside the Linux jobs, not on the critical path; the
-      # `.nix` format pin lives in `nix-check` only (formatting is
-      # system-independent).
-      - name: nix flake check
-        run: nix flake check -L
-
-      - name: Save the cargo cache
-        # Same condition as the Linux job's save -- see the comment there for
-        # why it is not `always()` and not every PR run.
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          # The restore step's own key -- see the Linux job's note.
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   # scootbg, the wallpaper daemon (crates/scootbg, crates/scootbg-mem): its
   # own checks, without building the compositor. Its compositor-backed
@@ -3430,7 +3319,6 @@ jobs:
       - linux
       - linux-xwayland
       - linux-minimal
-      - macos
       - scootbg
       - scootbg-integration
       - look
