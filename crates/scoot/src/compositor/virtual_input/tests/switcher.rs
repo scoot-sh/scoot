@@ -456,3 +456,52 @@ fn destroying_the_alt_l_keyboard_keeps_a_cycle_another_keyboard_holds_with_alt_r
         "letting go of the last Alt switches as usual"
     );
 }
+
+#[test]
+fn with_binds_off_one_virtual_alt_release_keeps_a_cycle_another_virtual_alt_holds() {
+    let mut fixture = Fixture::enabled();
+    let windows = open_physical_cycle(&mut fixture);
+    let other = second_keyboard_client(&mut fixture);
+    // Both virtual keyboards hold the same Alt_L key, then the physical Alt
+    // comes up: only the virtual holds keep the cycle open.
+    press_chord(&mut fixture, "us", &[("Alt_L", true)]);
+    press_chord_on(&mut fixture, other, &[("Alt_L", true)]);
+    physical(&mut fixture, "Alt_L", false);
+    press_chord(&mut fixture, "us", &[("Alt_L", false)]);
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "the other virtual keyboard's Alt still holds the cycle"
+    );
+    assert_eq!(fixture.state.focus, Some(windows[0]));
+    assert_eq!(fixture.state.switcher.cycle.selected_id(), Some(windows[1]));
+    press_chord_on(&mut fixture, other, &[("Alt_L", false)]);
+    assert!(
+        !fixture.state.switcher.cycle.is_open(),
+        "a cycle with no modifier left held must not stay open"
+    );
+    assert_eq!(
+        fixture.state.focus,
+        Some(windows[0]),
+        "with binds off, the last virtual Alt coming up picked a window"
+    );
+}
+
+#[test]
+fn with_binds_on_a_virtual_alt_tap_under_the_physical_alt_leaves_the_cycle_open() {
+    let mut fixture = Fixture::with_binds();
+    let windows = open_physical_cycle(&mut fixture);
+    press_chord(&mut fixture, "us", &[("Alt_L", true), ("Alt_L", false)]);
+    assert!(
+        fixture.state.switcher.cycle.is_open(),
+        "the physical Alt still holds the cycle, so nothing commits"
+    );
+    assert_eq!(fixture.state.focus, Some(windows[0]));
+    assert_eq!(fixture.state.switcher.cycle.selected_id(), Some(windows[1]));
+    physical(&mut fixture, "Alt_L", false);
+    assert!(!fixture.state.switcher.cycle.is_open());
+    assert_eq!(
+        fixture.state.focus,
+        Some(windows[1]),
+        "letting go of the physical Alt switches as usual"
+    );
+}
