@@ -30,7 +30,7 @@ use std::io::Write;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use scoot_core::{Rect, WindowId};
 use wayland_client::protocol::{
@@ -164,11 +164,14 @@ pub(in crate::compositor) enum Step {
     /// Every op in order, then a single round trip. Answers `Done`, or ends
     /// the client with the protocol error it provoked.
     Batch(Vec<Op>),
-    /// The same, sending on `progress` after each op and each level of a
-    /// chain, for [`Harness::run_or_disconnect_with_progress`]: queueing a
+    /// The same, sending on `progress` when it finished each op and each
+    /// level of a chain, for [`Harness::run_or_disconnect_with_progress`]: queueing a
     /// chain thousands deep is seconds of the client's own work before
     /// anything reaches the compositor.
-    Attack { ops: Vec<Op>, progress: Sender<()> },
+    Attack {
+        ops: Vec<Op>,
+        progress: Sender<Instant>,
+    },
     /// Waits for each listed popup's configure, acks it, and draws: in
     /// [`MARKED_BGRA`] for `marked`, [`POPUP_BGRA`] otherwise.
     Map {
@@ -453,7 +456,7 @@ struct Made {
     /// The two buffers every drawn subsurface shares, made on first use.
     sub_buffers: Option<subsurfaces::Buffers>,
     /// Where [`Made::tick`] reports progress, during a [`Step::Attack`].
-    progress: Option<Sender<()>>,
+    progress: Option<Sender<Instant>>,
 }
 
 /// The client's globals, once bound.
@@ -487,7 +490,7 @@ impl Made {
     fn tick(&self) {
         if let Some(progress) = &self.progress {
             // A harness that has stopped listening has already decided.
-            let _ = progress.send(());
+            let _ = progress.send(Instant::now());
         }
     }
 

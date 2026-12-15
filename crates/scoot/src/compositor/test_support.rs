@@ -431,20 +431,27 @@ impl<S, A> Harness<S, A> {
 
     /// The same, for a step whose client does a long stretch of work of its
     /// own before it waits on the compositor -- queueing a chain of
-    /// requests thousands long, say -- and sends on `progress` as it goes.
+    /// requests thousands long, say -- and sends on `progress`, as it goes,
+    /// the [`Instant`] it finished each piece of that work.
     ///
-    /// [`PATIENCE`] then runs from the client's latest tick rather than from
-    /// the step: time the client spends on its own work is not time the
+    /// [`PATIENCE`] then runs from the latest of those instants rather than
+    /// from the step: time the client spends on its own work is not time the
     /// compositor failed to answer in, and on a loaded machine that work
     /// alone can outlast a wall-clock patience. A client that stops ticking
     /// -- because it is now waiting on the compositor -- still fails the
     /// wait one patience later, so a compositor that stopped serving is
     /// caught as before. The client must tick only for its own work, never
     /// while it waits for an answer, or a stall would never time out.
+    ///
+    /// The patience runs from when a tick was *sent*, not from when it is
+    /// read. The compositor runs on this thread: the client's last tick,
+    /// sent just before it flushes, sits unread through the dispatch that
+    /// handles what it flushed, and a deadline restarted on reading it
+    /// would give that dispatch as long as it liked.
     pub(crate) fn run_or_disconnect_with_progress(
         &mut self,
         step: S,
-        progress: &Receiver<()>,
+        progress: &Receiver<Instant>,
     ) -> Result<A, String> {
         self.answer_or_disconnect(step, Some(progress), PATIENCE)
     }
@@ -456,7 +463,7 @@ impl<S, A> Harness<S, A> {
     fn answer_or_disconnect(
         &mut self,
         step: S,
-        progress: Option<&Receiver<()>>,
+        progress: Option<&Receiver<Instant>>,
         patience: Duration,
     ) -> Result<A, String> {
         self.send_step(0, step);
@@ -467,8 +474,10 @@ impl<S, A> Harness<S, A> {
                 Err(TryRecvError::Disconnected) => break,
                 Err(TryRecvError::Empty) => {}
             }
-            if progress.is_some_and(|ticks| ticks.try_iter().count() > 0) {
-                deadline = Instant::now() + patience;
+            if let Some(ticks) = progress {
+                for sent in ticks.try_iter() {
+                    deadline = deadline.max(sent + patience);
+                }
             }
             assert!(
                 Instant::now() < deadline,
