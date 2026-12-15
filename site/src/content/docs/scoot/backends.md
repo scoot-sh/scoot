@@ -20,6 +20,39 @@ Under `--nested` the desktop resizes with the host window; a size that
 cannot be allocated is logged and the host letterboxes the difference.
 Under `--tty` monitors plug and unplug live (below).
 
+Under `--headless`, a changing screen is redrawn on an exact 60 Hz grid,
+and a screen capture is stamped with the grid time of the frame it shows.
+A frame that takes longer than 1/60 s skips the frames it ran over; scoot
+never renders back to back to catch up. A still screen is not redrawn at
+all. `--nested` follows the host's pacing and `--tty` the display's.
+
+### Recording a headless session
+
+`scoot record` records one output of the running session as a 60 fps
+stream of PPM images on stdout, for ffmpeg to encode:
+
+```sh
+scoot record | ffmpeg -f image2pipe -c:v ppm -framerate 60 -i - clip.mp4
+scoot record --output headless-2 > clip.ppm   # another output
+```
+
+It runs inside the session (it reads `WAYLAND_DISPLAY`) and uses the
+standard [screen-capture protocol](./protocols.md#screen-capture-ext-image-copy-capture-v1).
+The video plays at the speed things happened. A still screen repeats its
+last frame, and so does a frame the machine could not capture in time.
+The pointer is not drawn. Stop it with Ctrl-C (SIGINT) or SIGTERM, or by
+closing the pipe; it exits 0 and prints one line on stderr:
+
+```text
+scoot record: wrote 612 frames of 1920x1080 at 60 fps: 401 fresh, 211 repeated, 0 hitches
+```
+
+A *hitch* is a frame that came one to three frames late on a moving
+screen: a visible stutter. Hitches mean the machine was too busy to keep
+up, so record again with less running. Under `--tty` and `--nested`,
+frames are stamped when they are copied, so a recording there is
+smooth only as far as the display's pacing allows.
+
 If a nested session loses its host (the host exits or restarts), scoot
 logs `lost the connection to the host compositor` and exits 1. A host
 that accepts the connection but does not answer within 10 seconds per

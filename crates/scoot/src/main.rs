@@ -10,6 +10,11 @@ mod cli;
 #[cfg(target_os = "linux")]
 mod compositor;
 
+/// `scoot record`: a Wayland client of the session, so Linux-only like the
+/// compositor it records.
+#[cfg(target_os = "linux")]
+mod record;
+
 /// The `gpu-scanout` static libgbm stub probe (see `gbm-stub/`).
 /// Linux-only like the compositor: the stub is only linked there.
 #[cfg(all(target_os = "linux", feature = "gpu-scanout"))]
@@ -97,10 +102,21 @@ fn run() -> Result<(), Failure> {
         cli::Command::PrintDefaultConfig { write } => {
             print_default_config(write).map_err(|error| Failure::Runtime(error.to_string()))
         }
+        cli::Command::Record { output } => record(output.as_deref()).map_err(Failure::Runtime),
         cli::Command::Compositor(options) => {
             start_compositor(options).map_err(|error| Failure::Runtime(error.to_string()))
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn record(output: Option<&str>) -> Result<(), String> {
+    record::run(output)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn record(_output: Option<&str>) -> Result<(), String> {
+    Err("scoot record runs only on Linux, inside the session it records".into())
 }
 
 #[cfg(target_os = "linux")]
