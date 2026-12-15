@@ -33,7 +33,14 @@ result (`textSide.dropped`) and the Scene tab's status. So a scene
 composed `left` over afterglow or linen mirrors the desktop and moves
 the lock text right. A scene that replaces the look's own scene with its
 subject in the same third (an edit, a Seeds redraw, one of its variants)
-is still that picture, and keeps the side. The browser shows a
+is still that picture, and keeps the side. The same rule keeps or drops
+the look's `credits` and `license`: an exported look credits only the
+picture it holds. The rule judges "the same picture" by the subject's
+third alone, so a wholly different scene composed in the same third
+keeps a scene's credit: remove it by hand if the new scene is not that
+artist's work. Composing over a solid color drops nothing (no picture had
+a credit), and a wallpaper color or image set in the Look tab drops them
+when it replaces an image. The browser shows a
 studio-craft article, so nothing on it
 repeats a wallpaper's motif. The apps take the look's palette (GTK-style),
 so every look dresses the same desktop. The `classic` preset (a terminal

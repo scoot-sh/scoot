@@ -4,8 +4,8 @@
 // fallback scoot resolves them to.
 import { computed, ref } from "vue"
 import { lab } from "../agent"
+import { setLookToken, uploadWallpaper } from "../design"
 import { setToken } from "../edit"
-import { state } from "../state"
 import { PRESETS } from "../tokens/presets"
 import { resolveLook } from "../tokens/resolve"
 import { LEAVES, getLeaf } from "../tokens/schema"
@@ -70,9 +70,7 @@ async function fromImage(e: Event) {
 function upload(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
-  const name = file.name.replace(/[^A-Za-z0-9._-]/g, "-")
-  state.uploads[name] = URL.createObjectURL(file)
-  setToken("wallpaper.image", name, editSlot.value)
+  uploadWallpaper(file.name, URL.createObjectURL(file), editSlot.value)
 }
 </script>
 
@@ -111,7 +109,7 @@ function upload(e: Event) {
         :resolved="resolvedColor(leaf.path)"
         :help="leaf.help"
         :clearable="!leaf.required"
-        :apply="(v) => setToken(leaf.path, v, editSlot)"
+        :apply="(v) => setLookToken(leaf.path, v, editSlot)"
       />
       <template v-if="g.key === 'wallpaper'">
         <button type="button" class="upload wide" @click="uploadFile?.click()">Use an image from this computer…</button>

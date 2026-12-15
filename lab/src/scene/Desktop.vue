@@ -75,6 +75,7 @@ defineExpose({ scale, paint })
         <template v-if="state.surfaces.greeter">
           <Wallpaper :side="side" />
           <Greeter />
+          <Badges v-if="state.badges && state.fidelity === 'aspirational'" />
         </template>
         <template v-else>
           <Wallpaper v-if="state.surfaces.wallpaper" :side="side" />
