@@ -169,7 +169,7 @@ class Command(unittest.TestCase):
     """The script as CI runs it: title in the environment, paths on stdin."""
 
     def run_script(self, title, paths, *args):
-        env = {k: v for k, v in os.environ.items() if k != "TITLE"}
+        env = {k: v for k, v in os.environ.items() if k not in ("TITLE", "PR_NUMBER")}
         if title is not None:
             env["TITLE"] = title
         return subprocess.run(
@@ -334,6 +334,55 @@ class Carry(unittest.TestCase):
         self.assertIn("no earlier", self.verdict(runs, {1: [], 2: edit("success")}))
 
 
+class CurrentTitle(unittest.TestCase):
+    """A re-run replays its event's title, so the check asks the API for the current one."""
+
+    def test_the_api_title_wins_over_the_event_title(self):
+        env = {"PR_NUMBER": "7", "GITHUB_REPOSITORY": "scoot-sh/scoot", "TITLE": "fix: old"}
+        seen = []
+        title = mod.current_title(env, lambda repo, n: seen.append((repo, n)) or "fix(scoot): new")
+        self.assertEqual(title, "fix(scoot): new")
+        self.assertEqual(seen, [("scoot-sh/scoot", "7")])
+
+    def test_the_event_title_is_the_fallback(self):
+        def broken(repo, n):
+            raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 403")
+        env = {"PR_NUMBER": "7", "GITHUB_REPOSITORY": "scoot-sh/scoot", "TITLE": "fix: old"}
+        self.assertEqual(mod.current_title(env, broken), "fix: old")
+        self.assertEqual(mod.current_title({"TITLE": "fix: old"}, broken), "fix: old")
+        self.assertEqual(mod.current_title({"PR_NUMBER": "7; rm", "TITLE": "x"}, broken), "x")
+
+
+class CarryWaits(unittest.TestCase):
+    """An edit run waits for a full run still going, so its ci-ok lands after that run's."""
+
+    def test_the_carry_waits_for_the_full_run_then_judges_it(self):
+        states = iter(["in_progress", "in_progress", "completed"])
+        sleeps = []
+
+        def gh_json(path):
+            if path.endswith("/runs/99"):
+                return [{"workflow_id": 5}]
+            if "/workflows/5/runs" in path:
+                state = next(states)
+                return [{"workflow_runs": [run(1, "success" if state == "completed" else None, status=state)]}]
+            if path.startswith("repos/scoot-sh/scoot/actions/runs/1/jobs"):
+                return [{"jobs": full(job("linux", "success"))}]
+            raise AssertionError(path)
+
+        env = {"GITHUB_REPOSITORY": REPO, "GITHUB_RUN_ID": "99", "HEAD_SHA": "a" * 40, "HEAD_REF": BRANCH, "HEAD_REPO": REPO}
+        saved = (mod.gh_json, mod.time.sleep, dict(os.environ))
+        try:
+            mod.gh_json, mod.time.sleep = gh_json, sleeps.append
+            os.environ.update(env)
+            self.assertEqual(mod.carry(), 0)
+        finally:
+            mod.gh_json, mod.time.sleep = saved[0], saved[1]
+            os.environ.clear()
+            os.environ.update(saved[2])
+        self.assertEqual(sleeps, [mod.CARRY_POLL_SECONDS] * 2)
+
+
 class Workflow(unittest.TestCase):
     """How ci.yml wires the check: the title stays out of `run:`, and ci-ok waits on both jobs."""
 
@@ -371,12 +420,22 @@ class Workflow(unittest.TestCase):
         self.assertIn(f"name: {mod.TITLE_JOB}\n", self.job_block("pr-title"))
         self.assertIn(f"name: {mod.CARRY_JOB}\n", self.job_block("pr-edit-carry"))
 
-    def test_only_an_edit_only_run_skips_cancelling(self):
-        line = re.search(r"cancel-in-progress: \$\{\{(.*)\}\}", self.text).group(1)
-        self.assertIn("!(github.event.action == 'edited' && !github.event.changes.base)", line)
+    def test_an_edit_has_its_own_concurrency_group(self):
+        group = re.search(r"^  group: (.*)$", self.text, re.MULTILINE).group(1)
+        self.assertIn("${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}", group)
+        self.assertRegex(self.text, r"(?m)^  cancel-in-progress: \$\{\{ github\.ref != 'refs/heads/main' \}\}$")
         # The same edit-only condition everywhere it is used.
         self.assertIn("github.event.action == 'edited' && !github.event.changes.base }}", self.job_block("pr-edit-carry"))
         self.assertIn("EDIT_ONLY: ${{ github.event.action == 'edited' && !github.event.changes.base }}", self.text)
+
+    def test_the_carry_job_outlasts_its_wait(self):
+        minutes = int(re.search(r"timeout-minutes: (\d+)", self.job_block("pr-edit-carry")).group(1))
+        self.assertGreater(minutes * 60, mod.CARRY_WAIT_SECONDS + 5 * 60)
+
+    def test_the_title_job_can_read_the_current_title(self):
+        block = self.job_block("pr-title")
+        self.assertIn("pull-requests: read", block)
+        self.assertIn("PR_NUMBER: ${{ github.event.pull_request.number }}", block)
 
     def test_the_title_step_fails_when_git_diff_fails(self):
         block = self.job_block("pr-title")

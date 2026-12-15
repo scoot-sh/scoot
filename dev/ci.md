@@ -39,8 +39,8 @@ only breaks when it shares a process fails on main after the merge.
 
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
 the nightly has its own group so it cannot displace a push run. A PR title
-or body edit never cancels: it waits for the running full run, runs only
-the title check, and `pr-edit-carry` makes its ci-ok follow the newest
-full run of the same commit. Caches save
+or body edit has its own group too, so it never cancels or replaces a full
+run: it runs only the title check, and `pr-edit-carry` waits for the newest
+full run of the same commit and makes the edit's ci-ok follow it. Caches save
 only on pushes to main and dispatches on main. `nix-build.yml` owns the
 release package builds, not per-PR CI.
