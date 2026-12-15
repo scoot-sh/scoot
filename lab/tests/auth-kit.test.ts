@@ -432,6 +432,43 @@ describe("the user picker's rows: titles and logins share one clash map", () => 
     const apart = await render(alike.slice(0, 2))
     expect(apart).toMatch(/class="who"/)
   })
+  it("marks the menu row and the avatar row as the user picker, which the focus chain reads to keep every printable key there; the typed name is an entry, not the picker", async () => {
+    const { computed, createSSRApp, defineComponent, h } = await import("vue")
+    const { renderToString } = await import("vue/server-renderer")
+    const { default: UserPicker } = await import("../src/scene/auth/UserPicker.vue")
+    const { provideTheme, themeFor } = await import("../src/scene/theme")
+    const { provideAuthTheme } = await import("../src/scene/auth/theme")
+    const users = [
+      { user: "alex", name: "Alex Rivera" },
+      { user: "ada", name: "Ada Lovelace" },
+    ]
+    const render = async (mode: "typed" | "menu" | "avatars") => {
+      const Kit = defineComponent({
+        setup() {
+          provideAuthTheme(() => ({}))
+          return () => h(UserPicker, { users, selected: "alex", mode })
+        },
+      })
+      const Host = defineComponent({
+        setup() {
+          const theme = themeFor("a")
+          provideTheme(computed(() => theme.value!))
+          return () => h(Kit)
+        },
+      })
+      return renderToString(createSSRApp(Host))
+    }
+    // The focusable stop in each mode: the menu's combobox row, the avatar row's listbox, the typed name's input.
+    const stop = (html: string, re: RegExp) => re.exec(html)?.[0] ?? ""
+    const menu = stop(await render("menu"), /<button[^>]*class="who"[^>]*>/)
+    const avatars = stop(await render("avatars"), /<div[^>]*class="faces"[^>]*>/)
+    const typed = stop(await render("typed"), /<input[^>]*class="name-input"[^>]*>/)
+    for (const [name, tag] of [["menu", menu], ["avatars", avatars], ["typed", typed]])
+      expect(tag, `${name} renders its focusable stop`).toMatch(/data-chain/)
+    expect(menu).toMatch(/data-user-picker/)
+    expect(avatars).toMatch(/data-user-picker/)
+    expect(typed).not.toMatch(/data-user-picker/)
+  })
 })
 
 describe("the avatar table natively", () => {
