@@ -18,6 +18,7 @@ use super::{
     validate_dir, validate_entry, write_look,
 };
 use crate::look::apply::{ApplyFailure, ApplyReport, apply_with_live};
+use crate::look::sync::{SyncOptions, TargetSkips, sync_with};
 use scoot_look::Origin;
 use scoot_look::catalog::{Catalog, discover_ordered};
 use scoot_look::render::RenderInputs;
@@ -217,6 +218,36 @@ impl Desk {
             &ScriptedLeaves::failing(),
             &[],
         )
+    }
+
+    /// A login `sync` whose declared default is the live choice `name`,
+    /// so it re-resolves that choice and the wallpaper it wears.
+    fn sync(&self, name: &str) -> ApplyReport {
+        let roots = self.root.path().join("rendered-roots");
+        std::fs::create_dir_all(&roots).expect("a roots dir");
+        let mut compositor = FakeCompositor::not_running();
+        sync_with(
+            Some(Some(name.to_owned())),
+            Vec::new(),
+            TargetSkips::default(),
+            Vec::new(),
+            &SyncOptions {
+                lock_wait: std::time::Duration::from_millis(500),
+                no_toolkit: false,
+            },
+            &self.catalog,
+            &self.root.path().join("cache"),
+            std::slice::from_ref(&roots),
+            &self.state(),
+            Some(&self.root.path().join("config")),
+            &mut compositor,
+            &[],
+            &checks(self.root.path()),
+            &FakeDconf::absent(),
+            &ScriptedLeaves::failing(),
+            &[],
+        )
+        .expect("sync succeeds")
     }
 
     /// The `[wallpaper] image` the live compositor fragment carries.
@@ -440,5 +471,122 @@ fn under_a_worn_wallpaper_the_left_out_note_names_the_lenders() {
     assert!(
         note.ends_with("`look-b`'s wallpaper shows") && !note.contains("own wallpaper"),
         "{note}"
+    );
+}
+
+/// The notes that mention the wearer's `[apps.scoot]` image, `alt.png`.
+fn alt_notes(report: &ApplyReport) -> Vec<&str> {
+    report
+        .notes
+        .iter()
+        .filter(|n| n.contains("alt.png"))
+        .map(String::as_str)
+        .collect()
+}
+
+/// `look-a` with its `[apps.scoot]` image present and `look-b` to lend
+/// a wallpaper, applied wearing look-b's.
+fn wearing_with_the_app_image_present(tag: &str) -> (Desk, ApplyReport, PathBuf) {
+    let root = scratch(tag);
+    let looks = root.path().join("looks");
+    image_look(&looks, "look-a", APP_IMAGE, ALL_FILES);
+    let lender = image_look(&looks, "look-b", "", ALL_FILES);
+    let desk = Desk::new(root, Origin::User);
+    let report = desk
+        .apply("look-a", WallpaperChoice::Look("look-b".to_owned()))
+        .expect("wears look-b's");
+    (desk, report, lender)
+}
+
+/// Every note on the wearer's `[apps.scoot]` image says it was set
+/// aside for the lender's wallpaper, never that it is the image in use.
+fn assert_set_aside_for_the_lenders(report: &ApplyReport) {
+    let notes = alt_notes(report);
+    assert!(
+        !notes.is_empty(),
+        "no note on the set-aside image: {:?}",
+        report.notes
+    );
+    for note in notes {
+        assert!(
+            !note.starts_with("[apps.scoot] wallpaper.image: ")
+                && note.contains("set aside")
+                && note.ends_with("`look-b`'s wallpaper shows"),
+            "{note}"
+        );
+    }
+}
+
+#[test]
+fn apply_wearing_another_wallpaper_notes_the_present_app_image_as_set_aside() {
+    let (desk, report, lender) = wearing_with_the_app_image_present("files-app-image-worn-present");
+    assert_set_aside_for_the_lenders(&report);
+    assert_eq!(
+        desk.worn_image(),
+        Some(canonical(lender.join("wallpaper.png")))
+    );
+}
+
+#[test]
+fn sync_keeping_a_worn_wallpaper_notes_the_present_app_image_as_set_aside() {
+    let (desk, _, lender) = wearing_with_the_app_image_present("files-app-image-sync-present");
+    let report = desk.sync("look-a");
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|n| n == "wallpaper worn from `look-b`"),
+        "the sync must still wear look-b's: {:?}",
+        report.notes
+    );
+    assert_set_aside_for_the_lenders(&report);
+    assert_eq!(
+        desk.worn_image(),
+        Some(canonical(lender.join("wallpaper.png")))
+    );
+}
+
+#[test]
+fn sync_keeping_a_worn_wallpaper_names_the_lenders_in_the_left_out_note() {
+    let root = scratch("files-app-image-sync-missing");
+    let looks = root.path().join("looks");
+    let files: Vec<&str> = ALL_FILES
+        .iter()
+        .copied()
+        .filter(|f| *f != "alt.png")
+        .collect();
+    image_look(&looks, "look-a", APP_IMAGE, &files);
+    image_look(&looks, "look-b", "", ALL_FILES);
+    let desk = Desk::new(root, Origin::User);
+    desk.apply("look-a", WallpaperChoice::Look("look-b".to_owned()))
+        .expect("wears look-b's");
+    let report = desk.sync("look-a");
+    let notes = alt_notes(&report);
+    assert!(!notes.is_empty(), "no left-out note: {:?}", report.notes);
+    for note in notes {
+        assert!(
+            note.ends_with("`look-b`'s wallpaper shows") && !note.contains("own wallpaper"),
+            "{note}"
+        );
+    }
+}
+
+#[test]
+fn apply_without_a_worn_wallpaper_notes_the_app_image_in_use() {
+    let root = scratch("files-app-image-own-note");
+    let dir = image_look(&root.path().join("looks"), "look-a", APP_IMAGE, ALL_FILES);
+    let desk = Desk::new(root, Origin::User);
+    let report = desk
+        .apply("look-a", WallpaperChoice::Keep)
+        .expect("applies");
+    let expected = format!(
+        "[apps.scoot] wallpaper.image: {}",
+        canonical(dir.join("alt.png"))
+    );
+    assert_eq!(
+        alt_notes(&report),
+        [expected.as_str()],
+        "{:?}",
+        report.notes
     );
 }
