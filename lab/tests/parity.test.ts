@@ -29,6 +29,7 @@ import { CASES } from "./from-image-cases"
 import { generate, parsePpm } from "../src/tokens/from-image"
 import { compositorLook, resolveLook } from "../src/tokens/resolve"
 import { floors, wallpaperPairs } from "../src/tokens/wallpaper-contrast"
+import { aspectFile, parseAspects } from "../src/wallpaper/aspects"
 import type { Look } from "../src/tokens/schema"
 
 const BIN = process.env.SCOOT_LOOK_BIN
@@ -47,29 +48,61 @@ let n = 0
 function scootVerdict(text: string, origin: Origin): { verdict: Verdict; out: string } {
   if (!root) root = mkdtempSync(join(tmpdir(), "lab-parity-"))
   let name = "x"
-  let image: string | undefined
+  let files: string[] = []
   try {
-    const raw = parse(text) as { name?: unknown; wallpaper?: { image?: unknown } }
+    const raw = parse(text) as { name?: unknown }
     if (typeof raw.name === "string") name = raw.name
-    if (typeof raw.wallpaper?.image === "string") image = raw.wallpaper.image
+    files = wallpaperFiles(raw)
   } catch {
     /* scoot-look refuses it too */
   }
   const dir = join(root, String(n++), "look")
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, "look.toml"), text)
-  // The lab judges the text alone; scoot-look also needs the look's own
-  // image file in the directory. Lay one down where the text names a
-  // relative path the grammar allows, so only the text decides the verdict.
-  if (image && !image.includes("://") && !image.startsWith("/") && !image.split("/").some((c) => c === ".." || c === "." || c === "")) {
+  // The lab judges the text alone; scoot-look also needs each wallpaper
+  // file the look names in the directory. Lay one down at each, so only
+  // the text decides the verdict.
+  for (const file of files) {
     try {
-      mkdirSync(dirname(join(dir, image)), { recursive: true })
-      writeFileSync(join(dir, image), "")
+      mkdirSync(dirname(join(dir, file)), { recursive: true })
+      writeFileSync(join(dir, file), "")
     } catch {
       /* a name the filesystem refuses (a NUL, say) the grammar refuses too */
     }
   }
   return runBin([dir, "--origin", origin, "--name", name])
+}
+
+/** A relative image path scoot-look could look for in the look directory: never `look.toml` or a non-image. */
+const placeable = (path: unknown): path is string =>
+  typeof path === "string" &&
+  !path.includes("://") &&
+  !path.startsWith("/") &&
+  /\.(png|jpe?g|webp|gif)$/i.test(path) &&
+  !path.split("/").some((c) => c === ".." || c === "." || c === "")
+
+/**
+ * The wallpaper files a look's text names, as `scoot-look validate` looks
+ * for them: `[wallpaper] image`, each variant's image beside it, each
+ * `aspects` shape after the first beside the image and each variant, and
+ * `[apps.scoot] "wallpaper.image"`.
+ */
+function wallpaperFiles(raw: Record<string, unknown>): string[] {
+  const files: string[] = []
+  const wallpaper = (raw.wallpaper ?? {}) as { image?: unknown; aspects?: unknown; variant?: Record<string, { image?: unknown }> }
+  if (placeable(wallpaper.image)) {
+    const beside = wallpaper.image.slice(0, wallpaper.image.lastIndexOf("/") + 1)
+    const images = [wallpaper.image]
+    for (const v of Object.values(wallpaper.variant ?? {})) {
+      if (typeof v?.image === "string" && !v.image.includes("/") && placeable(v.image)) images.push(beside + v.image)
+    }
+    const parsed = typeof wallpaper.aspects === "string" ? parseAspects(wallpaper.aspects) : undefined
+    const aspects = parsed && "aspects" in parsed ? parsed.aspects.slice(1) : []
+    files.push(...images, ...images.flatMap((image) => aspects.map((a) => aspectFile(image, a))))
+  }
+  const app = (raw.apps as Record<string, Record<string, unknown>> | undefined)?.scoot?.["wallpaper.image"]
+  if (placeable(app)) files.push(app)
+  return files
 }
 
 function runBin(args: string[]): { verdict: Verdict; out: string } {

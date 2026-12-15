@@ -59,7 +59,9 @@ of edge cases ([`tests/fixtures.ts`](tests/fixtures.ts)) and fails when their ve
 differ. A look unlike any of those can still disagree; `scoot-look validate`
 is the authority. The lab judges the text alone, so it cannot see what
 `scoot-look validate` also checks on disk: that a relative `[wallpaper]
-image` is a regular file in the look's directory, and the static leaves.
+image`, each variant's image, each `aspects` file and an `[apps.scoot]
+"wallpaper.image"` are regular files in the look's directory, and the
+static leaves. The parity run lays an empty file at each.
 
 ## Hosted at /lab/
 
