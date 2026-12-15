@@ -6,6 +6,7 @@
 
 import { GAP_BY_ID, type CpuCost } from "./fidelity"
 import { setToken, type Slot } from "./edit"
+import { toRaw } from "vue"
 import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./state"
 import { drawnPairs } from "./scene/drawn"
 import { buildTheme, type Theme } from "./scene/theme"
@@ -62,12 +63,33 @@ export interface DroppedCredits {
 }
 
 /**
+ * Looks whose license the user set (setLookToken) since their picture last
+ * changed. That license is the next picture's: they typed it for the photo
+ * they are about to pick, so a picture change keeps it and drops only the
+ * credits. Keyed by the look itself, so loading another look, an undo or a
+ * reload forgets it, and the next picture change drops the license as usual.
+ */
+const statedLicense = new WeakSet<Look>()
+
+/**
+ * A picture change in the Look tab: drop the old picture's credits, and its
+ * license unless the user stated one since the last picture change.
+ */
+function replacePicture(look: Look) {
+  const keep = statedLicense.has(toRaw(look))
+  const license = look.license
+  dropPictureCredits(look)
+  if (keep && license !== undefined) look.license = license
+}
+
+/**
  * Drop a look's `credits` and `license` in place: they described the
  * picture a change just replaced (a photographer's credit, the photo's
  * licence), as resolved.rs drops them when a child look sets [wallpaper]
  * without stating its own. Returns what went, or null when there was none.
  */
 function dropPictureCredits(look: Look): DroppedCredits | null {
+  statedLicense.delete(toRaw(look))
   const credits = look.credits
   const license = look.license
   if (!credits?.length && license === undefined) return null
@@ -206,15 +228,17 @@ function atomically<R extends { ok: boolean }>(fn: () => R): R | Fail {
  * a `wallpaper.image` that names another file, or a `wallpaper.color` (or
  * a cleared image) that replaces an image, drops the look's credits and
  * license, which described the old picture (as uploadWallpaper does). A
- * color changed under no image keeps them. Every other path is setToken's.
- * Returns why it was refused, or null.
+ * license set since the last picture change is kept: it is the new
+ * picture's. A color changed under no image keeps them. Every other path
+ * is setToken's. Returns why it was refused, or null.
  */
 export function setLookToken(path: string, raw: unknown, slot: Slot = "a"): string | null {
   const before = target(slot)?.look.wallpaper?.image
   const err = setToken(path, raw, slot)
-  if (err || (path !== "wallpaper.image" && path !== "wallpaper.color")) return err
+  if (err) return err
   const look = target(slot)!.look
-  if (look.wallpaper?.image !== before && (before !== undefined || look.wallpaper?.image !== undefined)) dropPictureCredits(look)
+  if (path === "license") statedLicense.add(toRaw(look))
+  else if ((path === "wallpaper.image" || path === "wallpaper.color") && look.wallpaper?.image !== before) replacePicture(look)
   return null
 }
 
@@ -222,7 +246,8 @@ export function setLookToken(path: string, raw: unknown, slot: Slot = "a"): stri
  * Make an image the user picked (its page URL, an object or data: URL) the
  * slot's wallpaper, under its file name made safe. It replaces the picture,
  * so the look's credits and license, which described the old one, go: the
- * user states their own photo's, if they want them in the look.
+ * user states their own photo's, if they want them in the look (a license
+ * they set just before the upload is kept as the photo's).
  */
 export function uploadWallpaper(name: string, url: string, slot: unknown = "a") {
   const s = slotOf(slot)
@@ -233,7 +258,7 @@ export function uploadWallpaper(name: string, url: string, slot: unknown = "a") 
     const err = setToken("wallpaper.image", file, s)
     if (err) return fail(err)
     state.uploads[file] = url
-    dropPictureCredits(target(s)!.look)
+    replacePicture(target(s)!.look)
     return { ok: true as const, file }
   })
 }

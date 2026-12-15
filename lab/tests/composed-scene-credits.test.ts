@@ -278,6 +278,98 @@ describe("the Look tab's wallpaper fields (setLookToken) and lab.setToken(s)", (
   })
 })
 
+// A license the user types in the Look tab, then a new picture: the license
+// they just stated is the new picture's, so it stays; the old picture's
+// credits still go. One typed before the last picture change described that
+// picture, so the next change drops it as usual.
+describe("a license typed in the Look tab before a picture change", () => {
+  const typed = { credits: undefined, license: "CC0-1.0" }
+
+  it("is kept when the image then changes, and the old picture's credits go", () => {
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(typed)
+    const toml = tomlOf()
+    expect(toml).toMatch(/^license\s*=\s*"CC0-1.0"/m)
+    expect(toml).not.toMatch(/^credits\s*=/m)
+  })
+
+  it("is kept when a wallpaper color then replaces the image", () => {
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.color", "#223344", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(typed)
+  })
+
+  it("is kept when the image is then cleared", () => {
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", undefined, "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(typed)
+  })
+
+  it("is kept when a photo is then uploaded", () => {
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect(d.uploadWallpaper("my photo.jpg", "blob:fake-photo", "a").ok).toBe(true)
+    expect(creditsOf(st.state.look)).toEqual(typed)
+  })
+
+  it("is kept across edits that leave the picture alone", () => {
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect(d.setLookToken("palette.accent", "#ff8800", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", shipped("afterglow").wallpaper!.image, "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(typed)
+  })
+
+  it("covers one picture only: the next picture change drops it", () => {
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "other.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+
+  it("a cleared license stays cleared through the picture change", () => {
+    expect(d.setLookToken("license", undefined, "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+
+  it("a refused license does not count as typed: the old license still goes", () => {
+    expect(d.setLookToken("license", "x".repeat(500), "a")).not.toBeNull()
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+
+  it("one typed in slot A does not keep slot B's license", () => {
+    st.applyPreset("linen", "b", { fresh: true })
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "b")).toBeNull()
+    expect(creditsOf(st.state.compare!.look)).toEqual(none)
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(typed)
+  })
+
+  it("one typed before another look is loaded does not carry over", () => {
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    st.applyPreset("linen", "a", { fresh: true })
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+
+  it("one typed before a composed scene goes with the scene, and does not return", async () => {
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect((await d.composeWallpaper(scene("left"), "a")).ok).toBe(true)
+    expect(st.state.look.license).toBeUndefined()
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+
+  it("lab.setToken calls in that order keep it too", () => {
+    expect(lab.setToken("license", "CC0-1.0", "a").ok).toBe(true)
+    expect(lab.setToken("wallpaper.image", "mine.jpg", "a").ok).toBe(true)
+    expect(creditsOf(st.state.look)).toEqual(typed)
+  })
+})
+
 describe("a scene over no picture keeps the look's own license", () => {
   it("a clean-start generateLook with a scene keeps the seeds' MIT and validates clean", () => {
     const r = d.generateLook({ seeds, name: "harbor", from: null, wallpaperSpec: scene() }) as { ok: boolean; validation: unknown[] }

@@ -746,8 +746,10 @@ same third keeps the side, the credits and the license. Whatever else
 replaces the picture drops them the same way: a Generate-tab variant you
 keep, `lab.generateLook` (with a scene, or the solid color it uses when
 there is none), a photo uploaded in the Look tab, a wallpaper color or
-image set there or with `lab.setTokens` (a `license` in the same call is
-kept as the new picture's), a look made from an image. A scene composed
+image set there or with `lab.setTokens`, a look made from an image. A
+`license` you set since the last picture change, in the Look tab or with
+`lab.setToken(s)`, is the new picture's, so it stays; the next picture
+change drops it. A scene composed
 over a solid color drops nothing: no picture had a credit, so a clean
 start keeps its seeded `MIT`. A Seeds repaint keeps the picture, so it
 keeps both. scoot opens
