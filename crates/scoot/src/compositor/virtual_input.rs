@@ -537,12 +537,14 @@ impl Dispatch2<ZwpVirtualKeyboardV1, State> for VirtualKeyboardUserData {
                 keyboard.release_source(state, device.source);
             }
             // The releases above may have lifted the modifier an open
-            // switcher waits on, through a path that runs no key check.
+            // switcher waits on. A vanished device is lost input, not a
+            // user letting go, so that cancels rather than commits; a cycle
+            // another keyboard still holds stays open.
             if state.switcher.cycle.is_open()
                 && let Some(keyboard) = state.seat.get_keyboard()
             {
                 let modifiers = keyboard.modifier_state();
-                state.switcher_check_release(&modifiers);
+                state.switcher_cancel_if_released(&modifiers);
             }
         }
     }
