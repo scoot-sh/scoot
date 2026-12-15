@@ -146,6 +146,7 @@ describe("the focus chain's key routing (twin of AuthChain::key)", () => {
     meta: false,
     onField: false,
     inInput: false,
+    onPicker: false,
     parked: false,
     fieldLive: true,
     canType: true,
@@ -174,6 +175,19 @@ describe("the focus chain's key routing (twin of AuthChain::key)", () => {
     expect(routeKey(at({ key: "h", inInput: true }))).toEqual({ kind: "control" })
     for (const over of [{ key: " " }, { key: "Enter" }, { ctrl: true }, { alt: true }, { meta: true }])
       expect(routeKey(at(over))).toEqual({ kind: "control" })
+  })
+
+  it("every printable key on the user picker is the picker's, as natively: a digit or punctuation never moves to the field", () => {
+    for (const fieldLive of [true, false])
+      for (const canType of [true, false])
+        for (const key of ["h", "7", "0", ".", "-", "é"])
+          expect(routeKey(at({ key, onPicker: true, fieldLive, canType })), `${key}, field live: ${fieldLive}, can type: ${canType}`).toEqual({ kind: "control" })
+    // Off the picker a digit still moves to the field and types (a power button, the session chip).
+    expect(routeKey(at({ key: "7" }))).toEqual({ kind: "type" })
+    // On the picker, Tab still walks, Escape still backs out, and a parked screen still ignores.
+    expect(routeKey(at({ key: "Tab", onPicker: true }))).toEqual({ kind: "step", delta: 1 })
+    expect(routeKey(at({ key: "Escape", onPicker: true }))).toEqual({ kind: "field" })
+    expect(routeKey(at({ key: "7", onPicker: true, parked: true }))).toEqual({ kind: "ignore" })
   })
 
   it("focus parked on a control that went off ignores every key but Tab", () => {
@@ -417,6 +431,43 @@ describe("the user picker's rows: titles and logins share one clash map", () => 
     expect(held).not.toMatch(/class="who"/)
     const apart = await render(alike.slice(0, 2))
     expect(apart).toMatch(/class="who"/)
+  })
+  it("marks the menu row and the avatar row as the user picker, which the focus chain reads to keep every printable key there; the typed name is an entry, not the picker", async () => {
+    const { computed, createSSRApp, defineComponent, h } = await import("vue")
+    const { renderToString } = await import("vue/server-renderer")
+    const { default: UserPicker } = await import("../src/scene/auth/UserPicker.vue")
+    const { provideTheme, themeFor } = await import("../src/scene/theme")
+    const { provideAuthTheme } = await import("../src/scene/auth/theme")
+    const users = [
+      { user: "alex", name: "Alex Rivera" },
+      { user: "ada", name: "Ada Lovelace" },
+    ]
+    const render = async (mode: "typed" | "menu" | "avatars") => {
+      const Kit = defineComponent({
+        setup() {
+          provideAuthTheme(() => ({}))
+          return () => h(UserPicker, { users, selected: "alex", mode })
+        },
+      })
+      const Host = defineComponent({
+        setup() {
+          const theme = themeFor("a")
+          provideTheme(computed(() => theme.value!))
+          return () => h(Kit)
+        },
+      })
+      return renderToString(createSSRApp(Host))
+    }
+    // The focusable stop in each mode: the menu's combobox row, the avatar row's listbox, the typed name's input.
+    const stop = (html: string, re: RegExp) => re.exec(html)?.[0] ?? ""
+    const menu = stop(await render("menu"), /<button[^>]*class="who"[^>]*>/)
+    const avatars = stop(await render("avatars"), /<div[^>]*class="faces"[^>]*>/)
+    const typed = stop(await render("typed"), /<input[^>]*class="name-input"[^>]*>/)
+    for (const [name, tag] of [["menu", menu], ["avatars", avatars], ["typed", typed]])
+      expect(tag, `${name} renders its focusable stop`).toMatch(/data-chain/)
+    expect(menu).toMatch(/data-user-picker/)
+    expect(avatars).toMatch(/data-user-picker/)
+    expect(typed).not.toMatch(/data-user-picker/)
   })
 })
 

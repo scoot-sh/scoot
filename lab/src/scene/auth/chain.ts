@@ -3,7 +3,9 @@
 // order, wrapping both ways, as scootui's FocusChain does), Escape from a
 // control backs out to the password field, and a printable key while focus
 // is off the field moves focus to the field and types it, so nothing the
-// user types is lost. Up/Down, Enter and Space belong to the focused
+// user types is lost; on the user picker (`[data-user-picker]`) every
+// printable key is the picker's (letters its type-ahead, anything else
+// nothing), as natively. Up/Down, Enter and Space belong to the focused
 // control (the user list, the session chip, the buttons).
 //
 // Native twin: scootui's entry::AuthChain, which also names the stops'
@@ -25,6 +27,8 @@
 // where focus is. Focus leaving the screen for the rest of the page (a
 // click outside) unparks it and puts the screen back as it was: natively
 // the lock holds the keyboard, so a park never outlives the screen's focus.
+// The browser window losing focus (another app, DevTools) is not focus
+// leaving the screen: the page keeps it there, so the park stays.
 
 import { getCurrentScope, onScopeDispose, watch, type Ref } from "vue"
 
@@ -91,6 +95,8 @@ export interface KeyState {
   onField: boolean
   /** Focus is in a text input (a typed username), which takes its own letters. */
   inInput: boolean
+  /** Focus is on the user picker (its menu row or avatar row), which takes every printable key. */
+  onPicker: boolean
   /** Focus is parked on a control that went off. */
   parked: boolean
   /** The field takes focus and typing (not off, not in a lockout). */
@@ -109,7 +115,10 @@ export function routeKey(k: KeyState): KeyRoute {
   if (k.key === "Escape") return k.fieldLive ? { kind: "field" } : { kind: "ignore" }
   const printable = [...k.key].length === 1 && k.key !== " " && !k.ctrl && !k.meta && !k.alt && !k.inInput
   if (!printable) return { kind: "control" }
-  // Letters on the user list are its type-ahead; it stops them itself.
+  // Every printable key on the user list is the list's, as natively:
+  // letters are its type-ahead (it stops them itself), and a digit or
+  // punctuation does nothing there rather than jump to the field.
+  if (k.onPicker) return { kind: "control" }
   // Otherwise a key the field cannot take goes nowhere, as natively: it
   // never reaches the lab's own shortcuts.
   if (!k.canType || !k.fieldLive) return { kind: "ignore" }
@@ -187,9 +196,11 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
     const el = root.value
     const target = e.target as HTMLElement | null
     // The parked screen lost focus to the rest of the page: forget the park.
+    // The window losing focus (document.hasFocus() is already false in its
+    // focusout) leaves focus on the screen, so the park stays.
     if (parked && el && target === el) {
       const to = e.relatedTarget as Node | null
-      if (!to || !el.contains(to)) unpark()
+      if (to ? !el.contains(to) : document.hasFocus()) unpark()
       return
     }
     if (!el || !parksOn(target, e.relatedTarget as Element | null, chainOf(el))) return
@@ -216,6 +227,7 @@ export function useFocusChain(root: Ref<HTMLElement | null>, opts: ChainOptions 
       meta: e.metaKey,
       onField: !!active && !!f?.contains(active),
       inInput: active?.tagName === "INPUT",
+      onPicker: !!active?.closest?.("[data-user-picker]"),
       parked: !!parked && active === el,
       fieldLive: fieldLive(f),
       canType: opts.canType ? opts.canType() : true,
