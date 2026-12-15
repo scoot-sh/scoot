@@ -2470,7 +2470,7 @@ scripts/       bake.cjs (the engine checks' headless browser, its toolchain and 
 src/scene/     Desktop, Wallpaper (+ wallpaper.ts), Strip, Window, clients/ (terminal,
                editor, btop, browser, files, music, chat; covers/ the music
                player's credited record photos), bar/, Launcher,
-               NotifyStack, Osd, Lock, Badges, greet/ (the greeter mock: Greeter
+               NotifyStack, Osd, Lock, Badges (+ badges.ts: where each gap badge sits and what it names, pure), greet/ (the greeter mock: Greeter
                and GreetForm, composing auth/'s components); layout.ts and motion.ts (pure);
                drawn.ts (the contrast pairs the scene draws, the launcher's selected row)
 src/editor/    the editor sheet and its tabs; reference/ the Reference tab's cards

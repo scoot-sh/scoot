@@ -109,7 +109,8 @@ const vars = computed(() => {
     "--g-clock-y": drawn.value === "hero" ? `${Math.round(out.value.h * 0.24 + cpx.value * 0.7)}px` : "var(--g-clock-y-ed)",
     "--g-x": editorialX(out.value.w) + "px",
     fontFamily: "var(--font-ui)",
-    ...cornerShape(t.value),
+    // gap:continuous-corners for the card and column panels (corner-shape does not inherit).
+    "--g-corner-shape": cornerShape(t.value).cornerShape ?? "round",
   }
 })
 // The editorial stack is centered vertically; its clock sits about here.
@@ -238,6 +239,7 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
   backdrop-filter: blur(var(--g-blur)) saturate(1.1);
   -webkit-backdrop-filter: blur(var(--g-blur)) saturate(1.1);
   border-radius: var(--g-radius);
+  corner-shape: var(--g-corner-shape);
   box-shadow:
     var(--g-lit),
     inset 0 0 0 1px var(--g-hairline),
