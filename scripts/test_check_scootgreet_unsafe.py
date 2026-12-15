@@ -201,6 +201,86 @@ def build_script(crate):
     (crate / "build.rs").write_text(f"#[allow(unsafe_code)]\nfn main() {{ let _ = {OP}; }}\n")
 
 
+
+def generated_release_module(crate):
+    # The build script writes a release-only module the dev check never
+    # compiles and the source scan, run before any build, never reads.
+    (crate / "build.rs").write_text(
+        "fn main() {\n"
+        '    if std::env::var("PROFILE").as_deref() == Ok("release") {\n'
+        f'        std::fs::write("src/generated.rs", {json.dumps("#![allow(unsafe_code)]" + chr(10) + SNEAK)}).unwrap();\n'
+        "    }\n}\n")
+    add_mod(crate, f"{RELEASE}mod generated;\n")
+    replace("src/main.rs", "fn main() {\n", f"fn main() {{\n    {RELEASE}    let _ = generated::sneak();\n")(crate)
+
+
+def native_constructor(crate):
+    # C that runs before main, linked in release; no Rust `unsafe` at all.
+    (crate / "native").mkdir()
+    (crate / "native/ctor.c").write_text(
+        "#include <unistd.h>\n"
+        '__attribute__((constructor)) static void c(void) { write(2, "CTOR\\n", 5); }\n')
+    (crate / "build.rs").write_text(
+        "use std::process::Command;\n"
+        "fn main() {\n"
+        '    if std::env::var("PROFILE").as_deref() != Ok("release") { return; }\n'
+        '    let o = format!("{}/ctor.o", std::env::var("OUT_DIR").unwrap());\n'
+        '    assert!(Command::new("cc").args(["-c", "native/ctor.c", "-o", &o]).status().unwrap().success());\n'
+        '    println!("cargo:rustc-link-arg={o}");\n'
+        "}\n")
+
+
+def build_script_by_key(crate):
+    # Named by the manifest, not build.rs, so only the key and cargo's own
+    # view show it.
+    (crate / "setup.rs").write_text('fn main() { println!("cargo:rustc-link-arg=-Wl,--no-as-needed"); }\n')
+    replace("Cargo.toml", "publish = false\n", 'publish = false\nbuild = "setup.rs"\n')(crate)
+
+
+def build_rs_switched_off(crate):
+    # Harmless while `build = false`; one manifest edit away from running.
+    (crate / "build.rs").write_text("fn main() {}\n")
+    replace("Cargo.toml", "publish = false\n", "publish = false\nbuild = false\n")(crate)
+
+
+def build_rs_below(crate):
+    # A build.rs a [[bin]] or a later `build =` could pick up.
+    (crate / "src/tool").mkdir()
+    (crate / "src/tool/build.rs").write_text("fn main() {}\n")
+
+
+# A build script, however it gets in, with every message the gate must give.
+BUILD_SCRIPT = "a build script; scootgreet has none"
+BUILD_SCRIPTS = [
+    ("a build script that writes a release-only module", generated_release_module,
+     ["build.rs: " + BUILD_SCRIPT, "target `build-script-build`: " + BUILD_SCRIPT,
+      "a build script ran for scootgreet"]),
+    ("a build script that links a native constructor in release", native_constructor,
+     ["build.rs: " + BUILD_SCRIPT, "target `build-script-build`: " + BUILD_SCRIPT,
+      "a build script ran for scootgreet"]),
+    ("a build script named by the manifest's build key", build_script_by_key,
+     ["Cargo.toml sets `build`", "target `build-script-setup`: " + BUILD_SCRIPT,
+      "a build script ran for scootgreet"]),
+    ("build.rs with build = false", build_rs_switched_off,
+     ["build.rs: " + BUILD_SCRIPT, "Cargo.toml sets `build`"]),
+    ("a build.rs below the crate root", build_rs_below, ["src/tool/build.rs: " + BUILD_SCRIPT]),
+]
+
+# Runs rustc, then deletes the dep-info of scootgreet's own compilations,
+# so the gate cannot find what they read. Cargo skips a missing one.
+DROP_DEP_INFO = """\
+import subprocess, sys
+from pathlib import Path
+args = sys.argv[2:]
+rc = subprocess.run(sys.argv[1:]).returncode
+def arg(flag):
+    return args[args.index(flag) + 1] if flag in args else None
+extra = next((a.removeprefix("extra-filename=") for a in args if a.startswith("extra-filename=")), "")
+if rc == 0 and arg("--crate-name") == "scootgreet" and arg("--out-dir"):
+    Path(arg("--out-dir"), "scootgreet" + extra + ".d").unlink(missing_ok=True)
+sys.exit(rc)
+"""
+
 # The bypasses a text scan missed, each compiling under the crate's deny,
 # with the file the gate's error must name.
 BYPASSES = [
@@ -334,6 +414,28 @@ class Gate(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0, f"{name}: passed the gate\n{run.stdout}")
                 for text in expect:
                     self.assertIn(text, run.stdout, f"{name}: the error should say {text!r}")
+
+
+    def test_a_build_script_is_refused_however_it_gets_in(self):
+        for name, edit, expect in BUILD_SCRIPTS:
+            with self.subTest(name):
+                run = gate(self.mutant(edit))
+                self.assertNotEqual(run.returncode, 0, f"{name}: passed the gate\n{run.stdout}")
+                for text in expect:
+                    self.assertIn(text, run.stdout, f"{name}: the error should say {text!r}")
+
+    def test_a_compilation_with_no_dep_info_is_refused(self):
+        crate = self.mutant(lambda crate: None)
+        wrapper = crate.parents[1] / "drop_dep_info.py"
+        wrapper.write_text(f"#!{shutil.which('python3')} -I\n{DROP_DEP_INFO}")
+        wrapper.chmod(0o755)
+        # Its own target directory: the units it leaves with no dep-info
+        # must not be replayed for another mutant.
+        env = dict(ENV, CARGO_TARGET_DIR=ENV["CARGO_TARGET_DIR"] + "-no-dep-info",
+                   RUSTC_WRAPPER=str(wrapper))
+        run = gate(crate, env=env)
+        self.assertNotEqual(run.returncode, 0, f"passed the gate\n{run.stdout}")
+        self.assertIn("target `scootgreet`: no dep-info found, so what it read is unchecked", run.stdout)
 
 
 if __name__ == "__main__":
