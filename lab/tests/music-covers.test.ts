@@ -123,6 +123,37 @@ describe("the music player's album art", () => {
     expect(hashes).toEqual(new Set([credits.photos[2]!.sha256]))
   })
 
+  it("a credits entry with empty evidence, empty transforms or a blank transform is refused", () => {
+    const tmp = { photos: credits.photos.map((p) => ({ ...p })) }
+    tmp.photos[0]!.evidence = []
+    tmp.photos[1]!.transforms = []
+    tmp.photos[2]!.transforms = [...credits.photos[2]!.transforms, ""]
+    tmp.photos.push({ ...credits.photos[2]!, transforms: ["  "] })
+    tmp.photos.push({ ...credits.photos[1]! })
+    const { errors, hashes } = coverCredits(COVERS, tmp)
+    expect(errors).toEqual([expect.stringContaining("evidence must list"), expect.stringContaining("transforms must say"), expect.stringContaining("transforms must say"), expect.stringContaining("transforms must say")])
+    expect(errors[0]).toContain(credits.photos[0]!.file)
+    expect(errors[1]).toContain(credits.photos[1]!.file)
+    expect(errors[2]).toContain(credits.photos[2]!.file)
+    expect(errors[3]).toContain(credits.photos[2]!.file)
+    // Only the intact copy is trusted by the bundle gate.
+    expect(hashes).toEqual(new Set([credits.photos[1]!.sha256]))
+  })
+
+  it("the credits it checked come back with the verdict, so the notices need no second read", () => {
+    const read = coverCredits(COVERS)
+    expect(read.credits).toEqual(credits)
+    const given = { photos: credits.photos.map((p) => ({ ...p })) }
+    expect(coverCredits(COVERS, given).credits).toBe(given)
+    const missing = coverCredits(join(COVERS, "no-such-dir"))
+    expect(missing.credits).toBeNull()
+    expect(missing.errors).toEqual([expect.stringContaining("cannot read")])
+    // vite-licenses.ts builds the notice from that one read.
+    const plugin = readFileSync(fileURLToPath(new URL("../vite-licenses.ts", import.meta.url)), "utf8")
+    expect(plugin).toContain("coverNotice(credited.credits")
+    expect(plugin).not.toMatch(/readFileSync\(join\(COVERS_DIR/)
+  })
+
   it("a cover may carry only a licence nixpkgs calls free, the ones the lab's and the docs site's packages declare", () => {
     // nix/lib/look-wallpaper-licenses.nix: CC BY 4.0 and CC0 beside MIT. The
     // Unsplash License is unfree (redistributable), so it never qualifies.
