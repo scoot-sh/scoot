@@ -66,6 +66,25 @@ fn settle_for(harness: &mut Harness, fake: &mut Fake, ms: u64) -> bool {
     changed
 }
 
+/// Turns of the module and the bus until `done` holds, then [`settle`]:
+/// for what a timer delivers, judged by what happened, not by a stretch of
+/// wall time a loaded machine may spend with the test descheduled. Fails
+/// the test after five seconds.
+fn settle_until(
+    harness: &mut Harness,
+    fake: &mut Fake,
+    what: &str,
+    mut done: impl FnMut(&Harness, &Fake) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done(harness, fake) {
+        assert!(Instant::now() < deadline, "never {what}");
+        fake.pump();
+        harness.wait(Duration::from_millis(5));
+    }
+    settle(harness, fake);
+}
+
 fn playing(title: &str, artist: &str) -> Vec<u8> {
     build::get_all("Playing", Some(title), &[artist])
 }
@@ -386,14 +405,19 @@ fn an_invalidated_property_is_asked_for_and_its_flood_is_rate_floored() {
     fake.set_answer(":1.20", Answer::Props(playing("Changed", "Zed")));
     let invalidate = build::changed(PLAYER, |_| {}, &["Metadata"]);
     fake.properties_changed(":1.20", &invalidate);
-    settle_for(&mut harness, &mut fake, 120);
+    // Asked once the gap since the last read has passed (a timer).
+    settle_until(&mut harness, &mut fake, "read again", |harness, fake| {
+        fake.getalls(":1.20") > before && shown(harness) == "Zed - Changed"
+    });
     assert_eq!(fake.getalls(":1.20"), before + 1);
-    assert_eq!(shown(&harness), "Zed - Changed");
     // A storm of invalidations: one read each 50 ms, not one each.
     let start = Instant::now();
     for _ in 0..2000 {
         fake.properties_changed(":1.20", &invalidate);
     }
+    settle_until(&mut harness, &mut fake, "read in the storm", |_, fake| {
+        fake.getalls(":1.20") > before + 1
+    });
     settle_for(&mut harness, &mut fake, 300);
     let asked = fake.getalls(":1.20") - before - 1;
     let ceiling = (start.elapsed().as_millis() / 50 + 3) as usize;
