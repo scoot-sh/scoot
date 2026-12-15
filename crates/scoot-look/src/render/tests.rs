@@ -19,6 +19,7 @@ fn inputs() -> RenderInputs {
     RenderInputs {
         wallpaper_from: None,
         wallpaper_abs: Some("/cache/wallpaper.png".to_string()),
+        scoot_image_abs: None,
         wallpaper_composition: None,
         ui_font_file: None,
         bar_popup: true,

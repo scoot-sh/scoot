@@ -23,6 +23,7 @@ fn look_with_fonts(extra: &str) -> Result<ResolvedLook, String> {
 fn inputs() -> RenderInputs {
     RenderInputs {
         wallpaper_abs: Some("/cache/wallpaper.png".to_string()),
+        scoot_image_abs: None,
         wallpaper_composition: None,
         wallpaper_from: None,
         ui_font_file: None,

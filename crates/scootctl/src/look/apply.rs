@@ -260,6 +260,16 @@ pub fn validate_entry(
     let merged = resolve(&catalog.sources(), name)
         .map_err(|error| format!("cannot resolve `{name}`: {error}"))?;
     let mut validation = Validation::default();
+    // The look's own wallpaper files, against the directory its
+    // `look.toml` is in (where `apply` resolves them), as `validate_dir`
+    // checks a directory's. A report only: `apply` never runs it.
+    validation.errors.extend(scoot_look::wallpaper_files_errors(
+        &entry.manifest_dir,
+        &entry.raw,
+    ));
+    if !validation.errors.is_empty() {
+        return Ok(validation);
+    }
     validation.notes.extend(retired_base_notes(&chain, catalog));
     let report = check_contrast(&merged, entry.origin);
     for refusal in report.refusals() {
@@ -379,6 +389,17 @@ pub fn validate_dir(
     {
         validation.errors.push(error.to_string());
     }
+    if !validation.errors.is_empty() {
+        return Ok(validation);
+    }
+    // The look's own wallpaper files (image, variants, aspects, the
+    // `[apps.scoot]` image) must be regular files in it, as `scoot-look
+    // validate` requires. Only the paths that check or add a look reach
+    // here; `apply` never does, so a look already in the catalog keeps
+    // applying on scootbg's fallbacks.
+    validation
+        .errors
+        .extend(scoot_look::wallpaper_files_errors(dir, &raw));
     if !validation.errors.is_empty() {
         return Ok(validation);
     }
@@ -1621,6 +1642,7 @@ pub(crate) fn check_inputs(
     // fallback nor a look's own `[fonts.files]` file counts.
     let mono_installed = mono_by_name;
     let wallpaper_abs = resolve_wallpaper(chain, checks, validation, &mut details);
+    let scoot_image_abs = resolve_app_image(chain, &mut details);
     let wallpaper_composition = wallpaper_scene(chain);
     if !validation.errors.is_empty() {
         return Err(validation
@@ -1653,6 +1675,7 @@ pub(crate) fn check_inputs(
         inputs: RenderInputs {
             wallpaper_from: None,
             wallpaper_abs,
+            scoot_image_abs,
             wallpaper_composition,
             ui_font_file,
             bar_popup: true,
@@ -1721,6 +1744,47 @@ fn resolve_wallpaper(
     }
     wallpaper_abs
 }
+
+/// The `[apps.scoot] "wallpaper.image"` override of `chain` resolved to
+/// an absolute path inside the directory of the look that declares it
+/// (the last in the chain to set it: `[apps]` merge per key), by the base
+/// image's own rule ([`contained_file`]). That is the file `validate`
+/// checks ([`scoot_look::wallpaper_files_errors`]). One that does not
+/// resolve never refuses: it is left out with a note in `details`, and
+/// the look's own `[wallpaper] image` renders, so a look already in the
+/// catalog keeps applying. `None` with no override.
+fn resolve_app_image(chain: &[ChainEntry], details: &mut Vec<String>) -> Option<String> {
+    let (dir, image) = chain.iter().rev().find_map(|link| {
+        match link.entry.raw.apps.get("scoot")?.get(APP_IMAGE_KEY)? {
+            toml::Value::String(image) => Some((&link.entry.manifest_dir, image)),
+            _ => None,
+        }
+    })?;
+    match contained_file(dir, image).and_then(|path| path_to_string(&path)) {
+        Ok(abs) => {
+            details.push(format!("[apps.scoot] wallpaper.image: {abs}"));
+            Some(abs)
+        }
+        Err(error) => {
+            // Beside the files consulted, not in `validation`: a worn
+            // wallpaper ([`wear_wallpaper`]) rewrites what it says shows.
+            details.push(format!(
+                "{APP_IMAGE_NOTE} `{image}` left out ({error}): {OWN_SHOWS}"
+            ));
+            None
+        }
+    }
+}
+
+/// How the note for an `[apps.scoot]` image left out begins.
+const APP_IMAGE_NOTE: &str = "[apps.scoot] \"wallpaper.image\"";
+
+/// What that note says shows, until [`wear_wallpaper`] says another
+/// look's wallpaper does.
+const OWN_SHOWS: &str = "the look's own wallpaper shows";
+
+/// The `[apps.scoot]` key that names a wallpaper image file.
+const APP_IMAGE_KEY: &str = "wallpaper.image";
 
 /// Where the subject of `chain`'s wallpaper sits: the composition of the
 /// `wallpaper.scene.json` beside its image in the look directory that
@@ -1814,6 +1878,17 @@ pub(crate) fn wear_wallpaper(
         bytes.push(0);
     }
     inputs.inputs.wallpaper_abs = abs;
+    // The worn picture is the lender's: the wearer's own `[apps.scoot]`
+    // image would cover it, and a note that it was left out names the
+    // lender's as what shows.
+    inputs.inputs.scoot_image_abs = None;
+    for detail in &mut inputs.details {
+        if detail.starts_with(APP_IMAGE_NOTE)
+            && let Some(head) = detail.strip_suffix(OWN_SHOWS)
+        {
+            *detail = format!("{head}`{from}`'s wallpaper shows");
+        }
+    }
     // The lock text follows the worn picture's subject, not the wearer's.
     inputs.inputs.wallpaper_composition = wallpaper_scene(&chain);
     inputs.inputs.wallpaper_from = Some(format!("{from}:{}", source_hash(&bytes)));
@@ -2127,8 +2202,12 @@ pub fn render_cache_dir() -> Result<PathBuf, String> {
 /// `display-font` (from `fonts.display`) to `greet.toml`, so an unchanged
 /// look re-renders with them; 19 adds the lock screen's field motion
 /// (`motion` and `motion-bounce`, from `[effects]`) to `greet.toml`, so
-/// an unchanged look re-renders with it.
-pub const RENDER_VERSION: u32 = 19;
+/// an unchanged look re-renders with it; 20 renders `[apps.scoot]
+/// "wallpaper.image"` as its absolute path in the declaring look, or
+/// leaves it out when it does not resolve or another look's wallpaper is
+/// worn (it used to render the relative value verbatim), so a look
+/// carrying it re-renders.
+pub const RENDER_VERSION: u32 = 20;
 
 /// foot's session default, under the render dir (see
 /// [`scoot_look::state::XDG_DIR`]).
@@ -2147,8 +2226,28 @@ fn cache_key(
     static_files: &[(String, Vec<u8>)],
     target_files: &[TargetFile],
 ) -> String {
+    cache_key_at(
+        RENDER_VERSION,
+        chain,
+        inputs,
+        trust,
+        static_files,
+        target_files,
+    )
+}
+
+/// [`cache_key`] as render version `version` computed it: the tests pin
+/// that an older release's key for the same sources is never reused.
+fn cache_key_at(
+    version: u32,
+    chain: &[ChainEntry],
+    inputs: &RenderInputs,
+    trust: bool,
+    static_files: &[(String, Vec<u8>)],
+    target_files: &[TargetFile],
+) -> String {
     let mut buffer = Vec::new();
-    buffer.extend_from_slice(&RENDER_VERSION.to_le_bytes());
+    buffer.extend_from_slice(&version.to_le_bytes());
     buffer.push(0);
     for link in chain {
         buffer.extend_from_slice(link.entry.name.as_bytes());
@@ -2186,6 +2285,14 @@ fn cache_key(
     if let Some(from) = &inputs.wallpaper_from {
         buffer.extend_from_slice(b"wallpaper-from\0");
         buffer.extend_from_slice(from.as_bytes());
+        buffer.push(0);
+    }
+    // The `[apps.scoot]` image renders as this path. Added only when set,
+    // like the worn wallpaper above: a render that carried the relative
+    // value is never reused for it.
+    if let Some(abs) = &inputs.scoot_image_abs {
+        buffer.extend_from_slice(b"scoot-image\0");
+        buffer.extend_from_slice(abs.as_bytes());
         buffer.push(0);
     }
     // The worn scene's composition renders the lock screen's text side
