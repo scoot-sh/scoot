@@ -507,11 +507,12 @@ fn cleanup(sock: &Path) {
 /// ALM), the line and paragraph separators (U+2028, U+2029), the
 /// zero-width characters (U+200B–U+200D, U+2060, U+FEFF) and the other
 /// invisible ones (soft hyphen, U+034F, U+180B–U+180F, U+2061–U+2064,
-/// variation selectors, tag characters, Hangul fillers) dropped, so no
-/// escape sequence reaches the terminal, no text reorders or hides what
-/// follows it, nothing invisible rides along, and nothing breaks the
-/// one-line output; cut at
-/// [`MAX_MESSAGE`] bytes on a character boundary.
+/// U+206A–U+206F, variation selectors, tag characters, Hangul fillers,
+/// U+FFF9–U+FFFB, U+1D173–U+1D17A) dropped, so no escape sequence reaches
+/// the terminal, no text reorders or hides what follows it, nothing
+/// invisible rides along, and nothing breaks the one-line output; trimmed
+/// of whitespace past dropped characters; cut at [`MAX_MESSAGE`] bytes on
+/// a character boundary.
 pub fn clean(text: &str) -> Clean<'_> {
     Clean(text)
 }
@@ -539,13 +540,20 @@ fn dropped(c: char) -> bool {
             | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}' | '\u{e0000}'..='\u{e007f}'
             // Hangul fillers.
             | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}'
+            // Deprecated format characters, interlinear annotation marks,
+            // musical beam, tie, slur and phrase marks.
+            | '\u{206a}'..='\u{206f}' | '\u{fff9}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}'
         )
 }
 
 impl fmt::Display for Clean<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut used = 0;
-        for c in self.0.trim().chars().filter(|&c| !dropped(c)) {
+        // Trimmed past dropped characters too, so one cannot keep a space.
+        let text = self
+            .0
+            .trim_matches(|c: char| c.is_whitespace() || dropped(c));
+        for c in text.chars().filter(|&c| !dropped(c)) {
             used += c.len_utf8();
             if used > MAX_MESSAGE {
                 return f.write_str("…");
