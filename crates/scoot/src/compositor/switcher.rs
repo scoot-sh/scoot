@@ -465,10 +465,11 @@ impl State {
         }
     }
 
-    /// After an input device went away mid-cycle (a virtual keyboard
-    /// destroyed or disconnected): closes a keyboard cycle without
-    /// switching once none of its modifiers is held. The release came from
-    /// losing the device, not from the user confirming a choice.
+    /// Closes a keyboard cycle without switching once none of its
+    /// modifiers is held. Two callers: a virtual keyboard that went away
+    /// mid-cycle (destroyed or disconnected), and a virtual key with
+    /// `[virtual_input] binds` off (see `virtual_key`). Neither release is
+    /// the user confirming a choice, so neither picks a window.
     pub(super) fn switcher_cancel_if_released(&mut self, state: &ModifiersState) {
         if let Origin::Keyboard { hold } = self.switcher.cycle.origin()
             && self.switcher.cycle.is_open()
