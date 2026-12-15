@@ -8,7 +8,7 @@
 //! day).
 //!
 //! `zone` is Linux-only (`statx`), like its users; `tzif` and `wall` are
-//! pure and build anywhere, which the macOS check of this crate relies on.
+//! pure and build on any target.
 
 pub mod tzif;
 pub mod wall;

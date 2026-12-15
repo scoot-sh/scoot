@@ -9,8 +9,7 @@ publish = false
 
 # Linux only, like scootbar and scoot-dbus: it serves a session-bus name
 # and draws on a layer-shell surface, and never runs on a Mac
-# (`scoot-dbus` says so; the macOS CI job leaves it out with the other
-# Linux-only crates).
+# (`scoot-dbus` does not build there).
 #
 # Popups draw through `scootui` (the on-demand overlay surface, text and
 # PNG icons, and the control socket's server half), the look layer through

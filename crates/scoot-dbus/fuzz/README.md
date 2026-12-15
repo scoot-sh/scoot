@@ -33,6 +33,9 @@ fails there. A finding's input is printed in base64 in the job's log.
 Before building, the step runs `cargo fetch --locked` on this workspace
 (cargo-fuzz has no `--locked` to pass on), so a `Cargo.lock` that no
 longer matches `Cargo.toml` fails the job instead of being rewritten.
+`scripts/check-fuzz-locks` runs the same check on every fuzz crate in
+the repo rules job, within seconds, and `scripts/check-fuzz-locks --fix`
+refreshes a stale lock.
 **On every `cargo test`**, scoot-dbus's `fuzz::tests` replays the seed
 corpus and every file in `regressions/` through the same check on the
 stable toolchain.
