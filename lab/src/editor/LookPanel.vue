@@ -4,7 +4,7 @@
 // fallback scoot resolves them to.
 import { computed, ref } from "vue"
 import { lab } from "../agent"
-import { setLookToken, uploadWallpaper } from "../design"
+import { keptLicenseNote, setLookToken, uploadWallpaper } from "../design"
 import { setToken } from "../edit"
 import { PRESETS } from "../tokens/presets"
 import { resolveLook } from "../tokens/resolve"
@@ -44,6 +44,8 @@ const terminal = computed(() => editLook.value.terminal?.colors ?? null)
 function setAnsi(i: number, e: Event) {
   setToken(`terminal.colors.${i}`, (e.target as HTMLInputElement).value, editSlot.value)
 }
+// A typed license a picture change carried onto the new picture.
+const licenseNote = computed(() => keptLicenseNote(editSlot.value) ?? "")
 const fromImageNote = ref("")
 // The file inputs stay out of the tab order: their buttons open them.
 const fromImageFile = ref<HTMLInputElement | null>(null)
@@ -114,6 +116,7 @@ function upload(e: Event) {
       <template v-if="g.key === 'wallpaper'">
         <button type="button" class="upload wide" @click="uploadFile?.click()">Use an image from this computer…</button>
         <input ref="uploadFile" type="file" class="l-file" tabindex="-1" aria-hidden="true" accept="image/png,image/jpeg,image/webp,image/gif" @change="upload" />
+        <p class="note wide l-status" role="status" aria-label="License kept">{{ licenseNote }}</p>
       </template>
       <template v-if="g.key === 'derived'">
         <div class="wide ansi-head">

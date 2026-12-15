@@ -6,7 +6,7 @@
 
 import { GAP_BY_ID, type CpuCost } from "./fidelity"
 import { setToken, type Slot } from "./edit"
-import { toRaw } from "vue"
+import { shallowRef, toRaw } from "vue"
 import { applyPreset, OUTPUTS, state, drawnGaps, type FidelityMode } from "./state"
 import { drawnPairs } from "./scene/drawn"
 import { buildTheme, type Theme } from "./scene/theme"
@@ -72,14 +72,51 @@ export interface DroppedCredits {
 const statedLicense = new WeakSet<Look>()
 
 /**
+ * The license a picture change last carried over, and onto which look: the
+ * Look tab says so (keptLicenseNote), so a license typed for the old picture
+ * is never attached to the new one unannounced.
+ */
+const carried = shallowRef<{ look: Look; license: string } | null>(null)
+
+/** Forget a look's stated license and its note: what it stated is settled. */
+function forgetStatedLicense(look: Look) {
+  const raw = toRaw(look)
+  statedLicense.delete(raw)
+  if (carried.value?.look === raw) carried.value = null
+}
+
+/**
  * A picture change in the Look tab: drop the old picture's credits, and its
- * license unless the user stated one since the last picture change.
+ * license unless the user stated one since the last picture change. A kept
+ * license is announced (keptLicenseNote).
  */
 function replacePicture(look: Look) {
   const keep = statedLicense.has(toRaw(look))
   const license = look.license
   dropPictureCredits(look)
-  if (keep && license !== undefined) look.license = license
+  if (keep && license !== undefined) {
+    look.license = license
+    carried.value = { look: toRaw(look), license }
+  }
+}
+
+/**
+ * The Look tab's note for a slot whose last picture change kept a license
+ * the user had typed, or null: it may have been the old picture's.
+ */
+export function keptLicenseNote(slot: Slot): string | null {
+  const t = target(slot)
+  const c = carried.value
+  return t && c && c.look === toRaw(t.look) ? `Kept license ${c.license} for the new picture: change it if it does not apply.` : null
+}
+
+/**
+ * A license stated in the same batch as a new picture is that picture's:
+ * nothing to announce, and the next picture change drops it as usual.
+ */
+export function settleLicense(slot: Slot) {
+  const t = target(slot)
+  if (t) forgetStatedLicense(t.look)
 }
 
 /**
@@ -89,7 +126,7 @@ function replacePicture(look: Look) {
  * without stating its own. Returns what went, or null when there was none.
  */
 function dropPictureCredits(look: Look): DroppedCredits | null {
-  statedLicense.delete(toRaw(look))
+  forgetStatedLicense(look)
   const credits = look.credits
   const license = look.license
   if (!credits?.length && license === undefined) return null
@@ -179,6 +216,9 @@ function composeInto(spec: unknown, s: Slot) {
   // So do the look's credits and license, by the same rule: a generated
   // scene has no photographer, and the old picture's licence is not its.
   const credits = keep || !hadImage ? null : dropPictureCredits(target(s)!.look)
+  // A license typed under a solid color is not the scene's either: the next
+  // picture change drops it.
+  if (!keep) forgetStatedLicense(target(s)!.look)
   state.uploads[file] = svgDataUrl(r.svg)
   return {
     ok: true as const,
@@ -237,7 +277,10 @@ export function setLookToken(path: string, raw: unknown, slot: Slot = "a"): stri
   const err = setToken(path, raw, slot)
   if (err) return err
   const look = target(slot)!.look
-  if (path === "license") statedLicense.add(toRaw(look))
+  if (path === "license") {
+    forgetStatedLicense(look)
+    statedLicense.add(toRaw(look))
+  }
   else if ((path === "wallpaper.image" || path === "wallpaper.color") && look.wallpaper?.image !== before) replacePicture(look)
   return null
 }

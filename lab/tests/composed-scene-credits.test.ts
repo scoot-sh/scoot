@@ -368,6 +368,73 @@ describe("a license typed in the Look tab before a picture change", () => {
     expect(lab.setToken("wallpaper.image", "mine.jpg", "a").ok).toBe(true)
     expect(creditsOf(st.state.look)).toEqual(typed)
   })
+
+  for (const order of ["image first", "license first"] as const)
+    it(`a license given with a picture in one lab.setTokens call (${order}) is that picture's: a later image-only call drops it`, () => {
+      const batch: Record<string, unknown> =
+        order === "image first" ? { "wallpaper.image": "a.jpg", license: "CC-BY-4.0" } : { license: "CC-BY-4.0", "wallpaper.image": "a.jpg" }
+      expect(lab.setTokens(batch, "a").ok).toBe(true)
+      expect(creditsOf(st.state.look)).toEqual({ credits: undefined, license: "CC-BY-4.0" })
+      expect(lab.setTokens({ "wallpaper.image": "b.jpg" }, "a").ok).toBe(true)
+      expect(creditsOf(st.state.look)).toEqual(none)
+      // Nothing was carried: the batch stated the license with its picture.
+      expect(d.keptLicenseNote("a")).toBeNull()
+    })
+
+  it("one typed under a solid color goes with a composed scene: the next image drops it", async () => {
+    expect(d.setLookToken("wallpaper.image", undefined, "a")).toBeNull()
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect((await d.composeWallpaper(scene(), "a")).ok).toBe(true)
+    expect(d.setLookToken("wallpaper.image", "mine.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+})
+
+// Carrying a typed license onto a new picture is never silent: the Look tab
+// says so, so the user can change it if it was the old picture's.
+describe("the Look tab's note when a typed license is carried onto a new picture", () => {
+  const note = /^Kept license CC-BY-4\.0 for the new picture/
+
+  it("says so when a license typed for image A is carried onto image B", () => {
+    expect(d.setLookToken("wallpaper.image", "a.jpg", "a")).toBeNull()
+    expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
+    expect(d.keptLicenseNote("a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "b.jpg", "a")).toBeNull()
+    expect(st.state.look.license).toBe("CC-BY-4.0")
+    expect(d.keptLicenseNote("a")).toMatch(note)
+  })
+
+  it("says so for an upload too", () => {
+    expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
+    expect(d.uploadWallpaper("p.png", "blob:p", "a").ok).toBe(true)
+    expect(d.keptLicenseNote("a")).toMatch(note)
+  })
+
+  it("says nothing when no typed license was carried", () => {
+    expect(d.setLookToken("wallpaper.image", "a.jpg", "a")).toBeNull()
+    expect(d.keptLicenseNote("a")).toBeNull()
+  })
+
+  it("goes once the user edits the license, or the next picture change drops it", () => {
+    expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "a.jpg", "a")).toBeNull()
+    expect(d.setLookToken("license", "CC0-1.0", "a")).toBeNull()
+    expect(d.keptLicenseNote("a")).toBeNull()
+    expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "b.jpg", "a")).toBeNull()
+    expect(d.keptLicenseNote("a")).toMatch(note)
+    expect(d.setLookToken("wallpaper.image", "c.jpg", "a")).toBeNull()
+    expect(d.keptLicenseNote("a")).toBeNull()
+  })
+
+  it("belongs to its slot and its look", () => {
+    st.applyPreset("linen", "b", { fresh: true })
+    expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "a.jpg", "a")).toBeNull()
+    expect(d.keptLicenseNote("b")).toBeNull()
+    st.applyPreset("linen", "a", { fresh: true })
+    expect(d.keptLicenseNote("a")).toBeNull()
+  })
 })
 
 describe("a scene over no picture keeps the look's own license", () => {

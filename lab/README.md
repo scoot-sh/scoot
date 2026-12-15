@@ -749,7 +749,9 @@ there is none), a photo uploaded in the Look tab, a wallpaper color or
 image set there or with `lab.setTokens`, a look made from an image. A
 `license` you set since the last picture change, in the Look tab or with
 `lab.setToken(s)`, is the new picture's, so it stays; the next picture
-change drops it. A scene composed
+change drops it. When a license typed in the Look tab is carried onto a
+new picture, the tab says so under the wallpaper fields, in case it was
+the old picture's. A scene composed
 over a solid color drops nothing: no picture had a credit, so a clean
 start keeps its seeded `MIT`. A Seeds repaint keeps the picture, so it
 keeps both. scoot opens
