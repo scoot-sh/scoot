@@ -65,9 +65,9 @@
 # VT, no /dev/dri, no GPU) -- this builds the binaries and prints their
 # versions, it never starts a session. Behavior stays on the dev VM behind
 # `cargo` and `scripts/smoke-test.sh`. The Darwin package
-# (`packages.aarch64-darwin.*`) is likewise not built here -- macOS CI in
-# this repo is check-only by decision, so that artifact stays covered the
-# way it is today (local `nix build` on a Mac).
+# (`packages.aarch64-darwin.*`) is likewise not built here -- no CI job
+# runs on a Mac (scoot is a Linux compositor), so that artifact is covered
+# only by a local `nix build` on a Mac.
 #
 # scootbar (https://linear.app/yackey-labs/issue/YAC-1022) is built
 # here too, with three checks only the packaged artifact can answer: that

@@ -36,20 +36,20 @@ M = re.search(r"while IFS= read -r path; do\n(.*?)\n\s*done <<<", CI_YML, re.DOT
 assert M, "classify case block not found"
 CASE_BODY = M.group(1)
 
-JOBS = ["scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+JOBS = ["scoot", "scootbg", "scootbar", "scootlaunch",
         "scootnotify", "scootgreet", "scootlock", "portal", "look", "release_config",
         "docs_site", "session", "lab", "lab_gl"]
 
 
 def classify(paths):
     script = (
-        "scoot=false; macos=false; scootbg=false; scootbar=false; "
+        "scoot=false; scootbg=false; scootbar=false; "
         "scootlaunch=false; scootnotify=false; scootgreet=false; portal=false; look=false; "
         "release_config=false; docs_site=false; session=false; lab=false; lab_gl=false;\n"
     )
     for p in paths:
         script += f'path={p!r}\n' + CASE_BODY + "\n"
-    script += 'echo "scoot=$scoot macos=$macos scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
+    script += 'echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl"\n'
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     last = [l for l in out.stdout.splitlines() if "=" in l][-1]
@@ -61,12 +61,12 @@ def classify(paths):
 # every job true; `none` means every job false.
 CASES = {
     # compositor side
-    "crates/scoot/src/compositor/mod.rs": {"scoot", "macos"},
-    "crates/scoot-core/src/lib.rs": {"scoot", "macos", "scootbg", "scootbar", "portal"},
-    "crates/scoot-ipc/src/socket.rs": {"scoot", "macos", "scootbg", "scootbar", "portal"},
-    "crates/scootctl/src/main.rs": {"scoot", "macos"},
-    "crates/scoot-look/src/schema.rs": {"scoot", "macos", "scootbar", "scootlaunch", "scootnotify", "look", "lab"},
-    "crates/scoot-rt/src/lib.rs": {"scoot", "macos", "scootbar", "scootlaunch", "scootnotify",
+    "crates/scoot/src/compositor/mod.rs": {"scoot"},
+    "crates/scoot-core/src/lib.rs": {"scoot", "scootbg", "scootbar", "portal"},
+    "crates/scoot-ipc/src/socket.rs": {"scoot", "scootbg", "scootbar", "portal"},
+    "crates/scootctl/src/main.rs": {"scoot"},
+    "crates/scoot-look/src/schema.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "look", "lab"},
+    "crates/scoot-rt/src/lib.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify",
                                    "scootgreet", "portal"},
     "crates/scoot-dbus/src/conn.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "portal"},
     "crates/scootui/src/canvas.rs": {"scoot", "scootbar", "scootlaunch", "scootnotify", "scootlock"},
@@ -91,13 +91,13 @@ CASES = {
     "crates/scootbar/Cargo.toml": {"scoot", "scootbar"},
     "crates/scootui/Cargo.toml": {"scoot", "scootbar", "scootlaunch", "scootnotify"},
     # shared roots and infra: fail open
-    "Cargo.toml": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "Cargo.toml": {"scoot", "scootbg", "scootbar", "scootlaunch",
                    "scootnotify", "scootgreet", "portal", "look"},
-    "Cargo.lock": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "Cargo.lock": {"scoot", "scootbg", "scootbar", "scootlaunch",
                    "scootnotify", "scootgreet", "portal", "look"},
-    "flake.nix": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "flake.nix": {"scoot", "scootbg", "scootbar", "scootlaunch",
                   "scootnotify", "scootgreet", "portal", "look"},
-    ".github/workflows/ci.yml": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    ".github/workflows/ci.yml": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                  "scootnotify", "scootgreet", "portal", "look"},
     # owned elsewhere: nothing here
     "README.md": set(),
@@ -160,10 +160,8 @@ CASES = {
 # Jobs a path must NOT run (a narrowing, proven safe in the PR that added it).
 NOT_RUN = {
     # the greeter is a leaf: nothing else builds on it
-    "crates/scootgreet/src/main.rs": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "crates/scootgreet/src/main.rs": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                       "scootnotify", "portal", "look", "lab"},
-    # the macOS shell is Linux-gated, so this file cannot change a Mac run
-    "vm/compositor-deps.nix": {"macos"},
     # example prose and assets nothing evaluates
     "docs/examples/afterglow/README.md": {"scoot", "lab"},
     "docs/examples/afterglow/launch.toml": {"scoot"},
@@ -171,13 +169,13 @@ NOT_RUN = {
     # the lab runs its own job and the docs site (which serves its bundle
     # at /lab/), never the catch-all, and the GL determinism job only for
     # what decides a wallpaper's pixels
-    "lab/assets/kenney-rock-03.glb": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "lab/assets/kenney-rock-03.glb": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                       "scootnotify", "portal", "look",
                                       "release_config", "session"},
-    "lab/src/state.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "lab/src/state.ts": {"scoot", "scootbg", "scootbar", "scootlaunch",
                          "scootnotify", "scootgreet", "portal", "look",
                          "release_config", "session", "lab_gl"},
-    "lab/src/wallpaper/gl/terrain.ts": {"scoot", "macos", "scootbg", "scootbar",
+    "lab/src/wallpaper/gl/terrain.ts": {"scoot", "scootbg", "scootbar",
                                         "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
                                         "release_config", "session"},
     "lab/scripts/raster-fuzz.cjs": {"lab_gl", "docs_site"},
@@ -190,19 +188,19 @@ NOT_RUN = {
     "looks/afterglow/wallpaper.webp": {"lab_gl"},
     "looks/afterglow/apps/foot.ini": {"lab_gl"},
     # the lab's tests and tools are not in the bundle: lab job only
-    "lab/tests/bundle.test.ts": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "lab/tests/bundle.test.ts": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                  "scootnotify", "scootgreet", "portal", "look",
                                  "release_config", "docs_site", "session", "lab_gl"},
-    "lab/scripts/foo.mjs": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "lab/scripts/foo.mjs": {"scoot", "scootbg", "scootbar", "scootlaunch",
                             "scootnotify", "scootgreet", "portal", "look",
                             "release_config", "docs_site", "session", "lab_gl"},
-    "lab/scripts/check-bundle.mjs": {"scoot", "macos", "scootbg", "scootbar", "scootlaunch",
+    "lab/scripts/check-bundle.mjs": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                      "scootnotify", "scootgreet", "portal", "look",
                                      "release_config", "session", "lab_gl"},
-    "crates/scootbar/default-bar.toml": {"macos", "scootbg", "scootlaunch", "scootnotify", "scootgreet",
+    "crates/scootbar/default-bar.toml": {"scootbg", "scootlaunch", "scootnotify", "scootgreet",
                                          "portal", "look", "release_config",
                                          "session"},
-    "docs/examples/afterglow/notify.toml": {"scoot", "macos", "scootbg", "scootbar",
+    "docs/examples/afterglow/notify.toml": {"scoot", "scootbg", "scootbar",
                                          "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
                                          "release_config", "session"},
 }
@@ -226,6 +224,27 @@ class ClassifyTest(unittest.TestCase):
                 else:
                     missing = set(must) - true_jobs
                     self.assertEqual(missing, set(), f"{path} missing {missing} (runs {true_jobs})")
+
+
+class NoMacJobTest(unittest.TestCase):
+    """scoot is a Linux compositor: CI runs no job on a macOS runner."""
+
+    def test_no_job_runs_on_a_macos_runner(self):
+        runners = re.findall(r"(?m)^\s+runs-on:\s*(.+)$", CI_YML)
+        self.assertTrue(runners, "no runs-on lines found")
+        mac = [r for r in runners if "macos" in r.lower()]
+        self.assertEqual(mac, [], f"jobs still run on macOS: {mac}")
+
+    def test_the_classifier_sets_no_macos_output(self):
+        self.assertIsNone(re.search(r"(?m)^\s+macos[:=]", CI_YML),
+                          "ci.yml still sets or exports a macos output")
+
+    def test_ci_ok_needs_no_macos_job(self):
+        m = re.search(r"(?ms)^  ci-ok:\n.*?^    needs:\n((?:      - [\w-]+\n)+)", CI_YML)
+        self.assertIsNotNone(m, "ci-ok's needs list not found")
+        needs = re.findall(r"- (\S+)", m.group(1))
+        self.assertIn("linux", needs)
+        self.assertNotIn("macos", needs)
 
 
 if __name__ == "__main__":

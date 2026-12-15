@@ -11,13 +11,12 @@ side so a run costs the longest job, not the sum:
   compositor gate, with no Nix evaluation of its own.
 - `nix-check` evaluates the flake once (`nix fmt`, `nix flake check`,
   `nix flake show --all-systems`) in parallel with `linux`, for the Linux
-  systems; `macos` runs its own `nix flake check` for the Darwin ones.
+  systems. No job runs on a Mac: scoot is a Linux compositor, so the
+  Darwin client build and the Darwin flake checks are local-only.
 - `linux-xwayland` and `linux-minimal` each restore the `linux` cargo cache
   read-only and rebuild Smithay under their own feature unification.
   Neither saves: a feature-rebuilt `target/` is useless to the default
   build and would only cost a second multi-GB cache line.
-- `macos` is client-only (`cargo check`, `scoot msg --help`) plus the
-  Darwin flake check.
 - `scootbar-modules`, `scootbar-lint`, `scootbar-test` and `scootbar-fuzz`
   each restore the shared `scootbar-cargo-` line read-only, and none relies
   on a sibling's `target/`. Only `scootbar-test` saves on main, so the repo
