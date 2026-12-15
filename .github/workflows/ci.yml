@@ -2962,8 +2962,9 @@ jobs:
       # the compiler's count (`cargo check --all-targets` with
       # `--force-warn unsafe_code`, in target/unsafe-gate), whatever
       # `allow` sits over a new one, and by a scan of the source for what
-      # that build leaves out (release- or aarch64-only code); its mutation
-      # tests, which build each mutant, run first. A second `unsafe` is a
+      # that build leaves out (release- or aarch64-only code), and it
+      # refuses a build script, whose run-time output neither count sees;
+      # its mutation tests, which build each mutant, run first. A second `unsafe` is a
       # reviewed change to the script, never a quiet addition.
       - name: One unsafe function, in src/fd.rs
         shell: nix develop --command bash -euo pipefail {0}
