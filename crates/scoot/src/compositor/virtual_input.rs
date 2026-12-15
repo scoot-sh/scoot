@@ -1057,11 +1057,17 @@ fn virtual_key(state: &mut State, resource: &ZwpVirtualKeyboardV1, key: u32, key
         }
     }
     state.check_keyboard_layout();
-    // A switcher a virtual bind opened commits when its modifiers come up,
-    // like a physical one (see `input.rs`).
+    // With binds on, a virtual keyboard is the user's: the cycle commits when
+    // its modifiers come up, as on the physical path (see `input.rs`). With
+    // binds off, a virtual key never picks a window, but a cycle with no
+    // modifier left held cannot stay open either, so it closes unswitched.
     if state.switcher.cycle.is_open() {
         let modifiers = keyboard.modifier_state();
-        state.switcher_check_release(&modifiers);
+        if state.virtual_input_binds {
+            state.switcher_check_release(&modifiers);
+        } else {
+            state.switcher_cancel_if_released(&modifiers);
+        }
     }
 }
 
