@@ -10,8 +10,7 @@ license.workspace = true
 # Every dependency below was chosen by measurement; the record, with the
 # alternatives and their numbers, is
 # https://linear.app/yackey-labs/issue/YAC-1095. Linux only: it never
-# runs on a Mac, and does not build there (`scootbg-mem` says so; the
-# macOS CI job leaves it out).
+# runs on a Mac, and does not build there (`scootbg-mem` says so).
 [dependencies]
 # The typo guesser and the docs URL behind `--help`: the one copy every
 # binary shares, so the help cannot drift from the client's and a domain

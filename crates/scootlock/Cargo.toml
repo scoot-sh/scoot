@@ -8,8 +8,7 @@ license.workspace = true
 publish = false
 
 # Linux only, like scootbar, scootnotify, scootlaunch and scootui: it speaks
-# Wayland and PAM, and never runs on a Mac (the macOS CI job leaves it out
-# with the other Linux-only crates).
+# Wayland and PAM, and never runs on a Mac.
 #
 # Two C libraries past std's: libxkbcommon (the seat keyboard, through
 # scootui, as scootlaunch links it) and libpam (the password check, through
