@@ -77,10 +77,11 @@ extern "C" fn interrupt_only(_: libc::c_int) {}
 
 /// Once stopping: a SIGALRM every 100 ms from now on, so a write blocked on
 /// a stalled reader returns and the writer can see its grace run out.
-/// Called from the stop signal's handler: `setitimer` is one system call
-/// that takes no lock, and with these valid arguments it cannot fail, so it
-/// leaves `errno` alone. (`alarm` would share this timer and fire once, a
-/// whole second later.)
+/// Called from the stop signal's handler. `setitimer` is not on POSIX's
+/// async-signal-safe list (`alarm` and `timer_settime` are), but on
+/// Linux/glibc it is one direct system call that takes no lock, and with
+/// these valid arguments it cannot fail, so it leaves `errno` alone.
+/// (`alarm` would share this timer and fire once, a whole second later.)
 fn wake_blocked_writes() {
     let every = libc::timeval {
         tv_sec: 0,
@@ -513,8 +514,10 @@ fn install_stop_handlers() -> Result<(), String> {
         (libc::SIGTERM, stop),
         (libc::SIGALRM, wake),
     ] {
-        // Safety: a zeroed sigaction is a valid starting point; the handlers
-        // only store to an atomic or do nothing, which is async-signal-safe.
+        // Safety: a zeroed sigaction is a valid starting point. The SIGALRM
+        // handler does nothing; the stop handler stores to an atomic and
+        // arms the wake-up timer with `setitimer`, safe in a handler for the
+        // reasons on [`wake_blocked_writes`].
         let result = unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             action.sa_sigaction = handler;
