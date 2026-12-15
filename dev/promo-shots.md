@@ -12,7 +12,7 @@ scripts/promo-shots.sh all    linen     ~/promo   # both
 ```
 
 It needs nix and unprivileged user namespaces. The apps, fonts and tools
-(fastfetch, btop, Helix, yazi, lazygit, foot, grim, wtype, ffmpeg,
+(fastfetch, btop, Helix, yazi, lazygit, foot, wtype, ffmpeg,
 util-linux, Inter, JetBrains Mono, Nerd Font symbols) come from the nixpkgs rev that
 `flake.nix` pins. They are fetched on the first run and kept out of the dev
 shell. A run of `all` takes about ten minutes.
@@ -132,9 +132,10 @@ layout, text and colors come out the same. These still vary:
 
 - The clock: the bar, scootlock and the notification times show the time
   the run happened. Pinning it would need a fake clock in every client.
-- Frame timing: capture runs at whatever rate the machine reaches (see
-  `capture.txt`), so frames land at different moments, and clip lengths
-  can differ by a frame or two.
+- Frame timing: the clips are timed by the compositor's 60 Hz frame grid,
+  but the apps (and the script's pauses) run on the wall clock, so frames
+  land at slightly different moments and clip lengths can differ by a
+  frame or two. A busy machine shows as hitches (see `capture.txt`).
 - btop's process list: process ids and CPU figures.
 - The history the apps show follows `HEAD`. Set `PROMO_COMMIT` (any
   commit-ish, such as a release tag) to pin it.
@@ -166,18 +167,24 @@ so inside they sit at fixed paths, and their real paths join the ones the
 process-list check refuses. If scoot cannot parse the merged config, the
 run stops rather than shoot on defaults.
 
-## Clips stutter where capture is slow
+## Read capture.txt before you use a clip
 
-Read `capture.txt` before you use a clip. It gives the frames per second the
-capture really caught. scoot offers only `ext-image-copy-capture-v1` with
-shm buffers, so neither wf-recorder (which needs wlr-screencopy) nor
-wl-screenrec (which finds no format to use) can record it. The script runs
-grim in a loop instead and stamps each frame with the wall clock, so a clip
-keeps real time but repeats frames where the capture fell behind.
+Clips are recorded with `scoot record`, which holds one
+`ext-image-copy-capture-v1` session for the whole clip and writes a
+constant 60 fps stream. Under `--headless`, scoot draws on an exact 60 Hz
+grid and stamps each captured frame with its grid time, so the clip plays
+at the speed it happened however long a frame took to capture. A frame
+the machine could not draw or copy in time repeats the frame before it.
 
-On a loaded 4-CPU box that came to 13–20 frames per second, so slides
-visibly stutter. The script warns below 50. Those clips show what the
-motion is, but they are not promo quality.
+`capture.txt` has a line per clip: its frames, the fresh ones (frames
+where the screen changed), and the hitches. A hitch is a frame that came
+one to three slots after the frame before it while the screen was
+moving, the stutter of a machine that fell behind. A still screen is not
+a hitch, and neither is the first change after one. The script warns above
+three hitches, and a clip with that many is not promo quality: re-run it
+on a quieter machine. wf-recorder (which needs wlr-screencopy) and
+wl-screenrec (which needs dmabuf) cannot record scoot, and grim in a loop
+reached only 13 to 24 frames a second.
 
 ## Neutral by construction
 
@@ -304,6 +311,7 @@ committed files to. If the tour's content changes, update the video's
 `aria-label` in `index.md` and the poster's alt text in `README.md` by
 hand.
 
-The current tour was captured at about 24 frames a second, so motion
-stutters a little. Once the capture runs at 60 ([smooth 60 fps capture](https://linear.app/yackey-labs/issue/YAC-1234/smooth-60-fps-screen-capture-for-promo-clips)), re-run the
-two commands above.
+The current tour was captured with grim in a loop at about 24 frames a
+second, so motion stutters a little. Clips are now recorded at 60 fps
+(see [Read capture.txt before you use a clip](#read-capturetxt-before-you-use-a-clip)); re-run the two commands
+above to replace it.
