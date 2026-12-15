@@ -395,3 +395,50 @@ fn a_look_whose_override_does_not_resolve_reuses_its_own_render() {
         again.notes
     );
 }
+
+#[test]
+fn a_childs_app_wallpaper_image_wins_over_its_bases() {
+    let root = scratch("files-app-image-child-wins");
+    let looks = root.path().join("looks");
+    image_look(&looks, "look-base", APP_IMAGE, ALL_FILES);
+    let child = looks.join("look-child");
+    std::fs::create_dir_all(&child).expect("a child dir");
+    std::fs::write(
+        child.join("look.toml"),
+        "schema = 1\nname = \"look-child\"\ntitle = \"Child\"\n\
+         description = \"A child.\"\nlicense = \"MIT\"\nextends = \"look-base\"\n\
+         \n[apps.scoot]\n\"wallpaper.image\" = \"mine.png\"\n",
+    )
+    .expect("a child manifest");
+    std::fs::write(child.join("mine.png"), PNG).expect("the child's image");
+    let desk = Desk::new(root, Origin::User);
+    desk.apply("look-child", WallpaperChoice::Keep)
+        .expect("applies");
+    assert_eq!(desk.worn_image(), Some(canonical(child.join("mine.png"))));
+}
+
+#[test]
+fn under_a_worn_wallpaper_the_left_out_note_names_the_lenders() {
+    let root = scratch("files-app-image-worn-note");
+    let looks = root.path().join("looks");
+    let files: Vec<&str> = ALL_FILES
+        .iter()
+        .copied()
+        .filter(|f| *f != "alt.png")
+        .collect();
+    image_look(&looks, "look-a", APP_IMAGE, &files);
+    image_look(&looks, "look-b", "", ALL_FILES);
+    let desk = Desk::new(root, Origin::User);
+    let report = desk
+        .apply("look-a", WallpaperChoice::Look("look-b".to_owned()))
+        .expect("wears look-b's");
+    let note = report
+        .notes
+        .iter()
+        .find(|n| n.contains("alt.png"))
+        .unwrap_or_else(|| panic!("no left-out note: {:?}", report.notes));
+    assert!(
+        note.ends_with("`look-b`'s wallpaper shows") && !note.contains("own wallpaper"),
+        "{note}"
+    );
+}

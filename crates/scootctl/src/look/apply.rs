@@ -1642,7 +1642,7 @@ pub(crate) fn check_inputs(
     // fallback nor a look's own `[fonts.files]` file counts.
     let mono_installed = mono_by_name;
     let wallpaper_abs = resolve_wallpaper(chain, checks, validation, &mut details);
-    let scoot_image_abs = resolve_app_image(chain, validation, &mut details);
+    let scoot_image_abs = resolve_app_image(chain, &mut details);
     let wallpaper_composition = wallpaper_scene(chain);
     if !validation.errors.is_empty() {
         return Err(validation
@@ -1750,14 +1750,10 @@ fn resolve_wallpaper(
 /// (the last in the chain to set it: `[apps]` merge per key), by the base
 /// image's own rule ([`contained_file`]). That is the file `validate`
 /// checks ([`scoot_look::wallpaper_files_errors`]). One that does not
-/// resolve never refuses: it is left out with a note, and the look's own
-/// `[wallpaper] image` renders, so a look already in the catalog keeps
-/// applying. `None` with no override.
-fn resolve_app_image(
-    chain: &[ChainEntry],
-    validation: &mut Validation,
-    details: &mut Vec<String>,
-) -> Option<String> {
+/// resolve never refuses: it is left out with a note in `details`, and
+/// the look's own `[wallpaper] image` renders, so a look already in the
+/// catalog keeps applying. `None` with no override.
+fn resolve_app_image(chain: &[ChainEntry], details: &mut Vec<String>) -> Option<String> {
     let (dir, image) = chain.iter().rev().find_map(|link| {
         match link.entry.raw.apps.get("scoot")?.get(APP_IMAGE_KEY)? {
             toml::Value::String(image) => Some((&link.entry.manifest_dir, image)),
@@ -1770,13 +1766,22 @@ fn resolve_app_image(
             Some(abs)
         }
         Err(error) => {
-            validation.notes.push(format!(
-                "[apps.scoot] \"wallpaper.image\" `{image}` left out ({error}): the look's own wallpaper shows"
+            // Beside the files consulted, not in `validation`: a worn
+            // wallpaper ([`wear_wallpaper`]) rewrites what it says shows.
+            details.push(format!(
+                "{APP_IMAGE_NOTE} `{image}` left out ({error}): {OWN_SHOWS}"
             ));
             None
         }
     }
 }
+
+/// How the note for an `[apps.scoot]` image left out begins.
+const APP_IMAGE_NOTE: &str = "[apps.scoot] \"wallpaper.image\"";
+
+/// What that note says shows, until [`wear_wallpaper`] says another
+/// look's wallpaper does.
+const OWN_SHOWS: &str = "the look's own wallpaper shows";
 
 /// The `[apps.scoot]` key that names a wallpaper image file.
 const APP_IMAGE_KEY: &str = "wallpaper.image";
@@ -1874,8 +1879,16 @@ pub(crate) fn wear_wallpaper(
     }
     inputs.inputs.wallpaper_abs = abs;
     // The worn picture is the lender's: the wearer's own `[apps.scoot]`
-    // image would cover it.
+    // image would cover it, and a note that it was left out names the
+    // lender's as what shows.
     inputs.inputs.scoot_image_abs = None;
+    for detail in &mut inputs.details {
+        if detail.starts_with(APP_IMAGE_NOTE)
+            && let Some(head) = detail.strip_suffix(OWN_SHOWS)
+        {
+            *detail = format!("{head}`{from}`'s wallpaper shows");
+        }
+    }
     // The lock text follows the worn picture's subject, not the wearer's.
     inputs.inputs.wallpaper_composition = wallpaper_scene(&chain);
     inputs.inputs.wallpaper_from = Some(format!("{from}:{}", source_hash(&bytes)));

@@ -45,7 +45,8 @@ pub struct RenderInputs {
     /// Absolute path of the look's `[apps.scoot] "wallpaper.image"`
     /// override: the file inside the directory of the look that declares
     /// it, the one `validate` checks. A relative value in the rendered
-    /// fragment would resolve against the fragment's own directory, so the
+    /// fragment would resolve against the user's scoot config directory
+    /// (`~/.config/scoot`: the look layer has no path of its own), so the
     /// override renders only through this; `None` leaves the key out and
     /// the look's own `[wallpaper] image` stands.
     pub scoot_image_abs: Option<String>,
@@ -385,10 +386,10 @@ pub fn render_scoot(look: &ResolvedLook, inputs: &RenderInputs) -> Result<String
     }
     for (section, mut keys) in override_sections("scoot", &look.apps)? {
         // The `wallpaper.image` override names a file in the look that
-        // declares it; scoot would resolve the relative value against this
-        // fragment's directory instead. It renders only as the absolute
-        // path the tool resolved, and with none the look's own image
-        // stands.
+        // declares it; scoot would resolve the relative value against the
+        // user's config directory instead (the layer has no path). It
+        // renders only as the absolute path the tool resolved, and with
+        // none the look's own image stands.
         if section == "wallpaper"
             && keys.remove("image").is_some()
             && let Some(abs) = &inputs.scoot_image_abs
