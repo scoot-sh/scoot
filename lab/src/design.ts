@@ -107,7 +107,7 @@ function replacePicture(look: Look) {
 export function keptLicenseNote(slot: Slot): string | null {
   const t = target(slot)
   const c = carried.value
-  return t && c && c.look === toRaw(t.look) ? `Kept license ${c.license} for the new picture: change it if it does not apply.` : null
+  return t && c && c.look === toRaw(t.look) ? `Kept license ${c.license} for the new wallpaper: change it if it does not apply.` : null
 }
 
 /**
