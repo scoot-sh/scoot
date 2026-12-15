@@ -1410,24 +1410,12 @@ fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
         .as_float()
         .expect("afterglow sets a ring glow");
     assert!(glow > 0.0, "afterglow ships a visible glow");
-    // The window shadow under the glow: its strength at a distance past
-    // the window's right edge (no horizontal offset in any preset but its
-    // own), black over the background.
+    // The window shadow under the glow, black over the background.
     let shadow = look
         .get("effects")
         .and_then(|e| e.get("shadow"))
         .and_then(toml::Value::as_str)
         .and_then(scoot_look::shadow::preset);
-    let shadow_share = |distance: f64| -> f64 {
-        let Some(preset) = shadow else { return 0.0 };
-        if preset.blur == 0 || preset.alpha == 0 {
-            return 0.0;
-        }
-        let blur = f64::from(preset.blur);
-        let d = distance + f64::from(preset.offset_x);
-        let x = ((d + blur) / (2.0 * blur)).clamp(0.0, 1.0);
-        f64::from(preset.alpha) / 255.0 * (1.0 - x * x * (3.0 - 2.0 * x))
-    };
     let ring_width = u32::try_from(shape["ring-width"].as_integer().expect("a ring width"))
         .expect("a small ring width");
     // render_scoot calms the focused ring by `ring-chroma` before the
@@ -1468,7 +1456,7 @@ fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
         let distance = f64::from(step) + 0.5;
         let x = ((distance - 1.0 + 12.0) / 24.0).clamp(0.0, 1.0);
         let alpha = 0.55 * glow * (1.0 - x * x * (3.0 - 2.0 * x));
-        let under = 1.0 - shadow_share(distance);
+        let under = 1.0 - shadow_share_right_of_window(shadow, distance);
         let want: [u8; 3] = std::array::from_fn(|c| {
             (f64::from(ring[c]) * alpha + f64::from(background[c]) * under * (1.0 - alpha)).round()
                 as u8
@@ -1488,6 +1476,98 @@ fn look_apply_afterglow_lights_the_gap_around_the_focused_window() {
         "20 px out is past the glow's reach: {:?}",
         at(right + 20)
     );
+}
+
+/// The window shadow's strength (`0.0..=1.0`) at a pixel center
+/// `distance` px past the window's right edge, as the compositor paints
+/// its right edge strip (`paint_edge` in `decorations/shadow.rs`): the
+/// preset's `offset_x` moves the shadow's own edge that far right, so the
+/// pixel sits `distance - offset_x` past it, then `falloff` scales the
+/// preset's peak. `0.0` with no shadow, no blur or no strength.
+fn shadow_share_right_of_window(
+    preset: Option<scoot_look::shadow::ShadowPreset>,
+    distance: f64,
+) -> f64 {
+    let Some(preset) = preset else { return 0.0 };
+    if preset.blur == 0 || preset.alpha == 0 {
+        return 0.0;
+    }
+    let blur = f64::from(preset.blur);
+    let d = distance - f64::from(preset.offset_x);
+    let x = ((d + blur) / (2.0 * blur)).clamp(0.0, 1.0);
+    f64::from(preset.alpha) / 255.0 * (1.0 - x * x * (3.0 - 2.0 * x))
+}
+
+/// The glow test's shadow model follows the preset's horizontal offset the
+/// way the compositor does: a shadow shifted right reaches further past the
+/// window's right edge, one shifted left falls short of it, and at the
+/// shadow's own edge it is half its peak.
+#[test]
+fn the_shadow_model_moves_the_right_side_with_the_horizontal_offset() {
+    let preset = |offset_x: i32| scoot_look::shadow::ShadowPreset {
+        offset_x,
+        offset_y: 3,
+        blur: 10,
+        alpha: 0x80,
+    };
+    let peak = f64::from(0x80_u8) / 255.0;
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+    for distance in [0.5, 2.5, 4.5, 7.5, 12.5] {
+        let unshifted = shadow_share_right_of_window(Some(preset(0)), distance);
+        let right = shadow_share_right_of_window(Some(preset(4)), distance);
+        let left = shadow_share_right_of_window(Some(preset(-4)), distance);
+        assert!(
+            close(
+                right,
+                shadow_share_right_of_window(Some(preset(0)), distance - 4.0)
+            ),
+            "{distance} px out, shifted 4 px right: {right}, want the unshifted share 4 px closer in"
+        );
+        assert!(
+            close(
+                left,
+                shadow_share_right_of_window(Some(preset(0)), distance + 4.0)
+            ),
+            "{distance} px out, shifted 4 px left: {left}, want the unshifted share 4 px further out"
+        );
+        assert!(
+            right >= unshifted && unshifted >= left,
+            "{distance} px out: right {right}, none {unshifted}, left {left}"
+        );
+    }
+    assert!(
+        shadow_share_right_of_window(Some(preset(4)), 6.5)
+            > shadow_share_right_of_window(Some(preset(0)), 6.5),
+        "a shadow shifted right is stronger past the window's right edge"
+    );
+    let edge = shadow_share_right_of_window(Some(preset(4)), 4.0);
+    assert!(
+        close(edge, peak / 2.0),
+        "at the shifted shadow's own edge: {edge}, want half the peak {}",
+        peak / 2.0
+    );
+}
+
+/// No shadow, a zero blur or a zero strength leaves the background alone.
+#[test]
+fn the_shadow_model_is_nothing_without_a_visible_shadow() {
+    let preset = |blur: u32, alpha: u8| scoot_look::shadow::ShadowPreset {
+        offset_x: 4,
+        offset_y: 0,
+        blur,
+        alpha,
+    };
+    for distance in [-2.5, 0.5, 3.5] {
+        assert_eq!(shadow_share_right_of_window(None, distance), 0.0);
+        assert_eq!(
+            shadow_share_right_of_window(Some(preset(0, 0x80)), distance),
+            0.0
+        );
+        assert_eq!(
+            shadow_share_right_of_window(Some(preset(10, 0)), distance),
+            0.0
+        );
+    }
 }
 
 /// Copies `source` (a look dir) to `target`, file by file, so the broken
