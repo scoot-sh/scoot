@@ -3,7 +3,8 @@
 // parking on a control that goes off (the focusout, the microtask that parks,
 // the MutationObserver that gives focus back), unparking when focus leaves
 // the screen, the parked screen's accessible name, keys that must not reach
-// the lab's own shortcuts, and unmount. The lab's tests run without a DOM, so
+// the lab's own shortcuts, a digit on the user picker staying there, the
+// browser window losing focus, and unmount. The lab's tests run without a DOM, so
 // the component mounts through a custom renderer over a small fake DOM that
 // models what the chain reads: focus and its focusout/focusin order, a
 // focused button that goes disabled blurring to the body, an element that
@@ -123,6 +124,11 @@ class El {
     const attr = /^\[([\w-]+)\]$/.exec(sel)![1]!
     return this.all().filter((e) => e.attrs.has(attr))
   }
+  closest(sel: string): El | null {
+    const attr = /^\[([\w-]+)\]$/.exec(sel)![1]!
+    for (let n: El | null = this; n; n = n.parent) if (n.attrs.has(attr)) return n
+    return null
+  }
   querySelector(sel: string): El | null {
     return this.querySelectorAll(sel)[0] ?? null
   }
@@ -168,6 +174,11 @@ function event(type: string, target: El, over: Partial<FakeEvent> = {}): FakeEve
 const doc = {
   body: new El("BODY"),
   activeElement: null as El | null,
+  /** The browser window has focus (document.hasFocus()). */
+  windowFocused: true,
+  hasFocus() {
+    return this.windowFocused
+  },
   moveFocus(to: El) {
     const from = this.activeElement
     if (from && from !== this.body) from.dispatch(event("focusout", from, { relatedTarget: to }))
@@ -179,6 +190,18 @@ const doc = {
     const from = this.activeElement
     this.activeElement = body
     if (from && from !== body) from.dispatch(event("focusout", from, { relatedTarget: null }))
+  },
+  /** The browser window loses focus (another app, DevTools): the focused element gets a focusout to nothing but stays the active element. */
+  windowBlur() {
+    this.windowFocused = false
+    const at = this.activeElement
+    if (at && at !== this.body) at.dispatch(event("focusout", at, { relatedTarget: null }))
+  },
+  /** The window gets focus back: the active element gets a focusin from nothing. */
+  windowFocus() {
+    this.windowFocused = true
+    const at = this.activeElement
+    if (at && at !== this.body) at.dispatch(event("focusin", at, { relatedTarget: null }))
   },
 }
 doc.activeElement = doc.body
@@ -226,7 +249,7 @@ beforeAll(() => {
 })
 afterAll(() => Object.assign(g, saved))
 
-/** The screen: the field, then Suspend, Restart and Shut down; a lab button outside it; the lab's shortcut listener on the body. */
+/** The screen: the user picker, the field, then Suspend, Restart and Shut down; a lab button outside it; the lab's shortcut listener on the body. */
 async function mountScreen(opts: { canType?: boolean } = {}) {
   const restartOn = ref(true)
   const fieldLive = ref(true)
@@ -239,6 +262,7 @@ async function mountScreen(opts: { canType?: boolean } = {}) {
     const chain = useFocusChain(root as unknown as Ref<HTMLElement | null>, { typeIntoField: (n) => typed.push(n), canType: () => canType.value })
     return () =>
       h("div", { ref: root, class: "screen", onKeydown: chain.onKeydown }, [
+        h("button", { "data-chain": "", "data-user-picker": "", "aria-label": "User Ada" }),
         h("div", { "data-field": "", "data-chain": fieldLive.value ? "" : undefined, tabindex: fieldLive.value ? 0 : -1, "aria-disabled": fieldLive.value ? undefined : "true" }),
         h("button", { "data-chain": "", "aria-label": "Suspend" }),
         h("button", { "data-chain": "", "aria-label": "Restart", disabled: !restartOn.value }),
@@ -260,7 +284,7 @@ async function mountScreen(opts: { canType?: boolean } = {}) {
   // The chain attaches its focus listeners once the root's ref is set, after the first render.
   await nextTick()
   const el = root.value!
-  const [field, suspend, restart, shutdown] = el.children as [El, El, El, El]
+  const [picker, field, suspend, restart, shutdown] = el.children as [El, El, El, El, El]
   /** A key pressed where focus is, as the browser targets it. */
   const press = (key: string, over: Partial<FakeEvent> = {}) => {
     const at = doc.activeElement ?? doc.body
@@ -272,7 +296,7 @@ async function mountScreen(opts: { canType?: boolean } = {}) {
     app.unmount()
     doc.body.removeEventListener("keydown", shortcut)
   }
-  return { el, field, suspend, restart, shutdown, outside, restartOn, fieldLive, canType, typed, shortcuts, press, unmount }
+  return { el, picker, field, suspend, restart, shutdown, outside, restartOn, fieldLive, canType, typed, shortcuts, press, unmount }
 }
 
 /** Parks focus on Restart: it has focus and goes off. */
@@ -290,6 +314,7 @@ afterEach(() => {
   current?.unmount()
   current = null
   doc.activeElement = doc.body
+  doc.windowFocused = true
 })
 
 describe("the auth focus chain, mounted", () => {
@@ -430,6 +455,80 @@ describe("the auth focus chain, mounted", () => {
         s.unmount()
         doc.activeElement = doc.body
       }
+  })
+
+  it("a digit or punctuation on the user picker stays with the picker: nothing is typed and focus stays", async () => {
+    const s = await screen()
+    for (const key of ["7", "0", ".", "-"]) {
+      s.picker.focus()
+      const e = s.press(key)
+      expect(doc.activeElement, key).toBe(s.picker)
+      expect(e.stopped, key).toBe(true)
+    }
+    expect(s.typed).toEqual([])
+    expect(s.shortcuts).toEqual([])
+    // The same digit on a power button still moves to the field and types.
+    s.suspend.focus()
+    s.press("7")
+    expect(s.typed).toEqual([1])
+    expect(doc.activeElement).toBe(s.field)
+  })
+
+  it("the browser window losing focus keeps the park: keys are still ignored when it comes back, and focus returns to the control", async () => {
+    const s = await screen()
+    await parkOnRestart(s)
+    doc.windowBlur()
+    expect(s.el.getAttribute("role")).toBe("group")
+    expect(s.el.getAttribute("aria-label")).toBe("Restart, unavailable")
+    doc.windowFocus()
+    expect(doc.activeElement).toBe(s.el)
+    expect(s.el.getAttribute("role")).toBe("group")
+    for (const key of ["h", "7", "Escape"]) expect(s.press(key).stopped, key).toBe(true)
+    expect(s.typed).toEqual([])
+    expect(doc.activeElement).toBe(s.el)
+    s.restartOn.value = true
+    await nextTick()
+    await Promise.resolve()
+    expect(doc.activeElement).toBe(s.restart)
+    expect(s.el.getAttribute("role")).toBeNull()
+    expect(s.el.hasAttribute("tabindex")).toBe(false)
+  })
+
+  it("the control coming back while the window is away still gets focus back", async () => {
+    const s = await screen()
+    await parkOnRestart(s)
+    doc.windowBlur()
+    s.restartOn.value = true
+    await nextTick()
+    await Promise.resolve()
+    expect(doc.activeElement).toBe(s.restart)
+    expect(s.el.getAttribute("role")).toBeNull()
+  })
+
+  it("after a window round trip, focus leaving the screen for the page still unparks it", async () => {
+    const s = await screen()
+    await parkOnRestart(s)
+    doc.windowBlur()
+    doc.windowFocus()
+    doc.blurTo(doc.body)
+    expect(s.el.getAttribute("role")).toBeNull()
+    expect(s.el.hasAttribute("tabindex")).toBe(false)
+    s.restartOn.value = true
+    await nextTick()
+    await Promise.resolve()
+    expect(doc.activeElement).toBe(doc.body)
+  })
+
+  it("a control coming back takes focus straight from the screen, never through the page body", async () => {
+    const s = await screen()
+    await parkOnRestart(s)
+    const lost: (El | null)[] = []
+    s.el.addEventListener("focusout", (e) => e.target === s.el && lost.push(e.relatedTarget))
+    s.restartOn.value = true
+    await nextTick()
+    await Promise.resolve()
+    expect(lost).toEqual([s.restart])
+    expect(doc.activeElement).toBe(s.restart)
   })
 
   it("unmounting while parked stops watching the control", async () => {
