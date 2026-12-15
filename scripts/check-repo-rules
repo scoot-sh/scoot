@@ -12,9 +12,14 @@
   The one exception is a site/ screenshot of an add-on look, whose file
   name starts with the name of a look under addons/looks/ (the docs site
   shows evergreen's on purpose). A lab/ file is never exempt.
+- Each pnpmDeps hash pin (nix/docs-site.nix, nix/design-lab.nix) has a
+  `# pnpm-lock sha256: <sha>` record directly above it that matches its
+  lockfile (site/ or lab/pnpm-lock.yaml), so a lockfile changed without a
+  re-pin fails here, not after the long Docs site Nix build.
 
 Usage: scripts/check-repo-rules [repo-root]
 """
+import hashlib
 import json
 import re
 import subprocess
@@ -42,6 +47,16 @@ UNSPLASH_LICENSE = re.compile(
     r"Unsplash[\s-]+Licen[cs]e|unsplash\.com/licen[cs]e", re.IGNORECASE
 )
 FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
+
+# Each pnpmDeps pin, the lockfile it vendors, and the record of that
+# lockfile's sha256 that scripts/update-pnpm-deps-hash writes above the pin.
+PNPM_PINS = (
+    ("nix/docs-site.nix", "site/pnpm-lock.yaml"),
+    ("nix/design-lab.nix", "lab/pnpm-lock.yaml"),
+)
+PNPM_HASH_LINE = re.compile(r'^\s*hash = "[^"]*";$')
+PNPM_LOCK_RECORD = re.compile(r"^\s*# pnpm-lock sha256: ([0-9a-f]{64})$")
+RE_PIN = "run scripts/update-pnpm-deps-hash on Linux and commit what it changes"
 
 NIXPKGS_REV = re.compile(r"NixOS/nixpkgs[/?](?:rev=)?([0-9a-f]{40})")
 
@@ -186,6 +201,36 @@ def check_notice_licenses(root, paths):
             )
 
 
+def check_pnpm_pins(root):
+    for pin, lockfile in PNPM_PINS:
+        text = read_text(root, pin)
+        if text is None:
+            yield f"{pin}: not found; it pins {lockfile}'s pnpm dependencies"
+            continue
+        try:
+            lock_sha = hashlib.sha256((root / lockfile).read_bytes()).hexdigest()
+        except FileNotFoundError:
+            yield f"{lockfile}: not found; {pin} pins its pnpm dependencies"
+            continue
+        lines = text.splitlines()
+        hash_lines = [n for n, line in enumerate(lines) if PNPM_HASH_LINE.match(line)]
+        if len(hash_lines) != 1:
+            yield f"{pin}: expected one `hash = \"...\";` pnpmDeps pin, found {len(hash_lines)}"
+            continue
+        n = hash_lines[0]
+        record = PNPM_LOCK_RECORD.match(lines[n - 1]) if n > 0 else None
+        if record is None:
+            yield (
+                f"{pin}:{n + 1}: the pnpmDeps pin has no `# pnpm-lock sha256:` record "
+                f"of {lockfile} on the line above it; {RE_PIN}"
+            )
+        elif record.group(1) != lock_sha:
+            yield (
+                f"{pin}:{n + 1}: {lockfile} changed since this pnpmDeps hash was "
+                f"pinned (recorded sha256 {record.group(1)[:12]}, now {lock_sha[:12]}); {RE_PIN}"
+            )
+
+
 def problems(root):
     paths = tracked(root)
     yield from check_color_spelling(root, paths)
@@ -194,6 +239,7 @@ def problems(root):
     yield from check_devenv_claude(root)
     yield from check_ci_ok(root)
     yield from check_notice_licenses(root, paths)
+    yield from check_pnpm_pins(root)
 
 
 def main():

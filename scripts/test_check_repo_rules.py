@@ -239,6 +239,62 @@ class RepoRules(unittest.TestCase):
         self.assert_fails("NOTICE: site/src/assets/lock.png")
 
 
+class PnpmPins(unittest.TestCase):
+    """The pnpmDeps hash pins must record the sha256 of the lockfile they
+    were computed from; a stale record fails before any Nix build."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def assert_passes(self):
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def assert_fails_with(self, *needles):
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        for needle in needles:
+            self.assertIn(needle, result.stdout)
+
+    def test_pins_whose_records_match_their_lockfiles_pass(self):
+        self.assert_passes()
+
+    def test_a_site_lockfile_changed_without_a_re_pin_fails_naming_the_script(self):
+        self.repo.write("site/pnpm-lock.yaml", SITE_LOCK + "  astro@7.4.15: {}\n")
+        self.assert_fails_with("nix/docs-site.nix", "site/pnpm-lock.yaml", "scripts/update-pnpm-deps-hash")
+
+    def test_a_lab_lockfile_changed_without_a_re_pin_fails_naming_the_script(self):
+        self.repo.write("lab/pnpm-lock.yaml", LAB_LOCK + "  vite@8.0.1: {}\n")
+        self.assert_fails_with("nix/design-lab.nix", "lab/pnpm-lock.yaml", "scripts/update-pnpm-deps-hash")
+        self.assertNotIn("nix/docs-site.nix", self.repo.check().stdout)
+
+    def test_a_pin_with_no_lockfile_record_fails(self):
+        self.repo.write("nix/docs-site.nix", pin_file(None))
+        self.assert_fails_with("nix/docs-site.nix", "scripts/update-pnpm-deps-hash")
+
+    def test_a_record_that_is_not_directly_above_the_pin_fails(self):
+        moved = pin_file(None).replace("{ fetchPnpmDeps }:\n", f"# pnpm-lock sha256: {sha256(SITE_LOCK)}\n{{ fetchPnpmDeps }}:\n")
+        self.repo.write("nix/docs-site.nix", moved)
+        self.assert_fails_with("nix/docs-site.nix", "scripts/update-pnpm-deps-hash")
+
+    def test_a_pin_file_with_no_hash_line_fails(self):
+        self.repo.write("nix/design-lab.nix", "{ }: { }\n")
+        self.assert_fails_with("nix/design-lab.nix")
+
+    def test_a_pin_file_with_two_hash_lines_fails(self):
+        text = pin_file(sha256(LAB_LOCK))
+        self.repo.write("nix/design-lab.nix", text.replace("  };\n", f'    hash = "{NEW_HASH}";\n  }};\n'))
+        self.assert_fails_with("nix/design-lab.nix")
+
+    def test_a_missing_lockfile_fails(self):
+        (self.repo.root / "lab/pnpm-lock.yaml").unlink()
+        self.assert_fails_with("lab/pnpm-lock.yaml")
+
+
 @unittest.skipUnless(platform.system() == "Linux", "update-pnpm-deps-hash runs only on Linux")
 class RePin(unittest.TestCase):
     """scripts/update-pnpm-deps-hash writes the lockfile record beside each pin."""
