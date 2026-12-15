@@ -143,7 +143,7 @@ The lock screen's colors and font are `scootgreet`'s.
 | `appearance.window_shadow` | `none`, `soft`, `deep` or `glow` |
 | `appearance.cursor_size` | whole number, 4 to 256 |
 | `appearance.cursor_theme`, shell `font` | identifier (see [Values](#values)) |
-| `wallpaper.image` | relative image path to a regular file in the look dir (`validate` refuses one that is missing, a directory or a symlink); never a URL; never an override leaf |
+| `wallpaper.image` | relative image path to a regular file in the look dir (`scoot-look validate` refuses one that is missing, a directory or a symlink); never a URL; never an override leaf |
 | `wallpaper.mode` and its leaves | `fill`, `fit`, `stretch`, `center` or `tile` |
 | `wallpaper.transition` and its leaves | `none`, `fade`, `wipe`, `grow`, `bloom`, `curtain`, `dawn` or `dusk` |
 | `wallpaper.duration-ms`, `wallpaper.feather` | digits as a string, 0 to 60000 and 0 to 8192; no override leaf |

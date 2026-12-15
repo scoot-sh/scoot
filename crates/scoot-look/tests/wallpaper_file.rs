@@ -423,6 +423,10 @@ fn assert_only_grammar(look: &Path, field: &str, label: &str) {
     }
 }
 
+/// Today `validate` stops at the grammar errors before any file is
+/// probed, so this pins the outcome end to end rather than the guard in
+/// `wallpaper_files_errors` itself: it fails if a refused path ever gets a
+/// file error, whichever layer lets it through.
 #[test]
 fn a_side_file_path_the_grammar_refuses_is_never_probed() {
     // A variant name the grammar refuses, with the file where it points.
