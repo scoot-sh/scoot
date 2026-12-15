@@ -67,9 +67,12 @@ const glow = computed(() => {
 })
 
 // The windows' shadow (effects.shadow, appearance.window_shadow; native:
-// decorations/shadow.rs): the look's shared preset under every window, drawn
-// first so it shows in the gaps and never over a neighbor, as the compositor
-// puts every tiled window's shadow under the strip. An outer box-shadow
+// decorations/shadow.rs): the look's shared preset under every window. A
+// tiled window's is drawn before the strip, so it shows in the gaps and never
+// over a neighbor, as the compositor puts every tiled window's shadow under
+// the strip; a floating window's directly under that window, over the strip
+// and any floating window below it, as the compositor ends each floating
+// window's own run with its shadow. An outer box-shadow
 // paints nothing inside its own box, as the compositor cuts the shadow to
 // the window. `glow` takes the focused ring's active color at its alpha
 // (native scales the premultiplied ring pixel); `soft` and `deep` are black.
@@ -83,6 +86,8 @@ const shadows = computed(() => {
   const css = style === "glow" ? shadowCss(style, hex, alpha / 255) : shadowCss(style)
   return windows.value.map((w) => ({
     key: `shadow-${w.key}`,
+    window: w.key,
+    floating: w.floating,
     style: {
       left: `${w.rect.x}px`,
       top: `${w.rect.y}px`,
@@ -95,6 +100,11 @@ const shadows = computed(() => {
   }))
 })
 
+const tiled = computed(() => windows.value.filter((w) => !w.floating))
+const floating = computed(() => windows.value.filter((w) => w.floating))
+const tiledShadows = computed(() => shadows.value.filter((s) => !s.floating))
+const floatingShadow = computed(() => new Map(shadows.value.filter((s) => s.floating).map((s) => [s.window, s])))
+
 const anim = computed(() => {
   const a = t.value.desktop.animation
   if (!a.enabled || a.durationMs === 0) return "none"
@@ -105,9 +115,13 @@ const anim = computed(() => {
 
 <template>
   <div class="strip" data-surface="windows" :key="state.activeWorkspace">
-    <div v-for="s in shadows" :key="s.key" class="window-shadow" :style="s.style" />
+    <div v-for="s in tiledShadows" :key="s.key" class="window-shadow" :style="s.style" />
     <div v-if="glow" :key="glow.key" class="ring-glow" :style="glow.style" />
-    <Window v-for="w in windows" :key="w.key" :rect="w.rect" :model="w.model" :focused="w.focused" :agent="state.surfaces.agent && w.key === agentTarget" :transition="anim" />
+    <Window v-for="w in tiled" :key="w.key" :rect="w.rect" :model="w.model" :focused="w.focused" :agent="state.surfaces.agent && w.key === agentTarget" :transition="anim" />
+    <template v-for="w in floating" :key="w.key">
+      <div v-if="floatingShadow.get(w.key)" class="window-shadow" :style="floatingShadow.get(w.key)!.style" />
+      <Window :rect="w.rect" :model="w.model" :focused="w.focused" :agent="state.surfaces.agent && w.key === agentTarget" :transition="anim" />
+    </template>
   </div>
 </template>
 
