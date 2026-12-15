@@ -283,6 +283,15 @@ def runs_one_process_pass(job_body):
             or "env.SCOOT_CI_ONE_PROCESS_TESTS" in job_body)
 
 
+_OUTPUT = r"needs\.changes\.outputs\.[\w-]+ != 'false'"
+# `${{ !cancelled() && X }}` where X is one output test, or a parenthesised
+# `||` of output tests: nothing else may switch a one-process job on.
+GATED_IF = re.compile(
+    r"\$\{\{ !cancelled\(\) && "
+    rf"({_OUTPUT}|\({_OUTPUT}(?: \|\| {_OUTPUT})+\))"
+    r" \}\}")
+
+
 def classify_gates(job_body):
     m = re.search(r"(?m)^    if: (.+)$", job_body)
     return m.group(1) if m else None
@@ -315,10 +324,12 @@ class OneProcessGateTest(unittest.TestCase):
             with self.subTest(job=name):
                 cond = classify_gates(body)
                 self.assertIsNotNone(cond, f"{name} runs on every event")
-                self.assertNotIn("always()", cond)
-                outputs = re.findall(r"needs\.changes\.outputs\.([\w-]+) != 'false'", cond)
-                self.assertTrue(outputs, f"{name} is not gated by the classify job: {cond}")
-                for out in outputs:
+                # The whole condition, not just one atom in it: a clause
+                # OR-ed beside the outputs (an event test, always()) would
+                # run the job when nothing it builds changed.
+                m = GATED_IF.fullmatch(cond)
+                self.assertIsNotNone(m, f"{name} is not gated only by the classify job: {cond}")
+                for out in re.findall(r"outputs\.([\w-]+)", m.group(1)):
                     self.assertIn(out.replace("-", "_"), JOBS)
 
     def test_a_docs_only_merge_group_runs_no_cargo_test(self):
