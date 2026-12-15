@@ -465,6 +465,19 @@ impl State {
         }
     }
 
+    /// After an input device went away mid-cycle (a virtual keyboard
+    /// destroyed or disconnected): closes a keyboard cycle without
+    /// switching once none of its modifiers is held. The release came from
+    /// losing the device, not from the user confirming a choice.
+    pub(super) fn switcher_cancel_if_released(&mut self, state: &ModifiersState) {
+        if let Origin::Keyboard { hold } = self.switcher.cycle.origin()
+            && self.switcher.cycle.is_open()
+            && !still_held(hold, state)
+        {
+            self.switcher_cancel();
+        }
+    }
+
     /// Re-fires a held switcher step: only into an open cycle, so a repeat
     /// that outlives its cycle (the modifier came up first) never opens a
     /// new one.

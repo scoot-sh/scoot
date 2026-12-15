@@ -50,7 +50,8 @@ While the switcher is open:
 
 Focus does not move until you let go, so the window you are in keeps the
 keyboard. Locking the screen, switching VT, unplugging the switcher's
-monitor, or moving keyboard focus out of a `--nested` scoot window closes it
+monitor, moving keyboard focus out of a `--nested` scoot window, or a
+virtual keyboard going away while it holds the switcher's modifier closes it
 without switching. A window that closes while the switcher is open leaves
 the list.
 
