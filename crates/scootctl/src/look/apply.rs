@@ -1762,7 +1762,7 @@ fn resolve_app_image(chain: &[ChainEntry], details: &mut Vec<String>) -> Option<
     })?;
     match contained_file(dir, image).and_then(|path| path_to_string(&path)) {
         Ok(abs) => {
-            details.push(format!("[apps.scoot] wallpaper.image: {abs}"));
+            details.push(format!("{APP_IMAGE_USED}{abs}"));
             Some(abs)
         }
         Err(error) => {
@@ -1775,6 +1775,11 @@ fn resolve_app_image(chain: &[ChainEntry], details: &mut Vec<String>) -> Option<
         }
     }
 }
+
+/// How the detail for the `[apps.scoot]` image in use begins, before
+/// its path. [`wear_wallpaper`] rewrites it: a worn wallpaper sets the
+/// image aside.
+const APP_IMAGE_USED: &str = "[apps.scoot] wallpaper.image: ";
 
 /// How the note for an `[apps.scoot]` image left out begins.
 const APP_IMAGE_NOTE: &str = "[apps.scoot] \"wallpaper.image\"";
@@ -1879,11 +1884,13 @@ pub(crate) fn wear_wallpaper(
     }
     inputs.inputs.wallpaper_abs = abs;
     // The worn picture is the lender's: the wearer's own `[apps.scoot]`
-    // image would cover it, and a note that it was left out names the
-    // lender's as what shows.
+    // image would cover it, so it is set aside, and a note on it (in use
+    // or left out) names the lender's as what shows.
     inputs.inputs.scoot_image_abs = None;
     for detail in &mut inputs.details {
-        if detail.starts_with(APP_IMAGE_NOTE)
+        if let Some(abs) = detail.strip_prefix(APP_IMAGE_USED) {
+            *detail = format!("{APP_IMAGE_NOTE} `{abs}` set aside: `{from}`'s wallpaper shows");
+        } else if detail.starts_with(APP_IMAGE_NOTE)
             && let Some(head) = detail.strip_suffix(OWN_SHOWS)
         {
             *detail = format!("{head}`{from}`'s wallpaper shows");

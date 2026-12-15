@@ -143,7 +143,7 @@ The lock screen's colors and font are `scootgreet`'s.
 | `appearance.window_shadow` | `none`, `soft`, `deep` or `glow` |
 | `appearance.cursor_size` | whole number, 4 to 256 |
 | `appearance.cursor_theme`, shell `font` | identifier (see [Values](#values)) |
-| `wallpaper.image` | relative image path to a regular file in the look dir (`scoot look validate`, `scoot-look validate` and `scoot look install` refuse one that is missing, a directory or a symlink); never a URL; never an override leaf. It renders as that file's absolute path in the look that sets it (a base's, when inherited). If the file is gone when the look applies, the key is left out with a note and the look's own `image` shows |
+| `wallpaper.image` | relative image path to a regular file in the look dir (`scoot look validate`, `scoot-look validate` and `scoot look install` refuse one that is missing, a directory or a symlink); never a URL; never an override leaf. It renders as that file's absolute path in the look that sets it (a base's, when inherited). If the file is gone when the look applies, the key is left out with a note and the look's own `image` shows. A look wearing another's wallpaper (`--wallpaper LOOK`) sets the key aside with a note, and the other look's picture shows |
 | `wallpaper.mode` and its leaves | `fill`, `fit`, `stretch`, `center` or `tile` |
 | `wallpaper.transition` and its leaves | `none`, `fade`, `wipe`, `grow`, `bloom`, `curtain`, `dawn` or `dusk` |
 | `wallpaper.duration-ms`, `wallpaper.feather` | digits as a string, 0 to 60000 and 0 to 8192; no override leaf |
