@@ -46,7 +46,7 @@ use wayland_protocols::ext::image_copy_capture::v1::client::{
     ext_image_copy_capture_session_v1 as session,
 };
 
-use slots::{Slots, Stats};
+use slots::Slots;
 use writer::Writer;
 
 /// How long one wait for events may last with no frame held yet, so a
@@ -59,7 +59,16 @@ const RESIZED: &str = "the output changed size; recording stopped";
 static STOP: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn request_stop(_: libc::c_int) {
-    STOP.store(true, Ordering::Relaxed);
+    note_stop_signal(&STOP, wake_blocked_writes);
+}
+
+/// What a stop signal does: raise `stop`, and arm the wake-up timer then
+/// and there. Arming it here, not when the writer next checks `stop`,
+/// closes the race where the signal lands between that check and a write
+/// that then blocks on a stalled reader with nothing to interrupt it.
+fn note_stop_signal(stop: &AtomicBool, arm: fn()) {
+    stop.store(true, Ordering::Relaxed);
+    arm();
 }
 
 /// SIGALRM's handler: nothing, but installed without `SA_RESTART`, so the
@@ -68,6 +77,10 @@ extern "C" fn interrupt_only(_: libc::c_int) {}
 
 /// Once stopping: a SIGALRM every 100 ms from now on, so a write blocked on
 /// a stalled reader returns and the writer can see its grace run out.
+/// Called from the stop signal's handler: `setitimer` is one system call
+/// that takes no lock, and with these valid arguments it cannot fail, so it
+/// leaves `errno` alone. (`alarm` would share this timer and fire once, a
+/// whole second later.)
 fn wake_blocked_writes() {
     let every = libc::timeval {
         tv_sec: 0,
@@ -140,7 +153,9 @@ pub fn run(output: Option<&str>) -> Result<(), String> {
         slots: Slots::default(),
         held: Vec::with_capacity(ppm::encoded_len(constraints.width, constraints.height)),
         scratch: vec![0; buffers.frame_len],
-        writer: Writer::new(writer::GRACE, wake_blocked_writes),
+        writer: Writer::new(writer::GRACE),
+        held_fresh: false,
+        written: Written::default(),
     };
     let mut current = 0;
     let mut pending = Some(capture(&session, &qh, &buffers, current, constraints));
@@ -184,7 +199,7 @@ pub fn run(output: Option<&str>) -> Result<(), String> {
                     pending = Some(capture(&session, &qh, &buffers, current, constraints));
                 }
                 FrameEnd::Failed(frame::FailureReason::BufferConstraints) => {
-                    break Err(RESIZED.into());
+                    break Err(rejected_buffer(recorder.format_dropped, constraints.format));
                 }
                 FrameEnd::Failed(_) => {
                     break Err("the compositor stopped the capture session".into());
@@ -205,22 +220,36 @@ pub fn run(output: Option<&str>) -> Result<(), String> {
     if !recorder.lost {
         let _ = conn.flush();
     }
-    report(stream.slots.stats(), constraints);
+    report(stream.written, stream.slots.stats().hitches, constraints);
     result
 }
 
-/// One line on stderr: what the recording holds. A hitch is a frame that
-/// came one to three slots after the one before (see [`Stats`]): on a
-/// moving screen, the stutter a slow machine shows.
-fn report(stats: Stats, constraints: Constraints) {
+/// Why the compositor refused a capture buffer the recording sized and
+/// formatted from its constraints. A size change never gets here: its
+/// constraint batch arrives first and stops the recording as [`RESIZED`].
+fn rejected_buffer(format_dropped: bool, format: wl_shm::Format) -> String {
+    if format_dropped {
+        format!(
+            "the compositor no longer accepts the recording's pixel format ({format:?}); recording stopped"
+        )
+    } else {
+        "the compositor rejected the capture buffer; recording stopped".into()
+    }
+}
+
+/// One line on stderr: what reached the reader, counted in whole frames.
+/// A hitch is a frame that came one to three slots after the one before
+/// (see [`slots::Stats`]): on a moving screen, the stutter a slow machine
+/// shows.
+fn report(written: Written, hitches: u64, constraints: Constraints) {
     scootctl::output::warn(format_args!(
         "scoot record: wrote {} frames of {}x{} at 60 fps: {} fresh, {} repeated, {} hitches",
-        stats.fresh + stats.repeated,
+        written.fresh + written.repeated,
         constraints.width,
         constraints.height,
-        stats.fresh,
-        stats.repeated,
-        stats.hitches
+        written.fresh,
+        written.repeated,
+        hitches
     ));
 }
 
@@ -355,14 +384,35 @@ struct Stream {
     /// Where a captured buffer is read into before encoding.
     scratch: Vec<u8>,
     writer: Writer,
+    /// Whether the held frame has yet to reach the reader whole.
+    held_fresh: bool,
+    written: Written,
+}
+
+/// The whole frames that reached the reader: the first write of each held
+/// frame, and the writes that repeated one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Written {
+    fresh: u64,
+    repeated: u64,
 }
 
 impl Stream {
     /// Writes the held frame `count` times, unless the stream is over (see
     /// [`writer`]).
-    fn write_held(&mut self, out: &mut std::fs::File, count: u64) {
+    fn write_held(&mut self, out: &mut impl Write, count: u64) {
         let stop = || STOP.load(Ordering::Relaxed);
-        self.writer.write(out, &self.held, count, &stop);
+        let whole = self.writer.write(out, &self.held, count, &stop);
+        if whole == 0 {
+            return;
+        }
+        if self.held_fresh {
+            self.written.fresh += 1;
+            self.written.repeated += whole - 1;
+            self.held_fresh = false;
+        } else {
+            self.written.repeated += whole;
+        }
     }
 
     /// Reads buffer `index` and holds it as the frame to write next.
@@ -374,6 +424,7 @@ impl Stream {
         if !ppm::encode(&self.scratch, c.width, c.height, &mut self.held) {
             return Err("a captured frame was shorter than its size".into());
         }
+        self.held_fresh = true;
         Ok(())
     }
 }
@@ -491,6 +542,9 @@ enum Batch {
     /// on its own, but a smaller one still accepts the old buffers and fills
     /// their top-left corner, so this has to stop the recording itself.
     Resized,
+    /// A later batch at the size being recorded that no longer lists the
+    /// recording's format: the next frame fails, and this says why.
+    FormatDropped,
     /// A first batch with no size or no format this can convert.
     Unusable,
 }
@@ -503,6 +557,10 @@ fn settle_batch(
     if let Some(recording) = recording {
         return match size {
             Some(size) if size != (recording.width, recording.height) => Batch::Resized,
+            // A batch that names no formats says nothing about them.
+            _ if !formats.is_empty() && !formats.contains(&recording.format) => {
+                Batch::FormatDropped
+            }
             _ => Batch::Unchanged,
         };
     }
@@ -542,6 +600,8 @@ struct Recorder {
     stopped: bool,
     /// A later batch named another size: the recording stops.
     resized: bool,
+    /// The latest batch no longer lists the recording's format.
+    format_dropped: bool,
     /// The connection to the compositor failed, so nothing more is sent.
     lost: bool,
     /// The outstanding frame's stamp and outcome.
@@ -597,7 +657,8 @@ impl Dispatch<session::ExtImageCopyCaptureSessionV1, ()> for Recorder {
                 // wants. Argb8888 carries the same bytes in the same order.
                 match settle_batch(recorder.size, &recorder.formats, recorder.constraints) {
                     Batch::First(constraints) => recorder.constraints = Some(constraints),
-                    Batch::Unchanged => {}
+                    Batch::Unchanged => recorder.format_dropped = false,
+                    Batch::FormatDropped => recorder.format_dropped = true,
                     Batch::Resized => recorder.resized = true,
                     Batch::Unusable => recorder.stopped = true,
                 }

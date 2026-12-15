@@ -5,8 +5,9 @@
 //! recorder blocked on a reader that stopped draining would ignore SIGINT
 //! for as long as the reader stalls. Here a stop lets the frame being
 //! written finish, so the stream does not end mid-image, for at most
-//! [`GRACE`]: the caller's wake-up timer interrupts a blocked write, and
-//! once the grace has run out the stream is over.
+//! [`GRACE`]: the wake-up timer the stop signal arms interrupts a blocked
+//! write, and once the grace has run out the stream is over, even if that
+//! cuts the frame being written short.
 
 use std::io::{ErrorKind, Write};
 use std::time::{Duration, Instant};
@@ -19,19 +20,16 @@ pub struct Writer {
     grace: Duration,
     /// When the writer first saw the stop.
     stop_seen: Option<Instant>,
-    /// Arms a timer that interrupts blocked writes, called once on stop.
-    wake_up: fn(),
     /// Whether the stream is over: the reader went, or the stop's grace ran
     /// out.
     closed: bool,
 }
 
 impl Writer {
-    pub fn new(grace: Duration, wake_up: fn()) -> Self {
+    pub fn new(grace: Duration) -> Self {
         Self {
             grace,
             stop_seen: None,
-            wake_up,
             closed: false,
         }
     }
@@ -40,18 +38,20 @@ impl Writer {
         self.closed
     }
 
-    /// Writes `frame` `count` times, or fewer if the stream ends. `stop`
-    /// says whether a stop has been asked for, read before every write.
+    /// Writes `frame` `count` times, or fewer if the stream ends, and says
+    /// how many whole frames reached `out`. `stop` says whether a stop has
+    /// been asked for, read before every write.
     pub fn write(
         &mut self,
         out: &mut impl Write,
         frame: &[u8],
         count: u64,
         stop: &dyn Fn() -> bool,
-    ) {
+    ) -> u64 {
+        let mut whole = 0;
         for _ in 0..count {
             if self.closed || frame.is_empty() {
-                return;
+                return whole;
             }
             if stop() {
                 // Within the grace the slots still due are written, so a
@@ -59,43 +59,47 @@ impl Writer {
                 self.note_stop();
                 if self.grace_over() {
                     self.closed = true;
-                    return;
+                    return whole;
                 }
             }
-            self.write_frame(out, frame, stop);
+            if self.write_frame(out, frame, stop) {
+                whole += 1;
+            }
         }
+        whole
     }
 
-    fn write_frame(&mut self, out: &mut impl Write, frame: &[u8], stop: &dyn Fn() -> bool) {
+    /// Writes one frame; says whether all of it reached `out`.
+    fn write_frame(&mut self, out: &mut impl Write, frame: &[u8], stop: &dyn Fn() -> bool) -> bool {
         let mut rest = frame;
         while !rest.is_empty() {
             match out.write(rest) {
                 Ok(0) => {
                     self.closed = true;
-                    return;
+                    return false;
                 }
                 Ok(written) => rest = &rest[written..],
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 Err(_) => {
                     // EPIPE: the reader is done.
                     self.closed = true;
-                    return;
+                    return false;
                 }
             }
             if !rest.is_empty() && stop() {
                 self.note_stop();
                 if self.grace_over() {
                     self.closed = true;
-                    return;
+                    return false;
                 }
             }
         }
+        true
     }
 
     fn note_stop(&mut self) {
         if self.stop_seen.is_none() {
             self.stop_seen = Some(Instant::now());
-            (self.wake_up)();
         }
     }
 

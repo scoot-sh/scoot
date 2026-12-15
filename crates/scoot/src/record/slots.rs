@@ -20,8 +20,9 @@ use std::time::Duration;
 #[cfg(test)]
 mod tests;
 
-/// What a recording wrote: slots that showed a frame for the first time,
-/// and slots that repeated the one before.
+/// The slots a recording filled: those that showed a frame for the first
+/// time, and those that repeated the one before. This is the plan; the
+/// summary counts what the writer actually got to the reader.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub fresh: u64,
