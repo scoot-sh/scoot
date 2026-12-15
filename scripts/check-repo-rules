@@ -18,6 +18,9 @@
   `scoot_rt::test_support::write_executable`, or one-process `cargo test`
   can fail to run the file "Text file busy" (see CLAUDE.md). A function
   whose file is never run says so with `// repo-rules: not-run`.
+- No real home directory (`/home/<name>`, `/Users/<name>`) in a committed
+  text file: write a generic one such as /home/user. A few files name the
+  author on purpose and are exempt.
 
 Usage: scripts/check-repo-rules [repo-root]
 """
@@ -74,6 +77,20 @@ TEST_EXECUTABLE_ALLOWED = {
     # Stubs for the PATH scan, which reads their mode and never runs them.
     ("crates/scootlaunch/src/run/tests.rs", "write_exe"),
 }
+
+# An absolute home directory, bare, in a file:// URL or under /var/home
+# (Fedora Atomic), but not one under a variable ($RT/home/...) or ~/; and
+# the names that stand for nobody in particular.
+HOME_PATH = re.compile(
+    r"(?:(?<![\w.}/~-])|(?<=file://))(?:/var)?/(?:home|Users)/([A-Za-z][\w.-]*)"
+)
+GENERIC_HOME_NAMES = frozenset(
+    "user users dev runner you me u a o alice bob guest testuser test demo "
+    "example admin name username nixos ubuntu vagrant shared linuxbrew".split()
+)
+GENERIC_HOME_PREFIXES = ("scoot",)
+# Files that name the author on purpose.
+HOME_PATH_ALLOWED = frozenset(("LICENSE", "packaging/deb/deb-meta.py", "vm/authorized_keys"))
 
 NIXPKGS_REV = re.compile(r"NixOS/nixpkgs[/?](?:rev=)?([0-9a-f]{40})")
 
@@ -334,6 +351,24 @@ def check_test_executables(root, paths):
                 )
 
 
+def is_generic_home(name):
+    name = name.lower().rstrip(".")
+    return name in GENERIC_HOME_NAMES or name.startswith(GENERIC_HOME_PREFIXES)
+
+
+def check_home_paths(root, paths):
+    # The message leaves the name out: the log should not repeat it.
+    for path in paths:
+        if path in HOME_PATH_ALLOWED:
+            continue
+        text = read_text(root, path)
+        if text is None:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if any(not is_generic_home(m) for m in HOME_PATH.findall(line)):
+                yield f"{path}:{n}: a home directory names a real user; write /home/user"
+
+
 def problems(root):
     paths = tracked(root)
     yield from check_color_spelling(root, paths)
@@ -343,6 +378,7 @@ def problems(root):
     yield from check_ci_ok(root)
     yield from check_notice_licenses(root, paths)
     yield from check_test_executables(root, paths)
+    yield from check_home_paths(root, paths)
 
 
 def main():

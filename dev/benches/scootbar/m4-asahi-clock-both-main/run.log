@@ -1,4 +1,4 @@
-warning: $HOME ('/home/steve') is not owned by you, falling back to the one defined in the 'passwd' file ('/root')
+warning: $HOME ('/home/user') is not owned by you, falling back to the one defined in the 'passwd' file ('/root')
 [04:16:24] scoot scootbar startup r1 ok {'latency_ms': 24.09}
 [04:16:24] scoot scootbar startup r2 ok {'latency_ms': 29.77}
 [04:16:24] scoot scootbar startup r3 ok {'latency_ms': 36.45}
