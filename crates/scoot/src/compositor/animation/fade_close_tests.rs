@@ -13,6 +13,9 @@
 //!   transparent (no fully-opaque pixel), then opaque once it lands;
 //! - destroying the toplevel and its surface (what foot does on close)
 //!   leaves no fade behind and the pixels snap to background.
+//! - a fade that ends between a frame's draw and the render loop's upkeep
+//!   still gets one more frame, drawn fully opaque; one already over when
+//!   drawn lands in that frame and owes no other.
 //!
 //! The second test fails against the close-fade design (the close retains
 //! a fade entry that only prunes a `duration` later); it passes with the
@@ -296,5 +299,62 @@ fn a_close_snaps_with_no_fade_left_behind() {
     assert!(
         !contains(&fixture.render(), RED_BGRA),
         "the closed window must be gone from the framebuffer immediately"
+    );
+}
+
+/// Backdates the one open fade so that, by the wall clock, it ended a second
+/// ago, and returns the frame clock at which it ends. The frame clock alone
+/// then decides whether it is still in flight: no sleeps.
+fn backdate_open_fade(fixture: &mut Fixture) -> Instant {
+    let fade = fixture.state.fades.first_mut().expect("an open fade");
+    fade.start = Instant::now()
+        .checked_sub(fade.duration + Duration::from_secs(1))
+        .expect("an instant that far back");
+    fade.start + fade.duration
+}
+
+#[test]
+fn a_fade_that_ends_between_draw_and_upkeep_still_draws_its_landed_frame() {
+    // The interleaving: the frame draws the window mid-fade, then the fade
+    // ends before the render loop's upkeep decides whether another frame is
+    // owed. Here the frame draws halfway through while the wall clock is
+    // already past the end.
+    let mut fixture = Fixture::start();
+    fixture.run(Step::MapWindow);
+    let end = backdate_open_fade(&mut fixture);
+    fixture.state.request_render();
+    fixture.state.render_at(end - FADE / 2);
+    assert!(
+        !contains(&fixture.pixels(), RED_BGRA),
+        "precondition: the frame drew the window mid-fade"
+    );
+    assert!(
+        fixture.state.needs_render,
+        "a fade drawn mid-flight must owe the frame that lands it"
+    );
+    // The frame timer's next tick, with nothing else asking for a frame.
+    fixture.state.render_at(end);
+    assert!(
+        contains(&fixture.pixels(), RED_BGRA),
+        "the landed frame must draw the window fully opaque"
+    );
+    assert!(fixture.state.fades.is_empty(), "the landed fade is dropped");
+}
+
+#[test]
+fn a_fade_already_over_when_drawn_lands_in_that_frame_and_idles() {
+    let mut fixture = Fixture::start();
+    fixture.run(Step::MapWindow);
+    let end = backdate_open_fade(&mut fixture);
+    fixture.state.request_render();
+    fixture.state.render_at(end + Duration::from_millis(1));
+    assert!(
+        contains(&fixture.pixels(), RED_BGRA),
+        "a frame drawn past the fade's end draws the window fully opaque"
+    );
+    assert!(fixture.state.fades.is_empty(), "and drops the fade");
+    assert!(
+        !fixture.state.needs_render,
+        "a frame that drew the landed fade owes no other: the compositor idles"
     );
 }

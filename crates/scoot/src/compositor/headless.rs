@@ -27,6 +27,8 @@ use super::tty::Tty;
 /// for. Printed, not asserted -- see the module's own doc.
 #[cfg(test)]
 mod bench;
+#[cfg(test)]
+mod frame_clock_tests;
 
 /// How often a changed screen is redrawn, while there's something to redraw.
 ///
@@ -501,6 +503,18 @@ fn set_mode(
 impl State {
     /// Draws a frame, if anything changed since the last one.
     pub fn render(&mut self) {
+        self.render_at(Instant::now());
+    }
+
+    /// [`State::render`] on a frame clock of `now`: the one moment the whole
+    /// frame happens at. The chrome fade, every output's draw (fade alpha,
+    /// slide and workspace positions, the swipe's shift), the swipe settle
+    /// and the upkeep that drops landed animations all read this `now`, so an
+    /// animation is only ever dropped by a frame that drew it landed. A
+    /// second clock read after the draw is exactly what let a fade that ended
+    /// between the draw and the upkeep be dropped with its last frame still
+    /// mid-fade, and nothing left to draw it opaque.
+    pub(crate) fn render_at(&mut self, now: Instant) {
         // Applies at most one queued `--nested` host resize per frame, before the
         // clean-screen early return so it is acted on even when nothing else is dirty.
         super::nested::Host::drain_pending_resize(self);
@@ -566,7 +580,7 @@ impl State {
         }
         // Stepped once per frame before any output gathers its rings, so every output
         // draws the same colors.
-        self.advance_chrome_fade(std::time::Instant::now());
+        self.advance_chrome_fade(now);
         // Arranged once per frame and shared by every output: the arrangement depends
         // only on the core's layout inputs, never per-output ones, and the frame path
         // never mutates the world. Skipped while locked, since no window is drawn then.
@@ -613,8 +627,14 @@ impl State {
                 self.needs_render = false;
                 scene = std::mem::take(&mut self.scene_dirty);
             }
-            let frame =
-                render::draw_frame(self, &mut backend, &output, locked, arrangement.as_ref());
+            let frame = render::draw_frame(
+                self,
+                &mut backend,
+                &output,
+                locked,
+                arrangement.as_ref(),
+                now,
+            );
             self.put_backend(id, backend);
             // Bumped only when pixels moved and something other than the cursor asked for
             // the frame; `screencopy.rs` reads it as "has the scene moved since the last
@@ -660,8 +680,13 @@ impl State {
                     // Recorded per output (each head numbers its own flips). With several outputs,
                     // one still showing a placeholder for an undrawn lock surface records nothing.
                     let blocked = count > 1 && self.session_lock_output_blocks(&output);
-                    let now = Instant::now();
-                    if !blocked && self.session_lock.await_vblank(id, frame.blank_seq, now) {
+                    // The lock's deadline runs on the wall clock, not the frame clock.
+                    let drawn_at = Instant::now();
+                    if !blocked
+                        && self
+                            .session_lock
+                            .await_vblank(id, frame.blank_seq, drawn_at)
+                    {
                         self.arm_blank_fallback();
                     }
                 } else if self.host.is_some() && self.session_lock.awaiting_blank() {
@@ -781,7 +806,7 @@ impl State {
         // Slides, open fades and swipe settles keep the dirty flag set while they run,
         // so the frame timer re-arms; the compositor idles once they land. While locked
         // nothing draws, so they snap.
-        if self.gesture_tick() {
+        if self.gesture_tick(now) {
             self.needs_render = true;
         }
         if self.chrome_fade.is_some() {
@@ -806,7 +831,6 @@ impl State {
             || !self.viewport_slides.is_empty()
             || !self.fades.is_empty()
         {
-            let now = std::time::Instant::now();
             self.prune_slides(now);
             if self.animation_in_flight(now) {
                 self.needs_render = true;

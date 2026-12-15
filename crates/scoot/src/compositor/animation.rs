@@ -16,10 +16,10 @@
 //!
 //! # Time source
 //!
-//! Monotonic frame-clock time (`Instant::now()` sampled on the frame tick and
-//! on `apply()`), never a separate timer thread. A late frame jumps its
-//! progress forward (frames are skipped, never queued); a frame past its
-//! deadline snaps to the target immediately.
+//! Monotonic frame-clock time (`Instant::now()` sampled once per frame by
+//! `State::render`, and on `apply()`), never a separate timer thread. A late
+//! frame jumps its progress forward (frames are skipped, never queued); a
+//! frame past its deadline snaps to the target immediately.
 //!
 //! # Easing
 //!
@@ -655,7 +655,9 @@ impl State {
             || fades_in_flight(&self.fades, now)
     }
 
-    /// Prunes slides and fades that reached their target. Call after a frame draws.
+    /// Prunes slides and fades that reached their target. Call after a frame
+    /// draws, with the `now` that frame drew at: a later clock could drop an
+    /// animation the frame showed mid-flight, leaving that frame on screen.
     pub(crate) fn prune_slides(&mut self, now: Instant) {
         prune_finished(&mut self.slides, now);
         prune_finished_viewports(&mut self.viewport_slides, now);
