@@ -79,6 +79,12 @@ without the lab, so `/lab/` is a dead link under `pnpm preview`; use the
 Nix build to see both. The lab's own gates are in
 [`lab/README.md`](../lab/README.md#hosted-at-lab).
 
+The package declares MIT, the shipped looks' wallpaper licences and the
+Unsplash License of the evergreen screenshots (`NOTICE`), so nixpkgs
+counts it unfree. The flake builds it from a package set that allows that
+one licence (`nix/lib/allow-unsplash-only.nix`), so `nix build .#docs-site`
+needs no `allowUnfree`; any other unfree licence is still refused.
+
 ## The domain
 
 `DEPLOY_TARGET` in `astro.config.mjs` sets `site` and `base` together:
