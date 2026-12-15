@@ -14,6 +14,9 @@
   one exception is a site/ screenshot of an add-on look, whose file name
   starts with the name of a look under addons/looks/ (the docs site shows
   evergreen's on purpose).
+- No real home directory (`/home/<name>`, `/Users/<name>`) in a committed
+  text file: write a generic one such as /home/user. A few files name the
+  author on purpose and are exempt.
 - Each pnpmDeps hash pin (nix/docs-site.nix, nix/design-lab.nix) has a
   `# pnpm-lock sha256: <sha>` record directly above it that matches its
   lockfile (site/ or lab/pnpm-lock.yaml), so a lockfile changed without a
@@ -49,6 +52,20 @@ UNSPLASH_LICENSE = re.compile(
     r"Unsplash[\s-]+Licen[cs]e|unsplash\.com/licen[cs]e", re.IGNORECASE
 )
 FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
+
+# An absolute home directory, bare, in a file:// URL or under /var/home
+# (Fedora Atomic), but not one under a variable ($RT/home/...) or ~/; and
+# the names that stand for nobody in particular.
+HOME_PATH = re.compile(
+    r"(?:(?<![\w.}/~-])|(?<=file://))(?:/var)?/(?:home|Users)/([A-Za-z][\w.-]*)"
+)
+GENERIC_HOME_NAMES = frozenset(
+    "user users dev runner you me u a o alice bob guest testuser test demo "
+    "example admin name username nixos ubuntu vagrant shared linuxbrew".split()
+)
+GENERIC_HOME_PREFIXES = ("scoot",)
+# Files that name the author on purpose.
+HOME_PATH_ALLOWED = frozenset(("LICENSE", "packaging/deb/deb-meta.py", "vm/authorized_keys"))
 
 # Each pnpmDeps pin, the lockfile it vendors, and the record of that
 # lockfile's sha256 that scripts/update-pnpm-deps-hash writes above the pin.
@@ -204,6 +221,24 @@ def check_notice_licenses(root, paths):
             )
 
 
+def is_generic_home(name):
+    name = name.lower().rstrip(".")
+    return name in GENERIC_HOME_NAMES or name.startswith(GENERIC_HOME_PREFIXES)
+
+
+def check_home_paths(root, paths):
+    # The message leaves the name out: the log should not repeat it.
+    for path in paths:
+        if path in HOME_PATH_ALLOWED:
+            continue
+        text = read_text(root, path)
+        if text is None:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if any(not is_generic_home(m) for m in HOME_PATH.findall(line)):
+                yield f"{path}:{n}: a home directory names a real user; write /home/user"
+
+
 def check_pnpm_pins(root):
     for pin, lockfile in PNPM_PINS:
         text = read_text(root, pin)
@@ -242,6 +277,7 @@ def problems(root):
     yield from check_devenv_claude(root)
     yield from check_ci_ok(root)
     yield from check_notice_licenses(root, paths)
+    yield from check_home_paths(root, paths)
     yield from check_pnpm_pins(root)
 
 

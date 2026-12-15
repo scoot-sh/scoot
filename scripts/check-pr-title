@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Check a pull request's title against the paths it changes.
+
+A squash merge makes the title the commit, and release-plz builds the
+changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
+
+- Fail when the title is not `type(scope, ...)!: summary` with a type from
+  CLAUDE.md's list.
+- Fail when a crate whose non-test files changed is missing from the scope.
+  The scope names the package (`name` in crates/<dir>/Cargo.toml), not the
+  directory. A crate touched only by its tests may be left out: files under
+  a `tests` directory, `tests.rs`, `*_tests.rs`, and the crate's top-level
+  `benches/` and `fuzz/`.
+- Warn, never fail, when an area that is not a crate is missing from the
+  scope (nix/ and flake.* -> nix, .github/ -> ci, site/ and docs/ -> docs,
+  .claude/ -> claude), and on a scope that is neither a package nor one of
+  nix, ci, docs, deps, claude and lab.
+
+The title is untrusted input, so it never comes from the command line:
+
+- On a PR, the PR's current title from the API when PR_NUMBER and
+  GITHUB_REPOSITORY are set (a re-run replays its event's old title),
+  else the TITLE environment variable.
+- With --head-commit (the merge queue), the subject of HEAD, the squash
+  commit that will land, without its trailing ` (#N)`.
+
+The changed paths come one per line on stdin. Run from the repository root.
+
+    git diff --name-only --no-renames HEAD^1 HEAD | TITLE="fix(scoot): x" scripts/check-pr-title
+"""
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+TYPES = ("feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore")
+EXTRA_SCOPES = ("nix", "ci", "docs", "deps", "claude", "lab")
+TITLE_RE = re.compile(r"(?P<type>[A-Za-z]+)(?:\((?P<scope>[^()]*)\))?!?: \S.*")
+
+# Areas that are not crates: (prefix or exact path, scope). Only warned on.
+AREAS = (
+    ("nix/", "nix"),
+    ("flake.", "nix"),
+    (".github/", "ci"),
+    ("site/", "docs"),
+    ("docs/", "docs"),
+    (".claude/", "claude"),
+)
+
+# GitHub appends the PR number to a squash commit's subject.
+PR_SUFFIX = re.compile(r" \(#\d+\)$")
+
+
+def package_names(root):
+    """Map each crates/<dir> holding a Cargo.toml to its package name."""
+    names = {}
+    for manifest in sorted((Path(root) / "crates").glob("*/Cargo.toml")):
+        try:
+            name = tomllib.loads(manifest.read_text())["package"]["name"]
+        except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
+            name = manifest.parent.name
+        names[manifest.parent.name] = name
+    return names
+
+
+def is_test_path(inside):
+    """Whether a path inside a crate (relative to the crate) is test code."""
+    parts = inside.split("/")
+    if parts[0] in ("benches", "fuzz"):
+        return True
+    if "tests" in parts[:-1]:
+        return True
+    leaf = parts[-1]
+    return leaf == "tests.rs" or leaf.endswith("_tests.rs")
+
+
+def check(title, paths, root):
+    """Return (errors, warnings) for a title and its changed paths."""
+    errors, warnings = [], []
+    match = TITLE_RE.fullmatch(title)
+    if not match:
+        errors.append(
+            "the title is not a Conventional Commit, `type(scope): summary` "
+            f"with one space after the colon: {title!r}"
+        )
+        return errors, warnings
+    kind = match.group("type")
+    if kind not in TYPES:
+        errors.append(f"`{kind}` is not a commit type; use one of {', '.join(TYPES)}")
+    scope = match.group("scope")
+    scopes = [] if scope is None else [s.strip() for s in scope.split(",")]
+    if "" in scopes:
+        errors.append(f"the scope has an empty entry: ({scope})")
+        return errors, warnings
+
+    names = package_names(root)
+    missing_crates, missing_areas = set(), set()
+    for path in paths:
+        if path.startswith("crates/"):
+            rest = path[len("crates/"):]
+            if "/" not in rest:
+                continue  # a file directly under crates/, not a crate
+            directory, inside = rest.split("/", 1)
+            if is_test_path(inside):
+                continue
+            package = names.get(directory, directory)
+            if package not in scopes:
+                missing_crates.add(package)
+            continue
+        for prefix, area in AREAS:
+            if path.startswith(prefix) and area not in scopes:
+                missing_areas.add(area)
+
+    if missing_crates:
+        listed = ", ".join(f"`{c}`" for c in sorted(missing_crates))
+        errors.append(
+            f"the scope leaves out {listed}, whose non-test files this PR changes; "
+            "the changelog files the change under its scope"
+        )
+    if missing_areas:
+        listed = ", ".join(f"`{a}`" for a in sorted(missing_areas))
+        warnings.append(f"the scope could name {listed} too, for the other areas this PR changes")
+    known = set(names.values()) | set(EXTRA_SCOPES)
+    unknown = [s for s in scopes if s not in known]
+    if unknown:
+        listed = ", ".join(f"`{s}`" for s in unknown)
+        verb = "is" if len(unknown) == 1 else "are"
+        warnings.append(
+            f"{listed} {verb} neither a package under crates/ nor one of {', '.join(EXTRA_SCOPES)}"
+        )
+    return errors, warnings
+
+
+def fetch_title(repo, number):
+    return subprocess.run(
+        ["gh", "api", f"repos/{repo}/pulls/{number}", "--jq", ".title"],
+        check=True, capture_output=True, text=True,
+    ).stdout.removesuffix("\n")
+
+
+def current_title(env, fetch):
+    """The PR's title now, from the API when PR_NUMBER is set, else TITLE.
+
+    A re-run replays its event, whose title may be one the PR no longer has;
+    the API gives the current one. TITLE (the event's) is the fallback.
+    """
+    number, repo = env.get("PR_NUMBER", ""), env.get("GITHUB_REPOSITORY", "")
+    if number.isdigit() and repo:
+        try:
+            return fetch(repo, number)
+        except (subprocess.CalledProcessError, OSError) as err:
+            detail = getattr(err, "stderr", None) or err
+            reason = escape(str(detail))
+            print(f"::notice title=PR title::using the event's title, the API failed: {reason}")
+    return env.get("TITLE")
+
+
+def escape(text):
+    """Keep untrusted text from ending a workflow command or starting another."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def squash_title(subject):
+    """A squash commit's subject without the ` (#N)` GitHub appends."""
+    return PR_SUFFIX.sub("", subject.rstrip("\n"))
+
+
+def head_subject():
+    return subprocess.run(
+        ["git", "log", "-1", "--format=%s", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout
+
+
+def main(argv):
+    args = argv[1:]
+    if args == ["--head-commit"]:
+        title = squash_title(head_subject())
+    elif not args:
+        title = current_title(os.environ, fetch_title)
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if title is None:
+        print("::error title=PR title::TITLE is not set")
+        return 2
+    paths = [line for line in sys.stdin.read().splitlines() if line]
+    errors, warnings = check(title, paths, Path.cwd())
+    print(f"title: {escape(title)}")
+    for warning in warnings:
+        print(f"::warning title=PR title::{escape(warning)}")
+    for error in errors:
+        print(f"::error title=PR title::{escape(error)}")
+    if errors and args:
+        print(
+            "::error title=PR title::this is the queued squash commit's subject: retitle the PR "
+            "(a one-commit PR takes its commit's subject instead) and queue it again"
+        )
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

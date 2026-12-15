@@ -980,6 +980,45 @@ jobs:
       - name: The fuzz lockfile check's own tests
         run: python3 scripts/test_check_fuzz_locks.py
 
+  # The squash commit's subject is the changelog entry, filed by scope: it
+  # must use a commit type from CLAUDE.md and name every crate whose
+  # non-test code changes (scripts/check-pr-title). On a PR it checks the
+  # PR's current title; in the merge queue, the subject of the queued
+  # commit itself, which is what lands, so a retitle after the last push
+  # is still caught. Seconds of python and no build, like repo-rules, so it
+  # is not gated on the changed paths; pushes, dispatches and the nightly
+  # skip it, which ci-ok counts as passing.
+  pr-title:
+    name: PR title names what it changes
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # Depth 2: HEAD^1..HEAD is the PR (the merge commit's first parent is
+      # the base) or, in the queue, this PR's squash commit alone.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: The check's own tests
+        run: python3 scripts/test_check_pr_title.py
+      - name: Check the title against the changed paths
+        # bash runs with pipefail: a failed git diff must fail the step.
+        shell: bash
+        env:
+          # Untrusted input: only ever in env, never in `run:`.
+          TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | scripts/check-pr-title --head-commit
+          else
+            git diff --name-only --no-renames HEAD^1 HEAD | scripts/check-pr-title
+          fi
+
   # The promo script (scripts/promo-shots.sh): a real run needs nix and
   # minutes, but its refusals, sets, config merge, tour stitch and
   # process-list check are seconds of python. The same job tests
@@ -3353,6 +3392,7 @@ jobs:
       - changes
       - release-plz-crates
       - repo-rules
+      - pr-title
       - promo
       - session-harness
       - docs-site
