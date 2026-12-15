@@ -9,7 +9,6 @@
 mod harness;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -60,7 +59,7 @@ fn fixture(root: &Path, record: Option<(&str, Option<&str>)>, fail: &str) -> Fix
     let bin = root.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let log = root.join("applies.log");
-    fs::write(
+    scoot_rt::test_support::write_executable(
         bin.join("scoot"),
         format!(
             "#!/bin/sh\necho \"$*\" >> '{}'\ncase \" $* \" in *\" {fail} \"*) echo \"error: cannot apply \\`$3\\`: refused\" >&2; exit 1 ;; esac\nexit 0\n",
@@ -68,7 +67,6 @@ fn fixture(root: &Path, record: Option<(&str, Option<&str>)>, fail: &str) -> Fix
         ),
     )
     .unwrap();
-    fs::set_permissions(bin.join("scoot"), fs::Permissions::from_mode(0o755)).unwrap();
     Fixture {
         looks,
         state,
@@ -434,7 +432,7 @@ fn slow_sampler(f: &Fixture, refuse: bool) -> PathBuf {
     } else {
         "printf 'P6\\n2 2\\n255\\n'; printf '\\001\\002\\003\\001\\002\\003\\001\\002\\003\\001\\002\\003'".to_owned()
     };
-    fs::write(
+    scoot_rt::test_support::write_executable(
         f.bin.join("scootbg"),
         format!(
             "#!/bin/sh\ni=0\nwhile [ ! -e '{}' ] && [ $i -lt 200 ]; do i=$((i + 1)); sleep 0.1; done\n{tail}\n",
@@ -442,7 +440,6 @@ fn slow_sampler(f: &Fixture, refuse: bool) -> PathBuf {
         ),
     )
     .unwrap();
-    fs::set_permissions(f.bin.join("scootbg"), fs::Permissions::from_mode(0o755)).unwrap();
     release
 }
 
@@ -538,7 +535,7 @@ fn with_no_sampler_or_no_image_the_thumbnails_are_drawn_at_once() {
 fn holding_apply(f: &Fixture, look: &str) -> (PathBuf, PathBuf) {
     let held = f.bin.join("held");
     let release = f.bin.join("release");
-    fs::write(
+    scoot_rt::test_support::write_executable(
         f.bin.join("scoot"),
         format!(
             "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \" $* \" in *\" {look} \"*)\n: > '{held}'\ni=0\nwhile [ ! -e '{release}' ] && [ $i -lt 200 ]; do i=$((i + 1)); sleep 0.1; done\necho \"done $3\" >> '{log}' ;;\nesac\nexit 0\n",
@@ -548,7 +545,6 @@ fn holding_apply(f: &Fixture, look: &str) -> (PathBuf, PathBuf) {
         ),
     )
     .unwrap();
-    fs::set_permissions(f.bin.join("scoot"), fs::Permissions::from_mode(0o755)).unwrap();
     (held, release)
 }
 

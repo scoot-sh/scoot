@@ -8,7 +8,6 @@
 
 use std::fs;
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -193,7 +192,7 @@ pub fn session_with_stubs(tag: &str, names: &[&str]) -> Option<(Session, PathBuf
     for name in names {
         let script = bins.join(format!("{name}.sh"));
         let marker = session.scratch.0.join(format!("{name}.launched"));
-        fs::write(
+        scoot_rt::test_support::write_executable(
             &script,
             format!(
                 "#!/bin/sh\necho \"$0 ${{XDG_ACTIVATION_TOKEN-unset}} ${{DESKTOP_STARTUP_ID-unset}} `pwd`\" >> {}\n",
@@ -201,7 +200,6 @@ pub fn session_with_stubs(tag: &str, names: &[&str]) -> Option<(Session, PathBuf
             ),
         )
         .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         // The working directory comes through too: the stub prints it.
         apps.push((
             format!("{name}.desktop"),

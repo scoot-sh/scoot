@@ -1048,6 +1048,7 @@ name = "scoot-rt"
 version = "0.8.1"
 dependencies = [
  "rustix 1.1.6",
+ "tempfile",
 ]
 
 [[package]]
@@ -1118,6 +1119,7 @@ dependencies = [
  "scoot-dbus",
  "scoot-ipc",
  "scoot-look",
+ "scoot-rt",
  "serde_json",
  "sha2",
  "tar",

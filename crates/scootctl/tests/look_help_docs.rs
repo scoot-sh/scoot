@@ -508,7 +508,7 @@ fn child_main() {
     // file and their own names, and every other family the way real
     // `fc-match` answers a missing one (a fallback file with a different
     // family), so the family comparison still refuses unknown fonts.
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         bin.join("fc-match"),
         format!(
             "#!/bin/sh\nfmt=\"$1\"\nfam=\"$2\"\ncase \"$fam\" in\n  \"DejaVu Sans\"|\"DejaVu Sans Mono\")\n    case \"$fmt\" in\n      *file*) printf '%s\\n' \"{font}\" ;;\n      *) printf '%s\\n' \"$fam\" ;;\n    esac\n    ;;\n  *)\n    case \"$fmt\" in\n      *file*) printf '%s\\n' \"{font}\" ;;\n      *) printf 'DejaVu Sans\\n' ;;\n    esac\n    ;;\nesac\n",
@@ -516,15 +516,6 @@ fn child_main() {
         ),
     )
     .expect("a stub fc-match");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut perms = std::fs::metadata(bin.join("fc-match"))
-            .expect("stub metadata")
-            .permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(bin.join("fc-match"), perms).expect("stub perms");
-    }
     std::fs::write(
         root.join("fonts.conf"),
         "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n  <selectfont>\n    <acceptfont>\n      <pattern><patelt name=\"family\"><string>DejaVu Sans</string></patelt></pattern>\n    </acceptfont>\n  </selectfont>\n</fontconfig>\n",

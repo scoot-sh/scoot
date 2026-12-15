@@ -259,7 +259,7 @@ fn stub_fc_match_dir(scratch: &Scratch) -> PathBuf {
     let dir = scratch.dir.join("bin");
     std::fs::create_dir_all(&dir).expect("a stub bin dir");
     let stub = dir.join("fc-match");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &stub,
         format!(
             r#"#!/bin/sh
@@ -284,12 +284,6 @@ esac
         ),
     )
     .expect("a stub fc-match");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("an executable stub");
-    }
     dir
 }
 

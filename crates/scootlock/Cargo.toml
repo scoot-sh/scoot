@@ -65,6 +65,9 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [dev-dependencies]
+# `write_executable` for the tests' stand-in scripts: written outside this
+# process, so a fork in another test thread cannot make them "Text file busy".
+scoot-rt = { workspace = true, features = ["test-support"] }
 # The headless-compositor harness the integration tests drive the locker
 # through: the same crate, with test support on. Never in the shipped binary.
 scootui = { path = "../scootui", features = ["entry", "locked-secret", "surfaces", "keyboard", "test-support"] }

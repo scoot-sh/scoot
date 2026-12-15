@@ -416,14 +416,13 @@ fn a_missing_git_is_a_clear_error_not_a_panic() {
 fn fake_git(dir: &Path, script: &str) -> PathBuf {
     let path = dir.join("fake-git");
     // Every stand-in answers the version check the runner makes first.
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &path,
         format!(
             "#!/bin/sh\ncase \"$1\" in --version) echo 'git version 2.45.0'; exit 0;; esac\n{script}\n"
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     path
 }
 
@@ -1027,8 +1026,8 @@ fn git_versions_parse_and_old_or_unreadable_ones_refuse() {
         ("garbage", "cannot tell which git"),
     ] {
         let bin = root.path().join("old-git");
-        std::fs::write(&bin, format!("#!/bin/sh\necho '{said}'\n")).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        scoot_rt::test_support::write_executable(&bin, format!("#!/bin/sh\necho '{said}'\n"))
+            .unwrap();
         let git = Git::for_test(bin, &["file"], 1 << 20, Duration::from_secs(5));
         let (result, base) = install(&git, "file:///x", root.path(), false);
         let error = result.unwrap_err();

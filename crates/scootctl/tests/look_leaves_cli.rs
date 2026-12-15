@@ -34,22 +34,13 @@ impl FakeBin {
         std::fs::create_dir_all(&out).expect("an out dir");
         for name in names {
             let out_sh = out.display().to_string();
-            std::fs::write(
+            scoot_rt::test_support::write_executable(
                 dir.join(name),
                 format!(
                     "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{out_sh}/argv-{name}\"\ncode=\"$(cat \"{out_sh}/exit-{name}\" 2>/dev/null || echo 0)\"\nexit \"$code\"\n"
                 ),
             )
             .expect("a fake");
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt as _;
-                let mut perms = std::fs::metadata(dir.join(name))
-                    .expect("fake metadata")
-                    .permissions();
-                perms.set_mode(0o755);
-                std::fs::set_permissions(dir.join(name), perms).expect("fake perms");
-            }
         }
         Self { dir, out }
     }
@@ -185,19 +176,13 @@ fn failing_daemons_are_named_errors() {
 fn stub_ps_table(bin: &std::path::Path, uid: u32, other: u32) {
     let own = std::process::id();
     let stub = bin.join("ps");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &stub,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \\\n  '    PID   UID COMMAND' \\\n  'not a process line' \\\n  \"2000000001 {uid} hx\" \\\n  \"2000000002 {uid} hx\" \\\n  \"{own} {uid} hx\" \\\n  \"2000000003 {uid} btop\" \\\n  \"2000000004 {uid} foot\" \\\n  \"2000000005 {other} hx\" \\\n  \"2000000006 {other} btop\" \\\n  \"2000000007 {uid} /nix/store/abc-helix-25.07.1/bin/hx\" \\\n  \"2000000008 {uid} hx-something\" \\\n  \"2000000009 {uid} .hx-wrapped\" \\\n  \"2000000010 {uid} .btop-wrapped\"\n"
         ),
     )
     .expect("a stub ps");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("an executable stub");
-    }
 }
 
 fn own_uid() -> u32 {
@@ -260,17 +245,11 @@ fn no_running_editor_is_a_count_of_zero() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a stub dir");
     let stub = dir.join("ps");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &stub,
         format!("#!/bin/sh\nprintf '%s\\n' '    PID   UID COMMAND' '2000000007 {uid} foot'\n"),
     )
     .expect("a stub ps");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("an executable stub");
-    }
     {
         let _guard = PATH_LOCK.lock().expect("the PATH lock");
         // Read inside the lock (as `with_path` does): outside, another
@@ -354,7 +333,8 @@ fn editor_signals_are_really_delivered() {
     // The capability probe: a copy under a probe name must report that
     // name as its comm, or no renamed sleeper can prove delivery here.
     let probe = dir.join("scoot-probe-sleeper");
-    std::fs::copy(&sleep, &probe).expect("a probe copy");
+    let sleep_bytes = std::fs::read(&sleep).expect("the sleep binary");
+    scoot_rt::test_support::write_executable(&probe, &sleep_bytes).expect("a probe copy");
     let mut probe_child = Command::new(&probe)
         .arg("30")
         .stdin(Stdio::null())
@@ -377,7 +357,7 @@ fn editor_signals_are_really_delivered() {
     let mut children = Vec::new();
     for name in ["hx", "btop"] {
         let dest = dir.join(name);
-        std::fs::copy(&sleep, &dest).expect("a named sleeper");
+        scoot_rt::test_support::write_executable(&dest, &sleep_bytes).expect("a named sleeper");
         let child = Command::new(&dest)
             .arg("30")
             .stdin(Stdio::null())
@@ -397,13 +377,7 @@ fn editor_signals_are_really_delivered() {
         uid,
     );
     let stub = dir.join("ps");
-    std::fs::write(&stub, table).expect("a stub ps");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("an executable stub");
-    }
+    scoot_rt::test_support::write_executable(&stub, table).expect("a stub ps");
     let old = std::env::var_os("PATH");
     let (hx_count, btop_count) = {
         // No second lock: `_path_guard` above already holds PATH_LOCK
@@ -468,13 +442,7 @@ fn a_table_past_the_pipe_buffer_still_reads() {
         write!(table, "  '{} {} hx'{}", 2000000000 + i, uid, cont).expect("a table line");
         table.push('\n');
     }
-    std::fs::write(&stub, table).expect("a stub ps");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("an executable stub");
-    }
+    scoot_rt::test_support::write_executable(&stub, table).expect("a stub ps");
     let count = {
         let _guard = PATH_LOCK.lock().expect("the PATH lock");
         // Read inside the lock: outside, another test's body PATH could

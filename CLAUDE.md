@@ -112,6 +112,10 @@ scootbar and scootbg: `crates/scootbar/TESTING.md`,
   `cargo test` only on main, nightly and dispatch. A red main or nightly on
   a commit whose PR was green is a shared-process bug in what landed, not a
   flake; `cargo test` on the branch reproduces it.
+- A test that writes a script or binary and then runs it writes it with
+  `scoot_rt::test_support::write_executable`, never `fs::write` plus
+  `set_permissions`: under one-process `cargo test`, a fork in another
+  test thread keeps the write descriptor and the run fails "Text file busy".
 - **Hardware evidence is a cache keyed by commit.** The implementer records
   exact commands, the SHA and raw output, not a summary. The reviewer checks
   the SHA first: if the code changed, redo the evidence for what it

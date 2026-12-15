@@ -194,22 +194,16 @@ fn run_id_with_action_launches_the_action() {
     let action_marker = scratch.join("action.launched");
     let main_script = bins.join("main.sh");
     let action_script = bins.join("action.sh");
-    fs::write(
+    scoot_rt::test_support::write_executable(
         &main_script,
         format!("#!/bin/sh\necho main >> '{}'\n", main_marker.display()),
     )
     .unwrap();
-    fs::write(
+    scoot_rt::test_support::write_executable(
         &action_script,
         format!("#!/bin/sh\necho action >> '{}'\n", action_marker.display()),
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(&main_script, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::set_permissions(&action_script, fs::Permissions::from_mode(0o755)).unwrap();
-    }
     fs::write(
         applications.join("act.desktop"),
         format!(
@@ -271,16 +265,11 @@ fn hostile_ids_and_actions_are_error_objects() {
     let bins = scratch.join("bins");
     fs::create_dir_all(&bins).unwrap();
     let script = bins.join("right.sh");
-    fs::write(
+    scoot_rt::test_support::write_executable(
         &script,
         format!("#!/bin/sh\necho ran >> '{}'\n", marker.display()),
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    }
     fs::write(
         applications.join("launchable.desktop"),
         format!(

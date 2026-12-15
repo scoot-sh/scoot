@@ -208,16 +208,11 @@ fn without_an_owner_an_activatable_entry_falls_back_to_exec() {
     let scratch = daemon.path().parent().unwrap().to_path_buf();
     let script = scratch.join("fallback.sh");
     let marker = scratch.join("fallback.launched");
-    fs::write(
+    scoot_rt::test_support::write_executable(
         &script,
         format!("#!/bin/sh\necho ran >> '{}'\n", marker.display()),
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let bodies = [(
         "sh.scoot.Gone.desktop",
         format!(

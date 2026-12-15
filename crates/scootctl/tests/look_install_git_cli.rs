@@ -8,7 +8,6 @@
 //! test re-execs itself as a child that is the only test in its process
 //! (the pattern of `look_help_docs.rs`).
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use scootctl::look::parse_look;
@@ -61,7 +60,7 @@ fn a_killed_scoot_leaves_no_git_and_no_temp_dir() {
     }
     let pidfile = root.path().join("helper.pid");
     let script = fake.join("git");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &script,
         format!(
             "#!/bin/sh\ncase \"$1\" in --version) echo 'git version 2.45.0'; exit 0;; esac\nsleep 300 &\necho $! > '{}'\nwait\n",
@@ -69,7 +68,6 @@ fn a_killed_scoot_leaves_no_git_and_no_temp_dir() {
         ),
     )
     .expect("a stand-in git");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("exec bit");
     let exe = std::env::current_exe().expect("the test binary");
     let mut scoot = std::process::Command::new(exe)
         .arg("a_killed_scoot_leaves_no_git_and_no_temp_dir")
@@ -206,7 +204,7 @@ fn child_main() {
     // 3. A recording stand-in git: the real argv and environment.
     let record = root.join("record");
     let script = fake.join("git");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &script,
         format!(
             "#!/bin/sh\ncase \"$1\" in --version) echo 'git version 2.45.0'; exit 0;; esac\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{r}.argv'\nenv > '{r}.env'\necho 'fatal: nope' >&2\nexit 128\n",
@@ -214,7 +212,6 @@ fn child_main() {
         ),
     )
     .expect("a stand-in git");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("exec bit");
     // SAFETY: as above. The stand-in needs `env` and `printf`.
     unsafe {
         std::env::set_var(

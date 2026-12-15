@@ -14,7 +14,6 @@
 //! tests skip; `SCOOTLOCK_REQUIRE_SCOOT=1` makes that a failure.
 
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -332,7 +331,7 @@ fn a_real_pam_transaction_unlocks_on_the_right_password_only() {
     let dir = session.scratch.0.join("pam.d");
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("check.sh");
-    std::fs::write(
+    scoot_rt::test_support::write_executable(
         &script,
         format!(
             "#!{}\nIFS= read -r -d '' pw\n[ \"$pw\" = 'correct horse' ]\n",
@@ -340,7 +339,6 @@ fn a_real_pam_transaction_unlocks_on_the_right_password_only() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
         dir.join("test"),
         format!(

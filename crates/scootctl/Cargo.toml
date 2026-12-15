@@ -24,6 +24,9 @@ toml = "1"
 rustix = { version = "1", default-features = false, features = ["std", "fs", "process", "event"] }
 
 [dev-dependencies]
+# `write_executable` for the tests' stand-in scripts: written outside this
+# process, so a fork in another test thread cannot make them "Text file busy".
+scoot-rt = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 
 # The real-daemon e2e speaks the session bus through the same in-workspace

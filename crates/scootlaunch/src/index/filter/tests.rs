@@ -124,12 +124,7 @@ fn try_exec_searches_path_in_order() {
     std::fs::create_dir_all(&first).unwrap();
     std::fs::create_dir_all(&second).unwrap();
     let bin = second.join("mybin");
-    std::fs::write(&bin, "#!/bin/sh\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    scoot_rt::test_support::write_executable(&bin, "#!/bin/sh\n").unwrap();
     let group = parse_group("[Desktop Entry]\nName=Foo\nTryExec=mybin\n");
     assert_eq!(
         try_exec_hidden(&group, std::slice::from_ref(&first)),
