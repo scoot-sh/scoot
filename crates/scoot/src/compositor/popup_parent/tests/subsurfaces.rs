@@ -161,6 +161,7 @@ pub(super) fn run(
                     surface: surface.clone(),
                     subsurface: Some(subsurface),
                 });
+                made.tick();
                 parent = surface;
             }
         }

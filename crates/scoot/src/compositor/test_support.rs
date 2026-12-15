@@ -61,6 +61,8 @@ use crate::compositor::headless;
 use crate::compositor::keybindings::Keybindings;
 use crate::compositor::state::ClientState;
 
+mod tests;
+
 /// How long the compositor side will dispatch before deciding the client it
 /// is waiting on is never going to answer. Generous: a debug build under a
 /// VM. It exists so a regression fails in seconds rather than hanging the
@@ -424,19 +426,75 @@ impl<S, A> Harness<S, A> {
     /// [`Harness::run_expecting_disconnect`] would fail the test on the
     /// surviving client first, and never get as far as the crash.
     pub(crate) fn run_or_disconnect(&mut self, step: S) -> Result<A, String> {
+        self.answer_or_disconnect(step, None, PATIENCE)
+    }
+
+    /// The same, for a step whose client does a long stretch of work of its
+    /// own before it waits on the compositor -- queueing a chain of
+    /// requests thousands long, say -- and sends on `progress`, as it goes,
+    /// the [`Instant`] it finished each piece of that work.
+    ///
+    /// [`PATIENCE`] then runs from the latest of those instants rather than
+    /// from the step: time the client spends on its own work is not time the
+    /// compositor failed to answer in, and on a loaded machine that work
+    /// alone can outlast a wall-clock patience. A client that stops ticking
+    /// -- because it is now waiting on the compositor -- still fails the
+    /// wait one patience later, so a compositor that stopped serving is
+    /// caught as before. The client must tick only for its own work, never
+    /// while it waits for an answer, or a stall would never time out.
+    ///
+    /// The patience runs from when a tick was *sent*, not from when it is
+    /// read. The compositor runs on this thread: the client's last tick,
+    /// sent just before it flushes, sits unread through the dispatch that
+    /// handles what it flushed, and a deadline restarted on reading it
+    /// would give that dispatch as long as it liked. For the same reason a
+    /// dispatch that runs past the deadline set before it fails the wait
+    /// there and then, before any tick sent after it is read.
+    pub(crate) fn run_or_disconnect_with_progress(
+        &mut self,
+        step: S,
+        progress: &Receiver<Instant>,
+    ) -> Result<A, String> {
+        self.answer_or_disconnect(step, Some(progress), PATIENCE)
+    }
+
+    /// [`Harness::run_or_disconnect`] and
+    /// [`Harness::run_or_disconnect_with_progress`], with the patience a
+    /// parameter so the wait itself can be tested without waiting out
+    /// [`PATIENCE`].
+    fn answer_or_disconnect(
+        &mut self,
+        step: S,
+        progress: Option<&Receiver<Instant>>,
+        patience: Duration,
+    ) -> Result<A, String> {
         self.send_step(0, step);
-        let deadline = Instant::now() + PATIENCE;
+        let mut deadline = Instant::now() + patience;
         loop {
             match self.clients[0].acks.try_recv() {
                 Ok(ack) => return Ok(ack),
                 Err(TryRecvError::Disconnected) => break,
                 Err(TryRecvError::Empty) => {}
             }
+            if let Some(ticks) = progress {
+                for sent in ticks.try_iter() {
+                    deadline = deadline.max(sent + patience);
+                }
+            }
             assert!(
                 Instant::now() < deadline,
                 "timed out waiting for client 0 to answer or be disconnected"
             );
             self.dispatch_once();
+            // Judged against the deadline set before the dispatch, ahead of
+            // any tick sent during it or just after: a stalled dispatch that
+            // ends by answering a round trip lets the client tick again
+            // before this thread looks, and that tick must not excuse the
+            // stall. Only with progress, so the plain wait is unchanged.
+            assert!(
+                progress.is_none() || Instant::now() < deadline,
+                "timed out waiting for client 0 to answer or be disconnected"
+            );
         }
         Err(self.join_disconnected())
     }

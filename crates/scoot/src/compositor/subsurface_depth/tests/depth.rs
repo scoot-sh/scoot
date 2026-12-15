@@ -119,4 +119,11 @@ fn a_chain_nothing_draws_cannot_drive_the_ancestor_check_deep() {
 /// How deep [`a_chain_nothing_draws_cannot_drive_the_ancestor_check_deep`]
 /// builds: past where `is_ancestor` alone overflowed the 2 MB test-thread
 /// stack in a debug build before the cap.
+///
+/// Queueing it is most of the test's time, and none of it is the
+/// compositor's: `wayland-backend`, under `wayland-client`, scans its whole
+/// object map for a free id on every new proxy, so the client spends about
+/// five CPU seconds in a debug build on the 40,000 objects before the first
+/// byte is sent. That is why [`attack`] waits on the client's progress, not
+/// on the clock.
 const ANCESTOR_ATTACK: usize = 20_000;

@@ -30,7 +30,7 @@ use std::io::Write;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use scoot_core::{Rect, WindowId};
 use wayland_client::protocol::{
@@ -164,6 +164,14 @@ pub(in crate::compositor) enum Step {
     /// Every op in order, then a single round trip. Answers `Done`, or ends
     /// the client with the protocol error it provoked.
     Batch(Vec<Op>),
+    /// The same, sending on `progress` when it finished each op and each
+    /// level of a chain, for [`Harness::run_or_disconnect_with_progress`]: queueing a
+    /// chain thousands deep is seconds of the client's own work before
+    /// anything reaches the compositor.
+    Attack {
+        ops: Vec<Op>,
+        progress: Sender<Instant>,
+    },
     /// Waits for each listed popup's configure, acks it, and draws: in
     /// [`MARKED_BGRA`] for `marked`, [`POPUP_BGRA`] otherwise.
     Map {
@@ -447,6 +455,8 @@ struct Made {
     surfaces: Vec<subsurfaces::Surface>,
     /// The two buffers every drawn subsurface shares, made on first use.
     sub_buffers: Option<subsurfaces::Buffers>,
+    /// Where [`Made::tick`] reports progress, during a [`Step::Attack`].
+    progress: Option<Sender<Instant>>,
 }
 
 /// The client's globals, once bound.
@@ -472,6 +482,18 @@ impl Globals {
 }
 
 impl Made {
+    /// Reports that the script finished another piece of its own work --
+    /// an op, or a level of a chain -- during a [`Step::Attack`]. Never
+    /// called while waiting on the compositor, so a compositor that stops
+    /// answering stops the ticks too (see
+    /// [`Harness::run_or_disconnect_with_progress`]).
+    fn tick(&self) {
+        if let Some(progress) = &self.progress {
+            // A harness that has stopped listening has already decided.
+            let _ = progress.send(Instant::now());
+        }
+    }
+
     /// The parent's `xdg_surface`, or `None` for a layer surface's popup,
     /// which is created parentless and adopted afterwards.
     fn parent_xdg(&self, parent: Parent) -> Result<Option<&xdg_surface::XdgSurface>, String> {
@@ -582,6 +604,7 @@ fn run_op(
             let mut parent = parent;
             for _ in 0..len {
                 parent = Parent::Popup(made.new_popup(client, globals, qh, parent)?);
+                made.tick();
             }
         }
         Op::Bare => {
@@ -725,13 +748,13 @@ pub(in crate::compositor) fn run_client(
             Step::MapWindow => map_window(&mut queue, &mut client, &globals, &qh, &mut made)?,
             Step::MapBar => map_bar(&mut queue, &mut client, &globals, &qh, &mut made)?,
             Step::Batch(ops) => {
-                for op in ops {
-                    match op {
-                        Op::Sync => sync(&conn, &mut queue, &mut client)?,
-                        op => run_op(op, &mut client, &globals, &qh, &mut made)?,
-                    }
-                }
-                sync(&conn, &mut queue, &mut client)?;
+                run_batch(ops, &conn, &mut queue, &mut client, &globals, &mut made)?;
+            }
+            Step::Attack { ops, progress } => {
+                made.progress = Some(progress);
+                let outcome = run_batch(ops, &conn, &mut queue, &mut client, &globals, &mut made);
+                made.progress = None;
+                outcome?;
             }
             Step::Map { popups, marked } => {
                 for index in popups {
@@ -757,6 +780,27 @@ pub(in crate::compositor) fn run_client(
         acks.send(Ack::Done).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// [`Step::Batch`]: every op in order, ticking after each, then the single
+/// round trip.
+fn run_batch(
+    ops: Vec<Op>,
+    conn: &Connection,
+    queue: &mut EventQueue<TestClient>,
+    client: &mut TestClient,
+    globals: &Globals,
+    made: &mut Made,
+) -> Result<(), String> {
+    let qh = queue.handle();
+    for op in ops {
+        match op {
+            Op::Sync => sync(conn, queue, client)?,
+            op => run_op(op, client, globals, &qh, made)?,
+        }
+        made.tick();
+    }
+    sync(conn, queue, client)
 }
 
 fn map_window(
@@ -857,8 +901,14 @@ impl Fixture {
     /// Runs `ops` in one flush, then draws a frame whatever came of it, and
     /// only then hands back how it ended: `Ok` if the client survived, its
     /// protocol error if not. See [`Harness::run_or_disconnect`].
+    ///
+    /// The wait for that end runs on the client's progress (see
+    /// [`Harness::run_or_disconnect_with_progress`]): an attack can take the
+    /// client longer to queue, on a loaded machine, than the compositor is
+    /// given to answer it.
     pub(in crate::compositor) fn attacked(&mut self, ops: Vec<Op>) -> Result<(), String> {
-        let outcome = self.run_or_disconnect(Step::Batch(ops));
+        let (progress, ticks) = std::sync::mpsc::channel();
+        let outcome = self.run_or_disconnect_with_progress(Step::Attack { ops, progress }, &ticks);
         self.render();
         outcome.map(|Ack::Done| ())
     }
