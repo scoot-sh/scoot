@@ -113,15 +113,24 @@ export const lab = {
     if (!tokens || typeof tokens !== "object" || Array.isArray(tokens)) return { ok: false, error: "tokens must be an object of path → value" }
     const warnings: string[] = []
     const picture = getToken("wallpaper.image", slot)
+    let licenseTaken = false
+    // A license given with a new picture is that picture's, wherever it
+    // came in the batch, and whether or not a later token was refused:
+    // the next picture change drops it, and there is nothing to announce.
+    const settle = () => {
+      if (licenseTaken && getToken("wallpaper.image", slot) !== picture) settleLicense(slot)
+    }
     for (const [path, value] of Object.entries(tokens)) {
       const error = setLookToken(path, value, slot)
-      if (error) return { ok: false, error, ...(warnings.length ? { warnings } : {}) }
+      if (error) {
+        settle()
+        return { ok: false, error, ...(warnings.length ? { warnings } : {}) }
+      }
+      if (path === "license") licenseTaken = true
       const w = fontWarning(path, value)
       if (w) warnings.push(w)
     }
-    // A license given with a new picture is that picture's, wherever it
-    // came in the batch: the next picture change drops it.
-    if (hasOwn(tokens, "license") && getToken("wallpaper.image", slot) !== picture) settleLicense(slot)
+    settle()
     return warnings.length ? { ok: true, warnings } : { ok: true }
   },
   /** Every settable token path with its type, range, options and fallback; palette roles; bundled fonts. */

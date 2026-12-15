@@ -393,7 +393,7 @@ describe("a license typed in the Look tab before a picture change", () => {
 // Carrying a typed license onto a new picture is never silent: the Look tab
 // says so, so the user can change it if it was the old picture's.
 describe("the Look tab's note when a typed license is carried onto a new picture", () => {
-  const note = /^Kept license CC-BY-4\.0 for the new picture/
+  const note = /^Kept license CC-BY-4\.0 for the new wallpaper: change it if it does not apply\.$/
 
   it("says so when a license typed for image A is carried onto image B", () => {
     expect(d.setLookToken("wallpaper.image", "a.jpg", "a")).toBeNull()
@@ -427,6 +427,19 @@ describe("the Look tab's note when a typed license is carried onto a new picture
     expect(d.keptLicenseNote("a")).toBeNull()
   })
 
+  // The note fits whatever replaced the picture: an image, a solid color, nothing.
+  for (const [what, change] of [
+    ["another image", () => d.setLookToken("wallpaper.image", "b.jpg", "a")],
+    ["a solid wallpaper color", () => d.setLookToken("wallpaper.color", "#223344", "a")],
+    ["nothing", () => d.setLookToken("wallpaper.image", undefined, "a")],
+  ] as const)
+    it(`names the new wallpaper, not a picture, when ${what} replaces the image`, () => {
+      expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
+      expect(change()).toBeNull()
+      expect(d.keptLicenseNote("a")).toMatch(note)
+      expect(d.keptLicenseNote("a")).not.toMatch(/picture/)
+    })
+
   it("belongs to its slot and its look", () => {
     st.applyPreset("linen", "b", { fresh: true })
     expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
@@ -434,6 +447,56 @@ describe("the Look tab's note when a typed license is carried onto a new picture
     expect(d.keptLicenseNote("b")).toBeNull()
     st.applyPreset("linen", "a", { fresh: true })
     expect(d.keptLicenseNote("a")).toBeNull()
+  })
+})
+
+// lab.setTokens stops at the first refusal and keeps the tokens before it.
+// A license it took with a wallpaper change is that wallpaper's all the
+// same: the refusal must not leave it marked as typed, nor a note up.
+describe("a lab.setTokens batch refused partway", () => {
+  const refused = { "palette.accent": "not a color" }
+  const note = /^Kept license CC-BY-4\.0 for the new wallpaper/
+
+  for (const order of ["image first", "license first"] as const)
+    it(`with a license and a new image (${order}) leaves no note, and the next wallpaper change drops the license`, () => {
+      const batch: Record<string, unknown> =
+        order === "image first"
+          ? { "wallpaper.image": "a.jpg", license: "CC-BY-4.0", ...refused }
+          : { license: "CC-BY-4.0", "wallpaper.image": "a.jpg", ...refused }
+      expect(lab.setTokens(batch, "a").ok).toBe(false)
+      expect(creditsOf(st.state.look)).toEqual({ credits: undefined, license: "CC-BY-4.0" })
+      expect(d.keptLicenseNote("a")).toBeNull()
+      expect(d.setLookToken("wallpaper.image", "b.jpg", "a")).toBeNull()
+      expect(creditsOf(st.state.look)).toEqual(none)
+      expect(d.keptLicenseNote("a")).toBeNull()
+    })
+
+  it("with a license and a solid color replacing the image leaves no note either", () => {
+    expect(lab.setTokens({ license: "CC-BY-4.0", "wallpaper.color": "#223344", ...refused }, "a").ok).toBe(false)
+    expect(d.keptLicenseNote("a")).toBeNull()
+    expect(d.setLookToken("wallpaper.image", "b.jpg", "a")).toBeNull()
+    expect(creditsOf(st.state.look)).toEqual(none)
+  })
+
+  it("without a license keeps the note for a license typed earlier, which it carried", () => {
+    expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
+    expect(lab.setTokens({ "wallpaper.image": "a.jpg", ...refused }, "a").ok).toBe(false)
+    expect(st.state.look.license).toBe("CC-BY-4.0")
+    expect(d.keptLicenseNote("a")).toMatch(note)
+  })
+
+  it("at the license itself states none: a license typed earlier, carried by its image, keeps its note", () => {
+    expect(d.setLookToken("license", "CC-BY-4.0", "a")).toBeNull()
+    expect(lab.setTokens({ "wallpaper.image": "a.jpg", license: "x".repeat(500) }, "a").ok).toBe(false)
+    expect(st.state.look.license).toBe("CC-BY-4.0")
+    expect(d.keptLicenseNote("a")).toMatch(note)
+  })
+
+  it("with a license and no wallpaper change keeps it stated, as lab.setToken does", () => {
+    expect(lab.setTokens({ license: "CC-BY-4.0", ...refused }, "a").ok).toBe(false)
+    expect(d.setLookToken("wallpaper.image", "b.jpg", "a")).toBeNull()
+    expect(st.state.look.license).toBe("CC-BY-4.0")
+    expect(d.keptLicenseNote("a")).toMatch(note)
   })
 })
 
