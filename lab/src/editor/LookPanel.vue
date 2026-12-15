@@ -10,6 +10,7 @@ import { PRESETS } from "../tokens/presets"
 import { resolveLook } from "../tokens/resolve"
 import { LEAVES, getLeaf } from "../tokens/schema"
 import { fieldKind } from "./fields"
+import { focusLicenseField } from "./license-field"
 import Section from "./Section.vue"
 import TokenField from "./TokenField.vue"
 import { editLook, editSlot, editSlotName } from "./slot"
@@ -46,6 +47,7 @@ function setAnsi(i: number, e: Event) {
 }
 // A typed license a picture change carried onto the new picture.
 const licenseNote = computed(() => keptLicenseNote(editSlot.value) ?? "")
+const panel = ref<HTMLElement | null>(null)
 const fromImageNote = ref("")
 // The file inputs stay out of the tab order: their buttons open them.
 const fromImageFile = ref<HTMLInputElement | null>(null)
@@ -77,7 +79,7 @@ function upload(e: Event) {
 </script>
 
 <template>
-  <div class="stack">
+  <div ref="panel" class="stack">
     <Section title="From an image" note="A whole look from a picture, as `scoot look new NAME --from-image PATH` makes it, in the slot you edit: colors from the image, every contrast pair passing.">
       <button type="button" class="upload wide" @click="fromImageFile?.click()">Make a look from an image…</button>
       <input ref="fromImageFile" type="file" class="l-file" tabindex="-1" aria-hidden="true" accept="image/png,image/jpeg,image/webp,image/gif" @change="fromImage" />
@@ -117,6 +119,7 @@ function upload(e: Event) {
         <button type="button" class="upload wide" @click="uploadFile?.click()">Use an image from this computer…</button>
         <input ref="uploadFile" type="file" class="l-file" tabindex="-1" aria-hidden="true" accept="image/png,image/jpeg,image/webp,image/gif" @change="upload" />
         <p class="note wide l-status" role="status" aria-label="License kept">{{ licenseNote }}</p>
+        <button v-if="licenseNote" type="button" class="link wide" @click="focusLicenseField(panel)">Edit license</button>
       </template>
       <template v-if="g.key === 'derived'">
         <div class="wide ansi-head">
@@ -187,6 +190,20 @@ function upload(e: Event) {
 .upload:focus-visible {
   outline: 2px solid var(--lab-accent);
   outline-offset: 1px;
+}
+.link {
+  all: unset;
+  justify-self: start;
+  color: var(--lab-accent);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.link:focus-visible {
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .polarity {
   display: flex;
