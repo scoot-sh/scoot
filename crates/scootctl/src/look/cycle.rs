@@ -537,7 +537,10 @@ pub fn revert_or_report(
             ),
             _ => "the preview look stays until another look is applied".to_owned(),
         };
-        notify("look: the preview did not revert", &format!("{message}. {stays}"));
+        notify(
+            "look: the preview did not revert",
+            &format!("{message}. {stays}"),
+        );
     }
     outcome
 }

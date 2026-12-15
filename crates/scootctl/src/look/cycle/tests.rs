@@ -1371,7 +1371,10 @@ fn a_refused_revert_posts_one_notification_saying_why() {
     let fixture = fixture("cycle-report-notify");
     preview_over_a_vanished_look(&fixture);
     let posted = Posted::default();
-    assert!(!revert_reporting(&fixture, 2, 3, &posted), "the revert fails");
+    assert!(
+        !revert_reporting(&fixture, 2, 3, &posted),
+        "the revert fails"
+    );
     let posted = posted.into_inner();
     assert_eq!(posted.len(), 1, "one notification: {posted:?}");
     let (summary, body) = &posted[0];
@@ -1408,7 +1411,10 @@ fn a_revert_that_never_gets_the_lock_is_reported_too() {
     {
         let _lock = scoot_look::state::acquire_lock(&fixture.state, Duration::from_secs(5))
             .expect("the test holds the lock");
-        assert!(!revert_reporting(&fixture, 2, 2, &posted), "the revert fails");
+        assert!(
+            !revert_reporting(&fixture, 2, 2, &posted),
+            "the revert fails"
+        );
     }
     assert_eq!(posted.borrow().len(), 1, "one notification: {posted:?}");
     assert!(super::revert_failure_note(&fixture.state, 2).is_some());
