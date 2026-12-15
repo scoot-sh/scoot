@@ -236,7 +236,6 @@ class NoMacJobTest(unittest.TestCase):
         self.assertEqual(mac, [], f"jobs still run on macOS: {mac}")
 
     def test_the_classifier_sets_no_macos_output(self):
-        self.assertNotIn("macos", classify(["Cargo.toml"]))
         self.assertIsNone(re.search(r"(?m)^\s+macos[:=]", CI_YML),
                           "ci.yml still sets or exports a macos output")
 

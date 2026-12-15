@@ -74,9 +74,9 @@ compositor and its CLI, `scoot-core` the platform-independent layout engine,
 
 Every pull request runs `.github/workflows/ci.yml`: nextest, `cargo fmt`,
 `cargo clippy -D warnings`, the headless smoke test, an `ldd` check that the
-default build links no GPU stack, `nix fmt` and `nix flake check`, and the
-macOS `cargo check` above. Jobs are split by path, so a change to one app
-runs that app's jobs and its integration tests on headless scoot and sway;
+default build links no GPU stack, `nix fmt` and `nix flake check`. Jobs are
+split by path, so a change to one app runs that app's jobs and its
+integration tests on headless scoot and sway;
 shared files (`Cargo.*`, `flake.*`, `nix/`, `.github/`, anything unlisted)
 run everything. [ci.md](ci.md) says why the jobs are shaped as they are.
 Build and test steps run through `nix develop`, so the flake stays the only
