@@ -128,3 +128,36 @@ fn a_missing_directory_is_an_error_not_a_panic() {
     assert!(write_executable(&path, "#!/bin/sh\n").is_err());
     assert!(!dir.path().join("no-such-dir").exists());
 }
+
+/// A test may empty its own `PATH` to hide a tool before it writes a
+/// stand-in. The writer still finds `cat`. Run in a child test process,
+/// since changing `PATH` here would race the other tests.
+#[test]
+fn a_caller_with_an_empty_path_still_gets_its_script() {
+    let dir = std::env::var_os("SCOOT_RT_EMPTY_PATH_DIR");
+    if let Some(dir) = dir {
+        let path = Path::new(&dir).join("stub");
+        write_executable(&path, "#!/bin/sh\necho alone\n").expect("the stub");
+        assert_eq!(run(&path).expect("runs"), "alone\n");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("a scratch dir");
+    let out = Command::new(std::env::current_exe().expect("the test binary"))
+        .args([
+            "--exact",
+            "test_support::tests::a_caller_with_an_empty_path_still_gets_its_script",
+        ])
+        .env("PATH", "")
+        .env("SCOOT_RT_EMPTY_PATH_DIR", dir.path())
+        .output()
+        .expect("the child test runs");
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+        "{out:?}"
+    );
+    assert!(
+        dir.path().join("stub").is_file(),
+        "the child wrote the stub"
+    );
+}
