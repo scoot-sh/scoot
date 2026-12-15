@@ -399,7 +399,7 @@ pub fn revert_if_current(
                     return Ok(RevertOutcome::Superseded);
                 }
                 Err(failure) => {
-                    return Err(format!("the preview could not revert: {failure}"));
+                    return Err(format!("{REVERT_FAILED_PREFIX}{failure}"));
                 }
             }
         }
@@ -483,6 +483,10 @@ pub const REVERT_FAILED_FILE: &str = "look-preview-failed.json";
 /// The longest failure message the report keeps, like a notification body.
 const REVERT_FAILED_MAX: usize = 400;
 
+/// How [`revert_if_current`] opens a failed swap's message; stripped from
+/// the report, whose own wording already says so.
+const REVERT_FAILED_PREFIX: &str = "the preview could not revert: ";
+
 /// The detached reverter's whole job: [`revert_with_retry`], then, when it
 /// fails for any reason (a refusal, a corrupt record, a lock that never
 /// freed), a report the user can see. The failure is written to
@@ -524,7 +528,12 @@ pub fn revert_or_report(
         retry_delay,
     );
     if let Err(message) = &outcome {
-        let message = super::truncate(message, REVERT_FAILED_MAX);
+        // The notification's summary and `current`'s note already say
+        // the preview did not revert: keep only the reason.
+        let reason = message
+            .strip_prefix(REVERT_FAILED_PREFIX)
+            .unwrap_or(message);
+        let message = super::truncate(reason, REVERT_FAILED_MAX);
         let report = serde_json::json!({
             "from-generation": from_generation,
             "message": message,
@@ -535,7 +544,14 @@ pub fn revert_or_report(
                 "{} stays: `scoot look apply --keep` keeps it, or apply another look",
                 record.name
             ),
-            _ => "the preview look stays until another look is applied".to_owned(),
+            // A preview made over no look reverts by clearing the record:
+            // the clear itself landed, only some apps kept the old layer.
+            state::RecordRead::Missing => {
+                "no look is recorded now: apply one to set it everywhere".to_owned()
+            }
+            state::RecordRead::Corrupt(_) => {
+                "the recorded choice is corrupt: apply a look to replace it".to_owned()
+            }
         };
         notify(
             "look: the preview did not revert",
@@ -550,17 +566,27 @@ pub fn clear_revert_failure(dir: &Path) {
     std::fs::remove_file(dir.join(REVERT_FAILED_FILE)).ok();
 }
 
-/// The note `scoot look current` shows for a failed revert, while the
-/// generation it failed to revert from is still `live_generation`: once a
-/// later apply moves it, the failure is no longer the user's state. A
-/// missing, unreadable or malformed report is no note (never an error:
+/// The note `scoot look current` shows for a failed revert: only while
+/// the failed preview is still the user's state, that is while its preview
+/// file is still pending with the report's generation and the live record
+/// carries that generation too. Anything that settles the preview retires
+/// the note structurally: `--keep` and every plain apply remove the
+/// preview file, a newer preview rewrites it with its own generation. So
+/// a generation that restarts at 1 after the record was cleared, or a
+/// report written just after a `--keep`, can never alias a later choice.
+/// A missing, unreadable or malformed report is no note (never an error:
 /// the report only ever adds information). Control characters are dropped
 /// so the note prints as one plain line.
 pub fn revert_failure_note(dir: &Path, live_generation: u64) -> Option<String> {
     let text = state::read_capped(&dir.join(REVERT_FAILED_FILE)).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    if value.get("from-generation")?.as_u64()? != live_generation {
+    let generation = value.get("from-generation")?.as_u64()?;
+    if generation != live_generation {
         return None;
+    }
+    match read_preview(dir) {
+        PreviewRead::Present(preview) if preview.from_generation == generation => {}
+        _ => return None,
     }
     let message: String = value
         .get("message")?
@@ -569,7 +595,7 @@ pub fn revert_failure_note(dir: &Path, live_generation: u64) -> Option<String> {
         .filter(|c| !c.is_control())
         .collect();
     Some(format!(
-        "the timed preview could not revert: {}",
+        "the timed preview did not revert: {}",
         super::truncate(&message, REVERT_FAILED_MAX)
     ))
 }

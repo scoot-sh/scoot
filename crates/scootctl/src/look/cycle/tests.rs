@@ -1324,7 +1324,17 @@ type Posted = RefCell<Vec<(String, String)>>;
 /// Runs the detached reverter's whole path (revert, then report a
 /// failure) through the fakes, with `retries` lock waits of 1 ms.
 fn revert_reporting(fixture: &Fixture, from: u64, retries: u32, posted: &Posted) -> bool {
-    let mut compositor = FakeCompositor::ok();
+    revert_reporting_with(fixture, from, retries, posted, FakeCompositor::ok())
+}
+
+/// [`revert_reporting`] against a scripted compositor.
+fn revert_reporting_with(
+    fixture: &Fixture,
+    from: u64,
+    retries: u32,
+    posted: &Posted,
+    mut compositor: FakeCompositor,
+) -> bool {
     let bars: Vec<&dyn BarReload> = Vec::new();
     super::revert_or_report(
         from,
@@ -1396,10 +1406,85 @@ fn current_reports_a_failed_revert_while_its_generation_is_live() {
     revert_reporting(&fixture, 2, 3, &Posted::default());
     let note = super::revert_failure_note(&fixture.state, 2).expect("a note while live");
     assert!(
-        note.starts_with("the timed preview could not revert: "),
+        note.starts_with("the timed preview did not revert: "),
         "the note names the failure: {note}"
     );
     assert!(note.contains("look-gone"), "the note says why: {note}");
+    assert!(
+        !note.contains("could not revert"),
+        "the note says it once: {note}"
+    );
+    // `scoot look current` carries it among its notes.
+    assert_eq!(current_notes(&fixture.state), vec![note]);
+}
+
+/// The notes `scoot look current` prints for the live record.
+fn current_notes(state: &Path) -> Vec<String> {
+    let record = match scoot_look::state::read_record(state) {
+        scoot_look::state::RecordRead::Present(record) => Some(record),
+        scoot_look::state::RecordRead::Missing => None,
+        scoot_look::state::RecordRead::Corrupt(reason) => panic!("a corrupt record: {reason}"),
+    };
+    let link = std::fs::read_link(state.join(scoot_look::state::LINK_NAME))
+        .ok()
+        .map(|target| target.display().to_string());
+    let (_, _, notes) = super::super::current_findings(state, record.as_ref(), link.as_deref());
+    notes
+}
+
+#[test]
+fn a_failed_revert_from_no_look_never_haunts_the_next_choice() {
+    // A preview made over no look reverts by clearing the record; here
+    // the clear lands but the compositor refuses the reload, so the
+    // revert fails with the record already gone.
+    let fixture = fixture("cycle-report-no-look");
+    apply(&fixture, "look-b", true);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    let posted = Posted::default();
+    let busy = FakeCompositor::with_script(vec![Err(ReloadError::Refused("busy".to_owned()))]);
+    assert!(
+        !revert_reporting_with(&fixture, 1, 3, &posted, busy),
+        "the revert fails"
+    );
+    assert_eq!(record_name(&fixture.state), None, "the clear itself landed");
+    let posted = posted.into_inner();
+    assert_eq!(posted.len(), 1, "one notification: {posted:?}");
+    assert!(
+        posted[0].1.contains("no look is recorded now"),
+        "the body says the choice is gone, not that the preview stays: {}",
+        posted[0].1
+    );
+    // The next plain apply starts again at generation 1: the old report
+    // must not read as this choice's failure.
+    apply(&fixture, "look-a", false);
+    assert_eq!(record_generation(&fixture.state), Some(1));
+    assert_eq!(super::revert_failure_note(&fixture.state, 1), None);
+    assert!(current_notes(&fixture.state).is_empty());
+    assert_eq!(
+        keep_preview(&fixture.state, Duration::from_millis(500)),
+        Err("no timed preview is pending".to_owned())
+    );
+    assert_eq!(super::revert_failure_note(&fixture.state, 1), None);
+}
+
+#[test]
+fn a_report_written_after_keep_stays_retired() {
+    // The reverter writes its report without the lock (the lock may be
+    // what failed): a `--keep` that slipped in between the failure and
+    // the write has already settled the preview.
+    let fixture = fixture("cycle-report-keep-race");
+    preview_over_a_vanished_look(&fixture);
+    assert_eq!(
+        keep_preview(&fixture.state, Duration::from_millis(500)),
+        Ok("look-b".to_owned())
+    );
+    std::fs::write(
+        fixture.state.join(super::REVERT_FAILED_FILE),
+        br#"{"from-generation":2,"message":"unknown look `look-gone`"}"#,
+    )
+    .expect("a late report");
+    assert_eq!(super::revert_failure_note(&fixture.state, 2), None);
+    assert!(current_notes(&fixture.state).is_empty());
 }
 
 #[test]
@@ -1463,6 +1548,7 @@ fn a_later_apply_or_keep_retires_the_failure_report() {
         Ok("look-b".to_owned())
     );
     assert_eq!(super::revert_failure_note(&kept.state, 2), None);
+    assert!(current_notes(&kept.state).is_empty());
 }
 
 #[test]
