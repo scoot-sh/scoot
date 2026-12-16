@@ -1,8 +1,9 @@
 //! The network module through the harness: canned links, addresses,
 //! routes and nl80211 notices in, views and queries out. Every `Harness`
-//! call below is a real one (the registry test counts them); `/bin/sh`
-//! is the one outside assumption, for the menu's stdin test (this crate
-//! builds Linux-only, where it exists).
+//! call below is a real one (the registry test counts them); `sh`,
+//! `cat` and `mv` are the outside assumptions, for the commands that
+//! record what the menu and connect were given (this crate builds
+//! Linux-only, where they exist).
 
 use std::time::Duration;
 
@@ -405,8 +406,25 @@ fn scan_targets(genl: &[u8]) -> Vec<u32> {
         .collect()
 }
 
+/// How long [`wait_file`] and `wait_pids` give a child before calling it
+/// lost. A hang backstop, not a latency claim: a passing wait ends when
+/// the child's output lands, so it never runs this out. Sized to the
+/// runner, not the child: a CI job that failed a 5 s wait also took
+/// 13.8 s over a test that only writes and reads five small files, so a
+/// shared runner can hold a process that long. Twice that, and under
+/// nextest's 60 s slow mark.
+const CHILD_PATIENCE: Duration = Duration::from_secs(30);
+
+/// Where a recorder writes before its output is whole: it moves this
+/// onto the recording only once it has all of it.
+fn part_of(file: &std::path::Path) -> std::path::PathBuf {
+    file.with_extension("part")
+}
+
 /// A `menu-command` writing what it was fed to a file, with its dir and
-/// file: the menu-free way to read the scan list.
+/// file: the menu-free way to read the scan list. It writes beside the
+/// file and moves it into place once its stdin closes, so the file
+/// appears whole or not at all.
 fn record_menu(tag: &str) -> (Vec<String>, std::path::PathBuf, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!(
         "scootbar-network-{tag}-{}-{}",
@@ -422,29 +440,116 @@ fn record_menu(tag: &str) -> (Vec<String>, std::path::PathBuf, std::path::PathBu
         vec![
             "sh".to_owned(),
             "-c".to_owned(),
-            format!("cat > {}", file.display()),
+            format!(
+                "cat > {part} && mv -f {part} {file}",
+                part = part_of(&file).display(),
+                file = file.display()
+            ),
         ],
         dir,
         file,
     )
 }
 
-/// Waits up to 5 s for `file` to hold `want`: `record_menu` runs
-/// `sh -c "cat > FILE"`, so each new menu truncates FILE at spawn and the
-/// write lands only once the child is scheduled — a `read_to_string` right
-/// after `drive()` races it (CI on a no-Rust PR read `""`). The
-/// `connect-command` recorder (`echo ... > FILE`) truncates the same way.
-/// Polls instead of sleeping blind; fails with both sides on mismatch.
+/// Waits for the next recording in `file` and checks it holds `want`.
+/// The recorders ([`record_menu`], the connect `recording`) move their
+/// whole output into place only once written, so a file that exists is
+/// complete. The wait takes it away, so the next wait sees only the next
+/// child's output: two menus fed the same list each have to deliver it.
+/// The wait ends when the file lands, however long the scheduler held the
+/// child; it fails past [`CHILD_PATIENCE`] only if it never does.
 fn wait_file(file: &std::path::Path, want: &str) {
+    if let Err(why) = wait_file_within(file, want, CHILD_PATIENCE) {
+        panic!("{why}");
+    }
+}
+
+/// [`wait_file`] with its patience given, for the tests that pin it.
+fn wait_file_within(file: &std::path::Path, want: &str, patience: Duration) -> Result<(), String> {
     let start = std::time::Instant::now();
     loop {
-        let got = std::fs::read_to_string(file).unwrap_or_default();
-        if got == want || start.elapsed() > Duration::from_secs(5) {
-            assert_eq!(got, want, "the child never wrote {}", file.display());
-            return;
+        match std::fs::read_to_string(file) {
+            Ok(got) => {
+                std::fs::remove_file(file).map_err(|e| format!("{}: {e}", file.display()))?;
+                return if got == want {
+                    Ok(())
+                } else {
+                    Err(format!("{} held {got:?}, not {want:?}", file.display()))
+                };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{}: {e}", file.display())),
+        }
+        if start.elapsed() > patience {
+            return Err(format!(
+                "the child never wrote {} in {patience:?}",
+                file.display()
+            ));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn a_recording_satisfies_one_wait_only() {
+    // Two menus fed the same list in a row: the second wait must not pass
+    // on what the first one left behind.
+    let (command, dir, file) = record_menu("one-wait");
+    for _ in 0..2 {
+        let mut child = std::process::Command::new(&command[0])
+            .args(&command[1..])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write as _;
+        child.stdin.take().unwrap().write_all(b"Wimbly\n").unwrap();
+        child.wait().unwrap();
+        assert_eq!(wait_file_within(&file, "Wimbly\n", CHILD_PATIENCE), Ok(()));
+    }
+    assert!(
+        wait_file_within(&file, "Wimbly\n", Duration::from_millis(100)).is_err(),
+        "a third wait, with no third child, passed on the second's file"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_recording_still_being_written_is_not_read() {
+    // The child has its first bytes and waits for the rest: nothing is
+    // read until it has written them all.
+    let (command, dir, file) = record_menu("partial");
+    let mut child = std::process::Command::new(&command[0])
+        .args(&command[1..])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write as _;
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"Alp").unwrap();
+    stdin.flush().unwrap();
+    // Time for cat to copy the first bytes. A stalled cat only makes
+    // this pass for the wrong reason, never fail.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        wait_file_within(&file, "Alp", Duration::from_millis(100)).is_err(),
+        "a partial write was read"
+    );
+    stdin.write_all(b"ha\n").unwrap();
+    drop(stdin);
+    child.wait().unwrap();
+    assert_eq!(wait_file_within(&file, "Alpha\n", CHILD_PATIENCE), Ok(()));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Drives the module until it holds `want` sources: a child's exit
+/// reaches it when the scheduler gets to the child, so a reap is waited
+/// for, up to [`CHILD_PATIENCE`], not assumed done after one drive.
+fn drive_until_sources(harness: &mut Harness, want: usize) {
+    let start = std::time::Instant::now();
+    while harness.source_count() != want && start.elapsed() < CHILD_PATIENCE {
+        let _ = drive(harness);
+    }
+    assert_eq!(harness.source_count(), want, "the child was never reaped");
 }
 
 /// Two radios, the route on the shown one: the second radio's cache dumps
@@ -1121,22 +1226,9 @@ fn the_menu_needs_a_command_and_networks() {
 
 #[test]
 fn the_menu_is_fed_the_scan_and_reaped() {
-    let dir = std::env::temp_dir().join(format!(
-        "scootbar-network-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("choice");
+    let (command, dir, file) = record_menu("fed");
     let settings = Settings {
-        menu_command: vec![
-            "sh".to_owned(),
-            "-c".to_owned(),
-            format!("cat > {}", file.display()),
-        ],
+        menu_command: command,
         ..Settings::default()
     };
     let (mut harness, fake) = Fake::start(&settings);
@@ -1146,16 +1238,14 @@ fn the_menu_is_fed_the_scan_and_reaped() {
     let output = crate::modules::OutputView { name: None };
     assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
     assert_eq!(harness.source_count(), 4);
-    // A second click replaces it (the first already exited here, so this
-    // only reaps it and opens again): still one menu source, and the
-    // list fed twice over.
+    // A second click replaces it (ending the first if it still runs, or
+    // reaping it): still one menu source, and the list fed twice over.
     assert_eq!(harness.invoke(&output, &menu, 1), Ok(Update::Unchanged));
     assert_eq!(harness.source_count(), 4);
-    // The second child wrote once it was scheduled (see `wait_file`); the
-    // drive then reaps it, so the count below is settled, not raced.
     wait_file(&file, "Wimbly\n");
-    let _ = drive(&mut harness);
-    assert_eq!(harness.source_count(), 3);
+    // The second child exits when the scheduler gets to it: the reap is
+    // waited for, not raced.
+    drive_until_sources(&mut harness, 3);
     std::fs::remove_dir_all(&dir).ok();
     let _ = fake.sent();
 }
@@ -1965,14 +2055,19 @@ mod popup_list {
     }
 
     /// The `connect-command` records what it was given: the SSID as one
-    /// argument (`$0` after `sh -c`'s script), written to `file`.
+    /// argument (`$0` after `sh -c`'s script), written to `file` whole,
+    /// as [`record_menu`] does.
     fn recording(dir: &std::path::Path) -> (Vec<String>, std::path::PathBuf) {
         let file = dir.join("ssid");
         (
             vec![
                 "sh".to_owned(),
                 "-c".to_owned(),
-                format!("echo \"$0\" > {}", file.display()),
+                format!(
+                    "echo \"$0\" > {part} && mv -f {part} {file}",
+                    part = part_of(&file).display(),
+                    file = file.display()
+                ),
             ],
             file,
         )
@@ -2011,11 +2106,9 @@ mod popup_list {
         );
         let _ = drive(&mut harness);
         // The SSID alone (not the row's label with its bars), as one
-        // argument. The wait comes first (see `wait_file`): the drive
-        // after it then reaps the exited child, so the count is settled.
+        // argument. Then the child's exit is reaped, whenever it comes.
         wait_file(&file, "Wimbly\n");
-        let _ = drive(&mut harness);
-        assert_eq!(harness.source_count(), 3);
+        drive_until_sources(&mut harness, 3);
         std::fs::remove_dir_all(&dir).ok();
         let _ = fake.sent();
     }
@@ -2119,9 +2212,9 @@ mod popup_list {
         std::path::Path::new(&format!("/proc/{pid}")).exists()
     }
 
-    /// The pids `command` recorded so far, waiting up to 5 s for `want:
-    /// a spawn writes its pidfile at once, but the test never assumes
-    /// when the scheduler runs it.
+    /// The pids `command` recorded so far, waiting up to
+    /// [`CHILD_PATIENCE`] for `want`: a spawn writes its pidfile at once,
+    /// but the test never assumes when the scheduler runs it.
     fn wait_pids(pids: &std::path::Path, want: usize) -> Vec<u32> {
         let start = std::time::Instant::now();
         loop {
@@ -2130,7 +2223,7 @@ mod popup_list {
                 .lines()
                 .filter_map(|line| line.trim().parse::<u32>().ok())
                 .collect::<Vec<_>>();
-            if found.len() >= want || start.elapsed() > Duration::from_secs(5) {
+            if found.len() >= want || start.elapsed() > CHILD_PATIENCE {
                 return found;
             }
             std::thread::sleep(Duration::from_millis(10));
