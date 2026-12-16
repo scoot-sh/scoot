@@ -10,12 +10,15 @@ files, and the steps run side by side, so a push waits seconds:
 
 - repo rules: scripts/check-repo-rules (spelling, names, the nixpkgs pin,
   ci-ok's needs, the pnpm deps pins). Always.
-- PR title: scripts/check-pr-title against the last non-merge commit's
-  subject, or --title (the title a squash merge lands). When the branch
-  has commits.
-- nix fmt: `nix fmt -- --check` on changed .nix files. When nix cannot
+- PR title: scripts/check-pr-title against --title or $SCOOT_PR_TITLE
+  (the title a squash merge lands), else the subject of the branch's only
+  commit. On a branch of several commits with no title given, the last
+  subject is only a guess, so a mismatch is a warning.
+- nix fmt: `nix fmt -- --check` on changed .nix files, or on all of them
+  when flake.lock changed (it pins the formatter). When nix cannot
   evaluate the flake, nixfmt from PATH (the dev shell has the pinned one).
-- cargo fmt: `cargo fmt --check -p <package>` for each changed crate.
+- cargo fmt: `cargo fmt --check -p <package>` for each changed crate, or
+  `--all` when rustfmt.toml changed.
 - fuzz locks: scripts/check-fuzz-locks, when a Cargo.toml or Cargo.lock
   changed.
 - CI filters: scripts/check-ci-filters.py and its tests, when ci.yml or a
@@ -28,6 +31,11 @@ Exit 0 when every step passed, 1 when one failed, 2 when the gate itself
 cannot run (no merge base, a bad argument, an existing hook in the way),
 3 when nothing failed but a step was skipped because its tool is missing.
 A check that crashes or dies on a signal fails its step.
+
+Run by hand, the gate checks the working tree, uncommitted edits
+included. As a hook it checks what is pushed: it refuses (exit 2) a push
+from a checkout with uncommitted changes to tracked files, or of a branch
+other than HEAD, since it would check something else.
 
 --install-hook installs a git pre-push hook that runs this script (in any
 worktree), on request only. The hook lets a push through on exit 3, with
@@ -46,6 +54,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PASS, FAIL, SKIP = 0, 1, 3
+WARN = "warn"  # reported, never in the exit code
 ZERO_SHA = "0" * 40
 
 HOOK = """#!/bin/sh
@@ -144,7 +153,7 @@ def nix_fmt(root, files):
     return SKIP, f"{note}no nixfmt on PATH either (run inside `devenv shell`)"
 
 
-def plan(root, paths, title):
+def plan(root, paths, title, title_is_a_guess=False):
     """The steps that apply to these changed paths."""
     steps = [Step("repo rules", lambda: run(["scripts/check-repo-rules"], root))]
     py = [sys.executable]
@@ -152,21 +161,33 @@ def plan(root, paths, title):
     if title is not None:
         env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY")}
         env["TITLE"] = title
-        steps.append(Step(f"PR title ({title})", lambda: run(
-            ["scripts/check-pr-title"], root, stdin="".join(p + "\n" for p in paths), env=env)))
+        def pr_title():
+            status, output = run(["scripts/check-pr-title"], root,
+                                 stdin="".join(p + "\n" for p in paths), env=env)
+            if status == FAIL and title_is_a_guess:
+                return WARN, (output + "\nthe branch has several commits, so its last subject "
+                              "may not be the PR title: pass --title or set SCOOT_PR_TITLE")
+            return status, output
+        steps.append(Step(f"PR title ({title})", pr_title))
 
-    nix_files = [p for p in paths if p.endswith(".nix") and (root / p).is_file()]
+    if "flake.lock" in paths:
+        paths = paths + git(root, "ls-files", "*.nix").stdout.splitlines()
+    nix_files = sorted({p for p in paths if p.endswith(".nix") and (root / p).is_file()})
     if nix_files:
         steps.append(Step(f"nix fmt ({len(nix_files)} file(s))", lambda: nix_fmt(root, nix_files)))
 
     crates = changed_crates(root, paths)
-    if crates:
+    every_crate = any(p in ("rustfmt.toml", ".rustfmt.toml") for p in paths)
+    if crates or every_crate:
+        packages = ["--all"] if every_crate else [a for c in crates for a in ("-p", c)]
+
         def cargo_fmt():
             gone = missing("cargo", "rustfmt")
             if gone:
                 return SKIP, gone
-            return run(["cargo", "fmt", "--check", *(a for c in crates for a in ("-p", c))], root)
-        steps.append(Step(f"cargo fmt ({', '.join(crates)})", cargo_fmt))
+            return run(["cargo", "fmt", "--check", *packages], root)
+        label = "every crate" if every_crate else ", ".join(crates)
+        steps.append(Step(f"cargo fmt ({label})", cargo_fmt))
 
     manifests = [p for p in paths if p.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock")]
     if manifests:
@@ -196,7 +217,7 @@ def plan(root, paths, title):
 
 
 def changed_paths(root, base):
-    """(paths changed since the merge base, the branch's last subject), or an error."""
+    """(paths changed since the merge base, the branch's subjects newest first, error)."""
     merge_base = git(root, "merge-base", base, "HEAD")
     if merge_base.returncode != 0:
         return None, None, f"no merge base with {base}: {merge_base.stderr.strip()} (git fetch, or pass --base)"
@@ -204,8 +225,8 @@ def changed_paths(root, base):
     diff = git(root, "diff", "--name-only", "--no-renames", sha)
     if diff.returncode != 0:
         return None, None, f"git diff failed: {diff.stderr.strip()}"
-    subject = git(root, "log", "-1", "--no-merges", "--format=%s", f"{sha}..HEAD").stdout.strip()
-    return [p for p in diff.stdout.splitlines() if p], subject or None, None
+    subjects = git(root, "log", "--no-merges", "--format=%s", f"{sha}..HEAD").stdout.splitlines()
+    return [p for p in diff.stdout.splitlines() if p], subjects, None
 
 
 def install_hook(root):
@@ -227,15 +248,33 @@ def install_hook(root):
     return 0
 
 
-def pushes_only_deletions(stdin_text):
+def pushed_branches(stdin_text):
+    """(remote ref, local sha) of each branch the push updates: git's
+    pre-push lines, without deletions and tags. None when git gave none."""
     lines = [line.split() for line in stdin_text.splitlines() if line.strip()]
-    return bool(lines) and all(len(f) >= 2 and f[1] == ZERO_SHA for f in lines)
+    if not lines:
+        return None
+    return [(f[2], f[1]) for f in lines
+            if len(f) == 4 and f[1] != ZERO_SHA and f[2].startswith("refs/heads/")]
+
+
+def hook_refusal(root, branches):
+    """Why the hook cannot check this push, or None."""
+    head = git(root, "rev-parse", "HEAD").stdout.strip()
+    for ref, sha in branches or []:
+        if sha != head:
+            return (f"this push sends {ref} at {sha[:12]}, but the hook checks HEAD "
+                    f"({head[:12]}): check that branch out and push again")
+    if git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+        return ("the checkout has uncommitted changes to tracked files, which the checks "
+                "would see but the push leaves out: commit or stash them, then push again")
+    return None
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base", default="origin/main", help="compare against this ref (default origin/main)")
-    ap.add_argument("--title", help="check this PR title instead of the last commit's subject")
+    ap.add_argument("--title", help="the PR title to check (default $SCOOT_PR_TITLE, else the branch's commit subject)")
     ap.add_argument("--install-hook", action="store_true", help="install the git pre-push hook")
     ap.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)
@@ -247,17 +286,27 @@ def main(argv=None):
 
     if args.install_hook:
         return install_hook(root)
-    if args.hook and not sys.stdin.isatty() and pushes_only_deletions(sys.stdin.read()):
-        return 0
+    if args.hook:
+        branches = pushed_branches("" if sys.stdin.isatty() else sys.stdin.read())
+        if branches == []:
+            return 0  # only deletions and tags: nothing to check
+        refusal = hook_refusal(root, branches)
+        if refusal:
+            print(f"pre-push: {refusal}", file=sys.stderr)
+            print("pre-push: push with --no-verify to skip the hook", file=sys.stderr)
+            return 2
 
-    paths, subject, error = changed_paths(root, args.base)
+    paths, subjects, error = changed_paths(root, args.base)
     if error:
         print(f"pre-push: {error}", file=sys.stderr)
         if args.hook:
             print("pre-push: push with --no-verify to skip the hook", file=sys.stderr)
         return 2
-    title = args.title if args.title is not None else subject
-    steps = plan(root, paths, title)
+    title = args.title if args.title is not None else os.environ.get("SCOOT_PR_TITLE") or None
+    title_is_a_guess = False
+    if title is None and subjects:
+        title, title_is_a_guess = subjects[0], len(subjects) > 1
+    steps = plan(root, paths, title, title_is_a_guess)
 
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=len(steps)) as pool:
@@ -266,11 +315,12 @@ def main(argv=None):
 
     worst = PASS
     for step, (status, output), seconds in results:
-        label = {PASS: "ok  ", FAIL: "FAIL", SKIP: "skip"}[status]
+        label = {PASS: "ok  ", FAIL: "FAIL", SKIP: "skip", WARN: "warn"}[status]
         print(f"{label} {step.name} ({seconds:.1f}s)")
         if status != PASS and output:
             print("     " + output.replace("\n", "\n     "))
-        worst = FAIL if FAIL in (worst, status) else max(worst, status)
+        if status != WARN:
+            worst = FAIL if FAIL in (worst, status) else max(worst, status)
     dirty = git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip()
     summary = f"pre-push: {len(paths)} changed file(s) since {args.base}, {time.monotonic() - started:.1f}s"
     if dirty:

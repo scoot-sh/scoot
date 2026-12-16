@@ -137,6 +137,21 @@ class Gate(unittest.TestCase):
         self.gate()
         self.assertFalse([c for c in self.calls() if c.startswith("cargo fmt")], self.calls())
 
+    def test_a_rustfmt_toml_change_formats_every_crate(self):
+        self.change("rustfmt.toml", "edition = \"2024\"\n")
+        self.gate()
+        self.assertIn("cargo fmt --check --all", self.calls())
+
+    def test_a_flake_lock_change_formats_every_nix_file(self):
+        (self.repo / "nix").mkdir()
+        (self.repo / "nix" / "a.nix").write_text("{ }\n")
+        (self.repo / "b.nix").write_text("{ }\n")
+        commit(self.repo, "build(nix): files")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.change("flake.lock", "{}\n", subject="build(nix): bump")
+        self.gate()
+        self.assertIn("nix fmt -- --check b.nix nix/a.nix", self.calls())
+
     def test_a_fuzz_crate_file_is_not_given_to_cargo_fmt(self):
         self.change("crates/lib/fuzz/src/main.rs")
         self.gate()
@@ -203,6 +218,40 @@ class Gate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("title=docs: given paths=README.md,scripts/check-pr-title,", self.calls())
 
+    def test_a_one_commit_branch_whose_subject_fails_the_title_check_fails(self):
+        self.change("README.md", subject="docs: only")
+        self.plant("check-pr-title")
+        result = self.gate("--hook")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^FAIL PR title")
+
+    def test_a_guessed_title_on_a_several_commit_branch_only_warns(self):
+        # The last subject of several commits is not the PR title, so an
+        # honest branch must not be blocked on it, by hand or as a hook.
+        self.change("crates/lib/src/lib.rs", "a\n", subject="fix(the-lib): a")
+        self.change("README.md", subject="docs: b")
+        self.plant("check-pr-title")
+        for args in ((), ("--hook",)):
+            with self.subTest(args=args):
+                result = self.gate(*args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertRegex(result.stdout, r"(?m)^warn PR title \(docs: b\)")
+                self.assertIn("SCOOT_PR_TITLE", result.stdout)
+
+    def test_a_given_title_is_enforced_on_a_several_commit_branch(self):
+        self.change("crates/lib/src/lib.rs", "a\n", subject="fix(the-lib): a")
+        self.change("README.md", subject="docs: b")
+        self.plant("check-pr-title")
+        with self.subTest(source="--title"):
+            result = self.gate("--hook", "--title", "fix(the-lib): given")
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertRegex(result.stdout, r"(?m)^FAIL PR title \(fix\(the-lib\): given\)")
+        with self.subTest(source="SCOOT_PR_TITLE"):
+            self.env["SCOOT_PR_TITLE"] = "fix(the-lib): from env"
+            result = self.gate("--hook")
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertRegex(result.stdout, r"(?m)^FAIL PR title \(fix\(the-lib\): from env\)")
+
     def test_a_branch_with_no_commits_skips_the_title(self):
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -229,7 +278,8 @@ class Gate(unittest.TestCase):
                 if check == "nix":
                     # nix fmt names the file it refuses, so no fallback.
                     executable(self.bin / "nix", '#!/bin/sh\necho "a.nix: not formatted"; exit 1\n')
-                result = self.gate()
+                # Several commits by now: a title must be given to be enforced.
+                result = self.gate("--title", "fix(the-lib): x")
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertRegex(result.stdout, rf"(?m)^FAIL {step}")
                 (self.state / f"{check}.fail").unlink()
@@ -384,6 +434,49 @@ class Gate(unittest.TestCase):
         line = f"(delete) {'0' * 40} refs/heads/old {'1' * 40}\n"
         self.assertEqual(self.gate("--hook", stdin=line).returncode, 0)
         self.assertEqual(self.calls(), [])
+
+    def test_the_hook_passes_a_push_of_tags_only(self):
+        self.plant("check-repo-rules")
+        line = f"refs/tags/v1 {'2' * 40} refs/tags/v1 {'0' * 40}\n"
+        self.assertEqual(self.gate("--hook", stdin=line).returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def push_line(self, sha=None):
+        sha = sha or git(self.repo, "rev-parse", "HEAD").strip()
+        return f"refs/heads/topic {sha} refs/heads/topic {'0' * 40}\n"
+
+    def test_the_hook_checks_a_push_of_head(self):
+        self.change("README.md")
+        result = self.gate("--hook", stdin=self.push_line())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("check-repo-rules", " ".join(self.calls()))
+
+    def test_the_hook_refuses_uncommitted_changes_the_push_would_leave_out(self):
+        # Committed: unformatted. Working tree: fixed, not committed. The
+        # push sends the commit, so checking the tree would pass a push CI
+        # rejects.
+        self.change("crates/lib/src/lib.rs", "bad\n")
+        (self.repo / "crates" / "lib" / "src" / "lib.rs").write_text("fixed\n")
+        result = self.gate("--hook", stdin=self.push_line())
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("uncommitted changes", result.stderr)
+        self.assertIn("--no-verify", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_the_hook_refuses_a_push_of_a_branch_other_than_head(self):
+        self.change("README.md")
+        other = git(self.repo, "rev-parse", "HEAD~1").strip()
+        result = self.gate("--hook", stdin=self.push_line(other))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("checks HEAD", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_by_hand_the_gate_still_checks_uncommitted_changes(self):
+        self.change("README.md")
+        (self.repo / "README.md").write_text("edited\n")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("uncommitted changes", result.stdout)
 
 
 @unittest.skipUnless(shutil.which("cargo") and shutil.which("rustfmt"),
