@@ -462,6 +462,20 @@ def inside(args):
     return 1 if failed else 0
 
 
+def machine():
+    """What a run could change on the machine, read from outside."""
+    etc = [Path("/etc") / name for name in ("passwd", "group", "shadow", "nsswitch.conf")]
+    return {
+        "accounts": [path.read_bytes() if path.exists() else None for path in etc],
+        "PAM and config": [sorted(os.listdir(path)) if path.is_dir() else None
+                           for path in (Path("/etc/pam.d"), Path("/etc/scoot"))],
+        "files": T.exists(),
+        "mounts": [line for line in Path("/proc/self/mountinfo").read_text().splitlines()
+                   if str(T) in line],
+        "processes": [line for pid in others() if str(T) in " ".join(line := command_line(pid))],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     for name in ("scootgreet", "greetd", "agreety", "cage"):
@@ -482,10 +496,17 @@ def main():
             print("not in namespaces of its own", file=sys.stderr)
             return 2
         return inside(args)
-    return subprocess.run([
+    before = machine()
+    code = subprocess.run([
         "unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc",
         "--propagation", "private", sys.executable, "-I", os.path.abspath(__file__),
         *sys.argv[1:], "--inside", os.readlink("/proc/self/ns/mnt")]).returncode
+    after = machine()
+    if changed := [what for what in before if before[what] != after[what]]:
+        print(f"FAIL changed on the machine: {', '.join(changed)}")
+        return 1
+    print("ok   the machine is as it was: accounts, PAM, files, mounts, processes")
+    return code
 
 
 if __name__ == "__main__":
