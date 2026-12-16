@@ -15,14 +15,17 @@
 mod support {
     pub mod desk;
     pub mod fake_greetd;
+    pub mod virtual_keyboard;
 }
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use support::desk::{Desk, Greeter, Options, settings};
+use scootui::test_support::TYPED_LAYOUTS;
+use support::desk::{Caged, Desk, Greeter, Options, settings};
 use support::fake_greetd::{FakeGreetd, Pam};
+use support::virtual_keyboard::{VirtualKeyboard, can_compose};
 
 const PASSWORD: &str = "correct-horse";
 
@@ -439,6 +442,112 @@ fn long_and_odd_names_and_messages_do_not_stop_a_login() {
     }
 }
 
+/// What a login is typed with: a layout, its variant and options, the keys
+/// (a name in full, or the characters of a text) and what they spell.
+struct Typing {
+    layout: (&'static str, &'static str, &'static str),
+    keys: &'static [&'static str],
+    text: &'static str,
+}
+
+const LOCALE: &str = "en_US.UTF-8";
+
+/// Every layout the keyboard passes on its own, and the two ways to compose
+/// a character.
+fn typings() -> Vec<Typing> {
+    let mut all: Vec<_> = TYPED_LAYOUTS
+        .iter()
+        .map(|case| Typing {
+            layout: (case.layout, case.variant, ""),
+            keys: std::slice::from_ref(&case.text),
+            text: case.text,
+        })
+        .collect();
+    assert!(can_compose(LOCALE), "no Compose table for {LOCALE}");
+    all.push(Typing {
+        layout: ("us", "intl", ""),
+        keys: &["caf", "dead_acute", "e"],
+        text: "café",
+    });
+    all.push(Typing {
+        layout: ("us", "", "compose:ralt"),
+        keys: &["stra", "Multi_key", "ss", "e"],
+        text: "straße",
+    });
+    all
+}
+
+/// A named key, or the characters of a text.
+enum Stroke {
+    Key(&'static str),
+    Text(&'static str),
+}
+
+/// Types a name and a password, the same text, and has greetd check both.
+fn log_in_with(typing: &Typing, greetd: &FakeGreetd, mut press: impl FnMut(Stroke)) {
+    for _ in 0..2 {
+        for keys in typing.keys {
+            press(match *keys {
+                name @ ("dead_acute" | "Multi_key") => Stroke::Key(name),
+                text => Stroke::Text(text),
+            });
+        }
+        press(Stroke::Key("Return"));
+    }
+    let layout = typing.layout;
+    greetd.wait_for(&format!("the session, typed on {layout:?}"), |greetd| {
+        greetd.scheduled().is_some()
+    });
+    assert_eq!(greetd.scheduled().unwrap().user, typing.text, "{layout:?}");
+}
+
+#[test]
+fn every_layout_types_a_name_and_a_password() {
+    for typing in typings() {
+        let (layout, variant, options) = typing.layout;
+        let options = Options {
+            env: &[
+                ("LC_ALL", LOCALE),
+                ("XKB_DEFAULT_RULES", "evdev"),
+                ("XKB_DEFAULT_MODEL", "pc105"),
+                ("XKB_DEFAULT_LAYOUT", layout),
+                ("XKB_DEFAULT_VARIANT", variant),
+                ("XKB_DEFAULT_OPTIONS", options),
+            ],
+            ..Options::default()
+        };
+        let scripts = [(typing.text, vec![Pam::Secret("Password: ", typing.text)])];
+        let Some(mut desk) = Desk::start("typing", &scripts, &options) else {
+            return;
+        };
+        log_in_with(&typing, &desk.greetd, |stroke| match stroke {
+            Stroke::Key(name) => desk.key(name),
+            Stroke::Text(text) => desk.type_text(text),
+        });
+        desk.assert_logged_in(typing.text);
+    }
+}
+
+#[test]
+fn every_layout_types_a_name_and_a_password_under_cage() {
+    for typing in typings() {
+        let (layout, variant, options) = typing.layout;
+        let scripts = [(typing.text, vec![Pam::Secret("Password: ", typing.text)])];
+        let Some(mut cage) = Caged::start(&scripts, &[("LC_ALL", LOCALE)]) else {
+            return;
+        };
+        let mut keyboard = VirtualKeyboard::plug_in(&cage.socket, layout, variant, options);
+        cage.wait_for_focus();
+        log_in_with(&typing, &cage.greetd, |stroke| match stroke {
+            Stroke::Key(name) => keyboard.key(name),
+            Stroke::Text(text) => keyboard.type_text(text),
+        });
+        // cage ends with what it runs, and with its status.
+        assert_eq!(cage.greeter.status(), Some(0), "{}", cage.greeter.log());
+        assert_eq!(cage.greeter.signs().last(), Some(&b'S'));
+    }
+}
+
 /// Pictures of states, no two of which may be the same.
 struct Shots {
     dir: Option<PathBuf>,
@@ -609,25 +718,38 @@ fn every_wait_looks_different() {
     let Some(desk) = shots.start("one", &scripts(), "", Options::default()) else {
         return;
     };
+    desk.settled(1);
     desk.type_text("finger");
     desk.key("Return");
-    std::thread::sleep(Duration::from_millis(700));
-    shots.take(&desk, 1, "fingerprint");
-    desk.greetd.wait_for("the prompt", |greetd| {
+    std::thread::sleep(Duration::from_millis(900));
+    let waits = desk.png(1);
+    let asked = |greetd: &FakeGreetd| {
         greetd
             .responses()
             .last()
             .is_some_and(|r| r["auth_message_type"] == "secret")
-    });
-    std::thread::sleep(Duration::from_secs(8));
+    };
+    assert!(!asked(&desk.greetd), "the picture came after the wait");
+    shots.keep(waits, "fingerprint");
+    desk.greetd.wait_for("the prompt", asked);
     back(&desk);
     desk.sign_in_as("slow");
     desk.settled(1);
+    let answers = desk.greetd.responses().len();
     desk.type_text("1");
     desk.key("Return");
     std::thread::sleep(Duration::from_millis(900));
-    shots.take(&desk, 1, "checking");
-    std::thread::sleep(Duration::from_secs(8));
+    // The spinner turns, so it never settles.
+    let waits = desk.png(1);
+    assert_eq!(
+        desk.greetd.responses().len(),
+        answers,
+        "the picture came after the wait"
+    );
+    shots.keep(waits, "checking");
+    desk.greetd.wait_for("the next prompt", |greetd| {
+        greetd.responses().len() > answers
+    });
     back(&desk);
     // The service gone, and back.
     let away = desk.greetd.path().with_extension("away");

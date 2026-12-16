@@ -65,10 +65,17 @@ impl Greeter {
     /// Starts `scootgreet greet` with `envs` and nothing else it could take
     /// from the machine.
     pub fn start(dir: &Path, envs: &[(&str, &std::ffi::OsStr)]) -> Self {
+        Self::start_under(dir, &[], envs)
+    }
+
+    /// As [`Self::start`], run by `compositor` (a command that takes one).
+    pub fn start_under(dir: &Path, compositor: &[&str], envs: &[(&str, &std::ffi::OsStr)]) -> Self {
         let log = dir.join("greeter.log");
         // The pipe as descriptor 3, the way the supervisor hands it on.
         let mut child = Command::new("/bin/sh")
-            .args(["-c", "exec \"$@\" 3>&1 1>/dev/null", "sh", BIN, "greet"])
+            .args(["-c", "exec \"$@\" 3>&1 1>/dev/null", "sh"])
+            .args(compositor)
+            .args([BIN, "greet"])
             .arg("--config")
             .arg(dir.join("etc/greet.toml"))
             .env("XDG_RUNTIME_DIR", dir)
@@ -251,5 +258,69 @@ impl Desk {
         assert_eq!(scheduled.cmd, ["scoot-session"]);
         assert_eq!(self.greeter.status(), Some(0), "{}", self.greeter.log());
         assert_eq!(self.greeter.signs().last(), Some(&b'S'));
+    }
+}
+
+/// The login screen as it ships, alone under a headless cage; `None` (said
+/// on stderr) without cage, unless `SCOOTGREET_REQUIRE_CAGE` is set.
+pub struct Caged {
+    pub greeter: Greeter,
+    pub greetd: FakeGreetd,
+    pub socket: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Caged {
+    pub fn start(scripts: &[(&str, Vec<Pam>)], envs: &[(&str, &str)]) -> Option<Self> {
+        let found =
+            std::env::split_paths(&std::env::var_os("PATH")?).any(|dir| dir.join("cage").is_file());
+        if !found {
+            assert!(
+                std::env::var_os("SCOOTGREET_REQUIRE_CAGE").is_none(),
+                "SCOOTGREET_REQUIRE_CAGE is set but cage is not on PATH"
+            );
+            eprintln!("skipped -- no cage on PATH");
+            return None;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        settings(dir.path(), "", None);
+        let greetd = FakeGreetd::start(scripts);
+        let mut all: Vec<(&str, &std::ffi::OsStr)> = vec![
+            ("WLR_BACKENDS", "headless".as_ref()),
+            ("WLR_RENDERER", "pixman".as_ref()),
+            ("WLR_LIBINPUT_NO_DEVICES", "1".as_ref()),
+            // For `wait_for_focus`.
+            ("WAYLAND_DEBUG", "1".as_ref()),
+            ("GREETD_SOCK", greetd.path().as_os_str()),
+        ];
+        all.extend(envs.iter().map(|(k, v)| (*k, (*v).as_ref())));
+        let mut greeter =
+            Greeter::start_under(dir.path(), &["cage", "-s", "-d", "-m", "last", "--"], &all);
+        greeter.wait("up", |greeter| !greeter.signs().is_empty());
+        let socket = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                name.starts_with("wayland-") && !name.ends_with(".lock")
+            })
+            .expect("cage's socket");
+        Some(Self {
+            greeter,
+            greetd,
+            socket,
+            _dir: dir,
+        })
+    }
+
+    /// Waits until the login screen has the keyboard just plugged in: a key
+    /// pressed before that goes to nobody.
+    pub fn wait_for_focus(&mut self) {
+        self.greeter.wait("the keyboard", |greeter| {
+            greeter
+                .log()
+                .lines()
+                .any(|line| line.contains("wl_keyboard") && line.contains("enter("))
+        });
     }
 }

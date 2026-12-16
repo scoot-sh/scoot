@@ -85,3 +85,55 @@ impl Alive {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+
+    use super::*;
+
+    fn watched() -> (Alive, std::io::PipeReader) {
+        let (heard, signs) = std::io::pipe().unwrap();
+        let signs = Some(File::from(std::os::fd::OwnedFd::from(signs)));
+        (Alive { signs, due: None }, heard)
+    }
+
+    #[test]
+    fn it_speaks_with_the_first_frame_then_every_beat_and_last_for_the_session() {
+        let (mut alive, mut heard) = watched();
+        let start = Instant::now();
+        alive.tick(start);
+        assert_eq!(alive.due(), None, "nothing before the first frame");
+        alive.shown(start);
+        alive.shown(start);
+        assert_eq!(alive.due(), Some(start + BEAT));
+        alive.tick(start + BEAT - Duration::from_millis(1));
+        alive.tick(start + BEAT);
+        // Late, as after a suspend: one, and the next a beat from now.
+        alive.tick(start + 10 * BEAT);
+        assert_eq!(alive.due(), Some(start + 11 * BEAT));
+        alive.accepted();
+        assert_eq!(alive.due(), None);
+        drop(alive);
+        let mut all = Vec::new();
+        heard.read_to_end(&mut all).unwrap();
+        assert_eq!(all, [HERE, HERE, HERE, ACCEPTED]);
+        assert_ne!(HERE, ACCEPTED);
+    }
+
+    #[test]
+    fn with_nobody_to_tell_it_never_wakes() {
+        let mut alive = Alive::alone();
+        alive.shown(Instant::now());
+        assert_eq!(alive.due(), None);
+        alive.accepted();
+    }
+
+    #[test]
+    fn a_supervisor_that_is_gone_stops_nothing() {
+        let (mut alive, heard) = watched();
+        drop(heard);
+        alive.shown(Instant::now());
+        alive.accepted();
+    }
+}

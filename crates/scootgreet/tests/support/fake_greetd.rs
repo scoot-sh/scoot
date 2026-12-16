@@ -220,9 +220,6 @@ fn serve(context: &Mutex<Context>, mut stream: UnixStream) {
             let mut context = lock();
             context.requests.push(request.clone());
             let response = handle(&mut context, &request);
-            if let Some(response) = &response {
-                context.responses.push(response.clone());
-            }
             (
                 response,
                 std::mem::take(&mut context.pause),
@@ -235,6 +232,9 @@ fn serve(context: &Mutex<Context>, mut stream: UnixStream) {
         }
         let hostile = {
             let mut context = lock();
+            if let Some(response) = &response {
+                context.responses.push(response.clone());
+            }
             let hit = context.oversize_after.is_some()
                 && request["type"].as_str() == context.oversize_after;
             if hit {

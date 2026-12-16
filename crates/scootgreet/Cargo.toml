@@ -35,6 +35,10 @@ tempfile = "3"
 # in the shipped binary.
 scootui = { path = "../scootui", features = ["auth-screen", "test-support"] }
 base64.workspace = true
+# A keyboard with a layout of its own for the login screen, as scootui's
+# keyboard test plugs one in: both already in the tree.
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+xkbcommon = { version = "0.9", default-features = false }
 
 [lints.rust]
 # One `#[allow(unsafe_code)]`: `src/fd.rs`, adopting `--answers-fd`.

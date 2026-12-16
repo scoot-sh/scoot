@@ -58,6 +58,43 @@ use serde_json::Value;
 /// second, so this only bounds a wedge.
 pub const PATIENCE: Duration = Duration::from_secs(20);
 
+/// A layout and a text to type on it, every character of which it has a key
+/// for.
+pub struct TypedLayout {
+    pub layout: &'static str,
+    pub variant: &'static str,
+    pub text: &'static str,
+}
+
+/// The layouts everything that takes typing is tested with.
+pub const TYPED_LAYOUTS: &[TypedLayout] = &[
+    TypedLayout {
+        layout: "us",
+        variant: "",
+        text: "AbC xyz 123!?",
+    },
+    TypedLayout {
+        layout: "us",
+        variant: "intl",
+        text: "café",
+    },
+    TypedLayout {
+        layout: "de",
+        variant: "",
+        text: "yYzZß?",
+    },
+    TypedLayout {
+        layout: "fr",
+        variant: "",
+        text: "aqz&1",
+    },
+    TypedLayout {
+        layout: "us",
+        variant: "dvorak",
+        text: "oea.",
+    },
+];
+
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|v| !v.is_empty())

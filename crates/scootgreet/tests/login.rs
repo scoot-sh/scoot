@@ -3,6 +3,7 @@
 //! session state. The same flows ran against a real greetd 0.10.3 for the
 //! PR that added this; the fake's semantics were checked against it.
 
+#[allow(dead_code)] // The login screen's tests use the rest.
 mod support;
 
 use std::io::Write as _;
