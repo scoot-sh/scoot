@@ -157,6 +157,10 @@ DESCRIPTION_LINE = re.compile(r"^\s*description\s*=")
 # A crate's help text: its non-test cli.rs, help.rs and main.rs, and what
 # sits under a cli/ or help/ module.
 HELP_SOURCE = re.compile(r"^crates/[^/]+/src/(?:(?:.*/)?(?:cli|help|main)\.rs|(?:.*/)?(?:cli|help)/.*\.rs)$")
+# ...and any other crate source that defines help text as a `*USAGE*` or
+# `*HELP*` string constant (`scoot look`'s LOOK_USAGE, for one).
+HELP_CONST = re.compile(r"\bconst\s+[A-Z_]*(?:USAGE|HELP)[A-Z_]*\s*:\s*&(?:'static\s+)?str\b")
+CRATE_SOURCE = re.compile(r"^crates/[^/]+/src/.*\.rs$")
 ANY_TEST_FILE = re.compile(r"(?:^|/|_)tests?(?:/.*)?\.rs$")
 
 # A bare issue key in code; a Linear URL carries its own.
@@ -171,10 +175,12 @@ CORE_SRC = "crates/scoot-core/src/"
 CORE_DEPENDENCIES_ALLOWED = frozenset()
 CORE_FORBIDDEN = re.compile(
     r"\bstd::(?:fs|net|process|thread)\b"
-    r"|\bstd::\{[^;]*\b(?:fs|net|process|thread)\b"
     r"|\b(?:wayland\w*|smithay)::"
     r"|\b(?:use|extern\s+crate)\s+(?:wayland\w*|smithay)\b"
 )
+# A grouped import, matched over the whole file: rustfmt splits a long one
+# across lines (`use std::{\n    fs,\n};`).
+CORE_FORBIDDEN_GROUP = re.compile(r"\bstd::\{[^;]*?\b(?:fs|net|process|thread)\b")
 INLINE_TEST_MODULE = re.compile(r"^\s*#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{", re.MULTILINE)
 
 FORK_ORG = "https://github.com/scoot-sh/"
@@ -213,13 +219,6 @@ SKILL_CITE = re.compile(r"`([\w:-]+)`\s+skill\b|\bskill\s+`([\w:-]+)`")
 ROLE_NAME = re.compile(r"scoot-[a-z]+(?:-[a-z]+)*")
 # Cited names that are not in this repository, by the file that cites them.
 CITED_UNCHECKED = frozenset((
-    # scoot-iso's files and the bump branch, in the downstream
-    # repositories the release skill bumps.
-    (".claude/skills/release/SKILL.md", "iso/target"),
-    (".claude/skills/release/SKILL.md", "tests/patch_consistency.py"),
-    (".claude/skills/release/SKILL.md", "ci/bump-scoot-vX.Y.Z"),
-    # The user's local checkout, outside this repository.
-    ("CLAUDE.md", "code/scoot"),
     # The derivation nixpkgs' fetchPnpmDeps names after the lab's pname
     # (nix/design-lab.nix).
     ("CLAUDE.md", "scoot-design-lab-pnpm-deps"),
@@ -560,7 +559,10 @@ def check_window_manager(root, paths):
             wanted = lambda line: True
         elif CRATE_MANIFEST.match(path):
             wanted = DESCRIPTION_LINE.match
-        elif HELP_SOURCE.match(path) and not ANY_TEST_FILE.search(path):
+        elif CRATE_SOURCE.match(path) and not ANY_TEST_FILE.search(path):
+            text = read_text(root, path) or ""
+            if not (HELP_SOURCE.match(path) or HELP_CONST.search(text)):
+                continue
             wanted = lambda line: not line.lstrip().startswith("//")
         else:
             continue
@@ -605,11 +607,21 @@ def dependency_tables(manifest):
 
 
 def code_lines(text):
-    """A Rust file's lines with `//` comments blanked, cut where an inline
-    `#[cfg(test)]` module starts."""
-    cut = INLINE_TEST_MODULE.search(text)
-    text = text[:cut.start()] if cut else text
-    return [line.split("//", 1)[0] for line in text.splitlines()]
+    """A Rust file's lines with `//` comments and every inline
+    `#[cfg(test)]` module blanked, so line numbers stay. A module whose
+    braces never close is left in: the check errs toward a false alarm."""
+    lines = [line.split("//", 1)[0] for line in text.splitlines()]
+    code = "\n".join(lines)
+    for module in INLINE_TEST_MODULE.finditer(code):
+        depth = 0
+        for i in range(module.end() - 1, len(code)):
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            if depth == 0:
+                first = code.count("\n", 0, module.start())
+                last = code.count("\n", 0, i)
+                lines[first:last + 1] = [""] * (last + 1 - first)
+                break
+    return lines
 
 
 def check_core_platform(root, paths):
@@ -631,12 +643,15 @@ def check_core_platform(root, paths):
     for path in paths:
         if not (path.startswith(CORE_SRC) and path.endswith(".rs")) or ANY_TEST_FILE.search(path):
             continue
-        for n, line in enumerate(code_lines(read_text(root, path) or ""), 1):
-            if CORE_FORBIDDEN.search(line):
-                yield (
-                    f"{path}:{n}: scoot-core does no I/O, threads, processes or "
-                    "Wayland; do it in the compositor and pass the result in"
-                )
+        lines = code_lines(read_text(root, path) or "")
+        hits = {n for n, line in enumerate(lines, 1) if CORE_FORBIDDEN.search(line)}
+        code = "\n".join(lines)
+        hits |= {code.count("\n", 0, m.start()) + 1 for m in CORE_FORBIDDEN_GROUP.finditer(code)}
+        for n in sorted(hits):
+            yield (
+                f"{path}:{n}: scoot-core does no I/O, threads, processes or "
+                "Wayland; do it in the compositor and pass the result in"
+            )
 
 
 def git_dependencies(table, name=None):
@@ -753,6 +768,7 @@ def check_cited_names(root, paths):
     for path in paths:
         while (path := posixpath.dirname(path)) and path not in dirs:
             dirs.add(path)
+    top_level = {p.split("/", 1)[0] for p in paths}
     nix_text = "\n".join(read_text(root, p) or "" for p in paths if p.endswith(".nix"))
     rust_names = None
     for doc in paths:
@@ -772,10 +788,16 @@ def check_cited_names(root, paths):
                     if m.group(1) not in rust_names:
                         yield f"{doc}:{n}: `{token}` names no test or function under crates/"
                 elif "/" in token:
-                    candidates = [posixpath.normpath(posixpath.join(base, token))]
-                    if not is_link:
-                        candidates.insert(0, posixpath.normpath(token))
-                    if not any(path_exists(c, tracked_set, dirs) for c in candidates):
+                    relative = posixpath.normpath(posixpath.join(base, token))
+                    if path_exists(relative, tracked_set, dirs):
+                        continue
+                    # A backticked token is a repo path only if it starts at
+                    # a top-level entry (`scripts/...`); `origin/main`,
+                    # `and/or` or `target/debug/scoot` are not. A link is
+                    # always a path.
+                    if not is_link and token.split("/", 1)[0] not in top_level:
+                        continue
+                    if not path_exists(posixpath.normpath(token), tracked_set, dirs):
                         yield f"{doc}:{n}: `{token}` names no file in the repository"
                 elif ROLE_NAME.fullmatch(token):
                     if not (
@@ -795,6 +817,7 @@ def check_docs_platforms(root):
     for path in X86_64_LINUX_ONLY:
         text = read_text(root, path)
         if text is None:
+            yield f"{path}: not found; it must declare `platforms = {X86_64_LINUX}` (move this rule with it)"
             continue
         found = [
             (n, m.group(1))

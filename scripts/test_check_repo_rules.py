@@ -701,6 +701,14 @@ class WindowManagerWording(Case):
                 (self.repo.root / path).unlink()
                 subprocess.run(["git", "rm", "-q", "--cached", path], cwd=self.repo.root, check=True)
 
+    def test_a_help_constant_outside_a_cli_file_fails(self):
+        self.repo.write("crates/scootctl/src/look/mod.rs", 'pub const LOOK_USAGE: &str = "\\\n    look list   the looks of your window manager\n";\n')
+        self.assert_fails("crates/scootctl/src/look/mod.rs:2")
+
+    def test_other_crate_sources_are_not_help_text(self):
+        self.repo.write("crates/scootctl/src/look/install.rs", 'warn!("the window manager refused");\n')
+        self.assert_passes()
+
     def test_scoot_core_window_management_passes(self):
         self.repo.write("README.md", "scoot-core holds the window management state.\n")
         self.assert_passes()
@@ -761,6 +769,19 @@ class CorePlatformIndependence(Case):
             with self.subTest(line=line):
                 self.repo.write("crates/scoot-core/src/world/io.rs", f"fn a() {{}}\n{line}\n")
                 self.assert_fails("crates/scoot-core/src/world/io.rs:2")
+
+    def test_a_grouped_import_split_across_lines_fails(self):
+        for group in ("use std::{\n    fs,\n};", "use std::{\n    collections::HashMap,\n    thread::spawn,\n};"):
+            with self.subTest(group=group):
+                self.repo.write("crates/scoot-core/src/lib.rs", "pub mod layout;\n" + group + "\n")
+                self.assert_fails("crates/scoot-core/src/lib.rs:2")
+
+    def test_code_after_an_inline_test_module_is_still_checked(self):
+        self.repo.write("crates/scoot-core/src/layout.rs", (
+            "pub fn a() {}\n\n#[cfg(test)]\nmod tests {\n    use std::fs;\n    fn b() { if x { y() } }\n}\n\n"
+            "pub fn spawn() {\n    std::thread::spawn(|| {});\n}\n"))
+        result = self.assert_fails("crates/scoot-core/src/layout.rs:10")
+        self.assertNotIn("layout.rs:5", result.stdout)
 
     def test_the_same_use_in_tests_or_a_comment_passes(self):
         self.repo.write("crates/scoot-core/src/world/tests/bench.rs", "use std::time::Instant;\nuse std::fs;\n")
@@ -958,22 +979,40 @@ class CitedNamesExist(Case):
         self.assert_fails(".claude/agents/scoot-reviewer.md:1: `scoot-tester`")
 
     def test_a_path_in_a_fence_is_not_checked(self):
-        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "```\nscripts/gone.sh\n```\n")
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "```sh\nrun `scripts/gone.sh` and [it](scripts/gone.sh)\n```\n")
         self.assert_passes()
 
-    def test_another_repos_path_in_the_release_skill_is_allowed(self):
-        self.repo.write(".claude/skills/release/SKILL.md", "Pins vX.Y.Z (`iso/target`, `tests/patch_consistency.py`).\n")
-        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "The `release` skill.\n")
+    def test_slashed_text_that_is_not_a_repo_path_passes(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + (
+            "Use `scoot-sh/scoot`, `and/or`, `origin/main`, `refs/heads/main`, "
+            "`target/debug/scoot`, `github.com/scoot-sh/smithay`, `iso/target`, `code/scoot`.\n"))
         self.assert_passes()
 
-    def test_the_same_path_elsewhere_fails(self):
-        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `iso/target`.\n")
-        self.assert_fails("`iso/target`")
+    def test_a_missing_path_under_a_real_top_level_directory_still_fails(self):
+        self.repo.write("CLAUDE.md", self.repo.read("CLAUDE.md") + "See `scripts/no-such-script` and `crates/scoot/src/gone.rs`.\n")
+        self.assert_fails("`scripts/no-such-script`", "`crates/scoot/src/gone.rs`")
+
+    def test_another_repos_paths_in_the_release_skill_pass(self):
+        self.repo.write(".claude/skills/release/SKILL.md", "Pins vX.Y.Z (`iso/target`, `tests/patch_consistency.py`, `ci/bump-scoot-vX.Y.Z`).\n")
+        self.assert_passes()
+
+    def test_a_path_relative_to_the_citing_doc_passes(self):
+        self.repo.write(".claude/skills/backlog/queries.md", "list_issues\n")
+        self.repo.write(".claude/skills/backlog/SKILL.md", "See `./queries.md` and `../backlog/queries.md`.\n")
+        self.assert_passes()
 
 
 class DocsBuildPlatforms(Case):
     """The docs site and the lab build only on x86_64-linux: the pnpm deps
     hash differs elsewhere."""
+
+    def test_a_renamed_or_deleted_pin_file_fails(self):
+        for pin, _ in PINS:
+            with self.subTest(pin=pin):
+                text = self.repo.read(pin)
+                subprocess.run(["git", "rm", "-qf", pin], cwd=self.repo.root, check=True)
+                self.assert_fails(f"{pin}: not found", "x86_64-linux")
+                self.repo.write(pin, text)
 
     def test_both_declaring_x86_64_linux_pass(self):
         self.assert_passes()
