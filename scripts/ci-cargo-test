@@ -7,8 +7,8 @@
 # tests together in one, so it catches a test that breaks when it shares
 # a process with its neighbours, which nextest cannot see (CLAUDE.md,
 # "Verification"). ci.yml runs nextest on every event and
-# this pass on every event but `pull_request`: pushes to main, the
-# nightly schedule and manual dispatches. It sets
+# this pass on every event but `pull_request`: the merge queue, pushes to
+# main, the nightly schedule and manual dispatches. It sets
 # SCOOT_CI_ONE_PROCESS_TESTS to `false` on a pull request. Only that exact
 # value skips; anything else (unset, empty, `true`, `1`) runs the tests,
 # the same rule as the `linux` job's step gate (`!= 'false'`), so a step
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 if [ "${SCOOT_CI_ONE_PROCESS_TESTS-}" = false ]; then
-  echo "skipped: cargo test $* (one-process pass; runs on main, nightly and dispatch, not on pull requests)"
+  echo "skipped: cargo test $* (one-process pass; runs in the merge queue, on main, nightly and dispatch, not on pull requests)"
   exit 0
 fi
 exec cargo test "$@"
