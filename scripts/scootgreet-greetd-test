@@ -52,6 +52,9 @@ case $1 in
 login)
     echo {password} | {t}/scootgreet login --user alice --session note || exit 1
     printf S >&"$SCOOTGREET_ALIVE_FD" ;;
+retry)
+    printf '%s\\n' wrong {password} | {t}/scootgreet login --user alice --session note || exit 1
+    printf S >&"$SCOOTGREET_ALIVE_FD" ;;
 prompt)
     # Becomes a login that stays at its password prompt: the pipe never ends.
     exec {t}/scootgreet login --user alice --session note <>{t}/greeter/answers ;;
@@ -116,6 +119,7 @@ def set_up(args):
     shutil.copy(args.scootgreet, T / "scootgreet")
     executable(T / "note", NOTE_SCRIPT.format(t=T, path=os.environ["PATH"]))
     executable(T / "fails", "#!/bin/sh\nexit 1\n")
+    executable(T / "aborts", "#!/bin/sh\nkill -ABRT $$\n")
     os.mkfifo(T / "greeter/answers")
     os.chown(T / "greeter/answers", GREETER, GREETER)
     sessions = T / "share/wayland-sessions"
@@ -128,7 +132,7 @@ class Chain:
     """One greetd and what runs under it."""
 
     def __init__(self, args, mode, scootgreet=T / "scootgreet", cage=None,
-                 log=T / "state/fallback.log", config=None):
+                 log=T / "state/fallback.log", config=None, session=f"{T}/note text"):
         for stale in (T / "alice/note", T / "greeter.pid", T / "state/fallback.log"):
             stale.unlink(missing_ok=True)
         pid_file = T / "greeter.pid"
@@ -147,7 +151,7 @@ class Chain:
         words = {
             "scootgreet": T / "supervisor", "cage": cage or args.cage,
             "fallback": T / "scootgreet-fallback", "log": log,
-            "agreety": args.agreety, "session": f"{T}/note text",
+            "agreety": args.agreety, "session": session,
         }
         for name in ("scootgreet-greeter", "scootgreet-fallback"):
             text = (SCRIPTS / name).read_text()
@@ -168,7 +172,7 @@ class Chain:
             [args.greetd, "--config", T / "greetd.toml"],
             stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
         os.close(slave)
-        self.seen = ""
+        self.seen = self.transcript = ""
 
     def wait(self, what, done):
         until = time.monotonic() + PATIENCE
@@ -179,7 +183,9 @@ class Chain:
                 raise AssertionError(f"greetd ended before {what}")
             if select.select([self.console], [], [], 0.05)[0]:
                 try:
-                    self.seen += os.read(self.console, 4096).decode(errors="replace")
+                    text = os.read(self.console, 4096).decode(errors="replace")
+                    self.seen += text
+                    self.transcript += text
                 except OSError:
                     time.sleep(0.05)
         return found
@@ -288,6 +294,12 @@ def screen_login(args, start):
     assert "login: " not in chain.seen, "a text login too"
 
 
+def screen_login_after_a_wrong_password(args, start):
+    chain = start(mode="retry")
+    assert chain.session() == ["screen", "alice", "nosock"]
+    assert "login incorrect" in chain.seen
+
+
 def bad_config(args, start):
     chain = start(mode="login", config="startup-timeout = soon")
     assert chain.session() == ["screen", "alice", "nosock"]
@@ -298,6 +310,28 @@ def supervisor_missing(args, start):
     chain.text_login()
     assert chain.session() == ["text", "alice", "nosock"]
     chain.log("exited with status 127")
+
+
+def supervisor_exits_at_once(args, start):
+    chain = start(mode="login", scootgreet=T / "fails")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("exited with status 1")
+
+
+def supervisor_aborts(args, start):
+    chain = start(mode="login", scootgreet=T / "aborts")
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("exited with status 134")
+
+
+def no_session_command(args, start):
+    chain = start(mode="login", cage=T / "fails", session="")
+    chain.text_login()
+    chain.shows("Command: ")
+    chain.types(f"{T}/note typed")
+    assert chain.session() == ["typed", "alice", "nosock"]
 
 
 def cage_missing(args, start):
@@ -327,6 +361,14 @@ def greeter_crashes_at_a_prompt(args, start):
     chain.text_login()
     assert chain.session() == ["text", "alice", "nosock"]
     chain.log("signal 6")
+
+
+def greeter_killed_at_a_prompt(args, start):
+    chain = start(mode="prompt")
+    os.kill(chain.half_done(), signal.SIGKILL)
+    chain.text_login()
+    assert chain.session() == ["text", "alice", "nosock"]
+    chain.log("signal 9")
 
 
 def cage_killed_at_a_prompt(args, start):
@@ -378,9 +420,11 @@ def greetd_stopped(args, start):
 
 
 SCENARIOS = [
-    screen_login, bad_config, supervisor_missing, cage_missing, cage_cannot_start, never_draws,
-    greeter_crashes_at_a_prompt, cage_killed_at_a_prompt, supervisor_killed_at_a_prompt,
-    log_not_writable, wrong_password_first, greetd_stopped,
+    screen_login, screen_login_after_a_wrong_password, bad_config,
+    supervisor_missing, supervisor_exits_at_once, supervisor_aborts, supervisor_killed_at_a_prompt,
+    cage_missing, cage_cannot_start, cage_killed_at_a_prompt,
+    never_draws, greeter_crashes_at_a_prompt, greeter_killed_at_a_prompt,
+    log_not_writable, wrong_password_first, no_session_command, greetd_stopped,
 ]
 
 
@@ -407,9 +451,13 @@ def inside(args):
                 chain.end()
         print(f"{'FAIL' if error else 'ok  '} {scenario.__name__} ({took:.1f} s)", flush=True)
         if error:
+            print(f"     {error}")
+        if error or args.transcript:
             log = T / "state/fallback.log"
-            print(f"     {error}\n     console: {chains[-1].seen[-2000:]!r}\n"
-                  f"     log: {log.read_text()[-2000:] if log.exists() else None!r}", flush=True)
+            console = chains[-1].transcript if chains else ""
+            for source, text in (("console", console), ("log", log.read_text() if log.exists() else "")):
+                for line in text[-4000:].splitlines():
+                    print(f"     {source}: {line!r}", flush=True)
     print(f"{len(SCENARIOS) - failed} of {len(SCENARIOS)} passed")
     return 1 if failed else 0
 
@@ -418,6 +466,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     for name in ("scootgreet", "greetd", "agreety", "cage"):
         parser.add_argument(f"--{name}", required=True, type=os.path.abspath, metavar="BIN")
+    parser.add_argument("--transcript", action="store_true",
+                        help="print every scenario's console and log, not only a failed one's")
     parser.add_argument("--inside", help=argparse.SUPPRESS)
     args = parser.parse_args()
     for name in ("scootgreet", "greetd", "agreety", "cage"):
