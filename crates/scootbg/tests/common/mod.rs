@@ -655,6 +655,33 @@ pub fn wait_for_saver_idle(pid: u32) {
     }
 }
 
+/// `profile`'s state file.
+pub fn state_file(session: &Session, profile: &str) -> PathBuf {
+    session.state_home.join("scootbg").join(profile)
+}
+
+/// What `profile`'s state file holds (nothing, if there is none yet).
+pub fn read_state(session: &Session, profile: &str) -> String {
+    std::fs::read_to_string(state_file(session, profile)).unwrap_or_default()
+}
+
+/// Waits until the state file holds `line`. A `set` is answered before its
+/// save is on disk, and the daemon waits only a bounded while for that save
+/// on its way out: a test that stops a daemon and expects the next one to
+/// restore waits for the save itself, so a disk slower than that wait
+/// cannot lose the wallpaper it looks for.
+pub fn saved(session: &Session, profile: &str, line: &str) {
+    let deadline = Instant::now() + PATIENCE;
+    while !read_state(session, profile).lines().any(|l| l == line) {
+        assert!(
+            Instant::now() < deadline,
+            "never saved {line:?}: {:?}",
+            read_state(session, profile)
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Whatever the child wrote to stderr (it must have been piped and have
 /// exited).
 pub fn stderr_of(child: &mut Child) -> String {

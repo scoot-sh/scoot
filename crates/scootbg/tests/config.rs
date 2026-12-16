@@ -192,11 +192,22 @@ fn wait_daemon_gone(session: &Session) {
     }
 }
 
+/// Waits until the running daemon's last save is on disk: one that is told
+/// to stop waits only a bounded while for it, so a slow disk could lose
+/// what the next daemon is expected to restore.
+fn wait_saved(session: &Session) {
+    let pid = daemon_pid(session).expect("a running daemon");
+    common::wait_for_saver_idle(pid as u32);
+}
+
 /// "Restart": the compositor goes away (the detached daemon with it, once
 /// it has written its state), and a new one starts over the same state
 /// directory. Returns the new session, where nothing runs yet.
 fn restart(mut session: Session, tag: &str) -> Session {
     let state_home = session.state_home.clone();
+    if daemon_pid(&session).is_some() {
+        wait_saved(&session);
+    }
     session.kill_compositor();
     wait_daemon_gone(&session);
     drop(session);
@@ -411,10 +422,12 @@ fn an_autostart_daemon_adopts_the_profile() {
     ok(&session, &["set", BLUE]);
     // The default profile has a wallpaper of its own, which the autostart
     // daemon restores first.
+    wait_saved(&session);
     ok(&session, &["kill"]);
     wait_daemon_gone(&session);
     let mut daemon = session.daemon();
     ok(&session, &["set", YELLOW]);
+    wait_saved(&session);
     ok(&session, &["kill"]);
     assert!(wait_exit(&mut daemon).success());
     let session = restart(session, "ac-r6b");
@@ -427,6 +440,7 @@ fn an_autostart_daemon_adopts_the_profile() {
     both_show(&session, BLUE, "adopted scoot's profile: X");
     assert_eq!(showing(&session).1, "scoot");
     ok(&session, &["set", GREEN]);
+    wait_saved(&session);
     ok(&session, &["kill"]);
     let stderr = common::stderr_of(&mut daemon);
     assert!(wait_exit(&mut daemon).success());

@@ -3,9 +3,12 @@
 //! frame), by `query` (which reports the running kind mid-flight) and by
 //! real pixels (scoot's own screenshot mid-transition and at the end).
 //!
-//! Timing-dependent asserts poll (`query_until`, screenshots until mixed):
-//! long durations make the mid-flight window wide, and completion waits
-//! for the reply rather than sleeping.
+//! Nothing here waits a fixed time for a moving picture. A test that must
+//! see the middle of a transition runs one far longer than a screenshot
+//! takes ([`MID_FLIGHT_MS`]), shoots until a shot shows the middle, and
+//! fails once the transition is over without one ([`wait_mid_flight`]).
+//! It then replaces the transition instead of sitting it out: completion
+//! has its own tests, with short durations, which wait for the reply.
 
 mod common;
 
@@ -18,6 +21,11 @@ use serde_json::{Value, json};
 const RED: &str = "#c03020";
 const BLUE: &str = "#101014";
 const GREEN: &str = "#1e5c2e";
+
+/// How long a transition whose middle is looked at runs. A screenshot of a
+/// debug scoot takes a second or more, several on a busy machine, so the
+/// middle must last for many of them.
+const MID_FLIGHT_MS: &str = "30000";
 
 /// Every output listed and configured.
 fn configured(session: &Session, count: usize) -> Vec<Value> {
@@ -75,32 +83,47 @@ fn scoot_ids(session: &Session) -> Vec<(u64, String)> {
         .collect()
 }
 
-/// Polls until every output reports `transition` null (or runs out of
-/// patience): the animation is over on screen, not just answered.
-fn wait_still(session: &Session, what: &str) {
-    session.query_until(what, |o| o.iter().all(|o| o["transition"].is_null()));
-}
-
-/// Polls screenshots of scoot output `id` until `mixed` holds, failing
-/// after [`PATIENCE`] with the last shot's samples.
-fn wait_shot(
+/// Shoots scoot output `id` until `mixed` holds, and returns that shot: it
+/// shows the transition part-way. Fails as soon as the transition is over
+/// and no shot has shown that, however long the shots took.
+fn wait_mid_flight(
     session: &Session,
     id: u64,
     what: &str,
     mixed: impl Fn(&common::Shot) -> bool,
 ) -> common::Shot {
-    let deadline = Instant::now() + PATIENCE;
+    // Only for a transition that never ends.
+    let hang = Duration::from_millis(MID_FLIGHT_MS.parse().unwrap()) + PATIENCE;
+    let deadline = Instant::now() + hang;
     loop {
+        // Asked before the shot: one taken after the end shows the end.
+        let running = shows(session).iter().any(|(_, _, t)| !t.is_null());
         let shot = session.scoot_screenshot(id);
         if mixed(&shot) {
             return shot;
         }
         assert!(
+            running,
+            "{what}: over, and no shot showed its middle; samples {:?}",
+            shot.samples()
+        );
+        assert!(
             Instant::now() < deadline,
-            "{what}: never mixed; samples {:?}",
+            "{what}: never over, and never mixed; samples {:?}",
             shot.samples()
         );
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Replaces the transition `changing` waits for with an instant `set` of
+/// `hex`: both are answered, and `hex` is what every output shows.
+fn cut_short(session: &Session, changing: &mut Child, hex: &str) {
+    ok(session, &["set", hex]);
+    assert!(changing.wait().unwrap().success());
+    for (name, shown, transition) in shows(session) {
+        assert_eq!(shown, color(hex), "{name}");
+        assert_eq!(transition, Value::Null, "{name}");
     }
 }
 
@@ -218,18 +241,24 @@ fn a_wipe_is_soft_by_default_and_hard_with_feather_0() {
     let blue = rgb(BLUE);
     let mut soft = session
         .scootbg()
-        .args(["set", BLUE, "--transition", "wipe", "--duration-ms", "4000"])
+        .args([
+            "set",
+            BLUE,
+            "--transition",
+            "wipe",
+            "--duration-ms",
+            MID_FLIGHT_MS,
+        ])
         .spawn()
         .unwrap();
     session.query_until("wiping", |o| o.iter().all(|o| o["transition"] == "wipe"));
-    wait_shot(&session, id, "a soft wipe", |shot| {
+    wait_mid_flight(&session, id, "a soft wipe", |shot| {
         let colors = shot.colors();
         colors.contains(&red)
             && colors.contains(&blue)
             && colors.iter().any(|c| *c != red && *c != blue)
     });
-    assert!(soft.wait().unwrap().success());
-    ok(&session, &["set", RED]);
+    cut_short(&session, &mut soft, RED);
     let mut hard = session
         .scootbg()
         .args([
@@ -240,14 +269,14 @@ fn a_wipe_is_soft_by_default_and_hard_with_feather_0() {
             "--feather",
             "0",
             "--duration-ms",
-            "4000",
+            MID_FLIGHT_MS,
         ])
         .spawn()
         .unwrap();
     session.query_until("wiping hard", |o| {
         o.iter().all(|o| o["transition"] == "wipe")
     });
-    let shot = wait_shot(&session, id, "a hard wipe", |shot| {
+    let shot = wait_mid_flight(&session, id, "a hard wipe", |shot| {
         let colors = shot.colors();
         colors.contains(&red) && colors.contains(&blue)
     });
@@ -256,8 +285,7 @@ fn a_wipe_is_soft_by_default_and_hard_with_feather_0() {
         "a hard edge blends nothing: {:?}",
         shot.samples()
     );
-    assert!(hard.wait().unwrap().success());
-    wait_still(&session, "settled");
+    cut_short(&session, &mut hard, GREEN);
     stop(&session, &mut daemon);
 }
 
@@ -286,20 +314,21 @@ fn a_bloom_is_visible_mid_flight_and_restarts() {
             "--glow",
             "#ffffff",
             "--duration-ms",
-            "5000",
+            MID_FLIGHT_MS,
         ])
         .spawn()
         .unwrap();
     session.query_until("blooming", |o| o.iter().all(|o| o["transition"] == "bloom"));
     let red = rgb(RED);
     let blue = rgb(BLUE);
-    wait_shot(&session, id, "a bloom", |shot| {
+    wait_mid_flight(&session, id, "a bloom", |shot| {
         let colors = shot.colors();
         colors.contains(&red)
             && colors.contains(&blue)
             && colors.iter().any(|c| *c != red && *c != blue)
     });
     // Restarted mid-flight into a curtain: it runs from what is on screen.
+    assert!(blooming.try_wait().unwrap().is_none(), "still blooming");
     ok(
         &session,
         &[
@@ -333,7 +362,14 @@ fn a_fade_is_visible_mid_flight() {
     let id = *id;
     let mut changing = session
         .scootbg()
-        .args(["set", BLUE, "--transition", "fade", "--duration-ms", "4000"])
+        .args([
+            "set",
+            BLUE,
+            "--transition",
+            "fade",
+            "--duration-ms",
+            MID_FLIGHT_MS,
+        ])
         .spawn()
         .unwrap();
     // The reply waits for the last frame: still running here.
@@ -341,7 +377,7 @@ fn a_fade_is_visible_mid_flight() {
     session.query_until("fading", |o| o.iter().all(|o| o["transition"] == "fade"));
     let red = rgb(RED);
     let blue = rgb(BLUE);
-    let shot = wait_shot(&session, id, "a fade", |shot| {
+    let shot = wait_mid_flight(&session, id, "a fade", |shot| {
         shot.colors().iter().any(|c| *c != red && *c != blue)
     });
     assert!(
@@ -349,8 +385,7 @@ fn a_fade_is_visible_mid_flight() {
         "blended pixels: {:?}",
         shot.samples()
     );
-    assert!(changing.wait().unwrap().success());
-    wait_still(&session, "settled");
+    cut_short(&session, &mut changing, GREEN);
     stop(&session, &mut daemon);
 }
 
@@ -376,7 +411,7 @@ fn a_wipe_is_visible_mid_flight() {
             "--angle",
             "0",
             "--duration-ms",
-            "4000",
+            MID_FLIGHT_MS,
         ])
         .spawn()
         .unwrap();
@@ -385,16 +420,16 @@ fn a_wipe_is_visible_mid_flight() {
     let red = rgb(RED);
     let blue = rgb(BLUE);
     // A hard edge: both endpoints on screen at once.
-    let first = wait_shot(&session, id, "a wipe", |shot| {
+    let first = wait_mid_flight(&session, id, "a wipe", |shot| {
         let colors = shot.colors();
         colors.contains(&red) && colors.contains(&blue)
     });
-    let second = wait_shot(&session, id, "a moving wipe", |shot| {
-        shot.pixels() != first.pixels()
+    let second = wait_mid_flight(&session, id, "a moving wipe", |shot| {
+        let colors = shot.colors();
+        colors.contains(&red) && colors.contains(&blue) && shot.pixels() != first.pixels()
     });
     assert_ne!(first.pixels(), second.pixels());
-    assert!(changing.wait().unwrap().success());
-    wait_still(&session, "settled");
+    cut_short(&session, &mut changing, GREEN);
     stop(&session, &mut daemon);
 }
 
@@ -420,7 +455,7 @@ fn a_grow_is_visible_mid_flight() {
             "--position",
             "0.5,0.5",
             "--duration-ms",
-            "4000",
+            MID_FLIGHT_MS,
         ])
         .spawn()
         .unwrap();
@@ -428,12 +463,11 @@ fn a_grow_is_visible_mid_flight() {
     session.query_until("growing", |o| o.iter().all(|o| o["transition"] == "grow"));
     let red = rgb(RED);
     let blue = rgb(BLUE);
-    wait_shot(&session, id, "a grow", |shot| {
+    wait_mid_flight(&session, id, "a grow", |shot| {
         let colors = shot.colors();
         colors.contains(&red) && colors.contains(&blue)
     });
-    assert!(changing.wait().unwrap().success());
-    wait_still(&session, "settled");
+    cut_short(&session, &mut changing, GREEN);
     stop(&session, &mut daemon);
 }
 
@@ -450,7 +484,14 @@ fn a_new_request_mid_transition_replaces_it() {
     ok(&session, &["set", RED]);
     let mut first = session
         .scootbg()
-        .args(["set", BLUE, "--transition", "fade", "--duration-ms", "5000"])
+        .args([
+            "set",
+            BLUE,
+            "--transition",
+            "fade",
+            "--duration-ms",
+            MID_FLIGHT_MS,
+        ])
         .spawn()
         .unwrap();
     session.query_until("fading", |o| o.iter().all(|o| o["transition"] == "fade"));
@@ -470,7 +511,14 @@ fn a_new_request_mid_transition_replaces_it() {
     // An instant request mid-transition aborts it and lands at once.
     let mut fading = session
         .scootbg()
-        .args(["set", BLUE, "--transition", "fade", "--duration-ms", "5000"])
+        .args([
+            "set",
+            BLUE,
+            "--transition",
+            "fade",
+            "--duration-ms",
+            MID_FLIGHT_MS,
+        ])
         .spawn()
         .unwrap();
     session.query_until("fading again", |o| {

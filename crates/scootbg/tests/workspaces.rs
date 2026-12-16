@@ -273,6 +273,7 @@ fn workspace_mappings_restore() {
     ok(&session, &["set", SECOND, "--workspace", "2"]);
     switch_to(&session, &scoot_ids(&session), 0, "1");
 
+    common::wait_for_saver_idle(daemon.id());
     session.run(&["kill"]);
     assert!(wait_exit(&mut daemon).success());
     let mut daemon = session.daemon();

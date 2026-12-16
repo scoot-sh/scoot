@@ -135,6 +135,8 @@ pub struct App {
     /// When the field was last edited: a half-typed password is wiped
     /// after [`IDLE_CLEAR`] with no key.
     pub last_key: Option<Instant>,
+    /// How long that is: [`IDLE_CLEAR`], unless a test lengthened it.
+    pub idle_clear: std::time::Duration,
     pub input: Input,
     pub policy: Policy,
     pub worker: Worker,
@@ -422,10 +424,10 @@ impl App {
             return None;
         }
         self.last_key
-            .and_then(|at| self.policy.idle_clear_at(at, IDLE_CLEAR))
+            .and_then(|at| self.policy.idle_clear_at(at, self.idle_clear))
     }
 
-    /// Wipe a half-typed password left [`IDLE_CLEAR`] without a key: a
+    /// Wipe a half-typed password left [`App::idle_clear`] without a key: a
     /// password typed into the lock and walked away from does not sit in
     /// memory (or count dots on screen) indefinitely.
     pub fn clear_if_idle(&mut self, now: Instant) {
