@@ -14,11 +14,13 @@ then online when offline cannot answer (a cold registry cache).
 adds and drops what the manifests changed and upgrades nothing else.
 
 Exit 0 when every lock is current, 1 when one is stale (the last line is
-the fix command), 2 when cargo fails for another reason. Stdlib only;
+the fix command), 2 when cargo fails for another reason or is not on
+PATH. Stdlib only;
 tests in `scripts/test_check_fuzz_locks.py`.
 """
 
 import argparse
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -58,6 +60,9 @@ def main(argv=None):
     ap.add_argument("--root", default=str(ROOT))
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
+    if shutil.which("cargo") is None:
+        print("cargo not found on PATH: cannot check the fuzz lockfiles", file=sys.stderr)
+        return 2
 
     manifests = sorted((root / "crates").glob("*/fuzz/Cargo.toml"))
     stale, failed = [], []

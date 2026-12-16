@@ -537,6 +537,10 @@ jobs:
                 # tests on every change, so a change to it alone runs nothing
                 # more.
                 scripts/check-fuzz-locks | scripts/test_check_fuzz_locks.py) ;;
+                # The pre-push gate (scripts/pre-push): the repo-rules job
+                # runs its tests on every change, so a change to it alone
+                # runs nothing more.
+                scripts/pre-push | scripts/test_pre_push.py) ;;
                 # The Arch PKGBUILDs and their README: the Arch container
                 # workflow (arch.yml) owns them, so a change there alone
                 # runs nothing here.
@@ -966,7 +970,8 @@ jobs:
   # runs on every change. The fuzz lockfile check is here too: a stale
   # `crates/*/fuzz/Cargo.lock` fails in seconds instead of at the fuzz step's
   # `cargo fetch --locked`. It resolves with the runner image's cargo and
-  # builds nothing.
+  # builds nothing. So are the tests of scripts/pre-push, the local gate
+  # that runs these checks before a push.
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
@@ -981,6 +986,8 @@ jobs:
         run: scripts/check-fuzz-locks
       - name: The fuzz lockfile check's own tests
         run: python3 scripts/test_check_fuzz_locks.py
+      - name: The pre-push gate's own tests
+        run: python3 scripts/test_pre_push.py
 
   # The squash commit's subject is the changelog entry, filed by scope: it
   # must use a commit type from CLAUDE.md and name every crate whose

@@ -18,6 +18,9 @@ rec {
     pkgs.cargo
     pkgs.clippy
     pkgs.rustfmt
+    # The flake's formatter, for scripts/pre-push where `nix fmt` cannot
+    # read the checkout (a git worktree).
+    pkgs.nixfmt
     # Part of the documented verification set (see `CLAUDE.md`).
     pkgs.cargo-nextest
     # `scoot look install GIT-URL` spawns `git`, and scootctl's tests build
