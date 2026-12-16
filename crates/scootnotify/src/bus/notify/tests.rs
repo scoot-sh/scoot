@@ -88,7 +88,7 @@ fn control_characters_drop() {
     assert_eq!(drop_controls("a\tb\nc"), "a\tb\nc");
 }
 
-/// YAC-1178: a CR, VT or FF in a summary or body ends a line, so it is a
+/// A CR, VT or FF in a summary or body ends a line, so it is a
 /// newline, not nothing; elsewhere it still drops.
 #[test]
 fn line_break_controls_become_newlines_in_text() {

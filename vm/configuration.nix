@@ -44,6 +44,8 @@ in
     cores = 6;
     graphics = true;
 
+    # Loopback only (the assertion below): root's and dev's passwords are
+    # "root" and "dev", so nothing off the Mac may reach the guest's sshd.
     forwardPorts = [
       {
         from = "host";
@@ -73,6 +75,17 @@ in
       "-serial mon:stdio"
     ];
   };
+
+  assertions = [
+    {
+      # An empty host.address, the qemu-vm module's default, listens on
+      # every interface of the Mac.
+      assertion = lib.all (
+        forward: forward.from != "host" || forward.host.address == "127.0.0.1"
+      ) config.virtualisation.forwardPorts;
+      message = "virtualisation.forwardPorts: bind every host-side port to 127.0.0.1, so only this Mac reaches the VM";
+    }
+  ];
 
   # ------------------------------------------------------------- graphics ---
   hardware.graphics.enable = true;

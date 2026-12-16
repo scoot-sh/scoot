@@ -19,7 +19,7 @@
 # check-bundle.mjs holds each of those wallpaper files to).
 #
 # Updating the `pnpmDeps.hash` below after `lab/pnpm-lock.yaml` changes: run
-# `scripts/update-pnpm-deps-hash` on Linux (dev/pnpm-deps-hash.md). By hand:
+# `scripts/update-pnpm-deps-hash` on x86_64 Linux (dev/pnpm-deps-hash.md). By hand:
 # set it to `""`, run `nix build .#docs-site.lab.pnpmDeps`, copy the `got:
 # sha256-…` value back here, and set the `# pnpm-lock sha256:` line above
 # it to `sha256sum lab/pnpm-lock.yaml` (scripts/check-repo-rules checks it).
@@ -145,6 +145,8 @@ stdenv.mkDerivation (finalAttrs: {
     # MIT, plus the licenses of the third-party wallpapers it carries
     # (afterglow's and linen's, NOTICE).
     license = [ lib.licenses.mit ] ++ import ./lib/look-wallpaper-licenses.nix { inherit lib; };
-    platforms = lib.platforms.linux ++ lib.platforms.darwin;
+    # The pnpm deps hash above is x86_64-linux's: fetchPnpmDeps vendors a
+    # different tree on aarch64 and Darwin, so the build fails there.
+    platforms = [ "x86_64-linux" ];
   };
 })

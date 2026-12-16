@@ -698,7 +698,7 @@ fn a_newline_in_a_summary_is_a_space_in_the_center() {
     assert_eq!(line_text(group.peek.as_ref().unwrap()), "one two");
 }
 
-/// YAC-1178: every line-break control in a body breaks it, in a summary
+/// Every line-break control in a body breaks it, in a summary
 /// reads as a space, in the open entry and the collapsed peek.
 #[test]
 fn a_break_control_acts_as_a_newline_in_the_center() {

@@ -305,7 +305,8 @@ class Workflow(unittest.TestCase):
         block = self.job_block("pr-title")
         for run_line in re.findall(r"run: (.*)", block):
             self.assertNotIn("${{", run_line)
-        self.assertNotRegex(block, r"run: \|[\s\S]*\$\{\{")
+        for step in re.split(r"(?m)^      - ", block):
+            self.assertNotRegex(step, r"run: \|[\s\S]*\$\{\{")
         self.assertIn("TITLE: ${{ github.event.pull_request.title }}", block)
 
     def test_it_runs_on_pull_requests_and_in_the_queue_and_ci_ok_needs_it(self):
