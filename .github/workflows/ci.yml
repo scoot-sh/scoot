@@ -1097,7 +1097,7 @@ jobs:
         run: python3 scripts/test_clippy_features.py
 
   # The squash commit's subject is the changelog entry, filed by scope: it
-  # must use a commit type from CLAUDE.md and name every crate whose
+  # must use a commit type from scripts/check-pr-title and name every crate whose
   # non-test code changes (scripts/check-pr-title). The same job refuses a
   # skip-CI instruction in the PR's title, body or commits. On a PR it checks the
   # PR's current title; in the merge queue, the subject of the queued
@@ -1385,7 +1385,7 @@ jobs:
             linux-cargo-${{ hashFiles('Cargo.lock', 'flake.lock') }}-
             linux-cargo-
 
-      # `CLAUDE.md`'s documented step is `cargo fmt --check -p scoot`; this is
+      # The verification set's step (`dev/README.md`) is `cargo fmt --check -p scoot`; this is
       # a superset. `scoot-core` and `scoot-ipc` cost nothing extra to check
       # and nothing else checks them.
       - name: cargo fmt

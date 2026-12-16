@@ -5,7 +5,7 @@ A squash merge makes the title the commit, and release-plz builds the
 changelog from it, grouped by scope (CLAUDE.md, "Commits and CI"). So:
 
 - Fail when the title is not `type(scope, ...)!: summary` with a type from
-  CLAUDE.md's list.
+  TYPES below.
 - Fail when a crate whose non-test files changed is missing from the scope.
   The scope names the package (`name` in crates/<dir>/Cargo.toml), not the
   directory. A crate touched only by its tests may be left out: files under

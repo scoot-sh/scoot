@@ -16,7 +16,7 @@
   evergreen's on purpose).
 - A test never writes a file and then chmods it executable: it calls
   `scoot_rt::test_support::write_executable`, or one-process `cargo test`
-  can fail to run the file "Text file busy" (see CLAUDE.md). A function
+  can fail to run the file "Text file busy". A function
   whose file is never run says so with `// repo-rules: not-run`.
 - No real home directory (`/home/<name>`, `/Users/<name>`) in a committed
   text file: write a generic one such as /home/user. A few files name the
@@ -169,7 +169,8 @@ LINEAR_URL = re.compile(r"linear\.app/\S*")
 ISSUE_KEY_SCOPE = ("crates/", "lab/src/", "lab/tests/", "scripts/", "nix/")
 PR_HISTORY = re.compile(r"\bPR #\d+")
 
-# scoot-core: events and actions in, arrangement out (CLAUDE.md).
+# scoot-core stays platform-independent (CLAUDE.md): events and actions in,
+# arrangement out.
 CORE_MANIFEST = "crates/scoot-core/Cargo.toml"
 CORE_SRC = "crates/scoot-core/src/"
 CORE_DEPENDENCIES_ALLOWED = frozenset()
@@ -218,13 +219,9 @@ RUST_ITEM_PATH = re.compile(r"(?:[a-z_][a-z0-9_]*::)+([a-z][a-z0-9]*_[a-z0-9_]+)
 SKILL_CITE = re.compile(r"`([\w:-]+)`\s+skill\b|\bskill\s+`([\w:-]+)`")
 ROLE_NAME = re.compile(r"scoot-[a-z]+(?:-[a-z]+)*")
 # Cited names that are not in this repository, by the file that cites them.
-CITED_UNCHECKED = frozenset((
-    # The derivation nixpkgs' fetchPnpmDeps names after the lab's pname
-    # (nix/design-lab.nix).
-    ("CLAUDE.md", "scoot-design-lab-pnpm-deps"),
-))
+CITED_UNCHECKED = frozenset()
 
-# The pnpm deps hash differs off x86_64-linux (CLAUDE.md), so these build
+# The pnpm deps hash differs off x86_64-linux (dev/README.md), so these build
 # only there.
 X86_64_LINUX_ONLY = ("nix/docs-site.nix", "nix/design-lab.nix")
 PLATFORMS_LINE = re.compile(r"^\s*(?:meta\.)?platforms\s*=\s*(.*?)\s*$")
