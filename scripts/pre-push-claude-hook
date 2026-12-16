@@ -14,7 +14,11 @@ case $input in
   *push*) ;;
   *) exit 0 ;;
 esac
-printf '%s\n' "$input" | python3 -S "${0%/*}/pre-push-claude-hook.py"
+printf '%s\n' "$input" | python3 -S "${0%/*}/pre-push-claude-hook.py" &
+body=$!
+# Stopping the hook must not leave the gate running.
+trap 'kill "$body"; wait "$body"; exit 1' TERM INT HUP
+wait "$body"
 status=$?
 case $status in
   0 | 1) exit "$status" ;;

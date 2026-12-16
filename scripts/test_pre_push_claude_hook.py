@@ -12,6 +12,7 @@ Run: python3 scripts/test_pre_push_claude_hook.py
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -35,6 +36,7 @@ def read(name, default=""):
             return open(path).read()
     return default
 open(os.path.join(state, "gate.log"), "a").write(os.getcwd() + "|" + " ".join(sys.argv[1:]) + "\\n")
+open(os.path.join(state, "gate.env"), "w").write(os.environ.get("SCOOT_PRE_PUSH_TRACKED", ""))
 if seconds := read("gate.sleep"):
     check = subprocess.Popen(["sleep", seconds])
     open(os.path.join(state, "check.pid"), "w").write(str(check.pid))
@@ -62,6 +64,16 @@ def executable(path, text):
 def git(cwd, *args):
     return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t",
                            *args], check=True, capture_output=True, text=True).stdout
+
+
+def gone(pid):
+    """Whether the process ends (a zombie has) within a few seconds."""
+    for _ in range(250):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+        if state.strip()[:1] in ("", "Z"):
+            return True
+        time.sleep(0.02)
+    return False
 
 
 class Hook(unittest.TestCase):
@@ -163,6 +175,7 @@ class Hook(unittest.TestCase):
             "/usr/bin/git push",
             "nice -n 10 git push",
             "timeout -k 5 60 git push",
+            "timeout --signal KILL --kill-after 5 60 git push",
             "git push 2>&1 | tail -5",
             "git push>push.log",
             "if cargo test; then git push; fi",
@@ -327,7 +340,9 @@ class Hook(unittest.TestCase):
         for command in ("git push --tags", "git push origin --tags", "git push origin v1.0",
                         "git push origin tag v1.0", "git push origin refs/tags/v1.0",
                         "git push origin HEAD:refs/tags/v2.0",
-                        "git tag -a v2.0 -m 'scoot 2.0' && git push origin v2.0"):
+                        "git tag -a v2.0 -m 'scoot 2.0' && git push origin v2.0",
+                        "git tag -m 'scoot 2.0' v2.0 && git push origin v2.0",
+                        "git tag -f v1.0 && git push origin v1.0"):
             with self.subTest(command=command):
                 self.assert_passed_through(command)
         self.assert_gated("git push origin HEAD v1.0")
@@ -351,7 +366,7 @@ class Hook(unittest.TestCase):
                         "git push origin other",  # another name for the same commit
                         "git checkout topic && git push",
                         "git checkout -- scripts && git push",
-                        "git checkout scripts && git push",
+                        "git checkout main -- scripts && git push",
                         "git checkout -b new && git commit -m 'docs: x' && git push -u origin new",
                         "git switch -c new && git push -u origin new"):
             with self.subTest(command=command):
@@ -364,6 +379,11 @@ class Hook(unittest.TestCase):
                               ('git push origin "$UNSET_BRANCH"', "$UNSET_BRANCH"),
                               ("git commit -m 'docs: x' && git push origin other", "other"),
                               ("git checkout main && git push", "main"),
+                              # A lone name may be a branch or a directory.
+                              ("git switch scripts && git push", "scripts"),
+                              ("git checkout scripts && git push", "scripts"),
+                              # Only a new name is a tag the command makes.
+                              ("git tag rel main && git push origin main", "main"),
                               ("git switch - && git push", "-"),
                               ("git checkout -b new main && git push", "new")):
             with self.subTest(command=command):
@@ -446,9 +466,78 @@ class Hook(unittest.TestCase):
         self.assert_fails_open(self.hook(f"git push; git -C {self.other} push"), "in time")
         self.assertLess(time.monotonic() - started, 15)
         # The check the gate started, which held its output open, is gone.
-        check = (self.state / "check.pid").read_text()
-        state = subprocess.run(["ps", "-o", "stat=", "-p", check], capture_output=True, text=True)
-        self.assertIn(state.stdout.strip()[:1], ("", "Z"))
+        self.assertTrue(gone((self.state / "check.pid").read_text()))
+
+    def test_a_time_limit_that_is_no_number_of_seconds_is_the_default(self):
+        # nan never runs out and inf cannot be waited for.
+        self.plant(sleep=1)
+        for limit in ("nan", "inf", "-inf", "1e300", "-1", "soon", ""):
+            with self.subTest(limit=limit):
+                self.env["SCOOT_PRE_PUSH_HOOK_TIMEOUT"] = limit
+                result = self.hook("git push")
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.env["SCOOT_PRE_PUSH_HOOK_TIMEOUT"] = "0"
+        self.assert_fails_open(self.hook("git push"), "in time")
+
+    def test_stopping_the_hook_or_its_time_limit_stops_the_real_gate_and_its_checks(self):
+        # The real gate, with a check that never ends by itself.
+        shutil.copy(ROOT / "scripts" / "pre-push", self.repo / "scripts" / "pre-push")
+        pids, scratch = self.state / "pids", self.state / "tmp"
+        scratch.mkdir()
+        executable(self.repo / "scripts" / "check-repo-rules",
+                   f'#!/bin/sh\nsleep 60 &\necho $PPID $$ $! >>"{pids}"\nwait\n')
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "main")
+        event = json.dumps({"tool_name": "Bash", "cwd": str(self.repo),
+                            "tool_input": {"command": "git add -A && git commit -m 'ci(ci): x' && git push"}})
+        for how in ("time limit", "hook", "process group"):
+            with self.subTest(how=how):
+                pids.write_text("")
+                env = dict(self.env, TMPDIR=str(scratch),
+                           SCOOT_PRE_PUSH_HOOK_TIMEOUT="3" if how == "time limit" else "60")
+                hook = subprocess.Popen([str(HOOK)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
+                hook.stdin.write(event)
+                hook.stdin.close()
+                deadline = time.monotonic() + 30
+                while len(pids.read_text().split()) < 3 and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                started = pids.read_text().split()
+                self.assertEqual(len(started), 3)
+                self.assertEqual(len(list(scratch.iterdir())), 1)
+                if how == "hook":
+                    hook.terminate()
+                elif how == "process group":
+                    # Several at once, as when the front end passes its own on.
+                    for _ in range(20):
+                        try:
+                            os.killpg(hook.pid, signal.SIGTERM)
+                        except ProcessLookupError:
+                            break
+                        time.sleep(0.0001)
+                self.assertEqual(hook.wait(30), 1, hook.stderr.read())
+                hook.stdout.close()
+                hook.stderr.close()
+                for pid in started:
+                    self.assertTrue(gone(pid), f"{pid} still runs")
+                self.assertEqual(list(scratch.iterdir()), [])
+
+    def test_a_signal_while_the_gate_starts_still_stops_it(self):
+        # The gate's process is there, but Popen has not returned it yet.
+        self.plant(sleep=30)
+        code = f"""
+import runpy, signal, subprocess, sys
+class Popen(subprocess.Popen):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        print(self.pid, flush=True)
+        signal.raise_signal(signal.SIGTERM)
+subprocess.Popen = Popen
+runpy.run_path({str(HOOK) + '.py'!r})["run_gate"]({str(self.repo)!r}, [], 60)
+"""
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                                env=self.env, timeout=60)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(gone(result.stdout.strip()), "the gate still runs")
 
     def test_a_gate_that_is_not_executable_still_runs(self):
         (self.repo / "scripts" / "pre-push").chmod(0o644)
@@ -506,6 +595,9 @@ class Hook(unittest.TestCase):
         for add, paths in (("git add -A", [""]), ("git add --all", [""]), ("git add .", ["sub"]),
                            ("git add new.rs ../b.rs", ["sub/new.rs", "b.rs"]),
                            ("git add -- 'x y.rs'", ["sub/x y.rs"]),
+                           ("git add -- -dash.rs", ["sub/-dash.rs"]), ("git stage new.rs", ["sub/new.rs"]),
+                           ("git add -v -- -u", ["sub/-u"]),
+                           ("git add -v -- -v", ["sub/-v"]),
                            ("D=dir; git add $D", ["sub/dir"]), ("git add -u", []), ("true", [])):
             with self.subTest(add=add):
                 result = self.hook(f"{add} && git commit -m 'docs: x' && git push", cwd=self.repo / "sub")
@@ -516,12 +608,27 @@ class Hook(unittest.TestCase):
                 (self.state / "gate.log").unlink()
 
     def test_files_the_command_hides_are_reported_not_checked(self):
-        for path in ('"$FILES_UNSET"', "src/{a,b}.rs", "':!skip'"):
+        for path in ('"$FILES_UNSET"', "src/{a,b}.rs", "':!skip'", "--pathspec-from-file=list",
+                     "--pathspec-from-file list"):
             with self.subTest(path=path):
                 result = self.hook(f"git add {path} && git commit -m 'docs: x' && git push")
                 self.assert_fails_open(result, "new files")
                 self.assertEqual(len(self.gate_runs()), 1)
                 (self.state / "gate.log").unlink()
+
+    def test_files_the_gate_could_not_see_are_reported_and_the_rest_still_blocks(self):
+        unseen = "warn new files (docs/zz.md) (0.0s)\n     not checked:\n"
+        command = "echo hi > docs/zz.md && git add docs/zz.md crates && git commit -m 'docs: x' && git push"
+        for rc, out, expected in ((0, unseen, 1), (3, unseen, 1), (1, GATE_FAILURE + unseen, 2)):
+            with self.subTest(rc=rc):
+                self.plant(rc, out)
+                result = self.hook(command)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                self.assertIn("docs/zz.md", result.stderr.splitlines()[0] if rc != 1 else result.stderr)
+
+    def test_the_gate_is_told_to_leave_out_files_the_push_leaves_behind(self):
+        self.hook("git push")
+        self.assertEqual((self.state / "gate.env").read_text(), "1")
 
     def test_files_added_after_the_commit_are_not_named(self):
         self.hook("git commit -m 'docs: x' && git add -A && git push")
