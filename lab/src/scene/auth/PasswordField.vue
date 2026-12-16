@@ -291,10 +291,10 @@ const capsuleStyle = computed(() => {
   }
 })
 const placeholder = computed(() => (props.state === "lockout" ? "Locked" : promptLabel(props.prompt) || "Password"))
-/** A prompt other than the plain password one stays above the field while typing ("Verification code", "New password"). */
+/** A prompt other than the username and the plain password stays above the field while typing ("Verification code", "New password"). */
 const label = computed(() => {
   const p = promptLabel(props.prompt)
-  return p && p.toLowerCase() !== "password" && props.state !== "lockout" ? p : null
+  return p && !["password", "username"].includes(p.toLowerCase()) && props.state !== "lockout" ? p : null
 })
 /**
  * The echoed text: one plain line, the newest end kept in view, split at

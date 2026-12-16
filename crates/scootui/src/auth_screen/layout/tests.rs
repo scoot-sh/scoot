@@ -369,11 +369,14 @@ fn a_fitted_layout_with_room_is_the_lock_screens() {
         (3840, 2160, 2),
         (800, 1280, 1),
     ] {
-        assert_eq!(
-            fitted(w, h, scale, 1.0, Side::Left),
-            (layout(w, h, scale, Side::Left, true), scale as f32),
-            "{w}x{h}@{scale}"
-        );
+        let (mut fit, s) = fitted(w, h, scale, 1.0, Side::Left);
+        let lock = layout(w, h, scale, Side::Left, true);
+        // But for the room a label takes, which the card repaints too.
+        let (card, locks) = (fit.card.as_mut().unwrap(), lock.card.unwrap());
+        assert_eq!(card.rect.bottom(), locks.rect.bottom());
+        assert_eq!(card.rect.y + dev(LABEL_RISE, s), locks.rect.y);
+        card.rect = locks.rect;
+        assert_eq!((fit, s), (lock, scale as f32), "{w}x{h}@{scale}");
     }
 }
 
@@ -401,6 +404,19 @@ fn a_fitted_layout_keeps_the_field_and_its_message_on_small_screens() {
                 let field = l.card.unwrap().field;
                 assert!(field.right() <= w && field.bottom() <= h, "{at}: {field:?}");
                 assert!(l.clock.bottom() <= l.card.unwrap().avatar.y, "{at}");
+                // With a label the user row moves up, within the card.
+                let (card, above) = (l.card.unwrap(), l.with_label(s).card.unwrap());
+                assert!(l.clock.bottom() <= above.avatar.y, "{at}");
+                assert!(above.avatar.y <= card.avatar.y, "{at}");
+                assert!(card.rect.y <= above.avatar.y, "{at}");
+                assert_eq!((above.field, above.message), (card.field, card.message));
+                // And just as far when the card is laid out in its own band.
+                let by = card.rect.y;
+                let own = l.within(card.rect).with_label(s);
+                assert_eq!(own.card.unwrap().avatar.y + by, above.avatar.y, "{at}");
+                if (w, h, scale) == (800, 600, 1) && text_scale == 1.0 {
+                    assert_eq!(above.avatar.y + 8, card.avatar.y, "{at}: there is room");
+                }
             }
         }
     }

@@ -279,6 +279,8 @@ fn the_prompt_is_the_placeholder_and_a_label_unless_it_asks_for_the_password() {
     v.prompt = "Verification code";
     assert_eq!(v.placeholder(), "Verification code");
     assert_eq!(v.label_text(), Some("Verification code"));
+    v.prompt = "Username";
+    assert_eq!((v.placeholder(), v.label_text()), ("Username", None));
     v.state = PasswordFieldState::Lockout;
     assert_eq!(v.placeholder(), "Locked");
 

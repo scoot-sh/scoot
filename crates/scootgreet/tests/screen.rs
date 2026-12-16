@@ -6,8 +6,8 @@
 //! without one, unless `SCOOTGREET_REQUIRE_SCOOT` is set (and the hotplug
 //! one a `sway`, `SCOOTGREET_REQUIRE_SWAY`).
 //!
-//! `SCOOTGREET_SHOTS=DIR` has `every_state_looks_different` write a picture
-//! of each state there, for review beside the lab's. `SCOOTGREET_SHOTS_LOOK`
+//! `SCOOTGREET_SHOTS=DIR` has the `look_different` tests write a picture of
+//! each state there, for review beside the lab's. `SCOOTGREET_SHOTS_LOOK`
 //! names a rendered look (what `scoot look build NAME --out` writes) to draw
 //! them in, with `wallpaper.png` beside its `greet.toml` as the picture.
 
@@ -439,50 +439,73 @@ fn long_and_odd_names_and_messages_do_not_stop_a_login() {
     }
 }
 
-/// A picture of every state, no two the same.
-#[test]
-fn every_state_looks_different() {
-    let shots = std::env::var_os("SCOOTGREET_SHOTS").map(PathBuf::from);
-    let look = std::env::var_os("SCOOTGREET_SHOTS_LOOK").map(PathBuf::from);
-    let fragment = look
-        .as_ref()
-        .map(|look| std::fs::read_to_string(look.join("greet.toml")).unwrap());
-    let wallpaper = look
-        .map(|look| look.join("wallpaper.png"))
-        .filter(|picture| picture.is_file())
-        .map(|picture| format!("[wallpaper]\nimage = \"{}\"\n", picture.display()))
-        .unwrap_or_default();
-    let size = if shots.is_some() {
-        (1920, 1080)
-    } else {
-        (1280, 800)
-    };
-    let start = |tag: &str, scripts: &[(&str, Vec<Pam>)], config: &str, more: Options<'_>| {
+/// Pictures of states, no two of which may be the same.
+struct Shots {
+    dir: Option<PathBuf>,
+    look: Option<String>,
+    wallpaper: String,
+    seen: Vec<(String, Vec<u8>)>,
+}
+
+impl Shots {
+    fn new() -> Self {
+        let look = std::env::var_os("SCOOTGREET_SHOTS_LOOK").map(PathBuf::from);
+        Self {
+            dir: std::env::var_os("SCOOTGREET_SHOTS").map(PathBuf::from),
+            look: look
+                .as_ref()
+                .map(|look| std::fs::read_to_string(look.join("greet.toml")).unwrap()),
+            wallpaper: look
+                .map(|look| look.join("wallpaper.png"))
+                .filter(|picture| picture.is_file())
+                .map(|picture| format!("[wallpaper]\nimage = \"{}\"\n", picture.display()))
+                .unwrap_or_default(),
+            seen: Vec::new(),
+        }
+    }
+
+    fn start(
+        &self,
+        tag: &str,
+        scripts: &[(&str, Vec<Pam>)],
+        config: &str,
+        options: Options<'_>,
+    ) -> Option<Desk> {
+        let size = if self.dir.is_some() {
+            (1920, 1080)
+        } else {
+            options.size
+        };
         Desk::start(
             tag,
             scripts,
             &Options {
-                config: &format!("{config}\n{wallpaper}"),
-                look: fragment.as_deref(),
+                config: &format!("{config}\n{}", self.wallpaper),
+                look: self.look.as_deref(),
                 size,
-                ..more
+                ..options
             },
         )
-    };
-    let mut seen: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut shoot = |desk: &Desk, output: u64, name: &str| {
-        let png = desk.settled(output);
-        if let Some(dir) = &shots {
+    }
+
+    fn take(&mut self, desk: &Desk, output: u64, name: &str) {
+        self.keep(desk.settled(output), name);
+    }
+
+    fn keep(&mut self, png: Vec<u8>, name: &str) {
+        if let Some(dir) = &self.dir {
             std::fs::create_dir_all(dir).unwrap();
             std::fs::write(dir.join(format!("{name}.png")), &png).unwrap();
         }
-        if let Some((same, _)) = seen.iter().find(|(_, other)| *other == png) {
+        if let Some((same, _)) = self.seen.iter().find(|(_, other)| *other == png) {
             panic!("{name} looks like {same}");
         }
-        seen.push((name.to_owned(), png));
-    };
+        self.seen.push((name.to_owned(), png));
+    }
+}
 
-    let scripts = [
+fn scripts() -> Vec<(&'static str, Vec<Pam>)> {
+    vec![
         ("alice", password()),
         (
             "otp",
@@ -499,7 +522,7 @@ fn every_state_looks_different() {
             "finger",
             vec![
                 Pam::Info("Place your finger on the fingerprint reader"),
-                Pam::Pause(Duration::from_secs(3)),
+                Pam::Pause(Duration::from_secs(8)),
                 Pam::Secret("Password: ", PASSWORD),
             ],
         ),
@@ -514,7 +537,7 @@ fn every_state_looks_different() {
             "slow",
             vec![
                 Pam::Secret("Password: ", "1"),
-                Pam::Pause(Duration::from_secs(4)),
+                Pam::Pause(Duration::from_secs(8)),
                 Pam::Secret("Password: ", "1"),
             ],
         ),
@@ -530,36 +553,41 @@ fn every_state_looks_different() {
             ],
         ),
         ("drops", vec![Pam::HangUp]),
-    ];
-    let env = [
-        ("XKB_DEFAULT_LAYOUT", "us,de"),
-        ("XKB_DEFAULT_OPTIONS", "grp:alt_shift_toggle"),
-    ];
-    let Some(desk) = start("one", &scripts, "", Options::default()) else {
+    ]
+}
+
+/// Back to an empty username.
+fn back(desk: &Desk) {
+    desk.key("Escape");
+    desk.greetd
+        .wait_for("the cancel", |greetd| !greetd.configuring());
+    desk.key("ctrl+u");
+}
+
+#[test]
+fn every_prompt_and_message_looks_different() {
+    let mut shots = Shots::new();
+    let Some(desk) = shots.start("one", &scripts(), "", Options::default()) else {
         return;
     };
-    shoot(&desk, 1, "username");
+    shots.take(&desk, 1, "username");
     desk.type_text("ali");
-    shoot(&desk, 1, "username-typed");
+    shots.take(&desk, 1, "username-typed");
     desk.sign_in_as("ce");
-    shoot(&desk, 1, "password");
+    shots.take(&desk, 1, "password");
     desk.type_text("hunter2x");
-    shoot(&desk, 1, "password-typed");
+    shots.take(&desk, 1, "password-typed");
     desk.key("Caps_Lock");
-    shoot(&desk, 1, "caps-lock");
+    // Half-typed passwords go after a while.
+    desk.key("ctrl+u");
+    desk.type_text("HUNTER2X");
+    shots.take(&desk, 1, "caps-lock");
     desk.key("Caps_Lock");
-    let back = |desk: &Desk| {
-        desk.key("Escape");
-        desk.greetd
-            .wait_for("the cancel", |greetd| !greetd.configuring());
-        desk.key("ctrl+u");
-    };
     back(&desk);
     for (name, shot) in [
         ("otp", "visible-prompt"),
         ("token", "second-prompt"),
         ("expired", "error-message"),
-        ("\u{645}\u{631}\u{64a}\u{645}", "right-to-left-name"),
         (
             "bartholomew.featherstonehaugh-cholmondeley",
             "long-name-and-message",
@@ -570,28 +598,36 @@ fn every_state_looks_different() {
             desk.settled(1);
             desk.type_text("4821");
         }
-        shoot(&desk, 1, shot);
+        shots.take(&desk, 1, shot);
         back(&desk);
     }
+}
+
+#[test]
+fn every_wait_looks_different() {
+    let mut shots = Shots::new();
+    let Some(desk) = shots.start("one", &scripts(), "", Options::default()) else {
+        return;
+    };
     desk.type_text("finger");
     desk.key("Return");
     std::thread::sleep(Duration::from_millis(700));
-    shoot(&desk, 1, "fingerprint");
+    shots.take(&desk, 1, "fingerprint");
     desk.greetd.wait_for("the prompt", |greetd| {
         greetd
             .responses()
             .last()
             .is_some_and(|r| r["auth_message_type"] == "secret")
     });
-    std::thread::sleep(Duration::from_secs(3));
+    std::thread::sleep(Duration::from_secs(8));
     back(&desk);
     desk.sign_in_as("slow");
     desk.settled(1);
     desk.type_text("1");
     desk.key("Return");
     std::thread::sleep(Duration::from_millis(900));
-    shoot(&desk, 1, "checking");
-    std::thread::sleep(Duration::from_secs(4));
+    shots.take(&desk, 1, "checking");
+    std::thread::sleep(Duration::from_secs(8));
     back(&desk);
     // The service gone, and back.
     let away = desk.greetd.path().with_extension("away");
@@ -601,16 +637,22 @@ fn every_state_looks_different() {
     desk.type_text("drops");
     desk.key("Return");
     std::thread::sleep(Duration::from_millis(700));
-    shoot(&desk, 1, "service-gone");
+    shots.take(&desk, 1, "service-gone");
     std::fs::rename(&away, desk.greetd.path()).unwrap();
-    drop(desk);
+}
 
-    let Some(desk) = start(
+#[test]
+fn refusals_and_layouts_look_different() {
+    let mut shots = Shots::new();
+    let env = [
+        ("XKB_DEFAULT_LAYOUT", "us,de"),
+        ("XKB_DEFAULT_OPTIONS", "grp:alt_shift_toggle"),
+    ];
+    let Some(desk) = shots.start(
         "two",
-        &scripts,
+        &scripts(),
         "",
         Options {
-            outputs: 2,
             env: &env,
             ..Options::default()
         },
@@ -618,8 +660,7 @@ fn every_state_looks_different() {
         return;
     };
     desk.sign_in_as("alice");
-    shoot(&desk, 1, "two-layouts");
-    shoot(&desk, 2, "other-output");
+    shots.take(&desk, 1, "two-layouts");
     let wrong = |desk: &Desk| {
         let before = desk.greetd.creates();
         desk.settled(1);
@@ -634,18 +675,46 @@ fn every_state_looks_different() {
         before
     };
     let before = wrong(&desk);
-    shoot(&desk, 1, "wrong-password");
+    shots.take(&desk, 1, "wrong-password");
     desk.greetd
         .wait_for("the next attempt", |greetd| greetd.creates() > before);
+    // Until the wait is long enough to take a picture of.
+    for _ in 0..2 {
+        let before = wrong(&desk);
+        desk.greetd
+            .wait_for("the next attempt", |greetd| greetd.creates() > before);
+    }
     let before = wrong(&desk);
+    // Past the shake; the countdown changes every second, so it never settles.
+    std::thread::sleep(Duration::from_secs(1));
+    shots.keep(desk.png(1), "lockout");
     desk.greetd
         .wait_for("the next attempt", |greetd| greetd.creates() > before);
-    let before = wrong(&desk);
-    std::thread::sleep(Duration::from_millis(300));
-    shoot(&desk, 1, "lockout");
-    desk.greetd
-        .wait_for("the next attempt", |greetd| greetd.creates() > before);
-    shoot(&desk, 1, "lockout-over");
+    shots.take(&desk, 1, "lockout-over");
+}
+
+#[test]
+fn odd_names_and_settings_look_different() {
+    let mut shots = Shots::new();
+    let two = Options {
+        outputs: 2,
+        ..Options::default()
+    };
+    let Some(desk) = shots.start("pair", &scripts(), "", two) else {
+        return;
+    };
+    // The newest window has the keyboard, and so the card.
+    shots.take(&desk, 1, "other-output");
+    drop(desk);
+    let arabic = Options {
+        env: &[("XKB_DEFAULT_LAYOUT", "ara")],
+        ..Options::default()
+    };
+    let Some(desk) = shots.start("rtl", &scripts(), "", arabic) else {
+        return;
+    };
+    desk.sign_in_as("\u{645}\u{631}\u{64a}\u{645}");
+    shots.take(&desk, 1, "right-to-left-name");
     drop(desk);
 
     for (name, config) in [
@@ -654,11 +723,11 @@ fn every_state_looks_different() {
         ("larger-text", "text-scale = 1.5"),
         ("largest-text", "text-scale = 2"),
     ] {
-        let Some(desk) = start("set", &scripts, config, Options::default()) else {
+        let Some(desk) = shots.start("set", &scripts(), config, Options::default()) else {
             return;
         };
         desk.sign_in_as("alice");
         desk.type_text("abc");
-        shoot(&desk, 1, name);
+        shots.take(&desk, 1, name);
     }
 }

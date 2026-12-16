@@ -117,7 +117,8 @@ fn start(
     clock.set_cycle(HourCycle::from_env());
     let tz = scoot_rt::tz::zone::load(&scoot_rt::tz::zone::Spec::from_env()).tz;
     clock.update(wall_seconds(), &tz);
-    let text = load_font(&config.look);
+    let (text, why) = load_font(&config.look);
+    notes.extend(why);
     let switch = std::env::var("XKB_DEFAULT_OPTIONS")
         .ok()
         .and_then(|options| switch::keys(&options));
@@ -191,8 +192,9 @@ fn trouble(note: &str) -> String {
 }
 
 /// The look's font, or the first that can be found. Without any, the screen
-/// still takes a login: the field draws its dots.
-fn load_font(look: &scootui::auth_screen::look::Look) -> Option<Text> {
+/// still takes a login: the field draws its dots. With it, what was wrong
+/// with the look's, for the screen.
+fn load_font(look: &scootui::auth_screen::look::Look) -> (Option<Text>, Option<String>) {
     let spec = scootui::font::Spec {
         file: look.font_file.as_deref(),
         family: &look.font_family,
@@ -203,16 +205,17 @@ fn load_font(look: &scootui::auth_screen::look::Look) -> Option<Text> {
     };
     match scootui::font::text_with(&spec) {
         Ok((text, note)) => {
-            if let Some(note) = note {
-                warn(format_args!("scootgreet: font: {note}"));
+            let note = note.map(|note| format!("font: {note}"));
+            if let Some(note) = &note {
+                warn(format_args!("scootgreet: {note}"));
             }
-            Some(text)
+            (Some(text), note)
         }
         Err(error) => {
             warn(format_args!(
                 "scootgreet: no font ({error}); the login screen draws without text"
             ));
-            None
+            (None, None)
         }
     }
 }

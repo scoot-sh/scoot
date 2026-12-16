@@ -702,6 +702,15 @@ impl<R: Role> ScreenSurface<R> {
         } else {
             target.layout.without_avatar()
         };
+        let labelled = matches!(inputs.size, Size::Fitted(_))
+            && card
+                .as_ref()
+                .is_some_and(|content| content.field.label_text().is_some());
+        let layout = if labelled {
+            layout.with_label(self.drawn)
+        } else {
+            layout
+        };
         let scene = Scene {
             look: inputs.look,
             layout: &layout,

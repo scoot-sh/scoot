@@ -334,6 +334,20 @@ impl Layout {
         self
     }
 
+    /// A [`fitted`] layout at scale `s` with a label above its field: the
+    /// avatar and the name a little higher, to leave it room.
+    pub fn with_label(mut self, s: f32) -> Layout {
+        if let Some(card) = self.card.as_mut() {
+            // Within the card's own region: a band-local layout's clock may
+            // not be in this band at all.
+            let room = card.avatar.y.saturating_sub(card.rect.y);
+            let by = dev(LABEL_RISE, s).min(room);
+            card.avatar.y = card.avatar.y.saturating_sub(by);
+            card.name.rect.y = card.name.rect.y.saturating_sub(by);
+        }
+        self
+    }
+
     /// Every region that ever changes after the first frame.
     pub fn dynamic(&self) -> Rect {
         let card = self.card.map(|c| c.rect).unwrap_or_default();
@@ -459,6 +473,9 @@ fn placed(width: u32, height: u32, s: f32, side: Side, with_card: bool) -> Layou
 /// The room a fitted screen keeps above its first line and under its last,
 /// logical px.
 const FIT_MARGIN: f32 = 8.0;
+/// How far the user row moves up from a field with a label above it,
+/// logical px.
+const LABEL_RISE: f32 = 8.0;
 /// How far a text scale that does not fit comes down at a time.
 const FIT_STEP: f32 = 0.05;
 
@@ -480,6 +497,13 @@ pub fn fitted(width: u32, height: u32, scale: u32, text_scale: f32, side: Side) 
         let wide = out.card.is_none_or(|c| c.field.right() <= width);
         if zoom <= 1.0 || (over <= room && wide) {
             out.raise(over.min(room));
+            if let Some(card) = out.card.as_mut() {
+                // Where a labelled card's user row goes is the card's too.
+                let free = out.clock.bottom().min(card.rect.y);
+                let top = card.rect.y.saturating_sub(dev(LABEL_RISE, s)).max(free);
+                card.rect.h = card.rect.bottom() - top;
+                card.rect.y = top;
+            }
             return (out.on_screen(), s);
         }
         zoom = (zoom - FIT_STEP).max(1.0);
