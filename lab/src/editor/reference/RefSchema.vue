@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // lab_wallpaper_schema, for a person: the spec's top-level keys and every
-// layer type it takes. The whole JSON Schema (large: every primitive's
-// params) is one Copy away.
+// layer type it takes, a long description folded to its first sentence. The
+// whole JSON Schema (large: every primitive's params) is one Copy away.
 import { lab } from "../../agent"
 import { brief } from "./format"
 import CopyJson from "./CopyJson.vue"
+import SchemaEntry from "./SchemaEntry.vue"
 
 type Node = Record<string, unknown>
 const schema = lab.wallpaperSchema() as Node
@@ -32,21 +33,20 @@ const LAYERS = layerItems.map((n) => ({ type: String(((n.properties as Record<st
     <dt>Dialect</dt>
     <dd><code class="l-ref-code">{{ schema.$schema }}</code></dd>
   </dl>
-  <p class="l-ref-p">{{ schema.description }}</p>
+  <ul class="l-ref-list" aria-label="The format">
+    <li><SchemaEntry name="The scene format" :text="String(schema.description ?? '')" /></li>
+  </ul>
   <h4 class="l-ref-h">Top-level keys</h4>
   <ul class="l-ref-list" aria-label="Top-level keys">
     <li v-for="t in TOP" :key="t.key">
-      <code>{{ t.key }}</code>
-      <span class="l-ref-kind">{{ t.type }}{{ t.def ? ` · default ${t.def}` : "" }}{{ t.req ? " · required" : "" }}</span>
-      <span v-if="t.help" class="l-ref-p">{{ t.help }}</span>
+      <SchemaEntry :name="t.key" :kind="`${t.type}${t.def ? ` · default ${t.def}` : ''}${t.req ? ' · required' : ''}`" :text="t.help" />
     </li>
   </ul>
   <h4 class="l-ref-h">Layer types <span class="l-ref-kind">({{ LAYERS.length }})</span></h4>
   <p class="l-ref-p">Each layer is an object with a <code class="l-ref-code">type</code> and that type's params (the Scene catalog lists them).</p>
   <ul class="l-ref-list" aria-label="Layer types">
     <li v-for="l in LAYERS" :key="l.type">
-      <code>{{ l.type }}</code>
-      <span class="l-ref-p">{{ l.help }}</span>
+      <SchemaEntry :name="l.type" :text="l.help" />
     </li>
   </ul>
   <CopyJson what="scene schema" :data="() => lab.wallpaperSchema()" />
