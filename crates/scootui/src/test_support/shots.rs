@@ -105,7 +105,7 @@ impl Session {
     /// The pixels of the output named `name`, through wlr-screencopy (a
     /// sway session).
     pub fn screencopy(&self, name: &str) -> Shot {
-        screencopy(&self.runtime_dir().join(&self.wayland_display), name)
+        screencopy(&self.wayland_socket(), name)
     }
 }
 
