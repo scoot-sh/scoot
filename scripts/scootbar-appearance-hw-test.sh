@@ -813,7 +813,7 @@ click_check() {
 close_windows() {
     local _
     for _ in $(seq 30); do
-        ctl windows 2> /dev/null | grep -q '"id"' || return 0
+        [[ $(ctl windows 2> /dev/null) == *'"id"'* ]] || return 0
         ctl action close > /dev/null 2>&1 || true
         sleep 0.3
     done

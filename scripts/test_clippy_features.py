@@ -225,6 +225,44 @@ popup = []
             self.assertIn("cargo " + alone("scratch", "popup,frost"), after)
             self.assertEqual(listed("--names").split(), ["clock", "frost", "popup"])
 
+    def test_an_implicit_feature_of_an_optional_dependency_joins_the_matrix(self):
+        """`cargo metadata` lists `leaf`, which has no `[features]` entry."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for crate in (root, root / "leaf"):
+                (crate / "src").mkdir(parents=True)
+                (crate / "src" / "lib.rs").write_text("")
+            (root / "leaf" / "Cargo.toml").write_text('[package]\nname = "leaf"\nversion = "0.1.0"\n')
+            (root / "Cargo.toml").write_text(
+                '[package]\nname = "scratch"\nversion = "0.1.0"\n\n'
+                '[dependencies]\nleaf = { path = "leaf", optional = true }\n')
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--root", str(root), "--list", "scratch"],
+                capture_output=True, text=True, env={**os.environ, "CARGO_NET_OFFLINE": "true"})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("cargo " + alone("scratch", "leaf"), result.stdout)
+
+
+@unittest.skipIf(shutil.which("cargo") is None, "needs cargo for a real `cargo metadata`")
+class ScootsSets(unittest.TestCase):
+    """ci.yml does not call the script on scoot: each set rebuilds Smithay,
+    so three jobs share the sets out, one clippy command each. A feature
+    added to scoot must join them."""
+
+    def test_ci_lints_every_feature_set_of_scoot(self):
+        plan = subprocess.run([sys.executable, str(SCRIPT), "--list", "scoot"],
+                              capture_output=True, text=True)
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        default, *others = plan.stdout.splitlines()
+        self.assertEqual(default, "cargo " + clippy("scoot"))
+        runs = {line.strip() for line in
+                (ROOT / ".github" / "workflows" / "ci.yml").read_text().splitlines()}
+        # The defaults are the workspace lint's.
+        self.assertIn("cargo clippy --workspace --all-targets -- -D warnings", runs)
+        for command in others:
+            with self.subTest(command=command):
+                self.assertIn(command, runs)
+
 
 if __name__ == "__main__":
     unittest.main()

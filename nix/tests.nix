@@ -18745,7 +18745,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   # 3b. Relocated session script: written beside the relocated config
   # (the pairing pin -- eval already asserts nothing stays at the
   # default path), shebang + executable bit.
-  printf '%s' '${relocatedSessionText}' | head -1 | grep -q '^#!/bin/sh$'
+  grep -q '^#!/bin/sh$' <<<"$(head -1 <<<'${relocatedSessionText}')"
   test "${if relocatedSessionExe then "yes" else "no"}" = yes
   echo "ok: session script follows the relocated config"
 
@@ -18755,7 +18755,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   echo "ok: portals.conf installed with backend selection"
 
   # 5. Session script: shebang + executable bit.
-  printf '%s' '${sessionText}' | head -1 | grep -q '^#!/bin/sh$'
+  grep -q '^#!/bin/sh$' <<<"$(head -1 <<<'${sessionText}')"
   test "${if sessionExe then "yes" else "no"}" = yes
   echo "ok: session script written executable with shebang"
 
@@ -18801,8 +18801,8 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
 
     # 6g. ...one per remaining agent (each entry names its own
     # command)...
-    grep -F "SCOOT_POLKIT_AGENT=" ${authLxqtEntryFile} | grep -F -q "lxqt-policykit-agent"
-    grep -F "SCOOT_POLKIT_AGENT=" ${authHyprEntryFile} | grep -F -q "hyprpolkitagent"
+    grep -F -q "lxqt-policykit-agent" <<<"$(grep -F "SCOOT_POLKIT_AGENT=" ${authLxqtEntryFile})"
+    grep -F -q "hyprpolkitagent" <<<"$(grep -F "SCOOT_POLKIT_AGENT=" ${authHyprEntryFile})"
     echo "ok: each agent daemon renders its own entry command"
   ''}
 
@@ -18820,11 +18820,11 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
   # compositor through `PartOf` when scoot exits). (These embed the
   # unit text in single quotes, so the resource files must stay free
   # of `'` -- keep the prose apostrophe-free.)
-  printf '%s' '${sessionServiceText}' | grep -F -q "ExecStart=${fakePkg}/bin/scoot --tty"
-  printf '%s' '${sessionServiceText}' | grep -F -x -q 'PartOf=scoot-session.target'
-  if printf '%s' '${sessionServiceText}' | grep -F -x -q -e 'BindsTo=graphical-session.target' -e 'Before=graphical-session.target'; then echo "scoot.service must not bind the graphical target" >&2; exit 1; fi
-  printf '%s' '${sessionTargetText}' | grep -F -x -q 'BindsTo=graphical-session.target'
-  printf '%s' '${sessionShutdownText}' | grep -F -x -q 'Conflicts=scoot-session.target graphical-session.target graphical-session-pre.target'
+  grep -F -q "ExecStart=${fakePkg}/bin/scoot --tty" <<<'${sessionServiceText}'
+  grep -F -x -q 'PartOf=scoot-session.target' <<<'${sessionServiceText}'
+  if grep -F -x -q -e 'BindsTo=graphical-session.target' -e 'Before=graphical-session.target' <<<'${sessionServiceText}'; then echo "scoot.service must not bind the graphical target" >&2; exit 1; fi
+  grep -F -x -q 'BindsTo=graphical-session.target' <<<'${sessionTargetText}'
+  grep -F -x -q 'Conflicts=scoot-session.target graphical-session.target graphical-session-pre.target' <<<'${sessionShutdownText}'
   echo "ok: session user units reach the session target past the display import"
 
   # 6j. The compositor survives a switch and takes the session down
@@ -19858,7 +19858,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     grep -F "lock '${leanClip}/bin/cliphist wipe; ${idleDefaultLocker}'" ${idleConf}
     grep -F "before-sleep '${leanClip}/bin/cliphist wipe; ${idleDefaultLocker} --before-sleep'" ${idleConf}
     echo "ok: the lock lines wipe the history before the locker"
-    if grep -F "lock '" ${idleClipOffConf} | grep -q cliphist; then echo "wipe present with the slot off" >&2; exit 1; fi
+    if grep -q cliphist <<<"$(grep -F "lock '" ${idleClipOffConf})"; then echo "wipe present with the slot off" >&2; exit 1; fi
     grep -F "lock '${idleClipOffLocker}'" ${idleClipOffConf}
     echo "ok: with the slot off the lock lines stay wipe-free"
 
@@ -20336,23 +20336,23 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     #      on whatever supply owns a threshold node and re-runs the
     #      policy on every AC change (no per-machine kernel names in
     #      the rules -- the timer catches a missed event either way).
-    printf '%s' '${chargeService.serviceConfig.ExecStart}' | grep -F -q -- "/bin/scoot-charge sync"
+    grep -F -q -- "/bin/scoot-charge sync" <<<'${chargeService.serviceConfig.ExecStart}'
     test "${chargeService.serviceConfig.Type}" = oneshot
     test "${chargeTimer.timerConfig.OnBootSec}" = 1min
     test "${chargeTimer.timerConfig.OnUnitActiveSec}" = 5min
-    printf '%s' '${lib.concatStringsSep "\n" chargeTmpfiles}' | grep -F -q -- "d /var/lib/scoot-charge 2775 root users -"
-    printf '%s' '${chargeUdev}' | grep -F -q -- 'TEST=="charge_control_end_threshold"'
-    printf '%s' '${chargeUdev}' | grep -F -q -- 'ENV{POWER_SUPPLY_TYPE}=="Mains"'
+    grep -F -q -- "d /var/lib/scoot-charge 2775 root users -" <<<'${lib.concatStringsSep "\n" chargeTmpfiles}'
+    grep -F -q -- 'TEST=="charge_control_end_threshold"' <<<'${chargeUdev}'
+    grep -F -q -- 'ENV{POWER_SUPPLY_TYPE}=="Mains"' <<<'${chargeUdev}'
     echo "ok: the charge service, timer and udev rules"
 
     # 21c. The opt-in auto-switch: each set half adds its udev rule
     #      (AC online selects the AC profile, offline the battery
     #      one); without either half no rule selects a profile.
-    printf '%s' '${chargeAutoUdev}' | grep -F -q -- 'POWER_SUPPLY_ONLINE}=="1"'
-    printf '%s' '${chargeAutoUdev}' | grep -F -q -- "set performance"
-    printf '%s' '${chargeAutoUdev}' | grep -F -q -- 'POWER_SUPPLY_ONLINE}=="0"'
-    printf '%s' '${chargeAutoUdev}' | grep -F -q -- "set power-saver"
-    if printf '%s' '${chargeUdev}' | grep -F -q -- "powerprofilesctl set"; then echo "auto-switch rule without opt-in (21c)" >&2; exit 1; fi
+    grep -F -q -- 'POWER_SUPPLY_ONLINE}=="1"' <<<'${chargeAutoUdev}'
+    grep -F -q -- "set performance" <<<'${chargeAutoUdev}'
+    grep -F -q -- 'POWER_SUPPLY_ONLINE}=="0"' <<<'${chargeAutoUdev}'
+    grep -F -q -- "set power-saver" <<<'${chargeAutoUdev}'
+    if grep -F -q -- "powerprofilesctl set" <<<'${chargeUdev}'; then echo "auto-switch rule without opt-in (21c)" >&2; exit 1; fi
     echo "ok: auto-switch is opt-in per power state"
 
     # 21d. The switch, against stub powerprofilesctl (the REAL script
@@ -20657,7 +20657,7 @@ runCommand "scoot-modules-check" { nativeBuildInputs = [ checkPython ]; } ''
     before="$(ncalls)"
     if ${displaysWatcher} apply 2> "$SCOOT_DISPLAYS_TEST_DIR/stderr"; then echo "apply exited 0 with no record (21f)" >&2; exit 1; fi
     grep -F -q "could not record power state" "$SCOOT_DISPLAYS_TEST_DIR/stderr"
-    if calls_since "$before" | grep -F -q "output-power 1 off"; then echo "an unrecordable off was made (21f)" >&2; exit 1; fi
+    if grep -F -q "output-power 1 off" <<<"$(calls_since "$before")"; then echo "an unrecordable off was made (21f)" >&2; exit 1; fi
     rmdir "$held_file"
     echo "ok: an off it cannot record is never made"
     # ...applies are serialized: while another holder has the lock, an

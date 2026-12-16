@@ -195,9 +195,12 @@ _TESTS = re.compile(r"\bcargo\s+(?:nextest|test|clippy)\b|ci-cargo-test|scripts/
 _PKG_ARG = re.compile(r"""(?:^|\s)(?:-p|--package)(?:\s+|=)["']?([\w-]+)(?![\w$-])""")
 CLIPPY_FEATURES = "scripts/clippy-features"
 # a call of the feature-matrix script with its words up to a shell
-# operator (a case pattern, `scripts/clippy-features)`, has none)
+# operator or a comment (a case pattern, `scripts/clippy-features)`, has none)
 _CLIPPY_FEATURES_RUN = re.compile(
-    r"(?:^|[\s;&|(])(?:\./)?scripts/clippy-features((?:[ \t]+[^\s;&|)]+)+)")
+    r"(?:^|[\s;&|(])(?:\./)?scripts/clippy-features((?:[ \t]+[^\s;&|)#][^\s;&|)]*)+)")
+# A `#` comment after code. One with a quote in it is left in, since the
+# `#` may be inside a string that code follows: `run "a # b" VAR=1`.
+_TRAILING_COMMENT = re.compile(r"""\s#[^"']*$""")
 
 
 # a command that builds, checks, lints or tests (not a step name or a path)
@@ -208,7 +211,7 @@ _COMMAND = re.compile(
 def _clippy_features_runs(code):
     """[[argument, ...]] of each lint run of scripts/clippy-features in code."""
     runs = []
-    for m in _CLIPPY_FEATURES_RUN.finditer(code):
+    for m in _CLIPPY_FEATURES_RUN.finditer(_TRAILING_COMMENT.sub("", code)):
         args = m.group(1).split()
         if "--list" not in args and "--names" not in args:
             runs.append(args)
@@ -261,22 +264,16 @@ def runs_cargo(job_text):
                for line in _lines(job_text))
 
 
-# A `#` comment after code. One with a quote in it is left in, since the
-# `#` may be inside a string that code follows: `run "a # b" VAR=1`. A
-# setting after an unquoted `#` that starts no comment is missed: in a
-# heredoc (`A=x # y VAR=1`) or an expansion (`x=${y/ #/} VAR=1`).
-_TRAILING_COMMENT = re.compile(r"""\s#[^"']*$""")
-
-
 def _names_variable(root, variable):
     """Files that could set variable for CI: any non-comment mention of the
     name (`VAR=`, `export VAR`, `--set-env VAR`, `os.environ["VAR"]`, a
     `[env]` key) in .github, scripts, packaging, nix, .cargo and .config, or
     in a root *.nix file. Nothing there reads these variables, so a mention
     is taken as a setting, echoed text included: `echo "VAR=x"` sets VAR
-    when a line further on sends it to $GITHUB_ENV. Binary files are skipped,
-    and so are this check and its tests, which plant such mentions on
-    purpose."""
+    when a line further on sends it to $GITHUB_ENV. Missed: a setting after
+    an unquoted `#` that starts no comment, in a heredoc (`A=x # y VAR=1`)
+    or an expansion (`x=${y/ #/} VAR=1`). Binary files are skipped, and so
+    are this check and its tests, which plant such mentions on purpose."""
     pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])")
     tops = [root / d for d in (".github", "scripts", "packaging", "nix", ".cargo", ".config")]
     files = [p for top in tops if top.is_dir() for p in _walk(top)]

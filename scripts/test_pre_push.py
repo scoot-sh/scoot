@@ -206,6 +206,19 @@ class Gate(unittest.TestCase):
         commit(self.repo, "ci(ci): lint scootlaunch's feature sets")
         self.assertIn("warn feature matrix (scootlaunch)", self.gate().stdout)
 
+    def test_a_crate_on_a_continued_line_of_the_call_gets_the_reminder(self):
+        self.with_ci(extra="\\\n            scoot-ipc")
+        self.touch("crates/scoot-ipc/src/lib.rs", subject="fix(scoot-ipc): change")
+        self.assertIn("warn feature matrix (scoot-ipc)", self.gate().stdout)
+
+    def test_words_in_a_comment_after_the_call_are_not_crates(self):
+        for comment in ("# not scoot yet", "# scoot's sets: later", "&& true  # scripts/clippy-features scoot"):
+            with self.subTest(comment=comment):
+                self.with_ci(extra=comment)
+                self.touch("crates/scoot/src/lib.rs", "crates/scootui/src/lib.rs",
+                           subject="fix(scoot,scootui): change")
+                self.assertIn("warn feature matrix (scootui)", self.gate().stdout)
+
     def test_a_docs_only_change_to_a_matrix_crate_gets_no_reminder(self):
         self.with_ci()
         self.change("crates/scootui/README.md", subject="docs(scootui): change")
@@ -218,7 +231,9 @@ class Gate(unittest.TestCase):
         commit(self.repo, "chore: base")
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         self.change("crates/scootui/src/lib.rs", subject="fix(scootui): change")
-        self.assertNotIn("feature matrix", self.gate().stdout)
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("feature matrix", result.stdout)
 
     def test_a_crate_whose_manifest_does_not_parse_still_goes_to_cargo_fmt(self):
         self.change("crates/lib/Cargo.toml", "[package\n")
