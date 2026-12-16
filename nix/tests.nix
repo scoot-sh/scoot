@@ -9651,7 +9651,37 @@ let
     # ...and the power button opens its menu (its icon is the module's own
     # symbol, so the profile writes no icon key a user's could clash with)...
     (
-      assert hmDeskBar.config.programs.scootbar.settings.power == { on-click = "popup"; };
+      assert
+        hmDeskBar.config.programs.scootbar.settings.power == {
+          on-click = "popup";
+          # ...and its Lock row runs the one lock action the idle policy
+          # and the keymap's lock bind run...
+          lock-command = [
+            testPkgs.runtimeShell
+            "-c"
+            hmDeskBar.config.programs.scoot.desktop.idle.lock.command
+          ];
+        };
+      true
+    )
+    # ...with the locker off there is nothing to lock with, so no Lock...
+    (
+      assert
+        (evalHomeDesktop {
+          enable = true;
+          package = fakePkg;
+          wallpaper.package = fakeBg;
+          desktop.enable = true;
+          desktop.idle.lock.enable = false;
+          look = "linen";
+        } { package = fakeBar; }).config.programs.scootbar.settings.power == {
+          on-click = "popup";
+        };
+      true
+    )
+    # ...nor on the NixOS side, where nothing listens for the lock...
+    (
+      assert osDeskBar.config.programs.scootbar.settings.power == { on-click = "popup"; };
       true
     )
     # ...a user's own list wins over that default...

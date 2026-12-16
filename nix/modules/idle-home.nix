@@ -477,9 +477,9 @@ in
         defaultText = lib.literalExpression ''if pkgs.stdenv.hostPlatform.isLinux then "''${lib.getExe' pkgs.systemd "loginctl"} lock-session" else "loginctl lock-session"'';
         example = "loginctl lock-session";
         description = ''
-          The stable lock action: what the idle timeout runs, and what
-          the keymap's `Super+Escape` bind runs (see
-          `keys-home.nix`) -- lid-close and manual locks share this path through
+          The stable lock action: what the idle timeout runs, what the
+          keymap's `Super+Escape` bind runs (see `keys-home.nix`) and
+          what Lock in the bar's power menu runs -- lid-close and manual locks share this path through
           logind, which the locker's `lock` event listens on. An
           absolute store path by default, so user units never depend on
           PATH; a bare `loginctl lock-session` works wherever logind
