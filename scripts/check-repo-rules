@@ -14,6 +14,10 @@
   one exception is a site/ screenshot of an add-on look, whose file name
   starts with the name of a look under addons/looks/ (the docs site shows
   evergreen's on purpose).
+- A test never writes a file and then chmods it executable: it calls
+  `scoot_rt::test_support::write_executable`, or one-process `cargo test`
+  can fail to run the file "Text file busy" (see CLAUDE.md). A function
+  whose file is never run says so with `// repo-rules: not-run`.
 - No real home directory (`/home/<name>`, `/Users/<name>`) in a committed
   text file: write a generic one such as /home/user. A few files name the
   author on purpose and are exempt.
@@ -57,6 +61,32 @@ UNSPLASH_LICENSE = re.compile(
     r"Unsplash[\s-]+Licen[cs]e|unsplash\.com/licen[cs]e", re.IGNORECASE
 )
 FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
+
+# Test files: integration tests and the crates' `tests.rs` / `tests/` modules.
+TEST_FILE = re.compile(r"(?:^|/)tests(?:/.*)?\.rs$")
+FN_START = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|const|unsafe)\s+)*fn\s+(\w+)")
+# Calls that write a file, and which argument names it.
+WRITE_CALLS = (
+    (re.compile(r"\bfs::write\("), 0),
+    (re.compile(r"\bFile::create\("), 0),
+    (re.compile(r"\bfs::copy\("), 1),
+)
+FILE_HANDLE = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*=\s*(?:[\w:]*::)?File::create\(")
+# `for script in [&a, &b] { set_permissions(script, …) }` chmods a and b.
+FOR_OVER_ARRAY = re.compile(r"\bfor\s+(\w+)\s+in\s+&?\[")
+# `fs::set_permissions(target, mode)`, or `file.set_permissions(mode)`.
+CHMOD_CALL = re.compile(r"(?:\b(\w+)\.|(?<![\w.]))set_permissions\(")
+OCTAL = r"0o([0-7_]+)"
+FROM_MODE = re.compile(rf"\bfrom_mode\(\s*{OCTAL}\s*\)")
+NOT_RUN = "// repo-rules: not-run"
+# Functions that write and chmod a file on purpose, by path and name.
+TEST_EXECUTABLE_ALLOWED = {
+    # Pins the hazard itself: it must hold its own write descriptor.
+    ("crates/scoot-rt/src/test_support/tests.rs",
+     "a_script_whose_write_descriptor_a_child_holds_is_text_file_busy"),
+    # Stubs for the PATH scan, which reads their mode and never runs them.
+    ("crates/scootlaunch/src/run/tests.rs", "write_exe"),
+}
 
 # An absolute home directory, bare, in a file:// URL or under /var/home
 # (Fedora Atomic), but not one under a variable ($RT/home/...) or ~/; and
@@ -233,6 +263,121 @@ def check_notice_licenses(root, paths):
             )
 
 
+def call_args(text, start):
+    """The top-level arguments of the call whose `(` ends just before `start`."""
+    args, depth, current, i = [], 0, [], start
+    while i < len(text):
+        c = text[i]
+        if c == '"':
+            end = text.find('"', i + 1)
+            while end != -1 and text[end - 1] == "\\":
+                end = text.find('"', end + 1)
+            end = len(text) - 1 if end == -1 else end
+            current.append(text[i:end + 1])
+            i = end + 1
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        elif c == "," and depth == 0:
+            args.append("".join(current))
+            current = []
+            i += 1
+            continue
+        current.append(c)
+        i += 1
+    args.append("".join(current))
+    return [re.sub(r"\s+", "", a) for a in args]
+
+
+def target(arg):
+    return arg.lstrip("&")
+
+
+def executable(octal):
+    return int(octal.replace("_", ""), 8) & 0o111 != 0
+
+
+def executable_mode(mode, body):
+    """Whether `mode` (a chmod's mode argument) carries an execute bit:
+    a literal `from_mode(0o…)`, or a permissions value the function gives
+    one with `set_mode` or builds with `from_mode`."""
+    literal = FROM_MODE.search(mode)
+    if literal:
+        return executable(literal.group(1))
+    if not re.fullmatch(r"\w+", mode):
+        return False
+    name = re.escape(mode)
+    for pattern in (
+        rf"\b{name}\.set_mode\(\s*{OCTAL}\s*\)",
+        rf"\bset_mode\(\s*&mut\s+{name}\s*,\s*{OCTAL}\s*\)",
+        rf"\blet\s+(?:mut\s+)?{name}\b[^;]*?\bfrom_mode\(\s*{OCTAL}\s*\)",
+    ):
+        if any(executable(m.group(1)) for m in re.finditer(pattern, body)):
+            return True
+    return False
+
+
+def functions(text):
+    """Each function as (name, first line number, body), the body running
+    to the next function's first line."""
+    lines = text.splitlines()
+    starts = [(n, m.group(1)) for n, line in enumerate(lines) if (m := FN_START.match(line))]
+    for i, (n, name) in enumerate(starts):
+        end = starts[i + 1][0] if i + 1 < len(starts) else len(lines)
+        yield name, n + 1, "\n".join(lines[n:end])
+
+
+def chmods_of_written_files(body):
+    """The offsets of chmod calls that give a file this body wrote an
+    execute bit."""
+    written = set()
+    for call, index in WRITE_CALLS:
+        for match in call.finditer(body):
+            args = call_args(body, match.end())
+            if len(args) > index:
+                written.add(target(args[index]))
+    handles = set(FILE_HANDLE.findall(body))
+    loops = {}
+    for match in FOR_OVER_ARRAY.finditer(body):
+        loops.setdefault(match.group(1), set()).update(
+            target(a) for a in call_args(body, match.end())
+        )
+    for match in CHMOD_CALL.finditer(body):
+        receiver = match.group(1)
+        args = call_args(body, match.end())
+        if receiver:
+            if receiver in handles and executable_mode(args[0], body):
+                yield match.start()
+        elif len(args) >= 2 and executable_mode(args[1], body):
+            chmodded = loops.get(target(args[0]), {target(args[0])})
+            if chmodded & written:
+                yield match.start()
+
+
+def check_test_executables(root, paths):
+    for path in paths:
+        if not path.endswith(".rs") or not TEST_FILE.search(path):
+            continue
+        text = read_text(root, path) or ""
+        if "set_permissions" not in text:
+            continue
+        for name, first, body in functions(text):
+            if NOT_RUN in body or (path, name) in TEST_EXECUTABLE_ALLOWED:
+                continue
+            for offset in chmods_of_written_files(body):
+                line = first + body.count("\n", 0, offset)
+                yield (
+                    f"{path}:{line}: `{name}` writes a file and chmods it executable; "
+                    "write it with scoot_rt::test_support::write_executable, or one-process "
+                    "`cargo test` can fail to run it \"Text file busy\" (mark a file that "
+                    f"is never run `{NOT_RUN}`)"
+                )
+
+
 def is_generic_home(name):
     name = name.lower().rstrip(".")
     return name in GENERIC_HOME_NAMES or name.startswith(GENERIC_HOME_PREFIXES)
@@ -302,6 +447,7 @@ def problems(root):
     yield from check_devenv_claude(root)
     yield from check_ci_ok(root)
     yield from check_notice_licenses(root, paths)
+    yield from check_test_executables(root, paths)
     yield from check_home_paths(root, paths)
     yield from check_pnpm_pins(root)
     yield from check_early_grep_pipes(root)

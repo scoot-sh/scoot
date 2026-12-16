@@ -118,6 +118,8 @@ Run `scripts/pre-push` before every push (or `--install-hook`): the quick mechan
   `scoot_rt::test_support::write_executable`, never `fs::write` plus
   `set_permissions`: under one-process `cargo test`, a fork in another
   test thread keeps the write descriptor and the run fails "Text file busy".
+  `scripts/check-repo-rules` flags the pattern in test files; a function
+  whose file is never run says so with `// repo-rules: not-run`.
 - **Hardware evidence is a cache keyed by commit.** The implementer records
   exact commands, the SHA and raw output, not a summary. The reviewer checks
   the SHA first: if the code changed, redo the evidence for what it
