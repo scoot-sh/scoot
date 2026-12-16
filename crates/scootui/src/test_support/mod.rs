@@ -51,6 +51,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use scoot_rt::test_support::socket_path;
 use serde_json::Value;
 
 /// How long anything here waits: a debug `scoot` starts in well under a
@@ -107,6 +108,14 @@ impl Scratch {
             .create(&dir)
             .unwrap();
         Self(dir)
+    }
+
+    /// `name` in this directory, for a socket the harness binds, connects
+    /// to or has a child create. Panics, naming the fix, if the path is
+    /// past the Unix limit (see [`socket_path`]).
+    #[track_caller]
+    pub fn socket(&self, name: &str) -> PathBuf {
+        socket_path(&self.0, name)
     }
 
     /// The test font, written into this directory on first use: what any
@@ -270,7 +279,7 @@ impl Session {
             .args(["--headless", "--outputs", &outputs.to_string()])
             .args(["--width", "1600", "--height", "1000"])
             .arg("--socket")
-            .arg(scratch.0.join("scoot.sock"))
+            .arg(scratch.socket("scoot.sock"))
             .arg("--config")
             .arg(&config_path)
             .env("XDG_RUNTIME_DIR", &scratch.0)
@@ -296,7 +305,7 @@ impl Session {
             sway_ipc: None,
         };
         session.wayland_display = session.wait_for_wayland(|dir| {
-            let ipc = dir.join("scoot.sock");
+            let ipc = socket_path(dir, "scoot.sock");
             is_socket(&ipc).then_some(ipc)
         });
         Some(session)
@@ -519,7 +528,7 @@ impl Session {
     /// The compositor's Wayland socket path, for clients a test starts
     /// itself (a window to switch workspaces with).
     pub fn wayland_socket(&self) -> PathBuf {
-        self.scratch.0.join(&self.wayland_display)
+        self.scratch.socket(&self.wayland_display)
     }
 
     /// `scootbar` with this session's environment (the scratch's runtime
@@ -610,7 +619,7 @@ impl Session {
     /// One request to scoot's own control socket (a scoot session only),
     /// its reply parsed.
     pub fn scoot_ipc(&self, request: &str) -> Value {
-        let stream = UnixStream::connect(self.scratch.0.join("scoot.sock")).unwrap();
+        let stream = UnixStream::connect(self.scratch.socket("scoot.sock")).unwrap();
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
         (&stream).write_all(request.as_bytes()).unwrap();
         (&stream).write_all(b"\n").unwrap();
@@ -904,3 +913,6 @@ pub fn foot_missing() -> bool {
     }
     !found
 }
+
+#[cfg(test)]
+mod tests;

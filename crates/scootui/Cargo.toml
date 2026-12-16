@@ -68,6 +68,7 @@ keyboard = ["wayland", "dep:xkbcommon", "rustix/time"]
 # never enabled in a shipped binary.
 test-support = [
   "wayland",
+  "scoot-rt/test-support",
   "dep:wayland-protocols-wlr",
   "dep:base64",
   "dep:serde_json",

@@ -17,6 +17,8 @@ rustix = { version = "1", default-features = false, features = ["std", "process"
 # Scratch dirs in the session and fake-greetd tests: the version scootbar
 # and scootlaunch already carry (same lock entry, MIT OR Apache-2.0).
 [dev-dependencies]
+# The fake greetd's socket path, checked against the Unix limit.
+scoot-rt = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 
 [lints.rust]
