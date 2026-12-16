@@ -7,11 +7,15 @@
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use scootui::test_support::{PATIENCE, Reaper, Session, Shot, wait_exit};
+use scootui::entry::FieldGeometry;
+use scootui::surface::auth::{CARET, REVEAL_LIFT};
+use scootui::test_support::{Reaper, Session, Shot, wait_exit};
 
 mod common;
+
+use common::wait;
 
 const REQUIRE: &str = "SCOOTLOCK_REQUIRE_SCOOT";
 
@@ -56,6 +60,7 @@ fn locker_command(session: &Session, mode: &str, tag: &str) -> Command {
         .env("WAYLAND_DISPLAY", &session.wayland_display)
         .env("SCOOTLOCK_CHILD", mode)
         .env("SCOOTLOCK_CHILD_FONT", session.scratch.font())
+        .env(common::KEEP_TYPED, "1")
         .stdout(Stdio::null())
         .stderr(
             std::fs::File::create(session.scratch.0.join(format!("locker-{tag}.log"))).unwrap(),
@@ -97,14 +102,6 @@ fn key(session: &Session, keys: &str) {
     ipc_ok(session, &format!(r#"{{"type":"key","keys":"{keys}"}}"#));
 }
 
-fn wait(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !check() {
-        assert!(Instant::now() < deadline, "never {what}");
-        std::thread::sleep(Duration::from_millis(25));
-    }
-}
-
 fn wait_drawn(session: &Session, outputs: u64) {
     for id in 1..=outputs {
         wait("the lock screen drawn on every output", || {
@@ -135,19 +132,49 @@ fn card_pixels(shot: &Shot) -> Vec<[u8; 3]> {
     out
 }
 
-/// The card once it has stopped changing: two shots 300 ms apart agree.
-fn settled_card(session: &Session) -> Vec<[u8; 3]> {
-    let mut last = card_pixels(&session.scoot_screenshot(1));
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        std::thread::sleep(Duration::from_millis(300));
-        let now = card_pixels(&session.scoot_screenshot(1));
-        if now == last {
-            return now;
-        }
-        assert!(Instant::now() < deadline, "the card never settled");
+/// Whether `shot` shows the field at rest after `keys` keys: the ring lit,
+/// the caret just past the last dot, and every dot there at its full size.
+/// Read off the picture, not off how long nothing changed: a locker the
+/// machine has not run yet looks settled too.
+fn shows_every_key(shot: &Shot, keys: u32) -> bool {
+    let layout = scootlock::layout::layout(W, H, 1, scootlock::layout::Side::Left, true);
+    let card = layout.card.unwrap();
+    let kit = FieldGeometry::new(1.0, card.compact, true);
+    assert!(keys <= kit.fit, "more dots than the field shows at once");
+    let left = card.field.x + kit.lead;
+    // The field lifts while it is typed in.
+    let middle = card.field.y - REVEAL_LIFT + card.field.h / 2;
+    let (ring_x, ring_y) = ring_probe(1);
+    // The kit's caret sits 5 px after the last dot.
+    let caret = left + (keys - 1) * kit.step + kit.dot + 5 + CARET / 2;
+    // Alike, give or take the field's gradient and an edge's antialiasing.
+    let alike = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 16);
+    let dot_is_whole = |n: u32| {
+        let x = left + n * kit.step;
+        let ink = shot.at(x + kit.dot / 2, middle);
+        // A full-size dot reaches the sides of its box; one still growing
+        // leaves them the field's own color, as the gap after it is.
+        alike(shot.at(x, middle), ink)
+            && alike(shot.at(x + kit.dot - 1, middle), ink)
+            && !alike(shot.at(x + kit.dot + 2, middle), ink)
+    };
+    shot.at(ring_x, ring_y) == ACCENT
+        && shot.at(caret, middle) == ACCENT
+        && (0..keys).all(dot_is_whole)
+}
+
+/// The card once it shows `keys` keys ([`shows_every_key`]) in two shots
+/// running.
+fn card_with_every_key(session: &Session, keys: u32) -> Vec<[u8; 3]> {
+    let mut last = None;
+    wait("every key typed slowly on screen", || {
+        let shot = session.scoot_screenshot(1);
+        let now = shows_every_key(&shot, keys).then(|| card_pixels(&shot));
+        let settled = now.is_some() && now == last;
         last = now;
-    }
+        settled
+    });
+    last.unwrap()
 }
 
 /// The sizes (kB) of the `memfd:scootlock` mappings in `smaps`, and the
@@ -243,15 +270,22 @@ fn a_burst_of_keys_shows_every_key_and_unlocks() {
         type_text(&session, &c.to_string());
         std::thread::sleep(Duration::from_millis(60));
     }
-    let slow = settled_card(&session);
+    let slow = card_with_every_key(&session, password.len() as u32);
+    // The slow picture must be gone before the burst, or it could pass for
+    // the burst's.
     key(&session, "Escape");
-    // Then all at once, one request.
+    let (x, y) = ring_probe(1);
+    wait("the field cleared", || {
+        session.scoot_screenshot(1).at(x, y) != ACCENT
+    });
+    // Then all at once, one request, on the heels of two changes whose
+    // frames are still in flight.
+    type_text(&session, "x");
+    key(&session, "Escape");
     type_text(&session, password);
-    let burst = settled_card(&session);
-    assert!(
-        slow == burst,
-        "a burst of keys left the card unlike slow typing"
-    );
+    wait("the card a burst of keys left like slow typing's", || {
+        card_pixels(&session.scoot_screenshot(1)) == slow
+    });
     key(&session, "Return");
     assert_eq!(wait_exit(&mut child.0).code(), Some(0), "a key was lost");
     assert!(!locked(&session));
@@ -295,8 +329,6 @@ fn a_scale_change_while_locked_redraws_the_whole_lock_screen() {
     assert_eq!(shot.at(W - 3, H - 3), LOCK_BG);
     assert!(locked(&session));
     assert!(child.0.try_wait().unwrap().is_none(), "the locker exited");
-    // Whatever the wait took (a slow runner can pass the 10 s idle wipe
-    // while the new frame is baked), start the password afresh.
     key(&session, "Escape");
     type_text(&session, "right");
     key(&session, "Return");

@@ -24,6 +24,8 @@ const REQUIRE: &str = "SCOOTLOCK_REQUIRE_SCOOT";
 
 mod common;
 
+use common::wait;
+
 /// The re-executed locker (`common::child`). A no-op in a normal run.
 #[test]
 fn child() {
@@ -54,6 +56,7 @@ fn locker_command(session: &Session, mode: &str) -> Command {
         .env("WAYLAND_DISPLAY", &session.wayland_display)
         .env("SCOOTLOCK_CHILD", mode)
         .env("SCOOTLOCK_CHILD_FONT", session.scratch.font())
+        .env(common::KEEP_TYPED, "1")
         .stdout(Stdio::null())
         .stderr(
             std::fs::File::create(session.scratch.0.join(format!(
@@ -89,16 +92,6 @@ fn type_text(session: &Session, text: &str) {
 
 fn key(session: &Session, keys: &str) {
     ipc_ok(session, &format!(r#"{{"type":"key","keys":"{keys}"}}"#));
-}
-
-/// Poll `check` until true, failing with `what` after the harness's
-/// patience.
-fn wait(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !check() {
-        assert!(Instant::now() < deadline, "never {what}");
-        std::thread::sleep(Duration::from_millis(25));
-    }
 }
 
 /// The lock screen's flat background (the built-in look, afterglow's
@@ -442,6 +435,10 @@ fn the_binary_calls_the_pam_entry_only() {
         main.contains("scootlock::run("),
         "main.rs must call scootlock::run"
     );
+    assert!(
+        main.contains("idle_clear: None"),
+        "main.rs must leave the idle wipe as it is"
+    );
 }
 
 /// A password typed and walked away from is wiped after 10 s without a
@@ -451,7 +448,9 @@ fn a_half_typed_password_is_wiped_after_ten_idle_seconds() {
     let Some(session) = session("idleclear", 1) else {
         return;
     };
-    let mut child = Reaper(locker(&session, "password:right"));
+    let mut command = locker_command(&session, "password:right");
+    command.env_remove(common::KEEP_TYPED);
+    let mut child = Reaper(command.spawn().unwrap());
     wait("locked", || locked(&session));
     wait_drawn(&session, 1);
     type_text(&session, "right");

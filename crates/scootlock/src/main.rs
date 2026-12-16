@@ -27,6 +27,7 @@ fn main() {
             ready_fd,
             output,
             icons: None,
+            idle_clear: None,
         }),
         Err(error) => {
             warn(format_args!("scootlock: {error}"));

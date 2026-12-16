@@ -20,6 +20,8 @@ use scootui::test_support::{PATIENCE, Reaper, Session, wait_exit};
 
 mod common;
 
+use common::wait;
+
 const REQUIRE: &str = "SCOOTLOCK_REQUIRE_SCOOT";
 
 /// The re-executed locker (`common::child`). A no-op in a normal run.
@@ -132,14 +134,6 @@ fn locked(session: &Session) -> bool {
 fn ipc_ok(session: &Session, request: &str) {
     let reply = session.scoot_ipc(request);
     assert_eq!(reply["type"], "ok", "{request}: {reply}");
-}
-
-fn wait(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !check() {
-        assert!(Instant::now() < deadline, "never {what}");
-        std::thread::sleep(Duration::from_millis(25));
-    }
 }
 
 /// The locker's exit code, failing with its stderr if it never exits.

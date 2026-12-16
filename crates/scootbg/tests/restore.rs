@@ -10,11 +10,14 @@ mod common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-use common::{PATIENCE, Scratch, Session, Shot, rgb, stderr_of, wait_exit};
+use common::{
+    PATIENCE, Scratch, Session, Shot, read_state, rgb, saved, state_file, stderr_of, wait_exit,
+    wait_for_saver_idle,
+};
 use serde_json::{Value, json};
 
 const RED: &str = "#ff0000";
@@ -33,9 +36,16 @@ fn ok(session: &Session, args: &[&str]) {
     assert!(out.stdout.is_empty(), "{args:?} printed {:?}", out.stdout);
 }
 
-/// Stops the daemon with `scootbg kill`, which returns once it is gone
-/// (and its state written).
+/// Stops the daemon with `scootbg kill`, which returns once it is gone,
+/// after its last save is on disk.
 fn stop(session: &Session, daemon: &mut Child) -> String {
+    wait_for_saver_idle(daemon.id());
+    stop_at_once(session, daemon)
+}
+
+/// [`stop`] with a save perhaps still under way: the daemon finishes it on
+/// its way out, unless the disk takes longer than it waits (2 s).
+fn stop_at_once(session: &Session, daemon: &mut Child) -> String {
     ok(session, &["kill"]);
     assert!(wait_exit(daemon).success());
     stderr_of(daemon)
@@ -104,27 +114,6 @@ fn write_png(path: &Path, rgb: [u8; 3]) {
     writer.finish().unwrap();
 }
 
-fn state_file(session: &Session, profile: &str) -> PathBuf {
-    session.state_home.join("scootbg").join(profile)
-}
-
-fn read_state(session: &Session, profile: &str) -> String {
-    std::fs::read_to_string(state_file(session, profile)).unwrap_or_default()
-}
-
-/// Waits until the state file holds `line`.
-fn saved(session: &Session, profile: &str, line: &str) {
-    let deadline = Instant::now() + PATIENCE;
-    while !read_state(session, profile).lines().any(|l| l == line) {
-        assert!(
-            Instant::now() < deadline,
-            "never saved {line:?}: {:?}",
-            read_state(session, profile)
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 /// `set` a color and an image, stop the daemon, start it again: the same
 /// wallpaper, by screenshot, with nothing on stderr. Once through `kill`,
 /// once through SIGTERM (the file is written in the background: waited
@@ -144,7 +133,7 @@ fn a_set_survives_a_restart() {
         &session,
         &["set", picture.to_str().unwrap(), "--output", &names[1]],
     );
-    let stderr = stop(&session, &mut daemon);
+    let stderr = stop_at_once(&session, &mut daemon);
     assert!(stderr.is_empty(), "{stderr}");
     let text = read_state(&session, "default");
     assert!(

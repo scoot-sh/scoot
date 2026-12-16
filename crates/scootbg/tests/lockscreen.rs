@@ -14,7 +14,7 @@ mod common;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use common::{PATIENCE, Session, wait_exit};
+use common::{PATIENCE, Session, saved, wait_exit};
 use serde_json::Value;
 
 const RED: &str = "#c03020";
@@ -295,6 +295,8 @@ fn a_restart_wipes_stale_pictures_and_rebuilds_the_current_ones() {
 
     ok(&session, &["set", BLUE]);
     wait_solid(&session, &name, BLUE);
+    // The restart below restores what was saved, so it must have been.
+    saved(&session, "default", &format!("all color {BLUE}"));
     session.run(&["kill"]);
     assert!(wait_exit(&mut daemon).success());
     assert!(!dir(&session).exists());

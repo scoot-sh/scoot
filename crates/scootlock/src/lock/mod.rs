@@ -50,7 +50,7 @@ pub use app::exit;
 
 use std::ffi::CString;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags};
 use scoot_rt::print::warn;
@@ -68,7 +68,7 @@ use crate::secret::{self, MAX_SECRET_BYTES};
 use crate::sys::passwd;
 use crate::sys::ready::ReadyFd;
 use crate::{avatar, backdrop, look};
-use app::{App, Phase, Ui};
+use app::{App, IDLE_CLEAR, Phase, Ui};
 use timer::{ClockTimer, Timer};
 
 /// What the command line chose.
@@ -85,6 +85,11 @@ pub struct Options {
     /// [`avatar::ICONS_DIR`] when `None`. Not on the command line; the
     /// integration tests point it at a fixture.
     pub icons: Option<PathBuf>,
+    /// How long a half-typed password stays with no key: [`IDLE_CLEAR`]
+    /// when `None`. Not on the command line; the integration tests that
+    /// look at a typed field lengthen it, so a slow screenshot of one
+    /// does not find it wiped.
+    pub idle_clear: Option<Duration>,
 }
 
 /// Lock, authenticate through `make_auth(login)`, unlock. Returns the
@@ -182,6 +187,7 @@ pub fn run<A: Authenticator>(options: &Options, make_auth: impl FnOnce(CString) 
         entry: PasswordEntry::new(field),
         notes: crate::auth::AttemptNotes::default(),
         last_key: None,
+        idle_clear: options.idle_clear.unwrap_or(IDLE_CLEAR),
         input: Input::new(input::session_locale()),
         policy: Policy::new(),
         worker,

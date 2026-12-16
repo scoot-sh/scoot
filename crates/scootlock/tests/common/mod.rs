@@ -6,8 +6,28 @@
 
 use std::ffi::CString;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use scootlock::auth::{Authenticator, Note, Pam, Rejection, Verdict};
+
+/// How long [`wait`] waits: only a hang takes this long. One look at the
+/// screen (a debug scoot's screenshot) costs over a second on an idle
+/// machine and about three on a busy one, so this is many looks.
+pub const HANG: Duration = Duration::from_secs(45);
+
+/// Polls `check` until it holds, failing with `what` after [`HANG`].
+pub fn wait(what: &str, mut check: impl FnMut() -> bool) {
+    let deadline = Instant::now() + HANG;
+    while !check() {
+        assert!(Instant::now() < deadline, "never {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Set (to anything) for a locker whose typed field is looked at: the field
+/// is not wiped while the test looks, however long its screenshots take.
+/// Left unset, the locker wipes as the shipped one does.
+pub const KEEP_TYPED: &str = "SCOOTLOCK_CHILD_KEEP_TYPED";
 
 /// The child's mode, from `SCOOTLOCK_CHILD`.
 enum Mode {
@@ -56,11 +76,13 @@ pub fn child() {
     let icons = std::env::var_os("SCOOTLOCK_CHILD_ICONS").map(PathBuf::from);
     // `--output NAME`, as the shipped binary takes it.
     let output = std::env::var("SCOOTLOCK_CHILD_OUTPUT").ok();
+    let idle_clear = std::env::var_os(KEEP_TYPED).map(|_| Duration::from_secs(3600));
     let options = scootlock::Options {
         font,
         ready_fd,
         output,
         icons,
+        idle_clear,
     };
     if let Some(dir) = std::env::var_os("SCOOTLOCK_CHILD_SMAPS") {
         smaps_on_request(PathBuf::from(dir));
