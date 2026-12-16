@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // scootgreet's login screen (https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a, ux-brief
 // https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf §2), lab-only: no native
-// greeter UI exists yet (fidelity.ts, gap:greeter). It runs before any
+// greeter UI exists yet (fidelity/gaps/greeter.ts). It runs before any
 // session, so Desktop.vue draws it over the look's wallpaper alone: no bar,
 // no windows.
 //
@@ -23,7 +23,7 @@
 // - column: the form in a frosted 1/3 column at the left edge, where the
 //   session's first column will open (an alternate of scoot's own).
 //
-// Native cost per element is in fidelity.ts (gap:greeter): the scrim, glow
+// Native cost per element is in fidelity/gaps/greeter.ts: the scrim, glow
 // and any blur are baked once per output size, everything is static between
 // keystrokes, and the clock is the only idle wake (once a minute).
 import { computed, ref } from "vue"
