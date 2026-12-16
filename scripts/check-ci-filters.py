@@ -1,205 +1,538 @@
 #!/usr/bin/env python3
-"""Fail when ci.yml's classify job skips a job a crate change can affect.
+"""Fail when ci.yml's classify job skips a job a change can affect.
 
-Derives each job's true crate closure from the workspace dependency graph
-(`cargo metadata --no-deps`, falling back to parsing Cargo.toml path deps
-when cargo is unavailable) and checks that the classify `case` block fans
-each crate out to all its dependents -- "a change to shared code fans out
-to its dependents and nothing more" (CLAUDE.md). Fail open (unknown path
-=> everything) stays; this script only checks that required jobs are set,
-never that extra jobs are unset, so narrowing is a separate, proven step.
+Nothing here is a hand-kept job list:
+
+- Jobs come from ci.yml. A job's crates are the `-p`/`--package` arguments
+  of its cargo commands; its gate is the `changes` outputs its job-level
+  `if:` names. A crate change must run every job whose crates are that
+  crate or depend on it (`cargo metadata --no-deps`, or the manifests when
+  cargo is absent). Dev-dependencies count only for crates whose tests the
+  job compiles, as cargo builds them. A cargo command that names no crate
+  fails unless UNATTRIBUTED gives the reason.
+- The classify variables come from the `changes` job's `outputs:` block.
+- A crate's reads from outside its own directory come from its Rust
+  source: `include_str!`, `include_bytes!` and `#[path]` with a relative
+  path, `env!("CARGO_MANIFEST_DIR")` followed by literal `concat!` or
+  `.join("...")` segments, and, in a file that names CARGO_MANIFEST_DIR,
+  any string literal with a `/` that names an existing path from the crate
+  dir or the repo root (a root joined later, a `format!`, a list of paths).
+  A read in a test file must run the jobs that test the crate; any other
+  read must run every job that builds it.
+
+The real `case` block from ci.yml decides each probe path. Fail open
+(unknown path => everything) stays; this script only checks that required
+jobs are set, never that extra jobs are unset, so narrowing is a separate,
+proven step (the NOT_RUN table in scripts/test_check_ci_filters.py).
 
 Usage: scripts/check-ci-filters.py [repo-root]
-Exit 1 on an under-trigger (a dependent job the classifier does not run).
+Exit 1 on an under-trigger or a malformed gate.
 """
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+# (job, crate) pairs where a job builds a crate only as a fixture binary and
+# ci.yml documents why a change to that crate alone need not run the job.
+# A pair whose job no longer names the crate fails the check.
+FIXTURE_EXEMPTIONS = {
+    ("linux", "scootbg"): (
+        "the smoke run's [wallpaper] section and the look suites run the built "
+        "scootbg; a scootbg-only change runs scootbg-integration instead, whose "
+        "tests/scoot_config.rs drives the same pair (see 'scripts/smoke-test.sh "
+        "runs scootbg too' in ci.yml)"),
+    ("linux-xwayland", "scootbg"): "as linux: the smoke run's wallpaper daemon",
+    ("linux-minimal", "scootbg"): "as linux: the smoke run's wallpaper daemon",
+}
 
-# --- workspace dependency graph -------------------------------------------
-# Normal + dev deps (every job runs --all-targets, so tests count). Every
-# job runs on Linux, so cfg(linux) edges count too.
-def _load_fwd():
+# (reading source, read path) pairs whose test CI never runs, with the
+# environment variable the test needs and why. An entry fails as stale
+# once the source no longer reads the path or names the variable, or once
+# a workflow, script, Nix or cargo config file names the variable.
+READ_EXEMPTIONS = {
+    ("crates/scootlock/tests/shots.rs", "addons/looks"): (
+        "SCOOTLOCK_SHOTS",
+        "the add-on look shots return early unless SCOOTLOCK_SHOTS names an "
+        "output dir, and CI never sets it"),
+}
+
+# Inputs no Rust scan sees: files read at runtime or by non-crate tooling.
+# (path, the classify variable that must be true for it)
+HAND_PROBES = (
+    ("scripts/promo-shots.sh", "promo"),
+    ("scripts/test_promo_shots.py", "promo"),
+    # nix/docs-site.nix reads the add-on looks' credits for the site.
+    ("addons/looks/evergreen/credits.json", "docs_site"),
+)
+
+# Cargo commands that name no crate, each with why that is safe.
+UNATTRIBUTED = (
+    (r"cargo fmt --all\b",
+     "formatting only; every crate's own job runs `cargo fmt -p` on it"),
+    (r"cargo clippy --workspace\b",
+     "the linux job's extra lint; every crate's own job lints it with -p"),
+    (r"--manifest-path\s+\S*fuzz/Cargo\.toml|\bcargo fuzz\b",
+     "a fuzz crate lives inside its crate's directory and runs with its job"),
+)
+
+SKIP_DIRS = {"target", "node_modules", ".git", "__pycache__"}
+
+
+# --- workspace -------------------------------------------------------------
+def workspace(root):
+    """({crate dir name: package}, {package: normal and build deps},
+    {package: dev deps}), workspace crates only."""
+    dir_to_pkg = {}
+    for manifest in sorted(root.glob("crates/*/Cargo.toml")):
+        m = re.search(r'(?m)^name\s*=\s*"([^"]+)"', manifest.read_text())
+        if m:
+            dir_to_pkg[manifest.parent.name] = m.group(1)
+    return (dir_to_pkg, *_dependency_graph(root, set(dir_to_pkg.values())))
+
+
+def _dependency_graph(root, packages):
+    # Every job runs on Linux, so cfg(linux) edges count too.
     try:
-        import json as _json
-        import subprocess as _sp
-        meta = _json.loads(
-            _sp.run(
-                ["cargo", "metadata", "--no-deps", "--format-version", "1"],
-                cwd=str(root), check=True, capture_output=True, text=True,
-            ).stdout
-        )
-        linux = {}
-        for pkg in meta["packages"]:
-            name = pkg["name"]
-            if not name.startswith("scoot"):
-                continue
-            lset = set()
-            for dep in pkg["dependencies"]:
-                d = dep["name"]
-                if not d.startswith("scoot"):
-                    continue
-                lset.add(d)
-            linux[name] = lset
-        return linux
+        meta = json.loads(subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+            cwd=str(root), check=True, capture_output=True, text=True).stdout)
+        normal, dev = {}, {}
+        for p in meta["packages"]:
+            if p["name"] in packages:
+                deps = [d for d in p["dependencies"] if d["name"] in packages]
+                normal[p["name"]] = {d["name"] for d in deps if d.get("kind") != "dev"}
+                dev[p["name"]] = {d["name"] for d in deps if d.get("kind") == "dev"}
+        if set(normal) == packages:
+            return normal, dev
     except Exception:
         pass
-    # No cargo on this box (the classify job has none): parse the manifests
-    # directly. Equivalent for path edges; target tables are approximated
-    # by ignoring cfg (over-approximates: safe, may only add runs).
+    # No cargo, or a tree cargo cannot read: parse the manifests. Target
+    # tables ignore cfg, which only adds runs.
     try:
         import tomllib
     except ImportError:
         import tomli as tomllib  # type: ignore
-    linux = {}
+    normal, dev = {}, {}
     for manifest in sorted(root.glob("crates/*/Cargo.toml")):
         data = tomllib.loads(manifest.read_text())
         name = data.get("package", {}).get("name")
-        if not name or not name.startswith("scoot"):
+        if name not in packages:
             continue
-        deps = set()
-        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-            for d in (data.get(section) or {}):
-                if d.startswith("scoot"):
-                    deps.add(d)
-        for t in (data.get("target") or {}).values():
-            if isinstance(t, dict):
-                for section in ("dependencies", "dev-dependencies"):
-                    for d in (t.get(section) or {}):
-                        if d.startswith("scoot"):
-                            deps.add(d)
-        linux[name] = deps
-    return linux
+        tables = [data] + [t for t in (data.get("target") or {}).values() if isinstance(t, dict)]
+        normal[name], dev[name] = set(), set()
+        for table in tables:
+            for section in ("dependencies", "build-dependencies"):
+                normal[name] |= {d for d in (table.get(section) or {}) if d in packages}
+            dev[name] |= {d for d in (table.get("dev-dependencies") or {}) if d in packages}
+    return normal, dev
 
 
-fwd = _load_fwd()
-
-# dir name -> package name (usually identical; portal differs in dashes only
-# by coincidence it matches too, but read it for real).
-dir_to_pkg = {}
-for manifest in sorted(root.glob("crates/*/Cargo.toml")):
-    text = manifest.read_text()
-    m = re.search(r'(?m)^name\s*=\s*"([^"]+)"', text)
-    if m:
-        dir_to_pkg[manifest.parent.name] = m.group(1)
-
-
-def dependents_of(target):
-    """All workspace crates depending on target, directly or transitively."""
-    rev = set()
-    # direct
-    for c, ds in fwd.items():
-        if target in ds:
-            rev.add(c)
-    # transitive: a crate depending on something that depends on target
-    while True:
-        added = {c for c, ds in fwd.items() if c != target and ds & rev} - rev
-        if not added:
-            break
-        rev |= added
-    return rev
-
-
-# --- job closures: a job must run when the changed crate is in its closure --
-# Primary crates per job (the ones the job builds/tests); the closure adds
-# every crate the primary depends on.
-JOB_PRIMARY = {
-    "scoot": {"scoot", "scootctl", "scoot-core", "scoot-version"},
-    "scootbg": {"scootbg"},
-    "scootbar": {"scootbar"},
-    "scootlaunch": {"scootlaunch"},
-    "scootnotify": {"scootnotify"},
-    "scootgreet": {"scootgreet"},
-    "scootlock": {"scootlock"},
-    "portal": {"scoot-globalshortcuts-portal"},
-    "look": {"scoot-look"},
-}
-
-
-def closure(primary, graph):
+def closure(primary, graph, tested=(), dev=None):
+    """primary and everything it builds: the dev-deps of the crates in
+    tested (cargo builds those only for a crate whose tests it compiles),
+    then normal and build deps, transitively."""
     seen = set(primary)
-    while True:
-        added = set()
-        for c in list(seen):
-            added |= graph.get(c, set())
-        added -= seen
-        if not added:
-            break
-        seen |= added
+    for crate in tested:
+        seen |= (dev or {}).get(crate, set())
+    todo = list(seen)
+    while todo:
+        for dep in graph.get(todo.pop(), ()):
+            if dep not in seen:
+                seen.add(dep)
+                todo.append(dep)
     return seen
 
 
-JOB_CLOSURE = {job: closure(p, fwd) for job, p in JOB_PRIMARY.items()}
+# --- ci.yml ----------------------------------------------------------------
+def jobs(ci_yml):
+    """{job id: its text}, in file order."""
+    body = ci_yml.split("\njobs:\n", 1)[1]
+    parts = re.split(r"(?m)^  ([\w-]+):[ \t]*(?:#.*)?\n", body)
+    return dict(zip(parts[1::2], parts[2::2]))
 
 
-def required_jobs(changed_pkg):
-    """Jobs that must run when workspace crate changed_pkg changes."""
-    return sorted(j for j, cl in JOB_CLOSURE.items() if changed_pkg in cl)
+def classify_outputs(ci_yml):
+    """{changes output: classify variable}, from the changes job."""
+    m = re.search(r"(?m)^    outputs:\n((?:      [\w-]+: .*\n)+)", jobs(ci_yml).get("changes", ""))
+    if not m:
+        raise SystemExit("::error title=changes outputs not found::cannot read the changes job's outputs")
+    return dict(re.findall(
+        r"(?m)^      ([\w-]+): \$\{\{ steps\.classify\.outputs\.(\w+) \}\}$", m.group(1)))
 
 
-# --- extract and simulate the classify case block --------------------------
-ci_yml = (root / ".github/workflows/ci.yml").read_text()
-m = re.search(
-    r"while IFS= read -r path; do\n(.*?)\n\s*done <<<",
-    ci_yml, re.DOTALL,
-)
-if not m:
-    print("::error title=classify block not found::cannot locate the case block in ci.yml")
-    sys.exit(2)
-case_body = m.group(1)
+def case_body(ci_yml):
+    m = re.search(r"while IFS= read -r path; do\n(.*?)\n\s*done <<<", ci_yml, re.DOTALL)
+    if not m:
+        raise SystemExit("::error title=classify block not found::cannot locate the case block in ci.yml")
+    return m.group(1)
 
 
-def classify(paths):
-    """Run the actual case block from ci.yml over sample paths (bash)."""
+def job_if(job_text):
+    m = re.search(r"(?m)^    if: (.+)$", job_text)
+    return m.group(1) if m else None
+
+
+_OUTPUT = r"needs\.changes\.outputs\.[\w-]+ != 'false'"
+# `${{ !cancelled() && X }}`, X one output test or a parenthesised `||` of
+# them: an event test or always() beside the outputs would run a cargo job
+# when nothing it builds changed.
+GATED_IF = re.compile(
+    r"\$\{\{ !cancelled\(\) && "
+    rf"({_OUTPUT}|\({_OUTPUT}(?: \|\| {_OUTPUT})+\))"
+    r" \}\}")
+
+_CARGO = re.compile(r"\bcargo\b|ci-cargo-test")
+# commands that compile a crate's tests: its test files' reads matter there
+_TESTS = re.compile(r"\bcargo\s+(?:nextest|test|clippy)\b|ci-cargo-test")
+_PKG_ARG = re.compile(r"""(?:^|\s)(?:-p|--package)(?:\s+|=)["']?([\w-]+)(?![\w$-])""")
+
+
+# a command that builds, checks, lints or tests (not a step name or a path)
+_COMMAND = re.compile(
+    r"\bcargo\s+(?:build|check|clippy|test|nextest|fmt|fuzz|run|bench|doc)\b|ci-cargo-test")
+
+
+def _lines(job_text):
+    """The job's non-comment lines, backslash-continued lines joined."""
+    out, held = [], ""
+    for line in job_text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        if line.rstrip().endswith("\\"):
+            held += line.rstrip()[:-1] + " "
+            continue
+        out.append(held + line)
+        held = ""
+    return out + ([held] if held else [])
+
+
+def job_packages(job_text, packages, tested_only=False):
+    """Workspace crates a job's cargo commands name with -p/--package; with
+    tested_only, just those it compiles tests for (not `cargo build`)."""
+    found = set()
+    for line in _lines(job_text):
+        if not _CARGO.search(line):
+            continue
+        if tested_only and not _TESTS.search(line):
+            continue
+        found |= {p for p in _PKG_ARG.findall(line) if p in packages}
+    return found
+
+
+def runs_cargo(job_text):
+    """Whether any command in the job builds, checks, lints or tests."""
+    return any(_COMMAND.search(line) and not line.strip().startswith("- name:")
+               for line in _lines(job_text))
+
+
+def _names_variable(root, variable):
+    """Files that could set variable for CI: any non-comment mention of the
+    name (`VAR=`, `export VAR`, `--set-env VAR`, `os.environ["VAR"]`, a
+    `[env]` key) in .github/workflows, scripts, nix, .cargo and .config, or
+    in a root *.nix file. Nothing there reads these variables, so a mention
+    is taken as a setting. Binary files are skipped, and so are this check
+    and its tests, which plant such mentions on purpose."""
+    pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])")
+    tops = [root / d for d in (".github/workflows", "scripts", "nix", ".cargo", ".config")]
+    files = [p for top in tops if top.is_dir() for p in _walk(top)]
+    files += sorted(p for p in root.glob("*.nix") if p.is_file())
+    hits = []
+    for path in files:
+        if path.name in ("check-ci-filters.py", "test_check_ci_filters.py"):
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if b"\0" in data:
+            continue
+        for line in data.decode(errors="replace").splitlines():
+            if not line.lstrip().startswith("#") and pattern.search(line):
+                hits.append(path.relative_to(root).as_posix())
+                break
+    return hits
+
+
+def unattributed(job_text, packages):
+    """Cargo commands that name no workspace crate and UNATTRIBUTED does
+    not explain (`-p $PKG`, a new `--workspace`)."""
+    bad = []
+    for line in _lines(job_text):
+        if line.strip().startswith("- name:"):
+            continue
+        for code in re.split(r"&&|\|\||;|\|", line):
+            code = code.strip()
+            if not _COMMAND.search(code) or any(p in packages for p in _PKG_ARG.findall(code)):
+                continue
+            if not any(re.search(pattern, code) for pattern, _why in UNATTRIBUTED):
+                bad.append(code)
+    return bad
+
+
+# --- crate reads from outside the crate -------------------------------------
+_REL_TO_FILE = re.compile(
+    r'include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)|#\[path\s*=\s*"([^"]+)"\]')
+_MANIFEST_DIR = re.compile(r'env!\(\s*"CARGO_MANIFEST_DIR"\s*\)')
+# after env!(...): `, "lit"` (concat!), a closing paren, or `.join("lit")`
+_SEGMENT = re.compile(r'\s*(?:,\s*"([^"]*)"|\)|\.join\(\s*"([^"]*)"\s*\))')
+_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def _literal_paths(text, root, crate_dir):
+    """In a file that builds paths on CARGO_MANIFEST_DIR, every string
+    literal with a `/` naming an existing path from the crate dir or the
+    repo root: a root joined later, a `format!("{}/../..")`, a list."""
+    found = []  # (path, offset)
+    for m in _LITERAL.finditer(text):
+        lit = m.group(1)
+        if lit.startswith("{}"):
+            lit = lit[2:]
+        lit = lit.split("{", 1)[0]
+        if "/" not in lit.strip("/") or not re.fullmatch(r"[\w./-]+", lit):
+            continue
+        rel = lit.lstrip("/")
+        for base in (crate_dir, root):
+            path = Path(os.path.normpath(base / rel))
+            if root in path.parents and os.path.lexists(path):
+                found.append((path, m.start()))
+    return found
+
+
+_TEST_MOD = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
+_SKIP = re.compile(r'//[^\n]*|/\*.*?\*/|r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
+                   r"|'(?:\\.|[^\\'])'", re.S)
+
+
+def _test_spans(text):
+    """[(start, end)] of each inline `#[cfg(test)] mod name { ... }`, braces
+    matched outside comments, strings and char literals (to the end of the
+    file if they never close)."""
+    spans = []
+    for m in _TEST_MOD.finditer(text):
+        depth, pos = 1, m.end()
+        while depth and pos < len(text):
+            skip = _SKIP.match(text, pos)
+            if skip and skip.end() > pos:
+                pos = skip.end()
+                continue
+            depth += {"{": 1, "}": -1}.get(text[pos], 0)
+            pos += 1
+        spans.append((m.start(), pos))
+    return spans
+
+
+def _is_test_file(rel):
+    """rel is relative to the crate dir."""
+    parts = rel.parts
+    return ("tests" in parts[:-1] or "benches" in parts[:-1]
+            or parts[-1] == "tests.rs" or parts[-1].endswith("_tests.rs"))
+
+
+def _walk(top, suffix=""):
+    for dirpath, dirnames, filenames in os.walk(top, followlinks=True):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for f in sorted(filenames):
+            if f.endswith(suffix):
+                yield Path(dirpath, f)
+
+
+def _reads(root, crate_dir):
+    """[(source, read path, is_test)] for every relative read in crate_dir's
+    Rust source, both paths lexical (symlinks kept) and absolute. A read that
+    does not exist is cut back to its nearest existing ancestor. A read is a
+    test read in a test file or inside an inline `#[cfg(test)] mod`."""
+    reads = []
+    for src in _walk(crate_dir, ".rs"):
+        text = src.read_text(errors="replace")
+        found = [(src.parent / (m.group(1) or m.group(2)), m.start())
+                 for m in _REL_TO_FILE.finditer(text)]
+        for m in _MANIFEST_DIR.finditer(text):
+            segments, pos = [], m.end()
+            while (s := _SEGMENT.match(text, pos)):
+                lit = s.group(1) if s.group(1) is not None else s.group(2)
+                if lit is not None:
+                    if not re.fullmatch(r"[\w./-]*", lit):
+                        break
+                    segments.append(lit.lstrip("/"))
+                pos = s.end()
+            if segments:
+                found.append((crate_dir.joinpath(*segments), m.start()))
+        if _MANIFEST_DIR.search(text):
+            found += _literal_paths(text, root, crate_dir)
+        test_file = _is_test_file(src.relative_to(crate_dir))
+        spans = [] if test_file else _test_spans(text)
+        for target, offset in found:
+            path = Path(os.path.normpath(target))
+            while not os.path.lexists(path) and root in path.parents:
+                path = path.parent
+            if root in path.parents:
+                in_test = test_file or any(a <= offset < b for a, b in spans)
+                reads.append((src, path, in_test))
+    return reads
+
+
+def crate_reads(root, crate_dir):
+    """[(source, read path, is_test)] for reads that leave crate_dir, both
+    relative to root. A read of the whole repo or of crates/ (a base that a
+    later, dynamic join extends) is not modelled."""
+    root = Path(os.path.normpath(root))
+    crate_dir = Path(os.path.normpath(crate_dir))
+    return [(src.relative_to(root), path.relative_to(root), is_test)
+            for src, path, is_test in _reads(root, crate_dir)
+            if path != root / "crates" and path != crate_dir and crate_dir not in path.parents]
+
+
+def crate_files(root, crate_dir):
+    """The crate's files as probe paths. Markdown runs nothing by design
+    (the `*.md` arm), so it is left out unless the crate's own code reads it."""
+    root = Path(os.path.normpath(root))
+    crate_dir = Path(os.path.normpath(crate_dir))
+    read = {path for _s, path, _t in _reads(root, crate_dir)}
+    return [p.relative_to(root).as_posix() for p in _walk(crate_dir)
+            if p.suffix != ".md" or Path(os.path.normpath(p)) in read]
+
+
+def expand(root, rel):
+    """A read path as probe paths: the file, or every file under the dir."""
+    full = root / rel
+    if not full.is_dir():
+        return [rel.as_posix()]
+    return [p.relative_to(root).as_posix() for p in _walk(full)]
+
+
+# --- simulate the classify block --------------------------------------------
+def run_classify(ci_yml, paths):
+    """{path: {variable: value}}: each path alone through the real case
+    block, inside the same `while read` loop ci.yml runs it in."""
+    variables = list(dict.fromkeys(classify_outputs(ci_yml).values()))
+    paths = list(dict.fromkeys(paths))
+    reset = "\n".join(f"{v}=false" for v in variables)
+    show = " ".join(f"{v}=${v}" for v in variables)
     script = (
-        "scoot=false; scootbg=false; scootbar=false; "
-        "scootlaunch=false; scootnotify=false; scootgreet=false; scootlock=false; portal=false; look=false; "
-        "release_config=false; docs_site=false; session=false; lab=false; lab_gl=false; promo=false;\n"
-    )
-    for p in paths:
-        # feed one path per loop iteration exactly as ci.yml does
-        script += f'path={p!r}\n' + case_body + "\n"
-    script += 'echo "scoot=$scoot scootbg=$scootbg scootbar=$scootbar scootlaunch=$scootlaunch scootnotify=$scootnotify scootgreet=$scootgreet scootlock=$scootlock portal=$portal look=$look release_config=$release_config docs_site=$docs_site session=$session lab=$lab lab_gl=$lab_gl promo=$promo"\n'
+        "while IFS= read -r path; do\n" + reset + "\n" + case_body(ci_yml) + "\n"
+        f'printf "%s\\t%s\\n" "$path" "{show}"\n'
+        "done <<'SCOOT_PROBES'\n" + "\n".join(paths) + "\nSCOOT_PROBES\n")
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     if out.returncode != 0:
-        print(out.stderr)
-        sys.exit(2)
-    # last line holds the final accumulated values
-    last = [l for l in out.stdout.splitlines() if "=" in l][-1]
-    got = dict(kv.split("=", 1) for kv in last.split())
+        raise SystemExit(f"::error title=classify block failed::{out.stderr}")
+    got = {}
+    for line in out.stdout.splitlines():
+        path, _, values = line.partition("\t")
+        got[path] = dict(kv.split("=", 1) for kv in values.split())
     return got
 
 
-errors = []
-for dirname, pkg in sorted(dir_to_pkg.items()):
-    for probe, label in (
-        (f"crates/{dirname}/src/lib.rs", "code"),
-        (f"crates/{dirname}/Cargo.toml", "manifest"),
-    ):
-        got = classify([probe])
-        for job in required_jobs(pkg):
-            if got.get(job) != "true":
-                errors.append(
-                    f"under-trigger: {probe} ({pkg}, {label}) needs {job}=true "
-                    f"(closure {sorted(JOB_CLOSURE[job])}), classifier says {job}={got.get(job)}"
-                )
+# --- the check -------------------------------------------------------------
+def check(root, exemptions=None, read_exemptions=None):
+    """Every under-trigger and malformed gate, as messages; [] when clean."""
+    root = Path(root)
+    exemptions = FIXTURE_EXEMPTIONS if exemptions is None else exemptions
+    read_exemptions = READ_EXEMPTIONS if read_exemptions is None else read_exemptions
+    ci_yml = (root / ".github/workflows/ci.yml").read_text()
+    outputs = classify_outputs(ci_yml)
+    dir_to_pkg, graph, dev = workspace(root)
+    packages = set(dir_to_pkg.values())
+    all_jobs = jobs(ci_yml)
+    errors = []
 
-# Scripts outside the crate graph that have their own gated job.
-for probe, job in (
-    ("scripts/promo-shots.sh", "promo"),
-    ("scripts/test_promo_shots.py", "promo"),
-):
-    got = classify([probe])
-    if got.get(job) != "true":
-        errors.append(f"under-trigger: {probe} needs {job}=true, classifier says {job}={got.get(job)}")
+    # Each cargo job: (gate variables, crates it tests, closure of all it
+    # names: a binary it only builds is code it runs).
+    table = {}
+    for name, text in all_jobs.items():
+        pkgs = job_packages(text, packages)
+        for command in unattributed(text, packages):
+            errors.append(f"unattributed: job {name} runs {command!r}, which names no workspace "
+                          "crate; add -p, or a pattern and its reason to UNATTRIBUTED")
+        if not pkgs and not runs_cargo(text):
+            continue
+        cond = job_if(text)
+        if cond is None or not GATED_IF.fullmatch(cond):
+            errors.append(
+                f"bad gate: job {name} runs cargo ({sorted(pkgs) or 'no named crate'}) but its "
+                f"if is {cond!r}, not `${{{{ !cancelled() && <changes outputs != 'false', "
+                "||-joined> }}`")
+            continue
+        if not pkgs:
+            continue
+        gates = set()
+        for out in re.findall(r"needs\.changes\.outputs\.([\w-]+)", cond):
+            if out in outputs:
+                gates.add(outputs[out])
+            else:
+                errors.append(f"unknown output: job {name} is gated on changes output {out!r}, "
+                              f"which the changes job does not export")
+        primary = {p for p in pkgs if (name, p) not in exemptions}
+        tested = job_packages(text, packages, tested_only=True) & primary
+        table[name] = (gates, tested, closure(primary, graph, tested, dev))
+    for name, pkg in sorted(exemptions):
+        if pkg not in job_packages(all_jobs.get(name, ""), packages):
+            errors.append(f"stale exemption: ({name}, {pkg}) is in FIXTURE_EXEMPTIONS but "
+                          f"job {name} no longer names {pkg}")
 
-if errors:
-    print("::error title=ci filters under-trigger::a shared crate skips a dependent job")
-    for e in errors:
-        print(e)
-    sys.exit(1)
-print(f"ok: every crate fans out to its dependents ({len(dir_to_pkg)} crates checked)")
+    # (probe path, job that must run, why)
+    probes = []
+    all_reads = {d: crate_reads(root, root / "crates" / d) for d in dir_to_pkg}
+    seen_reads = {(src.as_posix(), rel.as_posix()) for reads in all_reads.values()
+                  for src, rel, _t in reads}
+    for (src, rel), (variable, _why) in sorted(read_exemptions.items()):
+        if (src, rel) not in seen_reads:
+            errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS but {src} "
+                          f"no longer reads {rel}")
+        source = root / src
+        if source.is_file() and not re.search(
+                rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])", source.read_text()):
+            errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because the "
+                          f"test needs {variable}, but {src} no longer names it")
+        for where in _names_variable(root, variable):
+            errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because CI "
+                          f"never sets {variable}, but {where} names it")
+    for dirname, pkg in sorted(dir_to_pkg.items()):
+        # Every file of the crate, so a narrower arm for one file (the
+        # switcher, sample.rs) is held to the same fan-out as the crate's.
+        files = crate_files(root, root / "crates" / dirname)
+        for name, (_g, _t, crates) in table.items():
+            if pkg in crates:
+                why = f"{pkg} is one of its crates or their dependencies"
+                probes += [(probe, name, why) for probe in files]
+        for src, rel, is_test in all_reads[dirname]:
+            if (src.as_posix(), rel.as_posix()) in read_exemptions:
+                continue
+            for name, (_g, tested, crates) in table.items():
+                if pkg in (tested if is_test else crates):
+                    why = f"{src.as_posix()} ({pkg}{' test' if is_test else ''}) reads {rel.as_posix()}"
+                    probes += [(probe, name, why) for probe in expand(root, rel)]
+    got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES])
+
+    reported = set()
+    for probe, name, why in probes:
+        gates = table[name][0]
+        if (probe, name) in reported or any(got[probe].get(g) == "true" for g in gates):
+            continue
+        reported.add((probe, name))
+        errors.append(f"under-trigger: {probe} must run job {name} ({why}), "
+                      f"but the classifier sets none of {sorted(gates)}")
+    for probe, var in HAND_PROBES:
+        if got[probe].get(var) != "true":
+            errors.append(f"under-trigger: {probe} needs {var}=true (hand probe), "
+                          f"the classifier says {var}={got[probe].get(var)}")
+    return errors
+
+
+def main(argv):
+    root = Path(argv[1] if len(argv) > 1 else ".").resolve()
+    errors = check(root)
+    if errors:
+        print("::error title=ci filters under-trigger::a change skips a job it can affect")
+        for e in errors:
+            print(e)
+        return 1
+    print("ok: every crate, and every file a crate reads from outside itself, "
+          "runs the jobs it can affect")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

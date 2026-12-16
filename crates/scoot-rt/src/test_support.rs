@@ -22,6 +22,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod socket_path;
+pub use socket_path::{SOCKET_PATH_MAX, socket_path};
+
 /// Writes `contents` to `path` as an executable (mode 0755) file,
 /// replacing any file already there, without this process ever holding a
 /// write descriptor on it. Fails, writing nothing at `path`, if the

@@ -30,14 +30,38 @@
   writing when grep stops dies of SIGPIPE and the pipeline reads as "no
   match" although grep matched. The script's `text_has` helper searches
   captured output instead.
+- scoot is a "compositor", never a "window manager": not in README.md,
+  docs/cli-help.md, a crate's `description` or a crate's help text.
+- Code (crates/, lab/src, lab/tests, scripts/, nix/) cites an issue by its
+  Linear URL, never a bare key. `PR #NNN` history only warns.
+- scoot-core stays platform-independent: no dependencies but the
+  allowlist, and no std::fs, std::net, std::process, std::thread, wayland
+  or smithay outside its tests.
+- Every git dependency is a scoot-sh fork with a rev, recorded in
+  dev/forks.md and keyed at that rev in flake.nix's outputHashes.
+- Every ci.yml job but changes, repo-rules and ci-ok has an `if:`.
+- Every top-level dev/*.md and .claude/ file is linked from CLAUDE.md,
+  dev/README.md, an agent or a skill. Agents and skills themselves are
+  exempt: Claude Code lists them to every session.
+- The paths, skills, agents and tests CLAUDE.md and .claude/ cite exist.
+- The docs site and the lab declare `platforms = [ "x86_64-linux" ];`: the
+  pnpm deps hash differs on aarch64 and Darwin.
+
+With --skip-ci-text it checks text on stdin instead (a PR's title, body
+and commit messages): it fails on any of GitHub's skip-CI instructions,
+which would skip CI for the commit that carries them.
 
 Usage: scripts/check-repo-rules [repo-root]
+       scripts/check-repo-rules --skip-ci-text < text
 """
+import fnmatch
 import hashlib
 import json
+import posixpath
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 # The one place the repository spells it: the rule has to name what it refuses.
@@ -88,12 +112,18 @@ TEST_EXECUTABLE_ALLOWED = {
     ("crates/scootlaunch/src/run/tests.rs", "write_exe"),
 }
 
-# An absolute home directory, bare, in a file:// URL or under /var/home
-# (Fedora Atomic), but not one under a variable ($RT/home/...) or ~/; and
+# An absolute home directory, bare or in a file:// URL (with or without a
+# host), under /var/home (Fedora Atomic), /data/home, a WSL drive
+# (/mnt/c/Users) or NixOS's /etc/profiles/per-user, or a Windows one
+# (C:\\Users\\<name>); but not one under a variable ($RT/home/...) or ~/; and
 # the names that stand for nobody in particular.
 HOME_PATH = re.compile(
-    r"(?:(?<![\w.}/~-])|(?<=file://))(?:/var)?/(?:home|Users)/([A-Za-z][\w.-]*)"
+    r"(?:(?<![\w.}/~-])|(?<=file://)|(?<=file://localhost)|(?<=file:///))"
+    r"(?:/var|/data|/mnt/[a-z]|/etc/profiles)?/(?:home|Users|per-user)/([A-Za-z][\w.-]*)"
+    r"|\b[A-Za-z]:\\{1,2}Users\\{1,2}([A-Za-z][\w.-]*)"
 )
+# A cheap filter: HOME_PATH needs one of these.
+HOME_WORDS = ("/home/", "Users", "/per-user/")
 GENERIC_HOME_NAMES = frozenset(
     "user users dev runner you me u a o alice bob guest testuser test demo "
     "example admin name username nixos ubuntu vagrant shared linuxbrew".split()
@@ -110,7 +140,7 @@ PNPM_PINS = (
 )
 PNPM_HASH_LINE = re.compile(r'^\s*hash = "[^"]*";$')
 PNPM_LOCK_RECORD = re.compile(r"^\s*# pnpm-lock sha256: ([0-9a-f]{64})$")
-RE_PIN = "run scripts/update-pnpm-deps-hash on Linux and commit what it changes"
+RE_PIN = "run scripts/update-pnpm-deps-hash on x86_64 Linux and commit what it changes"
 
 # A pipe into grep with an option that stops it early: -q, --quiet, --silent,
 # -m N or --max-count. Option clusters count too (-qxF, -ai -m1).
@@ -118,6 +148,87 @@ PIPE_INTO_EARLY_GREP = re.compile(
     r"\|\s*grep\b(?:\s+-\S+)*?\s+(?:-[a-zA-Z]*[qm]|--quiet\b|--silent\b|--max-count\b)"
 )
 PIPEFAIL_SCRIPTS = ("scripts/smoke-test.sh",)
+
+# "Compositor", never "window manager", where scoot says what it is.
+WINDOW_MANAGER = re.compile(r"window[ -]manager", re.IGNORECASE)
+WORDING_DOCS = ("README.md", "docs/cli-help.md")
+CRATE_MANIFEST = re.compile(r"^crates/(?:[^/]+/)+Cargo\.toml$")
+DESCRIPTION_LINE = re.compile(r"^\s*description\s*=")
+# A crate's help text: its non-test cli.rs, help.rs and main.rs, and what
+# sits under a cli/ or help/ module.
+HELP_SOURCE = re.compile(r"^crates/[^/]+/src/(?:(?:.*/)?(?:cli|help|main)\.rs|(?:.*/)?(?:cli|help)/.*\.rs)$")
+# ...and any other crate source that defines help text as a `*USAGE*` or
+# `*HELP*` string constant (`scoot look`'s LOOK_USAGE, for one).
+HELP_CONST = re.compile(r"\bconst\s+[A-Z_]*(?:USAGE|HELP)[A-Z_]*\s*:\s*&(?:'static\s+)?str\b")
+CRATE_SOURCE = re.compile(r"^crates/[^/]+/src/.*\.rs$")
+ANY_TEST_FILE = re.compile(r"(?:^|/|_)tests?(?:/.*)?\.rs$")
+
+# A bare issue key in code; a Linear URL carries its own.
+BARE_ISSUE_KEY = re.compile(r"\bYAC-\d+")
+LINEAR_URL = re.compile(r"linear\.app/\S*")
+ISSUE_KEY_SCOPE = ("crates/", "lab/src/", "lab/tests/", "scripts/", "nix/")
+PR_HISTORY = re.compile(r"\bPR #\d+")
+
+# scoot-core: events and actions in, arrangement out (CLAUDE.md).
+CORE_MANIFEST = "crates/scoot-core/Cargo.toml"
+CORE_SRC = "crates/scoot-core/src/"
+CORE_DEPENDENCIES_ALLOWED = frozenset()
+CORE_FORBIDDEN = re.compile(
+    r"\bstd::(?:fs|net|process|thread)\b"
+    r"|\b(?:wayland\w*|smithay)::"
+    r"|\b(?:use|extern\s+crate)\s+(?:wayland\w*|smithay)\b"
+)
+# A grouped import, matched over the whole file: rustfmt splits a long one
+# across lines (`use std::{\n    fs,\n};`).
+CORE_FORBIDDEN_GROUP = re.compile(r"\bstd::\{[^;]*?\b(?:fs|net|process|thread)\b")
+INLINE_TEST_MODULE = re.compile(r"^\s*#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{", re.MULTILINE)
+
+FORK_ORG = "https://github.com/scoot-sh/"
+
+ALWAYS_RUN_JOBS = frozenset(("changes", "repo-rules", "ci-ok"))
+
+# GitHub's skip-CI instructions, written so this file spells none: a
+# bracketed skip token anywhere in a commit message, and a skip-checks
+# trailer.
+SKIP_CI = re.compile(
+    r"\[\s*(?:(?:skip|no)\s+(?:ci|actions)|(?:ci|actions)\s+skip)\s*\]"
+    r"|\bskip" r"-checks\s*:\s*true\b",
+    re.IGNORECASE,
+)
+
+# The files an agent is pointed at, and where they are linked from.
+LINK_SOURCES = re.compile(r"^(?:CLAUDE\.md|dev/README\.md|\.claude/(?:agents|skills)/.+\.md)$")
+LINK_TARGETS = re.compile(r"^(?:dev/[^/]+\.md|\.claude/.+)$")
+LINK_EXEMPT = frozenset((
+    # Claude Code's own settings, read by the harness, not by an agent.
+    ".claude/settings.json",
+))
+# An agent's file and a skill's SKILL.md are entry points: Claude Code
+# lists every one by its description to every session. A skill's other
+# files are reached only through a link.
+LINK_ENTRY_POINT = re.compile(r"^\.claude/(?:agents/[^/]+\.md|skills/[^/]+/SKILL\.md)$")
+
+# What CLAUDE.md and .claude/ cite.
+CITING_DOCS = re.compile(r"^(?:CLAUDE\.md|\.claude/.+\.md)$")
+BACKTICKED = re.compile(r"`([^`\n]+)`")
+MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
+FENCE = re.compile(r"^\s*```")
+NOT_A_REPO_PATH = re.compile(r"^(?:[/~$#-]|\.#|[a-z+]+://)|[<>{}=\s]|://")
+RUST_ITEM_PATH = re.compile(r"(?:[a-z_][a-z0-9_]*::)+([a-z][a-z0-9]*_[a-z0-9_]+)")
+SKILL_CITE = re.compile(r"`([\w:-]+)`\s+skill\b|\bskill\s+`([\w:-]+)`")
+ROLE_NAME = re.compile(r"scoot-[a-z]+(?:-[a-z]+)*")
+# Cited names that are not in this repository, by the file that cites them.
+CITED_UNCHECKED = frozenset((
+    # The derivation nixpkgs' fetchPnpmDeps names after the lab's pname
+    # (nix/design-lab.nix).
+    ("CLAUDE.md", "scoot-design-lab-pnpm-deps"),
+))
+
+# The pnpm deps hash differs off x86_64-linux (CLAUDE.md), so these build
+# only there.
+X86_64_LINUX_ONLY = ("nix/docs-site.nix", "nix/design-lab.nix")
+PLATFORMS_LINE = re.compile(r"^\s*(?:meta\.)?platforms\s*=\s*(.*?)\s*$")
+X86_64_LINUX = '[ "x86_64-linux" ];'
 
 NIXPKGS_REV = re.compile(r"NixOS/nixpkgs[/?](?:rev=)?([0-9a-f]{40})")
 
@@ -389,10 +500,13 @@ def check_home_paths(root, paths):
         if path in HOME_PATH_ALLOWED:
             continue
         text = read_text(root, path)
-        if text is None:
+        if text is None or not any(word in text for word in HOME_WORDS):
             continue
         for n, line in enumerate(text.splitlines(), 1):
-            if any(not is_generic_home(m) for m in HOME_PATH.findall(line)):
+            if not any(word in line for word in HOME_WORDS):
+                continue
+            names = (a or b for a, b in HOME_PATH.findall(line))
+            if any(not is_generic_home(m) for m in names):
                 yield f"{path}:{n}: a home directory names a real user; write /home/user"
 
 
@@ -439,6 +553,299 @@ def check_early_grep_pipes(root):
                 )
 
 
+def check_window_manager(root, paths):
+    for path in paths:
+        if path in WORDING_DOCS:
+            wanted = lambda line: True
+        elif CRATE_MANIFEST.match(path):
+            wanted = DESCRIPTION_LINE.match
+        elif CRATE_SOURCE.match(path) and not ANY_TEST_FILE.search(path):
+            text = read_text(root, path) or ""
+            if not (HELP_SOURCE.match(path) or HELP_CONST.search(text)):
+                continue
+            wanted = lambda line: not line.lstrip().startswith("//")
+        else:
+            continue
+        for n, line in enumerate((read_text(root, path) or "").splitlines(), 1):
+            if wanted(line) and WINDOW_MANAGER.search(line):
+                yield f"{path}:{n}: say \"compositor\", not \"window manager\""
+
+
+def check_bare_issue_keys(root, paths):
+    for path in paths:
+        if not path.startswith(ISSUE_KEY_SCOPE):
+            continue
+        text = read_text(root, path) or ""
+        if "YAC-" not in text:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if "YAC-" in line and BARE_ISSUE_KEY.search(LINEAR_URL.sub("", line)):
+                yield (
+                    f"{path}:{n}: a bare issue key; cite the issue by its Linear URL "
+                    "(https://linear.app/yackey-labs/issue/<key>) or drop it"
+                )
+
+
+def pr_history(root, paths):
+    for path in paths:
+        if not path.startswith(ISSUE_KEY_SCOPE):
+            continue
+        text = read_text(root, path) or ""
+        if "PR #" not in text:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if PR_HISTORY.search(line):
+                yield f"{path}:{n}"
+
+
+def dependency_tables(manifest):
+    for key in ("dependencies", "build-dependencies"):
+        yield manifest.get(key, {})
+    for target in manifest.get("target", {}).values():
+        for key in ("dependencies", "build-dependencies"):
+            yield target.get(key, {})
+
+
+def code_lines(text):
+    """A Rust file's lines with `//` comments and every inline
+    `#[cfg(test)]` module blanked, so line numbers stay. A module whose
+    braces never close is left in: the check errs toward a false alarm."""
+    lines = [line.split("//", 1)[0] for line in text.splitlines()]
+    code = "\n".join(lines)
+    for module in INLINE_TEST_MODULE.finditer(code):
+        depth = 0
+        for i in range(module.end() - 1, len(code)):
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            if depth == 0:
+                first = code.count("\n", 0, module.start())
+                last = code.count("\n", 0, i)
+                lines[first:last + 1] = [""] * (last + 1 - first)
+                break
+    return lines
+
+
+def check_core_platform(root, paths):
+    text = read_text(root, CORE_MANIFEST)
+    if text is None:
+        return
+    try:
+        manifest = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as err:
+        yield f"{CORE_MANIFEST}: not valid TOML ({err})"
+        return
+    for table in dependency_tables(manifest):
+        for name in sorted(set(table) - CORE_DEPENDENCIES_ALLOWED):
+            yield (
+                f"{CORE_MANIFEST}: `{name}` is a dependency; scoot-core stays "
+                "platform-independent (add it to CORE_DEPENDENCIES_ALLOWED only "
+                "with a measured reason)"
+            )
+    for path in paths:
+        if not (path.startswith(CORE_SRC) and path.endswith(".rs")) or ANY_TEST_FILE.search(path):
+            continue
+        lines = code_lines(read_text(root, path) or "")
+        hits = {n for n, line in enumerate(lines, 1) if CORE_FORBIDDEN.search(line)}
+        code = "\n".join(lines)
+        hits |= {code.count("\n", 0, m.start()) + 1 for m in CORE_FORBIDDEN_GROUP.finditer(code)}
+        for n in sorted(hits):
+            yield (
+                f"{path}:{n}: scoot-core does no I/O, threads, processes or "
+                "Wayland; do it in the compositor and pass the result in"
+            )
+
+
+def git_dependencies(table, name=None):
+    """(name, spec) for every git dependency in a parsed Cargo.toml."""
+    if isinstance(table, dict):
+        if isinstance(table.get("git"), str):
+            yield name, table
+            return
+        for key, value in table.items():
+            yield from git_dependencies(value, key)
+
+
+def check_forks(root, paths):
+    forks = read_text(root, "dev/forks.md") or ""
+    flake = read_text(root, "flake.nix") or ""
+    for path in paths:
+        if path.rsplit("/", 1)[-1] != "Cargo.toml":
+            continue
+        try:
+            manifest = tomllib.loads(read_text(root, path) or "")
+        except tomllib.TOMLDecodeError as err:
+            yield f"{path}: not valid TOML ({err})"
+            continue
+        for name, spec in git_dependencies(manifest):
+            url, rev = spec["git"].removesuffix(".git"), spec.get("rev")
+            where = f"{path}: `{name}`"
+            if not url.startswith(FORK_ORG):
+                yield f"{where} comes from {url}; a git dependency must be a fork under {FORK_ORG} (CLAUDE.md)"
+                continue
+            if not rev:
+                yield f"{where} names no rev; pin the fork to a full commit rev"
+                continue
+            if rev[:8] not in forks:
+                yield f"{where} is at rev {rev[:8]}, which dev/forks.md does not record"
+            if f'"git+{spec["git"]}?rev={rev}#{rev}"' not in flake:
+                yield f"{where} is at rev {rev[:8]}, which flake.nix's outputHashes has no key for"
+
+
+def job_lines(text, job):
+    lines = text.splitlines()
+    start = lines.index(f"  {job}:")
+    for line in lines[start + 1:]:
+        if re.match(r"^  \S", line) or (line and not line.startswith(" ")):
+            break
+        yield line
+
+
+def check_ci_conditions(root):
+    text = read_text(root, ".github/workflows/ci.yml") or ""
+    for job in workflow_jobs(text):
+        if job in ALWAYS_RUN_JOBS:
+            continue
+        if not any(re.match(r"^    if:", line) for line in job_lines(text, job)):
+            yield (
+                f".github/workflows/ci.yml: `{job}` has no `if:`; gate it on what changed "
+                "(only changes, repo-rules and ci-ok always run)"
+            )
+
+
+def reference_tokens(text):
+    return {t.rstrip(".,:;") for t in re.findall(r"[\w.~/-]+", text)}
+
+
+def check_linked_docs(root, paths):
+    tracked_set = set(paths)
+    sources = {p: read_text(root, p) or "" for p in paths if LINK_SOURCES.match(p)}
+    reached = {}
+    for source, text in sources.items():
+        base = posixpath.dirname(source)
+        found = set()
+        for token in reference_tokens(text):
+            found.add(posixpath.normpath(token))
+            found.add(posixpath.normpath(posixpath.join(base, token)))
+        reached[source] = found & tracked_set
+    for target in paths:
+        if not LINK_TARGETS.match(target) or target in LINK_EXEMPT or LINK_ENTRY_POINT.match(target):
+            continue
+        linked = any(target in found for source, found in reached.items() if source != target)
+        if not linked:
+            yield (
+                f"{target}: not linked from CLAUDE.md, dev/README.md, an agent or a "
+                "skill, so no agent finds it; link it or delete it"
+            )
+
+
+def defined_rust_names(root, paths):
+    names = set()
+    for path in paths:
+        if path.startswith("crates/") and path.endswith(".rs"):
+            names.update(re.findall(r"\bfn\s+(\w+)", read_text(root, path) or ""))
+    return names
+
+
+def unfenced_lines(text):
+    fenced = False
+    for line in text.splitlines():
+        if FENCE.match(line):
+            fenced = not fenced
+            yield ""
+        else:
+            yield "" if fenced else line
+
+
+def path_exists(token, tracked_set, dirs):
+    token = re.sub(r":\d+$", "", token.split("#", 1)[0]).rstrip("/") or "."
+    if "*" in token or "?" in token:
+        return any(fnmatch.fnmatchcase(p, token) for p in tracked_set | dirs)
+    return token in tracked_set or token in dirs
+
+
+def check_cited_names(root, paths):
+    tracked_set = set(paths)
+    dirs = set()
+    for path in paths:
+        while (path := posixpath.dirname(path)) and path not in dirs:
+            dirs.add(path)
+    top_level = {p.split("/", 1)[0] for p in paths}
+    nix_text = "\n".join(read_text(root, p) or "" for p in paths if p.endswith(".nix"))
+    rust_names = None
+    for doc in paths:
+        if not CITING_DOCS.match(doc):
+            continue
+        base = posixpath.dirname(doc)
+        for n, line in enumerate(unfenced_lines(read_text(root, doc) or ""), 1):
+            cites = [(t, False) for t in BACKTICKED.findall(line)]
+            cites += [(t, True) for t in MD_LINK.findall(line)]
+            for token, is_link in cites:
+                token = token.strip()
+                if (doc, token) in CITED_UNCHECKED or NOT_A_REPO_PATH.search(token):
+                    continue
+                if m := RUST_ITEM_PATH.fullmatch(token):
+                    if rust_names is None:
+                        rust_names = defined_rust_names(root, paths)
+                    if m.group(1) not in rust_names:
+                        yield f"{doc}:{n}: `{token}` names no test or function under crates/"
+                elif "/" in token:
+                    relative = posixpath.normpath(posixpath.join(base, token))
+                    if path_exists(relative, tracked_set, dirs):
+                        continue
+                    # A backticked token is a repo path only if it starts at
+                    # a top-level entry (`scripts/...`) or with ./ or ../;
+                    # `origin/main`, `and/or` or `target/debug/scoot` are
+                    # not. A link is always a path. By design a typo in the
+                    # first directory (`script/x`) passes, as text like
+                    # `origin/main` does: nothing tells the two apart.
+                    relative_form = token.startswith(("./", "../"))
+                    if not (is_link or relative_form) and token.split("/", 1)[0] not in top_level:
+                        continue
+                    if not path_exists(posixpath.normpath(token), tracked_set, dirs):
+                        yield f"{doc}:{n}: `{token}` names no file in the repository"
+                elif ROLE_NAME.fullmatch(token):
+                    if not (
+                        f"crates/{token}/Cargo.toml" in tracked_set
+                        or f".claude/agents/{token}.md" in tracked_set
+                        or f".claude/skills/{token}/SKILL.md" in tracked_set
+                        or token in nix_text
+                    ):
+                        yield f"{doc}:{n}: `{token}` names no agent, skill, crate or Nix package"
+            for m in SKILL_CITE.finditer(line):
+                skill = m.group(1) or m.group(2)
+                if ":" not in skill and f".claude/skills/{skill}/SKILL.md" not in tracked_set:
+                    yield f"{doc}:{n}: `{skill}` names no skill under .claude/skills/"
+
+
+def check_docs_platforms(root):
+    for path in X86_64_LINUX_ONLY:
+        text = read_text(root, path)
+        if text is None:
+            yield f"{path}: not found; it must declare `platforms = {X86_64_LINUX}` (move this rule with it)"
+            continue
+        found = [
+            (n, m.group(1))
+            for n, line in enumerate(text.splitlines(), 1)
+            if (m := PLATFORMS_LINE.match(line))
+        ]
+        if not found:
+            yield f"{path}: declare `platforms = {X86_64_LINUX}` in its meta"
+        for n, value in found:
+            if value != X86_64_LINUX:
+                yield (
+                    f"{path}:{n}: declare `platforms = {X86_64_LINUX}`: the pnpm deps hash "
+                    "differs on aarch64 and Darwin"
+                )
+
+
+def check_skip_ci_text(text):
+    for n, line in enumerate(text.splitlines(), 1):
+        if SKIP_CI.search(line):
+            yield (
+                f"line {n}: a GitHub skip-CI instruction; GitHub skips CI for any "
+                "commit whose message carries one, even in passing. Reword it"
+            )
+
+
 def problems(root):
     paths = tracked(root)
     yield from check_color_spelling(root, paths)
@@ -451,13 +858,32 @@ def problems(root):
     yield from check_home_paths(root, paths)
     yield from check_pnpm_pins(root)
     yield from check_early_grep_pipes(root)
+    yield from check_window_manager(root, paths)
+    yield from check_bare_issue_keys(root, paths)
+    yield from check_core_platform(root, paths)
+    yield from check_forks(root, paths)
+    yield from check_ci_conditions(root)
+    yield from check_linked_docs(root, paths)
+    yield from check_cited_names(root, paths)
+    yield from check_docs_platforms(root)
 
 
 def main():
+    if sys.argv[1:] == ["--skip-ci-text"]:
+        found = list(check_skip_ci_text(sys.stdin.read()))
+        for problem in found:
+            print(problem)
+        sys.exit(1 if found else 0)
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     found = list(problems(root))
     for problem in found:
         print(problem)
+    history = list(pr_history(root, tracked(root)))
+    if history:
+        print(
+            f"warning: {len(history)} lines in code cite `PR #NNN` history (first: "
+            f"{history[0]}); say what the code does, or cite the Linear URL"
+        )
     if found:
         sys.exit(1)
     print("repo rules: ok")

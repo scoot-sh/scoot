@@ -28,6 +28,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use scoot_rt::test_support::socket_path;
+
 /// How long anything here waits: a debug `scoot` starts in well under a
 /// second, so this only bounds a wedge.
 pub const PATIENCE: Duration = Duration::from_secs(20);
@@ -110,6 +112,14 @@ impl Scratch {
             .unwrap();
         Self(dir)
     }
+
+    /// `name` in this directory, for a socket the harness binds, connects
+    /// to or has a child create. Panics, naming the fix, if the path is
+    /// past the Unix limit (see [`socket_path`]).
+    #[track_caller]
+    pub fn socket(&self, name: &str) -> PathBuf {
+        socket_path(&self.0, name)
+    }
 }
 
 impl Drop for Scratch {
@@ -183,7 +193,7 @@ impl Session {
         }
         let compositor = compositor
             .arg("--socket")
-            .arg(scratch.0.join("scoot.sock"))
+            .arg(scratch.socket("scoot.sock"))
             .arg("--config")
             .arg(&config)
             .env("XDG_RUNTIME_DIR", &scratch.0)
@@ -207,7 +217,7 @@ impl Session {
             sway_ipc: None,
         };
         session.wayland_display = session.wait_for_wayland(|dir| {
-            let ipc = dir.join("scoot.sock");
+            let ipc = socket_path(dir, "scoot.sock");
             is_socket(&ipc).then_some(ipc)
         });
         Some(session)
@@ -430,8 +440,7 @@ impl Session {
 
     pub fn socket(&self) -> PathBuf {
         self.scratch
-            .0
-            .join(format!("scootbg-{}.sock", self.wayland_display))
+            .socket(&format!("scootbg-{}.sock", self.wayland_display))
     }
 
     /// `scootbg` with this session's environment, and none of the
@@ -578,7 +587,7 @@ impl Session {
 
     /// The `scoot` control socket (a scoot session only).
     pub fn scoot_socket(&self) -> PathBuf {
-        self.scratch.0.join("scoot.sock")
+        self.scratch.socket("scoot.sock")
     }
 }
 

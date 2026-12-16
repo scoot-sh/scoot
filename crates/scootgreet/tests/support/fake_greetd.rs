@@ -108,7 +108,7 @@ impl FakeGreetd {
 
     fn start_with(scripts: &[(&str, Vec<Pam>)], oversize_after: Option<&'static str>) -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("greetd.sock");
+        let path = scoot_rt::test_support::socket_path(dir.path(), "greetd.sock");
         let listener = UnixListener::bind(&path).expect("bind");
         let context = Arc::new(Mutex::new(Context {
             scripts: scripts

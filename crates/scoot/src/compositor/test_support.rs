@@ -61,7 +61,24 @@ use crate::compositor::headless;
 use crate::compositor::keybindings::Keybindings;
 use crate::compositor::state::ClientState;
 
+mod socket_room_tests;
 mod tests;
+
+/// The longest name [`State::new`] binds in `$XDG_RUNTIME_DIR`: it takes the
+/// first free one of `wayland-1` to `wayland-32`, and sibling suites
+/// sharing the directory can hold the short ones.
+const LONGEST_WAYLAND_SOCKET: &str = "wayland-32";
+
+/// Fails at once, naming the fix, when `runtime_dir` leaves no room for the
+/// Wayland socket [`State::new`] binds in it, instead of as a bind error out
+/// of `State::new`. Nothing to check when it is unset: `State::new` then
+/// fails on its own, saying so.
+#[track_caller]
+fn assert_room_for_the_wayland_socket(runtime_dir: Option<&std::ffi::OsStr>) {
+    if let Some(dir) = runtime_dir.filter(|dir| !dir.is_empty()) {
+        scoot_rt::test_support::socket_path(std::path::Path::new(dir), LONGEST_WAYLAND_SOCKET);
+    }
+}
 
 /// How long the compositor side will dispatch before deciding the client it
 /// is waiting on is never going to answer. Generous: a debug build under a
@@ -216,6 +233,7 @@ impl<S, A> Harness<S, A> {
         scale: f64,
         renderer: RendererKind,
     ) -> Self {
+        assert_room_for_the_wayland_socket(std::env::var_os("XDG_RUNTIME_DIR").as_deref());
         let mut event_loop: EventLoop<'static, State> =
             EventLoop::try_new().expect("an event loop");
         let display: Display<State> = Display::new().expect("a wayland display");

@@ -715,10 +715,13 @@
           # client-only build (`scoot msg` drives a compositor elsewhere).
           default = scoot;
           inherit scoot scoot-look;
+        }
+        // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # The docs site (site/, nix/docs-site.nix): Astro Starlight over
-          # pnpm, built offline with hash-pinned dependencies. On every
-          # system Node runs on (Linux and Darwin alike): it is a static
-          # site, not a compositor binary, so no Linux-only gating applies.
+          # pnpm, built offline with hash-pinned dependencies. x86_64-linux
+          # only: the pnpm deps hashes are that system's, and fetchPnpmDeps
+          # vendors a different tree on aarch64 and Darwin, so the package
+          # declares that one platform and is not offered elsewhere.
           # It serves the design lab (lab/, nix/design-lab.nix, its own
           # derivation) at /lab/; `.#docs-site.lab` builds the lab alone.
           # It declares the Unsplash License of the evergreen screenshots
