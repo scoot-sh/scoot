@@ -13,8 +13,8 @@ and the lab's pnpm deps ([pnpm-deps-hash.md](pnpm-deps-hash.md)), why
 wallpaper engine draws, prices and checks a scene
 ([lab-wallpaper-engine.md](lab-wallpaper-engine.md)), and the pitfalls
 agents have hit in this repo ([agent-pitfalls.md](agent-pitfalls.md)). It is never deployed, and a
-dev-only push starts no workflow. Planning lives in Linear (see
-`CLAUDE.md`); the user reference is the site, https://www.scoot.sh/.
+dev-only push starts no workflow. Planning lives in Linear (the
+`backlog` skill); the user reference is the site, https://www.scoot.sh/.
 
 # Developing scoot
 
@@ -55,18 +55,70 @@ soft-egl cargo nextest run --workspace   # without it the GLES tests fail on a G
 scripts/smoke-test.sh                    # without soft-egl: don't hand it Mesa
 ```
 
+Never export `soft-egl`'s setting shell-wide. A local smoke run doesn't
+prove the GPU-free path; CI's smoke step does.
+
+To build and drive scoot by hand:
+
+```sh
+cargo build --workspace
+target/debug/scoot --headless --outputs 2 -- foot   # drive with `scoot msg`
+```
+
+## Verifying a change
+
+For a compositor change, every time:
+
+```sh
+devenv shell -- soft-egl cargo nextest run --workspace
+devenv shell -- cargo clippy -p scoot --all-targets -- -D warnings
+devenv shell -- cargo fmt --check -p scoot
+devenv shell -- scripts/smoke-test.sh   # MODE=--nested under a host compositor
+```
+
+scootbar and scootbg have their own:
+[`crates/scootbar/TESTING.md`](../crates/scootbar/TESTING.md) and
+[`crates/scootbg/TESTING.md`](../crates/scootbg/TESTING.md).
+
+For a crate ci.yml lints with `scripts/clippy-features`, run
+`devenv shell -- scripts/clippy-features <pkg>` to lint every feature set
+as CI does; leave scootbar's ~40 builds to CI.
+
 ## devenv
 
 `devenv shell` gives a shell with the same contents (both read
-`nix/dev-shell.nix`), and enters faster once warm because devenv caches
-its evaluation. `scripts/devenv-bootstrap.sh` installs single-user Nix
-and devenv on a disposable Linux box that has neither (a container, a
-Claude Code on the web session); on a machine that already has Nix,
-install devenv the usual way.
+`nix/dev-shell.nix`; change the shell there), and enters faster once warm
+because devenv caches its evaluation. `scripts/devenv-bootstrap.sh`
+installs single-user Nix and devenv on a disposable Linux box that has
+neither (a container, a Claude Code on the web session); on a machine that
+already has Nix, install devenv the usual way. For Claude Code on the web,
+set the environment's setup script to
+`cd /home/user/scoot && bash scripts/devenv-bootstrap.sh`.
+
+`devenv.yaml` uses shallow `git+https` inputs because the web sessions'
+proxy refuses GitHub tarballs; `nix develop` there needs
+`--override-input nixpkgs 'git+https://github.com/NixOS/nixpkgs?rev=<rev>&shallow=1'`.
 
 `SCOOT_KACHE=1 devenv shell` (or `SCOOT_KACHE=1 nix develop`) also routes
 rustc through kache, a compiler cache shared by every worktree on the box:
-[kache.md](kache.md).
+[kache.md](kache.md). Never run `kache init`: it rewrites the machine's
+cargo and shell config.
+
+## Nix evidence
+
+Three traps when a `nix` result is evidence:
+
+- A fresh worktree can serve `main`'s cached derivation for the same file
+  set, so pass `--option eval-cache false` to any `nix` command whose
+  result is evidence.
+- To inspect a module's rendered config or an eval-time assertion, use
+  `nix eval` or `nix derivation show`, not `nix build` of the check.
+- The `aarch64-darwin.scoot-modules` check is reduced: its bar and
+  notification sections are `lib.optionals isLinux`, so a Darwin pass is
+  not evidence for them. And `.#docs-site` builds only on x86_64-linux
+  (the `scoot-design-lab-pnpm-deps` FOD hash differs on macOS and on
+  aarch64), so do not build it on the Mac or the aarch64 builder; CI's
+  Docs site job is the gate.
 
 ## The crates
 

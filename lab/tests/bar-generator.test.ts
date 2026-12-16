@@ -38,7 +38,7 @@ const base: BarDesign = {
   version: 1,
   left: ["workspaces", "minimap", "window-title"],
   center: [],
-  right: ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock"],
+  right: ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"],
   shape: "span",
   chrome: "none",
   margin: "gap",

@@ -615,6 +615,9 @@ pub(super) fn power(table: &super::PowerFile) -> Result<PowerIcons, (String, Str
             .map(|c| Some(Icon::Glyph(c)))
             .map_err(|message| (format!("power.{name}"), message)),
     };
+    // No icon key at all: scootbar's own power symbol, so a placed power
+    // module always takes space (the default bar's power icon, too).
+    let icon = icon.or_else(crate::modules::power::symbol);
     Ok(PowerIcons {
         icon,
         lock: glyph("icon-lock", table.icon_lock.as_deref())?,

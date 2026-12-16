@@ -1485,6 +1485,18 @@ impl State {
     }
 }
 
+/// The theme a popup is painted in: the bar's, with the look's state ladder,
+/// else the default steps of the bar's foreground, so every menu, tooltip
+/// and toast has scootnotify's hairline frame and inset row fills with no
+/// settings. Only popups take it: the bar's own `theme.state` stays as the
+/// config left it, so its capsules and slice repaints do not change.
+pub(crate) fn popup_theme(theme: &crate::theme::Theme) -> crate::theme::Theme {
+    crate::theme::Theme {
+        state: Some(crate::render::shape::ladder(theme)),
+        ..*theme
+    }
+}
+
 /// Draws `open` into a free buffer and commits it, if a redraw is owed and
 /// it is mapped. `false` when it cannot be drawn at all (no buffer to be had,
 /// a canvas that cannot be made): the caller closes it.
@@ -1565,6 +1577,7 @@ fn draw_open(
     else {
         return false;
     };
+    let theme = &popup_theme(theme);
     // Tooltips (no shadow, solid, opaque, at the origin) take the default
     // paint path, so their goldens hold. Everything else goes through the
     // depth-aware path (shadow, gradient, translucency, offset), which is

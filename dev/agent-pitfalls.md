@@ -6,4 +6,5 @@
 5. Waits must fail fast on a dead child and name the daemon state in the failure message.
 6. Idle wakeups: measure live (`voluntary_ctxt_switches` over 60 s) for anything with timers or sockets.
 7. A red CI is a bug until `gh run view --log-failed` proves otherwise; never rerun-and-hope.
+8. As root, permission bits don't bind: a permission-based test must probe that premise and skip, as `config::tests::an_unwritable_parent_is_a_loud_refusal` does.
 Reviewers: start the CI watch the moment the PR head is known and review while CI runs; do not wait for green before reading the diff.

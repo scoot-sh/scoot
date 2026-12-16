@@ -47,6 +47,7 @@ const WIDTH: Record<BarModule, number> = {
   tray: 64,
   notifications: 22,
   clock: 72,
+  power: 22,
 }
 
 /** mulberry32: a small, fast, well-mixed 32-bit generator. */
@@ -66,7 +67,7 @@ const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)
 const between = (r: Rand, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1))
 
 /** The default bar's right section, in order (default-bar.toml). */
-const RIGHT: BarModule[] = ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock"]
+const RIGHT: BarModule[] = ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"]
 
 /** One candidate inside a mood's rules. */
 function draw(r: Rand, mood: BarMood): { design: BarDesign; rules: string[] } {
@@ -109,7 +110,7 @@ function draw(r: Rand, mood: BarMood): { design: BarDesign; rules: string[] } {
       // Modules that come and go (media while something plays, bluetooth
       // while a device is connected, brightness only with a backlight) sit
       // at the right section's inner end, so the steady ones keep the edge.
-      right = ["media", "bluetooth", "brightness", "network", "volume", "battery", "tray", "notifications", "clock"]
+      right = ["media", "bluetooth", "brightness", "network", "volume", "battery", "tray", "notifications", "clock", "power"]
       rules.push("calm drops the minimap, and moves media, bluetooth and brightness (each shown only some of the time) to the right section's inner end")
       if (r() < 0.35) {
         right = right.filter((m) => m !== "clock")

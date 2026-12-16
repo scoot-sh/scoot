@@ -2,13 +2,13 @@
 
 scoot is a Rust/Smithay Wayland compositor: lightweight, fast and
 beautiful, niri-like scrolling columns, full IPC so an agent can do computer
-use in a VM, and able to run with no GPU (inside linuxserver webtop, nested
-in pixelflux's Smithay compositor via `/defaults/startwm.sh`). Later it
-should also drive macOS window layout through the Accessibility API.
+use in a VM, and no GPU needed. Later it should also drive macOS window
+layout through the Accessibility API.
 
-`scripts/check-repo-rules`, `scripts/check-ci-filters.py`,
-`scripts/check-release-plz-crates`, `scripts/check-pr-title` and the CI
+`scripts/pre-push`, `scripts/check-repo-rules`, `scripts/check-pr-title`,
+`scripts/check-ci-filters.py`, `scripts/check-release-plz-crates` and the CI
 jobs enforce the mechanical rules; this file holds what no check can catch.
+Building, testing and the dev shell: `dev/README.md`.
 
 ## Fixed decisions
 
@@ -27,28 +27,21 @@ jobs enforce the mechanical rules; this file holds what no check can catch.
   (`lab/src`, `lab/LOOKS.md`, `lab/README.md`) and the crates in the same PR,
   and the lab's fidelity list names every difference left: a gap in
   `lab/src/fidelity/gaps/`, an approximation in
-  `lab/src/fidelity/approximations/`. Visual PRs post lab
-  and native previews side by side, and review checks they match.
+  `lab/src/fidelity/approximations/`. Visual PRs post lab and native
+  previews side by side, and review checks they match.
 - **MIT.** niri (GPL-3.0) and OmniWM (GPL-2.0-only) may inspire design; never
   copy their code or assets, cursor themes included.
-- **GPU-free is a hard requirement.** Backends: headless, nested, tty. `auto`
-  picks pixman wherever there is no GPU stack; an explicit `cpu` or `gpu`
-  wins. Prefer CPU-friendly, damage-limited redraws.
-- **`scoot-core` stays platform-independent** (events and actions in,
-  arrangement out; no Wayland, no I/O), for the future macOS adapter. Don't
-  change it without a measured reason.
-- **Smithay is a pinned scoot-sh fork** (rev in `crates/scoot/Cargo.toml`,
-  carried commits in `dev/forks.md`). Check claims about Smithay against
-  that rev's source (`~/.cargo/git/checkouts/smithay-*/<rev>`), not general
-  knowledge.
+- **GPU-free is a hard requirement.** Prefer CPU-friendly, damage-limited
+  redraws.
+- **`scoot-core` stays platform-independent**, for the future macOS
+  adapter. Don't change it without a measured reason.
 - **Dependency fixes go in scoot-sh forks, never upstream** (user,
   2026-09-24). No agent opens upstream PRs, issues or comments. A fork is
   the last resort: its `dev/forks.md` entry, in the same PR, lists the
   scoot-side alternatives and why each failed, checked against source.
-  "The fork was simpler" is not a reason.
-- **"Compositor", not "window manager"**, in `README.md`, crate descriptions
-  and `--help` text. `scoot-core`'s description ("window management state
-  and layout") is the exception.
+  "The fork was simpler" is not a reason. Check claims about Smithay
+  against the pinned rev's source (`~/.cargo/git/checkouts/smithay-*/<rev>`),
+  not general knowledge.
 - **Prefer a Wayland protocol standard** over a bespoke one unless it
   doesn't fit (`ext-workspace-v1` over wlr). `scoot-ipc` covers only what is
   scoot-specific: input injection, screenshots, window and action queries.
@@ -78,7 +71,7 @@ polish. If polish costs performance, correctness or coupling, it waits.
   scoot is or does changes. Write plainly; history and internals go in
   `dev/` or the PR. The `update-docs` skill covers rewrites.
 - Name tests, files and functions for what they do, never after an issue or
-  PR number. Cite an issue or doc by its Linear URL.
+  PR number.
 
 ## Review and merge
 
@@ -98,112 +91,32 @@ polish. If polish costs performance, correctness or coupling, it waits.
 
 ## Verification
 
-For a compositor change, every time:
+Run the verification set in `dev/README.md` for every compositor change,
+and `scripts/pre-push` before every push.
 
-```sh
-devenv shell -- soft-egl cargo nextest run --workspace
-devenv shell -- cargo clippy -p scoot --all-targets -- -D warnings
-devenv shell -- cargo fmt --check -p scoot
-devenv shell -- scripts/smoke-test.sh   # MODE=--nested under a host compositor
-```
-
-scootbar and scootbg: `crates/scootbar/TESTING.md`,
-`crates/scootbg/TESTING.md`.
-
-For a crate ci.yml lints with `scripts/clippy-features`, run
-`devenv shell -- scripts/clippy-features <pkg>` to lint every feature set
-as CI does; leave scootbar's ~40 builds to CI.
-
-Run `scripts/pre-push` before every push (or `--install-hook`): the quick mechanical checks (`dev/README.md`). Where `.claude/settings.json` has the `scripts/pre-push-claude-hook` hook, an agent's `git push` runs it first.
-
-- **nextest is the runner** (user, 2026-09-19). CI's gated one-process
-  `cargo test` pass runs in the merge queue (for the changed packages), on
-  main, nightly and dispatch, not on PRs. A queue group, main or nightly that
-  fails it on a commit whose PR was green has a shared-process bug, not a
-  flake; `cargo test` on the branch reproduces it.
-- A test that writes a script or binary and then runs it writes it with
-  `scoot_rt::test_support::write_executable`, never `fs::write` plus
-  `set_permissions`: under one-process `cargo test`, a fork in another
-  test thread keeps the write descriptor and the run fails "Text file busy".
-  `scripts/check-repo-rules` flags the pattern in test files; a function
-  whose file is never run says so with `// repo-rules: not-run`.
+- **nextest is the runner** (user, 2026-09-19). The one-process
+  `cargo test` pass runs only in the merge queue, on main, nightly and
+  dispatch. If it fails on a commit whose PR was green, that is a
+  shared-process bug, not a flake; `cargo test` on the branch reproduces it.
 - **Hardware evidence is a cache keyed by commit.** The implementer records
   exact commands, the SHA and raw output, not a summary. The reviewer checks
   the SHA first: if the code changed, redo the evidence for what it
   touched; if not, re-run the riskiest scenario live and audit the rest.
-- **Nix evidence has three traps.** A fresh worktree can serve `main`'s
-  cached derivation for the same file set, so pass `--option eval-cache
-  false` to any `nix` command whose result is evidence. To inspect a
-  module's rendered config or an eval-time assertion, use `nix eval` or
-  `nix derivation show`, not `nix build` of the check. The
-  `aarch64-darwin.scoot-modules` check is reduced: its bar and
-  notification sections are `lib.optionals isLinux`, so a Darwin pass is
-  not evidence for them. And `.#docs-site` builds only on x86_64-linux
-  (the `scoot-design-lab-pnpm-deps` FOD hash differs on macOS and on
-  aarch64), so do not build it on the Mac or the aarch64 builder; CI's
-  Docs site job is the gate.
-
-## Dev environment
-
-`devenv shell` and `nix develop` share `nix/dev-shell.nix`; change the shell
-there. On a box with no Nix, `scripts/devenv-bootstrap.sh` installs Nix and
-devenv. For Claude Code on the web, set the environment's setup script to
-`cd /home/user/scoot && bash scripts/devenv-bootstrap.sh`.
-
-```sh
-devenv shell -- cargo build --workspace
-target/debug/scoot --headless --outputs 2 -- foot   # drive with `scoot msg`
-```
-
-- `soft-egl` runs one command on Mesa's software EGL, as CI does. Never
-  export it shell-wide, and run the smoke test without it. A local smoke
-  run doesn't prove the GPU-free path; CI's smoke step does.
-- As root, permission bits don't bind: a permission-based test must probe
-  that premise and skip, as `config::tests::an_unwritable_parent_is_a_loud_refusal` does.
-- `devenv.yaml` uses shallow `git+https` inputs because the web sessions'
-  proxy refuses GitHub tarballs; `nix develop` there needs
-  `--override-input nixpkgs 'git+https://github.com/NixOS/nixpkgs?rev=<rev>&shallow=1'`.
-- kache (`SCOOT_KACHE=1`, `dev/kache.md`) shares compiler output across
-  worktrees. **Never run `kache init`**: it rewrites the machine's cargo and
-  shell config.
-
-## Backlog
-
-Linear, team YAC. Every scoot issue has the App label `scoot` and one
-Component label: `compositor`, `scootbar` or `scootbg`. Active work sits in
-a `scoot:` project; plans, specs, research and spikes are docs under
-[scoot](https://linear.app/yackey-labs/document/scoot-c973b50a80c4). Move an
-issue to Done when its PR merges. The `backlog` skill has the queries.
 
 ## Commits and CI
 
-- Conventional Commits, `type(scope): summary`. Types: `feat`, `fix`,
-  `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`. The scope is
-  the package name (`scoot`, `scootbar`, `scoot-ipc`, ...), several
-  comma-separated, or `nix`, `ci`, `docs`, `deps`, `claude`, `lab`. PR
-  titles take the same form, since a squash makes the title the commit.
-- release-plz builds the changelog from these, grouped by scope, so scopes
-  must be accurate and `!` / `BREAKING CHANGE:` honest. Breaking means any
-  binary's CLI, a config schema or an IPC protocol
-  ([versioning](docs/versioning.md)). CI fails a PR title that leaves out
-  a crate whose non-test files change, and only warns for other areas. The
-  merge queue checks again, on the squash commit that lands.
-- A new package adds its path filter to ci.yml's classify job, and a new
-  crate its `release-plz.toml` entry, in the same PR. No package gets an
-  always-run job.
+- Scopes must be accurate and `!` / `BREAKING CHANGE:` honest: release-plz
+  builds the changelog from them. What counts as breaking:
+  `docs/versioning.md`.
+- A new package adds its path filter to ci.yml's classify job in the same
+  PR (an unknown path runs every job). No package gets an always-run job.
 - After merging, check main's runs too (`gh run list --branch main`): some
   jobs run only there.
-- Never write `[skip ci]` in a commit message, even in passing: GitHub
-  honors it anywhere.
 
 ## Agents and shared machines
 
-- Roles live in `.claude/agents/`: `scoot-orchestrator` (delegate, gate,
-  merge), `scoot-implementer` (one item, never merges), `scoot-reviewer`
-  (never edits or merges). Delegate to fresh subagents, not forks. An agent
-  that returns at once with no tool calls hasn't done the work.
-- The local checkout lives at `code/scoot`: the dev VM's 9p share points
-  there.
+- Delegate to fresh subagents, not forks. An agent that returns at once
+  with no tool calls hasn't done the work.
 - `HANDOFF.md` (gitignored) holds short-lived session state; anything
   durable goes here, in Linear or in `docs/`.
 - Two dev VMs may already be running (linux-builder on `:31022`, the scoot

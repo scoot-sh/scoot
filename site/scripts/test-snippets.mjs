@@ -9,7 +9,7 @@
 //   - ```sh/```bash commands that start with a scoot binary use commands
 //     and flags its help names; ```toml blocks name their file, and a
 //     scoot file's keys are ones it takes (snippet-names.mjs).
-//   - Prose must not say "window manager" (repo wording rules: CLAUDE.md).
+//   - Prose must not say "window manager" (scripts/check-repo-rules).
 //     The color spelling is checked repo-wide by scripts/check-repo-rules.
 //
 // Covers the whole tree (src/content/docs/**/*.{md,mdx}, nested sections

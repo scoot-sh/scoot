@@ -1,18 +1,27 @@
 <script setup lang="ts">
 // scootbar popups (crates/scootui/src/popup/*): an xdg_popup centred under
 // its module, touching the bar. Rows are 1.9 em, at least 13 em wide, the
-// frame 1 px of `dim`, the inside the bar background at the bar's opacity,
-// padding = the bar's padding with half a padding above the first and below
-// the last row. Hovered button row = `dim` fill; selected button text =
-// accent. Slider: `dim` rail, accent fill, `fg` knob ⌀ 3/5 row. Entrance:
-// slides 12 px from the bar on the bar's motion curve; no exit animation.
-// Tooltips: rows 1.4 em, no shadow, opaque.
+// inside the bar background at the bar's opacity, padding = the bar's
+// padding with half a padding above the first and below the last row.
+// Every popup is drawn in the state ladder, as scootnotify's cards are
+// (daemon/popup popup_theme: the look's `[state]`, else the default steps
+// of the bar's foreground): the frame is a 1 px hairline (fg at 26/255),
+// with one lit row of white at 15/255 inside its top. A button row's fill
+// is an inset rounded shape (ROW_INSET past the label on each side, 1 px
+// in from the row's top and bottom, ROW_RADIUS): hovered fg at 20/255,
+// pressed 56, the list's current choice 46 with accent text. A danger row
+// (the power menu's armed confirm) is `urgent` at 56/255 with the hover
+// step over it, its text fg. Slider: `dim` rail, accent fill, `fg` knob
+// ⌀ 3/5 row. Entrance: slides 12 px from the bar on the bar's motion
+// curve; no exit animation. Tooltips: rows 1.4 em, no shadow, opaque.
 import { computed, nextTick, onMounted, ref, watch } from "vue"
 import { Listbox, ListboxItem } from "@ui-sdk/vue/listbox"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/vue/slider"
 import { applyPreset, state, type PopupKind } from "../../state"
 import { PRESETS } from "../../tokens/presets"
 import { rgba } from "../../tokens/color"
+import { LADDER } from "../../tokens/notify"
+import { ROW_INSET, ROW_RADIUS } from "../../tokens/surface"
 import { OUTPUTS } from "../../state"
 import { surfaceStyle, useTheme } from "../theme"
 
@@ -31,8 +40,8 @@ const network = [
   { value: "neighbor", label: "▂▄__  NETGEAR-5G" },
   { value: "guest", label: "▂___  guest" },
 ]
+// Lock shows only with a `lock-command`, which the default bar sets none of.
 const power = computed(() => [
-  { value: "lock", label: "Lock" },
   { value: "logout", label: armed.value === "logout" ? "Log out? Click again" : "Log out" },
   { value: "suspend", label: armed.value === "suspend" ? "Suspend? Click again" : "Suspend" },
   { value: "reboot", label: armed.value === "reboot" ? "Restart? Click again" : "Restart" },
@@ -67,7 +76,7 @@ const listValue = computed({
   set: (v: string | null) => {
     if (v === null) return
     if (props.kind === "looks") applyPreset(v)
-    else if (props.kind === "power") armed.value = armed.value === v ? null : v === "lock" ? null : v
+    else if (props.kind === "power") armed.value = armed.value === v ? null : v
     else selected.value = v
   },
 })
@@ -102,20 +111,32 @@ const style = computed(() => {
     padding: `${pad.value / 2}px 0`,
     "--padx": `${pad.value}px`,
     "--row": `${rowH.value}px`,
-    "--hover": b.colors.dim,
+    "--hover": step(LADDER.hover),
+    "--pressed": step(LADDER.pressed),
+    "--selected": step(LADDER.selected),
+    "--danger": rgba(b.colors.urgent, LADDER.pressed / 255),
+    "--row-inset": `${Math.max(0, pad.value - ROW_INSET)}px`,
+    "--row-pad": `${Math.min(pad.value, ROW_INSET)}px`,
+    "--row-radius": `${ROW_RADIUS}px`,
     "--sel": b.colors.accent,
     "--fg": b.colors.foreground,
     ...(tooltip.value
-      ? { background: b.colors.background, border: `1px solid ${b.colors.dim}` }
+      ? { background: b.colors.background, border: `1px solid ${hairline.value}` }
       : surfaceStyle(t.value, {
           fill: b.colors.background,
           stops: b.fillStops,
           opacity: b.opacity,
           shadow: b.shadow,
           glowTint: b.colors.accent,
-          border: { width: 1, color: b.colors.dim },
+          border: { width: 1, color: hairline.value },
           surface: "popups",
         })),
+  }
+  // The ladder's lit row inside the frame's top (the gap effect draws its
+  // own when it is on).
+  if (!(t.value.fx("top-highlight") && t.value.lab.highlight)) {
+    const lit = `inset 0 1px 0 0 ${rgba("#ffffff", LADDER.highlight / 255)}`
+    s.boxShadow = s.boxShadow ? `${s.boxShadow}, ${lit}` : lit
   }
   if (top) s.top = `${props.anchor.edgeY}px`
   else s.bottom = `${out.h - props.anchor.edgeY}px`
@@ -124,6 +145,10 @@ const style = computed(() => {
   }
   return s
 })
+
+/** The bar's foreground at a ladder step, blended over whatever is under it. */
+const step = (k: number) => rgba(t.value.bar.colors.foreground, k / 255)
+const hairline = computed(() => step(LADDER.hairline))
 
 const knob = computed(() => Math.round((rowH.value * 3) / 5))
 const volume = computed({ get: () => state.osdValue, set: (v: number) => (state.osdValue = Math.round(v)) })
@@ -144,11 +169,11 @@ const railBg = computed(() => rgba(t.value.bar.colors.dim, 1))
           </SliderControl>
         </Slider>
       </div>
-      <button type="button" class="row button">Mute</button>
+      <button type="button" class="row button inset">Mute</button>
     </template>
     <div v-else-if="tooltip" class="row text">Discharging 80%</div>
     <Listbox v-else v-model="listValue" :aria-label="`${kind} menu`" class="list" virtual-focus>
-      <ListboxItem v-for="r in rows" :key="r.value" :value="r.value" class="row button item">{{ r.label }}</ListboxItem>
+      <ListboxItem v-for="r in rows" :key="r.value" :value="r.value" class="row button item inset" :class="{ danger: kind === 'power' && armed === r.value }">{{ r.label }}</ListboxItem>
     </Listbox>
   </div>
 </template>
@@ -179,6 +204,16 @@ const railBg = computed(() => rgba(t.value.bar.colors.dim, 1))
 .row {
   padding-inline: var(--padx);
 }
+/* A button row's fill is an inset rounded shape, not an edge-to-edge band
+   (scootui popup/paint.rs row_shape): ROW_INSET past the label, 1 px in
+   from the row's top and bottom, so the label stays where it was. */
+.inset {
+  width: auto;
+  height: calc(var(--row) - 2px);
+  margin: 1px var(--row-inset);
+  padding-inline: var(--row-pad);
+  border-radius: var(--row-radius);
+}
 .item,
 .button {
   transition: background var(--transition);
@@ -189,6 +224,21 @@ const railBg = computed(() => rgba(t.value.bar.colors.dim, 1))
 }
 .item[data-selected] {
   color: var(--sel);
+  background: var(--selected);
+}
+.item:active,
+.button:active {
+  background: var(--pressed);
+}
+.item.danger {
+  color: var(--fg);
+  background: var(--danger);
+}
+.item.danger[data-highlighted] {
+  background: linear-gradient(var(--hover), var(--hover)), var(--danger);
+}
+.item.danger:active {
+  background: linear-gradient(var(--pressed), var(--pressed)), var(--danger);
 }
 .slider {
   width: 100%;

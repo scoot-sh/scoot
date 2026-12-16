@@ -13,7 +13,7 @@ import { DEFAULT_BAR_SOURCE } from "../tokens/default-bar"
 import { BAR_CHROMES, BAR_SHAPES, PILL_SHAPES, type BarChrome, type BarShape, type PillShape } from "../tokens/desktop"
 
 /** The modules the built-in default bar places (default-bar.toml). */
-export const BAR_MODULES = ["workspaces", "minimap", "window-title", "network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock"] as const
+export const BAR_MODULES = ["workspaces", "minimap", "window-title", "network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"] as const
 export type BarModule = (typeof BAR_MODULES)[number]
 
 /** `margin = "gap"` floats the bar on the windows' grid; `flush` sets no margin (scootbar's default, 0). */

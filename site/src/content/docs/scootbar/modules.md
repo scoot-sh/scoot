@@ -558,26 +558,31 @@ Lock, log out, suspend, restart and shut down from a popup menu with a
 confirm step, so a stray click never ends the session (a bare
 `[button.power]` with `on-click = { scoot = "quit" }` quits on one click).
 
-- **What it shows** is one icon and no text, so set one or the module
-  shows nothing (the example is MDI power, U+F0425, in a Nerd Font):
+- **It is in the default bar**, last on the right, after the clock. Your
+  own `bar.toml` places it only if you name it, and opens its menu only
+  with a binding:
 
 ```toml title="bar.toml"
+right = ["clock", "power"]
+
 [power]
-icon = "\U000F0425"
 on-click = "popup"
 ```
 
   A click bound to `popup` opens the menu; with no binding a click does
   nothing. The tooltip names the rows shown.
+- **What it shows** is one icon and no text: scootbar's own power symbol,
+  or your `icon` (or `icon-path`, `icon-viewbox` or `icon-image`) in its
+  place.
 
 - **The menu** is one row per action — Lock, Log out, Suspend, Restart,
   Shut down — each with an optional glyph before its label (`icon-lock`,
   `icon-logout`, `icon-suspend`, `icon-reboot`, `icon-poweroff`). The
   Restart row's name in config, `rows` and `invoke` is `reboot`.
 - **Confirm.** Lock runs at once; every other row arms on its first click
-  (its label becomes "…? Click again") and runs on a second click on the
-  same row within 5 seconds. Clicking another row arms that one instead,
-  and waiting disarms.
+  (its label becomes "…? Click again" on the `urgent` color's tint) and
+  runs on a second click on the same row within 5 seconds. Clicking
+  another row arms that one instead, and waiting disarms.
 - **What each row does.** Every row is overridable with a `*-command`
   argv list, never run through a shell (`lock-command`, `logout-command`,
   `suspend-command`, `reboot-command`, `poweroff-command`, each at most 32
@@ -738,8 +743,13 @@ popups too (see their sections).
 - **What the volume popup shows**: the device's name and level (`Built-in
   Audio  49%`), a slider from 0 to `max-volume`, and a Mute (Unmute)
   button. Pressing or dragging the slider sets the level; the button runs
-  `toggle-mute`. A level changed elsewhere moves the slider. The popup is
-  drawn in the bar's own colors.
+  `toggle-mute`. A level changed elsewhere moves the slider.
+- **Look.** Popups and tooltips are drawn in the bar's own colors, the
+  way scootnotify draws its cards: a hairline frame with a lit top edge,
+  and rounded row fills inset from the frame (hover, pressed, and the
+  list's current choice). The steps come from the look's `[state]` table,
+  else from the bar's foreground; [`[colors]`](./configure.md) can set
+  each one.
 - **Shape.** `[bar] popup-radius` rounds a popup's corners, in logical
   pixels, 0 to 512 and cut back to what fits. Unset, it follows the bar's
   own `radius`, or 8 when the bar is square. `popup-radius = 0` keeps

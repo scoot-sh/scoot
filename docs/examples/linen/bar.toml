@@ -7,7 +7,7 @@
 # NixOS's pkgs.nerd-fonts.symbols-only from the store.)
 left = ["workspaces", "minimap", "window-title"]
 center = []
-right = ["network", "volume", "battery", "clock"]
+right = ["network", "volume", "battery", "clock", "power"]
 
 [bar]
 height = 36

@@ -64,7 +64,8 @@ qemu monitor).
 - login: `dev` / `dev`, or `root` / `root`; `dev` is auto-logged-in on tty1
 - `ssh -p 2222 dev@localhost` from the Mac
 - the directory you ran `nix run` from is shared into the VM at `/mnt/scoot`
-  (override with `SCOOT_SRC=/path/to/repo`)
+  (override with `SCOOT_SRC=/path/to/repo`); the main checkout lives at
+  `code/scoot`, so run it from there
 - the VM's disk lives in `~/.local/state/scoot-vm/`
 
 ### A second VM

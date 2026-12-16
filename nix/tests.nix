@@ -9644,7 +9644,14 @@ let
           "tray"
           "notifications"
           "clock"
+          "power"
         ];
+      true
+    )
+    # ...and the power button opens its menu (its icon is the module's own
+    # symbol, so the profile writes no icon key a user's could clash with)...
+    (
+      assert hmDeskBar.config.programs.scootbar.settings.power == { on-click = "popup"; };
       true
     )
     # ...a user's own list wins over that default...
