@@ -174,6 +174,26 @@ class RepoRules(unittest.TestCase):
         self.repo.write("devenv.nix", "{ ... }: {\n  claude.code.enable = true;\n}\n")
         self.assert_fails("devenv.nix:2")
 
+    def test_a_smoke_test_pipe_into_grep_q_fails(self):
+        self.repo.write("scripts/smoke-test.sh", "set -euo pipefail\nif ! tr '\\0' '\\n' <\"$f\" | grep -q '^XDG_SESSION_TYPE=.\\+$'; then exit 1; fi\n")
+        self.assert_fails("scripts/smoke-test.sh:2")
+
+    def test_a_smoke_test_pipe_into_any_early_exit_grep_fails(self):
+        for grep in ("grep -qxF -- x", "grep -ai -m1 x", "grep --quiet x", "grep -E --max-count=1 x", "grep -c x | grep -q 1"):
+            with self.subTest(grep=grep):
+                self.repo.write("scripts/smoke-test.sh", f"scoot msg looks | {grep}\n")
+                self.assert_fails("scripts/smoke-test.sh:1")
+
+    def test_a_smoke_test_that_searches_captured_output_passes(self):
+        self.repo.write("scripts/smoke-test.sh", (
+            "# Not `producer | grep -q`: under pipefail that can read as no match.\n"
+            "looks=$(scoot msg looks) && text_has \"$looks\" linen\n"
+            "grep -q linen \"$log\"\n"
+            "scoot msg looks | grep -ai linen | head -5\n"
+        ))
+        result = self.repo.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+
     def test_a_job_missing_from_ci_ok_fails(self):
         self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", "  lint:\n    needs: changes\n  ci-ok:"))
         self.assert_fails("add `lint` to ci-ok's needs")

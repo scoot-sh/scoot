@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Tests for scripts/check-fuzz-locks, on throwaway cargo workspaces.
 
-The workspaces use path dependencies only, so cargo resolves them with no
-network. The cold-cache cases put a fake `cargo` first on PATH.
+The workspaces use path dependencies, so cargo resolves them with no
+network, except the one registry case, which needs the crates.io index and
+skips without it. The cold-cache cases put a fake `cargo` first on PATH.
 """
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -126,6 +128,36 @@ class CheckFuzzLocks(unittest.TestCase):
         self.assertIn("error", (result.stdout + result.stderr).lower())
         self.assertNotIn(HINT, result.stdout + result.stderr)
 
+    def test_fix_upgrades_no_registry_dependency_while_it_re_resolves(self):
+        # `cargo update` without `--workspace` would upgrade every registry
+        # crate in the lock; the fix must only add and drop.
+        self.repo.fuzz_crate('itoa = "1"\n')
+        manifest = str(self.repo.fuzz / "Cargo.toml")
+        lock = subprocess.run(["cargo", "generate-lockfile", "--manifest-path", manifest],
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if lock.returncode != 0:
+            self.skipTest(f"needs the crates.io index: {lock.stderr.strip()}")
+        subprocess.run(
+            ["cargo", "update", "--manifest-path", manifest, "-p", "itoa", "--precise", "1.0.0"],
+            check=True, capture_output=True, stdin=subprocess.DEVNULL,
+        )
+        crate(self.repo.root / "crates" / "lib", "lib", 'extra = { path = "../extra" }\n')
+        fixed = self.repo.run("--fix")
+        self.assertEqual(fixed.returncode, 0, fixed.stdout + fixed.stderr)
+        lock = self.repo.lock().decode()
+        self.assertIn('name = "extra"', lock)
+        self.assertIn('name = "itoa"\nversion = "1.0.0"\n', lock)
+
+    def test_no_cargo_on_path_exits_2_with_a_message_and_no_traceback(self):
+        with tempfile.TemporaryDirectory() as bare:
+            os.symlink(sys.executable, Path(bare) / "python3")
+            env = dict(os.environ, PATH=bare)
+            result = self.repo.run(env=env)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("cargo not found on PATH", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn(HINT, result.stdout)
+
     def test_no_fuzz_crates_pass(self):
         with tempfile.TemporaryDirectory() as empty:
             (Path(empty) / "crates").mkdir()
@@ -178,6 +210,22 @@ class ColdRegistryCache(unittest.TestCase):
         self.assertEqual(len(calls), 2, calls)
         self.assertIn("--offline", calls[0])
         self.assertNotIn("--offline", calls[1])
+
+    def test_fix_re_checks_and_reports_a_lock_the_update_left_stale(self):
+        # The update succeeds but leaves the lock stale: only the re-check
+        # after it can tell, so the lock must still be reported stale.
+        lock = self.repo.fuzz / "Cargo.lock"
+        env = self.fake_cargo(
+            'case "$1" in update) exit 0 ;; esac\n'
+            f'printf "{STALE.format(lock=lock)}\\n" >&2; exit 101\n')
+        result = self.repo.run("--fix", env=env)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("re-resolved", result.stdout)
+        self.assertEqual(result.stdout.strip().splitlines()[-1], HINT)
+        calls = self.calls.read_text().splitlines()
+        update = next(i for i, c in enumerate(calls) if c.startswith("update"))
+        self.assertIn("--workspace", calls[update])
+        self.assertTrue(any(c.startswith("metadata") for c in calls[update + 1:]), calls)
 
     def test_a_cold_cache_retries_online_and_reports_a_stale_lock(self):
         lock = self.repo.fuzz / "Cargo.lock"

@@ -289,6 +289,17 @@ descendant_named() {
     pgrep -n -x -P "$parents" "$2" || true
 }
 
+# text_has TEXT [GREP-OPTION...] PATTERN: does TEXT hold a matching line?
+# Use it instead of `producer | grep -q`. Under pipefail that pipeline can
+# report "no match" when grep matched: grep -q exits at its first match,
+# a producer still writing dies of SIGPIPE (141), and the pipeline takes
+# its status. Capture the producer's output first, then search it.
+text_has() {
+    local text=$1
+    shift
+    grep -q "$@" <<<"$text"
+}
+
 "$SCOOT" "$MODE" --width 1200 --height 800 "${RENDERER_ARGS[@]}" --socket "$SOCKET" \
     --config "$CONFIG" >"$LOG" 2>&1 &
 compositor=$!
@@ -335,7 +346,7 @@ echo "--- opening a terminal ---"
 echo "--- waiting for it to appear as a window ---"
 mapped=0
 for _ in $(seq 1 100); do
-    if "$SCOOT" msg windows | grep -q '"app_id"'; then
+    if windows_json=$("$SCOOT" msg windows) && text_has "$windows_json" '"app_id"'; then
         mapped=1
         break
     fi
@@ -402,7 +413,12 @@ if [ -z "$foot_pid" ]; then
     echo "BUG: no foot process descends from the compositor (pid $compositor)"
     exit 1
 fi
-if ! tr '\0' '\n' <"/proc/$foot_pid/environ" | grep -q '^XDG_ACTIVATION_TOKEN=.\+$'; then
+# One read of foot's environment serves this check and the next.
+if ! foot_env=$(tr '\0' '\n' <"/proc/$foot_pid/environ"); then
+    echo "BUG: cannot read the environment of foot (pid $foot_pid)"
+    exit 1
+fi
+if ! text_has "$foot_env" '^XDG_ACTIVATION_TOKEN=.\+$'; then
     echo "BUG: the foot State::spawn started carries no XDG_ACTIVATION_TOKEN"
     exit 1
 fi
@@ -413,12 +429,12 @@ echo "--- checking the spawned terminal got the session environment ---"
 # (XDG_CURRENT_DESKTOP unconditionally, XDG_SESSION_TYPE/_DESKTOP where no
 # logind set them). Same foot, same /proc technique, so this proves the
 # variables rode along to a real child, not just onto a Command.
-if ! tr '\0' '\n' <"/proc/$foot_pid/environ" | grep -q '^XDG_CURRENT_DESKTOP=scoot$'; then
+if ! text_has "$foot_env" '^XDG_CURRENT_DESKTOP=scoot$'; then
     echo "BUG: the foot State::spawn started carries no XDG_CURRENT_DESKTOP=scoot"
     exit 1
 fi
 for var in XDG_SESSION_TYPE XDG_SESSION_DESKTOP; do
-    if ! tr '\0' '\n' <"/proc/$foot_pid/environ" | grep -q "^$var=.\+$"; then
+    if ! text_has "$foot_env" "^$var=.\+$"; then
         echo "BUG: the foot State::spawn started carries no $var"
         exit 1
     fi
@@ -678,7 +694,8 @@ if command -v wayland-info >/dev/null 2>&1; then
         tail -30 "$LOG"
         exit 1
     fi
-    if ! WAYLAND_DISPLAY="$wayland_socket" wayland-info | grep -q 'zwp_linux_dmabuf_v1'; then
+    if ! globals=$(WAYLAND_DISPLAY="$wayland_socket" wayland-info) \
+        || ! text_has "$globals" 'zwp_linux_dmabuf_v1'; then
         echo "BUG: zwp_linux_dmabuf_v1 is not advertised -- the dmabuf global is missing"
         WAYLAND_DISPLAY="$wayland_socket" wayland-info | grep -c interface
         exit 1
@@ -1145,8 +1162,8 @@ run_wallpaper_test() {
     while read -r n target; do
         [ "$n" -gt 2 ] || continue
         [ -n "$target" ] || continue
-        if printf '%s\n' "$ours" | grep -qxF -- "$target" \
-            && ! printf '%s\n' "$inherited" | grep -qxF -- "$target"; then
+        if text_has "$ours" -xF -- "$target" \
+            && ! text_has "$inherited" -xF -- "$target"; then
             leaked="$leaked fd $n -> $target;"
         fi
     done <"$record"
@@ -1397,7 +1414,7 @@ EOF
         return 1
     fi
     wait_wallpaper_pixel "$LINEN_WALL" "linen's bundled wallpaper" 240 340 || return 1
-    if ! "$SCOOT" look current --state "$state" | grep -q "linen"; then
+    if ! current=$("$SCOOT" look current --state "$state") || ! text_has "$current" "linen"; then
         echo "BUG: current does not name the applied look"
         return 1
     fi
@@ -1414,7 +1431,7 @@ EOF
         cat "$dir/apply.out"
         return 1
     fi
-    if ! "$SCOOT" look current --state "$state" | grep -q "^afterglow"; then
+    if ! current=$("$SCOOT" look current --state "$state") || ! text_has "$current" "^afterglow"; then
         echo "BUG: the retired name did not apply afterglow"
         "$SCOOT" look current --state "$state" || true
         return 1
@@ -1435,7 +1452,7 @@ EOF
         return 1
     fi
     wait_wallpaper_pixel "$LINEN_WALL" "linen over IPC" 240 340 || return 1
-    if ! "$SCOOT" msg looks | grep -q "linen"; then
+    if ! looks=$("$SCOOT" msg looks) || ! text_has "$looks" "linen"; then
         echo "BUG: msg looks does not name the applied look"
         return 1
     fi
@@ -1463,7 +1480,7 @@ EOF
         echo "BUG: look next stayed on $before_name"
         return 1
     fi
-    if ! "$SCOOT" look list | grep -q "^$stepped_name"; then
+    if ! catalog=$("$SCOOT" look list) || ! text_has "$catalog" "^$stepped_name"; then
         echo "BUG: look next landed outside the catalog: $stepped"
         return 1
     fi
@@ -1483,7 +1500,7 @@ EOF
     # 5 s for the reverter's start and `look current` itself. Polling,
     # not a fixed sleep: a fast box moves on as soon as it lands.
     t0=$(date +%s%N)
-    if ! "$SCOOT" look current --state "$state" | grep -q "$before_name"; then
+    if ! current=$("$SCOOT" look current --state "$state") || ! text_has "$current" "$before_name"; then
         echo "BUG: current does not name the preview"
         return 1
     fi
@@ -1491,7 +1508,7 @@ EOF
     local bound_ms=$((preview_secs * 1000 + 2 * slowest_ms + 5000))
     local waited_ms reverted=0
     while :; do
-        if "$SCOOT" look current --state "$state" | grep -q "^$stepped_name"; then
+        if current=$("$SCOOT" look current --state "$state") && text_has "$current" "^$stepped_name"; then
             reverted=1
         fi
         waited_ms=$((($(date +%s%N) - t0) / 1000000))
@@ -1756,7 +1773,7 @@ without_prefix() {
         prefix != "" { while ((at = index($0, prefix)) > 0) $0 = substr($0, 1, at - 1) substr($0, at + length(prefix)) }
         { print }' "$1"
 }
-if without_prefix "$LOG" | grep -qi "xwayland\|x11wm\|xdisplay"; then
+if text_has "$(without_prefix "$LOG")" -i "xwayland\|x11wm\|xdisplay"; then
     echo "BUG: the default (Wayland-only) session mentions xwayland:"
     without_prefix "$LOG" | grep -ai "xwayland\|x11wm\|xdisplay" | head -5
     exit 1
