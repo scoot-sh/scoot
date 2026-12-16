@@ -101,7 +101,8 @@ fi
 echo "pre-push: $top has no scripts/pre-push, nothing checked" >&2
 """
 
-# Check scripts and their tests: a change to either runs the tests.
+# Check scripts and their tests: a change to either runs the tests. A key
+# ending in "/" is a directory whose files the tests read.
 SELF_TESTS = {
     "scripts/check-repo-rules": "scripts/test_check_repo_rules.py",
     "scripts/check-pr-title": "scripts/test_check_pr_title.py",
@@ -112,6 +113,8 @@ SELF_TESTS = {
     "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
     "scripts/pre-push-claude-hook.py": "scripts/test_pre_push_claude_hook.py",
     "scripts/clippy-features": "scripts/test_clippy_features.py",
+    "scripts/advisory-issue": "scripts/test_advisory_issue.py",
+    "scripts/testdata/advisory-issue/": "scripts/test_advisory_issue.py",
 }
 
 # Crates whose feature matrix is too slow to suggest running before a push.
@@ -337,8 +340,9 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
     # The tests run git in repositories of their own.
     test_env = {k: v for k, v in os.environ.items() if k != "GIT_INDEX_FILE"}
     for test in dict.fromkeys(SELF_TESTS.values()):
-        scripts = [s for s, t in SELF_TESTS.items() if t == test]
-        if any(p in paths for p in [*scripts, test]) and (root / test).is_file():
+        triggers = [test, *(s for s, t in SELF_TESTS.items() if t == test)]
+        if (any(p == t or t.endswith("/") and p.startswith(t) for p in paths for t in triggers)
+                and (root / test).is_file()):
             steps.append(Step(f"tests: {test}", lambda t=test: run([sys.executable, t], root, env=test_env)))
     return steps
 

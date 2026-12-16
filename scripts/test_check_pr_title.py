@@ -290,6 +290,61 @@ class HeadCommit(unittest.TestCase):
         self.assertNotIn("queue it again", out.stdout)
 
 
+class OneCommitPullRequest(unittest.TestCase):
+    """A one-commit PR is squashed under its commit's subject, so that is checked too."""
+
+    PATHS = ["crates/scootbar/src/a.rs"]
+    GOOD, BAD = "fix(scootbar): x", "fix(scoot): x"
+
+    def merge_commit(self, subject):
+        """A repository whose HEAD merges one commit, as a PR's checkout is."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = workspace(tmp.name, {"scoot": "scoot", "scootbar": "scootbar"})
+        git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+        for cmd in (
+            ["init", "-q", "-b", "main"],
+            ["commit", "-q", "--allow-empty", "-m", "chore: base"],
+            ["checkout", "-q", "-b", "topic"],
+            ["commit", "-q", "--allow-empty", "-m", subject],
+            ["checkout", "-q", "main"],
+            ["merge", "-q", "--no-ff", "-m", "Merge topic into main", "topic"],
+        ):
+            subprocess.run([*git, *cmd], check=True)
+        return root
+
+    def run_pr(self, root, title, commits):
+        env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "PR_COMMITS")}
+        env["TITLE"] = title
+        if commits is not None:
+            env["PR_COMMITS"] = commits
+        return subprocess.run(
+            [str(SCRIPT)], input="".join(p + "\n" for p in self.PATHS),
+            capture_output=True, text=True, env=env, cwd=root,
+        )
+
+    def test_the_subject_counts_only_when_the_pr_has_one_commit(self):
+        for title in (self.GOOD, self.BAD):
+            for subject in (self.GOOD, self.BAD):
+                root = self.merge_commit(subject)
+                for commits in ("1", "2", "11", "", None):
+                    with self.subTest(title=title, subject=subject, commits=commits):
+                        out = self.run_pr(root, title, commits)
+                        bad = title == self.BAD or (commits == "1" and subject == self.BAD)
+                        self.assertEqual(out.returncode, int(bad), out.stdout + out.stderr)
+
+    def test_a_bad_subject_says_the_commit_is_what_lands(self):
+        out = self.run_pr(self.merge_commit(self.BAD), self.GOOD, "1")
+        self.assertIn(f"title: {self.BAD}\n", out.stdout)
+        self.assertIn("one commit", out.stdout)
+        self.assertNotIn("queue it again", out.stdout)
+
+    def test_a_subject_that_is_the_title_is_checked_once(self):
+        out = self.run_pr(self.merge_commit(self.BAD), self.BAD, "1")
+        self.assertEqual(out.stdout.count("title: "), 1, out.stdout)
+        self.assertNotIn("one commit", out.stdout)
+
+
 class Workflow(unittest.TestCase):
     """How ci.yml wires the check: the title stays out of `run:`, and ci-ok needs the job."""
 
@@ -333,6 +388,11 @@ class Workflow(unittest.TestCase):
         block = self.job_block("pr-title")
         self.assertIn("pull-requests: read", block)
         self.assertIn("PR_NUMBER: ${{ github.event.pull_request.number }}", block)
+
+    def test_the_title_step_knows_how_many_commits_the_pr_has(self):
+        block = self.job_block("pr-title")
+        step = block[block.index("- name: Check the title"):]
+        self.assertIn("PR_COMMITS: ${{ github.event.pull_request.commits }}", step)
 
     def test_the_title_step_fails_when_git_diff_fails(self):
         block = self.job_block("pr-title")

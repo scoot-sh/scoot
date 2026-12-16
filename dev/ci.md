@@ -48,9 +48,10 @@ side so a run costs the longest job, not the sum:
     builds it. A read directory means every file under it. Files read
     only at runtime or by Nix go in `HAND_PROBES`. A read whose test CI
     never runs (it needs an environment variable that no workflow, script,
-    Nix file or cargo config names) goes in `READ_EXEMPTIONS`. The entry
-    fails once one of those names the variable, or once the test stops
-    reading the path or naming the variable.
+    packaging file, Nix file or cargo config names) goes in
+    `READ_EXEMPTIONS`. The entry fails once one of those names the variable
+    outside a comment, or once the test stops reading the path or the
+    variable.
   - A job that runs any cargo command has an `if` of exactly
     `${{ !cancelled() && <changes outputs != 'false', joined by ||> }}`.
 
@@ -85,17 +86,19 @@ touches only an isolated client, such as `scootlaunch` or `scootnotify`,
 grows by that job's one-process step, about 2-3 min.
 
 `concurrency.cancel-in-progress` applies to PR pushes only, never main, and
-the nightly has its own group so it cannot displace a push run.
+the nightly has its own group so it cannot displace a push run. Caches save
+only on pushes to main and dispatches on main. `nix-build.yml` owns the
+release package builds, not per-PR CI.
 
 The `pr-title` job (`scripts/check-pr-title`) runs on every PR run and in
 the merge queue, ungated like repo-rules because it is seconds of Python.
-A PR edit starts no run, so a retitle after the last push is caught in the
+GitHub squashes a one-commit PR under its commit's subject instead of the
+PR title, so on such a PR the job checks that subject too. A PR edit starts
+no run, so a retitle after the last push is caught in the
 queue, where the job checks the queued squash commit's own subject. The
 same job fails on a skip-CI instruction in the PR's title, body or commits
 (`scripts/check-repo-rules --skip-ci-text`): a squash would carry it to
-main, and GitHub would skip CI there. Caches save
-only on pushes to main and dispatches on main. `nix-build.yml` owns the
-release package builds, not per-PR CI.
+main, and GitHub would skip CI there.
 
 `packaging.yml`'s advisory check (`cargo deny check advisories`) runs
 weekly (Mondays 06:00 UTC) as well as on dependency changes. When a
