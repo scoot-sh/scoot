@@ -124,7 +124,7 @@ fn spawn_thread(job: Box<dyn FnOnce() + Send>) -> io::Result<()> {
 type Message = (u64, Done);
 
 pub struct Worker {
-    /// Readable once a result is waiting.
+    /// Readable once a result is waiting, or a signal asked for a stop.
     wake: Arc<OwnedFd>,
     results: Sender<Message>,
     inbox: Receiver<Message>,
@@ -161,6 +161,12 @@ impl Worker {
     /// The fd to poll for readability.
     pub fn fd(&self) -> BorrowedFd<'_> {
         self.wake.as_fd()
+    }
+
+    /// The same fd, to keep: a stop by signal wakes the loop through it
+    /// (`scootbg_mem::stop`), so the poll set needs no slot more.
+    pub fn waker(&self) -> Arc<OwnedFd> {
+        Arc::clone(&self.wake)
     }
 
     /// Starts a thread decoding `image` and drawing it for `targets`.

@@ -255,13 +255,15 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
     Ok(args)
 }
 
+/// Every `msg` command, as the errors that list them do.
+const MSG_COMMANDS: &str = "list, history, dnd, restore, clear, center, stack, dismiss, go, invoke, reload, subscribe, wait, version";
+
 /// Parses the words after `msg`.
 fn parse_msg(words: &[String]) -> Result<Msg, String> {
-    let command = words.first().map(String::as_str).ok_or_else(|| {
-        String::from(
-            "a msg command is required (they are: list, history, dnd, restore, clear, center, stack, dismiss, go, invoke, reload, subscribe, wait, version)",
-        )
-    })?;
+    let command = words
+        .first()
+        .map(String::as_str)
+        .ok_or_else(|| format!("a msg command is required (they are: {MSG_COMMANDS})"))?;
     let rest = &words[1..];
     match command {
         "list" => {
@@ -453,7 +455,7 @@ fn parse_msg(words: &[String]) -> Result<Msg, String> {
             Ok(Msg::Version)
         }
         _ => Err(format!(
-            "unknown msg command '{command}' (they are: list, history, dnd, restore, clear, center, dismiss, go, invoke, reload, subscribe, wait, version)"
+            "unknown msg command '{command}' (they are: {MSG_COMMANDS})"
         )),
     }
 }

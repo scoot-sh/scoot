@@ -977,27 +977,31 @@ fn no_compositor_is_a_prompt_failure() {
     assert!(!answers(&scratch.0.join("scootbg-wayland-nothing.sock")));
 }
 
-/// The daemon killed while an `apply-config` waits for its reply (an image
-/// being decoded): apply-config exits 1 at once, saying so; the next
-/// reload is consistent (the section either recorded, and restored, or
-/// applied again).
+/// The daemon killed while an `apply-config` waits for its reply:
+/// apply-config exits 1 at once, saying so; the next reload is consistent
+/// (the section either recorded, and restored, or applied again).
+///
+/// The compositor is stopped meanwhile. The reply waits for it to confirm
+/// the picture, so the daemon cannot answer before it is killed, however
+/// slow the save that says it has the request, or fast the decode.
 #[test]
 fn a_daemon_killed_mid_apply() {
     let shared = Scratch::new("ac-killed");
-    let Some(session) = start("ac-kil", &shared) else {
+    let Some(session) = start_small("ac-kil", &shared) else {
         return;
     };
     apply(&session, "scoot", &section(RED));
-    configured_names(&session, 2);
-    let big = session.scratch.0.join("big.png");
-    write_noise_png(&big, 4000, 3000);
-    let json = json!({"image": big.to_str().unwrap()}).to_string();
+    configured_names(&session, 1);
+    let noise = session.scratch.0.join("noise.png");
+    write_noise_png(&noise, 800, 600);
+    let json = json!({"image": noise.to_str().unwrap()}).to_string();
     let pid = daemon_pid(&session).expect("the daemon's pid");
+    session.signal_compositor(rustix::process::Signal::STOP);
     let run = std::thread::scope(|scope| {
         let run = scope.spawn(|| run_apply(&session, "scoot", &json));
         // Once the daemon has the request (it records the section at
-        // once), and while the image decodes.
-        wait_for_state(&shared.0, "scoot", "big.png");
+        // once).
+        wait_for_state(&shared.0, "scoot", "noise.png");
         rustix::process::kill_process(
             rustix::process::Pid::from_raw(pid).unwrap(),
             rustix::process::Signal::KILL,
@@ -1005,12 +1009,13 @@ fn a_daemon_killed_mid_apply() {
         .unwrap();
         run.join().unwrap()
     });
+    session.signal_compositor(rustix::process::Signal::CONT);
     assert_eq!(run.status.code(), Some(1), "{}", run.stderr);
     assert!(run.stderr.contains("before answering"), "{}", run.stderr);
     wait_daemon_gone(&session);
     apply(&session, "scoot", &json);
     for (name, shows) in showing(&session).0 {
-        assert_eq!(shows["image"], big.to_str().unwrap(), "{name}");
+        assert_eq!(shows["image"], noise.to_str().unwrap(), "{name}");
     }
 }
 

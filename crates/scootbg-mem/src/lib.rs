@@ -13,7 +13,9 @@
 //!   only as it is written, for decoders' output;
 //! - [`file`]: a file mapped read-only for the process's life, only where
 //!   it is a root-owned, unwritable file on a read-only mount (scootbar's font;
-//!   scootbg does not use it).
+//!   scootbg does not use it);
+//! - [`stop`]: SIGTERM, SIGINT and SIGHUP as a request the daemon's poll
+//!   loop acts on, with a limit on how long it may take (scootbg only).
 //! - `wipe` (feature `wipe`): zeroing a secret's bytes with volatile
 //!   stores the optimizer cannot remove;
 //! - `locked` (feature `locked`): [`LockedRegion`](locked::LockedRegion),
@@ -51,6 +53,7 @@ pub mod file;
 #[cfg(feature = "locked")]
 pub mod locked;
 pub mod shm;
+pub mod stop;
 #[cfg(feature = "wipe")]
 pub mod wipe;
 pub mod zeroed;

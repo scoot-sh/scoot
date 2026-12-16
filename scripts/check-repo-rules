@@ -25,11 +25,13 @@
   `# pnpm-lock sha256: <sha>` record directly above it that matches its
   lockfile (site/ or lab/pnpm-lock.yaml), so a lockfile changed without a
   re-pin fails here, not after the long Docs site Nix build.
-- scripts/smoke-test.sh pipes nothing into an early-exit grep (`-q`,
-  `--quiet`, `-m`). The script runs under pipefail, so a producer still
-  writing when grep stops dies of SIGPIPE and the pipeline reads as "no
-  match" although grep matched. The script's `text_has` helper searches
-  captured output instead.
+- Nothing that runs under pipefail pipes into an early-exit grep (`-q`,
+  `--quiet`, `-m`): a producer still writing when grep stops dies of
+  SIGPIPE, and the pipeline reads as "no match" although grep matched.
+  Search captured output instead. Checked in shell scripts that set
+  pipefail, in workflow steps whose shell or script does, and in .nix files
+  that build with stdenv, which sets it. The scripts of past measurements
+  under dev/ are exempt.
 - scoot is a "compositor", never a "window manager": not in README.md,
   docs/cli-help.md, a crate's `description` or a crate's help text.
 - Code (crates/, lab/src, lab/tests, scripts/, nix/) cites an issue by its
@@ -67,6 +69,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from rust_source import blank, mask_rust
+
 # The one place the repository spells it: the rule has to name what it refuses.
 BRITISH_SPELLING_OF_COLOR = "colour"
 BRITISH_COLOR = re.compile(BRITISH_SPELLING_OF_COLOR, re.IGNORECASE)
@@ -96,14 +100,6 @@ BRACKET_OR_SEMICOLON = re.compile(r"[()\[\]{};]")
 # What follows a `}` in a signature (`Foo<{ N }>`), not one that ends a body.
 IN_GENERICS = re.compile(r"\s*[>,]")
 BRACKET_OR_COMMA = re.compile(r"[()\[\]{},]")
-# A Rust comment, or a string or character literal. A lifetime is neither:
-# no quote follows its first character.
-RUST_COMMENT_OR_LITERAL = re.compile(
-    r"//[^\n]*|/\*.*?\*/"
-    r'|\b[bc]?r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
-    r"|'(?:\\.[^'\n]*|[^'\\\n])'",
-    re.DOTALL,
-)
 # Calls that write a file, and which argument names it.
 WRITE_CALLS = (
     (re.compile(r"\bfs::write\("), 0),
@@ -155,12 +151,23 @@ PNPM_HASH_LINE = re.compile(r'^\s*hash = "[^"]*";$')
 PNPM_LOCK_RECORD = re.compile(r"^\s*# pnpm-lock sha256: ([0-9a-f]{64})$")
 RE_PIN = "run scripts/update-pnpm-deps-hash on x86_64 Linux and commit what it changes"
 
-# A pipe into grep with an option that stops it early: -q, --quiet, --silent,
-# -m N or --max-count. Option clusters count too (-qxF, -ai -m1).
-PIPE_INTO_EARLY_GREP = re.compile(
-    r"\|\s*grep\b(?:\s+-\S+)*?\s+(?:-[a-zA-Z]*[qm]|--quiet\b|--silent\b|--max-count\b)"
+# A grep with an option that stops it early: -q, --quiet, --silent, -m N or
+# --max-count, clusters too (-qxF, -ai -m1). Then what stands before one that
+# reads a pipe (not `||`), which may end the line before. Apart, since a
+# regex that starts with a fixed word is many times faster.
+EARLY_GREP = re.compile(
+    r"grep\b(?:\s+-\S+)*?\s+(?:-[a-zA-Z]*[qm]|--quiet\b|--silent\b|--max-count\b)"
 )
-PIPEFAIL_SCRIPTS = ("scripts/smoke-test.sh",)
+INTO_GREP = re.compile(r"(?<!\|)\|&?\s*(?:\w+=\S*\s+)*[ef]?\Z")
+PIPEFAIL = re.compile(r"\bset\s[^\n;&|]*-\w*o\s+pipefail\b")
+SHELL_SHEBANG = re.compile(r"#!.*\b(?:ba|da|k|z)?sh\b")
+WORKFLOW = re.compile(r"^\.github/(?:workflows/[^/]+|actions/.+/action)\.ya?ml$")
+WORKFLOW_SHELL = re.compile(r"^ *(?:- )?shell:\s*(.*)$")
+# stdenv's setup sets pipefail for the builds it runs, and
+# writeShellApplication for its script.
+NIX_PIPEFAIL = re.compile(r"\b(?:runCommand\w*|mkDerivation|writeShellApplication)\b")
+# The scripts of past measurements, kept as they ran.
+RECORDED_RUNS = ("dev/benches/", "dev/benchmarks/")
 
 # "Compositor", never "window manager", where scoot says what it is.
 WINDOW_MANAGER = re.compile(r"window[ -]manager", re.IGNORECASE)
@@ -412,20 +419,6 @@ def check_notice_licenses(root, paths):
             )
 
 
-def blank(text):
-    return re.sub(r"[^\n]", " ", text)
-
-
-def mask_rust(text, literals=True):
-    """Rust source with its comments, and its string and character literals
-    unless `literals` is False, turned to spaces. Every offset and line
-    number stays. A nested block comment ends at its first `*/`."""
-    def mask(match):
-        found = match.group()
-        return blank(found) if literals or found.startswith("/") else found
-    return RUST_COMMENT_OR_LITERAL.sub(mask, text)
-
-
 def call_args(masked, code, start):
     """The top-level arguments, as `code` spells them, of the call whose `(`
     ends just before `start`. `masked` is `code` with its literals blanked."""
@@ -492,7 +485,11 @@ def functions(masked):
 
 def gaps(spans, end):
     """The spans outside every function, where a macro or a static can hold
-    code: up to the first function, between functions and after the last."""
+    code: up to the first function, between functions and after the last.
+    Missed, since a "function" there ends late or never was one: a write and
+    a chmod right in a macro arm whose pattern names a function
+    (`(fn $name:ident) => { ... }`), or split by an `extern "C" fn` type
+    inside a static or a macro body."""
     reached = 0
     for _, first, last in spans:
         if first > reached:
@@ -614,17 +611,85 @@ def check_pnpm_pins(root):
             )
 
 
-def check_early_grep_pipes(root):
-    for path in PIPEFAIL_SCRIPTS:
-        for number, line in enumerate((read_text(root, path) or "").splitlines(), 1):
-            if line.lstrip().startswith("#"):
+def without_comment_lines(text):
+    """text with its whole-line `#` comments emptied; line numbers stay."""
+    return "\n".join("" if line.lstrip().startswith("#") else line for line in text.split("\n"))
+
+
+def indent_of(line):
+    return len(line) - len(line.lstrip())
+
+
+def yaml_block(lines, first):
+    """lines[first] and the lines nested under it."""
+    depth = indent_of(lines[first])
+    for end in range(first + 1, len(lines)):
+        if lines[end].strip() and indent_of(lines[end]) <= depth:
+            return lines[first:end]
+    return lines[first:]
+
+
+def step_sets_pipefail(lines, n):
+    """Whether line n of a workflow is in a step that runs under pipefail:
+    its script sets it, or its `shell:` does (its own, else its job's
+    `defaults:`, else the workflow's). GitHub runs `shell: bash` as
+    `bash -eo pipefail`, but a step with no shell anywhere as `bash -e`."""
+    parents, depth = [n], indent_of(lines[n])
+    for i in range(n - 1, -1, -1):
+        if lines[i].strip() and indent_of(lines[i]) < depth:
+            parents.append(i)
+            depth = indent_of(lines[i])
+    items = [i for i in parents if lines[i].lstrip().startswith("- ")]
+    if not items:
+        return False
+    # The outermost item: a script can hold list items of its own.
+    step = yaml_block(lines, items[-1])
+    if PIPEFAIL.search("\n".join(step)):
+        return True
+    keys = indent_of(step[0]) + 2
+    shells = [line for line in step if WORKFLOW_SHELL.match(line) and line.index("shell:") == keys]
+    for owner in (*parents, None):  # its job, then the workflow itself
+        block = lines if owner is None else yaml_block(lines, owner)
+        depth = 0 if owner is None else indent_of(lines[owner]) + 2
+        for i, line in enumerate(block):
+            if line.startswith(" " * depth + "defaults:"):
+                shells += filter(WORKFLOW_SHELL.match, yaml_block(block, i))
+    if not shells:
+        return False
+    shell = WORKFLOW_SHELL.match(shells[0]).group(1).split(" #")[0].strip(" \"'")
+    return shell == "bash" or "pipefail" in shell
+
+
+def check_early_grep_pipes(root, paths):
+    for path in paths:
+        if path.startswith(RECORDED_RUNS):
+            continue
+        workflow, nix = WORKFLOW.match(path), path.endswith(".nix")
+        text = read_text(root, path) or ""
+        if not (workflow or nix or path.endswith((".sh", ".bash")) or SHELL_SHEBANG.match(text)):
+            continue
+        if not EARLY_GREP.search(text):
+            continue
+        code = without_comment_lines(text)
+        if workflow:
+            # `run: |` is YAML's, not a pipe into the script's first line.
+            code = re.sub(r"(?m):[ \t]+[|>][-+\d]*[ \t]*$", ":", code)
+        elif not (NIX_PIPEFAIL if nix else PIPEFAIL).search(code):
+            continue
+        for match in EARLY_GREP.finditer(code):
+            start = match.start()
+            before = code[max(0, start - 200):start]
+            pipe = INTO_GREP.search(before)
+            if not pipe:
                 continue
-            if PIPE_INTO_EARLY_GREP.search(line):
-                yield (
-                    f"{path}:{number}: a pipe into an early-exit grep; under "
-                    "pipefail the producer's SIGPIPE reads as no match. Capture "
-                    "the output and search it with text_has"
-                )
+            n = code.count("\n", 0, start - len(before) + pipe.start())
+            if workflow and not step_sets_pipefail(code.split("\n"), n):
+                continue
+            yield (
+                f"{path}:{n + 1}: a pipe into an early-exit grep; under pipefail the "
+                "producer's SIGPIPE reads as no match. Capture the output and search "
+                "that (`grep -q x <<<\"$out\"`)"
+            )
 
 
 def check_window_manager(root, paths):
@@ -929,7 +994,7 @@ def problems(root):
     yield from check_test_executables(root, paths)
     yield from check_home_paths(root, paths)
     yield from check_pnpm_pins(root)
-    yield from check_early_grep_pipes(root)
+    yield from check_early_grep_pipes(root, paths)
     yield from check_window_manager(root, paths)
     yield from check_bare_issue_keys(root, paths)
     yield from check_core_platform(root, paths)

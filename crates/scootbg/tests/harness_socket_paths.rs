@@ -4,24 +4,21 @@
 
 mod common;
 
-use common::Scratch;
+use common::{Scratch, Session};
 use scoot_rt::test_support::SOCKET_PATH_MAX;
 
-/// A tag that puts `scratch/name` at exactly `len` bytes, or `None` when
-/// this run's `TMPDIR` alone leaves no room for that.
-fn tag_for(len: usize, name: &str) -> Option<String> {
-    let untagged = Scratch::new("").0.as_os_str().len();
-    let room = len.checked_sub(untagged + 1 + name.len())?;
-    Some("t".repeat(room))
+/// A scratch that puts `name` at exactly `len` bytes, whatever `TMPDIR`
+/// is, so no test here has to skip. Only its length matters: nothing is
+/// created, and nothing can exist under `/dev/null` for its drop to remove.
+fn scratch_for(len: usize, name: &str) -> Scratch {
+    const BASE: &str = "/dev/null/";
+    let room = len - BASE.len() - 1 - name.len();
+    Scratch(format!("{BASE}{}", "t".repeat(room)).into())
 }
 
 #[test]
 fn a_socket_path_at_the_limit_is_handed_back() {
-    let Some(tag) = tag_for(SOCKET_PATH_MAX, "scoot.sock") else {
-        eprintln!("skipped -- TMPDIR is too long to build a 107-byte path in");
-        return;
-    };
-    let scratch = Scratch::new(&tag);
+    let scratch = scratch_for(SOCKET_PATH_MAX, "scoot.sock");
     let path = scratch.socket("scoot.sock");
     assert_eq!(path, scratch.0.join("scoot.sock"));
     assert_eq!(path.as_os_str().len(), SOCKET_PATH_MAX);
@@ -41,10 +38,20 @@ fn a_socket_path_past_the_limit_fails_at_once_naming_the_fix() {
 
 #[test]
 fn a_socket_path_one_byte_past_the_limit_fails() {
-    let Some(tag) = tag_for(SOCKET_PATH_MAX + 1, "scoot.sock") else {
-        eprintln!("skipped -- TMPDIR is too long to build a 108-byte path in");
-        return;
-    };
-    let scratch = Scratch::new(&tag);
+    let scratch = scratch_for(SOCKET_PATH_MAX + 1, "scoot.sock");
+    assert_eq!(scratch.0.join("scoot.sock").as_os_str().len(), 108);
     assert!(std::panic::catch_unwind(|| scratch.socket("scoot.sock")).is_err());
+}
+
+/// A screenshot of a sway session checks the Wayland socket's path too,
+/// instead of failing as a connect error that names no fix.
+#[test]
+fn a_screencopy_past_the_limit_fails_naming_the_fix() {
+    let scratch = scratch_for(SOCKET_PATH_MAX + 1, "wayland-1");
+    let session = Session::without_compositor(scratch, "wayland-1");
+    let shot = std::panic::AssertUnwindSafe(|| drop(session.screencopy("HEADLESS-1")));
+    let caught = std::panic::catch_unwind(shot).expect_err("nothing listens there");
+    let message = caught.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(message.contains("TMPDIR"), "{message}");
+    assert!(message.contains("wayland-1"), "{message}");
 }

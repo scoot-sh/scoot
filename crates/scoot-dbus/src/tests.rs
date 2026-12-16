@@ -392,6 +392,62 @@ fn setup_on_a_scripted_daemon_names_us() {
     assert!(!conn.dead());
 }
 
+/// A socket whose every read is interrupted by a signal once before it
+/// goes through.
+struct Interrupted {
+    stream: UnixStream,
+    interrupt: bool,
+}
+
+impl Read for Interrupted {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.interrupt = !self.interrupt;
+        if self.interrupt {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        self.stream.read(buf)
+    }
+}
+
+impl Write for Interrupted {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+/// A signal landing in any of the scripted daemon's reads (a debugger, a
+/// job-control stop) does not end the set-up.
+#[test]
+fn the_scripted_daemon_survives_interrupted_reads() {
+    let (client, stream) = UnixStream::pair().unwrap();
+    let server = std::thread::spawn(move || {
+        super::testdaemon::serve_setup_on(&mut Interrupted {
+            stream,
+            interrupt: false,
+        });
+    });
+    let conn = conn::setup(client);
+    server.join().expect("the daemon rode out every interrupt");
+    assert_eq!(conn.unwrap().unique(), ":1.7");
+}
+
+/// A client that hangs up before its `Hello` fails the scripted daemon
+/// instead of leaving it reading end-of-file forever.
+#[test]
+#[should_panic(expected = "the client hung up during set-up")]
+fn the_scripted_daemon_fails_when_the_client_hangs_up() {
+    let (mut client, mut daemon) = UnixStream::pair().unwrap();
+    client
+        .write_all(b"AUTH EXTERNAL\r\nDATA\r\nBEGIN\r\n")
+        .unwrap();
+    client.shutdown(std::net::Shutdown::Write).unwrap();
+    super::testdaemon::serve_setup(&mut daemon);
+}
+
 /// An abstract bus is dialled by name: a real `dbus-daemon` on an
 /// abstract socket answers the set-up like one on a path.
 #[test]

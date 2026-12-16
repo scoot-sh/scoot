@@ -143,28 +143,34 @@ fn the_compositor_going_away_ends_the_daemon_with_an_error() {
     assert!(!session.socket().exists());
 }
 
-/// SIGTERM, SIGINT and SIGHUP keep their default action: the daemon dies
-/// at once and its socket file stays. That must be harmless: the kernel
-/// drops the lock with the process, clients meanwhile report "not running"
-/// (connect gets ECONNREFUSED), and the next daemon replaces the file.
+/// SIGTERM, SIGINT and SIGHUP stop the daemon the way `kill` does. SIGKILL
+/// ends it at once and its socket file stays, which must be harmless: the
+/// kernel drops the lock with the process, clients meanwhile report "not
+/// running" (connect gets ECONNREFUSED), and the next daemon replaces the
+/// file.
 #[test]
-fn a_signal_kills_the_daemon_and_the_next_one_replaces_its_socket() {
+fn a_signal_stops_the_daemon_and_the_next_one_can_start() {
     let Some(session) = Session::start("signals") else {
         return;
     };
     let lock = session
         .runtime_dir()
         .join(format!("scootbg-{}.lock", session.wayland_display));
-    for sig in [Signal::TERM, Signal::INT, Signal::HUP] {
+    for sig in [Signal::TERM, Signal::INT, Signal::HUP, Signal::KILL] {
         let mut daemon = session.daemon();
         signal(&daemon, sig);
         let status = wait_exit(&mut daemon);
-        assert_eq!(
-            std::os::unix::process::ExitStatusExt::signal(&status),
-            Some(sig.as_raw()),
-            "{sig:?}: {status}"
-        );
-        assert!(is_socket(&session.socket()), "{sig:?}: socket file gone");
+        if sig == Signal::KILL {
+            assert_eq!(
+                std::os::unix::process::ExitStatusExt::signal(&status),
+                Some(sig.as_raw()),
+                "{status}"
+            );
+            assert!(is_socket(&session.socket()), "{sig:?}: socket file gone");
+        } else {
+            assert_eq!(status.code(), Some(0), "{sig:?}: {status}");
+            assert!(!session.socket().exists(), "{sig:?}: socket file left");
+        }
         assert!(!common::answers(&session.socket()));
         let file = std::fs::OpenOptions::new().write(true).open(&lock).unwrap();
         rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)

@@ -42,10 +42,10 @@ pub fn scootbg_bin() -> PathBuf {
 ///
 /// `cargo test` (unlike nextest) does not sanitize signal dispositions, so a
 /// detached session would otherwise leave a daemon ignoring the signal the
-/// test then sends and hang `a_signal_kills_the_daemon...`: `&` with job
+/// test then sends and hang `a_signal_stops_the_daemon...`: `&` with job
 /// control off ignores SIGINT/SIGQUIT (the ticket's observed `SigIgn`
 /// `...1006`), while `nohup`/detached also ignores SIGHUP. The test controls
-/// its own premise here; the daemon itself keeps default dispositions, and
+/// its own premise here; the daemon leaves an ignored signal ignored, and
 /// SIGPIPE stays ignored (the Rust runtime's pipe behavior) while SIGTERM is
 /// untouched (never ignored detached).
 fn reset_hup_int_quit(command: &mut Command) {
@@ -457,6 +457,7 @@ impl Session {
             .env_remove("WAYLAND_DEBUG")
             .env_remove("SCOOTBG_DEBUG_PATH")
             .env_remove("SCOOTBG_DEBUG_NO_FRACTIONAL_SCALE")
+            .env_remove("SCOOTBG_DEBUG_HOLD_SAVES")
             .stdin(Stdio::null());
         command
     }
@@ -583,6 +584,13 @@ impl Session {
             let _ = compositor.kill();
             let _ = compositor.wait();
         }
+    }
+
+    /// Sends `number` to the compositor: SIGSTOP leaves every client
+    /// waiting for it until SIGCONT (or the session's end, which SIGKILLs
+    /// it).
+    pub fn signal_compositor(&self, number: rustix::process::Signal) {
+        signal(self.compositor.as_ref().unwrap(), number);
     }
 
     /// The `scoot` control socket (a scoot session only).

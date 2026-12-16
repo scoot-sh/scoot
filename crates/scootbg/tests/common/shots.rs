@@ -25,7 +25,7 @@ use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_frame_v1::{
 };
 use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
 
-use super::{PATIENCE, Session};
+use super::{PATIENCE, Scratch, Session};
 
 /// An RGB image.
 pub struct Shot {
@@ -95,6 +95,18 @@ pub fn rgb(hex: &str) -> [u8; 3] {
 }
 
 impl Session {
+    /// A session with no compositor behind it, for the tests of what the
+    /// harness does before it connects.
+    pub fn without_compositor(scratch: Scratch, wayland_display: &str) -> Self {
+        Self {
+            state_home: scratch.0.join("state"),
+            scratch,
+            compositor: None,
+            wayland_display: wayland_display.to_owned(),
+            sway_ipc: None,
+        }
+    }
+
     /// scoot output `id`'s pixels (1 is the first), without the pointer.
     pub fn scoot_screenshot(&self, id: u64) -> Shot {
         let reply = self.scoot_ipc(&format!(
@@ -110,7 +122,7 @@ impl Session {
     /// The pixels of the output named `name`, through wlr-screencopy (a
     /// sway session).
     pub fn screencopy(&self, name: &str) -> Shot {
-        screencopy(&self.runtime_dir().join(&self.wayland_display), name)
+        screencopy(&self.scratch.socket(&self.wayland_display), name)
     }
 }
 

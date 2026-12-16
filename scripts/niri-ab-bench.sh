@@ -216,7 +216,7 @@ paced() {
     echo "$n"
 }
 
-png_done() { [ -s "$1" ] && tail -c 12 "$1" | grep -q IEND; }
+png_done() { [ -s "$1" ] && grep -q IEND <(tail -c 12 "$1"); }
 
 run_session() { # round variant
     local round=$1 v=$2 dir="$OUT/r$1-$2" cmd kind
