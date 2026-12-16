@@ -300,6 +300,24 @@ class Gate(unittest.TestCase):
         self.assertEqual(result.stdout.count(f"tests: scripts/{test}"), 1, result.stdout)
         self.assertEqual(self.calls().count(test), 1)
 
+    def test_the_advisory_scripts_tests_run_when_it_or_its_recorded_reports_change(self):
+        test = "test_advisory_issue.py"
+        (self.repo / "scripts" / test).write_text(
+            f"open({str(self.log)!r}, 'a').write({test!r} + '\\n')\n")
+        commit(self.repo, "ci(ci): the test")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        base = git(self.repo, "rev-parse", "HEAD").strip()
+        for path, runs in (("scripts/advisory-issue", True),
+                           ("scripts/testdata/advisory-issue/failing.json", True),
+                           ("scripts/testdata/advisory-issue-notes.json", False),
+                           ("scripts/testdata/other/failing.json", False)):
+            with self.subTest(path=path):
+                git(self.repo, "reset", "-q", "--hard", base)
+                self.log.write_text("")
+                self.change(path)
+                self.assertEqual(self.gate().returncode, 0)
+                self.assertEqual(self.calls().count(test), int(runs))
+
     def test_quick_skips_the_check_scripts_own_tests_but_runs_the_checks(self):
         for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py"):
             (self.repo / "scripts" / test).write_text(
