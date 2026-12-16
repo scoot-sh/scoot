@@ -170,12 +170,18 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.deps != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      # The check step's own outcome, not the job's: a runner or Nix
+      # failure before it leaves this empty, and advisory-issue then does
+      # nothing rather than report an advisory that was never checked.
+      check: ${{ steps.check.outcome }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
       - name: cargo deny check advisories
+        id: check
         shell: nix develop --command bash -euo pipefail {0}
         run: |
           failed=0
@@ -186,12 +192,75 @@ jobs:
           done
           exit "$failed"
 
+      # For advisory-issue below, on a failed scheduled or dispatched run on
+      # main only: the same checks again as JSON, offline against the
+      # advisory DB the step above fetched, so its log stays human-readable.
+      # One report per manifest, `/` written as `__`. continue-on-error: the
+      # job has already failed on the check; this must not add a failure of
+      # its own or hide that one.
+      - name: Record the advisories as JSON
+        if: ${{ failure() && steps.check.outcome == 'failure' && github.repository == 'scoot-sh/scoot' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        shell: nix develop --command bash -euo pipefail {0}
+        run: |
+          mkdir -p "$RUNNER_TEMP/advisory-reports"
+          for manifest in Cargo.toml crates/*/fuzz/Cargo.toml; do
+            cargo deny --format json --offline --locked --manifest-path "$manifest" check advisories \
+              2>"$RUNNER_TEMP/advisory-reports/${manifest//\//__}.json" || true
+          done
+
+      - name: Upload the advisory reports
+        if: ${{ failure() && steps.check.outcome == 'failure' && github.repository == 'scoot-sh/scoot' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: advisory-reports
+          path: ${{ runner.temp }}/advisory-reports/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The tracking issue for the advisory check (scripts/advisory-issue): a
+  # failure opens a labelled scoot-sh/scoot issue listing each advisory
+  # and linking the run, or updates the one already open; a pass closes
+  # it. Only the weekly schedule and dispatches on main in scoot-sh/scoot
+  # reach it: never a PR, the merge queue, a push, release-plz's dispatch
+  # on its release branch, or a fork. Its own job so that `issues: write`
+  # never reaches the job that runs Nix and cargo-deny, and so a failure
+  # here cannot change the advisories job's result. Not in packaging-ok.
+  advisory-issue:
+    name: Advisory tracking issue
+    needs: advisories
+    if: ${{ !cancelled() && (needs.advisories.outputs.check == 'success' || needs.advisories.outputs.check == 'failure') && github.repository == 'scoot-sh/scoot' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the advisory reports
+        if: ${{ needs.advisories.outputs.check == 'failure' }}
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: advisory-reports
+          path: ${{ runner.temp }}/advisory-reports
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ needs.advisories.outputs.check }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/advisory-issue --outcome "$OUTCOME" --reports "$RUNNER_TEMP/advisory-reports" --run-url "$RUN_URL"
+
   # The required check for dependency policy (the merge queue's ruleset
   # requires it next to ci.yml's `ci-ok`). It always runs and passes only
   # when the vendor and license gates passed or were skipped as unrelated.
   # `advisories` is left out on purpose: a new RustSec advisory appears
   # without any repo change and must not freeze every merge; it stays a
-  # visible red on PRs and on the weekly schedule.
+  # visible red on PRs and on the weekly schedule, where advisory-issue
+  # also opens a tracking issue.
   packaging-ok:
     name: packaging-ok
     if: always()
