@@ -36,14 +36,16 @@
   Linear URL, never a bare key. `PR #NNN` history only warns.
 - scoot-core stays platform-independent: no dependencies but the
   allowlist, and no std::fs, std::net, std::process, std::thread, wayland
-  or smithay outside its tests.
+  or smithay outside its tests; nor may it rename or glob-import std, which
+  would hide them.
 - Every git dependency is a scoot-sh fork with a rev, recorded in
-  dev/forks.md and keyed at that rev in flake.nix's outputHashes.
+  its dev/forks.md table row and keyed at that rev in flake.nix's outputHashes.
 - Every ci.yml job but changes, repo-rules and ci-ok has an `if:`.
 - Every top-level dev/*.md and .claude/ file is linked from CLAUDE.md,
   dev/README.md, an agent or a skill. Agents and skills themselves are
   exempt: Claude Code lists them to every session.
-- The paths, skills, agents and tests CLAUDE.md and .claude/ cite exist.
+- The paths, skills, agents and tests that CLAUDE.md, .claude/,
+  dev/README.md and dev/agent-pitfalls.md cite exist.
 - The docs site and the lab declare `platforms = [ "x86_64-linux" ];`: the
   pnpm deps hash differs on aarch64 and Darwin.
 
@@ -88,7 +90,17 @@ FREE_ONLY_PATH = re.compile(r"(?<![\w/.-])(?:\./)?((?:site|lab)/[\w./*-]+)")
 
 # Test files: integration tests and the crates' `tests.rs` / `tests/` modules.
 TEST_FILE = re.compile(r"(?:^|/)tests(?:/.*)?\.rs$")
-FN_START = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|const|unsafe)\s+)*fn\s+(\w+)")
+FN_ITEM = re.compile(r"\bfn\s+(\$?\w+)")
+BRACKET_OR_SEMICOLON = re.compile(r"[()\[\]{};]")
+BRACKET_OR_COMMA = re.compile(r"[()\[\]{},]")
+# A Rust comment, or a string or character literal. A lifetime is neither:
+# no quote follows its first character.
+RUST_COMMENT_OR_LITERAL = re.compile(
+    r"//[^\n]*|/\*.*?\*/"
+    r'|\b[bc]?r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
+    r"|'(?:\\.[^'\n]*|[^'\\\n])'",
+    re.DOTALL,
+)
 # Calls that write a file, and which argument names it.
 WRITE_CALLS = (
     (re.compile(r"\bfs::write\("), 0),
@@ -108,8 +120,6 @@ TEST_EXECUTABLE_ALLOWED = {
     # Pins the hazard itself: it must hold its own write descriptor.
     ("crates/scoot-rt/src/test_support/tests.rs",
      "a_script_whose_write_descriptor_a_child_holds_is_text_file_busy"),
-    # Stubs for the PATH scan, which reads their mode and never runs them.
-    ("crates/scootlaunch/src/run/tests.rs", "write_exe"),
 }
 
 # An absolute home directory, bare or in a file:// URL (with or without a
@@ -158,8 +168,9 @@ DESCRIPTION_LINE = re.compile(r"^\s*description\s*=")
 # sits under a cli/ or help/ module.
 HELP_SOURCE = re.compile(r"^crates/[^/]+/src/(?:(?:.*/)?(?:cli|help|main)\.rs|(?:.*/)?(?:cli|help)/.*\.rs)$")
 # ...and any other crate source that defines help text as a `*USAGE*` or
-# `*HELP*` string constant (`scoot look`'s LOOK_USAGE, for one).
-HELP_CONST = re.compile(r"\bconst\s+[A-Z_]*(?:USAGE|HELP)[A-Z_]*\s*:\s*&(?:'static\s+)?str\b")
+# `*HELP*` constant or static, a string or a list of them (`scoot look`'s
+# LOOK_USAGE, for one).
+HELP_CONST = re.compile(r"\b(?:const|static)\s+[A-Z_]*(?:USAGE|HELP)[A-Z_]*\s*:[^=;]*\bstr\b")
 CRATE_SOURCE = re.compile(r"^crates/[^/]+/src/.*\.rs$")
 ANY_TEST_FILE = re.compile(r"(?:^|/|_)tests?(?:/.*)?\.rs$")
 
@@ -182,9 +193,21 @@ CORE_FORBIDDEN = re.compile(
 # A grouped import, matched over the whole file: rustfmt splits a long one
 # across lines (`use std::{\n    fs,\n};`).
 CORE_FORBIDDEN_GROUP = re.compile(r"\bstd::\{[^;]*?\b(?:fs|net|process|thread)\b")
+# `std as s`, `std::{self as s}` or `std::*`, after which `s::fs` or a bare
+# `fs` is std's. `std::{fmt::{self as f}}` renames only fmt.
+CORE_STD_RENAMED = re.compile(
+    r"\bstd\s+as\b|\bstd::\*|\bstd::\{(?:[^;{}]|\{[^{}]*\})*?\bself\s+as\b"
+)
 INLINE_TEST_MODULE = re.compile(r"^\s*#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{", re.MULTILINE)
 
 FORK_ORG = "https://github.com/scoot-sh/"
+# A row of dev/forks.md's table of forks: the fork its first cell names, and
+# the rest, which says `rev <hash>` for the pin.
+FORK_ROW = re.compile(r"^\|[^|]*\bscoot-sh/([\w.-]+)[^|]*\|(.*)$", re.MULTILINE)
+PINNED_REV = re.compile(r"\brev `([0-9a-f]{8,40})`")
+
+# A job's line in ci.yml, two spaces deep.
+JOB_HEADER = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
 
 ALWAYS_RUN_JOBS = frozenset(("changes", "repo-rules", "ci-ok"))
 
@@ -209,17 +232,21 @@ LINK_EXEMPT = frozenset((
 # files are reached only through a link.
 LINK_ENTRY_POINT = re.compile(r"^\.claude/(?:agents/[^/]+\.md|skills/[^/]+/SKILL\.md)$")
 
-# What CLAUDE.md and .claude/ cite.
-CITING_DOCS = re.compile(r"^(?:CLAUDE\.md|\.claude/.+\.md)$")
+# The docs that hold rules for agents; the names they cite must exist.
+CITING_DOCS = re.compile(r"^(?:CLAUDE\.md|\.claude/.+\.md|dev/(?:README|agent-pitfalls)\.md)$")
 BACKTICKED = re.compile(r"`([^`\n]+)`")
 MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^\s*```")
-NOT_A_REPO_PATH = re.compile(r"^(?:[/~$#-]|\.#|[a-z+]+://)|[<>{}=\s]|://")
+# `result/` is a Nix build's output; `./` and `../` alone name no file.
+NOT_A_REPO_PATH = re.compile(r"^(?:[/~$#-]|\.#|[a-z+]+://|(?:\./)?result/|\.\.?/$)|[<>{}=\s]|://")
 RUST_ITEM_PATH = re.compile(r"(?:[a-z_][a-z0-9_]*::)+([a-z][a-z0-9]*_[a-z0-9_]+)")
 SKILL_CITE = re.compile(r"`([\w:-]+)`\s+skill\b|\bskill\s+`([\w:-]+)`")
 ROLE_NAME = re.compile(r"scoot-[a-z]+(?:-[a-z]+)*")
 # Cited names that are not in this repository, by the file that cites them.
-CITED_UNCHECKED = frozenset()
+CITED_UNCHECKED = frozenset((
+    # A derivation fetchPnpmDeps names after the lab's package.
+    ("dev/README.md", "scoot-design-lab-pnpm-deps"),
+))
 
 # The pnpm deps hash differs off x86_64-linux (dev/README.md), so these build
 # only there.
@@ -301,7 +328,7 @@ def workflow_jobs(text):
             in_jobs = True
             continue
         if in_jobs:
-            match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+            match = JOB_HEADER.match(line)
             if match:
                 jobs.append(match.group(1))
             elif line and not line.startswith((" ", "#")):
@@ -309,13 +336,22 @@ def workflow_jobs(text):
     return jobs
 
 
+def job_lines(text, job):
+    """The lines under `job`'s header, to the next job or the end of `jobs`."""
+    inside = False
+    for line in text.splitlines():
+        header = JOB_HEADER.match(line)
+        if inside and (header or re.match(r"^ {0,2}[^\s#]", line)):
+            return
+        if inside:
+            yield line
+        elif header and header.group(1) == job:
+            inside = True
+
+
 def job_needs(text, job):
-    lines = text.splitlines()
-    start = lines.index(f"  {job}:")
     needs, in_needs = [], False
-    for line in lines[start + 1:]:
-        if re.match(r"^  [A-Za-z0-9_-]+:\s*$", line):
-            break
+    for line in job_lines(text, job):
         if re.match(r"^    needs:\s*$", line):
             in_needs = True
             continue
@@ -371,33 +407,39 @@ def check_notice_licenses(root, paths):
             )
 
 
-def call_args(text, start):
-    """The top-level arguments of the call whose `(` ends just before `start`."""
-    args, depth, current, i = [], 0, [], start
-    while i < len(text):
-        c = text[i]
-        if c == '"':
-            end = text.find('"', i + 1)
-            while end != -1 and text[end - 1] == "\\":
-                end = text.find('"', end + 1)
-            end = len(text) - 1 if end == -1 else end
-            current.append(text[i:end + 1])
-            i = end + 1
-            continue
+def blank(text):
+    return re.sub(r"[^\n]", " ", text)
+
+
+def mask_rust(text, literals=True):
+    """Rust source with its comments, and its string and character literals
+    unless `literals` is False, turned to spaces. Every offset and line
+    number stays. A nested block comment ends at its first `*/`."""
+    def mask(match):
+        found = match.group()
+        return blank(found) if literals or found.startswith("/") else found
+    return RUST_COMMENT_OR_LITERAL.sub(mask, text)
+
+
+def call_args(masked, code, start):
+    """The top-level arguments, as `code` spells them, of the call whose `(`
+    ends just before `start`. `masked` is `code` with its literals blanked."""
+    args, depth, first = [], 0, start
+    for match in BRACKET_OR_COMMA.finditer(masked, start):
+        c, i = match.group(), match.start()
         if c in "([{":
             depth += 1
-        elif c in ")]}":
+        elif c == ",":
             if depth == 0:
-                break
+                args.append(code[first:i])
+                first = i + 1
+        elif depth == 0:
+            break
+        else:
             depth -= 1
-        elif c == "," and depth == 0:
-            args.append("".join(current))
-            current = []
-            i += 1
-            continue
-        current.append(c)
-        i += 1
-    args.append("".join(current))
+    else:
+        i = len(code)
+    args.append(code[first:i])
     return [re.sub(r"\s+", "", a) for a in args]
 
 
@@ -429,34 +471,47 @@ def executable_mode(mode, body):
     return False
 
 
-def functions(text):
-    """Each function as (name, first line number, body), the body running
-    to the next function's first line."""
-    lines = text.splitlines()
-    starts = [(n, m.group(1)) for n, line in enumerate(lines) if (m := FN_START.match(line))]
-    for i, (n, name) in enumerate(starts):
-        end = starts[i + 1][0] if i + 1 < len(starts) else len(lines)
-        yield name, n + 1, "\n".join(lines[n:end])
+def functions(masked):
+    """Each function's name and span, from its `fn` to the brace that closes
+    its body, or to the `;` that ends one with no body."""
+    for item in FN_ITEM.finditer(masked):
+        depth, end = 0, len(masked)
+        for match in BRACKET_OR_SEMICOLON.finditer(masked, item.end()):
+            c = match.group()
+            depth += (c in "([{") - (c in ")]}")
+            if depth <= 0 and c in "};":
+                end = match.end()
+                break
+        yield item.group(1), item.start(), end
 
 
-def chmods_of_written_files(body):
-    """The offsets of chmod calls that give a file this body wrote an
-    execute bit."""
+def own_text(text, start, end, spans):
+    """text[start:end] with the functions nested in it blanked."""
+    own = text[start:end]
+    for _, first, last in spans:
+        if start < first and last <= end:
+            own = own[:first - start] + blank(text[first:last]) + own[last - start:]
+    return own
+
+
+def chmods_of_written_files(body, code):
+    """The offsets of chmod calls that give a file this function wrote an
+    execute bit. `body` is `code` with its literals blanked."""
     written = set()
     for call, index in WRITE_CALLS:
         for match in call.finditer(body):
-            args = call_args(body, match.end())
+            args = call_args(body, code, match.end())
             if len(args) > index:
                 written.add(target(args[index]))
     handles = set(FILE_HANDLE.findall(body))
     loops = {}
     for match in FOR_OVER_ARRAY.finditer(body):
         loops.setdefault(match.group(1), set()).update(
-            target(a) for a in call_args(body, match.end())
+            target(a) for a in call_args(body, code, match.end())
         )
     for match in CHMOD_CALL.finditer(body):
         receiver = match.group(1)
-        args = call_args(body, match.end())
+        args = call_args(body, code, match.end())
         if receiver:
             if receiver in handles and executable_mode(args[0], body):
                 yield match.start()
@@ -468,16 +523,21 @@ def chmods_of_written_files(body):
 
 def check_test_executables(root, paths):
     for path in paths:
-        if not path.endswith(".rs") or not TEST_FILE.search(path):
+        if not TEST_FILE.search(path):
             continue
         text = read_text(root, path) or ""
         if "set_permissions" not in text:
             continue
-        for name, first, body in functions(text):
-            if NOT_RUN in body or (path, name) in TEST_EXECUTABLE_ALLOWED:
+        code, masked = mask_rust(text, literals=False), mask_rust(text)
+        spans = list(functions(masked))
+        for name, start, end in spans:
+            if "set_permissions" not in masked[start:end] or (path, name) in TEST_EXECUTABLE_ALLOWED:
                 continue
-            for offset in chmods_of_written_files(body):
-                line = first + body.count("\n", 0, offset)
+            if NOT_RUN in own_text(text, start, end, spans):
+                continue
+            body, body_code = (own_text(t, start, end, spans) for t in (masked, code))
+            for offset in chmods_of_written_files(body, body_code):
+                line = text.count("\n", 0, start + offset) + 1
                 yield (
                     f"{path}:{line}: `{name}` writes a file and chmods it executable; "
                     "write it with scoot_rt::test_support::write_executable, or one-process "
@@ -604,11 +664,11 @@ def dependency_tables(manifest):
 
 
 def code_lines(text):
-    """A Rust file's lines with `//` comments and every inline
+    """A Rust file's lines with comments, literals and every inline
     `#[cfg(test)]` module blanked, so line numbers stay. A module whose
     braces never close is left in: the check errs toward a false alarm."""
-    lines = [line.split("//", 1)[0] for line in text.splitlines()]
-    code = "\n".join(lines)
+    code = mask_rust(text)
+    lines = code.split("\n")
     for module in INLINE_TEST_MODULE.finditer(code):
         depth = 0
         for i in range(module.end() - 1, len(code)):
@@ -627,9 +687,8 @@ def check_core_platform(root, paths):
         return
     try:
         manifest = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as err:
-        yield f"{CORE_MANIFEST}: not valid TOML ({err})"
-        return
+    except tomllib.TOMLDecodeError:
+        manifest = {}  # check_forks parses every Cargo.toml and reports it
     for table in dependency_tables(manifest):
         for name in sorted(set(table) - CORE_DEPENDENCIES_ALLOWED):
             yield (
@@ -649,6 +708,12 @@ def check_core_platform(root, paths):
                 f"{path}:{n}: scoot-core does no I/O, threads, processes or "
                 "Wayland; do it in the compositor and pass the result in"
             )
+        for m in CORE_STD_RENAMED.finditer(code):
+            n = code.count("\n", 0, m.start()) + 1
+            yield (
+                f"{path}:{n}: import std's modules by name; a renamed or "
+                "glob-imported std hides std::fs and the like from this check"
+            )
 
 
 def git_dependencies(table, name=None):
@@ -662,7 +727,9 @@ def git_dependencies(table, name=None):
 
 
 def check_forks(root, paths):
-    forks = read_text(root, "dev/forks.md") or ""
+    recorded = {}
+    for repo, row in FORK_ROW.findall(read_text(root, "dev/forks.md") or ""):
+        recorded.setdefault(repo, []).extend(PINNED_REV.findall(row))
     flake = read_text(root, "flake.nix") or ""
     for path in paths:
         if path.rsplit("/", 1)[-1] != "Cargo.toml":
@@ -681,19 +748,10 @@ def check_forks(root, paths):
             if not rev:
                 yield f"{where} names no rev; pin the fork to a full commit rev"
                 continue
-            if rev[:8] not in forks:
-                yield f"{where} is at rev {rev[:8]}, which dev/forks.md does not record"
+            if not any(rev.startswith(r) for r in recorded.get(url.removeprefix(FORK_ORG), ())):
+                yield f"{where} is at rev {rev[:8]}, which the fork's table row in dev/forks.md does not record"
             if f'"git+{spec["git"]}?rev={rev}#{rev}"' not in flake:
                 yield f"{where} is at rev {rev[:8]}, which flake.nix's outputHashes has no key for"
-
-
-def job_lines(text, job):
-    lines = text.splitlines()
-    start = lines.index(f"  {job}:")
-    for line in lines[start + 1:]:
-        if re.match(r"^  \S", line) or (line and not line.startswith(" ")):
-            break
-        yield line
 
 
 def check_ci_conditions(root):
@@ -871,7 +929,11 @@ def main():
         for problem in found:
             print(problem)
         sys.exit(1 if found else 0)
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+    args = sys.argv[1:] or ["."]
+    if len(args) > 1 or not Path(args[0]).is_dir():
+        print(__doc__[__doc__.index("Usage:"):], end="", file=sys.stderr)
+        sys.exit(2)
+    root = Path(args[0]).resolve()
     found = list(problems(root))
     for problem in found:
         print(problem)

@@ -9,6 +9,8 @@ fn scratch(tag: &str) -> tempfile::TempDir {
 }
 
 fn write_exe(dir: &Path, name: &str) {
+    // The PATH scan only reads the file's mode.
+    // repo-rules: not-run
     let path = dir.join(name);
     std::fs::write(&path, b"#!/bin/sh\n").expect("a stub writes");
     let mut perms = std::fs::metadata(&path)
