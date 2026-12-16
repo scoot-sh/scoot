@@ -91,6 +91,7 @@ SELF_TESTS = {
     "scripts/check-release-plz-crates": "scripts/test_check_release_plz_crates.py",
     "scripts/pre-push": "scripts/test_pre_push.py",
     "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
+    "scripts/pre-push-claude-hook.py": "scripts/test_pre_push_claude_hook.py",
     "scripts/clippy-features": "scripts/test_clippy_features.py",
 }
 
@@ -293,8 +294,9 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
 
     if quick:
         return steps
-    for script, test in SELF_TESTS.items():
-        if (script in paths or test in paths) and (root / test).is_file():
+    for test in dict.fromkeys(SELF_TESTS.values()):
+        scripts = [s for s, t in SELF_TESTS.items() if t == test]
+        if any(p in paths for p in [*scripts, test]) and (root / test).is_file():
             steps.append(Step(f"tests: {test}", lambda t=test: run(py + [t], root)))
     return steps
 

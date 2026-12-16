@@ -85,7 +85,7 @@ class Hook(unittest.TestCase):
         if sleep is not None:
             (self.state / "gate.sleep").write_text(str(sleep))
 
-    def hook(self, command=None, cwd=None, payload=None, raw=None, flags=("-S",)):
+    def hook(self, command=None, cwd=None, payload=None, raw=None, env=None):
         if raw is None:
             if payload is None:
                 payload = {
@@ -94,8 +94,8 @@ class Hook(unittest.TestCase):
                     "tool_input": {"command": command, "description": "run it"},
                 }
             raw = json.dumps(payload)
-        return subprocess.run([sys.executable, *flags, str(HOOK)], input=raw,
-                              capture_output=True, text=True, env=self.env, timeout=60)
+        return subprocess.run([str(HOOK)], input=raw, capture_output=True, text=True,
+                              env=env or self.env, timeout=60)
 
     def gate_runs(self):
         log = self.state / "gate.log"
@@ -139,6 +139,8 @@ class Hook(unittest.TestCase):
             "(git push)",
             "git --no-pager push",
             "git -c push.default=current push",
+            "echo a#b && git push",
+            "git push # comment",
             "git push --dry-run",
             "bash -c 'git push'",
             "sh -c \"cd sub && git push\"",
@@ -153,6 +155,8 @@ class Hook(unittest.TestCase):
         self.assert_gated("cd sub && cd dir && git push", where=self.repo)
         self.assert_gated(f"cd {self.other}; git push", where=self.other)
         self.assert_gated("git push", where=self.other, cwd=self.other / "scripts")
+        self.env["SCOOT_TEST_WORKTREE"] = str(self.other)
+        self.assert_gated('cd "$SCOOT_TEST_WORKTREE" && git push', where=self.other)
 
     def test_pushes_in_two_checkouts_run_both_gates(self):
         result = self.hook(f"git push && git -C {self.other} push")
@@ -190,17 +194,23 @@ class Hook(unittest.TestCase):
 
     # -- everything else passes at once --------------------------------------
 
-    def test_commands_without_push_pass_with_no_git_no_gate_and_no_parsing(self):
-        for command in ("cargo build --workspace", "git status", "ls -la", ""):
+    def test_commands_without_push_pass_before_python_git_or_the_gate_start(self):
+        # Most Bash commands: the shell front end answers alone. A python3
+        # on PATH that logs proves Python never starts.
+        quiet = Path(self.tmp.name) / "quiet-bin"
+        executable(quiet / "python3", f'#!/bin/sh\necho "python3 $*" >>"{self.state}/python.log"\n')
+        env = dict(self.env, PATH=f"{quiet}{os.pathsep}{self.env['PATH']}")
+        for command in ("cargo build --workspace", "git status", "ls -la", "", "git commit -m 'Push'"):
             with self.subTest(command=command):
-                result = self.hook(command, flags=("-S", "-X", "importtime"))
+                result = self.hook(command, env=env)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                imported = {line.split("|")[-1].strip() for line in result.stderr.splitlines()
-                            if line.startswith("import time:")}
-                for heavy in ("json", "shlex", "subprocess", "os"):
-                    self.assertNotIn(heavy, imported, f"{command!r} imported {heavy}")
+                self.assertEqual(result.stdout + result.stderr, "")
+        self.assertFalse((self.state / "python.log").exists())
         self.assertEqual(self.gate_runs(), [])
         self.assertEqual(self.git_calls(), [])
+        # The same python3 stub does see a command that holds "push".
+        self.hook("git push", env=env)
+        self.assertTrue((self.state / "python.log").exists())
 
     def test_commands_that_only_mention_push_pass_without_the_gate(self):
         for command in (
@@ -214,6 +224,7 @@ class Hook(unittest.TestCase):
             "cat <<'EOF'\ngit push\nEOF",
             "rg push",
             "pushd /tmp",
+            "# git push once this passes\ncargo test",
         ):
             with self.subTest(command=command):
                 self.assert_passed_through(command)
@@ -293,6 +304,8 @@ class Hook(unittest.TestCase):
                 ["--next-subject", "ci(ci): heredoc"],
             'git commit --amend -m "fix(scoot): amended" && git push':
                 ["--amended-subject", "fix(scoot): amended"],
+            'git commit -m "fix(scoot): here" && git -C sub/dir push':
+                ["--next-subject", "fix(scoot): here"],
         }
         for command, expected in cases.items():
             with self.subTest(command=command):
@@ -304,6 +317,7 @@ class Hook(unittest.TestCase):
 
     def test_a_commit_after_the_push_or_without_a_message_is_not_passed(self):
         for command in ('git push && git commit -m "fix: later"', "git commit && git push",
+                        f'git -C {self.other} commit -m "fix: elsewhere" && git push',
                         "git commit --amend --no-edit && git push"):
             with self.subTest(command=command):
                 self.hook(command)
@@ -316,14 +330,23 @@ class Hook(unittest.TestCase):
         self.hook("SCOOT_PR_TITLE='fix(scoot): the title' git push")
         self.assertIn("--title fix(scoot): the title", self.gate_runs()[0])
 
-    # -- how Claude Code runs it ----------------------------------------------
+    # -- the front end never blocks by accident -----------------------------
 
-    def test_it_runs_directly_by_its_shebang(self):
-        result = subprocess.run([str(HOOK)], input=json.dumps(
+    def test_a_missing_python_body_fails_open_not_blocked(self):
+        # python3 exits 2 on a missing script, and 2 would block: the front
+        # end checks first.
+        front = Path(self.tmp.name) / "lonely" / "pre-push-claude-hook"
+        executable(front, HOOK.read_text())
+        result = subprocess.run([str(front)], input=json.dumps(
             {"tool_name": "Bash", "cwd": str(self.repo), "tool_input": {"command": "git push"}}),
             capture_output=True, text=True, env=self.env, timeout=60)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(self.gate_runs()), 1)
+        self.assert_fails_open(result, "pre-push-claude-hook.py")
+
+    def test_a_python_that_dies_fails_open(self):
+        broken = Path(self.tmp.name) / "broken-bin"
+        executable(broken / "python3", "#!/bin/sh\nkill -9 $$\n")
+        env = dict(self.env, PATH=f"{broken}{os.pathsep}{self.env['PATH']}")
+        self.assert_fails_open(self.hook("git push", env=env), "python3 exited 137")
 
 
 if __name__ == "__main__":

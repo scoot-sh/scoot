@@ -606,7 +606,7 @@ jobs:
                 # so a change to them alone runs nothing more. The same for
                 # the feature-matrix script's tests.
                 scripts/pre-push | scripts/test_pre_push.py | scripts/test_clippy_features.py) ;;
-                scripts/pre-push-claude-hook | scripts/test_pre_push_claude_hook.py) ;;
+                scripts/pre-push-claude-hook | scripts/pre-push-claude-hook.py | scripts/test_pre_push_claude_hook.py) ;;
                 # The feature-matrix script: the jobs that call it
                 # (scripts/check-ci-filters.py finds them).
                 scripts/clippy-features)

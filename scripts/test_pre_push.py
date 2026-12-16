@@ -290,6 +290,16 @@ class Gate(unittest.TestCase):
                 self.gate()
                 self.assertIn(call, " ".join(self.calls()))
 
+    def test_a_test_shared_by_two_changed_scripts_runs_once(self):
+        test = "test_pre_push_claude_hook.py"
+        (self.repo / "scripts" / test).write_text(
+            f"open({str(self.log)!r}, 'a').write({test!r} + '\\n')\n")
+        self.change("scripts/pre-push-claude-hook", "#!/bin/sh\n", subject="ci(ci): change")
+        self.change("scripts/pre-push-claude-hook.py", "\n", subject="ci(ci): change")
+        result = self.gate()
+        self.assertEqual(result.stdout.count(f"tests: scripts/{test}"), 1, result.stdout)
+        self.assertEqual(self.calls().count(test), 1)
+
     def test_quick_skips_the_check_scripts_own_tests_but_runs_the_checks(self):
         for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py"):
             (self.repo / "scripts" / test).write_text(
