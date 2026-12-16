@@ -114,7 +114,7 @@ For a crate ci.yml lints with `scripts/clippy-features`, run
 `devenv shell -- scripts/clippy-features <pkg>` to lint every feature set
 as CI does; leave scootbar's ~40 builds to CI.
 
-Run `scripts/pre-push` before every push (or `--install-hook`): the quick mechanical checks (`dev/README.md`).
+Run `scripts/pre-push` before every push (or `--install-hook`): the quick mechanical checks (`dev/README.md`). Where `.claude/settings.json` has the `scripts/pre-push-claude-hook` hook, an agent's `git push` runs it first.
 
 - **nextest is the runner** (user, 2026-09-19). CI's gated one-process
   `cargo test` pass runs in the merge queue (for the changed packages), on

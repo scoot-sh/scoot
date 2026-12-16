@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the cheap, mechanical CI checks on this branch before it is pushed.
 
-    scripts/pre-push [--base REF] [--title TITLE]
+    scripts/pre-push [--base REF] [--title TITLE] [--quick]
     scripts/pre-push --install-hook
 
 Each step runs only when the files it guards changed since the merge base
@@ -26,7 +26,9 @@ files, and the steps run side by side, so a push waits seconds:
 - release-plz crates: scripts/check-release-plz-crates, when
   release-plz.toml or a crate's Cargo.toml changed. Needs the v* tags.
 - A check script's own tests, when that script or its tests changed, and
-  the check itself on the repository.
+  the check itself on the repository. --quick skips these tests, which
+  take up to minutes and run in CI on every pull request; it keeps every
+  check. scripts/pre-push-claude-hook, the Claude Code hook, passes it.
 - feature matrix: a reminder, never a failure, to run
   scripts/clippy-features on each changed crate that ci.yml runs it on
   (read from ci.yml's calls), when a changed file is not Markdown. It
@@ -44,6 +46,11 @@ included. As a hook it checks what is pushed: it refuses (exit 2) a push
 from a checkout with uncommitted changes or untracked files (not
 ignored), or of a ref other than HEAD, since it would check something
 else.
+
+--next-subject and --amended-subject (for the Claude Code hook, which
+runs before a `git commit -m ... && git push` makes its commit) name the
+subject of a commit about to be made, or of the amend about to replace
+the newest one, so the PR title check sees it.
 
 --install-hook installs a git pre-push hook that runs this script (in any
 worktree), on request only. The hook lets a push through on exit 3, with
@@ -83,6 +90,7 @@ SELF_TESTS = {
     "scripts/check-ci-filters.py": "scripts/test_check_ci_filters.py",
     "scripts/check-release-plz-crates": "scripts/test_check_release_plz_crates.py",
     "scripts/pre-push": "scripts/test_pre_push.py",
+    "scripts/pre-push-claude-hook": "scripts/test_pre_push_claude_hook.py",
     "scripts/clippy-features": "scripts/test_clippy_features.py",
 }
 
@@ -220,7 +228,7 @@ def nix_fmt(root, files):
     return SKIP, f"{note}no nixfmt on PATH either (run inside `devenv shell`)"
 
 
-def plan(root, paths, title, title_is_a_guess=False):
+def plan(root, paths, title, title_is_a_guess=False, quick=False):
     """The steps that apply to these changed paths."""
     steps = [Step("repo rules", lambda: run(["scripts/check-repo-rules"], root))]
     py = [sys.executable]
@@ -270,9 +278,9 @@ def plan(root, paths, title, title_is_a_guess=False):
 
     if (".github/workflows/ci.yml" in paths or "scripts/check-ci-filters.py" in paths
             or any(p.endswith("Cargo.toml") for p in manifests)):
+        filter_tests = [] if quick else [py + ["scripts/test_check_ci_filters.py"]]
         steps.append(Step("CI filters", lambda: run_all(
-            [py + ["scripts/test_check_ci_filters.py"], py + ["scripts/check-ci-filters.py"]],
-            root)))
+            filter_tests + [py + ["scripts/check-ci-filters.py"]], root)))
 
     crate_manifest = any(p.startswith("crates/") and p.count("/") == 2 and p.endswith("/Cargo.toml")
                          for p in paths)
@@ -283,6 +291,8 @@ def plan(root, paths, title, title_is_a_guess=False):
             return run(["scripts/check-release-plz-crates"], root)
         steps.append(Step("release-plz crates", release_plz))
 
+    if quick:
+        return steps
     for script, test in SELF_TESTS.items():
         if (script in paths or test in paths) and (root / test).is_file():
             steps.append(Step(f"tests: {test}", lambda t=test: run(py + [t], root)))
@@ -349,6 +359,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base", default="origin/main", help="compare against this ref (default origin/main)")
     ap.add_argument("--title", help="the PR title to check (default $SCOOT_PR_TITLE, else the branch's commit subject)")
+    ap.add_argument("--quick", action="store_true",
+                    help="skip the check scripts' own tests (CI runs them); keep every check")
+    ap.add_argument("--next-subject", dest="planned", action="append", default=[],
+                    type=lambda s: ("new", s), metavar="SUBJECT",
+                    help="the subject of a commit made before the push")
+    ap.add_argument("--amended-subject", dest="planned", action="append",
+                    type=lambda s: ("amend", s), metavar="SUBJECT",
+                    help="the subject an amend before the push gives the newest commit")
     ap.add_argument("--install-hook", action="store_true", help="install the git pre-push hook")
     ap.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)
@@ -376,11 +394,13 @@ def main(argv=None):
         if args.hook:
             print("pre-push: push with --no-verify to skip the hook", file=sys.stderr)
         return 2
+    for kind, subject in args.planned:
+        subjects[0:0 if kind == "new" else 1] = [subject]
     title = args.title if args.title is not None else os.environ.get("SCOOT_PR_TITLE") or None
     title_is_a_guess = False
     if title is None and subjects:
         title, title_is_a_guess = subjects[0], len(subjects) > 1
-    steps = plan(root, paths, title, title_is_a_guess)
+    steps = plan(root, paths, title, title_is_a_guess, args.quick)
 
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=len(steps)) as pool:

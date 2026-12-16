@@ -290,6 +290,55 @@ class Gate(unittest.TestCase):
                 self.gate()
                 self.assertIn(call, " ".join(self.calls()))
 
+    def test_quick_skips_the_check_scripts_own_tests_but_runs_the_checks(self):
+        for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py"):
+            (self.repo / "scripts" / test).write_text(
+                f"open({str(self.log)!r}, 'a').write({test!r} + '\\n')\n")
+        for path in ("scripts/check-repo-rules", "scripts/check-fuzz-locks",
+                     "scripts/check-ci-filters.py"):
+            target = self.repo / path
+            target.write_text(target.read_text() + "\n# changed\n")
+        commit(self.repo, "ci(ci): change")
+        result = self.gate("--quick")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = " ".join(self.calls())
+        for check in ("check-repo-rules", "check-fuzz-locks", "check-ci-filters.py"):
+            self.assertIn(check, calls)
+        for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py",
+                     "test_check_ci_filters.py"):
+            self.assertNotIn(test, calls)
+        self.gate()
+        self.assertIn("test_check_ci_filters.py", " ".join(self.calls()))
+
+    def test_quick_still_fails_on_a_failing_check(self):
+        self.change("Cargo.toml", "[workspace]\n", subject="build(deps): change")
+        self.plant("check-ci-filters.py")
+        self.assertEqual(self.gate("--quick").returncode, 1)
+
+    def test_a_next_subject_is_the_title_of_a_one_commit_branch(self):
+        result = self.gate("--next-subject", "fix(the-lib): next")
+        self.assertIn("PR title (fix(the-lib): next)", result.stdout)
+        self.plant("check-pr-title")
+        self.assertEqual(self.gate("--next-subject", "fix(the-lib): next").returncode, 1)
+
+    def test_a_next_subject_on_a_branch_with_a_commit_is_only_a_guess(self):
+        self.change("README.md", subject="docs: one")
+        self.plant("check-pr-title")
+        result = self.gate("--next-subject", "fix(the-lib): two")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stdout, r"(?m)^warn PR title \(fix\(the-lib\): two\)")
+
+    def test_an_amended_subject_replaces_the_newest_subject(self):
+        self.change("README.md", subject="docs: one")
+        self.plant("check-pr-title")
+        result = self.gate("--amended-subject", "fix(the-lib): amended")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("PR title (fix(the-lib): amended)", result.stdout)
+
+    def test_a_given_title_beats_a_next_subject(self):
+        result = self.gate("--title", "fix(the-lib): given", "--next-subject", "docs: next")
+        self.assertIn("PR title (fix(the-lib): given)", result.stdout)
+
     def test_an_uncommitted_edit_to_a_tracked_file_is_in_scope(self):
         (self.repo / "crates" / "lib" / "src" / "lib.rs").write_text("// edited\n")
         result = self.gate()
