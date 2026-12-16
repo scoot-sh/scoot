@@ -610,8 +610,10 @@ jobs:
                 # The feature-matrix script: the jobs that call it
                 # (scripts/check-ci-filters.py finds them).
                 scripts/clippy-features)
+                  scoot=true
                   scootbar=true
-                  scootbg=true ;;
+                  scootbg=true
+                  scootlaunch=true ;;
                 # The session entry each package installs: scootgreet's
                 # session tests parse all three. Before the packaging arms.
                 packaging/arch/scoot/scoot.desktop | packaging/deb/scoot.desktop | packaging/rpm/scoot.desktop)
@@ -1406,10 +1408,18 @@ jobs:
       # gh #173 / gh #486 rationale.
 
       # Also a superset of the documented `-p scoot --all-targets`, for the
-      # same reason: their dependencies are built here anyway.
+      # same reason: their dependencies are built here anyway. Then each
+      # feature set of scoot-ipc, which the workspace build lints only with
+      # `core` on. scoot's own sets are split over three jobs, since each one
+      # rebuilds Smithay (about a minute): the defaults here, none and
+      # `gpu-scanout` alone in linux-minimal, `xwayland` alone in
+      # linux-xwayland. scripts/test_clippy_features.py fails when a set of
+      # scoot's has no clippy run in this file.
       - name: cargo clippy
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          scripts/clippy-features scoot-ipc
 
       # ------------------------------------------------------------------
       # The GPU-free build is a HARD REQUIREMENT, not a preference: scoot has
@@ -1581,7 +1591,7 @@ jobs:
           # assuming it. A job-level LD_LIBRARY_PATH or a dev-shell change
           # could otherwise hand this step an EGL and silently erase the
           # guarantee with nothing failing.
-          if ldconfig -p 2>/dev/null | grep -qi 'libEGL\.so'; then
+          if grep -qi 'libEGL\.so' <<<"$(ldconfig -p 2>/dev/null)"; then
             echo "::error title=The smoke step can load libEGL::this step is the only GPU-free run in CI, and something has put an EGL on its library path. Either scope that change to the test steps, or this workflow no longer proves scoot runs without a GPU stack."
             exit 1
           fi
@@ -1745,7 +1755,9 @@ jobs:
           export SCOOT_REQUIRE_XWAYLAND=1
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
-          cargo clippy -p scoot --all-targets --features xwayland -- -D warnings
+          # `xwayland` without the other defaults: `--features xwayland` is the
+          # default set, which the linux job lints.
+          cargo clippy -p scoot --all-targets --no-default-features --features xwayland -- -D warnings
           # scootbar and scootbg too: `look_apply_cli` and the look-golden suite
           # run the real bar and wallpaper daemon beside the test's scoot, and this
           # job restores only the cargo registry, so nothing else
@@ -1898,7 +1910,8 @@ jobs:
           # Scoped to NEEDED: the dev shell's RUNPATH names every buildInput
           # lib dir, including mesa-libgbm's -- a bare `libgbm` match trips
           # on that path (seen live on aarch64) while no entry is needed.
-          if readelf -d target/debug/scoot | grep 'NEEDED' | grep -qi 'libgbm'; then
+          needed=$(readelf -d target/debug/scoot | grep 'NEEDED')
+          if grep -qi 'libgbm' <<<"$needed"; then
             echo "::error title=The minimal build references libgbm::--no-default-features must carry no GBM code at all."
             exit 1
           fi
@@ -1908,9 +1921,12 @@ jobs:
           # hashbrown's `TagBM_E...` in the demangled core symbols -- seen
           # live on aarch64 -- so the gate names its canaries, not a
           # substring.)
-          if nm target/debug/scoot 2>/dev/null | grep -qE 'gbm_create_device|scoot_gbm_real_loaded'; then
+          # Into a file, then searched: `nm | grep -q` under pipefail fails
+          # on a match (grep stops early, nm dies of SIGPIPE), which would
+          # pass this gate.
+          nm target/debug/scoot >"$RUNNER_TEMP/minimal-symbols"
+          if grep -E 'gbm_create_device|scoot_gbm_real_loaded' "$RUNNER_TEMP/minimal-symbols"; then
             echo "::error title=The minimal build carries stub symbols::--no-default-features must compile no C stub."
-            nm target/debug/scoot | grep -E 'gbm_create_device|scoot_gbm_real_loaded' || true
             exit 1
           fi
           echo "ok: --no-default-features carries no stub symbols"
@@ -1935,6 +1951,7 @@ jobs:
           export LD_LIBRARY_PATH="$CI_EGL_LIBRARY_PATH"
           export __EGL_VENDOR_LIBRARY_DIRS="$CI_EGL_VENDOR_DIRS"
           cargo clippy -p scoot --all-targets --no-default-features -- -D warnings
+          cargo clippy -p scoot --all-targets --no-default-features --features gpu-scanout -- -D warnings
           # No bar in this job: the look-golden scenes skip without one, as
           # documented (`look_golden_screenshots.rs`). A stale cache-restored
           # `target/debug/scootbar` would run them instead of skipping --
@@ -1960,7 +1977,7 @@ jobs:
           SMOKE_PREFIX: ${{ runner.temp }}/smoke-minimal
         shell: nix shell --inputs-from . nixpkgs#foot nixpkgs#jq nixpkgs#imagemagick nixpkgs#wayland-utils --command bash -euo pipefail {0}
         run: |
-          if ldconfig -p 2>/dev/null | grep -qi 'libEGL\.so'; then
+          if grep -qi 'libEGL\.so' <<<"$(ldconfig -p 2>/dev/null)"; then
             echo "::error title=The minimal smoke step can load libEGL::like the default build's run in linux, this step must be the GPU-free path."
             exit 1
           fi
@@ -2061,7 +2078,8 @@ jobs:
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          if cargo tree -p scootbg -e normal --prefix none | grep -q '^libc '; then
+          tree=$(cargo tree -p scootbg -e normal --prefix none)
+          if grep -q '^libc ' <<<"$tree"; then
             echo "::error title=scootbg depends on the libc crate::scootbg calls no C (docs/scootbg/README.md, Standards); find the path with: cargo tree -p scootbg -e normal -i libc"
             cargo tree -p scootbg -e normal -i libc
             exit 1
@@ -2504,7 +2522,8 @@ jobs:
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          if cargo tree -p scootbar -e normal --prefix none | grep -q '^libc '; then
+          tree=$(cargo tree -p scootbar -e normal --prefix none)
+          if grep -q '^libc ' <<<"$tree"; then
             echo "::error title=scootbar depends on the libc crate::find the path with: cargo tree -p scootbar -e normal -i libc"
             cargo tree -p scootbar -e normal -i libc
             exit 1
@@ -2870,10 +2889,11 @@ jobs:
 
       # scootlaunch is `#![forbid(unsafe_code)]`, which rustc enforces;
       # its one file open with `O_NONBLOCK` is rustix's, checked in the
-      # scootbg job's twin gate below.
-      - name: cargo clippy
+      # scootbg job's twin gate below. Every feature set, so the build
+      # without `svg` is linted too.
+      - name: cargo clippy, every feature set
         shell: nix develop --command bash -euo pipefail {0}
-        run: cargo clippy -p scootlaunch --all-targets -- -D warnings
+        run: scripts/clippy-features scootlaunch
 
       # Windows mode is tested on sway as well as scoot (both serve
       # wlr-foreign-toplevel-management): a headless sway, pixman, no GPU,
@@ -3072,7 +3092,8 @@ jobs:
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          if cargo tree -p scootgreet -e normal -i libc --prefix none 2>/dev/null | grep -q .; then
+          tree=$(cargo tree -p scootgreet -e normal --prefix none)
+          if grep -q '^libc ' <<<"$tree"; then
             cargo tree -p scootgreet -e normal -i libc
             echo "::error title=scootgreet reaches the libc crate::the greeter builds on rustix's linux_raw backend"
             exit 1
@@ -3226,7 +3247,8 @@ jobs:
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          if cargo tree -p scootnotify -e normal --prefix none | grep -q '^libc '; then
+          tree=$(cargo tree -p scootnotify -e normal --prefix none)
+          if grep -q '^libc ' <<<"$tree"; then
             echo "::error title=scootnotify depends on the libc crate::find the path with: cargo tree -p scootnotify -e normal -i libc"
             cargo tree -p scootnotify -e normal -i libc
             exit 1
@@ -3468,7 +3490,8 @@ jobs:
       - name: No libc crate, and what the release binary links
         shell: nix develop --command bash -euo pipefail {0}
         run: |
-          if cargo tree -p scoot-globalshortcuts-portal -e normal --prefix none | grep -q '^libc '; then
+          tree=$(cargo tree -p scoot-globalshortcuts-portal -e normal --prefix none)
+          if grep -q '^libc ' <<<"$tree"; then
             echo "::error title=scoot-globalshortcuts-portal depends on the libc crate::find the path with: cargo tree -p scoot-globalshortcuts-portal -e normal -i libc"
             cargo tree -p scoot-globalshortcuts-portal -e normal -i libc
             exit 1

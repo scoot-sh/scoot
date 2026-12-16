@@ -136,8 +136,8 @@ close_all() {
 }
 
 name_owned() {
-    bus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
-        NameHasOwner s $DEST 2>/dev/null | grep -q true
+    [[ $(bus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+        NameHasOwner s $DEST 2>/dev/null) == *true* ]]
 }
 
 shot() { "$SCOOT" msg screenshot --out "$RT/shot.png" --no-cursor >/dev/null 2>&1; }
@@ -565,7 +565,7 @@ export BIN_DIR OUT N IDLE_N IDLE_SECS MAKO MAKOCTL DUNST DUNSTCTL SWAYNC SWAYNC_
         lbytes=$(printf '%s\n' "$libs" | xargs -r stat -L -c %s | awk '{s += $1} END {print s + 0}')
         sym=unknown
         if command -v readelf >/dev/null 2>&1; then
-            if readelf -S "$bin" 2>/dev/null | grep -q '\.symtab'; then sym=with-symtab; else sym=stripped; fi
+            if [[ $(readelf -S "$bin" 2>/dev/null) == *.symtab* ]]; then sym=with-symtab; else sym=stripped; fi
         fi
         echo "static $d binary_bytes=$(stat -L -c %s "$bin") symbols=$sym libs=$lcount libs_bytes=$lbytes"
     done

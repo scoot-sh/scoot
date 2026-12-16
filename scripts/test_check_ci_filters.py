@@ -157,7 +157,7 @@ CASES = {
                                "scootnotify", "scootgreet", "portal", "look", "lab"},
     "resources/scoot-session": {"session"},
     # the feature matrix: the jobs that call it
-    "scripts/clippy-features": {"scootbar", "scootbg"},
+    "scripts/clippy-features": {"scoot", "scootbar", "scootbg", "scootlaunch"},
     "scripts/test_clippy_features.py": set(),
 }
 
@@ -208,9 +208,9 @@ NOT_RUN = {
     "docs/examples/afterglow/notify.toml": {"scoot", "scootbg", "scootbar",
                                          "scootlaunch", "scootnotify", "scootgreet", "portal", "look",
                                          "release_config", "session"},
-    # the feature matrix runs in the scootbar and scootbg jobs only; its
-    # tests in repo-rules, which runs on every change
-    "scripts/clippy-features": {"scoot", "scootlaunch", "scootnotify", "scootgreet",
+    # the feature matrix runs in the linux, scootbar, scootbg and scootlaunch
+    # jobs; its tests in repo-rules, which runs on every change
+    "scripts/clippy-features": {"scootnotify", "scootgreet", "scootlock",
                                 "portal", "look", "lab", "release_config", "session"},
     "scripts/test_clippy_features.py": {"scoot", "scootbg", "scootbar", "scootlaunch",
                                         "scootnotify", "scootgreet", "portal", "look", "lab",
@@ -416,6 +416,13 @@ class ClippyFeaturesTest(unittest.TestCase):
         text = "          scripts/clippy-features scootbar scootui && echo done\n"
         self.assertEqual(cf.job_packages(text, packages), {"scootbar", "scootui"})
         self.assertEqual(cf.job_packages(text, packages, tested_only=True), {"scootbar", "scootui"})
+
+    def test_a_comment_after_the_call_names_no_crate(self):
+        packages = {"scootbar", "scoot"}
+        for comment in ("# not scoot yet", "# scoot's sets: later", "&& true  # scripts/clippy-features scoot"):
+            with self.subTest(comment=comment):
+                text = f"          scripts/clippy-features scootbar {comment}\n"
+                self.assertEqual(cf.job_packages(text, packages), {"scootbar"})
 
     def test_list_and_names_build_nothing(self):
         packages = {"scootbar"}

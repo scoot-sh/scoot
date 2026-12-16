@@ -613,7 +613,8 @@ git -C "$WORK" reset -q
 rm -f "$WORK/.git/FETCH_HEAD" "$WORK/.git/shallow"
 git -C "$WORK" reflog expire --expire=now --all
 git -C "$WORK" gc -q --prune=now 2>/dev/null || true
-if git -C "$WORK" log --format='%an <%ae>' | sort -u | grep -qv '^scoot <scoot@scoot>$'; then
+authors=$(git -C "$WORK" log --format='%an <%ae>' | sort -u)
+if grep -qv '^scoot <scoot@scoot>$' <<<"$authors"; then
   die "the copied repo still carries another identity"
 fi
 
@@ -829,7 +830,7 @@ EOF
 # The second half: the look's wallpaper on screen, then the bar and the
 # notification daemon.
 start_shell() {
-  i=0; until scootbg query 2>/dev/null | grep -q '"shows":{"image"'; do
+  i=0; until [[ $(scootbg query 2>/dev/null) == *'"shows":{"image"'* ]]; do
     i=$((i + 1)); [ $i -lt 300 ] || die "the wallpaper never showed (see $DIR/logs/scoot.log)"; pause 0.1
   done
   scootbar daemon >"$DIR/logs/bar.log" 2>&1 & PIDS="$PIDS $!"
@@ -1094,12 +1095,12 @@ binds = true'
   if [ -n "$UNLOCK" ]; then
     record_start lock
     scoot msg key super+Escape >/dev/null
-    i=0; until scoot msg locked 2>/dev/null | grep -q true; do i=$((i + 1)); [ $i -lt 100 ] || die "did not lock"; pause 0.1; done
+    i=0; until [[ $(scoot msg locked 2>/dev/null) == *true* ]]; do i=$((i + 1)); [ $i -lt 100 ] || die "did not lock"; pause 0.1; done
     pause 1.2
     for ch in s c o o t; do scoot msg type "$ch" >/dev/null; pause 0.09; done
     pause 0.3
     scoot msg key Return >/dev/null
-    i=0; until scoot msg locked 2>/dev/null | grep -q false; do
+    i=0; until [[ $(scoot msg locked 2>/dev/null) == *false* ]]; do
       i=$((i + 1)); [ $i -lt 100 ] || die "the test password did not unlock (see $DIR/logs/scoot.log)"; pause 0.1
     done
     pause 1.2

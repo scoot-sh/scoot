@@ -178,24 +178,26 @@ def changed_crates(root, paths):
 
 
 # A lint run of the feature matrix in ci.yml: the words after the script up
-# to a shell operator (a case pattern, `scripts/clippy-features)`, has none).
+# to a shell operator or a comment (a case pattern,
+# `scripts/clippy-features)`, has none).
 CLIPPY_FEATURES_RUN = re.compile(
-    r"(?:^|[\s;&|(])(?:\./)?scripts/clippy-features((?:[ \t]+[^\s;&|)]+)+)")
+    r"(?:^|[\s;&|(])(?:\./)?scripts/clippy-features((?:[ \t]+[^\s;&|)#][^\s;&|)]*)+)")
+# A comment after code; one with a quote in it may be a `#` in a string.
+TRAILING_COMMENT = re.compile(r"""\s#[^"']*$""")
 
 
 def ci_matrix_crates(root):
     """The packages ci.yml lints with scripts/clippy-features: the words of
-    each call on a non-comment line, flags aside, not --list or --names
-    calls (they build nothing)."""
+    each call outside comments, backslash-continued lines joined, flags
+    aside, not --list or --names calls (they build nothing)."""
     try:
         text = (root / ".github" / "workflows" / "ci.yml").read_text()
     except (OSError, UnicodeDecodeError):
         return set()
+    code = "\n".join(line.rstrip() for line in text.splitlines() if not line.lstrip().startswith("#"))
     crates = set()
-    for line in text.splitlines():
-        if line.lstrip().startswith("#"):
-            continue
-        for m in CLIPPY_FEATURES_RUN.finditer(line):
+    for line in code.replace("\\\n", " ").splitlines():
+        for m in CLIPPY_FEATURES_RUN.finditer(TRAILING_COMMENT.sub("", line)):
             words = m.group(1).split()
             if "--list" not in words and "--names" not in words:
                 crates |= {w for w in words if re.fullmatch(r"[\w-]+", w)}
