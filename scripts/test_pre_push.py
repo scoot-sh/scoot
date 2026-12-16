@@ -675,6 +675,45 @@ class Gate(unittest.TestCase):
         self.assertEqual(status, module.DIED)
         self.assertIn("bug", output)
 
+    def test_a_second_signal_at_any_point_of_the_first_still_ends_the_checks(self):
+        # Enters stop() again at each line the first call runs, the standard
+        # library's included, as a signal can: no point may hang or skip a check.
+        code = f"""
+import runpy, signal, sys
+for at in range(1, 1000):
+    gate = runpy.run_path({str(GATE)!r})
+    scope, ended, lines = gate["stop"].__globals__, [], 0
+    scope["RUNNING"].add("check")
+    scope["end"] = lambda proc, signum: (ended.append(signum), scope["RUNNING"].discard(proc))
+    def trace(frame, event, _arg):
+        global lines
+        lines += event == "line"
+        if event == "line" and lines == at:
+            scope["stop"](signal.SIGTERM, None)
+        return trace
+    sys.settrace(trace)
+    try:
+        scope["stop"](signal.SIGTERM, None)
+    except SystemExit as exit_:
+        sys.settrace(None)
+        assert (exit_.code, ended) == (143, [signal.SIGTERM]), (at, exit_.code, ended)
+    if lines < at:
+        break
+print("points", at - 1)
+"""
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(int(result.stdout.split()[1]), 5)
+
+    def test_a_check_that_starts_while_the_gate_stops_is_ended_at_once(self):
+        code = (f"import runpy, signal\nscope = runpy.run_path({str(GATE)!r})['stop'].__globals__\n"
+                "try:\n    scope['stop'](signal.SIGTERM, None)\nexcept SystemExit:\n    pass\n"
+                "print(scope['run'](['sleep', '30'], '.'))\n")
+        started = time.monotonic()
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertIn("sleep died on signal 9", result.stdout, result.stderr)
+        self.assertLess(time.monotonic() - started, 20)
+
     def test_a_failure_beats_a_skip(self):
         self.change("crates/lib/src/lib.rs")
         self.no_tool("cargo")

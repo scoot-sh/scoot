@@ -37,6 +37,7 @@ import sys
 # What scripts/pre-push-claude-hook expects; it turns BLOCK into exit 2.
 ALLOW, FAIL_OPEN, BLOCK = 0, 1, 20
 DEFAULT_TIMEOUT = 240
+SIGNALS = []  # those that told the hook to stop
 # Shell words a command can follow.
 KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
 # Commands that run the command after them, with their options that take a value.
@@ -233,7 +234,7 @@ class Plan:
         options = [a for a in args[:end] if a.startswith("-")]
         if any(re.fullmatch(r"-[a-zA-Z]*u[a-zA-Z]*|--update", a) for a in options):
             return  # tracked files only, which the gate sees anyway
-        paths = [expand(a, variables) for a in args[:end] + args[end + 1:] if a not in options]
+        paths = [expand(a, variables) for i, a in enumerate(args) if i > end or a not in options and i < end]
         paths += [a for a in options if a.startswith("--pathspec-from-file")]
         if not paths and any(re.fullmatch(r"-[a-zA-Z]*A[a-zA-Z]*|--all", a) for a in options):
             paths = [root]
@@ -401,15 +402,6 @@ def checkout_of(directory):
     return directory
 
 
-def stopped(_signum, _frame):
-    """Leave through run_gate's finally. Only once: a second signal (the
-    front end passes on one the whole group got) must not cut that short."""
-    import signal
-    for signum in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(signum, signal.SIG_IGN)
-    sys.exit(FAIL_OPEN)
-
-
 def stop_gate(gate):
     """End the gate and its checks; SIGTERM lets it remove its files first."""
     import signal
@@ -426,8 +418,12 @@ def run_gate(root, extra, timeout):
     """(ALLOW, FAIL_OPEN or BLOCK, message) of the gate in this checkout."""
     import signal
     import subprocess
+    import time
+    deadline = time.monotonic() + timeout
+    # Only noted, never raised: a signal can come while the gate starts,
+    # before there is anything to stop, or again while it is being stopped.
     for signum in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(signum, stopped)
+        signal.signal(signum, lambda signum, _frame: SIGNALS.append(signum))
     try:
         # Its own process group, so stop_gate ends the checks it started too.
         gate = subprocess.Popen([sys.executable, os.path.join(root, "scripts", "pre-push"),
@@ -437,13 +433,20 @@ def run_gate(root, extra, timeout):
                                 env={**os.environ, "SCOOT_PRE_PUSH_TRACKED": "1"})
     except OSError as err:
         return FAIL_OPEN, f"could not run the gate in {root}: {err}"
+    output = None
     try:
-        output = gate.communicate(timeout=max(timeout, 0))[0].strip()
-    except subprocess.TimeoutExpired:
-        return FAIL_OPEN, f"the gate in {root} did not finish in time and was stopped"
+        while output is None and not SIGNALS and time.monotonic() < deadline:
+            try:
+                output = gate.communicate(timeout=0.1)[0].strip()
+            except subprocess.TimeoutExpired:
+                pass
     finally:
         if gate.returncode is None:
             stop_gate(gate)
+    if SIGNALS:
+        sys.exit(FAIL_OPEN)
+    if output is None:
+        return FAIL_OPEN, f"the gate in {root} did not finish in time and was stopped"
     if gate.returncode in (0, 3):
         unseen = re.search(r"^warn new files \((.*)\) \(", output, re.MULTILINE)
         if unseen:

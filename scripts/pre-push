@@ -78,7 +78,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -90,7 +89,7 @@ WARN = "warn"  # reported, never in the exit code
 DIED = "died"  # the check gave no verdict; the gate still exits 1
 ZERO_SHA = "0" * 40
 RUNNING = set()  # the checks' processes, each leading a process group
-STOPPING = threading.Event()
+STOPPING = False  # a plain flag: a signal inside Event.set() would deadlock in stop()
 
 HOOK = """#!/bin/sh
 # Installed by scripts/pre-push --install-hook; delete this file to remove it.
@@ -142,7 +141,7 @@ def run(cmd, root, stdin=None, env=None):
         return DIED, f"could not run {cmd[0]}: {err}"
     RUNNING.add(proc)
     try:
-        if STOPPING.is_set():  # it started while stop() was ending the others
+        if STOPPING:  # it started while stop() was ending the others
             end(proc, signal.SIGKILL)
         output = "".join(proc.communicate(stdin)).strip()
     finally:
@@ -162,9 +161,10 @@ def end(proc, signum):
 def stop(signum, _frame):
     """End the checks and what they started, then exit, which removes the
     copy of the index. SIGTERM first, so that a check can clean up too."""
-    if STOPPING.is_set():
+    global STOPPING
+    if STOPPING:
         return
-    STOPPING.set()
+    STOPPING = True
     for proc in list(RUNNING):
         end(proc, signal.SIGTERM)
     deadline = time.monotonic() + 2

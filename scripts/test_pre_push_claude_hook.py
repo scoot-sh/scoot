@@ -521,13 +521,23 @@ class Hook(unittest.TestCase):
                     self.assertTrue(gone(pid), f"{pid} still runs")
                 self.assertEqual(list(scratch.iterdir()), [])
 
-    def test_a_second_signal_does_not_cut_the_stopping_short(self):
-        code = (f"import runpy, signal\nstopped = runpy.run_path({str(HOOK) + '.py'!r})['stopped']\n"
-                "try:\n    stopped(signal.SIGTERM, None)\nexcept SystemExit as exit_:\n"
-                "    signal.raise_signal(signal.SIGTERM)\n    signal.raise_signal(signal.SIGHUP)\n"
-                "    print('finished', exit_.code)\n")
-        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-        self.assertEqual((result.returncode, result.stdout), (0, "finished 1\n"), result.stderr)
+    def test_a_signal_while_the_gate_starts_still_stops_it(self):
+        # The gate's process is there, but Popen has not returned it yet.
+        self.plant(sleep=30)
+        code = f"""
+import runpy, signal, subprocess, sys
+class Popen(subprocess.Popen):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        print(self.pid, flush=True)
+        signal.raise_signal(signal.SIGTERM)
+subprocess.Popen = Popen
+runpy.run_path({str(HOOK) + '.py'!r})["run_gate"]({str(self.repo)!r}, [], 60)
+"""
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                                env=self.env, timeout=60)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(gone(result.stdout.strip()), "the gate still runs")
 
     def test_a_gate_that_is_not_executable_still_runs(self):
         (self.repo / "scripts" / "pre-push").chmod(0o644)
@@ -587,6 +597,7 @@ class Hook(unittest.TestCase):
                            ("git add -- 'x y.rs'", ["sub/x y.rs"]),
                            ("git add -- -dash.rs", ["sub/-dash.rs"]), ("git stage new.rs", ["sub/new.rs"]),
                            ("git add -v -- -u", ["sub/-u"]),
+                           ("git add -v -- -v", ["sub/-v"]),
                            ("D=dir; git add $D", ["sub/dir"]), ("git add -u", []), ("true", [])):
             with self.subTest(add=add):
                 result = self.hook(f"{add} && git commit -m 'docs: x' && git push", cwd=self.repo / "sub")
