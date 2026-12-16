@@ -41,6 +41,8 @@ from pathlib import Path
 LABEL = "cargo-deny-advisory"
 MARKER = "<!-- scoot:cargo-deny-advisories -->"
 TITLE = "RustSec advisory check is failing on main"
+# GitHub refuses an issue body over 65,536 characters; stay well under it.
+BODY_LIMIT = 60_000
 FINDINGS_RE = re.compile(r"<!-- advisory-findings: (\[.*?\]) -->")
 
 
@@ -118,10 +120,12 @@ def read_reports(directory):
 
 def plain(text):
     """Advisory text on one line. It cannot add a mention (@), an issue
-    cross-reference (#123), a markdown link or image ([..](..)) or HTML; a
-    bare URL still autolinks, which is harmless."""
+    cross-reference (#123), a markdown link or image ([..](..)) or HTML,
+    even behind a backslash of its own; a bare URL still autolinks, which is
+    harmless."""
     text = " ".join(str(text).split())
     for raw, safe in (
+        ("\\", "\\\\"),  # first: the escapes below add backslashes
         ("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"),
         ("[", "\\["), ("]", "\\]"),
         ("@", "@\u200b"), ("#", "#\u200b"),
@@ -147,7 +151,8 @@ def hidden_json(value):
 
 def render_body(findings, run_url, unread=False):
     """The issue body. With `unread`, `findings` are the previous run's: this
-    run failed but its advisories could not be read."""
+    run failed but its advisories could not be read. A list too long for
+    BODY_LIMIT is cut short and says so; the hidden record keeps them all."""
     lines = [
         MARKER,
         "The RustSec advisory check (`cargo deny check advisories`, the advisories "
@@ -163,31 +168,52 @@ def render_body(findings, run_url, unread=False):
             "that could be read.",
             "",
         ]
-    if findings:
-        for f in findings:
-            where = ", ".join(f"`{plain(m)}`" for m in f.manifests)
-            lines.append(f"- {advisory_link(f.key)}: {plain(f.crate)}, {plain(f.kind)}: {plain(f.title)} ({where})")
-    else:
+    if not findings:
         lines.append("No advisory could be read from the reports (the advisory database fetch may have failed). See the run's log.")
-    lines += [
+    end = [
         "",
         "Fix it by upgrading the crate, or record an accepted risk with a reason in "
         "`deny.toml`'s `[advisories] ignore` list. This issue closes itself when the "
         "check passes on the next scheduled or dispatched run.",
         f"<!-- advisory-findings: {hidden_json([asdict(f) for f in findings])} -->",
     ]
-    return "\n".join(lines) + "\n"
+    size = len("\n".join(lines + end))
+    for shown, f in enumerate(findings):
+        where = ", ".join(f"`{plain(m)}`" for m in f.manifests)
+        line = f"- {advisory_link(f.key)}: {plain(f.crate)}, {plain(f.kind)}: {plain(f.title)} ({where})"
+        size += len(line) + 1
+        if size > BODY_LIMIT:
+            lines.append(f"- ...and {len(findings) - shown} more, left out to fit GitHub's size limit. "
+                         "`cargo deny check advisories` lists them all.")
+            break
+        lines.append(line)
+    return "\n".join(lines + end) + "\n"
+
+
+def finding_from(entry):
+    """The Finding a record entry holds, or None if it is not one (someone
+    edited the body by hand)."""
+    try:
+        finding = Finding(**entry)
+    except TypeError:  # not an object, or not a Finding's fields
+        return None
+    strings = [finding.key, finding.crate, finding.kind, finding.title]
+    if not isinstance(finding.manifests, list):
+        return None
+    return finding if all(isinstance(s, str) for s in strings + finding.manifests) else None
 
 
 def recorded_findings(body):
-    """The findings a body was rendered from, or [] if it records none."""
+    """The findings a body was rendered from, without any entry that cannot
+    be read, or [] if it records none."""
     match = FINDINGS_RE.search(body or "")
     if not match:
         return []
     try:
-        return [Finding(**entry) for entry in json.loads(match.group(1))]
-    except (ValueError, TypeError):
+        entries = json.loads(match.group(1))
+    except ValueError:
         return []
+    return [f for f in map(finding_from, entries) if f]
 
 
 def recorded_keys(body):

@@ -1101,14 +1101,15 @@ jobs:
         run: python3 scripts/test_clippy_features.py
 
   # The squash commit's subject is the changelog entry, filed by scope: it
-  # must use an allowed commit type and name every crate whose non-test code
-  # changes (scripts/check-pr-title). The same job refuses a skip-CI
-  # instruction in the PR's title, body or commits. On a PR it checks the
-  # PR's current title; in the merge queue, the subject of the queued
-  # commit itself, which is what lands, so a retitle after the last push
-  # is still caught. Seconds of python and no build, like repo-rules, so it
-  # is not gated on the changed paths; pushes, dispatches and the nightly
-  # skip it, which ci-ok counts as passing.
+  # must use a commit type from scripts/check-pr-title and name every crate
+  # whose non-test code changes (scripts/check-pr-title). The same job refuses
+  # a skip-CI instruction in the PR's title, body or commits. On a PR it checks
+  # the PR's current title, and a lone commit's subject (the squash uses that
+  # instead); in the merge queue, the subject of the queued commit itself,
+  # which is what lands, so a retitle after the last push is still caught.
+  # Seconds of python and no build, like repo-rules, so it is not gated on the
+  # changed paths; pushes, dispatches and the nightly skip it, which ci-ok
+  # counts as passing.
   pr-title:
     name: PR title names what it changes
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -1119,7 +1120,8 @@ jobs:
       pull-requests: read
     steps:
       # Depth 2: HEAD^1..HEAD is the PR (the merge commit's first parent is
-      # the base) or, in the queue, this PR's squash commit alone.
+      # the base, its second the PR's last commit) or, in the queue, this
+      # PR's squash commit alone.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
@@ -1132,6 +1134,7 @@ jobs:
           # Untrusted input: only ever in env, never in `run:`.
           TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_COMMITS: ${{ github.event.pull_request.commits }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
