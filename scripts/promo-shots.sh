@@ -66,11 +66,14 @@ CLIPS="opening notification columns switcher-alt switcher-super launcher lock to
 
 # check_cmdlines NEEDLE...: fails, naming the process, if any command line
 # under /proc holds one of the paths. A path that is one of the neutral
-# roots, or a parent of one, is no leak and is skipped.
+# roots, or a parent of one, is no leak and is skipped. So is the session's
+# own home, /tmp/scoot/home/scoot, which holds the home of a caller who is
+# really called scoot.
 check_cmdlines() {
   local f cmd n roots=" /tmp/scoot/ /tmp/src/ /tmp/out/"
   for f in /proc/[0-9]*/cmdline; do
     cmd=$(tr '\0' ' ' 2>/dev/null <"$f") || continue
+    cmd=${cmd//\/tmp\/scoot\/home\//}
     for n in "$@"; do
       n=${n%/}
       [ -n "$n" ] || continue

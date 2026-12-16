@@ -616,6 +616,19 @@ class PromoShotsProcessListCheck(unittest.TestCase):
         result = self.check(SCRIPT)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_the_sessions_home_is_no_leak_of_a_home_it_ends_with(self):
+        # A caller called scoot: /home/scoot is inside /tmp/scoot/home/scoot.
+        name = f"scoot-{os.getpid()}"
+        for shown, leaks in ((f"/tmp/scoot/home/{name}", False), (f"/home/{name}/x", True),
+                             (f"/tmp/scoot/home/{name} /home/{name}", True)):
+            with self.subTest(shown=shown):
+                holder = subprocess.Popen(["sh", "-c", "read -r _", shown], stdin=subprocess.PIPE)
+                try:
+                    result = self.check(SCRIPT, home=f"/home/{name}")
+                    self.assertEqual(result.returncode, int(leaks), result.stderr)
+                finally:
+                    holder.communicate()
+
     def test_another_process_naming_the_checkout_is_caught_until_it_ends(self):
         holder = subprocess.Popen(
             ["sh", "-c", "read -r _", str(self.checkout / "scripts" / "promo-shots.sh")],
