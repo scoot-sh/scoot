@@ -134,7 +134,7 @@ fn control_characters_drop() {
     assert_eq!(plain(&parse("a\x07b\tc\nd")), "ab\tc\nd");
 }
 
-/// YAC-1178: CR, VT and FF end a line, so they stay as newlines.
+/// CR, VT and FF end a line, so they stay as newlines.
 #[test]
 fn line_break_controls_become_newlines() {
     assert_eq!(plain(&parse("a\rb\x0bc\x0cd\r\ne")), "a\nb\nc\nd\n\ne");

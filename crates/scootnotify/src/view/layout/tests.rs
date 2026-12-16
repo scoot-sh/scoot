@@ -1444,7 +1444,7 @@ fn draws_something(lines: &[Line]) -> bool {
         .any(|line| line.runs.iter().any(|run| !run.text.is_empty()))
 }
 
-/// YAC-1177: a leading space was the line's only break opportunity, so a
+/// A leading space was the line's only break opportunity, so a
 /// first word wider than the line cut the line before it: nothing drew.
 #[test]
 fn a_leading_space_does_not_hide_a_word_wider_than_the_line() {
@@ -1465,7 +1465,7 @@ fn a_leading_space_does_not_hide_a_word_wider_than_the_line() {
     assert!(said(&lines)[0].ends_with('…'), "{:?}", said(&lines));
 }
 
-/// The fuzz behind YAC-1177: every short body over an alphabet of words,
+/// The fuzz behind the test above: every short body over an alphabet of words,
 /// spaces and breaks, in boxes from the ellipsis's width up: a body with
 /// text draws text or an ellipsis, in no more than the lines it has, and
 /// the wrap ends.
@@ -1511,7 +1511,7 @@ fn a_body_with_text_always_draws_text_or_an_ellipsis() {
     assert!(checked > 100_000, "{checked}");
 }
 
-/// YAC-1178: the line-break controls other than \n joined two words.
+/// The line-break controls other than \n joined two words.
 const BREAKS: [char; 5] = ['\n', '\r', '\x0b', '\x0c', '\u{85}'];
 
 #[test]
