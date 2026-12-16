@@ -290,6 +290,98 @@ class Gate(unittest.TestCase):
                 self.gate()
                 self.assertIn(call, " ".join(self.calls()))
 
+    def test_a_test_shared_by_two_changed_scripts_runs_once(self):
+        test = "test_pre_push_claude_hook.py"
+        (self.repo / "scripts" / test).write_text(
+            f"open({str(self.log)!r}, 'a').write({test!r} + '\\n')\n")
+        self.change("scripts/pre-push-claude-hook", "#!/bin/sh\n", subject="ci(ci): change")
+        self.change("scripts/pre-push-claude-hook.py", "\n", subject="ci(ci): change")
+        result = self.gate()
+        self.assertEqual(result.stdout.count(f"tests: scripts/{test}"), 1, result.stdout)
+        self.assertEqual(self.calls().count(test), 1)
+
+    def test_quick_skips_the_check_scripts_own_tests_but_runs_the_checks(self):
+        for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py"):
+            (self.repo / "scripts" / test).write_text(
+                f"open({str(self.log)!r}, 'a').write({test!r} + '\\n')\n")
+        for path in ("scripts/check-repo-rules", "scripts/check-fuzz-locks",
+                     "scripts/check-ci-filters.py"):
+            target = self.repo / path
+            target.write_text(target.read_text() + "\n# changed\n")
+        commit(self.repo, "ci(ci): change")
+        result = self.gate("--quick")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = " ".join(self.calls())
+        for check in ("check-repo-rules", "check-fuzz-locks", "check-ci-filters.py"):
+            self.assertIn(check, calls)
+        for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py",
+                     "test_check_ci_filters.py"):
+            self.assertNotIn(test, calls)
+        self.gate()
+        self.assertIn("test_check_ci_filters.py", " ".join(self.calls()))
+
+    def test_quick_still_fails_on_a_failing_check(self):
+        self.change("Cargo.toml", "[workspace]\n", subject="build(deps): change")
+        self.plant("check-ci-filters.py")
+        self.assertEqual(self.gate("--quick").returncode, 1)
+
+    def test_a_next_subject_is_the_title_of_a_one_commit_branch(self):
+        result = self.gate("--next-subject", "fix(the-lib): next")
+        self.assertIn("PR title (fix(the-lib): next)", result.stdout)
+        self.plant("check-pr-title")
+        self.assertEqual(self.gate("--next-subject", "fix(the-lib): next").returncode, 1)
+
+    def test_a_next_subject_on_a_branch_with_a_commit_is_only_a_guess(self):
+        self.change("README.md", subject="docs: one")
+        self.plant("check-pr-title")
+        result = self.gate("--next-subject", "fix(the-lib): two")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stdout, r"(?m)^warn PR title \(fix\(the-lib\): two\)")
+
+    def test_an_amended_subject_replaces_the_newest_subject(self):
+        self.change("README.md", subject="docs: one")
+        self.plant("check-pr-title")
+        result = self.gate("--amended-subject", "fix(the-lib): amended")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("PR title (fix(the-lib): amended)", result.stdout)
+
+    def test_an_unknown_subject_never_fails_the_title_check(self):
+        # A commit whose message the hook cannot read: "".
+        self.plant("check-pr-title")
+        self.assertNotIn("PR title", self.gate("--next-subject", "").stdout)
+        self.change("README.md", subject="docs: one")
+        result = self.gate("--next-subject", "")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stdout, r"(?m)^warn PR title \(docs: one\)")
+        result = self.gate("--amended-subject", "")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("PR title", result.stdout)
+        self.assertEqual(self.gate().returncode, 1)
+
+    def test_new_files_are_in_scope_for_every_check_and_stay_untracked(self):
+        new = self.repo / "crates" / "lib" / "src" / "new.rs"
+        new.write_text("")
+        (self.repo / "stray.nix").write_text("")
+        executable(self.repo / "scripts" / "check-repo-rules",
+                   "#!/bin/sh\ngit ls-files | grep new.rs && exit 1\nexit 0\n")
+        before = git(self.repo, "status", "--porcelain")
+        result = self.gate("--new-files", str(self.repo / "crates"), "--next-subject", "docs: x")
+        self.assertRegex(result.stdout, r"(?m)^FAIL repo rules")
+        self.assertIn("cargo fmt (the-lib)", result.stdout)
+        self.assertNotIn("nix fmt", result.stdout)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), before)
+        self.assertIn("nix fmt (1 file(s))", self.gate("--new-files", str(self.repo)).stdout)
+        self.assertNotIn("cargo fmt", self.gate().stdout)
+
+    def test_new_files_that_are_not_there_stop_the_gate(self):
+        result = self.gate("--new-files", str(self.repo / "gone.rs"))
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("gone.rs", result.stderr)
+
+    def test_a_given_title_beats_a_next_subject(self):
+        result = self.gate("--title", "fix(the-lib): given", "--next-subject", "docs: next")
+        self.assertIn("PR title (fix(the-lib): given)", result.stdout)
+
     def test_an_uncommitted_edit_to_a_tracked_file_is_in_scope(self):
         (self.repo / "crates" / "lib" / "src" / "lib.rs").write_text("// edited\n")
         result = self.gate()
@@ -400,6 +492,9 @@ class Gate(unittest.TestCase):
         result = self.gate()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("signal 9", result.stdout)
+        # Not a finding, so not a FAIL line: the Claude Code hook blocks on those.
+        self.assertRegex(result.stdout, r"(?m)^died repo rules")
+        self.assertNotRegex(result.stdout, r"(?m)^FAIL ")
 
     def test_a_check_that_crashes_with_a_traceback_fails_the_gate(self):
         executable(self.repo / "scripts" / "check-repo-rules",
@@ -415,6 +510,7 @@ class Gate(unittest.TestCase):
         result = self.gate()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("could not run scripts/check-repo-rules", result.stdout)
+        self.assertRegex(result.stdout, r"(?m)^died repo rules")
 
     def test_a_step_that_raises_fails_rather_than_passes(self):
         loader = importlib.machinery.SourceFileLoader("pre_push", str(GATE))
@@ -426,7 +522,7 @@ class Gate(unittest.TestCase):
             raise ValueError("bug")
 
         (status, output), _ = module.timed(module.Step("x", boom))
-        self.assertEqual(status, module.FAIL)
+        self.assertEqual(status, module.DIED)
         self.assertIn("bug", output)
 
     def test_a_failure_beats_a_skip(self):
