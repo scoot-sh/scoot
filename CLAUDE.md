@@ -107,7 +107,7 @@ devenv shell -- scripts/smoke-test.sh   # MODE=--nested under a host compositor
 
 scootbar and scootbg: `crates/scootbar/TESTING.md`,
 `crates/scootbg/TESTING.md`.
-Before every push, `scripts/pre-push` runs the quick mechanical checks (`dev/README.md`).
+Run `scripts/pre-push` before every push (or `--install-hook`): the quick mechanical checks (`dev/README.md`).
 
 - **nextest is the runner** (user, 2026-09-19). CI runs one-process
   `cargo test` only on main, nightly and dispatch. A red main or nightly on

@@ -180,6 +180,22 @@ class Gate(unittest.TestCase):
         self.gate()
         self.assertIn("test_check_repo_rules.py", self.calls())
 
+    def test_a_changed_check_script_also_runs_the_check(self):
+        cases = {
+            "scripts/check-fuzz-locks": "check-fuzz-locks",
+            "scripts/check-ci-filters.py": "check-ci-filters.py",
+            "scripts/check-release-plz-crates": "check-release-plz-crates",
+        }
+        for path, call in cases.items():
+            with self.subTest(path=path):
+                git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+                self.log.write_text("")
+                target = self.repo / path
+                target.write_text(target.read_text() + "\n# changed\n")
+                commit(self.repo, "ci(ci): change")
+                self.gate()
+                self.assertIn(call, " ".join(self.calls()))
+
     def test_an_uncommitted_edit_to_a_tracked_file_is_in_scope(self):
         (self.repo / "crates" / "lib" / "src" / "lib.rs").write_text("// edited\n")
         result = self.gate()
@@ -462,6 +478,33 @@ class Gate(unittest.TestCase):
         self.assertIn("uncommitted changes", result.stderr)
         self.assertIn("--no-verify", result.stderr)
         self.assertEqual(self.calls(), [])
+
+    def test_the_hook_refuses_an_untracked_file_the_push_would_leave_out(self):
+        # Committed: `mod foo;`. Untracked: foo.rs. The checks would find
+        # foo.rs, but a clean clone of the push would not.
+        self.change("crates/lib/src/lib.rs", "mod foo;\n")
+        (self.repo / "crates" / "lib" / "src" / "foo.rs").write_text("")
+        result = self.gate("--hook", stdin=self.push_line())
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("untracked files", result.stderr)
+        self.assertIn("git stash -u", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_the_hook_ignores_an_ignored_untracked_file(self):
+        (self.repo / ".gitignore").write_text("target/\n")
+        self.change("README.md")
+        (self.repo / "target").mkdir()
+        (self.repo / "target" / "junk").write_text("")
+        result = self.gate("--hook", stdin=self.push_line())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_hook_checks_a_push_to_a_ref_outside_refs_heads(self):
+        self.change("README.md")
+        other = git(self.repo, "rev-parse", "HEAD~1").strip()
+        line = f"HEAD {other} refs/for/main {'0' * 40}\n"
+        result = self.gate("--hook", stdin=line)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("refs/for/main", result.stderr)
 
     def test_the_hook_refuses_a_push_of_a_branch_other_than_head(self):
         self.change("README.md")

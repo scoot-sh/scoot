@@ -88,8 +88,9 @@ dependency list. Packages (`nix build`) build on merge to main in
 `scripts/pre-push` runs the quick checks CI fails pull requests on most:
 the repository rules, the PR title, `nix fmt` and `cargo fmt` on what
 changed, the fuzz lockfiles, the CI path filters and release-plz's crate
-list. It does not cover the lab, actionlint or the full-tree `nix fmt`. It looks only at files changed since `origin/main` (committed or
-not) and takes a few seconds. The full suites stay in CI.
+list. It does not cover the lab or actionlint. It looks only at files
+changed since `origin/main` (committed or not) and takes a few seconds.
+The full suites stay in CI.
 
 ```sh
 scripts/pre-push                           # check this branch
@@ -114,9 +115,10 @@ Run it inside `devenv shell` for the pinned `cargo`, `rustfmt` and
 gate then uses `nixfmt` from `PATH`, and skips the step if there is none.
 
 Run by hand, the gate checks the working tree, uncommitted edits
-included. The hook checks what you push, so it refuses a push while
-tracked files have uncommitted changes, or of a branch other than the one
-checked out: commit or stash, or check that branch out first.
+included. The hook checks what you push, so it refuses a push while the
+checkout has uncommitted changes or untracked files, or of a branch other
+than the one checked out: commit, `git stash -u`, or check that branch
+out first.
 
 The hook is installed only when you ask, into the checkout's hooks
 directory, so it covers every worktree. It blocks a push on exit 1 or 2

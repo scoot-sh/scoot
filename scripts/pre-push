@@ -25,7 +25,8 @@ files, and the steps run side by side, so a push waits seconds:
   Cargo.toml changed.
 - release-plz crates: scripts/check-release-plz-crates, when
   release-plz.toml or a crate's Cargo.toml changed. Needs the v* tags.
-- A check script's own tests, when that script or its tests changed.
+- A check script's own tests, when that script or its tests changed, and
+  the check itself on the repository.
 
 Exit 0 when every step passed, 1 when one failed, 2 when the gate itself
 cannot run (no merge base, a bad argument, an existing hook in the way),
@@ -34,8 +35,9 @@ A check that crashes or dies on a signal fails its step.
 
 Run by hand, the gate checks the working tree, uncommitted edits
 included. As a hook it checks what is pushed: it refuses (exit 2) a push
-from a checkout with uncommitted changes to tracked files, or of a branch
-other than HEAD, since it would check something else.
+from a checkout with uncommitted changes or untracked files (not
+ignored), or of a ref other than HEAD, since it would check something
+else.
 
 --install-hook installs a git pre-push hook that runs this script (in any
 worktree), on request only. The hook lets a push through on exit 3, with
@@ -190,20 +192,21 @@ def plan(root, paths, title, title_is_a_guess=False):
         steps.append(Step(f"cargo fmt ({label})", cargo_fmt))
 
     manifests = [p for p in paths if p.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock")]
-    if manifests:
+    if manifests or "scripts/check-fuzz-locks" in paths:
         def fuzz_locks():
             gone = missing("cargo")
             return (SKIP, gone) if gone else run(["scripts/check-fuzz-locks"], root)
         steps.append(Step("fuzz locks", fuzz_locks))
 
-    if ".github/workflows/ci.yml" in paths or any(p.endswith("Cargo.toml") for p in manifests):
+    if (".github/workflows/ci.yml" in paths or "scripts/check-ci-filters.py" in paths
+            or any(p.endswith("Cargo.toml") for p in manifests)):
         steps.append(Step("CI filters", lambda: run_all(
             [py + ["scripts/test_check_ci_filters.py"], py + ["scripts/check-ci-filters.py"]],
             root)))
 
     crate_manifest = any(p.startswith("crates/") and p.count("/") == 2 and p.endswith("/Cargo.toml")
                          for p in paths)
-    if "release-plz.toml" in paths or crate_manifest:
+    if "release-plz.toml" in paths or crate_manifest or "scripts/check-release-plz-crates" in paths:
         def release_plz():
             if not git(root, "tag", "--list", "v*").stdout.strip():
                 return SKIP, "no v* tags in this clone (git fetch --tags)"
@@ -249,13 +252,13 @@ def install_hook(root):
 
 
 def pushed_branches(stdin_text):
-    """(remote ref, local sha) of each branch the push updates: git's
-    pre-push lines, without deletions and tags. None when git gave none."""
+    """(remote ref, local sha) of each ref the push updates but tags: git's
+    pre-push lines, without deletions. None when git gave none."""
     lines = [line.split() for line in stdin_text.splitlines() if line.strip()]
     if not lines:
         return None
     return [(f[2], f[1]) for f in lines
-            if len(f) == 4 and f[1] != ZERO_SHA and f[2].startswith("refs/heads/")]
+            if len(f) == 4 and f[1] != ZERO_SHA and not f[2].startswith("refs/tags/")]
 
 
 def hook_refusal(root, branches):
@@ -265,9 +268,10 @@ def hook_refusal(root, branches):
         if sha != head:
             return (f"this push sends {ref} at {sha[:12]}, but the hook checks HEAD "
                     f"({head[:12]}): check that branch out and push again")
-    if git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip():
-        return ("the checkout has uncommitted changes to tracked files, which the checks "
-                "would see but the push leaves out: commit or stash them, then push again")
+    if git(root, "status", "--porcelain", "--untracked-files=normal").stdout.strip():
+        return ("the checkout has uncommitted changes or untracked files, which the checks "
+                "would see but the push leaves out: commit them, or `git stash -u`, "
+                "then push again")
     return None
 
 
