@@ -106,11 +106,22 @@ pub fn paint(
                     clip,
                 );
             }
-            Kind::Button { selected, .. } => {
-                if let Some(tint) = row_fill(theme, interaction, index, selected) {
-                    fill_row(canvas, inside, y0.max(0) as u32, y1.max(0) as u32, tint);
-                }
-                let color = if selected {
+            Kind::Button {
+                selected, danger, ..
+            } => {
+                button_fill(
+                    canvas,
+                    theme,
+                    interaction,
+                    Row {
+                        y0: y0.max(0) as u32,
+                        y1: y1.max(0) as u32,
+                    },
+                    (index, selected, danger),
+                    (inside, clip),
+                    frame,
+                );
+                let color = if selected && !danger {
                     theme.accent
                 } else {
                     theme.foreground
@@ -269,17 +280,22 @@ pub fn paint_depth(
                     clip,
                 );
             }
-            Kind::Button { selected, .. } => {
-                if let Some(tint) = row_fill(theme, interaction, index, selected) {
-                    fill_row(
-                        canvas,
-                        inside,
-                        y0.max(i64::from(oy)) as u32,
-                        y1.max(i64::from(oy)) as u32,
-                        tint,
-                    );
-                }
-                let color = if selected {
+            Kind::Button {
+                selected, danger, ..
+            } => {
+                button_fill(
+                    canvas,
+                    theme,
+                    interaction,
+                    Row {
+                        y0: y0.max(i64::from(oy)) as u32,
+                        y1: y1.max(i64::from(oy)) as u32,
+                    },
+                    (index, selected, danger),
+                    (inside, clip),
+                    frame,
+                );
+                let color = if selected && !danger {
                     theme.accent
                 } else {
                     theme.foreground
@@ -351,6 +367,87 @@ fn restored_frame(theme: &Theme, under: Color) -> Color {
     theme.state.map_or(theme.dim, |state| {
         under.mix(state.hairline.color, state.hairline.alpha)
     })
+}
+
+/// Button row `index`'s fill between `row.y0` and `row.y1` (device
+/// pixels in the canvas), under its label. `flags` is the row's index,
+/// `selected` and `danger`; `spans` the popup's inside (within the frame)
+/// and the label's clip; `unit` one logical pixel in device pixels (the
+/// frame's width).
+///
+/// Without a state ladder a plain row keeps the old edge-to-edge `dim`
+/// band under the pointer, byte for byte. With one, and for a danger row
+/// either way, the fill is the shared surface language's row
+/// ([`crate::surface`]): a rounded shape reaching [`ROW_INSET`] past the
+/// label on each side (never past the frame), one logical pixel in from
+/// the row's top and bottom so neighbours stay apart, its corners
+/// [`ROW_RADIUS`] (never past half its height). A danger row is `urgent`
+/// at the ladder's pressed step over the fill, with the hover or pressed
+/// step of the foreground over that; any other row takes its ladder step
+/// ([`row_fill`]). No allocation.
+///
+/// [`ROW_INSET`]: crate::surface::ROW_INSET
+/// [`ROW_RADIUS`]: crate::surface::ROW_RADIUS
+fn button_fill(
+    canvas: &mut Canvas<'_>,
+    theme: &Theme,
+    interaction: &Interaction,
+    row: Row,
+    (index, selected, danger): (usize, bool, bool),
+    (inside, clip): (Span, Span),
+    unit: u32,
+) {
+    if theme.state.is_none() && !danger {
+        if let Some(tint) = row_fill(theme, interaction, index, selected) {
+            fill_row(canvas, inside, row.y0, row.y1, tint);
+        }
+        return;
+    }
+    let shape = row_shape(row, inside, clip, unit);
+    if shape.width == 0 || shape.height == 0 {
+        return;
+    }
+    let radius = (crate::surface::ROW_RADIUS.saturating_mul(unit)).min(shape.height / 2);
+    let mut tint = |tint: Tint| {
+        canvas.fill_rounded_gradient(shape, radius, tint.color, tint.color, tint.alpha);
+    };
+    if danger {
+        let ladder = theme
+            .state
+            .unwrap_or_else(|| crate::theme::StateColors::ladder(theme.foreground));
+        tint(Tint {
+            color: theme.urgent,
+            alpha: crate::theme::StateColors::PRESSED,
+        });
+        if interaction.pressed() == Some(index) {
+            tint(ladder.pressed);
+        } else if interaction.hover() == Some(index) {
+            tint(ladder.hover);
+        }
+    } else if let Some(step) = row_fill(theme, interaction, index, selected) {
+        tint(step);
+    }
+}
+
+/// The rounded shape a row's fill takes: [`crate::surface::ROW_INSET`]
+/// past the label's clip on each side, held inside the frame, and one
+/// `unit` in from the row's top and bottom.
+fn row_shape(row: Row, inside: Span, clip: Span, unit: u32) -> Rect {
+    let reach = crate::surface::ROW_INSET.saturating_mul(unit);
+    let x0 = clip.x.saturating_sub(reach).max(inside.x);
+    let x1 = clip
+        .x
+        .saturating_add(clip.width)
+        .saturating_add(reach)
+        .min(inside.x.saturating_add(inside.width));
+    let y0 = row.y0.saturating_add(unit);
+    let y1 = row.y1.saturating_sub(unit);
+    Rect {
+        x: x0,
+        y: y0,
+        width: x1.saturating_sub(x0),
+        height: y1.saturating_sub(y0),
+    }
 }
 
 /// The tint over button row `index`, if any. Without a state ladder only

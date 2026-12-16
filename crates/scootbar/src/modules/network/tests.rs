@@ -1931,6 +1931,7 @@ mod popup_list {
                     arg: Some(n as i32),
                     selected: n == 0,
                     closes: true,
+                    danger: false,
                 },
                 "row {n}"
             );
@@ -2020,6 +2021,7 @@ mod popup_list {
                     arg: Some(n as i32),
                     selected: n == 0,
                     closes: true,
+                    danger: false,
                 },
                 "row {n}"
             );

@@ -108,6 +108,26 @@ fn a_look_wins_over_the_built_in_default_and_keeps_its_placement() {
     assert_eq!(merged["bar"]["margin"], default["bar"]["margin"]);
 }
 
+/// A look that names the power button's icon applies over the built-in
+/// default: the default's `[power]` names no icon key (the module falls
+/// back to its own symbol), so the look's `icon` never lands beside a
+/// second icon key and refuses the whole layer.
+#[cfg(feature = "power")]
+#[test]
+fn a_looks_power_icon_applies_over_the_built_in_default() {
+    let default = crate::config::default_value();
+    let layer = value("[power]\nicon = \"P\"\n");
+    let (merged, _, notes) = merge(&default, true, &layer, &FULL, &origin()).expect("merges");
+    assert!(notes.is_empty(), "notes: {notes:?}");
+    let config = crate::config::config_from_value(merged, Path::new("/look/bar.toml"))
+        .expect("the merged default with the look's icon is valid");
+    assert_eq!(
+        config.modules.power.icon,
+        Some(crate::icon::Icon::Glyph('P')),
+        "the look's icon wins over the fallback symbol"
+    );
+}
+
 #[test]
 fn a_scoped_reload_over_the_built_in_default_lets_the_look_win_again() {
     let scratch = Scratch::new("built-in");

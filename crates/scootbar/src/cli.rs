@@ -477,8 +477,9 @@ macro_rules! power_help {
     power.logout-command); the rest call logind over the system bus (or
     their power.*-command), hidden where logind refuses. Its actions are
     `lock`, `logout`, `suspend`, `reboot` and `poweroff`, each taking no
-    number; an agent's invoke follows the same two steps. Nothing is
-    shown without an icon (power.icon), and nothing is polled
+    number; an agent's invoke follows the same two steps. It shows
+    scootbar's power symbol unless power.icon names another, and nothing
+    is polled
 "
     };
 }

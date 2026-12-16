@@ -9,16 +9,19 @@
 #   right  = status: network, volume, battery (only where one exists),
 #            bluetooth (only while a device is connected), media (only
 #            while something plays), brightness (only with a backlight),
-#            the tray, the notification bell and the clock at the far edge.
+#            the tray, the notification bell, the clock, and the power
+#            menu at the far edge (lock, log out, suspend, restart and
+#            shut down, each destructive row with a confirm click).
 # A module that is not built into this binary is dropped from the lists
 # and its table ignored. A look layer applies on top, as over any file.
 #
 # The icons are scootbar's own path icons (SVG path data, 24 by 24, fills
-# only), one weight, sized to the bar's text.
+# only), one weight, sized to the bar's text. The power button names none:
+# it draws the module's own symbol, so a look's `power.icon` can replace it.
 
 left = ["workspaces", "minimap", "window-title"]
 center = []
-right = ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock"]
+right = ["network", "volume", "battery", "bluetooth", "media", "brightness", "tray", "notifications", "clock", "power"]
 
 [bar]
 margin = "gap"
@@ -56,3 +59,6 @@ max-width = 240
 icon-path = "M12 8C9.8 8 8 9.8 8 12C8 14.2 9.8 16 12 16C14.2 16 16 14.2 16 12C16 9.8 14.2 8 12 8zM11 1L13 1 13 5 11 5zM11 19L13 19 13 23 11 23zM1 11L5 11 5 13 1 13zM19 11L23 11 23 13 19 13zM3.5 4.9L4.9 3.5 7.8 6.4 6.4 7.8zM16.2 17.6L17.6 16.2 20.5 19.1 19.1 20.5zM3.5 19.1L6.4 16.2 7.8 17.6 4.9 20.5zM16.2 6.4L19.1 3.5 20.5 4.9 17.6 7.8z"
 
 [bell.notifications]
+
+[power]
+on-click = "popup"

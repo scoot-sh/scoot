@@ -441,3 +441,33 @@ fn one_island_draws_plain_separators_only_within_a_section() {
     );
     assert_eq!(lit(spans[1].end(), spans[2].x), 0, "none between sections");
 }
+
+/// A one-span bar under a shadow, floating in its margins (so the shadow's
+/// room sits beside the bar and its corners are not the surface's): the
+/// module at either end repaints as a slice, corners and shadow included,
+/// exactly as a whole paint draws them. A square end there was the bug.
+#[test]
+fn a_shadowed_span_bars_end_module_repaints_with_its_rounded_corner() {
+    for margin in [0, 12] {
+        for (shadow, opacity) in [(ShadowStyle::Soft, 219), (ShadowStyle::Deep, u8::MAX)] {
+            for index in 0..3 {
+                let mut bar = shaped(BarShape::Span, Chrome::None, &SECTIONS);
+                (bar.style.radius, bar.style.opacity) = (20, opacity);
+                // A padding reaches a quarter of itself into the corner square
+                // (the layout clears `radius - padding / 4`), as the looks'
+                // 14 does.
+                (bar.style.shadow, bar.style.padding) = (shadow, 14);
+                bar.scene.margin = scootui::bar::Margin {
+                    top: margin,
+                    right: margin,
+                    bottom: margin,
+                    left: margin,
+                };
+                // Same width, so the layout holds and the repaint is a
+                // slice, not a whole paint.
+                let text = format!("{}:01", index + 1);
+                partial_matches_whole(&mut bar, index, &text);
+            }
+        }
+    }
+}

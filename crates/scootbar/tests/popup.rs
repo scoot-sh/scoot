@@ -28,6 +28,10 @@ const BAR: &str = "#102030";
 const FG: &str = "#f0f0f0";
 const ACCENT: &str = "#f9e2af";
 const DIM: &str = "#506070";
+/// The frame every popup and tooltip draws: the default state ladder's
+/// hairline (`FG` at 26 of 255) blended over `BAR`. The `dim` token no
+/// longer paints it.
+const FRAME: &str = "#273544";
 const HEIGHT: u32 = 40;
 /// The module, centered on the 1600-pixel output.
 const MODULE: (u32, u32) = (800, 20);
@@ -1217,8 +1221,8 @@ fn at_the_right_edge_it_slides_back_on_screen() {
     let shot = rig.shot();
     // 262 wide: its frame is the last column and the one 261 columns left of
     // it, and the pixel beyond that is the desktop.
-    assert_eq!(shot.at(1599, 100), rgb(DIM));
-    assert_eq!(shot.at(1599 - 261, 100), rgb(DIM));
+    assert_eq!(shot.at(1599, 100), rgb(FRAME));
+    assert_eq!(shot.at(1599 - 261, 100), rgb(FRAME));
     assert_eq!(shot.at(1599 - 262, 100), desktop);
     rig.alive();
     rig.clean();
@@ -1247,9 +1251,9 @@ fn a_bottom_bar_opens_it_above() {
             (session.scoot_screenshot(1).at(800, 960 - 3) == rgb(BAR)).then_some(())
         });
     let shot = rig.shot();
-    assert_eq!(shot.at(800, 959), rgb(DIM), "the popup's bottom frame");
-    assert_eq!(shot.at(800, 960 - 124), rgb(DIM), "its top frame");
-    assert_ne!(shot.at(800, 960 - 125), rgb(DIM));
+    assert_eq!(shot.at(800, 959), rgb(FRAME), "the popup's bottom frame");
+    assert_eq!(shot.at(800, 960 - 124), rgb(FRAME), "its top frame");
+    assert_ne!(shot.at(800, 960 - 125), rgb(FRAME));
     rig.alive();
 }
 
@@ -1529,17 +1533,23 @@ fn a_state_ladder_draws_the_hairline_the_lit_edge_and_the_hover_fill() {
         .unwrap()
         + 1;
     assert_eq!(shot.at(right, HEIGHT + 20), rgb(HAIRLINE), "the side frame");
-    // The keyboard cursor onto the first button: its row turns the hover fill.
+    // The keyboard cursor onto the first button: its row turns the hover
+    // fill, a rounded shape inset from the frame (so not at its edge).
     rig.key("Down");
-    rig.session
+    let hovered = rig
+        .session
         .wait_for(&mut rig.bar.0, "the hovered row", |session| {
             let shot = session.scoot_screenshot(1);
-            (HEIGHT..HEIGHT + 200)
-                .any(|y| shot.at(right - 2, y) == rgb(HOVER))
-                .then_some(())
+            (HEIGHT..HEIGHT + 200).find(|&y| shot.at(right - 12, y) == rgb(HOVER))
         });
     rig.save("popup-ladder");
     let shot = rig.shot();
+    assert_ne!(
+        shot.at(right - 2, hovered),
+        rgb(HOVER),
+        "inset from the frame"
+    );
+    // No legacy `dim` band anywhere along the frame's inside.
     assert!((HEIGHT..HEIGHT + 200).all(|y| shot.at(right - 2, y) != rgb(DIM)));
     rig.alive();
     rig.clean();

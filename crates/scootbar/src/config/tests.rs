@@ -1591,7 +1591,17 @@ fn a_bluetooth_section_without_the_feature_is_refused() {
 fn a_power_section_is_read_whole() {
     let modules = read("").unwrap().modules.power;
     assert_eq!(modules, crate::modules::power::Settings::default());
-    assert!(modules.icon.is_none());
+    // No icon key: scootbar's own power symbol, so a placed module always
+    // takes space (it is no key, so a user's `icon` alone is never refused
+    // as a second icon beside it).
+    assert!(
+        matches!(
+            modules.icon,
+            Some(crate::icon::Icon::Art(crate::icon::Art::Vector(_)))
+        ),
+        "{:?}",
+        modules.icon
+    );
     assert!(modules.commands.iter().all(Vec::is_empty));
     assert!(modules.hidden.iter().all(|hidden| !hidden));
     let config = read(

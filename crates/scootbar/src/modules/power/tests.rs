@@ -85,6 +85,62 @@ fn lock_performs_at_once_with_no_confirm() {
     assert!(value.get("armed").is_none());
 }
 
+/// Each row's (danger, selected) flags, in order.
+#[cfg(feature = "popup")]
+fn tones(content: &Content) -> Vec<(bool, bool)> {
+    content
+        .widgets()
+        .iter()
+        .map(|widget| match widget.kind {
+            Kind::Button {
+                danger, selected, ..
+            } => (danger, selected),
+            Kind::Text | Kind::Slider { .. } => (false, false),
+        })
+        .collect()
+}
+
+#[test]
+#[cfg(feature = "popup")]
+fn the_armed_row_is_drawn_as_a_danger_button_and_no_other_row_is() {
+    let mut harness = up();
+    let (_, content) = popup(&mut harness);
+    assert!(
+        tones(&content).iter().all(|tone| *tone == (false, false)),
+        "nothing armed, nothing in the danger fill: {:?}",
+        tones(&content)
+    );
+    assert_eq!(
+        harness.invoke(&DP1, &action("poweroff"), 1),
+        Ok(Update::Changed)
+    );
+    let (_, content) = popup(&mut harness);
+    // The confirm is a danger row, not a list's current choice.
+    assert_eq!(
+        tones(&content),
+        vec![
+            (false, false),
+            (false, false),
+            (false, false),
+            (false, false),
+            (true, false)
+        ]
+    );
+    // Arming another row moves the danger fill with it.
+    assert_eq!(
+        harness.invoke(&DP1, &action("suspend"), 1),
+        Ok(Update::Changed)
+    );
+    let (_, content) = popup(&mut harness);
+    assert_eq!(
+        tones(&content)
+            .iter()
+            .map(|tone| tone.0)
+            .collect::<Vec<_>>(),
+        vec![false, false, true, false, false]
+    );
+}
+
 #[test]
 #[cfg(feature = "popup")]
 fn destructive_rows_arm_first_and_perform_second() {
@@ -339,10 +395,24 @@ fn the_view_shows_only_the_icon() {
 
 #[test]
 fn without_an_icon_the_module_takes_no_space() {
-    let harness = up_with(&commanded());
+    // Only a hand-built `Settings` has none: the default carries the symbol.
+    let settings = Settings {
+        icon: None,
+        ..commanded()
+    };
+    let harness = up_with(&settings);
     let view = harness.view();
     assert!(view.is_empty());
     assert_eq!(view.tooltip(), "");
+}
+
+#[test]
+fn the_default_settings_show_scootbars_own_symbol() {
+    let harness = up_with(&Settings::default());
+    let view = harness.view();
+    assert!(!view.is_empty(), "the default power module takes space");
+    assert_eq!(Settings::default().icon, super::symbol());
+    assert!(super::symbol().is_some(), "the built-in path parses");
 }
 
 #[test]

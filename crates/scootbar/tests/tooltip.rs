@@ -31,6 +31,10 @@ use common::{Reaper, Session, Shot, rgb, wakeups};
 const BAR: &str = "#102030";
 const FG: &str = "#f0f0f0";
 const DIM: &str = "#506070";
+/// The frame every popup and tooltip draws: the default state ladder's
+/// hairline (`FG` at 26 of 255) blended over `BAR`. The `dim` token no
+/// longer paints it.
+const FRAME: &str = "#273544";
 const HEIGHT: u32 = 40;
 /// The tooltip's delay, in the bar's config.
 const DELAY: Duration = Duration::from_millis(300);
@@ -319,9 +323,9 @@ fn hovering_shows_it_after_the_delay_and_leaving_hides_it_leaving_nothing_behind
         (1300..1600).any(|x| (HEIGHT + 4..HEIGHT + 30).any(|y| shot.at(x, y) == rgb(FG))),
         "no text in the tooltip"
     );
-    // The frame is the `dim` token: the tooltip's top edge is on the bar's
+    // The frame is the hairline: the tooltip's top edge is on the bar's
     // bottom edge.
-    assert_eq!(shot.at(rig.tip.0, HEIGHT), rgb(DIM));
+    assert_eq!(shot.at(rig.tip.0, HEIGHT), rgb(FRAME));
     // Leaving the bar hides it, and what it covered is the desktop again
     // (the redraw of a destroyed popup that nothing grabbed).
     rig.move_to(AWAY);
@@ -606,11 +610,11 @@ fn a_long_tooltip_wraps_and_stays_on_screen_at_the_right_edge() {
         "{many} rows: taller than a six-line tooltip"
     );
     // Slid back on screen: its frame is the output's last column.
-    assert_eq!(shot.at(1599, HEIGHT + many / 2), rgb(DIM));
+    assert_eq!(shot.at(1599, HEIGHT + many / 2), rgb(FRAME));
     // And no wider than 30 ems (600 px) plus its padding.
     let left = (0..1599)
         .rev()
-        .find(|&x| shot.at(x, HEIGHT + many / 2) == rgb(DIM))
+        .find(|&x| shot.at(x, HEIGHT + many / 2) == rgb(FRAME))
         .unwrap();
     assert!(1599 - left < 640, "{} px wide", 1599 - left);
     rig.alive();
@@ -628,7 +632,7 @@ fn a_bottom_bars_tooltip_opens_above_it() {
     // The bar is rows 960..1000: the tooltip ends where it starts.
     rig.wait_tip(rig.tip.0, true, "shown above the bar");
     let shot = rig.shot();
-    assert_eq!(shot.at(rig.tip.0, 959), rgb(DIM), "its bottom frame");
+    assert_eq!(shot.at(rig.tip.0, 959), rgb(FRAME), "its bottom frame");
     assert_eq!(shot.at(rig.tip.0, 960 - 3), rgb(BAR));
     rig.alive();
     rig.clean();

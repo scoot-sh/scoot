@@ -139,6 +139,7 @@ mod popup {
                 arg: None,
                 selected: false,
                 closes: false,
+                danger: false,
             }
         );
     }

@@ -1087,11 +1087,42 @@ pub fn paint(
                         span,
                     );
                 }
+            } else if scene.shadow.is_some() || bar_rect.width != canvas.width() {
+                // Solid-only partial under a shadow: the bar is not the
+                // whole surface (the shadow's room sits beside or below
+                // it), so its corners are not the surface's. Redraw the
+                // module's columns the whole paint's way, as a capsule's
+                // slice does with the bar as its one capsule: cleared, the
+                // shadow, then the rounded fill, all cut to the columns.
+                let clip = scootui::region::Rect {
+                    x: span.x,
+                    y: bar_y,
+                    width: span.width,
+                    height: bar_h,
+                };
+                canvas.window(bar_y, bar_h).fill_shaped(
+                    span,
+                    style.theme.background,
+                    0,
+                    &Corners::NONE,
+                );
+                if let Some(shadow) = scene.shadow.as_ref() {
+                    let tint = shape::shadow_tint(style.shadow, &style.theme);
+                    shadow.paint_within(canvas, bar_rect, radius, tint, clip);
+                }
+                canvas.fill_rounded_gradient_within(
+                    bar_rect,
+                    radius,
+                    top_fill,
+                    bottom_fill,
+                    style.opacity,
+                    span,
+                );
             } else {
                 // Solid-only partial: the module's own background slice of
-                // the bar, rounded like the whole bar, never touching the
-                // shadow. Gradient bars never reach here (they force
-                // `whole` above).
+                // the bar, rounded like the whole bar (which is the whole
+                // surface here). Gradient bars never reach here (they
+                // force `whole` above).
                 let mut bar_view = canvas.window(bar_y, bar_h);
                 bar_view.fill_shaped(span, style.theme.background, style.opacity, &scene.corners);
             }
