@@ -290,6 +290,16 @@ class Gate(unittest.TestCase):
                 self.gate()
                 self.assertIn(call, " ".join(self.calls()))
 
+    def test_the_shared_rust_helper_runs_its_tests_and_both_checks_that_use_it(self):
+        test = "test_rust_source.py"
+        (self.repo / "scripts" / test).write_text(
+            f"open({str(self.log)!r}, 'a').write({test!r} + '\\n')\n")
+        self.change("scripts/rust_source.py", "\n", subject="ci(ci): change")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for call in (test, "check-ci-filters.py", "check-repo-rules"):
+            self.assertIn(call, " ".join(self.calls()))
+
     def test_a_test_shared_by_two_changed_scripts_runs_once(self):
         test = "test_pre_push_claude_hook.py"
         (self.repo / "scripts" / test).write_text(

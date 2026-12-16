@@ -67,6 +67,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from rust_source import blank, mask_rust
+
 # The one place the repository spells it: the rule has to name what it refuses.
 BRITISH_SPELLING_OF_COLOR = "colour"
 BRITISH_COLOR = re.compile(BRITISH_SPELLING_OF_COLOR, re.IGNORECASE)
@@ -96,14 +98,6 @@ BRACKET_OR_SEMICOLON = re.compile(r"[()\[\]{};]")
 # What follows a `}` in a signature (`Foo<{ N }>`), not one that ends a body.
 IN_GENERICS = re.compile(r"\s*[>,]")
 BRACKET_OR_COMMA = re.compile(r"[()\[\]{},]")
-# A Rust comment, or a string or character literal. A lifetime is neither:
-# no quote follows its first character.
-RUST_COMMENT_OR_LITERAL = re.compile(
-    r"//[^\n]*|/\*.*?\*/"
-    r'|\b[bc]?r(#*)".*?"\1|"(?:\\.|[^"\\])*"'
-    r"|'(?:\\.[^'\n]*|[^'\\\n])'",
-    re.DOTALL,
-)
 # Calls that write a file, and which argument names it.
 WRITE_CALLS = (
     (re.compile(r"\bfs::write\("), 0),
@@ -412,20 +406,6 @@ def check_notice_licenses(root, paths):
             )
 
 
-def blank(text):
-    return re.sub(r"[^\n]", " ", text)
-
-
-def mask_rust(text, literals=True):
-    """Rust source with its comments, and its string and character literals
-    unless `literals` is False, turned to spaces. Every offset and line
-    number stays. A nested block comment ends at its first `*/`."""
-    def mask(match):
-        found = match.group()
-        return blank(found) if literals or found.startswith("/") else found
-    return RUST_COMMENT_OR_LITERAL.sub(mask, text)
-
-
 def call_args(masked, code, start):
     """The top-level arguments, as `code` spells them, of the call whose `(`
     ends just before `start`. `masked` is `code` with its literals blanked."""
@@ -492,7 +472,11 @@ def functions(masked):
 
 def gaps(spans, end):
     """The spans outside every function, where a macro or a static can hold
-    code: up to the first function, between functions and after the last."""
+    code: up to the first function, between functions and after the last.
+    Missed, since a "function" there ends late or never was one: a write and
+    a chmod right in a macro arm whose pattern names a function
+    (`(fn $name:ident) => { ... }`), or split by an `extern "C" fn` type
+    inside a static or a macro body."""
     reached = 0
     for _, first, last in spans:
         if first > reached:

@@ -477,7 +477,7 @@ class RepoRules(unittest.TestCase):
     def test_a_function_whose_signature_holds_braces_fails(self):
         for signature in ("fn a_stub_runs() -> Foo<{ N }> {", "fn a_stub_runs<const N: usize = { 3 }>() {",
                           "fn a_stub_runs<const N: usize = { 3 }, const M: usize = 1>() {",
-                          "fn a_stub_runs() -> [u8; { N }] {",
+                          "fn a_stub_runs() -> [u8; { N }] {", "fn a_stub_runs() -> Foo<{ N }\n> {",
                           "fn a_stub_runs<const N: usize>()\nwhere\n    Assert<{ N > 1 }>: IsTrue,\n{"):
             with self.subTest(signature=signature):
                 self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace("fn a_stub_runs() {", signature))
@@ -515,7 +515,8 @@ class RepoRules(unittest.TestCase):
 
     def test_a_commented_out_chmod_passes(self):
         chmod = WRITE_THEN_CHMOD[WRITE_THEN_CHMOD.index("    std::fs::set_permissions"):WRITE_THEN_CHMOD.index("    run(")]
-        for comment in ("".join(f"    //{line}\n" for line in chmod.splitlines()), f"    /*\n{chmod}    */\n"):
+        for comment in ("".join(f"    //{line}\n" for line in chmod.splitlines()), f"    /*\n{chmod}    */\n",
+                        f"    /* was /* once */:\n{chmod}    */\n"):
             with self.subTest(comment=comment):
                 self.repo.write("crates/scoot/src/spawn/tests.rs", WRITE_THEN_CHMOD.replace(chmod, comment))
                 self.assert_passes()
