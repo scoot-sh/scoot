@@ -122,10 +122,10 @@ png_size() {
 # The counter client: one commit per tick, a few glyphs of damage each.
 inner action spawn foot sh -c "i=0; while :; do i=\$((i+1)); printf '\\r%08d' \$i; sleep $(awk -v r="$RATE" 'BEGIN { printf "%.4f", 1 / r }'); done" >/dev/null
 for _ in $(seq 1 50); do
-    inner windows | grep -q '"app_id"' && break
+    [[ $(inner windows) == *'"app_id"'* ]] && break
     sleep 0.2
 done
-inner windows | grep -q '"app_id"' || { echo "foot never mapped inside"; exit 1; }
+[[ $(inner windows) == *'"app_id"'* ]] || { echo "foot never mapped inside"; exit 1; }
 sleep 2
 
 i0=$(jiffies "$inner_pid"); h0=$(jiffies "$host_pid"); sleep 5

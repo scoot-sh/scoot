@@ -82,10 +82,10 @@ host() { env WAYLAND_DISPLAY="$HOST_DISPLAY" "$@"; }
 
 inner action spawn foot >/dev/null
 for _ in $(seq 1 50); do
-    inner windows | grep -q '"app_id"' && break
+    [[ $(inner windows) == *'"app_id"'* ]] && break
     sleep 0.2
 done
-inner windows | grep -q '"app_id"' || { echo "foot never mapped inside"; exit 1; }
+[[ $(inner windows) == *'"app_id"'* ]] || { echo "foot never mapped inside"; exit 1; }
 sleep 1
 
 jiffies() { awk '{print $14 + $15}' "/proc/$inner_pid/stat"; }

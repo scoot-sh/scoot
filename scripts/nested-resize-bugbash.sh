@@ -61,7 +61,7 @@ echo
 echo "=== 1. a client mapped INSIDE the nested session follows the resize ==="
 SCOOT_SOCKET="$INNER_SOCK" "$SCOOT" msg action spawn foot >/dev/null
 for _ in $(seq 1 50); do
-    SCOOT_SOCKET="$INNER_SOCK" "$SCOOT" msg windows | grep -q '"app_id"' && break
+    [[ $(SCOOT_SOCKET="$INNER_SOCK" "$SCOOT" msg windows) == *'"app_id"'* ]] && break
     sleep 0.2
 done
 echo "inner window rect before: $(SCOOT_SOCKET=$INNER_SOCK $SCOOT msg windows | tr -d ' \n' | grep -o '"width":[0-9]*,"height":[0-9]*' | head -1)"
