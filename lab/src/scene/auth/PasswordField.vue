@@ -58,7 +58,7 @@ import {
   SLOT_GLYPH,
 } from "../../tokens/auth"
 import AuthGlyph from "./AuthGlyph.vue"
-import { boundText, promptLabel, type Bound } from "./text"
+import { boundText, labelAbove, promptLabel, type Bound } from "./text"
 import CapsIndicator from "./CapsIndicator.vue"
 import LayoutChip from "./LayoutChip.vue"
 import MessageLine from "./MessageLine.vue"
@@ -91,7 +91,7 @@ const props = withDefaults(
     pasteAllowed: boolean
     lockoutSeconds?: number
     focused: boolean
-    /** PAM's prompt (untrusted, capped); "Password: " shows "Password". Any other prompt also stays as a label above the field. */
+    /** PAM's prompt (untrusted, capped); "Password: " shows "Password". Any prompt but that and "Username" also stays as a label above the field. */
     prompt?: string
     /** The busy line: "Unlocking…" on the lock, "Signing in…" on the greeter. */
     busyText?: string
@@ -292,10 +292,7 @@ const capsuleStyle = computed(() => {
 })
 const placeholder = computed(() => (props.state === "lockout" ? "Locked" : promptLabel(props.prompt) || "Password"))
 /** A prompt other than the username and the plain password stays above the field while typing ("Verification code", "New password"). */
-const label = computed(() => {
-  const p = promptLabel(props.prompt)
-  return p && !["password", "username"].includes(p.toLowerCase()) && props.state !== "lockout" ? p : null
-})
+const label = computed(() => (props.state === "lockout" ? null : labelAbove(props.prompt)))
 /**
  * The echoed text: one plain line, the newest end kept in view, split at
  * the caret (scootui's paint_echo): a caret at the end sits 3 px after the

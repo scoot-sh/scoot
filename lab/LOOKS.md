@@ -409,9 +409,17 @@ per group).
 
 ## The greeter
 
-scootgreet's login screen, mocked in the lab before any native UI exists
-([`gap:greeter`](src/fidelity/gaps/greeter.ts): nothing of it ships
-yet). It follows the input-components UX brief
+scootgreet's login screen is the lock screen asking for one thing at a
+time: the same date, clock, card, blurred wallpaper and motion. The card
+says "Sign in" and asks for a username; once it has one it shows it with the
+initial's tile and asks whatever PAM asks, in the same field. In scoot-native
+mode the lab draws exactly that (`src/scene/greet/login.ts`), from the
+scenarios below.
+
+In lab mode the surface draws a fuller design that does not ship yet
+([`gap:greeter`](src/fidelity/gaps/greeter.ts) names each part): the user
+list, the session menu, the power row, and the directions. The rest of this
+section describes it. It follows the input-components UX brief
 (`https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf`, direction C and
 "Greeter in the same grammar"). Its widgets are the auth kit's
 ([`src/scene/auth/`](src/scene/auth/)), the same components the lock screen
@@ -500,7 +508,9 @@ What every direction shows (`src/greet.ts`, pinned by `tests/greet.test.ts`):
   field with `echo` on and the prompt "Verification code", after a checked
   "Password" row) and `expired` (the same field with the prompt "Retype new
   password", after "Current password" and "New password" rows, and PAM's text
-  as an info line).
+  as an info line) and `fingerprint` (the field closed while PAM waits for a
+  finger, with PAM's text; natively Escape does nothing then, since greetd
+  cannot answer until the reader is done).
 - **Lockout.** scootgreet applies its own uniform backoff after every failed
   attempt, whatever the cause (a wrong password, an unknown user,
   pam_faillock), on top of PAM, and owns the countdown. The text is the same
@@ -545,7 +555,7 @@ field's rect repaints; at idle only the clock's rect, once a minute. A lockout
 is not idle: while one is active its countdown wakes once a second with a
 minute or less left, and above that at whole minutes measured back from the
 lockout's end, on its own timer rather than the clock's (`lockoutWakeMs`).
-Each native effect it needs is listed under `gap:greeter`.
+What of it does not ship is listed under `gap:greeter`.
 
 ## Lock screen
 

@@ -5,8 +5,9 @@
 // what that step shows. Pure, so the tests pin every state; the directions
 // draw the same view model and differ only in composition.
 //
-// The greeter is lab-only today (no crates/scootgreet UI yet); fidelity/gaps/
-// greeter.ts names it and every native effect it needs. The widgets are the auth
+// What ships (crates/scootgreet) is the lock screen's card, one step at a
+// time: scene/greet/login.ts maps these scenarios onto it. This view is the
+// rest, lab-only (fidelity/gaps/greeter.ts). The widgets are the auth
 // kit's (src/scene/auth/: the password field and its message row, the user
 // and session pickers, the power row, the clock), the same components the
 // lock screen draws, and the text rules are the kit's too: one sanitizer
@@ -46,9 +47,10 @@ export type FieldState = (typeof FIELD_STATES)[number]
  * the six field states, plus info (a PAM info MessageLine while the field is
  * idle), otp (the same field with echo on and the prompt "Verification
  * code") and expired (the same field with the prompt "Retype new password"
- * and an info MessageLine with PAM's text).
+ * and an info MessageLine with PAM's text), and fingerprint (the field
+ * closed while PAM waits for a finger, with PAM's text).
  */
-export const GREET_SCENARIOS = ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired"] as const
+export const GREET_SCENARIOS = ["idle", "typing", "checking", "failed", "lockout", "info", "otp", "expired", "fingerprint"] as const
 export type GreetScenario = (typeof GREET_SCENARIOS)[number]
 
 /** "typed": no user list (the default: nothing enumerates /etc/passwd); "list": the config's `users`. */
@@ -101,6 +103,8 @@ export const GREET_SAMPLE = {
   info: "Warning: your password will expire in 3 days",
   /** The PAM error text the `expired` state shows (pam_unix's). */
   expired: "You are required to change your password immediately (password expired)",
+  /** The PAM text the `fingerprint` state shows (pam_fprintd's). */
+  finger: "Place your finger on the fingerprint reader",
   typed: 9,
   lockoutSeconds: 600,
   otpTyped: "482 9",
@@ -386,6 +390,11 @@ export function greetView(s: GreetState): GreetView {
       done.push({ label: "Current password" }, { label: "New password" })
       fields.push(field("secret", "Retype new password", "typing", true, { dots: dotsOf(4) }))
       messages.push({ kind: "info", text: GREET_SAMPLE.expired })
+      break
+    case "fingerprint":
+      // PAM waits for a finger and reads nothing typed.
+      fields.push(field("secret", "Password", "disabled", false))
+      messages.push({ kind: "info", text: GREET_SAMPLE.finger })
       break
   }
   const prompt = fields.find((f) => f.id === "secret")!

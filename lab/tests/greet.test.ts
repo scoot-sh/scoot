@@ -77,6 +77,8 @@ describe("the field's canonical states (shared with the lock screen)", () => {
       otp: ["typing", true, "Verification code"],
       // expired: the same field with another prompt, plus an info line.
       expired: ["typing", false, "Retype new password"],
+      // fingerprint: closed, nothing typed is read.
+      fingerprint: ["disabled", false, "Password"],
     }
     for (const scenario of GREET_SCENARIOS) {
       const f = prompt(greetView(at({ scenario, users: "list" })))

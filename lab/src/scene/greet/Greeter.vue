@@ -1,9 +1,13 @@
 <script setup lang="ts">
 // scootgreet's login screen (https://linear.app/yackey-labs/document/scootgreet-design-def78e92022a, ux-brief
-// https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf §2), lab-only: no native
-// greeter UI exists yet (fidelity/gaps/greeter.ts). It runs before any
+// https://linear.app/yackey-labs/document/lock-screen-and-greeter-ux-brief-for-the-scootui-input-components-d8bf3b337bdf §2). It runs before any
 // session, so Desktop.vue draws it over the look's wallpaper alone: no bar,
 // no windows.
+//
+// In scoot-native mode it is what ships: the lock screen's card, drawn by
+// LockScreen.vue from greet/login.ts. The rest of this file is what does
+// not ship yet (gap:greeter): the user list, the sessions, the power row
+// and the other directions.
 //
 // Four directions own the composition; the widgets inside are the auth
 // kit's (src/scene/auth/: the clock, the password field and its message
@@ -38,6 +42,8 @@ import Clock from "../auth/Clock.vue"
 import PowerActions from "../auth/PowerActions.vue"
 import { provideAuthTheme } from "../auth/theme"
 import GreetForm from "./GreetForm.vue"
+import LockScreen from "../lock/LockScreen.vue"
+import { loginScreen } from "./login"
 
 const t = useTheme()
 // The kit's components read the look's colors from the auth theme, at text
@@ -45,6 +51,7 @@ const t = useTheme()
 provideAuthTheme(() => ({}))
 const g = computed(() => state.greet)
 const view = computed(() => greetView(g.value))
+const shipped = computed(() => (t.value.fx("greeter") ? null : loginScreen(g.value)))
 const p = computed(() => t.value.r.palette)
 const c = computed(() => greetColors(p.value))
 const dark = computed(() => t.value.r.polarity === "dark")
@@ -119,7 +126,9 @@ const columnW = computed(() => columnWidth(out.value.w - 2 * gap.value, gap.valu
 </script>
 
 <template>
+  <LockScreen v-if="shipped" :login="shipped" role="region" aria-label="Login" :data-greet-scenario="g.scenario" />
   <div
+    v-else
     class="greeter"
     :class="[drawn, 'side-' + side, { small: sz === 1 }]"
     :style="{ ...vars, '--g-clock-y-ed': clockYEditorial + 'px' }"

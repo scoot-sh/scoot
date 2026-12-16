@@ -64,6 +64,8 @@ export const LOCK = {
   message: { size: 14, line: 20, lines: 2, gap: 12 },
   /** Editorial: the text column's left edge, a share of the width (capped), and its width past the field. */
   editorial: { x: 0.08, xMax: 240, top: 0.46, minAspect: 1.25, extra: 80 },
+  /** How far the avatar and the name rise for a label above the field (the login screen's; layout.rs LABEL_RISE). */
+  labelRise: 8,
   /** Nothing comes nearer the output's bottom (or top) edge than this. */
   margin: 24,
   hero: { clockTop: 0.26, userTop: 0.6 },

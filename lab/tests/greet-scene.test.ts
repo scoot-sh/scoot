@@ -5,7 +5,17 @@
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { createSSRApp, computed, defineComponent, h } from "vue"
+import { renderToString } from "vue/server-renderer"
 import { GAPS } from "../src/fidelity"
+import { defaultGreet, GREET_SAMPLE, GREET_SCENARIOS, type GreetState } from "../src/greet"
+import { labelAbove } from "../src/scene/auth/text"
+import Greeter from "../src/scene/greet/Greeter.vue"
+import { LOGIN_BUSY, LOGIN_FAILED, LOGIN_FINGER, LOGIN_TITLE, loginScreen } from "../src/scene/greet/login"
+import { LOCK } from "../src/scene/lock/layout"
+import { provideTheme, themeFor } from "../src/scene/theme"
+import { provideWallpaper } from "../src/scene/wallpaper"
+import { state } from "../src/state"
 
 const path = (rel: string) => fileURLToPath(new URL(rel, import.meta.url))
 const read = (rel: string) => readFileSync(path(rel), "utf8")
@@ -25,6 +35,78 @@ describe("the greeter scene draws the auth kit's components", () => {
 
   it("draws the kicker through the kit's clock, so it is never dimmed", () => {
     expect(scene()).not.toMatch(/\.kicker\s*\{[^}]*opacity/)
+  })
+})
+
+const rust = (rel: string) => read(`../../crates/${rel}`)
+const login = (patch: Partial<GreetState>) => loginScreen({ ...defaultGreet(), ...patch })
+
+describe("the login screen that ships", () => {
+  it("says what the crates say", () => {
+    const flow = rust("scootgreet/src/screen/flow.rs")
+    for (const text of [LOGIN_TITLE, LOGIN_FINGER]) expect(flow).toContain(`"${text}"`)
+    const kit = ["entry.rs", "entry/message.rs", "entry/field.rs"].map((f) => `../../crates/scootui/src/${f}`).filter((f) => existsSync(path(f))).map(read).join("\n")
+    for (const text of [LOGIN_FAILED, LOGIN_BUSY]) expect(kit).toContain(`"${text}"`)
+    expect(rust("scootui/src/auth_screen/layout.rs")).toContain(`const LABEL_RISE: f32 = ${LOCK.labelRise}.0;`)
+  })
+
+  it("asks for one thing at a time, and shows a name only once it has one", () => {
+    expect(login({ scenario: "idle" })).toMatchObject({ known: false, user: "Sign in", prompt: "Username", echo: true, state: "idle" })
+    for (const scenario of GREET_SCENARIOS.filter((s) => s !== "idle")) expect(login({ scenario }), scenario).toMatchObject({ known: true, user: GREET_SAMPLE.typedUser })
+  })
+
+  it("draws no dots while checking, when the answer is already wiped", () => {
+    expect(login({ scenario: "checking" }).chars).toBe(0)
+  })
+
+  it("words a lockout and a refusal the same for everyone", () => {
+    for (const user of ["alex", "sam"]) for (const users of ["typed", "list"] as const) {
+      expect(login({ scenario: "failed", users, user }).message).toBe(LOGIN_FAILED)
+      expect(login({ scenario: "lockout", users, user, lockoutSeconds: 30 })).toMatchObject({ state: "lockout", message: null, lockoutSeconds: 30 })
+    }
+    expect(login({ scenario: "lockout", lockoutSeconds: 0 })).toMatchObject({ state: "idle", message: "You can try again now." })
+  })
+
+  it("closes the field while PAM waits for a finger", () => {
+    expect(login({ scenario: "fingerprint" })).toMatchObject({ state: "disabled", message: expect.stringMatching(/fingerprint reader\. Or wait to type your password/) })
+  })
+
+  it("labels a prompt that the field alone would not explain", () => {
+    expect(["", "Password: ", "username:", "PASSWORD"].map(labelAbove)).toEqual([null, null, null, null])
+    expect(labelAbove("Verification code: ")).toBe("Verification code")
+  })
+
+  it("is what scoot-native mode draws, with none of the parts that do not ship", async () => {
+    const saved = { fidelity: state.fidelity, scenario: state.greet.scenario, greeter: state.surfaces.greeter }
+    const draw = () =>
+      renderToString(
+        createSSRApp(
+          defineComponent(() => {
+            const t = themeFor("a")
+            provideTheme(computed(() => t.value!))
+            provideWallpaper(computed(() => t.value!))
+            return () => h(Greeter)
+          }),
+        ),
+      )
+    try {
+      state.surfaces.greeter = true
+      state.fidelity = "native"
+      for (const scenario of GREET_SCENARIOS) {
+        state.greet.scenario = scenario
+        const html = await draw()
+        expect(html, scenario).toContain('data-surface="greeter"')
+        expect(html, scenario).toContain('data-lock="field"')
+        expect(html, scenario).not.toMatch(/data-greet-(power|form|users)/)
+        expect(html.includes('data-lock="avatar"'), scenario).toBe(scenario !== "idle")
+      }
+      state.fidelity = "aspirational"
+      expect(await draw()).toContain("data-greet-power")
+    } finally {
+      state.fidelity = saved.fidelity
+      state.greet.scenario = saved.scenario
+      state.surfaces.greeter = saved.greeter
+    }
   })
 })
 

@@ -16,6 +16,9 @@
 // with input the avatar, name, and the auth kit's password field with its
 // message row (PasswordField, as scootlock paints scootui's). Every other
 // output shows the date and clock only. Nothing from the session is drawn.
+//
+// scootgreet's login screen is this screen asking for one thing at a time,
+// so Greeter.vue draws it here in scoot-native mode, through `login`.
 import { computed, ref, watch } from "vue"
 import { OUTPUTS, state } from "../../state"
 import { rgba } from "../../tokens/color"
@@ -27,11 +30,12 @@ import PasswordField from "../auth/PasswordField.vue"
 import Avatar from "../auth/Avatar.vue"
 import { SAMPLE_PICTURE } from "../auth/screen"
 import type { AuthUser } from "../auth/types"
-import { boundText, BOUNDS } from "../auth/text"
+import { boundText, BOUNDS, labelAbove } from "../auth/text"
 import { provideAuthTheme } from "../auth/theme"
-import { compact as isCompact, lockoutText } from "../../tokens/auth"
+import { compact as isCompact, LABEL_GAP, LABEL_LINE, lockoutText } from "../../tokens/auth"
 import { canvasMeasure, cssUrl, sampleRect } from "./sample"
 import { glowCss } from "../auth/backdrop"
+import type { LoginScreen } from "../greet/login"
 import {
   LOCK,
   clockText,
@@ -47,7 +51,10 @@ import {
   type Composition,
 } from "./layout"
 
+const props = defineProps<{ login?: LoginScreen }>()
 const t = useTheme()
+// What is shown: the lock mock's state, or the login screen's.
+const m = computed(() => props.login ?? state.lock)
 // The kit's field reads its colors and curve from the auth theme: the
 // look's, at text scale 1 and without high contrast (scootlock has
 // neither setting). A look with no motion (`[effects] motion` unset or
@@ -72,8 +79,8 @@ const subject = computed<Composition>(() =>
   ),
 )
 const choice = computed(() =>
-  lockChoice(state.lock.variant, out.value.w, out.value.h, subject.value, {
-    directions: t.value.fx("lock-directions"),
+  lockChoice(m.value.variant, out.value.w, out.value.h, subject.value, {
+    directions: !props.login && t.value.fx("lock-directions"),
   }),
 )
 const composition = computed<Composition>(() => choice.value.composition)
@@ -84,8 +91,13 @@ const date = computed(() =>
 )
 // On an output under 720 px tall the date joins the clock's line, short.
 const shortDate = computed(() => "\u00b7 " + (state.clock ? "Tue, Dec 1" : new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })))
+// A prompt with a label above its field, on the login screen only: the
+// avatar and the name move up to leave it room (layout.rs LABEL_RISE).
+const labelled = computed(() => !!props.login && props.login.state !== "lockout" && labelAbove(props.login.prompt) !== null)
+const rise = computed(() => (labelled.value ? LOCK.labelRise : 0))
+const labelRoom = computed(() => (labelled.value ? LABEL_LINE + LABEL_GAP : 0))
 const L = computed(() =>
-  lockLayout(variant.value, out.value.w, out.value.h, { output: state.lock.output, composition: composition.value, radius: t.value.r.radius, time: time.value, shortDate: shortDate.value }),
+  lockLayout(variant.value, out.value.w, out.value.h, { output: m.value.output, composition: composition.value, radius: t.value.r.radius, time: time.value, shortDate: shortDate.value }),
 )
 
 // The field: the kit's PasswordField with the mock's state. A lockout that
@@ -95,17 +107,22 @@ const L = computed(() =>
 // check runs (the field holds the entry until the answer).
 const over = ref(false)
 watch(
-  () => [state.lock.state, state.lock.lockoutSeconds],
+  () => [m.value.state, m.value.lockoutSeconds],
   () => (over.value = false),
 )
-const ended = computed(() => state.lock.state === "lockout" && (state.lock.lockoutSeconds === 0 || over.value))
+const ended = computed(() => m.value.state === "lockout" && (m.value.lockoutSeconds === 0 || over.value))
 const field = computed(() => {
-  const l = state.lock
+  const l = m.value
   return {
     state: ended.value ? ("idle" as const) : l.state,
     chars: l.state === "typing" || l.state === "checking" ? l.chars : 0,
     message: ended.value ? lockoutText(0) : l.message,
     layout: l.layout ? l.layout.toUpperCase() : null,
+    prompt: props.login?.prompt,
+    echo: props.login?.echo ?? false,
+    text: props.login?.text ?? "",
+    hint: props.login ? undefined : "Type your password to unlock",
+    busyText: props.login?.busyText ?? "Unlocking…",
     busy: l.checkingMs < LOCK.busy.delayMs ? ("waiting" as const) : l.checkingMs < LOCK.busy.stillMs ? ("spinning" as const) : ("stalled" as const),
   }
 })
@@ -165,17 +182,24 @@ const kickerText = computed(() => date.value.toUpperCase())
 // Drawn text is measured in its own face and size (natively Text::advance),
 // then fitted: the name on one line, the message on two, ellipsized past.
 const family = computed(() => t.value.vars["--font-ui"] ?? "sans-serif")
-const user = computed(() => boundText(state.lock.user, BOUNDS.name))
+const user = computed(() => boundText(m.value.user, BOUNDS.name))
 const nameText = computed(() => {
   const n = L.value.name
   return n ? fitLine(user.value, n.w, canvasMeasure(`${LOCK.name.weight} ${n.size}px ${family.value}`, estimate(n.size))) : ""
+})
+// Without an avatar the name starts at the column's edge (layout.rs without_avatar).
+const nameX = computed(() => {
+  const { name, avatar, variant: drawn } = L.value
+  if (!name) return 0
+  if (props.login?.known !== false || !avatar || drawn === "hero") return name.x
+  return name.align === "right" ? avatar.x + avatar.w : avatar.x
 })
 // The avatar: the auth kit's (natively scootui's AvatarPainter): the
 // user's AccountsService picture (the kit's sample picture here, with
 // lab.setLock({ picture: true })), else the initials tile in the login's
 // own color (scoot_look::avatar_color), with the contact shadow and the
 // hairline.
-const lockUser = computed<AuthUser>(() => ({ user: state.lock.login, name: user.value, picture: state.lock.picture ? SAMPLE_PICTURE : null }))
+const lockUser = computed<AuthUser>(() => ({ user: m.value.login, name: user.value, picture: m.value.picture ? SAMPLE_PICTURE : null }))
 
 const panelStyle = computed(() => {
   const pn = L.value.panel
@@ -199,7 +223,7 @@ const at = (x: number, align: "center" | "left" | "right") =>
 </script>
 
 <template>
-  <div class="lockscreen" :class="variant" data-surface="lock" :data-lock-variant="variant" :data-lock-state="state.lock.state" :data-lock-output="state.lock.output">
+  <div class="lockscreen" :class="variant" :data-surface="login ? 'greeter' : 'lock'" :data-lock-variant="variant" :data-lock-state="m.state" :data-lock-output="m.output">
     <div class="blur" :style="[backdrop, { filter: `blur(${blurPx}px)`, inset: -2 * blurPx + 'px' }]" />
     <div class="fill" :style="scrimStyle" />
     <div class="fill" :style="glowStyle" />
@@ -219,27 +243,30 @@ const at = (x: number, align: "center" | "left" | "right") =>
     >
       {{ clockParts[0] }}<span class="colon" :style="{ color: rgba(p.foreground, LOCK.clock.colonAlpha) }">{{ clockParts[1] }}</span>{{ clockParts[2] }}
     </div>
-    <div v-if="L.avatar" class="avatar-at" :style="{ left: L.avatar.x + 'px', top: L.avatar.y + 'px' }" data-lock="avatar">
+    <div v-if="L.avatar && (login?.known ?? true)" class="avatar-at" :style="{ left: L.avatar.x + 'px', top: L.avatar.y - rise + 'px' }" data-lock="avatar">
       <Avatar :user="lockUser" :size="L.avatar.w" />
     </div>
-    <div v-if="L.name" class="name" :style="{ ...at(L.name.x, L.name.align), top: L.name.y + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
+    <div v-if="L.name" class="name" :style="{ ...at(nameX, L.name.align), top: L.name.y - rise + 'px', fontSize: L.name.size + 'px', lineHeight: L.name.line + 'px', color: p.foreground }" data-lock="name">
       {{ nameText }}
     </div>
     <!-- A picture of the field, driven by lab.setLock (as the old mock was): inert, so it takes no focus or keys. The kit's live field is the auth kit's lock preview. -->
-    <div v-if="L.field" class="field" :style="{ left: L.field.x + 'px', top: L.field.y + 'px' }" data-lock="field" inert>
+    <div v-if="L.field" class="field" :style="{ left: L.field.x + 'px', top: L.field.y - labelRoom + 'px' }" data-lock="field" inert>
       <PasswordField
         :state="field.state"
         :chars="field.chars"
         :message="field.message"
-        :caps="state.lock.caps"
+        :caps="m.caps"
         :layout="field.layout"
         :paste-allowed="false"
-        :lockout-seconds="state.lock.lockoutSeconds"
+        :lockout-seconds="m.lockoutSeconds"
         :focused="true"
         :compact="isCompact(out.h)"
         :busy="field.busy"
-        hint="Type your password to unlock"
-        busy-text="Unlocking…"
+        :prompt="field.prompt"
+        :echo="field.echo"
+        :text="field.text"
+        :hint="field.hint"
+        :busy-text="field.busyText"
         @expired="over = true"
       />
     </div>
