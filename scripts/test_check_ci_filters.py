@@ -251,9 +251,11 @@ class NoMacJobTest(unittest.TestCase):
 
 
 # --- the derivation itself: plant drift in a scratch tree, it must fail ------
-def scratch_tree(tmp, ci_yml=CI_YML, crates=None):
-    """A tree that is ROOT through symlinks, with its own ci.yml and extra
-    crates ({dir: {relative path: text}})."""
+def scratch_tree(tmp, ci_yml=CI_YML, crates=None, files=None):
+    """A tree that is ROOT through symlinks, with its own ci.yml, extra
+    crates ({dir: {relative path: text}}) and extra files ({path from the
+    root: text or bytes}; a top-level directory they land in becomes a real
+    one whose entries link to ROOT's)."""
     tmp = Path(tmp)
     for entry in ROOT.iterdir():
         if entry.name not in (".github", "crates", ".git", "target"):
@@ -269,6 +271,27 @@ def scratch_tree(tmp, ci_yml=CI_YML, crates=None):
             path = tmp / "crates" / dirname / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
+    for rel, content in (files or {}).items():
+        # Unfold every linked directory on the way, and drop a linked file,
+        # so the write lands in tmp and never in ROOT.
+        here = tmp
+        for part in Path(rel).parts[:-1]:
+            here = here / part
+            if here.is_symlink():
+                real = here.resolve()
+                here.unlink()
+                here.mkdir()
+                for child in real.iterdir():
+                    (here / child.name).symlink_to(child)
+            here.mkdir(exist_ok=True)
+        path = tmp / rel
+        if path.is_symlink():
+            path.unlink()
+        assert path.parent.resolve().is_relative_to(Path(tmp).resolve()), path
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content)
     return tmp
 
 
@@ -295,13 +318,14 @@ def crate(name, lib="", tests=None, deps=()):
 BASELINE = None
 
 
-def new_errors(ci_yml=CI_YML, crates=None, **kw):
+def new_errors(ci_yml=CI_YML, crates=None, files=None, **kw):
     """check()'s messages on a scratch tree, minus the real repo's own."""
     global BASELINE
     if BASELINE is None:
         BASELINE = set(cf.check(ROOT))
     with tempfile.TemporaryDirectory() as tmp:
-        return [e for e in cf.check(scratch_tree(tmp, ci_yml, crates), **kw) if e not in BASELINE]
+        tree = scratch_tree(tmp, ci_yml, crates, files)
+        return [e for e in cf.check(tree, **kw) if e not in BASELINE]
 
 
 class RepoPassesTest(unittest.TestCase):
@@ -470,7 +494,7 @@ class ReadExemptionTest(unittest.TestCase):
                "      SCOOTLOCK_SHOTS: /tmp/shots\n    steps:\n      - run: true\n\n")
         ci = CI_YML.replace("\n  ci-ok:\n", "\n" + job + "  ci-ok:\n", 1)
         errors = new_errors(ci)
-        self.assertTrue(any("stale exemption" in e and "sets it" in e and "ci.yml" in e
+        self.assertTrue(any("stale exemption" in e and "names it" in e and "ci.yml" in e
                             for e in errors), errors)
 
     def test_a_comment_or_a_longer_name_does_not_set_the_variable(self):
@@ -479,6 +503,53 @@ class ReadExemptionTest(unittest.TestCase):
                "      # SCOOTLOCK_SHOTS=dir would write the shots\n      - run: true\n\n")
         ci = CI_YML.replace("\n  ci-ok:\n", "\n" + job + "  ci-ok:\n", 1)
         self.assertEqual(new_errors(ci), [])
+
+    SETTINGS = {
+        "nix/set-env.nix": 'makeWrapper $src $out/bin/x --set-env SCOOTLOCK_SHOTS /tmp/shots\n',
+        "nix/wrap.nix": 'wrapProgram $out/bin/x --set SCOOTLOCK_SHOTS /tmp/shots\n',
+        "scripts/environ.py": 'os.environ["SCOOTLOCK_SHOTS"] = out\n',
+        "scripts/env-dict.py": 'subprocess.run(cmd, env={**os.environ, "SCOOTLOCK_SHOTS": out})\n',
+        "scripts/export.sh": 'SCOOTLOCK_SHOTS=/tmp/shots\nexport SCOOTLOCK_SHOTS\n',
+        ".cargo/config.toml": '[env]\nSCOOTLOCK_SHOTS = "/tmp/shots"\n',
+        "devenv-extra.nix": '{ env.SCOOTLOCK_SHOTS = "/tmp/shots"; }\n',
+        ".config/nextest.toml": '[env]\nSCOOTLOCK_SHOTS = "/tmp/shots"\n',
+    }
+    NOT_SETTINGS = {
+        "scripts/__pycache__/test_check_ci_filters.cpython-313.pyc":
+            b"\x00\x01SCOOTLOCK_SHOTS: /tmp/shots",
+        "scripts/__pycache__/notes.txt": "SCOOTLOCK_SHOTS=/tmp/shots\n",
+        "scripts/blob.bin": b"SCOOTLOCK_SHOTS=1\x00",
+        "scripts/comment.sh": "# SCOOTLOCK_SHOTS=dir writes the shots\n",
+        "scripts/longer.sh": "FOO_SCOOTLOCK_SHOTS=1\nSCOOTLOCK_SHOTS_PICTURE=me.png\n",
+        "crates/scootplant/build.sh": "SCOOTLOCK_SHOTS=1\n",
+    }
+
+    def test_each_way_of_setting_the_variable_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = scratch_tree(tmp, files=self.SETTINGS)
+            self.assertEqual(sorted(cf._names_variable(tree, "SCOOTLOCK_SHOTS")),
+                             sorted(self.SETTINGS))
+
+    def test_bytecode_binaries_comments_and_longer_names_are_not_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = scratch_tree(tmp, files=self.NOT_SETTINGS)
+            self.assertEqual(cf._names_variable(tree, "SCOOTLOCK_SHOTS"), [])
+
+    def test_a_cached_test_module_leaves_the_repo_passing(self):
+        errors = new_errors(files={
+            "scripts/__pycache__/test_check_ci_filters.cpython-313-pytest-9.1.1.pyc":
+                b"\xe3\x00\x00SCOOTLOCK_SHOTS: /tmp/shots\x00"})
+        self.assertEqual(errors, [])
+
+    def test_a_planted_setting_makes_the_exemption_stale(self):
+        errors = new_errors(files={".cargo/config.toml": '[env]\nSCOOTLOCK_SHOTS = "/tmp"\n'})
+        self.assertTrue(any("stale exemption" in e and ".cargo/config.toml names it" in e
+                            for e in errors), errors)
+
+    def test_an_exemption_whose_source_no_longer_names_its_variable_is_stale(self):
+        exemptions = {self.SHOTS: ("SCOOTLOCK_SHOTS_GONE", "x")}
+        errors = cf.check(ROOT, read_exemptions=exemptions)
+        self.assertTrue(any("stale exemption" in e and "no longer names it" in e for e in errors), errors)
 
     def test_the_addons_arm_does_not_run_scootlock(self):
         self.assertIn(self.SHOTS, cf.READ_EXEMPTIONS)

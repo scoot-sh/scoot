@@ -50,8 +50,8 @@ FIXTURE_EXEMPTIONS = {
 
 # (reading source, read path) pairs whose test CI never runs, with the
 # environment variable the test needs and why. An entry fails as stale
-# once the source no longer reads the path, or once a workflow, script or
-# Nix file sets the variable.
+# once the source no longer reads the path or names the variable, or once
+# a workflow, script, Nix or cargo config file names the variable.
 READ_EXEMPTIONS = {
     ("crates/scootlock/tests/shots.rs", "addons/looks"): (
         "SCOOTLOCK_SHOTS",
@@ -78,7 +78,7 @@ UNATTRIBUTED = (
      "a fuzz crate lives inside its crate's directory and runs with its job"),
 )
 
-SKIP_DIRS = {"target", "node_modules", ".git"}
+SKIP_DIRS = {"target", "node_modules", ".git", "__pycache__"}
 
 
 # --- workspace -------------------------------------------------------------
@@ -228,24 +228,29 @@ def runs_cargo(job_text):
                for line in _lines(job_text))
 
 
-def _sets_variable(root, variable):
-    """Files under .github/workflows, scripts and nix (and flake.nix) that
-    set variable (`VAR=`, `VAR:`), comments aside. This check and its tests
-    are left out: the tests plant such settings on purpose."""
-    pattern = re.compile(rf"(?<![\w$]){re.escape(variable)}\s*[:=]")
-    tops = [root / ".github/workflows", root / "scripts", root / "nix"]
+def _names_variable(root, variable):
+    """Files that could set variable for CI: any non-comment mention of the
+    name (`VAR=`, `export VAR`, `--set-env VAR`, `os.environ["VAR"]`, a
+    `[env]` key) in .github/workflows, scripts, nix, .cargo and .config, or
+    in a root *.nix file. Nothing there reads these variables, so a mention
+    is taken as a setting. Binary files are skipped, and so are this check
+    and its tests, which plant such mentions on purpose."""
+    pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])")
+    tops = [root / d for d in (".github/workflows", "scripts", "nix", ".cargo", ".config")]
     files = [p for top in tops if top.is_dir() for p in _walk(top)]
-    files += [p for p in (root / "flake.nix",) if p.exists()]
+    files += sorted(p for p in root.glob("*.nix") if p.is_file())
     hits = []
     for path in files:
         if path.name in ("check-ci-filters.py", "test_check_ci_filters.py"):
             continue
         try:
-            text = path.read_text(errors="replace")
+            data = path.read_bytes()
         except OSError:
             continue
-        for line in text.splitlines():
-            if not line.lstrip().startswith("#") and pattern.search(line.split(" #", 1)[0]):
+        if b"\0" in data:
+            continue
+        for line in data.decode(errors="replace").splitlines():
+            if not line.lstrip().startswith("#") and pattern.search(line):
                 hits.append(path.relative_to(root).as_posix())
                 break
     return hits
@@ -448,9 +453,14 @@ def check(root, exemptions=None, read_exemptions=None):
         if (src, rel) not in seen_reads:
             errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS but {src} "
                           f"no longer reads {rel}")
-        for where in _sets_variable(root, variable):
+        source = root / src
+        if source.is_file() and not re.search(
+                rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])", source.read_text()):
+            errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because the "
+                          f"test needs {variable}, but {src} no longer names it")
+        for where in _names_variable(root, variable):
             errors.append(f"stale exemption: ({src}, {rel}) is in READ_EXEMPTIONS because CI "
-                          f"never sets {variable}, but {where} sets it")
+                          f"never sets {variable}, but {where} names it")
     for dirname, pkg in sorted(dir_to_pkg.items()):
         # Every file of the crate, so a narrower arm for one file (the
         # switcher, sample.rs) is held to the same fan-out as the crate's.
