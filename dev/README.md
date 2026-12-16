@@ -148,7 +148,9 @@ dependency list. Packages (`nix build`) build on merge to main in
 the repository rules, the PR title, `nix fmt` and `cargo fmt` on what
 changed, the fuzz lockfiles, the CI path filters and release-plz's crate
 list. It does not cover the lab or actionlint. It looks only at files
-changed since `origin/main` (committed or not) and takes a few seconds.
+changed since `origin/main` (committed or not, new untracked files
+included, ignored ones not) and takes a few seconds. It never changes your
+index or files.
 The full suites stay in CI. When a crate that ci.yml lints with
 `scripts/clippy-features` changes (more than its Markdown), it prints a
 reminder (a `warn` line, never a failure) to run
@@ -178,11 +180,12 @@ Run it inside `devenv shell` for the pinned `cargo`, `rustfmt` and
 `nixfmt`. In a git worktree `nix fmt` can fail to read the checkout; the
 gate then uses `nixfmt` from `PATH`, and skips the step if there is none.
 
-Run by hand, the gate checks the working tree, uncommitted edits
-included. The hook checks what you push, so it refuses a push while the
-checkout has uncommitted changes or untracked files, or of a branch other
-than the one checked out: commit, `git stash -u`, or check that branch
-out first.
+Run by hand, the gate checks the working tree, uncommitted edits and
+untracked files included. The hook checks what you push, so it refuses a
+push while the checkout has uncommitted changes or untracked files (not
+ignored), or of a branch other than the one checked out: commit,
+`git stash -u`, or check that branch out first. It lets a push of only
+tags, notes or branch deletions through unchecked.
 
 The hook is installed only when you ask, into the checkout's hooks
 directory, so it covers every worktree. It blocks a push on exit 1 or 2
@@ -206,7 +209,10 @@ The hook runs the gate with `--quick`: every check, but not the check
 scripts' own tests, which CI runs. The gate sees the checkout as it is
 before the command runs, plus the files a `git add` in it names, so fix
 and push in separate commands: `cargo fmt && git push` is checked
-unformatted. If the PR title differs
+unformatted, and a new file the command itself writes is named as not
+checked. A `git checkout NAME` or `git switch NAME` before the push, where
+NAME is not the current branch, makes the push not checked, even if NAME
+is a file: restore files with `git checkout -- FILE`. If the PR title differs
 from the commit subject, push with `SCOOT_PR_TITLE='...' git push`.
 
 It is on when `.claude/settings.json` has this entry:

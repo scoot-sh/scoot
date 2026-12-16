@@ -9,11 +9,14 @@ real checks and plants one violation per check: each must fail the gate.
 import importlib.machinery
 import importlib.util
 import os
+import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -38,6 +41,16 @@ def commit(cwd, subject):
     git(cwd, "add", "-A")
     git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
         "-m", subject)
+
+
+def gone(pid):
+    """Whether the process ends (a zombie has) within a few seconds."""
+    for _ in range(250):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+        if state.strip()[:1] in ("", "Z"):
+            return True
+        time.sleep(0.02)
+    return False
 
 
 def stub(log):
@@ -123,7 +136,7 @@ class Gate(unittest.TestCase):
         self.change("crates/lib/src/lib.rs")
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("cargo fmt --check -p the-lib", self.calls())
+        self.assertIn("cargo fmt --check -p the-lib -- --color never", self.calls())
         self.assertNotIn("check-fuzz-locks", " ".join(self.calls()))
 
     # -- the feature matrix reminder ------------------------------------------
@@ -238,7 +251,7 @@ class Gate(unittest.TestCase):
     def test_a_crate_whose_manifest_does_not_parse_still_goes_to_cargo_fmt(self):
         self.change("crates/lib/Cargo.toml", "[package\n")
         self.gate()
-        self.assertIn("cargo fmt --check -p lib", self.calls())
+        self.assertIn("cargo fmt --check -p lib -- --color never", self.calls())
 
     def test_a_removed_crate_is_not_given_to_cargo_fmt(self):
         shutil.rmtree(self.repo / "crates" / "lib")
@@ -249,7 +262,7 @@ class Gate(unittest.TestCase):
     def test_a_rustfmt_toml_change_formats_every_crate(self):
         self.change("rustfmt.toml", "edition = \"2024\"\n")
         self.gate()
-        self.assertIn("cargo fmt --check --all", self.calls())
+        self.assertIn("cargo fmt --check --all -- --color never", self.calls())
 
     def test_a_flake_lock_change_formats_every_nix_file(self):
         (self.repo / "nix").mkdir()
@@ -281,6 +294,25 @@ class Gate(unittest.TestCase):
         calls = " ".join(self.calls())
         self.assertIn("check-ci-filters.py", calls)
         self.assertNotIn("check-fuzz-locks", calls)
+
+    def test_any_change_under_crates_runs_the_ci_filters_but_not_their_tests(self):
+        for path in ("crates/lib/src/lib.rs", "crates/lib/tests/data/new.txt", "crates/lib/README.md"):
+            with self.subTest(path=path):
+                self.change(path)
+                self.gate()
+                calls = self.calls()
+                self.assertEqual(calls.count("check-ci-filters.py"), 1, calls)
+                self.assertNotIn("test_check_ci_filters.py", calls)
+                git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+                self.log.write_text("")
+
+    def test_the_check_scripts_tests_do_not_get_the_copy_of_the_index(self):
+        # They run git in repositories of their own.
+        (self.repo / "scripts" / "test_check_repo_rules.py").write_text(
+            f"import os\nopen({str(self.log)!r}, 'a').write(os.environ.get('GIT_INDEX_FILE', 'none') + '\\n')\n")
+        self.change("scripts/check-repo-rules", stub(self.log), subject="ci(ci): change")
+        self.gate()
+        self.assertIn("none", self.calls())
 
     def test_a_check_script_change_runs_its_own_tests(self):
         (self.repo / "scripts" / "test_check_repo_rules.py").write_text(
@@ -403,10 +435,11 @@ class Gate(unittest.TestCase):
 
     def test_new_files_are_in_scope_for_every_check_and_stay_untracked(self):
         new = self.repo / "crates" / "lib" / "src" / "new.rs"
-        new.write_text("")
+        new.write_text("new\n")
         (self.repo / "stray.nix").write_text("")
         executable(self.repo / "scripts" / "check-repo-rules",
-                   "#!/bin/sh\ngit ls-files | grep new.rs && exit 1\nexit 0\n")
+                   "#!/bin/sh\n# Listed, and no object the index names is missing.\n"
+                   "git ls-files | grep new.rs && git cat-file -e :crates/lib/src/new.rs && exit 1\nexit 0\n")
         before = git(self.repo, "status", "--porcelain")
         result = self.gate("--new-files", str(self.repo / "crates"), "--next-subject", "docs: x")
         self.assertRegex(result.stdout, r"(?m)^FAIL repo rules")
@@ -414,12 +447,21 @@ class Gate(unittest.TestCase):
         self.assertNotIn("nix fmt", result.stdout)
         self.assertEqual(git(self.repo, "status", "--porcelain"), before)
         self.assertIn("nix fmt (1 file(s))", self.gate("--new-files", str(self.repo)).stdout)
+        self.env["SCOOT_PRE_PUSH_TRACKED"] = "1"
         self.assertNotIn("cargo fmt", self.gate().stdout)
 
-    def test_new_files_that_are_not_there_stop_the_gate(self):
-        result = self.gate("--new-files", str(self.repo / "gone.rs"))
-        self.assertEqual(result.returncode, 2, result.stdout)
-        self.assertIn("gone.rs", result.stderr)
+    def test_new_files_that_are_not_there_are_named_and_the_rest_is_checked(self):
+        (self.repo / "crates" / "lib" / "src" / "new.rs").write_text("")
+        for paths in (("gone.rs", "crates"), ("crates", "gone.rs")):
+            for planted, code in ((False, 0), (True, 1)):
+                with self.subTest(paths=paths, planted=planted):
+                    if planted:
+                        self.plant("cargo")
+                    result = self.gate(*(a for p in paths for a in ("--new-files", str(self.repo / p))))
+                    self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                    self.assertRegex(result.stdout, r"(?m)^warn new files \(\S+gone\.rs\)")
+                    self.assertRegex(result.stdout, r"(?m)^(ok  |FAIL) cargo fmt \(the-lib\)")
+                    (self.state / "cargo.fail").unlink(missing_ok=True)
 
     def test_a_given_title_beats_a_next_subject(self):
         result = self.gate("--title", "fix(the-lib): given", "--next-subject", "docs: next")
@@ -428,8 +470,98 @@ class Gate(unittest.TestCase):
     def test_an_uncommitted_edit_to_a_tracked_file_is_in_scope(self):
         (self.repo / "crates" / "lib" / "src" / "lib.rs").write_text("// edited\n")
         result = self.gate()
-        self.assertIn("cargo fmt --check -p the-lib", self.calls())
+        self.assertIn("cargo fmt --check -p the-lib -- --color never", self.calls())
         self.assertIn("uncommitted changes", result.stdout)
+
+    def test_an_untracked_file_is_in_scope_by_hand_but_not_for_the_claude_hook(self):
+        (self.repo / ".gitignore").write_text("ignored.nix\n")
+        commit(self.repo, "chore: ignore")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        (self.repo / "crates" / "lib" / "src" / "new.rs").write_text("")
+        (self.repo / "ignored.nix").write_text("")
+        result = self.gate()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("cargo fmt (the-lib)", result.stdout)
+        self.assertNotIn("nix fmt", result.stdout)
+        self.env["SCOOT_PRE_PUSH_TRACKED"] = "1"
+        self.assertNotIn("cargo fmt", self.gate().stdout)
+
+    def test_an_edit_as_old_as_the_index_is_in_scope(self):
+        # Same size, same mtime as the index entry and the index: git finds
+        # it only by reading the file, which it does when the index is no
+        # newer than the file. A copy with a new mtime would hide the edit.
+        self.change("crates/lib/src/lib.rs", "// one\n")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "config", "core.trustctime", "false")
+        git(self.repo, "config", "core.checkStat", "minimal")
+        source, then = self.repo / "crates" / "lib" / "src" / "lib.rs", 1_000_000_000
+        os.utime(source, (then, then))
+        git(self.repo, "update-index", "--refresh")
+        source.write_text("// two\n")
+        os.utime(source, (then, then))
+        os.utime(self.repo / ".git" / "index", (then, then))
+        for args in ((), ("--new-files", str(self.repo / "scripts"))):
+            with self.subTest(args=args):
+                self.assertIn("cargo fmt (the-lib)", self.gate(*args).stdout)
+
+    def test_the_gate_never_changes_the_index_the_objects_or_the_files(self):
+        self.change("README.md")
+        (self.repo / "crates" / "lib" / "src" / "new.rs").write_text("new\n")
+        (self.repo / "README.md").write_text("edited\n")
+        # Newer than its index entry but the same: git likes to write that back.
+        os.utime(self.repo / "crates" / "lib" / "src" / "lib.rs", (2_000_000_000, 2_000_000_000))
+
+        def state():
+            return {str(p): (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                    for p in self.repo.rglob("*")}
+        before = state()
+        for args in ((), ("--new-files", str(self.repo)), ("--new-files", "gone.rs"), ("--hook",)):
+            with self.subTest(args=args):
+                self.gate(*args)
+                after = state()
+                self.assertEqual([p for p in {**before, **after} if before.get(p) != after.get(p)], [])
+
+    def scratch(self):
+        """A TMPDIR of the gate's own, to see what it leaves there."""
+        scratch = self.state / "tmp"
+        scratch.mkdir(exist_ok=True)
+        self.env["TMPDIR"] = str(scratch)
+        return scratch
+
+    def test_the_gate_removes_its_temporary_files(self):
+        scratch = self.scratch()
+        self.change("README.md")
+        for args in ((), ("--new-files", "gone.rs"), ("--base", "origin/nowhere"), ("--hook",)):
+            with self.subTest(args=args):
+                self.gate(*args)
+                self.assertEqual(list(scratch.iterdir()), [])
+
+    def test_a_stopped_gate_ends_its_checks_and_removes_its_temporary_files(self):
+        scratch = self.scratch()
+        pids = self.state / "pids"
+        # One check dies on SIGTERM, the other, and its child, ignore it.
+        for name, ignore in (("check-repo-rules", ""), ("check-pr-title", "trap '' TERM\n")):
+            executable(self.repo / "scripts" / name,
+                       f'#!/bin/sh\n{ignore}sleep 60 &\necho $$ $! >>"{pids}"\nwait\nsleep 60\n')
+        commit(self.repo, "docs: slow")
+        for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(signum=signum):
+                pids.write_text("")
+                gate = subprocess.Popen([sys.executable, str(GATE), "--quick", "--root", str(self.repo)],
+                                        env=self.env, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                deadline = time.monotonic() + 30
+                while len(pids.read_text().split()) < 4 and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(len(list(scratch.iterdir())), 1)
+                gate.send_signal(signum)
+                output = gate.communicate(timeout=30)[0]
+                self.assertEqual(gate.returncode, 128 + signum, output)
+                self.assertEqual(list(scratch.iterdir()), [])
+                started = pids.read_text().split()
+                self.assertEqual(len(started), 4)
+                for pid in started:
+                    self.assertTrue(gone(pid), f"{pid} still runs")
 
     def test_a_changed_nix_file_goes_to_nix_fmt(self):
         self.change("nix/thing.nix", "{ }\n", subject="build(nix): x")
@@ -568,6 +700,45 @@ class Gate(unittest.TestCase):
         self.assertEqual(status, module.DIED)
         self.assertIn("bug", output)
 
+    def test_a_second_signal_at_any_point_of_the_first_still_ends_the_checks(self):
+        # Enters stop() again at each line the first call runs, the standard
+        # library's included, as a signal can: no point may hang or skip a check.
+        code = f"""
+import runpy, signal, sys
+for at in range(1, 1000):
+    gate = runpy.run_path({str(GATE)!r})
+    scope, ended, lines = gate["stop"].__globals__, [], 0
+    scope["RUNNING"].add("check")
+    scope["end"] = lambda proc, signum: (ended.append(signum), scope["RUNNING"].discard(proc))
+    def trace(frame, event, _arg):
+        global lines
+        lines += event == "line"
+        if event == "line" and lines == at:
+            scope["stop"](signal.SIGTERM, None)
+        return trace
+    sys.settrace(trace)
+    try:
+        scope["stop"](signal.SIGTERM, None)
+    except SystemExit as exit_:
+        sys.settrace(None)
+        assert (exit_.code, ended) == (143, [signal.SIGTERM]), (at, exit_.code, ended)
+    if lines < at:
+        break
+print("points", at - 1)
+"""
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(int(result.stdout.split()[1]), 5)
+
+    def test_a_check_that_starts_while_the_gate_stops_is_ended_at_once(self):
+        code = (f"import runpy, signal\nscope = runpy.run_path({str(GATE)!r})['stop'].__globals__\n"
+                "try:\n    scope['stop'](signal.SIGTERM, None)\nexcept SystemExit:\n    pass\n"
+                "print(scope['run'](['sleep', '30'], '.'))\n")
+        started = time.monotonic()
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertIn("sleep died on signal 9", result.stdout, result.stderr)
+        self.assertLess(time.monotonic() - started, 20)
+
     def test_a_failure_beats_a_skip(self):
         self.change("crates/lib/src/lib.rs")
         self.no_tool("cargo")
@@ -684,11 +855,15 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.gate("--hook", stdin=line).returncode, 0)
         self.assertEqual(self.calls(), [])
 
-    def test_the_hook_passes_a_push_of_tags_only(self):
+    def test_the_hook_passes_a_push_of_only_tags_or_notes(self):
         self.plant("check-repo-rules")
-        line = f"refs/tags/v1 {'2' * 40} refs/tags/v1 {'0' * 40}\n"
-        self.assertEqual(self.gate("--hook", stdin=line).returncode, 0)
-        self.assertEqual(self.calls(), [])
+        for ref in ("refs/tags/v1", "refs/notes/commits"):
+            with self.subTest(ref=ref):
+                line = f"{ref} {'2' * 40} {ref} {'0' * 40}\n"
+                self.assertEqual(self.gate("--hook", stdin=line).returncode, 0)
+                self.assertEqual(self.calls(), [])
+                self.assertEqual(self.gate("--hook", stdin=line + self.push_line()).returncode, 1)
+                self.log.write_text("")
 
     def push_line(self, sha=None):
         sha = sha or git(self.repo, "rev-parse", "HEAD").strip()
@@ -755,37 +930,50 @@ class Gate(unittest.TestCase):
         self.assertIn("uncommitted changes", result.stdout)
 
 
-@unittest.skipUnless(shutil.which("cargo") and shutil.which("rustfmt"),
-                     "the real checks need cargo and rustfmt")
+needs_cargo = unittest.skipUnless(shutil.which("cargo") and shutil.which("rustfmt"),
+                                  "this check needs cargo and rustfmt")
+
+
 class PlantedViolations(unittest.TestCase):
     """Each real check, given a real violation, fails the gate.
 
-    A clone of this repository at HEAD, with this checkout's scripts/ on
-    top, is the base (origin/main); each case commits one violation."""
+    The base (origin/main) is a clone of this repository at HEAD with this
+    checkout's scripts/ on top and two crates of the tests' own, so that no
+    case depends on what a real crate's files say. Each case commits one
+    violation."""
 
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
         cls.repo = Path(cls.tmp.name) / "repo"
         git(ROOT, "clone", "-q", "--shared", str(ROOT), str(cls.repo))
         shutil.copytree(ROOT / "scripts", cls.repo / "scripts", dirs_exist_ok=True)
+        for name in ("planted-lib", "planted-app"):
+            cls.crate(name)
         commit(cls.repo, "chore: base")
-        git(cls.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(cls.repo, "tag", "v999.0.0")  # the last release holds every crate
         cls.base = git(cls.repo, "rev-parse", "HEAD").strip()
 
     @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
+    def crate(cls, name, dependencies=""):
+        crate = cls.repo / "crates" / name
+        (crate / "src").mkdir(parents=True, exist_ok=True)
+        (crate / "src" / "lib.rs").write_text("//! Planted by a test.\n")
+        (crate / "Cargo.toml").write_text(
+            f'[package]\nname = "{name}"\nversion.workspace = true\nedition.workspace = true\n'
+            f'license.workspace = true\n\n[dependencies]\n{dependencies}')
 
     def setUp(self):
         git(self.repo, "reset", "-q", "--hard", self.base)
         git(self.repo, "clean", "-qfd")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 
-    def edit(self, path, old, new):
-        target = self.repo / path
-        text = target.read_text()
-        self.assertEqual(text.count(old), 1, f"{path} no longer holds {old!r}")
-        target.write_text(text.replace(old, new))
+    def rebase_on(self, check, subject):
+        """Commit a fixture that this check passes as the new base."""
+        commit(self.repo, subject)
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        subprocess.run([sys.executable, f"scripts/{check}"], cwd=self.repo, check=True)
 
     def gate(self, *args):
         env = {k: v for k, v in os.environ.items() if k not in ("PR_NUMBER", "GITHUB_REPOSITORY", "SCOOT_PR_TITLE")}
@@ -794,58 +982,78 @@ class PlantedViolations(unittest.TestCase):
 
     def assert_fails(self, step, subject, *args):
         commit(self.repo, subject)
-        result = self.gate(*args)
+        result = self.gate("--quick", *args)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertRegex(result.stdout, rf"(?m)^FAIL {step}")
         return result
 
     def test_the_clean_base_passes(self):
-        (self.repo / "dev" / "benchmarks" / "note.md").write_text("A note.\n")
+        (self.repo / "dev" / "benches" / "note.md").write_text("A note.\n")
         commit(self.repo, "docs: a note")
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_the_british_spelling_fails_repo_rules(self):
-        (self.repo / "dev" / "note.md").write_text("The " + "col" + "our of it.\n")
-        self.assert_fails("repo rules", "docs: a note")
+        (self.repo / "dev" / "benches" / "note.md").write_text("The " + "col" + "our of it.\n")
+        self.assertIn("dev/benches/note.md:1", self.assert_fails("repo rules", "docs: a note").stdout)
 
     def test_a_title_without_the_changed_crate_fails(self):
-        with (self.repo / "crates" / "scoot-version" / "src" / "lib.rs").open("a") as f:
-            f.write("\n// a comment\n")
-        self.assert_fails("PR title", "fix: no scope")
+        (self.repo / "crates" / "planted-lib" / "src" / "lib.rs").write_text("//! Changed.\n")
+        self.assertIn("planted-lib", self.assert_fails("PR title", "fix: no scope").stdout)
 
-    def test_an_unformatted_crate_fails_cargo_fmt(self):
-        with (self.repo / "crates" / "scoot-version" / "src" / "lib.rs").open("a") as f:
-            f.write("\nfn   unformatted( ){}\n")
-        self.assert_fails("cargo fmt", "fix(scoot-version): x")
+    @needs_cargo
+    def test_an_unformatted_crate_fails_cargo_fmt_without_color_codes(self):
+        (self.repo / "crates" / "planted-lib" / "src" / "lib.rs").write_text("fn   unformatted( ){}\n")
+        output = self.assert_fails("cargo fmt", "fix(planted-lib): x").stdout
+        self.assertIn("fn unformatted() {}", output)
+        self.assertNotIn("\x1b", output)
 
+    @needs_cargo
     def test_a_fuzz_crate_dependency_without_its_lock_fails_fuzz_locks(self):
-        self.edit("crates/scootnotify/fuzz/Cargo.toml", 'scootnotify = { path = ".." }\n',
-                  'scootnotify = { path = ".." }\nscoot-version = { path = "../../scoot-version" }\n')
-        self.assert_fails("fuzz locks", "test(scootnotify): x")
+        fuzz = self.repo / "crates" / "planted-lib" / "fuzz"
+        (fuzz / "src").mkdir(parents=True)
+        (fuzz / "src" / "lib.rs").write_text("")
+        manifest = fuzz / "Cargo.toml"
+        manifest.write_text('[package]\nname = "planted-lib-fuzz"\nversion = "0.0.0"\nedition = "2024"\n\n'
+                            '[workspace]\n\n[dependencies]\nplanted-lib = { path = ".." }\n')
+        subprocess.run(["cargo", "generate-lockfile", "--offline", "--manifest-path", str(manifest)],
+                       check=True, capture_output=True)
+        self.rebase_on("check-fuzz-locks", "test(planted-lib): a fuzz crate")
+        with manifest.open("a") as f:
+            f.write('planted-app = { path = "../../planted-app" }\n')
+        result = self.assert_fails("fuzz locks", "test(planted-lib): x")
+        self.assertIn("crates/planted-lib/fuzz/Cargo.lock", result.stdout)
 
     def test_a_dependency_the_classifier_does_not_fan_out_fails_ci_filters(self):
-        self.edit("crates/scoot-look/Cargo.toml", "serde.workspace = true\n",
-                  "serde.workspace = true\nscoot-version.workspace = true\n")
-        self.assert_fails("CI filters", "fix(scoot-look): x")
+        # One job tests planted-app, and a change to planted-lib does not run it.
+        ci = self.repo / ".github" / "workflows" / "ci.yml"
+        text, arms = re.subn(r'(while IFS= read -r path; do\n\s*case "\$path" in\n)',
+                             r"\1crates/planted-lib/*) scootbar=true ;;\n"
+                             r"crates/planted-app/*) scootbg=true ;;\n", ci.read_text(), count=1)
+        self.assertEqual(arms, 1, "ci.yml's classify block has changed shape")
+        ci.write_text(text + "\n  planted:\n    needs: changes\n"
+                      "    if: ${{ !cancelled() && needs.changes.outputs.scootbg != 'false' }}\n"
+                      "    steps:\n      - run: cargo test -p planted-app\n")
+        self.rebase_on("check-ci-filters.py", "ci(ci): a job")
+        self.crate("planted-app", 'planted-lib = { path = "../planted-lib" }\n')
+        result = self.assert_fails("CI filters", "fix(planted-app): x")
+        self.assertIn("crates/planted-lib/src/lib.rs must run job planted", result.stdout)
 
     def test_a_new_crate_without_a_release_plz_entry_fails(self):
-        if not git(self.repo, "tag", "--list", "v*").strip():
-            self.skipTest("this clone has no v* tags")
-        crate = self.repo / "crates" / "brand-new"
-        (crate / "src").mkdir(parents=True)
-        (crate / "Cargo.toml").write_text(
-            '[package]\nname = "brand-new"\nversion.workspace = true\nedition.workspace = true\n'
-            'license.workspace = true\n')
-        (crate / "src" / "lib.rs").write_text("")
-        self.assert_fails("release-plz crates", "feat(brand-new): x")
+        self.crate("brand-new")
+        self.assertIn('"brand-new" is not in v999.0.0',
+                      self.assert_fails("release-plz crates", "feat(brand-new): x").stdout)
 
-    def test_an_unformatted_nix_file_fails_or_is_skipped_never_passed(self):
+    def test_an_unformatted_nix_file_fails_or_without_nix_is_skipped(self):
+        # ci.yml's nix-check job has a nix and runs this test too.
         (self.repo / "nix" / "planted.nix").write_text("{a=1;}\n")
+        if shutil.which("nix") or shutil.which("nixfmt"):
+            self.assertIn("nix/planted.nix", self.assert_fails("nix fmt", "build(nix): x").stdout)
+            return
         commit(self.repo, "build(nix): x")
-        result = self.gate()
-        self.assertIn(result.returncode, (1, 3), result.stdout + result.stderr)
-        self.assertRegex(result.stdout, r"(?m)^(FAIL|skip) nix fmt")
+        result = self.gate("--quick")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^skip nix fmt")
 
 
 if __name__ == "__main__":
