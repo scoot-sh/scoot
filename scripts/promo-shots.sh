@@ -439,7 +439,9 @@ if [ -z "${PROMO_STAGE:-}" ]; then
   for path in $STORE; do
     [ -d "$path/bin" ] && TOOLS="$TOOLS:$path/bin"
     [ -d "$path/share/fonts" ] && FONTS="$FONTS:$path/share/fonts"
-    [ -d "$path/share/applications" ] && DATA="$DATA:$path/share"
+    # The launcher's entries, and the fonts again: scoot's own clients look
+    # for the look's font under XDG_DATA_DIRS, not through fontconfig.
+    if [ -d "$path/share/applications" ] || [ -d "$path/share/fonts" ]; then DATA="$DATA:$path/share"; fi
     [ -f "$path/lib/security/pam_exec.so" ] && PAM=$path/lib/security
   done
   mkdir -p "$LOOKDIR"

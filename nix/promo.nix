@@ -58,6 +58,10 @@ let
     # The host name is the node's name, `scoot`.
     nodes.scoot = {
       users.users.scoot.isNormalUser = true;
+      # `scoot look apply` checks the bar's part of a look before the look's
+      # own font is in place, so the bar needs its usual one, as anywhere.
+      fonts.fontDir.enable = true;
+      fonts.packages = [ pkgs.dejavu_fonts ];
       # The bar's placeholder link (see promo-shots.sh).
       boot.kernelModules = [ "dummy" ];
       virtualisation = {

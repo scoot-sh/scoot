@@ -342,7 +342,7 @@ class PromoShotsOverrides(unittest.TestCase):
 FAKE_UNSHARE = """#!/bin/sh
 mkdir -p "$PROMO_OUT/1080p"
 printf '%s' "$FAKE_TAG" >"$PROMO_OUT/1080p/hero.png"
-printf '%s\\n' "only=$PROMO_ONLY" "commit=$PROMO_COMMIT_SHA" "look=$PROMO_LOOK" >"$PROMO_OUT/passed.txt"
+printf '%s\\n' "only=$PROMO_ONLY" "commit=$PROMO_COMMIT_SHA" "look=$PROMO_LOOK" "data=$PROMO_DATA" "fonts=$PROMO_FONTS" >"$PROMO_OUT/passed.txt"
 (cd "$PROMO_SCRATCH/scoot/overrides" && find . -type f | sort) >"$PROMO_OUT/overrides.txt"
 if [ -n "$FAKE_CLIPS" ]; then mkdir -p "$PROMO_OUT/clips"; cp "$FAKE_CLIPS"/*.mp4 "$PROMO_OUT/clips/"; fi
 exit "${FAKE_RC:-0}"
@@ -398,6 +398,16 @@ class PromoShotsSets(unittest.TestCase):
 
     def latest(self):
         return (self.look / "latest").resolve()
+
+    def test_packages_with_apps_or_fonts_are_data_dirs(self):
+        # scoot's clients look for the look's font under XDG_DATA_DIRS.
+        for package, holds in (("app", "applications"), ("font", "fonts"), ("tool", "man")):
+            (self.tmp / package / "share" / holds).mkdir(parents=True)
+        result = self.run_script(PROMO_APPS=" ".join(str(self.tmp / p) for p in ("app", "font", "tool")))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        passed = (self.latest() / "passed.txt").read_text().splitlines()
+        self.assertIn(f"data={self.tmp}/app/share:{self.tmp}/font/share", passed)
+        self.assertIn(f"fonts={self.tmp}/font/share/fonts", passed)
 
     def test_a_plain_rerun_writes_a_new_set_and_keeps_the_old(self):
         first = self.run_script(tag="first")
